@@ -436,9 +436,10 @@ impl Cff {
         let mut drawn = run.finish();
         if let Some((dx, dy, base, accent)) = drawn.accented {
             // `endchar` with four numbers: a base glyph and an accent
-            // moved by (dx, dy), each drawn on its own.
+            // moved by (dx, dy), each drawn on its own; the accent's
+            // contours first, as Windows hands them out (cff2443.c).
             let mut contours = Vec::new();
-            for (part, (dx, dy)) in [(base, (0.0, 0.0)), (accent, (dx, dy))] {
+            for (part, (dx, dy)) in [(accent, (dx, dy)), (base, (0.0, 0.0))] {
                 let mut run = charstring::Run::new(self, d);
                 run.glyph(self.glyph_of_standard_code(d, part)?)?;
                 let moved = |p: Point| (p.0 + dx, p.1 + dy);

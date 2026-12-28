@@ -228,6 +228,8 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], at: &[u64],
             let (table, offset, va, size) = (args[1], args[2] as usize, at[3], args[4]);
             let data = &font.data.data;
             let bytes: &[u8] = match table {
+                // (`ttcf` of a CFF font that is no collection fails, `cff`.)
+                0x6663_7474 if font.data.is_cff() && !data.starts_with(b"ttcf") => return GDI_ERROR,
                 0 | 0x6663_7474 => data,
                 tag => match font.data.table(&tag.to_le_bytes()) {
                     Some(t) => t,
@@ -276,6 +278,7 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], at: &[u64],
                 GGO_GRAY2_BITMAP => 2,
                 GGO_GRAY4_BITMAP => 4,
                 GGO_GRAY8_BITMAP => 8,
+                _ if font.data.is_cff() => 1,
                 _ => font.parts(),
             };
             let metrics = font.glyph_metrics_as(glyph, Some(extra), true, parts, format & GGO_UNHINTED == 0);
@@ -284,6 +287,9 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], at: &[u64],
             // 30 by 12 from (1, 12) mirrored to (1, 0); under (-2, 1) from
             // (-31, 12), advancing -32; hfont1254.c, #1354.)
             let metrics = if flips && identity { metrics.mirrored(flip.0, flip.1) } else { metrics };
+            // A CFF glyph's own lines and curves (`cff`).
+            let own = if matches!(kind, GGO_NATIVE | GGO_BEZIER) { font.cff_native(glyph, Some(extra), if identity { flip } else { (false, false) }, kind == GGO_BEZIER) } else { None };
+            let metrics = if own.is_some() { font.cff_outline_box(metrics) } else { metrics };
             let result = match kind {
                 GGO_METRICS => 1,
                 // The size first, without drawing: the program's MAT2 and
@@ -302,7 +308,7 @@ fn font_call(memory: &mut dyn GuestMemory, name: &str, args: &[u32], at: &[u64],
                         copy_out(memory, va, size, &metrics.bitmap(kind))
                     }
                 }
-                GGO_NATIVE | GGO_BEZIER => copy_out(memory, va, size, &metrics.native(kind == GGO_BEZIER)),
+                GGO_NATIVE | GGO_BEZIER => copy_out(memory, va, size, &own.unwrap_or_else(|| metrics.native(kind == GGO_BEZIER))),
                 _ => return GDI_ERROR,
             };
             if result != GDI_ERROR {

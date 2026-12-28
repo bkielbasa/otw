@@ -53,7 +53,7 @@ impl Outlines {
         self.font.is_cff2()
     }
 
-    /// The glyph's box, of its curves' extremes, outwards to whole units.
+    /// The glyph's box (`quads::bounds`), outwards to whole units.
     pub fn bounds(&self, data: &[u8], glyph: u16) -> Box {
         if let Some(&known) = self.boxes.lock().expect("cff boxes").get(&glyph) {
             return known;
@@ -85,6 +85,14 @@ impl Outlines {
                     .collect(),
             );
         }
+    }
+}
+
+impl crate::win32::fonts::FontDb {
+    /// Whether `face`'s font has CFF outlines, from its table directory
+    /// (a TrueType font's file is not read for it).
+    pub fn has_cff_outlines(&self, face: usize) -> bool {
+        self.table(face, b"CFF ").is_some() || self.table(face, b"CFF2").is_some()
     }
 }
 

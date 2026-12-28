@@ -48,7 +48,8 @@ impl Font {
         let design = |units: f32, by: bool| design_back(f64::from(units) * f64::from(self.metric) / 65536.0, by);
         let (ascent_units, descent_units) = self.win_metrics();
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
-        let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
+        // (A CFF face has no external leading, `cff`.)
+        let gap = if self.data.is_cff() { 0.0 } else { hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6))) };
         let bold = f64::from(i32::from(self.bold));
         let average = if self.has_os2() && (self.os2(2) as i16) > 0 {
             let scale = if self.width_metric > 0 { f64::from(self.width_metric) } else { f64::from(self.metric) * f64::from(self.x_scale) };
@@ -77,9 +78,8 @@ impl Font {
     /// 10 over 8.11 is 55.52), 56 where a logical unit is a pixel and a
     /// half (the 15 pixel width's 83.28, scaled back 55.52).
     fn design_max_width(&self) -> f64 {
-        let head = |at| f64::from(self.table_u16(b"head", at) as i16);
         let scale = if self.width_metric > 0 { f64::from(self.width_metric) } else { f64::from(self.metric) * f64::from(self.x_scale) };
-        (head(40) - head(36)) * scale / 65536.0
+        f64::from(self.design_box_width()) * scale / 65536.0
     }
 
     /// The ascent and descent of the font's cell on the device, in
@@ -100,7 +100,8 @@ impl Font {
             self.vdmx.unwrap_or((self.metric_units(ascent_units), self.metric_units(descent_units)))
         };
         let hhea = |at| self.table_u16(b"hhea", at) as i16 as f32;
-        let gap = hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6)));
+        // (A CFF face has no external leading, `cff`.)
+        let gap = if self.data.is_cff() { 0.0 } else { hhea(8) - ((ascent_units + descent_units) - (hhea(4) - hhea(6))) };
         // (With a width given, the average is the width, at its own 16.16
         // scale: DejaVu Sans of -16 and 13 where a logical unit is a tenth
         // of a pixel is 13, where the em of 1.6 made at 2 would say 10.)
@@ -109,7 +110,6 @@ impl Font {
             true => self.metric_width(self.os2(2) as i16 as f32),
             false => 0,
         };
-        let head = |at| self.table_u16(b"head", at) as i16 as f32;
         let fixed = self.data.table(b"post").is_some_and(|t| be32(t, 12) != 0);
         let panose = |i: usize| self.data.table(b"OS/2").and_then(|t| t.get(32 + i).copied()).unwrap_or(0);
         let family = match panose(0) {
@@ -127,7 +127,7 @@ impl Font {
         let first = if self.has_os2() { self.os2(64) } else { 0x20 };
         let last = if self.has_os2() { self.os2(66) } else { 0xFFFF };
         let break_char = if self.has_os2() && self.os2(92) != 0 { self.os2(92) } else { 0x20 };
-        let default = if self.has_os2() && self.os2(90) != 0 { self.os2(90) } else { break_char.saturating_sub(1) };
+        let default = if self.has_os2() && (self.os2(90) != 0 || self.data.is_cff()) { self.os2(90) } else { break_char.saturating_sub(1) };
         // Windows' own for Segoe UI, Tahoma and Arial (#1377).
         let measured = self.measured.as_ref().filter(|_| self.x_scale == 1.0 && self.width_metric == 0 && self.turn == Turn::Upright);
         let tm = TextMetrics {
@@ -140,9 +140,9 @@ impl Font {
             external_leading: self.metric_units(gap).max(0),
             average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 } + i32::from(self.bold),
             max_width: if self.width_metric > 0 {
-                ((i64::from(head(40) as i32 - head(36) as i32) * i64::from(self.width_metric) + 0x8000) >> 16) as i32
+                ((i64::from(self.design_box_width() as i32) * i64::from(self.width_metric) + 0x8000) >> 16) as i32
             } else {
-                self.metric_width(head(40) - head(36))
+                self.metric_width(self.design_box_width())
             } + i32::from(self.bold),
             weight: if self.bold {
                 700
@@ -160,7 +160,8 @@ impl Font {
             struck: self.strike,
             // TMPF_FIXED_PITCH (set for a variable pitch), TMPF_VECTOR,
             // TMPF_TRUETYPE.
-            pitch_and_family: family | if fixed { 0 } else { 1 } | 2 | 4,
+            // (A CFF face: TMPF_DEVICE instead, `cff`.)
+            pitch_and_family: if self.data.is_cff() { self.cff_pitch_and_family(family, fixed) } else { family | if fixed { 0 } else { 1 } | 2 | 4 },
             charset: if self.face.symbol { 2 } else if matches!(self.charset, 1 | 2 | 77) { 0 } else { self.charset },
         };
         match measured {

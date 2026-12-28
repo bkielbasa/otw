@@ -2,8 +2,7 @@
 //! an on-curve flag, the off-curve ones the control points of quadratic
 //! Béziers, clockwise where a TrueType outline is. Each cubic is cut into
 //! as many quadratics as keep them within a twentieth of a font unit of
-//! it. And a glyph's box: the extremes of its curves, not of their
-//! control points.
+//! it. And a glyph's box.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -80,48 +79,20 @@ pub(super) fn quadratic(contours: &[Contour]) -> Vec<Vec<(f32, f32, bool)>> {
     out
 }
 
-/// The box of the contours' lines and curves (x min, y min, x max, y
-/// max); None for no contours.
+/// The box of the contours' points, control points too (x min, y min, x
+/// max, y max), which is the box DirectWrite's design metrics of a CFF
+/// glyph are of (the sample's B, whose top is a curve reaching 633 under
+/// a control point at 640: a top side bearing of 160 under the origin at
+/// 800; scripts/windows-oracle/cff2443.c). None for no contours.
 pub(super) fn bounds(contours: &[Contour]) -> Option<(f32, f32, f32, f32)> {
     let mut b = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
     let mut add = |p: Point| b = (b.0.min(p.0), b.1.min(p.1), b.2.max(p.0), b.3.max(p.1));
     for contour in contours {
         add(contour.start);
-        let mut from = contour.start;
         for segment in &contour.segments {
             match *segment {
-                Segment::Line(p) => {
-                    add(p);
-                    from = p;
-                }
-                Segment::Cubic(c1, c2, p) => {
-                    add(p);
-                    // Where the curve turns back along x or y: the roots
-                    // of its derivative, a t² + b t + c, between the ends.
-                    for axis in 0..2 {
-                        let v = |q: Point| if axis == 0 { q.0 } else { q.1 };
-                        let (d1, d2, d3) = (v(c1) - v(from), v(c2) - v(c1), v(p) - v(c2));
-                        let (a, b, c) = (d1 - 2.0 * d2 + d3, 2.0 * (d2 - d1), d1);
-                        let mut roots = [f32::NAN; 2];
-                        if a.abs() < 1e-6 {
-                            if b.abs() > 1e-6 {
-                                roots[0] = -c / b;
-                            }
-                        } else {
-                            let disc = b * b - 4.0 * a * c;
-                            if disc >= 0.0 {
-                                let root = disc.sqrt();
-                                roots = [(-b + root) / (2.0 * a), (-b - root) / (2.0 * a)];
-                            }
-                        }
-                        for t in roots {
-                            if t > 0.0 && t < 1.0 {
-                                add(part([from, c1, c2, p], 0.0, t)[3]);
-                            }
-                        }
-                    }
-                    from = p;
-                }
+                Segment::Line(p) => add(p),
+                Segment::Cubic(c1, c2, p) => [c1, c2, p].into_iter().for_each(&mut add),
             }
         }
     }

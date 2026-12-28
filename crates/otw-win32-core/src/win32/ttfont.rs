@@ -1049,7 +1049,8 @@ impl Font {
     /// pixels are a logical unit: 'W' 16 by 12, advancing 17, as MM_TEXT's
     /// 16 pixel em; hfont1254.c, #1254).
     pub fn glyph_metrics(&self, glyph: u16, extra: Option<[f32; 4]>, rotate: bool) -> GlyphMetrics {
-        self.glyph_metrics_as(glyph, extra, rotate, self.parts(), true)
+        // (A CFF glyph's box is its black-and-white bitmap's, `cff`.)
+        self.glyph_metrics_as(glyph, extra, rotate, if self.data.is_cff() { 1 } else { self.parts() }, true)
     }
 
     /// `glyph_metrics` of the glyph with `parts` parts to a pixel's side
@@ -1186,7 +1187,7 @@ impl Font {
             self.sy(head(38)),
             self.sy(hhea(4)),
             self.sy(hhea(6)),
-            self.sy(hhea(8)),
+            if self.data.is_cff() { 0 } else { self.sy(hhea(8)) }, // (`cff`)
             self.table_u16(b"head", 46) as i32,
             self.sx(os2(10)),
             self.sy(os2(12)),
@@ -1211,7 +1212,9 @@ impl Font {
         out.resize(pointers + 4 * pointer, 0);
         let face = &self.face;
         let unique = self.name(3).unwrap_or_else(|| face.full_name.clone());
-        for (k, text) in [&face.win_family, &face.full_name, &face.win_subfamily, &unique].into_iter().enumerate() {
+        // (A CFF face's otmpFaceName is its PostScript name: `cff`.)
+        let face_name = if self.data.is_cff() { &face.postscript } else { &face.full_name };
+        for (k, text) in [&face.win_family, face_name, &face.win_subfamily, &unique].into_iter().enumerate() {
             let at = out.len() as u32;
             out[pointers + k * pointer..pointers + k * pointer + 4].copy_from_slice(&at.to_le_bytes());
             if wide {
@@ -1601,6 +1604,10 @@ pub fn text_alpha(coverage: u8, lighter: bool) -> u8 {
 pub(crate) mod autofit;
 mod bold;
 mod calls;
+mod cff;
+#[cfg(test)]
+mod cff_tests;
+pub use cff::glyph_figures;
 pub(crate) mod glyph_cache;
 pub use calls::*;
 mod layout;

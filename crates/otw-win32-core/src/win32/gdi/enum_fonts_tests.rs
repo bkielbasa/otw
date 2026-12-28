@@ -375,3 +375,21 @@ fn charsets_follow_the_code_page_bits_in_windows_order() {
     assert_eq!(charsets_of(0x8000_0000), [2]);
     assert_eq!((script_name(255), script_name(134), script_name(238)), ("OEM/DOS", "CHINESE_GB2312", "Central European"));
 }
+
+/// A font with CFF outlines a program added from a file (#2443;
+/// scripts/windows-oracle/cff2443.c, run 52295464975, the sample font of
+/// `fonts::cff::build`: "enumface 2 00020040 50 59 32 400 0"): a
+/// DEVICE_FONTTYPE with NTM_PS_OPENTYPE | NTM_REGULAR, FF_MODERN and
+/// variable pitch, its cell at the em of 32.
+#[test]
+fn a_cff_face_is_enumerated_as_a_device_font_with_ps_opentype() {
+    let ctx = ApiContext::default();
+    let faces = crate::win32::ttfont::parse_faces(crate::win32::fonts::cff::build::sample());
+    ctx.shared.borrow_mut().ttfont.add_file_faces("cff2443.otf", true, faces);
+    let request = super::enum_fonts::EnumRequest::new(super::enum_fonts::EnumCall::Ex, Some(b"OTW Cff Sample".to_vec()), 1);
+    let callbacks = super::enum_fonts::enum_callbacks(&ctx, &request);
+    assert_eq!(callbacks.len(), 1);
+    let c = &callbacks[0];
+    let seen = (c.kind, c.ntm[0], c.logfont.pitch, c.ntm_bytes(true)[55], c.logfont.height, c.logfont.weight, c.logfont.charset);
+    assert_eq!(seen, (2, 0x0002_0040, 50, 59, 32, 400, 0));
+}

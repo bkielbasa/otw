@@ -161,8 +161,8 @@ fn hints_are_passed_over_and_subroutines_called() {
 fn an_accented_letter_is_its_base_and_its_accent_moved() {
     let aacute = sample(5);
     assert_eq!(aacute.width, Some(700.0));
-    assert_eq!(aacute.contours[0], sample(1).contours[0]);
-    assert_eq!(aacute.contours[1..], [contour((300.0, 700.0), &[Line((400.0, 700.0)), Line((350.0, 800.0))])]);
+    assert_eq!(aacute.contours[1], sample(1).contours[0]);
+    assert_eq!(aacute.contours[..1], [contour((300.0, 700.0), &[Line((400.0, 700.0)), Line((350.0, 800.0))])]);
     // A part the charset does not have: refused, not drawn in part.
     let mut spec = Spec { glyphs: vec![charstring("endchar"), charstring("0 0 65 194 endchar")], ..Spec::default() };
     spec.sids = vec![40];
@@ -405,9 +405,9 @@ fn the_points_handed_on_follow_the_cubics() {
     let a = &quads::quadratic(&sample(1).contours)[0];
     assert_eq!(a.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(), [(300.0, 700.0), (600.0, 0.0), (500.0, 0.0), (300.0, 500.0), (100.0, 0.0), (0.0, 0.0)]);
     assert!(a.iter().all(|p| p.2));
-    // A box is of the curve, not of its control points.
+    // A box holds the control points, as DirectWrite's.
     let arch = [contour((0.0, 0.0), &[Cubic((0.0, 100.0), (100.0, 100.0), (100.0, 0.0))])];
-    assert_eq!(quads::bounds(&arch), Some((0.0, 0.0, 100.0, 75.0)));
+    assert_eq!(quads::bounds(&arch), Some((0.0, 0.0, 100.0, 100.0)));
     assert_eq!(quads::bounds(&[]), None);
 }
 
@@ -441,8 +441,7 @@ fn a_cff_face_is_measured_and_drawn_as_a_truetype_one() {
     assert_eq!(face.bounds(5), (0, 0, 600, 800));
     assert_eq!(face.bounds(7), (0, 0, 0, 0));
     assert_eq!(face.bounds(99), (0, 0, 0, 0));
-    let (x0, y0, x1, y1) = face.bounds(2);
-    assert!((20, 0) == (x0, y0) && (380..=385).contains(&x1) && (590..=640).contains(&y1), "{:?}", face.bounds(2));
+    assert_eq!(face.bounds(2), (20, 0, 380, 640));
     // DWRITE_GLYPH_METRICS of A: bearings from the box.
     assert_eq!(face.glyph_metrics(1)[..3], [0, 700, 100]);
     assert_eq!(face.cubic_outline(1).unwrap(), sample(1).contours);

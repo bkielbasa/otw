@@ -23,7 +23,7 @@ jobs:
         working-directory: scripts/windows-oracle
         run: |
           New-Item -ItemType Directory -Force bin | Out-Null
-          cl /nologo /W3 /MT /EHsc /TP cff2443.c gdi32.lib user32.lib dwrite.lib /Febin/cff2443.exe
+          cl /nologo /W3 /MT /EHsc /Tpcff2443.c gdi32.lib user32.lib dwrite.lib /Febin/cff2443.exe
           if ($LASTEXITCODE) { exit 1 }
       - name: Run
         continue-on-error: true

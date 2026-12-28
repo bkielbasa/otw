@@ -346,6 +346,7 @@ fn own_family(ctx: &ApiContext, name: &str) -> Option<EnumFamily> {
     let shared = ctx.shared.borrow();
     let mut styles: Vec<EnumStyle> = Vec::new();
     let mut seen: Vec<(String, u32)> = Vec::new();
+    let mut cff = false;
     for (weight, italic) in [(400, false), (700, false), (700, true), (400, true)] {
         let lf = enum_logfont(name, -32, 0, weight, italic, 0);
         let Some(font) = ttfont::Font::realize(&shared.ttfont, &lf) else { continue };
@@ -381,11 +382,14 @@ fn own_family(ctx: &ApiContext, name: &str) -> Option<EnumFamily> {
             oem: csb & (1 << 30) != 0,
             csb,
             size: None,
-            flags: style_flags(&style),
+            // (A CFF face: NTM_PS_OPENTYPE, and DEVICE_FONTTYPE below;
+            // scripts/windows-oracle/cff2443.c, #2443.)
+            flags: style_flags(&style) | if font.data.is_cff() { 0x2_0000 } else { 0 },
             style,
         });
+        cff = font.data.is_cff();
     }
-    (!styles.is_empty()).then(|| EnumFamily { name: name.to_string(), lookup: name.to_string(), kind: 4, pitch: None, styles })
+    (!styles.is_empty()).then(|| EnumFamily { name: name.to_string(), lookup: name.to_string(), kind: if cff { 2 } else { 4 }, pitch: None, styles })
 }
 
 /// The Windows name `name` stands for in OTW's fonts (`fonts::ALIASES`).
