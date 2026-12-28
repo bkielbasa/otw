@@ -113,6 +113,47 @@ fn the_shells_own_programs_open_by_their_windows_names() {
     assert_eq!(run_starts(&mut f, "taskmgr"), "\\WINDOWS\\taskmgr.exe");
 }
 
+/// A `file:` URL in Run and after `explorer` is the program, document or
+/// folder it names, as for ShellExecute (#2435, #2457): it was taken to a
+/// program registered for `file`, of which there is none.
+#[test]
+fn a_file_url_opens_what_it_names() {
+    let mut f = fixture("run-names-file-url");
+    program(&f, "Tools/my tool.exe");
+    std::fs::write(disk(&f, "My Documents/a b.txt"), b"x").unwrap();
+    let launched = |f: &mut Fixture, typed: &str| {
+        assert!(f.shell.runnable(typed), "{typed}");
+        run_dialog(f, typed, Mods::default());
+        let launch = f.shell.take_launch().unwrap_or_else(|| panic!("{typed}: {:?}", f.shell.dialog_title()));
+        (launch.path, launch.arguments)
+    };
+    for typed in ["file:///C:/Tools/my%20tool.exe", "FILE:///c:/tools/MY TOOL.EXE", "\"file:///C:/Tools/my tool.exe\"", "file://C:\\Tools\\my%20tool.exe"] {
+        assert_eq!(launched(&mut f, typed), ("\\Tools\\my tool.exe".into(), String::new()), "{typed}");
+    }
+    assert_eq!(launched(&mut f, "file:///C:/Tools/my%20tool.exe /a b").1, "/a b");
+    let document = launched(&mut f, "file:///C:/My%20Documents/a%20b.txt");
+    assert!(document.1.contains("C:\\My Documents\\a b.txt"), "{document:?}");
+    assert_eq!(run::history(&f.shell.user_hkcu())[0], "file:///C:/My%20Documents/a%20b.txt", "remembered as it was typed");
+    // Folders, of either; the document of `explorer URL`.
+    let shown = |f: &Fixture| f.shell.explorer.as_ref().map(|e| (path_text(&e.path), e.selected.map(|i| e.entries[i].name.clone()))).unwrap();
+    run_dialog(&mut f, "file:///C:/My%20Documents/", Mods::default());
+    assert_eq!(shown(&f).0, "\\My Documents");
+    run_dialog(&mut f, "explorer file:///C:/WINDOWS", Mods::default());
+    assert_eq!(shown(&f), ("\\WINDOWS".to_string(), None));
+    run_dialog(&mut f, "explorer /select,file:///C:/My%20Documents/a%20b.txt", Mods::default());
+    assert_eq!(shown(&f), ("\\My Documents".to_string(), Some("a b.txt".to_string())));
+    run_dialog(&mut f, "explorer file:///C:/My%20Documents/a%20b.txt", Mods::default());
+    assert_eq!(f.shell.take_launch().map(|l| (l.path, l.arguments)), Some(document));
+    // What is not there, or is named in a way ShellExecute does not take:
+    // the box that says so, not the Open with picker.
+    for typed in ["file:///C:/nowhere.txt", "file:///C:/WINDOWS/../WINDOWS", "file://server/share/a.txt", "explorer file:///C:/nowhere"] {
+        run_dialog(&mut f, typed, Mods::default());
+        assert!(f.shell.dialog.as_ref().is_some_and(|d| d.lines.join(" ").contains("Cannot find the file")), "{typed}: {:?}", f.shell.dialog_title());
+        press(&mut f.shell, Key::Enter);
+    }
+    assert!(!f.shell.runnable("file:///C:/nowhere.txt"));
+}
+
 /// A program's ShellExecute of one of them reaches the shell the same way.
 #[test]
 fn a_programs_request_for_task_manager_opens_it() {

@@ -130,7 +130,7 @@ pub fn open_shell_program(ctx: &ApiContext, verb: &[u8], file: &[u8], directory:
     let mut arguments = String::from_utf8_lossy(parameters).trim().to_string();
     if name == "explorer" {
         let (select, path) = explorer_arguments(&arguments);
-        let full = if path.is_empty() || path.contains("://") { path } else { String::from_utf8_lossy(&full_path(ctx, path.as_bytes(), directory)).into_owned() };
+        let full = if path.is_empty() || crate::win32::assoc::url_scheme(&path).is_some() { path } else { String::from_utf8_lossy(&full_path(ctx, path.as_bytes(), directory)).into_owned() };
         arguments = if select { format!("/select,{full}") } else { full };
     }
     ask(Request::Program { name, arguments })

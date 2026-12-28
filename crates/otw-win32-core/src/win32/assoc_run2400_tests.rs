@@ -169,6 +169,11 @@ fn the_shells_own_programs_are_asked_of_the_shell_when_no_file_has_their_name() 
     // A path given to Explorer: in full, from the program's folder.
     assert!(open("open", "explorer.exe", "explorer.exe", "/select,a.txt"));
     assert_eq!(take_next(), Some(Request::Program { name: "explorer", arguments: "/select,C:\\WORK\\a.txt".into() }));
+    // A URL stays as it is, a `file:` one with one slash or none too.
+    for url in ["file:///C:/a%20b.txt", "file:C:\\a.txt", "mailto:ann@example.com"] {
+        assert!(open("open", "explorer", "explorer", url));
+        assert_eq!(take_next(), Some(Request::Program { name: "explorer", arguments: url.into() }));
+    }
     // A file of that name was found, another verb, another program.
     assert!(!open("open", "explorer", "C:\\TOOLS\\explorer.exe", "") && !open("runas", "control", "control", "") && !open("open", "calc", "calc", ""));
     assert_eq!(take_next(), None);

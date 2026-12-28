@@ -11,6 +11,7 @@ use crate::platform::prelude::*;
 use super::volume::{self, VolPath};
 use super::Shell;
 use crate::win32::explorer::{explorer_arguments, Request};
+use crate::win32::shellexec::is_file_url;
 
 impl Shell {
     /// Open `program` (one of `explorer::SHELL_PROGRAMS`) with
@@ -26,13 +27,22 @@ impl Shell {
         self.run_launcher_command(program);
     }
 
-    /// `explorer PATH` and `explorer /select,PATH`.
+    /// `explorer PATH` and `explorer /select,PATH`; a `file:` URL is the
+    /// path it names, as for ShellExecute (#2457).
     fn explore_named(&mut self, path: &str, select: bool) {
-        if crate::win32::assoc::url_scheme(path).is_some() {
+        let by_url = is_file_url(path);
+        if !by_url && crate::win32::assoc::url_scheme(path).is_some() {
             return self.open_url(path, false);
         }
         let Some(volume) = self.volume.clone() else { return };
-        let at: VolPath = volume::from_guest(path);
+        let at: VolPath = if by_url {
+            let Some(at) = self.named_by_url(path) else {
+                return self.message(path, &format!("Cannot find the file '{path}' (or one of its components). Make sure the path and filename are correct."));
+            };
+            at
+        } else {
+            volume::from_guest(path)
+        };
         let Some((name, folder)) = at.split_last().filter(|_| select && volume.exists(&at)) else {
             // (What is not there: its message.)
             return self.open_path(at, 0);

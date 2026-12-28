@@ -145,7 +145,7 @@ fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call) -> Result<u
     }
     let file = assoc::spelled(&given).filter(|file| !file.is_empty()).ok_or(NOT_THERE)?;
     // A `file:` URL: the file, folder or program it names (#2435).
-    let by_url = assoc::url_scheme(&file).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file"));
+    let by_url = is_file_url(&file);
     let file = if by_url { named_by_url(ctx, &file)? } else { file };
     if file.is_empty() {
         return open_this_pc(&verb);
@@ -225,29 +225,50 @@ fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call) -> Result<u
 /// empty name or a `/` left in it (from a `%2F`) is not there, whatever
 /// the file system would make of it. So is one on a missing drive.
 fn named_by_url(ctx: &ApiContext, url: &str) -> Result<String, Failure> {
-    let path = path_from_url(&url.encode_utf16().collect::<Vec<u16>>()).ok_or(NOT_THERE)?;
-    let path = String::from_utf16_lossy(&path);
+    let path = path_for_shell(url).ok_or(NOT_THERE)?;
+    if path.is_empty() {
+        return Ok(path);
+    }
+    if !drive_there(path.as_bytes()) {
+        return Err(NOT_THERE);
+    }
+    if path.ends_with('\\') {
+        return Ok(path); // a drive's root
+    }
+    if is_there(ctx, path.as_bytes()).is_none() {
+        return Err(NOT_THERE);
+    }
+    let real = fileattr::convert_guest(ctx, path.as_bytes(), fileattr::Form::Long).unwrap_or_else(|_| path.clone());
+    Ok(if path.starts_with('\\') { real } else { format!("{}{}", real[..1].to_ascii_uppercase(), &real[1..]) })
+}
+
+/// Whether `text` is a `file:` URL, which the shell opens as the path it
+/// names.
+pub fn is_file_url(text: &str) -> bool {
+    assoc::url_scheme(text).is_some_and(|scheme| scheme.eq_ignore_ascii_case("file"))
+}
+
+/// The part of [`named_by_url`] that is about the text alone (OTW's own
+/// Run dialog and `explorer URL` look on the drive themselves, #2457): the
+/// path, a drive's root with its separator (`C:\`), empty for This PC;
+/// None for a URL whose path the shell does not take.
+pub fn path_for_shell(url: &str) -> Option<String> {
+    let path = String::from_utf16_lossy(&path_from_url(&url.encode_utf16().collect::<Vec<u16>>())?);
     // (One separator at the end does not count, after a file's name too.)
     let path = path.strip_suffix('\\').unwrap_or(&path);
     if path.is_empty() {
-        return Ok(String::new());
+        return Some(String::new());
     }
     let drive = path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic();
     if drive && path.len() == 2 {
-        let root = format!("{}\\", path.to_ascii_uppercase());
-        return if drive_there(root.as_bytes()) { Ok(root) } else { Err(NOT_THERE) };
+        return Some(format!("{}\\", path.to_ascii_uppercase()));
     }
-    let names = if drive { path[2..].strip_prefix('\\') } else { path.strip_prefix("\\\\") }.ok_or(NOT_THERE)?;
+    let names = if drive { path[2..].strip_prefix('\\') } else { path.strip_prefix("\\\\") }?;
     if path.contains('/') || names.split('\\').any(|name| matches!(name, "" | "." | "..")) {
-        return Err(NOT_THERE);
+        return None;
     }
     // (Nor do the dots and spaces the file system drops.)
-    let path = path.trim_end_matches(['.', ' ']);
-    if !drive_there(path.as_bytes()) || is_there(ctx, path.as_bytes()).is_none() {
-        return Err(NOT_THERE);
-    }
-    let real = fileattr::convert_guest(ctx, path.as_bytes(), fileattr::Form::Long).unwrap_or_else(|_| path.to_string());
-    Ok(if drive { format!("{}{}", real[..1].to_ascii_uppercase(), &real[1..]) } else { real })
+    Some(path.trim_end_matches(['.', ' ']).to_string())
 }
 
 /// This PC, which a name of just quotes and a `file:` URL without a path

@@ -7,6 +7,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::win32::shellexec::is_file_url;
 
 impl Shell {
     // ── File system views ────────────────────────────────────────────────
@@ -517,8 +518,9 @@ impl Shell {
             return;
         }
         // A URL opens in the program its scheme is associated with (the
-        // default browser for http and https), as ShellExecute opens it.
-        if crate::win32::assoc::url_scheme(first).is_some() {
+        // default browser for http and https), as ShellExecute opens it; a
+        // `file:` URL is the path it names (`locate_run`).
+        if crate::win32::assoc::url_scheme(first).is_some() && !is_file_url(first) {
             if self.url_handler(first).is_some() || self.link_asks(first) || crate::win32::explorer::settings_page(first.as_bytes()).is_some() {
                 run::remember(&hkcu, typed);
             }
@@ -580,6 +582,12 @@ impl Shell {
         let volume = self.volume.as_ref()?;
         let whole = text.trim();
         let (first, rest) = run::split(whole);
+        // A `file:` URL: what it names, its spaces its own when that is
+        // there, else up to the first (#2457).
+        if is_file_url(first) {
+            let at = if whole.starts_with('"') { None } else { self.named_by_url(whole) };
+            return at.map(|path| (path, String::new())).or_else(|| Some((self.named_by_url(first)?, rest.to_string())));
+        }
         if !whole.starts_with('"') && whole.contains(' ') && volume.exists(&volume::from_guest(whole)) {
             return Some((volume.canonical(&volume::from_guest(whole)), String::new()));
         }
@@ -601,6 +609,17 @@ impl Shell {
         volume.entry(&path).is_some_and(|e| e.is_dir).then(|| (volume.canonical(&path), rest.to_string()))
     }
 
+    /// What a `file:` URL names, when it is there: a path on a drive, as
+    /// ShellExecute takes it (`shellexec::path_for_shell`); drive C:'s
+    /// root for a URL without a path (This PC: OTW's folder window shows
+    /// the drives there).
+    pub(super) fn named_by_url(&self, url: &str) -> Option<VolPath> {
+        let volume = self.volume.as_ref()?;
+        let path = crate::win32::shellexec::path_for_shell(url).filter(|path| !path.starts_with('\\'))?;
+        let path = volume::from_guest(&path);
+        volume.exists(&path).then(|| volume.canonical(&path))
+    }
+
     /// Whether Run would open `typed`: for the Menu button's search,
     /// which offers to run what it does.
     pub(super) fn runnable(&self, typed: &str) -> bool {
@@ -609,7 +628,7 @@ impl Shell {
         if first.is_empty() {
             return false;
         }
-        if crate::win32::assoc::url_scheme(first).is_some() {
+        if crate::win32::assoc::url_scheme(first).is_some() && !is_file_url(first) {
             return self.url_handler(first).is_some() || self.link_asks(first) || crate::win32::explorer::settings_page(first.as_bytes()).is_some();
         }
         self.locate_run(&text).is_some()

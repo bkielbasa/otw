@@ -538,10 +538,12 @@ pub fn split_command(command: &str) -> (String, String) {
     }
 }
 
-/// The arguments of a class's command for `file`: `%1` the file (quoted
-/// when the command did not quote it and it has spaces), `%L` the file as
-/// it is, `%*` the extra `parameters`; a command without either gets the
-/// file at the end.
+/// The arguments of a class's command for `file`: `%1` and `%L` the file
+/// as it is, `%*` the extra `parameters`; a command without either gets
+/// the file at the end. Only the command's own quotes are around `%1`, a
+/// path with spaces or not, as on Windows (measured, `fileurl2435.c`,
+/// #2456): programs registered without quotes (Windows 95's, WIN.INI's)
+/// take the rest of their command line as the file.
 pub fn arguments(template: &str, file: &str, parameters: &str) -> String {
     let mut out = String::new();
     let mut used = false;
@@ -552,23 +554,8 @@ pub fn arguments(template: &str, file: &str, parameters: &str) -> String {
         if c == '%' && i + 1 < chars.len() {
             let next = chars[i + 1];
             match next {
-                // %L: the long name as it is (Windows 95 programs take the
-                // rest of their command line as the file, spaces and all).
-                'L' => {
+                '1' | 'l' | 'L' => {
                     out.push_str(file);
-                    used = true;
-                    i += 2;
-                    continue;
-                }
-                '1' | 'l' => {
-                    let quoted = out.ends_with('"');
-                    if !quoted && file.contains(' ') {
-                        out.push('"');
-                        out.push_str(file);
-                        out.push('"');
-                    } else {
-                        out.push_str(file);
-                    }
                     used = true;
                     i += 2;
                     continue;
@@ -989,7 +976,12 @@ mod tests {
         assert_eq!(split_command("C:\\Program Files\\App\\app.exe %1"), ("C:\\Program Files\\App\\app.exe".into(), "%1".into()));
         assert_eq!(split_command("notepad.exe"), ("notepad.exe".into(), String::new()));
         assert_eq!(arguments("\"%1\"", "C:\\My Documents\\a b.txt", ""), "\"C:\\My Documents\\a b.txt\"");
-        assert_eq!(arguments("%1", "C:\\My Documents\\a b.txt", ""), "\"C:\\My Documents\\a b.txt\"");
+        // Without quotes in the command there are none, spaces or not:
+        // `"C:\r35w\r35ok.exe" edit %1` starts
+        // `... edit C:\r35w\sp ace+b.r35ok` on Windows (#2456).
+        for name in ["%1", "%l", "%L"] {
+            assert_eq!(arguments(&format!("edit {name}"), "C:\\r35w\\sp ace+b.r35ok", ""), "edit C:\\r35w\\sp ace+b.r35ok");
+        }
         assert_eq!(arguments("-multiInst %1 %*", "C:\\x.txt", "-n5"), "-multiInst C:\\x.txt -n5");
         assert_eq!(arguments("", "C:\\x.txt", ""), "\"C:\\x.txt\"", "no %1: the file goes last");
         assert_eq!(extension("C:\\a.b\\Read Me.TXT").as_deref(), Some(".txt"));
