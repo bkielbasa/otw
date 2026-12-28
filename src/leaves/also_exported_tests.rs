@@ -145,8 +145,10 @@ fn ucrtbase_has_conversions_of_its_own_and_msvcrts_exception_state() {
             }
             assert_eq!(count(&ctx, &m, dll, "_CxxThrowException"), count(&ctx, &m, "MSVCRT.dll", "_CxxThrowException"), "{dll} ({bits}-bit)");
             assert!(count(&ctx, &m, dll, "_CxxThrowException").is_some(), "{dll} ({bits}-bit)");
-            // (The multibyte functions are the runtime's own: not MSVCRT's.)
-            assert_eq!(count(&ctx, &m, dll, "_mbsdup"), None, "{dll} ({bits}-bit)");
+            // (The multibyte functions are the runtime's own, #2257.)
+            assert_eq!(count(&ctx, &m, dll, "_mbsdup"), Some(1), "{dll} ({bits}-bit)");
+            // (MSVCRT's alone: the UCRT has no such function.)
+            assert_eq!(count(&ctx, &m, dll, "_snwprintf_s"), None, "{dll} ({bits}-bit)");
         }
     }
 }
