@@ -102,6 +102,16 @@ artifact, and
   the script: the C runtimes', the registry's, GDI's, ...) are kept to
   those. So `USER32.dll!NtClose` counts as implemented. This is also how OTW
   answers GetProcAddress today.
+- **One function, several DLLs.** A function OTW counts for one DLL that
+  Windows exports from another too (the registry's from KERNEL32 and
+  KERNELBASE, Uniscribe's from GDI32, everything of GDI32's from
+  `gdi32full.dll`, BCRYPT's from NCRYPT, SHELL32's from
+  `windows.storage.dll`) is a row of
+  `crates/otw-win32-core/src/win32/also_exported.rs` (#2486): OTW asks
+  that table before any count and answers the import as the owner's, and
+  the script reads the same table (`also_exported`, `Inventory.owner`).
+  Only the same function goes there, not another one under the same name
+  (KERNELBASE's own C runtime, TBS's `GetDeviceID`).
 - **A static reading.** Names built at run time are missed unless the
   script knows the family: OpenGL's `glColor3f` family is read from
   `family_signature`; the C runtime's `_stat`/`_findfirst`/`_utime` width

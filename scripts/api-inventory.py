@@ -35,7 +35,9 @@ counted name without an arm is mostly a catch-all's, `ole`'s E_NOTIMPL).
 The answer is per name, not per DLL: most of the core's chains do not
 look at the DLL (`nt::arg_count` answers `NtClose` whichever DLL it is
 imported from), so neither does this, but for the files OTW asks for some
-DLLs alone (`OWNERS`: the C runtimes', the registry's, GDI's, ...).
+DLLs alone (`OWNERS`: the C runtimes', the registry's, GDI's, ...), and a
+function Windows exports from a second DLL is its owner's there
+(`also_exported`: the tables of win32/also_exported.rs, #2486).
 src/leaves/system_exports_tests.rs holds system_exports.txt to what OTW
 answers at run time, both ways (#2476).
 
