@@ -104,6 +104,17 @@ pub fn shortcut_side(size: i32) -> i32 {
     (size * 3 / 8).max(8)
 }
 
+/// The icon of one of OTW's own programs (#2412), by its file's name:
+/// their files are a few hundred bytes with no icon in them, so a
+/// program file of that name without one shows by this.
+pub fn own_program(name: &str) -> Option<Art> {
+    match name.to_ascii_uppercase().as_str() {
+        "NOTEPAD.EXE" => Some(Art::Notepad),
+        "CALC.EXE" => Some(Art::Calculator),
+        _ => None,
+    }
+}
+
 // ── Icons inside PE files ────────────────────────────────────────────────
 
 /// The program's first icon at `size` (16 or 32), decoded.
@@ -137,6 +148,13 @@ pub(crate) mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+
+    #[test]
+    fn otws_own_programs_show_by_their_own_icons() {
+        assert_eq!(own_program("notepad.exe"), Some(Art::Notepad));
+        assert_eq!(own_program("CALC.EXE"), Some(Art::Calculator));
+        assert_eq!(own_program("WORDPAD.EXE"), None);
+    }
 
     /// An icon group naming one 2x2 icon `id`, and that icon: a 32-bit
     /// DIB of `color` with an all-opaque mask.

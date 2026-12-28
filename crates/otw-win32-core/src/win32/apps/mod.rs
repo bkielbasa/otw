@@ -46,7 +46,7 @@ pub struct Program {
 
 pub const PROGRAMS: &[Program] = &[
     Program { name: "Notepad", function: "OTW_Notepad", files: &["NOTEPAD.EXE", "SYSTEM/notepad.exe", "system32/notepad.exe"] },
-    Program { name: "Calculator", function: "OTW_Calc", files: &["SYSTEM/calc.exe", "system32/calc.exe"] },
+    Program { name: "Calculator", function: "OTW_Calc", files: &["SYSTEM/calc.exe", "system32/calc.exe", "CALC.EXE"] },
 ];
 
 /// The file types Notepad opens when nothing else is registered for

@@ -53,6 +53,10 @@ pub enum Art {
     Terminal,
     /// A window with a graph.
     TaskManager,
+    /// A pad of lined paper with a pencil across it (OTW's Notepad, #2412).
+    Notepad,
+    /// A calculator: a display over rows of keys (OTW's Calculator).
+    Calculator,
     /// A window and an arrow leaving it (Run...).
     Run,
     /// A question mark on a disc.
@@ -207,6 +211,8 @@ pub fn all() -> Vec<Art> {
         Art::Settings,
         Art::Terminal,
         Art::TaskManager,
+        Art::Notepad,
+        Art::Calculator,
         Art::Run,
         Art::Help,
         Art::Power,

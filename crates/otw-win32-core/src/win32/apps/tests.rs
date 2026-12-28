@@ -52,6 +52,7 @@ fn the_programs_are_program_files_where_windows_has_them() {
         ("WINDOWS/SysWOW64/notepad.exe", "OTW_Notepad"),
         ("WINDOWS/SYSTEM/calc.exe", "OTW_Calc"),
         ("WINDOWS/system32/calc.exe", "OTW_Calc"),
+        ("WINDOWS/CALC.EXE", "OTW_Calc"),
         ("WINDOWS/SysWOW64/calc.exe", "OTW_Calc"),
     ] {
         let bytes = std::fs::read(drive.join(file)).unwrap_or_else(|_| panic!("{file} is there"));

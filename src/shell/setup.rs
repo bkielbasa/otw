@@ -22,6 +22,8 @@ pub const DOCUMENTS: &str = "\\My Documents";
 /// (folder under Programs, shortcut name, program file).
 const SHORTCUTS: &[(&str, &str, &str)] = &[
     ("Accessories", "Notepad", "NOTEPAD.EXE"),
+    // (OTW's own where the drive has no other, #2412.)
+    ("Accessories", "Calculator", "CALC.EXE"),
     ("Accessories", "Paint", "MSPAINT.EXE"),
 ];
 
@@ -135,6 +137,12 @@ mod tests {
             ))
             .unwrap();
         assert_eq!(lnk::read(&link).unwrap().target, "C:\\WINDOWS\\NOTEPAD.EXE");
+        // Nor is a calculator yet; once its file is there it gets one.
+        let calculator = parse_path("\\WINDOWS\\Start Menu\\Programs\\Accessories\\Calculator.lnk");
+        assert!(!volume.exists(&calculator));
+        volume.write(&parse_path("\\WINDOWS\\CALC.EXE"), b"MZ").unwrap();
+        install(&volume, Some(&source)).unwrap();
+        assert_eq!(lnk::read(&volume.read(&calculator).unwrap()).unwrap().target, "C:\\WINDOWS\\CALC.EXE");
         // Paint is not installed, so it gets no shortcut.
         assert!(!volume.exists(&parse_path(
             "\\WINDOWS\\Start Menu\\Programs\\Accessories\\Paint.lnk"

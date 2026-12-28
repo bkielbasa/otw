@@ -240,6 +240,9 @@ impl Shell {
             ("Run...", Command::Run, Art::Run),
             ("Settings", Command::Settings(None), Art::Settings),
             ("Task Manager", Command::TaskManager, Art::TaskManager),
+            // OTW's own programs (#2412), started by name as Run does.
+            ("Notepad", Command::RunText("notepad".into()), Art::Notepad),
+            ("Calculator", Command::RunText("calc".into()), Art::Calculator),
             ("Apps", Command::Settings(Some(super::settings::Section::Apps)), Art::Program),
             ("Uninstall a program", Command::Settings(Some(super::settings::Section::Apps)), Art::Program),
             ("Default apps", Command::AppsTab(super::apps::Tab::Defaults), Art::Page(icons::Page::Apps)),
@@ -294,6 +297,10 @@ impl Shell {
                 Command::Settings(Some(section)) => section.icon(),
                 _ => icon,
             };
+            // (A shortcut of a program's name is already the way to it.)
+            if matches!(command, Command::RunText(_)) && out.iter().any(|c| c.name.eq_ignore_ascii_case(name)) {
+                continue;
+            }
             out.push(Candidate {
                 name: name.into(),
                 command,
@@ -323,6 +330,9 @@ impl Shell {
                         if depth < SCAN_DEPTH {
                             pending.push_back((path, depth + 1));
                         }
+                    } else if dir.first().is_some_and(|top| top.eq_ignore_ascii_case("WINDOWS")) && icons::own_program(&entry.name).is_some() {
+                        // Notepad's and Calculator's files in the system
+                        // folders: found by their names, above.
                     } else if matches!(extension(&entry.name).as_str(), "EXE" | "LNK") {
                         add(self, &mut out, path, Source::Drive);
                     }

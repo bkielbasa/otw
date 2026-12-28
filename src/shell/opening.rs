@@ -109,7 +109,8 @@ impl Shell {
                     self.icon_cache.borrow_mut().insert(key, icon.clone());
                     icon
                 });
-                (icon.map_or(Picture::Art(Art::Program), Picture::Bitmap), false)
+                // (OTW's own Notepad and Calculator carry none: theirs.)
+                (icon.map_or(Picture::Art(icons::own_program(name).unwrap_or(Art::Program)), Picture::Bitmap), false)
             }
             "LNK" if depth < 4 => match self.link_icon(path, size) {
                 Some(icon) => (Picture::Bitmap(icon), true),

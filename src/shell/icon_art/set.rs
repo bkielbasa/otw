@@ -173,6 +173,30 @@ pub fn layers(art: Art) -> Vec<Layer> {
             out.push(fill(Shape::Line { x0: 7.5, y0: 24.5, x1: 24.5, y1: 24.5, w: 1.5 }, PAPER_SHADE));
             out
         }
+        Art::Notepad => {
+            // A pad under its blue cover strip, three lines of writing,
+            // and a pencil across its corner, set off by a gap.
+            let mut out = window(4.0, 3.0, 24.0, 29.0, PAPER, BLUE, 5.0);
+            out.push(fill(line(8.5, 13.5, 19.5, 13.5), SLATE));
+            out.push(fill(line(8.5, 18.5, 19.5, 18.5), SLATE));
+            out.push(fill(line(8.5, 23.5, 14.5, 23.5), SLATE));
+            out.push(cut(Shape::Line { x0: 27.5, y0: 12.5, x1: 19.0, y1: 25.5, w: 6.5 }));
+            out.push(fill(Shape::Line { x0: 27.5, y0: 12.5, x1: 19.0, y1: 25.5, w: 3.5 }, AMBER));
+            out.push(fill(Shape::Line { x0: 19.8, y0: 24.3, x1: 19.0, y1: 25.5, w: 2.0 }, SLATE_DARK));
+            out
+        }
+        Art::Calculator => {
+            // Its case, the display, and three rows of keys: the last
+            // one, in the accent, is =.
+            let mut out = vec![fill(rect(6.0, 2.0, 26.0, 30.0, RADIUS), SLATE_DARK), fill(rect(9.0, 5.0, 23.0, 11.0, SMALL), BLUE_LIGHT)];
+            for (row, y) in [14.0, 19.25, 24.5].into_iter().enumerate() {
+                for (column, x) in [9.0, 14.25, 19.5].into_iter().enumerate() {
+                    let colour = if (row, column) == (2, 2) { BLUE } else { PAPER };
+                    out.push(fill(rect(x, y, x + 3.5, y + 3.5, 1.0), colour));
+                }
+            }
+            out
+        }
         Art::Run => {
             let mut out = window(3.0, 8.0, 24.0, 29.0, PAPER, BLUE_DARK, 5.0);
             // The arrow, set off from the window by a gap.
