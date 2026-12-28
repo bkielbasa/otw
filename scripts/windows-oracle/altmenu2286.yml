@@ -1,0 +1,35 @@
+# The menu loop SC_KEYMENU starts in windows without a menu bar and what ends it, key messages as PM_NOREMOVE shows them, repeat counts and GetAsyncKeyState after SendInput (#2286, #2287).
+name: altmenu2286
+on:
+  push:
+    branches: [ci-2286]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT altmenu2286.c user32.lib /Febin/altmenu2286-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\altmenu2286-x64.exe > out\altmenu2286-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\altmenu2286-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: altmenu2286-${{ matrix.os }}
+          path: scripts/windows-oracle/out
