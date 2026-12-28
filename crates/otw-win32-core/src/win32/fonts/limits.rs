@@ -12,7 +12,7 @@
 use crate::platform::prelude::*;
 
 use super::installed::Refusal;
-use super::{be16, be32};
+use super::{be16, be32, describe_all, Face};
 
 /// The largest font file read (Windows' largest own font, a CJK
 /// collection, is about 35 MiB).
@@ -42,7 +42,7 @@ const FURTHEST: f32 = (1 << 18) as f32;
 
 /// Where the faces of a font file's bytes start: a collection's table
 /// directories (at most [`MAX_FACES`]), or the file's one.
-pub(super) fn face_offsets(data: &[u8]) -> Vec<usize> {
+fn face_offsets(data: &[u8]) -> Vec<usize> {
     if data.starts_with(b"ttcf") {
         (0..(be32(data, 8) as usize).min(MAX_FACES)).map(|i| be32(data, 12 + i * 4) as usize).collect()
     } else {
@@ -81,6 +81,14 @@ pub fn sound(bytes: &[u8]) -> Result<Vec<SoundFace>, Refusal> {
         }
     }
     face_offsets(bytes).into_iter().map(|offset| sound_face(bytes, offset)).collect()
+}
+
+/// The faces OTW draws of a font file's bytes, as file `file` of a
+/// database: none when it is not [`sound`]. Every font read, a
+/// program's own and an installed one alike, comes through here.
+pub fn faces(bytes: &[u8], file: usize) -> Vec<Face> {
+    let sound = sound(bytes).unwrap_or_default();
+    sound.into_iter().enumerate().flat_map(|(index, face)| describe_all(bytes, file, face.offset, index as u32)).collect()
 }
 
 fn sound_face(bytes: &[u8], offset: usize) -> Result<SoundFace, Refusal> {

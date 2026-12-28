@@ -69,10 +69,14 @@ pub fn add_shown_fonts(dir: &[u8], host_dir: &std::path::Path, pattern: &[u8], e
     if text.trim_start_matches("\\\\?\\").trim_end_matches('\\') != FOLDER {
         return;
     }
-    let mut shown: Vec<(Vec<u8>, std::fs::Metadata)> = crate::win32::fonts::db()
+    let db = crate::win32::fonts::db();
+    // (A removed font's file keeps its number: #2475.)
+    let mut shown: Vec<(Vec<u8>, std::fs::Metadata)> = db
         .files
         .iter()
-        .filter(|f| f.embedded.is_none())
+        .enumerate()
+        .filter(|(i, f)| f.embedded.is_none() && db.has_file(*i))
+        .map(|(_, f)| f)
         .filter(|f| !entries.iter().any(|(name, _)| otw_fs::filesystem::same_name(&String::from_utf8_lossy(name), &f.guest_name)))
         .filter_map(|f| Some((f.guest_name.as_bytes().to_vec(), std::fs::metadata(&f.path).ok()?)))
         .collect();

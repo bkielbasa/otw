@@ -148,7 +148,7 @@ pub(super) fn face_for_logfont(memory: &mut dyn GuestMemory, at: u64) -> Option<
     let name = String::from_utf16_lossy(&name);
     let weight = u32_at(memory, at + 16).unwrap_or(400);
     let italic = memory.read_bytes_at(at + 20, 1).and_then(|b| b.first().copied()).unwrap_or(0) != 0;
-    let family = db.family_index(&name).or_else(|| db.family_index("Arial")).or(if db.families.is_empty() { None } else { Some(0) });
+    let family = db.family_index(&name).or_else(|| db.family_index("Arial")).or_else(|| db.any_family());
     family.and_then(|f| db.best_match(f, if weight == 0 { 400 } else { weight }, 5, if italic { 2 } else { 0 }))
 }
 

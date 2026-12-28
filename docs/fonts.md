@@ -275,6 +275,14 @@ it. OTW writes ` (OpenType)` for PostScript outlines (not measured).
   (`OTTO`) is drawn and previewed as a TrueType one; a font the loader
   finds nothing to draw in (`drawable`: one of bitmaps alone) is
   installed and listed, with no preview.
+* **The same checks for every font read** (`limits::sound`, #2475): all of
+  those but the `name` and `cmap` ones, for the fonts folder, the
+  registry's fonts, `AddFontResource(Ex)`, `AddFontMemResourceEx`, GDI+'s
+  private fonts and DirectWrite's loaders. A file that fails has no
+  faces; one bad face refuses its whole collection. What the checks do
+  not see is bounded where it is read (`fonts/limits.rs`, #2473): the
+  points, components and depth of a glyph, the characters of a `cmap`,
+  the steps of a font's programs, the work of GSUB and GPOS.
 * **The same font again** (a face of the same full name, or family and
   style, already installed) is `Refusal::Exists`: the page asks, and
   `replace` takes the other's file and value out first. OTW's own fonts
@@ -287,11 +295,18 @@ it. OTW writes ` (OpenType)` for PostScript outlines (not measured).
   stood in for (Arial) takes the name; removed, the stand-in has it back.
   GDI's enumeration lists the installed families after Windows' own
   (`ttfont::more_families`), DirectWrite's system collection and GDI+'s
-  have them as any family of the database. Every top-level window gets
-  `WM_FONTCHANGE`.
+  have them as any family of the database. A removed font's family keeps
+  its number in the database and is in no count or list: DirectWrite's
+  collection asked for after it is a new object without it, and one a
+  program holds keeps its numbers (the family's place then gives
+  `DWRITE_E_NOFONT`). Every top-level window gets `WM_FONTCHANGE`.
+* **Where it is**: DirectWrite's local loader gives an installed font's own
+  path (`installed::guest_path`), and that path is the same font again
+  (`file_at`).
 * **Read at the start and at a log-on** (`load`, from `Shell::new` and
-  the log-on): both keys' values, and the font files in `C:\WINDOWS\Fonts`
-  without a value (a program that only copied one there).
+  the log-on; `otw-vm --run` before its program starts, `load_for`): both
+  keys' values, and the font files in `C:\WINDOWS\Fonts` without a value
+  (a program that only copied one there).
 * **A program that installs a font itself** (the file into
   `C:\WINDOWS\Fonts`, a value under HKLM, then `WM_FONTCHANGE` to
   `HWND_BROADCAST`): its broadcast (SendMessage, SendMessageTimeout,
@@ -364,6 +379,10 @@ unit test checks that `fonts/` holds exactly the manifest's files.
   `an_installed_font_is_in_the_system_collection_without_a_restart`
   (DirectWrite); `src/shell/tests/fonts.rs`: the Fonts page and the
   preview.
+* `crates/otw-win32-core/src/win32/fonts/hostile_tests.rs`: fonts that lie
+  about every count, offset and program, each header byte at its worst and
+  seeded random changes, read, drawn and measured without a panic; the
+  same checks on every way a font comes in.
 * `src/win32/fontlink.rs`, `src/win32/ttfont/tests.rs` and
   `crates/otw-win32-dwrite/src/win32/dwrite.rs`: the font each character comes from, in GDI and in
   DirectWrite's MapCharacters; `src/win32/registry.rs`: SystemLink.

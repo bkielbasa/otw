@@ -53,7 +53,10 @@ fn composite(components: &[u16], dx: i16) -> Vec<u8> {
 fn faces(bytes: &[u8]) -> Vec<(Face, Arc<FaceData>)> {
     let data = Arc::new(bytes.to_vec());
     let mut out = Vec::new();
-    for (index, offset) in limits::face_offsets(&data).into_iter().enumerate() {
+    // (Not `limits::faces`: the reader is asked whatever the gate says.)
+    let count = if data.starts_with(b"ttcf") { be32(&data, 8).min(64) as usize } else { 1 };
+    for index in 0..count {
+        let offset = if data.starts_with(b"ttcf") { be32(&data, 12 + index * 4) as usize } else { 0 };
         for face in describe_all(&data, usize::MAX, offset, index as u32) {
             let parsed = FaceData::parse(data.clone(), index as u32).at(&face.instance);
             out.push((face, Arc::new(parsed)));
@@ -410,6 +413,51 @@ fn programs_that_never_end_or_move_points_away_draw_nothing_or_something() {
         for program in programs {
             exercise(&testing::with_tables(&font, &[(tag, program)]));
         }
+    }
+}
+
+/// Fonts the reader would describe, and the gate does not let in: an em
+/// of 8 units, a table past the end, a collection with such a face.
+fn unsound() -> [Vec<u8>; 3] {
+    let em = with_word(&small(), "head", 18, 8);
+    let mut past = small();
+    let end = past.len();
+    // (hmtx, the fifth table: its length.)
+    past[12 + 16 * 4 + 12..][..4].copy_from_slice(&(end as u32).to_be_bytes());
+    let pair = testing::collection(&[small(), em.clone()]);
+    [em, past, pair]
+}
+
+#[test]
+fn every_way_a_font_comes_in_passes_the_same_checks() {
+    use crate::win32::{crt, nt6::testing::Sparse, registry, GuestMemory};
+    let drive = crt::TestDir::drive("fonts-gate");
+    let ctx = crate::win32::ApiContext::default();
+    let mut memory = Sparse::new(4);
+    let mut call = |name: &str, bytes: &[u8], args: &[u32]| {
+        let _ = memory.write_bytes(0x1_0000, bytes);
+        ttfont::dispatch(&ctx, &mut memory, name, args).expect("a font call").value
+    };
+    std::fs::create_dir_all(drive.join("App")).unwrap();
+    std::fs::create_dir_all(drive.join("WINDOWS/Fonts")).unwrap();
+    for (k, bad) in unsound().into_iter().chain([small()]).enumerate() {
+        let good = k == 3;
+        assert!(!faces(&bad).is_empty(), "{k}: the reader itself describes it");
+        std::fs::write(drive.join("App/own.ttf"), &bad).unwrap();
+        // The program's own: from its memory and from a file.
+        assert_eq!(call("AddFontMemResourceEx", &bad, &[0x1_0000, bad.len() as u32, 0, 0x100]) != 0, good, "{k}");
+        assert_eq!(call("AddFontResourceExA", b"C:\\App\\own.ttf\0", &[0x1_0000, 0x10, 0]), u32::from(good), "{k}");
+        // DirectWrite's loaders: the file is there, with no faces.
+        let db = FontDb::from_bytes(vec![("own.ttf".into(), Arc::new(bad.clone()))]);
+        assert_eq!((db.files.len(), db.faces.is_empty(), db.families.is_empty()), (1, !good, !good), "{k}");
+        // The folders of the start.
+        let db = FontDb::load(&[drive.join("App")]);
+        assert_eq!(db.faces.iter().any(|f| f.family == "Probe Sans"), good, "{k}");
+        // The registry's and the fonts folder's, at a start.
+        std::fs::write(drive.join("WINDOWS/Fonts/setup.ttf"), &bad).unwrap();
+        registry::set("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "Probe Sans (TrueType)", 1, b"C:\\App\\own.ttf");
+        assert_eq!(installed::load(None, false), good, "{k}");
+        assert_eq!(super::db().family_index("Probe Sans").is_some(), good, "{k}");
     }
 }
 

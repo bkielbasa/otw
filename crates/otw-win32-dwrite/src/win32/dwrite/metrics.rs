@@ -330,7 +330,13 @@ pub(super) fn logfont(memory: &mut dyn GuestMemory, at: u64, face: &fonts::Face,
     let _ = memory.write_bytes_at(at, &bytes);
 }
 
-/// The family index a face belongs to (its first listing).
-pub(super) fn family_of(db: &FontDb, face: usize) -> usize {
-    db.families.iter().position(|f| f.faces.contains(&face)).unwrap_or(0)
+/// The family index a face belongs to (its first listing); none for a
+/// face of a font that was removed.
+pub(super) fn family_of(db: &FontDb, face: usize) -> Option<usize> {
+    db.families.iter().position(|f| f.faces.contains(&face))
+}
+
+/// The name of that family, else the face's own.
+pub(super) fn family_name_of(db: &FontDb, face: usize) -> String {
+    family_of(db, face).map_or_else(|| db.faces[face].family.clone(), |family| db.families[family].name.clone())
 }

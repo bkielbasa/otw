@@ -833,7 +833,11 @@ fn private_fonts() {
     let (c, gr) = g.canvas(32, 32);
     assert!(box_ink(&mut g, gr, c, TEXTBOX) < 150);
     assert!(box_ink(&mut g, gr, c, GDIBOX) < 150);
-    let path = g.file("gdip-box.ttf", Some(BOXFONT));
+    // (Its `head`, at 0x14C, was made without the table's magic number,
+    // which a font needs to be read: #2475.)
+    let mut font = BOXFONT.to_vec();
+    font[0x158..0x15C].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+    let path = g.file("gdip-box.ttf", Some(&font));
     // GDI's records see AddFontResourceEx's private fonts.
     assert_eq!(g.gdi("GDI32.dll", "AddFontResourceExW", &[path, 0x10, 0]), 1);
     assert!(box_ink(&mut g, gr, c, GDIBOX) > 250);

@@ -553,7 +553,7 @@ fn p32(value: u64) -> u32 {
 
 /// A format's collection handed out: the system's for none.
 fn put_collection(ctx: &ApiContext, memory: &mut dyn GuestMemory, collection: u64, out: u64) -> u64 {
-    let collection = if collection == 0 { u64::from(singleton(ctx, memory, SYSTEM, Object::Collection)) } else { collection };
+    let collection = if collection == 0 { u64::from(collection_object(ctx, memory, SYSTEM)) } else { collection };
     add_ref(ctx, memory, collection);
     if out != 0 {
         write_ptr(memory, out, collection);

@@ -49,7 +49,7 @@ pub(super) fn resolve(ctx: &ApiContext, props: &Props, gdi: Option<(f32, bool)>)
     let own = db_of(ctx, set).family_index(&props.family).map(|f| (set, f));
     let found = own.or_else(|| {
         let system = db_of(ctx, SYSTEM);
-        system.family_index(&props.family).or_else(|| system.family_index("Arial")).or((!system.families.is_empty()).then_some(0)).map(|f| (SYSTEM, f))
+        system.family_index(&props.family).or_else(|| system.family_index("Arial")).or_else(|| system.any_family()).map(|f| (SYSTEM, f))
     });
     let (set, family) = found?;
     let db = db_of(ctx, set);

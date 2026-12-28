@@ -195,7 +195,7 @@ fn the_index_keeps_every_field_of_a_face_and_refuses_what_it_did_not_write() {
     assert!(index::decode(&bytes[..bytes.len() - 1]).is_none(), "cut short");
     assert!(index::decode(&[bytes.as_slice(), &[0]].concat()).is_none(), "more after it");
     let mut other = bytes.clone();
-    other[7] = 2;
+    other[7] = 1;
     assert!(index::decode(&other).is_none(), "another version");
     assert!(index::decode(b"").is_none());
 }

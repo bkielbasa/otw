@@ -697,7 +697,7 @@ impl FontDb {
             Some((was, listed)) if *was == stamp => listed.iter().map(|face| Face { file, ..face.clone() }).collect(),
             _ => {
                 let Some(data) = files::read_headers(&*io, &path, stamp.size) else { continue };
-                limits::face_offsets(&data).into_iter().enumerate().flat_map(|(index, offset)| describe_all(&data, file, offset, index as u32)).collect()
+                limits::faces(&data, file)
             }
         };
         if index.is_some() {
@@ -743,9 +743,7 @@ impl FontDb {
         let mut db = FontDb { files: Vec::new(), faces: Vec::new(), families: Vec::new(), data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()), io: Arc::new(Disk), tables: Mutex::new(Tables::default()) };
         for (name, data) in files {
             let file = db.files.len();
-            for (index, offset) in limits::face_offsets(&data).into_iter().enumerate() {
-                db.faces.extend(describe_all(&data, file, offset, index as u32));
-            }
+            db.faces.extend(limits::faces(&data, file));
             db.files.push(FontFile { path: PathBuf::new(), guest_name: name, size: data.len() as u64, embedded: None });
             db.data.lock().expect("font cache").insert(file, data);
         }
@@ -861,7 +859,11 @@ impl FontDb {
     }
 
     /// A family by its name, or by the name it stands for (`substitute`).
+    /// (No name is no family's: only a removed font's has none, #2475.)
     pub fn family_index(&self, name: &str) -> Option<usize> {
+        if name.is_empty() {
+            return None;
+        }
         let find = |name: &str| self.families.iter().position(|f| f.name.eq_ignore_ascii_case(name));
         find(name).or_else(|| find(substitute(name)))
     }
@@ -890,7 +892,9 @@ impl FontDb {
 
     /// Where a guest fonts-folder name is on the host.
     pub fn host_path(&self, guest_name: &str) -> Option<PathBuf> {
-        self.files.iter().find(|f| f.embedded.is_none() && f.guest_name.eq_ignore_ascii_case(guest_name)).map(|f| f.path.clone())
+        (0..self.files.len())
+            .find(|&i| self.files[i].embedded.is_none() && self.files[i].guest_name.eq_ignore_ascii_case(guest_name) && self.has_file(i))
+            .map(|i| self.files[i].path.clone())
     }
 }
 

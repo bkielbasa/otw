@@ -117,6 +117,13 @@ impl Vm {
         &self.api_ctx
     }
 
+    /// The fonts installed for everyone and for the program's user, for a
+    /// program run with no shell before it (`otw-vm --run`): the shell
+    /// reads them at its start (#2475). Whether there are any.
+    pub fn load_installed_fonts(&self) -> bool {
+        crate::win32::fonts::installed::load_for(&self.api_ctx)
+    }
+
     pub fn modules(&self) -> &[MappedModule] {
         &self.image.modules
     }
@@ -584,6 +591,10 @@ mod openwith_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_dll_directory_tests.rs"]
 mod dll_directory_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_fonts_tests.rs"]
+mod fonts_tests;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {

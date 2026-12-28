@@ -52,6 +52,41 @@ pub(super) fn singleton(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usi
     va
 }
 
+/// The families a collection object lists: their numbers in the set's
+/// database, in the object's order, and how many of the database's it
+/// has seen.
+#[derive(Default)]
+pub(super) struct Listing {
+    families: Vec<usize>,
+    seen: usize,
+}
+
+/// The collection of set `set`. When a font it lists was removed since,
+/// it is a new object without that family, and the old one keeps its
+/// numbers for whoever holds it (#2475), as a collection of Windows
+/// stays as it was made.
+pub(super) fn collection_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize) -> u32 {
+    let collection = singleton(ctx, memory, set, Object::Collection);
+    let db = db_of(ctx, set);
+    if listed_families(ctx, collection, &db).iter().all(|&family| db.has_family(family)) {
+        return collection;
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<State>().singletons.remove(&(Kind::Collection, set));
+    singleton(ctx, memory, set, Object::Collection)
+}
+
+/// The families of the collection object `this`, by their index in it:
+/// those the database had when it was first asked, then those that came
+/// since. One that has gone since keeps its place (`has_family`).
+pub(super) fn listed_families(ctx: &ApiContext, this: u32, db: &FontDb) -> Vec<usize> {
+    let mut shared = ctx.shared.borrow_mut();
+    let listing = shared.ext.get_mut::<State>().collections.entry(this).or_default();
+    let new = listing.seen.min(db.families.len())..db.families.len();
+    listing.families.extend(new.filter(|&family| db.has_family(family)));
+    listing.seen = db.families.len();
+    listing.families.clone()
+}
+
 pub(super) fn face_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, simulations: u32) -> u32 {
     instance_object(ctx, memory, set, face, simulations, Vec::new())
 }

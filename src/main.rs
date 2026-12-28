@@ -402,6 +402,8 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    // The fonts installed on its drive, as the shell reads them (#2475).
+    machine.load_installed_fonts();
     otw_vm::vm::NestedLauncher::new().install(&machine.api_context().shared);
     // The run's end is this one's own: it waits for what the first
     // program left as asked, then the host process ends and them with it.

@@ -327,7 +327,7 @@ fn truetype_family(name: &str, (face, pitch, styles): (&str, u8, &[TrueTypeStyle
 
 /// Whether OTW has a font for a Windows TrueType family.
 fn has_font(db: &fonts::FontDb, name: &str) -> bool {
-    db.family_index(name).is_some() || db.faces.iter().any(|f| f.win_family.eq_ignore_ascii_case(name))
+    db.family_index(name).is_some() || !name.is_empty() && db.faces.iter().any(|f| f.win_family.eq_ignore_ascii_case(name))
 }
 
 /// The family of Windows' (`RASTER`, `VECTOR`, `TRUETYPE`) called `name`,

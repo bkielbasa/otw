@@ -168,6 +168,124 @@ fn an_installed_font_is_in_the_system_collection_without_a_restart() {
     assert_eq!(call(&ctx, &mut m, "DW_Family_GetFontCount", &[family]), 0);
 }
 
+/// A removed font leaves no nameless family in the collection a program
+/// asks for, while the one it holds keeps its numbers (#2475).
+#[test]
+fn a_removed_font_leaves_no_empty_family_in_the_system_collection() {
+    use crate::win32::fonts::installed::{self, testing, Scope, User};
+    let _drive = crate::win32::crt::TestDir::drive("dwrite-removed");
+    let user = User { hkcu: "HKEY_USERS\\S-1-5-21-2475-1001".into(), local: "C:\\Users\\Alice\\AppData\\Local".into() };
+    let (ctx, mut m) = (x64(), High::new());
+    let (factory, first, ..) = objects(&ctx, &mut m);
+    let install = |family: &str| installed::install(&format!("{family}.ttf"), &testing::font(family, "Regular", false, &[]), Scope::User, &user, false).unwrap().path;
+    let system = |m: &mut High| {
+        assert_eq!(call(&ctx, m, "DW_Factory_GetSystemFontCollection", &[factory, HEAP + 0x60, 1]), S_OK);
+        ptr(m, HEAP + 0x60)
+    };
+    let count = |m: &mut High, collection: u64| call(&ctx, m, "DW_Collection_GetFontFamilyCount", &[collection]);
+    let index = |m: &mut High, collection: u64, name: &str| {
+        put_text(m, HEAP + 0x200, name);
+        assert_eq!(call(&ctx, m, "DW_Collection_FindFamilyName", &[collection, HEAP + 0x200, HEAP + 0x30, HEAP + 0x34]), S_OK);
+        (dword(m, HEAP + 0x34) == 1).then(|| u64::from(dword(m, HEAP + 0x30)))
+    };
+    // The name the collection has at an index, as a program lists them.
+    let name_at = |m: &mut High, collection: u64, index: u64| {
+        let got = call(&ctx, m, "DW_Collection_GetFontFamily", &[collection, index, HEAP + 0x10]);
+        if got != S_OK {
+            assert_eq!(ptr(m, HEAP + 0x10), 0);
+            return Err(got);
+        }
+        let family = ptr(m, HEAP + 0x10);
+        assert_ne!(call(&ctx, m, "DW_Family_GetFontCount", &[family]), 0);
+        assert_eq!(call(&ctx, m, "DW_Family_GetFamilyNames", &[family, HEAP + 0x38]), S_OK);
+        let strings = ptr(m, HEAP + 0x38);
+        assert_eq!(call(&ctx, m, "DW_Strings_GetString", &[strings, 0, HEAP + 0x100, 64]), S_OK);
+        Ok(crate::win32::nt6::typeinfo::wide_at(m, HEAP + 0x100))
+    };
+    let start = count(&mut m, first);
+    let one = install("Probe One");
+    install("Probe Two");
+    let held = system(&mut m);
+    assert_eq!((held, count(&mut m, held)), (first, start + 2), "nothing gone: the same collection");
+    let (at_one, at_two) = (index(&mut m, held, "Probe One").unwrap(), index(&mut m, held, "Probe Two").unwrap());
+    assert_eq!(call(&ctx, &mut m, "DW_Collection_GetFontFamily", &[held, at_two, HEAP + 0x18]), S_OK);
+    let two = ptr(&mut m, HEAP + 0x18);
+    assert_eq!(call(&ctx, &mut m, "DW_Collection_GetFontFamily", &[held, at_one, HEAP + 0x18]), S_OK);
+    let gone = ptr(&mut m, HEAP + 0x18);
+    assert_eq!(call(&ctx, &mut m, "DW_Family_GetFont", &[gone, 0, HEAP + 0x18]), S_OK);
+    let gone_font = ptr(&mut m, HEAP + 0x18);
+    installed::remove(&one, &user).unwrap();
+
+    // Asked for now: one family less, each index a family with a name.
+    let now = system(&mut m);
+    assert_eq!(count(&mut m, now), start + 1);
+    for i in 0..=start {
+        assert!(name_at(&mut m, now, i).is_ok_and(|name| !name.is_empty()), "{i}");
+    }
+    assert_eq!(index(&mut m, now, "Probe Two"), Some(start));
+    assert_eq!((index(&mut m, now, "Probe One"), index(&mut m, now, "")), (None, None));
+    assert_eq!(system(&mut m), now, "and it stays the one");
+    // The one the program holds: Probe Two where it was, Probe One's
+    // place with no family.
+    assert_eq!((count(&mut m, held), index(&mut m, held, "Probe Two")), (start + 2, Some(at_two)));
+    assert_eq!(name_at(&mut m, held, at_two), Ok("Probe Two".to_string()));
+    assert_eq!(name_at(&mut m, held, at_one), Err(DWRITE_E_NOFONT));
+    assert_eq!(call(&ctx, &mut m, "DW_Family_GetFontCount", &[two]), 1);
+    // A font of the removed file is of no family (not of the first one).
+    assert_eq!(call(&ctx, &mut m, "DW_Font_GetFontFamily", &[gone_font, HEAP + 0x18]), DWRITE_E_NOFONT);
+    // Installed again: in both, at the end.
+    install("Probe One");
+    assert_eq!((system(&mut m), count(&mut m, now), count(&mut m, held)), (now, start + 2, start + 3));
+    assert_eq!((index(&mut m, now, "Probe One"), index(&mut m, held, "Probe One")), (Some(start + 1), Some(start + 2)));
+}
+
+/// The local loader's path of a font's file is where it is: a user's own
+/// font in their profile, OTW's in the fonts folder (#2475), and that
+/// path is the same font again.
+#[test]
+fn a_users_font_has_its_own_path() {
+    use crate::win32::fonts::installed::{self, testing, Scope, User};
+    let _drive = crate::win32::crt::TestDir::drive("dwrite-path");
+    let user = User { hkcu: "HKEY_USERS\\S-1-5-21-2475-1001".into(), local: "C:\\Users\\Alice\\AppData\\Local".into() };
+    let (ctx, mut m) = (x64(), High::new());
+    let (factory, _, _, _, own_face) = objects(&ctx, &mut m);
+    let mine = installed::install("Mine.ttf", &testing::font("Probe Mine", "Regular", false, &[]), Scope::User, &user, false).unwrap().path;
+    let everyones = installed::install("Ours.ttf", &testing::font("Probe Ours", "Regular", false, &[]), Scope::Machine, &user, false).unwrap().path;
+    let path_of = |m: &mut High, file: u64| {
+        assert_eq!(call(&ctx, m, "DW_File_GetReferenceKey", &[file, HEAP + 0x40, HEAP + 0x48]), S_OK);
+        assert_eq!(call(&ctx, m, "DW_File_GetLoader", &[file, HEAP + 0x50]), S_OK);
+        let (key, size, loader) = (ptr(m, HEAP + 0x40), u64::from(dword(m, HEAP + 0x48)), ptr(m, HEAP + 0x50));
+        assert_eq!(call(&ctx, m, "DW_Loader_GetFilePathLengthFromKey", &[loader, key, size, HEAP + 0x58]), S_OK);
+        assert_eq!(call(&ctx, m, "DW_Loader_GetFilePathFromKey", &[loader, key, size, HEAP + 0x400, 260]), S_OK);
+        let path = crate::win32::nt6::typeinfo::wide_at(m, HEAP + 0x400);
+        assert_eq!(dword(m, HEAP + 0x58) as usize, path.encode_utf16().count());
+        path
+    };
+    for (path, family) in [(&mine, "Probe Mine"), (&everyones, "Probe Ours")] {
+        put_text(&mut m, HEAP + 0x200, path);
+        assert_eq!(call(&ctx, &mut m, "DW_Factory_CreateFontFileReference", &[factory, HEAP + 0x200, 0, HEAP + 0x10]), S_OK);
+        let file = ptr(&mut m, HEAP + 0x10);
+        let Some((Object::File(number), SYSTEM)) = object_in(&ctx, file) else { panic!("{path}: a file of the system's fonts") };
+        let db = fonts::db();
+        assert!(db.faces.iter().any(|f| f.file == number && f.family == family));
+        assert!(path_of(&mut m, file).eq_ignore_ascii_case(path), "{path}");
+        assert_eq!(call(&ctx, &mut m, "DW_Factory_CreateFontFaceReferenceFromPath", &[factory, HEAP + 0x200, 0, 0, 0, HEAP + 0x18]), S_OK);
+    }
+    // OTW's own, as before, by its name from any folder.
+    let _ = m.write_bytes_at(HEAP + 0x20, &1u32.to_le_bytes());
+    assert_eq!(call(&ctx, &mut m, "DW_Face_GetFiles", &[own_face, HEAP + 0x20, HEAP + 0x28]), S_OK);
+    let file = ptr(&mut m, HEAP + 0x28);
+    assert!(path_of(&mut m, file).starts_with("C:\\WINDOWS\\FONTS\\"));
+    let found = |guest: &str| installed::file_at(fonts::db(), guest, None);
+    assert!(found("C:\\WINDOWS\\Fonts\\DejaVuSans.ttf").is_some() && found("DejaVuSans.ttf") == found("C:\\WINDOWS\\Fonts\\DejaVuSans.ttf"));
+    // A user's font is not another file of its name.
+    assert_eq!(found("D:\\App\\Mine.ttf"), None);
+    // Removed: no file of the system's fonts any more.
+    installed::remove(&mine, &user).unwrap();
+    put_text(&mut m, HEAP + 0x200, &mine);
+    assert_ne!(call(&ctx, &mut m, "DW_Factory_CreateFontFileReference", &[factory, HEAP + 0x200, 0, HEAP + 0x10]), S_OK);
+}
+
 #[test]
 fn strings_go_to_and_come_from_a_64_bit_programs_buffers_above_4_gib() {
     let (ctx, mut m) = (x64(), High::new());

@@ -114,7 +114,8 @@ pub fn more_families(ctx: &ApiContext, filter: Option<&[u8]>) -> Vec<Vec<u8>> {
             .faces
             .iter()
             .map(|f| &f.win_family)
-            .find(|n| n.eq_ignore_ascii_case(&wanted))
+            // (A removed font's face has no name.)
+            .find(|n| !n.is_empty() && n.eq_ignore_ascii_case(&wanted))
             .or_else(|| db.family_index(&wanted).map(|f| &db.families[f].name));
         if let Some(name) = found {
             out.push(unicode::string_to_ansi(name));

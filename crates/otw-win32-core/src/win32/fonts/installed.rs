@@ -235,6 +235,39 @@ pub fn families(db: &FontDb) -> Vec<String> {
     out
 }
 
+/// The path a program sees file `file` of the system's fonts at: OTW's
+/// own in the fonts folder, an installed one where it is (a user's own
+/// in their profile, one a program registered in that program's folder,
+/// #2475).
+pub fn guest_path(db: &FontDb, file: usize) -> Option<String> {
+    let info = db.files.get(file)?;
+    let own = if of_the_start(db, file) { None } else { crt::guest_path_of(&info.path) };
+    Some(own.map_or_else(|| format!("C:\\WINDOWS\\FONTS\\{}", info.guest_name), |path| String::from_utf8_lossy(&path).into_owned()))
+}
+
+/// The file of the system's fonts at the guest path `guest`, which is
+/// `host` on the host: the inverse of [`guest_path`]. OTW's own are found
+/// by their names alone, whatever folder the program says they are in.
+pub fn file_at(db: &FontDb, guest: &str, host: Option<&std::path::Path>) -> Option<usize> {
+    let name = guest.rsplit(['\\', '/']).next().unwrap_or_default();
+    let there = |file: &usize| host.is_some_and(|host| db.files[*file].embedded.is_none() && db.files[*file].path.as_path() == host);
+    let named = |file: &usize| of_the_start(db, *file) && db.files[*file].guest_name.eq_ignore_ascii_case(name);
+    let find = |is: &dyn Fn(&usize) -> bool| (0..db.files.len()).find(|file| is(file) && db.has_file(*file));
+    find(&there).or_else(|| find(&named))
+}
+
+/// The user a process runs as: where their fonts are.
+fn user_of(ctx: &crate::win32::ApiContext) -> User {
+    User { hkcu: "HKEY_CURRENT_USER".into(), local: crate::win32::env::get(ctx, "LOCALAPPDATA").unwrap_or_default() }
+}
+
+/// The installed fonts for a program run with no shell before it
+/// (`otw-vm --run`), read as the shell reads them at its start: everyone's
+/// and those of the program's user. Whether there are any.
+pub fn load_for(ctx: &crate::win32::ApiContext) -> bool {
+    load(Some(&user_of(ctx)), false)
+}
+
 /// Whether `db` has file `file` from its start, not from [`load`].
 fn of_the_start(db: &FontDb, file: usize) -> bool {
     db.files.get(file).is_some_and(|f| f.embedded.is_some() || f.path.as_os_str().is_empty() || super::is_in_font_dirs(&f.path))
@@ -315,8 +348,7 @@ pub fn program_told(user: Option<&User>) -> bool {
 /// [`program_told`] for the program's user.
 pub fn program_broadcast(ctx: &crate::win32::ApiContext, message: u32) {
     if message == WM_FONTCHANGE {
-        let local = crate::win32::env::get(ctx, "LOCALAPPDATA").unwrap_or_default();
-        program_told(Some(&User { hkcu: "HKEY_CURRENT_USER".into(), local }));
+        program_told(Some(&user_of(ctx)));
     }
 }
 

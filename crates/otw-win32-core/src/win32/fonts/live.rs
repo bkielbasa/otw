@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use super::{be32, describe_all, files, target_faces, Face, Family, FontDb, FontFile, Tables, ALIASES};
+use super::{files, limits, target_faces, Face, Family, FontDb, FontFile, Tables, ALIASES};
 
 /// The database in use once a font was installed or removed.
 static CURRENT: AtomicPtr<FontDb> = AtomicPtr::new(core::ptr::null_mut());
@@ -88,6 +88,18 @@ fn nameless(face: &Face) -> Face {
 }
 
 impl FontDb {
+    /// Whether family `family` still has fonts: a removed font's keeps
+    /// its number, for the objects of running programs, and is in no
+    /// count or list a program gets (#2475).
+    pub fn has_family(&self, family: usize) -> bool {
+        self.families.get(family).is_some_and(|f| !f.faces.is_empty())
+    }
+
+    /// A family for a name no font has, when Arial is not there either.
+    pub fn any_family(&self) -> Option<usize> {
+        (0..self.families.len()).find(|&family| self.has_family(family))
+    }
+
     /// Whether file `file` is still one of the fonts (not removed).
     pub fn has_file(&self, file: usize) -> bool {
         self.faces.iter().any(|f| f.file == file && !f.family.is_empty())
@@ -112,9 +124,8 @@ impl FontDb {
             }
             let Some(size) = std::fs::metadata(path).ok().map(|m| m.len()) else { continue };
             let Some(data) = files::read_headers(&*self.io, path, size) else { continue };
-            let offsets: Vec<usize> = if data.starts_with(b"ttcf") { (0..be32(&data, 8).min(64) as usize).map(|i| be32(&data, 12 + i * 4) as usize).collect() } else { vec![0] };
             let file = files.len();
-            let found: Vec<Face> = offsets.into_iter().enumerate().flat_map(|(index, offset)| describe_all(&data, file, offset, index as u32)).collect();
+            let found = limits::faces(&data, file);
             if found.is_empty() {
                 continue;
             }

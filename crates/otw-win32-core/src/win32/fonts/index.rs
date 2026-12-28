@@ -16,7 +16,8 @@ use std::collections::HashMap;
 
 use super::Face;
 
-const MAGIC: &[u8; 8] = b"OTWFIDX\x01";
+// (Version 2: every file listed passed `limits::sound`, #2475.)
+const MAGIC: &[u8; 8] = b"OTWFIDX\x02";
 
 /// A font file as its folder lists it: what tells a changed one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -705,6 +705,7 @@ fn transparent_blts_leave_out_their_colour() {
 fn box_font(family: &str) -> Vec<u8> {
     let be16 = |v: &[i32]| v.iter().flat_map(|&x| (x as u16).to_be_bytes()).collect::<Vec<u8>>();
     let mut head = vec![0u8; 54];
+    head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
     head[18..20].copy_from_slice(&1000u16.to_be_bytes());
     let mut hhea = be16(&[1, 0, 800, -200, 0]);
     hhea.resize(34, 0);

@@ -127,7 +127,7 @@ fn a_logfont_finds_the_face_of_its_family() {
     let _ = memory.write_u32(0x1000 + 16, 400);
     let _ = memory.write_bytes(0x1000 + 28, &name);
     let face = face_for_logfont(&mut memory, 0x1000).expect("a face");
-    assert_eq!(db.families[family_of(db, face)].name, family.name);
+    assert_eq!(family_name_of(db, face), family.name);
 }
 
 /// Memory that notes the program code called (a geometry sink's

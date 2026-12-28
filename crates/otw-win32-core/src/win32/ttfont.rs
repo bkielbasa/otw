@@ -131,20 +131,15 @@ struct Private {
 }
 
 /// The faces of a font file's bytes (each face of a collection, and each
-/// named instance of a variable font, #392).
+/// named instance of a variable font, #392): none when they fail the
+/// checks an installed font passes (`fonts::limits::sound`, #2475).
 pub fn parse_faces(bytes: Vec<u8>) -> Vec<(Face, Arc<FaceData>)> {
     let data = Arc::new(bytes);
-    let be32 = |at: usize| data.get(at..at + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])) as usize;
-    let offsets: Vec<usize> = if data.starts_with(b"ttcf") { (0..be32(8).min(64)).map(|i| be32(12 + i * 4)).collect() } else { vec![0] };
-    offsets
+    fonts::limits::faces(&data, usize::MAX)
         .into_iter()
-        .enumerate()
-        .flat_map(|(index, offset)| {
-            let data = data.clone();
-            fonts::describe_all(&data, usize::MAX, offset, index as u32).into_iter().map(move |face| {
-                let parsed = Arc::new(FaceData::parse(data.clone(), index as u32).at(&face.instance));
-                (face, parsed)
-            })
+        .map(|face| {
+            let parsed = Arc::new(FaceData::parse(data.clone(), face.index).at(&face.instance));
+            (face, parsed)
         })
         .collect()
 }
@@ -387,7 +382,7 @@ fn find_in(db: &fonts::FontDb, state: &State, name: &str, weight: i32, italic: b
         faces = [mapped_family(pitch, charset), "Arial"]
             .iter()
             .find_map(|name| db.family_index(name))
-            .or(if db.families.is_empty() { None } else { Some(0) })
+            .or_else(|| db.any_family())
             .map(|f| db.families[f].faces.clone())
             .unwrap_or_default();
     }

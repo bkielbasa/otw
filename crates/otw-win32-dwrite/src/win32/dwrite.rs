@@ -247,6 +247,8 @@ pub struct State {
     objects: HashMap<u32, (Object, u32, usize)>,
     vtables: HashMap<Kind, u32>,
     singletons: HashMap<(Kind, usize), u32>,
+    /// What each collection object lists.
+    collections: HashMap<u32, Listing>,
     /// Faces by set, face, simulations and axis values (the values' bits;
     /// none for a face at its font's defaults).
     faces: HashMap<(usize, usize, u32, Vec<u32>), u32>,
@@ -367,7 +369,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // &collection, #1882) are the same collection: its families are
         // OTW's, whatever the model asked for.
         (Object::Factory, "GetSystemFontCollection" | "GetSystemFontCollection3" | "GetSystemFontCollection6") => {
-            let collection = singleton(ctx, memory, set, Object::Collection);
+            let collection = collection_object(ctx, memory, set);
             let out = match method {
                 "GetSystemFontCollection" => arg(1),
                 "GetSystemFontCollection3" => arg(2),
@@ -387,9 +389,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Some((file, of)) => db_of(ctx, of).faces.iter().position(|f| f.file == file && f.index == index).map(|face| (face, of)),
                 None => {
                     let path = wide_at(memory, arg(1));
-                    let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_uppercase();
                     let system = db_of(ctx, SYSTEM);
-                    system.files.iter().position(|f| f.guest_name == name).and_then(|file| system.faces.iter().position(|f| f.file == file && f.index == index)).map(|face| (face, SYSTEM))
+                    let host = crate::win32::crt::host_path_in(ctx, path.as_bytes());
+                    fonts::installed::file_at(&system, &path, host.as_deref()).and_then(|file| system.faces.iter().position(|f| f.file == file && f.index == index)).map(|face| (face, SYSTEM))
                 }
             };
             match found {
@@ -416,8 +418,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // file at the path (a program's own fonts: Firefox's bundled
             // Twemoji Mozilla), read once into a set of its own.
             let path = wide_at(memory, arg(1));
-            let name = path.rsplit(['\\', '/']).next().unwrap_or("").to_uppercase();
-            if let Some(file) = db.files.iter().position(|f| f.guest_name == name) {
+            let host = crate::win32::crt::host_path_in(ctx, path.as_bytes());
+            if let Some(file) = fonts::installed::file_at(db, &path, host.as_deref()) {
                 let object = new_object(ctx, memory, SYSTEM, Object::File(file));
                 put_ptr(memory, arg(3), object);
                 return ok(S_OK);
@@ -430,8 +432,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 put_ptr(memory, arg(3), object);
                 return ok(S_OK);
             }
-            let bytes = crate::win32::crt::host_path_in(ctx, path.as_bytes())
-                .and_then(|host| crate::win32::slow::blocking(ctx, || program_font(&host)));
+            let bytes = host.and_then(|host| crate::win32::slow::blocking(ctx, || program_font(&host)));
             match bytes {
                 Some(bytes) => {
                     let key = path.to_uppercase();
@@ -478,7 +479,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             match custom_collection(ctx, memory, this, loader, key, size) {
                 Ok(added) => {
-                    let collection = singleton(ctx, memory, added, Object::Collection);
+                    let collection = collection_object(ctx, memory, added);
                     put_ptr(memory, out, collection);
                     ok(S_OK)
                 }
@@ -639,16 +640,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         // ── Font collection ──
-        (Object::Collection, "GetFontFamilyCount") => ok(db.families.len() as u64),
+        (Object::Collection, "GetFontFamilyCount") => ok(listed_families(ctx, this, db).len() as u64),
         // IDWriteFontCollection1's and IDWriteFontCollection2's
         // GetFontFamily give the same family object, which answers
         // IDWriteFontFamily1 and IDWriteFontFamily2 too.
         (Object::Collection, "GetFontFamily" | "GetFontFamily1" | "GetFontFamily2") => {
-            if p(1) as usize >= db.families.len() {
-                put_ptr(memory, arg(2), 0);
-                return ok(E_INVALIDARG);
+            put_ptr(memory, arg(2), 0);
+            let Some(&family) = listed_families(ctx, this, db).get(p(1) as usize) else { return ok(E_INVALIDARG) };
+            // (Removed while the program held this collection.)
+            if !db.has_family(family) {
+                return ok(DWRITE_E_NOFONT);
             }
-            let family = new_object(ctx, memory, set, Object::Family(p(1) as usize));
+            let family = new_object(ctx, memory, set, Object::Family(family));
             put_ptr(memory, arg(2), family);
             ok(S_OK)
         }
@@ -670,7 +673,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Collection, "FindFamilyName") => {
             let name = wide_at(memory, arg(1));
-            match db.family_index(&name) {
+            match db.family_index(&name).and_then(|family| listed_families(ctx, this, db).iter().position(|&f| f == family)) {
                 Some(index) => {
                     put32(memory, arg(2), index as u32);
                     put32(memory, arg(3), 1);
@@ -695,7 +698,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         },
         // ── Families and lists ──
         (Object::Family(_) | Object::FontList(_), "GetFontCollection") => {
-            let collection = singleton(ctx, memory, set, Object::Collection);
+            let collection = collection_object(ctx, memory, set);
             put_ptr(memory, arg(1), collection);
             ok(S_OK)
         }
@@ -766,7 +769,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Font(face), "GetFontFamily") => {
-            let family = new_object(ctx, memory, set, Object::Family(family_of(db, face)));
+            put_ptr(memory, arg(1), 0);
+            let Some(family) = family_of(db, face) else { return ok(DWRITE_E_NOFONT) };
+            let family = new_object(ctx, memory, set, Object::Family(family));
             put_ptr(memory, arg(1), family);
             ok(S_OK)
         }
@@ -1180,7 +1185,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Face(face, _), "GetFamilyNames") => {
-            let name = db.families.get(family_of(db, face)).map_or_else(|| db.faces[face].family.clone(), |f| f.name.clone());
+            let name = family_name_of(db, face);
             let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), name)]));
             put_ptr(memory, arg(1), strings);
             ok(S_OK)
@@ -1441,8 +1446,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (file, of) = local_key(&key);
             let fonts = db_of(ctx, of);
             let Some(info) = fonts.files.get(file) else { return ok(E_INVALIDARG) };
-            // A file of a path the program named has that path.
-            let path = if of == SYSTEM { wide(&format!("C:\\WINDOWS\\FONTS\\{}", info.guest_name)) } else { wide(&info.guest_name) };
+            // A file of a path the program named has that path; one a user
+            // installed is where it was installed (#2475).
+            let system = if of == SYSTEM { fonts::installed::guest_path(&fonts, file) } else { None };
+            let path = wide(system.as_deref().unwrap_or(&info.guest_name));
             if method == "GetFilePathLengthFromKey" {
                 put32(memory, arg(3), path.len() as u32);
                 return ok(S_OK);
@@ -1592,7 +1599,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Interop, "ConvertFontToLOGFONT") => match object_in(ctx, arg(1)) {
             Some((Object::Font(face), of)) => {
                 let db = db_of(ctx, of);
-                let family = db.families[family_of(&db, face)].name.clone();
+                let family = family_name_of(&db, face);
                 logfont(memory, arg(2), &db.faces[face], &family);
                 put32(memory, arg(3), 1);
                 ok(S_OK)
@@ -1602,7 +1609,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Interop, "ConvertFontFaceToLOGFONT") => match object_in(ctx, arg(1)) {
             Some((Object::Face(face, _), of)) => {
                 let db = db_of(ctx, of);
-                let family = db.families[family_of(&db, face)].name.clone();
+                let family = family_name_of(&db, face);
                 logfont(memory, arg(2), &db.faces[face], &family);
                 ok(S_OK)
             }
