@@ -581,7 +581,10 @@ fn bounded_bytes(page: u32, text: &[u8], room: usize, count: u64) -> (Vec<u8>, b
     let mut result = 0;
     if wanted + 1 > room {
         if !truncate {
-            return (Vec::new(), true, u64::from(ERANGE));
+            // (What fitted stays behind the emptied first byte:
+            // "_mbsnbcpy_s(buf, Z(4), "abcdef", Z(4)) => ret=34
+            // buf=00626364", crt2480.)
+            return (text[..room.min(text.len())].to_vec(), true, u64::from(ERANGE));
         }
         wanted = room - 1;
         result = STRUNCATE;

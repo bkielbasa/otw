@@ -268,7 +268,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     }
                     0
                 }
-                None => u64::from(u32::MAX),
+                None => {
+                    // (No such code page: EINVAL, nothing called; #2479.)
+                    set_errno(ctx, memory, EINVAL);
+                    u64::from(u32::MAX)
+                }
             }
         }
         "_ismbblead" => u64::from(lead(page, c as u8)) * 4,

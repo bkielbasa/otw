@@ -54,7 +54,9 @@ fn wcrtomb_s(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: u64, out: u6
     let (given, status) = match bytes_of(&ctype, unit) {
         Ok(bytes) => {
             if out != 0 {
-                let room = (size as usize).min(bytes.len());
+                // (A size of 0 is not looked at: "wcrtomb_s(zp, buf,
+                // Z(0), 65, NULL) => ret=0 buf=41 zp=1", crt2480.)
+                let room = if size == 0 { bytes.len() } else { (size as usize).min(bytes.len()) };
                 let _ = memory.write_bytes_at(out, &bytes[..room]);
             }
             (bytes.len() as u64, 0)

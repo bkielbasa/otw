@@ -89,7 +89,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             expand_arguments(ctx, p(0) == 2);
             ok(0)
         }
-        "_configthreadlocale" | "_callnewh" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func" => ok(0),
+        "_callnewh" | "_seh_filter_dll" | "___lc_codepage_func" | "___lc_collate_cp_func" => ok(0),
         // The mode and the handler before (#2327).
         "_set_new_mode" => ok(cxx_classes::new_mode(ctx, memory, Some(arg(0)))),
         "_set_new_handler" => ok(cxx_classes::set_new_handler(ctx, memory, arg(0))),
@@ -541,14 +541,6 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             }
             ok(token)
         }
-        "_wcslwr" | "_wcsupr_s" => {
-            let text: Vec<u16> = wstr(memory, arg(0))
-                .into_iter()
-                .map(|u| if name == "_wcslwr" { lower_unit(u) } else { upper_unit(u) })
-                .collect();
-            put_w(memory, arg(0), &text);
-            ok(if name == "_wcslwr" { arg(0) } else { 0 })
-        }
         "strerror" => ok(static_cstr(ctx, memory, error_text(p(0)).as_bytes()) as u64), // guard: values (an error number)
         "_wcserror_s" => {
             // (buffer, size, errnum)
@@ -748,18 +740,6 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let magnitude = if negative { (arg(0) as i64).unsigned_abs() } else { arg(0) };
             write_units(memory, arg(1), &to_radix(magnitude, p(2), negative), false, true);
             ok(arg(1))
-        }
-        "_ltoa_s" | "_i64tow_s" | "_ltow_s" | "_itow_s" | "_itoa_s" | "_ultow_s" | "_ui64tow_s" => {
-            // (value, buffer, size, radix): only base 10 shows a sign.
-            let wide = name.contains('w');
-            let full = matches!(name, "_i64tow_s" | "_ui64tow_s");
-            let unsigned = name.starts_with("_u");
-            let value = if full { arg(0) as i64 } else if unsigned { p(0) as i64 } else { p(0) as i32 as i64 };
-            let negative = !unsigned && value < 0 && p(3) == 10;
-            let magnitude = if negative { value.unsigned_abs() } else if full { value as u64 } else { value as u32 as u64 };
-            let text = to_radix(magnitude, p(3), negative);
-            let answer = secure_copy(memory, arg(1), arg(2), &text, wide, false);
-            ok(invalid::copied(ctx, memory, answer))
         }
         "abs" => signed((p(0) as i32).unsigned_abs() as i64),
         "llabs" => signed((arg(0) as i64).unsigned_abs() as i64),
@@ -1054,46 +1034,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             memory.set_xmm0(v.to_bits());
             ok(0)
         }
-        "asctime" => {
-            let text = asctime_text(&read_tm(memory, arg(0)));
-            let block = static_block(ctx, memory, "asctime", 32);
-            put_c(memory, block, text.as_bytes());
-            ok(block as u64)
-        }
-        // (&time): the local time as asctime writes it, in the same
-        // buffer. LibreOffice 26.8 calls it as it starts; stubbed, it got
-        // a null pointer (#482).
-        "_ctime64" => {
-            let Some(secs) = memory.read_u64_at(arg(0)).map(|t| t as i64).filter(|t| *t >= 0) else {
-                // (A time before 1970: EINVAL, no handler; #2424.)
-                set_errno(ctx, memory, EINVAL);
-                return ok(0);
-            };
-            let text = asctime_text(&local_broken_down(secs));
-            let block = static_block(ctx, memory, "asctime", 32);
-            put_c(memory, block, text.as_bytes());
-            ok(block as u64)
-        }
         // A heap block's size; -1 for what is not one.
         "_msize" => ok(heap_block(arg(0)).and_then(|block| ctx.shared.borrow().heap.size_of(block)).map_or(u64::MAX >> (64 - 8 * size), u64::from)),
-        "strftime" | "_Strftime" | "wcsftime" | "_Wcsftime" => {
-            let wide = name.contains("cs");
-            let fmt = units_at(memory, arg(2), wide);
-            let tm = read_tm(memory, arg(3));
-            let text = output_for(&strftime(&fmt, &tm), wide);
-            if (text.len() as u64) < arg(1) {
-                write_units(memory, arg(0), &text, wide, true);
-                ok(text.len() as u64)
-            } else {
-                // (No room: the buffer emptied, ERANGE, no handler;
-                // #2424.)
-                if arg(0) != 0 && arg(1) != 0 {
-                    write_units(memory, arg(0), &[], wide, true);
-                }
-                set_errno(ctx, memory, ERANGE);
-                ok(0)
-            }
-        }
         "__timezone" | "__daylight" | "__dstbias" | "__tzname" => {
             set_zone_variables(ctx, memory);
             ok(static_block(ctx, memory, if name == "__tzname" { "tzname" } else { name }, 8) as u64)
@@ -1290,15 +1232,6 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let fd = new_fd(ctx, Fd::File(p(0)));
             set_fd_mode(ctx, fd, textmode::Mode::of_open_flags(p(1)).unwrap_or_default());
             ok(fd as u64)
-        }
-        "_access" | "_waccess" => {
-            let path = path_arg(ctx, memory, arg(0), name == "_waccess");
-            if crt::host_path_in(ctx, &path).is_some_and(|host| host.exists()) {
-                ok(0)
-            } else {
-                set_dos_error(ctx, memory, 2); // ERROR_FILE_NOT_FOUND
-                signed(-1)
-            }
         }
         "_mkdir" | "_wrmdir" | "remove" | "_wremove" => {
             let path = path_arg(ctx, memory, arg(0), name.starts_with("_w"));
@@ -1816,84 +1749,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         // ── Formatted output and input ──
-        // (The `_p` ones, `_vsprintf_p`'s, as the plain ones but for
-        // their formats' numbered parameters, `%2$s`; Audacity 4's
-        // startup formats with them.)
-        "__stdio_common_vsprintf" | "__stdio_common_vswprintf" | "__stdio_common_vsprintf_s"
-        | "__stdio_common_vswprintf_s" | "__stdio_common_vsnprintf_s" | "__stdio_common_vsnwprintf_s"
-        | "__stdio_common_vsprintf_p" | "__stdio_common_vswprintf_p" => {
-            let wide = name.contains("vsw") || name.contains("vsnw");
-            let positional = name.ends_with("_p");
-            let options = arg(0);
-            // (The buffer and the `va_list` whole, #2247.)
-            let (buffer, capacity) = (arg(1), arg(2));
-            let snprintf_s = name.contains("vsn");
-            let (max_count, fmt_at, va_at) = if snprintf_s { (arg(3), 4, 6) } else { (TRUNCATE, 3, 5) };
-            let fmt = read_format(memory, arg(fmt_at), wide);
-            // (A wide character the locale cannot convert: -1, and the
-            // buffer with what came before it, #782.)
-            // (In the locale given, the current one for NULL: #796.)
-            let ctype = ctype_of(ctx, arg(fmt_at + 1));
-            let mut lost = false;
-            let (text, failed) = match format_from(memory, &fmt, arg(va_at), wide, options & 4 != 0, ctype, &mut lost, positional) {
-                Ok(text) => (output_for(&text, wide), false),
-                Err(before) => (output_for(&before, wide), true),
-            };
-            if lost {
-                set_errno(ctx, memory, EILSEQ);
-            }
-            if failed {
-                set_errno(ctx, memory, EILSEQ);
-                if buffer != 0 && capacity > 0 {
-                    let kept = text.len().min(capacity as usize - 1);
-                    write_units(memory, buffer, &text[..kept], wide, true);
-                }
-                return signed(-1);
-            }
-            let n = text.len() as u64;
-            if trace_printf() {
-                eprintln!("[printf] {name} cap {capacity} fmt {:?} -> {:?}", String::from_utf16_lossy(&fmt), String::from_utf16_lossy(&text));
-            }
-            if buffer == 0 {
-                return ok(n);
-            }
-            if name.ends_with("printf_s") && !snprintf_s {
-                if n >= capacity {
-                    if capacity > 0 {
-                        write_units(memory, buffer, &[], wide, true);
-                    }
-                    return signed(-1);
-                }
-                write_units(memory, buffer, &text, wide, true);
-                return ok(n);
-            }
-            if snprintf_s {
-                let limit = if truncating(max_count) { capacity.saturating_sub(1) } else { max_count.min(capacity.saturating_sub(1)) };
-                if n <= limit {
-                    write_units(memory, buffer, &text, wide, true);
-                    return ok(n);
-                }
-                if truncating(max_count) || max_count < capacity {
-                    write_units(memory, buffer, &text[..limit as usize], wide, true);
-                    return signed(-1);
-                }
-                write_units(memory, buffer, &[], wide, true);
-                return signed(-1);
-            }
-            if n < capacity {
-                write_units(memory, buffer, &text, wide, true);
-                return ok(n);
-            }
-            if options & 2 != 0 {
-                // C99 snprintf: truncate, terminate, report the full length.
-                if capacity > 0 {
-                    write_units(memory, buffer, &text[..capacity as usize - 1], wide, true);
-                }
-                return ok(n);
-            }
-            write_units(memory, buffer, &text[..capacity as usize], wide, false);
-            if n == capacity { ok(n) } else { signed(-1) }
-        }
+        // (Into a buffer: bufprintf.rs.)
         "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" | "__stdio_common_vfprintf_s"
         | "__stdio_common_vfwprintf_s" => {
             let wide = name.contains("vfw");

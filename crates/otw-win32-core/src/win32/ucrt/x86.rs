@@ -113,7 +113,13 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         "_ecvt" | "_fcvt" => ("diii", Int),
         "_chsize_s" => ("iq", Int),
         "_i64toa" | "_ui64toa" => ("qii", Int),
-        "_i64tow_s" | "_ui64tow_s" => ("qiii", Int),
+        "_i64tow_s" | "_ui64tow_s" | "_i64toa_s" | "_ui64toa_s" => ("qiii", Int),
+        // (#2480.)
+        "_wtof" => ("i", Double),
+        "_ecvt_s" | "_fcvt_s" => ("iidiii", Int),
+        "_gcvt" => ("dii", Int),
+        "_gcvt_s" => ("iidi", Int),
+        "__stdio_common_vfprintf_p" => ("qiiii", Int),
         "llabs" => ("q", Int),
         "lldiv" | "imaxdiv" => ("iqq", Int),
         // The options (`_CRT_INTERNAL_*`, an unsigned __int64) first.

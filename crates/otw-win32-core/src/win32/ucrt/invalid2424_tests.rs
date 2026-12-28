@@ -16,17 +16,17 @@ use crate::win32::{msvcrt, msvcrt64, ApiContext, ApiOutcome, GuestMemory};
 const WINDOWS: &str = include_str!("../testdata/inv2424-windows.txt");
 const WINDOWS_X86: &str = include_str!("../testdata/inv2424-windows-x86.txt");
 
-const HANDLER: u64 = 0x7_1000;
+pub(super) const HANDLER: u64 = 0x7_1000;
 const OTHER_HANDLER: u64 = 0x7_2000;
-const CB: u64 = 0x7_3000;
+pub(super) const CB: u64 = 0x7_3000;
 // The probe's scratch values (`prepare` in inv2424.c).
-const BUF: u64 = 0x3000;
-const STR: u64 = 0x3100;
-const WBUF: u64 = 0x3200;
-const WSTR: u64 = 0x3300;
-const IP: u64 = 0x3400;
-const ZP: u64 = 0x3410;
-const PP: u64 = 0x3420;
+pub(super) const BUF: u64 = 0x3000;
+pub(super) const STR: u64 = 0x3100;
+pub(super) const WBUF: u64 = 0x3200;
+pub(super) const WSTR: u64 = 0x3300;
+pub(super) const IP: u64 = 0x3400;
+pub(super) const ZP: u64 = 0x3410;
+pub(super) const PP: u64 = 0x3420;
 const PP0: u64 = 0x3430;
 const T0: u64 = 0x3440;
 const TNEG: u64 = 0x3450;
@@ -37,14 +37,21 @@ const VA: u64 = 0x3500;
 const LITERALS: u64 = 0x4000;
 
 /// A program's memory, and the calls of its handlers.
-struct Guest {
-    m: Sparse,
-    errno_at: u32,
+pub(super) struct Guest {
+    pub(super) m: Sparse,
+    pub(super) errno_at: u32,
     /// How often each handler ran, the first one's arguments and errno
     /// as it ran.
-    runs: u32,
+    pub(super) runs: u32,
     other_runs: u32,
-    first: Option<(Vec<u64>, u32)>,
+    pub(super) first: Option<(Vec<u64>, u32)>,
+    /// The floating-point arguments of a 64-bit call by position, and
+    /// the floating-point result it left.
+    pub(super) xmm: [u64; 4],
+    pub(super) result: Option<u64>,
+    /// The program's other functions (comparison functions): what each
+    /// answers.
+    pub(super) code: Option<fn(&mut Sparse, u64, &[u64]) -> u64>,
 }
 
 impl GuestMemory for Guest {
@@ -69,47 +76,58 @@ impl GuestMemory for Guest {
             self.runs += 1;
         } else if func == OTHER_HANDLER {
             self.other_runs += 1;
+        } else if let Some(code) = self.code {
+            return Some(code(&mut self.m, func, args));
         }
         Some(0)
+    }
+    fn xmm(&mut self, index: usize) -> u64 {
+        self.xmm.get(index).copied().unwrap_or(0)
+    }
+    fn set_xmm0(&mut self, bits: u64) {
+        self.result = Some(bits);
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Runtime {
+pub(super) enum Runtime {
     Ucrt,
     Msvcrt,
 }
 
 /// A program of one width calling one runtime.
-struct Program {
-    ctx: ApiContext,
-    m: Guest,
-    wide: bool,
+pub(super) struct Program {
+    pub(super) ctx: ApiContext,
+    pub(super) m: Guest,
+    pub(super) wide: bool,
     runtime: Runtime,
     literals: u64,
     stream: Option<u64>,
     descriptor: Option<u64>,
     closed: Option<u64>,
+    /// Its drive C:, where its files are.
+    pub(super) drive: ::std::path::PathBuf,
 }
 
-/// An argument: one stack slot, or a 64-bit value (two slots of a
-/// 32-bit program).
+/// An argument: one stack slot, a 64-bit value (two slots of a 32-bit
+/// program), or a double (two slots, or an XMM register).
 #[derive(Clone, Copy)]
-enum Arg {
+pub(super) enum Arg {
     Word(u64),
     Quad(u64),
+    Double(u64),
 }
 
 impl Program {
-    fn new(wide: bool, runtime: Runtime) -> Program {
+    pub(super) fn new(wide: bool, runtime: Runtime) -> Program {
         let drive = crate::win32::crt::TestDir::drive("inv2424").kept();
         for name in ["inv2424.tmp", "inv2424b.tmp", "inv2424c.tmp"] {
             ::std::fs::write(drive.join(name), b"").unwrap();
         }
         let (ctx, m) = if wide { x64() } else { x86() };
-        let mut m = Guest { m, errno_at: 0, runs: 0, other_runs: 0, first: None };
+        let mut m = Guest { m, errno_at: 0, runs: 0, other_runs: 0, first: None, xmm: [0; 4], result: None, code: None };
         m.errno_at = super::errno_block(&ctx, &mut m);
-        let mut program = Program { ctx, m, wide, runtime, literals: LITERALS, stream: None, descriptor: None, closed: None };
+        let mut program = Program { ctx, m, wide, runtime, literals: LITERALS, stream: None, descriptor: None, closed: None, drive };
         program.prepare();
         program
     }
@@ -141,14 +159,21 @@ impl Program {
     }
 
     /// The call as the program's width and runtime make it.
-    fn outcome(&mut self, name: &str, args: &[Arg]) -> Option<ApiOutcome> {
+    pub(super) fn outcome(&mut self, name: &str, args: &[Arg]) -> Option<ApiOutcome> {
         let wide: Vec<u64> = args.iter().map(|arg| match *arg {
-            Arg::Word(value) | Arg::Quad(value) => value,
+            Arg::Word(value) | Arg::Quad(value) | Arg::Double(value) => value,
         }).collect();
         let slots: Vec<u32> = args.iter().flat_map(|arg| match *arg {
             Arg::Word(value) => vec![value as u32],
-            Arg::Quad(value) => vec![value as u32, (value >> 32) as u32],
+            Arg::Quad(value) | Arg::Double(value) => vec![value as u32, (value >> 32) as u32],
         }).collect();
+        self.m.xmm = [0; 4];
+        self.m.result = None;
+        for (index, arg) in args.iter().enumerate().take(4) {
+            if let Arg::Double(bits) = *arg {
+                self.m.xmm[index] = bits;
+            }
+        }
         match (self.runtime, self.wide) {
             (Runtime::Ucrt, true) => super::call(&self.ctx, &mut self.m, name, &wide),
             (Runtime::Ucrt, false) => super::x86::call(&self.ctx, &mut self.m, name, &slots),
@@ -157,38 +182,38 @@ impl Program {
         }
     }
 
-    fn value(&mut self, name: &str, args: &[u64]) -> u64 {
+    pub(super) fn value(&mut self, name: &str, args: &[u64]) -> u64 {
         let args: Vec<Arg> = args.iter().map(|&a| Arg::Word(a)).collect();
         let outcome = self.outcome(name, &args).unwrap_or_else(|| panic!("no {name}"));
         outcome.wide.unwrap_or(u64::from(outcome.value))
     }
 
-    fn literal(&mut self, bytes: &[u8]) -> u64 {
+    pub(super) fn literal(&mut self, bytes: &[u8]) -> u64 {
         let at = self.literals;
         self.m.write_bytes_at(at, bytes).unwrap();
         self.literals += (bytes.len() as u64 + 15) & !15;
         at
     }
 
-    fn all_ones(&self) -> u64 {
+    pub(super) fn all_ones(&self) -> u64 {
         if self.wide { u64::MAX } else { 0xFFFF_FFFF }
     }
 
-    fn number(text: &str) -> i64 {
+    pub(super) fn number(text: &str) -> i64 {
         let (negative, digits) = match text.strip_prefix('-') {
             Some(rest) => (true, rest),
             None => (false, text),
         };
         let value = match digits.strip_prefix("0x") {
-            Some(hex) => i64::from_str_radix(hex, 16),
+            Some(hex) => i128::from_str_radix(hex, 16),
             None => digits.parse(),
         }
         .unwrap_or_else(|_| panic!("the number {text}"));
-        if negative { -value } else { value }
+        (if negative { -value } else { value }) as i64
     }
 
     /// One argument of a call as the probe wrote it.
-    fn argument(&mut self, token: &str) -> Arg {
+    pub(super) fn argument(&mut self, token: &str) -> Arg {
         let unescape = |text: &str| text.replace("\\\\", "\\");
         if let Some(text) = token.strip_prefix("L\"") {
             let text = unescape(text.strip_suffix('"').unwrap());
@@ -227,12 +252,12 @@ impl Program {
             "fd" => self.descriptor(),
             "closed" => self.closed(),
             "out" => self.value("__acrt_iob_func", &[1]),
-            _ if token.contains('.') => return Arg::Quad(token.parse::<f64>().unwrap().to_bits()),
+            _ if token.contains('.') => return Arg::Double(token.parse::<f64>().unwrap().to_bits()),
             _ => Self::number(token) as i32 as u32 as u64,
         })
     }
 
-    fn stream(&mut self) -> u64 {
+    pub(super) fn stream(&mut self) -> u64 {
         if self.stream.is_none() {
             let (name, mode) = (self.literal(b"inv2424.tmp\0"), self.literal(b"w+\0"));
             self.stream = Some(self.value("fopen", &[name, mode]));
@@ -258,11 +283,11 @@ impl Program {
         self.closed.unwrap()
     }
 
-    fn errno(&mut self) -> u32 {
+    pub(super) fn errno(&mut self) -> u32 {
         self.m.m.read_u32(self.m.errno_at).unwrap()
     }
 
-    fn set_errno(&mut self, value: u32) {
+    pub(super) fn set_errno(&mut self, value: u32) {
         let at = self.m.errno_at;
         self.m.m.write_u32(at, value).unwrap();
     }
@@ -276,14 +301,14 @@ impl Program {
         bytes.chunks(2).map(|c| format!("{:04x}", u16::from_le_bytes([c[0], c[1]]))).collect::<Vec<_>>().join(",")
     }
 
-    fn pointer(&mut self, at: u64) -> u64 {
+    pub(super) fn pointer(&mut self, at: u64) -> u64 {
         let bytes = self.m.read_bytes_at(at, 8).unwrap();
         u64::from_le_bytes(bytes.try_into().unwrap()) & self.all_ones()
     }
 }
 
 /// The arguments of `call`'s text, split at its top-level commas.
-fn tokens(arguments: &str) -> Vec<String> {
+pub(super) fn tokens(arguments: &str) -> Vec<String> {
     let (mut out, mut now, mut quoted, mut depth) = (Vec::new(), String::new(), false, 0);
     let mut chars = arguments.chars().peekable();
     while let Some(c) = chars.next() {
@@ -353,7 +378,7 @@ fn kept(wide: bool) -> Vec<Kept> {
 
 /// The field `name` of an answer; what the probe set up when the line
 /// leaves it out.
-fn field<'a>(answer: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn field<'a>(answer: &'a str, name: &str) -> Option<&'a str> {
     let prefix = format!("{name}=");
     answer.split(' ').find_map(|part| part.strip_prefix(prefix.as_str()))
 }

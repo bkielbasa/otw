@@ -31,6 +31,10 @@ pub(super) enum Effect {
     Fill(usize, usize, u8),
     /// A floating-point zero as the result.
     ZeroDouble,
+    /// `_doserrno` (#2479).
+    Dos(u32),
+    /// The handler runs a second time (#2479).
+    Twice,
 }
 
 /// A call refused for its arguments.
@@ -72,13 +76,82 @@ fn with(refusal: Option<Refusal>, effects: &[Effect]) -> Option<Refusal> {
     })
 }
 
-/// Whether `mode` does not start as one of fopen's: `r`, `w` or `a`
-/// ("" and "z" measured). What follows the letter is the opening
-/// function's to judge, where it reads it.
-fn bad_mode(mode: &[u16]) -> bool {
-    let first = mode.iter().copied().find(|&unit| unit != u16::from(b' '));
-    !matches!(first.and_then(|unit| u8::try_from(unit).ok()), Some(b'r' | b'w' | b'a'))
+/// Whether `mode` is none of fopen's (#2424, #2479; crt2480.c tried each
+/// letter): `r`, `w` or `a` first, then in any order `+`, one of `b` and
+/// `t`, one of `c` and `n`, one of `S` and `R`, `T` and `D`, each once,
+/// `N` any number of times, and `x` (not after `r`); spaces between
+/// them; at the end `,ccs=` and UTF-8, UTF-16LE or UNICODE. Any other
+/// character ("rz", "re", "rm", "r1"), a letter a second time ("rbb",
+/// "rbt", "r++") and another opening letter ("rw") are refused.
+pub(super) fn bad_mode(mode: &[u16]) -> bool {
+    let mut letters = mode.iter().map(|&unit| u8::try_from(unit).unwrap_or(0)).skip_while(|&byte| byte == b' ');
+    let opening = match letters.next() {
+        Some(letter @ (b'r' | b'w' | b'a')) => letter,
+        _ => return true,
+    };
+    // What was set: `+`, the translation, the commit flag, the scan
+    // hint, `T`, `D` and `x`.
+    let mut set = [false; 7];
+    while let Some(letter) = letters.next() {
+        let slot = match letter {
+            b' ' | b'N' => continue,
+            b'+' => 0,
+            b'b' | b't' => 1,
+            b'c' | b'n' => 2,
+            b'S' | b'R' => 3,
+            b'T' => 4,
+            b'D' => 5,
+            b'x' if opening != b'r' => 6,
+            b',' => {
+                let rest: Vec<u8> = letters.by_ref().skip_while(|&byte| byte == b' ').collect();
+                let encoding = rest.strip_prefix(b"ccs=").map(|name| name.to_ascii_uppercase());
+                return !matches!(encoding.as_deref(), Some(b"UTF-8" | b"UTF-16LE" | b"UNICODE"));
+            }
+            _ => return true,
+        };
+        if core::mem::replace(&mut set[slot], true) {
+            return true;
+        }
+    }
+    false
 }
+
+/// Whether `_lseek(fd, offset, whence)` would end before the file's
+/// start (ERROR_NEGATIVE_SEEK).
+fn seeks_before_start(ctx: &ApiContext, fd: i32, offset: i64, whence: i32) -> bool {
+    if offset >= 0 {
+        return false;
+    }
+    let Some(Fd::File(handle)) = fd_of(ctx, fd) else { return false };
+    let Some(now) = crt::seek_file(ctx, handle, 0, 1) else { return false };
+    let base = match whence {
+        0 => 0,
+        1 => now,
+        _ => {
+            let end = crt::seek_file(ctx, handle, 0, 2);
+            let _ = crt::seek_file(ctx, handle, now as i64, 0);
+            match end {
+                Some(end) => end,
+                None => return false,
+            }
+        }
+    };
+    (base as i64).checked_add(offset).map_or(true, |position| position < 0)
+}
+
+/// The most the heap can be asked for (`_HEAP_MAXREQ` of a 32-bit
+/// program; OTW's heap is below 4 GiB for every program).
+const HEAP_MAX: u64 = 0xFFFF_FFE0;
+const ENOMEM: u32 = 12;
+const ERROR_INVALID_DRIVE: u32 = 15;
+const ERROR_NEGATIVE_SEEK: u32 = 131;
+/// The last second `_gmtime64` answered (0x793582B00 it did, 0x7935DE67F
+/// not: between them nothing was tried, and stays as it was) and the last
+/// one local time has.
+const GMTIME_MAX: i64 = 0x7_935D_E67E;
+/// The first: twelve hours before 1970.
+const GMTIME_MIN: i64 = -43_200;
+const LOCALTIME_MAX: i64 = 0x7_9358_2AFF;
 
 /// The refusal of `name(a...)`, if Windows' UCRT refuses these
 /// arguments before it works.
@@ -87,6 +160,10 @@ pub(super) fn refusal(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
     let ones = if memory.ptr_size() == 8 { u64::MAX } else { 0xFFFF_FFFF };
     let arg = |i: usize| a.get(i).copied().unwrap_or(0) & ones;
     let null = |i: usize| arg(i) == 0;
+    // (A 32-bit program has no room for a block of half its address
+    // space either: "malloc(Z(-33)) => ret=NULL errno=12" in both
+    // widths, crt2480.)
+    let heap_most = if memory.ptr_size() == 8 { HEAP_MAX } else { 0x7FFF_FFFF };
     let int = |i: usize| arg(i) as u32 as i32;
     let big = |i: usize| arg(i) > INT_MAX;
     // A descriptor that is none: -1, or one not open. (-2, a standard
@@ -164,14 +241,6 @@ pub(super) fn refusal(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         }
         "atoi" | "atol" | "_atoi64" | "_wtoi" if null(0) => invalid(EINVAL, 0),
         "atof" | "strtod" | "wcstod" if null(0) => with(invalid(EINVAL, 0), &[ZeroDouble]),
-        "_itoa_s" | "_ltoa_s" | "_ultoa_s" | "_i64toa_s" | "_ui64toa_s" | "_itow_s" | "_ltow_s" | "_ultow_s" | "_i64tow_s"
-        | "_ui64tow_s" => {
-            if null(1) || arg(2) == 0 {
-                return invalid(EINVAL, 22);
-            }
-            let wide = name.contains("tow");
-            (!(2..=36).contains(&int(3))).then(|| with(invalid(EINVAL, 22), &[if wide { WideNul(1) } else { Nul(1) }])).flatten()
-        }
         "_ecvt" if null(2) || null(3) => late(EINVAL, 0),
         "mbstowcs_s" | "wcstombs_s" => {
             let to_wide = name == "mbstowcs_s";
@@ -291,20 +360,22 @@ pub(super) fn refusal(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
         {
             invalid(EINVAL, MINUS_ONE)
         }
-        // (Measured with mode 99. The modes 1, 3, 5 and 7, an "execute"
-        // bit other systems have, were not: they stay as they were.)
-        "_access" | "_waccess" if null(0) || arg(1) & !7 != 0 => invalid(EINVAL, MINUS_ONE),
+        // (Only 0, 2, 4 and 6 are modes: 1, 3, 5 and 7, with the
+        // "execute" bit other systems have, 8 and 99 are refused; #2479.)
+        "_access" | "_waccess" if null(0) || arg(1) & !6 != 0 => invalid(EINVAL, MINUS_ONE),
+        "_access_s" | "_waccess_s" if null(0) || arg(1) & !6 != 0 => invalid(EINVAL, 22),
         "_getcwd" | "_wgetcwd" if !null(0) && int(1) <= 0 => invalid(EINVAL, 0),
         "_sopen_s" | "_wsopen_s" => {
             const O_CREAT: u64 = 0x100;
             if null(0) {
                 return invalid(EINVAL, 22);
             }
-            // (Both measured with 0x1234 alone: the sharing modes are in
-            // 0xF0, and permission bits other systems have, 0666, were
-            // not tried and stay as they were.)
-            let share = arg(3) & !0xF0 != 0;
-            let permission = arg(2) & O_CREAT != 0 && arg(4) & !0x1FF != 0;
+            // (The sharing modes are 0x10, 0x20, 0x30, 0x40 and 0x80: 0,
+            // 0x41 and 0x50 are refused. Of a new file's permission only
+            // _S_IREAD and _S_IWRITE, 0x180: 0666, 0777, 0x200 and 0x40
+            // are refused; #2479.)
+            let share = !matches!(arg(3), 0x10 | 0x20 | 0x30 | 0x40 | 0x80);
+            let permission = arg(2) & O_CREAT != 0 && arg(4) & !0x180 != 0;
             (null(1) || share || permission).then(|| with(invalid(EINVAL, 22), &[Put32(0, u32::MAX)])).flatten()
         }
         "_mktemp" | "_wmktemp" if null(0) => invalid(EINVAL, 0),
@@ -362,7 +433,17 @@ pub(super) fn refusal(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                 return invalid(EINVAL, 22);
             }
             // (A `struct tm` of -1s.)
-            null(1).then(|| with(invalid(EINVAL, 22), &[Fill(0, 36, 0xFF)])).flatten()
+            if null(1) {
+                return with(invalid(EINVAL, 22), &[Fill(0, 36, 0xFF)]);
+            }
+            // (A time out of range: the same with nothing called; #2479.)
+            let secs = memory.read_u64_at(arg(1)).unwrap_or(0) as i64;
+            let out = match name {
+                "_gmtime64_s" => !(GMTIME_MIN..=GMTIME_MAX).contains(&secs),
+                "_localtime64_s" => !(0..=LOCALTIME_MAX).contains(&secs),
+                _ => false,
+            };
+            out.then(|| with(quiet(EINVAL, 22), &[Fill(0, 36, 0xFF)])).flatten()
         }
         "strftime" | "wcsftime" => {
             if null(0) || arg(1) == 0 {
@@ -381,6 +462,60 @@ pub(super) fn refusal(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             let first = if null(list) { 0 } else { memory.read_ptr_at(arg(list)).unwrap_or(0) };
             (null(file) || null(list) || first == 0 || text(memory,file).is_empty()).then(|| invalid(EINVAL, MINUS_ONE)).flatten()
         }
+        // ── What crt2480.c measured (#2479) ──
+        // (`%n`, which the UCRT has off: EINVAL once the handler ran.
+        // Windows writes what came before it to the stream first.)
+        "__stdio_common_vfprintf" | "__stdio_common_vfprintf_s" | "__stdio_common_vfwprintf" | "__stdio_common_vfwprintf_s"
+            if bufprintf::count_output(&read_format(memory, arg(2), wide)).is_some() =>
+        {
+            late(EINVAL, MINUS_ONE)
+        }
+        // (More than the heap can give: ENOMEM, nothing called.)
+        "malloc" | "_malloc_base" if arg(0) > heap_most => quiet(ENOMEM, 0),
+        "realloc" | "_realloc_base" if arg(1) > heap_most => quiet(ENOMEM, 0),
+        "calloc" | "_calloc_base" if arg(0).checked_mul(arg(1)).map_or(true, |bytes| bytes > heap_most) => quiet(ENOMEM, 0),
+        "_recalloc" if arg(1).checked_mul(arg(2)).map_or(true, |bytes| bytes > heap_most) => quiet(ENOMEM, 0),
+        // (No table, or no function to add: -1 and no errno.)
+        "_register_onexit_function" | "_execute_onexit_table" | "_initialize_onexit_table" if null(0) => {
+            Some(Refusal { errno: None, handler: false, after: false, ret: MINUS_ONE, effects: Vec::new() })
+        }
+        // (A place before the file's start: ERROR_NEGATIVE_SEEK.)
+        "_lseek" if seeks_before_start(ctx, int(0), i64::from(int(1)), int(2)) => {
+            with(quiet(EINVAL, MINUS_ONE), &[Dos(ERROR_NEGATIVE_SEEK)])
+        }
+        "_lseeki64" if seeks_before_start(ctx, int(0), a.get(1).copied().unwrap_or(0) as i64, int(2)) => {
+            with(quiet(EINVAL, MINUS_ONE), &[Dos(ERROR_NEGATIVE_SEEK)])
+        }
+        // (A number no drive has, 27, -1 and 99: the handler twice. A
+        // letter the machine has no drive for: once.)
+        "_getdcwd" | "_wgetdcwd" if !(0..=26).contains(&int(0)) => with(invalid(EACCES, 0), &[Dos(ERROR_INVALID_DRIVE), Twice]),
+        "_getdcwd" | "_wgetdcwd" if int(0) != 0 && crt::drive_letters() & 1 << (int(0) - 1) == 0 => {
+            with(invalid(EACCES, 0), &[Dos(ERROR_INVALID_DRIVE)])
+        }
+        // (No room for the folder: ERANGE, the buffer emptied.)
+        "_wgetcwd" if !null(0) && int(1) > 0 => {
+            let needed = u64::from(win32(ctx, memory, "KERNEL32.dll", "GetCurrentDirectoryW", &[0, 0]));
+            (needed > arg(1)).then(|| with(quiet(ERANGE, 0), &[WideNul(0)])).flatten()
+        }
+        "_wgetdcwd" if int(0) == 0 && !null(1) && int(2) > 0 => {
+            let needed = u64::from(win32(ctx, memory, "KERNEL32.dll", "GetCurrentDirectoryW", &[0, 0]));
+            (needed > arg(2)).then(|| with(quiet(ERANGE, 0), &[WideNul(1)])).flatten()
+        }
+        // (No room for the path: ERANGE; of the current folder, asked
+        // for with no path, the buffer emptied.)
+        "_fullpath" | "_wfullpath" if !null(0) => {
+            let relative = path_arg(ctx, memory, arg(1), wide);
+            let absolute = crt::full_path_name_for(ctx, &relative);
+            let length = if wide { crt::path_wide(&absolute).len() } else { crt::path_out(ctx, memory, &absolute).len() };
+            let effects: &[Effect] = if null(1) || wide { &[nul(0)] } else { &[] };
+            (length as u64 >= arg(2)).then(|| with(quiet(ERANGE, 0), effects)).flatten()
+        }
+        // (No place for the value: 1 is the answer measured.)
+        "_atodbl" if null(0) => invalid(EINVAL, 1),
+        "_atodbl" if null(1) => with(invalid(EINVAL, 0), &[Fill(0, 8, 0)]),
+        // (A time out of range: EINVAL with nothing called.)
+        "_gmtime64" if !(GMTIME_MIN..=GMTIME_MAX).contains(&(memory.read_u64_at(arg(0)).unwrap_or(0) as i64)) => quiet(EINVAL, 0),
+        "_localtime64" if !(0..=LOCALTIME_MAX).contains(&(memory.read_u64_at(arg(0)).unwrap_or(0) as i64)) => quiet(EINVAL, 0),
         "_msize" if null(0) => invalid(EINVAL, MINUS_ONE),
         "_aligned_malloc" if !arg(1).is_power_of_two() => invalid(EINVAL, 0),
         "_aligned_realloc" if !arg(2).is_power_of_two() => invalid(EINVAL, 0),
@@ -405,10 +540,19 @@ pub(super) fn refuse(ctx: &ApiContext, memory: &mut dyn GuestMemory, refusal: &R
             Effect::ZeroPointer(i) if at(i) != 0 => drop(memory.write_ptr_at(at(i), 0)),
             Effect::Fill(i, count, byte) if at(i) != 0 => drop(memory.write_bytes_at(at(i), &vec![*byte; *count])),
             Effect::ZeroDouble => memory.set_xmm0(0),
+            Effect::Dos(error) => {
+                let block = errno_block(ctx, memory);
+                let _ = memory.write_u32(block + 4, *error);
+            }
             _ => {}
         }
     }
+    let twice = refusal.effects.iter().any(|effect| matches!(effect, Effect::Twice));
     match (refusal.errno, refusal.handler, refusal.after) {
+        (Some(errno), true, false) if twice => {
+            invalid::parameter(ctx, memory, errno);
+            invalid::report(ctx, memory);
+        }
         (Some(errno), true, false) => invalid::parameter(ctx, memory, errno),
         (Some(errno), true, true) => invalid::parameter_first(ctx, memory, errno),
         (Some(errno), false, _) => set_errno(ctx, memory, errno),

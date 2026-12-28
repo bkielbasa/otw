@@ -149,8 +149,9 @@ pub fn exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u3
 /// `Err` with SIG_DFL: the process ends with 3.
 fn raise(ctx: &ApiContext, memory: &mut dyn GuestMemory, number: u32) -> Result<i32, ()> {
     let Some(number) = known(number) else {
-        // (No such signal: the invalid-parameter handler, #2424.)
-        invalid::report(ctx, memory);
+        // (No such signal: the invalid-parameter handler, #2424; errno
+        // is EINVAL when it runs, crt2480.)
+        invalid::parameter(ctx, memory, EINVAL);
         return Ok(-1);
     };
     let thread = memory.current_thread();
@@ -360,9 +361,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // (The buffers whole, #2028.)
             let (destination, unit) = if secure { (arg(1), p(3) as u16) } else { (arg(0), p(1) as u16) };
             if destination == 0 {
-                // (No shift states.)
+                // (No shift states. With a size of 0 too it counts the
+                // character's bytes: "wctomb_s(ip, NULL, Z(0), 65) =>
+                // ret=0 ip=1" beside "(ip, NULL, Z(4), 65) => ip=0",
+                // crt2480 and inv2424.)
                 if secure && arg(0) != 0 {
-                    let _ = memory.write_u32_at(arg(0), 0);
+                    let counted = if arg(2) == 0 { ctype.one(unit).map_or(0, |bytes| bytes.len() as u32) } else { 0 };
+                    let _ = memory.write_u32_at(arg(0), counted);
                 }
                 return ok(0);
             }
@@ -373,18 +378,27 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     // zeroed ("wctomb_s_l loc=.932 wc=4e2d size=0 =>
                     // ret=0 written=2", "size=1 => ret=34 written=-1
                     // out=00cc...", #963).
-                    if secure && arg(2) == 0 {
+                    // (In "C", where a character is one byte, a size of
+                    // 0 is too small as any other: "wctomb_s(ip, buf,
+                    // Z(0), 65) => ret=34 invalid=1 eih=0 ip=-1" beside
+                    // "_wctomb_s_l(ip, buf, Z(0), 65, loc932) => ret=0
+                    // ip=1", crt2480; the handler runs for both, before
+                    // errno is set, #2479.)
+                    let counts = secure && arg(2) == 0 && !matches!(ctype, locale::Ctype::C);
+                    if counts {
                         if arg(0) != 0 {
                             let _ = memory.write_u32_at(arg(0), bytes.len() as u32);
                         }
                         return ok(0);
                     }
                     if secure && bytes.len() as u64 > arg(2) {
-                        let _ = memory.write_bytes_at(destination, &[0]);
+                        if arg(2) != 0 {
+                            let _ = memory.write_bytes_at(destination, &[0]);
+                        }
                         if arg(0) != 0 {
                             let _ = memory.write_u32_at(arg(0), u32::MAX);
                         }
-                        set_errno(ctx, memory, ERANGE);
+                        invalid::parameter_first(ctx, memory, ERANGE);
                         return ok(u64::from(ERANGE));
                     }
                     let _ = memory.write_bytes_at(destination, &bytes);

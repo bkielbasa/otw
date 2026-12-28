@@ -132,63 +132,7 @@ pub(super) const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", 
 pub(super) const MONTHS: [&str; 12] =
     ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-pub(super) fn strftime(fmt: &[u16], tm: &[i32; 9]) -> Vec<u16> {
-    let mut out = String::new();
-    let mut i = 0;
-    let day = DAYS[tm[6].rem_euclid(7) as usize];
-    let month = MONTHS[tm[4].rem_euclid(12) as usize];
-    let year = tm[5] + 1900;
-    let hour12 = if tm[2] % 12 == 0 { 12 } else { tm[2] % 12 };
-    while i < fmt.len() {
-        let unit = fmt[i];
-        i += 1;
-        if unit != b'%' as u16 {
-            out.push(char::from_u32(unit as u32).unwrap_or('?'));
-            continue;
-        }
-        if fmt.get(i) == Some(&(b'#' as u16)) {
-            i += 1;
-        }
-        let Some(&code) = fmt.get(i) else { break };
-        i += 1;
-        let text = match code as u8 {
-            b'a' => day[..3].to_string(),
-            b'A' => day.to_string(),
-            b'b' | b'h' => month[..3].to_string(),
-            b'B' => month.to_string(),
-            b'c' => format!("{:02}/{:02}/{:02} {:02}:{:02}:{:02}", tm[4] + 1, tm[3], year % 100, tm[2], tm[1], tm[0]),
-            b'C' => format!("{:02}", year / 100),
-            b'd' => format!("{:02}", tm[3]),
-            b'D' | b'x' => format!("{:02}/{:02}/{:02}", tm[4] + 1, tm[3], year % 100),
-            b'e' => format!("{:2}", tm[3]),
-            b'F' => format!("{year:04}-{:02}-{:02}", tm[4] + 1, tm[3]),
-            b'H' => format!("{:02}", tm[2]),
-            b'I' => format!("{hour12:02}"),
-            b'j' => format!("{:03}", tm[7] + 1),
-            b'm' => format!("{:02}", tm[4] + 1),
-            b'M' => format!("{:02}", tm[1]),
-            b'n' => "\n".into(),
-            b'p' => (if tm[2] < 12 { "AM" } else { "PM" }).into(),
-            b'r' => format!("{hour12:02}:{:02}:{:02} {}", tm[1], tm[0], if tm[2] < 12 { "AM" } else { "PM" }),
-            b'R' => format!("{:02}:{:02}", tm[2], tm[1]),
-            b'S' => format!("{:02}", tm[0]),
-            b't' => "\t".into(),
-            b'T' | b'X' => format!("{:02}:{:02}:{:02}", tm[2], tm[1], tm[0]),
-            b'u' => format!("{}", if tm[6] == 0 { 7 } else { tm[6] }),
-            b'w' => format!("{}", tm[6]),
-            b'U' => format!("{:02}", (tm[7] + 7 - tm[6]) / 7),
-            b'W' => format!("{:02}", (tm[7] + 7 - (tm[6] + 6) % 7) / 7),
-            b'y' => format!("{:02}", year % 100),
-            b'Y' => format!("{year}"),
-            b'z' => "+0000".into(),
-            b'Z' => "UTC".into(),
-            b'%' => "%".into(),
-            _ => String::new(),
-        };
-        out.push_str(&text);
-    }
-    out.encode_utf16().collect()
-}
+// (`strftime` is in timetext.rs.)
 
 // ── Strings for the "C" locale's time names ──────────────────────────────
 

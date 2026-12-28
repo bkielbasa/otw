@@ -170,8 +170,19 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let found = if !file.is_empty() && exists(ctx, &file) {
                 // (Its full path, as `_fullpath` makes it.)
                 let size = if secure { arg(3) } else { 260 };
-                super::call(ctx, memory, if wide { "_wfullpath" } else { "_fullpath" }, &[arg(2), arg(0), size]);
+                let full = super::call(ctx, memory, if wide { "_wfullpath" } else { "_fullpath" }, &[arg(2), arg(0), size]);
+                if secure && full.and_then(|outcome| outcome.wide).unwrap_or(0) == 0 {
+                    // (No room for it: ERANGE, the buffer emptied; #2479.)
+                    write_units(memory, arg(2), &[], wide, true);
+                    set_errno(ctx, memory, 34);
+                    return Some(ApiOutcome::wide(34, count));
+                }
                 return Some(ApiOutcome::wide(0, count));
+            } else if arg(1) == 0 && !invalid::is_msvcrt(ctx) {
+                // (No variable's name and the file not in the current
+                // folder: the UCRT ends the program, a handler set or
+                // not; MSVCRT.DLL finds nothing. #2479.)
+                return Some(ApiOutcome { exit_code: Some(invalid::FAST_FAIL), ..ApiOutcome::wide(0, count) });
             } else {
                 crate::win32::env::get_for_crt(ctx, &variable).and_then(|folders| {
                     folders.split(';').filter(|folder| !folder.is_empty()).map(|folder| join(folder, &file)).find(|path| exists(ctx, path))

@@ -154,9 +154,62 @@ mod invalid_rules;
 #[cfg(test)]
 mod invalid2424_tests;
 
+// The functions `inv2424.c` called that the UCRT lacked (#2480), and
+// the calls it refuses otherwise than OTW did (#2479).
+mod access;
+mod bufprintf;
+mod casing;
+mod floattext;
+mod heapmore;
+mod mbstrings;
+mod numbers;
+mod program;
+mod search;
+mod stream_extra;
+mod timetext;
+#[cfg(test)]
+mod crt2480_tests;
+
+/// [`arg_count`] of the functions #2480 added.
+fn added_arg_count(name: &str) -> Option<usize> {
+    access::arg_count(name)
+        .or_else(|| casing::arg_count(name))
+        .or_else(|| heapmore::arg_count(name))
+        .or_else(|| mbstrings::arg_count(name))
+        .or_else(|| numbers::arg_count(name))
+        .or_else(|| program::arg_count(name))
+        .or_else(|| search::arg_count(name))
+        .or_else(|| stream_extra::arg_count(name))
+        .or_else(|| floattext::arg_count(name))
+        .or_else(|| timetext::arg_count(name))
+        .or_else(|| bufprintf::arg_count(name))
+}
+
+/// [`call`] of the functions #2480 added.
+fn added_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    access::call(ctx, memory, name, a)
+        .or_else(|| casing::call(ctx, memory, name, a))
+        .or_else(|| heapmore::call(ctx, memory, name, a))
+        .or_else(|| mbstrings::call(ctx, memory, name, a))
+        .or_else(|| numbers::call(ctx, memory, name, a))
+        .or_else(|| program::call(ctx, memory, name, a))
+        .or_else(|| search::call(ctx, memory, name, a))
+        .or_else(|| stream_extra::call(ctx, memory, name, a))
+        .or_else(|| floattext::call(ctx, memory, name, a))
+        .or_else(|| timetext::call(ctx, memory, name, a))
+        .or_else(|| bufprintf::call(ctx, memory, name, a))
+}
+
+/// What another of the runtime's functions answers, called for one of
+/// them (`_fread_nolock` is `fread`).
+fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> u64 {
+    call(ctx, memory, name, a).map_or(0, |outcome| outcome.wide.unwrap_or(u64::from(outcome.value)))
+}
+
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
-    cxx_classes::arg_count(name)
+    added_arg_count(name)
+        .or_else(|| cxx_classes::arg_count(name))
         .or_else(|| invalid::arg_count(name))
         .or_else(|| cxx_helpers::arg_count(name))
         .or_else(|| complex::arg_count(name))
@@ -174,7 +227,8 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
 
 /// [`call`] of the functions #2256 and #2257 added.
 fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
-    cxx_classes::call(ctx, memory, name, a)
+    added_call(ctx, memory, name, a)
+        .or_else(|| cxx_classes::call(ctx, memory, name, a))
         .or_else(|| cxx_helpers::call(ctx, memory, name, a))
         .or_else(|| complex::call(memory, name, a))
         .or_else(|| mbstok::call(ctx, memory, name, a))
@@ -407,7 +461,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "asctime" | "_ftime64" | "getenv" | "_wgetenv" | "_putenv" | "_wputenv" | "_free_locale" | "_close" | "_isatty"
         | "_dup" | "_get_osfhandle" | "puts" | "putchar" | "fclose" | "fflush" | "fgetc" | "fgetwc" | "feof"
         | "ferror" | "clearerr" | "rewind" | "_fileno" | "_lock_file" | "_unlock_file" | "perror" | "remove" | "_wremove"
-        | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "_wcslwr" | "nan" | "nanf"
+        | "_wrmdir" | "_chdir" | "_wchdir" | "_mkdir" | "nan" | "nanf"
         | "_dtest" | "_fdtest" | "_ldtest" | "__std_exception_destroy" | "_msize" | "_ctime64" => 1,
         "_set_abort_behavior" | "_register_onexit_function" | "_initterm" | "_initterm_e"
         | "calloc" | "_calloc_base" | "realloc" | "_aligned_malloc" | "strcmp" | "wcscmp" | "_stricmp" | "strcoll" | "wcscoll"
@@ -418,7 +472,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "_ftelli64" | "_access" | "_waccess" | "_wrename" | "_wchmod" | "_setmode" | "_open_osfhandle"
         | "_fdopen" | "_wgetcwd" | "_mktemp_s" | "_wmktemp_s"
         | "__std_exception_copy" | "_rotl" | "div"
-        | "_difftime64" | "_wcsupr_s" | "ldexp" | "scalbn" | "scalbnf" | "frexp" | "modf" | "modff"
+        | "_difftime64" | "ldexp" | "scalbn" | "scalbnf" | "frexp" | "modf" | "modff"
         | "strchr" | "strrchr" | "wcschr" | "wcsrchr" | "strstr" | "wcsstr" => 2,
         "_set_errno" | "_set_doserrno" => 1,
         "_aligned_realloc" | "_aligned_offset_malloc"
@@ -434,11 +488,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "_mbsinc" | "iswupper" | "iswlower" | "iswascii" => 1,
         // The .NET runtime's (coreclr.dll, hostfxr.dll).
         "strtok_s" | "_wcserror_s" => 3,
-        "strncat_s" | "wcsncat_s" | "_ltow_s" | "_itow_s" | "_itoa_s" | "_ultow_s" | "_ui64tow_s" => 4,
+        "strncat_s" | "wcsncat_s" => 4,
         "_invoke_watson" => 5,
         "strtod" | "strtof" | "wcstod" | "wcstof" => 2,
         "_strtod_l" | "_strtof_l" | "_wcstod_l" | "_wcstof_l" => 3,
-        "fwrite" | "fread" | "_ltoa_s" | "_i64tow_s" | "mbsrtowcs" | "setvbuf" | "_get_stream_buffer_pointers"
+        "fwrite" | "fread" | "mbsrtowcs" | "setvbuf" | "_get_stream_buffer_pointers"
         | "qsort" | "strftime" | "wcsftime" => 4,
         "_sopen_s" | "_wsopen_s" | "bsearch" | "_Strftime" | "_Wcsftime"
         | "__stdio_common_vfprintf" | "__stdio_common_vfwprintf" | "__stdio_common_vfprintf_s"

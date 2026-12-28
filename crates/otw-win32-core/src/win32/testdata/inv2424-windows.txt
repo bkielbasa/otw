@@ -557,3 +557,145 @@ _configure_wide_argv(99) => ret=22 errno=22 invalid=1; msvcrt: absent
 _crt_atexit(NULL) => ret=0 errno=0 invalid=0; msvcrt: absent
 _controlfp_s(ip, 0x800, 0x800) => ret=22 errno=22 invalid=1 ip=524319
 _controlfp_s(NULL, 0, 0) => ret=0 errno=0 invalid=0
+# The lines of the same run that OTW answers since #2480 (the functions it lacked) and #2479.
+_mbscpy_s(NULL, Z(4), "a") => ret=22 errno=22 invalid=1
+_mbscpy_s(buf, Z(4), "abcdef") => ret=34 errno=34 invalid=1 buf=00626364
+_mbscat_s(NULL, Z(4), "a") => ret=22 errno=22 invalid=1
+_mbscat_s(str, Z(5), "de") => ret=34 errno=34 invalid=1 str=006263646578
+_mbsnbcpy_s(buf, Z(4), "abcdef", Z(6)) => ret=34 errno=34 invalid=1 buf=00626364
+_mbsnbcat_s(NULL, Z(4), "a", Z(1)) => ret=22 errno=22 invalid=1
+memmove_s(NULL, Z(4), "ab", Z(2)) => ret=22 errno=22 invalid=1
+memmove_s(buf, Z(4), NULL, Z(2)) => ret=22 errno=22 invalid=1
+memmove_s(buf, Z(4), "abcdefgh", Z(8)) => ret=34 errno=34 invalid=1
+wmemmove_s(wbuf, Z(2), L"abcdef", Z(6)) => ret=34 errno=34 invalid=1; msvcrt: absent
+_strlwr(NULL) => ret=NULL errno=22 invalid=1
+_strupr(NULL) => ret=NULL errno=22 invalid=1
+_strlwr_s(NULL, Z(4)) => ret=22 errno=22 invalid=1
+_strlwr_s(str, Z(2)) => ret=22 errno=22 invalid=1 str=006263007878
+_strupr_s(NULL, Z(4)) => ret=22 errno=22 invalid=1
+_strupr_s(str, Z(2)) => ret=22 errno=22 invalid=1 str=006263007878
+_wcsupr(NULL) => ret=NULL errno=22 invalid=1
+_wcslwr_s(NULL, Z(4)) => ret=22 errno=22 invalid=1
+_mbslwr_s(NULL, Z(4)) => ret=22 errno=22 invalid=1
+_mbsupr_s(str, Z(2)) => ret=22 errno=22 invalid=1 str=006263007878
+_mbsicmp(NULL, "a") => ret=2147483647 errno=22 invalid=1
+_mbsnicmp(NULL, "a", Z(1)) => ret=2147483647 errno=22 invalid=1
+_mbsicoll(NULL, "a") => ret=2147483647 errno=22 invalid=1
+_wtol(NULL) => ret=0 errno=22 invalid=1; msvcrt: ret=0 errno=0 invalid=0
+_wtoi64(NULL) => ret=0 errno=22 invalid=1; msvcrt: ret=0 errno=0 invalid=0
+_wtof(NULL) => ret=0 errno=22 invalid=1
+_atodbl(NULL, "1") => ret=1 errno=22 invalid=1; msvcrt: ret=0 errno=0 invalid=0 fault=c0000005
+_atodbl(buf, NULL) => ret=0 errno=22 invalid=1 buf=00000000; msvcrt: ret=0 errno=0 invalid=0 fault=c0000005
+_itoa_s(12345, buf, Z(3), 10) => ret=34 errno=34 invalid=1 buf=00343378
+_itoa_s(-5, buf, Z(2), 10) => ret=34 errno=34 invalid=1 buf=00787878
+_ltoa_s(12345, buf, Z(3), 10) => ret=34 errno=34 invalid=1 buf=00343378
+_ultoa_s(5, buf, Z(1), 10) => ret=34 errno=34 invalid=1 buf=00787878
+_ultoa_s(5, buf, Z(8), 37) => ret=22 errno=22 invalid=1 buf=00787878
+_i64toa_s(Q(5), NULL, Z(8), 10) => ret=22 errno=22 invalid=1
+_i64toa_s(Q(12345), buf, Z(3), 10) => ret=34 errno=34 invalid=1 buf=00343378
+_ui64toa_s(Q(5), buf, Z(8), 99) => ret=22 errno=22 invalid=1 buf=00787878
+_itow_s(12345, wbuf, Z(3), 10) => ret=34 errno=34 invalid=1 wbuf=0000,0034
+_ultow_s(12345, wbuf, Z(3), 10) => ret=34 errno=34 invalid=1 wbuf=0000,0034
+_ecvt_s(NULL, Z(8), 1.5, 3, ip, ip) => ret=22 errno=22 invalid=1 eih=0
+_ecvt_s(buf, Z(2), 1.5, 5, ip, ip) => ret=34 errno=34 invalid=1 eih=0 buf=00787878
+_ecvt_s(buf, Z(8), 1.5, 3, NULL, ip) => ret=22 errno=22 invalid=1 eih=0 buf=00787878
+_fcvt_s(NULL, Z(8), 1.5, 3, ip, ip) => ret=22 errno=22 invalid=1 eih=0
+_fcvt_s(buf, Z(2), 1.5, 5, ip, ip) => ret=34 errno=34 invalid=1 eih=0 buf=00787878
+_gcvt_s(NULL, Z(8), 1.5, 3) => ret=22 errno=22 invalid=1 eih=0
+_gcvt_s(buf, Z(2), 1.5, 5) => ret=34 errno=34 invalid=1 eih=0 buf=00787878
+_gcvt(1.5, 3, NULL) => ret=NULL errno=22 invalid=1 eih=0
+wctomb_s(ip, buf, Z(0), 65) => ret=34 errno=34 invalid=1 eih=0 ip=-1
+wcrtomb_s(zp, buf, Z(0), 65, NULL) => ret=0 errno=0 invalid=0 buf=41787878 zp=1
+__stdio_common_vfprintf_p(Q(0), out, NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(4), "abcdef", NULL, NULL) => ret=-2 errno=0 invalid=0 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(8), "a%n", NULL, va_ip) => ret=-1 errno=22 invalid=1 eih=0 buf=61007878; msvcrt: absent
+__stdio_common_vsprintf_s(Q(0), buf, Z(4), "abcdef", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 buf=00626300; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(4), Z(6), "abcdef", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 buf=00626300; msvcrt: absent
+__stdio_common_vswprintf(Q(0), wbuf, Z(4), L"abcdef", NULL, NULL) => ret=-2 errno=0 invalid=0 wbuf=0061,0062; msvcrt: absent
+__stdio_common_vswprintf_s(Q(0), wbuf, Z(4), L"abcdef", NULL, NULL) => ret=-1 errno=34 invalid=1 eih=0 wbuf=0000,0062; msvcrt: absent
+fopen("inv2424.tmp", "rz") => ret=NULL errno=22 invalid=1
+freopen_s(NULL, "inv2424.tmp", "r", fs) => ret=22 errno=22 invalid=1
+freopen_s(pp, "inv2424.tmp", "z", fs) => ret=22 errno=22 invalid=1 pp=NULL
+freopen_s(pp, "inv2424.tmp", "r", NULL) => ret=22 errno=22 invalid=1 pp=NULL
+_wfdopen(-1, L"r") => ret=NULL errno=9 invalid=1
+tmpfile_s(NULL) => ret=22 errno=22 invalid=1
+tmpnam_s(NULL, Z(8)) => ret=22 errno=22 invalid=1
+_wtmpnam_s(NULL, Z(8)) => ret=22 errno=22 invalid=1
+_fclose_nolock(NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+fread_s(NULL, Z(4), Z(1), Z(4), fs) => ret=0 errno=22 invalid=1; msvcrt: absent
+fread_s(buf, Z(2), Z(1), Z(4), fs) => ret=0 errno=0 invalid=0; msvcrt: absent
+fread_s(buf, Z(8), Z(1), Z(4), NULL) => ret=0 errno=22 invalid=1 buf=00000000; msvcrt: absent
+_fread_nolock(NULL, Z(1), Z(4), fs) => ret=0 errno=22 invalid=1; msvcrt: absent
+_fwrite_nolock(NULL, Z(1), Z(4), fs) => ret=0 errno=22 invalid=1 eih=0; msvcrt: absent
+clearerr_s(NULL) => ret=22 errno=22 invalid=1
+_putw(1, NULL) => ret=-1 errno=22 invalid=1
+gets_s(NULL, Z(4)) => ret=NULL errno=22 invalid=1; msvcrt: absent
+gets_s(buf, Z(0)) => ret=NULL errno=22 invalid=1; msvcrt: absent
+_cgets_s(NULL, Z(4), zp) => ret=22 errno=22 invalid=1
+_lseek(fd, -5, 0) => ret=-1 errno=22 dos=131 invalid=0
+_access_s(NULL, 0) => ret=22 errno=22 invalid=1
+_access_s("inv2424.tmp", 99) => ret=22 errno=22 invalid=1
+_waccess_s(NULL, 0) => ret=22 errno=22 invalid=1
+_chdrive(0) => ret=-1 errno=13 dos=15 invalid=1
+_chdrive(99) => ret=-1 errno=13 dos=15 invalid=1
+_getdcwd(99, buf, 60) => ret=NULL errno=13 dos=15 invalid=2
+_wgetcwd(wbuf, 1) => ret=NULL errno=34 invalid=0 wbuf=0000,0078; msvcrt: ret=NULL errno=34 invalid=0
+_wgetdcwd(99, wbuf, 30) => ret=NULL errno=13 dos=15 invalid=2
+_wgetdcwd(0, wbuf, 1) => ret=NULL errno=34 invalid=0 wbuf=0000,0078; msvcrt: ret=NULL errno=34 invalid=0
+_fullpath(buf, "x", Z(2)) => ret=NULL errno=34 invalid=0
+_fullpath(buf, NULL, Z(2)) => ret=NULL errno=34 invalid=0 buf=00787878; msvcrt: ret=NULL errno=34 invalid=0
+_wmakepath_s(wbuf, Z(2), NULL, NULL, L"abcdef", NULL) => ret=34 errno=34 invalid=1 wbuf=0000,0062; msvcrt: ret=34 errno=34 invalid=0 wbuf=0000,0078
+_searchenv("cmd.exe", NULL, buf) => exit=c0000409; msvcrt: ret=void errno=2 dos=2 invalid=0 buf=00787878
+_searchenv_s("cmd.exe", NULL, buf, Z(60)) => exit=c0000409; msvcrt: ret=2 errno=2 dos=2 invalid=0 buf=00787878
+_get_pgmptr(NULL) => ret=22 errno=22 invalid=1
+_get_wpgmptr(NULL) => ret=22 errno=22 invalid=1
+_gmtime64(tbig) => ret=NULL errno=22 invalid=0
+_localtime64(tneg) => ret=NULL errno=22 invalid=0
+_localtime64(tbig) => ret=NULL errno=22 invalid=0
+_gmtime64_s(buf, tbig) => ret=22 errno=22 invalid=0 buf=ffffffff
+_localtime64_s(buf, tneg) => ret=22 errno=22 invalid=0 buf=ffffffff
+_wctime64(NULL) => ret=NULL errno=22 invalid=1
+_ctime64_s(NULL, Z(30), t0) => ret=22 errno=22 invalid=1
+_ctime64_s(buf, Z(0), t0) => ret=22 errno=22 invalid=1
+_ctime64_s(buf, Z(4), t0) => ret=22 errno=22 invalid=1 buf=00787878
+_ctime64_s(buf, Z(30), NULL) => ret=22 errno=22 invalid=1 buf=00787878
+_ctime64_s(buf, Z(30), tneg) => ret=22 errno=22 invalid=0 buf=00787878
+_ctime32_s(NULL, Z(30), t0) => ret=22 errno=22 invalid=1
+_ctime32_s(buf, Z(4), t0) => ret=22 errno=22 invalid=1 buf=00787878
+_ctime32_s(buf, Z(30), tneg) => ret=22 errno=22 invalid=0 buf=00787878
+_wctime64_s(NULL, Z(30), t0) => ret=22 errno=22 invalid=1
+asctime(tmbad) => ret=NULL errno=22 invalid=1
+_wasctime(NULL) => ret=NULL errno=22 invalid=1
+asctime_s(NULL, Z(30), tmv) => ret=22 errno=22 invalid=1
+asctime_s(buf, Z(0), tmv) => ret=22 errno=22 invalid=1
+asctime_s(buf, Z(4), tmv) => ret=22 errno=22 invalid=1 buf=00787878
+asctime_s(buf, Z(30), NULL) => ret=22 errno=22 invalid=1 buf=00787878
+asctime_s(buf, Z(30), tmbad) => ret=22 errno=22 invalid=1 buf=00787878
+_wasctime_s(NULL, Z(30), tmv) => ret=22 errno=22 invalid=1
+strftime(buf, Z(30), "%Q", tmv) => ret=0 errno=22 invalid=1 buf=00787878
+strftime(buf, Z(30), "%A", tmbad) => ret=0 errno=22 invalid=2 buf=00787878
+wcsftime(wbuf, Z(30), L"%Q", tmv) => ret=0 errno=22 invalid=1 wbuf=0000,0078
+_get_tzname(NULL, buf, Z(30), 0) => ret=22 errno=22 invalid=1 buf=00787878; msvcrt: absent
+_get_tzname(zp, buf, Z(30), 5) => ret=22 errno=22 invalid=1 buf=00787878; msvcrt: absent
+_get_tzname(zp, NULL, Z(8), 0) => ret=22 errno=22 invalid=1; msvcrt: absent
+_ftime64_s(NULL) => ret=22 errno=22 invalid=1
+qsort_s(NULL, Z(2), Z(4), cb, NULL) => ret=void errno=22 invalid=1
+qsort_s(buf, Z(2), Z(4), NULL, NULL) => ret=void errno=22 invalid=1
+bsearch_s("a", NULL, Z(2), Z(4), cb, NULL) => ret=NULL errno=22 invalid=1
+_lfind(NULL, buf, ip, 4, cb) => ret=NULL errno=22 invalid=1
+_lfind("a", NULL, ip, 4, cb) => ret=NULL errno=22 invalid=1
+_lfind("a", buf, NULL, 4, cb) => ret=NULL errno=22 invalid=1
+_lfind("a", buf, ip, 4, NULL) => ret=NULL errno=22 invalid=1
+_lsearch("a", NULL, ip, 4, cb) => ret=NULL errno=22 invalid=1
+_aligned_msize(NULL, Z(16), Z(0)) => ret=-1 errno=22 invalid=1; msvcrt: absent
+_expand(NULL, Z(4)) => ret=NULL errno=22 invalid=1
+calloc(Z(-1), Z(2)) => ret=NULL errno=12 invalid=0
+malloc(Z(-1)) => ret=NULL errno=12 invalid=0
+realloc(NULL, Z(-1)) => ret=NULL errno=12 invalid=0
+_recalloc(NULL, Z(-1), Z(2)) => ret=NULL errno=12 invalid=0; msvcrt: absent
+_heapwalk(NULL) => ret=-6 errno=22 invalid=1
+_set_error_mode(99) => ret=-1 errno=22 invalid=1
+_setmbcp(12345678) => ret=-1 errno=22 invalid=0
+_register_onexit_function(NULL, NULL) => ret=-1 errno=0 invalid=0; msvcrt: absent
+_execute_onexit_table(NULL) => ret=-1 errno=0 invalid=0; msvcrt: absent
+_initialize_onexit_table(NULL) => ret=-1 errno=0 invalid=0; msvcrt: absent

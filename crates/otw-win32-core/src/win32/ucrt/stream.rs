@@ -10,6 +10,9 @@ use super::*;
 
 /// C library flags for an `fopen` mode.
 pub(super) fn mode_flags(mode: &[u8]) -> Option<u32> {
+    // (Spaces before the letter are skipped: `fopen("inv2424.tmp", " r")
+    // => ret=ptr`, crt2480.)
+    let mode = &mode[mode.iter().take_while(|&&byte| byte == b' ').count()..];
     let mut flags = match mode.first()? {
         b'r' => 0,
         b'w' => 1 | 0x100 | 0x200,
@@ -18,6 +21,12 @@ pub(super) fn mode_flags(mode: &[u8]) -> Option<u32> {
     };
     if mode.contains(&b'+') {
         flags = (flags & !3) | 2;
+    }
+    // "x": a file that is there is not opened (`fopen("inv2424.tmp",
+    // "wx") => ret=NULL errno=17 dos=80`, crt2480).
+    let letters = mode.split(|&byte| byte == b',').next().unwrap_or(mode);
+    if flags & 0x100 != 0 && letters.contains(&b'x') {
+        flags |= 0x400;
     }
     Some(flags)
 }
