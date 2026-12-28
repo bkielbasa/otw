@@ -80,12 +80,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let text = if name.contains("date") { date_text(&tm) } else { time_text(&tm) };
             if secure {
                 if arg(0) == 0 || arg(1) == 0 {
-                    set_errno(ctx, memory, EINVAL);
+                    invalid::parameter(ctx, memory, EINVAL);
                     return Some(ApiOutcome::wide(u64::from(EINVAL), count));
                 }
                 if arg(1) < 9 {
                     write_units(memory, arg(0), &[], wide, true);
-                    set_errno(ctx, memory, ERANGE as u32);
+                    invalid::parameter(ctx, memory, ERANGE as u32);
                     return Some(ApiOutcome::wide(ERANGE, count));
                 }
             }

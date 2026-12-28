@@ -251,7 +251,7 @@ pub fn crt_zone() -> (i32, i32, i32, String, String) {
 pub fn crt_local(utc_secs: i64) -> (i64, bool) {
     let zone = zone::current();
     let daylight = zone.observes_daylight() && zone::is_daylight(&zone, utc_secs);
-    (zone::to_local_us(&zone, utc_secs * 1_000_000).div_euclid(1_000_000), daylight)
+    (zone::to_local_us(&zone, utc_secs.saturating_mul(1_000_000)).div_euclid(1_000_000), daylight)
 }
 
 /// The last second `_mktime64` gives: 23:59:59 on 31 December 3000, UTC.

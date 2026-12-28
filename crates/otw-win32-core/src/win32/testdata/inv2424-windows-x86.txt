@@ -1,0 +1,5 @@
+# Windows Server 2025, scripts/windows-oracle/inv2424.c (x86 build), GitHub Actions run 52294352853: the lines of inv2424-windows.txt a 32-bit program answers otherwise (#2424).
+# (fputwc(65, NULL) is not here: it answers WEOF in the low 16 bits and leaves the rest of EAX as it was.)
+_localtime32(NULL) => ret=NULL errno=22 invalid=1; msvcrt: ret=NULL errno=0 invalid=0 fault=c0000005
+_localtime32(tneg) => ret=NULL errno=22 invalid=0; msvcrt: ret=NULL errno=0 invalid=0
+_controlfp_s(ip, 0x800, 0x800) => ret=22 errno=22 invalid=1 ip=589855

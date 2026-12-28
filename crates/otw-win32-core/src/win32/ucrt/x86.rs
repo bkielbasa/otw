@@ -242,6 +242,13 @@ impl GuestMemory for Fp<'_> {
     fn set_xmm0(&mut self, bits: u64) {
         self.result = Some(bits);
     }
+    // (The invalid-parameter handler is the program's code, #2424.)
+    fn call_guest_ex(&mut self, func: u32, args: &[u32], ebp: Option<u32>, ecx: Option<u32>) -> Option<u32> {
+        self.memory.call_guest_ex(func, args, ebp, ecx)
+    }
+    fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
+        self.memory.call_guest_at(func, args)
+    }
 }
 
 /// Call a Universal C Runtime function from 32-bit code: `slots` are the
@@ -275,7 +282,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, slots: &
         }
     };
     // cdecl: the caller removes the arguments.
-    Some(ApiOutcome { arg_count: 0, ..outcome })
+    super::invalid::ended(ctx, name, Some(ApiOutcome { arg_count: 0, ..outcome }))
 }
 
 /// The machine code a 32-bit import of a function with a floating-point

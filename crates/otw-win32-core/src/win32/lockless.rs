@@ -622,7 +622,10 @@ mod tests {
                 let _ = set_std_handle(m);
             },
             &|m| {
-                let _ = ucrt::call(&ctx, m, "_close", &[7]);
+                // (A descriptor that is open: one that is none goes to
+                // the invalid-parameter handler, #2424.)
+                let copy = ucrt::call(&ctx, m, "_dup", &[1]).unwrap().wide.unwrap();
+                let _ = ucrt::call(&ctx, m, "_close", &[copy]);
             },
             &|m| {
                 let _ = ucrt::call(&ctx, m, "fclose", &[stdout]);

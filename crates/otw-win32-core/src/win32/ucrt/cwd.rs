@@ -83,7 +83,7 @@ fn getdcwd(ctx: &ApiContext, memory: &mut dyn GuestMemory, drive: u32, buffer: u
         return u64::from(target);
     }
     if size == 0 {
-        set_errno(ctx, memory, EINVAL);
+        invalid::parameter(ctx, memory, EINVAL);
         return 0;
     }
     if needed > size {

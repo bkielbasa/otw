@@ -349,7 +349,7 @@ fn call_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]
                 let _ = memory.write_u32_at(arg(0), word);
             }
             if refused {
-                set_errno(ctx, memory, EINVAL);
+                invalid::parameter(ctx, memory, EINVAL);
                 EINVAL
             } else {
                 0

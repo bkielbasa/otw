@@ -17,7 +17,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if state(ctx, |s| core::mem::take(&mut s.lock_refused)) {
         set_dos_error(ctx, memory, crate::win32::locks::ERROR_LOCK_VIOLATION);
     }
-    outcome
+    // (An invalid parameter and no handler: the program ends, #2424.)
+    invalid::ended(ctx, name, outcome)
 }
 
 /// A write to stream `file` when it is a standard stream with no handle
@@ -32,6 +33,13 @@ fn lost_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) {
 fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let name = alias(name.strip_prefix("_o_").unwrap_or(name));
     let count = arg_count(name)?;
+    // The arguments the UCRT refuses before it works (#2424; MSVCRT
+    // answers them itself, quietly).
+    if !invalid::is_msvcrt(ctx) {
+        if let Some(refusal) = invalid_rules::refusal(ctx, memory, name, a) {
+            return Some(ApiOutcome::wide(invalid_rules::refuse(ctx, memory, &refusal, a), count));
+        }
+    }
     if let Some(outcome) = crate::win32::console::conio::call(ctx, memory, name, a) {
         return Some(outcome);
     }
@@ -43,12 +51,17 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
     if let Some(result) = math(memory, name) {
         return ok(result.unwrap_or(0));
     }
+    // The invalid-parameter handler and the calls that reach it (#2003,
+    // #2424).
+    if let Some(outcome) = invalid::call(ctx, memory, name, a) {
+        return Some(outcome);
+    }
     match name {
         // ── Start-up and exit ──
         // _O_TEXT or _O_BINARY for the files opened after (#942).
         "_set_fmode" => {
             if p(0) != textmode::O_TEXT && p(0) != textmode::O_BINARY {
-                set_errno(ctx, memory, EINVAL);
+                invalid::parameter(ctx, memory, EINVAL);
                 return ok(EINVAL as u64);
             }
             let at = static_block(ctx, memory, "fmode", 4);
@@ -56,7 +69,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             ok(0)
         }
         "_set_app_type" | "__setusermatherr" | "_register_thread_local_exe_atexit_callback"
-        | "_invalid_parameter_noinfo" | "_lock_locales" | "_unlock_locales" | "_tzset" | "_lock_file"
+        | "_lock_locales" | "_unlock_locales" | "_tzset" | "_lock_file"
         | "_unlock_file" | "srand" | "_c_exit" | "_set_abort_behavior" | "_resetstkoflw" => {
             if name == "srand" {
                 state(ctx, |s| s.seed = p(0));
@@ -80,11 +93,6 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // The mode and the handler before (#2327).
         "_set_new_mode" => ok(cxx_classes::new_mode(ctx, memory, Some(arg(0)))),
         "_set_new_handler" => ok(cxx_classes::set_new_handler(ctx, memory, arg(0))),
-        // The process's invalid parameter handler: set, the one before
-        // (GLib's g_win32_pop_invalid_parameter_handler checks that it gets
-        // back the one it pushed, #2003).
-        "_set_invalid_parameter_handler" => ok(state(ctx, |s| std::mem::replace(&mut s.parameter_handler, arg(0)))),
-        "_get_invalid_parameter_handler" => ok(state(ctx, |s| s.parameter_handler)),
         // The UCRT's filter round `main` (`__scrt_common_main_seh`): a
         // signal handler for the exception, else EXCEPTION_CONTINUE_SEARCH
         // (the top-level filter is the dispatcher's to call; #332).
@@ -202,8 +210,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             flush_stderr();
             Some(ApiOutcome { value: p(0), wide: None, arg_count: count, exit_code: Some(p(0)) })
         }
-        "abort" | "terminate" | "_purecall" | "_invalid_parameter_noinfo_noreturn" | "_wassert"
-        | "_invoke_watson" => {
+        "abort" | "terminate" | "_purecall" | "_wassert" => {
             if name == "abort" {
                 // SIGABRT's handler first, as raise(SIGABRT) (#332); the
                 // process ends with 3 all the same.
@@ -463,18 +470,21 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         "strcpy_s" | "wcscpy_s" => {
             let wide = name == "wcscpy_s";
             let text = units_at(memory, arg(2), wide);
-            ok(secure_copy(memory, arg(0), arg(1), &text, wide, false) as u64)
+            let answer = secure_copy(memory, arg(0), arg(1), &text, wide, false);
+            ok(invalid::copied(ctx, memory, answer))
         }
         "strncpy_s" | "wcsncpy_s" => {
             let wide = name == "wcsncpy_s";
             let text = counted_units(memory, arg(2), arg(3), wide);
-            ok(secure_copy(memory, arg(0), arg(1), &text, wide, truncating(arg(3))) as u64)
+            let answer = secure_copy(memory, arg(0), arg(1), &text, wide, truncating(arg(3)));
+            ok(invalid::copied(ctx, memory, answer))
         }
         "strcat_s" | "wcscat_s" => {
             let wide = name == "wcscat_s";
             let mut text = units_at(memory, arg(0), wide);
             text.extend(units_at(memory, arg(2), wide));
-            ok(secure_copy(memory, arg(0), arg(1), &text, wide, false) as u64)
+            let answer = secure_copy(memory, arg(0), arg(1), &text, wide, false);
+            ok(invalid::copied(ctx, memory, answer))
         }
         "memcpy_s" | "wmemcpy_s" => {
             let unit = if name == "wmemcpy_s" { 2 } else { 1 };
@@ -483,11 +493,11 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 return ok(0);
             }
             if arg(0) == 0 {
-                return ok(EINVAL as u64);
+                return ok(invalid::refused(ctx, memory, EINVAL));
             }
             if length > capacity || arg(2) == 0 {
                 let _ = memory.fill_bytes_at(arg(0), 0, capacity.min(usize::MAX as u64) as usize);
-                return ok(if arg(2) == 0 { EINVAL } else { ERANGE } as u64);
+                return ok(invalid::refused(ctx, memory, if arg(2) == 0 { EINVAL } else { ERANGE }));
             }
             let bytes = memory.read_bytes_at(arg(2), length as usize).unwrap_or_default();
             let _ = memory.write_bytes_at(arg(0), &bytes);
@@ -550,7 +560,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let wide = name == "wcsncat_s";
             let mut text = units_at(memory, arg(0), wide);
             text.extend(counted_units(memory, arg(2), arg(3), wide));
-            ok(secure_copy(memory, arg(0), arg(1), &text, wide, truncating(arg(3))) as u64)
+            let answer = secure_copy(memory, arg(0), arg(1), &text, wide, truncating(arg(3)));
+            ok(invalid::copied(ctx, memory, answer))
         }
         "strtok_s" => {
             // strtok_s(string, delimiters, &context)
@@ -747,7 +758,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let negative = !unsigned && value < 0 && p(3) == 10;
             let magnitude = if negative { value.unsigned_abs() } else if full { value as u64 } else { value as u32 as u64 };
             let text = to_radix(magnitude, p(3), negative);
-            ok(secure_copy(memory, arg(1), arg(2), &text, wide, false) as u64)
+            let answer = secure_copy(memory, arg(1), arg(2), &text, wide, false);
+            ok(invalid::copied(ctx, memory, answer))
         }
         "abs" => signed((p(0) as i32).unsigned_abs() as i64),
         "llabs" => signed((arg(0) as i64).unsigned_abs() as i64),
@@ -794,7 +806,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let (base, count, width, compare) = (arg(0), arg(1), arg(2), arg(3));
             if (base == 0 && count != 0) || width == 0 || compare == 0 {
                 // (_VALIDATE_RETURN_VOID: errno EINVAL.)
-                set_errno(ctx, memory, EINVAL);
+                invalid::parameter(ctx, memory, EINVAL);
                 return ok(0);
             }
             qsort_steps(base, count, width, |step| match step {
@@ -813,7 +825,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             let (key, base, count, width, compare) = (arg(0), arg(1), arg(2), arg(3), arg(4));
             if width == 0 || compare == 0 || (base == 0 && count != 0) {
                 // (_VALIDATE_RETURN: errno EINVAL, no element.)
-                set_errno(ctx, memory, EINVAL);
+                invalid::parameter(ctx, memory, EINVAL);
                 return ok(0);
             }
             let found = bsearch_probes(base, count, width, |element| guest(memory, compare, &[key, element]) as u32 as i32);
@@ -1053,6 +1065,8 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // a null pointer (#482).
         "_ctime64" => {
             let Some(secs) = memory.read_u64_at(arg(0)).map(|t| t as i64).filter(|t| *t >= 0) else {
+                // (A time before 1970: EINVAL, no handler; #2424.)
+                set_errno(ctx, memory, EINVAL);
                 return ok(0);
             };
             let text = asctime_text(&local_broken_down(secs));
@@ -1071,6 +1085,12 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 write_units(memory, arg(0), &text, wide, true);
                 ok(text.len() as u64)
             } else {
+                // (No room: the buffer emptied, ERANGE, no handler;
+                // #2424.)
+                if arg(0) != 0 && arg(1) != 0 {
+                    write_units(memory, arg(0), &[], wide, true);
+                }
+                set_errno(ctx, memory, ERANGE);
                 ok(0)
             }
         }
@@ -1238,7 +1258,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
         // descriptor (#942).
         "_setmode" => {
             let Some(mode) = textmode::Mode::of_flag(p(1)) else {
-                set_errno(ctx, memory, EINVAL);
+                invalid::parameter(ctx, memory, EINVAL);
                 return signed(-1);
             };
             if fd_of(ctx, p(0) as i32).is_none() {
@@ -1415,9 +1435,17 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
                 .enumerate()
             {
                 let (target, capacity) = (arg(1 + index * 2), arg(2 + index * 2));
-                if target != 0 {
-                    secure_copy(memory, target, capacity, part, wide, false);
+                if target == 0 {
+                    continue;
                 }
+                // (A part that does not fit: its buffer emptied, ERANGE,
+                // and no handler called; #2424.)
+                if part.len() as u64 >= capacity {
+                    write_units(memory, target, &[], wide, true);
+                    set_errno(ctx, memory, ERANGE);
+                    return ok(u64::from(ERANGE));
+                }
+                secure_copy(memory, target, capacity, part, wide, false);
             }
             ok(0)
         }
@@ -1426,10 +1454,19 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // `_makepath` composes it (the drive's colon too, #2229).
             let parts: Vec<Vec<u16>> = (2..6).map(|i| if arg(i) == 0 { Vec::new() } else { units_at(memory, arg(i), false) }).collect();
             let text = makepath::compose([&parts[0], &parts[1], &parts[2], &parts[3]]);
-            ok(secure_copy(memory, arg(0), arg(1), &text, false, false) as u64)
+            let answer = secure_copy(memory, arg(0), arg(1), &text, false, false);
+            ok(invalid::copied(ctx, memory, answer))
         }
         "_mktemp_s" | "_wmktemp_s" => {
             let wide = name == "_wmktemp_s";
+            // (A template that does not end within its size, or without
+            // XXXXXX to fill: emptied, EINVAL and the invalid-parameter
+            // handler; #2424.)
+            let within = counted_units(memory, arg(0), arg(1), wide);
+            if within.len() as u64 >= arg(1) || !within.ends_with(&[u16::from(b'X'); 6]) {
+                write_units(memory, arg(0), &[], wide, true);
+                return ok(invalid::refused(ctx, memory, EINVAL));
+            }
             let mut text = units_at(memory, arg(0), wide);
             let stamp = format!("{:06}", now().1 * 1000 + (state(ctx, |s| { s.seed = s.seed.wrapping_add(1); s.seed }) % 1000));
             let length = text.len();
@@ -1451,7 +1488,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             // "b", "t" or `_fmode`'s; a "ccs=" part: a Unicode mode
             // (#942).
             let (Some(flags), Some(asked)) = (mode_flags(&mode), textmode::open_mode(&mode)) else {
-                set_errno(ctx, memory, EINVAL);
+                invalid::parameter(ctx, memory, EINVAL);
                 return ok(0);
             };
             if name.ends_with("freopen") {

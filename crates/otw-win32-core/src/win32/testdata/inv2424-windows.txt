@@ -1,0 +1,559 @@
+# Windows Server 2025, scripts/windows-oracle/inv2424.c (x64 build), GitHub Actions run 52294352853: what ucrtbase.dll and msvcrt.dll answer for arguments they refuse (#2424).
+# CALL => the UCRT's answer with a handler set[; none: its answer with none][; msvcrt: MSVCRT.DLL's answer]
+# An answer: ret, errno, dos (_doserrno, when not 0), invalid (how often the handler ran), eih=0 (errno was still 0 when the handler ran),
+# then the scratch values the call changed (buf "xxxx", str "abc", wbuf L"xx", wstr L"abc" as hex; ip, zp 119; pp), fault (an exception's code),
+# or exit=CODE for a program that ended there, or absent for a function the DLL does not export.
+# "none" is left out where it is the rule: the program ends with 0xC0000409 when the handler ran, else the same answer.
+# "msvcrt" is left out where it is the UCRT's answer with invalid=0.
+# Not here: functions OTW does not have, lines that depend on the machine, the printf family's MSVCRT-only lines,
+# and the answers OTW does not give yet (see scripts/windows-oracle/notes/inv2424.md).
+_invalid_parameter_noinfo() => ret=void errno=0 invalid=1 eih=0; msvcrt: absent
+_invalid_parameter(NULL, NULL, NULL, 0, Z(0)) => absent; msvcrt: ret=void errno=0 invalid=0
+_invalid_parameter(L"expr", L"func", L"file", 7, Z(9)) => absent; msvcrt: ret=void errno=0 invalid=0
+_invalid_parameter_noinfo_noreturn() => exit=c0000409; msvcrt: absent
+_invoke_watson(NULL, NULL, NULL, 0, Z(0)) => exit=c0000409; msvcrt: absent
+strcpy_s(NULL, Z(4), "ab") => ret=22 errno=22 invalid=1
+strcpy_s(buf, Z(0), "ab") => ret=22 errno=22 invalid=1
+strcpy_s(buf, Z(4), NULL) => ret=22 errno=22 invalid=1 buf=00787878
+strcpy_s(buf, Z(4), "abcdef") => ret=34 errno=34 invalid=1 buf=00626364
+strcpy_s(buf, Z(4), "abc") => ret=0 errno=0 invalid=0 buf=61626300
+strcat_s(NULL, Z(4), "ab") => ret=22 errno=22 invalid=1
+strcat_s(str, Z(0), "ab") => ret=22 errno=22 invalid=1
+strcat_s(str, Z(8), NULL) => ret=22 errno=22 invalid=1 str=006263007878
+strcat_s(str, Z(5), "de") => ret=34 errno=34 invalid=1 str=006263646578
+strcat_s(buf, Z(4), "a") => ret=22 errno=22 invalid=1 buf=00787878
+strncpy_s(NULL, Z(4), "ab", Z(2)) => ret=22 errno=22 invalid=1
+strncpy_s(buf, Z(0), "ab", Z(2)) => ret=22 errno=22 invalid=1
+strncpy_s(buf, Z(4), NULL, Z(2)) => ret=22 errno=22 invalid=1 buf=00787878
+strncpy_s(buf, Z(4), "abcdef", Z(6)) => ret=34 errno=34 invalid=1 buf=00626364
+strncpy_s(buf, Z(4), "abcdef", Z(-1)) => ret=80 errno=0 invalid=0 buf=61626300
+strncpy_s(NULL, Z(0), NULL, Z(0)) => ret=0 errno=0 invalid=0
+strncpy_s(buf, Z(4), NULL, Z(0)) => ret=0 errno=0 invalid=0 buf=00787878
+strncat_s(NULL, Z(4), "ab", Z(1)) => ret=22 errno=22 invalid=1
+strncat_s(str, Z(5), "def", Z(3)) => ret=34 errno=34 invalid=1 str=006263646578
+strncat_s(str, Z(5), "def", Z(-1)) => ret=80 errno=0 invalid=0 str=616263640078
+wcscpy_s(NULL, Z(4), L"ab") => ret=22 errno=22 invalid=1
+wcscpy_s(wbuf, Z(0), L"ab") => ret=22 errno=22 invalid=1
+wcscpy_s(wbuf, Z(4), NULL) => ret=22 errno=22 invalid=1 wbuf=0000,0078
+wcscpy_s(wbuf, Z(4), L"abcdef") => ret=34 errno=34 invalid=1 wbuf=0000,0062
+wcscat_s(NULL, Z(4), L"ab") => ret=22 errno=22 invalid=1
+wcscat_s(wstr, Z(5), L"de") => ret=34 errno=34 invalid=1 wstr=0000,0062,0063,0064,0065
+wcsncpy_s(NULL, Z(4), L"a", Z(1)) => ret=22 errno=22 invalid=1
+wcsncpy_s(wbuf, Z(4), L"abcdef", Z(6)) => ret=34 errno=34 invalid=1 wbuf=0000,0062
+wcsncpy_s(wbuf, Z(4), L"abcdef", Z(-1)) => ret=80 errno=0 invalid=0 wbuf=0061,0062
+wcsncat_s(NULL, Z(4), L"a", Z(1)) => ret=22 errno=22 invalid=1
+wcsncat_s(wstr, Z(5), L"def", Z(3)) => ret=34 errno=34 invalid=1 wstr=0000,0062,0063,0064,0065
+_mbsncpy_s(NULL, Z(4), "ab", Z(2)) => ret=22 errno=22 invalid=1
+_mbsncpy_s(buf, Z(0), "ab", Z(2)) => ret=22 errno=22 invalid=1
+_mbsncpy_s(buf, Z(4), NULL, Z(2)) => ret=22 errno=22 invalid=1 buf=00787878
+_mbsncpy_s(buf, Z(4), "abcdef", Z(6)) => ret=34 errno=34 invalid=1 buf=00626364
+_mbsncpy_s(buf, Z(4), "abcdef", Z(-1)) => ret=80 errno=0 invalid=0 buf=61626300
+_mbsnbcpy_s(NULL, Z(4), "ab", Z(2)) => ret=22 errno=22 invalid=1
+_mbsnbcpy_s(buf, Z(4), NULL, Z(2)) => ret=22 errno=22 invalid=1 buf=00787878
+_mbccpy_s(NULL, Z(2), ip, "a") => ret=22 errno=22 invalid=1 ip=0
+_mbccpy_s(buf, Z(2), ip, NULL) => ret=22 errno=22 invalid=1 buf=00787878 ip=0
+_mbccpy_s(buf, Z(0), ip, "a") => ret=22 errno=22 invalid=1 ip=0
+memcpy_s(NULL, Z(4), "ab", Z(2)) => ret=22 errno=22 invalid=1
+memcpy_s(buf, Z(4), NULL, Z(2)) => ret=22 errno=22 invalid=1 buf=00000000
+memcpy_s(buf, Z(4), "abcdefgh", Z(8)) => ret=34 errno=34 invalid=1 buf=00000000
+memcpy_s(NULL, Z(0), NULL, Z(0)) => ret=0 errno=0 invalid=0
+memcpy_s(buf, Z(4), NULL, Z(0)) => ret=0 errno=0 invalid=0
+wmemcpy_s(NULL, Z(4), L"ab", Z(2)) => ret=22 errno=22 invalid=1; msvcrt: absent
+wmemcpy_s(wbuf, Z(2), L"abcdef", Z(6)) => ret=34 errno=34 invalid=1 wbuf=0000,0000; msvcrt: absent
+strtok_s(NULL, ",", pp0) => ret=NULL errno=22 invalid=1
+strtok_s(str, NULL, pp) => ret=NULL errno=22 invalid=1
+strtok_s(str, ",", NULL) => ret=NULL errno=22 invalid=1
+strtok(NULL, ",") => ret=NULL errno=0 invalid=0 fault=c0000005
+strtok(str, NULL) => ret=NULL errno=0 invalid=0 fault=c0000005
+wcstok_s(NULL, L",", pp0) => ret=NULL errno=22 invalid=1
+wcstok_s(wstr, L",", NULL) => ret=NULL errno=22 invalid=1
+_wcslwr(NULL) => ret=NULL errno=22 invalid=1
+_wcsupr_s(wstr, Z(2)) => ret=22 errno=22 invalid=1 wstr=0000,0062,0063,0000,0078
+_strset_s(NULL, Z(4), 65) => ret=22 errno=22 invalid=1
+_strset_s(buf, Z(4), 65) => ret=22 errno=22 invalid=1 buf=00414178
+_strnset_s(NULL, Z(4), 65, Z(1)) => ret=22 errno=22 invalid=1
+_strnset_s(buf, Z(4), 65, Z(2)) => ret=22 errno=22 invalid=1 buf=00417878
+_wcsset_s(NULL, Z(4), 65) => ret=22 errno=22 invalid=1
+_wcsnset_s(wbuf, Z(4), 65, Z(2)) => ret=22 errno=22 invalid=1 wbuf=0000,0041
+_strdup(NULL) => ret=NULL errno=0 invalid=0
+_wcsdup(NULL) => ret=NULL errno=0 invalid=0
+strerror_s(NULL, Z(4), 2) => ret=22 errno=22 invalid=1
+strerror_s(buf, Z(0), 2) => ret=22 errno=22 invalid=1
+strerror_s(buf, Z(2), 2) => ret=0 errno=0 invalid=0 buf=4e007878
+_wcserror_s(NULL, Z(4), 2) => ret=22 errno=22 invalid=1
+_swab(NULL, buf, 4) => ret=void errno=22 invalid=1
+_swab(buf, NULL, 4) => ret=void errno=22 invalid=1
+_swab(buf, str, -1) => ret=void errno=22 invalid=1
+_stricmp(NULL, "a") => ret=2147483647 errno=22 invalid=1
+_stricmp("a", NULL) => ret=2147483647 errno=22 invalid=1
+_strnicmp(NULL, "a", Z(1)) => ret=2147483647 errno=22 invalid=1
+_strnicmp(NULL, "a", Z(0)) => ret=2147483647 errno=22 invalid=1
+_strnicmp("a", "b", Z(0x80000000)) => ret=2147483647 errno=22 invalid=1
+_wcsicmp(NULL, L"a") => ret=2147483647 errno=22 invalid=1
+_wcsicmp(L"a", NULL) => ret=2147483647 errno=22 invalid=1
+_wcsnicmp(NULL, L"a", Z(1)) => ret=2147483647 errno=22 invalid=1
+_wcsnicmp(NULL, L"a", Z(0)) => ret=2147483647 errno=22 invalid=1; msvcrt: ret=0 errno=0 invalid=0
+_memicmp(NULL, "a", Z(1)) => ret=2147483647 errno=22 invalid=1
+_memicmp("a", NULL, Z(1)) => ret=2147483647 errno=22 invalid=1
+_memicmp(NULL, "a", Z(0)) => ret=0 errno=0 invalid=0
+_memicmp_l(NULL, "a", Z(1), NULL) => ret=2147483647 errno=22 invalid=1
+strcoll(NULL, "a") => ret=2147483647 errno=22 invalid=1
+strcoll("a", NULL) => ret=2147483647 errno=22 invalid=1
+_stricoll(NULL, "a") => ret=2147483647 errno=22 invalid=1
+wcscoll(NULL, L"a") => ret=2147483647 errno=22 invalid=1
+_wcsicoll(NULL, L"a") => ret=2147483647 errno=22 invalid=1
+_strncoll(NULL, "a", Z(1)) => ret=2147483647 errno=22 invalid=1
+_strncoll(NULL, "a", Z(0)) => ret=2147483647 errno=22 invalid=1
+_strnicoll(NULL, "a", Z(1)) => ret=2147483647 errno=22 invalid=1
+_strnicoll("a", "b", Z(0x80000000)) => ret=2147483647 errno=22 invalid=1
+_wcsncoll(NULL, L"a", Z(1)) => ret=2147483647 errno=22 invalid=1
+_wcsnicoll(NULL, L"a", Z(1)) => ret=2147483647 errno=22 invalid=1
+_wcsncoll_l(NULL, L"a", Z(1), NULL) => ret=2147483647 errno=22 invalid=1
+_wcsnicoll_l(NULL, L"a", Z(1), NULL) => ret=2147483647 errno=22 invalid=1
+_mbscmp(NULL, "a") => ret=2147483647 errno=22 invalid=1
+strxfrm(NULL, "a", Z(4)) => ret=2147483647 errno=22 invalid=1
+strxfrm(buf, NULL, Z(4)) => ret=2147483647 errno=22 invalid=1
+strxfrm(buf, "a", Z(0x80000000)) => ret=2147483647 errno=22 invalid=1
+wcsxfrm(NULL, L"a", Z(4)) => ret=2147483647 errno=22 invalid=1
+strtol(NULL, NULL, 10) => ret=0 errno=22 invalid=1
+strtol("12", NULL, 1) => ret=0 errno=22 invalid=1 eih=0
+strtol("12", NULL, 37) => ret=0 errno=22 invalid=1 eih=0
+strtol("12", NULL, -1) => ret=0 errno=22 invalid=1 eih=0
+strtol("99999999999", NULL, 10) => ret=2147483647 errno=34 invalid=0
+strtoul("12", NULL, 1) => ret=0 errno=22 invalid=1 eih=0
+strtoul(NULL, NULL, 10) => ret=0 errno=22 invalid=1
+strtoll("12", NULL, 37) => ret=0 errno=22 invalid=1 eih=0; msvcrt: absent
+strtoull(NULL, NULL, 10) => ret=0 errno=22 invalid=1; msvcrt: absent
+_strtoi64("12", NULL, 1) => ret=0 errno=22 invalid=1 eih=0
+_strtoui64(NULL, NULL, 10) => ret=0 errno=22 invalid=1
+wcstol(NULL, NULL, 10) => ret=0 errno=22 invalid=1
+wcstol(L"12", NULL, 1) => ret=0 errno=22 invalid=1 eih=0
+wcstoul(L"12", NULL, 37) => ret=0 errno=22 invalid=1 eih=0
+wcstoll(L"12", NULL, 37) => ret=0 errno=22 invalid=1 eih=0; msvcrt: absent
+_wcstoi64(NULL, NULL, 10) => ret=0 errno=22 invalid=1
+_wcstoui64(L"12", NULL, 1) => ret=0 errno=22 invalid=1 eih=0
+atoi(NULL) => ret=0 errno=22 invalid=1; msvcrt: ret=0 errno=0 invalid=0
+atol(NULL) => ret=0 errno=22 invalid=1; msvcrt: ret=0 errno=0 invalid=0
+_atoi64(NULL) => ret=0 errno=22 invalid=1; msvcrt: ret=0 errno=0 invalid=0
+_wtoi(NULL) => ret=0 errno=22 invalid=1; msvcrt: ret=0 errno=0 invalid=0
+atof(NULL) => ret=0 errno=22 invalid=1
+strtod(NULL, NULL) => ret=0 errno=22 invalid=1
+strtod("1e999", NULL) => ret=inf errno=34 invalid=0
+wcstod(NULL, NULL) => ret=0 errno=22 invalid=1
+_itoa_s(5, NULL, Z(8), 10) => ret=22 errno=22 invalid=1
+_itoa_s(5, buf, Z(0), 10) => ret=22 errno=22 invalid=1
+_itoa_s(5, buf, Z(8), 1) => ret=22 errno=22 invalid=1 buf=00787878
+_itoa_s(5, buf, Z(8), 37) => ret=22 errno=22 invalid=1 buf=00787878
+_ltoa_s(5, NULL, Z(8), 10) => ret=22 errno=22 invalid=1
+_itow_s(5, NULL, Z(8), 10) => ret=22 errno=22 invalid=1
+_itow_s(5, wbuf, Z(8), 1) => ret=22 errno=22 invalid=1 wbuf=0000,0078
+_ltow_s(5, wbuf, Z(0), 10) => ret=22 errno=22 invalid=1
+_i64tow_s(Q(5), wbuf, Z(1), 10) => ret=34 errno=34 invalid=1 wbuf=0000,0078
+_ui64tow_s(Q(5), NULL, Z(8), 10) => ret=22 errno=22 invalid=1
+_ecvt(1.5, 3, NULL, ip) => ret=NULL errno=22 invalid=1 eih=0
+wctomb_s(ip, NULL, Z(4), 65) => ret=0 errno=0 invalid=0 ip=0
+wctomb_s(ip, buf, Z(1), 0x3042) => ret=42 errno=42 invalid=0 buf=00787878 ip=-1
+wctomb(NULL, 65) => ret=0 errno=0 invalid=0
+mbstowcs_s(zp, wbuf, Z(2), "abcdef", Z(6)) => ret=34 errno=34 invalid=1 eih=0 wbuf=0000,0062 zp=0
+mbstowcs_s(zp, wbuf, Z(2), "abcdef", Z(-1)) => ret=80 errno=0 invalid=0 wbuf=0061,0000 zp=2
+mbstowcs_s(zp, NULL, Z(2), "ab", Z(2)) => ret=22 errno=22 invalid=1 eih=0
+mbstowcs_s(zp, wbuf, Z(8), NULL, Z(2)) => ret=22 errno=22 invalid=1 eih=0 wbuf=0000,0078 zp=0
+mbstowcs_s(zp, wbuf, Z(0), "ab", Z(2)) => ret=22 errno=22 invalid=1 eih=0
+mbstowcs_s(NULL, NULL, Z(0), "ab", Z(0)) => ret=0 errno=0 invalid=0
+wcstombs_s(zp, buf, Z(2), L"abcdef", Z(6)) => ret=34 errno=34 invalid=1 eih=0 buf=00627878 zp=0
+wcstombs_s(zp, buf, Z(2), L"abcdef", Z(-1)) => ret=80 errno=0 invalid=0 buf=61007878 zp=2
+wcstombs_s(zp, NULL, Z(2), L"ab", Z(2)) => ret=22 errno=22 invalid=1 eih=0
+wcstombs_s(zp, buf, Z(8), NULL, Z(2)) => ret=22 errno=22 invalid=1 eih=0 buf=00787878 zp=0
+mbstowcs(wbuf, NULL, Z(4)) => ret=-1 errno=22 invalid=1 eih=0 wbuf=0000,0078
+mbstowcs(NULL, NULL, Z(0)) => ret=-1 errno=22 invalid=1 eih=0
+wcstombs(buf, NULL, Z(4)) => ret=-1 errno=22 invalid=1 eih=0
+__stdio_common_vfprintf(Q(0), out, NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vfprintf(Q(0), NULL, "x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vfprintf_s(Q(0), out, NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vfprintf_s(Q(0), NULL, "x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vfwprintf(Q(0), out, NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vfwprintf(Q(0), NULL, L"x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vfwprintf_s(Q(0), out, NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsprintf(Q(0), NULL, Z(4), "x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsprintf(Q(0), buf, Z(4), NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsprintf(Q(1), buf, Z(4), "abcdef", NULL, NULL) => ret=-1 errno=0 invalid=0 buf=61626364; msvcrt: absent
+__stdio_common_vsprintf(Q(2), buf, Z(4), "abcdef", NULL, NULL) => ret=6 errno=0 invalid=0 buf=61626300; msvcrt: absent
+__stdio_common_vsprintf(Q(0), NULL, Z(0), "abc", NULL, NULL) => ret=3 errno=0 invalid=0; msvcrt: absent
+__stdio_common_vsprintf(Q(2), NULL, Z(0), NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsprintf_s(Q(0), NULL, Z(4), "x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsprintf_s(Q(0), buf, Z(0), "x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsprintf_s(Q(0), buf, Z(4), NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), buf, Z(4), Z(-1), "abcdef", NULL, NULL) => ret=-1 errno=0 invalid=0 buf=61626300; msvcrt: absent
+__stdio_common_vsnprintf_s(Q(0), NULL, Z(4), Z(1), "x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vswprintf(Q(0), NULL, Z(4), L"x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vswprintf(Q(0), wbuf, Z(4), NULL, NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vswprintf_s(Q(0), NULL, Z(4), L"x", NULL, NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+__stdio_common_vsnwprintf_s(Q(0), wbuf, Z(4), Z(-1), L"abcdef", NULL, NULL) => ret=-1 errno=0 invalid=0 wbuf=0061,0062; msvcrt: absent
+__stdio_common_vsscanf(Q(0), NULL, Z(-1), "x", NULL, NULL) => ret=-1 errno=22 invalid=1; msvcrt: absent
+__stdio_common_vsscanf(Q(0), "x", Z(-1), NULL, NULL, NULL) => ret=-1 errno=22 invalid=1; msvcrt: absent
+__stdio_common_vswscanf(Q(0), NULL, Z(-1), L"x", NULL, NULL) => ret=-1 errno=22 invalid=1; msvcrt: absent
+__stdio_common_vfscanf(Q(0), NULL, "x", NULL, NULL) => ret=-1 errno=22 invalid=1; msvcrt: absent
+__stdio_common_vfscanf(Q(0), fs, NULL, NULL, NULL) => ret=-1 errno=22 invalid=1; msvcrt: absent
+fopen(NULL, "r") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", NULL) => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "z") => ret=NULL errno=22 invalid=1
+fopen("inv2424.tmp", "") => ret=NULL errno=22 invalid=1
+fopen("", "r") => ret=NULL errno=22 invalid=0
+fopen("inv2424.tmp", "r, ccs=bogus") => ret=NULL errno=22 invalid=1
+fopen("inv2424-none.tmp", "r") => ret=NULL errno=2 dos=2 invalid=0
+_wfopen(NULL, L"r") => ret=NULL errno=22 invalid=1
+_wfopen(L"inv2424.tmp", NULL) => ret=NULL errno=22 invalid=1
+_wfopen(L"inv2424.tmp", L"z") => ret=NULL errno=22 invalid=1
+_fsopen(NULL, "r", 0x40) => ret=NULL errno=22 invalid=1
+_fsopen("inv2424.tmp", "z", 0x40) => ret=NULL errno=22 invalid=1
+_fsopen("inv2424.tmp", "r", 0x1234) => ret=NULL errno=22 invalid=1
+_wfsopen(NULL, L"r", 0x40) => ret=NULL errno=22 invalid=1
+freopen(NULL, "r", fs) => ret=NULL errno=9 invalid=0; msvcrt: ret=NULL errno=22 invalid=0
+freopen("inv2424.tmp", "z", fs) => ret=NULL errno=22 invalid=1
+freopen("inv2424.tmp", NULL, fs) => ret=NULL errno=22 invalid=1
+freopen("inv2424.tmp", "r", NULL) => ret=NULL errno=22 invalid=1
+fopen_s(NULL, "inv2424.tmp", "r") => ret=22 errno=22 invalid=1
+fopen_s(pp, NULL, "r") => ret=22 errno=22 invalid=1 pp=NULL
+fopen_s(pp, "inv2424.tmp", NULL) => ret=22 errno=22 invalid=1 pp=NULL
+fopen_s(pp, "inv2424.tmp", "z") => ret=22 errno=22 invalid=1 pp=NULL
+fopen_s(pp, "inv2424-none.tmp", "r") => ret=2 errno=2 dos=2 invalid=0 pp=NULL
+_wfopen_s(NULL, L"inv2424.tmp", L"r") => ret=22 errno=22 invalid=1
+_wfopen_s(pp, NULL, L"r") => ret=22 errno=22 invalid=1 pp=NULL
+_wfopen_s(pp, L"inv2424.tmp", L"z") => ret=22 errno=22 invalid=1 pp=NULL
+_fdopen(-1, "r") => ret=NULL errno=9 invalid=1
+_fdopen(fd, NULL) => ret=NULL errno=22 invalid=1
+_fdopen(fd, "z") => ret=NULL errno=22 invalid=1
+_fdopen(closed, "r") => ret=NULL errno=9 invalid=1
+_fdopen(9999, "r") => ret=NULL errno=9 invalid=1
+fclose(NULL) => ret=-1 errno=22 invalid=1 eih=0
+fflush(NULL) => ret=0 errno=0 invalid=0
+fgetc(NULL) => ret=-1 errno=22 invalid=1
+getc(NULL) => ret=-1 errno=22 invalid=1
+fputc(65, NULL) => ret=-1 errno=22 invalid=1 eih=0
+putc(65, NULL) => ret=-1 errno=22 invalid=1 eih=0
+ungetc(65, NULL) => ret=-1 errno=22 invalid=1
+fgetwc(NULL) => ret=65535 errno=22 invalid=1
+fputwc(65, NULL) => ret=65535 errno=22 invalid=1 eih=0
+ungetwc(65, NULL) => ret=65535 errno=22 invalid=1
+fgets(NULL, 4, fs) => ret=NULL errno=22 invalid=1
+fgets(buf, 0, fs) => ret=NULL errno=0 invalid=0
+fgets(buf, -1, fs) => ret=NULL errno=22 invalid=1
+fgets(buf, 4, NULL) => ret=NULL errno=22 invalid=1
+fputs(NULL, fs) => ret=-1 errno=22 invalid=1 eih=0
+fputs("a", NULL) => ret=-1 errno=22 invalid=1 eih=0
+puts(NULL) => ret=-1 errno=22 invalid=1 eih=0
+fgetws(NULL, 4, fs) => ret=NULL errno=22 invalid=1
+fgetws(wbuf, 4, NULL) => ret=NULL errno=22 invalid=1
+fputws(NULL, fs) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: ret=65535 errno=22 invalid=0
+fputws(L"a", NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: ret=65535 errno=22 invalid=0
+_putws(NULL) => ret=65535 errno=22 invalid=1 eih=0
+fread(NULL, Z(1), Z(4), fs) => ret=0 errno=22 invalid=1
+fread(buf, Z(1), Z(4), NULL) => ret=0 errno=22 invalid=1
+fread(NULL, Z(0), Z(4), fs) => ret=0 errno=0 invalid=0
+fread(NULL, Z(1), Z(0), NULL) => ret=0 errno=0 invalid=0
+fwrite(NULL, Z(1), Z(4), fs) => ret=0 errno=22 invalid=1 eih=0
+fwrite("ab", Z(1), Z(2), NULL) => ret=0 errno=22 invalid=1 eih=0
+fwrite(NULL, Z(0), Z(4), fs) => ret=0 errno=0 invalid=0
+fwrite(NULL, Z(1), Z(0), NULL) => ret=0 errno=0 invalid=0
+fseek(NULL, 0, 0) => ret=-1 errno=22 invalid=1 eih=0
+fseek(fs, 0, 99) => ret=-1 errno=22 invalid=1 eih=0
+_fseeki64(NULL, Q(0), 0) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: ret=0 errno=0 invalid=0 fault=c0000005
+_fseeki64(fs, Q(0), 99) => ret=-1 errno=22 invalid=1 eih=0
+ftell(NULL) => ret=-1 errno=22 invalid=1 eih=0
+_ftelli64(NULL) => ret=-1 errno=22 invalid=1 eih=0; msvcrt: absent
+rewind(NULL) => ret=void errno=22 invalid=1 eih=0
+clearerr(NULL) => ret=void errno=22 invalid=1
+feof(NULL) => ret=0 errno=22 invalid=1
+ferror(NULL) => ret=0 errno=22 invalid=1
+_fileno(NULL) => ret=-1 errno=22 invalid=1
+fgetpos(NULL, buf) => ret=-1 errno=22 invalid=1
+fgetpos(fs, NULL) => ret=-1 errno=22 invalid=1
+fsetpos(NULL, buf) => ret=-1 errno=22 invalid=1
+fsetpos(fs, NULL) => ret=-1 errno=22 invalid=1
+setvbuf(NULL, NULL, 4, Z(0)) => ret=-1 errno=22 invalid=1 eih=0
+setvbuf(fs, NULL, 99, Z(0)) => ret=-1 errno=22 invalid=1 eih=0
+setvbuf(fs, NULL, 0, Z(1)) => ret=-1 errno=22 invalid=1 eih=0
+setvbuf(fs, NULL, 0, Z(0)) => ret=-1 errno=22 invalid=1 eih=0
+setvbuf(fs, NULL, 0, Z(0x80000000)) => ret=-1 errno=22 invalid=1 eih=0
+setvbuf(fs, NULL, 4, Z(0)) => ret=0 errno=0 invalid=0
+setbuf(NULL, NULL) => ret=void errno=22 invalid=1 eih=0
+_getw(NULL) => ret=-1 errno=22 invalid=1
+_setmaxstdio(1) => ret=-1 errno=22 invalid=1
+_setmaxstdio(100000) => ret=-1 errno=22 invalid=1
+_setmaxstdio(2048) => ret=2048 errno=0 invalid=0
+_get_stream_buffer_pointers(NULL, NULL, NULL, NULL) => ret=22 errno=22 invalid=1; msvcrt: absent
+_get_fmode(NULL) => ret=22 errno=22 invalid=1
+_set_fmode(1) => ret=22 errno=22 invalid=1
+_set_fmode(0x8000) => ret=0 errno=0 invalid=0
+_cputs(NULL) => ret=-1 errno=22 invalid=1
+_cputws(NULL) => ret=-1 errno=22 invalid=1
+_close(-1) => ret=-1 errno=9 invalid=1 eih=0
+_close(-2) => ret=-1 errno=9 invalid=0
+_close(9999) => ret=-1 errno=9 invalid=1 eih=0
+_close(closed) => ret=-1 errno=9 invalid=1 eih=0
+_close(0x7fffffff) => ret=-1 errno=9 invalid=1 eih=0
+_read(-1, buf, 4) => ret=-1 errno=9 invalid=1
+_read(-2, buf, 4) => ret=-1 errno=9 invalid=0
+_read(9999, buf, 4) => ret=-1 errno=9 invalid=1
+_read(closed, buf, 4) => ret=-1 errno=9 invalid=1
+_read(fd, NULL, 4) => ret=-1 errno=22 invalid=1
+_read(fd, buf, -1) => ret=-1 errno=22 invalid=1
+_read(fd, NULL, 0) => ret=0 errno=0 invalid=0
+_write(-1, "a", 1) => ret=-1 errno=9 invalid=1 eih=0
+_write(-2, "a", 1) => ret=-1 errno=9 invalid=0
+_write(9999, "a", 1) => ret=-1 errno=9 invalid=1 eih=0
+_write(closed, "a", 1) => ret=-1 errno=9 invalid=1 eih=0
+_write(fd, NULL, 1) => ret=-1 errno=22 invalid=1 eih=0
+_write(fd, NULL, 0) => ret=0 errno=0 invalid=0
+_lseek(-1, 0, 0) => ret=-1 errno=9 invalid=1 eih=0
+_lseek(-2, 0, 0) => ret=-1 errno=9 invalid=0
+_lseek(closed, 0, 0) => ret=-1 errno=9 invalid=1 eih=0
+_lseek(9999, 0, 0) => ret=-1 errno=9 invalid=1 eih=0
+_lseek(fd, 0, 99) => ret=-1 errno=22 dos=87 invalid=0
+_lseeki64(-1, Q(0), 0) => ret=-1 errno=9 invalid=1 eih=0
+_lseeki64(closed, Q(0), 0) => ret=-1 errno=9 invalid=1 eih=0
+_lseeki64(fd, Q(0), 99) => ret=-1 errno=22 dos=87 invalid=0
+_lseeki64(fd, Q(-5), 0) => ret=-1 errno=22 dos=131 invalid=0
+_tell(-1) => ret=-1 errno=9 invalid=1 eih=0
+_tell(closed) => ret=-1 errno=9 invalid=1 eih=0
+_telli64(-1) => ret=-1 errno=9 invalid=1 eih=0
+_telli64(closed) => ret=-1 errno=9 invalid=1 eih=0
+_commit(-1) => ret=-1 errno=9 invalid=1
+_commit(closed) => ret=-1 errno=9 invalid=1
+_commit(9999) => ret=-1 errno=9 invalid=1
+_dup(-1) => ret=-1 errno=9 invalid=1 eih=0
+_dup(closed) => ret=-1 errno=9 invalid=1 eih=0
+_dup(9999) => ret=-1 errno=9 invalid=1 eih=0
+_dup2(-1, 5) => ret=-1 errno=9 invalid=1 eih=0
+_dup2(closed, 5) => ret=-1 errno=9 invalid=1 eih=0
+_dup2(9999, 5) => ret=-1 errno=9 invalid=1 eih=0
+_dup2(fd, -1) => ret=-1 errno=9 invalid=1 eih=0
+_dup2(fd, 9999) => ret=-1 errno=9 invalid=1 eih=0
+_eof(-1) => ret=-1 errno=9 invalid=1
+_eof(closed) => ret=-1 errno=9 invalid=1
+_eof(9999) => ret=-1 errno=9 invalid=1
+_filelength(-1) => ret=-1 errno=9 invalid=1
+_filelength(closed) => ret=-1 errno=9 invalid=1
+_filelengthi64(-1) => ret=-1 errno=9 invalid=1
+_filelengthi64(closed) => ret=-1 errno=9 invalid=1
+_isatty(-1) => ret=0 errno=9 invalid=1
+_isatty(-2) => ret=0 errno=9 invalid=0
+_isatty(closed) => ret=0 errno=0 invalid=0
+_isatty(9999) => ret=0 errno=9 invalid=1
+_setmode(-1, 0x8000) => ret=-1 errno=9 invalid=1
+_setmode(-2, 0x8000) => ret=-1 errno=9 invalid=0
+_setmode(closed, 0x8000) => ret=-1 errno=9 invalid=1
+_setmode(9999, 0x8000) => ret=-1 errno=9 invalid=1
+_setmode(fd, 0) => ret=-1 errno=22 invalid=1
+_setmode(fd, 0x12345) => ret=-1 errno=22 invalid=1
+_get_osfhandle(-1) => ret=-1 errno=9 invalid=1
+_get_osfhandle(-2) => ret=-1 errno=9 invalid=0
+_get_osfhandle(closed) => ret=-1 errno=9 invalid=1
+_get_osfhandle(9999) => ret=-1 errno=9 invalid=1
+_open_osfhandle(Z(-1), 0) => ret=-1 errno=9 dos=6 invalid=0
+_open_osfhandle(Z(0), 0) => ret=-1 errno=9 dos=6 invalid=0
+_locking(-1, 0, 1) => ret=-1 errno=9 invalid=1
+_locking(closed, 0, 1) => ret=-1 errno=9 invalid=1
+_locking(fd, 99, 1) => ret=0 errno=0 invalid=0
+_chsize(-1, 0) => ret=-1 errno=9 invalid=1 eih=0
+_chsize(closed, 0) => ret=-1 errno=9 invalid=1 eih=0
+_chsize(fd, -1) => ret=-1 errno=22 invalid=1 eih=0
+_chsize_s(-1, Q(0)) => ret=9 errno=9 invalid=1 eih=0
+_chsize_s(closed, Q(0)) => ret=9 errno=9 invalid=1 eih=0
+_chsize_s(fd, Q(-1)) => ret=22 errno=22 invalid=1 eih=0
+_umask_s(0x1234, ip) => ret=22 errno=22 invalid=1 ip=0
+_umask_s(0, NULL) => ret=22 errno=22 invalid=1
+_umask(0x1234) => ret=0 errno=0 invalid=0
+_pipe(NULL, 512, 0) => ret=-1 errno=22 invalid=1
+_fstat64(-1, buf) => ret=-1 errno=9 invalid=1 buf=00000000
+_fstat64(-2, buf) => ret=-1 errno=9 invalid=0 buf=00000000
+_fstat64(closed, buf) => ret=-1 errno=9 invalid=1 buf=00000000
+_fstat64(9999, buf) => ret=-1 errno=9 invalid=1 buf=00000000
+_fstat64(fd, NULL) => ret=-1 errno=22 invalid=1
+_fstat64i32(-1, buf) => ret=-1 errno=9 invalid=1 buf=00000000; msvcrt: absent
+_fstat32(closed, buf) => ret=-1 errno=9 invalid=1 buf=00000000; msvcrt: absent
+_stat64(NULL, buf) => ret=-1 errno=22 invalid=1 buf=00000000; msvcrt: ret=-1 errno=22 invalid=0
+_stat64("inv2424.tmp", NULL) => ret=-1 errno=22 invalid=1
+_stat64i32(NULL, buf) => ret=-1 errno=22 invalid=1 buf=00000000; msvcrt: absent
+_wstat64(NULL, buf) => ret=-1 errno=22 invalid=1 buf=00000000; msvcrt: ret=-1 errno=22 invalid=0
+_wstat64(L"inv2424.tmp", NULL) => ret=-1 errno=22 invalid=1
+_futime64(-1, NULL) => ret=-1 errno=9 invalid=1
+_futime64(closed, NULL) => ret=-1 errno=9 invalid=1
+_futime32(-1, NULL) => ret=-1 errno=9 invalid=1
+_utime64(NULL, NULL) => ret=-1 errno=22 invalid=1
+_wutime64(NULL, NULL) => ret=-1 errno=22 invalid=1
+_access(NULL, 0) => ret=-1 errno=22 invalid=1
+_access("inv2424.tmp", 99) => ret=-1 errno=22 invalid=1
+_waccess(NULL, 0) => ret=-1 errno=22 invalid=1
+_chmod(NULL, 0x80) => ret=-1 errno=22 invalid=1
+_wchmod(NULL, 0x80) => ret=-1 errno=22 invalid=1
+_unlink(NULL) => ret=-1 errno=2 dos=3 invalid=0
+_wunlink(NULL) => ret=-1 errno=2 dos=3 invalid=0
+remove(NULL) => ret=-1 errno=2 dos=3 invalid=0
+_wremove(NULL) => ret=-1 errno=2 dos=3 invalid=0
+rename(NULL, "a") => ret=-1 errno=2 dos=3 invalid=0
+rename("inv2424-none.tmp", NULL) => ret=-1 errno=2 dos=2 invalid=0; msvcrt: ret=0 errno=0 invalid=0 fault=c0000005
+_wrename(NULL, L"a") => ret=-1 errno=2 dos=3 invalid=0
+_mkdir(NULL) => ret=-1 errno=2 dos=3 invalid=0
+_wmkdir(NULL) => ret=-1 errno=2 dos=3 invalid=0
+_rmdir(NULL) => ret=-1 errno=2 dos=3 invalid=0
+_chdir(NULL) => ret=-1 errno=22 invalid=1
+_wchdir(NULL) => ret=-1 errno=22 invalid=1
+_getcwd(buf, 1) => ret=NULL errno=34 invalid=0 buf=00787878; msvcrt: ret=NULL errno=34 invalid=0
+_getcwd(buf, 0) => ret=NULL errno=22 invalid=1; msvcrt: ret=NULL errno=34 invalid=0
+_getcwd(buf, -1) => ret=NULL errno=22 invalid=1; msvcrt: ret=NULL errno=34 invalid=0
+_getdcwd(0, buf, 1) => ret=NULL errno=34 invalid=0 buf=00787878; msvcrt: ret=NULL errno=34 invalid=0
+_getdcwd(0, buf, 0) => ret=NULL errno=22 invalid=1; msvcrt: ret=NULL errno=34 invalid=0
+_wgetcwd(wbuf, 0) => ret=NULL errno=22 invalid=1; msvcrt: ret=NULL errno=34 invalid=0
+_open(NULL, 0) => ret=-1 errno=22 invalid=1
+_open("inv2424.tmp", 3) => ret=-1 errno=22 dos=1314 invalid=1; msvcrt: ret=-1 errno=22 invalid=0
+_wopen(NULL, 0) => ret=-1 errno=22 invalid=1
+_creat(NULL, 0x80) => ret=-1 errno=22 invalid=1
+_sopen_s(NULL, "inv2424.tmp", 0, 0x40, 0) => ret=22 errno=22 invalid=1
+_sopen_s(ip, NULL, 0, 0x40, 0) => ret=22 errno=22 invalid=1 ip=-1
+_sopen_s(ip, "inv2424-new.tmp", 0x0102, 0x40, 0x1234) => ret=22 errno=22 invalid=1 ip=-1
+_sopen_s(ip, "inv2424.tmp", 0, 0x1234, 0) => ret=22 errno=22 invalid=1 ip=-1
+_wsopen_s(ip, NULL, 0, 0x40, 0) => ret=22 errno=22 invalid=1 ip=-1
+_mktemp(NULL) => ret=NULL errno=22 invalid=1
+_mktemp(str) => ret=NULL errno=22 invalid=1 str=006263007878; msvcrt: ret=NULL errno=22 invalid=0
+_mktemp_s(NULL, Z(8)) => ret=22 errno=22 invalid=1
+_mktemp_s(str, Z(4)) => ret=22 errno=22 invalid=1 str=006263007878
+_mktemp_s(buf, Z(4)) => ret=22 errno=22 invalid=1 buf=00787878
+_wmktemp(NULL) => ret=NULL errno=22 invalid=1
+_wmktemp(wstr) => ret=NULL errno=22 invalid=1 wstr=0000,0062,0063,0000,0078; msvcrt: ret=NULL errno=22 invalid=0
+_wmktemp_s(NULL, Z(8)) => ret=22 errno=22 invalid=1
+_makepath_s(NULL, Z(8), NULL, NULL, "a", NULL) => ret=22 errno=22 invalid=1
+_makepath_s(buf, Z(0), NULL, NULL, "a", NULL) => ret=22 errno=22 invalid=1
+_makepath_s(buf, Z(2), NULL, NULL, "abcdef", NULL) => ret=34 errno=34 invalid=1 buf=00627878; msvcrt: ret=34 errno=34 invalid=0 buf=00787878
+_splitpath_s(NULL, NULL, Z(0), NULL, Z(0), NULL, Z(0), NULL, Z(0)) => ret=22 errno=22 invalid=1
+_splitpath_s("c:\\dir\\file.ext", NULL, Z(0), NULL, Z(0), buf, Z(2), NULL, Z(0)) => ret=34 errno=34 invalid=0 buf=00787878
+_splitpath_s("a", NULL, Z(2), NULL, Z(0), NULL, Z(0), NULL, Z(0)) => ret=22 errno=22 invalid=1
+_splitpath_s("a", buf, Z(0), NULL, Z(0), NULL, Z(0), NULL, Z(0)) => ret=22 errno=22 invalid=1 buf=00787878; msvcrt: ret=22 errno=22 invalid=0
+_wsplitpath_s(NULL, NULL, Z(0), NULL, Z(0), NULL, Z(0), NULL, Z(0)) => ret=22 errno=22 invalid=1
+_wsplitpath_s(L"c:\\dir\\file.ext", NULL, Z(0), NULL, Z(0), wbuf, Z(2), NULL, Z(0)) => ret=34 errno=34 invalid=0 wbuf=0000,0078
+_searchenv(NULL, "PATH", buf) => ret=void errno=22 invalid=1 buf=00787878
+_searchenv("cmd.exe", "PATH", NULL) => ret=void errno=22 invalid=1
+_searchenv_s(NULL, "PATH", buf, Z(60)) => ret=22 errno=22 invalid=1 buf=00787878
+_searchenv_s("cmd.exe", "PATH", NULL, Z(0)) => ret=22 errno=22 invalid=1
+_searchenv_s("cmd.exe", "PATH", buf, Z(0)) => ret=22 errno=22 invalid=1
+_searchenv_s("inv2424-none.exe", "PATH", buf, Z(60)) => ret=2 errno=2 dos=2 invalid=0 buf=00787878
+_wsearchenv_s(NULL, L"PATH", wbuf, Z(30)) => ret=22 errno=22 invalid=1 wbuf=0000,0078
+_putenv(NULL) => ret=-1 errno=22 invalid=1
+_putenv("INV2424NOEQ") => ret=-1 errno=22 invalid=0
+_putenv("=x") => ret=-1 errno=22 invalid=0
+_wputenv(NULL) => ret=-1 errno=22 invalid=1
+_wputenv(L"INV2424NOEQ") => ret=-1 errno=22 invalid=0
+_putenv_s(NULL, "x") => ret=22 errno=22 invalid=1
+_putenv_s("INV2424", NULL) => ret=22 errno=22 invalid=1
+_putenv_s("", "x") => ret=22 errno=22 invalid=0
+_putenv_s("A=B", "x") => ret=0 errno=0 invalid=0
+_wputenv_s(NULL, L"x") => ret=22 errno=22 invalid=1
+_wputenv_s(L"INV2424", NULL) => ret=22 errno=22 invalid=1
+getenv(NULL) => ret=NULL errno=22 invalid=1
+getenv("") => ret=NULL errno=0 invalid=0
+_wgetenv(NULL) => ret=NULL errno=22 invalid=1
+getenv_s(NULL, buf, Z(8), "PATH") => ret=22 errno=22 invalid=1
+getenv_s(zp, NULL, Z(8), "PATH") => ret=22 errno=22 invalid=1 zp=0
+getenv_s(zp, buf, Z(0), "PATH") => ret=22 errno=22 invalid=1 zp=0
+getenv_s(zp, buf, Z(8), NULL) => ret=0 errno=0 invalid=0 buf=00787878 zp=0
+getenv_s(zp, NULL, Z(0), NULL) => ret=0 errno=0 invalid=0 zp=0
+_wgetenv_s(zp, NULL, Z(8), L"PATH") => ret=22 errno=22 invalid=1 zp=0
+_dupenv_s(NULL, zp, "PATH") => ret=22 errno=22 invalid=1; msvcrt: absent
+_dupenv_s(pp, zp, NULL) => ret=22 errno=22 invalid=1 zp=0 pp=NULL; msvcrt: absent
+_dupenv_s(pp, NULL, "PATH") => ret=0 errno=0 invalid=0 pp=set; msvcrt: absent
+_wdupenv_s(NULL, zp, L"PATH") => ret=22 errno=22 invalid=1; msvcrt: absent
+_gmtime64(NULL) => ret=NULL errno=22 invalid=1
+_gmtime64(tneg) => ret=ptr errno=0 invalid=0
+_gmtime32(NULL) => ret=NULL errno=22 invalid=1
+_gmtime32(tneg) => ret=ptr errno=0 invalid=0
+_localtime64(NULL) => ret=NULL errno=22 invalid=1
+_localtime32(NULL) => ret=NULL errno=22 invalid=1
+_localtime32(tneg) => ret=NULL errno=22 invalid=0
+_gmtime64_s(NULL, t0) => ret=22 errno=22 invalid=1
+_gmtime64_s(buf, NULL) => ret=22 errno=22 invalid=1 buf=ffffffff
+_gmtime64_s(buf, tneg) => ret=0 errno=0 invalid=0 buf=3b000000
+_gmtime32_s(NULL, t0) => ret=22 errno=22 invalid=1
+_gmtime32_s(buf, NULL) => ret=22 errno=22 invalid=1 buf=ffffffff
+_gmtime32_s(buf, tneg) => ret=0 errno=0 invalid=0 buf=ffffffff
+_localtime64_s(NULL, t0) => ret=22 errno=22 invalid=1
+_localtime64_s(buf, NULL) => ret=22 errno=22 invalid=1 buf=ffffffff
+_localtime32_s(NULL, t0) => ret=22 errno=22 invalid=1
+_localtime32_s(buf, NULL) => ret=22 errno=22 invalid=1 buf=ffffffff
+_localtime32_s(buf, tneg) => ret=22 errno=22 invalid=0 buf=ffffffff
+_ctime64(NULL) => ret=NULL errno=22 invalid=1
+_ctime64(tneg) => ret=NULL errno=22 invalid=0
+_ctime32(NULL) => ret=NULL errno=22 invalid=1
+_ctime32(tneg) => ret=NULL errno=22 invalid=0
+asctime(NULL) => ret=NULL errno=22 invalid=1
+_mktime64(NULL) => ret=-1 errno=22 invalid=1
+_mkgmtime64(NULL) => ret=-1 errno=22 invalid=1
+_mktime32(NULL) => ret=-1 errno=22 invalid=1
+strftime(NULL, Z(8), "%Y", tmv) => ret=0 errno=22 invalid=1
+strftime(buf, Z(0), "%Y", tmv) => ret=0 errno=22 invalid=1
+strftime(buf, Z(8), NULL, tmv) => ret=0 errno=22 invalid=1 buf=00787878
+strftime(buf, Z(8), "%Y", NULL) => ret=0 errno=22 invalid=1 buf=00787878
+strftime(buf, Z(8), "abc", NULL) => ret=0 errno=22 invalid=1 buf=00787878; msvcrt: ret=3 errno=0 invalid=0 buf=61626300
+strftime(buf, Z(2), "%Y", tmv) => ret=0 errno=34 invalid=0 buf=00787878
+wcsftime(NULL, Z(8), L"%Y", tmv) => ret=0 errno=22 invalid=1
+wcsftime(wbuf, Z(2), L"%Y", tmv) => ret=0 errno=34 invalid=0 wbuf=0000,0078
+_strtime_s(NULL, Z(9)) => ret=22 errno=22 invalid=1
+_strtime_s(buf, Z(0)) => ret=22 errno=22 invalid=1
+_strtime_s(buf, Z(4)) => ret=34 errno=34 invalid=1 buf=00787878
+_strdate_s(NULL, Z(9)) => ret=22 errno=22 invalid=1
+_strdate_s(buf, Z(4)) => ret=34 errno=34 invalid=1 buf=00787878
+_wstrtime_s(NULL, Z(9)) => ret=22 errno=22 invalid=1
+_wstrtime_s(wbuf, Z(4)) => ret=34 errno=34 invalid=1 wbuf=0000,0078
+_wstrdate_s(NULL, Z(9)) => ret=22 errno=22 invalid=1
+_wstrdate_s(wbuf, Z(4)) => ret=34 errno=34 invalid=1 wbuf=0000,0078
+_strtime(NULL) => ret=NULL errno=22 invalid=1
+_strdate(NULL) => ret=NULL errno=22 invalid=1
+_wstrdate(NULL) => ret=NULL errno=22 invalid=1
+_get_timezone(NULL) => ret=22 errno=22 invalid=1; msvcrt: absent
+_get_daylight(NULL) => ret=22 errno=22 invalid=1; msvcrt: absent
+_get_dstbias(NULL) => ret=22 errno=22 invalid=1; msvcrt: absent
+_ftime64(NULL) => ret=void errno=22 invalid=1
+_get_errno(NULL) => ret=22 errno=0 invalid=1 eih=0
+_get_doserrno(NULL) => ret=22 errno=0 invalid=1 eih=0
+signal(99, NULL) => ret=-1 errno=22 invalid=0; msvcrt: ret=-1 errno=0 invalid=0
+signal(9, NULL) => ret=-1 errno=22 invalid=0; msvcrt: ret=-1 errno=0 invalid=0
+_beginthread(NULL, 0, NULL) => ret=-1 errno=22 invalid=1
+_beginthreadex(NULL, 0, NULL, NULL, 0, NULL) => ret=0 errno=22 invalid=1; msvcrt: ret=-1 errno=22 invalid=0
+_spawnv(0, NULL, NULL) => ret=-1 errno=22 invalid=1
+_spawnv(0, "cmd.exe", NULL) => ret=-1 errno=22 invalid=1
+_spawnv(0, "", pp0) => ret=-1 errno=22 invalid=1
+_spawnv(0, "cmd.exe", pp0) => ret=-1 errno=22 invalid=1
+_wspawnv(0, NULL, NULL) => ret=-1 errno=22 invalid=1
+_execv(NULL, NULL) => ret=-1 errno=22 invalid=1
+_wexecv(NULL, NULL) => ret=-1 errno=22 invalid=1
+_popen(NULL, "r") => ret=NULL errno=22 invalid=1
+_popen("cmd /c exit", NULL) => ret=NULL errno=22 invalid=1
+_popen("cmd /c exit", "z") => ret=NULL errno=22 invalid=1
+_wpopen(NULL, L"r") => ret=NULL errno=22 invalid=1
+_pclose(NULL) => ret=-1 errno=22 invalid=1
+_cwait(NULL, Z(-1), 0) => ret=-1 errno=10 invalid=0
+qsort(NULL, Z(2), Z(4), cb) => ret=void errno=22 invalid=1
+qsort(buf, Z(2), Z(4), NULL) => ret=void errno=22 invalid=1
+qsort(buf, Z(2), Z(0), cb) => ret=void errno=22 invalid=1
+qsort(NULL, Z(0), Z(4), cb) => ret=void errno=0 invalid=0
+bsearch("a", NULL, Z(2), Z(4), cb) => ret=NULL errno=22 invalid=1
+bsearch("a", buf, Z(2), Z(0), cb) => ret=NULL errno=22 invalid=1
+bsearch("a", buf, Z(2), Z(4), NULL) => ret=NULL errno=22 invalid=1
+bsearch("a", NULL, Z(0), Z(4), cb) => ret=NULL errno=0 invalid=0
+_msize(NULL) => ret=-1 errno=22 invalid=1
+_aligned_malloc(Z(16), Z(3)) => ret=NULL errno=22 invalid=1
+_aligned_malloc(Z(16), Z(0)) => ret=NULL errno=22 invalid=1; msvcrt: ret=ptr errno=0 invalid=0
+_aligned_realloc(NULL, Z(16), Z(3)) => ret=NULL errno=22 invalid=1
+rand_s(NULL) => ret=22 errno=22 invalid=1
+_set_new_mode(99) => ret=-1 errno=22 invalid=1; msvcrt: absent
+setlocale(99, "C") => ret=NULL errno=22 invalid=1
+setlocale(-1, NULL) => ret=NULL errno=22 invalid=1
+setlocale(0, "bogus-locale-name") => ret=NULL errno=0 invalid=0
+_wsetlocale(99, L"C") => ret=NULL errno=22 invalid=1
+_create_locale(99, "C") => ret=NULL errno=0 invalid=0
+_create_locale(0, NULL) => ret=NULL errno=0 invalid=0
+_configthreadlocale(99) => ret=-1 errno=22 invalid=1; msvcrt: absent
+_configure_narrow_argv(99) => ret=22 errno=22 invalid=1; msvcrt: absent
+_configure_wide_argv(99) => ret=22 errno=22 invalid=1; msvcrt: absent
+_crt_atexit(NULL) => ret=0 errno=0 invalid=0; msvcrt: absent
+_controlfp_s(ip, 0x800, 0x800) => ret=22 errno=22 invalid=1 ip=524319
+_controlfp_s(NULL, 0, 0) => ret=0 errno=0 invalid=0

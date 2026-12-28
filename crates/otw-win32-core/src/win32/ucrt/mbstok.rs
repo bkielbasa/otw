@@ -130,7 +130,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         _ => memory.read_ptr_at(context).unwrap_or(0),
     };
     if start == 0 {
-        set_errno(ctx, memory, EINVAL);
+        invalid::parameter(ctx, memory, EINVAL);
         return Some(ApiOutcome::wide(0, count));
     }
     let delimiters = cstr(memory, arg(1));

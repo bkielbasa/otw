@@ -142,10 +142,16 @@ mod complex2399_tests;
 mod mbstok;
 #[cfg(test)]
 mod mbstok2401_tests;
+// The invalid-parameter handler (#2424).
+pub(crate) mod invalid;
+mod invalid_rules;
+#[cfg(test)]
+mod invalid2424_tests;
 
 /// [`arg_count`] of the functions #2256 and #2257 added.
 fn conformance_arg_count(name: &str) -> Option<usize> {
     cxx_classes::arg_count(name)
+        .or_else(|| invalid::arg_count(name))
         .or_else(|| cxx_helpers::arg_count(name))
         .or_else(|| complex::arg_count(name))
         .or_else(|| mbstok::arg_count(name))
@@ -299,11 +305,9 @@ pub struct State {
     /// SIGILL, SIGFPE), by (thread, signal): each thread has its own, as
     /// in Windows' C runtimes (#332).
     thread_signals: HashMap<(u32, u32), u64>,
-    /// `_set_thread_local_invalid_parameter_handler`'s handler.
-    thread_parameter_handler: u64,
-    /// `_set_invalid_parameter_handler`'s handler, the process's (#2003:
-    /// GLib pushes and pops one and checks what it gets back).
-    parameter_handler: u64,
+    /// The invalid-parameter handlers, the process's and the threads'
+    /// (`invalid`, #2424).
+    invalid: invalid::Invalid,
     /// `_umask`'s mask.
     umask: u32,
     /// `_setmaxstdio`'s limit of streams (#1885); 0: the default, 512.
@@ -523,6 +527,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32) {
     state(ctx, |s| {
         s.thread_signals.retain(|&(owner, _), _| owner != thread);
         s.fp_words.remove(&thread);
+        s.invalid.thread_exited(thread);
     });
     let gone = ctx.shared.borrow().heap.set_errno_of(thread, None);
     if let Some(va) = gone {

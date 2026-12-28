@@ -24,6 +24,9 @@ pub(super) fn secure_copy(memory: &mut dyn GuestMemory, dest: impl Into<u64>, ca
         write_units(memory, dest, &text[..capacity as usize - 1], wide, true);
         return STRUNCATE;
     }
+    // (What fits is copied before the destination is emptied, as
+    // Windows leaves it: "abcdef" into four is NUL, b, c, d; #2424.)
+    write_units(memory, dest, &text[..capacity as usize], wide, false);
     write_units(memory, dest, &[], wide, true);
     ERANGE
 }

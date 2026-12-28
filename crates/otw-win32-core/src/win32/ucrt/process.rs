@@ -595,7 +595,10 @@ fn spawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, form: Form, a: &[u64], 
 fn pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, fds: u64, textmode: u32) -> u64 {
     const O_NOINHERIT: u32 = 0x80;
     if fds == 0 {
-        return fail(ctx, memory, EINVAL);
+        // (The invalid-parameter handler, #2424.)
+        fail(ctx, memory, EINVAL);
+        invalid::report(ctx, memory);
+        return u64::MAX;
     }
     // CreatePipe(&read, &write, SECURITY_ATTRIBUTES{inherit}, 0).
     let size = memory.ptr_size();
@@ -632,14 +635,21 @@ fn popen(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u64], 
         fail(ctx, memory, errno);
         Some(ApiOutcome::wide(0, count))
     };
+    // (No command, no mode or a mode that is none: the invalid-parameter
+    // handler, #2424.)
+    let refused = |ctx: &ApiContext, memory: &mut dyn GuestMemory| {
+        fail(ctx, memory, EINVAL);
+        invalid::report(ctx, memory);
+        Some(ApiOutcome::wide(0, count))
+    };
     if arg(0) == 0 || arg(1) == 0 {
-        return null(ctx, memory, EINVAL);
+        return refused(ctx, memory);
     }
     let mode = read_string(memory, arg(1), wide);
     let reading = match (mode.contains(&u16::from(b'r')), mode.contains(&u16::from(b'w'))) {
         (true, false) => true,
         (false, true) => false,
-        _ => return null(ctx, memory, EINVAL),
+        _ => return refused(ctx, memory),
     };
     let Some(shell) = comspec(ctx) else {
         return null(ctx, memory, ENOENT);

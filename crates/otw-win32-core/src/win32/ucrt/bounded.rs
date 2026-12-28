@@ -76,9 +76,10 @@ fn size(memory: &dyn GuestMemory, value: u64) -> u64 {
     if memory.ptr_size() == 4 && value as u32 == u32::MAX { u64::MAX } else { value }
 }
 
+/// (EINVAL and ERANGE by the invalid-parameter handler, #2424.)
 fn failed(ctx: &ApiContext, memory: &mut dyn GuestMemory, error: u32) -> u64 {
     set_errno(ctx, memory, error);
-    u64::from(error)
+    invalid::copied(ctx, memory, error)
 }
 
 /// The characters of `text` as their bytes; a lead byte that ends the
@@ -461,6 +462,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
             if result != 0 && result != STRUNCATE {
                 set_errno(ctx, memory, result as u32);
+                invalid::copied(ctx, memory, result as u32);
             }
             result
         }
@@ -500,6 +502,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         // lacked it).
         "strtok" => {
             let context = static_block(ctx, memory, "strtok", 8);
+            // (No delimiters, or no text and nothing kept: Windows
+            // faults reading them, where strtok_s calls the
+            // invalid-parameter handler. No fault here: NULL, with errno
+            // left alone and no handler; #2424.)
+            if arg(1) == 0 || (arg(0) == 0 && memory.read_ptr_at(u64::from(context)).unwrap_or(0) == 0) {
+                return Some(ApiOutcome::wide(0, count));
+            }
             return super::call(ctx, memory, "strtok_s", &[arg(0), arg(1), u64::from(context)]).map(|outcome| ApiOutcome::wide(outcome.wide.unwrap_or(0), count));
         }
         // _scalb(x, n): x times 2 to the n, as ldexp.

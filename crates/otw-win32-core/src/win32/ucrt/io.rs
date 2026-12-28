@@ -292,8 +292,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             ok(previous as u64)
         }
         "_umask_s" => {
-            if p(0) & !0x180 != 0 {
-                return ok(EINVAL as u64);
+            // (No place for the mask before, or bits that are none: the
+            // invalid-parameter handler, and the mask before reads 0.)
+            if arg(1) == 0 || p(0) & !0x180 != 0 {
+                if arg(1) != 0 {
+                    let _ = memory.write_u32_at(arg(1), 0);
+                }
+                return ok(invalid::refused(ctx, memory, EINVAL));
             }
             let previous = state(ctx, |s| std::mem::replace(&mut s.umask, p(0)));
             if arg(1) != 0 {
@@ -361,7 +366,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 let path = if wide { crt::wide_path(candidate) } else if utf8 { bytes } else { crt::ansi_path(&bytes) };
                 crt::host_path_in(ctx, &path).is_some_and(|host| host.exists())
             }) else {
-                set_errno(ctx, memory, EINVAL);
+                // (No XXXXXX to fill: the template emptied and the
+                // invalid-parameter handler, #2424.)
+                write_units(memory, arg(0), &[], wide, true);
+                invalid::parameter(ctx, memory, EINVAL);
                 return ok(0);
             };
             write_units(memory, arg(0), &name, wide, true);
@@ -372,8 +380,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "_setmaxstdio" => match set_max_streams(ctx, p(0) as i32) {
             Ok(limit) => ok(u64::from(limit)),
             Err(errno) => {
+                // (A limit that is none goes to the invalid-parameter
+                // handler, #2424.)
                 if let Some(errno) = errno {
-                    set_errno(ctx, memory, errno);
+                    invalid::parameter(ctx, memory, errno);
                 }
                 signed(-1)
             }

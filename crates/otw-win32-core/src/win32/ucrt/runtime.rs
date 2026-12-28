@@ -149,6 +149,8 @@ pub fn exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u3
 /// `Err` with SIG_DFL: the process ends with 3.
 fn raise(ctx: &ApiContext, memory: &mut dyn GuestMemory, number: u32) -> Result<i32, ()> {
     let Some(number) = known(number) else {
+        // (No such signal: the invalid-parameter handler, #2424.)
+        invalid::report(ctx, memory);
         return Ok(-1);
     };
     let thread = memory.current_thread();
@@ -281,11 +283,6 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             state(ctx, |s| s.statics.insert("sys_errlist".into(), table));
             ok(table as u64)
         }
-        "_set_thread_local_invalid_parameter_handler" => {
-            let previous = state(ctx, |s| std::mem::replace(&mut s.thread_parameter_handler, arg(0)));
-            ok(previous)
-        }
-        "_get_thread_local_invalid_parameter_handler" => ok(state(ctx, |s| s.thread_parameter_handler)),
         "_get_errno" | "_get_doserrno" => {
             let block = errno_block(ctx, memory) + if name == "_get_errno" { 0 } else { 4 };
             let value = memory.read_u32(block).unwrap_or(0);
@@ -531,12 +528,16 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let mut result = 0;
             if text.len() as u64 >= capacity {
                 if counted || capacity == 0 {
+                    // (What fits, then the destination emptied, and the
+                    // invalid-parameter handler before errno; #2424.)
                     if capacity > 0 {
+                        write_units(memory, destination, &text[..capacity as usize], true, false);
                         write_units(memory, destination, &[], true, true);
                     }
                     if out != 0 {
                         let _ = memory.write_ptr_at(out, 0);
                     }
+                    invalid::parameter_first(ctx, memory, ERANGE);
                     return ok(ERANGE as u64);
                 }
                 text.truncate(capacity as usize - 1);
@@ -586,11 +587,13 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if text.len() as u64 >= capacity {
                 if counted || capacity == 0 {
                     if capacity > 0 {
+                        let _ = memory.write_bytes_at(destination, &text[..capacity as usize]);
                         let _ = memory.write_bytes_at(destination, &[0]);
                     }
                     if out != 0 {
                         let _ = memory.write_ptr_at(out, 0);
                     }
+                    invalid::parameter_first(ctx, memory, ERANGE);
                     return ok(ERANGE as u64);
                 }
                 text.truncate(capacity as usize - 1);

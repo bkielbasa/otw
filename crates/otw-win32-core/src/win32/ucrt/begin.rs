@@ -41,7 +41,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let value: u64 = match name {
         "_beginthread" => {
             if arg(0) == 0 {
-                set_errno(ctx, memory, EINVAL);
+                invalid::parameter(ctx, memory, EINVAL);
                 u64::MAX >> (64 - 8 * pointer)
             } else {
                 // (security, stack, start, argument, flags, &id)
