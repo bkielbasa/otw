@@ -1,0 +1,60 @@
+# Which processes a Ctrl event reaches and how they end (the group a
+# process finds itself in, a child without a console, a console that
+# closes), and NtCreateNamedPipeFile past a pipe's instance count (#2404,
+# #2405). Built x86 and x64, as a console and as a GUI program; run on
+# Server 2025 and 2022; each section in a process of its own that ends
+# itself if it stalls.
+name: ctrl2404
+on:
+  push:
+    branches: [ci-2404]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT ctrl2404.c /Febin/ctrl2404-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT ctrl2404.c /Febin/ctrl2404-x86g.exe /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'ntpipe','pgid','nocon','close','grp','lead') {
+            cmd /c "bin\ctrl2404-x86.exe $s >> out\ctrl2404-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\ctrl2404-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT ctrl2404.c /Febin/ctrl2404-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT ctrl2404.c /Febin/ctrl2404-x64g.exe /link /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'ntpipe','pgid','nocon','close','grp','lead') {
+            cmd /c "bin\ctrl2404-x64.exe $s >> out\ctrl2404-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\ctrl2404-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ctrl2404-${{ matrix.os }}
+          path: scripts/windows-oracle/out

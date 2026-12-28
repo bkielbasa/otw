@@ -62,9 +62,13 @@ impl Process {
 /// The sender: a process with a console of its own and a handler.
 fn sender() -> Process {
     let ctx = ApiContext::default();
-    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    // (Made by a process outside its console, whose group it is in, as
+    // the probe's: a process nothing made would lead its own, #2404.)
+    let maker = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    let pid = crate::win32::kobj::with(|k| k.new_pid(maker, false));
     ctx.shared.borrow_mut().pid = pid;
     with(|s| {
+        s.child_group(maker, pid, 0);
         let id = s.create("pipe2382");
         s.attach(pid, id);
     });

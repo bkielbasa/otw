@@ -31,6 +31,7 @@ pub mod codepage;
 pub mod condrv;
 pub mod conio;
 mod groups;
+pub use groups::group_of;
 pub mod host;
 pub mod input;
 pub mod pseudo;
@@ -543,7 +544,12 @@ impl State {
 }
 
 fn raise_for(console: u32, event: u32, only: Option<u32>) {
-    let targets = with(|s| s.raise_targets(console, event, only));
+    woken(with(|s| s.raise_targets(console, event, only)));
+}
+
+/// Ctrl events were queued for the processes `targets`: they are
+/// interrupted, and what waits looks again.
+fn woken(targets: Vec<u32>) {
     for pid in targets {
         crate::kernel::memory::interrupt_process(pid);
     }
@@ -796,6 +802,9 @@ fn process_starting_console(ctx: &ApiContext, console_program: bool, title: &str
         // console window, all three standard handles NULL (msys1894b:
         // git-bash.exe starts mintty.exe so).
         Some(Starting { flags, hidden, .. }) if console_program && flags & CREATE_NEW_CONSOLE != 0 => (true, hidden),
+        // CREATE_NO_WINDOW: a console of its own too, without a window
+        // (no event of its parent's console reaches it, `ctrl2404.c grp`).
+        Some(Starting { flags, parent_console: Some(_), .. }) if console_program && flags & CREATE_NO_WINDOW != 0 => (true, true),
         Some(Starting { parent_console: Some(console), .. }) if console_program => {
             with(|s| s.attach(me, console));
             return;
@@ -1216,6 +1225,18 @@ const CALLED_SIGNAL: u64 = u64::MAX;
 /// handlers were called so far (`CALLED_SIGNAL`: the signal handler was);
 /// `returned`: what the last one returned (None: none called yet).
 fn ctrl_step(ctx: &ApiContext, event: u32, called: u64, returned: Option<u64>) -> CtrlStep {
+    let step = ctrl_next(ctx, event, called, returned);
+    if let CtrlStep::Exit(_) = step {
+        if trace() {
+            eprintln!("[console] process {:#x} ends on ctrl event {event}", pid(ctx));
+        }
+        crate::win32::registry::flush();
+    }
+    step
+}
+
+/// [`ctrl_step`]'s step, nothing done about it.
+fn ctrl_next(ctx: &ApiContext, event: u32, called: u64, returned: Option<u64>) -> CtrlStep {
     let me = pid(ctx);
     let Some((handlers, ignore_ctrl_c, internal)) = with(|s| {
         let p = s.processes.get(&me)?;
@@ -1227,7 +1248,9 @@ fn ctrl_step(ctx: &ApiContext, event: u32, called: u64, returned: Option<u64>) -
         return CtrlStep::Handled;
     }
     if returned.is_some_and(|value| value as u32 != 0) {
-        return CtrlStep::Handled;
+        // A console that closes ends its programs whatever their handler
+        // answers (`ctrl2404.c close`, #2404).
+        return if event == CTRL_CLOSE_EVENT { CtrlStep::Exit(STATUS_CONTROL_C_EXIT) } else { CtrlStep::Handled };
     }
     // The last registered first.
     let next = handlers.len().checked_sub(called as usize + 1).and_then(|i| handlers.get(i));
@@ -1248,10 +1271,6 @@ fn ctrl_step(ctx: &ApiContext, event: u32, called: u64, returned: Option<u64>) -
             return CtrlStep::Call { function: handler, argument: number, called: CALLED_SIGNAL };
         }
     }
-    if trace() {
-        eprintln!("[console] process {me:#x} ends on ctrl event {event}");
-    }
-    crate::win32::registry::flush();
     CtrlStep::Exit(STATUS_CONTROL_C_EXIT)
 }
 

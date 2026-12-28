@@ -388,7 +388,7 @@ pub fn install(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         std,
         window_flags,
         show_window,
-        process_group: pid,
+        process_group: crate::win32::console::group_of(pid),
     };
     let (fast, handle) = new_fast_cwd(ctx, memory, layout);
     // One allocation: the block, then FastPebLock.

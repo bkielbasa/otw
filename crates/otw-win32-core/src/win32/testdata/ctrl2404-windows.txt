@@ -1,0 +1,192 @@
+# scripts/windows-oracle/ctrl2404.c on Windows Server 2025, x64 (GitHub Actions run 51941093773, 2026-12-26;
+# OTW's own measurement; a selection: the `pgid`, `nocon`, `close` and `grp` lines and the `lead` lines of a console child made
+# with no flags or in a new group. Left out: the `raw` lines, the last error AttachConsole left, and an event sent to the id of
+# a child of the console that leads no group, which differed between the builds. The x86 build answered the same but for where
+# the group id is; Server 2022 the same but for what the sender saw of an event for group 0 with a child outside its console).
+pgid the group id is at 408 of the process parameters
+# (The x86 build's line of the same run.)
+pgid the group id is at 29C of the process parameters
+pgid a process in a new console: its group is its parent's group
+pgid a child no flags: its group is its parent's group, it has a console 1
+pgid a child new group: its group is its own id, it has a console 1
+pgid a child of a group's leader: its group is its parent's id, it has a console 1
+pgid a child detached: its group is its parent's group, it has a console 0
+pgid a child new console: its group is its parent's group, it has a console 1
+pgid a child no window: its group is its parent's group, it has a console 1
+nocon a detached sender: it has a console 0, its group is its parent's group
+nocon a detached sender, Ctrl+C to group 0: 0 error 6
+nocon a detached sender, Ctrl+Break to group 0: 0 error 6
+nocon a detached sender, Ctrl+Break to its group: 0 error 6
+nocon a detached sender, Ctrl+Break to its parent's id: 0 error 6
+nocon a detached sender: it saw C 0 Break 0
+nocon a detached sender: it ended 7, its parent saw C 0 Break 0
+nocon a sender after FreeConsole, FreeConsole: 1
+nocon a sender after FreeConsole: it has a console 0, its group is its parent's group
+nocon a sender after FreeConsole, Ctrl+C to group 0: 0 error 6
+nocon a sender after FreeConsole, Ctrl+Break to group 0: 0 error 6
+nocon a sender after FreeConsole, Ctrl+Break to its group: 0 error 6
+nocon a sender after FreeConsole, Ctrl+Break to its parent's id: 0 error 6
+nocon a sender after FreeConsole: it saw C 0 Break 0
+nocon a sender after FreeConsole: it ended 7, its parent saw C 0 Break 0
+nocon a sender that attached to its parent's console, FreeConsole: 1
+nocon a sender that attached to its parent's console: it has a console 1, its group is its parent's group
+nocon a sender that attached to its parent's console, Ctrl+C to group 0: 1 error 57005
+nocon a sender that attached to its parent's console, Ctrl+Break to group 0: 1 error 57005
+nocon a sender that attached to its parent's console, Ctrl+Break to its group: 1 error 57005
+nocon a sender that attached to its parent's console, Ctrl+Break to its parent's id: 0 error 87
+nocon a sender that attached to its parent's console: it saw C 1 Break 2
+nocon a sender that attached to its parent's console: it ended 7, its parent saw C 1 Break 2
+close a program in a console of its own, mode x, WM_CLOSE to the console's window: it ended C000013A, its handler saw nothing
+close a program in a console of its own, mode y, WM_CLOSE to the console's window: it ended C000013A, its handler saw 2
+close a program in a console of its own, mode z, WM_CLOSE to the console's window: it ended C000013A, its handler saw 2
+close a program in a pseudoconsole, mode d, ClosePseudoConsole: it ended C000013A, its handler saw nothing
+close a program in a pseudoconsole, mode h, ClosePseudoConsole: it ended C000013A, its handler saw 2
+close a program in a pseudoconsole, mode f, ClosePseudoConsole: it ended C000013A, its handler saw 2
+grp the sender: its group is its parent's group
+grp con child, no flags, mode e, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+grp con child, no flags, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+grp con child, no flags, mode e, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+grp con child, no flags, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+grp con child, no flags, mode h, Ctrl+C to group 0: 1 error 57005, child ended 17, sender saw C 1 Break 0
+grp con child, no flags, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 17, sender saw C 1 Break 0
+grp con child, no flags, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 47, sender saw C 0 Break 1
+grp con child, no flags, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 47, sender saw C 0 Break 1
+grp con child, no flags, mode d, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+grp con child, no flags, mode d, Ctrl+C to group the sender's: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+grp con child, no flags, mode d, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+grp con child, no flags, mode d, Ctrl+Break to group the sender's: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+grp con child, new group, mode e, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+grp con child, new group, mode e, Ctrl+C to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+grp con child, new group, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new group, mode e, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+grp con child, new group, mode e, Ctrl+Break to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+grp con child, new group, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, new group, mode h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new group, mode h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, new group, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new group, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 47, sender saw C 0 Break 1
+grp con child, new group, mode h, Ctrl+Break to group the child: 1 error 57005, child ended 47, sender saw C 0 Break 0
+grp con child, new group, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, new group, mode d, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new group, mode d, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, new group, mode d, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new group, mode d, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+grp con child, new group, mode d, Ctrl+Break to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+grp con child, new group, mode d, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, detached, mode e, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, detached, mode e, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, detached, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, detached, mode e, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, detached, mode e, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, detached, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, detached, mode h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, detached, mode h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, detached, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, detached, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, detached, mode h, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, detached, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, detached, mode d, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, detached, mode d, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, detached, mode d, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, detached, mode d, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, detached, mode d, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, detached, mode d, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, new console, mode e, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new console, mode e, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, new console, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new console, mode e, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, new console, mode e, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, new console, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, new console, mode h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new console, mode h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, new console, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new console, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, new console, mode h, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, new console, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, new console, mode d, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new console, mode d, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, new console, mode d, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, new console, mode d, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, new console, mode d, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, new console, mode d, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, no window, mode e, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, no window, mode e, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, no window, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, no window, mode e, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, no window, mode e, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, no window, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, no window, mode h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, no window, mode h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, no window, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, no window, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, no window, mode h, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, no window, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, no window, mode d, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, no window, mode d, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, no window, mode d, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp con child, no window, mode d, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp con child, no window, mode d, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp con child, no window, mode d, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, no flags, mode e, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, no flags, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, no flags, mode e, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, no flags, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, no flags, mode h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, no flags, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, no flags, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, no flags, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, new group, mode e, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, new group, mode e, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp gui child, new group, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, new group, mode e, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, new group, mode e, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp gui child, new group, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, new group, mode h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, new group, mode h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp gui child, new group, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, new group, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, new group, mode h, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp gui child, new group, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, detached, mode e, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, detached, mode e, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp gui child, detached, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, detached, mode e, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, detached, mode e, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp gui child, detached, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, detached, mode h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, detached, mode h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp gui child, detached, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+grp gui child, detached, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 7, sender saw C 0 Break 1
+grp gui child, detached, mode h, Ctrl+Break to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+grp gui child, detached, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+lead the sender: its group is its own id
+lead con child, no flags, mode e, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+lead con child, no flags, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+lead con child, no flags, mode e, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+lead con child, no flags, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+lead con child, no flags, mode h, Ctrl+C to group 0: 1 error 57005, child ended 17, sender saw C 1 Break 0
+lead con child, no flags, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 17, sender saw C 1 Break 0
+lead con child, no flags, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 47, sender saw C 0 Break 1
+lead con child, no flags, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 47, sender saw C 0 Break 1
+lead con child, no flags, mode d, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+lead con child, no flags, mode d, Ctrl+C to group the sender's: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+lead con child, no flags, mode d, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+lead con child, no flags, mode d, Ctrl+Break to group the sender's: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+lead con child, new group, mode e, Ctrl+C to group 0: 1 error 57005, child ended C000013A, sender saw C 1 Break 0
+lead con child, new group, mode e, Ctrl+C to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+lead con child, new group, mode e, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+lead con child, new group, mode e, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+lead con child, new group, mode e, Ctrl+Break to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+lead con child, new group, mode e, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+lead con child, new group, mode h, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+lead con child, new group, mode h, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+lead con child, new group, mode h, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+lead con child, new group, mode h, Ctrl+Break to group 0: 1 error 57005, child ended 47, sender saw C 0 Break 1
+lead con child, new group, mode h, Ctrl+Break to group the child: 1 error 57005, child ended 47, sender saw C 0 Break 0
+lead con child, new group, mode h, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
+lead con child, new group, mode d, Ctrl+C to group 0: 1 error 57005, child ended 7, sender saw C 1 Break 0
+lead con child, new group, mode d, Ctrl+C to group the child: 1 error 57005, child ended 7, sender saw C 0 Break 0
+lead con child, new group, mode d, Ctrl+C to group the sender's: 1 error 57005, child ended 7, sender saw C 1 Break 0
+lead con child, new group, mode d, Ctrl+Break to group 0: 1 error 57005, child ended C000013A, sender saw C 0 Break 1
+lead con child, new group, mode d, Ctrl+Break to group the child: 1 error 57005, child ended C000013A, sender saw C 0 Break 0
+lead con child, new group, mode d, Ctrl+Break to group the sender's: 1 error 57005, child ended 7, sender saw C 0 Break 1
