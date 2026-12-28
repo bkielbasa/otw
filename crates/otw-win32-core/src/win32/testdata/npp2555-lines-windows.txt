@@ -1,0 +1,56 @@
+# Check boxes of several lines on Windows Server 2025 (2022 alike): scripts/windows-oracle/npp2554.c,
+# run 52387855603. DejaVu Sans -16 where no font is named; rows of the box, rows and columns of each line's ink.
+comctl32 6
+check multi - text 1 150x60: box 23..36 ink 23..38 x 19..82 focus 17,19..84,40
+check multi - text 2 150x60: box 23..36 ink 14..29 x 19..84 ink 33..48 x 19..110 focus 17,10..112,50
+check multi - text 2 150x61: box 24..37 ink 14..29 x 19..84 ink 33..48 x 19..110 focus 17,10..112,50
+check multi - text 2 150x30: box 8..21 ink 0..14 x 19..84 ink 18..30 x 19..110 focus 17,0..112,30
+check multi - text 3 150x60: box 23..36 ink 4..19 x 19..118 ink 23..38 x 18..128 ink 42..57 x 19..86 focus 17,0..135,59
+check multi - text 3 150x61: box 24..37 ink 5..20 x 19..118 ink 24..39 x 18..128 ink 43..58 x 19..86 focus 17,1..135,60
+check multi - text 3 150x30: box 8..21 ink 0..5 x 19..118 ink 9..24 x 18..128 ink 28..30 x 19..60 focus 17,0..135,30
+check multi - text 4 150x60: box 23..36 ink 4..19 x 19..84 ink 23..38 x 19..118 ink 42..57 x 18..128 focus 17,0..130,59
+check multi - text 5 150x60: box 23..36 ink 4..19 x 19..141 ink 23..38 x 19..141 ink 43..54 x 18..46 focus 17,0..148,59
+check multi - text 6 150x60: box 23..36 ink 14..29 x 19..82 ink 33..48 x 19..82 focus 17,10..84,50
+check multi - text 7 150x60: box 23..36 ink 0..1 x 42..116 ink 5..20 x 18..128 ink 24..39 x 19..122 ink 43..58 x 19..143 focus 17,0..150,60
+check multi top text 2 150x60: box 5..18 ink 3..18 x 19..84 ink 22..37 x 19..110 focus 17,0..112,39
+check multi top text 3 150x30: box 5..18 ink 3..18 x 19..118 ink 22..30 x 18..128 focus 17,0..135,30
+check multi bottom text 2 150x60: box 42..55 ink 25..40 x 19..84 ink 44..59 x 19..110 focus 17,21..112,60
+check multi bottom text 3 150x30: box 12..25 ink 0..10 x 19..128 ink 14..29 x 19..86 focus 17,0..135,30
+check multi center text 2 150x60: box 23..36 ink 14..29 x 51..116 ink 33..48 x 38..129 focus 36,10..131,50
+check multi center text 4 150x60: box 23..36 ink 4..19 x 51..116 ink 23..38 x 34..133 ink 42..57 x 28..138 focus 27,0..140,59
+check multi right text 2 150x60: box 23..36 ink 14..29 x 84..149 ink 33..48 x 58..149 focus 56,10..150,50
+check multi right text 4 150x60: box 23..36 ink 4..19 x 84..149 ink 23..38 x 50..149 ink 42..57 x 39..149 focus 38,0..150,59
+check multi center-top text 4 150x60: box 5..18 ink 3..18 x 51..116 ink 22..37 x 34..133 ink 41..56 x 28..138 focus 27,0..140,58
+room DejaVu Sans -16: line 19, text 135, zero 10, one line from 153 (check) 141 (push)
+room DejaVu Sans -24: line 28, text 204, zero 15, one line from 224 (check) 210 (push)
+room Tahoma -11: line 13, text 83, zero 6, one line from 99 (check) 89 (push)
+room Segoe UI -12: line 15, text 93, zero 6, one line from 109 (check) 99 (push)
+room Segoe UI -15: line 20, text 118, zero 8, one line from 135 (check) 124 (push)
+room MS Shell Dlg -13: line 16, text 104, zero 7, one line from 120 (check) 110 (push)
+room Tahoma -32: line 39, text 248, zero 17, one line from 269 (check) 254 (push)
+check top DejaVu Sans -16 text 2 150x101: box 5..18 ink 3..18 x 19..84 ink 22..37 x 19..110 focus 17,0..112,39
+check bottom DejaVu Sans -16 text 2 150x101: box 83..96 ink 66..81 x 19..84 ink 85..100 x 19..110 focus 17,62..112,101
+check top DejaVu Sans -24 text 2 150x101: box 11..24 ink 4..27 x 22..120 ink 32..55 x 22..65 ink 60..78 x 21..101 focus 19,0..122,85
+check bottom DejaVu Sans -24 text 2 150x101: box 77..90 ink 21..44 x 22..120 ink 49..72 x 22..65 ink 77..95 x 21..101 focus 19,16..122,101
+check top Tahoma -11 text 2 150x101: box 1..14 ink 2..13 x 16..56 ink 15..26 x 16..71 focus 15,0..73,27
+check bottom Tahoma -11 text 2 150x101: box 86..99 ink 77..88 x 16..56 ink 90..101 x 16..71 focus 15,74..73,101
+check top Segoe UI -12 text 2 150x101: box 2..15 ink 3..15 x 17..61 ink 18..30 x 17..78 focus 15,0..80,31
+check bottom Segoe UI -12 text 2 150x101: box 85..98 ink 74..86 x 17..61 ink 89..101 x 17..78 focus 15,70..80,101
+check top Segoe UI -15 text 2 150x101: box 6..19 ink 5..19 x 18..74 ink 25..39 x 18..95 focus 16,0..97,41
+check bottom Segoe UI -15 text 2 150x101: box 82..95 ink 66..80 x 18..74 ink 86..100 x 18..95 focus 16,60..97,101
+check top MS Shell Dlg -13 text 2 150x101: box 3..16 ink 3..16 x 17..65 ink 19..32 x 17..89 focus 15,0..91,33
+check bottom MS Shell Dlg -13 text 2 150x101: box 84..97 ink 72..85 x 17..65 ink 88..101 x 17..89 focus 15,68..91,101
+check top Tahoma -32 text 2 150x101: box 17..30 ink 8..38 x 23..142 ink 48..77 x 23..76 ink 86..101 x 22..118 focus 20,0..143,101
+check bottom Tahoma -32 text 2 150x101: box 70..83 ink 0..22 x 23..142 ink 32..61 x 23..76 ink 70..94 x 22..118 focus 20,0..143,101
+comctl32 5
+check multi - text 2 150x60: box 23..36 ink 13..28 x 21..86 ink 32..47 x 21..112 focus 19,9..114,50
+check multi - text 2 150x61: box 24..37 ink 14..29 x 21..86 ink 33..48 x 21..112 focus 19,10..114,51
+check multi - text 3 150x60: box 23..36 ink 4..19 x 21..120 ink 23..38 x 20..130 ink 42..57 x 21..88 focus 19,0..137,60
+check multi - text 3 150x30: box 8..21 ink 0..4 x 21..120 ink 8..23 x 20..130 ink 27..30 x 21..62 focus 19,0..137,30
+check multi - text 6 150x60: box 23..36 ink 13..28 x 21..84 ink 32..47 x 21..84 focus 19,9..86,50
+check multi - text 7 150x60: box 23..36 ink 4..19 x 20..130 ink 23..38 x 21..124 ink 42..57 x 21..145 focus 19,0..147,60
+check multi top text 2 150x60: box 5..18 ink 4..19 x 21..86 ink 23..38 x 21..112 focus 19,0..114,41
+check multi bottom text 2 150x60: box 42..55 ink 23..38 x 21..86 ink 42..57 x 21..112 focus 19,19..114,60
+check multi center text 4 150x60: box 23..36 ink 4..19 x 51..116 ink 23..38 x 34..133 ink 42..57 x 28..138 focus 27,0..140,60
+check multi right text 4 150x60: box 23..36 ink 4..19 x 82..147 ink 23..38 x 48..147 ink 42..57 x 37..147 focus 36,0..149,60
+room DejaVu Sans -16: line 19, text 135, zero 10, one line from 157 (check) 143 (push)

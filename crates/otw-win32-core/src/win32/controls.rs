@@ -23,6 +23,9 @@ use crate::{
 use crate::win32::read_cstr;
 
 mod button;
+mod button_lines;
+#[cfg(test)]
+mod button_lines_tests;
 mod split_button;
 mod statics;
 mod edit_layout;

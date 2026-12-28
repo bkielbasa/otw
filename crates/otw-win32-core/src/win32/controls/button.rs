@@ -408,7 +408,8 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
             let radio = kind == 4 || kind == 9;
             let check = window.control.check & 0x3;
             let pressed = window.control.pressed;
-            let box_y = (ch - 13) / 2;
+            let several = button_lines::lines_of(ctx, hdc, &window, &units);
+            let box_y = several.as_ref().map_or((ch - 13) / 2, |lines| lines.box_y);
             // A themed program (comctl32 6): the theme's box.
             let themed_box = ctx.shared.borrow().uxtheme.window_themed(hwnd).then(|| {
                 use crate::win32::uxtheme::look::{look, Class};
@@ -494,7 +495,7 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                         }
                     }
                 }
-                if truetype {
+                if truetype || several.is_some() {
                     return;
                 }
                 let ty = (ch - face.height) / 2;
@@ -515,7 +516,9 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                     );
                 }
             });
-            if truetype {
+            if let Some(lines) = several {
+                lines.paint(ctx, memory, hwnd, hdc, focused, disabled);
+            } else if truetype {
                 // The label in the control's TrueType font, beside the box.
                 let (width, height) = label_extent(ctx, hdc, &without_mnemonic(&units));
                 let ty = (ch - height) / 2;
@@ -717,41 +720,56 @@ pub fn centered_wrapped_extent(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room
 }
 
 fn wrap_extent(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32, broken_blank: bool) -> (i32, i32) {
+    let lines = wrapped_lines(width, text, room, broken_blank);
+    (lines.iter().map(|(_, width)| *width).max().unwrap_or(0), lines.len() as i32)
+}
+
+/// The lines `wrapped_extent` (without `broken_blank`,
+/// `centered_wrapped_extent`) counts: where each is in `text`, the blank
+/// it was broken at left out, and the width it counts.
+pub(super) fn wrapped_lines(width: &dyn Fn(&[u16]) -> i32, text: &[u16], room: i32, broken_blank: bool) -> Vec<(std::ops::Range<usize>, i32)> {
     let (newline, space) = (u16::from(b'\n'), u16::from(b' '));
-    let (mut widest, mut lines) = (0, 0);
+    let mut lines = Vec::new();
+    let mut next = 0;
     for paragraph in text.split(|u| *u == newline) {
+        let mut at = next;
+        next += paragraph.len() + 1;
         let paragraph = paragraph.strip_suffix(&[u16::from(b'\r')]).unwrap_or(paragraph);
-        let mut line: Vec<u16> = Vec::new();
-        let words: Vec<&[u16]> = paragraph.split(|u| *u == space).collect();
-        for (index, word) in words.iter().copied().enumerate() {
-            let joined = if line.is_empty() { word.to_vec() } else { [line.as_slice(), &[space], word].concat() };
-            if width(&joined) <= room {
+        let end = at + paragraph.len();
+        let mut line = at..at;
+        for word in paragraph.split(|u| *u == space) {
+            let word = at..at + word.len();
+            at = word.end + 1;
+            // (The words of a line follow each other in the text, a blank
+            // between; the blanks a line starts with are left out.)
+            let joined = if line.is_empty() { word.clone() } else { line.start..word.end };
+            if width(&text[joined.clone()]) <= room {
                 line = joined;
                 continue;
             }
-            if word.is_empty() && index + 1 == words.len() {
+            if word.is_empty() && word.end == end {
                 // The blank that ends the text hangs.
                 break;
             }
             if !line.is_empty() {
-                let with_blank = width(&[line.as_slice(), &[space]].concat());
-                widest = widest.max(if broken_blank && with_blank <= room { with_blank } else { width(&line) });
-                lines += 1;
+                let with_blank = width(&text[line.start..line.end + 1]);
+                let counted = if broken_blank && with_blank <= room { with_blank } else { width(&text[line.clone()]) };
+                lines.push((line, counted));
             }
             // The word alone, cut where it does not fit.
             let mut rest = word;
-            while width(rest) > room && rest.len() > 1 {
-                let fits = (1..rest.len()).take_while(|&n| width(&rest[..n]) <= room).last().unwrap_or(1);
-                widest = widest.max(width(&rest[..fits]));
-                lines += 1;
-                rest = &rest[fits..];
+            while rest.len() > 1 && width(&text[rest.clone()]) > room {
+                let fits = (1..rest.len()).take_while(|&n| width(&text[rest.start..rest.start + n]) <= room).last().unwrap_or(1);
+                let piece = rest.start..rest.start + fits;
+                lines.push((piece.clone(), width(&text[piece])));
+                rest.start += fits;
             }
-            line = rest.to_vec();
+            line = rest;
         }
-        widest = widest.max(width(&line));
-        lines += 1;
+        let counted = width(&text[line.clone()]);
+        lines.push((line, counted));
     }
-    (widest, lines)
+    lines
 }
 
 /// The lines DrawText breaks `text` into in `room` pixels with
@@ -904,6 +922,11 @@ pub fn ideal_with_image(plain: (i32, i32), image: (i32, i32), margins: [i32; 4],
 }
 
 pub(super) const BS_MULTILINE: u32 = 0x2000;
+/// Where a button's label stands (both of a pair: BS_CENTER, BS_VCENTER).
+pub(super) const BS_RIGHT: u32 = 0x200;
+pub(super) const BS_CENTER: u32 = 0x300;
+pub(super) const BS_TOP: u32 = 0x400;
+pub(super) const BS_BOTTOM: u32 = 0x800;
 pub(super) const BS_ICON: u32 = 0x40;
 pub(super) const BS_BITMAP: u32 = 0x80;
 pub(super) const IMAGE_ICON: u32 = 1;
