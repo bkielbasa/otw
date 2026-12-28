@@ -1,0 +1,40 @@
+# Measured by scripts/windows-oracle/msg2392.c `scrollctl` on GitHub's windows-2025 runner, 64-bit program, run 52407766471 (#2392). A part of its lines. The fields a mask leaves out hold anything in the 32-bit program and on windows-2022, where the redraw a message asks for is 0 too; the last error of the control's own lines is not OTW's.
+scrollctl plain-default bar2 SetScrollRange(3,40,FALSE): ret 1 err 4660 sent 00e9(0,size 28 mask 1 min 3 max 40 page 0 pos 0)
+scrollctl plain-default bar2 SetScrollRange(3,40,TRUE): ret 1 err 4660 sent 00e9(1,size 28 mask 1 min 3 max 40 page 0 pos 0)
+scrollctl plain-default bar2 SetScrollPos(9,TRUE): ret 0 err 4660 sent 00e9(1,size 28 mask 1004 min 0 max 0 page 0 pos 9)
+scrollctl plain-default bar2 SetScrollPos(11,FALSE): ret 0 err 4660 sent 00e9(0,size 28 mask 1004 min 0 max 0 page 0 pos 11)
+scrollctl plain-default bar2 GetScrollPos: ret 0 err 4660 sent 00e1(0,0)
+scrollctl plain-default bar2 GetScrollRange: ret 1 err 4660 sent 00e3(outs 1 1)
+scrollctl plain-default bar2 GetScrollRange outs: 1515870810 1515870810
+scrollctl plain-default bar2 SetScrollInfo(TRUE): ret 0 err 4660 sent 00e9(1,size 28 mask 17 min 1 max 50 page 5 pos 7)
+scrollctl plain-default bar2 SetScrollInfo(FALSE): ret 0 err 4660 sent 00e9(0,size 28 mask 17 min 1 max 50 page 5 pos 8)
+scrollctl plain-answers77 bar2 SetScrollRange(3,40,FALSE): ret 1 err 4660 sent 00e9(0,size 28 mask 1 min 3 max 40 page 0 pos 0)
+scrollctl plain-answers77 bar2 SetScrollRange(3,40,TRUE): ret 1 err 4660 sent 00e9(1,size 28 mask 1 min 3 max 40 page 0 pos 0)
+scrollctl plain-answers77 bar2 SetScrollPos(9,TRUE): ret 77 err 4660 sent 00e9(1,size 28 mask 1004 min 0 max 0 page 0 pos 9)
+scrollctl plain-answers77 bar2 SetScrollPos(11,FALSE): ret 77 err 4660 sent 00e9(0,size 28 mask 1004 min 0 max 0 page 0 pos 11)
+scrollctl plain-answers77 bar2 GetScrollPos: ret 77 err 4660 sent 00e1(0,0)
+scrollctl plain-answers77 bar2 GetScrollRange: ret 1 err 4660 sent 00e3(outs 1 1)
+scrollctl plain-answers77 bar2 GetScrollRange outs: 1515870810 1515870810
+scrollctl plain-answers77 bar2 SetScrollInfo(TRUE): ret 77 err 4660 sent 00e9(1,size 28 mask 17 min 1 max 50 page 5 pos 7)
+scrollctl plain-answers77 bar2 SetScrollInfo(FALSE): ret 77 err 4660 sent 00e9(0,size 28 mask 17 min 1 max 50 page 5 pos 8)
+scrollctl plain-answers77 bar2 GetScrollInfo: ret 1 err 4660 sent 00ea(0,size 28 mask 17 min 1515870810 max 1515870810 page 1515870810 pos 1515870810)
+scrollctl plain-answers77 bar2 GetScrollInfo outs: 1515870810 1515870810 1515870810 1515870810 1515870810
+scrollctl scrollbar bar2 SetScrollRange(3,40,FALSE): ret 1 err 4660 sent 00e9(0,size 28 mask 1 min 3 max 40 page 0 pos 0)
+scrollctl scrollbar bar2 SetScrollRange(3,40,TRUE): ret 1 err 5 sent 00e9(1,size 28 mask 1 min 3 max 40 page 0 pos 0)
+scrollctl scrollbar bar2 SetScrollPos(9,TRUE): ret 3 err 5 sent 00e9(1,size 28 mask 1004 min 0 max 0 page 0 pos 9)
+scrollctl scrollbar bar2 SetScrollPos(11,FALSE): ret 9 err 4660 sent 00e9(0,size 28 mask 1004 min 0 max 0 page 0 pos 11)
+scrollctl scrollbar bar2 GetScrollPos: ret 11 err 4660 sent 00e1(0,0)
+scrollctl scrollbar bar2 GetScrollRange: ret 1 err 4660 sent 00e3(outs 1 1)
+scrollctl scrollbar bar2 GetScrollRange outs: 3 40
+scrollctl scrollbar bar2 SetScrollInfo(TRUE): ret 7 err 5 sent 00e9(1,size 28 mask 17 min 1 max 50 page 5 pos 7)
+scrollctl scrollbar bar2 SetScrollInfo(FALSE): ret 8 err 4660 sent 00e9(0,size 28 mask 17 min 1 max 50 page 5 pos 8)
+scrollctl scrollbar bar2 GetScrollInfo: ret 1 err 4660 sent 00ea(0,size 28 mask 17 min 1515870810 max 1515870810 page 1515870810 pos 1515870810)
+scrollctl scrollbar bar2 GetScrollInfo outs: 1 50 5 8 8
+scrollctl no-window bar2 SetScrollRange(3,40,FALSE): ret 0 err 1400 sent none
+scrollctl no-window bar2 SetScrollPos(9,TRUE): ret 0 err 1400 sent none
+scrollctl no-window bar2 GetScrollPos: ret 0 err 1400 sent none
+scrollctl no-window bar2 GetScrollRange: ret 0 err 1400 sent none
+scrollctl no-window bar2 GetScrollRange outs: 1515870810 1515870810
+scrollctl no-window bar2 SetScrollInfo(TRUE): ret 0 err 1400 sent none
+scrollctl no-window bar2 GetScrollInfo: ret 0 err 1400 sent none
+scrollctl no-window bar2 GetScrollInfo outs: 1515870810 1515870810 1515870810 1515870810 1515870810

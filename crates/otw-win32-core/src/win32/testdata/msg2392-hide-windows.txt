@@ -1,0 +1,50 @@
+# Measured by scripts/windows-oracle/msg2392.c `hide` on GitHub's windows-2025 runner, 64-bit program, run 52407766471 (#2392). A part of its lines; windows-2022 and the 32-bit program printed the same.
+hide alone-pos before: active A focus A foreground A visible 10
+hide alone-pos call: ret 1 messages A:0046[00000083] A:0047[20001887]
+hide alone-pos after: active A focus A foreground A visible 00
+hide alone-pos shown again: messages A:0046[00000043] A:0047[50001847]
+hide alone-pos shown: active A focus A foreground A visible 10
+hide two-pos before: active A focus A foreground A visible 11
+hide two-pos call: ret 1 messages A:0046[00000083] A:0047[20001887]
+hide two-pos after: active A focus A foreground A visible 01
+hide two-pos shown again: messages A:0046[00000043] A:0047[50001847]
+hide two-pos shown: active A focus A foreground A visible 11
+hide two-pos destroyed hidden: messages A:0086(0) A:0006(0,B) B:0046[00000003] B:0047[00001803] B:0086(1) B:0006(1,A) A:0008(B) B:0007(A)
+hide two-pos destroyed: active B focus B foreground B visible 01
+hide two-pos-nozorder before: active A focus A foreground A visible 11
+hide two-pos-nozorder call: ret 1 messages A:0046[00000087] A:0047[20001887]
+hide two-pos-nozorder after: active A focus A foreground A visible 01
+hide two-pos-nozorder shown again: messages A:0046[00000047] A:0047[50001847]
+hide two-pos-nozorder shown: active A focus A foreground A visible 11
+hide two-pos-nozorder destroyed: active B focus B foreground B visible 01
+hide two-pos-both before: active A focus A foreground A visible 11
+hide two-pos-both call: ret 1 messages A:0046[00000097] A:0047[20001897]
+hide two-pos-both after: active A focus A foreground A visible 01
+hide two-pos-both shown again: messages A:0046[00000057] A:0047[50001857]
+hide two-pos-both shown: active A focus A foreground A visible 11
+hide two-pos-both destroyed: active B focus B foreground B visible 01
+hide two-defer before: active A focus A foreground A visible 11
+hide two-defer call: ret 1 messages A:0046[00000083] A:0047[20001887]
+hide two-defer after: active A focus A foreground A visible 01
+hide two-defer shown again: messages A:0046[00000043] A:0047[50001847]
+hide two-defer shown: active A focus A foreground A visible 11
+hide two-defer destroyed: active B focus B foreground B visible 01
+hide two-show before: active A focus A foreground A visible 11
+hide two-show call: ret 1 messages A:0018(0) A:0046[00000083] A:0047[20001887] A:0086(0) A:0006(0,B) B:0046[00000003] B:0047[00001803] B:0086(1) B:0006(1,A) A:0008(B) B:0007(A)
+hide two-show after: active B focus B foreground B visible 01
+hide two-show shown again: messages A:0018(1) A:0046[00000043] B:0086(0) B:0006(0,A) A:0046[00000003] A:0086(1) A:0006(1,B) B:0008(A) A:0007(B) A:0047[10001843]
+hide two-show shown: active A focus A foreground A visible 11
+hide two-show destroyed hidden: messages none
+hide two-show destroyed: active B focus B foreground B visible 01
+hide two-popup-pos before: active A focus A foreground A visible 11
+hide two-popup-pos call: ret 1 messages A:0046[00000083] A:0047[20001887]
+hide two-popup-pos after: active A focus A foreground A visible 01
+hide two-popup-pos shown again: messages A:0046[00000043] A:0047[50001847]
+hide two-popup-pos shown: active A focus A foreground A visible 11
+hide two-popup-pos destroyed: active B focus B foreground B visible 01
+hide owned-pos-both before: active A focus A foreground A visible 11
+hide owned-pos-both call: ret 1 messages A:0046[00000097] A:0047[00001897]
+hide owned-pos-both after: active A focus A foreground A visible 01
+hide owned-pos-both shown again: messages A:0046[00000057] A:0047[50001857]
+hide owned-pos-both shown: active A focus A foreground A visible 11
+hide owned-pos-both destroyed: active B focus B foreground B visible 01

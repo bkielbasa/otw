@@ -1,0 +1,76 @@
+# Measured by scripts/windows-oracle/msg2392.c `layered` on GitHub's windows-2025 runner, 64-bit program, run 52407766471 (#2393). A part of its lines; windows-2022 and the 32-bit program (whose structure is 4 bytes short at "size-8") printed the same. Left out: Windows refuses a picture (0, error 87) for a window that has attributes, until the style is cleared and set again; OTW takes it.
+layered plain GLWA: ret 0 err 87 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered plain SLWA(0,128,2): ret 0 err 87 erases 0 paints 0
+layered plain ULW(dc,200x160,4): ret 0 err 87 erases 0 paints 0
+layered plain ULWI(size-0,200x160,4): ret 0 err 87 erases 0 paints 0
+layered plain GLWA: ret 0 err 87 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered attributes GLWA: ret 0 err 4660 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered attributes SLWA(123456,44,0): ret 1 err 4660 erases 1 paints 1
+layered attributes GLWA: ret 1 err 4660 key 00000000 alpha 0 flags 00000000
+layered attributes SLWA(123456,44,2): ret 1 err 4660 erases 0 paints 0
+layered attributes GLWA: ret 1 err 4660 key 00000000 alpha 44 flags 00000002
+layered attributes SLWA(654321,22,1): ret 1 err 4660 erases 0 paints 0
+layered attributes GLWA: ret 1 err 4660 key 00654321 alpha 44 flags 00000001
+layered attributes SLWA(111111,33,3): ret 1 err 4660 erases 0 paints 0
+layered attributes GLWA: ret 1 err 4660 key 00111111 alpha 33 flags 00000003
+layered attributes SLWA(222222,55,0): ret 1 err 4660 erases 0 paints 0
+layered attributes GLWA: ret 1 err 4660 key 00111111 alpha 33 flags 00000000
+layered attributes SLWA(1222222,55,1): ret 1 err 4660 erases 0 paints 0
+layered attributes GLWA: ret 1 err 4660 key 01222222 alpha 33 flags 00000001
+layered attributes SLWA(0,66,4): ret 0 err 87 erases 0 paints 0
+layered attributes SLWA(0,66,a): ret 0 err 87 erases 0 paints 0
+layered attributes GLWA: ret 1 err 4660 key 01222222 alpha 33 flags 00000001
+layered attributes clear: ret 1 err 0 erases 0 paints 0
+layered attributes GLWA: ret 0 err 87 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered attributes-cleared ULW(dc,200x160,4): ret 0 err 87 erases 0 paints 0
+layered attributes-cleared SLWA(0,128,2): ret 0 err 87 erases 0 paints 0
+layered attributes-cleared set: ret 1 err 0 erases 0 paints 0
+layered attributes-cleared GLWA: ret 1 err 4660 key 01222222 alpha 255 flags 00000002
+layered attributes-set-again ULW(dc,200x160,4): ret 1 err 4660 erases 0 paints 0
+layered attributes-set-again GLWA: ret 0 err 4660 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered attributes-picture SLWA(0,255,2): ret 1 err 4660 erases 1 paints 1
+layered attributes-picture GLWA: ret 1 err 4660 key 01222222 alpha 255 flags 00000002
+layered picture ULW(dc,200x160,4): ret 1 err 4660 erases 0 paints 0
+layered picture GLWA: ret 0 err 4660 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered picture ULW(dc,100x80,2): ret 1 err 4660 erases 0 paints 0
+layered picture ULW(dc,-1x-1,4): ret 1 err 4660 erases 0 paints 0
+layered picture ULW(none,-1x-1,4): ret 1 err 4660 erases 0 paints 0
+layered picture ULW(none,90x70,4): ret 1 err 4660 erases 0 paints 0
+layered picture ULW(none,-1x-1,0): ret 1 err 4660 erases 0 paints 0
+layered picture ULW(dc,0x0,4): ret 0 err 31 erases 0 paints 0
+layered picture ULW(dc,0x80,4): ret 0 err 31 erases 0 paints 0
+layered picture ULW(dc,100x-80,4): ret 0 err 87 erases 0 paints 0
+layered picture ULW(dc,100x80,0): ret 1 err 4660 erases 0 paints 0
+layered picture ULW(dc,100x80,c): ret 0 err 87 erases 0 paints 0
+layered picture ULW(dc,100x80,14): ret 0 err 87 erases 0 paints 0
+layered picture ULW(dc,100x80,6): ret 1 err 4660 erases 0 paints 0
+layered picture ULWI(size-0,100x80,4): ret 1 err 4660 erases 0 paints 0
+layered picture ULWI(size-0,100x80,c): ret 1 err 4660 erases 0 paints 0
+layered picture ULWI(size-0,120x90,c): ret 0 err 31 erases 0 paints 0
+layered picture ULWI(size-0,-1x-1,c): ret 1 err 4660 erases 0 paints 0
+layered picture ULWI(size-0,100x80,14): ret 0 err 87 erases 0 paints 0
+layered picture ULWI(size-0,0x0,4): ret 0 err 31 erases 0 paints 0
+layered picture ULWI(size-1,100x80,4): ret 0 err 87 erases 0 paints 0
+layered picture ULWI(size-8,100x80,4): ret 0 err 87 erases 0 paints 0
+layered picture ULWI(size--1,100x80,4): ret 0 err 87 erases 0 paints 0
+layered picture GLWA: ret 0 err 4660 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered picture SLWA(0,255,2): ret 1 err 4660 erases 1 paints 1
+layered picture GLWA: ret 1 err 4660 key 00000000 alpha 255 flags 00000002
+layered picture-attributes SLWA(0,200,2): ret 1 err 4660 erases 0 paints 0
+layered picture-attributes GLWA: ret 1 err 4660 key 00000000 alpha 200 flags 00000002
+layered picture-attributes clear: ret 1 err 0 erases 0 paints 0
+layered picture-attributes set: ret 1 err 0 erases 0 paints 0
+layered picture-attributes GLWA: ret 1 err 4660 key 00000000 alpha 255 flags 00000002
+layered picture-attributes-set-again SLWA(0,201,2): ret 1 err 4660 erases 0 paints 0
+layered picture-attributes-set-again GLWA: ret 1 err 4660 key 00000000 alpha 201 flags 00000002
+layered hidden SLWA(0,210,2): ret 1 err 4660 erases 0 paints 1
+layered hidden GLWA: ret 1 err 4660 key 00000000 alpha 210 flags 00000002
+layered hidden clear: ret 1 err 0 erases 0 paints 0
+layered hidden set: ret 1 err 0 erases 0 paints 0
+layered hidden GLWA: ret 0 err 4660 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered later set: ret 1 err 0 erases 0 paints 0
+layered later GLWA: ret 1 err 4660 key 00000000 alpha 0 flags 00000000
+layered later ULW(dc,200x160,4): ret 1 err 4660 erases 0 paints 0
+layered later GLWA: ret 0 err 4660 key 5a5a5a5a alpha 90 flags 5a5a5a5a
+layered later SLWA(0,212,2): ret 1 err 4660 erases 1 paints 1
+layered later GLWA: ret 1 err 4660 key 00000000 alpha 212 flags 00000002
