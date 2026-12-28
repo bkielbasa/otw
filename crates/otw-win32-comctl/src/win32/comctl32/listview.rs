@@ -984,7 +984,7 @@ fn ask_parent_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, inde
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return none(),
     };
-    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let wide = crate::win32::controls::sends_wide(ctx, hwnd);
     // NMLVDISPINFO: NMHDR, then an LVITEM; and a buffer for the text.
     let x64 = memory.ptr_size() == 8;
     let header = crate::win32::x64::NMHDR.size(x64);

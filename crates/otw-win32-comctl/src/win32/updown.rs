@@ -129,12 +129,11 @@ pub struct UpDown {
     pub accel: Vec<(u32, u32)>,
     /// The acceleration a held button is at (None: not accelerating).
     pub accel_index: Option<usize>,
-    pub unicode: bool,
 }
 
 impl Default for UpDown {
     fn default() -> Self {
-        Self { notify: 0, style: 0, value: 0, min: 100, max: 0, base: 10, buddy: 0, buddy_type: BuddyType::Other, flags: 0, accel: vec![(0, 1), (2, 5), (5, 20)], accel_index: None, unicode: false }
+        Self { notify: 0, style: 0, value: 0, min: 100, max: 0, base: 10, buddy: 0, buddy_type: BuddyType::Other, flags: 0, accel: vec![(0, 1), (2, 5), (5, 20)], accel_index: None }
     }
 }
 
@@ -621,6 +620,10 @@ const UDACCEL_SIZE: u32 = 8;
 
 /// The control's procedure.
 pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     // The UDACCEL arrays and the outs (UDM_GETRANGE32's two, wParam's
     // too) whole, as the program's SendMessage gives them: a 64-bit
     // program's may be above 4 GiB (#2028). OTW's own are below.
@@ -639,6 +642,7 @@ pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             with_updown(ctx, hwnd, |u| {
                 *u = UpDown { notify: parent, style, flags: if style & UDS_SETBUDDYINT != 0 { BUDDYINT } else { 0 }, ..UpDown::default() };
             });
+            crate::win32::controls::ask_format_of(ctx, memory, hwnd, parent);
             user::set_style(ctx, memory, hwnd, -16, style & !WS_BORDER);
             if style & UDS_HORZ == 0 {
                 // SWP_NOOWNERZORDER | SWP_NOZORDER | SWP_NOMOVE. (As wide
@@ -896,8 +900,6 @@ pub fn updown_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             });
             0
         }
-        UDM_GETUNICODEFORMAT => with_updown(ctx, hwnd, |u| u.unicode) as u32,
-        UDM_SETUNICODEFORMAT => with_updown(ctx, hwnd, |u| core::mem::replace(&mut u.unicode, wparam != 0)) as u32,
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

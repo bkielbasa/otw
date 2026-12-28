@@ -179,8 +179,6 @@ pub const HDM_GETITEMDROPDOWNRECT: u32 = 0x1219;
 pub const HDM_GETOVERFLOWRECT: u32 = 0x121A;
 pub const HDM_GETFOCUSEDITEM: u32 = 0x121B;
 pub const HDM_SETFOCUSEDITEM: u32 = 0x121C;
-const CCM_SETUNICODEFORMAT: u32 = 0x2005;
-const CCM_GETUNICODEFORMAT: u32 = 0x2006;
 const CCM_SETVERSION: u32 = 0x2007;
 const CCM_GETVERSION: u32 = 0x2008;
 
@@ -432,8 +430,6 @@ pub struct Header {
     pub images: u32,
     pub drag: Option<Drag>,
     pub bitmap_margin: Option<i32>,
-    /// CCM_SETUNICODEFORMAT's answer, over the parent's character set.
-    pub unicode: Option<bool>,
     pub version: u32,
     /// HDM_SETFILTERCHANGETIMEOUT's (#608).
     pub filter_timeout: Option<u32>,
@@ -872,19 +868,6 @@ fn theme_item_state(fmt: u32, pressed: bool, hot: bool) -> i32 {
     }
 }
 
-/// Whether the header tells its parent in Unicode: always to a list view
-/// (comctl32's list view answers WM_NOTIFYFORMAT so), else as the
-/// parent's window procedure takes its text, unless CCM_SETUNICODEFORMAT
-/// said.
-pub fn notifies_wide(ctx: &ApiContext, hwnd: u32) -> bool {
-    if let Some(set) = with_header(ctx, hwnd, |h| h.unicode) {
-        return set;
-    }
-    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-    let list = ctx.shared.borrow().gui.window(parent).is_some_and(|w| w.class.eq_ignore_ascii_case("SysListView32"));
-    list || crate::win32::controls::notifies_wide(ctx, parent)
-}
-
 /// Send the parent WM_NOTIFY with an NMHEADER of item `item` (button
 /// `button`) and, if `change` is given, an HDITEM of those fields
 /// (mask, width); its answer. `code` is the Unicode code, sent ANSI to a
@@ -909,7 +892,7 @@ fn notify_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: 
         Some(w) if w.parent != 0 => (w.parent, w.id),
         _ => return 0,
     };
-    let code = if notifies_wide(ctx, hwnd) { code } else { ansi_code(code) };
+    let code = if crate::win32::controls::sends_wide(ctx, hwnd) { code } else { ansi_code(code) };
     let x64 = memory.ptr_size() == 8;
     let size = NMHEADER.size(x64) + HDITEM.size(x64);
     let block = user::scratch(ctx, size);
@@ -1237,13 +1220,19 @@ pub fn set_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
 
 /// The header's procedure.
 pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     // An HDITEM lParam whole, as the program's SendMessage gives it: a
     // 64-bit program's may be above 4 GiB (#2076). OTW's own are below.
     let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
     match msg {
-        // WM_CREATE: the state, empty.
+        // WM_CREATE: the state, empty; the parent asked which
+        // notifications it wants (a list view says the W ones, #2240).
         0x0001 => {
             with_header(ctx, hwnd, |_| ());
+            crate::win32::controls::ask_format(ctx, memory, hwnd);
             0
         }
         HDM_GETITEMCOUNT => with_header(ctx, hwnd, |h| h.items.len() as u32),
@@ -1363,12 +1352,6 @@ pub fn header_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         HDM_SETHOTDIVIDER => 0,
         HDM_SETBITMAPMARGIN => with_header(ctx, hwnd, |h| h.bitmap_margin.replace(wparam as i32).unwrap_or(BITMAP_MARGIN)) as u32,
         HDM_GETBITMAPMARGIN => with_header(ctx, hwnd, |h| h.bitmap_margin.unwrap_or(BITMAP_MARGIN)) as u32,
-        CCM_SETUNICODEFORMAT => {
-            let old = notifies_wide(ctx, hwnd);
-            with_header(ctx, hwnd, |h| h.unicode = Some(wparam != 0));
-            u32::from(old)
-        }
-        CCM_GETUNICODEFORMAT => u32::from(notifies_wide(ctx, hwnd)),
         CCM_SETVERSION => with_header(ctx, hwnd, |h| core::mem::replace(&mut h.version, wparam)),
         CCM_GETVERSION => with_header(ctx, hwnd, |h| h.version),
         // HDM_SETFILTERCHANGETIMEOUT: how long after a key a filter
@@ -1964,7 +1947,7 @@ pub fn display_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, i
         Some(w) if w.parent != 0 => (w.parent, w.id),
         _ => return item,
     };
-    let wide = notifies_wide(ctx, hwnd);
+    let wide = crate::win32::controls::sends_wide(ctx, hwnd);
     const CAPACITY: u32 = 260;
     let x64 = memory.ptr_size() == 8;
     let size = NMHDDISPINFO.size(x64);

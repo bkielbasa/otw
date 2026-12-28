@@ -178,7 +178,6 @@ const BTNS_SHOWTEXT: u8 = 0x40;
 const WM_NOTIFY: u32 = 0x004E;
 const WM_NOTIFYFORMAT: u32 = 0x0055;
 const NF_QUERY: u32 = 3;
-const NF_REQUERY: u32 = 4;
 const NFR_ANSI: u32 = 1;
 const NFR_UNICODE: u32 = 2;
 const WM_MOUSEMOVE: u32 = 0x0200;

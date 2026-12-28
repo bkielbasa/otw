@@ -29,23 +29,6 @@ pub(super) const COMBOBOXEXITEM: crate::win32::x64::Layout = crate::win32::x64::
 pub(super) use super::combo_ex_images::CBEIF_TEXT;
 const CBEIF_LPARAM: u32 = 0x20;
 
-/// Whether notifications sent to `parent` should be the UTF-16 kind: as
-/// the program's window that gets them in the end wants (controls of the
-/// system's own, a rebar say, pass them on to their parents).
-pub fn notifies_wide(ctx: &ApiContext, parent: u32) -> bool {
-    let mut hwnd = parent;
-    for _ in 0..16 {
-        let Some((proc_va, up)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.wndproc, w.parent)) else {
-            return false;
-        };
-        if !ctx.procs.contains_key(&proc_va) {
-            return crate::win32::unicode::is_unicode_proc(ctx, proc_va);
-        }
-        hwnd = up;
-    }
-    false
-}
-
 const CBENF_KILLFOCUS: u32 = 1;
 const CBENF_RETURN: u32 = 2;
 const CBENF_ESCAPE: u32 = 3;
@@ -227,7 +210,7 @@ fn combo_ex_end_edit(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         _ => return,
     };
     let text = combo_text(ctx, hwnd);
-    let wide = notifies_wide(ctx, parent);
+    let wide = sends_wide(ctx, hwnd);
     let x64 = memory.ptr_size() == 8;
     let header = crate::win32::x64::NMHDR.size(x64);
     let chars = 260u32;

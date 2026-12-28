@@ -90,6 +90,8 @@ mod combo_ex_images;
 mod combo_ex_draw;
 mod lparam_high;
 mod handle_high;
+// The A or W notifications a control's parent asked for (#2240).
+mod notify_format;
 use self::list_items::{selected_ranges, font_handle, dejavu};
 use self::list_header_edit::{label, type_into};
 use self::list_selection::{selection, set_item_state, press, key};

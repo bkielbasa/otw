@@ -361,6 +361,10 @@ fn letter_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u32
 }
 
 pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     // A TVINSERTSTRUCT or TVITEM lParam whole, as the program's
     // SendMessage gives it: a 64-bit program's may be above 4 GiB (#2076).
     let at = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
@@ -839,10 +843,7 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x0001 => {
             font::own_font(ctx, hwnd);
             let result = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
-            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-            if parent != 0 {
-                user::send(ctx, memory, parent, 0x0055, hwnd, 3);
-            }
+            crate::win32::controls::ask_format(ctx, memory, hwnd);
             result
         }
         // (The tree deletes its own font as it takes another and makes

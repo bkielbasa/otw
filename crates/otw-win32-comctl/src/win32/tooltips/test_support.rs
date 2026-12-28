@@ -161,6 +161,13 @@ impl GuestMemory for Program {
         let (hwnd, msg, lparam) = (args[0], args[1], args[3]);
         if msg == WM_NOTIFYFORMAT {
             self.format_asked += 1;
+            // (`format` 0: a toolbar or status bar is answered as
+            // DefWindowProc does, a tooltip nothing.)
+            if self.format == 0 {
+                let ctx = self.ctx.clone().unwrap();
+                let tip = ctx.shared.borrow().gui.window(args[2]).is_some_and(|w| w.class == "tooltips_class32");
+                return Some(if tip { 0 } else { crate::win32::controls::default_answer(&ctx, hwnd) });
+            }
             return Some(self.format);
         }
         if msg != WM_NOTIFY {
@@ -218,13 +225,14 @@ pub(super) fn program(ptr_size: u32, wide: bool) -> (ApiContext, Program) {
         let mut shared = ctx.shared.borrow_mut();
         shared.x64 = ptr_size == 8;
         shared.gui.screen = (1024, 768);
-        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, x: 100, y: 100, width: 400, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, x: 100, y: 100, width: 400, height: 300, visible: true, class: "Program".into(), wide_created: wide, ..Default::default() });
         shared.gui.active_hwnd = PARENT;
         if wide {
             shared.gui.unicode_procs.insert(PARENT_PROC);
         }
     }
-    (ctx, Program::new(ptr_size))
+    let p = Program { ctx: Some(ctx.clone()), ..Program::new(ptr_size) };
+    (ctx, p)
 }
 
 pub(super) fn create_tip(ctx: &ApiContext, p: &mut Program, style: u32) -> u32 {

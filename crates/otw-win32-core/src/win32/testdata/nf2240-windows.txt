@@ -1,0 +1,9 @@
+# Measured by scripts/windows-oracle/nf2240.c, run 52392383086 (Windows Server 2025, x64, common controls 5.82; x86, Server 2022 and version 6 the same): part "def", DefWindowProc's answers to WM_NOTIFYFORMAT.
+parentA made with CreateWindowExA: unicode 0 query 1 requery 0 lParam 0: 0
+parentA made with CreateWindowExW: unicode 0 query 2 requery 0 lParam 0: 0
+parentW made with CreateWindowExA: unicode 1 query 1 requery 0 lParam 0: 0
+parentW made with CreateWindowExW: unicode 1 query 2 requery 0 lParam 0: 0
+Static made with CreateWindowExA: unicode 0 query 1 requery 0 lParam 0: 0
+Static made with CreateWindowExW: unicode 1 query 2 requery 0 lParam 0: 0
+ScrollBar made with CreateWindowExA: unicode 1 query 1 requery 0 lParam 0: 0
+ScrollBar made with CreateWindowExW: unicode 1 query 2 requery 0 lParam 0: 0

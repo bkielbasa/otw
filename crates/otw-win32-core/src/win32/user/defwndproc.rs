@@ -37,10 +37,13 @@ pub fn def_window_proc(
     match msg {
         // WM_SETREDRAW: the style's WS_VISIBLE, taken or given (#2303).
         WM_SETREDRAW => super::redraw::set_redraw(ctx, hwnd, wparam != 0),
-        // WM_NOTIFYFORMAT: as the window takes its text (Wine's
-        // DefWindowProc): a tooltip asks its tools' windows (#729).
+        // WM_NOTIFYFORMAT, NF_QUERY: as the window was made
+        // (CreateWindowExA or W), whatever its procedure; 0 for NF_REQUERY
+        // and the rest (#2240, `controls::notify_format`). A tooltip asks
+        // its tools' windows (#729), a control its parent.
         0x0055 => {
-            if crate::win32::misc::is_window_unicode(ctx, hwnd) { 2 } else { 1 }
+            use crate::win32::controls::{default_answer, NF_QUERY};
+            if lparam == NF_QUERY { default_answer(ctx, hwnd) } else { 0 }
         }
         WM_NCCREATE => {
             // (The CREATESTRUCT whole too: CreateWindowEx's is OTW's, but a

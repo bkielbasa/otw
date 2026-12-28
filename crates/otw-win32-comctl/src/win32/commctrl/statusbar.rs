@@ -663,6 +663,10 @@ pub fn status_grip_hit(ctx: &ApiContext, hwnd: u32, lparam: u32) -> Option<u32> 
 }
 
 pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     // Its tooltip (SBT_TOOLTIPS, #729).
     if let Some(answer) = crate::win32::tooltips::status_message(ctx, memory, hwnd, msg, wparam, lparam) {
         return answer;
@@ -686,6 +690,7 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
             // (CreateWindowEx(STATUSCLASSNAME, "Ready", ...) shows
             // "Ready" on Windows: the MIRROR guest's run 50470740686).
             give_bar_font(ctx, hwnd);
+            crate::win32::controls::ask_format(ctx, memory, hwnd);
             let sizable_parent = {
                 let shared = ctx.shared.borrow();
                 let (parent, style) = shared.gui.window(hwnd).map_or((0, 0), |w| (w.parent, w.style));

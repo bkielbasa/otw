@@ -129,7 +129,7 @@ fn notify_find(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, codes:
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return (u32::MAX, -1),
     };
-    let parent_wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let parent_wide = crate::win32::controls::sends_wide(ctx, hwnd);
     // NMLVFINDITEM: NMHDR, iStart, then the LVFINDINFO where a pointer
     // goes (flags, psz, lParam, pt, vkDirection); the text after it.
     let header = crate::win32::x64::NMHDR.size(ptr == 8);

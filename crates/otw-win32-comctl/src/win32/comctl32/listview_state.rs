@@ -210,7 +210,7 @@ pub(super) fn find_by_parent(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return u32::MAX,
     };
-    let parent_wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let parent_wide = crate::win32::controls::sends_wide(ctx, hwnd);
     let text = (flags & (LVFI_STRING | LVFI_PARTIAL) != 0).then(|| {
         let va = read_ptr(memory, info + ptr);
         text_at(memory, va, wide)

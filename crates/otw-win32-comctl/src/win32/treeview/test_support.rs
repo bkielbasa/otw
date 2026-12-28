@@ -103,7 +103,7 @@ impl<'a> Program<'a> {
     /// Unicode one or not (#733).
     pub(super) fn parented(&mut self, wide: bool) {
         let mut shared = self.ctx.shared.borrow_mut();
-        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, class: "Program".into(), width: 400, height: 400, ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, class: "Program".into(), width: 400, height: 400, wide_created: wide, ..Default::default() });
         shared.gui.window_mut(self.hwnd).unwrap().parent = PARENT;
         if wide {
             shared.gui.unicode_procs.insert(PARENT_PROC);
@@ -121,7 +121,7 @@ impl<'a> Program<'a> {
         // WM_NOTIFYFORMAT, as the probes print it.
         if msg == 0x0055 {
             self.log.push(format!("    WM_NOTIFYFORMAT from <SysTreeView32> {}", if lparam == 3 { "NF_QUERY" } else { "NF_REQUERY" }));
-            return 0;
+            return crate::win32::controls::default_answer(self.ctx, PARENT);
         }
         if msg != WM_NOTIFY {
             return 0;

@@ -11,6 +11,10 @@ use crate::win32::GuestMemoryAt;
 
 /// The SysListView32 window procedure (report view).
 pub fn listview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     let listed = |ctx: &ApiContext| user::is_window(ctx, hwnd) && ctx.shared.borrow().gui.ext.find::<Controls>().is_some_and(|c| c.list_views.contains_key(&hwnd));
     if listed(ctx) {
         hold_arrangement(ctx, hwnd, msg, false);
@@ -1857,8 +1861,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().list_views.remove(&hwnd);
             0
         }
-        // WM_CREATE: a report view makes its header (#534).
+        // WM_CREATE: the parent says which notifications it wants
+        // (#2240); a report view makes its header (#534).
         0x0001 => {
+            crate::win32::controls::ask_format(ctx, memory, hwnd);
             // (The list's own font, before the header takes it; #1123.
             // And what the system's icon spacing is then, #1201.)
             own_font(ctx, hwnd);

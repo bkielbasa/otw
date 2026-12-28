@@ -425,6 +425,10 @@ fn drag_point(ctx: &ApiContext, hwnd: u32, lparam: u32) -> (i32, i32) {
 /// The rebar's window procedure; the message is kept while it is
 /// handled (NMREBARAUTOBREAK's uMsg).
 pub fn rebar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     let known = |ctx: &ApiContext| ctx.shared.borrow_mut().gui.ext.get_mut::<crate::win32::comctl32::Controls>().rebars.contains_key(&hwnd);
     if msg == user::WM_DESTROY || !(known(ctx) || (0x0400..=0x04FF).contains(&msg)) {
         return handle(ctx, memory, hwnd, msg, wparam, lparam);
@@ -636,6 +640,7 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
         // RB_SETPARENT: the window the notifications go to; the old one.
         0x0407 => {
             let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            crate::win32::controls::set_format_target(ctx, hwnd, wparam);
             with_rebar(ctx, hwnd, |r| {
                 let old = if r.notify != 0 { r.notify } else { parent };
                 r.notify = wparam;
@@ -662,7 +667,9 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
         0x0400..=0x04FF => 0,
         // WM_CREATE: the labels' font is the bars' own, Segoe UI 9, which
         // WM_GETFONT answers (#985, `commctrl::give_bar_font`).
+        // The parent says which notifications it wants (#2240).
         0x0001 => {
+            crate::win32::controls::ask_format(ctx, memory, hwnd);
             let font = crate::win32::commctrl::give_bar_font(ctx, hwnd);
             let font = LabelFont::of(ctx, font);
             with_rebar(ctx, hwnd, |r| r.given = font);

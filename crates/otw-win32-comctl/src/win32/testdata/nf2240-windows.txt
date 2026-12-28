@@ -1,0 +1,193 @@
+# Measured by scripts/windows-oracle/nf2240.c, run 52392383086 (Windows Server 2025, x64, common controls 5.82): parts "ask" and "nested", some of their lines, whole. x86, Server 2022 and version 6 made and kept the same formats.
+list, parent A answers 1:
+  made QUERY<SysListView32>, format 0
+  the answer 2, format 0, sends -150 edit -150 -105 width -300 -150 -301 click -108 -302
+  requery -> 2 QUERY<SysListView32>, format 1
+  sends -177 edit -177 -175 width -320 -177 -177 -321 click -108 -322
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+list, parent A answers 2:
+  made QUERY<SysListView32>, format 1
+  sends -177 edit -177 -100 -101 -175 width -320 -177 -177 -177 -321 click -108 -322
+list, parent W answers -1:
+  made QUERY<SysListView32>, format 1
+  sends -177 edit -177 -100 -101 -175 width -320 -177 -177 -177 -321 click -108 -322
+list, parent W answers 1:
+  made QUERY<SysListView32>, format 0
+  sends -150 edit -150 -100 -101 -105 width -300 -150 -150 -150 -301 click -108 -302
+tree, parent A answers 1:
+  made QUERY<SysTreeView32>, format 0
+  the answer 2, format 0, sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410
+  requery -> 2 QUERY<SysTreeView32>, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+tree, parent A answers 2:
+  made QUERY<SysTreeView32>, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459
+tree, parent W answers -1:
+  made QUERY<SysTreeView32>, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459
+tree, parent W answers 1:
+  made QUERY<SysTreeView32>, format 0
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410
+header, parent A answers 1:
+  made QUERY<SysHeader32>, format 0
+  the answer 2, format 0, sends -309 width -300 -309 -301 click -302 -16
+  requery -> 2 QUERY<SysHeader32>, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+header, parent A answers 2:
+  made QUERY<SysHeader32>, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header, parent W answers -1:
+  made QUERY<SysHeader32>, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header, parent W answers 1:
+  made QUERY<SysHeader32>, format 0
+  sends -309 width -300 -309 -301 click -302 -16
+toolbar, parent A answers 1:
+  made QUERY<ToolbarWindow32>, format 0
+  the answer 2, format 0, sends tipW -718 -520 tipA -520
+  requery -> 2 QUERY<ToolbarWindow32>, format 1
+  sends tipW -719 -530 tipA -520
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+toolbar, parent A answers 2:
+  made QUERY<ToolbarWindow32>, format 1
+  sends -19 tipW -719 -530 tipA -520
+toolbar, parent W answers -1:
+  made QUERY<ToolbarWindow32>, format 1
+  sends -19 tipW -719 -530 tipA -520
+toolbar, parent W answers 1:
+  made QUERY<ToolbarWindow32>, format 0
+  sends -19 tipW -718 -520 tipA -520
+status, parent A answers 1:
+  made QUERY<msctls_statusbar32>, format 0
+  the answer 2, format 0, sends tipW -520 tipA -520
+  requery -> 2 QUERY<msctls_statusbar32>, format 1
+  sends tipW -530 tipA -520
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+status, parent A answers 2:
+  made QUERY<msctls_statusbar32>, format 1
+  sends tipW -530 tipA -520
+status, parent W answers -1:
+  made QUERY<msctls_statusbar32>, format 1
+  sends tipW -530 tipA -520
+status, parent W answers 1:
+  made QUERY<msctls_statusbar32>, format 0
+  sends tipW -520 tipA -520
+tab, parent A answers 1:
+  made QUERY<SysTabControl32>, format 0
+  requery -> 2 QUERY<SysTabControl32>, format 1
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+tab, parent A answers 2:
+  made QUERY<SysTabControl32>, format 1
+tab, parent W answers -1:
+  made QUERY<SysTabControl32>, format 1
+tab, parent W answers 1:
+  made QUERY<SysTabControl32>, format 0
+rebar, parent A answers 1:
+  made QUERY<ReBarWindow32>, format 0
+  requery -> 2 QUERY<ReBarWindow32>, format 1
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+rebar, parent A answers 2:
+  made QUERY<ReBarWindow32>, format 1
+rebar, parent W answers -1:
+  made QUERY<ReBarWindow32>, format 1
+rebar, parent W answers 1:
+  made QUERY<ReBarWindow32>, format 0
+date, parent A answers 1:
+  made QUERY<SysDateTimePick32>, format 0
+  the answer 2, format 0, sends -755 draw -756
+  requery -> 2 QUERY<SysDateTimePick32>, format 1
+  sends -742 draw -743
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+date, parent A answers 2:
+  made QUERY<SysDateTimePick32>, format 1
+  sends -742 draw -743
+date, parent W answers -1:
+  made QUERY<SysDateTimePick32>, format 1
+  sends -742 draw -743
+date, parent W answers 1:
+  made QUERY<SysDateTimePick32>, format 0
+  sends -755 draw -756
+month, parent A answers 1:
+  made QUERY<SysMonthCal32>, format 0
+  requery -> 2 QUERY<SysMonthCal32>, format 1
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+month, parent A answers 2:
+  made QUERY<SysMonthCal32>, format 1
+month, parent W answers -1:
+  made QUERY<SysMonthCal32>, format 1
+month, parent W answers 1:
+  made QUERY<SysMonthCal32>, format 0
+trackbar tips, parent A answers 1:
+  made QUERY<msctls_trackbar32>, format 0
+  the answer 2, format 0, sends tip -520
+  requery -> 2 QUERY<msctls_trackbar32>, format 1
+  sends tip -530
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+trackbar tips, parent A answers 2:
+  made QUERY<msctls_trackbar32>, format 1
+  sends tip -530
+trackbar tips, parent W answers -1:
+  made QUERY<msctls_trackbar32>, format 1
+  sends tip -530
+trackbar tips, parent W answers 1:
+  made QUERY<msctls_trackbar32>, format 0
+  sends tip -520
+updown, parent A answers 1:
+  made QUERY<msctls_updown32>, format 0
+  requery -> 2 QUERY<msctls_updown32>, format 1
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+updown, parent A answers 2:
+  made QUERY<msctls_updown32>, format 1
+updown, parent W answers -1:
+  made QUERY<msctls_updown32>, format 1
+updown, parent W answers 1:
+  made QUERY<msctls_updown32>, format 0
+list in rebar, parent A answers -1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 width -300 -301 click -108 -302
+list in rebar, parent W answers -1:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 width -320 -321 click -108 -322
+list in rebar, parent A answers 2:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 width -320 -321 click -108 -322
+list in rebar, parent W answers 1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 width -300 -301 click -108 -302
+header in rebar, parent A answers -1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+header in rebar, parent W answers -1:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in rebar, parent A answers 2:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in rebar, parent W answers 1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+toolbar in rebar, parent A answers -1:
+  made -, format 1
+  sends -19 tipW -718 -520 tipA -520
+toolbar in rebar, parent W answers -1:
+  made -, format 1
+  sends -19 tipW -719 -530 tipA -520
+toolbar in rebar, parent A answers 2:
+  made -, format 1
+  sends -19 tipW -719 -530 tipA -520
+toolbar in rebar, parent W answers 1:
+  made -, format 1
+  sends -19 tipW -718 -520 tipA -520

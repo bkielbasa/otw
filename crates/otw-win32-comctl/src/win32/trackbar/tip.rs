@@ -42,12 +42,13 @@ fn with_tool<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, f: im
     Some(result)
 }
 
-/// TBS_TOOLTIPS' tooltip: a popup owned by the trackbar's parent, with
-/// the trackbar as its one tool.
+/// TBS_TOOLTIPS' tooltip: a popup made for the trackbar (so owned by the
+/// top-level window it is in), with the trackbar as its one tool. It
+/// asks the trackbar WM_NOTIFYFORMAT: the program's window is asked by
+/// the trackbar alone (#2240, nf2240.c).
 pub(super) fn create_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    let owner = with_trackbar(ctx, hwnd, |t| t.notify);
     // WS_POPUP; WS_EX_TOPMOST | WS_EX_TOOLWINDOW.
-    let params = user::CreateParams { ex_style: 0x88, class: "tooltips_class32".into(), style: 0x8000_0000, parent: owner, wide: true, ..Default::default() };
+    let params = user::CreateParams { ex_style: 0x88, class: "tooltips_class32".into(), style: 0x8000_0000, parent: hwnd, wide: true, ..Default::default() };
     let tip = user::create_window(ctx, memory, params);
     if tip == 0 {
         return;
@@ -132,6 +133,12 @@ pub(super) fn tip_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             let units: Vec<u8> = format!("{pos}").encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
             let _ = memory.write_bytes(text, &units);
             info.set(memory, DI_TEXT, text);
+            // (To a parent that takes the A notifications the A one,
+            // #2240.)
+            if exists(ctx, parent) {
+                crate::win32::tooltips::forward_dispinfo(ctx, memory, hwnd, parent, lparam);
+            }
+            return Some(0);
         }
         TTN_SHOW => place_tip(ctx, memory, hwnd),
         _ => {}

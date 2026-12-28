@@ -58,6 +58,10 @@ impl GuestMemory for Parent {
     }
     fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
         assert_eq!(func, PARENT_PROC);
+        // WM_NOTIFYFORMAT: NFR_UNICODE.
+        if args[1] == 0x0055 {
+            return Some(2);
+        }
         if args[1] != WM_NOTIFY {
             return Some(0);
         }
@@ -102,7 +106,7 @@ pub(super) fn program(ptr_size: u32) -> (ApiContext, Parent) {
     };
     ctx.shared.borrow_mut().x64 = ptr_size == 8;
     ctx.shared.borrow_mut().gui.screen = (1024, 768);
-    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, width: 400, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, width: 400, height: 300, visible: true, class: "Program".into(), wide_created: true, ..Default::default() });
     ctx.shared.borrow_mut().gui.unicode_procs.insert(PARENT_PROC);
     ctx.shared.borrow_mut().gui.active_hwnd = PARENT;
     (ctx, Parent { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), says: [4, 5, 2], text: "" })

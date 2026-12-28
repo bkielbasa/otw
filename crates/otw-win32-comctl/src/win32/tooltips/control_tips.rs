@@ -77,32 +77,35 @@ fn relay_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, tip: u32, control: u
     }
 }
 
-/// TTN_GETDISPINFOW from a control's tooltip, forwarded to the control's
-/// parent: TTN_GETDISPINFOW to a Unicode parent and, if it gave no text
-/// and `then_ansi`, TTN_GETDISPINFOA; to an ANSI parent only the A one,
-/// its text brought back as UTF-16. Returns the parent's answer. A
-/// toolbar asks a Unicode parent the W one alone (#1211; tip1211.c, run
-/// 50837291482, comctl32 versions 5 and 6).
-fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32, block: u32, then_ansi: bool) -> u32 {
+/// TTN_GETDISPINFOW from control `hwnd`'s tooltip, forwarded to the
+/// control's parent: the W one alone while the control's format is
+/// Unicode (#1211; tip1211.c, run 50837291482, comctl32 versions 5 and
+/// 6), else the A one alone, its text brought back as UTF-16 (#2240;
+/// nf2240.c, run 52392383086: a toolbar, a status bar, a trackbar).
+/// Returns the parent's answer.
+pub(crate) fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, parent: u32, block: u32) -> u32 {
     let x64 = memory.ptr_size() == 8;
     let view = View::new(memory, &DISPINFO_W, block);
     let id = view.get(memory, 1);
-    let mut answer = 0;
-    if crate::win32::controls::notifies_wide(ctx, parent) || crate::win32::misc::is_window_unicode(ctx, parent) {
-        answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, block);
-        let raw = view.get(memory, DI_TEXT);
-        if !then_ansi || (raw != 0 && (raw < 0x10000 || memory.read_bytes(raw as u32, 2).is_some_and(|b| b != [0, 0]))) {
-            return answer;
-        }
+    if crate::win32::controls::sends_wide(ctx, hwnd) {
+        return user::send(ctx, memory, parent, WM_NOTIFY, id as u32, block);
     }
     let (from, hinst, flags, lparam) = (view.get32(memory, 0), view.get32(memory, DI_HINST), view.get32(memory, DI_FLAGS), view.get(memory, DI_LPARAM));
     let a = new_dispinfo(ctx, memory, from, id, TTN_GETDISPINFOA, flags, lparam, false);
     if a == 0 {
-        return answer;
+        return 0;
     }
     let av = View::new(memory, &DISPINFO_A, a);
     av.set(memory, DI_HINST, hinst);
-    answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, a);
+    // (The text the control put in szText, a trackbar's position.)
+    let own = view.at(DI_SZTEXT);
+    if view.get32(memory, DI_TEXT) == own {
+        let mut text = unicode::wide_to_ansi(&unicode::read_wstr_at(memory, u64::from(own)));
+        text.truncate(79);
+        text.push(0);
+        let _ = memory.write_bytes(av.at(DI_SZTEXT), &text);
+    }
+    let answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, a);
     let (hinst, flags, lparam) = (av.get32(memory, DI_HINST), av.get32(memory, DI_FLAGS), av.get(memory, DI_LPARAM));
     view.set(memory, DI_HINST, hinst);
     view.set(memory, DI_FLAGS, flags);
@@ -187,15 +190,6 @@ pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             None
         }
-        // WM_NOTIFYFORMAT: NF_QUERY answered Unicode whoever asks (its
-        // own tooltip, another, its parent, none); NF_REQUERY asks the
-        // parent and gives its answer (#1296; tb1296.c, run 50988969783,
-        // comctl32 versions 5 and 6, a Unicode and an ANSI parent).
-        WM_NOTIFYFORMAT if lparam == NF_REQUERY => {
-            let (parent, _) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
-            Some(if exists(ctx, parent) { user::send(ctx, memory, parent, WM_NOTIFYFORMAT, hwnd, NF_QUERY) } else { 0 })
-        }
-        WM_NOTIFYFORMAT => Some(NFR_UNICODE),
         WM_NOTIFY if lparam != 0 => {
             let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
             let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
@@ -320,7 +314,7 @@ fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, b
         return 0;
     }
     // TBN_GETINFOTIPA/W(pszText, cchTextMax, iItem, lParam).
-    let wide = crate::win32::controls::notifies_wide(ctx, parent) || crate::win32::misc::is_window_unicode(ctx, parent);
+    let wide = crate::win32::controls::sends_wide(ctx, hwnd);
     let x64 = memory.ptr_size() == 8;
     let size = GETINFOTIP.size(x64);
     let capacity = INFOTIPSIZE as u32;
@@ -352,7 +346,7 @@ fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, b
             return 0;
         }
     }
-    let answer = forward_dispinfo(ctx, memory, parent, block, false);
+    let answer = forward_dispinfo(ctx, memory, hwnd, parent, block);
     // A label TBSTYLE_EX_MIXEDBUTTONS hides in a TBSTYLE_LIST toolbar,
     // where the parent left lpszText at an empty text; a toolbar without
     // TBSTYLE_LIST shows every label and gives none (#1211; tip1211.c,
@@ -402,7 +396,6 @@ pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             }
             None
         }
-        WM_NOTIFYFORMAT if tip != 0 && wparam == tip => Some(NFR_UNICODE),
         WM_NOTIFY if lparam != 0 => {
             let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
             let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
@@ -534,7 +527,7 @@ fn status_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, bl
         return 0;
     }
     let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-    let answer = if exists(ctx, parent) { forward_dispinfo(ctx, memory, parent, block, false) } else { 0 };
+    let answer = if exists(ctx, parent) { forward_dispinfo(ctx, memory, hwnd, parent, block) } else { 0 };
     let sz = view.at(DI_SZTEXT);
     let untouched = view.get(memory, DI_TEXT) == u64::from(sz) && memory.read_bytes(sz, 2).is_none_or(|b| b == [0, 0]);
     if untouched {

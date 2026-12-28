@@ -7,6 +7,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 use super::test_support::PROCS;
+use crate::win32::controls::NF_REQUERY;
 use crate::win32::nt6::testing::Sparse;
 
 const TOP: u32 = 0x100;
@@ -220,7 +221,7 @@ fn probe(ptr_size: u32, wide: bool, answers: u32) -> (ApiContext, Probe) {
         shared.x64 = ptr_size == 8;
         shared.gui.screen = (1024, 768);
         let proc = if wide { TOP_W } else { TOP_A };
-        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: TOP, wndproc: proc, x: 100, y: 100, width: 800, height: 340, visible: true, class: if wide { "Tb1296" } else { "Tb1296A" }.into(), ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: TOP, wndproc: proc, x: 100, y: 100, width: 800, height: 340, visible: true, class: if wide { "Tb1296" } else { "Tb1296A" }.into(), wide_created: wide, ..Default::default() });
         shared.gui.active_hwnd = TOP;
         for proc in [TOP_W, PANE_W, BAR_PROC] {
             shared.gui.unicode_procs.insert(proc);
@@ -403,7 +404,7 @@ fn one_case(ptr_size: u32, v6: bool, wide: bool, kind: u32, answers: u32) -> Vec
     {
         let mut shared = ctx.shared.borrow_mut();
         let proc = if wide { PANE_W } else { PANE_A };
-        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PANE, wndproc: proc, parent: TOP, id: 103, style: WS_CHILD, x: 10, y: 200, width: 100, height: 40, visible: true, class: if wide { "Tb1296Pane" } else { "Tb1296PaneA" }.into(), ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PANE, wndproc: proc, parent: TOP, id: 103, style: WS_CHILD, x: 10, y: 200, width: 100, height: 40, visible: true, class: if wide { "Tb1296Pane" } else { "Tb1296PaneA" }.into(), wide_created: wide, ..Default::default() });
     }
     p.pane = PANE;
     lines.push(add_tool(&ctx, p, PANE, 9, 0, Rect::new(0, 0, 50, 40)));

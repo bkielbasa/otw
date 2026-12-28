@@ -1098,6 +1098,10 @@ pub fn frame_insets(ctx: &ApiContext, hwnd: u32) -> (i32, i32, i32, i32) {
 }
 
 pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // (#2240.)
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     let wide = matches!(msg, 0x133C..=0x133E);
     // A TCITEM lParam whole, as the program's SendMessage gives it: a
     // 64-bit program's may be above 4 GiB (#2076).
@@ -1460,15 +1464,10 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
         // dialog leaves the arrows to it.
         0x0087 => 0x1 | 0x80,
         // WM_CREATE: the parent asked which notifications it wants
-        // (WM_NOTIFYFORMAT, NF_QUERY), as every tab control made does
-        // (#2304; tab2304 and tab2222: "WM_NOTIFYFORMAT from
-        // <SysTabControl32> NF_QUERY", versions 5 and 6).
+        // (#2304; tab2304, tab2222: "WM_NOTIFYFORMAT ... NF_QUERY").
         0x0001 => {
             let answer = user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
-            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-            if parent != 0 {
-                user::send(ctx, memory, parent, 0x0055, hwnd, 3);
-            }
+            crate::win32::controls::ask_format(ctx, memory, hwnd);
             answer
         }
         // WM_GETFONT: the stock System font until it is given one

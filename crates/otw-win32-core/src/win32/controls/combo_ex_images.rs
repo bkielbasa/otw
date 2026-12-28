@@ -321,7 +321,7 @@ pub fn nm_layout(x64: bool) -> (u32, u32) {
 #[allow(clippy::too_many_arguments)]
 fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, codes: (i32, i32), mask: u32, index: i32, item: ExItem, data: u64, text: u32) -> Option<(u32, [i32; 4], Vec<u16>)> {
     let (parent, id) = ctx.shared.borrow().gui.window(hwnd).filter(|w| w.parent != 0).map(|w| (w.parent, w.id))?;
-    let wide = super::combo_ex::notifies_wide(ctx, parent);
+    let wide = sends_wide(ctx, hwnd);
     let x64 = memory.ptr_size() == 8;
     let (size, at) = nm_layout(x64);
     // (The buffer is there whatever the mask asks: cbex2423.c.)

@@ -247,7 +247,6 @@ pub struct Trackbar {
     pub buddies: [u32; 2],
     pub tip: u32,
     pub tip_side: u32,
-    pub unicode: bool,
     pub track: Track,
     /// The pointer as the last mouse message said.
     pub mouse: (i32, i32),
@@ -279,7 +278,7 @@ pub const ALL_DIRTY: u8 = 2;
 
 impl Default for Trackbar {
     fn default() -> Self {
-        Self { notify: 0, style: 0, pos: 0, min: 0, max: 100, page: 20, page_set: false, line: 1, sel_start: 0, sel_end: 0, tics: None, freq: 1, fixed: None, thumb_at: 0, buddies: [0; 2], tip: 0, tip_side: 0, unicode: true, track: Track::None, mouse: (0, 0), wheel: 0, ptics: 0, themed: false, dirty: ALL_DIRTY, laid_size: (0, 0), hot: false }
+        Self { notify: 0, style: 0, pos: 0, min: 0, max: 100, page: 20, page_set: false, line: 1, sel_start: 0, sel_end: 0, tics: None, freq: 1, fixed: None, thumb_at: 0, buddies: [0; 2], tip: 0, tip_side: 0, track: Track::None, mouse: (0, 0), wheel: 0, ptics: 0, themed: false, dirty: ALL_DIRTY, laid_size: (0, 0), hot: false }
     }
 }
 
@@ -830,6 +829,10 @@ const CREATESTRUCT: Layout = Layout::new(&[F::P, F::P, F::P, F::P, F::D, F::D, F
 
 /// The control's procedure.
 pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     match msg {
         // WM_CREATE: the range 0 to 100, a page of 20, a line of 1; the
         // tooltip with TBS_TOOLTIPS.
@@ -853,6 +856,7 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 t.lay_out(size);
                 t.laid_size = size;
             });
+            crate::win32::controls::ask_format_of(ctx, memory, hwnd, parent);
             if style & TBS_TOOLTIPS != 0 {
                 create_tip(ctx, memory, hwnd);
             }
@@ -925,10 +929,7 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         // WM_NOTIFY from its tooltip (#982).
         WM_NOTIFY if lparam != 0 => tip_notify(ctx, memory, hwnd, wparam, lparam).unwrap_or(0),
-        // WM_NOTIFYFORMAT from its tooltip: Unicode (it is sent
-        // TTN_GETDISPINFOW).
-        0x0055 if wparam != 0 && wparam == with_trackbar(ctx, hwnd, |t| t.tip) => 2,
-                // WM_GETDLGCODE: DLGC_WANTARROWS.
+        // WM_GETDLGCODE: DLGC_WANTARROWS.
         0x0087 => 1,
         // WM_KEYDOWN: a step for the arrows, the page keys, Home and End
         // (not while disabled); WM_KEYUP of one of them: TB_ENDTRACK.
@@ -1262,8 +1263,6 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             old
         }
         TBM_GETBUDDY => with_trackbar(ctx, hwnd, |t| t.buddies[usize::from(wparam != 0)]),
-        TBM_GETUNICODEFORMAT => with_trackbar(ctx, hwnd, |t| t.unicode) as u32,
-        TBM_SETUNICODEFORMAT => with_trackbar(ctx, hwnd, |t| core::mem::replace(&mut t.unicode, wparam != 0)) as u32,
         _ => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

@@ -1,0 +1,46 @@
+# Which common controls ask their parent WM_NOTIFYFORMAT, and the A or W notifications after each answer, comctl32 5.82 and 6, x86 and x64 (#2240, #2243).
+name: nf2240
+on:
+  push:
+    branches: [ci-2240]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, amd64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = 'user32.lib', 'gdi32.lib', 'comctl32.lib'
+          cl /nologo /W3 /MT nf2240.c @libs /Febin/nf2240.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DCP_V6 nf2240.c @libs /Febin/nf2240v6.exe /link /MANIFEST:EMBED
+          if ($LASTEXITCODE) { exit 1 }
+          $bin = (Resolve-Path bin).Path
+          $out = (Resolve-Path out).Path
+          foreach ($exe in 'nf2240', 'nf2240v6') {
+            foreach ($part in 'ask', 'def', 'nested', 'dialog', 'moved', 'cbex') {
+              $process = Start-Process "$bin\$exe.exe" $part -NoNewWindow -PassThru -RedirectStandardOutput "$out\$exe-$part.txt"
+              if (-not $process.WaitForExit(90000)) { $process.Kill(); "timeout" | Add-Content "$out\$exe-$part.txt" }
+              "exit=$($process.ExitCode)" | Add-Content "$out\$exe-$part.txt"
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nf2240-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

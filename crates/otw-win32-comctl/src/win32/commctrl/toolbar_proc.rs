@@ -156,6 +156,10 @@ pub(super) fn set_bitmap_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hw
 }
 
 pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     // Its tooltip (TBSTYLE_TOOLTIPS, #729).
     if let Some(answer) = crate::win32::tooltips::toolbar_message(ctx, memory, hwnd, msg, wparam, lparam) {
         return answer;
@@ -186,9 +190,7 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             give_bar_font(ctx, hwnd);
             // The parent asked WM_NOTIFYFORMAT (#1296; tb1296.c, run
             // 50988969783, comctl32 versions 5 and 6).
-            if parent != 0 {
-                user::send(ctx, memory, parent, 0x0055 /* WM_NOTIFYFORMAT */, hwnd, 3 /* NF_QUERY */);
-            }
+            crate::win32::controls::ask_format(ctx, memory, hwnd);
             0
         }
         0x0002 => {
@@ -574,7 +576,10 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
         0x423 => 0,
         0x424 => 0,
         // TB_SETPARENT
-        0x425 => with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.parent, wparam)),
+        0x425 => {
+            crate::win32::controls::set_format_target(ctx, hwnd, wparam);
+            with_toolbar(ctx, hwnd, |t| std::mem::replace(&mut t.parent, wparam))
+        }
         // TB_SETROWS, TB_GETROWS
         0x427 => 0,
         0x428 => {

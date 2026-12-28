@@ -72,8 +72,6 @@ pub const MCM_SIZERECTTOMIN: u32 = 0x101D;
 pub const MCM_SETCALENDARBORDER: u32 = 0x101E;
 pub const MCM_GETCALENDARBORDER: u32 = 0x101F;
 pub const MCM_SETCURRENTVIEW: u32 = 0x1020;
-const CCM_SETUNICODEFORMAT: u32 = 0x2005;
-const CCM_GETUNICODEFORMAT: u32 = 0x2006;
 
 pub const MCN_VIEWCHANGE: u32 = -750i32 as u32;
 pub const MCN_SELCHANGE: u32 = -749i32 as u32;
@@ -284,7 +282,6 @@ pub struct MonthCal {
     /// Shown by a date picker: a click outside closes it.
     pub drop_down: bool,
     pub border: i32,
-    pub unicode: Option<bool>,
     /// MCMV_MONTH, MCMV_YEAR, MCMV_DECADE or MCMV_CENTURY (#633).
     pub view: u32,
     /// The cell the keyboard moved to in the year, decade or century
@@ -312,7 +309,6 @@ impl Default for MonthCal {
             notify: 0,
             drop_down: false,
             border: 4,
-            unicode: None,
             view: MCMV_MONTH,
             focus: None,
             press: None,
@@ -1030,6 +1026,10 @@ fn press_day(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, date: Da
 
 /// The calendar's procedure.
 pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     // A SYSTEMTIME, RECT, MCHITTESTINFO, MCGRIDINFO or array lParam
     // whole, as the program's SendMessage gives it: a 64-bit program's
     // may be above 4 GiB, its low half anything (#2028). OTW's own are
@@ -1050,6 +1050,8 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
                     c.notify = creator;
                 }
             });
+            let told = with_cal(ctx, hwnd, |c| c.notify);
+            crate::win32::controls::ask_format_of(ctx, memory, hwnd, told);
             ask_day_states(ctx, memory, hwnd);
             0
         }
@@ -1308,12 +1310,6 @@ pub fn month_cal_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             0
         }
         MCM_GETCALENDARBORDER => with_cal(ctx, hwnd, |c| c.border) as u32,
-        CCM_SETUNICODEFORMAT => {
-            let old = month_cal_proc(ctx, memory, hwnd, CCM_GETUNICODEFORMAT, 0, 0);
-            with_cal(ctx, hwnd, |c| c.unicode = Some(wparam != 0));
-            old
-        }
-        CCM_GETUNICODEFORMAT => with_cal(ctx, hwnd, |c| c.unicode).unwrap_or(true) as u32,
         0x1000..=0x10FF => 0,
         // WM_SETFONT, WM_GETFONT.
         0x0030 => {

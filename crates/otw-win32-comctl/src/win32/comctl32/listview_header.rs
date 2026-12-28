@@ -303,7 +303,7 @@ fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, n
         return 0;
     }
     let _ = memory.write_bytes(block, &bytes);
-    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let wide = crate::win32::controls::sends_wide(ctx, hwnd);
     let (original, copy) = (crate::win32::x64::View::new_at(memory, &NMHDDISPINFO, nmhdr), crate::win32::x64::View::new(memory, &NMHDDISPINFO, block));
     let (buffer, capacity) = (original.get32(memory, NMHDI_TEXT), original.get32(memory, NMHDI_CCH));
     copy.set(memory, 2, if wide { crate::win32::header::HDN_GETDISPINFOW } else { crate::win32::header::ansi_code(crate::win32::header::HDN_GETDISPINFOW) });
@@ -347,7 +347,7 @@ fn forward_header(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, nmh
         return 0;
     }
     let _ = memory.write_bytes(block, &bytes);
-    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let wide = crate::win32::controls::sends_wide(ctx, hwnd);
     let view = crate::win32::x64::View::new(memory, &crate::win32::x64::NMHDR, block);
     view.set(memory, 2, if wide { code } else { crate::win32::header::ansi_code(code) });
     let id = view.get32(memory, 1);
@@ -366,7 +366,7 @@ fn notify_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, (wide
         _ => return 0,
     };
     let Some(item) = with_list(ctx, hwnd, |list| list.items.get(index)) else { return 0 };
-    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let wide = crate::win32::controls::sends_wide(ctx, hwnd);
     let x64 = memory.ptr_size() == 8;
     let header = crate::win32::x64::NMHDR.size(x64);
     let size = header + crate::win32::x64::LVITEM.size(x64);

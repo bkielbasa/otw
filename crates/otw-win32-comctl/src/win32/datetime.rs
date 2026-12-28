@@ -272,7 +272,6 @@ pub struct DatePicker {
     pub user_edit: u32,
     /// The up-down control (DTS_UPDOWN, #635).
     pub up_down: u32,
-    pub unicode: Option<bool>,
 }
 
 impl Default for DatePicker {
@@ -293,7 +292,6 @@ impl Default for DatePicker {
             focused: false,
             user_edit: 0,
             up_down: 0,
-            unicode: None,
         }
     }
 }
@@ -402,11 +400,7 @@ fn notify_plain(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code:
 
 /// Whether the parent reads notifications' text in Unicode.
 fn wide(ctx: &ApiContext, hwnd: u32) -> bool {
-    if let Some(set) = with_picker(ctx, hwnd, |p| p.unicode) {
-        return set;
-    }
-    let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-    crate::win32::controls::notifies_wide(ctx, parent)
+    crate::win32::controls::sends_wide(ctx, hwnd)
 }
 
 /// A string of an A or W message: UTF-16, or the code page's.
@@ -1128,6 +1122,10 @@ const CREATESTRUCT: Layout = Layout::new(&[F::P, F::P, F::P, F::P, F::D, F::D, F
 
 /// The picker's procedure.
 pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    // WM_NOTIFYFORMAT, CCM_SETUNICODEFORMAT, CCM_GETUNICODEFORMAT (#2240).
+    if let Some(answer) = crate::win32::controls::format_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     // A SYSTEMTIME, format, DATETIMEPICKERINFO or SIZE lParam whole, as
     // the program's SendMessage gives it: a 64-bit program's may be above
     // 4 GiB (#2028). OTW's own are below.
@@ -1137,6 +1135,7 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
         0x0001 => {
             let style = if lparam != 0 { View::new(memory, &CREATESTRUCT, lparam).get32(memory, 8) } else { style_of(ctx, hwnd) };
             with_picker(ctx, hwnd, |p| p.show_none = style & DTS_SHOWNONE != 0);
+            crate::win32::controls::ask_format(ctx, memory, hwnd);
             if style & DTS_UPDOWN != 0 {
                 create_up_down(ctx, memory, hwnd);
             }
@@ -1249,12 +1248,6 @@ pub fn date_time_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             let _ = memory.write_u32_at(at + 4, (font.text_height() + 6 + t + b) as u32);
             1
         }
-        0x2005 => {
-            let old = date_time_proc(ctx, memory, hwnd, 0x2006, 0, 0);
-            with_picker(ctx, hwnd, |p| p.unicode = Some(wparam != 0));
-            old
-        }
-        0x2006 => with_picker(ctx, hwnd, |p| p.unicode).unwrap_or(true) as u32,
         0x1000..=0x10FF => 0,
         // WM_SETTEXT: CB_ERR, the text not changed (Wine's tests).
         0x000C => u32::MAX,

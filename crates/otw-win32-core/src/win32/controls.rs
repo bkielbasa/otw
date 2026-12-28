@@ -49,7 +49,10 @@ mod printf;
 pub mod combo_ex_images;
 // What a ComboBoxEx32 does with its ComboBox's owner-draw messages (#2423).
 mod combo_ex_draw;
+// WM_NOTIFYFORMAT: the A or the W notifications a common control sends (#2240).
+mod notify_format;
 
+pub use notify_format::*;
 pub use button::*;
 use statics::*;
 pub use edit_layout::*;

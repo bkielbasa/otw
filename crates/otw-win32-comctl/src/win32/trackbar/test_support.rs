@@ -164,6 +164,8 @@ impl GuestMemory for Parent {
                     other => panic!("a notification {}", other as i32),
                 }
             }
+            // WM_NOTIFYFORMAT: NFR_UNICODE, as the probes' parents.
+            0x0055 => Some(2),
             _ => Some(0),
         }
     }
@@ -178,7 +180,7 @@ pub(super) fn program(themed: bool) -> (ApiContext, Parent) {
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.screen = (1024, 768);
-        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, width: 400, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, width: 400, height: 300, visible: true, class: "Program".into(), wide_created: true, ..Default::default() });
         shared.gui.active_hwnd = PARENT;
         shared.uxtheme.themed = themed;
     }

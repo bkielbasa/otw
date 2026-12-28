@@ -208,7 +208,7 @@ fn context(ptr: u32) -> ApiContext {
         let mut shared = ctx.shared.borrow_mut();
         shared.x64 = ptr == 8;
         shared.gui.screen = (1024, 768);
-        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: TOP, class: "Probe".into(), style: WS_POPUP | 0x0200_0000, wndproc: TOP_PROC, visible: true, x: 100, y: 100, width: 400, height: 300, ..Default::default() });
+        shared.gui.windows.push(crate::win32::GuestWindow { hwnd: TOP, class: "Probe".into(), style: WS_POPUP | 0x0200_0000, wndproc: TOP_PROC, visible: true, x: 100, y: 100, width: 400, height: 300, wide_created: true, ..Default::default() });
         shared.gui.active_hwnd = TOP;
         shared.gui.focus_hwnd = TOP;
         shared.gui.unicode_procs.insert(TOP_PROC);

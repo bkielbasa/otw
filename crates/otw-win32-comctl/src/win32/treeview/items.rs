@@ -66,7 +66,7 @@ pub(super) fn dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
         Some(window) if window.parent != 0 => (window.parent, window.id),
         _ => return,
     };
-    let wide = crate::win32::controls::notifies_wide(ctx, parent);
+    let wide = crate::win32::controls::sends_wide(ctx, hwnd);
     const CAPACITY: u32 = 260;
     let header = NMHDR.size(memory.ptr_size() == 8);
     let size = header + TVITEM.size(memory.ptr_size() == 8);
@@ -180,7 +180,7 @@ pub(super) fn notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     if parent == 0 {
         return 0;
     }
-    let code = notify_code(code, crate::win32::controls::notifies_wide(ctx, parent));
+    let code = notify_code(code, crate::win32::controls::sends_wide(ctx, hwnd));
     // NMTREEVIEW in the process's layout.
     let (action_at, old_at, new_at, size) = nmtreeview_offsets(memory);
     let block = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
@@ -265,7 +265,7 @@ pub(super) fn going(tree: &TreeView, handle: u32, into: &mut Vec<(u32, u64)>) {
 /// old grandchild mask 14 lparam 303"); #2235.
 pub(super) fn tell_deleted(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, items: &[(u32, u64)]) {
     let Some((parent, id)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.parent, w.id)).filter(|w| w.0 != 0) else { return };
-    let code = notify_code(TVN_DELETEITEMA, crate::win32::controls::notifies_wide(ctx, parent));
+    let code = notify_code(TVN_DELETEITEMA, crate::win32::controls::sends_wide(ctx, hwnd));
     let (_, old_at, _, size) = nmtreeview_offsets(memory);
     for &(handle, lparam) in items {
         if ctx.shared.borrow().gui.window(parent).is_none() {
