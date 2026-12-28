@@ -1,0 +1,35 @@
+# Which thread a single wake of a condition variable is for (#2003). Built
+# x64 and x86, run on Server 2025 and 2022.
+name: condwake2003
+on:
+  push:
+    branches: [ci-2003]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 condwake2003.c synchronization.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "condwake2003.exe > out\condwake2003.txt 2>&1"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: condwake2003-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

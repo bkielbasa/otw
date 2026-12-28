@@ -585,6 +585,8 @@ mod message_wake_tests;
 #[cfg(test)]
 mod single_wake_tests;
 #[cfg(test)]
+mod wake_order_tests;
+#[cfg(test)]
 mod alone_tests;
 #[cfg(test)]
 mod named_tests;
