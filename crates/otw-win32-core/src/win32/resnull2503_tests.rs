@@ -45,7 +45,7 @@ fn loaded(p: &mut Proc) -> u64 {
 /// `call` of resource `id` of `h` made by the code at `caller`: what the
 /// probe prints of it; None for what is not replayed.
 fn asked(p: &mut Proc, call: &str, h: u64, id: u64, caller: u32) -> Option<String> {
-    let mut run = |p: &mut Proc, name: &str, args: &[u64]| {
+    let run = |p: &mut Proc, name: &str, args: &[u64]| {
         let dll = if name == "FindResourceW" { "kernel32.dll" } else { "user32.dll" };
         p.ctx.shared.borrow_mut().last_error = BEFORE;
         let _ = p.m.write_u32(p.m.current_tib() + crate::win32::native::TEB_LAST_ERROR, BEFORE);

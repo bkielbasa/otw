@@ -17,7 +17,7 @@ fn a_resource_is_found_by_type_name_and_language() {
         let base = module(p, "C:\\w\\version.dll");
         let ptr = u64::from(p.m.ptr_size());
         let (ids, out) = (u64::from(BUFFER), u64::from(BUFFER) + 0x40);
-        let mut find = |p: &mut Proc, id: [u64; 3], level: u64| {
+        let find =|p: &mut Proc, id: [u64; 3], level: u64| {
             for (index, value) in id.into_iter().enumerate() {
                 p.m.write_ptr_at(ids + index as u64 * ptr, value).unwrap();
             }
