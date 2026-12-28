@@ -240,6 +240,7 @@ impl Run {
             match b.call {
                 'r' => cancel::is_blocked(pid, thread) && !p.waiting(side) && !p.closed[0] && !p.closed[1] && !p.disconnected,
                 'x' => cancel::is_blocked(pid, thread) && !p.connected && !p.disconnected,
+                'f' | 'n' => p.flushing(1 - side, pid, thread),
                 _ => p.stalled[1 - side].iter().any(|s| (s.pid, s.thread) == (pid, thread) && !p.settled(1 - side, s.id)),
             }
         })

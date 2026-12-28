@@ -23,7 +23,7 @@ use crate::kernel::memory::SharedMemory;
 pub mod directory;
 pub mod exported;
 mod pipe;
-pub use pipe::{FileEvent, Pipe, Reader, Stalled};
+pub use pipe::{FileEvent, Flush, Pipe, Reader, Stalled};
 
 /// Handles to shared objects start here (a process's own handles stay
 /// far below).

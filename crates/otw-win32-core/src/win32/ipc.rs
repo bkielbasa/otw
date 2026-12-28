@@ -1143,7 +1143,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // SetNamedPipeHandleState's, its outputs untouched (round
             // n1838).
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
-            if let Some(code) = disconnect::query_error(pipe, side, false) {
+            if let Some(code) = disconnect::query_error(pipe, side) {
                 return fail(code, 0);
             }
             let (state, instances) = kobj::with(|k| {
@@ -1184,7 +1184,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // "server" end (`pipe1518.c *-info`). No pipe: as
             // SetNamedPipeHandleState's (round n1838).
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
-            if let Some(code) = disconnect::query_error(pipe, side, false) {
+            if let Some(code) = disconnect::query_error(pipe, side) {
                 return fail(code, 0);
             }
             let (message, sizes, max) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.message, p.sizes, p.max_instances))).unwrap_or((false, [4096; 2], 1));
@@ -1195,6 +1195,14 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 }
             }
             ok(1)
+        }
+        "FlushFileBuffers" => {
+            let end = pipe_end(ctx, p(0))?;
+            match flush::flush(ctx, memory, p(0), end) {
+                Read::Done => ok(1),
+                Read::Failed(code) => fail(code, 0),
+                Read::Again => ok(0),
+            }
         }
         "PeekNamedPipe" => {
             match peek::named(ctx, memory, a) {
@@ -1423,7 +1431,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 cancel::doom_queued(ctx, p(0));
             }
             let blocking = name == "CancelIoEx" && arg(1) == 0 && (quota::cancel_blocking(ctx, Some(p(0)), None) | cancel::cancel(ctx, Some(p(0)), None));
-            if cancel(ctx, memory, p(0), whole, false) | blocking {
+            // (CancelIo is TRUE with nothing to cancel, `pipe2490.c`.)
+            if cancel(ctx, memory, p(0), whole, false) | blocking | (name == "CancelIo") {
                 ok(1)
             } else {
                 fail(1168, 0) // ERROR_NOT_FOUND
@@ -2712,9 +2721,9 @@ mod create;
 mod disconnect;
 pub mod file_event;
 use file_event::{complete, start};
+pub mod flush;
 mod handed;
 pub mod impersonate;
-pub use disconnect::flush_error;
 pub(crate) mod mailslot;
 mod message;
 mod not_pipe;

@@ -274,11 +274,24 @@ fn closing_a_piped_standard_output_closes_the_pipe_as_on_windows() {
             ends.push((u64::from(p.m.read_u32(read).unwrap()), u64::from(p.m.read_u32(write).unwrap())));
         }
         p.set_std([ends[0].0, ends[1].1, ends[2].1]);
+        // The probe's parent reads what the child writes as it comes: its
+        // FlushFileBuffers waits for that (#2492).
+        let pid = p.ctx.shared.borrow().pid;
+        let readers = [("stdout", ends[1].0), ("stderr", ends[2].0)].map(|(name, read)| {
+            let reader = std::thread::spawn(move || {
+                let mut parent = Process::new(x64);
+                parent.ctx.shared.borrow_mut().pid = pid;
+                let mut received = 0;
+                while let Some(Ok(bytes)) = crate::win32::ipc::pipe_read(&parent.ctx, &mut parent.m, read as u32, 64) {
+                    received += bytes.len();
+                }
+                received
+            });
+            (name, reader)
+        });
         let mut out = format!("== pipes ==\n{}", p.child(false));
-        for (name, (read, _)) in [("stdout", ends[1]), ("stderr", ends[2])] {
-            let available = u64::from(OUT + 0x80);
-            assert_eq!(p.call("PeekNamedPipe", &[], &[read, 0, 0, 0, available, 0]).0, 1, "{name}");
-            writeln!(out, "{name} pipe received {} bytes", p.m.read_u32(OUT + 0x80).unwrap()).unwrap();
+        for (name, reader) in readers {
+            writeln!(out, "{name} pipe received {} bytes", reader.join().unwrap()).unwrap();
         }
         assert_eq!(out, windows("pipes"), "x64 {x64}");
     });

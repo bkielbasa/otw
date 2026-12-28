@@ -209,6 +209,12 @@ fn access_of(ctx: &ApiContext, handle: u32, kind: Kind) -> u32 {
     if mode_note(ctx, handle).is_some_and(|mode| mode & DELETE_ON_CLOSE != 0) { access | DELETE } else { access }
 }
 
+/// Whether pipe end `handle` may be written and so flushed (`ipc::flush`,
+/// #2492).
+pub(crate) fn may_write_pipe(ctx: &ApiContext, handle: u32) -> bool {
+    kind_of(ctx, handle).is_ok_and(|kind| access_of(ctx, handle, kind) & (FILE_WRITE_DATA | FILE_APPEND_DATA) != 0)
+}
+
 /// Whether pipe end `handle` has FILE_READ_DATA (`ipc::peek`, #2491).
 pub(crate) fn may_read_pipe(ctx: &ApiContext, handle: u32) -> bool {
     kind_of(ctx, handle).is_ok_and(|kind| access_of(ctx, handle, kind) & crate::win32::sync::access::FILE_READ_DATA != 0)
@@ -753,6 +759,11 @@ pub(crate) fn flush(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -
     let status = match kind {
         Kind::File | Kind::Directory | Kind::Pipe { .. } if access & (FILE_WRITE_DATA | FILE_APPEND_DATA) == 0 => return STATUS_ACCESS_DENIED,
         Kind::Nul => return STATUS_INVALID_DEVICE_REQUEST,
+        // (It waits for the reader, and says itself what is written, #2492.)
+        Kind::Pipe { .. } => match crate::win32::ipc::flush::native(ctx, memory, handle) {
+            (status, None) => return status,
+            (status, Some(written)) => return if write_io_status_at(memory, p(1), written, 0) { status } else { STATUS_ACCESS_VIOLATION },
+        },
         Kind::Console { input: false } => STATUS_CONSOLE_FLUSH,
         _ => {
             let flushed = super::win32(ctx, memory, "FlushFileBuffers", &[handle]) != 0;

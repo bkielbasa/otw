@@ -62,6 +62,11 @@ pub(super) const FALLBACK: std::time::Duration = std::time::Duration::from_milli
 
 static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/// The next waiting write's (or flush's, `flush`) id.
+pub(super) fn next_id() -> u64 {
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 impl Pipe {
     /// What side `to`'s buffer holds: the server's in size for the
     /// server's side, its out size for the client's.
@@ -105,7 +110,7 @@ impl Pipe {
                 return None;
             }
         }
-        stalled.id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        stalled.id = next_id();
         let id = stalled.id;
         self.stalled[to].push_back(stalled);
         Some(id)
@@ -189,6 +194,7 @@ impl Pipe {
     /// Process `pid` ended: its writes waiting are cancelled and forgotten.
     pub fn writer_gone(&mut self, pid: u32) {
         for to in 0..2 {
+            self.flushes[to].retain(|f| f.pid != pid);
             if self.stalled[to].iter().any(|s| s.pid == pid) {
                 self.cancel_writes(to, |s| s.pid == pid);
                 self.stalled[to].retain(|s| s.pid != pid);
@@ -222,6 +228,7 @@ impl Pipe {
                 self.messages[to].remove(i);
             }
         }
+        self.flush_taken_back(to, end, unread); // (#2492)
         for later in self.stalled[to].iter_mut().skip(at + 1).filter(|s| s.queued.is_none()) {
             later.ahead = later.ahead.saturating_sub(unread);
         }
@@ -409,12 +416,17 @@ pub(super) fn written(pipe: u64, to: usize, id: u64) -> Option<u64> {
 /// Cancel overlapped write `id` into `to` (CancelIo, CancelIoEx): what of
 /// it is unread goes.
 pub(super) fn cancel_write(pipe: u64, to: usize, id: u64) {
-    kobj::with(|k| {
-        if let Some(p) = k.pipes.get_mut(&pipe) {
+    let flushing = kobj::with(|k| {
+        k.pipes.get_mut(&pipe).is_some_and(|p| {
             p.cancel_writes(to, |s| s.id == id);
             p.outcome(to, id);
-        }
+            !p.flushes[to].is_empty()
+        })
     });
+    // (A flush that waited for it looks again, #2492.)
+    if flushing {
+        kobj::notify();
+    }
 }
 
 /// Cancel this process's blocking writes waiting, on `handle`
@@ -440,7 +452,12 @@ pub fn cancel_blocking(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32
         k.pipes.iter_mut().fold(false, |any, (&id, p)| {
             let which = &which;
             let at = |to: usize| move |s: &Stalled| which(s) && handle.is_none_or(|h| h == s.handle || end == Some((id, 1 - to)));
-            p.cancel_writes(0, at(0)) | p.cancel_writes(1, at(1)) | any
+            let any = p.cancel_writes(0, at(0)) | p.cancel_writes(1, at(1)) | any;
+            // (A flush that waits, of an overlapped handle by thread too,
+            // #2492.)
+            (0..2).fold(any, |any, to| {
+                p.cancel_flushes(to, |f| f.pid == me && thread.is_none_or(|t| t == f.thread) && handle.is_none_or(|h| h == f.handle || end == Some((id, 1 - to)))) | any
+            })
         })
     });
     if any {

@@ -65,6 +65,26 @@ pub struct Pipe {
     pub client: crate::win32::ipc::impersonate::Client,
     /// Each end as a wait finds it (`ipc::file_event`, #2490).
     pub event: [FileEvent; 2],
+    /// The flushes that wait for each side to read, and how many empty
+    /// messages it has read (`ipc::flush`, #2492).
+    pub flushes: [Vec<Flush>; 2],
+    pub empties: [u64; 2],
+}
+
+/// A FlushFileBuffers that waits for the other end to read (`ipc::flush`,
+/// #2492).
+#[derive(Debug, Clone, Default)]
+pub struct Flush {
+    pub id: u64,
+    pub pid: u32,
+    pub thread: u32,
+    pub handle: u32,
+    /// The bytes unread that were written before it.
+    pub ahead: usize,
+    /// How many empty messages (`Pipe::empties`) are read once those
+    /// written before it are.
+    pub empties: u64,
+    pub cancelled: bool,
 }
 
 /// A pipe end's own event, its file object's: what a wait on a handle to

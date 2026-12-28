@@ -79,17 +79,22 @@ impl Pipe {
                     Some(rest) if *rest > n => *rest -= n,
                     _ => {
                         self.messages[side].pop_front();
+                        self.empties[side] += u64::from(front == 0);
                     }
                 }
+                self.flushed(side, n); // (#2492)
             }
             return Some(Taken { bytes, left: front - n });
         }
         if self.message {
             while self.messages[side].front() == Some(&0) {
                 self.messages[side].pop_front();
+                self.empties[side] += 1;
             }
+            // (Only empty messages: a read of 0 bytes, `pipe2490.c`.)
             if self.inbound[side].is_empty() {
-                return None;
+                self.flushed(side, 0);
+                return Some(Taken { bytes: Vec::new(), left: 0 });
             }
         }
         let n = len.min(self.inbound[side].len());
@@ -103,8 +108,13 @@ impl Pipe {
                     break;
                 }
                 rest -= *front;
+                let empty = *front == 0;
                 self.messages[side].pop_front();
+                self.empties[side] += u64::from(empty);
             }
+        }
+        if !peek {
+            self.flushed(side, n);
         }
         Some(Taken { bytes, left: 0 })
     }
@@ -176,7 +186,9 @@ mod tests {
         p.push(0, b"cd");
         assert_eq!(read(&mut p, 3), Some((b"abc".to_vec(), 0)));
         assert_eq!(read(&mut p, 64), Some((b"d".to_vec(), 0)));
+        // Nothing but an empty one: 0 bytes at once (`pipe2490.c`, #2492).
         p.push(0, b"");
+        assert_eq!(read(&mut p, 64), Some((Vec::new(), 0)));
         assert_eq!(read(&mut p, 64), None);
         p.push(0, b"");
         p.push(0, b"y");

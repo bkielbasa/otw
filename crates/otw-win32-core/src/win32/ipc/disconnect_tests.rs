@@ -121,10 +121,10 @@ fn a_disconnected_client_in_another_process_is_dead_and_the_instance_takes_the_n
     assert_eq!(old.read(h), (0, ERROR_PIPE_NOT_CONNECTED, Vec::new()));
     assert_eq!(old.write(h, b"x"), (0, ERROR_PIPE_NOT_CONNECTED));
     assert_eq!(old.call("PeekNamedPipe", &[h, 0, 0, 0, u64::from(N), 0]), (0, ERROR_PIPE_NOT_CONNECTED));
-    assert_eq!(flush_error(&old.ctx, h as u32), Some(ERROR_PIPE_NOT_CONNECTED));
+    assert_eq!(old.call("FlushFileBuffers", &[h]), (0, ERROR_PIPE_NOT_CONNECTED));
     // The server end: disconnected, not listening, until ConnectNamedPipe.
     assert_eq!(server.call("PeekNamedPipe", &[s, 0, 0, 0, u64::from(N), 0]), (0, ERROR_BAD_PIPE));
-    assert_eq!(flush_error(&server.ctx, s as u32), None);
+    assert_eq!(server.call("FlushFileBuffers", &[s]), (1, 0xdead));
     assert_eq!(server.call("DisconnectNamedPipe", &[s]), (0, ERROR_PIPE_NOT_CONNECTED));
     // (INVALID_HANDLE_VALUE whole, as a 64-bit program compares it: #1914.)
     assert_eq!(new.open(), (u64::MAX, ERROR_PIPE_BUSY));

@@ -372,7 +372,11 @@ impl Me {
         for class in 1..=11 {
             self.volume(obj, handle, class, 4096);
         }
-        self.flush(obj, handle);
+        // (What was written to these waits for a reader, and so does their
+        // flush, as Windows' line says: `ipc::flush`'s tests, #2492.)
+        if !matches!(obj, "npcli" | "anonw") {
+            self.flush(obj, handle);
+        }
     }
 
     /// The handles of the probe's `main`: (name, handle).

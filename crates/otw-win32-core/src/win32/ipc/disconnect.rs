@@ -62,7 +62,8 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
             return Err(ERROR_INVALID_FUNCTION);
         }
         let client_open = !p.closed[1] && p.handles[1] > 0;
-        let mut ended: Vec<u64> = p.stalled.iter().flatten().map(|s| s.id).collect();
+        // (Writes and flushes that wait, #2492.)
+        let mut ended: Vec<u64> = p.stalled.iter().flatten().map(|s| s.id).chain(p.flushes.iter().flatten().map(|f| f.id)).collect();
         // (What writes handed the client's waiting reads stays theirs,
         // `handed`, #1905.)
         let (bytes, messages, readers, handed) = super::handed::carried(p, 1);
@@ -102,6 +103,7 @@ pub(super) fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, 
             p.inbound[side].clear();
             p.messages[side].clear();
             p.stalled[side].clear();
+            p.flushes[side].clear();
             p.written[side] = None;
         }
         if let Some(remnant) = remnant {
@@ -149,27 +151,11 @@ pub(super) fn listen(pipe: u64) {
 }
 
 /// What a call of end `side` of `pipe` that only asks about it
-/// (GetNamedPipeHandleState, GetNamedPipeInfo, PeekNamedPipe,
-/// FlushFileBuffers) fails with: a disconnected client's 233, a
-/// disconnected server end's peek 230.
-pub(super) fn query_error(pipe: u64, side: usize, peek: bool) -> Option<u32> {
-    kobj::with(|k| {
-        let p = k.pipes.get(&pipe)?;
-        if !p.disconnected {
-            return None;
-        }
-        match (side, peek) {
-            (1, _) => Some(ERROR_PIPE_NOT_CONNECTED),
-            (_, true) => Some(ERROR_BAD_PIPE),
-            _ => None,
-        }
-    })
-}
-
-/// FlushFileBuffers of `handle`: 233 for a disconnected client's end.
-pub fn flush_error(ctx: &ApiContext, handle: u32) -> Option<u32> {
-    let (pipe, side) = pipe_end(ctx, handle)?;
-    query_error(pipe, side, false)
+/// (GetNamedPipeHandleState, GetNamedPipeInfo, FlushFileBuffers) fails
+/// with: a disconnected client's 233 (a peek's: `peek`).
+pub(super) fn query_error(pipe: u64, side: usize) -> Option<u32> {
+    let dead = side == 1 && kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| p.disconnected));
+    dead.then_some(ERROR_PIPE_NOT_CONNECTED)
 }
 
 #[cfg(test)]
