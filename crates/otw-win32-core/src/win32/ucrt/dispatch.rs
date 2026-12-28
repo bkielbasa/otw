@@ -673,27 +673,8 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "towlower" | "_towlower_l" => ok(lower_unit(p(0) as u16) as u64),
         "towupper" | "_towupper_l" => ok(upper_unit(p(0) as u16) as u64),
-        "iscntrl" | "isgraph" | "ispunct" => ok(u64::from(ascii_class(name, p(0)))),
-        "isalnum" | "isalpha" | "isdigit" | "islower" | "isupper" | "isprint" | "isspace" | "isxdigit" => {
-            let mut flags = ctype(p(0));
-            // (A letter has _ALPHA too but in the "C" locale, #2388.)
-            if flags & (UPPER | LOWER) != 0 && named_ctype(ctx, memory) {
-                flags |= ALPHA;
-            }
-            let set = match name {
-                "isalnum" => ALPHA | UPPER | LOWER | DIGIT,
-                "isalpha" => ALPHA | UPPER | LOWER,
-                "isdigit" => DIGIT,
-                "islower" => LOWER,
-                "isupper" => UPPER,
-                "isspace" => SPACE,
-                "isxdigit" => HEX,
-                _ => {
-                    return ok(u64::from((0x20..0x7F).contains(&p(0))));
-                }
-            };
-            ok((flags & set) as u64)
-        }
+        "isalnum" | "isalpha" | "iscntrl" | "isdigit" | "isgraph" | "islower" | "isprint" | "ispunct" | "isspace" | "isupper"
+        | "isxdigit" => ok(u64::from(chartypes::narrow(ctx, memory, name, p(0)).unwrap_or(0))),
         "iswupper" => ok(u64::from(char::from_u32(p(0) & 0xFFFF).is_some_and(char::is_uppercase))),
         "iswlower" => ok(u64::from(char::from_u32(p(0) & 0xFFFF).is_some_and(char::is_lowercase))),
         "iswascii" => ok(u64::from(p(0) & 0xFFFF < 0x80)),
@@ -705,10 +686,8 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let c = p(0) & 0xFFFF;
             ok(u64::from((u32::from(b'0')..=u32::from(b'9')).contains(&c) || char::from_u32(c).is_some_and(char::is_alphabetic)))
         }
-        "__pctype_func" => {
-            // (MSVCRT's follows setlocale, #2256.)
-            ok(if invalid::is_msvcrt(ctx, memory) { crtdata::types(ctx, memory) } else { locinfo::plain_types(ctx, memory) })
-        }
+        // (Both runtimes' follows setlocale, #2256, #2593.)
+        "__pctype_func" => ok(crtdata::types(ctx, memory)),
         // ── Numbers ──
         "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull"
         | "_wcstoui64" | "atoi" | "atol" | "_atoi64" | "_wtoi" => {

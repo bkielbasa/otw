@@ -83,10 +83,9 @@ fn a_named_locales_letters_have_alpha_too() {
         let bits = m.ptr_size() * 8;
         m.write_bytes_at(TEXT, b".1252\0").unwrap();
         assert_ne!(call(&ctx, &mut m, "msvcrt.dll", "setlocale", &[0, TEXT]), 0);
-        // (ASCII: the narrow functions know no other characters.)
         for name in ["isalpha", "isalnum"] {
-            let got = runs(128, |c| call(&ctx, &mut m, "msvcrt.dll", name, &[u64::from(c as u32)]));
-            assert_eq!(got, answer(&format!("msvcrt.dll 1252 {name}"), 128), "{bits}-bit {name}");
+            let got = runs(256, |c| call(&ctx, &mut m, "msvcrt.dll", name, &[u64::from(c as u32)]));
+            assert_eq!(got, answer(&format!("msvcrt.dll 1252 {name}"), 256), "{bits}-bit {name}");
         }
     }
 }

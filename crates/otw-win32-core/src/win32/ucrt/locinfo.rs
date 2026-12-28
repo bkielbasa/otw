@@ -187,10 +187,15 @@ pub(super) fn type_table(page: u32) -> Vec<u8> {
 }
 
 /// The entry of `byte` in it: the classes of the character it is in
-/// `page` ("²" is a digit in 1252), and that there is one.
+/// `page` ("²" is a digit in 1252), and that there is one. (UTF-8's bytes
+/// above ASCII are no characters: those that start one are 0x8000, the
+/// others 0, `loc2390.c`.)
 pub(super) fn type_of(page: u32, byte: u8) -> u16 {
     const DEFINED: u16 = 0x200;
     const LEAD: u16 = 0x8000;
+    if page == 65001 && byte >= 0x80 {
+        return if matches!(byte, 0xC2..=0xF4) { LEAD } else { 0 };
+    }
     if mbcs::lead(page, byte) {
         return LEAD;
     }

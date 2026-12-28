@@ -113,41 +113,6 @@ fn tables(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> CrtTables {
     t
 }
 
-/// The classes of `c`; a letter has _ALPHA (0x100) too but in the "C"
-/// locale (`named`: another is chosen, #2388).
-fn ctype_flags(c: u32, named: bool) -> u32 {
-    let b = (c & 0xFF) as u8;
-    let mut flags = 0;
-    if b.is_ascii_uppercase() {
-        flags |= 0x1;
-    }
-    if b.is_ascii_lowercase() {
-        flags |= 0x2;
-    }
-    if b.is_ascii_digit() {
-        flags |= 0x4;
-    }
-    if matches!(b, b' ' | b'\t' | b'\n' | 0x0B | 0x0C | b'\r') {
-        flags |= 0x8;
-    }
-    if b.is_ascii_punctuation() {
-        flags |= 0x10;
-    }
-    if b < 0x20 || b == 0x7F {
-        flags |= 0x20;
-    }
-    if b == b' ' {
-        flags |= 0x40;
-    }
-    if b.is_ascii_hexdigit() {
-        flags |= 0x80;
-    }
-    if named && b.is_ascii_alphabetic() {
-        flags |= 0x100;
-    }
-    flags
-}
-
 fn parse_long(text: &[u8], base: u32) -> (i64, usize) {
     let mut i = 0;
     while i < text.len() && text[i].is_ascii_whitespace() {
@@ -364,7 +329,6 @@ pub fn dispatch(
         return None;
     }
     let t = tables(ctx, memory);
-    let named = || crate::win32::ucrt::named_ctype(ctx, memory);
     match name {
         "malloc" => cdecl(ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0)),
         "calloc" => {
@@ -559,16 +523,13 @@ pub fn dispatch(
         "_ismbcdigit" => cdecl((args[0] < 0x100 && (args[0] as u8).is_ascii_digit()) as u32),
         "_ismbcspace" => cdecl((args[0] < 0x100 && (args[0] as u8).is_ascii_whitespace()) as u32),
         "_setmbcp" => cdecl(0),
-        "_isctype" => cdecl(ctype_flags(args[0], named()) & args[1]),
+        // (In the locale setlocale chose, #2593.)
+        "_isctype" => cdecl(crate::win32::ucrt::character_type(ctx, memory, args[0]) & args[1]),
         "toupper" => cdecl((args[0] as u8).to_ascii_uppercase() as u32),
         "tolower" => cdecl((args[0] as u8).to_ascii_lowercase() as u32),
-        "isalpha" => cdecl(ctype_flags(args[0], named()) & 0x103),
-        "isdigit" => cdecl(ctype_flags(args[0], named()) & 0x4),
-        "isspace" => cdecl(ctype_flags(args[0], named()) & 0x8),
-        "isalnum" => cdecl(ctype_flags(args[0], named()) & 0x107),
-        "isupper" => cdecl(ctype_flags(args[0], named()) & 0x1),
-        "islower" => cdecl(ctype_flags(args[0], named()) & 0x2),
-        "isxdigit" => cdecl(ctype_flags(args[0], named()) & 0x80),
+        "isalpha" | "isdigit" | "isspace" | "isalnum" | "isupper" | "islower" | "isxdigit" => {
+            cdecl(crate::win32::ucrt::chartypes::narrow(ctx, memory, name, args[0]).unwrap_or(0))
+        }
         "_strupr" | "_mbsupr" | "_strlwr" | "_mbslwr" => {
             let text = read_cstr(memory, args[0]);
             let converted = if name.contains("upr") {

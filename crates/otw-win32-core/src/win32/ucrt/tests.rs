@@ -10,9 +10,10 @@ use crate::win32::read_cstr;
 
 #[test]
 fn character_classes_of_the_c_locale() {
-    assert!(ascii_class("iscntrl", 0x1F) && ascii_class("iscntrl", 0x7F) && !ascii_class("iscntrl", b' ' as u32));
-    assert!(ascii_class("isgraph", b'!' as u32) && !ascii_class("isgraph", b' ' as u32));
-    assert!(ascii_class("ispunct", b';' as u32) && !ascii_class("ispunct", b'a' as u32) && !ascii_class("ispunct", 0x1_0000));
+    let class = |name, c| chartypes::narrow_in_c(name, c).unwrap() != 0;
+    assert!(class("iscntrl", 0x1F) && class("iscntrl", 0x7F) && !class("iscntrl", b' ' as u32));
+    assert!(class("isgraph", b'!' as u32) && !class("isgraph", b' ' as u32));
+    assert!(class("ispunct", b';' as u32) && !class("ispunct", b'a' as u32) && !class("ispunct", 0x1_0000));
 }
 
 #[test]
