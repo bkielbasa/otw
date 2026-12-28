@@ -36,6 +36,13 @@ const MAX_DEPTH: u32 = 8;
 const MAX_POINTS: usize = 1 << 18;
 /// Point deltas of `gvar` read for one glyph.
 const MAX_DELTAS: usize = 1 << 24;
+/// Numbers and operators of charstrings one CFF glyph runs through, those
+/// of its subroutines and of an accented letter's parts included.
+const MAX_STEPS: usize = 200_000;
+/// The bytes of the DICTs of one CFF font (the Top DICT, each Font DICT
+/// and each Private DICT, which may all name the same bytes). A CJK font
+/// has some tens of thousands.
+pub(super) const MAX_DICT_BYTES: usize = 1 << 20;
 /// The furthest a point is from the origin, in font units (a point is
 /// at most 32,768 from it, a component's offset as far again).
 const FURTHEST: f32 = (1 << 18) as f32;
@@ -117,6 +124,13 @@ fn sound_face(bytes: &[u8], offset: usize) -> Result<SoundFace, Refusal> {
     Ok(SoundFace { offset, postscript })
 }
 
+/// Whether a CFF glyph's points may be at (`x`, `y`), in font units: twice
+/// as far out as a charstring's numbers go, and near enough that the
+/// quadratics' control points are within `FURTHEST` too.
+pub(super) fn near((x, y): (f32, f32)) -> bool {
+    x.abs() <= FURTHEST / 4.0 && y.abs() <= FURTHEST / 4.0
+}
+
 /// A length in font units worked out in floating point (a varied
 /// advance), as a whole number small enough to add others to.
 pub(super) fn design(v: f32) -> i32 {
@@ -141,12 +155,13 @@ pub(super) struct Trace<'a> {
     components: usize,
     points: usize,
     deltas: usize,
+    steps: usize,
     refused: bool,
 }
 
 impl<'a> Trace<'a> {
     pub fn new(coords: &'a [f32], snap: f64) -> Self {
-        Trace { coords, snap, components: 0, points: 0, deltas: 0, refused: false }
+        Trace { coords, snap, components: 0, points: 0, deltas: 0, steps: 0, refused: false }
     }
 
     /// The glyph is not drawn.
@@ -169,6 +184,13 @@ impl<'a> Trace<'a> {
     pub fn points(&mut self, n: usize) -> bool {
         self.points = self.points.saturating_add(n);
         self.refused |= self.points > MAX_POINTS;
+        !self.refused
+    }
+
+    /// Another number or operator of a charstring: whether to go on.
+    pub fn step(&mut self) -> bool {
+        self.steps += 1;
+        self.refused |= self.steps > MAX_STEPS;
         !self.refused
     }
 

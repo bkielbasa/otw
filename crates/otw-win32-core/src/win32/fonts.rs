@@ -1322,11 +1322,11 @@ impl FaceData {
     /// that go backwards, a glyph cut short by the file's end and
     /// components without end refuse it whole (#2473).
     fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, trace: &mut Trace) -> [f32; 4] {
-        let snap = trace.snap;
         if let Some(cff) = &self.cff {
-            cff.outline_into(&self.data, glyph, m, snap, out);
+            cff.outline_into(&self.data, glyph, m, trace, out);
             return [0.0; 4];
         }
+        let snap = trace.snap;
         let snapped = |v: f32| if snap > 0.0 { (v as f64 * snap + 0.5).floor() as f32 } else { v };
         let g = glyph as usize;
         let phantom = |d: &[(f32, f32)], at: usize| [d[at].0, d[at + 1].0, d[at + 2].1, d[at + 3].1];

@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use super::{quads, Cff, Contour, Glyph};
+use crate::win32::fonts::limits::Trace;
 use crate::win32::fonts::FaceData;
 
 /// A glyph's box in font units: x min, y min, x max, y max.
@@ -70,9 +71,11 @@ impl Outlines {
     /// The glyph's contours as points with on-curve flags, through `m`,
     /// added to `out`. `snap`: 0, in font units; else the 64ths of a
     /// pixel in a unit, each point rounded to a whole 64th before `m`
-    /// (as `FaceData::outline_in_64ths` asks).
-    pub fn outline_into(&self, data: &[u8], glyph: u16, m: [f32; 6], snap: f64, out: &mut Vec<Vec<(f32, f32, bool)>>) {
-        let Some(drawn) = self.glyph(data, glyph) else { return };
+    /// (as `FaceData::outline_in_64ths` asks). The snap and what the glyph
+    /// may cost are `trace`'s.
+    pub(in crate::win32::fonts) fn outline_into(&self, data: &[u8], glyph: u16, m: [f32; 6], trace: &mut Trace, out: &mut Vec<Vec<(f32, f32, bool)>>) {
+        let snap = trace.snap;
+        let Some(drawn) = self.font.glyph_within(self.bytes(data), glyph, trace) else { return trace.refuse() };
         let snapped = |v: f32| if snap > 0.0 { (f64::from(v) * snap + 0.5).floor() as f32 } else { v };
         for contour in quads::quadratic(&drawn.contours) {
             out.push(

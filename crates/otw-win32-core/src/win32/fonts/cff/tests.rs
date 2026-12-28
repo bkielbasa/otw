@@ -217,7 +217,7 @@ fn a_cid_keyed_font_takes_each_glyphs_own_dictionary() {
 
 /// A `CFF2` table: a Top DICT, no global subroutines, the charstrings, a
 /// VariationStore whose one set of deltas has two regions, one Font DICT.
-fn cff2(glyphs: &[&str]) -> Vec<u8> {
+pub(in crate::win32::fonts) fn cff2(glyphs: &[&str]) -> Vec<u8> {
     let long = |v: usize| [vec![29], (v as u32).to_be_bytes().to_vec()].concat();
     let charstrings = build::index_of(&glyphs.iter().map(|g| charstring(g)).collect::<Vec<_>>(), true);
     let store: Vec<u8> = [

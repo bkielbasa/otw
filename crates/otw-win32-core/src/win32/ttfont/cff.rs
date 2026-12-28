@@ -135,7 +135,7 @@ impl Font {
     /// through `extra` (GetGlyphOutline's matrix and the DC's, after the
     /// font's own) and mirrored by `flip`: TTPOLYGONHEADERs with their
     /// TTPOLYCURVEs, 16.16, y up. None for a face with TrueType outlines.
-    pub(super) fn cff_native(&self, glyph: u16, extra: Option<[f32; 4]>, flip: (bool, bool), cubic: bool) -> Option<Vec<u8>> {
+    pub(crate) fn cff_native(&self, glyph: u16, extra: Option<[f32; 4]>, flip: (bool, bool), cubic: bool) -> Option<Vec<u8>> {
         let contours = self.data.cubic_outline(glyph)?;
         let base = self.device_matrix(true);
         let full = extra.filter(|e| *e != [1.0, 0.0, 0.0, 1.0]).map_or(base, |e| mul(e, base));
@@ -155,7 +155,8 @@ impl Font {
                 match *segment {
                     Piece::Line(p) => {
                         match curves.last_mut() {
-                            Some((TT_PRIM_LINE, points)) => points.push(wide(p)),
+                            // (A TTPOLYCURVE counts its points in a WORD.)
+                            Some((TT_PRIM_LINE, points)) if points.len() < 0xFFFF => points.push(wide(p)),
                             _ => curves.push((TT_PRIM_LINE, vec![wide(p)])),
                         }
                         from = wide(p);

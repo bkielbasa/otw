@@ -31,6 +31,20 @@ fn part(c: [Point; 4], t0: f32, t1: f32) -> [Point; 4] {
     [p0, (p0.0 + d0.0 * h, p0.1 + d0.1 * h), (p3.0 - d3.0 * h, p3.1 - d3.1 * h), p3]
 }
 
+/// How many quadratics the cubic is cut into (at most 16).
+pub(super) fn pieces(from: Point, a: Point, b: Point, p: Point) -> usize {
+    // A quadratic with the control point (3(a + b) - from - p) / 4
+    // is furthest from its cubic by √3/36 of this, and a
+    // cubic cut in n by that over n cubed.
+    let (ex, ey) = (p.0 - 3.0 * b.0 + 3.0 * a.0 - from.0, p.1 - 3.0 * b.1 + 3.0 * a.1 - from.1);
+    let error = (ex * ex + ey * ey).sqrt() * 0.0481;
+    let mut pieces = 1usize;
+    while pieces < 16 && error > TOLERANCE * (pieces * pieces * pieces) as f32 {
+        pieces += 1;
+    }
+    pieces
+}
+
 /// The contours as points with on-curve flags, each turned the other way
 /// round (a CFF outline is filled to the left of its outer contours, a
 /// TrueType one to the right).
@@ -48,15 +62,7 @@ pub(super) fn quadratic(contours: &[Contour]) -> Vec<Vec<(f32, f32, bool)>> {
                     from = p;
                 }
                 Segment::Cubic(a, b, p) => {
-                    // A quadratic with the control point (3(a + b) - from - p) / 4
-                    // is furthest from its cubic by √3/36 of this, and a
-                    // cubic cut in n by that over n cubed.
-                    let (ex, ey) = (p.0 - 3.0 * b.0 + 3.0 * a.0 - from.0, p.1 - 3.0 * b.1 + 3.0 * a.1 - from.1);
-                    let error = (ex * ex + ey * ey).sqrt() * 0.0481;
-                    let mut pieces = 1usize;
-                    while pieces < 16 && error > TOLERANCE * (pieces * pieces * pieces) as f32 {
-                        pieces += 1;
-                    }
+                    let pieces = pieces(from, a, b, p);
                     for i in 0..pieces {
                         let c = if pieces == 1 { [from, a, b, p] } else { part([from, a, b, p], i as f32 / pieces as f32, (i + 1) as f32 / pieces as f32) };
                         let end = if i + 1 == pieces { p } else { c[3] };

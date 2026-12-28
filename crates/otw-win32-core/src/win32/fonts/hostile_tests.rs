@@ -65,6 +65,29 @@ fn faces(bytes: &[u8]) -> Vec<(Face, Arc<FaceData>)> {
     out
 }
 
+/// The font of a family in `state` at a LOGFONT's height, width and
+/// quality.
+fn realized(state: &State, family: &str, (height, width, quality): (i32, i32, u8)) -> (LogFont, Option<Font>) {
+    let lf = LogFont {
+        height,
+        width,
+        escapement: 0,
+        weight: 400,
+        italic: false,
+        underline: false,
+        strike: false,
+        charset: 1,
+        pitch: 0,
+        quality,
+        orientation: 0,
+        out_precision: 0,
+        clip_precision: 0,
+        face: family.as_bytes().to_vec(),
+    };
+    let font = Font::realize_in(&FontDb::load(&[]), state, &lf);
+    (lf, font)
+}
+
 /// Everything OTW does with a font, done with this one: checked, listed,
 /// its glyphs outlined, drawn and measured, text laid out in it. In how
 /// many sizes text was laid out in it.
@@ -78,6 +101,7 @@ fn exercise(bytes: &[u8]) -> usize {
     for &glyph in &glyphs {
         let _ = (raw.outline(glyph), raw.horizontal(glyph), raw.vertical(glyph), raw.bounds(glyph), raw.glyph_metrics(glyph));
         let _ = (raw.outline_at(glyph, &[1.0]), raw.glyph_metrics_at(glyph, &[-1.0]));
+        let _ = (raw.cff_width(glyph), raw.outline_in_64ths(glyph, 16), ttfont::glyph_figures(&raw, glyph, &[], |x, y| (x, y)));
     }
     let faces = faces(bytes);
     let Some((first, _)) = faces.first() else { return 0 };
@@ -92,28 +116,13 @@ fn exercise(bytes: &[u8]) -> usize {
     state.add_file_faces("hostile.ttf", true, faces);
     let db = FontDb::load(&[]);
     let mut laid_out = 0;
-    for (height, width, quality) in [(-12, 0, 5), (-13, 0, 3), (40, 9, 4)] {
-        let lf = LogFont {
-            height,
-            width,
-            escapement: 0,
-            weight: 400,
-            italic: false,
-            underline: false,
-            strike: false,
-            charset: 1,
-            pitch: 0,
-            quality,
-            orientation: 0,
-            out_precision: 0,
-            clip_precision: 0,
-            face: family.clone().into_bytes(),
-        };
-        let Some(font) = Font::realize_in(&db, &state, &lf) else { continue };
+    for size in [(-12, 0, 5), (-13, 0, 3), (40, 9, 4)] {
+        let (lf, Some(font)) = realized(&state, &family, size) else { continue };
         let _ = (font.text_metrics(), font.outline_text_metrics(true, true), font.kerning_pairs(true), font.min_side_bearings());
         for &glyph in &glyphs[..glyphs.len().min(4)] {
             let _ = (font.advance(glyph), font.device_advance(glyph), font.abc(glyph), font.glyph_metrics(glyph, None, true));
             let _ = (font.pixels(glyph, 1, (0, 0)), font.subpixels(glyph, (0, 0)));
+            let _ = [false, true].map(|cubic| font.cff_native(glyph, None, (false, false), cubic));
         }
         let text: Vec<u16> = "AbA A".encode_utf16().collect();
         let linked = ttfont::link_text(&db, &state, &lf, &font, &text);
@@ -521,6 +530,229 @@ fn random_programs_and_variations_are_read_without_a_panic() {
         for _ in 0..3 {
             let at = place.start + random.below(place.len());
             font[at] = [0x00, 0x01, 0x7F, 0x80, 0xFF, 0x40][random.below(6)];
+        }
+        exercise(&font);
+    }
+}
+
+// ── CFF outlines ─────────────────────────────────────────────────────────
+
+use super::cff::build::{self, charstring, Dict, Spec};
+use super::cff::Cff;
+
+/// `small` with PostScript outlines: this `CFF ` table and as many glyphs.
+fn with_cff(table: Vec<u8>, glyphs: u16) -> Vec<u8> {
+    let font = testing::with_tables(&testing::font("Probe Sans", "Regular", true, &[]), &[("CFF ", table)]);
+    with_word(&font, "maxp", 4, glyphs)
+}
+
+/// The font whose glyph 1 is `glyph`, beside these global subroutines.
+fn drawing(glyph: Vec<u8>, global: &[&str]) -> Vec<u8> {
+    let glyphs = vec![charstring("endchar"), glyph];
+    with_cff(build::cff(&Spec { glyphs, global_subrs: global.iter().map(|g| charstring(g)).collect(), ..Spec::default() }), 2)
+}
+
+/// A CID-keyed font: two Font DICTs with a subroutine each, chosen by
+/// ranges or glyph by glyph.
+fn cid_keyed(select_by_glyph: bool) -> Vec<u8> {
+    let dict = |text: &str| Dict { subrs: vec![charstring(text)], default_width: 400, nominal_width: 100 };
+    let glyphs = ["endchar", "0 0 rmoveto -107 callsubr endchar", "7 0 0 rmoveto -107 callsubr endchar"].map(charstring).to_vec();
+    let fonts = vec![dict("300 hlineto 300 vlineto return"), dict("200 vlineto 200 hlineto return")];
+    with_cff(build::cff(&Spec { glyphs, fonts, select: Some(vec![0, 0, 1]), select_by_glyph, ..Spec::default() }), 3)
+}
+
+/// The default instance of a `CFF2` font.
+fn cff2() -> Vec<u8> {
+    let table = cff::tests::cff2(&["", "100 200 10 20 30 40 2 blend rmoveto 50 hlineto 60 1 2 1 blend vlineto"]);
+    build::sfnt(b"CFF2", &table, &[(500, 0), (640, 100)], &[(0x41, 1)], "Probe Sans")
+}
+
+fn cff_fonts() -> [Vec<u8>; 5] {
+    [testing::font("Probe Sans", "Regular", true, &[]), build::sample(), cid_keyed(false), cid_keyed(true), cff2()]
+}
+
+/// Glyph 1 as each of its readers has it, none of which draws what
+/// another refuses: how many contours.
+fn contours_of_glyph_1(font: &[u8]) -> usize {
+    let face = FaceData::parse(Arc::new(font.to_vec()), 0);
+    assert!(face.is_cff());
+    let drawn = face.outline(1).len();
+    assert_eq!((face.cubic_outline(1).unwrap().len(), face.outline_in_64ths(1, 16).len(), face.bounds(1) != (0, 0, 0, 0)), (drawn, drawn, drawn > 0));
+    drawn
+}
+
+#[test]
+fn the_cff_fonts_the_lies_are_made_from_pass_and_are_drawn() {
+    for font in cff_fonts().into_iter().chain([testing::collection(&cff_fonts()[..2])]) {
+        assert!(limits::sound(&font).unwrap().iter().all(|face| face.postscript));
+        let checked = installed::check(&font).unwrap();
+        assert!(checked.postscript && checked.drawable);
+        assert_eq!(exercise(&font), 3);
+        assert_eq!(contours_of_glyph_1(&font), 1);
+    }
+}
+
+#[test]
+fn every_byte_of_a_cff_table_at_its_worst_is_read_without_a_panic() {
+    // The header, the INDEXes, the DICTs, the charset, FDSelect, the
+    // subroutines and the charstrings.
+    for font in &cff_fonts() {
+        let places = place(font, b"CFF ").chain(place(font, b"CFF2"));
+        for at in places {
+            for worst in [0x00, 0x01, 0x7F, 0x80, 0xFF] {
+                if font[at] != worst {
+                    let mut bad = font.clone();
+                    bad[at] = worst;
+                    exercise(&bad);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cff_table_cut_short_is_read_without_a_panic() {
+    for font in &cff_fonts() {
+        let tag = if font.windows(4).any(|w| w == b"CFF2") { "CFF2" } else { "CFF " };
+        let table = testing::table(font, tag);
+        for length in (0..table.len()).step_by(3) {
+            exercise(&testing::with_tables(font, &[(tag, table[..length].to_vec())]));
+        }
+    }
+}
+
+/// A charstring that leaves infinity on the stack: 32767 squared until it
+/// is past the largest number.
+const INFINITY: &str = "32767 dup mul dup mul dup mul dup mul";
+
+#[test]
+fn charstring_numbers_that_are_none_draw_nothing() {
+    let square = "0 0 rmoveto 9 hlineto 9 vlineto endchar";
+    assert_eq!(contours_of_glyph_1(&drawing(charstring(square), &["return"])), 1);
+    for start in [
+        // A subroutine's number, how far down the stack to look, where to
+        // keep a number, how many to turn round, and that many that are
+        // no number at all: infinity less itself.
+        format!("{INFINITY} callgsubr"),
+        format!("{INFINITY} neg callgsubr"),
+        format!("1 2 {INFINITY} index drop"),
+        format!("1 {INFINITY} put"),
+        format!("{INFINITY} get drop"),
+        format!("1 2 3 {INFINITY} 1 roll"),
+        format!("1 2 3 {INFINITY} dup sub 1 roll"),
+        format!("1 2 3 {INFINITY} dup sub callgsubr"),
+        // A place, and a step from one.
+        format!("{INFINITY} 0 rmoveto 5 5 rlineto"),
+        format!("0 0 rmoveto {INFINITY} dup sub hlineto"),
+        format!("0 0 rmoveto {INFINITY} 0 0 5 5 {INFINITY} neg rrcurveto"),
+    ] {
+        let font = drawing(charstring(&format!("{start} {square}")), &["return"]);
+        assert_eq!(contours_of_glyph_1(&font), 0, "{start}");
+        exercise(&font);
+    }
+    // Any number of places turns as many numbers round, and a width that
+    // is no number is none.
+    let turned = drawing(charstring(&format!("1 2 3 3 {INFINITY} roll drop drop drop {square}")), &[]);
+    assert_eq!(contours_of_glyph_1(&turned), 1);
+    let wide = drawing(charstring(&format!("{INFINITY} {square}")), &[]);
+    assert_eq!((contours_of_glyph_1(&wide), FaceData::parse(Arc::new(wide), 0).cff_width(1)), (1, None));
+    // An accented letter whose accent is nowhere.
+    let glyphs = vec![charstring("endchar"), charstring(&format!("{INFINITY} 0 65 194 endchar")), charstring(square), charstring(square)];
+    let accented = with_cff(build::cff(&Spec { glyphs, sids: vec![171, 34, 125], ..Spec::default() }), 4);
+    assert_eq!(contours_of_glyph_1(&accented), 0);
+}
+
+#[test]
+fn a_cff_glyph_over_its_budget_is_not_drawn_by_anyone() {
+    // A subroutine of eight curves there and back, each bent enough to be
+    // handed on as sixteen quadratics: 256 points a call.
+    let bent = format!("{} rrcurveto return", ["1000 0 -1000 0 1000 0 -1000 0 1000 0 -1000 0"; 4].join(" "));
+    let calls = |n: usize| [charstring("0 0 rmoveto"), charstring("-107 callgsubr").repeat(n), charstring("endchar")].concat();
+    assert_eq!(contours_of_glyph_1(&drawing(calls(1000), &[&bent])), 1);
+    assert_eq!(contours_of_glyph_1(&drawing(calls(1100), &[&bent])), 0);
+    // An accented letter has one budget for both its parts.
+    let accented = |n: usize| {
+        let glyphs = vec![charstring("endchar"), charstring("10 0 65 194 endchar"), calls(n), calls(n)];
+        with_cff(build::cff(&Spec { glyphs, sids: vec![171, 34, 125], global_subrs: vec![charstring(&bent)], ..Spec::default() }), 4)
+    };
+    assert_eq!((contours_of_glyph_1(&accented(500)), contours_of_glyph_1(&accented(600))), (2, 0));
+    // Further out than any glyph reaches, step by step.
+    let far = |steps: usize| drawing(charstring(&format!("0 0 rmoveto {} 10 vlineto endchar", ["32767 hlineto"; 4][..steps].join(" "))), &[]);
+    assert_eq!((contours_of_glyph_1(&far(2)), contours_of_glyph_1(&far(3))), (1, 0));
+}
+
+#[test]
+fn font_dictionaries_that_all_name_the_same_bytes_are_refused() {
+    // `CFF2`: a Top DICT, one empty glyph, and Font DICTs that each name
+    // the one Private DICT.
+    let table = |fonts: usize, private: usize| {
+        let long = |v: usize| [vec![29], (v as u32).to_be_bytes().to_vec()].concat();
+        let (glyphs_at, glyphs) = (5 + 13 + 4, build::index_of(&[Vec::new()], true));
+        let fonts_at = glyphs_at + glyphs.len();
+        let array = |at: usize| build::index_of(&vec![[long(private), long(at), vec![18]].concat(); fonts], true);
+        let private_at = fonts_at + array(0).len();
+        let top = [long(glyphs_at), vec![17], long(fonts_at), vec![12, 36]].concat();
+        [vec![2, 0, 5, 0, 13], top, vec![0; 4], glyphs, array(private_at), vec![22; private + 1]].concat()
+    };
+    assert!(Cff::parse(&table(500, 2000)).is_some());
+    assert!(Cff::parse(&table(600, 2000)).is_none(), "over a megabyte of dictionaries in a file of {}", table(600, 2000).len());
+    assert!(Cff::parse(&table(1, limits::MAX_DICT_BYTES)).is_none());
+}
+
+#[test]
+fn a_run_of_more_lines_than_a_curve_counts_is_several() {
+    // GetGlyphOutline's TTPOLYCURVE counts its points in 16 bits.
+    let lines = format!("{} hlineto return", ["1 1 -1 -1"; 12].join(" "));
+    let glyph = [charstring("0 0 rmoveto"), charstring("-107 callgsubr").repeat(1400), charstring("endchar")].concat();
+    let mut state = State::default();
+    state.add_file_faces("hostile.ttf", true, faces(&drawing(glyph, &[&lines])));
+    let font = realized(&state, "Probe Sans", (-100, 0, 3)).1.expect("a font");
+    let native = font.cff_native(1, None, (false, false), false).expect("a CFF glyph");
+    let word = |at: usize| u16::from_le_bytes([native[at], native[at + 1]]) as usize;
+    let (mut at, mut points) = (16, 0);
+    while at < native.len() {
+        assert_eq!(word(at), 1, "TT_PRIM_LINE");
+        points += word(at + 2);
+        at += 4 + word(at + 2) * 8;
+    }
+    assert_eq!((at, points), (native.len(), 1400 * 48));
+}
+
+#[test]
+fn random_charstrings_are_run_without_a_panic() {
+    let mut random = Seeded(0x0CFF_2443_2473);
+    let mut program = || {
+        let mut out = Vec::new();
+        for _ in 0..4 + random.below(40) {
+            let bytes = random.next().to_be_bytes();
+            let worst = [0x00, 0x7F, 0x80, 0xFF][random.below(4)];
+            match random.below(10) {
+                0..=3 => out.push(32 + bytes[0] % 215),
+                4 => out.extend([28, bytes[0], bytes[1]]),
+                5 => out.extend([255, worst, bytes[0], worst, bytes[1]]),
+                // The two-byte operators, half of them a square.
+                6 => out.extend([12, bytes[0] % 38]),
+                7 => out.extend([12, 27, 12, 24]),
+                // A call of one of the two subroutines there are.
+                8 => out.extend([32 + bytes[0] % 2, if bytes[1] % 2 == 0 { 10 } else { 29 }]),
+                _ => out.push(bytes[0] % 32),
+            }
+        }
+        out
+    };
+    for _ in 0..800 {
+        let start = charstring("0 0 rmoveto");
+        let glyphs = vec![program(), [start.clone(), program()].concat(), [start, program()].concat()];
+        let fonts = vec![Dict { subrs: vec![program(), program()], default_width: 500, nominal_width: 600 }];
+        exercise(&with_cff(build::cff(&Spec { glyphs, fonts, global_subrs: vec![program(), program()], ..Spec::default() }), 3));
+    }
+    // The table's own bytes, a few of each changed.
+    let fonts = cff_fonts();
+    for round in 0..600 {
+        let mut font = fonts[round % fonts.len()].clone();
+        let place = if place(&font, b"CFF ").is_empty() { place(&font, b"CFF2") } else { place(&font, b"CFF ") };
+        for _ in 0..1 + random.below(4) {
+            font[place.start + random.below(place.len())] = random.next() as u8;
         }
         exercise(&font);
     }

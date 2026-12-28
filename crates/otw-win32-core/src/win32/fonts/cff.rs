@@ -16,9 +16,11 @@
 //!
 //! The bytes come from files a program or a user brings: every read is
 //! checked, the operand stack holds 48 numbers (513 in `CFF2`),
-//! subroutines nest 10 deep, and a glyph that runs too many operators or
-//! makes too many points is refused, as is anything malformed. Nothing
-//! here panics or loops without an end on any input.
+//! subroutines nest 10 deep, the DICTs have a budget of bytes for the
+//! whole font, and a glyph that runs too many operators or makes too many
+//! points (`fonts::limits`, the budget of every glyph) or has a point
+//! nowhere a glyph's can be is refused, as is anything malformed. Nothing
+//! here panics or loops without an end on any input (#2473).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -31,9 +33,11 @@ mod charstring;
 mod face;
 mod quads;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 pub use face::Outlines;
+
+use super::limits::{self, Trace};
 
 pub type Point = (f32, f32);
 
@@ -155,7 +159,11 @@ fn real(d: &[u8], mut at: usize) -> Option<(f64, usize)> {
     Some((if negative { -mantissa } else { mantissa }, at))
 }
 
-fn dict(d: &[u8]) -> Option<Dict> {
+/// The DICT `d`; `left`: the bytes of DICTs the font may still have
+/// (`limits::MAX_DICT_BYTES`), as a thousand Font DICTs may name the same
+/// megabytes.
+fn dict(d: &[u8], left: &mut usize) -> Option<Dict> {
+    *left = left.checked_sub(d.len())?;
     let mut out = Vec::new();
     let mut operands = Vec::new();
     let mut at = 0;
@@ -224,10 +232,10 @@ struct Private {
 impl Private {
     /// The Private DICT a Top or Font DICT names (operator 18: its size
     /// and offset); the defaults of a DICT that names none.
-    fn of(d: &[u8], entries: &Dict, wide: bool) -> Option<Private> {
+    fn of(d: &[u8], entries: &Dict, wide: bool, left: &mut usize) -> Option<Private> {
         let (Some(size), Some(at)) = (operand(entries, 18, 0), operand(entries, 18, 1)) else { return Some(Private::default()) };
         let at = offset(d, at)?;
-        let entries = dict(d.get(at..at.checked_add(offset(d, size)?)?)?)?;
+        let entries = dict(d.get(at..at.checked_add(offset(d, size)?)?)?, left)?;
         let subrs = match operand(&entries, 19, 0) {
             Some(relative) => Some(Index::parse(d, at.checked_add(offset(d, relative)?)?, wide)?),
             None => None,
@@ -277,7 +285,8 @@ impl Cff {
             _ => return None,
         };
         let global_subrs = Index::parse(d, global_at, cff2)?;
-        let top = dict(top)?;
+        let mut left = limits::MAX_DICT_BYTES;
+        let top = dict(top, &mut left)?;
         if operand(&top, 0x0C06, 0).is_some_and(|kind| kind != 2.0) {
             return None;
         }
@@ -291,14 +300,15 @@ impl Cff {
                     return None;
                 }
                 for i in 0..fonts.count {
-                    privates.push(Private::of(d, &dict(fonts.get(d, i)?)?, cff2)?);
+                    let font = dict(fonts.get(d, i)?, &mut left)?;
+                    privates.push(Private::of(d, &font, cff2, &mut left)?);
                 }
                 fd_select = match operand(&top, 0x0C25, 0) {
                     Some(at) => Some(offset(d, at)?),
                     None => None,
                 };
             }
-            None => privates.push(Private::of(d, &top, cff2)?),
+            None => privates.push(Private::of(d, &top, cff2, &mut left)?),
         }
         let charset = match operand(&top, 15, 0) {
             Some(at) if !cff2 => offset(d, at)?,
@@ -428,10 +438,15 @@ impl Cff {
     }
 
     /// The glyph's contours and width; None for a glyph the font does not
-    /// have or one whose charstring is malformed. `d`: the table `parse`
-    /// read.
+    /// have or one whose charstring is malformed or over a limit. `d`:
+    /// the table `parse` read.
     pub fn glyph(&self, d: &[u8], glyph: u16) -> Option<Glyph> {
-        let mut run = charstring::Run::new(self, d);
+        self.glyph_within(d, glyph, &mut Trace::new(&[], 0.0))
+    }
+
+    /// `glyph`, its cost counted in `trace`.
+    fn glyph_within(&self, d: &[u8], glyph: u16, trace: &mut Trace) -> Option<Glyph> {
+        let mut run = charstring::Run::new(self, d, trace);
         run.glyph(u32::from(glyph))?;
         let mut drawn = run.finish();
         if let Some((dx, dy, base, accent)) = drawn.accented {
@@ -440,7 +455,7 @@ impl Cff {
             // contours first, as Windows hands them out (cff2443.c).
             let mut contours = Vec::new();
             for (part, (dx, dy)) in [(accent, (dx, dy)), (base, (0.0, 0.0))] {
-                let mut run = charstring::Run::new(self, d);
+                let mut run = charstring::Run::new(self, d, trace);
                 run.glyph(self.glyph_of_standard_code(d, part)?)?;
                 let moved = |p: Point| (p.0 + dx, p.1 + dy);
                 contours.extend(run.finish().glyph.contours.into_iter().map(|c| Contour {
@@ -457,6 +472,10 @@ impl Cff {
             }
             drawn.glyph.contours = contours;
         }
-        Some(drawn.glyph)
+        let near = |s: &Segment| match *s {
+            Segment::Line(p) => limits::near(p),
+            Segment::Cubic(a, b, p) => limits::near(a) && limits::near(b) && limits::near(p),
+        };
+        drawn.glyph.contours.iter().all(|c| limits::near(c.start) && c.segments.iter().all(near)).then_some(drawn.glyph)
     }
 }

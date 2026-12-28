@@ -282,7 +282,8 @@ it. OTW writes ` (OpenType)` for PostScript outlines (not measured).
   faces; one bad face refuses its whole collection. What the checks do
   not see is bounded where it is read (`fonts/limits.rs`, #2473): the
   points, components and depth of a glyph, the characters of a `cmap`,
-  the steps of a font's programs, the work of GSUB and GPOS.
+  the steps of a font's programs and of a CFF glyph's charstrings, the
+  dictionaries of a CFF font, the work of GSUB and GPOS.
 * **The same font again** (a face of the same full name, or family and
   style, already installed) is `Refusal::Exists`: the page asks, and
   `replace` takes the other's file and value out first. OTW's own fonts
@@ -380,9 +381,10 @@ unit test checks that `fonts/` holds exactly the manifest's files.
   (DirectWrite); `src/shell/tests/fonts.rs`: the Fonts page and the
   preview.
 * `crates/otw-win32-core/src/win32/fonts/hostile_tests.rs`: fonts that lie
-  about every count, offset and program, each header byte at its worst and
-  seeded random changes, read, drawn and measured without a panic; the
-  same checks on every way a font comes in.
+  about every count, offset and program, each header byte and each byte of
+  a small CFF table at its worst, seeded random changes and charstrings,
+  read, drawn and measured without a panic; the same checks on every way a
+  font comes in.
 * `src/win32/fontlink.rs`, `src/win32/ttfont/tests.rs` and
   `crates/otw-win32-dwrite/src/win32/dwrite.rs`: the font each character comes from, in GDI and in
   DirectWrite's MapCharacters; `src/win32/registry.rs`: SystemLink.

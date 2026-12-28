@@ -10,18 +10,14 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{be, Cff, Contour, Glyph, Point, Private, Segment};
+use super::{be, quads, Cff, Contour, Glyph, Point, Private, Segment};
+use crate::win32::fonts::limits::Trace;
 
 /// The operand stack of a `CFF ` charstring, and of a `CFF2` one.
 const STACK: usize = 48;
 const STACK_CFF2: usize = 513;
 /// How deep subroutines nest.
 const MAX_DEPTH: u32 = 10;
-/// The most bytes of charstrings a glyph runs through, and the most
-/// pieces it draws: far past any real glyph, and an end to subroutines
-/// that call each other many times over.
-const MAX_STEPS: u32 = 200_000;
-const MAX_SEGMENTS: usize = 65_536;
 
 /// What a run drew.
 pub(super) struct Drawn {
@@ -31,40 +27,40 @@ pub(super) struct Drawn {
     pub accented: Option<(f32, f32, u32, u32)>,
 }
 
-pub(super) struct Run<'a> {
+pub(super) struct Run<'a, 't, 'c> {
     cff: &'a Cff,
     d: &'a [u8],
+    /// What the glyph has cost so far (`limits`): the end of subroutines
+    /// that call each other many times over.
+    trace: &'t mut Trace<'c>,
     private: Private,
     stack: Vec<f32>,
     at: Point,
     contours: Vec<Contour>,
-    segments: usize,
     /// Stem hints declared so far.
     stems: usize,
     width: Option<f32>,
     /// The first stack-clearing operator has run (the width is known).
     cleared: bool,
-    steps: u32,
     transient: [f32; 32],
     vsindex: u16,
     ended: bool,
     accented: Option<(f32, f32, u32, u32)>,
 }
 
-impl<'a> Run<'a> {
-    pub(super) fn new(cff: &'a Cff, d: &'a [u8]) -> Self {
+impl<'a, 't, 'c> Run<'a, 't, 'c> {
+    pub(super) fn new(cff: &'a Cff, d: &'a [u8], trace: &'t mut Trace<'c>) -> Self {
         Run {
             cff,
             d,
+            trace,
             private: Private::default(),
             stack: Vec::with_capacity(STACK),
             at: (0.0, 0.0),
             contours: Vec::new(),
-            segments: 0,
             stems: 0,
             width: None,
             cleared: false,
-            steps: 0,
             transient: [0.0; 32],
             vsindex: 0,
             ended: false,
@@ -83,7 +79,8 @@ impl<'a> Run<'a> {
     }
 
     pub(super) fn finish(self) -> Drawn {
-        let width = if self.cff.cff2 { None } else { Some(self.width.unwrap_or(self.private.default_width)) };
+        // (Arithmetic on the largest numbers may leave no number at all.)
+        let width = if self.cff.cff2 { None } else { Some(self.width.unwrap_or(self.private.default_width)).filter(|w| w.is_finite()) };
         let contours = self.contours.into_iter().filter(|c| !c.segments.is_empty()).collect();
         Drawn { glyph: Glyph { contours, width }, accented: self.accented }
     }
@@ -123,14 +120,20 @@ impl<'a> Run<'a> {
         self.stack = stack;
     }
 
-    fn move_to(&mut self, dx: f32, dy: f32) {
+    fn move_to(&mut self, dx: f32, dy: f32) -> Option<()> {
         self.at = (self.at.0 + dx, self.at.1 + dy);
         self.contours.push(Contour { start: self.at, segments: Vec::new() });
+        self.trace.points(1).then_some(())
     }
 
+    /// A piece more, counted as the points it is handed on as (`quads`),
+    /// so that a glyph is drawn whole or not at all whoever asks.
     fn segment(&mut self, segment: Segment, end: Point) -> Option<()> {
-        self.segments += 1;
-        if self.segments > MAX_SEGMENTS {
+        let points = match segment {
+            Segment::Line(_) => 1,
+            Segment::Cubic(a, b, p) => 2 * quads::pieces(self.at, a, b, p),
+        };
+        if !self.trace.points(points) {
             return None;
         }
         if self.contours.is_empty() {
@@ -157,8 +160,7 @@ impl<'a> Run<'a> {
     fn run(&mut self, code: &[u8], depth: u32) -> Option<()> {
         let mut at = 0;
         while at < code.len() && !self.ended {
-            self.steps += 1;
-            if self.steps > MAX_STEPS {
+            if !self.trace.step() {
                 return None;
             }
             let b = code[at];
@@ -199,9 +201,9 @@ impl<'a> Run<'a> {
                         return None;
                     }
                     match b {
-                        21 => self.move_to(a[0], a[1]),
-                        22 => self.move_to(a[0], 0.0),
-                        _ => self.move_to(0.0, a[0]),
+                        21 => self.move_to(a[0], a[1])?,
+                        22 => self.move_to(a[0], 0.0)?,
+                        _ => self.move_to(0.0, a[0])?,
                     }
                     self.done(stack);
                 }
@@ -218,7 +220,8 @@ impl<'a> Run<'a> {
                         1240..=33899 => 1131,
                         _ => 32768,
                     };
-                    let number = self.pop()? as i64 + bias;
+                    // (An infinite one is the largest there is, as i64.)
+                    let number = (self.pop()? as i64).saturating_add(bias);
                     if depth >= MAX_DEPTH || !(0..i64::from(subrs.count)).contains(&number) {
                         return None;
                     }
@@ -440,13 +443,15 @@ impl<'a> Run<'a> {
             // index: a copy of the number so far down the stack.
             29 => {
                 let i = self.pop()?.max(0.0) as usize;
-                let value = *self.stack.get(self.stack.len().checked_sub(1 + i)?)?;
+                let value = *self.stack.get(self.stack.len().checked_sub(i.checked_add(1)?)?)?;
                 self.push(value)
             }
             // roll: the top numbers turned round by so many places.
             30 => {
                 let (by, count) = (self.pop()? as i32, self.pop()?);
-                if count < 1.0 || count as usize > self.stack.len() {
+                // (Nor is a count that is not a number, infinity less
+                // itself, one: it would be 0 as a whole number.)
+                if !(1.0..=self.stack.len() as f32).contains(&count) {
                     return None;
                 }
                 let count = count as usize;
