@@ -38,7 +38,7 @@ jobs:
             cl $common /EHa /d2FH4 /DPART=3 /FAs /Faout\eh2551-eha-x64.asm /Foobj\$d-3.obj eh2551.cpp
             link /nologo /NODEFAULTLIB /ENTRY:start /SUBSYSTEM:CONSOLE /STACK:8388608,8388608 $std /MAP:out\eh2551-$d-x64.map /OUT:bin\eh2551-$d-x64.exe obj\$d-1.obj obj\$d-2.obj obj\$d-3.obj obj\$d-x64.lib kernel32.lib user32.lib
             if ($LASTEXITCODE) { continue }
-            foreach ($s in 'layouts','basic','rethrow','nested','ways','mixed','structured','currents','counting','noexcept1','noexcept2','noexcept3','noexcept4','noexcept5','noexcept6','noexcept7','uncaught','dtor1','dtor2','nocurrent','eptr','eptrseh','eptrcopythrows') {
+            foreach ($s in 'layouts','basic','rethrow','nested','ways','mixed','structured','currents','counting','noexcept1','noexcept2','noexcept3','noexcept4','noexcept5','noexcept6','noexcept7','uncaught','dtor1','dtor2','nocurrent','eptr','eptrseh','eptrcopythrows','copythrows') {
               "== $s" | Add-Content out\eh2551-$d-x64.txt
               # (The redirection first: a space before one after the name is the program's.)
               cmd /c ">>out\eh2551-$d-x64.txt 2>&1 bin\eh2551-$d-x64.exe $s"
@@ -66,7 +66,7 @@ jobs:
         run: |
           $common = '/nologo','/c','/W3','/O2','/Ob1','/Gs2147483647','/Zl','/arch:SSE2'
           foreach ($d in 'msvcrt','ucrtbase') {
-            $names = '__CxxFrameHandler3','_except_handler4_common','memcpy','memset'
+            $names = '__CxxFrameHandler3','_except_handler3','_except_handler4_common','memcpy','memset'
             if ($d -eq 'msvcrt') { $names += '?terminate@@YAXXZ'; $std = '/ALTERNATENAME:___std_terminate=?terminate@@YAXXZ' } else { $names += '__std_terminate','terminate'; $std = '/ALTERNATENAME:?terminate@@YAXXZ=_terminate' }
             Set-Content obj\$d.def (@("LIBRARY $d.dll", 'EXPORTS') + $names)
             lib /nologo /machine:x86 /def:obj\$d.def /out:obj\$d-x86.lib
@@ -74,9 +74,10 @@ jobs:
             cl $common /GS- /EHsc /DPART=2 /Foobj\$d-2.obj eh2551.cpp
             cl $common /GS- /EHa /DPART=3 /Foobj\$d-3.obj eh2551.cpp
             cl $common /GS /DPART=4 /FAs /Faout\eh2551-seh4-x86.asm /Foobj\$d-4.obj eh2551.cpp
-            link /nologo /NODEFAULTLIB /ENTRY:start /SUBSYSTEM:CONSOLE /SAFESEH:NO /STACK:8388608,8388608 $std /OUT:bin\eh2551-$d-x86.exe obj\$d-1.obj obj\$d-2.obj obj\$d-3.obj obj\$d-4.obj obj\$d-x86.lib kernel32.lib user32.lib
+            cl $common /GS- /DPART=6 /Foobj\$d-6.obj eh2551.cpp
+            link /nologo /NODEFAULTLIB /ENTRY:start /SUBSYSTEM:CONSOLE /SAFESEH:NO /STACK:8388608,8388608 $std /OUT:bin\eh2551-$d-x86.exe obj\$d-1.obj obj\$d-2.obj obj\$d-3.obj obj\$d-4.obj obj\$d-6.obj obj\$d-x86.lib kernel32.lib user32.lib
             if ($LASTEXITCODE) { continue }
-            foreach ($s in 'basic','rethrow','nested','ways','mixed','structured','currents','counting','noexcept1','noexcept2','noexcept3','noexcept4','noexcept6','noexcept7','uncaught','dtor1','dtor2','nocurrent','eptr','eptrseh','eptrcopythrows','seh4') {
+            foreach ($s in 'basic','rethrow','nested','ways','mixed','structured','currents','counting','noexcept1','noexcept2','noexcept3','noexcept4','noexcept6','noexcept7','uncaught','dtor1','dtor2','nocurrent','eptr','eptrseh','eptrcopythrows','copythrows','seh4','seh3') {
               "== $s" | Add-Content out\eh2551-$d-x86.txt
               cmd /c ">>out\eh2551-$d-x86.txt 2>&1 bin\eh2551-$d-x86.exe $s"
               ('exit {0} {1:x}' -f $s, $LASTEXITCODE) | Add-Content out\eh2551-$d-x86.txt

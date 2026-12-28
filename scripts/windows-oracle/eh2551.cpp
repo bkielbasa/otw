@@ -14,8 +14,9 @@
  * compiler's listing of them (/FAs) shows the compressed tables beside
  * the source they come from.
  *
- * One file, four parts (PART): 1 the program, 2 functions built with
- * /d2FH4- (the older handler), 3 with /EHa, 4 with /GS (__try in x86).
+ * One file, its parts (PART): 1 the program, 2 functions built with
+ * /d2FH4- (the older handler), 3 with /EHa, 4 with /GS (__try in x86), 6
+ * the same with /GS- (_except_handler3), 5 a program of its own.
  *
  * eh2551 SECTION
  */
@@ -775,7 +776,26 @@ static void eptr_copythrows()
     try { rethrow_kept(); } catch (long l) { say("rethrown long %d", l); } catch (std::bad_exception &) { say("rethrown bad_exception"); } catch (...) { say("rethrown another"); }
 }
 
+/* A catch by value whose object's copy constructor throws. */
+struct CopyThrows {
+    int n;
+    CopyThrows(int n) : n(n) {}
+    NOINLINE CopyThrows(const CopyThrows &) { say("the catch's copy throws uncaught=%d", uncaught()); current("in the copy"); throw_long(); }
+    NOINLINE ~CopyThrows() { say("~CopyThrows uncaught=%d", uncaught()); }
+};
+NOINLINE void throw_copy_throws() { D d(95); throw CopyThrows(1); }
+static void copy_throws()
+{
+    set_terminate_handler();
+    try {
+        try { between(throw_copy_throws); } catch (CopyThrows c) { say("caught %d?", c.n); } catch (long) { say("long, beside?"); }
+    } catch (long l) { say("long %d, outside", l); } catch (...) { say("another, outside"); }
+    say("after uncaught=%d", uncaught());
+    current("after");
+}
+
 #if defined(_M_IX86)
+int seh3_run(int n);
 int seh4_run(int n);
 void seh4_direct();
 extern "C" int check_calls;
@@ -788,6 +808,12 @@ static void seh4()
     }
     seh4_direct();
 }
+/* The same functions built with /GS-: _except_handler3 (#2585). */
+static void seh3()
+{
+    for (int n = 0; n < 7; n++)
+        say("seh3_run(%d) = %d", n, seh3_run(n));
+}
 #endif
 
 static const struct {
@@ -798,9 +824,9 @@ static const struct {
     {"structured", structured}, {"currents", currents}, {"counting", counting}, {"noexcept1", noexcept1}, {"noexcept2", noexcept2},
     {"noexcept3", noexcept3}, {"noexcept4", noexcept4}, {"noexcept5", noexcept5}, {"noexcept6", noexcept6}, {"noexcept7", noexcept7},
     {"uncaught", uncaught_throw}, {"dtor1", dtor1}, {"dtor2", dtor2}, {"nocurrent", nocurrent}, {"eptr", eptr}, {"eptrseh", eptr_seh},
-    {"eptrcopythrows", eptr_copythrows},
+    {"eptrcopythrows", eptr_copythrows}, {"copythrows", copy_throws},
 #if defined(_M_IX86)
-    {"seh4", seh4},
+    {"seh4", seh4}, {"seh3", seh3},
 #endif
 };
 
@@ -866,8 +892,11 @@ int eha_eptr(Fn f, Fn inside)
     return 0;
 }
 
-#elif PART == 4 && defined(_M_IX86)
+#elif (PART == 4 || PART == 6) && defined(_M_IX86)
 
+#if PART == 6
+#define seh4_run seh3_run
+#else
 /* A 32-bit program's _except_handler4 is a few lines of its own that
    give the common part its security cookie and its check. */
 extern "C" {
@@ -887,6 +916,7 @@ int __cdecl _except_handler4(EXCEPTION_RECORD *record, void *frame, CONTEXT *con
     return _except_handler4_common(&__security_cookie, counted_check, record, frame, context, dispatcher);
 }
 }
+#endif
 
 static volatile int *nowhere = (int *)8;
 static int good;
@@ -960,6 +990,7 @@ int seh4_run(int n)
     return -1;
 }
 
+#if PART == 4
 /* The function on a frame and scope tables made here: which cookies it
    checks, and when. */
 static int __cdecl table_filter() { say("table's filter"); return 0; }
@@ -992,6 +1023,7 @@ void seh4_direct()
         say("direct %d: %d, level %d, pointers %d", n, r, *(int *)(ebp - 4), *(DWORD *)(ebp - 0x14) != 0);
     }
 }
+#endif
 
 #elif PART == 5
 
