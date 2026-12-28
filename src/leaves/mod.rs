@@ -43,3 +43,6 @@ mod msys2_autoload_tests;
 
 #[cfg(test)]
 mod arg_counts_tests;
+
+#[cfg(test)]
+mod system_exports_tests;

@@ -1,0 +1,6 @@
+# Where crates/otw-win32-core/src/win32/system_exports.txt is not what OTW
+# serves at run time, and why (#2476; src/leaves/system_exports_tests.rs):
+# `+ DLL NAME REASON` for one the file lists and OTW does not serve by
+# argument count, `- DLL NAME REASON` for one OTW serves and the file does
+# not list. `Prefix*`: every name that starts so.
++ ntdll.dll RtlExitUserProcess what KERNELBASE's ExitProcess forwards to in its file, as on Windows; a call of it ends the process (terminate::exit_call), but nothing counts its argument
