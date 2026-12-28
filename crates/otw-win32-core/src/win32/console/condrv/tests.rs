@@ -9,6 +9,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::super::input::{Key, Record};
+use super::client::{close_dead, leave};
 use super::super::{child_created, child_in_pseudo_console, events_pending, process_ended, process_starting, STD_HANDLES};
 use super::{hpcon, node, wire};
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
@@ -584,6 +585,47 @@ fn what_programs_write_goes_to_the_host_and_what_it_reads_is_typed() {
         assert_eq!(host.complete(input.d.id, 0xC000_0001, 0, &[]), 0);
         assert_eq!(super::with(console, |d| (d.queue.len(), d.read.len())), Some((0, 0)));
     }
+}
+
+/// Processes end each under a lock of its own, so two may look for a gone
+/// host's console at once (#2524): whichever returns, the console is
+/// closed, and its programs are told once.
+#[test]
+fn a_gone_host_has_its_console_closed_when_any_process_end_returns() {
+    let mut host = Host::new(false);
+    let console = host.console();
+    let (child, _input) = host.started();
+    let me = host.p.pid();
+    kobj::with(|k| k.close_all(me));
+    let closed = || super::super::with(|s| s.consoles[&console].closed && s.consoles[&console].pseudo.is_none());
+    // Another process's end has found it when the host's comes. (Another
+    // test's may have closed it before either.)
+    close_dead(|dead| {
+        if dead == console {
+            process_ended(me);
+            assert!(closed());
+        }
+    });
+    assert!(closed());
+    assert_eq!(super::super::with(|s| s.processes[&child].events.len()), 1, "told once");
+}
+
+/// A program that starts after another process's end saw the console
+/// without one is not disconnected (#2524).
+#[test]
+fn a_program_starting_as_another_process_ends_stays_connected() {
+    let mut host = Host::new(false);
+    let console = host.console();
+    let mut starting = None;
+    let asked = leave(console, || {
+        let (_, thread) = host.start("C:\\bin\\prog.exe");
+        // (Read, so the program has asked to connect.)
+        starting = Some((host.read_io(None), thread));
+    });
+    assert!(!asked);
+    let (connect, thread) = starting.expect("the program started");
+    host.take_in(connect, thread);
+    assert_eq!(host.read_io(None).d.function, wire::IO_USER_DEFINED, "its first words, no disconnect");
 }
 
 #[test]

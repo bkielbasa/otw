@@ -133,6 +133,8 @@ pub(super) struct Driver {
     pub ready: bool,
     /// The console's last program is gone: nothing more is asked.
     pub left: bool,
+    /// How many programs have started in it.
+    pub started: u64,
     next: u64,
     /// Not yet read by the server, and read but not answered.
     pub queue: VecDeque<Request>,
@@ -171,18 +173,19 @@ pub(super) fn with<R>(console: u32, f: impl FnOnce(&mut Driver) -> R) -> Option<
     drivers().get_mut(&console).map(f)
 }
 
-/// The served consoles whose server has no handle left, forgotten.
-pub(super) fn take_dead() -> Vec<u32> {
+/// The served consoles whose server has no handle left.
+pub(super) fn dead() -> Vec<u32> {
     if SERVED.load(Ordering::Relaxed) == 0 {
         return Vec::new();
     }
-    let mut drivers = drivers();
-    let dead: Vec<u32> = drivers.iter().filter(|(_, d)| d.server.strong_count() == 0).map(|(&id, _)| id).collect();
-    for id in &dead {
-        drivers.remove(id);
+    drivers().iter().filter(|(_, d)| d.server.strong_count() == 0).map(|(&id, _)| id).collect()
+}
+
+/// Console `console` is served no more.
+fn forget(console: u32) {
+    if drivers().remove(&console).is_some() {
         SERVED.fetch_sub(1, Ordering::SeqCst);
     }
-    dead
 }
 
 /// The served consoles.
@@ -239,7 +242,7 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, native: &str, attrib
             id
         });
         let node = Arc::new(Node { console, server: true });
-        let driver = Driver { server: Arc::downgrade(&node), references: Vec::new(), host: None, stage: Stage::Idle, ready: false, left: false, next: 0, queue: VecDeque::new(), read: Vec::new(), backlog: 0, mode: None, input_event: None };
+        let driver = Driver { server: Arc::downgrade(&node), references: Vec::new(), host: None, stage: Stage::Idle, ready: false, left: false, started: 0, next: 0, queue: VecDeque::new(), read: Vec::new(), backlog: 0, mode: None, input_event: None };
         drivers().insert(console, driver);
         SERVED.fetch_add(1, Ordering::SeqCst);
         node

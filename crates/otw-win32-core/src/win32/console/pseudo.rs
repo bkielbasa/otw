@@ -31,7 +31,7 @@ use std::sync::{Mutex, OnceLock};
 use super::input::{Key, Record, ENABLE_PROCESSED_INPUT, ENABLE_VIRTUAL_TERMINAL_INPUT, ENHANCED_KEY, LEFT_ALT_PRESSED, LEFT_CTRL_PRESSED, SHIFT_PRESSED};
 use super::input::{VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_HOME, VK_INSERT, VK_LEFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB, VK_UP};
 use super::screen::{self, Cell, Screen};
-use super::{codepage, raise, with, Console, CTRL_CLOSE_EVENT, CTRL_C_EVENT};
+use super::{codepage, raise, with, woken, Console, CTRL_CLOSE_EVENT, CTRL_C_EVENT};
 use crate::win32::ipc::runtime_write;
 use crate::win32::{kobj, ApiContext, GuestMemory};
 
@@ -402,23 +402,22 @@ pub(super) fn begun(console: u32, title: &str) {
 /// ClosePseudoConsole: the programs in it are told, which ends them, and
 /// the output ends.
 pub(super) fn close(console: u32) {
-    if !with(|s| s.consoles.get(&console).is_some_and(|c| c.pseudo.is_some())) {
-        return;
-    }
-    raise(console, CTRL_CLOSE_EVENT);
-    let pseudo = with(|s| {
-        let c = s.consoles.get_mut(&console)?;
-        c.closed = true;
-        c.pseudo.take()
+    // (In one look: of callers at once, one tells the programs, and each
+    // returns with them told and the console closed.)
+    let taken = with(|s| {
+        let pseudo = s.consoles.get_mut(&console)?.pseudo.take()?;
+        let targets = s.raise_targets(console, CTRL_CLOSE_EVENT, None);
+        s.consoles.get_mut(&console)?.closed = true;
+        Some((pseudo, targets))
     });
-    if let Some(pseudo) = pseudo {
-        ACTIVE.fetch_sub(1, Ordering::SeqCst);
-        kobj::with(|k| {
-            k.close(pseudo.owner, pseudo.input);
-            k.close(pseudo.owner, pseudo.output);
-        });
-        kobj::notify();
-    }
+    let Some((pseudo, targets)) = taken else { return };
+    woken(targets);
+    ACTIVE.fetch_sub(1, Ordering::SeqCst);
+    kobj::with(|k| {
+        k.close(pseudo.owner, pseudo.input);
+        k.close(pseudo.owner, pseudo.output);
+    });
+    kobj::notify();
 }
 
 // ── Input ──

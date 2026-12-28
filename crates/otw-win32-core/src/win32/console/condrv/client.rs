@@ -56,6 +56,7 @@ fn open(d: &super::Driver) -> bool {
 pub(in crate::win32::console) fn begin(console: u32, title: &str) -> bool {
     // (After its programs all left, the next is its first again.)
     let again = |d: &mut super::Driver| {
+        d.started += 1;
         let first = d.stage == Stage::Idle || (d.stage == Stage::Over && d.left);
         if first {
             d.left = false;
@@ -218,24 +219,44 @@ pub(super) fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: 
 /// tells them. One whose last program is gone disconnects, which ends its
 /// host.
 pub(in crate::win32::console) fn process_ended(_pid: u32) {
-    for console in super::take_dead() {
-        pseudo::close(console);
-    }
+    close_dead(|_| {});
     let mut left = false;
     for console in super::served() {
-        if !super::super::with(|s| s.processes_of(console).is_empty()) {
-            continue;
-        }
-        left |= super::with(console, |d| {
-            if !open(d) {
-                return false;
-            }
-            d.left = true;
-            d.ask(What::Disconnect, Names::Nothing, Vec::new(), 0);
-            true
-        }) == Some(true);
+        left |= leave(console, || {});
     }
     if left {
         kobj::notify();
     }
+}
+
+/// Close the served consoles whose host is gone, and serve them no more.
+/// One is forgotten only once closed, so that another process's end, under
+/// way at once, does not return before it is (#2524). (`closing` is where a
+/// test has that other one come in.)
+pub(super) fn close_dead(mut closing: impl FnMut(u32)) {
+    for console in super::dead() {
+        closing(console);
+        pseudo::close(console);
+        super::forget(console);
+    }
+}
+
+/// Disconnect console `console` when its last program is gone: whether
+/// that was asked of its server. A program may start between the look at
+/// the console's programs and the asking; then nothing is asked (#2524).
+/// (`looked` is where a test has one start.)
+pub(super) fn leave(console: u32, looked: impl FnOnce()) -> bool {
+    let Some(started) = super::with(console, |d| d.started) else { return false };
+    if !super::super::with(|s| s.processes_of(console).is_empty()) {
+        return false;
+    }
+    looked();
+    super::with(console, |d| {
+        if d.started != started || !open(d) {
+            return false;
+        }
+        d.left = true;
+        d.ask(What::Disconnect, Names::Nothing, Vec::new(), 0);
+        true
+    }) == Some(true)
 }
