@@ -183,16 +183,46 @@ mod crtdata_tests;
 pub(crate) mod intrinsics;
 #[cfg(test)]
 mod intrinsics_tests;
+// More strings, numbers, characters and times (#2256, #2257).
+mod chartypes;
+mod convmore;
+mod errtext;
+mod integers;
+mod locale_forms;
+mod mbclass;
+mod mbtext;
+mod textfill;
+mod timemore;
+#[cfg(test)]
+mod crt2256_tests;
 
 /// [`arg_count`] of what programs import that OTW still lacked (#2256,
 /// #2257).
 fn imported_arg_count(name: &str) -> Option<usize> {
     crtdata::arg_count(name)
+        .or_else(|| chartypes::arg_count(name))
+        .or_else(|| convmore::arg_count(name))
+        .or_else(|| errtext::arg_count(name))
+        .or_else(|| integers::arg_count(name))
+        .or_else(|| mbclass::arg_count(name))
+        .or_else(|| mbtext::arg_count(name))
+        .or_else(|| textfill::arg_count(name))
+        .or_else(|| timemore::arg_count(name))
+        .or_else(|| locale_forms::arg_count(name))
 }
 
 /// [`call`] of the same.
 fn imported_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     crtdata::call(ctx, memory, name, a)
+        .or_else(|| chartypes::call(ctx, memory, name, a))
+        .or_else(|| convmore::call(ctx, memory, name, a))
+        .or_else(|| errtext::call(ctx, memory, name, a))
+        .or_else(|| integers::call(ctx, memory, name, a))
+        .or_else(|| mbclass::call(ctx, name, a))
+        .or_else(|| mbtext::call(ctx, memory, name, a))
+        .or_else(|| textfill::call(ctx, memory, name, a))
+        .or_else(|| timemore::call(ctx, memory, name, a))
+        .or_else(|| locale_forms::call(ctx, memory, name, a))
 }
 
 /// [`arg_count`] of the functions #2480 added.
@@ -274,7 +304,12 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
 /// `_setmbcp`'s code page (`mbcs`): 32-bit MSVCRT takes them from here,
 /// not from the older C library.
 pub(crate) fn is_mbcs(name: &str) -> bool {
-    mbcs::arg_count(name).is_some() || name == "_getmbcp" || bounded::is_mbs(name) || mbstok::is(name)
+    mbcs::arg_count(name).is_some()
+        || name == "_getmbcp"
+        || bounded::is_mbs(name)
+        || mbstok::is(name)
+        || mbtext::arg_count(name).is_some()
+        || matches!(name, "_mbslwr" | "_mbsupr")
 }
 pub(crate) mod jump;
 // #2165.
@@ -512,10 +547,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "wcstok_s" | "_wcsicmp_l" | "_strcoll_l" | "_wcscoll_l" | "_stricoll_l" | "_wcsicoll_l" | "strerror_s" | "_wfullpath" | "_fullpath" | "_read"
         | "memcpy" | "memmove" | "memset" | "memcmp" | "memchr" | "_swab"
         | "_write" | "_lseek" | "_wgetdcwd" | "_fsopen" | "_wfsopen" | "freopen" | "_wfreopen" | "fseek" | "_fseeki64" | "fgets"
-        | "_wassert" | "lldiv" | "imaxdiv" | "_mbsdec"
+        | "_wassert" | "lldiv" | "imaxdiv"
         | "_open" | "_wopen" => 3,
         "_sopen" | "_wsopen" => 4,
-        "_mbsinc" | "iswupper" | "iswlower" | "iswascii" => 1,
+        "iswupper" | "iswlower" | "iswascii" => 1,
         // The .NET runtime's (coreclr.dll, hostfxr.dll).
         "strtok_s" | "_wcserror_s" => 3,
         "strncat_s" | "wcsncat_s" => 4,

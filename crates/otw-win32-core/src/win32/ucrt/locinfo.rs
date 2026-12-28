@@ -143,7 +143,8 @@ pub(super) fn case_maps(page: u32) -> (Vec<u8>, Vec<u8>) {
             upper[b as usize] = b.to_ascii_uppercase();
             continue;
         }
-        if mbcs::lead(page, b) {
+        // (No byte above ASCII has a case in a multibyte page.)
+        if unicode::dbcs(page).is_some() {
             continue;
         }
         let Some(c) = char::decode_utf16(unicode::cp_to_wide(page, &[b])).next().and_then(Result::ok) else { continue };
@@ -178,25 +179,21 @@ pub(super) fn plain_types(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64
 /// A named locale's character-type table: 257 entries, the one before
 /// the first for EOF. (A lead byte is 0x8000 alone: `crt2256.c`, .932.)
 pub(super) fn type_table(page: u32) -> Vec<u8> {
+    [0u8; 2].into_iter().chain((0..=255u8).flat_map(|byte| type_of(page, byte).to_le_bytes())).collect()
+}
+
+/// The entry of `byte` in it: the classes of the character it is in
+/// `page` ("²" is a digit in 1252), and that there is one.
+pub(super) fn type_of(page: u32, byte: u8) -> u16 {
     const DEFINED: u16 = 0x200;
     const LEAD: u16 = 0x8000;
-    let mut bytes = vec![0u8; 2];
-    for b in 0..=255u8 {
-        if mbcs::lead(page, b) {
-            bytes.extend(LEAD.to_le_bytes());
-            continue;
-        }
-        let mut flags = parse::ctype(u32::from(b)) | DEFINED;
-        if b >= 0x80 {
-            if let Some(c) = char::decode_utf16(unicode::cp_to_wide(page, &[b])).next().and_then(Result::ok) {
-                if c.is_alphabetic() {
-                    flags |= parse::ALPHA | if c.is_uppercase() { 1 } else if c.is_lowercase() { 2 } else { 0 };
-                }
-            }
-        }
-        bytes.extend(flags.to_le_bytes());
+    if mbcs::lead(page, byte) {
+        return LEAD;
     }
-    bytes
+    let unit = unicode::dbcs(page).map_or_else(|| unicode::cp_unit(page, byte), |table| table.single[usize::from(byte)]);
+    // (Tab and the no-break space are blanks to print here.)
+    let blank = if matches!(unit, 9 | 0xA0) { wctype::BLANK } else { 0 };
+    DEFINED | wctype::classes(unit) | blank
 }
 
 /// The `mbcinfo` of multibyte code page `page`, with `users`.

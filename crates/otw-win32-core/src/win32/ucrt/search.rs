@@ -14,7 +14,8 @@
 //!   `_lsearch` puts the key after the last element when none is, adds
 //!   one to the count and answers where it put it. A NULL key, base,
 //!   count or function, or a width of 0: EINVAL through the handler and
-//!   NULL.
+//!   NULL. `_lfind_s` and `_lsearch_s` take a context after the function,
+//!   which gets it first (#2256).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -26,7 +27,7 @@ use super::*;
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "qsort_s" | "_lfind" | "_lsearch" => 5,
-        "bsearch_s" => 6,
+        "bsearch_s" | "_lfind_s" | "_lsearch_s" => 6,
         _ => return None,
     })
 }
@@ -68,10 +69,15 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             } else {
                 let elements = u64::from(memory.read_u32_at(counter).unwrap_or(0));
                 let width = u64::from(width);
-                let found = (0..elements).map(|index| base + index * width).find(|&element| guest(memory, compare, &[key, element]) as u32 == 0);
+                // (The `_s` forms: the context first.)
+                let with = [arg(5), key];
+                let first = if name.ends_with("_s") { &with[..] } else { &with[1..] };
+                let found = (0..elements)
+                    .map(|index| base + index * width)
+                    .find(|&element| guest(memory, compare, &[first, &[element]].concat()) as u32 == 0);
                 match found {
                     Some(element) => element,
-                    None if name == "_lfind" => 0,
+                    None if name.starts_with("_lfind") => 0,
                     None => {
                         let end = base + elements * width;
                         let bytes = memory.read_bytes_at(key, width as usize).unwrap_or_default();

@@ -42,7 +42,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 
 /// The characters of `text` in `page`, each as one value: a byte, or a
 /// lead byte and the one after it; A-Z as a-z for `fold`.
-fn characters(page: u32, text: &[u8], fold: bool) -> Vec<u16> {
+pub(super) fn characters(page: u32, text: &[u8], fold: bool) -> Vec<u16> {
     mbcs::characters(page, text)
         .into_iter()
         .map(|(at, length)| match length {
@@ -56,7 +56,7 @@ fn characters(page: u32, text: &[u8], fold: bool) -> Vec<u16> {
 /// How `a` and `b` compare, as a C `int`: the first characters that
 /// differ, one less the other (a string's end is 0); only its sign (-1,
 /// 0 or 1) for `sign`.
-fn order(a: &[u16], b: &[u16], sign: bool) -> u64 {
+pub(super) fn order(a: &[u16], b: &[u16], sign: bool) -> u64 {
     let at = |text: &[u16], index: usize| i32::from(text.get(index).copied().unwrap_or(0));
     let difference = (0..a.len().max(b.len())).map(|index| at(a, index) - at(b, index)).find(|&d| d != 0).unwrap_or(0);
     u64::from((if sign { difference.signum() } else { difference }) as u32)

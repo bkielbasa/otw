@@ -452,13 +452,17 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         }
         "wcsxfrm" | "strxfrm" => {
             // The "C" locale collates by code: the string as it is. The
-            // length it needs back; written only when it fits.
+            // length it needs back; written as strncpy does, what fits
+            // and zeros to the buffer's end (#2256). (A size that is no
+            // buffer's: a megabyte of them.)
             let wide = name == "wcsxfrm";
-            let text = units_at(memory, arg(1), wide);
-            if arg(0) != 0 && (text.len() as u64) < arg(2) {
-                write_units(memory, arg(0), &text, wide, true);
+            let mut text = units_at(memory, arg(1), wide);
+            let length = text.len();
+            if arg(0) != 0 {
+                text.resize(usize::try_from(arg(2)).unwrap_or(usize::MAX).min(length + (1 << 20)), 0);
+                write_units(memory, arg(0), &text, wide, false);
             }
-            ok(text.len() as u64)
+            ok(length as u64)
         }
         "mbstowcs" => {
             // (destination or NULL, source, most units): units converted,

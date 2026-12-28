@@ -17,16 +17,16 @@ const WINDOWS: &str = include_str!("../testdata/crt2480-windows.txt");
 const WINDOWS_X86: &str = include_str!("../testdata/crt2480-windows-x86.txt");
 
 // The probe's own scratch values (`prepare` in crt2480.c).
-const UP: u64 = 0x5000;
-const WUP: u64 = 0x5100;
-const BIG: u64 = 0x5200;
+pub(super) const UP: u64 = 0x5000;
+pub(super) const WUP: u64 = 0x5100;
+pub(super) const BIG: u64 = 0x5200;
 const WBIG: u64 = 0x5400;
 const IP2: u64 = 0x5700;
-const ARR: u64 = 0x5710;
+pub(super) const ARR: u64 = 0x5710;
 const UN: u64 = 0x5740;
 const K5: u64 = 0x5770;
 const K4: u64 = 0x5778;
-const NP: u64 = 0x5780;
+pub(super) const NP: u64 = 0x5780;
 const HI: u64 = 0x5790;
 const HIBAD: u64 = 0x57B0;
 const VA_N: u64 = 0x57D0;
@@ -57,7 +57,7 @@ fn code(m: &mut Sparse, function: u64, args: &[u64]) -> u64 {
 
 /// What the probe sets up besides `inv2424.c`'s values.
 #[derive(Default)]
-struct Extra {
+pub(super) struct Extra {
     reading: Option<u64>,
     block: Option<u64>,
     aligned: Option<u64>,
@@ -66,7 +66,7 @@ struct Extra {
     locale_c: Option<u64>,
 }
 
-fn prepare(p: &mut Program) {
+pub(super) fn prepare(p: &mut Program) {
     let fill = |m: &mut Sparse, at: u64, length: usize, start: &[u8]| {
         let mut bytes = vec![b'x'; length];
         bytes[..start.len()].copy_from_slice(start);
@@ -114,7 +114,7 @@ fn prepare(p: &mut Program) {
 }
 
 /// One argument of a call as the probe wrote it.
-fn argument(p: &mut Program, extra: &mut Extra, token: &str) -> Arg {
+pub(super) fn argument(p: &mut Program, extra: &mut Extra, token: &str) -> Arg {
     let numbers = |inner: &str| inner.split(',').map(|n| Program::number(n.trim())).collect::<Vec<i64>>();
     if let Some(inner) = token.strip_prefix("TM(").and_then(|rest| rest.strip_suffix(')')) {
         let mut fields: Vec<u8> = numbers(inner).iter().flat_map(|&v| (v as i32).to_le_bytes()).collect();
@@ -168,12 +168,12 @@ fn argument(p: &mut Program, extra: &mut Extra, token: &str) -> Arg {
 }
 
 /// `bytes` as hex, the probe's fill ('x') cut from the end.
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     let end = bytes.iter().rposition(|&b| b != b'x').map_or(0, |at| at + 1);
     bytes[..end].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn units(p: &mut Program, at: u64, count: usize) -> String {
+pub(super) fn units(p: &mut Program, at: u64, count: usize) -> String {
     let bytes = p.m.m.read_bytes_at(at, count * 2).unwrap();
     let all: Vec<u16> = bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
     let end = all.iter().rposition(|&u| u != u16::from(b'x')).map_or(0, |at| at + 1);

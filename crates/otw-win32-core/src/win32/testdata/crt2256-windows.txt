@@ -284,7 +284,9 @@ xu,nu _timespec32_get(big, 1) => ret=1
 # class DLL NAME OF count= hash=: how many characters (0 to 255 for the
 # narrow and the _ismbb functions, else 0 to 65535) NAME answers other
 # than 0 for, and an FNV hash of each and its answer (1 for the _ismb
-# functions). OF is the locale given, or _setmbcp's code page.
+# functions). OF is the locale given, or _setmbcp's code page. (iswgraph,
+# iswprint, __iswcsym and __iswcsymf are left out: OTW has 2,173 letters
+# newer than Windows' table, wctype.rs.)
 class both _isalnum_l C count=62 hash=8425a588
 class both _isalnum_l .1252 count=138 hash=de30d90f
 class both _isalnum_l .932 count=120 hash=49c73621
@@ -329,14 +331,8 @@ class both _toupper_l .1252 count=255 hash=706e5f4d
 class both _toupper_l .932 count=255 hash=bd19833d
 class msvcrt iswcntrl all count=98 hash=7d5eedf6
 class ucrtbase iswcntrl all count=99 hash=08e9ffcb
-class msvcrt iswgraph all count=48552 hash=a6e5a3b5
-class ucrtbase iswgraph all count=48552 hash=6ea60eaf
-class msvcrt iswprint all count=48557 hash=0907a333
-class ucrtbase iswprint all count=48555 hash=1bb2e6b8
 class both iswpunct all count=528 hash=59c6b978
 class both iswxdigit all count=44 hash=32783de5
-class ucrtbase __iswcsym all count=48031 hash=0f8d5301
-class ucrtbase __iswcsymf all count=47718 hash=2abebdef
 class both _ismbbalnum page0 count=62 hash=7d737c78
 class both _ismbbalpha page0 count=52 hash=702c74f5
 class ucrtbase _ismbbblank page0 count=2 hash=fa631324

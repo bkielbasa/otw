@@ -27,6 +27,9 @@ pub(super) enum Effect {
     Put32(usize, u32),
     /// A pointer-sized zero at the pointer argument.
     ZeroPointer(usize),
+    /// The first argument at the pointer argument (`*end` of a number
+    /// not read, #2256).
+    Start(usize),
     /// So many bytes of a value at the pointer argument.
     Fill(usize, usize, u8),
     /// A floating-point zero as the result.
@@ -237,7 +240,7 @@ pub(super) fn refusal(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                 return invalid(EINVAL, 0);
             }
             let radix = int(2);
-            (radix != 0 && !(2..=36).contains(&radix)).then(|| late(EINVAL, 0)).flatten()
+            (radix != 0 && !(2..=36).contains(&radix)).then(|| with(late(EINVAL, 0), &[Start(1)])).flatten()
         }
         "atoi" | "atol" | "_atoi64" | "_wtoi" if null(0) => invalid(EINVAL, 0),
         "atof" | "strtod" | "wcstod" if null(0) => with(invalid(EINVAL, 0), &[ZeroDouble]),
@@ -538,6 +541,7 @@ pub(super) fn refuse(ctx: &ApiContext, memory: &mut dyn GuestMemory, refusal: &R
             Effect::WideNul(i) if at(i) != 0 => drop(memory.write_bytes_at(at(i), &[0, 0])),
             Effect::Put32(i, value) if at(i) != 0 => drop(memory.write_u32_at(at(i), *value)),
             Effect::ZeroPointer(i) if at(i) != 0 => drop(memory.write_ptr_at(at(i), 0)),
+            Effect::Start(i) if at(i) != 0 => drop(memory.write_ptr_at(at(i), at(&0))),
             Effect::Fill(i, count, byte) if at(i) != 0 => drop(memory.write_bytes_at(at(i), &vec![*byte; *count])),
             Effect::ZeroDouble => memory.set_xmm0(0),
             Effect::Dos(error) => {

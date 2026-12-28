@@ -128,6 +128,10 @@ fn alias(name: &str) -> Option<&'static str> {
         "mktime" => "_mktime64",
         "ctime" => "_ctime64",
         "time" => "_time64",
+        "_wctime" => "_wctime64",
+        "_mkgmtime" => "_mkgmtime64",
+        "_ftime" => "_ftime64",
+        "difftime" => "_difftime64",
         // std::terminate().
         "?terminate@@YAXXZ" => "terminate",
         _ => return None,

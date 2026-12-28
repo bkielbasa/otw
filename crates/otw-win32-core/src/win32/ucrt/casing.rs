@@ -1,6 +1,6 @@
 //! A string made lower or upper case where it is (#2480): `_strlwr`,
-//! `_strupr`, `_wcslwr`, `_wcsupr`, their `_s` forms, `_mbslwr_s` and
-//! `_mbsupr_s`, as Windows answered
+//! `_strupr`, `_wcslwr`, `_wcsupr`, `_mbslwr`, `_mbsupr` (#2256) and
+//! their `_s` forms, as Windows answered
 //! `inv2424.c` and `crt2480.c` (testdata/inv2424-windows.txt,
 //! crt2480-windows.txt):
 //!
@@ -25,7 +25,7 @@ use super::*;
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "_strlwr" | "_strupr" | "_wcslwr" | "_wcsupr" => 1,
+        "_strlwr" | "_strupr" | "_wcslwr" | "_wcsupr" | "_mbslwr" | "_mbsupr" => 1,
         "_strlwr_s" | "_strupr_s" | "_wcslwr_s" | "_wcsupr_s" | "_mbslwr_s" | "_mbsupr_s" => 2,
         _ => return None,
     })

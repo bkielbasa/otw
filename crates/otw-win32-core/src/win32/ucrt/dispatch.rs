@@ -606,8 +606,6 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let text: Vec<u16> = ascii(error_text(p(2)));
             ok(secure_copy(memory, arg(0), arg(1), &text, false, true).min(1) as u64 * 0)
         }
-        "_mbsinc" => ok(arg(0) + 1),
-        "_mbsdec" => ok(if arg(1) > arg(0) { arg(1) - 1 } else { 0 }),
         "wcstombs" | "_wcstombs_l" => {
             // (destination or NULL, source, most bytes[, locale]): in the
             // locale's LC_CTYPE (the current one's: #782; one given:

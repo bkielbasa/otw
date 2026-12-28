@@ -79,8 +79,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "_isblank_l" => u64::from(c == 0x20),
         "iswblank" => u64::from(matches!(c & 0xFFFF, 0x20 | 9 | 0x3000)),
         "_isctype" => u64::from(isctype(c, arg(1) as u32)),
-        "_tolower_l" => u64::from(if (0x41..=0x5A).contains(&c) { c + 0x20 } else { c }),
-        "_toupper_l" => u64::from(if (0x61..=0x7A).contains(&c) { c - 0x20 } else { c }),
+        // (The letters of the locale's code page, #2256.)
+        "_tolower_l" => u64::from(chartypes::cased(ctx, c, arg(1), true)),
+        "_toupper_l" => u64::from(chartypes::cased(ctx, c, arg(1), false)),
         "_memicmp_l" => {
             let length = arg(2) as usize;
             if length == 0 {

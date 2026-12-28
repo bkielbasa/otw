@@ -153,6 +153,10 @@ fn alias(name: &str) -> Option<&'static str> {
         "_futime" => "_futime32",
         // (#2256.)
         "ctime" => "_ctime32",
+        "_wctime" => "_wctime32",
+        "_mkgmtime" => "_mkgmtime32",
+        "_ftime" => "_ftime32",
+        "difftime" => "_difftime32",
         _ => return None,
     })
 }

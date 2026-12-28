@@ -118,6 +118,10 @@ pub fn classes(unit: u16) -> u16 {
         0xFF41..=0xFF46 => return ALPHA | HEX | LOWER,
         // The circled letters: symbols to Windows.
         0x24B6..=0x24E9 => return 0,
+        // The accents and tone marks by themselves the ANSI code pages
+        // have (ˆ ˇ ˉ ˊ ˋ ˍ): no letters, nothing to print (`crt2256.c`,
+        // #2256: `_isalpha_l` in 1252, `_ismbcalpha` in 936, 949, 950).
+        0x02C6 | 0x02C7 | 0x02C9..=0x02CB | 0x02CD => return 0,
         _ => {}
     }
     if DIGIT_ZEROS.iter().any(|&zero| (zero..zero + 10).contains(&unit)) {

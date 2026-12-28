@@ -55,8 +55,8 @@ const MOVED: [&str; 6] = ["asctime", "_ctime64", "strftime", "wcsftime", "_Strft
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "_wasctime" | "_wctime64" | "_ftime64_s" => 1,
-        "asctime_s" | "_wasctime_s" | "_ctime64_s" | "_ctime32_s" | "_wctime64_s" => 3,
+        "_wasctime" | "_wctime64" | "_wctime32" | "_ftime64_s" => 1,
+        "asctime_s" | "_wasctime_s" | "_ctime64_s" | "_ctime32_s" | "_wctime64_s" | "_wctime32_s" => 3,
         "_get_tzname" => 4,
         _ => return None,
     })
@@ -307,7 +307,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 Some(ApiOutcome::wide(0, count))
             }
         }
-        "asctime" | "_wasctime" | "_ctime64" | "_wctime64" => {
+        "asctime" | "_wasctime" | "_ctime64" | "_wctime64" | "_wctime32" => {
             if arg(0) == 0 {
                 return refuse(memory, 0);
             }
@@ -318,7 +318,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 }
                 tm
             } else {
-                let Some(secs) = local_time(memory, arg(0), false) else {
+                let Some(secs) = local_time(memory, arg(0), name.ends_with("32")) else {
                     // (A time before 1970 or after 3000: EINVAL, no
                     // handler; #2424.)
                     set_errno(ctx, memory, EINVAL);
@@ -347,7 +347,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 }
                 tm
             } else {
-                let Some(secs) = local_time(memory, from, name == "_ctime32_s") else {
+                let Some(secs) = local_time(memory, from, name.ends_with("32_s")) else {
                     set_errno(ctx, memory, EINVAL);
                     return Some(ApiOutcome::wide(u64::from(EINVAL), count));
                 };

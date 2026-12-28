@@ -182,7 +182,7 @@ pub(super) fn wide_types(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 
 }
 
 /// The code page a locale converts in, 0 for "C".
-fn page(ctype: locale::Ctype) -> u32 {
+pub(super) fn page(ctype: locale::Ctype) -> u32 {
     match ctype {
         locale::Ctype::C => 0,
         locale::Ctype::CodePage(page) => page,

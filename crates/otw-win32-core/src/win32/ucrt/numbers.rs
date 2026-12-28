@@ -14,8 +14,9 @@
 //!   first unit (`_itoa_s(12345, buffer, 3, 10)` leaves NUL, '4', '3')
 //!   and the answer is ERANGE. Each of these goes through the
 //!   invalid-parameter handler.
-//! - `_itoa(value, buffer, radix)` and `_itow` are those with a buffer
-//!   taken to be large enough, answering the buffer.
+//! - `_itoa(value, buffer, radix)`, `_itow` and the other widths' forms
+//!   (#2256) are those with a buffer taken to be large enough, answering
+//!   the buffer.
 //! - `_wtol` and `_wtoi64` are `wcstol` and `_wcstoi64` in base 10 with
 //!   no end asked for: white space, a sign, digits, the nearest value and
 //!   ERANGE for what does not fit. `_wtof` reads a floating-point number
@@ -32,7 +33,7 @@ use super::*;
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "_wtol" | "_wtoi64" | "_wtof" => 1,
-        "_itoa" | "_itow" => 3,
+        "_itoa" | "_itow" | "_ltoa" | "_ultoa" | "_ltow" | "_ultow" | "_i64tow" | "_ui64tow" => 3,
         "_itoa_s" | "_ltoa_s" | "_ultoa_s" | "_i64toa_s" | "_ui64toa_s" | "_itow_s" | "_ltow_s" | "_ultow_s" | "_i64tow_s"
         | "_ui64tow_s" => 4,
         _ => return None,
@@ -113,11 +114,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             memory.set_xmm0(value.to_bits());
             0
         }
-        "_itoa" | "_itow" => {
+        "_itoa" | "_itow" | "_ltoa" | "_ultoa" | "_ltow" | "_ultow" | "_i64tow" | "_ui64tow" => {
             let radix = arg(2) as u32;
             if arg(1) != 0 && (2..=36).contains(&radix) {
                 let (magnitude, negative) = magnitude(name, arg(0), radix);
-                to_text(memory, magnitude, negative, arg(1), u64::MAX, radix, name == "_itow");
+                to_text(memory, magnitude, negative, arg(1), u64::MAX, radix, name.contains("tow"));
             }
             arg(1)
         }

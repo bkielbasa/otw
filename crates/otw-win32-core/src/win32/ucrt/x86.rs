@@ -116,6 +116,12 @@ fn signature(name: &str) -> Option<(&'static str, Returns)> {
         "_i64tow_s" | "_ui64tow_s" | "_i64toa_s" | "_ui64toa_s" => ("qiii", Int),
         // (#2480.)
         "_wtof" => ("i", Double),
+        // (#2256, #2257.)
+        "_abs64" | "imaxabs" | "_byteswap_uint64" => ("q", Int),
+        "_rotl64" | "_rotr64" => ("qi", Int),
+        "_i64tow" | "_ui64tow" => ("qii", Int),
+        "difftime" | "_difftime32" | "_wtof_l" | "strtold" | "wcstold" => ("ii", Double),
+        "_strtold_l" | "_wcstold_l" => ("iii", Double),
         "_ecvt_s" | "_fcvt_s" => ("iidiii", Int),
         "_gcvt" => ("dii", Int),
         "_gcvt_s" => ("iidi", Int),

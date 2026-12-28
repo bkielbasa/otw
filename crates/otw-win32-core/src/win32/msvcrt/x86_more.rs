@@ -37,6 +37,8 @@ pub(super) fn x87(name: &str) -> bool {
             | "_finite" | "_fpclass" | "ldexp" | "frexp" | "modf"
             // (#2328.)
             | "_logb" | "_atof_l" | "_scalb"
+            // (#2256.)
+            | "_wtof" | "_wtof_l" | "difftime" | "_difftime32" | "_chgsign" | "_nextafter"
     )
 }
 
