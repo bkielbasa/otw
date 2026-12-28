@@ -112,6 +112,12 @@ pub fn inherit_dll_directory(shared: &mut crate::win32::SharedState, directory: 
     shared.ext.get_mut::<State>().dll_directory = directory;
 }
 
+/// Whether SearchPath looks in the current folder after the system folders
+/// (SetSearchPathMode's safe search mode; off until a program asks for it).
+pub(super) fn safe_search(ctx: &ApiContext) -> bool {
+    with(ctx, |s| s.search_mode & SEARCH_ENABLE != 0)
+}
+
 /// The process a process handle names: Some(true) for this one.
 fn is_this_process(ctx: &ApiContext, handle: u32) -> Option<bool> {
     let me = ctx.shared.borrow().pid;

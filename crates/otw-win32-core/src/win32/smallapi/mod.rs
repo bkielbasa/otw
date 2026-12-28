@@ -23,6 +23,7 @@ use crate::{
 
 mod advapi32;
 mod kernel32;
+mod kernel32_search;
 mod kernel32_state;
 mod shell32;
 mod shell_more;
@@ -77,6 +78,7 @@ pub use kernel32_state::{dll_directory, inherit_dll_directory, set_dll_directory
 /// The stack arguments of a function here (`None`: not one of them).
 pub fn arg_count(name: &str) -> Option<usize> {
     kernel32::arg_count(name)
+        .or_else(|| kernel32_search::arg_count(name))
         .or_else(|| kernel32_state::arg_count(name))
         .or_else(|| shlwapi_str::arg_count(name))
         .or_else(|| shlwapi_path::arg_count(name))
@@ -141,6 +143,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return None;
     }
     let value = kernel32::call(ctx, memory, name, args)
+        .or_else(|| kernel32_search::call(ctx, memory, name, args))
         .or_else(|| kernel32_state::call(ctx, memory, name, args))
         .or_else(|| shlwapi_str::call(ctx, memory, name, args))
         .or_else(|| shlwapi_path::call(ctx, memory, name, args))

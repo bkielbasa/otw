@@ -139,7 +139,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetTempFileNameA" | "HeapReAlloc" => 4,
         "LockFile" | "UnlockFile" | "ReadFile" | "WriteFile" | "GetDiskFreeSpaceA" | "GetDiskFreeSpaceW" => 5,
         "RaiseException" => 4,
-        "SearchPathA" => 6,
         "DuplicateHandle" | "CreateFileA" => 7,
         "WideCharToMultiByte" => 8,
         _ => return None,
@@ -1949,38 +1948,6 @@ fn dispatch_call(
                 let _ = memory.write_ptr_at(file_part_at, buffer + file_part as u64);
             }
             ok(length)
-        }
-        "SearchPathA" => {
-            let file = crt::read_path_at(ctx, memory, whole(ctx, args, 1));
-            let mut extended = file.clone();
-            let extension = whole(ctx, args, 2);
-            if extension != 0 && !file.contains(&b'.') {
-                extended.extend_from_slice(&crt::read_path_at(ctx, memory, extension));
-            }
-            for directory in [
-                b"C:\\".as_slice(),
-                b"C:\\WINDOWS\\",
-                b"C:\\WINDOWS\\SYSTEM\\",
-            ] {
-                let candidate = [directory, extended.as_slice()].concat();
-                if crt::host_path_in(ctx, &candidate)
-                    .map(|p| p.exists())
-                    .unwrap_or(false)
-                {
-                    let candidate = crt::path_out(ctx, memory, &candidate);
-                    let (buffer, file_part_at) = (whole(ctx, args, 4), whole(ctx, args, 5));
-                    let length = crate::win32::copy_path_at(memory, buffer, args[3], &candidate);
-                    // *lpFilePart: where in the buffer the file's name
-                    // starts, a pointer (it was left unwritten).
-                    if file_part_at != 0 && buffer != 0 && length < args[3] {
-                        let file_part = candidate.iter().rposition(|b| *b == b'\\').map_or(0, |p| p + 1);
-                        let _ = memory.write_ptr_at(file_part_at, buffer + file_part as u64);
-                    }
-                    return ok(length);
-                }
-            }
-            set_error(ctx, 2);
-            ok(0)
         }
         // The volume's free and total space, in its clusters of 512-byte
         // sectors (#482); a drive whose volume does not say, 800 MB free

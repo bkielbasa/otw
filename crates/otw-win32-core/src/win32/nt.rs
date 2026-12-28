@@ -309,7 +309,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetProcessTimes" | "VirtualAllocEx" | "VirtualProtectEx" | "WriteProcessMemory" | "ReadProcessMemory"
         | "GetQueuedCompletionStatus" | "CreateFile2" | "NtQueryObject"
         | "NtReadVirtualMemory" | "NtQueryInformationProcess" | "NtWriteVirtualMemory" => 5,
-        "CreateSemaphoreExW" | "SearchPathW" | "RegisterWaitForSingleObject"
+        "CreateSemaphoreExW" | "RegisterWaitForSingleObject"
         | "NtQueryVirtualMemory" | "SetWaitableTimer" => 6,
         "NtDuplicateObject" | "CreateRemoteThread" | "SetWaitableTimerEx" | "UpdateProcThreadAttribute" | "NtCreateSection" => 7,
         "NtOpenFile" => 6,
@@ -1714,10 +1714,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // above 4 GiB, #1919.)
             let _ = memory.write_bytes_at(arg(1), &bytes);
             ok(1)
-        }
-        "SearchPathW" => {
-            set_error(ctx, 2);
-            ok(0)
         }
         "K32EnumProcessModules" | "EnumProcessModules" => {
             // (process, modules, bytes, &needed)

@@ -2931,6 +2931,9 @@ GUARDED |= {
     "SHCreateStreamOnFileA", "SHCreateStreamOnFileW", "SHCreateStreamOnFileEx",
 }
 
+# SearchPathW: its texts, buffer and *lpFilePart (#2538).
+GUARDED |= {"SearchPathW"}
+
 
 if __name__ == "__main__":
     sys.exit(main())

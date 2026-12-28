@@ -29,7 +29,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
+use crate::win32::{crt, ApiContext, GuestMemory, GuestMemoryAt};
 
 use super::{api, api_whole, forward_whole, is_wide, read_text_at, release, scratch, scratch_wide, unit, whole_all, write_text_at};
 
@@ -131,20 +131,12 @@ fn interval(ms: u32, digits: u32) -> String {
 /// (GetFullPathName).
 fn qualified(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[u16]) -> Vec<u16> {
     const ROOM: usize = 1024;
-    let out = scratch(ctx, memory, ROOM * 2);
     if !file.iter().any(|&u| u == BACKSLASH || u == COLON || u == u16::from(b'/')) {
-        // (OTW's own call: UTF-8.)
-        let name = String::from_utf16_lossy(file);
-        let at = scratch(ctx, memory, name.len() + 1);
-        let _ = memory.write_bytes(at, name.as_bytes());
-        let length = api(ctx, memory, K32, "SearchPathA", &[0, at, 0, ROOM as u32, out, 0]) as usize;
-        release(ctx, at);
-        if (1..ROOM).contains(&length) {
-            let found = memory.read_bytes(out, length).unwrap_or_default();
-            release(ctx, out);
-            return String::from_utf8_lossy(&found).encode_utf16().collect();
+        if let Some(found) = super::kernel32_search::find(ctx, memory, None, &crt::wide_path(file), b"") {
+            return crt::path_wide(&found);
         }
     }
+    let out = scratch(ctx, memory, ROOM * 2);
     let at = scratch_wide(ctx, memory, file, 0);
     let length = api(ctx, memory, K32, "GetFullPathNameW", &[at, ROOM as u32, out, 0]) as usize;
     let mut whole = if length < ROOM { read_text_at(memory, out.into(), true) } else { Vec::new() };
@@ -161,7 +153,7 @@ fn qualified(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &[u16]) -> Ve
 // ── Folders ──────────────────────────────────────────────────────────────
 
 /// A file's attributes, or the error for one that has none.
-fn attributes(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u16]) -> Result<u32, u32> {
+pub(super) fn attributes(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u16]) -> Result<u32, u32> {
     let at = scratch_wide(ctx, memory, path, 0);
     let found = api(ctx, memory, K32, "GetFileAttributesW", &[at]);
     release(ctx, at);

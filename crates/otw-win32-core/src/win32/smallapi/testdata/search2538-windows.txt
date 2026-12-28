@@ -1,0 +1,237 @@
+# What SearchPathW and SearchPathA answered scripts/windows-oracle/search2538.c
+# (OTW's own probe, #2538): a selection of run 52373399969, Windows Server
+# 2025, the 64-bit program's lines; the 32-bit program's and Windows Server
+# 2022's are the same but for the sections named at the end.
+# The format and what is left out: scripts/windows-oracle/notes/search2538.md.
+[both]
+env	<PATH>	<C:\t2538\p1;C:\t2538\p2>
+env	<T2538>	<C:\t2538\a>
+cd	<C:\t2538\cur>
+file	<C:\t2538a.tst>
+file	<C:\t2538\app\t2538a.tst>
+file	<C:\t2538\cur\t2538a.tst>
+file	<C:\t2538\p1\t2538a.tst>
+file	<C:\t2538\p2\t2538a.tst>
+file	<C:\t2538\dll\t2538a.tst>
+file	<C:\Windows\t2538a.tst>
+file	<C:\Windows\System32\t2538a.tst>
+search	NULL	<t2538a.tst>	NULL	260	-> 23 57005 13 <C:\t2538\app\t2538a.tst>
+delete	<C:\t2538\app\t2538a.tst>
+search	NULL	<t2538a.tst>	NULL	260	-> 23 57005 13 <C:\t2538\cur\t2538a.tst>
+delete	<C:\t2538\cur\t2538a.tst>
+search	NULL	<t2538a.tst>	NULL	260	-> 30 57005 20 <C:\Windows\SYSTEM32\t2538a.tst>
+delete	<C:\Windows\SYSTEM32\t2538a.tst>
+search	NULL	<t2538a.tst>	NULL	260	-> 21 57005 11 <C:\Windows\t2538a.tst>
+delete	<C:\Windows\t2538a.tst>
+search	NULL	<t2538a.tst>	NULL	260	-> 22 57005 12 <C:\t2538\p1\t2538a.tst>
+delete	<C:\t2538\p1\t2538a.tst>
+search	NULL	<t2538a.tst>	NULL	260	-> 22 57005 12 <C:\t2538\p2\t2538a.tst>
+delete	<C:\t2538\p2\t2538a.tst>
+search	NULL	<t2538a.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+mode	0x1	1
+file	<C:\t2538b.tst>
+file	<C:\t2538\app\t2538b.tst>
+file	<C:\t2538\cur\t2538b.tst>
+file	<C:\t2538\p1\t2538b.tst>
+file	<C:\t2538\p2\t2538b.tst>
+file	<C:\Windows\t2538b.tst>
+file	<C:\Windows\System32\t2538b.tst>
+search	NULL	<t2538b.tst>	NULL	260	-> 23 57005 13 <C:\t2538\app\t2538b.tst>
+delete	<C:\t2538\app\t2538b.tst>
+search	NULL	<t2538b.tst>	NULL	260	-> 30 57005 20 <C:\Windows\SYSTEM32\t2538b.tst>
+delete	<C:\Windows\SYSTEM32\t2538b.tst>
+search	NULL	<t2538b.tst>	NULL	260	-> 21 57005 11 <C:\Windows\t2538b.tst>
+delete	<C:\Windows\t2538b.tst>
+search	NULL	<t2538b.tst>	NULL	260	-> 23 57005 13 <C:\t2538\cur\t2538b.tst>
+delete	<C:\t2538\cur\t2538b.tst>
+search	NULL	<t2538b.tst>	NULL	260	-> 22 57005 12 <C:\t2538\p1\t2538b.tst>
+delete	<C:\t2538\p1\t2538b.tst>
+search	NULL	<t2538b.tst>	NULL	260	-> 22 57005 12 <C:\t2538\p2\t2538b.tst>
+delete	<C:\t2538\p2\t2538b.tst>
+search	NULL	<t2538b.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+mode	0x10000	1
+dlldir	<C:\t2538\dll>
+file	<C:\t2538\cur\t2538d.tst>
+file	<C:\t2538\dll\t2538d.tst>
+file	<C:\Windows\System32\t2538d.tst>
+search	NULL	<t2538d.tst>	NULL	260	-> 23 57005 13 <C:\t2538\cur\t2538d.tst>
+delete	<C:\t2538\cur\t2538d.tst>
+search	NULL	<t2538d.tst>	NULL	260	-> 30 57005 20 <C:\Windows\SYSTEM32\t2538d.tst>
+delete	<C:\Windows\SYSTEM32\t2538d.tst>
+search	NULL	<t2538d.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+dlldir	NULL
+search	<C:\t2538\a;C:\t2538\b>	<one>	<.tst>	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a;C:\t2538\b>	<one>	<tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<nodot>	<tst>	260	-> 19 57005 11 <C:\t2538\a\nodottst>
+search	<C:\t2538\a;C:\t2538\b>	<plain>	<.tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<plain>	NULL	260	-> 16 57005 11 <C:\t2538\a\plain>
+search	<C:\t2538\a;C:\t2538\b>	<plain>	<>	260	-> 16 57005 11 <C:\t2538\a\plain>
+search	<C:\t2538\a;C:\t2538\b>	<both>	<.tst>	260	-> 19 57005 11 <C:\t2538\a\both.tst>
+search	<C:\t2538\a;C:\t2538\b>	<both>	NULL	260	-> 15 57005 11 <C:\t2538\a\both>
+search	<C:\t2538\a;C:\t2538\b>	<x.y>	<.tst>	260	-> 14 57005 11 <C:\t2538\a\x.y>
+search	<C:\t2538\a;C:\t2538\b>	<v.w>	<.tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<q.r>	<.tst>	260	-> 14 57005 11 <C:\t2538\b\q.r>
+search	<C:\t2538\a;C:\t2538\b>	<one.>	<.tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<one.>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<one.tst>	<.exe>	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a;C:\t2538\b>	<one >	<.tst>	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a;C:\t2538\b>	<one.tst >	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a;C:\t2538\b>	<one.tst.>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a;C:\t2538\b>	< one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<.dot>	<.tst>	260	-> 15 57005 11 <C:\t2538\a\.dot>
+search	<C:\t2538\a;C:\t2538\b>	<one>	<.TST>	260	-> 18 57005 11 <C:\t2538\a\one.TST>
+search	<C:\t2538\a;C:\t2538\b>	<ONE.TST>	NULL	260	-> 18 57005 11 <C:\t2538\a\ONE.TST>
+search	<C:\t2538\a;C:\t2538\b>	<caf\u00E9.tst>	NULL	260	-> 19 57005 11 <C:\t2538\a\caf\u00E9.tst>
+search	<C:\t2538\a;C:\t2538\b>	<caf\u00E9>	<.tst>	260	-> 19 57005 11 <C:\t2538\a\caf\u00E9.tst>
+search	<C:\t2538\a;C:\t2538\b>	<sub.d\bare>	<.tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<sub.d\deep>	<.tst>	260	-> 25 57005 17 <C:\t2538\a\sub.d\deep.tst>
+search	<C:\t2538\a;C:\t2538\b>	<sub>	NULL	260	-> 14 57005 11 <C:\t2538\a\sub>
+search	<C:\t2538\a;C:\t2538\b>	<dir.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\dir.tst>
+search	<C:\t2538\a;C:\t2538\b>	<o*.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<one.ts?>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<>	NULL	260	-> 0 87 NULL kept	A: 0 87 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<>	<.tst>	260	-> 0 87 NULL kept	A: 0 87 kept kept
+search	<C:\t2538\a;C:\t2538\b>	< >	NULL	260	-> 0 87 NULL kept	A: 0 87 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<.>	NULL	260	-> 10 57005 9 <C:\t2538\a>
+search	<C:\t2538\a;C:\t2538\b>	<..>	NULL	260	-> 8 57005 3 <C:\t2538>
+search	<C:\t2538\a;C:\t2538\b>	NULL	NULL	260	-> 0 87 NULL kept	A: 0 87 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<NUL>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<nul.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<one.tst\>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<one.tst::$DATA>	NULL	260	-> 25 57005 11 <C:\t2538\a\one.tst::$DATA>
+search	<C:\t2538\a;C:\t2538\b>	<one>	<\..\one.tst>	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a;C:\t2538\b>	<one>	< .tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<sub/ina.tst>	NULL	260	-> 22 57005 15 <C:\t2538\a\sub\ina.tst>
+search	<C:\t2538\b;C:\t2538\a>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\b\one.tst>
+search	<C:\t2538\a\>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a\\>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:/t2538/a/>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<;;C:\t2538\a>	<one.tst>	NULL	260	-> 20 57005 13 <C:\t2538\cur\one.tst>
+search	<C:\t2538\none;C:\t2538\b>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\b\one.tst>
+search	< C:\t2538\a>	<one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a >	<one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a ;C:\t2538\b>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\b\one.tst>
+search	<"C:\t2538\a">	<one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<"C:\t2538\a";C:\t2538\b>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\b\one.tst>
+search	<>	<one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<;>	<one.tst>	NULL	260	-> 20 57005 13 <C:\t2538\cur\one.tst>
+search	< >	<one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<.>	<one.tst>	NULL	260	-> 20 57005 13 <C:\t2538\cur\one.tst>
+search	<sub;..\b>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\b\one.tst>
+search	<\t2538\a>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:..\a>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\cur\..\a\.>	<one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<\\?\C:\t2538\a>	<one.tst>	NULL	260	-> 22 57005 15 <\\?\C:\t2538\a\one.tst>
+search	<%T2538%>	<one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a\one.tst>	<one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<c:\T2538\A>	<one.tst>	NULL	260	-> 18 57005 11 <c:\T2538\A\one.tst>
+search	<C:\t2538\with blank>	<blank.tst>	NULL	260	-> 29 57005 20 <C:\t2538\with blank\blank.tst>
+search	<"C:\t2538\semi;colon">	<semi.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a>	<here.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a>	<only.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<.\here.tst>	NULL	260	-> 21 57005 13 <C:\t2538\cur\here.tst>
+search	<C:\t2538\a;C:\t2538\b>	<..\a\one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a;C:\t2538\b>	<sub\in.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<.\only.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;C:\t2538\b>	<C:\t2538\a\one>	<.tst>	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	NULL	<.\here.tst>	NULL	260	-> 21 57005 13 <C:\t2538\cur\here.tst>
+search	NULL	<./here.tst>	NULL	260	-> 21 57005 13 <C:\t2538\cur\here.tst>
+search	NULL	<..\a\one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	NULL	<sub\in>	<.tst>	260	-> 23 57005 17 <C:\t2538\cur\sub\in.tst>
+search	NULL	<sub\inapp.tst>	NULL	260	-> 26 57005 17 <C:\t2538\app\sub\inapp.tst>
+search	NULL	<sub\inp1.tst>	NULL	260	-> 24 57005 16 <C:\t2538\p1\sub\inp1.tst>
+search	NULL	<sub\ina.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+search	NULL	<.\only.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<\t2538\a\one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	NULL	</t2538/a/one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	NULL	<C:\t2538\a\one>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<C:\t2538\a\both>	<.tst>	260	-> 15 57005 11 <C:\t2538\a\both>
+search	NULL	<C:\t2538\a\v.w>	<.tst>	260	-> 18 57005 11 <C:\t2538\a\v.w.tst>
+search	NULL	<C:\t2538\a\x.y>	<.tst>	260	-> 14 57005 11 <C:\t2538\a\x.y>
+search	NULL	<C:/t2538/a/one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	NULL	<C:\t2538\b\..\a\.\one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	NULL	<C:\t2538\a\one.tst.>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	NULL	<C:\t2538\a>	NULL	260	-> 10 57005 9 <C:\t2538\a>
+search	NULL	<C:\t2538\a\>	NULL	260	-> 11 57005 0 <C:\t2538\a\>
+search	NULL	<C:\>	NULL	260	-> 3 57005 0 <C:\>
+search	NULL	<C:here>	<.tst>	260	-> 21 57005 13 <C:\t2538\cur\here.tst>
+search	NULL	<C:only.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<\\?\C:\t2538\a\one.tst>	NULL	260	-> 22 57005 15 <\\?\C:\t2538\a\one.tst>
+search	NULL	<\\.\C:\t2538\a\one.tst>	NULL	260	-> 22 57005 15 <\\.\C:\t2538\a\one.tst>
+search	NULL	<C:\t2538\none\one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<Q:\none.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<here.tst>	NULL	260	-> 21 57005 13 <C:\t2538\cur\here.tst>
+search	NULL	<only.tst>	NULL	260	-> 21 57005 13 <C:\t2538\app\only.tst>
+search	NULL	<onp1.tst>	NULL	260	-> 20 57005 12 <C:\t2538\p1\onp1.tst>
+search	NULL	<onp2>	<.tst>	260	-> 20 57005 12 <C:\t2538\p2\onp2.tst>
+search	NULL	<sub>	NULL	260	-> 16 57005 13 <C:\t2538\app\sub>
+search	NULL	<>	NULL	260	-> 0 87 NULL kept	A: 0 87 kept kept
+search	NULL	<.>	NULL	260	-> 12 57005 9 <C:\t2538\app>
+search	NULL	<NUL>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+search	NULL	NULL	NULL	260	-> 0 87 NULL kept	A: 0 87 kept kept
+search	NULL	<onp1.tst >	NULL	260	-> 20 57005 12 <C:\t2538\p1\onp1.tst>
+env	<PATH>	<;;"C:\t2538\p1"; C:\t2538\p2 ;>
+search	NULL	<onp1.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+search	NULL	<onp2.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+env	<PATH>	<..\p1;%T2538%>
+search	NULL	<onp1.tst>	NULL	260	-> 20 57005 12 <C:\t2538\p1\onp1.tst>
+search	NULL	<plain>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+env	<PATH>	NULL
+search	NULL	<onp1.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+search	NULL	<only.tst>	NULL	260	-> 21 57005 13 <C:\t2538\app\only.tst>
+env	<PATH>	<C:\t2538\p1;C:\t2538\p2>
+search	<C:\t2538\a>	<one.tst>	NULL	0	-> 19 57005 NULL kept	A: 19 57005 kept kept
+search	<C:\t2538\a>	<one.tst>	NULL	1	-> 19 57005 NULL <>	A: 19 57005 kept kept
+search	<C:\t2538\a>	<one.tst>	NULL	18	-> 19 57005 NULL <>	A: 19 57005 kept kept
+search	<C:\t2538\a>	<one.tst>	NULL	19	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	NULL	<C:\t2538\a\one.tst>	NULL	17	-> 19 57005 NULL <>	A: 19 57005 kept kept
+search	<C:\t2538\a>	<one.tst>	NULL	null:0	-> 19 57005 NULL kept	A: 19 57005 kept kept
+search	<C:\t2538\a>	<one.tst>	NULL	260:nopart	-> 18 57005 kept <C:\t2538\a\one.tst>
+search	<C:\t2538\a>	<one.tst>	NULL	5:nopart	-> 19 57005 kept <>	A: 19 57005 kept kept
+search	<C:\t2538\a>	<none.tst>	NULL	null:0:nopart	-> 0 2 kept kept
+search	<C:\t2538\a>	<caf\u00E9.tst>	NULL	5	-> 20 57005 NULL <>	A: 20 57005 kept kept
+search	<C:\t2538\a;>	<here.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a;;>	<here.tst>	NULL	260	-> 21 57005 13 <C:\t2538\cur\here.tst>
+search	<C:>	<one.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a>	<sub\>	NULL	260	-> 15 57005 0 <C:\t2538\a\sub\>
+search	<C:\t2538\a>	<sub\>	<.tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<sub\>	NULL	260	-> 17 57005 0 <C:\t2538\app\sub\>
+search	<C:\t2538\a>	<sub.d/bare>	<.tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a>	<sub.d/deep>	<.tst>	260	-> 25 57005 17 <C:\t2538\a\sub.d\deep.tst>
+search	<C:\t2538\a>	<one.tst. .>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a>	<one. >	<.tst>	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\t2538\a>	<C:>	NULL	260	-> 12 57005 9 <C:\t2538\cur>
+search	NULL	<\>	NULL	260	-> 3 57005 0 <C:\>
+search	NULL	<.\here>	<.tst>	260	-> 21 57005 13 <C:\t2538\cur\here.tst>
+search	<C:\t2538\a>	<..\>	NULL	260	-> 9 57005 0 <C:\t2538\>
+search	<C:\t2538\a>	<...>	NULL	260	-> 11 57005 0 <C:\t2538\a\>
+search	NULL	<\t2538\a\one >	<.tst>	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a>	<sub\..\one.tst>	NULL	260	-> 18 57005 11 <C:\t2538\a\one.tst>
+search	<C:\t2538\a>	<./one.tst>	NULL	260	-> 20 57005 13 <C:\t2538\cur\one.tst>
+search	NULL	<none.tst>	NULL	1	-> 0 2 NULL <>	A: 0 2 kept kept
+search	NULL	<none.tst>	NULL	0	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<none.tst>	NULL	null:0	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<only.tst>	NULL	5	-> 22 57005 NULL <>	A: 22 57005 kept kept
+search	NULL	<only.tst>	NULL	0	-> 22 57005 NULL kept	A: 22 57005 kept kept
+file	<C:\Windows\System32\t2538own.tst>
+search	NULL	<kernel32>	<.dll>	260	-> 32 57005 20 <C:\Windows\SYSTEM32\kernel32.dll>
+search	NULL	<drivers\etc\hosts>	NULL	260	-> 37 57005 32 <C:\Windows\SYSTEM32\drivers\etc\hosts>
+search	NULL	<hosts>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+search	NULL	<t2538own.tst>	NULL	260	-> 32 57005 20 <C:\Windows\SYSTEM32\t2538own.tst>
+search	<C:\Windows\System32>	<t2538own.tst>	NULL	260	-> 32 57005 20 <C:\Windows\System32\t2538own.tst>
+search	NULL	<C:\Windows\System32\t2538own.tst>	NULL	260	-> 32 57005 20 <C:\Windows\System32\t2538own.tst>
+[64-bit]
+search	<C:\Windows\SysWOW64>	<t2538own.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\Windows\Sysnative>	<kernel32.dll>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	NULL	<C:\Windows\Sysnative\kernel32.dll>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+[32-bit]
+search	<C:\Windows\SysWOW64>	<t2538own.tst>	NULL	260	-> 32 57005 20 <C:\Windows\SysWOW64\t2538own.tst>
+search	<C:\Windows\Sysnative>	<kernel32.dll>	NULL	260	-> 33 57005 21 <C:\Windows\Sysnative\kernel32.dll>
+search	NULL	<C:\Windows\Sysnative\kernel32.dll>	NULL	260	-> 33 57005 21 <C:\Windows\Sysnative\kernel32.dll>
+redirect	off
+file	<C:\Windows\System32\t2538native.tst>
+search	NULL	<t2538native.tst>	NULL	260	-> 35 57005 20 <C:\Windows\SYSTEM32\t2538native.tst>
+search	<C:\Windows\System32>	<t2538native.tst>	NULL	260	-> 35 57005 20 <C:\Windows\System32\t2538native.tst>
+redirect	on
+search	NULL	<t2538native.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
+search	<C:\Windows\System32>	<t2538native.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
