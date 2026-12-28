@@ -33,20 +33,37 @@ fn written(line: &str) -> u64 {
     (days * 86_400 + field(11, 2) * 3600 + field(14, 2) * 60 + field(17, 2)) * 10_000_000
 }
 
+/// What tests running alongside do: registries of more drives than stay in
+/// memory, so the least recently used one is written to its drive (#2557).
+fn other_drives_take_the_registry_s_place() {
+    let others = || {
+        for drive in 0..16 {
+            let _drive = crate::win32::crt::TestDir::drive(&format!("cmd-dots-other-{drive}"));
+            crate::win32::registry::query("HKEY_LOCAL_MACHINE\\SOFTWARE", "");
+        }
+    };
+    ::std::thread::spawn(others).join().unwrap();
+}
+
 #[test]
 fn dir_shows_the_folder_above_s_date_in_its_dot_dot_row_as_windows_does() {
     for (ctx, mut memory) in [crate::win32::nt6::testing::x64(), crate::win32::nt6::testing::x86()] {
         let width = memory.ptr_size();
         let root = crate::win32::crt::TestDir::drive(&format!("cmd-dots-{width}")).kept();
         ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
-        for folder in ["dots2417/sub/deep", "out"] {
+        // (WINDOWS, as every drive with Windows on has: a registry written
+        // to a drive without one makes it, and the root's time changes.)
+        for folder in ["WINDOWS", "dots2417/sub/deep", "out"] {
             ::std::fs::create_dir_all(root.join(folder)).unwrap();
         }
+        // The drive's registry is in memory and not on the drive yet.
+        crate::win32::registry::query("HKEY_LOCAL_MACHINE\\SOFTWARE", "");
         // Deepest first, the root last: the measured write times.
         for (label, folder) in [("deep", "dots2417/sub/deep"), ("sub", "dots2417/sub"), ("top", "dots2417"), ("root", "")] {
             let time = time_of_filetime(written(measured(&format!("own {label} ")))).unwrap();
             ::std::fs::File::open(root.join(folder)).unwrap().set_modified(time).unwrap();
         }
+        other_drives_take_the_registry_s_place();
         let mut host = Win32Host::new(&ctx, &mut memory);
         for (label, folder) in [("top", "C:\\dots2417"), ("sub", "C:\\dots2417\\sub")] {
             Cmd::new(&mut host).main(&format!("/c dir /a {folder} > C:\\out\\{label}.txt"));
