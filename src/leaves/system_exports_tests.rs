@@ -18,7 +18,7 @@ use crate::platform::prelude::*;
 
 use crate::kernel::pe::{ImportName, IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_I386};
 use crate::kernel::syscall::SystemCalls;
-use crate::win32::{api_set_host, msvcrt, system_exports, ApiContext};
+use crate::win32::{also_exported, api_set_host, msvcrt, system_exports, ApiContext};
 
 const ALLOWED: &str = include_str!("../../scripts/api-inventory/own-exports-allowed.txt");
 
@@ -101,9 +101,17 @@ fn the_files_of_the_system_dlls_export_what_otw_serves() {
             let (ordinal, name) = export;
             let shown = name.clone().unwrap_or_else(|| format!("#{ordinal}"));
             let import = name.map_or(ImportName::Ordinal(ordinal), ImportName::ByName);
-            // (Either program's count: the script tells no widths apart.)
             let (in32, in64) = (served(&ctx32, dll, &import, false), served(&ctx64, dll, &import, true));
-            if (in32 || in64) == listed {
+            // A function of another DLL (`also_exported`, #2486): the count
+            // of the file's own width (`ALSO_ONE_WIDTH` in the script).
+            // Else either program's: the script tells no widths apart.
+            let another = import.as_str().is_some_and(|name| also_exported::owner(dll, name).is_some());
+            let has = match (another, pe32) {
+                (true, true) => in32,
+                (true, false) => in64,
+                (false, _) => in32 || in64,
+            };
+            if has == listed {
                 continue;
             }
             dump += &format!("{} {dll} {shown} {file} x86:{in32} x64:{in64}\n", if listed { '+' } else { '-' });

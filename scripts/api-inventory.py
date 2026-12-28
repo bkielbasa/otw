@@ -469,6 +469,13 @@ ALSO_EXPORTED = 'crates/otw-win32-core/src/win32/also_exported.rs'
 ALSO_WHOLE = re.compile(r'const WHOLE\b[^=]*=\s*&\[(.*?)\];', re.S)
 ALSO_ROWS = re.compile(r'const ALSO\b[^=]*=\s*&\[(.*?)\n\];', re.S)
 ALSO_ROW = re.compile(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*&\[(.*?)\]\s*,?\s*\)', re.S)
+# Those of them OTW serves to programs of one width alone, by their
+# owner's two dispatchers: {(DLL stem, name): 32 or 64}. Only that
+# width's file lists them (src/leaves/system_exports_tests.rs holds this).
+ALSO_ONE_WIDTH = {('ucrtbase', name): width for width, names in (
+    (32, '_itoa _itow _wtol'),
+    (64, '__CxxFrameHandler2 __CxxFrameHandler3 __uncaught_exception'),
+) for name in names.split()}
 
 
 def also_exported(text):
@@ -480,6 +487,12 @@ def also_exported(text):
     return ({dll_stem(dll): owner for dll, owner in re.findall(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', whole.group(1) if whole else '')},
             {(dll_stem(dll), name): owner
              for dll, owner, names in ALSO_ROW.findall(rows.group(1) if rows else '') for name in LITERAL.findall(names)})
+
+
+def in_width(dll, name, width):
+    """Whether the `width`-bit file of `dll` may list `name`
+    (`ALSO_ONE_WIDTH`)."""
+    return ALSO_ONE_WIDTH.get((dll_stem(dll), name), width) == width
 
 
 class Inventory:
@@ -1329,7 +1342,8 @@ def own_exports(root, exports_dir):
             continue
         out.append('[%s]' % dll)
         # (The x64 list again for a DLL with no x86 list of its own.)
-        x86 = {name: ordinal for ordinal, name in exports.table('x86', dll).items() if name}
+        x86 = {name: ordinal for ordinal, name in exports.table('x86', dll).items() if name and in_width(dll, name, 32)}
+        table = {ordinal: name for ordinal, name in table.items() if not name or in_width(dll, name, 64)}
         for ordinal in sorted(table):
             name = table[ordinal]
             if name and inv.serves(dll, name):
@@ -1667,6 +1681,15 @@ const ALSO: &[(&str, &str, &[&str])] = &[
         self.assertTrue(inv.serves('gdi32full.dll', 'TextOutA'), "a whole DLL's names")
         self.assertTrue(inv.serves('gdi32full.dll', 'ScriptShape'), "and what its DLL has of another")
         self.assertFalse(inv.serves('gdi32full.dll', 'CharNextA'))
+
+    def test_a_function_of_one_width_is_in_that_widths_file_alone(self):
+        lines = own_exports(ROOT, EXPORTS).split('\n[ucrtbase.dll]\n')[1].split('\n[')[0].splitlines()
+        rows = {words[1]: (words[0], words[2] if len(words) > 2 else words[0]) for words in map(str.split, lines) if len(words) > 1}
+        for (_, name), width in ALSO_ONE_WIDTH.items():
+            self.assertEqual([ordinal != '-' for ordinal in rows[name]], [width == 64, width == 32], name)
+        self.assertNotIn('-', rows['_CxxThrowException'], 'of both widths')
+        # Each is a row of also_exported.rs still.
+        self.assertLessEqual(set(ALSO_ONE_WIDTH), set(Inventory.from_root(ROOT).also[1]))
 
     def test_an_ordinal_with_a_name_for_people_is_served_by_the_ordinal(self):
         self.assertEqual(list(ordinal_tables('''
