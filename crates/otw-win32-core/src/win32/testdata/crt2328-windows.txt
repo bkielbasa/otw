@@ -194,6 +194,9 @@ strings msvcrt.dll _atof_l "": 0000000000000000 errno 0
 strings msvcrt.dll _atof_l "1e400": 7ff0000000000000 errno 0
 strings msvcrt.dll _atof_l ".5": 3fe0000000000000 errno 0
 strings msvcrt.dll _atof_l "+2.": 4000000000000000 errno 0
+strings msvcrt.dll _atof_l "0x10": 0000000000000000 errno 0
+strings msvcrt.dll _atof_l "inf": 0000000000000000 errno 0
+strings ucrtbase.dll _logb 7ff8000000000000: 7ff8000000000000 errno 0
 strings ucrtbase.dll _atof_l "0x10": 4030000000000000 errno 0
 strings ucrtbase.dll _atof_l "inf": 7ff0000000000000 errno 0
 strings msvcrt.dll _logb 3ff0000000000000: 0000000000000000 errno 0

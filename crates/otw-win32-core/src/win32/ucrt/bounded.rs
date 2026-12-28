@@ -165,6 +165,24 @@ pub(super) fn bounded_copy(page: u32, text: &[u8], room: usize, count: u64) -> (
     (out, false, 0)
 }
 
+/// The zero MSVCRT.DLL reads where the UCRT reads on (#2387, #2328,
+/// `crt2388.c`): it takes no hexadecimal number, stopping after the "0",
+/// and no "inf" or "nan". None: `text` is neither.
+fn msvcrt_stops_at_once(text: &[u8]) -> Option<f64> {
+    let text = text.trim_ascii_start();
+    let (negative, body) = match text.split_first() {
+        Some((b'-', rest)) => (true, rest),
+        Some((b'+', rest)) => (false, rest),
+        _ => (false, text),
+    };
+    let begins = |word: &[u8]| body.get(..word.len()).is_some_and(|start| start.eq_ignore_ascii_case(word));
+    if begins(b"0x") {
+        Some(if negative { -0.0 } else { 0.0 })
+    } else {
+        (begins(b"inf") || begins(b"nan")).then_some(0.0)
+    }
+}
+
 /// The exponent of `value` as `_logb` gives it, and the errno it sets.
 pub(super) fn exponent(value: f64, c99: bool) -> (f64, Option<u32>) {
     if value.is_nan() {
@@ -560,10 +578,20 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             // (All of it: never "nothing asked".)
             fill(ctx, memory, arg(0), room, arg(2), u64::MAX, name == "_wcsset_s")
         }
-        "_atof_l" => return super::call(ctx, memory, "atof", &[arg(0)]).map(|outcome| ApiOutcome::wide(outcome.wide.unwrap_or(0), count)),
+        "_atof_l" => {
+            if invalid::is_msvcrt(ctx, memory) {
+                if let Some(zero) = msvcrt_stops_at_once(&cstr(memory, arg(0))) {
+                    memory.set_xmm0(zero.to_bits());
+                    return Some(ApiOutcome::wide(0, count));
+                }
+            }
+            return super::call(ctx, memory, "atof", &[arg(0)]).map(|outcome| ApiOutcome::wide(outcome.wide.unwrap_or(0), count));
+        }
         "_logb" | "logb" => {
-            let (result, error) = exponent(f64_arg(memory, 0), name == "logb");
-            if let Some(error) = error {
+            let value = f64_arg(memory, 0);
+            let (result, error) = exponent(value, name == "logb");
+            // (A NaN is EDOM to MSVCRT's alone, #2387.)
+            if let Some(error) = error.filter(|_| !value.is_nan() || invalid::is_msvcrt(ctx, memory)) {
                 set_errno(ctx, memory, error);
             }
             memory.set_xmm0(result.to_bits());

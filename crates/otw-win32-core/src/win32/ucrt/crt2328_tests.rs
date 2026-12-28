@@ -259,6 +259,7 @@ fn atof_l_and_logb_give_windows_doubles_and_errno() {
     for (ctx, mut m) in both() {
         let bits = m.ptr_size() * 8;
         for dll in ["msvcrt.dll", "ucrtbase.dll"] {
+            let _runtime = (dll == "msvcrt.dll").then(|| super::invalid::msvcrt(&ctx, m.current_thread()));
             for (text, result) in lines(&format!("strings {dll} _atof_l \"")) {
                 let text = text.strip_suffix('"').unwrap();
                 m.write_bytes_at(SPARE, &[text.as_bytes(), &[0]].concat()).unwrap();
@@ -268,9 +269,15 @@ fn atof_l_and_logb_give_windows_doubles_and_errno() {
                 assert_eq!(format!("{value:016x} errno {error}"), result, "{bits}-bit _atof_l {text}");
             }
         }
-        for (name, prefix) in [("_logb", "strings msvcrt.dll _logb "), ("logb", "strings ucrtbase.dll logb ")] {
+        for (name, prefix, least) in [
+            ("_logb", "strings msvcrt.dll _logb ", 8),
+            ("logb", "strings ucrtbase.dll logb ", 8),
+            // (Its errno for a NaN, #2387.)
+            ("_logb", "strings ucrtbase.dll _logb ", 1),
+        ] {
+            let _runtime = prefix.contains("msvcrt").then(|| super::invalid::msvcrt(&ctx, m.current_thread()));
             let cases = lines(prefix);
-            assert!(cases.len() >= 8, "{name}: {}", cases.len());
+            assert!(cases.len() >= least, "{name}: {}", cases.len());
             for (value, result) in cases {
                 m.argument = u64::from_str_radix(value, 16).unwrap();
                 clear_errno(&ctx, &mut m);
