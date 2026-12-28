@@ -234,7 +234,8 @@ fn crossing(a0: Point, a1: Point, b0: Point, b1: Point) -> Point {
         let (ma, mb) = ((middle(ax, a1.0 as i64), middle(ay, a1.1 as i64)), (middle(bx, b1.0 as i64), middle(by, b1.1 as i64)));
         return (middle(ma.0, mb.0) as i32, middle(ma.1, mb.1) as i32);
     }
-    ((ax + ratio(dax, along, whole)) as i32, (ay + ratio(day, along, whole)) as i32)
+    // (Nearly parallel lines cross further away than 64 bits count.)
+    (ax.wrapping_add(ratio(dax, along, whole)) as i32, ay.wrapping_add(ratio(day, along, whole)) as i32)
 }
 
 /// A square root without the platform's (the kernel has no libm).
@@ -575,12 +576,13 @@ impl<'a> Exec<'a> {
         };
         if state == 0 {
             // Half grid never rounds to nothing.
-            return if positive { value } else { -value };
+            return if positive { value } else { value.wrapping_neg() };
         }
+        // (A program may round any number, i32::MIN too, #2473.)
         if positive {
             value.max(0)
         } else {
-            (-value).min(0)
+            value.wrapping_neg().min(0)
         }
     }
 
@@ -638,8 +640,16 @@ impl<'a> Exec<'a> {
         Ok(length)
     }
 
+    /// An instruction goes over `n` points or stack entries: that counts
+    /// towards the program's steps, 16 of them as one (a loop of IUP
+    /// over a glyph of 65,000 points would run for minutes, #2473).
+    fn charge(&mut self, n: usize) {
+        self.steps = self.steps.saturating_add((n / 16) as u32);
+    }
+
     /// Step to the next instruction; its opcode.
     fn skip(&mut self) -> Result<u8, Halt> {
+        self.steps = self.steps.saturating_add(1);
         self.ip += self.length_at(self.ip)?;
         self.length_at(self.ip)?;
         Ok(self.code[self.range as usize][self.ip])
@@ -694,7 +704,7 @@ impl<'a> Exec<'a> {
             if self.ip >= code.len() {
                 return if self.calls.is_empty() { Ok(()) } else { Err(Stop) };
             }
-            self.steps += 1;
+            self.steps = self.steps.saturating_add(1);
             if self.steps > STEP_LIMIT {
                 return Err(Stop);
             }
@@ -883,6 +893,7 @@ impl<'a> Exec<'a> {
                     if index <= 0 || index as usize > self.stack.len() {
                         return Err(Skip);
                     }
+                    self.charge(index as usize);
                     let at = self.stack.len() - index as usize;
                     let v = self.stack.remove(at);
                     self.stack.push(v);
@@ -978,6 +989,7 @@ impl<'a> Exec<'a> {
                 // IUP
                 0x30 | 0x31 => {
                     self.iup_y |= op & 1 == 0;
+                    self.charge(self.zones[1].cur.len() + self.zones[1].ends.len());
                     self.interpolate_untouched(op & 1 != 0)
                 }
                 // SHP
@@ -1013,6 +1025,7 @@ impl<'a> Exec<'a> {
                         // The glyph's own points, not its phantom points.
                         (0, if z2 == 0 { points } else { self.zones[z2].ends.last().map_or(0, |&e| e as usize + 1) })
                     };
+                    self.charge(limit.min(points).saturating_sub(start));
                     for point in start..limit.min(points) {
                         if zone != z2 || reference != point {
                             // SHC's points are touched, SHZ's are
@@ -1400,6 +1413,7 @@ impl<'a> Exec<'a> {
                 // FLIPRGON, FLIPRGOFF
                 0x81 | 0x82 => {
                     let (last, first) = (self.pop() as u32 as usize, self.pop() as u32 as usize);
+                    self.charge(last.saturating_sub(first).min(self.zones[self.gs.gep1].flags.len()));
                     let flags = &mut self.zones[self.gs.gep1].flags;
                     if first < flags.len() && last < flags.len() {
                         for point in first..=last {
@@ -1548,7 +1562,7 @@ impl<'a> Exec<'a> {
                         self.unfitted(self.orus(z1, point)?, self.orus(z0, rp0)?)
                     };
                     if (org_dist.wrapping_sub(self.gs.single_width_value)).wrapping_abs() < self.gs.single_width_cutin {
-                        org_dist = if org_dist >= 0 { self.gs.single_width_value } else { -self.gs.single_width_value };
+                        org_dist = if org_dist >= 0 { self.gs.single_width_value } else { self.gs.single_width_value.wrapping_neg() };
                     }
                     let mut distance = if op & 4 != 0 { self.round(org_dist) } else { org_dist };
                     if op & 8 != 0 {
@@ -1556,7 +1570,7 @@ impl<'a> Exec<'a> {
                         if org_dist >= 0 {
                             distance = distance.max(minimum);
                         } else {
-                            distance = distance.min(-minimum);
+                            distance = distance.min(minimum.wrapping_neg());
                         }
                     }
                     let (p, r) = (self.cur(z1, point)?, self.cur(z0, rp0)?);
@@ -1579,7 +1593,7 @@ impl<'a> Exec<'a> {
                     // Entry -1 is 0.
                     let mut cvt_dist = if entry == -1 { 0 } else { self.cvt.get(entry as u32 as usize).copied().ok_or(Skip)? };
                     if (cvt_dist.wrapping_sub(self.gs.single_width_value)).wrapping_abs() < self.gs.single_width_cutin {
-                        cvt_dist = if cvt_dist >= 0 { self.gs.single_width_value } else { -self.gs.single_width_value };
+                        cvt_dist = if cvt_dist >= 0 { self.gs.single_width_value } else { self.gs.single_width_value.wrapping_neg() };
                     }
                     if z1 == 0 {
                         // A twilight point is made that far from the reference point.
@@ -1622,7 +1636,7 @@ impl<'a> Exec<'a> {
                         if org_dist >= 0 {
                             distance = distance.max(minimum);
                         } else {
-                            distance = distance.min(-minimum);
+                            distance = distance.min(minimum.wrapping_neg());
                         }
                     }
                     self.move_point(z1, point, distance.wrapping_sub(cur_dist))?;
@@ -1655,7 +1669,7 @@ impl<'a> Exec<'a> {
         if taken < count * 2 {
             self.stack.clear();
         }
-        let size = self.ppem - base - self.gs.delta_base;
+        let size = (self.ppem - base).wrapping_sub(self.gs.delta_base);
         let mut found = Vec::new();
         if !(0..16).contains(&size) {
             return found;
@@ -1808,11 +1822,22 @@ pub struct Size {
 
 /// What a glyph's programs leave to those run after them for the same
 /// glyph (a composite's components, then its own): the control values
-/// and the storage.
+/// and the storage. And what the glyph cost so far, its components
+/// included: the steps its programs ran and how many it has.
 struct Carry {
     cvt: Vec<i32>,
     storage: Vec<i32>,
+    steps: u32,
+    components: u32,
 }
+
+/// The most glyphs one is made of, components of components included
+/// (nested eight deep, a few each make billions, #2473).
+const COMPONENT_LIMIT: u32 = 256;
+/// The furthest a point of a fitted outline is from the origin, in 26.6
+/// pixels: what is thrown further is not an outline (the largest size
+/// fitted is 4096 pixels per em).
+const FURTHEST: i32 = 1 << 22;
 
 /// A glyph loaded and hinted: its points and the four phantom points.
 struct Loaded {
@@ -1890,7 +1915,7 @@ impl Size {
         if source.glyf.is_empty() || !(1..=4096).contains(&ppem) {
             return size;
         }
-        let mut exec = size.exec(source, &[], Zone::default(), scale, &mut Carry { cvt: size.cvt.clone(), storage: size.storage.clone() });
+        let mut exec = size.exec(source, &[], Zone::default(), scale, &mut Carry { cvt: size.cvt.clone(), storage: size.storage.clone(), steps: 0, components: 0 });
         // A font program that stops early leaves the functions it defined.
         let _ = exec.run(FPGM);
         exec.gs = DEFAULT_GS;
@@ -1940,7 +1965,7 @@ impl Size {
             phase: 0,
             threshold: 0,
             f_dot_p: 0x4000,
-            steps: 0,
+            steps: carry.steps,
             iup_y: false,
         }
     }
@@ -1958,8 +1983,12 @@ impl Size {
         if !self.usable {
             return None;
         }
-        let mut carry = Carry { cvt: self.cvt.clone(), storage: self.storage.clone() };
+        let mut carry = Carry { cvt: self.cvt.clone(), storage: self.storage.clone(), steps: 0, components: 0 };
         let loaded = self.load(source, glyph, 0, &mut carry)?;
+        let near = |p: &Point| p.0.unsigned_abs() <= FURTHEST as u32 && p.1.unsigned_abs() <= FURTHEST as u32;
+        if !loaded.points.iter().chain(&loaded.phantom[..2]).all(near) {
+            return None;
+        }
         let origin = loaded.phantom[0].0;
         let (control, kind) = loaded.scan.unwrap_or((self.gs.scan_control, self.gs.scan_type));
         Some(Outline {
@@ -1997,6 +2026,7 @@ impl Size {
         let _ = exec.run(GLYPH);
         carry.cvt = core::mem::take(&mut exec.cvt);
         carry.storage = core::mem::take(&mut exec.storage);
+        carry.steps = exec.steps;
         let scan = (exec.gs.scan_control, exec.gs.scan_type);
         let [_, hinted] = exec.zones;
         *zone = hinted;
@@ -2004,6 +2034,10 @@ impl Size {
     }
 
     fn load(&self, source: &Source, glyph: u16, depth: u32, carry: &mut Carry) -> Option<Loaded> {
+        carry.components += 1;
+        if carry.components > COMPONENT_LIMIT {
+            return None;
+        }
         let g = glyph as usize;
         let (start, end) = (*source.loca.get(g)? as usize, *source.loca.get(g + 1)? as usize);
         let advance = source.advances.get(g).copied().unwrap_or(0) as i32;
@@ -2021,6 +2055,9 @@ impl Size {
         if contours > 0 {
             let contours = contours as usize;
             let ends: Vec<u16> = (0..contours).map(|i| be16(data, 10 + i * 2)).collect();
+            if ends.windows(2).any(|e| e[1] < e[0]) {
+                return None;
+            }
             let count = *ends.last()? as usize + 1;
             let mut at = 10 + contours * 2;
             let code_length = be16(data, at) as usize;
@@ -2164,6 +2201,10 @@ impl Size {
                     *p = (p.0.wrapping_add(dx), p.1.wrapping_add(dy));
                 }
                 zone.cur.extend(points);
+                // (Contours end at 16-bit point numbers.)
+                if zone.cur.len() > 0xFFFF {
+                    return None;
+                }
                 zone.flags.extend(loaded.flags.iter().map(|f| f & ON_CURVE));
                 zone.ends.extend(loaded.ends.iter().map(|&e| e.wrapping_add(base as u16)));
             }

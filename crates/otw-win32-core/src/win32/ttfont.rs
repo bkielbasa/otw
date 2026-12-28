@@ -395,6 +395,22 @@ fn find_in(db: &fonts::FontDb, state: &State, name: &str, weight: i32, italic: b
     Some((db.faces[best].clone(), db.face_data(best)))
 }
 
+/// The widest a glyph's advance is, in pixels: a line of the 65,536
+/// characters a program measures at once still adds up in 32 bits
+/// (#2473).
+const WIDEST: i32 = 32_000;
+
+/// A length worked out from a font's numbers as a whole one, small
+/// enough (134 million either way) that a few of them add up.
+pub(crate) fn measure(v: f32) -> i32 {
+    v.round().clamp(-134_217_728.0, 134_217_728.0) as i32
+}
+
+/// The same of a length in 65536ths, halves up.
+fn fixed_measure(v: i64) -> i32 {
+    ((v + 0x8000) >> 16).clamp(-(1 << 27), 1 << 27) as i32
+}
+
 fn be16(bytes: &[u8], at: usize) -> u16 {
     bytes.get(at..at + 2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]))
 }
@@ -566,11 +582,11 @@ impl Font {
 
     /// A vertical measure in font units, in logical units.
     fn sy(&self, value: f32) -> i32 {
-        (value * self.logical_scale() / self.up).round() as i32
+        measure(value * self.logical_scale() / self.up)
     }
 
     fn sx(&self, value: f32) -> i32 {
-        (value * self.logical_scale() * self.x_scale / self.across).round() as i32
+        measure(value * self.logical_scale() * self.x_scale / self.across)
     }
 
     /// Device pixels per font unit that the logical measures (`sx`, `sy`:
@@ -617,7 +633,7 @@ impl Font {
     /// A measure in font units at the size TEXTMETRIC is scaled by
     /// (`metric`), rounded.
     fn metric_units(&self, value: f32) -> i32 {
-        ((value as i64 * self.metric as i64 + 0x8000) >> 16) as i32
+        fixed_measure(value as i64 * self.metric as i64)
     }
 
     /// The same for a width, stretched as the font is.
@@ -625,7 +641,7 @@ impl Font {
         if self.x_scale == 1.0 {
             self.metric_units(value)
         } else {
-            (value * self.metric as f32 / 65536.0 * self.x_scale).round() as i32
+            measure(value * self.metric as f32 / 65536.0 * self.x_scale)
         }
     }
 
@@ -723,8 +739,13 @@ impl Font {
             .collect()
     }
 
-    /// The glyph's advance on the device, in whole pixels.
+    /// The glyph's advance on the device, in whole pixels (at most
+    /// `WIDEST` either way, whatever the font says).
     pub fn device_advance(&self, glyph: u16) -> i32 {
+        self.advance_in_pixels(glyph).clamp(-WIDEST, WIDEST)
+    }
+
+    fn advance_in_pixels(&self, glyph: u16) -> i32 {
         if self.thin {
             return 0;
         }
@@ -757,7 +778,7 @@ impl Font {
         // the em of 13.74 twice as wide, "Hello, World" 85 long, where the
         // whole em of 14 would make it 86; #1281.)
         let scale = if self.stretched { (f64::from(self.metric) / 65536.0) as f32 } else { self.scale() };
-        (self.data.horizontal(glyph).0 as f32 * scale * self.x_scale).round() as i32 + bold
+        measure(self.data.horizontal(glyph).0 as f32 * scale * self.x_scale) + bold
     }
 
     /// The glyph as the font's instructions fit it to the pixel grid at
@@ -793,7 +814,10 @@ impl Font {
             return None;
         }
         let contours = self.data.outline_in_64ths(glyph, (self.ppem + 0.5).floor() as i32);
-        if contours.is_empty() {
+        // (Further out than 65,536 pixels, what `ttscan` is given
+        // several times as large: the matrix's.)
+        let far = |v: f32| v.abs() > 4_194_304.0;
+        if contours.is_empty() || contours.iter().flatten().any(|p| far(p.0) || far(p.1)) {
             return None;
         }
         Some(contours.into_iter().map(|c| c.into_iter().map(|(x, y, on)| (x as i32, y as i32, on)).collect()).collect())
@@ -1099,13 +1123,13 @@ impl Font {
             y1 = y1.max(y);
         }
         let empty = x0 > x1;
-        let (left, right, bottom, top) = if empty { (0, 0, 0, 0) } else { (x0.floor() as i32, x1.ceil() as i32, y0.floor() as i32, y1.ceil() as i32) };
+        let (left, right, bottom, top) = if empty { (0, 0, 0, 0) } else { (measure(x0.floor()), measure(x1.ceil()), measure(y0.floor()), measure(y1.ceil())) };
         let units = self.data.horizontal(glyph).0 as f32;
         let increment = if upright {
             (self.device_advance(glyph), 0)
         } else {
             let (vx, vy) = apply(full, units, 0.0);
-            (vx.round() as i32, -(vy.round() as i32))
+            (measure(vx), -measure(vy))
         };
         // Upright: the rasteriser's own pixels.
         let levels = if fit && upright && !empty {
@@ -1244,8 +1268,12 @@ impl Font {
             // Format 0, horizontal, not minimum or cross-stream values.
             if coverage >> 8 == 0 && coverage & 7 == 1 {
                 let count = be16(kern, at + 6) as usize;
-                for k in 0..count {
-                    let p = at + 14 + k * 6;
+                // (Only pairs the table has, and subtables that claim the
+                // same ones no more than 65,536 in all.)
+                for p in (0..count).map(|k| at + 14 + k * 6).take_while(|p| p + 6 <= kern.len()) {
+                    if pairs.len() >= 1 << 16 {
+                        break;
+                    }
                     pairs.push((be16(kern, p), be16(kern, p + 2), be16(kern, p + 4) as i16));
                 }
             }
@@ -1278,6 +1306,11 @@ impl Font {
         for (left, right, value) in pairs {
             let (Some(firsts), Some(seconds)) = (characters.get(&left), characters.get(&right)) else { continue };
             let amount = self.sx(value as f32);
+            // (A font that maps thousands of characters to one glyph:
+            // a million pairs of them, no more.)
+            if out.len() + firsts.len() * seconds.len() > 1 << 20 {
+                break;
+            }
             for &a in firsts {
                 for &b in seconds {
                     out.push((a, b, amount));

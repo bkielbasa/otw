@@ -50,21 +50,27 @@ pub struct Instance {
     pub postscript_name_id: Option<u16>,
 }
 
-/// The axes of an `fvar` table (none if it is not one).
+/// The most axes a font read here varies along (fonts have one to a
+/// dozen or so); one that says it has more is not varied (#2473).
+const MAX_AXES: usize = 256;
+
+/// The axes of an `fvar` table (none if it is not one). Whatever the
+/// file says, each default is within its axis's range.
 pub fn axes(fvar: &[u8]) -> Vec<Axis> {
     let (Some(offset), Some(count), Some(size)) = (be16(fvar, 4), be16(fvar, 8), be16(fvar, 10)) else { return Vec::new() };
-    if be16(fvar, 0) != Some(1) || size < 20 {
+    if be16(fvar, 0) != Some(1) || size < 20 || count as usize > MAX_AXES {
         return Vec::new();
     }
     (0..count as usize)
         .map_while(|i| {
             let at = offset as usize + i * size as usize;
             let tag = fvar.get(at..at + 4)?;
+            let (min, default, max) = (fixed(be32(fvar, at + 4)?), fixed(be32(fvar, at + 8)?), fixed(be32(fvar, at + 12)?));
             Some(Axis {
                 tag: [tag[0], tag[1], tag[2], tag[3]],
-                min: fixed(be32(fvar, at + 4)?),
-                default: fixed(be32(fvar, at + 8)?),
-                max: fixed(be32(fvar, at + 12)?),
+                min: min.min(default),
+                default,
+                max: max.max(default),
                 hidden: be16(fvar, at + 16)? & 1 != 0,
                 name_id: be16(fvar, at + 18)?,
             })
@@ -80,7 +86,7 @@ pub fn instances(fvar: &[u8]) -> Vec<Instance> {
         return Vec::new();
     };
     let (axes, size) = (axes as usize, size as usize);
-    if be16(fvar, 0) != Some(1) || size < 4 + axes * 4 {
+    if be16(fvar, 0) != Some(1) || size < 4 + axes * 4 || axes > MAX_AXES {
         return Vec::new();
     }
     let first = offset as usize + axes * axis_size as usize;
@@ -299,6 +305,29 @@ fn infer_untouched(points: &[(f32, f32)], ends: &[usize], deltas: &mut [(f32, f3
     }
 }
 
+/// The place in `gvar` of a glyph's variation data; none for a glyph
+/// that does not vary.
+fn glyph_variations(gvar: &[u8], glyph: u16) -> Option<&[u8]> {
+    let glyphs = be16(gvar, 12)?;
+    let long = be16(gvar, 14)? & 1 != 0;
+    let array = be32(gvar, 16)? as usize;
+    if glyph >= glyphs || be16(gvar, 4)? as usize > MAX_AXES {
+        return None;
+    }
+    let offset = |g: usize| if long { be32(gvar, 20 + g * 4).map(|v| v as usize) } else { be16(gvar, 20 + g * 2).map(|v| v as usize * 2) };
+    let (start, end) = (offset(glyph as usize)?, offset(glyph as usize + 1)?);
+    if end <= start {
+        return None;
+    }
+    gvar.get(array + start..array + end)
+}
+
+/// How many variations of `glyph` [`glyph_deltas`] reads, each with a
+/// delta for every point: what it costs.
+pub fn variations(gvar: &[u8], glyph: u16) -> usize {
+    glyph_variations(gvar, glyph).and_then(|data| be16(data, 0)).map_or(0, |tuples| usize::from(tuples & 0x0FFF))
+}
+
 /// The summed `gvar` deltas of a glyph's points at `coords`: `points`
 /// are its points in font units, the last four its phantom points (left
 /// and right side, top and bottom), and `ends` the last point of each
@@ -312,18 +341,7 @@ pub fn glyph_deltas(gvar: &[u8], glyph: u16, coords: &[f32], points: &[(f32, f32
     let axes = be16(gvar, 4)? as usize;
     let shared_count = be16(gvar, 6)? as usize;
     let shared_at = be32(gvar, 8)? as usize;
-    let glyphs = be16(gvar, 12)?;
-    let long = be16(gvar, 14)? & 1 != 0;
-    let array = be32(gvar, 16)? as usize;
-    if glyph >= glyphs {
-        return None;
-    }
-    let offset = |g: usize| if long { be32(gvar, 20 + g * 4).map(|v| v as usize) } else { be16(gvar, 20 + g * 2).map(|v| v as usize * 2) };
-    let (start, end) = (offset(glyph as usize)?, offset(glyph as usize + 1)?);
-    if end <= start {
-        return None;
-    }
-    let data = gvar.get(array + start..array + end)?;
+    let data = glyph_variations(gvar, glyph)?;
     let tuples = be16(data, 0)?;
     let mut serialized = be16(data, 2)? as usize;
     let shared_points = if tuples & 0x8000 != 0 { packed_points(data, &mut serialized)? } else { None };
@@ -407,7 +425,8 @@ fn item_delta(store: &[u8], outer: usize, inner: usize, coords: &[f32]) -> Optio
     let words = be16(data, 2)?;
     let (long, words) = (words & 0x8000 != 0, (words & 0x7FFF) as usize);
     let used = be16(data, 4)? as usize;
-    if inner >= items {
+    // (Each region used has a triple for every axis.)
+    if inner >= items || be16(store, regions)? as usize > MAX_AXES {
         return None;
     }
     let (big, small) = if long { (4, 2) } else { (2, 1) };

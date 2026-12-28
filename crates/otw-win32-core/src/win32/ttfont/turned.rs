@@ -104,7 +104,7 @@ impl Font {
         };
         let scale = f64::from(self.metric) / 65536.0;
         let margin = f64::from(self.upem()) * scale * CELL_MARGIN;
-        let side = |units: f32| (f64::from(units) * scale + margin).ceil() as i32;
+        let side = |units: f32| super::measure((f64::from(units) * scale + margin).ceil() as f32);
         (side(ascent), side(descent))
     }
 
@@ -136,7 +136,7 @@ impl Font {
             return self.device_advance(glyph) * 16;
         }
         let scale = (f64::from(self.metric) / 65536.0) as f32;
-        (self.data.horizontal(glyph).0 as f32 * scale * self.x_scale * 16.0).round() as i32 + 16 * i32::from(self.bold)
+        ((self.data.horizontal(glyph).0 as f32 * scale * self.x_scale * 16.0).round() as i32).clamp(-16 * super::WIDEST, 16 * super::WIDEST) + 16 * i32::from(self.bold)
     }
 }
 

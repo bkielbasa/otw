@@ -65,6 +65,9 @@ pub fn levels(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>, rows: i32) -
 /// made sixths as `floor(count / rows + bias / 10)`.
 pub(crate) fn levels_rounded(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>, rows: i32, bias: i32) -> Option<Levels> {
     let rows = rows.clamp(1, 32);
+    if !ttscan::can_grow(contours) {
+        return None;
+    }
     let taller: Vec<Vec<(i32, i32, bool)>> = contours.iter().map(|c| c.iter().map(|&(x, y, on)| (x, y * rows, on)).collect()).collect();
     let fine = ttscan::scan(&taller, rule)?;
     // Sample columns k and subpixel columns j: j holds 2j and 2j + 1, and

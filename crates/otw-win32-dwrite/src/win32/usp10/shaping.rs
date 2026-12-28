@@ -405,14 +405,18 @@ pub fn position(tables: Tables, tag: Tag, lang: Tag, features: &[Tag], buf: &[Gl
 pub fn placements(positions: &[Position], buf: &[Glyph], reversed: bool, advances: &mut [i32], scale: (f32, f32)) -> Vec<(i32, i32)> {
     let n = advances.len().min(positions.len());
     let v = |l: usize| if reversed { n - 1 - l } else { l };
-    let x = |value: i32| (value as f32 * scale.0).round() as i32;
-    let y = |value: i32| (value as f32 * scale.1).round() as i32;
+    // (Bounded, whatever the font says: a run of 65,536 glyphs still
+    // adds up in 32 bits, #2473.)
+    let widest = |pixels: i32| pixels.clamp(-32_000, 32_000);
+    let x = |value: i32| widest((value as f32 * scale.0).round() as i32);
+    let y = |value: i32| widest((value as f32 * scale.1).round() as i32);
     for l in 0..n {
         let p = &positions[l];
         if p.attach.is_some() && buf.get(l).is_some_and(|g| g.class == MARK) {
             advances[v(l)] = 0;
         } else {
-            advances[v(l)] += x(p.x_advance);
+            advances[v(l)] = widest(advances[v(l)]) + x(p.x_advance);
+            advances[v(l)] = widest(advances[v(l)]);
         }
     }
     // Each glyph's pen position, from the run's left.
@@ -420,18 +424,18 @@ pub fn placements(positions: &[Position], buf: &[Glyph], reversed: bool, advance
     let mut at = 0;
     for (k, p) in pen.iter_mut().enumerate() {
         *p = at;
-        at += advances[k];
+        at = i32::saturating_add(at, advances[k]);
     }
-    let mut absolute = vec![(0, 0); n];
+    let mut absolute = vec![(0i32, 0i32); n];
     let mut offsets = vec![(0, 0); advances.len()];
     for l in 0..n {
         let p = &positions[l];
         let (dx, dy) = (x(p.x_offset), y(p.y_offset));
         absolute[l] = match p.attach {
-            Some(base) if base < l => (absolute[base].0 + dx, absolute[base].1 + dy),
-            _ => (pen[v(l)] + dx, dy),
+            Some(base) if base < l => (absolute[base].0.saturating_add(dx), absolute[base].1.saturating_add(dy)),
+            _ => (pen[v(l)].saturating_add(dx), dy),
         };
-        offsets[v(l)] = (absolute[l].0 - pen[v(l)], absolute[l].1);
+        offsets[v(l)] = (absolute[l].0.saturating_sub(pen[v(l)]), absolute[l].1);
     }
     offsets
 }

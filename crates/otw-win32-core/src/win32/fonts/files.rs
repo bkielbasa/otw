@@ -79,7 +79,8 @@ const NEAR: usize = 1024;
 /// place in a buffer as long as the file (the rest zero). Neighbouring
 /// spans are read in one read.
 pub fn read_headers(files: &dyn FontFiles, path: &Path, size: u64) -> Option<Vec<u8>> {
-    let size = usize::try_from(size).ok()?;
+    // (No font is so large; the buffer is as long as the file.)
+    let size = usize::try_from(size).ok().filter(|&size| size <= super::limits::MAX_FONT_BYTES)?;
     let mut data = vec![0u8; size];
     // What was read already, not read again.
     let mut have: Vec<(usize, usize)> = Vec::new();

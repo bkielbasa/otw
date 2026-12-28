@@ -22,9 +22,12 @@ mod files;
 #[cfg(test)]
 mod files_tests;
 mod index;
+#[cfg(test)]
+mod hostile_tests;
 pub mod installed;
 #[cfg(test)]
 mod installed_tests;
+pub mod limits;
 mod live;
 #[cfg(any(test, feature = "testing"))]
 pub use live::forget_changes;
@@ -35,6 +38,7 @@ mod names_tests;
 pub use files::{Disk, FontFiles};
 pub use names::name_table_with_families;
 use index::Stamp;
+use limits::Trace;
 
 #[derive(Debug)]
 pub struct FontFile {
@@ -217,26 +221,35 @@ pub fn name_string(data: &[u8], table: (usize, usize), id: u16) -> Option<String
     let count = be16(data, at + 2) as usize;
     let strings = at + be16(data, at + 4) as usize;
     let mut best: Option<(u32, String)> = None;
-    for index in 0..count {
+    for index in 0..count.min(limits::MAX_NAMES) {
         let record = at + 6 + index * 12;
+        if record + 12 > data.len() {
+            break;
+        }
         let (platform, encoding, language, name_id) = (be16(data, record), be16(data, record + 2), be16(data, record + 4), be16(data, record + 6));
         if name_id != id {
             continue;
         }
         let (length, offset) = (be16(data, record + 8) as usize, be16(data, record + 10) as usize);
-        let bytes = data.get(strings + offset..strings + offset + length)?;
-        let (rank, text) = match (platform, encoding) {
-            (3, 1) | (3, 10) | (0, _) => {
-                let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
-                let rank = if platform == 3 && language == 0x409 { 0 } else if platform == 3 { 2 } else { 3 };
-                (rank, String::from_utf16_lossy(&units))
-            }
-            (1, 0) => (if language == 0 { 1 } else { 4 }, bytes.iter().map(|&b| b as char).collect()),
+        let rank = match (platform, encoding) {
+            (3, 1) | (3, 10) if language == 0x409 => 0,
+            (3, 1) | (3, 10) => 2,
+            (0, _) => 3,
+            (1, 0) => if language == 0 { 1 } else { 4 },
             _ => continue,
         };
-        if best.as_ref().is_none_or(|(r, _)| rank < *r) {
-            best = Some((rank, text));
+        if best.as_ref().is_some_and(|(r, _)| rank >= *r) {
+            continue;
         }
+        // (A record whose text is outside the file is passed over.)
+        let Some(bytes) = data.get(strings + offset..strings + offset + length) else { continue };
+        let text = if platform == 1 {
+            bytes.iter().map(|&b| b as char).collect()
+        } else {
+            let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+            String::from_utf16_lossy(&units)
+        };
+        best = Some((rank, text));
     }
     best.map(|(_, t)| t)
 }
@@ -250,12 +263,13 @@ pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> O
     let head = tables.get(b"head")?.0;
     let hhea = tables.get(b"hhea")?.0;
     let maxp = tables.get(b"maxp")?.0;
-    let win_family = name_string(data, name, 1)?;
-    let win_subfamily = name_string(data, name, 2).unwrap_or_else(|| "Regular".into());
-    let family = name_string(data, name, 16).unwrap_or_else(|| win_family.clone());
-    let face_name = name_string(data, name, 17).unwrap_or_else(|| win_subfamily.clone());
-    let full_name = name_string(data, name, 4).unwrap_or_else(|| format!("{family} {face_name}"));
-    let postscript = name_string(data, name, 6).unwrap_or_else(|| full_name.replace(' ', ""));
+    let named = |id: u16| name_string(data, name, id).map(limits::short_name);
+    let win_family = named(1)?;
+    let win_subfamily = named(2).unwrap_or_else(|| "Regular".into());
+    let family = named(16).unwrap_or_else(|| win_family.clone());
+    let face_name = named(17).unwrap_or_else(|| win_subfamily.clone());
+    let full_name = named(4).unwrap_or_else(|| format!("{family} {face_name}"));
+    let postscript = named(6).unwrap_or_else(|| full_name.replace(' ', ""));
     let units_per_em = be16(data, head + 18).max(16);
     let mut face = Face {
         file,
@@ -276,11 +290,13 @@ pub(crate) fn describe(data: &[u8], file: usize, offset: usize, index: u32) -> O
         win_descent: (be16(data, hhea + 6) as i16).unsigned_abs(),
         line_gap: be16(data, hhea + 8) as i16,
         glyph_count: be16(data, maxp + 4),
-        underline_position: -(units_per_em as i16 / 10),
+        // (The em is any 16 bits: seven of it, or it as a signed number,
+        // do not fit in them, #2473.)
+        underline_position: -((units_per_em / 10) as i16),
         underline_thickness: units_per_em / 20,
-        strikeout_position: units_per_em as i16 / 4,
+        strikeout_position: (units_per_em / 4) as i16,
         strikeout_thickness: units_per_em / 20,
-        cap_height: units_per_em * 7 / 10,
+        cap_height: (u32::from(units_per_em) * 7 / 10) as u16,
         x_height: units_per_em / 2,
         symbol: false,
         instance: Vec::new(),
@@ -360,19 +376,20 @@ pub fn describe_all(data: &[u8], file: usize, offset: usize, index: u32) -> Vec<
     let defaults: Vec<f32> = axes.iter().map(|a| a.default).collect();
     let mut seen = vec![defaults];
     let mut faces = vec![base.clone()];
-    for instance in crate::win32::fontvar::instances(fvar) {
+    for instance in crate::win32::fontvar::instances(fvar).into_iter().take(limits::MAX_INSTANCES) {
         if seen.contains(&instance.values) {
             continue;
         }
         let Some(&name) = tables.get(b"name") else { break };
-        let Some(subfamily) = name_string(data, name, instance.name_id) else { continue };
+        let named = |id: u16| name_string(data, name, id).map(limits::short_name);
+        let Some(subfamily) = named(instance.name_id) else { continue };
         let mut face = vary(&base, data, &tables, &instance.values);
         let family = base.family.clone();
         face.full_name = if subfamily.eq_ignore_ascii_case("Regular") { family.clone() } else { format!("{family} {subfamily}") };
-        face.postscript = instance.postscript_name_id.and_then(|id| name_string(data, name, id)).unwrap_or_else(|| {
+        face.postscript = instance.postscript_name_id.and_then(named).unwrap_or_else(|| {
             // The variations PostScript prefix (name 25), else the
             // family's part of the default's name.
-            let prefix = name_string(data, name, 25).unwrap_or_else(|| base.postscript.split('-').next().unwrap_or_default().to_string());
+            let prefix = named(25).unwrap_or_else(|| base.postscript.split('-').next().unwrap_or_default().to_string());
             format!("{prefix}-{}", subfamily.replace(' ', ""))
         });
         // GDI's names: the family alone for Regular, Italic, Bold and
@@ -426,7 +443,7 @@ pub fn vary(face: &Face, data: &[u8], tables: &HashMap<[u8; 4], (usize, usize)>,
     // Each value's change from the face's own: what MVAR adds at the
     // new coordinates less what it added at the face's.
     let delta = |tag: &[u8; 4]| {
-        (crate::win32::fontvar::metric_delta(mvar, tag, &to).round() - crate::win32::fontvar::metric_delta(mvar, tag, &from).round()) as i32
+        limits::design(crate::win32::fontvar::metric_delta(mvar, tag, &to).round() - crate::win32::fontvar::metric_delta(mvar, tag, &from).round())
     };
     let add = |v: u16, d: i32| (i32::from(v) + d).clamp(0, 0xFFFF) as u16;
     let add_signed = |v: i16, d: i32| (i32::from(v) + d).clamp(-0x8000, 0x7FFF) as i16;
@@ -680,9 +697,7 @@ impl FontDb {
             Some((was, listed)) if *was == stamp => listed.iter().map(|face| Face { file, ..face.clone() }).collect(),
             _ => {
                 let Some(data) = files::read_headers(&*io, &path, stamp.size) else { continue };
-                let offsets: Vec<usize> =
-                    if data.starts_with(b"ttcf") { (0..be32(&data, 8) as usize).map(|i| be32(&data, 12 + i * 4) as usize).collect() } else { vec![0] };
-                offsets.into_iter().enumerate().flat_map(|(index, offset)| describe_all(&data, file, offset, index as u32)).collect()
+                limits::face_offsets(&data).into_iter().enumerate().flat_map(|(index, offset)| describe_all(&data, file, offset, index as u32)).collect()
             }
         };
         if index.is_some() {
@@ -728,12 +743,7 @@ impl FontDb {
         let mut db = FontDb { files: Vec::new(), faces: Vec::new(), families: Vec::new(), data: Mutex::new(HashMap::new()), parsed: Mutex::new(HashMap::new()), io: Arc::new(Disk), tables: Mutex::new(Tables::default()) };
         for (name, data) in files {
             let file = db.files.len();
-            let offsets: Vec<usize> = if data.starts_with(b"ttcf") {
-                (0..be32(&data, 8).min(64) as usize).map(|i| be32(&data, 12 + i * 4) as usize).collect()
-            } else {
-                vec![0]
-            };
-            for (index, offset) in offsets.into_iter().enumerate() {
+            for (index, offset) in limits::face_offsets(&data).into_iter().enumerate() {
                 db.faces.extend(describe_all(&data, file, offset, index as u32));
             }
             db.files.push(FontFile { path: PathBuf::new(), guest_name: name, size: data.len() as u64, embedded: None });
@@ -795,6 +805,9 @@ impl FontDb {
         // A file in memory (read, OTW's own, a program's bytes) is not
         // read again.
         let in_memory = whole.is_some() || file.embedded.is_some() || file.path.as_os_str().is_empty();
+        // (A table the file has no room for is none, before memory is
+        // taken for it.)
+        let fits = |&(at, length): &(usize, usize)| (at + length) as u64 <= file.size;
         let found = if in_memory {
             let data = whole.unwrap_or_else(|| self.file_data(info.file));
             let offset = if data.starts_with(b"ttcf") { be32(&data, 12 + info.index as usize * 4) as usize } else { 0 };
@@ -809,7 +822,7 @@ impl FontDb {
                     directory
                 }
             };
-            directory.get(tag).and_then(|&(at, length)| Some((at, Arc::new(files::read_span(&*self.io, &file.path, at, length)?))))
+            directory.get(tag).copied().filter(fits).and_then(|(at, length)| Some((at, Arc::new(files::read_span(&*self.io, &file.path, at, length)?))))
         };
         self.tables.lock().expect("font cache").read.entry(key).or_insert(found).clone()
     }
@@ -1187,8 +1200,9 @@ impl FaceData {
     /// variable font's axes (none, or all 0: its default instance).
     pub fn outline_at(&self, glyph: u16, coords: &[f32]) -> Vec<Vec<(f32, f32, bool)>> {
         let mut contours = Vec::new();
-        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords, 0.0);
-        contours
+        let mut trace = Trace::new(coords, 0.0);
+        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, &mut trace);
+        trace.finish(contours)
     }
 
     /// The glyph's contours at `ppem` pixels per em in 64ths of a pixel,
@@ -1199,8 +1213,9 @@ impl FaceData {
     pub fn outline_in_64ths(&self, glyph: u16, ppem: i32) -> Vec<Vec<(f32, f32, bool)>> {
         let mut contours = Vec::new();
         let snap = ppem as f64 * 64.0 / (self.units_per_em as f64).max(1.0);
-        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, &self.coords, snap);
-        contours
+        let mut trace = Trace::new(&self.coords, snap);
+        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, &mut trace);
+        trace.finish(contours)
     }
 
     /// The glyph's advance width at `coords`: `HVAR`'s, else what `gvar`
@@ -1217,14 +1232,14 @@ impl FaceData {
                 right - left
             }
         };
-        (advance as f32 + delta).round().max(0.0) as i32
+        limits::design(advance as f32 + delta).max(0)
     }
 
     /// What `gvar` moves the glyph's phantom points by at `coords`: the
     /// left and right ones' x, the top and bottom ones' y.
     fn phantom_deltas(&self, glyph: u16, coords: &[f32]) -> [f32; 4] {
         let mut contours = Vec::new();
-        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, coords, 0.0)
+        self.outline_into(glyph, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut contours, 0, &mut Trace::new(coords, 0.0))
     }
 
     /// The glyph's vertical origin and advance height at `coords`: the
@@ -1238,7 +1253,7 @@ impl FaceData {
             .filter(|_| !self.vertical.is_empty())
             .and_then(|vvar| crate::win32::fontvar::vertical_advance_delta(vvar, glyph, coords))
             .unwrap_or(top - bottom);
-        ((origin as f32 + top).round() as i32, (height as f32 + delta).round().max(0.0) as i32)
+        (limits::design(origin as f32 + top), limits::design(height as f32 + delta).max(0))
     }
 
     /// `glyph_metrics` at `coords`: the bearings of the glyph's outline
@@ -1258,7 +1273,7 @@ impl FaceData {
         metrics[4] = height;
         metrics[6] = origin;
         if x0 <= x1 {
-            let (x0, y0, x1, y1) = (x0.round() as i32, y0.round() as i32, x1.round() as i32, y1.round() as i32);
+            let (x0, y0, x1, y1) = (limits::design(x0), limits::design(y0), limits::design(x1), limits::design(y1));
             metrics[0] = x0;
             metrics[2] = advance - x1;
             metrics[3] = origin - y1;
@@ -1276,27 +1291,34 @@ impl FaceData {
     /// which `gvar` varies after the glyph's own.
     fn phantoms(&self, glyph: u16) -> [(f32, f32); 4] {
         let (advance, lsb) = self.default_horizontal(glyph);
-        let left = (self.bounds(glyph).0 - lsb) as f32;
+        let left = (i32::from(self.bounds(glyph).0) - i32::from(lsb)) as f32;
         let (top, height) = self.vertical(glyph);
         [(left, 0.0), (left + advance as f32, 0.0), (0.0, top as f32), (0.0, (top - height) as f32)]
     }
 
     /// The `gvar` deltas of a glyph's points (its own, then its phantom
-    /// points) at `coords`, if it varies there.
-    fn deltas(&self, glyph: u16, coords: &[f32], points: &[(f32, f32)], ends: &[usize]) -> Option<Vec<(f32, f32)>> {
+    /// points) at `trace`'s coordinates, if it varies there.
+    fn deltas(&self, glyph: u16, trace: &mut Trace, points: &[(f32, f32)], ends: &[usize]) -> Option<Vec<(f32, f32)>> {
+        let coords = trace.coords;
         if coords.iter().all(|&c| c == 0.0) {
             return None;
         }
         let mut all = points.to_vec();
         all.extend_from_slice(&self.phantoms(glyph));
-        crate::win32::fontvar::glyph_deltas(self.table(b"gvar")?, glyph, coords, &all, ends)
+        let gvar = self.table(b"gvar")?;
+        if !trace.deltas(crate::win32::fontvar::variations(gvar, glyph) * (all.len() + coords.len())) {
+            return None;
+        }
+        crate::win32::fontvar::glyph_deltas(gvar, glyph, coords, &all, ends)
     }
 
     /// The glyph's contours, through `m`, into `out`; what `gvar` moves
-    /// its phantom points by (`phantom_deltas`). `snap`: 0, in font
-    /// units; else the 64ths of a pixel in a unit, each point and offset
-    /// rounded to a whole 64th (`outline_in_64ths`).
-    fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, coords: &[f32], snap: f64) -> [f32; 4] {
+    /// its phantom points by (`phantom_deltas`). `trace`: at which
+    /// coordinates and rounding, and what the glyph may cost: contours
+    /// that go backwards, a glyph cut short by the file's end and
+    /// components without end refuse it whole (#2473).
+    fn outline_into(&self, glyph: u16, m: [f32; 6], out: &mut Vec<Vec<(f32, f32, bool)>>, depth: u32, trace: &mut Trace) -> [f32; 4] {
+        let snap = trace.snap;
         if let Some(cff) = &self.cff {
             cff.outline_into(&self.data, glyph, m, snap, out);
             return [0.0; 4];
@@ -1305,9 +1327,12 @@ impl FaceData {
         let g = glyph as usize;
         let phantom = |d: &[(f32, f32)], at: usize| [d[at].0, d[at + 1].0, d[at + 2].1, d[at + 3].1];
         let (Some(&start), Some(&end)) = (self.loca.get(g), self.loca.get(g + 1)) else { return [0.0; 4] };
-        if end <= start || depth > 8 {
+        if !trace.component(depth) {
+            return [0.0; 4];
+        }
+        if end <= start {
             // An empty glyph varies its phantom points only.
-            let deltas = self.deltas(glyph, coords, &[], &[]);
+            let deltas = self.deltas(glyph, trace, &[], &[]);
             return deltas.map_or([0.0; 4], |d| phantom(&d, 0));
         }
         let d = &self.data;
@@ -1318,6 +1343,10 @@ impl FaceData {
             let contours = contours as usize;
             let ends: Vec<usize> = (0..contours).map(|i| be16(d, at + 10 + i * 2) as usize).collect();
             let points = ends.last().map(|e| e + 1).unwrap_or(0);
+            if ends.windows(2).any(|e| e[1] < e[0]) || !trace.points(points) {
+                trace.refuse();
+                return [0.0; 4];
+            }
             let instructions = be16(d, at + 10 + contours * 2) as usize;
             let mut p = at + 12 + contours * 2 + instructions;
             let mut flags = Vec::with_capacity(points);
@@ -1360,9 +1389,13 @@ impl FaceData {
                 }
                 ys.push(value);
             }
+            if points > 0 && p > d.len() {
+                trace.refuse();
+                return [0.0; 4];
+            }
             let mut placed: Vec<(f32, f32)> = xs.iter().zip(&ys).map(|(&x, &y)| (x as f32, y as f32)).collect();
             let mut moved = [0.0; 4];
-            if let Some(deltas) = self.deltas(glyph, coords, &placed, &ends) {
+            if let Some(deltas) = self.deltas(glyph, trace, &placed, &ends) {
                 for (point, delta) in placed.iter_mut().zip(&deltas) {
                     point.0 += delta.0;
                     point.1 += delta.1;
@@ -1413,6 +1446,9 @@ impl FaceData {
                     p += 8;
                 }
                 components.push((flags, component, (dx, dy), c));
+                if !trace.points(1) {
+                    return [0.0; 4];
+                }
                 if flags & 0x20 == 0 || p >= d.len() {
                     break;
                 }
@@ -1420,7 +1456,7 @@ impl FaceData {
             // A variable composite's points are its components' offsets:
             // gvar moves them (without inferring any left out).
             let offsets: Vec<(f32, f32)> = components.iter().map(|c| c.2).collect();
-            let deltas = self.deltas(glyph, coords, &offsets, &[]);
+            let deltas = self.deltas(glyph, trace, &offsets, &[]);
             for (i, &(flags, component, (dx, dy), c)) in components.iter().enumerate() {
                 let (dx, dy) = match &deltas {
                     Some(deltas) => (dx + deltas[i].0, dy + deltas[i].1),
@@ -1436,7 +1472,10 @@ impl FaceData {
                     m[0] * dx + m[2] * dy + m[4],
                     m[1] * dx + m[3] * dy + m[5],
                 ];
-                self.outline_into(component, inner, out, depth + 1, coords, snap);
+                self.outline_into(component, inner, out, depth + 1, trace);
+                if trace.refused() {
+                    return [0.0; 4];
+                }
             }
             deltas.map_or([0.0; 4], |d| phantom(&d, components.len()))
         }
@@ -1466,6 +1505,9 @@ fn parse_cmap(data: &[u8], cmap: usize) -> HashMap<u32, u16> {
     }
     subtables.sort();
     let Some(&(rank, at)) = subtables.first() else { return map };
+    // Segments and groups may overlap: 32,767 of them over all of U+0000
+    // to U+FFFF would be two billion characters (#2473).
+    let mut left = limits::MAX_CHARACTERS;
     match be16(data, at) {
         4 => {
             let segments = be16(data, at + 6) as usize / 2;
@@ -1480,7 +1522,11 @@ fn parse_cmap(data: &[u8], cmap: usize) -> HashMap<u32, u16> {
                 if start > end {
                     continue;
                 }
-                for c in start..=end.min(0xFFFF) {
+                for c in start..=end {
+                    if left == 0 {
+                        return map;
+                    }
+                    left -= 1;
                     let glyph = if range == 0 {
                         (c as u16).wrapping_add(delta)
                     } else {
@@ -1503,8 +1549,15 @@ fn parse_cmap(data: &[u8], cmap: usize) -> HashMap<u32, u16> {
             for g in 0..groups.min(1 << 16) {
                 let record = at + 16 + g * 12;
                 let (start, end, glyph) = (be32(data, record), be32(data, record + 4), be32(data, record + 8));
-                for c in start..=end.min(start + 0x10000) {
-                    map.insert(c, (glyph + (c - start)) as u16);
+                // (Characters Unicode does not have, and glyphs past the
+                // last a font can have, are none.)
+                for c in start..=end.min(start.saturating_add(0x10000)).min(limits::LAST_CHARACTER) {
+                    if left == 0 {
+                        return map;
+                    }
+                    left -= 1;
+                    let Ok(glyph) = u16::try_from(glyph.saturating_add(c - start)) else { break };
+                    map.insert(c, glyph);
                 }
             }
         }
@@ -1598,7 +1651,9 @@ impl Raster {
             self.line(p0, p2);
             return;
         }
-        let n = 1 + (3.0 * dev).sqrt().sqrt().floor() as usize;
+        // (At most 256 lines: a curve that bends further than any raster
+        // is wide.)
+        let n = 1 + ((3.0 * dev).sqrt().sqrt().floor() as usize).min(255);
         let mut p = p0;
         for i in 1..=n {
             let t = i as f32 / n as f32;
@@ -1719,7 +1774,9 @@ pub fn render_at(face: &FaceData, glyphs: &[(u16, f32, f32)], scale: [f32; 4], c
         x1 = x1.max(p.0);
         y1 = y1.max(p.1);
     }
-    if x0 > x1 || (x1 - x0) > 4096.0 || (y1 - y0) > 4096.0 {
+    // (Nowhere near a surface, or nowhere at all: nothing to draw.)
+    let near = [x0, y0, x1, y1].iter().all(|v| v.abs() <= 16_777_216.0);
+    if x0 > x1 || y0 > y1 || !near || (x1 - x0) > 4096.0 || (y1 - y0) > 4096.0 {
         return Rendered { left: 0, top: 0, right: 0, bottom: 0, coverage: Vec::new() };
     }
     let (left, top) = (x0.floor() as i32, y0.floor() as i32);

@@ -250,7 +250,7 @@ impl<'a> Layout<'a> {
         let Some(ls) = self.lang_sys(script, lang) else { return Vec::new() };
         let required = be16(ls, 2);
         let mut out: Vec<u16> = if required != 0xFFFF { vec![required] } else { Vec::new() };
-        out.extend(values(ls, 6, be16(ls, 4) as usize));
+        out.extend(values(ls, 6, (be16(ls, 4) as usize).min(MAX_FEATURES)));
         out
     }
 
@@ -280,7 +280,8 @@ impl<'a> Layout<'a> {
         let mut out = Vec::new();
         for index in self.feature_indices(script, lang) {
             let (tag, f) = self.feature(index);
-            if tag == feature {
+            // (Features that name every lookup again and again.)
+            if tag == feature && out.len() <= 0xFFFF {
                 out.extend(values(f, 4, be16(f, 2) as usize));
             }
         }
@@ -385,8 +386,11 @@ fn records(d: &[u8], at: usize, n: usize) -> Vec<(u16, u16)> {
 
 /// The rules of a context (`chain`: chaining context) subtable that may
 /// match at `glyph`.
-fn context_rules<'a>(st: &'a [u8], glyph: u16, chain: bool) -> Vec<Rule<'a>> {
+/// Read while `work` lasts: each rule and value read is taken from it.
+fn context_rules<'a>(st: &'a [u8], glyph: u16, chain: bool, work: &Work) -> Vec<Rule<'a>> {
     let mut out = Vec::new();
+    let values = |d: &[u8], at: usize, count: usize| if work.spend(1 + count) { values(d, at, count) } else { Vec::new() };
+    let records = |d: &[u8], at: usize, count: usize| if work.spend(1 + count) { records(d, at, count) } else { Vec::new() };
     // A rule of formats 1 and 2: values are glyphs or classes.
     let parse = |r: &'a [u8], bm: Match<'a>, im: Match<'a>, lm: Match<'a>| -> Rule<'a> {
         if chain {
@@ -409,6 +413,9 @@ fn context_rules<'a>(st: &'a [u8], glyph: u16, chain: bool) -> Vec<Rule<'a>> {
     let rule_set = |set: &'a [u8], bm, im, lm, out: &mut Vec<Rule<'a>>| {
         for k in 0..be16(set, 0) as usize {
             let r = sub16(set, 2 + 2 * k);
+            if !work.spend(1) {
+                break;
+            }
             if !r.is_empty() {
                 out.push(parse(r, bm, im, lm));
             }
@@ -492,10 +499,32 @@ fn value_size(format: u16) -> usize {
 }
 
 fn add(p: &mut Position, v: [i32; 4]) {
-    p.x_offset += v[0];
-    p.y_offset += v[1];
-    p.x_advance += v[2];
-    p.y_advance += v[3];
+    p.x_offset = p.x_offset.saturating_add(v[0]);
+    p.y_offset = p.y_offset.saturating_add(v[1]);
+    p.x_advance = p.x_advance.saturating_add(v[2]);
+    p.y_advance = p.y_advance.saturating_add(v[3]);
+}
+
+/// The most features of a language system read.
+const MAX_FEATURES: usize = 4096;
+
+/// What shaping a run may still cost, in table entries and glyphs looked
+/// at. A font's rules may name each other, 65,535 at a time and eight
+/// deep: when this runs out no further rule applies (#2473).
+struct Work(core::cell::Cell<usize>);
+
+impl Work {
+    /// Enough for a run of `glyphs` through any real font's lookups.
+    fn of(glyphs: usize) -> Work {
+        Work(core::cell::Cell::new(glyphs.saturating_mul(1 << 16).clamp(1 << 22, 1 << 28)))
+    }
+
+    /// Take `n`: whether there was as much left.
+    fn spend(&self, n: usize) -> bool {
+        let left = self.0.get().checked_sub(n);
+        self.0.set(left.unwrap_or(0));
+        left.is_some()
+    }
 }
 
 /// Applies a table's lookups to a buffer.
@@ -506,13 +535,16 @@ pub struct Engine<'a> {
     /// none).
     pub alternate: u32,
     next_lig: u16,
+    work: Work,
+    /// The most glyphs the run may grow to.
+    longest: usize,
 }
 
 const MAX_DEPTH: u32 = 8;
 
 impl<'a> Engine<'a> {
     pub fn new(table: Layout<'a>, gdef: Gdef<'a>) -> Self {
-        Self { table, gdef, alternate: 1, next_lig: 0 }
+        Self { table, gdef, alternate: 1, next_lig: 0, work: Work::of(0), longest: 0 }
     }
 
     /// The class of a glyph the font names, else `fallback`.
@@ -542,11 +574,11 @@ impl<'a> Engine<'a> {
     }
 
     fn next(&self, lk: &Lookup, buf: &[Glyph], from: usize) -> Option<usize> {
-        (from..buf.len()).find(|&j| !self.skip(lk, &buf[j]))
+        (from..buf.len()).take_while(|_| self.work.spend(1)).find(|&j| !self.skip(lk, &buf[j]))
     }
 
     fn prev(&self, lk: &Lookup, buf: &[Glyph], before: usize) -> Option<usize> {
-        (0..before).rev().find(|&j| !self.skip(lk, &buf[j]))
+        (0..before).rev().take_while(|_| self.work.spend(1)).find(|&j| !self.skip(lk, &buf[j]))
     }
 
     /// The input positions of a rule matched at `i`.
@@ -579,7 +611,7 @@ impl<'a> Engine<'a> {
 
     /// A context lookup matched at `i`: its input positions and records.
     fn context(&self, lk: &Lookup, st: &[u8], buf: &[Glyph], i: usize, chain: bool) -> Option<(Vec<usize>, Vec<(u16, u16)>)> {
-        context_rules(st, buf[i].id, chain).into_iter().find_map(|rule| self.match_rule(lk, buf, i, &rule).map(|p| (p, rule.records)))
+        context_rules(st, buf[i].id, chain, &self.work).into_iter().find_map(|rule| self.match_rule(lk, buf, i, &rule).map(|p| (p, rule.records)))
     }
 
     // ── GSUB ──
@@ -587,8 +619,10 @@ impl<'a> Engine<'a> {
     /// Applies GSUB lookups (index, the features' mask), each over the
     /// whole buffer, in the order given.
     pub fn substitute(&mut self, buf: &mut Vec<Glyph>, lookups: &[(u16, u64, u32)]) {
+        self.work = Work::of(buf.len());
+        self.longest = (buf.len() * 64).max(16384);
         for &(index, mask, alternate) in lookups {
-            let Some(lk) = self.table.lookup(index) else { continue };
+            let Some(lk) = self.lookup(index) else { continue };
             self.alternate = alternate;
             let mut i = 0;
             while i < buf.len() {
@@ -603,7 +637,16 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The lookup `index`, while there is work left for it.
+    fn lookup(&self, index: u16) -> Option<Lookup<'a>> {
+        let lk = self.work.spend(1).then(|| self.table.lookup(index)).flatten()?;
+        self.work.spend(lk.subtables.len()).then_some(lk)
+    }
+
     fn subst_at(&mut self, lk: &Lookup, buf: &mut Vec<Glyph>, i: usize, depth: u32) -> Option<usize> {
+        if !self.work.spend(1 + lk.subtables.len()) {
+            return None;
+        }
         lk.subtables.iter().find_map(|st| self.subst_sub(lk, st, buf, i, depth))
     }
 
@@ -634,7 +677,7 @@ impl<'a> Engine<'a> {
                 }
                 let seq = sub16(st, 6 + 2 * idx);
                 let ids = values(seq, 2, be16(seq, 0) as usize);
-                if ids.is_empty() {
+                if ids.is_empty() || buf.len() + ids.len() > self.longest || !self.work.spend(ids.len() + (buf.len() - i) / 16) {
                     return None;
                 }
                 let base = buf[i];
@@ -674,7 +717,11 @@ impl<'a> Engine<'a> {
                 for k in 0..be16(set, 0) as usize {
                     let lig = sub16(set, 2 + 2 * k);
                     let count = be16(lig, 2) as usize;
-                    if count == 0 {
+                    if !self.work.spend(1) {
+                        return None;
+                    }
+                    // (More components than glyphs left: not here.)
+                    if count == 0 || count > buf.len() - i {
                         continue;
                     }
                     let components = values(lig, 4, count - 1);
@@ -689,6 +736,9 @@ impl<'a> Engine<'a> {
                         _ => false,
                     });
                     if matched {
+                        if !self.work.spend(positions.len() * (j - i + 1 + (buf.len() - i) / 16)) {
+                            return None;
+                        }
                         self.ligate(buf, &positions, be16(lig, 0));
                         return Some(i + 1);
                     }
@@ -706,7 +756,7 @@ impl<'a> Engine<'a> {
                 for (seq, index) in records {
                     let seq = usize::from(seq);
                     let Some(&p) = positions.get(seq) else { continue };
-                    let Some(nested) = self.table.lookup(index) else { continue };
+                    let Some(nested) = self.lookup(index) else { continue };
                     if p >= buf.len() || self.skip(&nested, &buf[p]) {
                         continue;
                     }
@@ -760,8 +810,9 @@ impl<'a> Engine<'a> {
     /// Applies GPOS lookups (index, the features' mask) to the buffer's
     /// positions.
     pub fn position(&mut self, buf: &[Glyph], pos: &mut [Position], lookups: &[(u16, u64)]) {
+        self.work = Work::of(buf.len());
         for &(index, mask) in lookups {
-            let Some(lk) = self.table.lookup(index) else { continue };
+            let Some(lk) = self.lookup(index) else { continue };
             let mut i = 0;
             while i < buf.len() {
                 if buf[i].mask & mask != 0 && !self.skip(&lk, &buf[i]) {
@@ -776,6 +827,9 @@ impl<'a> Engine<'a> {
     }
 
     fn pos_at(&mut self, lk: &Lookup, buf: &[Glyph], pos: &mut [Position], i: usize, depth: u32) -> Option<usize> {
+        if !self.work.spend(1 + lk.subtables.len()) {
+            return None;
+        }
         lk.subtables.iter().find_map(|st| self.pos_sub(lk, st, buf, pos, i, depth))
     }
 
@@ -846,6 +900,9 @@ impl<'a> Engine<'a> {
             4 | 5 => {
                 let mark = coverage(sub16(st, 2), glyph)?;
                 let j = Self::mark_base(buf, i)?;
+                if !self.work.spend(i - j) {
+                    return None;
+                }
                 let base = coverage(sub16(st, 4), buf[j].id)?;
                 let classes = be16(st, 6) as usize;
                 let marks = sub16(st, 8);
@@ -908,7 +965,7 @@ impl<'a> Engine<'a> {
                 let (positions, records) = self.context(lk, st, buf, i, lk.kind == 8)?;
                 for (seq, index) in records {
                     let Some(&p) = positions.get(usize::from(seq)) else { continue };
-                    let Some(nested) = self.table.lookup(index) else { continue };
+                    let Some(nested) = self.lookup(index) else { continue };
                     if !self.skip(&nested, &buf[p]) {
                         self.pos_at(&nested, buf, pos, p, depth + 1);
                     }

@@ -598,7 +598,7 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
             let post = font.data.table(b"post");
             let mut lines = Vec::new();
             // (In device pixels: the font's size there.)
-            let sy = |v: f32| (v * font.scale()).round() as i32;
+            let sy = |v: f32| super::measure(v * font.scale());
             if font.underline {
                 let position = post.map_or(-(font.upem() / 10.0), |t| be16(t, 8) as i16 as f32);
                 let size = post.map_or(font.upem() / 20.0, |t| be16(t, 10) as i16 as f32);
@@ -607,7 +607,9 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
             if font.strike {
                 lines.push((-sy(font.os2(28) as i16 as f32), sy(font.os2(26) as i16 as f32).max(1)));
             }
-            for (offset, size) in lines {
+            // (No thicker than the em, whatever the font says.)
+            let em = (font.ppem.ceil() as i32).max(1);
+            for (offset, size) in lines.into_iter().map(|(offset, size)| (offset, size.min(em))) {
                 // (Upside down, `device_flip`: the upright rows mirrored
                 // about the baseline's pixel edge, above it.)
                 let top = if run.flipped { baseline - offset - size } else { baseline + offset };
@@ -637,7 +639,9 @@ pub fn each_coverage(contours: &[Vec<(f32, f32, bool)>], mut pixel: impl FnMut(i
         x1 = x1.max(x);
         y1 = y1.max(y);
     }
-    if !(x0 <= x1 && x1 - x0 < 8192.0 && y1 - y0 < 4096.0) {
+    // (Nor what is nowhere near a surface.)
+    let near = [x0, y0, x1, y1].iter().all(|v| v.abs() <= 16_777_216.0);
+    if !(near && x0 <= x1 && y0 <= y1 && x1 - x0 < 8192.0 && y1 - y0 < 4096.0) {
         return;
     }
     let (left, top) = (x0.floor() as i32, y0.floor() as i32);

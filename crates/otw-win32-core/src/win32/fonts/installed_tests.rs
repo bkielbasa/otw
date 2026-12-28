@@ -263,10 +263,9 @@ fn a_damaged_font_never_panics() {
             for worst in [0u8, 0x7F, 0xFF] {
                 let mut bad = font.clone();
                 bad[at] = worst;
-                if installed::check(&bad).is_ok_and(|font| font.drawable) {
-                    // What passes is listed and parsed without a panic.
-                    let _ = crate::win32::ttfont::parse_faces(bad);
-                }
+                // Listed and parsed too, whether it passes or not (#2473).
+                let _ = installed::check(&bad);
+                let _ = crate::win32::ttfont::parse_faces(bad);
             }
         }
     }

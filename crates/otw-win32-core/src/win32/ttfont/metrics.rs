@@ -106,7 +106,7 @@ impl Font {
         // scale: DejaVu Sans of -16 and 13 where a logical unit is a tenth
         // of a pixel is 13, where the em of 1.6 made at 2 would say 10.)
         let average = match self.has_os2() {
-            true if self.width_metric > 0 => ((i64::from(self.os2(2) as i16) * i64::from(self.width_metric) + 0x8000) >> 16) as i32,
+            true if self.width_metric > 0 => super::fixed_measure(i64::from(self.os2(2) as i16) * i64::from(self.width_metric)),
             true => self.metric_width(self.os2(2) as i16 as f32),
             false => 0,
         };
@@ -140,7 +140,7 @@ impl Font {
             external_leading: self.metric_units(gap).max(0),
             average_width: if average > 0 { average } else { ((ascent + descent) * 2 + 3) / 5 } + i32::from(self.bold),
             max_width: if self.width_metric > 0 {
-                ((i64::from(self.design_box_width() as i32) * i64::from(self.width_metric) + 0x8000) >> 16) as i32
+                super::fixed_measure(i64::from(self.design_box_width() as i32) * i64::from(self.width_metric))
             } else {
                 self.metric_width(self.design_box_width())
             } + i32::from(self.bold),

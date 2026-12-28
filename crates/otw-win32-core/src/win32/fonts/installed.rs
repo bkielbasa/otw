@@ -26,14 +26,10 @@ use crate::platform::prelude::*;
 
 use std::path::PathBuf;
 
-use super::{be16, be32, live, name_string, FontDb};
+pub use super::limits::MAX_FONT_BYTES;
+use super::{limits, live, name_string, FontDb};
 use crate::win32::{crt, registry, unicode};
 
-/// The largest font file installed (Windows' largest own font, a CJK
-/// collection, is about 35 MiB).
-pub const MAX_FONT_BYTES: usize = 64 << 20;
-/// The most faces a collection may have.
-const MAX_FACES: usize = 64;
 const FONTS_KEY: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
 /// Where fonts for everyone are.
 pub const MACHINE_FOLDER: &str = "C:\\WINDOWS\\Fonts";
@@ -158,58 +154,21 @@ impl Checked {
 
 /// Whether `bytes` are a font file OTW installs: an sfnt (TrueType or
 /// OpenType) or a collection of them, each face's table directory and
-/// tables inside the file, with `name`, `cmap` and `head` tables and a
-/// family name. Nothing is drawn and no outline is read; no offset or
-/// count of the file is trusted.
+/// tables inside the file (`limits::sound`, which every font read
+/// passes), with `name`, `cmap` and `head` tables and a family name.
+/// Nothing is drawn and no outline is read; no offset or count of the
+/// file is trusted.
 pub fn check(bytes: &[u8]) -> Result<Checked, Refusal> {
-    if bytes.len() > MAX_FONT_BYTES {
-        return Err(Refusal::TooBig);
-    }
-    if bytes.len() < 12 {
-        return Err(Refusal::NotAFont);
-    }
-    let offsets: Vec<usize> = if bytes.starts_with(b"ttcf") {
-        let count = be32(bytes, 8) as usize;
-        if count == 0 || count > MAX_FACES {
-            return Err(Refusal::NotAFont);
-        }
-        if bytes.len() < 12 + count * 4 {
-            return Err(Refusal::Damaged);
-        }
-        (0..count).map(|i| be32(bytes, 12 + i * 4) as usize).collect()
-    } else {
-        vec![0]
-    };
+    let sound = limits::sound(bytes)?;
+    let postscript = sound.iter().any(|face| face.postscript);
     let mut faces = Vec::new();
-    let mut postscript = false;
     let mut drawable = false;
-    for (index, offset) in offsets.into_iter().enumerate() {
-        let Some(version) = offset.checked_add(12).and_then(|end| bytes.get(offset..end)) else { return Err(Refusal::Damaged) };
-        let cff = version.starts_with(b"OTTO");
-        if !(cff || version.starts_with(&[0, 1, 0, 0]) || version.starts_with(b"true")) {
-            return Err(Refusal::NotAFont);
-        }
-        postscript |= cff;
-        let count = be16(bytes, offset + 4) as usize;
-        let Some(directory) = bytes.get(offset + 12..).filter(|rest| count > 0 && rest.len() >= count * 16) else { return Err(Refusal::Damaged) };
-        let mut found: [Option<(usize, usize)>; 3] = [None; 3];
-        const NEEDED: [&str; 3] = ["name", "cmap", "head"];
-        for record in directory[..count * 16].chunks_exact(16) {
-            let (at, length) = (be32(record, 8) as usize, be32(record, 12) as usize);
-            if at.checked_add(length).is_none_or(|end| end > bytes.len()) {
-                return Err(Refusal::Damaged);
-            }
-            if let Some(needed) = NEEDED.iter().position(|tag| tag.as_bytes() == &record[..4]) {
-                found[needed] = Some((at, length));
-            }
-        }
-        if let Some(missing) = found.iter().position(Option::is_none) {
-            return Err(Refusal::MissingTable(NEEDED[missing]));
-        }
-        let (name, head) = (found[0].expect("found"), found[2].expect("found"));
-        // (An em is 16 to 16384 units.)
-        let units_per_em = be16(bytes, head.0 + 18);
-        if head.1 < 54 || be32(bytes, head.0 + 12) != 0x5F0F_3CF5 || name.1 < 6 || !(16..=16384).contains(&units_per_em) {
+    for (index, limits::SoundFace { offset, .. }) in sound.into_iter().enumerate() {
+        let tables = super::table_directory(bytes, offset);
+        let table = |tag: &'static str| tables.get(tag.as_bytes()).copied().ok_or(Refusal::MissingTable(tag));
+        let name = table("name")?;
+        table("cmap")?;
+        if name.1 < 6 {
             return Err(Refusal::Damaged);
         }
         let text = |id: u16| name_string(bytes, name, id).map(|t| t.trim().to_string()).filter(|t| !t.is_empty() && !t.contains(['\\', '\0']));
@@ -217,10 +176,7 @@ pub fn check(bytes: &[u8]) -> Result<Checked, Refusal> {
         let style = text(2).or_else(|| text(17)).unwrap_or_else(|| "Regular".into());
         let full = text(4).unwrap_or_else(|| if style.eq_ignore_ascii_case("Regular") { family.clone() } else { format!("{family} {style}") });
         faces.push(Names { family, style, full, version: text(5).unwrap_or_default(), copyright: text(0).unwrap_or_default() });
-        // (`describe` works out its default heights in 16 bits, which an
-        // em of more than 9362 units overflows: #2445's follow-up. Such a
-        // font is installed, and listed, but not previewed.)
-        drawable |= units_per_em <= 9362 && super::describe(bytes, 0, offset, index as u32).is_some();
+        drawable |= super::describe(bytes, 0, offset, index as u32).is_some();
     }
     Ok(Checked { faces, postscript, drawable })
 }
@@ -650,11 +606,44 @@ pub mod testing {
             tables.insert(5, ("loca", loca));
         }
         tables.retain(|(tag, _)| !omit.contains(tag));
-        let mut out = if postscript { b"OTTO".to_vec() } else { vec![0, 1, 0, 0] };
-        out.extend(be(&[tables.len() as u16, 0, 0, 0]));
+        let tables: Vec<(String, Vec<u8>)> = tables.into_iter().map(|(tag, table)| (tag.to_string(), table)).collect();
+        assemble(if postscript { b"OTTO" } else { &[0, 1, 0, 0] }, &tables)
+    }
+
+    /// `font`'s table `tag`.
+    pub fn table(font: &[u8], tag: &str) -> Vec<u8> {
+        tables(font).into_iter().find(|(t, _)| t == tag).expect("a table of the font").1
+    }
+
+    /// `font` (of one face) with `new`'s tables in the place of its own
+    /// of those tags, or beside them.
+    pub fn with_tables(font: &[u8], new: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let mut all = tables(font);
+        for (tag, table) in new {
+            all.retain(|(t, _)| t != tag);
+            all.push((tag.to_string(), table.clone()));
+        }
+        all.sort();
+        assemble(&font[..4], &all)
+    }
+
+    fn tables(font: &[u8]) -> Vec<(String, Vec<u8>)> {
+        let mut found: Vec<(String, Vec<u8>)> = crate::win32::fonts::table_directory(font, 0)
+            .into_iter()
+            .map(|(tag, (at, length))| (String::from_utf8_lossy(&tag).into_owned(), font[at..at + length].to_vec()))
+            .collect();
+        found.sort();
+        found
+    }
+
+    /// A font file of these tables.
+    fn assemble(version: &[u8], tables: &[(String, Vec<u8>)]) -> Vec<u8> {
+        let mut out = version.to_vec();
+        out.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+        out.extend_from_slice(&[0; 6]);
         let mut at = 12 + 16 * tables.len();
         let mut body = Vec::new();
-        for (tag, table) in &tables {
+        for (tag, table) in tables {
             out.extend_from_slice(tag.as_bytes());
             out.extend_from_slice(&[0; 4]);
             out.extend_from_slice(&(at as u32).to_be_bytes());

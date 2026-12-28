@@ -619,9 +619,14 @@ fn covered(span: &Span) -> (i64, i64) {
 /// after the stretch, the one before it)`. None when it covers a centre,
 /// spans more than the gap between two, or is a stub the rule leaves
 /// out. `across`: the runs of the other sweep.
-fn dropout(mode: u8, span: &Span, runs: &[Run], across: &[Run], y: i64, thin: bool) -> Option<(i64, i64, i64)> {
+/// `work`: how many runs may still be looked at for the glyph.
+fn dropout(mode: u8, span: &Span, runs: &[Run], across: &[Run], y: i64, thin: bool, work: &mut usize) -> Option<(i64, i64, i64)> {
     let (first, last) = covered(span);
     if first != last + 1 {
+        return None;
+    }
+    *work = work.saturating_sub(runs.len() + across.len());
+    if *work == 0 {
         return None;
     }
     if mode & 1 != 0 && !thin {
@@ -650,6 +655,16 @@ fn extent(min: i32, max: i32) -> (i32, i32, bool) {
     }
 }
 
+/// Pieces of an outline looked at while scanning it, at most: about a
+/// second's worth.
+const WORK: usize = 1 << 28;
+
+/// Whether an outline is close enough to its origin to be made up to 32
+/// times as large (`smooth`, `ttfont::subpixel`).
+pub(crate) fn can_grow(contours: &[Vec<(i32, i32, bool)>]) -> bool {
+    contours.iter().flatten().all(|&(x, y, _)| x.unsigned_abs().max(y.unsigned_abs()) <= 1 << 25)
+}
+
 /// The pixels of an outline (contours of 26.6 pixel points, y up, from
 /// the glyph's origin), with the dropout rule its font asked for. None
 /// for no outline.
@@ -657,11 +672,18 @@ pub fn scan(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>) -> Option<Bitm
     let points = || contours.iter().filter(|c| c.len() > 1).flatten();
     let (min_x, max_x) = (points().map(|p| p.0).min()?, points().map(|p| p.0).max()?);
     let (min_y, max_y) = (points().map(|p| p.1).min()?, points().map(|p| p.1).max()?);
-    let ((left, right, thin_x), (bottom, top, thin_y)) = (extent(min_x, max_x), extent(min_y, max_y));
-    let (width, height) = ((right - left) as usize, (top - bottom) as usize);
-    if width > 8192 || height > 8192 {
+    // (Further out than 32-bit pixels count: not an outline, #2473.)
+    if [min_x, max_x, min_y, max_y].iter().any(|v| v.unsigned_abs() > 1 << 30) {
         return None;
     }
+    let ((left, right, thin_x), (bottom, top, thin_y)) = (extent(min_x, max_x), extent(min_y, max_y));
+    let (width, height) = ((right - left) as usize, (top - bottom) as usize);
+    // Every scan line looks at every piece of the outline: 16,000 of them
+    // over the largest box, no more.
+    if width > 8192 || height > 8192 || points().count() * (width + height) > WORK {
+        return None;
+    }
+    let mut work = WORK;
     let mut bitmap = Bitmap { left, top, width, height, bits: vec![false; width * height] };
     let outline: Vec<Vec<Segment>> = contours.iter().filter(|c| c.len() > 1).map(|c| segments(c)).collect();
     let rows = runs(&outline, false);
@@ -680,7 +702,7 @@ pub fn scan(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>) -> Option<Bitm
         }
         let Some(mode) = rule else { continue };
         for span in &stretches {
-            let Some((mut pixel, first, last)) = dropout(mode, span, &rows, &columns, y, thin_x) else { continue };
+            let Some((mut pixel, first, last)) = dropout(mode, span, &rows, &columns, y, thin_x, &mut work) else { continue };
             // Not outside the box: the one inside it.
             if pixel < left as i64 {
                 pixel = first;
@@ -702,7 +724,7 @@ pub fn scan(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>) -> Option<Bitm
         for column in left as i64..right as i64 {
             let x = 64 * column + 32;
             for span in spans(&columns, x).iter().rev() {
-                let Some((mut pixel, first, last)) = dropout(mode, span, &columns, &rows, x, thin_y) else { continue };
+                let Some((mut pixel, first, last)) = dropout(mode, span, &columns, &rows, x, thin_y, &mut work) else { continue };
                 if pixel < bottom as i64 {
                     pixel = first;
                 } else if pixel >= top as i64 {
@@ -798,6 +820,9 @@ impl Levels {
 /// parts are in.
 pub fn smooth(contours: &[Vec<(i32, i32, bool)>], rule: Option<u8>, parts: i32) -> Option<Levels> {
     let parts = parts.clamp(1, 8);
+    if !can_grow(contours) {
+        return None;
+    }
     let larger: Vec<Vec<(i32, i32, bool)>> = contours.iter().map(|c| c.iter().map(|&(x, y, on)| (x * parts, y * parts, on)).collect()).collect();
     let fine = scan(&larger, rule)?;
     let (left, right) = (fine.left.div_euclid(parts), (fine.left + fine.width as i32 + parts - 1).div_euclid(parts));

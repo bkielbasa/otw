@@ -400,6 +400,78 @@ fn an_extension_lookup_is_its_subtable() {
     assert_eq!(alternates(Layout::gsub(Some(&t)), &[0], 5), [6]);
 }
 
+// ── Tables that lie (#2473) ──────────────────────────────────────────────
+
+#[test]
+fn a_run_does_not_grow_without_end() {
+    // Each glyph becomes three hundred of itself, in forty lookups.
+    let lookups: Vec<(u16, u16, Vec<Vec<u8>>)> = (0..40).map(|_| (2, 0, vec![sequence(5, &[5; 300])])).collect();
+    let t = table(&[(b"test", &[0])], &lookups);
+    let mut buf = buffer(&[5, 5], &[]);
+    gsub_run(&t, &[], &mut buf, &(0..40).map(|l| (l, 1, 1)).collect::<Vec<_>>());
+    assert!((600..=16384).contains(&buf.len()), "{}", buf.len());
+}
+
+#[test]
+fn lookups_that_name_each_other_end() {
+    // A rule with two hundred records of its own lookup: 200^8 of them.
+    let records = [(0, 0); 200];
+    let t = table(&[(b"test", &[0])], &[(6, 0, vec![chain3(&[], &[&[1]], &[], &records)])]);
+    let mut buf = buffer(&[1, 1, 1], &[]);
+    gsub_run(&t, &[], &mut buf, &[(0, 1, 1)]);
+    assert_eq!(ids(&buf), [1, 1, 1]);
+    let t = table(&[(b"test", &[0])], &[(8, 0, vec![chain3(&[], &[&[1]], &[], &records)])]);
+    assert_eq!(gpos_run(&t, &buf).len(), 3);
+}
+
+#[test]
+fn layout_tables_changed_at_random_never_panic() {
+    let kern = {
+        let mut f1 = words(&[1, 18, 4, 0, 1, 12]);
+        f1.extend(words(&[1, 11, (-80i16) as u16]));
+        f1.extend(cov(&[10]));
+        f1
+    };
+    let marks = gdef(&[1, 1, 1, 3]);
+    let gsub = table(
+        &[(b"test", &[0, 1, 2, 3])],
+        &[
+            (6, 0, vec![chain3(&[&[1]], &[&[2]], &[&[3]], &[(0, 1)])]),
+            (1, 0, vec![single2(&[(2, 10)])]),
+            (4, 8, vec![ligature(&[10], &[(&[11], 101)])]),
+            (2, 0, vec![sequence(3, &[10, 11, 3])]),
+        ],
+    );
+    let gpos = table(&[(b"test", &[0, 1, 2])], &[(2, 0, vec![kern]), (4, 0, vec![mark_attach(&[(50, (1, 2))], &[(10, (300, 400))])]), (7, 0, vec![chain3(&[], &[&[1]], &[], &[(0, 0)])])]);
+    let mut seed = 0x2473_0000_5EEDu64;
+    let mut random = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    for _ in 0..600 {
+        let (mut gsub, mut gpos, mut classes) = (gsub.clone(), gpos.clone(), marks.clone());
+        for table in [&mut gsub, &mut gpos, &mut classes] {
+            for _ in 0..3 {
+                let at = random(table.len());
+                table[at] = [0, 1, 2, 7, 0x7F, 0x80, 0xFF][random(7)];
+            }
+        }
+        let mut buf = buffer(&[1, 2, 3, 10, 11, 50, 3], &[50]);
+        gsub_run(&gsub, &classes, &mut buf, &[(0, 1, 1), (1, 1, 1), (2, 1, 1), (3, 1, 1), (9, 1, 1)]);
+        let tables = Tables { gsub: Some(&gsub), gpos: Some(&gpos), gdef: Some(&classes) };
+        let positions = position(tables, *b"latn", [0; 4], &[*b"test"], &buf);
+        let mut advances = vec![600; buf.len()];
+        placements(&positions, &buf, false, &mut advances, (1000.0, 1000.0));
+        for layout in [Layout::gsub(Some(&gsub)), Layout::gpos(Some(&gpos))] {
+            for script in layout.scripts() {
+                layout.features(script, [0; 4]);
+            }
+        }
+    }
+}
+
 // ── GPOS ─────────────────────────────────────────────────────────────────
 
 #[test]

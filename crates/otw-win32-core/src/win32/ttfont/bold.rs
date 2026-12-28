@@ -64,7 +64,7 @@ pub fn emboldened(contours: &[Vec<(i32, i32, bool)>], by: i32) -> Vec<Vec<(i32, 
 
 /// `emboldened` of an outline in pixels (y up), through 64ths.
 pub fn emboldened_pixels(contours: &[Vec<(f32, f32, bool)>]) -> Vec<Vec<(f32, f32, bool)>> {
-    let sixty_fourths: Vec<Vec<(i32, i32, bool)>> = contours.iter().map(|c| c.iter().map(|&(x, y, on)| ((x * 64.0).round() as i32, (y * 64.0).round() as i32, on)).collect()).collect();
+    let sixty_fourths: Vec<Vec<(i32, i32, bool)>> = contours.iter().map(|c| c.iter().map(|&(x, y, on)| (super::measure(x * 64.0), super::measure(y * 64.0), on)).collect()).collect();
     emboldened(&sixty_fourths, 64).into_iter().map(|c| c.into_iter().map(|(x, y, on)| (x as f32 / 64.0, y as f32 / 64.0, on)).collect()).collect()
 }
 

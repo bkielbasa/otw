@@ -416,9 +416,9 @@ pub(super) fn open_type_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, nam
                 }, ..Default::default() }];
                 let p = shaping::position(t, script, lang, &[feature], &buf)[0];
                 let (sx, sy) = font_scale(&font);
-                advance += (p.x_advance as f32 * sx).round() as i32;
-                du += (p.x_offset as f32 * sx).round() as i32;
-                dv += (p.y_offset as f32 * sy).round() as i32;
+                advance = advance.saturating_add((p.x_advance as f32 * sx).round() as i32);
+                du = du.saturating_add((p.x_offset as f32 * sx).round() as i32);
+                dv = dv.saturating_add((p.y_offset as f32 * sy).round() as i32);
             }
             write_u32(memory, a[11], advance as u32);
             write_i32s(memory, a[12], &[du, dv]);
