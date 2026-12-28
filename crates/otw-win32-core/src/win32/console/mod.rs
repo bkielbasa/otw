@@ -1430,11 +1430,11 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// handles, waits): how many arguments each takes.
 fn handle_arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "CloseHandle" | "GetFileType" | "FlushFileBuffers" => 1,
-        "GetHandleInformation" => 2,
+        "CloseHandle" | "GetFileType" | "FlushFileBuffers" | "SetEndOfFile" => 1,
+        "GetHandleInformation" | "GetFileInformationByHandle" => 2,
         "SetHandleInformation" => 3,
         "WaitForSingleObject" | "WaitForSingleObjectEx" => if name.ends_with("Ex") { 3 } else { 2 },
-        "ReadFile" | "WriteFile" => 5,
+        "ReadFile" | "WriteFile" | "LockFile" => 5,
         "CreateFileA" | "CreateFileW" | "DuplicateHandle" => 7,
         // (The console driver's device, #2307.)
         "DeviceIoControl" => 8,
@@ -2389,14 +2389,14 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                             ok(1)
                         }
                         // ERROR_INVALID_HANDLE, as Windows answers
-                        // (`std1231.c`, #1231).
-                        Target::Input(_) => {
-                            ctx.shared.borrow_mut().last_error = ERROR_INVALID_HANDLE;
-                            ok(0)
-                        }
+                        // (`std1231.c`, #1231), the count 0.
+                        Target::Input(_) => ok(unusable::fails(ctx, memory, arg(3), ERROR_INVALID_HANDLE)),
                     }
                 }
-                "ReadFile" if matches!(target, Target::Input(_)) && unusable::refused(ctx, memory, name, a) => ok(0),
+                "ReadFile" if matches!(target, Target::Screen(..)) => ok(unusable::fails(ctx, memory, arg(3), ERROR_INVALID_HANDLE)),
+                "ReadFile" if unusable::refused(ctx, memory, name, a) => ok(0),
+                // Not the console's (`hang2300.c con`, #2350).
+                "SetEndOfFile" | "GetFileInformationByHandle" | "LockFile" => ok(unusable::fails(ctx, memory, 0, unusable::ERROR_INVALID_FUNCTION)),
                 "ReadFile" => match read_bytes(ctx, memory, handle, p(2) as usize)? {
                     Ok(bytes) => {
                         let _ = memory.write_bytes_at(arg(1), &bytes);

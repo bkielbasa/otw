@@ -89,11 +89,33 @@ fn reads(wide: bool) {
     assert_eq!(format!("conread ReadConsoleA huge: {ok} error {error} count {:X}", p.count()), windows("conread ReadConsoleA huge"));
     let (ok, error) = p.call("ReadFile", &[input, 0, 16, count, 0]);
     assert_eq!(format!("conread ReadFile no buffer: {ok} error {error} count {:X}", p.count()), windows("conread ReadFile no buffer"));
-    // The other way round: no handle for it (Windows' count is 0, OTW's
-    // as it was: not compared).
+    let (ok, error) = p.call("ReadFile", &[input, buffer, 0, count, 0]);
+    assert_eq!(format!("conread ReadFile no bytes: {ok} error {error} count {:X}", p.count()), windows("conread ReadFile no bytes"));
+    // The other way round: no handle for it, the count 0.
     let output = p.output();
-    assert_eq!(p.call("ReadFile", &[output, buffer, 16, count, 0]), (0, 6));
-    assert!(windows("conread ReadFile from output").starts_with("conread ReadFile from output: 0 error 6 "));
+    let (ok, error) = p.call("ReadFile", &[output, buffer, 16, count, 0]);
+    assert_eq!(format!("conread ReadFile from output: {ok} error {error} count {:X}", p.count()), windows("conread ReadFile from output"));
+    let (ok, error) = p.call("WriteFile", &[input, buffer, 3, count, 0]);
+    assert_eq!(format!("conread WriteFile to input: {ok} error {error} count {:X}", p.count()), windows("conread WriteFile to input"));
+}
+
+/// #2350: what a file has and the console does not.
+#[test]
+fn a_console_handle_has_no_end_no_locks_and_no_information() {
+    for wide in [true, false] {
+        let mut p = Process::new(wide);
+        for (which, handle) in [("in", p.input()), ("out", p.output())] {
+            for name in ["SetEndOfFile", "GetFileInformationByHandle", "LockFile"] {
+                let args: &[u64] = match name {
+                    "SetEndOfFile" => &[handle],
+                    "LockFile" => &[handle, 0, 0, 16, 0],
+                    _ => &[handle, p.buffer],
+                };
+                let (ok, error) = p.call(name, args);
+                assert_eq!(format!("con {name} {which}: {ok} error {error}"), windows(&format!("con {name} {which}")));
+            }
+        }
+    }
 }
 
 #[test]

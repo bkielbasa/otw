@@ -36,6 +36,7 @@ const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetFileInformationByHandleEx" => 4,
+        "GetFileSize" | "GetFileSizeEx" => 2,
         "GetFileInformationByHandle" | "GetNamedPipeClientProcessId" | "GetNamedPipeServerProcessId" | "GetNamedPipeClientSessionId"
         | "GetNamedPipeServerSessionId" => 2,
         _ => return None,
@@ -133,6 +134,23 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             }
             let _ = memory.write_bytes_at(buffer, &bytes);
             ok(1)
+        }
+        // (file, &high) and (file, &size): 0 of an end with nothing to
+        // read, the last error left alone (`hang2300.c`, #2350). With
+        // bytes waiting it was not measured: FileStandardInfo's end of
+        // file, which is where Windows takes a file's size from.
+        "GetFileSize" | "GetFileSizeEx" => {
+            let (pipe, side) = end?;
+            let size = facts(pipe).3[usize::from(side & 1)] as u64;
+            let at = a.get(1).copied().unwrap_or(0);
+            if name == "GetFileSizeEx" {
+                let _ = memory.write_bytes_at(at, &size.to_le_bytes());
+                return ok(1);
+            }
+            if at != 0 {
+                let _ = memory.write_u32_at(at, (size >> 32) as u32);
+            }
+            ok(size & 0xFFFF_FFFF)
         }
         // (file, &BY_HANDLE_FILE_INFORMATION)
         "GetFileInformationByHandle" => {

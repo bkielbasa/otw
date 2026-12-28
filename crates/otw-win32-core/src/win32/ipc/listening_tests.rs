@@ -34,27 +34,33 @@ fn windows(case: &str) -> String {
     line.to_string()
 }
 
-/// A 64-bit process, the pipe's name in its memory.
+/// A process, the pipe's name in its memory.
 struct Process {
     ctx: ApiContext,
     m: Sparse,
+    wide: bool,
 }
 
 impl Process {
+    /// A 64-bit one.
     fn new(test: &str) -> Self {
+        Self::of(test, true)
+    }
+
+    fn of(test: &str, wide: bool) -> Self {
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().x64 = true;
+        ctx.shared.borrow_mut().x64 = wide;
         let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
         ctx.shared.borrow_mut().pid = pid;
-        let mut m = Sparse::new(8);
+        let mut m = Sparse::new(if wide { 8 } else { 4 });
         m.write_bytes(NAME, format!("\\\\.\\pipe\\otw-hang2300-{test}-{pid}\0").as_bytes()).unwrap();
         m.write_bytes(TEXT, b"hello").unwrap();
-        Self { ctx, m }
+        Self { ctx, m, wide }
     }
 
     fn sys(&mut self, name: &str, args: &[u64]) -> u64 {
         let import = ImportName::ByName(name.into());
-        let outcome = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &import, &Args::new(args.to_vec(), true), 0);
+        let outcome = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &import, &Args::from_wide(args, self.wide), 0);
         let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
         outcome.wide.unwrap_or(u64::from(outcome.value))
     }
@@ -87,9 +93,6 @@ impl Process {
             self.m.write_bytes(OVERLAPPED, &[0; 32]).unwrap();
             self.m.write_u32(COUNT, 0xAAAA).unwrap();
             let (ok, error) = self.call(name, &[h, u64::from(at), length, u64::from(COUNT), ov]);
-            // (A read or write that succeeds sets the last error to 0
-            // here, where Windows leaves it: not compared.)
-            let error = if ok == 1 { 0xDEAD } else { error };
             lines.push(format!("pipe {what} {case}: {ok} error {error} count {:X}", self.slot(COUNT)));
         }
         for at in [COUNT, AVAILABLE, LEFT] {
@@ -99,6 +102,17 @@ impl Process {
         let (count, available, left) = (self.slot(COUNT), self.slot(AVAILABLE), self.slot(LEFT));
         lines.push(format!("pipe {what} PeekNamedPipe: {ok} error {error} count {count:X} available {available:X} left {left:X}"));
         lines
+    }
+
+    /// GetFileSize of `h`, without and with the high half, against
+    /// Windows' line.
+    fn same_size(&mut self, what: &str, h: u64) {
+        self.m.write_u32(AVAILABLE, 0xAAAA).unwrap();
+        for high in [0, u64::from(AVAILABLE)] {
+            let (size, error) = self.call("GetFileSize", &[h, high]);
+            assert_eq!(format!("pipe {what} GetFileSize: {size:X} error {error}"), windows(&format!("{what} GetFileSize")));
+        }
+        assert_eq!(self.slot(AVAILABLE), 0, "the high half");
     }
 
     /// OTW's lines for `what` against Windows'.
@@ -120,9 +134,8 @@ fn a_byte_pipe_s_server_end_answers_as_windows_does_before_during_and_after_its_
     assert_ne!(client as u32, u32::MAX);
     p.m.write_bytes(BUF + 0x100, b"abc").unwrap();
     p.m.write_u32(COUNT, 0xAAAA).unwrap();
-    // (Its last error left out: a write that succeeds sets it to 0 here.)
-    let (ok, _) = p.call("WriteFile", &[client, u64::from(BUF + 0x100), 3, u64::from(COUNT), 0]);
-    assert_eq!(format!("pipe byte client WriteFile: {ok} error 57005 count {:X}", p.slot(COUNT)), windows("byte client WriteFile"));
+    let (ok, error) = p.call("WriteFile", &[client, u64::from(BUF + 0x100), 3, u64::from(COUNT), 0]);
+    assert_eq!(format!("pipe byte client WriteFile: {ok} error {error} count {:X}", p.slot(COUNT)), windows("byte client WriteFile"));
     assert_eq!(p.sys("CloseHandle", &[client]), 1);
     // The client's three bytes are still there: read, then gone.
     p.same("byte client closed with data", server, false);
@@ -131,6 +144,36 @@ fn a_byte_pipe_s_server_end_answers_as_windows_does_before_during_and_after_its_
     let (ok, error) = p.call("DisconnectNamedPipe", &[server]);
     assert_eq!(format!("pipe byte DisconnectNamedPipe: {ok} error {error}"), windows("byte DisconnectNamedPipe"));
     p.same("byte disconnected", server, false);
+}
+
+/// #2350: written where the server only reads, read where it only writes.
+#[test]
+fn a_one_way_pipe_s_server_is_refused_the_other_way() {
+    for wide in [true, false] {
+        for (what, open, name) in [("inbound listening WriteFile", 1, "WriteFile"), ("outbound listening ReadFile", 2, "ReadFile")] {
+            let mut p = Process::of("oneway", wide);
+            let server = p.server(open, 0);
+            p.m.write_u32(COUNT, 0xAAAA).unwrap();
+            let (ok, error) = p.call(name, &[server, u64::from(BUF), 5, u64::from(COUNT), 0]);
+            assert_eq!(format!("pipe {what}: {ok} error {error} count {:X}", p.slot(COUNT)), windows(what));
+        }
+    }
+}
+
+/// #2350: no bytes waiting at the end, no size.
+#[test]
+fn the_size_of_a_named_pipe_s_end_is_0() {
+    for wide in [true, false] {
+        let mut p = Process::of("size", wide);
+        let server = p.server(DUPLEX, 0);
+        p.same_size("byte listening", server);
+        let client = p.sys("CreateFileA", &[u64::from(NAME), 0xC000_0000, 0, 0, 3, 0, 0]);
+        assert_ne!(client as u32, u32::MAX);
+        assert_eq!(p.sys("CloseHandle", &[client]), 1);
+        p.same_size("byte client closed", server);
+        assert_eq!(p.sys("DisconnectNamedPipe", &[server]), 1);
+        p.same_size("byte disconnected", server);
+    }
 }
 
 #[test]
