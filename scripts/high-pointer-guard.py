@@ -2918,6 +2918,13 @@ GUARDED |= {"NtQueryMutant", "NtQuerySemaphore"}
 # ChooseFontA/W: the CHOOSEFONT, its LOGFONT and lpszStyle (#2466).
 GUARDED |= {"ChooseFontA", "ChooseFontW"}
 
+# SHLWAPI's URL functions and streams on files, SHELL32's folders (#2264).
+GUARDED |= {
+    "ParseURLA", "ParseURLW", "UrlCompareA", "UrlCompareW", "UrlFixupW", "UrlGetLocationA", "UrlGetLocationW",
+    "UrlIsOpaqueA", "UrlIsOpaqueW", "UrlIsNoHistoryA", "UrlIsNoHistoryW", "UrlApplySchemeA", "UrlApplySchemeW",
+    "UrlHashA", "UrlHashW", "HashData",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -261,6 +261,9 @@ pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
         // SHDefExtractIconW as ordinal 6 (#1906).
         ImportName::Ordinal(3) if dll.eq_ignore_ascii_case("shell32.dll") => ImportName::named("SHDefExtractIconA"),
         ImportName::Ordinal(6) if dll.eq_ignore_ascii_case("shell32.dll") => ImportName::named("SHDefExtractIconW"),
+        // SHLWAPI's ParseURL, which programs import by ordinal (#2477).
+        ImportName::Ordinal(1) if dll.eq_ignore_ascii_case("shlwapi.dll") => ImportName::named("ParseURLA"),
+        ImportName::Ordinal(2) if dll.eq_ignore_ascii_case("shlwapi.dll") => ImportName::named("ParseURLW"),
         _ => name,
     }
 }

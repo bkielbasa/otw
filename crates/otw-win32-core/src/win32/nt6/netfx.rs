@@ -36,12 +36,13 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
     })
 }
 
+pub const URLIS_OPAQUE: u32 = 1;
+pub const URLIS_NOHISTORY: u32 = 2;
+
 /// `UrlIs`: whether `url` is of the kind `URLIS_*` asks about (measured,
 /// testdata/fileurl2435-windows.txt, #2435).
 pub fn url_is(url: &str, kind: u32) -> bool {
     const URLIS_URL: u32 = 0;
-    const URLIS_OPAQUE: u32 = 1;
-    const URLIS_NOHISTORY: u32 = 2;
     const URLIS_FILEURL: u32 = 3;
     const URLIS_APPLIABLE: u32 = 4;
     const URLIS_DIRECTORY: u32 = 5;

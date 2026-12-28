@@ -71,7 +71,7 @@ pub fn kind_of(target: &str) -> Option<String> {
 }
 
 /// Whether class `scheme` says it is a protocol's.
-fn is_protocol(hkcu: &str, scheme: &str) -> bool {
+pub fn is_protocol(hkcu: &str, scheme: &str) -> bool {
     class_roots(hkcu).iter().any(|root| registry::query(&format!("{root}\\{scheme}"), "URL Protocol").is_some())
 }
 

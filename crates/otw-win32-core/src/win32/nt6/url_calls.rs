@@ -23,13 +23,13 @@ use super::url_text::{
 };
 use crate::win32::{unicode, ApiContext, GuestMemory, GuestMemoryAt};
 
-const S_OK: u64 = 0;
-const S_FALSE: u64 = 1;
+pub(super) const S_OK: u64 = 0;
+pub(super) const S_FALSE: u64 = 1;
 const E_NOTIMPL: u64 = 0x8000_4001;
 const E_POINTER: u64 = 0x8000_4003;
 const E_FAIL: u64 = 0x8000_4005;
 const E_UNEXPECTED: u64 = 0x8000_FFFF;
-const E_INVALIDARG: u64 = 0x8007_0057;
+pub(super) const E_INVALIDARG: u64 = 0x8007_0057;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -40,7 +40,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// A program's text; an A function's bytes one to a unit.
-fn read(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
+pub(super) fn read(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec<u16> {
     if wide { unicode::read_wstr_at(memory, va) } else { crate::kernel::memory::read_long_cstr_at(memory, va).into_iter().map(u16::from).collect() }
 }
 
@@ -68,7 +68,7 @@ fn deliver(memory: &mut dyn GuestMemory, (out, length): (u64, u64), text: &[u16]
 
 /// [`deliver`] of a W function's result, in the ANSI code page for the A
 /// one, which ends it at a zero and has no S_OK for an empty one.
-fn deliver_converted(memory: &mut dyn GuestMemory, buffer: (u64, u64), text: &[u16], wide: bool) -> u64 {
+pub(super) fn deliver_converted(memory: &mut dyn GuestMemory, buffer: (u64, u64), text: &[u16], wide: bool) -> u64 {
     if wide {
         return deliver(memory, buffer, text, true);
     }

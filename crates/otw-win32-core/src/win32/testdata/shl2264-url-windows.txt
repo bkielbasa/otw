@@ -1,0 +1,182 @@
+# Measured by OTW's own probe scripts/windows-oracle/shl2264.c (#2264, #2477), GitHub Actions run 52362202365, Windows Server 2025 and 2022, 32-bit and 64-bit builds (all four the same but for the width of a NULL). A selection of its url.txt, put together by input.
+# parse "URL" | START,LENGTH of the scheme START,LENGTH of the suffix SCHEME NUMBER, or - for 80041001 and all of it 0: ParseURLA and W.
+# about "URL" | where UrlGetLocation points (-1: NULL), UrlIsOpaque, UrlIsNoHistory.
+# compare "URL" "URL" | UrlCompare without and with fIgnoreSlash.
+# apply "TEXT" | FLAGS "RESULT" ...: UrlApplyScheme; the flags (0 to A and F, hex) not named give S_FALSE and leave the buffer.
+# fixup GIVEN>RESULT ...: UrlFixupW, blank between them; GIVEN alone gives S_FALSE. room N RESULT: http:/a into N characters.
+# hash COUNT SIZE BYTES: HashData of the first COUNT of the bytes 7 * i + 3. urlhash "URL" BYTES: UrlHash into 8 bytes.
+parse "http://a/b" | 0,4 5,5 2
+parse "HTTP://A/B/" | 0,4 5,6 2
+parse "http:" | 0,4 5,0 2
+parse "http:a" | 0,4 5,1 2
+parse "https://a.b/c?d#e" | 0,5 6,11 11
+parse "ftp://a/b" | 0,3 4,5 1
+parse "gopher://a" | 0,6 7,3 3
+parse "mailto:a@b?c#d" | 0,6 7,7 4
+parse "MAILTO:" | 0,6 7,0 4
+parse "news:a.b" | 0,4 5,3 5
+parse "nntp://a/b" | 0,4 5,5 6
+parse "telnet:a" | 0,6 7,1 7
+parse "wais://a" | 0,4 5,3 8
+parse "file:///C:/a b.txt#x" | 0,4 8,12 9
+parse "file://server/a#x" | 0,4 7,10 9
+parse "file:C:\a" | 0,4 5,4 9
+parse "file:////s/a" | 0,4 8,4 9
+parse "file:/a" | 0,4 5,2 9
+parse "file:\\s\a" | 0,4 5,5 9
+parse "file://C:\a" | 0,4 7,4 9
+parse "file:///" | 0,4 8,0 9
+parse "file://" | 0,4 7,0 9
+parse "file:" | 0,4 5,0 9
+parse "mk:@MSITStore:a.chm::/b.htm#c" | 0,2 3,26 10
+parse "shell:a#b" | 0,5 6,3 12
+parse "snews:a" | 0,5 6,1 13
+parse "local:a" | 0,5 6,1 14
+parse "javascript:a('#b')" | 0,10 11,7 15
+parse "vbscript:x" | 0,8 9,1 16
+parse "about:blank" | 0,5 6,5 17
+parse "res://a.dll/b#c" | 0,3 4,11 18
+parse "hcp://a" | 0,3 4,3 21
+parse "search-ms:a" | 0,9 10,1 24
+parse "search:a" | 0,6 7,1 25
+parse "knownfolder:a" | 0,11 12,1 26
+parse "ms-shellrooted:a" | 0,14 15,1 0
+parse "ms-help://a" | 0,7 8,3 0
+parse "data:a,b#c" | 0,4 5,5 0
+parse "foo+a-b.c:x" | 0,9 10,1 0
+parse "ab:" | 0,2 3,0 0
+parse "12:b" | 0,2 3,1 0
+parse "localhost:80" | 0,9 10,2 0
+parse "http://\u00E9/\u0141#\u00E9" | 0,4 5,7 2
+parse "foo_a:x" | -
+parse "f:x" | -
+parse "C:\a" | -
+parse "\\server\a" | -
+parse "a" | -
+parse ":a" | -
+parse "" | -
+parse "#a" | -
+parse " http://a" | -
+parse "\u0009http://a#b" | -
+parse "http ://a" | -
+parse "\u00E9t:x" | -
+parse "www.a.com/b#c" | -
+parse "ab%20:c" | -
+parse "*:a" | -
+about "http://a/b" | -1 0 0
+about "https://a.b/c?d#e" | 15 0 0
+about "http://a/b#e?d" | 10 0 0
+about "http://a#" | 8 0 0
+about "http://a/#x/y#z" | 9 0 0
+about "http://a?b#c#d" | 10 0 0
+about "mailto:a@b?c#d" | -1 1 0
+about "file:///C:/a b.txt#x" | -1 0 0
+about "file:///C:/a.htm#x" | 16 0 0
+about "file://server/a#x" | -1 0 0
+about "file:///C:/a.htm?q#x" | 18 0 0
+about "file:///C:/a.txt?q#x" | 18 0 0
+about "file:///C:/a.txt?b.htm#x" | 22 0 0
+about "file:///C:/a.htm#x?q" | 16 0 0
+about "mk:@MSITStore:a.chm::/b.htm#c" | 27 0 4
+about "shell:a#b" | -1 1 0
+about "javascript:a('#b')" | -1 1 4
+about "vbscript:x" | -1 1 4
+about "about:a#b" | -1 1 4
+about "res://a.dll/b#c" | 13 0 4
+about "knownfolder:{x}#y" | -1 1 0
+about "data:a,b#c" | 8 0 0
+about "foo:bar#x" | 7 0 0
+about "url:http://a#b" | 12 0 0
+about "C:/a#b" | -1 0 0
+about "/a#b" | -1 0 0
+about "#a" | -1 0 0
+about "" | -1 0 0
+about "www.a.com/b#c" | -1 0 0
+about "http://\u00E9/\u0141#\u00E9" | 10 0 0
+compare "http://a/b" "http://a/b" | 0 0
+compare "http://a/b" "http://a/B" | -1 -1
+compare "http://a/b" "HTTP://A/b" | -1 -1
+compare "http://a/b/" "http://a/b" | 1 0
+compare "http://a/b" "http://a/b/" | -1 0
+compare "http://a/b//" "http://a/b" | 1 1
+compare "http://a/b//" "http://a/b/" | 1 1
+compare "http://a/b/?q" "http://a/b?q" | -1 -1
+compare "http://a/b?q/" "http://a/b?q" | 1 0
+compare "http://a/%62" "http://a/b" | 0 0
+compare "http://a/b%20c" "http://a/b c" | 0 0
+compare "http://a/./b" "http://a/b" | -1 -1
+compare "http://a/c/../b" "http://a/b" | 1 1
+compare "http://a:80/b" "http://a/b" | 1 1
+compare "http://a\b" "http://a/b" | 1 1
+compare "file:///C:/a" "C:\a" | 1 1
+compare "a%20" "a " | 0 0
+compare "a%2F" "a" | 1 0
+compare "a%00b" "a%00c" | -1 -1
+compare "a%2" "a%2" | 0 0
+compare "a%C3%A9" "a\u00C3\u00A9" | 0 0
+compare "a b" "a+b" | -1 -1
+compare "\u00E9" "e" | 1 1
+compare "a" "A" | -1 -1
+compare "a\" "a" | 1 1
+compare "" "" | 0 0
+compare "" "/" | -1 0
+compare "a" "" | 1 1
+compare " http://a/b " "http://a/b" | -1 -1
+compare "http://a/b#" "http://a/b" | 1 1
+compare "http://a/\u00E9" "http://a/%E9" | 0 0
+compare "http://a/-b" "http://a/ab" | 1 1
+compare "http://a/_" "http://a/B" | -1 -1
+compare "http://a/ab" "http://a/a-c" | -1 -1
+apply "http://a" | 9,F "http://http://a"
+apply "www.a.com" | 0,1,2,3,5,6,7,9,A,F "http://www.a.com"
+apply "WWW.a.com" | 0,1,2,3,5,6,7,9,A,F "http://WWW.a.com"
+apply "www" | 0,1,3,5,7,9,F "http://www"
+apply "wwwa" | 0,1,2,3,5,6,7,9,A,F "http://wwwa"
+apply "ftp.a.com" | 0,1,5,9 "http://ftp.a.com" 2,3,6,7,A,F "ftp://ftp.a.com"
+apply "ftp" | 0,1,3,5,7,9,F "http://ftp"
+apply "gopher.a" | 0,1,3,5,7,9,F "http://gopher.a"
+apply "home.a" | 0,1,2,3,5,6,7,9,A,F "http://home.a"
+apply "mosaic.a" | 0,1,2,3,5,6,7,9,A,F "http://mosaic.a"
+apply "a b" | 0,1,3,5,7,9,F "http://a b"
+apply "" | 0,1,3,5,7,9,F "http://"
+apply " www.a" | 0,1,3,5,7,9,F "http:// www.a"
+apply "/a" | 0,1,3,5,7,9,F "http:///a"
+apply "//a/b" | 0,1,3,5,7,9,F "http://a/b"
+apply "\a" | 0,1,3,5,7,9,F "http://\a"
+apply "\\a\b" | 0,1,3,9 "http://\\a\b" 4,5,6,7,F "file://a/b"
+apply "C:\a" | 0,1,3,9 "http://C:\a" 4,5,6,7,F "file:///C:/a"
+apply "C:" | 0,1,3,9 "http://C:" 4,5,6,7,F "file:///C:"
+apply "c\u007C/a" | 0,1,3,5,7,9,F "http://c\u007C/a"
+apply "D:\a b#c" | 0,1,3,9 "http://D:\a b#c" 4,5,6,7,F "file:///D:/a%20b%23c"
+apply "1:\a" | 0,1,3,5,7,9,F "http://1:\a"
+apply "a:80" | 0,1,3,9 "http://a:80" 4,5,6,7,F "file:///a:80"
+apply "localhost:80" | 9,F "http://localhost:80"
+apply "C:\\u00E9 %" | 0,1,3,9 "http://C:\\u00E9 %" 4,5,6,7,F "file:///C:/%E9%20%25"
+apply "www/a" | 0,1,2,3,5,6,7,9,A,F "http://www/a"
+fixup http:/a>http://a http:a>http://a http:>http:// http:\\a>http://a http;//a>http://a http:///a>http:///a http:\\\a>http://\a http::a>http://a http:;a>http://a http:?a>http://a http;:a>http://a
+fixup HTTP:/a>http://a HTTPS;//A>https://A Htp://A>hcp://A https:/a>https://a ftp:/a>ftp://a ftp;a>ftp://a mailto;a>mailto:a file:/C:/a>file:/C:/a file:C:\a>file:C:\a gopher:/a>gopher:/a about:/a>about:/a
+fixup http//a http/a:b www.a.com a C:\a C:/a C;a \\a\b :// //a foo:/a foo;a http_://a h://a p://a
+fixup ttp://a>ftp://a htp://a>hcp://a htpp://a>http://a hhttp://a>http://a hpttp://a>http://a htttp:/a>http://a fttp://a>ftp://a fiel:///C:/a>file:///C:/a fiel:\\a\b>file:\\a\b mialto:a@b>mailto:a@b mialto:/a>mailto:/a
+fixup htps://a>http://a httpss://a>http://a ht://a>http://a tp://a>ftp://a xttp://a>http://a httpx://a>http://a mailt:a>mailto:a abouty:a>about:a tfp://a>ftp://a sftp://a>ftp://a ftps://a>ftp://a tftp://a>ftp://a
+fixup ws://a irc://a git://a smb://a nfs://a data:a blob:a urn:a tel:a sms:a sip:a geo:a steam://a skype:a slack://a magnet:?a imap://a pop://a rtmp://a udp://a spotify:a chrome://a edge://a jar:a outlook:a ed2k://a xmpp:a vnc://a cid:a its:a abcd://a hxxps://a xxftp://a
+fixup callto:a>mailto:a nntps://a>nntp://a mk2:a>mk:a tcp://a>hcp://a rtsp://a>res://a search-ms:a>search-ms:a hcp://a>hcp://a htt://a>http://a thtp://a>http://a httos://a>http://a httsp://a>http://a http.://a>http://a hppt://a>hcp://a nttp://a>nntp://a hrrp://a>http://a hxxp://a>http://a
+fixup ft://a>ftp://a fpt://a>ftp://a gtp://a>ftp://a fil:///a>file:///a files:///a>file:///a flie:///a>file:///a ile:///a>file:///a malto:a>mailto:a mail:a>mailto:a nes:a>news:a new:a>news:a ntp://a>nntp://a telne://a>telnet://a goper://a>gopher://a wai://a>wais://a bout:a>about:a javscript:a>javascript:a jscript:a>vbscript:a re://a>res://a shel:a>shell:a loca:a>local:a snew:a>snews:a mkk:a>mk:a
+room 0 kept
+room 1 
+room 2 h
+room 5 http
+room 7 http
+room 8 http://
+room 9 http://a
+hash 0 16 000102030405060708090A0B0C0D0E0F
+hash 1 1 19
+hash 1 16 196E0E017784AE61767DAA8A338CE91B
+hash 2 3 08C337
+hash 3 16 3CF43572441C0F5225179ADD098CBA8E
+hash 200 16 B8B980CCBAF1B20C2E6194E387C173A6
+urlhash "" 0001020304050607
+urlhash "a" DA66F0FF6A52C99E
+urlhash "http://a/b" 0A339F7641CC7324
+urlhash "HTTP://A/B" 447B563EF9A1E167
+urlhash "http://a/\u00E9" 88F08F46E3C36DB2
+urlhash "\u0141" A8C629FE9CF14F2E
