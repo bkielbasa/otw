@@ -1,0 +1,141 @@
+//! Functions Windows exports from more DLLs than the one OTW has them in
+//! (`win32::also_exported`, #2486): an import of one from the other DLL
+//! resolves for a 32-bit and a 64-bit program and runs the code the DLL
+//! OTW has it in runs. Here because only this crate has every DLL family
+//! registered.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use crate::kernel::pe::ImportName;
+use crate::kernel::syscall::{Args, SystemCalls};
+use crate::win32::also_exported::{host, owner, tables};
+use crate::win32::nt6::testing::{x64, x86, Sparse};
+use crate::win32::{ApiContext, GuestMemory};
+
+const TEXT: u64 = 0x1_0000;
+const OTHER: u64 = 0x2_0000;
+const OUT: u64 = 0x3_0000;
+
+/// A 32-bit and a 64-bit process.
+fn both() -> [(ApiContext, Sparse); 2] {
+    [x86(), x64()]
+}
+
+/// The argument count of `dll!name` as the process's CPU hook asks it.
+fn count(ctx: &ApiContext, m: &Sparse, dll: &str, name: &str) -> Option<usize> {
+    let import = ImportName::ByName(name.into());
+    if m.1 == 8 {
+        SystemCalls::arg_count64(ctx, dll, &import)
+    } else {
+        SystemCalls::arg_count(ctx, dll, &import)
+    }
+}
+
+/// `dll!name` called as the process's program calls its import: the
+/// value (whole in a 64-bit process).
+fn call(ctx: &ApiContext, m: &mut Sparse, dll: &str, name: &str, args: &[u64]) -> u64 {
+    let import = ImportName::ByName(name.into());
+    let bits = m.1 * 8;
+    assert_eq!(count(ctx, m, dll, name), Some(args.len()), "{dll}!{name}'s arguments ({bits}-bit)");
+    let args = if m.1 == 8 { Args::new(args.to_vec(), true) } else { Args::narrow(&args.iter().map(|&a| a as u32).collect::<Vec<_>>()) };
+    let outcome = SystemCalls::call(ctx, m, dll, &import, &args, 0).unwrap_or_else(|| panic!("{dll}!{name} is not served ({bits}-bit)"));
+    outcome.wide.unwrap_or(u64::from(outcome.value))
+}
+
+fn wide(m: &mut Sparse, va: u64, text: &str) {
+    let bytes: Vec<u8> = text.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect();
+    let _ = m.write_bytes_at(va, &bytes);
+}
+
+/// Each row's names are in the order its search needs, the DLL OTW has
+/// them in has each (so the row is no dead name), has it itself (no row
+/// leads to another), and the other DLL's import has the same count for
+/// a 32-bit and a 64-bit program.
+#[test]
+fn every_function_of_the_tables_is_its_owners_with_its_count() {
+    let (whole, rows) = tables();
+    let mut served = std::collections::HashSet::new();
+    for (ctx, m) in both() {
+        for (dll, in_dll, names) in rows {
+            assert!(names.windows(2).all(|pair| pair[0] < pair[1]), "{dll}'s names of {in_dll} are not in byte order");
+            for name in *names {
+                let own = count(&ctx, &m, in_dll, name);
+                assert_eq!(count(&ctx, &m, dll, name), own, "{dll}!{name} ({}-bit)", m.1 * 8);
+                assert_eq!(owner(in_dll, name), None, "{in_dll}!{name} is another DLL's too");
+                if own.is_some() {
+                    served.insert((*in_dll, *name));
+                }
+            }
+        }
+    }
+    for (dll, in_dll) in whole {
+        assert!(whole.iter().all(|(other, _)| !other.eq_ignore_ascii_case(in_dll)), "{dll}'s {in_dll} is another's");
+    }
+    for (_, in_dll, names) in rows {
+        for name in *names {
+            assert!(served.contains(&(*in_dll, *name)), "{in_dll}!{name} is no function of OTW's");
+        }
+    }
+}
+
+/// An ordinal is each DLL's own, and a name that is in no row the DLL's.
+#[test]
+fn only_the_named_functions_are_another_dlls() {
+    assert_eq!(owner("KERNEL32.DLL", "RegCloseKey"), Some("ADVAPI32.dll"));
+    assert_eq!(owner("kernel32.dll", "#17"), None);
+    assert_eq!(owner("kernel32.dll", "RegCopyTreeW"), None, "ADVAPI32's alone on Windows");
+    assert_eq!(owner("kernel32.dll", "CharNextA"), None, "KERNELBASE's, not KERNEL32's");
+    assert_eq!(owner("user32.dll", "RegCloseKey"), None);
+    // GetProcAddress: the owner first, then the DLL whose functions it has.
+    assert_eq!(host("KernelBase.dll", "CharNextA"), "USER32.dll");
+    assert_eq!(host("KernelBase.dll", "CreateFileW"), "KERNEL32.dll");
+    assert_eq!(host("user32.dll", "CharNextA"), "user32.dll");
+    // An API set's function is its host's.
+    for (ctx, m) in both() {
+        assert_eq!(count(&ctx, &m, "kernel32.dll", "RegCopyTreeW"), None);
+        assert_eq!(count(&ctx, &m, "api-ms-win-core-string-l2-1-0.dll", "CharNextA"), Some(1), "{}-bit", m.1 * 8);
+    }
+}
+
+/// The registry's functions from KERNEL32 and KERNELBASE are ADVAPI32's:
+/// a key that is not there and a handle that is none get its answers.
+#[test]
+fn the_registrys_functions_of_kernel32_and_kernelbase_are_advapi32s() {
+    const HKEY_CURRENT_USER: u64 = 0x8000_0001;
+    for (ctx, mut m) in both() {
+        wide(&mut m, TEXT, "Software\\OTW-2486\\No such key");
+        let mut answers = Vec::new();
+        for dll in ["ADVAPI32.dll", "KERNEL32.dll", "kernelbase.dll"] {
+            let _ = m.write_bytes_at(OUT, &[0xAA; 8]);
+            let opened = call(&ctx, &mut m, dll, "RegOpenKeyExW", &[HKEY_CURRENT_USER, TEXT, 0, 0x2_0019, OUT]);
+            let closed = call(&ctx, &mut m, dll, "RegCloseKey", &[0x1234_5678]);
+            let flushed = call(&ctx, &mut m, dll, "RegFlushKey", &[0x1234_5678]);
+            answers.push((opened as u32, closed as u32, flushed as u32, m.read_bytes_at(OUT, 8).unwrap()));
+        }
+        assert_eq!(answers[0].0, 2, "ERROR_FILE_NOT_FOUND ({}-bit)", m.1 * 8);
+        assert_eq!(answers[1], answers[0], "KERNEL32's ({}-bit)", m.1 * 8);
+        assert_eq!(answers[2], answers[0], "KERNELBASE's ({}-bit)", m.1 * 8);
+    }
+}
+
+/// KERNELBASE's functions of USER32 and SHLWAPI are theirs.
+#[test]
+fn kernelbases_functions_of_user32_and_shlwapi_are_theirs() {
+    for (ctx, mut m) in both() {
+        let _ = m.write_bytes_at(TEXT, b"abc\0");
+        wide(&mut m, OTHER, "Needle in a haystack");
+        wide(&mut m, OUT, "HAY");
+        for (in_dll, name, args, answer) in [
+            ("USER32.dll", "CharNextA", vec![TEXT], TEXT + 1),
+            ("USER32.dll", "CharPrevA", vec![TEXT, TEXT + 2], TEXT + 1),
+            ("SHLWAPI.dll", "StrStrIW", vec![OTHER, OUT], OTHER + 2 * 12),
+            ("SHLWAPI.dll", "StrStrW", vec![OTHER, OUT], 0),
+        ] {
+            assert_eq!(call(&ctx, &mut m, in_dll, name, &args), answer, "{in_dll}!{name} ({}-bit)", m.1 * 8);
+            assert_eq!(call(&ctx, &mut m, "KERNELBASE.dll", name, &args), answer, "KERNELBASE!{name} ({}-bit)", m.1 * 8);
+        }
+    }
+}

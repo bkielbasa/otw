@@ -783,8 +783,9 @@ pub fn proc_address(
         if !comctl32_exports(dll, &name, crate::win32::uxtheme::themed(ctx)) {
             return None;
         }
-        // KERNELBASE's functions are KERNEL32's (the same thunks).
-        let dll = crate::win32::api_set_host(dll).unwrap_or(dll);
+        // KERNELBASE's functions are KERNEL32's (the same thunks), but
+        // for those of another DLL it exports too (#2486).
+        let dll = crate::win32::also_exported::host(dll, &name);
         // MSVCRT's variables are data, not functions.
         if crate::win32::msvcrt::is_msvcrt(dll) {
             if let Some(variable) = crate::win32::msvcrt::variable(ctx, memory, &name) {

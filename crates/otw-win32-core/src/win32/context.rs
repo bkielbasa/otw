@@ -223,6 +223,9 @@ impl ApiContext {
     /// its argument count, then for the call).
     fn resolve<'a>(&self, dll: &'a str, name: &'a ImportName) -> Option<Resolved<'a>> {
         if dll != DYNAMIC_DLL {
+            // A function Windows exports from this DLL too is the DLL's
+            // that OTW has it in (`also_exported`, #2486).
+            let dll = name.as_str().and_then(|text| crate::win32::also_exported::owner(dll, text)).unwrap_or(dll);
             return Some(Resolved::Direct(dll, name));
         }
         let slot = name.as_str()?.strip_prefix("slot")?.parse::<usize>().ok()?;

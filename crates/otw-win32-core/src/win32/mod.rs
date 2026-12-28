@@ -12,6 +12,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub mod adapter;
+pub mod also_exported;
 mod api_set_hosts;
 pub mod dpi;
 pub mod virtualized;
@@ -869,6 +870,8 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
 
 /// Whether an API has an implementation, without calling it.
 pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
+    // (A function Windows exports from `dll` too is its owner's, #2486.)
+    let dll = name.as_str().and_then(|text| also_exported::owner(dll, text)).unwrap_or(dll);
     arg_count(dll, name).is_some()
         || name.as_str().is_some_and(|text| {
             nt::arg_count(text).is_some()

@@ -460,11 +460,33 @@ def owners(path):
     return None
 
 
+# The functions Windows exports from more DLLs than the one OTW has them
+# in (#2486): `win32::also_exported`'s tables, which OTW asks before any
+# count (`ApiContext::resolve`, `kernel32::dynamic_thunk`).
+ALSO_EXPORTED = 'crates/otw-win32-core/src/win32/also_exported.rs'
+ALSO_WHOLE = re.compile(r'const WHOLE\b[^=]*=\s*&\[(.*?)\];', re.S)
+ALSO_ROWS = re.compile(r'const ALSO\b[^=]*=\s*&\[(.*?)\n\];', re.S)
+ALSO_ROW = re.compile(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*&\[(.*?)\]\s*,?\s*\)', re.S)
+
+
+def also_exported(text):
+    """({DLL stem: the DLL its every name is served as}, {(DLL stem, name):
+    the DLL it is served as}) of also_exported.rs."""
+    text = strip_comments(text)
+    whole = ALSO_WHOLE.search(text)
+    rows = ALSO_ROWS.search(text)
+    return ({dll_stem(dll): owner for dll, owner in re.findall(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)', whole.group(1) if whole else '')},
+            {(dll_stem(dll), name): owner
+             for dll, owner, names in ALSO_ROW.findall(rows.group(1) if rows else '') for name in LITERAL.findall(names)})
+
+
 class Inventory:
     """The names OTW counts and dispatches, from the sources."""
 
     # [(names, DLLs, file)] of FAMILIES whose file has the function still.
     families = ()
+    # `also_exported`'s two tables.
+    also = ({}, {})
     # {W function: the A function it is a wrapper of} (`unicode::plan`).
     wraps = {}
 
@@ -498,7 +520,26 @@ class Inventory:
             wraps.update((name, a) for names, a in WRAPS.findall(text) for name in LITERAL.findall(names))
         inventory = cls(entries, ordinals)
         inventory.families, inventory.wraps = families, wraps
+        try:
+            with open(os.path.join(root, ALSO_EXPORTED), encoding='utf-8') as fh:
+                inventory.also = also_exported(fh.read())
+        except OSError:
+            pass
         return inventory
+
+    def owner(self, dll, name):
+        """`also_exported::owner`: the DLL OTW serves `dll!name` as, where
+        that is not `dll` (or its API set's host); None otherwise."""
+        whole, rows = self.also
+        stem = dll_stem(dll)
+        if stem in whole:
+            return rows.get((dll_stem(whole[stem]), name), whole[stem])
+        if (stem, name) in rows:
+            return rows[stem, name]
+        if not stem.startswith(('api-ms-', 'ext-ms-')):
+            return None
+        host = dll_stem(api_set_host(dll) or '')
+        return rows.get((host, name)) or (rows.get(('kernelbase', name)) if host == 'kernel32' else None)
 
     def implemented_names(self):
         return {n for n, k in self.names.items() if k['count'] and k['dispatch']}
@@ -529,6 +570,7 @@ class Inventory:
     def counted_for(self, dll, name):
         """The files that count `name` for a program's import from `dll`,
         and those that dispatch it."""
+        dll = self.owner(dll, name) or dll
         host = (api_set_host(dll) or dll).lower()
         crt = is_crt(host)
         if crt and name.startswith('_o_'):
@@ -1591,6 +1633,38 @@ pub fn arg_count(name: &str) -> Option<usize> { function(name).map(|_| 5) }
         self.assertTrue(inv.serves('ucrtbase.dll', '_o__wspawnvpe'))
         self.assertFalse(inv.serves('ntdll.dll', '_wspawnvpe'))
         self.assertFalse(inv.serves('ucrtbase.dll', '_wspawnvx'))
+
+    def test_a_function_exported_from_another_dll_too_is_served_there(self):
+        inv = Inventory([('RegOpenKeyExW', 'count', 'crates/c/src/win32/registry/api.rs'),
+                         ('RegCopyTreeW', 'count', 'crates/c/src/win32/registry/api.rs'),
+                         ('CharNextA', 'count', 'crates/c/src/win32/user/api.rs'),
+                         ('ScriptShape', 'count', 'crates/c/src/win32/usp10.rs'),
+                         ('TextOutA', 'count', 'crates/c/src/win32/gdi/api.rs')])
+        inv.also = also_exported('''
+const WHOLE: &[(&str, &str)] = &[("gdi32full.dll", "GDI32.dll")];
+const ALSO: &[(&str, &str, &[&str])] = &[
+    // The registry's.
+    ("kernel32.dll", "ADVAPI32.dll", &[
+        "RegOpenKeyExW", "RegLacking",
+    ]),
+    ("kernelbase.dll", "USER32.dll", &["CharNextA"]),
+    ("gdi32.dll", "USP10.dll", &["ScriptShape"]),
+];
+''')
+        self.assertEqual(inv.also, ({'gdi32full': 'GDI32.dll'}, {
+            ('kernel32', 'RegOpenKeyExW'): 'ADVAPI32.dll', ('kernel32', 'RegLacking'): 'ADVAPI32.dll',
+            ('kernelbase', 'CharNextA'): 'USER32.dll', ('gdi32', 'ScriptShape'): 'USP10.dll'}))
+        self.assertTrue(inv.serves('KERNEL32.DLL', 'RegOpenKeyExW'))
+        self.assertFalse(inv.serves('kernel32.dll', 'RegLacking'), 'a row is no function')
+        self.assertFalse(inv.serves('kernel32.dll', 'RegCopyTreeW'), "ADVAPI32's alone")
+        self.assertFalse(inv.serves('kernelbase.dll', 'RegOpenKeyExW'), "KERNEL32's row is not KERNELBASE's")
+        self.assertTrue(inv.serves('kernelbase.dll', 'CharNextA'))
+        self.assertFalse(inv.serves('kernel32.dll', 'CharNextA'))
+        self.assertTrue(inv.serves('api-ms-win-core-string-l2-1-0.dll', 'CharNextA'), "a core set is KERNELBASE's")
+        self.assertTrue(inv.serves('gdi32.dll', 'ScriptShape'))
+        self.assertTrue(inv.serves('gdi32full.dll', 'TextOutA'), "a whole DLL's names")
+        self.assertTrue(inv.serves('gdi32full.dll', 'ScriptShape'), "and what its DLL has of another")
+        self.assertFalse(inv.serves('gdi32full.dll', 'CharNextA'))
 
     def test_an_ordinal_with_a_name_for_people_is_served_by_the_ordinal(self):
         self.assertEqual(list(ordinal_tables('''

@@ -566,7 +566,7 @@ pub fn proc_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32,
     if !crate::win32::kernel32::exports(dll, &name) || !crate::win32::module::comctl32_exports(dll, &name, crate::win32::uxtheme::themed(ctx)) {
         return None;
     }
-    let dll = api_set_host(dll).unwrap_or(dll);
+    let dll = crate::win32::also_exported::host(dll, &name);
     crate::win32::kernel32::dynamic_thunk(ctx, dll, &name).or_else(|| {
         crate::win32::nt::declared_delay_import(ctx, memory, dll, &name)
             .then(|| crate::win32::kernel32::import_thunk(ctx, dll, &name))

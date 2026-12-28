@@ -249,6 +249,8 @@ pub const DYNAMIC_SLOTS: usize = 16384;
 /// Give a Rust-implemented function a guest-callable address for
 /// GetProcAddress, using a reserved dynamic thunk slot.
 pub fn dynamic_thunk(ctx: &ApiContext, dll: &str, name: &str) -> Option<u32> {
+    // (A function Windows exports from `dll` too: its owner's thunk, #2486.)
+    let dll = crate::win32::also_exported::owner(dll, name).unwrap_or(dll);
     let import = match name.strip_prefix('#').and_then(|n| n.parse::<u16>().ok()) {
         Some(ordinal) => crate::kernel::pe::ImportName::Ordinal(ordinal),
         None => crate::kernel::pe::ImportName::ByName(name.to_owned()),

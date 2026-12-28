@@ -1,0 +1,109 @@
+//! Functions Windows exports from more DLLs than the one OTW has them in
+//! (#2486).
+//!
+//! OTW counts and calls a function for the DLL it wrote it for: the
+//! registry's for ADVAPI32, Uniscribe's for USP10, the shell's for
+//! SHELL32. Windows exports many of them from other DLLs too (KERNEL32
+//! and KERNELBASE have the registry's, GDI32 has Uniscribe's since
+//! Windows 10, `gdi32full.dll` everything GDI32 has, NCRYPT forwards
+//! BCRYPT's, `windows.storage.dll` holds what SHELL32 forwards), and a
+//! program that imports one from there, or asks GetProcAddress for it,
+//! found nothing. The tables here say which DLL's function such a name
+//! is: the import and the GetProcAddress ask are answered as that DLL's
+//! (`ApiContext::resolve`, `kernel32::dynamic_thunk`), so both run the
+//! same code.
+//!
+//! Which names: those of Windows' export lists
+//! (`scripts/api-inventory/exports`) that OTW has in another DLL and are
+//! the same function there. `scripts/api-inventory.py` reads these tables
+//! (`also_exported`) for `system_exports.txt`, and
+//! `src/leaves/system_exports_tests.rs` holds both to what OTW serves.
+//! A function that is another one under the same name (KERNELBASE's own
+//! C runtime, TBS's GetDeviceID) is not here.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+/// A DLL whose every function by name is another DLL's: (the DLL, the
+/// one OTW serves them as).
+const WHOLE: &[(&str, &str)] = &[];
+
+/// (The DLL Windows exports them from too, the DLL OTW serves them as,
+/// the functions in byte order).
+const ALSO: &[(&str, &str, &[&str])] = &[
+    // The registry's, which KERNEL32 and KERNELBASE export since Windows 7.
+    ("kernel32.dll", "ADVAPI32.dll", &[
+        "RegCloseKey", "RegCreateKeyExA", "RegCreateKeyExW", "RegDeleteKeyExA", "RegDeleteKeyExW", "RegDeleteTreeA",
+        "RegDeleteTreeW", "RegDeleteValueA", "RegDeleteValueW", "RegEnumKeyExA", "RegEnumKeyExW", "RegEnumValueA",
+        "RegEnumValueW", "RegFlushKey", "RegLoadKeyA", "RegLoadKeyW", "RegLoadMUIStringA", "RegLoadMUIStringW",
+        "RegNotifyChangeKeyValue", "RegOpenCurrentUser", "RegOpenKeyExA", "RegOpenKeyExW", "RegQueryInfoKeyA",
+        "RegQueryInfoKeyW", "RegQueryValueExA", "RegQueryValueExW", "RegSaveKeyExA", "RegSaveKeyExW", "RegSetValueExA",
+        "RegSetValueExW", "RegUnLoadKeyA", "RegUnLoadKeyW",
+    ]),
+    ("kernelbase.dll", "ADVAPI32.dll", &[
+        "RegCloseKey", "RegCreateKeyExA", "RegCreateKeyExW", "RegDeleteKeyExA", "RegDeleteKeyExW", "RegDeleteTreeA",
+        "RegDeleteTreeW", "RegDeleteValueA", "RegDeleteValueW", "RegEnumKeyExA", "RegEnumKeyExW", "RegEnumValueA",
+        "RegEnumValueW", "RegFlushKey", "RegLoadKeyA", "RegLoadKeyW", "RegLoadMUIStringA", "RegLoadMUIStringW",
+        "RegNotifyChangeKeyValue", "RegOpenCurrentUser", "RegOpenKeyExA", "RegOpenKeyExW", "RegQueryInfoKeyA",
+        "RegQueryInfoKeyW", "RegQueryValueExA", "RegQueryValueExW", "RegSaveKeyExA", "RegSaveKeyExW", "RegSetKeyValueA",
+        "RegSetKeyValueW", "RegSetValueExA", "RegSetValueExW", "RegUnLoadKeyA", "RegUnLoadKeyW",
+    ]),
+    // What KERNELBASE holds of USER32, VERSION, SHLWAPI and SHELL32.
+    ("kernelbase.dll", "USER32.dll", &[
+        "CharLowerA", "CharLowerBuffA", "CharNextA", "CharPrevA", "CharUpperA", "CharUpperBuffA", "LoadStringA",
+        "LoadStringW",
+    ]),
+    ("kernelbase.dll", "VERSION.dll", &[
+        "GetFileVersionInfoA", "GetFileVersionInfoExA", "GetFileVersionInfoExW", "GetFileVersionInfoSizeA",
+        "GetFileVersionInfoSizeExA", "GetFileVersionInfoSizeExW", "GetFileVersionInfoSizeW", "GetFileVersionInfoW",
+        "VerQueryValueA", "VerQueryValueW",
+    ]),
+    ("kernelbase.dll", "SHLWAPI.dll", &["SHRegGetBoolUSValueA", "StrStrIA", "StrStrIW", "StrStrW"]),
+    ("kernelbase.dll", "SHELL32.dll", &["SHCoCreateInstance"]),
+];
+
+fn is_set(dll: &str) -> bool {
+    dll.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("api-ms-") || start.eq_ignore_ascii_case("ext-ms-"))
+}
+
+/// [`ALSO`]'s answer for `dll` itself.
+fn named(dll: &str, name: &str) -> Option<&'static str> {
+    ALSO.iter().find(|(from, _, names)| from.eq_ignore_ascii_case(dll) && names.binary_search(&name).is_ok()).map(|row| row.1)
+}
+
+/// The DLL OTW serves `dll!name` as, where that is another one than
+/// `dll` (or the API set's host): None for a function `dll` has itself,
+/// and for an ordinal (`#17`), which is each DLL's own.
+pub fn owner(dll: &str, name: &str) -> Option<&'static str> {
+    if name.starts_with('#') {
+        return None;
+    }
+    if let Some((_, whole)) = WHOLE.iter().find(|(from, _)| from.eq_ignore_ascii_case(dll)) {
+        return Some(named(whole, name).unwrap_or(whole));
+    }
+    if let Some(owner) = named(dll, name) {
+        return Some(owner);
+    }
+    if !is_set(dll) {
+        return None;
+    }
+    // An API set's function is its host's; the sets OTW serves as
+    // KERNEL32's are KERNELBASE's on Windows.
+    let host = crate::win32::api_set_host(dll)?;
+    named(host, name).or_else(|| host.eq_ignore_ascii_case("KERNEL32.dll").then(|| named("kernelbase.dll", name)).flatten())
+}
+
+/// The DLL a GetProcAddress of `dll!name` is answered as: the function's
+/// owner ([`owner`]), else the DLL whose functions `dll` has
+/// (`api_set_host`: KERNELBASE's are KERNEL32's), else `dll`.
+pub fn host<'a>(dll: &'a str, name: &str) -> &'a str {
+    owner(dll, name).or_else(|| crate::win32::api_set_host(dll)).unwrap_or(dll)
+}
+
+/// The two tables, for `src/leaves/also_exported_tests.rs` (where every
+/// DLL family is registered): the whole DLLs, and the rows of names.
+pub fn tables() -> (&'static [(&'static str, &'static str)], &'static [(&'static str, &'static str, &'static [&'static str])]) {
+    (WHOLE, ALSO)
+}
