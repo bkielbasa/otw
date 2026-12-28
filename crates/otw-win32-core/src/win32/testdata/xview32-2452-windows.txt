@@ -1,0 +1,19 @@
+# What scripts/windows-oracle/resenum2450.c printed of MapViewOfFile3 and MapViewOfFileNuma2 with a 64-bit offset on Windows Server 2025 (build 26100), GitHub Actions run 52303812144 (2026-12-28), the 32-bit build (#2452).
+# Server 2022 printed the same, and the 64-bit build the same but for its pointer size. Each view is asked with 0x1000 bytes, PAGE_READWRITE, in the calling process.
+# "small section": 0x23000 bytes of the paging file. "big section": 4 GiB and 0x20000 bytes, SEC_RESERVE, one page committed and marked through a view at 0x100010000; "state" and "size" are VirtualQuery's of MapViewOfFile3's view, "marked" whether the view shows the mark.
+x86 views: MapViewOfFile3 1 MapViewOfFileNuma2 1 pointer bytes 4
+x86 small section offset 0x10000: map3 1 err 57005; numa2 1 err 57005
+x86 small section offset 0x30000: map3 0 err 5; numa2 0 err 5
+x86 small section offset 0x100000000: map3 0 err 5; numa2 0 err 5
+x86 small section offset 0x100010000: map3 0 err 5; numa2 0 err 5
+x86 small section offset 0x8000000000000000: map3 0 err 5; numa2 0 err 5
+x86 small section offset 0xFFFFFFFF00000000: map3 0 err 5; numa2 0 err 5
+x86 big section: created 1 err 0
+x86 big section marked at 0x100010000: view 1 committed 1
+x86 big section offset 0x0: map3 1 err 57005; state 0x2000 size 0x1000 marked 0; numa2 1 err 57005 marked 0
+x86 big section offset 0x10000: map3 1 err 57005; state 0x2000 size 0x1000 marked 0; numa2 1 err 57005 marked 0
+x86 big section offset 0x100000000: map3 1 err 57005; state 0x2000 size 0x1000 marked 0; numa2 1 err 57005 marked 0
+x86 big section offset 0x100010000: map3 1 err 57005; state 0x1000 size 0x1000 marked 1; numa2 1 err 57005 marked 1
+x86 big section offset 0x100020000: map3 0 err 5; state 0x0 size 0x0 marked 0; numa2 0 err 5 marked 0
+x86 big section offset 0x200000000: map3 0 err 5; state 0x0 size 0x0 marked 0; numa2 0 err 5 marked 0
+x86 big section offset 0x8000000000000000: map3 0 err 5; state 0x0 size 0x0 marked 0; numa2 0 err 5 marked 0

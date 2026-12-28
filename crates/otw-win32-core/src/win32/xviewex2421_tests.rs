@@ -66,13 +66,12 @@ fn same(p: &mut Proc, label: &str, section: u64, process: u64, (size, protect): 
         }
         assert_eq!(p.unmap(process, base), 0, "{label}");
     }
-    // (A 32-bit caller's offset takes two of its arguments: only the
-    // 64-bit call is made here.)
-    if !p.wide {
-        return;
-    }
+    // (A 32-bit caller's offset is two of its stack dwords, #2452.)
     let line = part(said, "MapViewOfFile3").unwrap();
-    let (view, error) = p.call("kernelbase.dll", "MapViewOfFile3", &[section, process, 0, 0, size, 0, protect, at, count]);
+    let narrow = [section, process, 0, 0, 0, size, 0, protect, at, count];
+    let wide = [section, process, 0, 0, size, 0, protect, at, count];
+    let slots: &[u64] = if p.wide { &wide } else { &narrow };
+    let (view, error) = p.call("kernelbase.dll", "MapViewOfFile3", slots);
     assert_eq!(u64::from(view != 0), number(line), "{label}: MapViewOfFile3 {line}");
     assert_eq!(u64::from(error), after(line, "err"), "{label}: MapViewOfFile3's last error, {line}");
     if view != 0 {

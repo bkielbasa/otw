@@ -588,3 +588,6 @@ mod datafile;
 // DLLs' files per machine (#2421).
 #[path = "xviewex2421_tests.rs"]
 mod leftovers2421;
+// A 32-bit caller's 64-bit offset (#2452).
+#[path = "xview32_2452_tests.rs"]
+mod narrow2452;
