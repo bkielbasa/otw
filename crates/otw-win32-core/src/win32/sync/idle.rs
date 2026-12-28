@@ -186,12 +186,12 @@ pub(super) fn address_harmless(sync: &SyncState, pid: u32, wait: &Wait) -> Optio
     if wait.wake_key == 0 || !FELL_BACK.with(|f| f.get()) {
         return None;
     }
-    let wakes = sync.wakes.get(&wait.wake_key).copied().unwrap_or_default();
-    if wakes.all != wait.wake_count {
+    let wakes = sync.wakes.get(&wait.wake_key);
+    if wakes.map_or(0, |wakes| wakes.all) != wait.wake_count {
         // (Every waiter is sent that wake.)
         return None;
     }
-    if wakes.single > 0 {
+    if wakes.is_some_and(|wakes| wakes.has_one_for(wait.arrival)) {
         return kobj::errand::another_woken(pid, kobj::KEY_WAKE | wait.wake_key).then_some("a single wake another waiter was woken for");
     }
     // (A wake of an address with a waiter counted is noted here, under

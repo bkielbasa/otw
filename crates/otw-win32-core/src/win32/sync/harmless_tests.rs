@@ -29,8 +29,16 @@ const ADDRESS: u64 = 0x5000;
 fn address(all: u64, single: u32) -> (ApiContext, Wait) {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().pid = crate::win32::tid::next_id();
-    ctx.shared.borrow_mut().sync.wakes.insert(ADDRESS, Wakes { all, single });
-    (ctx, Wait { address: ADDRESS, wake_key: ADDRESS, ..Wait::default() })
+    let mut wakes = super::super::wakes::Wakes::default();
+    let arrival = wakes.arrive(1);
+    for _ in 0..single {
+        assert!(wakes.wake_one());
+    }
+    for _ in 0..all {
+        wakes.wake_all();
+    }
+    ctx.shared.borrow_mut().sync.wakes.insert(ADDRESS, wakes);
+    (ctx, Wait { address: ADDRESS, wake_key: ADDRESS, arrival, ..Wait::default() })
 }
 
 fn why(ctx: &ApiContext, wait: &Wait) -> Option<&'static str> {
