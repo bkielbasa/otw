@@ -6,7 +6,8 @@
 //! loader's queries (`native`), environments (`env`) and DOS paths
 //! (`path`). A second round, against `ntdll2255.c`: UTF-8, OEM and size
 //! conversions (`codepages`), access control lists and tokens (`acls`),
-//! the registry (`keys`), times, bits and compression (`numbers`).
+//! the registry (`keys`), times, bits and compression (`numbers`), the
+//! loader, jobs, locks and threads (`objects`).
 //!
 //! What each does is Microsoft's documentation of it and, where that
 //! says nothing, what Windows Server 2025 answered the probe
@@ -31,6 +32,7 @@ mod env;
 mod keys;
 mod native;
 mod numbers;
+mod objects;
 mod path;
 mod strings;
 mod timefields;
@@ -67,12 +69,16 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| acls::arg_count(name))
         .or_else(|| keys::arg_count(name))
         .or_else(|| numbers::arg_count(name))
+        .or_else(|| objects::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if name == "RtlExitUserProcess" {
         return native::exit_process(ctx, memory, a);
+    }
+    if name == "RtlExitUserThread" {
+        return objects::exit_thread(ctx, memory, a);
     }
     let value = strings::call(ctx, memory, name, a)
         .or_else(|| bitmaps::call(memory, name, a))
@@ -83,7 +89,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         .or_else(|| codepages::call(ctx, memory, name, a))
         .or_else(|| acls::call(ctx, memory, name, a))
         .or_else(|| keys::call(ctx, memory, name, a))
-        .or_else(|| numbers::call(ctx, memory, name, a))?;
+        .or_else(|| numbers::call(ctx, memory, name, a))
+        .or_else(|| objects::call(ctx, memory, name, a))?;
     Some(ApiOutcome::wide(value, count))
 }
 
@@ -92,6 +99,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 pub fn joined(name: &str) -> &'static [usize] {
     match name {
         "RtlFindMostSignificantBit" | "RtlFindLeastSignificantBit" | "RtlInt64ToUnicodeString" => &[0],
+        "RtlImageNtHeaderEx" => &[2],
         _ => &[],
     }
 }

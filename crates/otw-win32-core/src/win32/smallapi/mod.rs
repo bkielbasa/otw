@@ -34,7 +34,7 @@ mod shlwapi_fmt;
 mod user32;
 mod userenv;
 mod shlwapi_find;
-mod ntdll_image;
+pub(in crate::win32) mod ntdll_image;
 mod user32_info;
 mod gdi32_state;
 mod kernel32_thread;

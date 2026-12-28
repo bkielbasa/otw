@@ -194,3 +194,27 @@ fn working_set_entries_have_windows_attributes() {
         assert_eq!(format!("ret {r} err {}", last_error(&ctx)), windows("2025", bits, "qws", "null-handle"));
     }
 }
+
+/// NtLockVirtualMemory (#2255): five bytes into a page, ten bytes, as
+/// `ntdll2255 obj` asked.
+#[test]
+fn the_native_calls_lock_whole_pages() {
+    use crate::win32::GuestMemoryAt;
+    let answers = include_str!("../testdata/ntdll2255-windows.txt");
+    let expected = answers.lines().find_map(|line| line.strip_prefix("obj NtLockVirtualMemory: ")).unwrap();
+    for (ctx, mut m) in [x64(), x86()] {
+        let page = alloc(&ctx, &mut m, 0, 0x1000, 0x3000, 4);
+        let at = page + 0x100;
+        let mut lock = |name: &str, kind: u64| {
+            m.write_ptr_at(at, page + 5).unwrap();
+            m.write_ptr_at(at + 8, 10).unwrap();
+            let got = crate::win32::ntdll_more::call(&ctx, &mut m, name, &[0xFFFF_FFFF, at, at + 8, kind]).unwrap().value;
+            (got, m.read_ptr_at(at).unwrap(), m.read_ptr_at(at + 8).unwrap())
+        };
+        let (locked, base, size) = lock("NtLockVirtualMemory", 1);
+        let (unlocked, _, freed) = lock("NtUnlockVirtualMemory", 1);
+        let (again, _, _) = lock("NtUnlockVirtualMemory", 1);
+        let (kind, _, _) = lock("NtLockVirtualMemory", 0);
+        assert_eq!(format!("{locked:08X} {} {size} unlock {unlocked:08X} {freed} again {again:08X} type {kind:08X}", u8::from(base == page)), expected);
+    }
+}

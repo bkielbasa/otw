@@ -24,6 +24,10 @@ use crate::win32::gdi::dib_view_tests::Views;
 #[path = "resnull2503_tests.rs"]
 mod own_module2503;
 
+// The loader's own resource functions (#2255).
+#[path = "ldr2255_tests.rs"]
+mod loader2255;
+
 const WINDOWS: &str = include_str!("testdata/resuse2483-windows.txt");
 
 /// Where the tests keep a call's wide text, its buffer, three words and

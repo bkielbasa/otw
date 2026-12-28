@@ -98,16 +98,26 @@ fn timeout_ms(memory: &mut dyn GuestMemory, at: u64) -> u32 {
 }
 
 /// The loaded module (base, size) that `address` is in.
-fn module_at(ctx: &ApiContext, address: u32) -> Option<(u32, u32)> {
+pub(super) fn module_at(ctx: &ApiContext, address: u32) -> Option<(u32, u32)> {
     ctx.modules.borrow().iter().find(|m| address >= m.image_base && address - m.image_base < m.size).map(|m| (m.image_base, m.size))
 }
 
 /// The loaded module named `name` (with or without ".dll", any case; a
-/// path's last part).
-fn module_named(ctx: &ApiContext, name: &str) -> Option<u32> {
+/// path's last part), or the system's DLL of that name, which is not among
+/// the program's modules: KERNEL32 knows its handle.
+pub(super) fn module_named(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
     let wanted = name.rsplit(['\\', '/']).next().unwrap_or(name).to_ascii_lowercase();
     let with_dll = if wanted.contains('.') { wanted.clone() } else { format!("{wanted}.dll") };
-    ctx.modules.borrow().iter().find(|m| m.name.eq_ignore_ascii_case(&wanted) || m.name.eq_ignore_ascii_case(&with_dll)).map(|m| m.image_base)
+    let loaded = ctx.modules.borrow().iter().find(|m| m.name.eq_ignore_ascii_case(&wanted) || m.name.eq_ignore_ascii_case(&with_dll)).map(|m| m.image_base);
+    if loaded.is_some() || wanted.is_empty() {
+        return loaded;
+    }
+    let text = alloc_wide(ctx, memory, &with_dll.encode_utf16().collect::<Vec<u16>>());
+    let error = last_error(ctx);
+    let base = win32(ctx, memory, K32, "GetModuleHandleW", &[text.into()]) as u32;
+    ctx.shared.borrow_mut().last_error = error;
+    free(ctx, text);
+    (base != 0).then_some(base)
 }
 
 /// The module's LDR_DATA_TABLE_ENTRY: three list links (each to itself),
@@ -349,7 +359,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (search path, &flags, &name, &module)
         "LdrGetDllHandle" => {
             let text = String::from_utf16_lossy(&counted_wide(memory, arg(2)));
-            let Some(base) = module_named(ctx, &text) else { return status(STATUS_DLL_NOT_FOUND) };
+            let Some(base) = module_named(ctx, memory, &text) else { return status(STATUS_DLL_NOT_FOUND) };
             let public = crate::win32::vmem::images::public_base(memory, base);
             let _ = memory.write_ptr_at(arg(3), public);
             status(STATUS_SUCCESS)

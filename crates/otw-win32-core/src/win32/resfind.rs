@@ -188,12 +188,17 @@ pub fn preferred_of(ctx: &ApiContext, thread: u32, locale: bool) -> Vec<u16> {
 }
 
 /// The resource `kind`, `name` in `module` itself, in the language found
-/// for `asked`.
-pub fn find_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: &ResName, name: &ResName, asked: u16) -> Result<Found, u32> {
+/// for `asked`: that language and the address of the data entry.
+pub fn own_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: &ResName, name: &ResName, asked: u16) -> Result<(u16, u32), u32> {
     let languages = own_languages(memory, module, kind, name)?;
     let ids: Vec<u16> = languages.iter().map(|&(lang, _)| lang).collect();
     let preferred = if is_default(asked) { preferred(ctx, memory) } else { Vec::new() };
-    let (lang, entry) = languages[choose(&ids, asked, &preferred).ok_or(ERROR_RESOURCE_LANG_NOT_FOUND)?];
+    Ok(languages[choose(&ids, asked, &preferred).ok_or(ERROR_RESOURCE_LANG_NOT_FOUND)?])
+}
+
+/// [`own_entry`]'s data.
+pub fn find_own(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: &ResName, name: &ResName, asked: u16) -> Result<Found, u32> {
+    let (lang, entry) = own_entry(ctx, memory, module, kind, name, asked)?;
     let (rva, size) = (memory.read_u32(entry).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?, memory.read_u32(entry + 4).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?);
     let va = datafile::address(memory, module, rva).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?;
     Ok(Found { va, size, lang, module })
