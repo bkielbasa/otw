@@ -57,12 +57,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 answer(ctx, memory, "_chdir", &[u64::from(folder)])
             }
         }
-        "_wmakepath_s" => {
-            let parts: Vec<Vec<u16>> = (2..6).map(|i| if arg(i) == 0 { Vec::new() } else { units_at(memory, arg(i), true) }).collect();
-            let text = makepath::compose([&parts[0], &parts[1], &parts[2], &parts[3]]);
-            let answer = secure_copy(memory, arg(0), arg(1), &text, true, false);
-            invalid::copied(ctx, memory, answer)
-        }
+        "_wmakepath_s" => makepath::secure(ctx, memory, a, true),
         _ => {
             let wide = name.starts_with("_w");
             let path = path_arg(ctx, memory, arg(0), wide);

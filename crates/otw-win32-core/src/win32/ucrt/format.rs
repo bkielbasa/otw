@@ -29,7 +29,7 @@ impl VaList {
     }
 }
 
-fn pad(out: &mut Vec<u16>, body: &[u16], width: usize, left: bool, zero_after: Option<usize>) {
+pub(super) fn pad(out: &mut Vec<u16>, body: &[u16], width: usize, left: bool, zero_after: Option<usize>) {
     let fill = width.saturating_sub(body.len());
     if left {
         out.extend_from_slice(body);

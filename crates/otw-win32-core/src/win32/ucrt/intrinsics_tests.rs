@@ -71,6 +71,11 @@ impl Memory for Flat {
 fn run(name: &str, numbers: &[f64], returns: bool) -> (u64, f64) {
     let native = msvcrt::x87_native("msvcrt.dll", name).unwrap_or_else(|| panic!("no code for {name}"));
     assert_eq!(super::x86::native(name), Some(native), "{name}: ucrtbase's is the same");
+    run_code(native, name, numbers, returns)
+}
+
+/// [`run`] with the code `native` for the import.
+pub(super) fn run_code(native: crate::kernel::syscall::Native, name: &str, numbers: &[f64], returns: bool) -> (u64, f64) {
     let mut memory = Flat(vec![0; 0x4000]);
     // fld qword [ebx+8*i]...; call the import; fstp qword [ebx+0x40]; hlt
     let mut code = Vec::new();

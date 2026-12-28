@@ -202,6 +202,11 @@ mod textfill;
 mod timemore;
 #[cfg(test)]
 mod crt2256_tests;
+// NTDLL's printf and scanf functions, which are none of a runtime's.
+pub(crate) mod ntdll_text;
+pub(crate) use strings::counted_units;
+#[cfg(test)]
+mod ntcrt2489_tests;
 // MSVCRT's printf and scanf functions by their parts, and more of the
 // streams' (#2256, #2257).
 pub(crate) mod msvcrtio;
@@ -376,8 +381,8 @@ fn trace_printf() -> bool {
     *ON.get_or_init(|| std::env::var_os("OTW_TRACE_PRINTF").is_some())
 }
 
-const EINVAL: u32 = 22;
-const ERANGE: u32 = 34;
+pub(crate) const EINVAL: u32 = 22;
+pub(crate) const ERANGE: u32 = 34;
 const ENOENT: u32 = 2;
 const ENOMEM: u32 = 12;
 const EACCES: u32 = 13;
@@ -712,7 +717,31 @@ pub(crate) fn errno_block(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32
 }
 
 /// The size of a thread's block of C runtime variables (`errno_block`).
-const ERRNO_BLOCK: u64 = 24;
+const ERRNO_BLOCK: u64 = 32;
+
+/// The calling thread's `errno` of NTDLL, which has its own: no C runtime
+/// sets it, and NTDLL's functions set no runtime's (#2489).
+pub(crate) fn ntdll_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
+    errno_block(ctx, memory) + 24
+}
+
+/// `call` made as NTDLL makes it, which has no locale and sets no C
+/// runtime's `errno`: in the "C" locale, the runtime's `errno` and
+/// `_doserrno` as they were afterwards. Gives the `errno` the call set
+/// too (0: none).
+pub(crate) fn as_ntdll<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: impl FnOnce(&mut dyn GuestMemory) -> R) -> (R, u32) {
+    let block = errno_block(ctx, memory);
+    let before = memory.read_u64(block).unwrap_or(0);
+    let _ = memory.write_u32(block, 0);
+    let locales = (crt_ctype(ctx) != locale::Ctype::C).then(|| state(ctx, |s| core::mem::take(&mut s.locales)));
+    let result = call(memory);
+    if let Some(locales) = locales {
+        state(ctx, |s| s.locales = locales);
+    }
+    let error = memory.read_u32(block).unwrap_or(0);
+    let _ = memory.write_u64(block, before);
+    (result, error)
+}
 
 /// A thread has ended: its `errno` goes, and its signal handlers.
 pub fn thread_exited(ctx: &ApiContext, thread: u32) {
@@ -891,7 +920,7 @@ pub(crate) fn cstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
     units_until_nul(memory, va, 1)
 }
 
-fn wstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> {
+pub(crate) fn wstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> {
     units_until_nul(memory, va, 2).chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
 }
 

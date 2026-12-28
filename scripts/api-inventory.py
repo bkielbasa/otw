@@ -442,7 +442,7 @@ def source_files(root):
 OWNERS = [(re.compile(r'(?:^|/)' + path + '$'), frozenset(stems.split())) for path, stems in (
     (r'win32/ucrt(?:\.rs|/.*)', 'ucrtbase msvcrt'),
     (r'console/conio\.rs', 'ucrtbase msvcrt'),
-    (r'win32/ntdll_crt\.rs', 'ntdll'),
+    (r'win32/ntdll_crt(?:\.rs|/.*)', 'ntdll'),
     (r'win32/(?:crt|msvcrt(?:20|64)?|msvcrt/.*|seh64/cxx_frame)\.rs', 'msvcrt'),
     (r'otw-kernel/src/terminate\.rs', 'ntdll'),
     (r'win32/com\.rs', 'ole32'),
@@ -487,7 +487,7 @@ ALSO_ROW = re.compile(r'\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*&\[(.*?)\]\s*,?\s*\
 # owner's two dispatchers: {(DLL stem, name): 32 or 64}. Only that
 # width's file lists them (src/leaves/system_exports_tests.rs holds this).
 ALSO_ONE_WIDTH = {('ucrtbase', name): width for width, names in (
-    (64, '__CxxFrameHandler2 __CxxFrameHandler3 __CxxFrameHandler4 __uncaught_exception __uncaught_exceptions'),
+    (64, '__CxxFrameHandler2 __CxxFrameHandler3 __CxxFrameHandler4 __uncaught_exception __uncaught_exceptions setjmp'),
     (32, '_except_handler4_common'),
 ) for name in names.split()}
 

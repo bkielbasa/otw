@@ -1421,10 +1421,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_makepath_s" => {
             // (path, size, drive, dir, name, ext), composed as
             // `_makepath` composes it (the drive's colon too, #2229).
-            let parts: Vec<Vec<u16>> = (2..6).map(|i| if arg(i) == 0 { Vec::new() } else { units_at(memory, arg(i), false) }).collect();
-            let text = makepath::compose([&parts[0], &parts[1], &parts[2], &parts[3]]);
-            let answer = secure_copy(memory, arg(0), arg(1), &text, false, false);
-            ok(invalid::copied(ctx, memory, answer))
+            ok(makepath::secure(ctx, memory, &[arg(0), arg(1), arg(2), arg(3), arg(4), arg(5)], false))
         }
         "_mktemp_s" | "_wmktemp_s" => {
             let wide = name == "_wmktemp_s";
@@ -1915,7 +1912,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         _ => io::call(ctx, memory, name, a)
             .or_else(|| stat::call(ctx, memory, name, a))
             .or_else(|| runtime::call(ctx, memory, name, a)).or_else(|| process::call(ctx, memory, name, a))
-            .or_else(|| wctype::call(memory, name, a)).or_else(|| mbstate::call(ctx, memory, name, a))
+            .or_else(|| wctype::call(ctx, memory, name, a)).or_else(|| mbstate::call(ctx, memory, name, a))
             .or_else(|| cwd::call(ctx, memory, name, a)).or_else(|| secure::call(ctx, memory, name, a))
             .or_else(|| jump::call(ctx, memory, name, a))
             // What a run of the conformance tests found missing (#2229).

@@ -621,9 +621,9 @@ impl ApiContext {
         if msvcrt::is_msvcrt(&dll) {
             return msvcrt::call(self, memory, &name, args);
         }
-        // The C runtime functions NTDLL exports: MSVCRT's (#2255).
-        if name.as_str().is_some_and(|text| crate::win32::ntdll_crt::serves32(&dll, text)) {
-            return msvcrt::call(self, memory, &name, args);
+        // The C runtime functions NTDLL exports (#2255).
+        if let Some(text) = name.as_str().filter(|text| crate::win32::ntdll_crt::serves32(&dll, text)) {
+            return crate::win32::ntdll_crt::call32(self, memory, text, args);
         }
         // The Universal C Runtime (ucrtbase, the api-ms-win-crt-* sets):
         // the 64-bit code, through the 32-bit convention (#153).
@@ -983,6 +983,10 @@ impl SystemCalls for ApiContext {
             return ucrt::x86::native(name.as_str()?);
         }
         if let Some(native) = name.as_str().and_then(|text| msvcrt::x87_native(dll, text).or_else(|| msvcrt::thiscall_native(dll, text))) {
+            return Some(native);
+        }
+        // NTDLL's maths functions, the same way (#2489).
+        if let Some(native) = name.as_str().and_then(|text| crate::win32::ntdll_crt::native_x86(dll, text)) {
             return Some(native);
         }
         match &*name {

@@ -37,7 +37,7 @@ pub(super) fn units_at(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> Vec
 
 /// At most `count` units of the string at `va`, up to its NUL; no more of
 /// it is read.
-pub(super) fn counted_units(memory: &mut dyn GuestMemory, va: u64, count: u64, wide: bool) -> Vec<u16> {
+pub(crate) fn counted_units(memory: &mut dyn GuestMemory, va: u64, count: u64, wide: bool) -> Vec<u16> {
     let mut units = Vec::new();
     scan_units(memory, va, wide, count.min(usize::MAX as u64) as usize, |u| {
         units.push(u);

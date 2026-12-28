@@ -101,7 +101,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             let made = crt_ctype(ctx).narrowed(&[wide], usize::MAX);
             match made.bytes[..] {
                 _ if wide == WEOF => u64::from(u32::MAX),
-                [byte] if !made.failed => byte.into(),
+                // (The byte as a signed `char`: 233 is -23; #2489.)
+                [byte] if !made.failed => u64::from(byte as i8 as i32 as u32),
+                // (More than one byte: no error of MSVCRT's.)
+                [_, _, ..] if !made.failed && invalid::is_msvcrt(ctx, memory) => u64::from(u32::MAX),
                 _ => {
                     set_errno(ctx, memory, EILSEQ);
                     u64::from(u32::MAX)
@@ -113,6 +116,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             b"tolower" => 2,
             _ => 0,
         },
+        // (MSVCP60's knows the letters A to Z alone in the "C" locale,
+        // #2489.)
+        "towctrans" if wide >= 0x80 && invalid::is_msvcrt(ctx, memory) && crt_ctype(ctx) == locale::Ctype::C => wide.into(),
         "towctrans" => u64::from(if arg(1) as u16 == 1 { upper_unit(wide) } else { lower_unit(wide) }),
         _ if name.trim_start_matches('_').starts_with("isw") => u64::from(classes(wide) & class(name)),
         _ => u64::from(types(ctx, c, arg(1)) & class(name)),

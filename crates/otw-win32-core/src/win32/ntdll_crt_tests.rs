@@ -13,8 +13,8 @@ use crate::win32::nt6::testing::{x64, x86, Sparse};
 use crate::win32::{ApiContext, GuestMemory};
 
 const NTDLL: &str = "ntdll.dll";
-/// The names the 32-bit MSVCRT, and the 64-bit one, has not got.
-const LACKING_32: &[&str] = &["_vscprintf", "_vscwprintf", "_vswprintf"];
+/// The names OTW has not got for a 32-bit program, and for a 64-bit one.
+const LACKING_32: &[&str] = &[];
 const LACKING_64: &[&str] = &[];
 
 fn import(name: &str) -> ImportName {
@@ -60,7 +60,6 @@ fn every_name_has_msvcrts_code_in_both_widths() {
     let (ctx64, _) = x64();
     let lacking32: Vec<&str> = NAMES.iter().copied().filter(|name| SystemCalls::arg_count(&ctx32, NTDLL, &import(name)).is_none()).collect();
     let lacking64: Vec<&str> = NAMES.iter().copied().filter(|name| crate::win32::x64::arg_count(&ctx64, NTDLL, &import(name)).is_none()).collect();
-    // (The ones one width's MSVCRT has not got yet.)
     assert_eq!((lacking32.as_slice(), lacking64.as_slice()), (LACKING_32, LACKING_64), "32-bit, 64-bit");
     for &name in NAMES {
         assert!(crate::win32::has_implementation(NTDLL, &import(name)), "{name}: GetProcAddress finds it");

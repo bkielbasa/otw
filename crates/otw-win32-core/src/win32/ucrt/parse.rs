@@ -72,7 +72,7 @@ pub(in crate::win32) fn upper_unit(unit: u16) -> u16 {
 
 /// Parse an integer as strtol does: (magnitude, negative, consumed,
 /// overflowed past u64).
-pub(super) fn parse_integer(text: &[u16], base: u32) -> (u64, bool, usize, bool) {
+pub(crate) fn parse_integer(text: &[u16], base: u32) -> (u64, bool, usize, bool) {
     let mut i = 0;
     while i < text.len() && is_space(text[i]) {
         i += 1;
