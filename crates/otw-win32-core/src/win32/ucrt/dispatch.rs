@@ -686,19 +686,8 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(u64::from((u32::from(b'0')..=u32::from(b'9')).contains(&c) || char::from_u32(c).is_some_and(char::is_alphabetic)))
         }
         "__pctype_func" => {
-            let key = "pctype";
-            if let Some(va) = state(ctx, |s| s.statics.get(key).copied()) {
-                return ok(va as u64 + 2);
-            }
-            let table = alloc(ctx, 258 * 2);
-            let mut bytes = vec![0u8; 2];
-            for c in 0..256u32 {
-                bytes.extend_from_slice(&ctype(c).to_le_bytes());
-            }
-            bytes.extend_from_slice(&[0, 0]);
-            let _ = memory.write_bytes(table, &bytes);
-            state(ctx, |s| s.statics.insert(key.into(), table));
-            ok(table as u64 + 2)
+            // (MSVCRT's follows setlocale, #2256.)
+            ok(if invalid::is_msvcrt(ctx) { crtdata::types(ctx, memory) } else { locinfo::plain_types(ctx, memory) })
         }
         // ── Numbers ──
         "strtol" | "strtoul" | "strtoll" | "strtoull" | "_strtoui64" | "wcstol" | "wcstoul" | "wcstoll" | "wcstoull"
@@ -890,7 +879,10 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "setlocale" | "_wsetlocale" => {
             let wide = name == "_wsetlocale";
             let asked = (arg(1) != 0).then(|| if wide { String::from_utf16_lossy(&wstr(memory, arg(1))) } else { String::from_utf8_lossy(&cstr(memory, arg(1))).into_owned() });
-            match state(ctx, |s| s.locales.set(p(0), asked.as_deref())) {
+            let named = state(ctx, |s| s.locales.set(p(0), asked.as_deref()));
+            // (The variables MSVCRT exports that follow it, #2256.)
+            crtdata::locale_variables(ctx, memory);
+            match named {
                 Some(text) if wide => ok(static_wstr(ctx, memory, &ascii(&text)) as u64),
                 Some(text) => ok(static_cstr(ctx, memory, text.as_bytes()) as u64),
                 None => ok(0),

@@ -402,16 +402,21 @@ pub(crate) fn msvcrt_iob(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 
     if let Some(va) = state(ctx, |s| s.statics.get("msvcrt_iob").copied()) {
         return va;
     }
+    let base = alloc(ctx, 3 * 48);
+    let _ = memory.write_bytes(base, &[0u8; 3 * 48]);
+    adopt_iob(ctx, memory, base);
+    base
+}
+
+/// The block at `base`, zeroed, is `_iob` (`msvcrt_iob`) from now on.
+pub(super) fn adopt_iob(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
     let (size, file_at) = if memory.ptr_size() == 8 { (48, 0x1C) } else { (32, 0x10) };
-    let base = alloc(ctx, 3 * size as u64);
-    let _ = memory.write_bytes(base, &vec![0u8; 3 * size as usize]);
     for index in 0..3u32 {
         let file = base + index * size;
         let _ = memory.write_u32(file + file_at, index);
         state(ctx, |s| s.streams.insert(file, Stream { fd: index as i32, msvcrt: true, standard: Some(index), ..Stream::default() }));
     }
     state(ctx, |s| s.statics.insert("msvcrt_iob".into(), base));
-    base
 }
 
 /// A line of at most `limit` bytes from a stream, its newline kept.

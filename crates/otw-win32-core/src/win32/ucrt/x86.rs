@@ -152,6 +152,9 @@ fn slots(param: Param) -> usize {
 /// The function `_libm_sse2_<name>_precise` stands for (MSVC's maths
 /// helpers for SSE2 code: arguments and result in XMM registers).
 fn sse2_helper(name: &str) -> Option<&str> {
+    if let Some(base) = super::intrinsics::sse2(name) {
+        return Some(base);
+    }
     let base = name.strip_prefix("_libm_sse2_")?.strip_suffix("_precise")?;
     matches!(base, "acos" | "asin" | "atan" | "cos" | "exp" | "log" | "log10" | "pow" | "sin" | "sqrt" | "tan")
         .then_some(base)
@@ -163,6 +166,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
     let name = name.strip_prefix("_o_").unwrap_or(name);
     if sse2_helper(name).is_some() {
         return Some(0);
+    }
+    // (`_CIpow`, `_ftol`, `_local_unwind2`..., #2256.)
+    if let Some(count) = super::intrinsics::arg_count(name) {
+        return Some(count);
     }
     let count = super::arg_count(name)?;
     Some(match signature(name) {
@@ -274,6 +281,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, slots: &
         let outcome = super::call(ctx, memory, base, &[])?;
         return Some(ApiOutcome { arg_count: 0, ..outcome });
     }
+    // What the compiler calls by itself (#2256): `_CIpow` with its
+    // arguments put where `pow` has them.
+    if let Some((base, _)) = super::intrinsics::maths(name) {
+        return call(ctx, memory, base, slots);
+    }
+    if let Some(outcome) = super::intrinsics::call(ctx, memory, name, slots) {
+        return Some(outcome);
+    }
     // A complex number is two stack arguments here (#2399).
     if let Some(outcome) = super::complex::call_x86(memory, name, slots) {
         return Some(outcome);
@@ -342,7 +357,8 @@ const RESULT_FLOAT: &[u8] = &[
 /// The machine code a 32-bit program's import of `name` runs as, if any.
 pub fn native(name: &str) -> Option<Native> {
     // The floating-point control and status functions (#2385).
-    if let Some(native) = super::fpenv::native_x86(name.strip_prefix("_o_").unwrap_or(name)) {
+    let name = name.strip_prefix("_o_").unwrap_or(name);
+    if let Some(native) = super::fpenv::native_x86(name).or_else(|| super::intrinsics::native(name)) {
         return Some(native);
     }
     let code = match result(name) {

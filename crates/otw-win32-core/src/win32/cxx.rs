@@ -305,8 +305,9 @@ pub fn throw(
 
 // ── SEH (_except_handler3) ───────────────────────────────────────────────
 
-/// Run `__finally` blocks from the current try level down to `stop`.
-fn seh_local_unwind(memory: &mut dyn GuestMemory, frame: u32, stop: i32) {
+/// Run `__finally` blocks from the current try level down to `stop`
+/// (`_local_unwind2`).
+pub fn seh_local_unwind(memory: &mut dyn GuestMemory, frame: u32, stop: i32) {
     let scope_table = rd(memory, frame + 8);
     let ebp = frame + 16;
     let mut level = rdi(memory, frame + 12);

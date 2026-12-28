@@ -45,7 +45,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 u64::MAX >> (64 - 8 * pointer)
             } else {
                 // (security, stack, start, argument, flags, &id)
-                super::call(ctx, memory, "_beginthreadex", &[0, arg(1), arg(0), arg(2), 0, 0]).and_then(|o| o.wide).unwrap_or(0)
+                super::call(ctx, memory, "_beginthreadex", &[0, arg(1), arg(0), arg(2), 0, 0]).and_then(|o| o.wide).filter(|&handle| handle != 0).unwrap_or(u64::MAX >> (64 - 8 * pointer))
             }
         }
         "_endthread" => {

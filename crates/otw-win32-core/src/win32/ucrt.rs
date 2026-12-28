@@ -175,6 +175,26 @@ mod timetext;
 #[cfg(test)]
 mod crt2480_tests;
 
+// The rest of MSVCRT's variables (#2256).
+pub(crate) mod crtdata;
+#[cfg(test)]
+mod crtdata_tests;
+// What a 32-bit compiler calls by itself (#2256).
+pub(crate) mod intrinsics;
+#[cfg(test)]
+mod intrinsics_tests;
+
+/// [`arg_count`] of what programs import that OTW still lacked (#2256,
+/// #2257).
+fn imported_arg_count(name: &str) -> Option<usize> {
+    crtdata::arg_count(name)
+}
+
+/// [`call`] of the same.
+fn imported_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+    crtdata::call(ctx, memory, name, a)
+}
+
 /// [`arg_count`] of the functions #2480 added.
 fn added_arg_count(name: &str) -> Option<usize> {
     access::arg_count(name)
@@ -228,6 +248,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| fpenv::arg_count(name))
         .or_else(|| fcvt::arg_count(name))
         .or_else(|| begin::arg_count(name))
+        .or_else(|| imported_arg_count(name))
 }
 
 /// [`call`] of the functions #2256 and #2257 added.
@@ -246,6 +267,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| fpenv::call(ctx, memory, name, a))
         .or_else(|| fcvt::call(ctx, memory, name, a))
         .or_else(|| begin::call(ctx, memory, name, a))
+        .or_else(|| imported_call(ctx, memory, name, a))
 }
 
 /// Whether `name` is one of the multibyte character functions that follow

@@ -92,6 +92,9 @@ fn listed(name: &str) -> Option<(bool, bool)> {
 /// the UCRT.
 fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
+        // (`vars::pointed`, #2256.)
+        "__p__osver" | "__p__winver" | "__p__winmajor" | "__p__winminor" | "__p__mbctype" | "__p__iob" | "__p__tzname"
+        | "__p__pctype" | "__p__pwctype" | "__p__mbcasemap" | "__p__fileinfo" | "__p__amblksiz" => 0,
         "__p__wcmdln" | "__p___initenv" | "__p___winitenv" | "_crt_debugger_hook" | "__lconv_init"
         | "_endthread" | "__iob_func" | "__p__timezone" | "__p__daylight" | "__p__dstbias"
         | "_get_current_locale" | "_Gettnames" => 0,
@@ -294,6 +297,9 @@ fn locale_printf(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: ucrt::runtim
 
 fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let ok = |value: u32| Some(ApiOutcome::cdecl(value));
+    if let Some(at) = vars::point(ctx, memory, name) {
+        return ok(at);
+    }
     match name {
         // MSVCRT's names for temporary files are in "\" and count from
         // nothing, and it alone reads a `long double` (#2328).
@@ -374,27 +380,9 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             ok(0)
         }
         // Threads: the system's (the older C library has none).
-        "_beginthreadex" | "_endthreadex" => {
+        "_beginthreadex" | "_endthreadex" | "_beginthread" | "_endthread" => {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             let outcome = ucrt::call(ctx, memory, name, &wide)?;
-            Some(ApiOutcome { arg_count: 0, ..outcome })
-        }
-        // _beginthread(start, stack size, argument): the handle closes
-        // itself when the thread ends on Windows; here it stays.
-        "_beginthread" => {
-            let handle = crate::win32::dispatch_with_memory(
-                ctx,
-                memory,
-                "KERNEL32.dll",
-                &ImportName::ByName("CreateThread".into()),
-                &[0, args[1], args[0], args[2], 0, 0],
-                0,
-            )
-            .map_or(0, |o| o.value);
-            ok(if handle == 0 { u32::MAX } else { handle })
-        }
-        "_endthread" => {
-            let outcome = ucrt::call(ctx, memory, "_endthreadex", &[0])?;
             Some(ApiOutcome { arg_count: 0, ..outcome })
         }
         "vswprintf" | "_vsnwprintf" | "vsprintf" | "_vsnprintf" => {
@@ -611,25 +599,7 @@ pub(crate) fn argument_list(
 /// MSVCRT's helpers that are not functions with arguments on the stack but
 /// machine code with a convention of their own, as Windows' MSVCRT has it.
 fn machine_code(name: &str) -> Option<&'static [u8]> {
-    Some(match name {
-        // _EH_prolog: the C++ frame set-up of Visual C++ 6 code (`mov eax,
-        // handler; call _EH_prolog`): an exception registration { next,
-        // handler, state -1 } below the caller's EBP, linked in at
-        // FS:[0], and EBP set up as the caller's `push ebp; mov ebp, esp`.
-        "_EH_prolog" => &[
-            0x6A, 0xFF, // push -1
-            0x50, // push eax
-            0x64, 0xA1, 0, 0, 0, 0, // mov eax, fs:[0]
-            0x50, // push eax
-            0x64, 0x89, 0x25, 0, 0, 0, 0, // mov fs:[0], esp
-            0x8B, 0x44, 0x24, 0x0C, // mov eax, [esp+0Ch] (the return address)
-            0x89, 0x6C, 0x24, 0x0C, // mov [esp+0Ch], ebp
-            0x8D, 0x6C, 0x24, 0x0C, // lea ebp, [esp+0Ch]
-            0x50, // push eax
-            0xC3, // ret
-        ],
-        _ => return None,
-    })
+    ucrt::intrinsics::native(name).filter(|native| !native.slow).map(|native| native.code)
 }
 
 /// The address of one of MSVCRT's machine-code helpers (`machine_code`)
@@ -761,7 +731,8 @@ pub fn data_import(name: &str) -> Option<DataImport> {
         "__pioinfo" => DataImport::Zeroed { before: 0, size: 512 },
         "__badioinfo" => DataImport::Zeroed { before: 0, size: 56 },
         _ if ucrt::exported_vtable(name).is_some() => DataImport::Zeroed { before: 8, size: 16 },
-        _ => return None,
+        // The streams, the zone, the tables and the locale (#2256).
+        _ => DataImport::Zeroed { before: 0, size: ucrt::crtdata::size(name)? },
     })
 }
 

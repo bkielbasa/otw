@@ -87,7 +87,7 @@ pub(crate) fn is(name: &str) -> bool {
         name,
         "_controlfp" | "_control87" | "_controlfp_s" | "__control87_2" | "_statusfp" | "_statusfp2" | "_clearfp" | "_fpreset"
             | "fegetround" | "fesetround" | "fegetenv" | "fesetenv" | "feholdexcept" | "feclearexcept" | "fetestexcept"
-            | "fegetexceptflag" | "fesetexceptflag"
+            | "fegetexceptflag" | "fesetexceptflag" | "_set_controlfp"
     )
 }
 
@@ -337,7 +337,8 @@ fn call_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]
     let mut words = before;
     let (new, mask) = (arg(0) as u32, arg(1) as u32);
     let value: u32 = match name {
-        "_controlfp" => words.control(new, mask & !DENORMAL, wide),
+        // (`_set_controlfp` is `_controlfp` with no answer, #2256.)
+        "_controlfp" | "_set_controlfp" => words.control(new, mask & !DENORMAL, wide),
         "_control87" => words.control(new, mask, wide),
         // (&current, new, mask): a new bit that is none of the word's is
         // refused, the word written all the same.

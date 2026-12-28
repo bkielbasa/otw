@@ -48,7 +48,14 @@ pub fn x87_native(dll: &str, name: &str) -> Option<Native> {
     if super::is_msvcrt(dll) && ucrt::fpenv::is(name) {
         return ucrt::fpenv::native_x86(name);
     }
-    if !super::is_msvcrt(dll) || !x87(name) || crate::win32::msvcrt20::arg_count(name).is_some() {
+    if !super::is_msvcrt(dll) {
+        return None;
+    }
+    // (What the compiler calls by itself: `_CIpow`, `_ftol`, `_EH_prolog`.)
+    if let Some(native) = ucrt::intrinsics::native(name) {
+        return Some(native);
+    }
+    if !x87(name) || crate::win32::msvcrt20::arg_count(name).is_some() {
         return None;
     }
     ucrt::x86::native(name)
@@ -75,7 +82,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     match name {
         "_filbuf" => Some(1),
         "_flsbuf" => Some(2),
-        _ => x87(name).then(|| ucrt::x86::arg_count(name)).flatten(),
+        _ => (x87(name) || ucrt::intrinsics::is(name)).then(|| ucrt::x86::arg_count(name)).flatten(),
     }
 }
 
@@ -94,7 +101,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         return outcome.map(|o| ApiOutcome::cdecl(o.wide.unwrap_or(u64::from(o.value)) as u32));
     }
     let Some((fixed, wide, stream, input)) = scan(name) else {
-        return x87(name).then(|| ucrt::x86::call(ctx, memory, name, args)).flatten();
+        return (x87(name) || ucrt::intrinsics::is(name)).then(|| ucrt::x86::call(ctx, memory, name, args)).flatten();
     };
     let rest = args.get(fixed..).unwrap_or(&[]);
     let list = ctx.shared.borrow_mut().heap.alloc(rest.len() as u32 * 4)?;

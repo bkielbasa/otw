@@ -1,0 +1,405 @@
+# What Windows' C runtimes answer for the functions and variables of #2256
+# and #2257 that programs import: scripts/windows-oracle/crt2256.c,
+# measured on GitHub Actions run 52361266437 (windows-2025 and
+# windows-2022, which agree on every line here).
+#
+# x87 CALL=ST0 or EDX:EAX: a 32-bit program's compiler helpers, their
+# arguments on the x87 stack; "kept": EDX is as it was. msvcrt.dll's, and
+# ucrtbase.dll's where it has the function.
+x87 _CIacos(0.5)=1.0471975511965979
+x87 _CIacos(-4)=nan
+x87 _CIasin(0.5)=0.52359877559829893
+x87 _CIasin(-4)=nan
+x87 _CIatan(0.5)=0.46364760900080609
+x87 _CIatan(-4)=-1.3258176636680326
+x87 _CIcos(0.5)=0.87758256189037276
+x87 _CIcos(-4)=-0.65364362086361194
+x87 _CIcosh(0.5)=1.1276259652063807
+x87 _CIcosh(-4)=27.308232836016487
+x87 _CIexp(0.5)=1.6487212707001282
+x87 _CIexp(-4)=0.018315638888734179
+x87 _CIlog(0.5)=-0.69314718055994529
+x87 _CIlog(-4)=nan
+x87 _CIlog10(0.5)=-0.3010299956639812
+x87 _CIlog10(-4)=nan
+x87 _CIsin(0.5)=0.47942553860420301
+x87 _CIsin(-4)=0.7568024953079282
+x87 _CIsinh(0.5)=0.52109530549374738
+x87 _CIsinh(-4)=-27.289917197127753
+x87 _CIsqrt(0.5)=0.70710678118654757
+x87 _CIsqrt(-4)=nan
+x87 _CItan(0.5)=0.54630248984379048
+x87 _CItan(-4)=-1.1578212823495775
+x87 _CItanh(0.5)=0.46211715726000974
+x87 _CItanh(-4)=-0.99932929973906703
+x87 _CIatan2(7.5,2)=1.3101939350475555
+x87 _CIatan2(-1,3)=-0.32175055439664219
+x87 _CIfmod(7.5,2)=1.5
+x87 _CIfmod(-1,3)=-1
+x87 _CIpow(7.5,2)=56.25
+x87 _CIpow(-1,3)=-1
+x87 _ftol(1.5)=00000000:00000001
+x87 _ftol(-1.5)=ffffffff:ffffffff
+x87 _ftol(2.9990000000000001)=00000000:00000002
+x87 _ftol(4294967296.5)=00000001:00000000
+x87 _ftol(-4294967297.5)=fffffffe:ffffffff
+x87 _ftol(1e+30)=80000000:00000000
+x87 _ftol(-0.25)=00000000:00000000
+x87 _ftol2(1.5)=00000000:00000001
+x87 _ftol2(-1.5)=ffffffff:ffffffff
+x87 _ftol2(2.9990000000000001)=00000000:00000002
+x87 _ftol2(4294967296.5)=00000001:00000000
+x87 _ftol2(-4294967297.5)=fffffffe:ffffffff
+x87 _ftol2(1e+30)=80000000:00000000
+x87 _ftol2(-0.25)=00000000:00000000
+x87 _ftol2_sse(1.5)=kept:00000001
+x87 _ftol2_sse(-1.5)=kept:ffffffff
+x87 _ftol2_sse(2.9990000000000001)=kept:00000002
+x87 _ftol2_sse(4294967296.5)=kept:80000000
+x87 _ftol2_sse(-4294967297.5)=kept:80000000
+x87 _ftol2_sse(1e+30)=kept:80000000
+x87 _ftol2_sse(-0.25)=kept:00000000
+x87 _ftol2_sse_excpt(1.5)=kept:00000001
+x87 _ftol2_sse_excpt(-1.5)=kept:ffffffff
+x87 _ftol2_sse_excpt(2.9990000000000001)=kept:00000002
+x87 _ftol2_sse_excpt(4294967296.5)=kept:80000000
+x87 _ftol2_sse_excpt(-4294967297.5)=kept:80000000
+x87 _ftol2_sse_excpt(1e+30)=kept:80000000
+x87 _ftol2_sse_excpt(-0.25)=kept:00000000
+#
+# WHERE CALL => ANSWER, WHERE of xm, xu, nm, nu: a 64-bit (x) or 32-bit
+# (n) program, msvcrt.dll (m) or ucrtbase.dll (u) with an
+# invalid-parameter handler set. Fields that are as the probe set them up
+# are left out. "932:" is after _setmbcp(932); buffers are in hex, the
+# probe's fill ('x') cut from their end.
+xm,xu,nm,nu labs(-5) => ret=5
+xm,xu,nm,nu labs(7) => ret=7
+xm,xu,nm,nu _abs64(Q(-5000000000)) => ret=5000000000
+xm,xu,nm,nu ldiv(-7, 2) => ret=-3
+xm,xu,nm,nu _ltoa(-255, buf, 10) => ret=buf+0 buf=2d32353500
+xm,xu,nm,nu _ltoa(-255, buf, 16) => ret=buf+0 buf=666666666666303100
+xm,xu,nm,nu _ultoa(-1, buf, 10) => ret=buf+0 buf=3432393439363732393500
+xm,xu,nm,nu _ultoa(35, buf, 36) => ret=buf+0 buf=7a00
+xm,xu,nm,nu _ltow(-255, wbuf, 10) => ret=wbuf+0 wbuf=002d,0032,0035,0035,0000
+xm,xu,nm,nu _ultow(-1, wbuf, 10) => ret=wbuf+0 wbuf=0034,0032,0039,0034,0039,0036,0037,0032,0039,0035,0000
+xm,xu,nm,nu _i64tow(Q(-1234567890123), wbuf, 10) => ret=wbuf+0 wbuf=002d,0031,0032,0033,0034,0035,0036,0037,0038,0039,0030,0031,0032,0033,0000
+xm,xu,nm,nu _ui64tow(Q(-1), wbuf, 10) => ret=wbuf+0 wbuf=0031,0038,0034,0034,0036,0037,0034,0034,0030,0037,0033,0037,0030,0039,0035,0035,0031,0036,0031,0035,0000
+xm,xu,nm,nu _rotr(1, 1) => ret=-2147483648
+xm,xu,nm,nu _rotr(6, 33) => ret=3
+xm,xu,nm,nu _lrotl(1, 33) => ret=2
+xm,xu,nm,nu _lrotr(6, 1) => ret=3
+xm,xu,nm,nu _rotl64(Q(1), 65) => ret=2
+xm,xu,nm,nu _rotr64(Q(1), 1) => ret=-9223372036854775808
+xm,xu,nm,nu _atoi_l(" 12x", locc) => ret=12
+xm,xu,nm,nu _atoi_l("12", NULL) => ret=12
+xm,nm _atoi_l(NULL, locc) => ret=0 errno=22
+xu,nu _atoi_l(NULL, locc) => ret=0 errno=22 invalid=1
+xm,xu,nm,nu _atol_l("-7", locc) => ret=-7
+xm,xu,nm,nu _atoi64_l("-5000000000", locc) => ret=-5000000000
+xm,xu,nm,nu _wtoi_l(L"12", locc) => ret=12
+xm,xu,nm,nu _wtol_l(L"-12", locc) => ret=-12
+xm,xu,nm,nu _wtoi64_l(L"5000000000", locc) => ret=5000000000
+xm,xu,nm,nu _strtol_l("99999999999", pp, 10, locc) => ret=2147483647 errno=34 pp=set
+xm,xu,nm,nu _strtol_l("zz", pp, 36, locc) => ret=1295 pp=set
+xm,nm _strtol_l("12", pp, 1, locc) => ret=0 errno=22 pp=set
+xu,nu _strtol_l("12", pp, 1, locc) => ret=0 errno=22 invalid=1 pp=set
+xm,xu,nm,nu _strtoul_l("4294967295", pp, 10, locc) => ret=-1 pp=set
+xm,xu,nm,nu _strtoi64_l("-5000000000", pp, 10, locc) => ret=-5000000000 pp=set
+xm,xu,nm,nu _strtoui64_l("0xffffffffffffffff", pp, 0, locc) => ret=-1 pp=set
+xm,xu,nm,nu _wcstol_l(L"-5", pp, 10, locc) => ret=-5 pp=set
+xm,xu,nm,nu _wcstoul_l(L"5", pp, 10, locc) => ret=5 pp=set
+xm,xu,nm,nu _wcstoi64_l(L"-5000000000", pp, 10, locc) => ret=-5000000000 pp=set
+xm,xu,nm,nu _wcstoui64_l(L"5000000000", pp, 10, locc) => ret=5000000000 pp=set
+xm,xu,nm,nu _wtof_l(L" -0.25x", locc) => ret=-0.25
+xm,xu,nm,nu _strset(up, 122) => ret=up+0 up=7a7a7a7a00
+xm,xu,nm,nu _strnset(up, 122, Z(2)) => ret=up+0 up=7a7a433100
+xm,xu,nm,nu _strnset(up, 122, Z(9)) => ret=up+0 up=7a7a7a7a00
+xm,xu,nm,nu _strnset(NULL, 122, Z(0)) => ret=NULL
+xm,xu,nm,nu _strrev(up) => ret=up+0 up=3143624100
+xm,xu,nm,nu _strrev("") => ret=ptr
+xm,xu,nm,nu _wcsset(wup, 122) => ret=wup+0 wup=007a,007a,007a,007a,0000
+xm,xu,nm,nu _wcsnset(wup, 122, Z(2)) => ret=wup+0 wup=007a,007a,0043,0031,0000
+xm,xu,nm,nu _wcsnset(wup, 122, Z(9)) => ret=wup+0 wup=007a,007a,007a,007a,0000
+xm,xu,nm,nu _wcsrev(wup) => ret=wup+0 wup=0031,0043,0062,0041,0000
+xm,xu,nm,nu __wcsncnt(wup, Z(9)) => ret=4
+xm,xu,nm,nu __wcsncnt(wup, Z(2)) => ret=2
+xm,xu,nm,nu _memccpy(buf, "abcd", 99, Z(4)) => ret=buf+3 buf=616263
+xm,xu,nm,nu _memccpy(buf, "abcd", 122, Z(3)) => ret=NULL buf=616263
+xm,xu,nm,nu _memccpy(buf, "abcd", 97, Z(0)) => ret=NULL
+xm,xu,nm,nu _stricmp_l("ABC", "abd", locc) => ret=-1
+xm,xu,nm,nu _stricmp_l("ABC", "abc", NULL) => ret=0
+xm,nm _stricmp_l(NULL, "abc", locc) => ret=2147483647 errno=22
+xu,nu _stricmp_l(NULL, "abc", locc) => ret=2147483647 errno=22 invalid=1
+xm,xu,nm,nu _wcsnicmp_l(L"ABC", L"abd", Z(2), locc) => ret=0
+xm,xu,nm,nu _wcsnicmp_l(L"ABC", L"abd", Z(3), locc) => ret=-1
+xm,xu,nm,nu _strlwr_l(up, locc) => ret=up+0 up=6162633100
+xm,xu,nm,nu _strupr_l(up, locc) => ret=up+0 up=4142433100
+xm,xu,nm,nu _strlwr_s_l(up, Z(5), locc) => ret=0 up=6162633100
+xm,xu,nm,nu _strupr_s_l(up, Z(5), locc) => ret=0 up=4142433100
+xm,nm _strupr_s_l(up, Z(3), locc) => ret=22 errno=22 up=0062433100
+xu,nu _strupr_s_l(up, Z(3), locc) => ret=22 errno=22 invalid=1 up=0062433100
+xm,xu,nm,nu _wcslwr_l(wup, locc) => ret=wup+0 wup=0061,0062,0063,0031,0000
+xm,xu,nm,nu _wcsupr_l(wup, locc) => ret=wup+0 wup=0041,0042,0043,0031,0000
+xm,xu,nm,nu _wcslwr_s_l(wup, Z(5), locc) => ret=0 wup=0061,0062,0063,0031,0000
+xm,xu,nm,nu _wcsupr_s_l(wup, Z(5), locc) => ret=0 wup=0041,0042,0043,0031,0000
+xm,xu,nm,nu _strxfrm_l(buf, "abc", Z(8), locc) => ret=3 buf=6162630000000000
+xm,xu,nm,nu _strxfrm_l(buf, "abc", Z(2), locc) => ret=3 buf=6162
+xm,xu,nm,nu _wcsxfrm_l(wbuf, L"abc", Z(8), locc) => ret=3 wbuf=0061,0062,0063,0000,0000,0000,0000,0000
+xm,xu,nm,nu _lfind_s(k5, arr, np, Z(4), cbs, ip) => ret=arr+8 ip=1
+xm,xu,nm,nu _lfind_s(k4, arr, np, Z(4), cbs, ip) => ret=NULL ip=1
+xm,nm _lfind_s(k5, NULL, np, Z(4), cbs, ip) => ret=NULL errno=22
+xu,nu _lfind_s(k5, NULL, np, Z(4), cbs, ip) => ret=NULL errno=22 invalid=1
+xm,xu,nm,nu _lsearch_s(k5, arr, np, Z(4), cbs, ip) => ret=arr+8 ip=1
+xm,xu,nm,nu _lsearch_s(k4, arr, np, Z(4), cbs, ip) => ret=arr+20 ip=1 np=6
+xm,xu,nm,nu _mbschr(str, 98) => ret=str+1
+xm,xu,nm,nu _mbsrchr(str, 122) => ret=NULL
+xm,xu,nm,nu _mbsstr(str, "bc") => ret=str+1
+xm,xu,nm,nu _mbsstr(str, "") => ret=str+0
+xm,nm _mbschr(NULL, 98) => ret=NULL errno=22
+xu,nu _mbschr(NULL, 98) => ret=NULL errno=22 invalid=1
+xm,xu,nm,nu _mbslwr(up) => ret=up+0 up=6162633100
+xm,xu,nm,nu _mbsupr(up) => ret=up+0 up=4142433100
+xm,xu,nm,nu _mbsncmp("abc", "abd", Z(2)) => ret=0
+xm,xu,nm,nu _mbsncmp("abc", "abd", Z(3)) => ret=-1
+xm,xu,nm,nu _mbsnbicmp("ABC", "abd", Z(2)) => ret=0
+xm,xu,nm,nu _mbsnbicmp("ABC", "abd", Z(3)) => ret=-1
+xm,xu,nu _mbsnbicmp("ab", "abc", Z(9)) => ret=-99
+nm _mbsnbicmp("ab", "abc", Z(9)) => ret=-1
+xm,xu,nm,nu 932:_mbschr(ja, 0x82a2) => ret=ja+3
+xm,xu,nm,nu 932:_mbschr(ja, 0xa2) => ret=NULL
+xm,xu,nm,nu 932:_mbschr(ja, 66) => ret=ja+5
+xm,xu,nm,nu 932:_mbsrchr(ja, 0x82a0) => ret=ja+0
+xm,xu,nm,nu 932:_mbsrchr(ja, 97) => ret=ja+2
+xm,xu,nm,nu 932:_mbslwr(ja) => ret=ja+0 ja=82a06182a26200
+xm,xu,nm,nu 932:_mbsupr(ja) => ret=ja+0 ja=82a04182a24200
+xm,xu,nm,nu 932:_mbsset(ja, 0x82a4) => ret=ja+0 ja=82a482a482a400
+xm,xu,nm,nu 932:_mbsset(ja, 122) => ret=ja+0 ja=7a7a7a7a7a7a00
+xm,xu,nm,nu 932:_mbsnset(ja, 122, Z(2)) => ret=ja+0 ja=7a7a6182a24200
+xm,xu,nm,nu 932:_mbsnset(ja, 0x82a4, Z(2)) => ret=ja+0 ja=82a482a4204200
+xm,xu,nm,nu 932:_mbsnbset(ja, 122, Z(3)) => ret=ja+0 ja=7a7a7a82a24200
+xm,xu,nm,nu 932:_mbsnbset(ja, 0x82a4, Z(3)) => ret=ja+0 ja=82a42082a24200
+xm,xu,nm,nu 932:_mbsnbset(ja, 122, Z(1)) => ret=ja+0 ja=7aa06182a24200
+xm,xu,nm,nu 932:_mbsset_s(ja, Z(7), 122) => ret=0 ja=7a7a7a7a7a7a00
+xm,nm 932:_mbsset_s(ja, Z(4), 122) => ret=22 errno=22 ja=007a7a82a24200
+xu,nu 932:_mbsset_s(ja, Z(4), 122) => ret=22 errno=22 invalid=1 ja=007a7a82a24200
+xm,xu,nm,nu 932:_mbsnset_s(ja, Z(7), 122, Z(2)) => ret=0 ja=7a7a6182a24200
+xm,xu,nm,nu 932:_mbsnbset_s(ja, Z(7), 122, Z(3)) => ret=0 ja=7a7a7a82a24200
+xm,xu,nm,nu 932:_mbsncat(str, ja, Z(2)) => ret=str+0 str=61626382a06100
+xm,xu,nm,nu 932:_mbsnbcat(str, ja, Z(3)) => ret=str+0 str=61626382a06100
+xm,xu,nm,nu 932:_mbsncat_s(str, Z(8), ja, Z(2)) => ret=0 str=61626382a06100
+xm,nm 932:_mbsncat_s(str, Z(5), ja, Z(2)) => ret=34 errno=34 str=00626300
+xu,nu 932:_mbsncat_s(str, Z(5), ja, Z(2)) => ret=34 errno=34 invalid=1 str=00626300
+xm,xu,nm,nu 932:_mbsnccnt(ja, Z(3)) => ret=2
+xm,xu,nm,nu 932:_mbsnccnt(ja, Z(4)) => ret=2
+xm,xu,nm,nu 932:_mbsnccnt(ja, Z(99)) => ret=4
+xm,xu,nm,nu 932:_mbsnbcnt(ja, Z(2)) => ret=3
+xm,xu,nm,nu 932:_mbsnbcnt(ja, Z(99)) => ret=6
+xm,xu,nm,nu 932:_mbsncmp(ja, ja, Z(4)) => ret=0
+xm,xu,nm,nu 932:_mbscoll("abc", "abd") => ret=-1
+xm,xu,nm,nu 932:_mbscoll("B", "a") => ret=1
+xm,xu,nm,nu 932:_mbsncoll("abc", "abd", Z(2)) => ret=0
+xm,xu,nm,nu 932:_mbsncoll("abc", "abd", Z(3)) => ret=-1
+xm,xu,nm,nu 932:_mbsnicoll("ABC", "abc", Z(3)) => ret=0
+xm,xu,nm,nu 932:_mbsnbcoll("abc", "abd", Z(3)) => ret=-1
+xm,xu,nm,nu 932:_mbsnbicoll("ABC", "abd", Z(3)) => ret=-1
+xm,xu,nm,nu _mbslen_l(ja, loc932) => ret=4
+xm,xu,nm,nu _mbslen_l(ja, locc) => ret=6
+xm,xu,nm,nu _mbschr_l(ja, 0x82a2, loc932) => ret=ja+3
+xm,xu,nm,nu _mbsrev_l(ja, loc932) => ret=ja+0 ja=4282a26182a000
+xm,xu,nm,nu _mbsinc_l(ja, loc932) => ret=ja+2
+xm,xu,nm,nu _mbsinc_l(ja, locc) => ret=ja+1
+xm,xu,nm,nu _mbsicmp_l("ABC", "abd", loc932) => ret=-1
+xm,xu,nm,nu _mbslwr_l(ja, loc932) => ret=ja+0 ja=82a06182a26200
+xm,xu,nm,nu _mbslwr_s_l(ja, Z(7), loc932) => ret=0 ja=82a06182a26200
+xm,xu,nm,nu _ismbblead_l(0x82, loc932) => ret=1
+xm,xu,nm,nu _ismbblead_l(0x82, locc) => ret=0
+xm,xu,nm,nu _ismbbtrail_l(0x82, loc932) => ret=1
+xm,xu,nm,nu _ismbslead_l(ja, ja, loc932) => ret=-1
+xm,xu,nm,nu _ismbchira_l(0x82a0, loc932) => ret=1
+xm,xu,nm,nu _mbctokata_l(0x82a0, loc932) => ret=33601
+xm,xu,nm,nu _mbbtombc_l(65, loc932) => ret=33376
+xm,xu,nm,nu wctob(65) => ret=65
+xm,xu,nm,nu wctob(0x20ac) => ret=-1 errno=42
+xm,xu,nm,nu wctob(0xffff) => ret=-1
+xm,xu,nm,nu wcsrtombs(buf, pp, Z(9), NULL) => ret=3 buf=61626300 pp=NULL
+xm,xu,nm,nu isleadbyte(0x82) => ret=0
+xm,xu,nm,nu _isleadbyte_l(0x82, loc932) => ret=32768
+xm,xu,nm,nu _isleadbyte_l(0x82, locc) => ret=0
+xm,xu,nm,nu __isascii(0x7f) => ret=1
+xm,xu,nm,nu __isascii(0x80) => ret=0
+xm,xu,nm,nu __toascii(0xc1) => ret=65
+xm,xu,nm,nu __iscsym(95) => ret=1
+xm,xu,nm,nu __iscsym(45) => ret=0
+xm,xu,nm,nu __iscsymf(49) => ret=0
+xm,xu,nm,nu __iscsymf(65) => ret=1
+xm,nm _strerror_s(NULL, Z(4), "said") => ret=22 errno=22
+xu,nu _strerror_s(NULL, Z(4), "said") => ret=22 errno=22 invalid=1
+xm,nm difftime(5, 3) => ret=2
+xm,xu,nm,nu _difftime32(5, 3) => ret=2
+xm,xu,nm,nu _difftime32(5, -1) => ret=0 errno=22
+xm,nm _wctime32_s(wbuf, Z(26), t1) => ret=0 wbuf=0046,0072,0069,0020,004a,0061,006e,0020,0030,0032,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0031,0039,0037,0030,000a,0000
+xu,nu _wctime32_s(wbuf, Z(26), t1) => ret=0 wbuf=0046,0072,0069,0020,004a,0061,006e,0020,0020,0032,0020,0030,0030,003a,0030,0030,003a,0030,0030,0020,0031,0039,0037,0030,000a,0000
+xm,nm _wctime32_s(wbuf, Z(25), t1) => ret=22 errno=22 wbuf=0000
+xu,nu _wctime32_s(wbuf, Z(25), t1) => ret=22 errno=22 invalid=1 wbuf=0000
+xm,nm _ftime32_s(NULL) => ret=22 errno=22
+xu,nu _ftime32_s(NULL) => ret=22 errno=22 invalid=1
+xu,nu imaxabs(Q(-5)) => ret=5
+xu,nu atoll(" -12x") => ret=-12
+xu,nu atoll("99999999999999999999") => ret=9223372036854775807 errno=34
+xu,nu atoll(NULL) => ret=0 errno=22 invalid=1
+xu,nu _wtoll(L" -12x") => ret=-12
+xu,nu _byteswap_ulong(0x12345678) => ret=2018915346
+xu,nu _byteswap_uint64(Q(0x0102030405060708)) => ret=578437695752307201
+xu,nu strtoimax("-12x", pp, 0) => ret=-12 pp=set
+xu,nu strtoumax("-1", pp, 10) => ret=-1 pp=set
+xu,nu wcstoimax(L"0x1f", pp, 0) => ret=31 pp=set
+xu,nu wcstoumax(L"77", pp, 8) => ret=63 pp=set
+xu,nu _atoll_l("5000000000", locc) => ret=5000000000
+xu,nu _wtoll_l(L"5000000000", locc) => ret=5000000000
+xu,nu _strtoll_l("-5", pp, 10, locc) => ret=-5 pp=set
+xu,nu _strtoull_l("5", pp, 10, locc) => ret=5 pp=set
+xu,nu _strtoimax_l("-5", pp, 10, locc) => ret=-5 pp=set
+xu,nu _strtoumax_l("5", pp, 10, locc) => ret=5 pp=set
+xu,nu _wcstoll_l(L"-5", pp, 10, locc) => ret=-5 pp=set
+xu,nu _wcstoull_l(L"5", pp, 10, locc) => ret=5 pp=set
+xu,nu _wcstoimax_l(L"-5", pp, 10, locc) => ret=-5 pp=set
+xu,nu _wcstoumax_l(L"5", pp, 10, locc) => ret=5 pp=set
+xu,nu strtold("1.5e2x", pp) => ret=150 pp=set
+xu,nu _strtold_l("2.5", pp, locc) => ret=2.5 pp=set
+xu,nu wcstold(L"1.5e2x", pp) => ret=150 pp=set
+xu,nu _wcstold_l(L"2.5", pp, locc) => ret=2.5 pp=set
+xu,nu wctrans("tolower") => ret=2
+xu,nu wctrans("toupper") => ret=1
+xu,nu wctrans("x") => ret=0
+xu,nu towctrans(65, 1) => ret=65
+xu,nu towctrans(97, 0) => ret=97
+xu,nu towctrans(65, 0) => ret=97
+xu,nu __iswcsym(95) => ret=1
+xu,nu __iswcsymf(49) => ret=0
+xu,nu _strftime_l(buf, Z(8), "%Y", NULL, locc) => ret=0 errno=22 invalid=1 buf=00
+xu,nu _timespec64_get(buf, 0) => ret=0
+xu,nu _timespec64_get(big, 1) => ret=1
+xu,nu _timespec32_get(big, 1) => ret=1
+#
+# class DLL NAME OF count= hash=: how many characters (0 to 255 for the
+# narrow and the _ismbb functions, else 0 to 65535) NAME answers other
+# than 0 for, and an FNV hash of each and its answer (1 for the _ismb
+# functions). OF is the locale given, or _setmbcp's code page.
+class both _isalnum_l C count=62 hash=8425a588
+class both _isalnum_l .1252 count=138 hash=de30d90f
+class both _isalnum_l .932 count=120 hash=49c73621
+class both _isalpha_l C count=52 hash=f24d47d9
+class both _isalpha_l .1252 count=125 hash=8764e752
+class both _isalpha_l .932 count=110 hash=bf6769b0
+class both _iscntrl_l C count=33 hash=74ec63ea
+class both _iscntrl_l .1252 count=39 hash=6a7a0929
+class both _iscntrl_l .932 count=34 hash=3f297cda
+class both _isdigit_l C count=10 hash=5ced3f4c
+class both _isdigit_l .1252 count=13 hash=eaec3658
+class both _isdigit_l .932 count=10 hash=5ced3f4c
+class both _isgraph_l C count=94 hash=5df4943e
+class both _isgraph_l .1252 count=212 hash=51a0dfeb
+class both _isgraph_l .932 count=157 hash=1f61545e
+class both _islower_l C count=26 hash=1bdbcabe
+class both _islower_l .1252 count=65 hash=cfb523f2
+class both _islower_l .932 count=26 hash=1bdbcabe
+class both _isprint_l C count=95 hash=e76eabf6
+class both _isprint_l .1252 count=215 hash=b6141f8e
+class both _isprint_l .932 count=159 hash=7233eb07
+class ucrtbase _ispunct_l C count=32 hash=0ef6623b
+class ucrtbase _ispunct_l .1252 count=80 hash=015128e0
+class ucrtbase _ispunct_l .932 count=37 hash=f43a6dba
+class both _isspace_l C count=6 hash=fe951bec
+class both _isspace_l .1252 count=7 hash=00c276c4
+class both _isspace_l .932 count=6 hash=fe951bec
+class both _isupper_l C count=26 hash=8f3b475a
+class both _isupper_l .1252 count=60 hash=9467baed
+class both _isupper_l .932 count=26 hash=8f3b475a
+class both _isxdigit_l C count=22 hash=603fb26c
+class both _isxdigit_l .1252 count=22 hash=603fb26c
+class both _isxdigit_l .932 count=22 hash=603fb26c
+class both _isleadbyte_l C count=0 hash=811c9dc5
+class both _isleadbyte_l .1252 count=0 hash=811c9dc5
+class both _isleadbyte_l .932 count=60 hash=c39a3d19
+class both _tolower_l C count=255 hash=cef3c5bd
+class both _tolower_l .1252 count=255 hash=8d58ebcd
+class both _tolower_l .932 count=255 hash=cef3c5bd
+class both _toupper_l C count=255 hash=bd19833d
+class both _toupper_l .1252 count=255 hash=706e5f4d
+class both _toupper_l .932 count=255 hash=bd19833d
+class msvcrt iswcntrl all count=98 hash=7d5eedf6
+class ucrtbase iswcntrl all count=99 hash=08e9ffcb
+class msvcrt iswgraph all count=48552 hash=a6e5a3b5
+class ucrtbase iswgraph all count=48552 hash=6ea60eaf
+class msvcrt iswprint all count=48557 hash=0907a333
+class ucrtbase iswprint all count=48555 hash=1bb2e6b8
+class both iswpunct all count=528 hash=59c6b978
+class both iswxdigit all count=44 hash=32783de5
+class ucrtbase __iswcsym all count=48031 hash=0f8d5301
+class ucrtbase __iswcsymf all count=47718 hash=2abebdef
+class both _ismbbalnum page0 count=62 hash=7d737c78
+class both _ismbbalpha page0 count=52 hash=702c74f5
+class ucrtbase _ismbbblank page0 count=2 hash=fa631324
+class both _ismbbgraph page0 count=94 hash=34827352
+class both _ismbbkalnum page0 count=0 hash=811c9dc5
+class both _ismbbprint page0 count=95 hash=84abe27d
+class both _ismbbpunct page0 count=32 hash=3d2c24c3
+class both _ismbcalnum page0 count=62 hash=7d737c78
+class both _ismbcdigit page0 count=10 hash=11a8dc98
+class both _ismbcgraph page0 count=94 hash=34827352
+class both _ismbclower page0 count=26 hash=f288f5da
+class both _ismbcprint page0 count=95 hash=84abe27d
+class both _ismbcspace page0 count=6 hash=21c3d6a8
+class both _ismbcsymbol page0 count=0 hash=811c9dc5
+class both _ismbcupper page0 count=26 hash=8f3b475a
+class both _ismbbalnum page932 count=120 hash=74d63a41
+class both _ismbbalpha page932 count=110 hash=bd2f96dc
+class ucrtbase _ismbbblank page932 count=7 hash=5f3b3ff6
+class both _ismbbgraph page932 count=157 hash=6cf89d7d
+class both _ismbbkalnum page932 count=58 hash=bdb5eb2c
+class both _ismbbkana page932 count=63 hash=4e411302
+class both _ismbbkprint page932 count=63 hash=4e411302
+class both _ismbbkpunct page932 count=5 hash=31e7594b
+class both _ismbbprint page932 count=158 hash=6e65753a
+class both _ismbbpunct page932 count=37 hash=1d5251e9
+class both _ismbcalnum page932 count=7590 hash=60c4b569
+class both _ismbcalpha page932 count=7570 hash=7e0641ab
+class ucrtbase _ismbcblank page932 count=8 hash=0acff639
+class both _ismbcdigit page932 count=20 hash=2d1b93ef
+class both _ismbcgraph page932 count=7692 hash=3a11240c
+class both _ismbclower page932 count=109 hash=6bfdc328
+class both _ismbcprint page932 count=9762 hash=b516fd3c
+class both _ismbcpunct page932 count=102 hash=4dec768c
+class both _ismbcspace page932 count=7 hash=11d39fbb
+class both _ismbcsymbol page932 count=107 hash=a46834fd
+class both _ismbcupper page932 count=110 hash=befc70e3
+class both _ismbcalnum page936 count=21436 hash=2dad2599
+class both _ismbcalpha page936 count=21416 hash=efc453a5
+class ucrtbase _ismbcblank page936 count=3 hash=580198fa
+class both _ismbcdigit page936 count=20 hash=485cced5
+class both _ismbcgraph page936 count=21581 hash=e7dc815a
+class both _ismbclower page936 count=139 hash=c47c1f44
+class both _ismbcprint page936 count=24035 hash=67212e7d
+class both _ismbcpunct page936 count=145 hash=75a3d6a2
+class both _ismbcspace page936 count=7 hash=42f81b1e
+class both _ismbcupper page936 count=109 hash=9d302dd7
+class both _ismbcalnum page949 count=16618 hash=acba2d25
+class both _ismbcalpha page949 count=16595 hash=45019ba7
+class ucrtbase _ismbcblank page949 count=3 hash=580198fa
+class both _ismbcdigit page949 count=23 hash=cd7305af
+class both _ismbcgraph page949 count=16719 hash=ec13a00e
+class both _ismbclower page949 count=129 hash=f242403e
+class both _ismbcprint page949 count=17330 hash=d0a2bebb
+class both _ismbcpunct page949 count=106 hash=ddd62c27
+class both _ismbcspace page949 count=7 hash=42f81b1e
+class both _ismbcupper page949 count=122 hash=4d0fa7ba
+class both _ismbcalnum page950 count=13300 hash=8b4f53e9
+class both _ismbcalpha page950 count=13280 hash=ed94a9a3
+class ucrtbase _ismbcblank page950 count=3 hash=73afd497
+class both _ismbcdigit page950 count=20 hash=5a7426ef
+class both _ismbcgraph page950 count=13434 hash=3eb73f29
+class both _ismbclower page950 count=76 hash=94542c89
+class both _ismbcprint page950 count=19815 hash=b4e61bdb
+class both _ismbcpunct page950 count=134 hash=b7afb591
+class both _ismbcspace page950 count=7 hash=6120bfbb
+class both _ismbcupper page950 count=76 hash=91cef585

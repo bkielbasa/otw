@@ -72,6 +72,11 @@ pub(crate) fn fill_imported(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if let Some(at) = block("__badioinfo") {
         ucrt::msvcrt_badioinfo(ctx, memory, Some(at));
     }
+    for name in ucrt::crtdata::NAMES {
+        if let Some(at) = block(name) {
+            ucrt::crtdata::adopt(ctx, memory, name, at);
+        }
+    }
     let mut adopted = None;
     for class in ["exception", "bad_cast", "bad_typeid", "__non_rtti_object"] {
         let name = format!("??_7{class}@@6B@");
@@ -95,6 +100,8 @@ pub(super) fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
     match name {
         "__pioinfo" => return Some(ucrt::msvcrt_pioinfo(ctx, memory)),
         "__badioinfo" => return Some(ucrt::msvcrt_badioinfo(ctx, memory, None)),
+        // The streams, the zone, the tables and the locale (#2256).
+        _ if ucrt::crtdata::size(name).is_some() => return ucrt::crtdata::address(ctx, memory, name),
         _ => {}
     }
     // The vtables of the C++ classes (#2327).
@@ -119,6 +126,34 @@ pub(super) fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
     memory.write_u32(at, value)?;
     ctx.shared.borrow_mut().ucrt.native.insert(key, at);
     Some(at)
+}
+
+/// The variable whose address 32-bit MSVCRT's function `name` gives
+/// (`__p__iob`, `__p__osver`...).
+fn pointed(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "__p__osver" => "_osver",
+        "__p__winver" => "_winver",
+        "__p__winmajor" => "_winmajor",
+        "__p__winminor" => "_winminor",
+        "__p__mbctype" => "_mbctype",
+        "__p__iob" => "_iob",
+        "__p__tzname" => "_tzname",
+        "__p__pctype" => "_pctype",
+        "__p__pwctype" => "_pwctype",
+        "__p__mbcasemap" => "_mbcasemap",
+        "__p__fileinfo" => "_fileinfo",
+        "__p__amblksiz" => "_amblksiz",
+        _ => return None,
+    })
+}
+
+/// What `name`, one of [`pointed`]'s functions, answers.
+pub(super) fn point(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
+    match pointed(name)? {
+        "_amblksiz" => ucrt::crtdata::address(ctx, memory, "_amblksiz"),
+        exported => variable(ctx, memory, exported),
+    }
 }
 
 /// `_get_environ(&list)` and `_get_wenviron(&list)`.

@@ -1,0 +1,70 @@
+# What msvcrt.dll and ucrtbase.dll answer for the exports OTW still
+# lacked of them (crt2256.c, #2256, #2257). Built x64 and x86, run on
+# Server 2025 and 2022.
+name: crt2256
+on:
+  push:
+    branches: [ci-2256]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT crt2256.c /Febin/crt2256-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT crt2256.c /Febin/crt2256-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($w in 'x86','x64') {
+            $exe = (Resolve-Path "bin\crt2256-$w.exe").Path
+            foreach ($d in 'msvcrt.dll','ucrtbase.dll') {
+              # A case may end the process: on from the next one.
+              $n = 0
+              foreach ($round in 0..19) {
+                $out = "out\$w-$($d.Split('.')[0])-calls-$round.txt"
+                $p = Start-Process -FilePath $exe -ArgumentList 'calls', $d, $n -NoNewWindow -PassThru `
+                  -RedirectStandardOutput $out -RedirectStandardError "out\err.txt"
+                if (-not $p.WaitForExit(60000)) { $p.Kill(); $p.WaitForExit() }
+                if (Select-String -Path $out -Pattern 'calls end' -Quiet) { break }
+                $at = [int](Get-Content next.txt)
+                Add-Content $out "ended at $at"
+                $n = $at + 1
+              }
+              foreach ($s in 'classes','data','x87') {
+                $p = Start-Process -FilePath $exe -ArgumentList $s, $d -NoNewWindow -PassThru `
+                  -RedirectStandardOutput "out\$w-$($d.Split('.')[0])-$s.txt" -RedirectStandardError "out\err.txt"
+                if (-not $p.WaitForExit(60000)) { $p.Kill(); Add-Content "out\$w-$($d.Split('.')[0])-$s.txt" 'timeout' }
+              }
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crt2256-${{ matrix.os }}
+          path: scripts/windows-oracle/out

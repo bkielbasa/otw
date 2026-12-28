@@ -134,7 +134,7 @@ fn put(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
 
 /// The lower- and upper-case maps of `page` (0: the "C" locale's, the
 /// ASCII letters alone).
-fn case_maps(page: u32) -> (Vec<u8>, Vec<u8>) {
+pub(super) fn case_maps(page: u32) -> (Vec<u8>, Vec<u8>) {
     let mut lower: Vec<u8> = (0..=255u8).collect();
     let mut upper = lower.clone();
     for b in 0..=255u8 {
@@ -164,14 +164,30 @@ fn case_maps(page: u32) -> (Vec<u8>, Vec<u8>) {
     (lower, upper)
 }
 
+/// Entry 0 of the "C" locale's character-type table, made once.
+pub(super) fn plain_types(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
+    let made = state(ctx, |s| s.statics.contains_key("pctype"));
+    let table = static_block(ctx, memory, "pctype", 258 * 2);
+    if !made {
+        let bytes: Vec<u8> = [0].into_iter().chain((0..256).map(ctype)).flat_map(u16::to_le_bytes).collect();
+        let _ = memory.write_bytes(table, &bytes);
+    }
+    u64::from(table) + 2
+}
+
 /// A named locale's character-type table: 257 entries, the one before
-/// the first for EOF.
-fn type_table(page: u32) -> Vec<u8> {
+/// the first for EOF. (A lead byte is 0x8000 alone: `crt2256.c`, .932.)
+pub(super) fn type_table(page: u32) -> Vec<u8> {
     const DEFINED: u16 = 0x200;
+    const LEAD: u16 = 0x8000;
     let mut bytes = vec![0u8; 2];
     for b in 0..=255u8 {
+        if mbcs::lead(page, b) {
+            bytes.extend(LEAD.to_le_bytes());
+            continue;
+        }
         let mut flags = parse::ctype(u32::from(b)) | DEFINED;
-        if b >= 0x80 && !mbcs::lead(page, b) {
+        if b >= 0x80 {
             if let Some(c) = char::decode_utf16(unicode::cp_to_wide(page, &[b])).next().and_then(Result::ok) {
                 if c.is_alphabetic() {
                     flags |= parse::ALPHA | if c.is_uppercase() { 1 } else if c.is_lowercase() { 2 } else { 0 };
@@ -260,7 +276,7 @@ fn locinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, names: &[String; 5], 
         let _ = memory.write_ptr(pointers + 6 * p, u64::from(table + 2));
     } else {
         let _ = memory.write_ptr(pointers + 3 * p, u64::from(lconv));
-        let pctype = call(ctx, memory, "__pctype_func", &[]).and_then(|o| o.wide).unwrap_or(0);
+        let pctype = plain_types(ctx, memory);
         let _ = memory.write_ptr(pointers + 6 * p, pctype);
     }
     let lower = put(ctx, memory, &lower);
