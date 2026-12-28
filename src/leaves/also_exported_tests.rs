@@ -182,6 +182,31 @@ fn uniscribes_functions_of_gdi32_are_usp10s() {
     }
 }
 
+/// Every function gdi32full.dll has by name is GDI32's (and Uniscribe's
+/// USP10's through it); its ordinals are its own.
+#[test]
+fn gdi32fulls_functions_are_gdi32s() {
+    assert_eq!(owner("gdi32full.dll", "TextOutW"), Some("GDI32.dll"));
+    assert_eq!(owner("GDI32FULL.DLL", "ScriptShape"), Some("USP10.dll"));
+    assert_eq!(owner("gdi32full.dll", "#1000"), None);
+    for (ctx, mut m) in both() {
+        let bits = m.1 * 8;
+        for name in ["TextOutW", "CreateFontIndirectW", "BitBlt", "GetDeviceCaps", "ScriptShape"] {
+            assert!(count(&ctx, &m, "gdi32full.dll", name).is_some(), "{name} ({bits}-bit)");
+            assert_eq!(count(&ctx, &m, "gdi32full.dll", name), count(&ctx, &m, "GDI32.dll", name), "{name} ({bits}-bit)");
+        }
+        assert_eq!(count(&ctx, &m, "gdi32full.dll", "CharNextA"), None, "not USER32's ({bits}-bit)");
+        // The same stock object, and a brush made by one deleted by the other.
+        let stock = call(&ctx, &mut m, "GDI32.dll", "GetStockObject", &[0]);
+        assert_ne!(stock, 0, "{bits}-bit");
+        assert_eq!(call(&ctx, &mut m, "gdi32full.dll", "GetStockObject", &[0]), stock, "{bits}-bit");
+        let brush = call(&ctx, &mut m, "gdi32full.dll", "CreateSolidBrush", &[0x0000_FF00]);
+        assert_ne!(brush, 0, "{bits}-bit");
+        assert_eq!(call(&ctx, &mut m, "GDI32.dll", "DeleteObject", &[brush]) as u32, 1, "{bits}-bit");
+        assert_eq!(uniscribe(&ctx, &mut m, "gdi32full.dll"), uniscribe(&ctx, &mut m, "USP10.dll"), "{bits}-bit");
+    }
+}
+
 /// KERNELBASE's functions of USER32 and SHLWAPI are theirs.
 #[test]
 fn kernelbases_functions_of_user32_and_shlwapi_are_theirs() {

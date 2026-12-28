@@ -28,7 +28,11 @@ use crate::platform::prelude::*;
 
 /// A DLL whose every function by name is another DLL's: (the DLL, the
 /// one OTW serves them as).
-const WHOLE: &[(&str, &str)] = &[];
+const WHOLE: &[(&str, &str)] = &[
+    // GDI32's functions live in gdi32full.dll since Windows 10 (GDI32
+    // forwards to it), with Uniscribe's.
+    ("gdi32full.dll", "GDI32.dll"),
+];
 
 /// (The DLL Windows exports them from too, the DLL OTW serves them as,
 /// the functions in byte order).
