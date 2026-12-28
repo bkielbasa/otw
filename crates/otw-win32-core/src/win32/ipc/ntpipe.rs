@@ -9,14 +9,21 @@
 //! - NtOpenFile of `\Device\NamedPipe\` (with or without its backslash)
 //!   gives a handle, FILE_OPENED;
 //! - NtCreateNamedPipeFile gives the server end, FILE_CREATED, or
-//!   FILE_OPENED for another instance of a pipe that is there
-//!   (FILE_OPEN, FILE_OPEN_IF: past its maximum too); FILE_CREATE of one
-//!   that is there: STATUS_ACCESS_DENIED; FILE_OPEN of one that is not:
-//!   STATUS_OBJECT_NAME_NOT_FOUND;
+//!   FILE_OPENED for another instance of a pipe that is there (FILE_OPEN,
+//!   FILE_OPEN_IF); FILE_CREATE of one that is there, or another sharing
+//!   (direction) than its first instance's: STATUS_ACCESS_DENIED;
+//!   FILE_OPEN of one that is not: STATUS_OBJECT_NAME_NOT_FOUND;
+//! - an instance past the count the pipe's first instance was made with:
+//!   STATUS_INSTANCE_NOT_AVAILABLE, whatever disposition, sharing, type
+//!   or count the call gives, the pipe CreateNamedPipe's or this call's
+//!   (`ctrl2404.c ntpipe`, #2405; `testdata/ctrl2404-windows.txt`). A
+//!   further instance has the pipe's type and count: its own type and
+//!   count are not looked at (0 neither);
 //! - STATUS_INVALID_PARAMETER: a message read mode of a byte pipe, a read
-//!   or completion mode other than 0 and 1, no instances, another
-//!   disposition, no sharing or FILE_SHARE_DELETE, FILE_DIRECTORY_FILE, no
-//!   timeout; an instance count of -1 is 255 (unlimited);
+//!   or completion mode other than 0 and 1, no instances for a new pipe,
+//!   another disposition, no sharing or FILE_SHARE_DELETE,
+//!   FILE_DIRECTORY_FILE, no timeout; an instance count over 255 (-1
+//!   among them) is 255 (unlimited);
 //! - a name outside the pipe file system: STATUS_INVALID_DEVICE_REQUEST;
 //!   neither a name nor a root: STATUS_OBJECT_PATH_SYNTAX_BAD;
 //! - the I/O status block is written only on success.
@@ -42,6 +49,7 @@ const STATUS_OBJECT_NAME_INVALID: u32 = 0xC000_0033;
 const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
 const STATUS_OBJECT_PATH_SYNTAX_BAD: u32 = 0xC000_003B;
 const STATUS_INSUFFICIENT_RESOURCES: u32 = 0xC000_009A;
+const STATUS_INSTANCE_NOT_AVAILABLE: u32 = 0xC000_00AB;
 
 const FILE_OPEN: u32 = 1;
 const FILE_CREATE: u32 = 2;
@@ -142,7 +150,8 @@ pub fn request(share: u32, disposition: u32, options: u32, kind: u32, read_mode:
     let pipe_mode = (kind & 1) << 2 | read_mode << 1 | completion | (kind & 2) << 2;
     // A relative time (negative); an absolute one is not a default wait.
     let timeout_ms = if timeout < 0 { u32::try_from(timeout.unsigned_abs() / 10_000).unwrap_or(u32::MAX) } else { 0 };
-    let instances = if instances == u32::MAX { PIPE_UNLIMITED_INSTANCES } else { instances };
+    // (More than 255, -1 among them, is 255: unlimited.)
+    let instances = instances.min(PIPE_UNLIMITED_INSTANCES);
     Ok(Request { open_mode, pipe_mode, instances, out_size: outbound, in_size: inbound, timeout_ms })
 }
 
@@ -162,7 +171,10 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
     let p = |i: usize| arg(i) as u32;
     let (handle_at, attributes, io) = (arg(0), arg(2), arg(3));
     let timeout = if arg(13) == 0 { None } else { memory.read_u64_at(arg(13)).map(|t| t as i64) };
-    let wanted = match request(p(4), p(5), p(6), p(7), p(8), p(9), p(10), p(11), p(12), timeout) {
+    // (No instances is refused for a new pipe only: one that is there has
+    // its count.)
+    let countless = p(10) == 0;
+    let wanted = match request(p(4), p(5), p(6), p(7), p(8), p(9), if countless { 1 } else { p(10) }, p(11), p(12), timeout) {
         Ok(wanted) => wanted,
         Err(status) => return status,
     };
@@ -189,6 +201,9 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
         }
     };
     let there = super::pipe_instance(&super::pipe_key(ctx, &path)).is_some();
+    if countless && !there {
+        return STATUS_INVALID_PARAMETER;
+    }
     if p(5) == FILE_OPEN && !there {
         return STATUS_OBJECT_NAME_NOT_FOUND;
     }
@@ -200,6 +215,8 @@ pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 
                 5 => STATUS_ACCESS_DENIED,
                 123 => STATUS_OBJECT_NAME_INVALID,
                 87 => STATUS_INVALID_PARAMETER,
+                // ERROR_PIPE_BUSY: the pipe has all its instances.
+                231 => STATUS_INSTANCE_NOT_AVAILABLE,
                 _ => STATUS_INSUFFICIENT_RESOURCES,
             }
         }
@@ -247,3 +264,6 @@ fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, wanted: &Req
 #[cfg(test)]
 #[path = "ntpipe_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "ntpipe2405_tests.rs"]
+mod ntpipe2405_tests;

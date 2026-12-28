@@ -1,0 +1,54 @@
+# scripts/windows-oracle/ctrl2404.c ntpipe on Windows Server 2025, x64 (GitHub Actions run 51941093773, 2026-12-26;
+# OTW's own measurement; the whole section. The x86 build and Server 2022 answered the same, line for line).
+ntpipe one of 1: status 00000000 information 2 flags 1 most 1 instances 1
+ntpipe two of 1, open if: status C00000AB information untouched
+ntpipe two of 1, open: status C00000AB information untouched
+ntpipe two of 1, create: status C00000AB information untouched
+ntpipe two of 1 asking for 2: status C00000AB information untouched
+ntpipe two of 1, inbound: status C00000AB information untouched
+ntpipe two of 1, message type: status C00000AB information untouched
+ntpipe two of 1, CreateNamedPipeW: 0 error 231
+ntpipe one of 1 client: 1
+ntpipe two of 1, the first connected: status C00000AB information untouched
+ntpipe one of 1 again: status 00000000 information 2 flags 1 most 1 instances 1
+ntpipe one of 2: status 00000000 information 2 flags 1 most 2 instances 1
+ntpipe two of 2: status 00000000 information 1 flags 1 most 2 instances 2
+ntpipe three of 2, open if: status C00000AB information untouched
+ntpipe three of 2, open: status C00000AB information untouched
+ntpipe three of 2 asking for 3: status C00000AB information untouched
+ntpipe three of 2, inbound: status C00000AB information untouched
+ntpipe two of 2 again, one closed: status 00000000 information 1 flags 1 most 2 instances 2
+ntpipe three of 2 again: status C00000AB information untouched
+ntpipe first, duplex bytes of 4: status 00000000 information 2 flags 1 most 4 instances 1
+ntpipe second the same: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second, open: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second, create: status C0000022 information untouched
+ntpipe second inbound of duplex: status C0000022 information untouched
+ntpipe second outbound of duplex: status C0000022 information untouched
+ntpipe second message type of byte: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second message type and read mode of byte: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second no wait: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second asking for 1: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second asking for 2: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second asking for 255: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second asking for -1: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe second asking for 0: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe first, duplex messages of 4: status 00000000 information 2 flags 5 most 4 instances 1
+ntpipe second byte type of message: status 00000000 information 1 flags 5 most 4 instances 2
+ntpipe second byte read mode of message: status 00000000 information 1 flags 5 most 4 instances 2
+ntpipe first, inbound of 4: status 00000000 information 2 flags 1 most 4 instances 1
+ntpipe second duplex of inbound: status C0000022 information untouched
+ntpipe second outbound of inbound: status C0000022 information untouched
+ntpipe second inbound of inbound: status 00000000 information 1 flags 1 most 4 instances 2
+ntpipe first asking for 0: status C000000D information untouched
+ntpipe first asking for 255: status 00000000 information 2 flags 1 most 255 instances 1
+ntpipe first asking for 256: status 00000000 information 2 flags 1 most 255 instances 1
+ntpipe first asking for 1000: status 00000000 information 2 flags 1 most 255 instances 1
+ntpipe first asking for -2: status 00000000 information 2 flags 1 most 255 instances 1
+ntpipe first asking for -1: status 00000000 information 2 flags 1 most 255 instances 1
+ntpipe second of -1: status 00000000 information 1 flags 1 most 255 instances 2
+ntpipe third of -1 asking for 1: status 00000000 information 1 flags 1 most 255 instances 3
+ntpipe fourth of -1, CreateNamedPipeW of 1: 1 error 183
+ntpipe CreateNamedPipeW's one of 1: 1
+ntpipe two of CreateNamedPipeW's 1: status C00000AB information untouched
+ntpipe two of CreateNamedPipeW's 1, inbound: status C00000AB information untouched
