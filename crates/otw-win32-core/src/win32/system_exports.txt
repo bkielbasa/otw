@@ -2325,7 +2325,13 @@
 41 AttachConsole 44
 74 BaseThreadInitThunk 1
 117 Beep 119
+118 BeginUpdateResourceA 120
+119 BeginUpdateResourceW 121
 120 BindIoCompletionCallback 122
+121 BuildCommDCBA 123
+122 BuildCommDCBAndTimeoutsA 124
+123 BuildCommDCBAndTimeoutsW 125
+124 BuildCommDCBW 126
 133 CallNamedPipeA 135
 134 CallNamedPipeW 136
 135 CallbackMayRunLong 137
@@ -2378,6 +2384,7 @@
 221 CreateFile2 223
 223 CreateFileA 225
 224 CreateFileMappingA 226
+225 CreateFileMappingFromApp 227
 228 CreateFileMappingW 230
 231 CreateFileW 233
 232 CreateHardLinkA 234
@@ -2427,6 +2434,8 @@
 296 DebugSetProcessKillOnExit 297
 297 DecodePointer 298
 298 DecodeSystemPointer 299
+299 DefineDosDeviceA 300
+300 DefineDosDeviceW 301
 301 DelayLoadFailureHook 302
 302 DeleteAtom 303
 304 DeleteCriticalSection 305
@@ -2434,10 +2443,12 @@
 308 DeleteFileA 309
 311 DeleteFileW 312
 312 DeleteProcThreadAttributeList 313
+313 DeleteSynchronizationBarrier 314
 314 DeleteTimerQueue 315
 315 DeleteTimerQueueEx 316
 316 DeleteTimerQueueTimer 317
 319 DeleteVolumeMountPointA 318
+320 DeleteVolumeMountPointW 319
 322 DeviceIoControl 320
 323 DisableThreadLibraryCalls 321
 325 DisassociateCurrentThreadFromCallback 323
@@ -2448,7 +2459,10 @@
 336 DuplicateHandle 334
 340 EncodePointer 338
 341 EncodeSystemPointer 339
+342 EndUpdateResourceA 340
+343 EndUpdateResourceW 341
 344 EnterCriticalSection 342
+345 EnterSynchronizationBarrier 343
 347 EnumCalendarInfoA 344
 348 EnumCalendarInfoExA 345
 349 EnumCalendarInfoExEx 346
@@ -2526,6 +2540,8 @@
 458 FlushInstructionCache 454
 459 FlushProcessWriteBuffers 455
 460 FlushViewOfFile 456
+461 FoldStringA 457
+462 FoldStringW 458
 464 FormatMessageA 460
 465 FormatMessageW 461
 466 FreeConsole 462
@@ -2567,6 +2583,7 @@
 540 GetConsoleDisplayMode 536
 542 GetConsoleFontSize 538
 544 GetConsoleHistoryInfo 540
+547 GetConsoleInputWaitHandle 543
 548 GetConsoleKeyboardLayoutNameA 544
 549 GetConsoleKeyboardLayoutNameW 545
 550 GetConsoleMode 546
@@ -2630,6 +2647,7 @@
 625 GetFileAttributesW 620
 627 GetFileInformationByHandle 622
 628 GetFileInformationByHandleEx 623
+630 GetFileMUIInfo 625
 632 GetFileSize 627
 633 GetFileSizeEx 628
 634 GetFileTime 629
@@ -2813,6 +2831,7 @@
 860 GetVolumePathNamesForVolumeNameW 853
 861 GetWindowsDirectoryA 854
 862 GetWindowsDirectoryW 855
+863 GetWriteWatch 856
 865 GlobalAddAtomA 858
 868 GlobalAddAtomW 861
 869 GlobalAlloc 862
@@ -2841,6 +2860,7 @@
 900 HeapReAlloc 893
 901 HeapSetInformation 894
 902 HeapSize 895
+903 HeapSummary 896
 904 HeapUnlock 897
 905 HeapValidate 898
 906 HeapWalk 899
@@ -2856,6 +2876,7 @@
 922 InitializeProcThreadAttributeList 915
 923 InitializeSListHead 916
 924 InitializeSRWLock 917
+925 InitializeSynchronizationBarrier 918
 927 InterlockedFlushSList 925
 928 InterlockedPopEntrySList 927
 929 InterlockedPushEntrySList 928
@@ -2936,6 +2957,7 @@
 1039 LockResource 1037
 1043 MapViewOfFile 1041
 1044 MapViewOfFileEx 1042
+1046 MapViewOfFileFromApp 1044
 1047 Module32First 1045
 1048 Module32FirstW 1046
 1049 Module32Next 1047
@@ -3007,6 +3029,7 @@
 1159 QueryThreadCycleTime 1157
 1163 QueryUnbiasedInterruptTime 1160
 1164 QueueUserAPC 1162
+1165 QueueUserAPC2 1161
 1166 QueueUserWorkItem 1163
 1177 RaiseException 1174
 1178 RaiseFailFastException 1175
@@ -3081,6 +3104,7 @@
 1276 ReplaceFileA 1273
 1277 ReplaceFileW 1274
 1281 ResetEvent 1278
+1282 ResetWriteWatch 1279
 1283 ResizePseudoConsole 1280
 1284 ResolveDelayLoadedAPI 1281
 1286 ResolveLocaleName 1283
@@ -3190,6 +3214,8 @@
 1462 SetTimeZoneInformation 1448
 1465 SetUnhandledExceptionFilter 1450
 1466 SetUserGeoID 1451
+1471 SetVolumeMountPointA 1456
+1472 SetVolumeMountPointW 1457
 1474 SetWaitableTimer 1459
 1475 SetWaitableTimerEx 1460
 1476 SetXStateFeaturesMask 1461
@@ -3233,6 +3259,8 @@
 1541 UnregisterWait 1525
 1542 UnregisterWaitEx 1526
 1545 UpdateProcThreadAttribute 1529
+1546 UpdateResourceA 1530
+1547 UpdateResourceW 1531
 1550 VerLanguageNameA 1534
 1551 VerLanguageNameW 1535
 1552 VerSetConditionMask 1536
@@ -3414,6 +3442,7 @@
 170 CloseThreadpoolWork 176
 171 CommandLineToArgvW 177
 173 CompareFileTime 179
+174 CompareObjectHandles 180
 175 CompareStringA 181
 176 CompareStringEx 182
 177 CompareStringOrdinal 183
@@ -3444,6 +3473,8 @@
 213 CreateFiberEx 218
 214 CreateFile2 219
 217 CreateFileA 222
+219 CreateFileMapping2 224
+220 CreateFileMappingFromApp 225
 222 CreateFileMappingW 227
 223 CreateFileW 228
 224 CreateHardLinkA 229
@@ -3485,6 +3516,7 @@
 275 DebugBreak 280
 276 DecodePointer 281
 278 DecodeSystemPointer 283
+279 DefineDosDeviceW 284
 280 DelayLoadFailureHook 285
 282 DeleteAce 287
 284 DeleteCriticalSection 289
@@ -3492,9 +3524,11 @@
 289 DeleteFileA 294
 291 DeleteFileW 296
 294 DeleteProcThreadAttributeList 299
+298 DeleteSynchronizationBarrier 303
 299 DeleteTimerQueue 304
 300 DeleteTimerQueueEx 305
 301 DeleteTimerQueueTimer 306
+302 DeleteVolumeMountPointW 307
 303 DeriveCapabilitySidsFromName 308
 304 DestroyPrivateObjectSecurity 309
 305 DeviceIoControl 310
@@ -3509,6 +3543,7 @@
 329 EncodePointer 334
 331 EncodeSystemPointer 336
 333 EnterCriticalSection 338
+334 EnterSynchronizationBarrier 339
 335 EnumCalendarInfoExEx 340
 336 EnumCalendarInfoExW 341
 337 EnumCalendarInfoW 342
@@ -3582,6 +3617,7 @@
 435 FlushInstructionCache 440
 436 FlushProcessWriteBuffers 441
 437 FlushViewOfFile 442
+438 FoldStringW 443
 442 FormatMessageA 447
 443 FormatMessageW 448
 444 FreeConsole 449
@@ -3678,6 +3714,7 @@
 604 GetFileAttributesW 608
 605 GetFileInformationByHandle 609
 606 GetFileInformationByHandleEx 610
+608 GetFileMUIInfo 612
 610 GetFileSecurityW 614
 611 GetFileSize 615
 612 GetFileSizeEx 616
@@ -3853,6 +3890,7 @@
 899 GetVolumePathNamesForVolumeNameW 902
 901 GetWindowsDirectoryA 904
 902 GetWindowsDirectoryW 905
+903 GetWriteWatch 906
 907 GlobalAlloc 910
 908 GlobalFlags 911
 909 GlobalFree 912
@@ -3873,6 +3911,7 @@
 926 HeapReAlloc 929
 927 HeapSetInformation 930
 928 HeapSize 931
+929 HeapSummary 932
 930 HeapUnlock 933
 931 HeapValidate 934
 932 HeapWalk 935
@@ -3895,6 +3934,7 @@
 956 InitializeSRWLock 959
 957 InitializeSecurityDescriptor 960
 958 InitializeSid 961
+959 InitializeSynchronizationBarrier 962
 961 InterlockedFlushSList 969
 962 InterlockedPopEntrySList 971
 963 InterlockedPushEntrySList 972
@@ -3986,6 +4026,7 @@
 1105 MapViewOfFile3 1110
 1106 MapViewOfFile3FromApp 1111
 1107 MapViewOfFileEx 1113
+1109 MapViewOfFileFromApp 1115
 1110 MapViewOfFileNuma2 1116
 1111 MoveFileExW 1117
 1114 MoveFileWithProgressW 1120
@@ -3997,6 +4038,7 @@
 1137 OfferVirtualMemory 1143
 1140 OpenEventA 1146
 1141 OpenEventW 1147
+1143 OpenFileMappingFromApp 1149
 1144 OpenFileMappingW 1150
 1146 OpenMutexW 1152
 1151 OpenProcess 1157
@@ -4125,6 +4167,7 @@
 1394 QueryWorkingSet 1400
 1395 QueryWorkingSetEx 1401
 1396 QueueUserAPC 1403
+1397 QueueUserAPC2 1402
 1398 QueueUserWorkItem 1404
 1410 RaiseException 1416
 1411 RaiseFailFastException 1417
@@ -4202,6 +4245,7 @@
 1529 RemoveVectoredExceptionHandler 1535
 1532 ReplaceFileW 1538
 1533 ResetEvent 1539
+1535 ResetWriteWatch 1541
 1536 ResizePseudoConsole 1542
 1537 ResolveDelayLoadedAPI 1543
 1539 ResolveLocaleName 1545
@@ -4429,11 +4473,13 @@
 1908 VirtualAlloc2FromApp 1913
 1909 VirtualAllocEx 1915
 1910 VirtualAllocExNuma 1916
+1911 VirtualAllocFromApp 1917
 1912 VirtualFree 1918
 1913 VirtualFreeEx 1919
 1914 VirtualLock 1920
 1915 VirtualProtect 1921
 1916 VirtualProtectEx 1922
+1917 VirtualProtectFromApp 1923
 1918 VirtualQuery 1924
 1919 VirtualQueryEx 1925
 1920 VirtualUnlock 1926
@@ -6132,6 +6178,7 @@
 264 NtCancelTimer 275
 269 NtClearEvent 279
 270 NtClose 280
+277 NtCompareObjects 287
 283 NtContinue 293
 291 NtCreateDirectoryObject 301
 295 NtCreateEvent 305
@@ -6294,6 +6341,7 @@
 773 RtlAreAnyAccessesGranted 801
 774 RtlAreBitsClear 802
 776 RtlAreBitsSet 803
+781 RtlBarrier 808
 789 RtlCaptureContext 814
 790 RtlCaptureContext2 -
 791 RtlCaptureStackBackTrace 815
@@ -6332,6 +6380,7 @@
 910 RtlDecompressBuffer 927
 912 RtlDecompressFragment 929
 916 RtlDeleteAce 933
+918 RtlDeleteBarrier 935
 920 RtlDeleteCriticalSection 937
 924 RtlDeleteFunctionTable -
 925 RtlDeleteGrowableFunctionTable -
@@ -6417,6 +6466,7 @@
 1171 RtlImpersonateSelf 1169
 1174 RtlInitAnsiString 1172
 1175 RtlInitAnsiStringEx 1173
+1176 RtlInitBarrier 1174
 1182 RtlInitString 1180
 1183 RtlInitStringEx 1181
 1185 RtlInitUTF8String 1183
@@ -6586,6 +6636,7 @@
 1935 ZwCancelTimer 1896
 1940 ZwClearEvent 1900
 1941 ZwClose 1901
+1948 ZwCompareObjects 1908
 1954 ZwContinue 1914
 1962 ZwCreateDirectoryObject 1922
 1966 ZwCreateEvent 1926
