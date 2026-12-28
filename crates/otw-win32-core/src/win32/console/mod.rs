@@ -2519,6 +2519,8 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod dots_tests;
+#[cfg(test)]
 mod high_tests;
 #[cfg(test)]
 mod exits_tests;

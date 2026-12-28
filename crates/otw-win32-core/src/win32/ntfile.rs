@@ -451,10 +451,10 @@ pub(crate) fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
             // In NTFS's order, as FindFirstFile lists (#1587).
             crate::win32::crt::in_listing_order(&mut entries);
             if !root {
-                let parent = host.parent().and_then(|parent| std::fs::metadata(parent).ok());
                 if let Ok(own) = std::fs::metadata(&host) {
-                    let mut dots = vec![(b".".to_vec(), own.clone())];
-                    dots.push((b"..".to_vec(), parent.unwrap_or(own)));
+                    let parent = crate::win32::kernel32::dot_dot_metadata(&host, &own);
+                    let mut dots = vec![(b".".to_vec(), own)];
+                    dots.push((b"..".to_vec(), parent));
                     dots.extend(entries);
                     entries = dots;
                 }

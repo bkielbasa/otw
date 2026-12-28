@@ -216,6 +216,13 @@ pub trait Host {
 
     /// What is at `path`.
     fn metadata(&mut self, path: &str) -> Result<Metadata, Error>;
+    /// What a search of the directory at `path` says of its `.` and `..`
+    /// (`dir`'s first two rows, #2417).
+    fn dot_metadata(&mut self, path: &str) -> (Metadata, Metadata) {
+        let own = self.metadata(path).unwrap_or_default();
+        let up = self.metadata(&super::path::parent(path)).unwrap_or_default();
+        (own, up)
+    }
     /// The entries of the directory at `path`, without `.` and `..`.
     fn list_dir(&mut self, path: &str) -> Result<Vec<DirEntry>, Error>;
     /// Make a directory; its parent exists.

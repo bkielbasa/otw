@@ -438,8 +438,7 @@ impl Cmd<'_> {
         let DirStyle { bare, recurse, lower, wide, by_column, short, owner } = style;
         let mut entries: Vec<DirEntry> = Vec::new();
         if !bare && !is_root(dir) && path::matches(pattern, ".") {
-            let own = self.host.metadata(dir).unwrap_or_default();
-            let up = self.host.metadata(&path::parent(dir)).unwrap_or_default();
+            let (own, up) = self.host.dot_metadata(dir);
             entries.push(DirEntry { name: ".".to_string(), short_name: None, meta: own });
             entries.push(DirEntry { name: "..".to_string(), short_name: None, meta: up });
         }

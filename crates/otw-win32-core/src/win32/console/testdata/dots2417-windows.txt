@@ -1,0 +1,12 @@
+# (#2417) dots2417.c on NTFS, Windows Server 2025 x64, run 52371791727
+# (scripts/windows-oracle, bias=0). Each folder's own times; what
+# FindFirstFile says of ".." in top, sub and deep; the "..|" rows of dir /a.
+own root attr=0x16 c=2024-04-01T06:58:25 a=2026-12-28T19:46:17 w=2026-12-28T19:46:17
+own top attr=0x10 c=2002-01-10T12:30:00 a=2002-02-10T12:30:00 w=2002-03-10T12:30:00
+own sub attr=0x10 c=2003-01-10T12:30:00 a=2003-02-10T12:30:00 w=2003-03-10T12:30:00
+own deep attr=0x10 c=2004-01-10T12:30:00 a=2004-02-10T12:30:00 w=2004-03-10T12:30:00
+find top .. attr=0x16 c=2024-04-01T06:58:25 a=2026-12-28T19:46:17 w=2026-12-28T19:46:17
+find sub .. attr=0x10 c=2002-01-10T12:30:00 a=2002-02-10T12:30:00 w=2002-03-10T12:30:00
+find deep .. attr=0x10 c=2003-01-10T12:30:00 a=2003-02-10T12:30:00 w=2003-03-10T12:30:00
+dir top|12/28/2026  07:46 PM    <DIR>          ..|
+dir sub|03/10/2002  12:30 PM    <DIR>          ..|

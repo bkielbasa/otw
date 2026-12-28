@@ -165,6 +165,14 @@ impl<'a> Win32Host<'a> {
     }
 
     fn find(&mut self, pattern: &str) -> Result<Vec<DirEntry>, Error> {
+        let mut out = self.find_all(pattern)?;
+        // (cmd's own commands never take "." and "..".)
+        out.retain(|entry| entry.name != "." && entry.name != "..");
+        Ok(out)
+    }
+
+    /// Everything FindFirstFile and FindNextFile list, "." and ".." too.
+    fn find_all(&mut self, pattern: &str) -> Result<Vec<DirEntry>, Error> {
         let path = self.put_path(0, pattern);
         let data = self.at(0x800);
         let find = self.api("FindFirstFileW", &[path, data]);
@@ -175,11 +183,7 @@ impl<'a> Win32Host<'a> {
         loop {
             let bytes = self.memory.read_bytes(data, FIND_DATA_W).unwrap_or_default();
             if bytes.len() == FIND_DATA_W {
-                let entry = find_entry(&bytes);
-                // (cmd's own commands never take "." and "..".)
-                if entry.name != "." && entry.name != ".." {
-                    out.push(entry);
-                }
+                out.push(find_entry(&bytes));
             }
             if self.api("FindNextFileW", &[find, data]) == 0 {
                 break;
@@ -360,6 +364,15 @@ impl Host for Win32Host<'_> {
             Some(entry) => Ok(entry.meta),
             None => Err(Error::FileNotFound),
         }
+    }
+
+    /// As FindFirstFile lists them, which Windows' `dir` shows: the folder
+    /// above a first-level one is the drive's root, whose times `metadata`
+    /// does not give (#2417).
+    fn dot_metadata(&mut self, path: &str) -> (Metadata, Metadata) {
+        let listed = self.find_all(&format!("{}\\*", path.trim_end_matches('\\'))).unwrap_or_default();
+        let named = |name: &str| listed.iter().find(|e| e.name == name).map(|e| e.meta.clone()).unwrap_or_default();
+        (named("."), named(".."))
     }
 
     fn list_dir(&mut self, path: &str) -> Result<Vec<DirEntry>, Error> {

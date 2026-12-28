@@ -1804,7 +1804,7 @@ fn dispatch_call(
             let dots: Vec<&[u8]> = dot_entries(dir).into_iter().filter(|dot| wildcard_match(&pattern, dot)).collect();
             if !dots.is_empty() {
                 if let Ok(own) = std::fs::metadata(&host_dir) {
-                    let parent = host_dir.parent().and_then(|parent| std::fs::metadata(parent).ok()).unwrap_or_else(|| own.clone());
+                    let parent = dot_dot_metadata(&host_dir, &own);
                     let mut listed: Vec<(Vec<u8>, std::fs::Metadata)> =
                         dots.into_iter().map(|dot| (dot.to_vec(), if dot == b"." { own.clone() } else { parent.clone() })).collect();
                     listed.append(&mut entries);

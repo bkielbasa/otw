@@ -51,6 +51,21 @@ pub(crate) fn dot_entries(dir: &[u8]) -> Vec<&'static [u8]> {
     }
 }
 
+/// Whose metadata a search lists for "..": the folder above's (`above`), as
+/// Windows does on NTFS, a drive's root too (#2417, dots2417.c). A folder
+/// above with no write time is a FAT drive's root, which has none; Windows
+/// on FAT lists ".." with the times its folder was made with, so the
+/// folder's own (`own`).
+pub(crate) fn dot_dot_of<T: Clone>(above: Option<T>, own: &T, written: impl Fn(&T) -> u64) -> T {
+    above.filter(|above| written(above) != 0).unwrap_or_else(|| own.clone())
+}
+
+/// `dot_dot_of` for the host folder `host`, whose metadata is `own`.
+pub(crate) fn dot_dot_metadata(host: &std::path::Path, own: &std::fs::Metadata) -> std::fs::Metadata {
+    let above = host.parent().and_then(|parent| std::fs::metadata(parent).ok());
+    dot_dot_of(above, own, |metadata| metadata_times(metadata).2)
+}
+
 /// Fill a WIN32_FIND_DATAA for a host directory entry: its attributes,
 /// 8.3 name (cAlternateFileName, empty for a name that is one) and
 /// reparse tag (dwReserved0; a link is 0 bytes, #1680) as

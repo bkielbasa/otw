@@ -1,0 +1,42 @@
+# Whose times "." and ".." have, on NTFS (C:) and on a FAT32 virtual disk
+# (#2417). Built x64, run on Server 2025 and 2022.
+name: dots2417
+on:
+  push:
+    branches: [ci-2417]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT dots2417.c /Fedots2417.exe
+          if ($LASTEXITCODE) { exit 1 }
+          .\dots2417.exe > out\dots2417-ntfs.txt
+          @"
+          create vdisk file="$env:RUNNER_TEMP\fat2417.vhd" maximum=128
+          attach vdisk
+          create partition primary
+          format fs=fat32 quick label=PROBE
+          assign letter=T
+          "@ | Set-Content dp.txt
+          diskpart /s dp.txt
+          .\dots2417.exe T > out\dots2417-fat32.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dots2417-${{ matrix.os }}
+          path: scripts/windows-oracle/out
