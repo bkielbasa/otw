@@ -295,7 +295,7 @@ fn stream(p: &mut Program) {
     }
     let out = p.put(&[1; 8]);
     let bytes = |fields: &[u32]| fields.iter().flat_map(|field| field.to_le_bytes()).collect::<Vec<u8>>();
-    let mut run = |p: &mut Program, what: String, bytes: &[u8]| {
+    let run = |p: &mut Program, what: String, bytes: &[u8]| {
         fresh(p, bytes, 0);
         say!(p, "{what}:");
         let status = p.call(9, &[out, load, stream, 6]) as u32;
