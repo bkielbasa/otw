@@ -86,6 +86,16 @@ const ALSO: &[(&str, &str, &[&str])] = &[
         "ScriptStringXtoCP", "ScriptString_pLogAttr", "ScriptString_pSize", "ScriptString_pcOutChars",
         "ScriptSubstituteSingleGlyph", "ScriptTextOut", "ScriptXtoCP",
     ]),
+    // BCRYPT's, which NCRYPT forwards.
+    ("ncrypt.dll", "bcrypt.dll", &[
+        "BCryptCloseAlgorithmProvider", "BCryptCreateHash", "BCryptDecrypt", "BCryptDeriveKey", "BCryptDeriveKeyPBKDF2",
+        "BCryptDestroyHash", "BCryptDestroyKey", "BCryptDestroySecret", "BCryptDuplicateHash", "BCryptDuplicateKey",
+        "BCryptEncrypt", "BCryptEnumContextFunctions", "BCryptExportKey", "BCryptFinalizeKeyPair", "BCryptFinishHash",
+        "BCryptFreeBuffer", "BCryptGenerateKeyPair", "BCryptGenerateSymmetricKey", "BCryptGetFipsAlgorithmMode",
+        "BCryptGetProperty", "BCryptHash", "BCryptHashData", "BCryptImportKey", "BCryptImportKeyPair",
+        "BCryptKeyDerivation", "BCryptOpenAlgorithmProvider", "BCryptSecretAgreement", "BCryptSetProperty",
+        "BCryptVerifySignature",
+    ]),
 ];
 
 fn is_set(dll: &str) -> bool {

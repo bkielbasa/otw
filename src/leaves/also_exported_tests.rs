@@ -207,6 +207,31 @@ fn gdi32fulls_functions_are_gdi32s() {
     }
 }
 
+/// A provider opened, asked its hash's length and closed, and the FIPS
+/// mode, through `dll`: the statuses and what was written.
+fn hash_provider(ctx: &ApiContext, m: &mut Sparse, dll: &str) -> Vec<u32> {
+    wide(m, TEXT, "SHA256");
+    wide(m, OTHER, "HashDigestLength");
+    let _ = m.write_bytes_at(OUT, &[0; 32]);
+    let opened = call(ctx, m, dll, "BCryptOpenAlgorithmProvider", &[OUT, TEXT, 0, 0]) as u32;
+    let provider = m.read_bytes_at(OUT, m.1 as usize).unwrap().iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte));
+    let asked = call(ctx, m, dll, "BCryptGetProperty", &[provider, OTHER, OUT + 16, 4, OUT + 24, 0]) as u32;
+    let length = m.read_u32(OUT as u32 + 16).unwrap_or(0);
+    let closed = call(ctx, m, dll, "BCryptCloseAlgorithmProvider", &[provider, 0]) as u32;
+    let fips = call(ctx, m, dll, "BCryptGetFipsAlgorithmMode", &[OUT + 28]) as u32;
+    vec![opened, u32::from(provider != 0), asked, length, closed, fips]
+}
+
+/// The BCrypt* functions NCRYPT forwards are BCRYPT's.
+#[test]
+fn ncrypts_bcrypt_functions_are_bcrypts() {
+    for (ctx, mut m) in both() {
+        let own = hash_provider(&ctx, &mut m, "bcrypt.dll");
+        assert_eq!(own, [0, 1, 0, 32, 0, 0], "SHA-256's 32 bytes ({}-bit)", m.1 * 8);
+        assert_eq!(hash_provider(&ctx, &mut m, "ncrypt.dll"), own, "NCRYPT's ({}-bit)", m.1 * 8);
+    }
+}
+
 /// KERNELBASE's functions of USER32 and SHLWAPI are theirs.
 #[test]
 fn kernelbases_functions_of_user32_and_shlwapi_are_theirs() {
