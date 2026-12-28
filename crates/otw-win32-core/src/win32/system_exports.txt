@@ -482,6 +482,9 @@
 597 WindowsGetStringRawBuffer 521
 [comctl32.dll]
 6 CreateStatusWindowA
+9 DPA_LoadStream
+10 DPA_SaveStream
+11 DPA_Merge
 12 CreatePropertySheetPage
 16 CreateUpDownControl
 17 InitCommonControls
@@ -490,6 +493,7 @@
 21 CreateStatusWindowW
 22 CreateToolbarEx
 23 DestroyPropertySheetPage
+24 DllGetVersion
 27 FlatSB_EnableScrollBar
 28 FlatSB_GetScrollInfo
 29 FlatSB_GetScrollPos
@@ -507,6 +511,7 @@
 44 ImageList_Create 43
 45 ImageList_Destroy 44
 46 ImageList_DragEnter 45
+47 ImageList_DragLeave 46
 48 ImageList_DragMove 47
 49 ImageList_DragShowNolock 48
 50 ImageList_Draw 49
@@ -515,6 +520,8 @@
 53 ImageList_Duplicate 52
 54 ImageList_EndDrag 53
 55 ImageList_GetBkColor 54
+56 ImageList_GetDragImage 55
+57 ImageList_GetFlags 56
 58 ImageList_GetIcon 57
 59 ImageList_GetIconSize 58
 60 ImageList_GetImageCount 59
@@ -526,7 +533,12 @@
 68 ImageList_Remove 67
 69 ImageList_Replace 68
 70 ImageList_ReplaceIcon 69
+71
+72
+73
+74
 75 ImageList_SetBkColor 70
+76 ImageList_SetDragCursorImage 75
 79 ImageList_SetIconSize 78
 80 ImageList_SetImageCount 79
 81 ImageList_SetOverlayImage 80
@@ -536,8 +548,53 @@
 86 PropertySheet 85
 87 PropertySheetA 86
 88 PropertySheetW 87
+89 RegisterClassNameW 88
 90 UninitializeFlatSB 89
 91 _TrackMouseEvent 90
+151
+152 FreeMRUList
+153
+154
+155
+156
+157
+167
+169
+233
+234
+235
+236 Str_SetPtrW
+320 DSA_Create
+321 DSA_Destroy
+322 DSA_GetItem
+323 DSA_GetItemPtr
+324 DSA_InsertItem
+325 DSA_SetItem
+326 DSA_DeleteItem
+327 DSA_DeleteAllItems
+328 DPA_Create
+329 DPA_Destroy
+330 DPA_Grow
+331 DPA_Clone
+332 DPA_GetPtr
+333 DPA_GetPtrIndex
+334 DPA_InsertPtr
+335 DPA_SetPtr
+336 DPA_DeletePtr
+337 DPA_DeleteAllPtrs
+338 DPA_Sort
+339 DPA_Search
+340 DPA_CreateEx
+385 DPA_EnumCallback
+386 DPA_DestroyCallback
+387 DSA_EnumCallback
+388 DSA_DestroyCallback
+390
+400 CreateMRUListW
+401 AddMRUStringW
+402
+403 EnumMRUListW
+404
 410 SetWindowSubclass
 411
 412 RemoveWindowSubclass
