@@ -23,6 +23,7 @@ const S_OK: u64 = 0;
 const S_FALSE: u64 = 1;
 const E_POINTER: u64 = 0x8000_4003;
 const E_INVALIDARG: u64 = 0x8007_0057;
+const E_OUTOFMEMORY: u64 = 0x8007_000E;
 
 const HASH: u16 = b'#' as u16;
 const QUERY: u16 = b'?' as u16;
@@ -36,34 +37,66 @@ const BACKSLASH: u16 = b'\\' as u16;
 const PAGES: [&str; 5] = [".htm", ".html", ".xml", ".pdf", ".hta"];
 
 pub fn arg_count(name: &str) -> Option<usize> {
-    matches!(name, "PathCreateFromUrlA" | "PathCreateFromUrlW" | "UrlCreateFromPathA" | "UrlCreateFromPathW").then_some(4)
+    Some(match name {
+        "PathCreateFromUrlA" | "PathCreateFromUrlW" | "UrlCreateFromPathA" | "UrlCreateFromPathW" => 4,
+        "PathCreateFromUrlAlloc" => 3,
+        _ => return None,
+    })
 }
 
-/// (text, out, &length, reserved)
-pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-    arg_count(name)?;
-    // (Every address whole: a 64-bit program's may be above 4 GiB, #2007.)
+/// (Every address whole: a 64-bit program's may be above 4 GiB, #2007.)
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    let wide = name.ends_with('W');
+    Some(match name {
+        // (text, out, &length, reserved)
+        "PathCreateFromUrlA" | "PathCreateFromUrlW" => converted(memory, wide, a, |url| path_from_url(&url).map(|path| (path, S_OK))),
+        // (Already a URL: as it is.)
+        "UrlCreateFromPathA" | "UrlCreateFromPathW" => {
+            converted(memory, wide, a, |path| Some(if scheme(&path).is_some() { (path, S_FALSE) } else { (url_from_path(&path, false), S_OK) }))
+        }
+        // (url, &path, reserved): the path in LocalAlloc's memory, NULL
+        // where there is none (#2455).
+        "PathCreateFromUrlAlloc" => {
+            if a[1] == 0 {
+                return Some(E_INVALIDARG);
+            }
+            let path = if a[0] == 0 { None } else { path_from_url(&unicode::read_wstr_at(memory, a[0])) };
+            let block = path.as_ref().map_or(0, |path| {
+                let size = 2 * (path.len() as u32 + 1);
+                let name = crate::kernel::pe::ImportName::ByName("LocalAlloc".into());
+                crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &name, &[0, size], 0).map_or(0, |outcome| outcome.value)
+            });
+            let _ = memory.write_ptr_at(a[1], block.into());
+            match path {
+                None => E_INVALIDARG,
+                Some(_) if block == 0 => E_OUTOFMEMORY,
+                Some(path) => {
+                    unicode::write_wide_at(memory, block.into(), &path, true);
+                    S_OK
+                }
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// (text, out, &length, reserved): `text` put through `convert`, which
+/// gives the result and the HRESULT it is given with.
+fn converted(memory: &mut dyn GuestMemory, wide: bool, a: &[u64], convert: impl FnOnce(Vec<u16>) -> Option<(Vec<u16>, u64)>) -> u64 {
     let (text, out, length) = (a[0], a[1], a[2]);
     if text == 0 || out == 0 || length == 0 {
-        return Some(E_INVALIDARG);
+        return E_INVALIDARG;
     }
     let room = memory.read_u32_at(length).unwrap_or(0) as usize;
     if room == 0 {
-        return Some(E_INVALIDARG);
+        return E_INVALIDARG;
     }
-    let wide = name.ends_with('W');
-    let text = if wide { unicode::read_wstr_at(memory, text) } else { unicode::cp_to_wide(unicode::ACP, &crate::win32::read_cstr_at(memory, text)) };
-    let (result, done) = if name.starts_with("UrlCreate") {
-        // (Already a URL: as it is.)
-        if scheme(&text).is_some() { (text, S_FALSE) } else { (url_from_path(&text, false), S_OK) }
-    } else {
-        let Some(path) = path_from_url(&text) else { return Some(E_INVALIDARG) };
-        (path, S_OK)
-    };
+    let text = if wide { unicode::read_wstr_at(memory, text) } else { unicode::cp_to_wide(unicode::ACP, &crate::kernel::memory::read_long_cstr_at(memory, text)) };
+    let Some((result, done)) = convert(text) else { return E_INVALIDARG };
     // The length written, or with the terminating zero the one needed.
     if result.len() >= room {
         let _ = memory.write_u32_at(length, result.len() as u32 + 1);
-        return Some(E_POINTER);
+        return E_POINTER;
     }
     if wide {
         unicode::write_wide_at(memory, out, &result, true);
@@ -73,32 +106,32 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
         let _ = memory.write_bytes_at(out, &bytes);
     }
     let _ = memory.write_u32_at(length, result.len() as u32);
-    Some(done)
+    done
 }
 
-fn is_slash(unit: u16) -> bool {
+pub(super) fn is_slash(unit: u16) -> bool {
     unit == SLASH || unit == BACKSLASH
 }
 
-fn same(units: &[u16], text: &str) -> bool {
+pub(super) fn same(units: &[u16], text: &str) -> bool {
     String::from_utf16_lossy(units).eq_ignore_ascii_case(text)
 }
 
 /// The length of a URL's scheme: letters, digits, `+`, `-` and `.` before a
 /// colon, at least two (one is a drive).
-fn scheme(text: &[u16]) -> Option<usize> {
+pub(super) fn scheme(text: &[u16]) -> Option<usize> {
     let colon = text.iter().position(|&u| u == COLON)?;
     let of_scheme = |&u: &u16| u8::try_from(u).is_ok_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'));
     (colon >= 2 && text[..colon].iter().all(of_scheme)).then_some(colon)
 }
 
 /// Whether `text` starts with a drive, `C:` or `C|` (any letter there is).
-fn is_drive(text: &[u16]) -> bool {
+pub(super) fn is_drive(text: &[u16]) -> bool {
     matches!(text, [letter, COLON | BAR, ..] if char::from_u32(u32::from(*letter)).is_some_and(char::is_alphabetic))
 }
 
 /// Where the fragment after a name of [`PAGES`] starts.
-fn page_fragment(text: &[u16]) -> Option<usize> {
+pub(super) fn page_fragment(text: &[u16]) -> Option<usize> {
     let ends_page = |name: &[u16]| PAGES.iter().any(|page| name.len() >= page.len() && same(&name[name.len() - page.len()..], page));
     (0..text.len()).find(|&at| text[at] == HASH && ends_page(&text[..at]))
 }
@@ -115,7 +148,7 @@ fn taken_apart(url: &[u16]) -> Option<(usize, &[u16])> {
 }
 
 /// Whether so many slashes come before a server's name.
-fn before_server(slashes: usize) -> bool {
+pub(super) fn before_server(slashes: usize) -> bool {
     matches!(slashes, 2 | 4..=6)
 }
 
@@ -201,8 +234,9 @@ fn is_escaped(unit: u16) -> bool {
 }
 
 /// UrlCreateFromPath: the URL of a path (`file:///C:/a%20b` of `C:\a b`;
-/// `file:a` of a relative one). `keep_query`: a `?` stays as it is, as
-/// UrlCanonicalize leaves it.
+/// `file:a` of a relative one). `keep_query`: as UrlCanonicalize makes it,
+/// where a `?` stays as it is, a `#` after it is escaped, and no slash
+/// follows a `.` or `..` that ends the path.
 pub fn url_from_path(path: &[u16], keep_query: bool) -> Vec<u16> {
     let blank = |u: &u16| *u <= 0x20;
     let start = path.iter().position(|u| !blank(u)).unwrap_or(path.len());
@@ -210,7 +244,7 @@ pub fn url_from_path(path: &[u16], keep_query: bool) -> Vec<u16> {
     let path: Vec<u16> = path[start..end].iter().copied().filter(|u| !matches!(*u, 9 | 10 | 13)).collect();
     // A fragment, which stays as it is: after a page's name, or the first
     // `#` when a `?` comes before it.
-    let first = path.iter().position(|&u| u == HASH || u == QUERY).filter(|&at| path[at] == QUERY);
+    let first = path.iter().position(|&u| u == HASH || u == QUERY).filter(|&at| path[at] == QUERY && !keep_query);
     let after_query = first.and_then(|_| path.iter().position(|&u| u == HASH));
     let (path, fragment) = path.split_at(page_fragment(&path).or(after_query).unwrap_or(path.len()));
     let slashes = path.iter().take_while(|&&u| is_slash(u)).count();
@@ -237,7 +271,7 @@ pub fn url_from_path(path: &[u16], keep_query: bool) -> Vec<u16> {
         }
     }
     let last = rest.rsplit(|&u| is_slash(u)).next().unwrap_or_default();
-    if bare_server || same(last, ".") || same(last, "..") {
+    if bare_server || (!keep_query && (same(last, ".") || same(last, ".."))) {
         url.push(SLASH);
     }
     url.extend_from_slice(fragment);

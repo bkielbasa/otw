@@ -1,0 +1,36 @@
+name: urla2455
+on:
+  push:
+    branches: [ci-2455]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: What SHLWAPI's URL functions make of a table of URLs and flags (#2455, #2454)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 10
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 urla2455.c shlwapi.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "urla2455.exe > out\urla2455.txt 2>&1"
+          Write-Host "urla2455.exe exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: urla2455-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

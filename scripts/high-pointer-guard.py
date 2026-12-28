@@ -1130,6 +1130,9 @@ GUARDED = {
     "NtMapViewOfSectionEx", "ZwMapViewOfSectionEx",
     # The address of the view to unmap (#2421).
     "NtUnmapViewOfSectionEx", "ZwUnmapViewOfSectionEx",
+    # SHLWAPI's URL functions, A and to a block (#2455).
+    "UrlCanonicalizeA", "UrlEscapeA", "UrlUnescapeA", "UrlCombineA", "UrlGetPartA",
+    "PathCreateFromUrlAlloc",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

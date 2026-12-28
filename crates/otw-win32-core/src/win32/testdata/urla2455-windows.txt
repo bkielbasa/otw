@@ -1,0 +1,557 @@
+# Measured by OTW's own probe scripts/windows-oracle/urla2455.c (#2455, #2454), GitHub Actions run 52297969176, Windows Server 2025 and 2022, 32-bit and 64-bit builds (all four the same). A selection of its lines and of their results, the "alloc" ones shortened; what OTW does not give is left out (notes/urla2455.md lists it). \uXXXX is one UTF-16 unit, or one byte of an A function's text.
+# FUNCTION "INPUT" | RESULT | FLAGS RESULT...: UrlCanonicalizeW (canon), UrlEscapeW and UrlUnescapeW; the first result is the one of every flag (hex) of the last "flags FUNCTION" line that no other result names. RESULT: = (S_OK, the text as given), "TEXT" (S_OK) or the HRESULT, #N where the length given is not the text's. A:RESULT where the A function does not answer with the W one's text in code page 1252 (a text 1252 does not have was not asked).
+# combine FLAGS "BASE" | "RELATIVE",... RESULT...: UrlCombineW. part "URL" | PARTS RESULT...: UrlGetPartW, N+1 with URL_PARTFLAG_KEEPSCHEME.
+# chars-FUNCTION "BEFORE*AFTER": which of U+0001 to U+0180 in place of the * come out as %XX (e:), left out (d:) or in another way (o:); A:N where the A function answers otherwise for N of them.
+# room FUNCTION "TEXT" SIZE what is missing FLAGS -> HRESULT#SIZE after it, the buffer (- untouched), and in place the text's own; combine with "x", part 2. long FUNCTION length -> HRESULT#SIZE length of the result.
+# alloc "URL" RESERVED -> PathCreateFromUrlAlloc's HRESULT, path and LocalSize.
+== escape
+flags escape 0,2000,10000,4000000,6000000,80000000
+escape "" | = A:00000001#0
+escape "a b" | "a%20b"
+escape " a b " | "%20a%20b%20"
+escape "a b/c d?e f#g h" | "a%20b/c%20d?e f#g h" | 2000 "a%20b%2Fc%20d%3Fe%20f%23g%20h" | 4000000 "a%20b/c%20d?e%20f#g%20h"
+escape "a b#c d?e f" | "a%20b?e f#c d" | 2000 "a%20b%23c%20d%3Fe%20f" | 4000000 "a%20b#c%20d?e%20f" | 6000000 "a%20b#c d?e f"
+escape "/a b" | "/a%20b" | 2000 "%2Fa%20b"
+escape "#a b" | = | 2000 "%23a%20b" | 4000000 "#a%20b"
+escape "?a b" | = | 2000 "%3Fa%20b" | 4000000 "?a%20b"
+escape "a\b c" | "a%5Cb%20c" | 4000000,6000000 "a\b%20c"
+escape "a%20b\u00E9\u017C\u20AC" | "a%20b%E9\u017C\u20AC" | 4000000,6000000 =
+escape "http://h/a b?c d#e f" | "http://h/a%20b?c d#e f" | 2000 "http:%2F%2Fh%2Fa%20b%3Fc%20d%23e%20f" | 4000000 "http://h/a%20b?c%20d#e%20f"
+escape "http://h/a b#c d?e f" | "http://h/a%20b?e f#c d" | 2000 "http:%2F%2Fh%2Fa%20b%23c%20d%3Fe%20f" | 4000000 "http://h/a%20b#c%20d?e%20f" | 6000000 "http://h/a%20b#c d?e f"
+escape "http://h/a?b?c d#e#f g" | = | 2000 "http:%2F%2Fh%2Fa%3Fb%3Fc%20d%23e%23f%20g" | 4000000 "http://h/a?b?c%20d#e#f%20g"
+escape "http://h/a b.htm#c d?e" | "http://h/a%20b.htm?e#c d" | 2000 "http:%2F%2Fh%2Fa%20b.htm%23c%20d%3Fe" | 4000000 "http://h/a%20b.htm#c%20d?e" | 6000000 "http://h/a%20b.htm#c d?e"
+escape "http://h/a\b%41&[d]{e}^`<f>;=+,'!*()~:@$" | "http://h/a/b%41%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$" | 2000 "http:%2F%2Fh%2Fa%5Cb%41%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$" | 4000000,6000000 =
+escape "http://h" | "http://h/" | 2000 "http:%2F%2Fh" | 4000000,6000000 =
+escape "http://h?a b" | "http://h/?a b" | 2000 "http:%2F%2Fh%3Fa%20b" | 4000000 "http://h?a%20b" | 6000000 =
+escape "http://h#a b" | "http://h/#a b" | 2000 "http:%2F%2Fh%23a%20b" | 4000000 "http://h#a%20b" | 6000000 =
+escape "http://h x/a b" | "http://h x/a%20b" | 2000 "http:%2F%2Fh%20x%2Fa%20b" | 4000000,6000000 "http://h%20x/a%20b"
+escape "HTTP://H/A b" | "http://H/A%20b" | 2000 "HTTP:%2F%2FH%2FA%20b" | 4000000,6000000 "HTTP://H/A%20b"
+escape "http://u:p w@h:80/a b" | "http://u:p w@h:80/a%20b" | 2000 "http:%2F%2Fu:p%20w@h:80%2Fa%20b" | 4000000,6000000 "http://u:p%20w@h:80/a%20b"
+escape "http:/a b" | "http:/a%20b" | 2000 "http:%2Fa%20b"
+escape "http:///a b" | "http:///a%20b" | 2000 "http:%2F%2F%2Fa%20b"
+escape "http:\\h\a b" | "http://h/a%20b" | 2000 "http:%5C%5Ch%5Ca%20b" | 4000000,6000000 "http:\\h\a%20b"
+escape "http://h/a/../b c" | "http://h/a/../b%20c" | 2000 "http:%2F%2Fh%2Fa%2F..%2Fb%20c"
+escape "http://h/a/.." | "http://h/a/../" | 2000 "http:%2F%2Fh%2Fa%2F.." | 4000000,6000000 =
+escape "http://h//a//b c" | "http://h//a//b%20c" | 2000 "http:%2F%2Fh%2F%2Fa%2F%2Fb%20c"
+escape "http://h/a/." | "http://h/a/./" | 2000 "http:%2F%2Fh%2Fa%2F." | 4000000,6000000 =
+escape " http://h/a b " | "%20http://h/a%20b%20" | 2000 "%20http:%2F%2Fh%2Fa%20b%20"
+escape "http://h/\u00E9\u017C\u20AC\uD83D\uDE00 b?\u00E9\u017C#\u00E9\u017C" | "http://h/%E9\u017C\u20AC\uD83D\uDE00%20b?\u00E9\u017C#\u00E9\u017C" | 2000 "http:%2F%2Fh%2F%E9\u017C\u20AC\uD83D\uDE00%20b%3F%E9\u017C%23%E9\u017C" | 4000000,6000000 "http://h/\u00E9\u017C\u20AC\uD83D\uDE00%20b?\u00E9\u017C#\u00E9\u017C"
+escape "file:///C:/a#b?c%41&[d].txt" | "file:///C:/a%23b?c%41&[d].txt" | 2000 "file:%2F%2F%2FC:%2Fa%23b%3Fc%41%26%5Bd%5D.txt" | 10000,80000000 "file://C:/a%23b?c%41&[d].txt" | 4000000,6000000 =
+escape "file:///C:/a b.htm#c d?e f" | "file:///C:/a%20b.htm?e f#c d" | 2000 "file:%2F%2F%2FC:%2Fa%20b.htm%23c%20d%3Fe%20f" | 10000,80000000 "file://C:/a%20b.htm?e f#c d" | 4000000 "file:///C:/a%20b.htm#c%20d?e%20f" | 6000000 "file:///C:/a%20b.htm#c d?e f"
+escape "file:///C:/a b?c d#e f" | "file:///C:/a%20b?c d#e f" | 2000 "file:%2F%2F%2FC:%2Fa%20b%3Fc%20d%23e%20f" | 10000,80000000 "file://C:/a%20b?c d#e f" | 4000000 "file:///C:/a%20b?c%20d#e%20f"
+escape "file:///C:\a b\c" | "file:///C:/a%20b/c" | 2000 "file:%2F%2F%2FC:%5Ca%20b%5Cc" | 10000,80000000 "file://C:/a%20b/c" | 4000000,6000000 "file:///C:\a%20b\c"
+escape "file://C:\a b#c" | "file:///C:/a%20b%23c" | 2000 "file:%2F%2FC:%5Ca%20b%23c" | 10000,80000000 "file://C:/a%20b%23c" | 4000000,6000000 "file://C:\a%20b#c"
+escape "file:C:\a b" | "file:///C:/a%20b" | 2000 "file:C:%5Ca%20b" | 10000,80000000 "file://C:/a%20b" | 4000000,6000000 "file:C:\a%20b"
+escape "file://server/a b#c d" | "file://server/a%20b%23c%20d" | 2000 "file:%2F%2Fserver%2Fa%20b%23c%20d" | 10000,80000000 "file:////server/a%20b%23c%20d" | 4000000 "file://server/a%20b#c%20d" | 6000000 "file://server/a%20b#c d"
+escape "file:a b#c" | "file:a%20b%23c" | 4000000,6000000 "file:a%20b#c"
+escape "file://localhost/C:/a b" | "file:///C:/a%20b" | 2000 "file:%2F%2Flocalhost%2FC:%2Fa%20b" | 10000,80000000 "file://C:/a%20b" | 4000000,6000000 "file://localhost/C:/a%20b"
+escape "file:///" | = | 2000 "file:%2F%2F%2F"
+escape "C:\a#b?c%41&[d].txt" | "C:%5Ca?c%41&[d].txt#b" | 2000 "C:%5Ca%23b%3Fc%41%26%5Bd%5D.txt" | 4000000,6000000 =
+escape "C:/a b/../c" | "C:/a%20b/../c" | 2000 "C:%2Fa%20b%2F..%2Fc"
+escape "\\server\share\a b#c" | "/%5Cserver%5Cshare%5Ca%20b#c" | 2000 "%5C%5Cserver%5Cshare%5Ca%20b%23c" | 4000000,6000000 "\\server\share\a%20b#c"
+escape "\a b" | "/a%20b" | 2000 "%5Ca%20b" | 4000000,6000000 "\a%20b"
+escape "mailto:a b?c d#e f" | "mailto:a%20b%3Fc%20d%23e%20f" | 4000000 "mailto:a%20b?c%20d#e%20f" | 6000000 "mailto:a%20b?c d#e f"
+escape "mailto:a/b\c d" | "mailto:a%2Fb%5Cc%20d" | 4000000,6000000 "mailto:a/b\c%20d"
+escape "about:a b#c d" | "about:a%20b%23c%20d" | 4000000 "about:a%20b#c%20d" | 6000000 "about:a%20b#c d"
+escape "foo://h/a b\c?d e#f g" | "foo://h/a%20b%5Cc?d e#f g" | 2000 "foo:%2F%2Fh%2Fa%20b%5Cc%3Fd%20e%23f%20g" | 4000000 "foo://h/a%20b\c?d%20e#f%20g" | 6000000 "foo://h/a%20b\c?d e#f g"
+escape "foo:a/../b c" | "foo:a%2F..%2Fb%20c" | 4000000,6000000 "foo:a/../b%20c"
+escape "res://a b/c d#e" | "res://a b/c%20d#e" | 2000 "res:%2F%2Fa%20b%2Fc%20d%23e" | 4000000,6000000 "res://a%20b/c%20d#e"
+escape "a/.." | "a/../" | 2000 "a%2F.." | 4000000,6000000 =
+escape "C:/a/.." | "C:/a/../" | 2000 "C:%2Fa%2F.." | 4000000,6000000 =
+escape "foo://h" | "foo://h/" | 2000 "foo:%2F%2Fh" | 4000000,6000000 =
+escape "foo:/a/.." | "foo:/a/../" | 2000 "foo:%2Fa%2F.." | 4000000,6000000 =
+escape "foo:/a/b c" | "foo:/a/b%20c" | 2000 "foo:%2Fa%2Fb%20c"
+escape "http:a/.." | "http:a%2F.." | 4000000,6000000 =
+escape "http:/a/.." | "http:/a/../" | 2000 "http:%2Fa%2F.." | 4000000,6000000 =
+escape "file:a/b" | = | 2000 "file:a%2Fb"
+escape "file:/a/b" | "file:///a/b" | 2000 "file:%2Fa%2Fb" | 4000000,6000000 =
+escape "file:////s/a" | "file://s/a" | 2000 "file:%2F%2F%2F%2Fs%2Fa" | 10000,4000000,6000000,80000000 =
+escape "file:///a/.." | "file:///a/../" | 2000 "file:%2F%2F%2Fa%2F.." | 4000000,6000000 =
+escape "file://s" | "file://s/" | 2000 "file:%2F%2Fs" | 10000,80000000 "file:////s/" | 4000000,6000000 =
+escape "file:" | =
+escape "foo:" | =
+escape "a#b?c#d" | "a?c#d#b" | 2000 "a%23b%3Fc%23d" | 4000000,6000000 =
+escape "http://h/a#b#c" | = | 2000 "http:%2F%2Fh%2Fa%23b%23c"
+escape "http://h\a?b" | "http://h/a?b" | 2000 "http:%2F%2Fh%5Ca%3Fb" | 4000000,6000000 =
+escape "file:///C:/a.htm#b?c.htm#d" | "file:///C:/a.htm?c.htm#d#b" | 2000 "file:%2F%2F%2FC:%2Fa.htm%23b%3Fc.htm%23d" | 10000,80000000 "file://C:/a.htm?c.htm#d#b" | 4000000,6000000 =
+escape "file:///C:/a.htm?b#c" | = | 2000 "file:%2F%2F%2FC:%2Fa.htm%3Fb%23c" | 10000,80000000 "file://C:/a.htm?b#c"
+escape "file:///c\u007C/a" | "file:///c%7C/a" | 2000 "file:%2F%2F%2Fc%7C%2Fa" | 4000000,6000000 =
+escape "file://c\u007C\a" | "file:///c%7C/a" | 2000 "file:%2F%2Fc%7C%5Ca" | 4000000,6000000 =
+escape "file:///C:/a#b.htm#c d" | "file:///C:/a%23b.htm#c d" | 2000 "file:%2F%2F%2FC:%2Fa%23b.htm%23c%20d" | 10000,80000000 "file://C:/a%23b.htm#c d" | 4000000 "file:///C:/a#b.htm#c%20d" | 6000000 =
+escape "vbscript:a/b#c" | "vbscript:a%2Fb%23c" | 4000000,6000000 =
+escape "telnet://h/a\b" | "telnet://h/a/b" | 2000 "telnet:%2F%2Fh%2Fa%5Cb" | 4000000,6000000 =
+escape "nntp://h/a\b" | "nntp://h/a/b" | 2000 "nntp:%2F%2Fh%2Fa%5Cb" | 4000000,6000000 =
+escape "wais://h/a\b" | "wais://h/a%5Cb" | 2000 "wais:%2F%2Fh%2Fa%5Cb" | 4000000,6000000 =
+escape "gopher://h/a\b" | "gopher://h/a/b" | 2000 "gopher:%2F%2Fh%2Fa%5Cb" | 4000000,6000000 =
+escape "ftp://h/a\b" | "ftp://h/a/b" | 2000 "ftp:%2F%2Fh%2Fa%5Cb" | 4000000,6000000 =
+escape "https://h\a\b" | "https://h/a/b" | 2000 "https:%2F%2Fh%5Ca%5Cb" | 4000000,6000000 =
+escape "news:a/b#c?d\e" | "news:a%2Fb?d\e#c" | 2000 "news:a%2Fb%23c%3Fd%5Ce" | 4000000,6000000 =
+escape "news://h/a\b" | "news://h/a/b" | 2000 "news:%2F%2Fh%2Fa%5Cb" | 4000000,6000000 =
+escape "local:a/b#c?d\e" | "local:a%2Fb?d\e#c" | 2000 "local:a%2Fb%23c%3Fd%5Ce" | 4000000,6000000 =
+escape "mk:a/b#c?d\e" | "mk:a/b?d\e#c" | 2000 "mk:a%2Fb%23c%3Fd%5Ce" | 4000000,6000000 =
+escape "shell:a/b#c?d\e" | "shell:a%2Fb%23c%3Fd%5Ce" | 4000000,6000000 =
+escape "ms-settings:a/b#c?d\e" | "ms-settings:a%2Fb?d\e#c" | 2000 "ms-settings:a%2Fb%23c%3Fd%5Ce" | 4000000,6000000 =
+escape "data:a/b#c?d\e" | "data:a%2Fb?d\e#c" | 2000 "data:a%2Fb%23c%3Fd%5Ce" | 4000000,6000000 =
+escape "ws://h\a\b" | "ws://h\a\b/" | 2000 "ws:%2F%2Fh%5Ca%5Cb" | 4000000,6000000 =
+escape "\\s" | "/%5Cs" | 2000 "%5C%5Cs" | 4000000,6000000 =
+escape "//s/a b" | "//s/a%20b" | 2000 "%2F%2Fs%2Fa%20b"
+escape "//s" | "//s/" | 2000 "%2F%2Fs" | 4000000,6000000 =
+escape "\" | "/" | 2000 "%5C" | 4000000,6000000 =
+== canon
+flags canon 0,10000,4000000,8000000,10000000,20000000,20010000,30000000,80000000
+canon "" | = A:00000001#0 | 4000000 00000001#0
+canon " a b " | "a b" | 4000000,20000000,20010000,30000000 "a%20b"
+canon "a/../b" | "b" | 8000000 =
+canon "./a" | "a" | 8000000 =
+canon "../a b?c d#e f" | = | 4000000 "../a%20b?c%20d#e%20f" | 20000000,20010000,30000000 "../a%20b?c d#e f"
+canon "/a/./b" | "/a/b" | 8000000 =
+canon "#a b" | =
+canon "?a b" | = | 4000000 "?a%20b"
+canon "a\b\..\c" | = | 20000000,20010000,30000000 "a%5Cb%5C..%5Cc"
+canon "http://h/a b?c d#e f" | = | 4000000 "http://h/a%20b?c%20d#e%20f" | 20000000,20010000,30000000 "http://h/a%20b?c d#e f"
+canon "http://h/a b#c d?e f" | = | 4000000 "http://h/a%20b#c%20d?e%20f" | 20000000,20010000 "http://h/a%20b#c d?e f" | 30000000 "http://h/a%20b?e f#c d"
+canon "http://h/a?b?c d#e#f g" | "http://h/a?b?c d#ef g" | 4000000 "http://h/a?b?c%20d#ef%20g"
+canon "http://h/a/../b?c/../d#e/../f" | "http://h/b?c/../d#e/../f" | 8000000 =
+canon "http://h/a\b%41%20&[d]{e}^`<f>;=+,'!*()~:@$?%41%20&[d]#%41%20&[d]" | "http://h/a/b%41%20&[d]{e}^`<f>;=+,'!*()~:@$?%41%20&[d]#%41%20&[d]" | 10000000 "http://h/a/bA &[d]{e}^`<f>;=+,'!*()~:@$?A &[d]#A &[d]" | 20000000,20010000 "http://h/a/b%41%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$?%41%20&[d]#%41%20&[d]" | 30000000 "http://h/a/bA%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$?A &[d]#A &[d]"
+canon "http://h" | "http://h/"
+canon "http://h/" | =
+canon "http://h?a b" | "http://h/?a b" | 4000000 "http://h/?a%20b"
+canon "http://h#a b" | "http://h/#a b" | 4000000 "http://h/#a%20b"
+canon "http://H/A b" | "http://h/A b" | 4000000,20000000,20010000,30000000 "http://h/A%20b"
+canon "HTTP://H.Example/A" | "http://h.example/A"
+canon "http://h:80/a" | "http://h/a"
+canon "http://h:/a" | =
+canon "http://u:p@H:8080/a" | "http://u:p@h:8080/a"
+canon "http://h x/a" | = | 4000000,20000000,20010000 "http://h%20x/a"
+canon "http:a b" | = | 4000000,20000000,20010000,30000000 "http:a%20b"
+canon "http:/a b" | = | 4000000,20000000,20010000,30000000 "http:/a%20b"
+canon "http:///a b" | = | 4000000,20000000,20010000,30000000 "http:///a%20b"
+canon "http:\\h\a b" | "http://h/a b" | 4000000,20000000,20010000,30000000 "http://h/a%20b"
+canon "http://h\a\..\b" | "http://h/b" | 8000000 "http://h/a/../b"
+canon "http://h/a/.." | "http://h/" | 8000000 =
+canon "http://h/a/." | "http://h/a/" | 8000000 =
+canon "http://h/.." | = | 30000000 "http://h/../"
+canon "http://h/../../a" | =
+canon "http://h/a//../b" | "http://h/a/b" | 8000000 =
+canon "http://h//a//b" | =
+canon "http://h/a/b/../../../c" | "http://h/c" | 8000000 =
+canon "http://h/a/..." | =
+canon "http://h/a./b.." | =
+canon "http://h/a%2F..%2Fb" | = | 10000000,30000000 "http://h/a/../b"
+canon " http://h/a b " | "http://h/a b" | 4000000,20000000,20010000,30000000 "http://h/a%20b"
+canon "ht\u0009tp://h/a\u0009b\u000Ac" | "http://h/abc"
+canon "\u0001http://h/a\u0001\u007F" | "http://h/a\u0001\u007F" | 20000000,20010000,30000000 "http://h/a%01%7F"
+canon "HTTPS://H:443/A" | "https://h/A"
+canon "ftp://H:21/A" | "ftp://h/A"
+canon "http://h/\u00E9\u017C\u20AC\uD83D\uDE00 b?\u00E9\u017C#\u00E9\u017C" | = | 4000000 "http://h/\u00E9\u017C\u20AC\uD83D\uDE00%20b?\u00E9\u017C#\u00E9\u017C" | 20000000,20010000,30000000 "http://h/%E9\u017C\u20AC\uD83D\uDE00%20b?\u00E9\u017C#\u00E9\u017C"
+canon "file:///C:/a#b?c%41&[d].txt" | = | 10000 "file://C:\a#b" | 10000000 "file:///C:/a#b?cA&[d].txt" | 20000000 "file:///C:/a%23b?c%41%26%5Bd%5D.txt" | 20010000 "file://C:/a%23b" | 30000000 "file:///C:/a%23b?cA&[d].txt" | 80000000 "file://C:\a#b?c%41&[d].txt"
+canon "file:///C:/a b.htm#c d?e f" | = | 10000 "file://C:\a b.htm" | 4000000 "file:///C:/a%20b.htm#c%20d?e%20f" | 20000000 "file:///C:/a%20b.htm#c d?e f" | 20010000 "file://C:/a%20b.htm" | 30000000 "file:///C:/a%20b.htm?e f#c d" | 80000000 "file://C:\a b.htm?e f#c d"
+canon "file:///C:/a b?c d#e f" | = | 10000 "file://C:\a b" | 4000000 "file:///C:/a%20b?c%20d#e%20f" | 20000000 "file:///C:/a%20b?c%20d%23e%20f" | 20010000 "file://C:/a%20b" | 30000000 "file:///C:/a%20b?c d#e f" | 80000000 "file://C:\a b?c d#e f"
+canon "file:///C:\a b\..\c" | "file:///C:/c" | 10000,80000000 "file://C:\c" | 8000000 "file:///C:/a b/../c" | 20010000 "file://C:/c"
+canon "file://C:\a b#c" | "file:///C:/a%20b%23c" | 10000,80000000 = | 10000000 "file:///C:/a b#c" | 20010000 "file://C:/a%20b%23c"
+canon "file:C:\a b" | "file:///C:/a%20b" | 10000,80000000 "file://C:\a b" | 10000000 "file:///C:/a b" | 20010000 "file://C:/a%20b"
+canon "file://server/a b#c d" | = | 10000,80000000 "file://\\server\a b#c d" | 4000000 "file://server/a%20b#c%20d" | 20000000,30000000 "file://server/a%20b%23c%20d" | 20010000 "file:////server/a%20b%23c%20d"
+canon "file://SERVER/a" | = | 10000,80000000 "file://\\SERVER\a" | 20010000 "file:////SERVER/a"
+canon "file:a b#c" | = | 10000 "file://a b#c" | 4000000 "file:a%20b#c" | 20000000,30000000 "file:a%20b%23c" | 20010000 "file:////a b#c/"
+canon "file:/a" | "file:///a" | 10000,80000000 "file://\a"
+canon "file:///a b/../c" | "file:///c" | 10000,80000000 "file://\c" | 8000000 =
+canon "file:///C:/a/../../b" | "file:///C:/b" | 10000,80000000 "file://C:\..\b" | 8000000 = | 20010000 "file://C:/../b"
+canon "file://localhost/C:/a b" | = | 10000,80000000 "file://C:\a b" | 4000000,20000000 "file://localhost/C:/a%20b" | 20010000 "file://C:/a%20b" | 30000000 "file:///C:/a%20b"
+canon "file:///" | = | 10000 "file://" | 80000000 "file://\"
+canon "file://" | "file:///" | 10000 = | 80000000 "file://\"
+canon "file:" | = | 10000 "file://" | 20010000 "file:///"
+canon "file:///c\u007C/a" | = | 10000,80000000 "file://c\u007C\a" | 20000000,20010000,30000000 "file:///c%7C/a"
+canon "file:///C:" | = | 10000,20010000,80000000 "file://C:"
+canon "file:///C:/" | = | 10000,80000000 "file://C:\" | 20010000 "file://C:/"
+canon "file:///C:/a.html#b\c d" | = | 10000 "file://C:\a.html" | 4000000 "file:///C:/a.html#b\c%20d" | 20010000 "file://C:/a.html" | 80000000 "file://C:\a.html#b\c d"
+canon "FILE:///c:/A" | "file:///c:/A" | 10000,80000000 "file://c:\A" | 20010000 "file://c:/A"
+canon "file://///server/a" | "file://server/a" | 10000,80000000 "file://\\server\a" | 20010000 "file:////server/a"
+canon "C:\a#b?c%41&[d].txt" | "file:///C:/a%23b?c%2541%26%5Bd%5D.txt" | 10000 "file://C:\a#b" | 10000000 "file:///C:/a#b?cA&[d].txt" | 20010000 "file://C:/a%23b" | 30000000 "file:///C:/a%23b?cA&[d].txt" | 80000000 "file://C:\a#b?c%41&[d].txt"
+canon "C:\a b#c d" | "file:///C:/a%20b%23c%20d" | 10000,80000000 "file://C:\a b#c d" | 10000000 "file:///C:/a b#c d" | 20010000 "file://C:/a%20b%23c%20d"
+canon "C:\a?b c" | "file:///C:/a?b%20c" | 10000 "file://C:\a" | 10000000,30000000 "file:///C:/a?b c" | 20010000 "file://C:/a" | 80000000 "file://C:\a?b c"
+canon "C:\a.htm#b c" | "file:///C:/a.htm#b c" | 10000 "file://C:\a.htm" | 20010000 "file://C:/a.htm" | 80000000 "file://C:\a.htm#b c"
+canon "C:\a\..\b" | "file:///C:/b" | 10000,80000000 "file://C:\b" | 8000000 "file:///C:/a/../b" | 20010000 "file://C:/b"
+canon "C:/a/./b" | "file:///C:/a/b" | 10000,80000000 "file://C:\a\b" | 8000000 "file:///C:/a/./b" | 20010000 "file://C:/a/b"
+canon "C:a b" | "file:///C:a%20b" | 10000,80000000 "file://C:a b" | 10000000 "file:///C:a b" | 20010000 "file://C:a%20b"
+canon "C:" | "file:///C:" | 10000,20010000,80000000 "file://C:"
+canon "C:\" | "file:///C:/" | 10000,80000000 "file://C:\" | 20010000 "file://C:/"
+canon "c\u007C\a" | "file:///c%7C/a" | 10000 = | 10000000 "file:///c\u007C/a" | 20010000 "c%7C%5Ca" | 80000000 "file://c\u007C\a"
+canon " C:\a b " | "file:///C:/a%20b" | 10000,80000000 "C:\a b" | 10000000 "file:///C:/a b" | 20010000 "C:%5Ca%20b"
+canon "\\server\share\a b#c" | "file://server/share/a%20b%23c" | 10000,80000000 "file://\\server\share\a b#c" | 10000000 "file://server/share/a b#c" | 20010000 "file:////server/share/a%20b%23c"
+canon "\\server\share\..\..\a" | "file://server/a" | 10000,80000000 "file://\\server\..\a" | 8000000 "file://server/share/../../a" | 20010000 "file:////server/../a"
+canon "\\server" | "file://server/" | 10000 "file://\\server" | 20010000 "file:////server/" | 80000000 "file://\\server\"
+canon "\a b\c" | "/a b\c" | 4000000 "/a%20b\c" | 20000000,20010000,30000000 "/a%20b%5Cc"
+canon "C:\a\.." | "file:///C:/" | 10000,80000000 "file://C:\" | 8000000 "file:///C:/a/.." | 20010000 "file://C:/"
+canon "C:\a\." | "file:///C:/a/" | 10000,80000000 "file://C:\a\" | 8000000 "file:///C:/a/." | 20010000 "file://C:/a/"
+canon "mailto:a b?c d#e f" | = | 20000000,20010000,30000000 "mailto:a%20b%3Fc%20d%23e%20f"
+canon "MAILTO:A/../b" | "mailto:A/../b" | 30000000 "mailto:A%2F..%2Fb"
+canon "JavaScript:a/../b\c" | "javascript:a/../b\c" | 20000000,20010000 "javascript:a/../b%5Cc" | 30000000 "javascript:a%2F..%2Fb%5Cc"
+canon "about:a b/../c" | = | 20000000,20010000 "about:a%20b/../c" | 30000000 "about:a%20b%2F..%2Fc"
+canon "news:a b" | = | 4000000,20000000,20010000,30000000 "news:a%20b"
+canon "foo://h/a/../b c\d?e f#g h" | "foo://h/b c\d?e f#g h" | 4000000 "foo://h/b%20c\d?e%20f#g%20h" | 8000000 = | 20000000,20010000,30000000 "foo://h/b%20c%5Cd?e f#g h"
+canon "FOO://H/a" | "foo://H/a"
+canon "foo:a/../b c" | = | 4000000 "foo:a/../b%20c" | 20000000,20010000,30000000 "foo:a%2F..%2Fb%20c"
+canon "foo://h" | "foo://h/"
+canon "foo:" | =
+canon "local:a b/../c" | "local:c" | 8000000 =
+canon "res://a/b/../c d" | "res://a/c d" | 4000000,20000000,20010000,30000000 "res://a/c%20d" | 8000000 =
+canon "http:" | =
+canon "http:/" | =
+canon "http://" | "http:///"
+canon "a:b" | "file:///a:b" | 10000,20010000,80000000 "file://a:b"
+canon "1a:b/../c" | = | 20000000,20010000,30000000 "1a:b%2F..%2Fc"
+canon "a_b:c/../d" | "d" | 8000000 =
+canon "http://h/./a" | =
+canon "http://h/./../a" | =
+canon "http://h/a/../../../b" | "http://h/b" | 8000000 =
+canon "http://h/a/../.." | "http://h/" | 8000000 =
+canon "http://h/../a/../b" | =
+canon "http://h/a/..?q" | "http://h/?q" | 8000000 =
+canon "http://h/a/..#f" | "http://h/#f" | 8000000 =
+canon "http://h/a/b/..//c" | "http://h/a//c" | 8000000 =
+canon "http://h//.." | "http://h/" | 8000000 =
+canon "http://h//../a" | "http://h/a" | 8000000 =
+canon "a/b/../../../c" | "../c" | 8000000 =
+canon "/a/../../b" | "/../b" | 8000000 =
+canon "/../a" | =
+canon "/./a" | "/a" | 8000000 =
+canon ".././a" | "../a" | 8000000 =
+canon "a/.." | "/" | 8000000 "a/../"
+canon "a/." | "a/" | 8000000 "a/./"
+canon "." | "/" | 8000000 "./"
+canon ".." | "../"
+canon "/." | "/" | 8000000 "/./"
+canon "/.." | "/../"
+canon "/a/.." | "/" | 8000000 "/a/../"
+canon "//a/../b" | =
+canon "a//../b" | "a/b" | 8000000 =
+canon "\" | "/"
+canon "\a\..\b" | "/a\..\b" | 20000000,20010000,30000000 "/a%5C..%5Cb"
+canon "foo://h/a/../../b" | "foo://h/../b" | 8000000 =
+canon "foo://h/a/.." | "foo://h/" | 8000000 "foo://h/a/../"
+canon "foo://h/./a" | "foo://h/a" | 8000000 =
+canon "foo://h?q" | "foo://h/?q"
+canon "foo://h/a?b#c#d" | =
+canon "http:/a/../b" | "http:/b" | 8000000 =
+canon "http:a/../b" | "http:b" | 8000000 =
+canon "http:///a/../b" | "http:///b" | 8000000 =
+canon "http:/a/.." | "http:/" | 8000000 =
+canon "ws://H:80/a\b" | = | 20000000,20010000,30000000 "ws://H:80/a%5Cb"
+canon "http://h/a#b#c" | =
+canon "http://h/a?b#c?d#e" | "http://h/a?b#c?de"
+canon "file:///C:/a.htm?x#e#f" | = | 10000 "file://C:\a.htm" | 20000000 "file:///C:/a.htm?x%23e%23f" | 20010000 "file://C:/a.htm" | 80000000 "file://C:\a.htm?x#e#f"
+canon "a?b#c#d" | =
+canon "file://s/a/../../b" | "file://s/b" | 10000,80000000 "file://\\s\..\b" | 8000000 = | 20010000 "file:////s/../b"
+canon "file://s/.." | = | 10000,80000000 "file://\\s\..\" | 20010000 "file:////s/../" | 30000000 "file://s/../"
+canon "file:///../a" | = | 10000,80000000 "file://\..\a"
+canon "file:///C:/.." | = | 10000,80000000 "file://C:\..\" | 20010000 "file://C:/../" | 30000000 "file:///C:/../"
+canon "file:///C:/a/../.." | "file:///C:/" | 10000,80000000 "file://C:\..\" | 8000000 = | 20010000 "file://C:/../"
+canon "file:///C:/./a" | = | 10000,80000000 "file://C:\a" | 20010000 "file://C:/a"
+canon "C:\..\a" | "file:///C:/../a" | 10000,80000000 "file://C:\..\a" | 20010000 "file://C:/../a"
+canon "C:\a\b\..\..\..\c" | "file:///C:/c" | 10000,80000000 "file://C:\..\c" | 8000000 "file:///C:/a/b/../../../c" | 20010000 "file://C:/../c"
+canon "C:a\..\b" | "file:///C:b" | 10000,80000000 "file://C:a\..\b" | 8000000 "file:///C:a/../b" | 20010000 "file://C:a/../b"
+canon "local:a/../../b" | "local:b" | 8000000 =
+canon "local:../a" | "local:a" | 8000000 =
+canon "local:a\b" | = | 20000000,20010000,30000000 "local:a%5Cb"
+canon "news:/a/../b" | "news:/b" | 8000000 =
+canon "news:a?b c#d e" | = | 4000000 "news:a?b%20c#d%20e"
+canon "snews:a/../b\c" | "snews:b/c" | 8000000 "snews:a/../b/c" | 30000000 "snews:b%2Fc"
+canon "mk:a/../b\c" | "mk:b\c" | 8000000 = | 20000000,20010000,30000000 "mk:b%5Cc"
+canon "mk:@a:b/../c d" | = | 4000000,20000000,20010000,30000000 "mk:@a:b/../c%20d"
+canon "wais://H:210/a/../b\c" | "wais://H:210/b\c" | 8000000 = | 20000000,20010000,30000000 "wais://H:210/b%5Cc"
+canon "telnet://H:23/a/../b\c" | "telnet://h:23/b/c" | 8000000 "telnet://h:23/a/../b/c"
+canon "nntp://H:119/a/../b\c" | "nntp://h:119/b/c" | 8000000 "nntp://h:119/a/../b/c"
+canon "gopher://H:70/a/../b\c" | "gopher://h/b/c" | 8000000 "gopher://h/a/../b/c"
+canon "shell:a/../b c" | = | 20000000,20010000 "shell:a/../b%20c" | 30000000 "shell:a%2F..%2Fb%20c"
+canon "http://h/a%b" | = | 10000000,30000000 "http://h/a"
+canon "http://h/a%bz" | =
+canon "http://h/a%" | = | 10000000,30000000 "http://h/a"
+canon "foo:a%20b" | = | 10000000 "foo:a b"
+canon "a%20b" | = | 10000000 "a b"
+canon "mailto:a%20b" | = | 10000000 "mailto:a b"
+canon "local:a%20b" | = | 10000000 "local:a b"
+canon "http://h%20x/a" | = | 10000000,30000000 "http://h x/a"
+canon "http://h/a%00b" | = | 10000000 "http://h/a"#12 A:"http://h/a" | 30000000 "http://h/a"
+canon "http://h/a%23b%3Fc" | = | 10000000 "http://h/a#b?c" | 30000000 "http://h/a?c#b"
+canon "file:/C:/a b%41" | "file:///C:/a b%41" | 10000 "file://C:\a bA" | 4000000,20000000 "file:///C:/a%20b%41" | 10000000 "file:///C:/a bA" | 20010000 "file://C:/a%20bA" | 30000000 "file:///C:/a%20bA" | 80000000 "file://C:\a b%41"
+canon "file:////C:/a b%41" | "file:///C:/a%20b%2541" | 10000,80000000 "file://C:\a b%41" | 10000000 "file:///C:/a bA" | 20010000 "file://C:/a%20b%41" | 30000000 "file:///C:/a%20bA"
+canon "file://C:/a b%41" | "file:///C:/a%20b%2541" | 10000 "file://C:\a bA" | 10000000 "file:///C:/a bA" | 20010000 "file://C:/a%20bA" | 30000000 "file:///C:/a%20bA" | 80000000 "file://C:\a b%41"
+canon "file:///C:/a b%41" | = | 10000 "file://C:\a bA" | 4000000,20000000 "file:///C:/a%20b%41" | 10000000 "file:///C:/a bA" | 20010000 "file://C:/a%20bA" | 30000000 "file:///C:/a%20bA" | 80000000 "file://C:\a b%41"
+canon "file://C\u007C/a b%41" | "file:///C\u007C/a%20b%2541" | 10000,80000000 "file://C\u007C\a b%41" | 10000000 "file:///C\u007C/a bA" | 20000000 "file:///C%7C/a%20b%2541" | 20010000 "file:///C%7C/a%20b%41" | 30000000 "file:///C%7C/a%20bA"
+canon "file:\\s\a b%41" | "file://s/a b%41" | 10000 "file://\\s\a bA" | 4000000,20000000 "file://s/a%20b%41" | 10000000 "file://s/a bA" | 20010000 "file:////s/a%20bA" | 30000000 "file://s/a%20bA" | 80000000 "file://\\s\a b%41"
+canon "file:////s/a b%41" | "file://s/a%20b%2541" | 10000 "file://\\s\a bA" | 10000000 "file://s/a bA" | 20010000 "file:////s/a%20bA" | 30000000 "file://s/a%20bA" | 80000000 "file://\\s\a b%41"
+canon "file:///\\s\a b%41" | "file://s/a b%41" | 10000 "file://\\s\a bA" | 4000000,20000000 "file://s/a%20b%41" | 10000000 "file://s/a bA" | 20010000 "file:////s/a%20bA" | 30000000 "file://s/a%20bA" | 80000000 "file://\\s\a b%41"
+canon "file://localhost\C:\a b" | "file://localhost/C:/a b" | 10000,80000000 "file://C:\a b" | 4000000,20000000 "file://localhost/C:/a%20b" | 20010000 "file://C:/a%20b" | 30000000 "file:///C:/a%20b"
+canon "file://localhost/a b" | = | 10000,80000000 "file://\a b" | 4000000,20000000 "file://localhost/a%20b" | 20010000,30000000 "file:///a%20b"
+canon "file:\a b%41" | "file:///a b%41" | 10000 "file://\a bA" | 4000000,20000000 "file:///a%20b%41" | 10000000 "file:///a bA" | 20010000,30000000 "file:///a%20bA" | 80000000 "file://\a b%41"
+canon "file://\\s\a b%41" | "file://s/a%20b%2541" | 10000 "file://\\s\a bA" | 10000000 "file://s/a bA" | 20010000 "file:////s/a%20bA" | 30000000 "file://s/a%20bA" | 80000000 =
+canon "file:\\\C:\a b" | "file:///C:/a b" | 10000,80000000 "file://C:\a b" | 4000000,20000000,30000000 "file:///C:/a%20b" | 20010000 "file://C:/a%20b"
+canon "file:a\b c" | "file:a/b c" | 10000 "file://a\b c" | 4000000,20000000,30000000 "file:a/b%20c" | 20010000 "file:////a/b%20c"
+canon "file:C:" | "file:///C:" | 10000,20010000,80000000 "file://C:"
+canon "file://s?q" | "file://s?q/" | 10000 "file://\\s" | 20000000 "file://s%3Fq/" | 20010000 "file:////s/" | 30000000 "file://s/?q/" | 80000000 "file://\\s\?q"
+canon "file:///C:/a%20b?c%20d" | = | 10000 "file://C:\a b" | 10000000 "file:///C:/a b?c d" | 20010000 "file://C:/a%20b" | 30000000 "file:///C:/a%20b?c d" | 80000000 "file://C:\a%20b?c%20d"
+canon "file://C:\a.htm#b c" | "file:///C:/a.htm#b c" | 10000 "file://C:\a.htm" | 20010000 "file://C:/a.htm" | 80000000 =
+canon "file:///C:/a%2Fb" | = | 10000 "file://C:\a/b" | 10000000,30000000 "file:///C:/a/b" | 20010000 "file://C:/a/b" | 80000000 "file://C:\a%2Fb"
+canon "file:///C:/a%23b" | = | 10000 "file://C:\a#b" | 10000000 "file:///C:/a#b" | 20010000 "file://C:/a%23b" | 80000000 "file://C:\a%23b"
+canon "http://U:P@H" | "http://U:P@h/"
+canon "http://h:80?q" | "http://h/?q"
+canon "http://h:080/a" | =
+canon "http://H:80a/a" | "http://h:80a/a"
+canon "http://\u00C9/\u00C9" | = | 20000000,20010000 "http://%C9/%C9" | 30000000 "http://\u00C9/%C9"
+canon "http://[::A]:80/a" | = | 20000000,20010000 "http://%5B::A%5D:80/a"
+canon "http://h/a?b\..\c" | =
+canon "C:\a b?c d#e f" | "file:///C:/a%20b?c%20d%23e%20f" | 10000 "file://C:\a b" | 10000000 "file:///C:/a b?c d#e f" | 20010000 "file://C:/a%20b" | 30000000 "file:///C:/a%20b?c d#e f" | 80000000 "file://C:\a b?c d#e f"
+canon "C:\a%20b" | "file:///C:/a%2520b" | 10000 "file://C:\a b" | 10000000 "file:///C:/a b" | 20010000 "file://C:/a%20b" | 30000000 "file:///C:/a%20b" | 80000000 "file://C:\a%20b"
+canon "C:\a\.\" | "file:///C:/a/" | 10000,80000000 "file://C:\a\" | 8000000 "file:///C:/a/./" | 20010000 "file://C:/a/"
+canon "\\s\" | "file://s/" | 10000 "file://\\s" | 20010000 "file:////s/" | 80000000 "file://\\s\"
+canon "\\s\a\.." | "file://s/" | 10000,80000000 "file://\\s\" | 8000000 "file://s/a/.." | 20010000 "file:////s/"
+canon "\\" | "file:///" | 10000 "file://" | 80000000 "file://\"
+canon "//s/../a b" | = | 4000000,20000000,20010000,30000000 "//s/../a%20b"
+canon "C\u007C/a b" | "file:///C%7C/a%20b" | 10000 = | 10000000 "file:///C\u007C/a b" | 20010000 "C%7C/a%20b" | 80000000 "file://C\u007C\a b"
+canon "\u00E9:\a" | "file:///%E9:/a" | 10000,80000000 "file://\u00E9:\a" | 10000000 "file:///\u00E9:/a"
+canon "1:\a" | = | 20000000,20010000,30000000 "1:%5Ca"
+flags canon 0,4000000,10000000,20000000,30000000
+canon "\\?\C:\a b" | "file://%3F/C:/a%20b" | 10000000 "file://?/C:/a b" | 30000000 "file:///?/C:/a b"
+canon "\\\a" | "file:///a"
+== every flag
+flags escape 0,1000,2000,3000,10000,40000,42000,80000,100000,2000000,2001000,2002000,4000000,4001000,4002000,6000000,8000000,10000000,20000000,80000000
+flags canon 0,1000,2000,10000,40000,80000,2000000,4000000,8000000,10000000,12000000,14000000,18000000,20000000,20001000,20002000,20010000,20040000,22000000,24000000,28000000,30000000,80000000,a0000000
+escape "" | = A:00000001#0 | 40000,42000,80000 = A:80004001
+canon "" | = A:00000001#0 | 4000000,14000000,24000000 00000001#0
+escape " a b/../c " | "%20a%20b/../c%20" | 2000,3000,2002000 "%20a%20b%2F..%2Fc%20" | 40000,80000 "%20a%20b/../c%20" A:80004001 | 42000 "%20a%20b%2F..%2Fc%20" A:80004001
+canon " a b/../c " | "c" | 8000000,18000000 "a b/../c" | 28000000 "a%20b/../c"
+escape "http://h/a\b%41 &[d]{e}^`<f>;=+,'!*()~:@$?c d%20#e f%20" | "http://h/a/b%41%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$?c d%20#e f%20" | 1000,2001000 "http://h/a/b%2541%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$?c d%20#e f%20" | 2000,2002000 "http:%2F%2Fh%2Fa%5Cb%41%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$%3Fc%20d%20%23e%20f%20" | 3000 "http:%2F%2Fh%2Fa%5Cb%2541%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$%3Fc%20d%2520%23e%20f%2520" | 40000 "http://h/a/b%41%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$?c d%20#e f%20" A:80004001 | 42000 "http:%2F%2Fh%2Fa%5Cb%41%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$%3Fc%20d%20%23e%20f%20" A:80004001 | 80000 "http://h/a/b%2541%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E%3B%3D%2B%2C%27%21%2A%28%29~%3A%40%24?c d%20#e f%20" A:80004001 | 4000000,4001000,4002000 "http://h/a\b%41%20&[d]{e}^`<f>;=+,'!*()~:@$?c%20d%20#e%20f%20" | 6000000 "http://h/a\b%41%20&[d]{e}^`<f>;=+,'!*()~:@$?c d%20#e f%20"
+canon "http://h/a\b%41 &[d]{e}^`<f>;=+,'!*()~:@$?c d%20#e f%20" | "http://h/a/b%41 &[d]{e}^`<f>;=+,'!*()~:@$?c d%20#e f%20" | 4000000,24000000 "http://h/a/b%41%20&[d]{e}^`<f>;=+,'!*()~:@$?c%20d%20#e%20f%20" | 10000000,18000000 "http://h/a/bA &[d]{e}^`<f>;=+,'!*()~:@$?c d #e f" | 12000000 "http://h/a/bA &[d]{e}^`<f>;=+,'!*()~:@$?c d%20#e f%20" | 14000000 "http://h/a/bA%20&[d]{e}^`<f>;=+,'!*()~:@$?c%20d%20#e%20f" | 20000000,20002000,20010000,20040000,22000000,28000000,a0000000 "http://h/a/b%41%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$?c d%20#e f%20" | 20001000 "http://h/a/b%2541%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$?c d%20#e f%20" | 30000000 "http://h/a/bA%20%26%5Bd%5D%7Be%7D%5E%60%3Cf%3E;=+,'!*()~:@$?c d #e f"
+canon "http://h/a b#c d?e%20f" | = | 4000000,14000000,24000000 "http://h/a%20b#c%20d?e%20f" | 10000000,18000000 "http://h/a b#c d?e f" | 20000000,20001000,20002000,20010000,20040000,22000000,28000000,a0000000 "http://h/a%20b#c d?e%20f" | 30000000 "http://h/a%20b?e f#c d"
+escape "file:///C:/a b/../c%20#d?e f#g" | "file:///C:/a%20b/../c%20%23d?e f#g" | 1000,2001000 "file:///C:/a%20b/../c%2520%23d?e f#g" | 2000,2002000 "file:%2F%2F%2FC:%2Fa%20b%2F..%2Fc%20%23d%3Fe%20f%23g" | 3000 "file:%2F%2F%2FC:%2Fa%20b%2F..%2Fc%2520%23d%3Fe%20f%23g" | 10000,80000000 "file://C:/a%20b/../c%20%23d?e f#g" | 40000 "file:///C:/a%20b/../c%20%23d?e f#g" A:80004001 | 42000 "file:%2F%2F%2FC:%2Fa%20b%2F..%2Fc%20%23d%3Fe%20f%23g" A:80004001 | 80000 "file:///C%3A/a%20b/../c%2520%23d?e f#g" A:80004001 | 4000000,4001000,4002000 "file:///C:/a%20b/../c%20#d?e%20f#g" | 6000000 "file:///C:/a%20b/../c%20#d?e f#g"
+canon "file:///C:/a b/../c%20#d?e f#g" | "file:///C:/c%20#d?e f#g" | 10000 "file://C:\c #d" | 4000000,14000000,24000000 "file:///C:/c%20#d?e%20f#g" | 8000000 = | 10000000,12000000 "file:///C:/c #d?e f#g" | 18000000 "file:///C:/a b/../c #d?e f#g" | 20000000,20002000,20040000,22000000 "file:///C:/c%20%23d?e%20f%23g" | 20001000 "file:///C:/c%2520%23d?e%20f%23g" | 20010000 "file://C:/c%20%23d" | 28000000 "file:///C:/a%20b/../c%20%23d?e%20f%23g" | 30000000 "file:///C:/c%20%23d?e f#g" | 80000000 "file://C:\c%20#d?e f#g" | a0000000 "file://C:\c%20%23d?e f#g"
+canon "file:///C:/a b.htm#c d?e f" | = | 10000 "file://C:\a b.htm" | 4000000,14000000,24000000 "file:///C:/a%20b.htm#c%20d?e%20f" | 20000000,20001000,20002000,20040000,22000000,28000000 "file:///C:/a%20b.htm#c d?e f" | 20010000 "file://C:/a%20b.htm" | 30000000 "file:///C:/a%20b.htm?e f#c d" | 80000000 "file://C:\a b.htm?e f#c d" | a0000000 "file://C:\a%20b.htm?e f#c d"
+escape "C:\a b/../c%20#d?e f" | "C:%5Ca%20b/../c%20?e f#d" | 1000,2001000 "C:%5Ca%20b/../c%2520?e f#d" | 2000,2002000 "C:%5Ca%20b%2F..%2Fc%20%23d%3Fe%20f" | 3000 "C:%5Ca%20b%2F..%2Fc%2520%23d%3Fe%20f" | 40000 "C:%5Ca%20b/../c%20?e f#d" A:80004001 | 42000 "C:%5Ca%20b%2F..%2Fc%20%23d%3Fe%20f" A:80004001 | 80000 "C%3A%5Ca%20b/../c%2520?e f#d" A:80004001 | 4000000,4001000,4002000 "C:\a%20b/../c%20#d?e%20f" | 6000000 "C:\a%20b/../c%20#d?e f"
+canon "C:\a b/../c%20#d?e f" | "file:///C:/c%2520%23d?e%20f" | 10000 "file://C:\c #d" | 8000000,28000000 "file:///C:/a%20b/../c%2520%23d?e%20f" | 10000000,12000000 "file:///C:/c #d?e f" | 14000000 "file:///C:/c%20#d?e%20f" | 18000000 "file:///C:/a b/../c #d?e f" | 20010000 "file://C:/c%20%23d" | 30000000 "file:///C:/c%20%23d?e f" | 80000000 "file://C:\c%20#d?e f" | a0000000 "file://C:\c%20%23d?e f"
+escape "foo://h/a/../b%20 \\u00E9\u017C?c d%20#e" | "foo://h/a/../b%20%20%5C%E9\u017C?c d%20#e" | 1000,80000,2001000 "foo://h/a/../b%2520%20%5C%E9\u017C?c d%20#e" | 2000,2002000 "foo:%2F%2Fh%2Fa%2F..%2Fb%20%20%5C%E9\u017C%3Fc%20d%20%23e" | 3000 "foo:%2F%2Fh%2Fa%2F..%2Fb%2520%20%5C%E9\u017C%3Fc%20d%2520%23e" | 40000 "foo://h/a/../b%20%20%5C%C3%A9%C5%BC?c d%20#e" | 42000 "foo:%2F%2Fh%2Fa%2F..%2Fb%20%20%5C%C3%A9%C5%BC%3Fc%20d%20%23e" | 4000000,4001000,4002000 "foo://h/a/../b%20%20\\u00E9\u017C?c%20d%20#e" | 6000000 "foo://h/a/../b%20%20\\u00E9\u017C?c d%20#e"
+canon "foo://h/a/../b%20 \\u00E9\u017C?c d%20#e" | "foo://h/b%20 \\u00E9\u017C?c d%20#e" | 4000000,14000000,24000000 "foo://h/b%20%20\\u00E9\u017C?c%20d%20#e" | 8000000 = | 10000000 "foo://h/b  \\u00E9\u017C?c d #e" | 12000000 "foo://h/b  \\u00E9\u017C?c d%20#e" | 18000000 "foo://h/a/../b  \\u00E9\u017C?c d #e" | 20000000,20010000,22000000,a0000000 "foo://h/b%20%20%5C%E9\u017C?c d%20#e" | 20001000 "foo://h/b%2520%20%5C%E9\u017C?c d%20#e" | 20002000 "foo:%2F%2Fh%2Fb%20%20%5C%E9\u017C%3Fc%20d%20%23e" | 20040000 "foo://h/b%20%20%5C%C3%A9%C5%BC?c d%20#e" | 28000000 "foo://h/a/../b%20%20%5C%E9\u017C?c d%20#e" | 30000000 "foo://h/b%20%20%5C%E9\u017C?c d #e"
+escape "mailto:a/b c%20?d e#f g" | "mailto:a%2Fb%20c%20%3Fd%20e%23f%20g" | 1000,3000,2001000 "mailto:a%2Fb%20c%2520%3Fd%20e%23f%20g" | 40000,42000 "mailto:a%2Fb%20c%20%3Fd%20e%23f%20g" A:80004001 | 80000 "mailto:a%2Fb%20c%2520%3Fd%20e%23f%20g" A:80004001 | 4000000,4001000,4002000 "mailto:a/b%20c%20?d%20e#f%20g" | 6000000 "mailto:a/b%20c%20?d e#f g"
+canon "mailto:a/b c%20?d e#f g" | = | 10000000,12000000,18000000 "mailto:a/b c ?d e#f g" | 14000000 "mailto:a/b%20c%20?d%20e#f%20g" | 20000000,20002000,20010000,20040000,22000000,28000000,a0000000 "mailto:a/b%20c%20%3Fd%20e%23f%20g" | 20001000 "mailto:a/b%20c%2520%3Fd%20e%23f%20g" | 30000000 "mailto:a%2Fb%20c%20%3Fd%20e%23f%20g"
+== unescape
+flags unescape 0,40000,80000,2000000,2040000,10000000
+unescape "" | = | 40000,2040000 = A:80070057
+unescape "a%20b" | "a b" | 40000,2040000 "a b" A:80070057
+unescape "%4" | = | 40000,2040000 = A:80070057
+unescape "%zz%4z%z4" | = | 40000,2040000 = A:80070057
+unescape "%2541" | "%41" | 40000,2040000 "%41" A:80070057
+unescape "a%00b" | 80070057 A:"a" | 40000,2040000 80070057
+unescape "%u0041+" | = | 40000,2040000 = A:80070057
+unescape "%0a%0D%7f%80%9f" | "\u000A\u000D\u007F\u0080\u009F" A:"\u000A\u000D\u007F\u0080\u009F" | 40000,2040000 "\u000A\u000D\u007F\uFFFD\uFFFD" A:80070057
+unescape "%e9%E9" | "\u00E9\u00E9" | 40000,2040000 "\uFFFD\uFFFD" A:80070057
+unescape "%C3%A9%C5%BC%E2%82%AC" | "\u00C3\u00A9\u00C5\u00BC\u00E2\u0082\u00AC" A:"\u00C3\u00A9\u00C5\u00BC\u00E2\u0082\u00AC" | 40000,2040000 "\u00E9\u017C\u20AC" A:80070057
+unescape "%F0%9F%98%80" | "\u00F0\u009F\u0098\u0080" A:"\u00F0\u009F\u0098\u0080" | 40000,2040000 "\uD83D\uDE00" A:80070057
+unescape "%C3x%A9" | "\u00C3x\u00A9" | 40000,2040000 "\uFFFDx\uFFFD" A:80070057
+unescape "%E2%82" | "\u00E2\u0082" A:"\u00E2\u0082" | 40000,2040000 "\uFFFD" A:80070057
+unescape "\u00E9%41" | "\u00E9A" | 40000,2040000 "\u00E9A" A:80070057
+unescape "\u017C%C5%BC" | "\u017C\u00C5\u00BC" | 40000,2040000 "\u017C\u017C"
+unescape "\u20AC%80" | "\u20AC\u0080" A:"\u0080\u0080" | 40000,2040000 "\u20AC\uFFFD" A:80070057
+unescape "http://h/a%20b?c%20d#e%20f" | "http://h/a b?c d#e f" | 40000 "http://h/a b?c d#e f" A:80070057 | 2000000 "http://h/a b?c%20d#e%20f" | 2040000 "http://h/a b?c%20d#e%20f" A:80070057
+unescape "a%20b#c%20d" | "a b#c d" | 40000 "a b#c d" A:80070057 | 2000000 "a b#c%20d" | 2040000 "a b#c%20d" A:80070057
+unescape "a%3Fb%20c" | "a?b c" | 40000,2040000 "a?b c" A:80070057
+unescape "file:///C:/a%20b#c%20d" | "file:///C:/a b#c d" | 40000 "file:///C:/a b#c d" A:80070057 | 2000000 "file:///C:/a b#c%20d" | 2040000 "file:///C:/a b#c%20d" A:80070057
+== characters
+flags escape 0,2000,4000000
+flags canon 0,4000000,10000000,20000000,30000000
+chars-escape "http://h/a*b" | e:1-20,22,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF o:5C | 2000 o:1-180 | 4000000 e:20
+chars-canon "http://h/a*b" | d:9-A,D o:5C | 4000000 e:20 d:9-A,D o:5C | 10000000 d:9-A,D o:25,5C | 20000000 e:1-8,B-C,E-20,22,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:5C | 30000000 e:1-8,B-C,E-20,22,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:25,5C
+chars-escape "http://h/a?x*b" | none | 2000 o:1-180 | 4000000 e:20
+chars-canon "http://h/a?x*b" | d:9-A,D | 4000000 e:20 d:9-A,D | 10000000,30000000 d:9-A,D o:25
+chars-escape "http://h/a#x*b" | o:3F | 2000 o:1-180 | 4000000 e:20
+chars-canon "http://h/a#x*b" | d:9-A,D | 4000000 e:20 d:9-A,D | 10000000 d:9-A,D o:25 | 30000000 d:9-A,D o:25,3F
+chars-escape "http://a*b" | o:1-2E,30-180 | 2000 o:1-180 | 4000000 e:20
+chars-canon "http://a*b" | o:1-2E,30-180
+chars-escape "http:a*b" | e:1-20,22,26,2F,3C,3E,5B,5D-5E,60,7B-7D,7F-FF o:5C | 2000 e:1-20,22-23,26,2F,3C,3E-3F,5B-5E,60,7B-7D,7F-FF | 4000000 e:20
+chars-canon "http:a*b" | d:9-A,D o:5C | 4000000 e:20 d:9-A,D o:5C | 10000000 d:9-A,D o:25,5C | 20000000 e:1-8,B-C,E-20,22,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:5C | 30000000 e:1-8,B-C,E-20,22,26,2F,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:25,5C
+chars-escape "file:///C:/a*b" | e:1-20,22-23,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF o:5C | 2000 o:1-180 | 4000000 e:20
+chars-canon "file:///C:/a*b" | d:9-A,D o:5C | 4000000 e:20 d:9-A,D o:5C | 10000000 d:9-A,D o:25,5C | 20000000 e:1-8,B-C,E-20,22-23,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:5C | 30000000 e:1-8,B-C,E-20,22-23,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:25,5C
+chars-escape "file:///C:/a?x*b" | none | 2000 o:1-180 | 4000000 e:20
+chars-canon "file:///C:/a?x*b" | d:9-A,D o:5C | 4000000 e:20 d:9-A,D o:5C | 10000000,30000000 d:9-A,D o:25,5C | 20000000 e:1-8,B-C,E-20,22-23,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:5C
+chars-escape "file:///C:/a.htm#x*b" | o:3F | 2000 o:1-180 | 4000000 e:20
+chars-canon "file:///C:/a.htm#x*b" | d:9-A,D | 4000000 e:20 d:9-A,D | 10000000 d:9-A,D o:25 | 30000000 d:9-A,D o:25,3F
+chars-escape "file://s/a*b" | e:1-20,22-23,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF o:5C | 2000 o:1-180 | 4000000 e:20
+chars-canon "file://s/a*b" | d:9-A,D o:5C | 4000000 e:20 d:9-A,D o:5C | 10000000 d:9-A,D o:25,5C | 20000000 e:1-8,B-C,E-20,22-23,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:5C | 30000000 e:1-8,B-C,E-20,22-23,26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF d:9-A,D o:25,5C
+chars-escape "mailto:a*b" | e:1-20,22-23,26,2F,3C,3E-3F,5B-5E,60,7B-7D,7F-FF | 4000000 e:20
+chars-canon "mailto:a*b" | d:9-A,D | 10000000 d:9-A,D o:25 | 20000000 e:1-8,B-C,E-20,22-23,26,3C,3E-3F,5B-5E,60,7B-7D,7F-FF d:9-A,D | 30000000 e:1-8,B-C,E-20,22-23,26,2F,3C,3E-3F,5B-5E,60,7B-7D,7F-FF d:9-A,D o:25
+chars-escape "foo://h/a*b" | e:1-20,22,26,3C,3E,5B-5E,60,7B-7D,7F-FF | 2000 o:1-180 | 4000000 e:20
+chars-canon "foo://h/a*b" | d:9-A,D | 4000000 e:20 d:9-A,D | 20000000,30000000 e:1-8,B-C,E-20,22,26,3C,3E,5B-5E,60,7B-7D,7F-FF d:9-A,D
+chars-escape "foo:a*b" | e:1-20,22,26,2F,3C,3E,5B-5E,60,7B-7D,7F-FF | 2000 e:1-20,22-23,26,2F,3C,3E-3F,5B-5E,60,7B-7D,7F-FF | 4000000 e:20
+chars-canon "foo:a*b" | d:9-A,D | 4000000 e:20 d:9-A,D | 20000000,30000000 e:1-8,B-C,E-20,22,26,2F,3C,3E,5B-5E,60,7B-7D,7F-FF d:9-A,D
+chars-escape "a*b" | e:1-20,22,26,3C,3E,5B-5E,60,7B-7D,7F-FF | 2000 e:1-20,22-23,26,2F,3C,3E-3F,5B-5E,60,7B-7D,7F-FF | 4000000 e:20
+chars-canon "a*b" | d:9-A,D o:3A,7C | 4000000 e:20 d:9-A,D o:3A,7C | 20000000,30000000 e:1-8,B-C,E-20,22,26,3C,3E,5B-5E,60,7B,7D,7F-FF d:9-A,D o:3A,7C
+chars-escape "C:\a*b" | o:1-180 | 4000000 e:20
+chars-canon "C:\a*b" | o:1-180
+flags escape 1000,40000,80000
+chars-escape "http://h/a*b" | e:1-20,22,25-26,3C,3E,5B,5D-5E,60,7B-7D,7F-FF o:5C | 40000 e:1-20,22,26,3C,3E,5B,5D-5E,60,7B-7D,7F o:5C,80-180 A:235 | 80000 e:1-22,24-2C,3A-3E,40,5B,5D-5E,60,7B-7D,7F-FF o:5C A:235
+flags escape 80000
+chars-escape "file://s/a*b" | e:1-2C,3A-3E,40,5B,5D-5E,60,7B-7D,7F-FF o:5C A:235
+chars-escape "mailto:a*b" | e:1-2C,2F,3A-40,5B-5E,60,7B-7D,7F-FF A:235
+chars-escape "foo:a*b" | e:1-22,24-2C,2F,3A-3E,40,5B-5E,60,7B-7D,7F-FF A:235
+== combine
+combine 0 "http://a/b/c/d;p?q#f" | "g:h" "file:///g:h" | "g","./g","http:g"," g " "http://a/b/c/g" | "g/" "http://a/b/c/g/" | "/g","../../g","../../../g","http:/g","\g" "http://a/g" | "//g" "http://g/" | "?y" "http://a/b/c/d;p?y" | "g?y" "http://a/b/c/g?y" | "#s" "http://a/b/c/d;p?q#s" | "g#s" "http://a/b/c/g#s" | "g?y#s" "http://a/b/c/g?y#s" | ";x" "http://a/b/c/;x" | "g;x" "http://a/b/c/g;x" | "",".","./" "http://a/b/c/" | "..","../" "http://a/b/" | "../g","./../g" "http://a/b/g" | "../..","../../" "http://a/" | "/./g" "http://a/./g" | "/../g" "http://a/../g" | "g." "http://a/b/c/g." | ".g" "http://a/b/c/.g" | "..g" "http://a/b/c/..g" | "g/./h" "http://a/b/c/g/h" | "g/../h" "http://a/b/c/h" | "g?y/../x" "http://a/b/c/g?y/../x" | "g#s/../x" "http://a/b/c/g#s/../x" | "http://i/j","https:g","file:///C:/x","mailto:x" = | "\\s\t" "file://s/t" | "a b" "http://a/b/c/a b" | "C:\x y" "file:///C:/x%20y" | "x\..\y" "http://a/b/c/y"
+combine 8000000 "http://a/b/c/d;p?q#f" | "g:h" "file:///g:h" | "g","http:g"," g " "http://a/b/c/g" | "./g" "http://a/b/c/./g" | "g/" "http://a/b/c/g/" | "/g","http:/g","\g" "http://a/g" | "//g" "http://g/" | "?y" "http://a/b/c/d;p?y" | "#s" "http://a/b/c/d;p?q#s" | "" "http://a/b/c/" | "." "http://a/b/c/." | ".." "http://a/b/c/.." | "../../g" "http://a/b/c/../../g" | "../../../g" "http://a/b/c/../../../g" | "/./g" "http://a/./g" | "/../g" "http://a/../g" | "./../g" "http://a/b/c/./../g" | "g/../h" "http://a/b/c/g/../h" | "http://i/j","https:g","file:///C:/x","mailto:x" = | "\\s\t" "file://s/t" | "a b" "http://a/b/c/a b" | "C:\x y" "file:///C:/x%20y" | "x\..\y" "http://a/b/c/x/../y"
+combine 80000000 "http://a/b/c/d;p?q#f" | "g:h" "file://g:h" | "g","./g","http:g"," g " "http://a/b/c/g" | "//g" "http://g/" | "../../../g" "http://a/g" | "http://i/j","https:g","mailto:x" = | "\\s\t" "file://\\s\t" | "a b" "http://a/b/c/a b" | "C:\x y" "file://C:\x y" | "file:///C:/x" "file://C:\x" | "x\..\y" "http://a/b/c/y"
+combine 0 "file:///C:/b/c/d.htm?q#f" | "g" "file:///C:/b/c/g" | "../g" "file:///C:/b/g" | "../../../../g","/g","\g" "file:///C:/g" | "//g/h","\\g\h" "file://g/h" | "?y" "file:///C:/b/c/d.htm?y" | "#s" "file:///C:/b/c/d.htm?q#f#s" | "g h#s" "file:///C:/b/c/g h#s" | "" "file:///C:/b/c/" | "D:\x","/D:/x" "file:///D:/x" | "D:x" "file:///D:x" | "g\..\h" "file:///C:/b/c/h" | "http:g","file:g" =
+combine 0 "C:\b\c\d e" | "g" "file:///C:/b/c/g" | "../g" "file:///C:/b/g" | "../../../../g","/g","\g" "file:///C:/g" | "//g/h","\\g\h" "file://g/h" | "?y" "file:///C:/b/c/d%20e?y" | "#s" "file:///C:/b/c/d%20e#s" | "g h#s" "file:///C:/b/c/g h#s" | "" "file:///C:/b/c/" | "D:\x","/D:/x" "file:///D:/x" | "D:x" "file:///D:x" | "g\..\h" "file:///C:/b/c/h" | "http:g","file:g" =
+combine 0 "file://server/share/d" | "g" "file://server/share/g" | "../g","../../../../g","/g","\g" "file://server/g" | "//g/h","\\g\h" "file://g/h" | "?y" "file://server/share/d?y" | "#s" "file://server/share/d#s" | "g h#s" "file://server/share/g h#s" | "" "file://server/share/" | "D:\x" "file:///D:/x" | "D:x" "file:///D:x" | "g\..\h" "file://server/share/h" | "http:g","file:g" = | "/D:/x" "file://server/D:/x"
+combine 0 "file:///b/c" | "g" "file:///b/g" | "../g","../../../../g","/g","\g" "file:///g" | "//g/h","\\g\h" "file://g/h" | "?y" "file:///b/c?y" | "#s" "file:///b/c#s" | "g h#s" "file:///b/g h#s" | "" "file:///b/" | "D:\x","/D:/x" "file:///D:/x" | "D:x" "file:///D:x" | "g\..\h" "file:///b/h" | "http:g","file:g" =
+combine 0 "file://C:\b\c" | "g" "file:///C:/b/g" | "../g","../../../../g","/g","\g" "file:///C:/g" | "?y" "file:///C:/b/c?y" | "#s" "file:///C:/b/c#s" | "" "file:///C:/b/"
+combine 0 "http://a" | "g","/g","../g" "http://a/g" | "?y" "http://a/?y" | "#s" "http://a/#s" | "" "http://a/" | "//g/h" "http://g/h" | "C:\x" "file:///C:/x"
+combine 0 "http://a?q" | "g","/g","../g" "http://a/g" | "?y" "http://a/?y" | "#s" "http://a/?q#s" | "" "http://a/?q" | "//g/h" "http://g/h" | "C:\x" "file:///C:/x"
+combine 0 "mailto:b/c" | "g" "mailto:b/cg" | "/g" "mailto:b/c/g" | "../g" "mailto:b/c../g" | "?y" "mailto:b/c?y" | "#s" "mailto:b/c#s" | "" "mailto:b/c" | "//g/h" "mailto:b/c//g/h" | "C:\x" "file:///C:/x"
+combine 0 "about:blank" | "g" "about:blankg" | "/g" "about:blank/g" | "?y" "about:blank?y" | "" "about:blank" | "C:\x" "file:///C:/x"
+combine 0 "b/c/d" | "g","/g","../g","//g/h" = | "?y" "b/c/d?y" | "#s" "b/c/d#s" | "" "b/c/d" | "C:\x" "file:///C:/x"
+combine 0 "" | "g","/g","../g","?y","#s","//g/h" = | "" = A:00000001#0 | "C:\x" "file:///C:/x"
+combine 0 "https://a/b/c#f" | "g" "https://a/b/g" | "/g","../g" "https://a/g" | "?y" "https://a/b/c#f?y" | "#s" "https://a/b/c#s" | "" "https://a/b/" | "//g/h" "https://g/h" | "C:\x" "file:///C:/x"
+combine 0 "http://a/b/c?q#f" | "g","http:g" "http://a/b/g" | "" "http://a/b/" | "?y" "http://a/b/c?y" | "#s" "http://a/b/c?q#s" | "/g","../../../g","/a/../g" "http://a/g" | "//g" "http://g/" | "//g/a/../b" "http://g/b" | "..","/","g/../../.." "http://a/" | "g\h" "http://a/b/g/h" | "g b" "http://a/b/g b" | "foo:g","foo:/g","local:g" = | "file:/g" "file:///g" | "\g\..\h" "http://a/h" | "g#s?t" "http://a/b/g#s?t" | "g%20h" "http://a/b/g%20h"
+combine 0 "http://a?q#f" | "g","/g","../../../g","/a/../g" "http://a/g" | "" "http://a/?q#f" | "?y" "http://a/?y" | "#s" "http://a/?q#s" | "//g" "http://g/" | "//g/a/../b" "http://g/b" | "..","/","g/../../.." "http://a/" | "g\h" "http://a/g/h" | "g b" "http://a/g b" | "foo:g","foo:/g","local:g" = | "file:/g" "file:///g" | "\g\..\h" "http://a/h" | "g#s?t" "http://a/g#s?t" | "g%20h" "http://a/g%20h"
+combine 0 "http://a/b#f" | "g","/g","../../../g","/a/../g","http:g" "http://a/g" | "","..","/","g/../../.." "http://a/" | "?y" "http://a/b#f?y" | "#s" "http://a/b#s"
+combine 0 "/b/c?q#f" | "g" "/b/g" | "" "/b/?q#f" | "?y" "/b/c?y" | "#s" "/b/c?q#s" | "/g","/","foo:g","foo:/g" = | "//g" "//g/" | "../../../g","/a/../g" "/g" | "//g/a/../b" "//g/b" | "..","g/../../.." "/" | "g\h" "/b/g\h" | "g b" "/b/g b" | "http:g" "http:/b/g" | "local:g" "local:/b/g" | "file:/g" "file:///g" | "\g\..\h" "/g\..\h" | "g#s?t" "/b/g?t#s" | "g%20h" "/b/g%20h"
+combine 0 "/b/c/d" | "g" "/b/c/g" | "" "/b/c/" | "?y" "/b/c/d?y" | "#s" "/b/c/d#s" | "/g","/","foo:g","foo:/g" = | "//g" "//g/" | "../../../g","/a/../g" "/g" | "//g/a/../b" "//g/b" | ".." "/b/" | "g\h" "/b/c/g\h" | "http:g" "http:/b/c/g" | "g/../../.." "/" | "\g\..\h" "/g\..\h" | "g#s?t" "/b/c/g?t#s"
+combine 0 "b/c?q" | "g","/g","../../../g","/","g\h","g b","foo:g","foo:/g","g%20h" = | "" "b/c?q" | "?y" "b/c?y" | "#s" "b/c?q#s" | "//g" "//g/" | "/a/../g" "/g" | "//g/a/../b" "//g/b" | ".." "../" | "http:g" "http:b/g" | "local:g" "local:b/g" | "file:/g" "file:///g" | "g/../../.." "../../" | "\g\..\h" "/g\..\h" | "g#s?t" "g?t#s"
+combine 0 "foo:/b/c" | "g","foo:g" "foo:/b/g" | "" "foo:/b/" | "?y" "foo:/b/c?y" | "#s" "foo:/b/c#s" | "/g","../../../g","/a/../g" "foo:/g" | "//g" "foo://g/" | "//g/a/../b" "foo://g/b" | "..","/","g/../../.." "foo:/" | "g\h" "foo:/b/g\h" | "g b" "foo:/b/g b" | "http:g","foo:/g","local:g" = | "file:/g" "file:///g" | "\g\..\h" "foo:/g\..\h" | "g#s?t" "foo:/b/g?t#s" | "g%20h" "foo:/b/g%20h"
+combine 0 "foo:b/c?q#f" | "g" "foo:g" | "" "foo:b/c?q#f" | "?y" "foo:b/c?y" | "#s" "foo:b/c?q#s" | "/g","/a/../g" "foo:/g" | "//g" "foo://g/" | "../../../g" "foo:../../../g" | "//g/a/../b" "foo://g/b" | ".." "foo:../" | "/" "foo:/" | "g\h" "foo:g\h" | "g b" "foo:g b" | "http:g","foo:g","foo:/g","local:g" = | "file:/g" "file:///g" | "g/../../.." "foo:../../" | "\g\..\h" "foo:/g\..\h" | "g#s?t" "foo:g?t#s" | "g%20h" "foo:g%20h"
+combine 0 "foo://a" | "g","/g","../../../g","/a/../g","foo:g","foo:/g" "foo://a/g" | "","..","/","g/../../.." "foo://a/" | "?y" "foo://a/?y" | "#s" "foo://a/#s" | "//g" "foo://g/" | "g\h" "foo://a/g\h" | "http:g","local:g" = | "file:/g" "file:///g" | "\g\..\h" "foo://a/g\..\h" | "g#s?t" "foo://a/g?t#s"
+combine 0 "foo://a/b?q#f" | "g","/g","../../../g","/a/../g","foo:g","foo:/g" "foo://a/g" | "" "foo://a/?q#f" | "?y" "foo://a/b?y" | "#s" "foo://a/b?q#s" | "//g" "foo://g/" | "//g/a/../b" "foo://g/b" | "..","/","g/../../.." "foo://a/"
+combine 0 "file:///C:/b.htm#f" | "g","/g","../../../g","/a/../g" "file:///C:/g" | "","..","/","g/../../.." "file:///C:/" | "?y" "file:///C:/b.htm?y#f" | "#s" "file:///C:/b.htm#s" | "//g" "file://g/" | "//g/a/../b" "file://g/b" | "g\h" "file:///C:/g/h" | "http:g","foo:g","foo:/g","local:g" = | "file:/g" "file:///g" | "\g\..\h" "file:///C:/h" | "g#s?t" "file:///C:/g#s?t"
+combine 0 "file:" | "g","../../../g" "file:g" | "","..","g/../../.." "file:" | "?y" "file:?y" | "#s" "file:#s" | "/g","/a/../g","file:/g" "file:///g" | "//g" "file://g/" | "//g/a/../b" "file://g/b" | "/" "file:///" | "g\h" "file:g/h" | "g b" "file:g b" | "\g\..\h" "file:///h" | "g#s?t" "file:g#s?t"
+combine 0 "file:///" | "g","/g","../../../g","/a/../g","file:/g" "file:///g" | "","..","/","g/../../.." "file:///" | "?y" "file:///?y" | "#s" "file:///#s" | "//g" "file://g/" | "g\h" "file:///g/h"
+combine 0 "http:b/c" | "g","http:g" "http:b/g" | "" "http:b/" | "?y" "http:b/c?y" | "#s" "http:b/c#s" | "/g","/a/../g" "http:b//g" | "//g" "http://g/" | "../../../g" "http:g" | "//g/a/../b" "http://g/b" | "..","g/../../.." "http:" | "/" "http:b//" | "g\h" "http:b/g/h" | "\g\..\h" "http:b//h"
+combine 0 "http:/b/c" | "g","http:g" "http:/b/g" | "" "http:/b/" | "?y" "http:/b/c?y" | "/g","/a/../g" "http:/b//g" | "//g" "http://g/" | "../../../g" "http:g" | ".." "http:/" | "/" "http:/b//" | "g/../../.." "http:" | "\g\..\h" "http:/b//h"
+combine 0 "local:b/c" | "g","local:g" "local:b/g" | "" "local:b/" | "?y" "local:b/c?y" | "#s" "local:b/c#s" | "/g","/a/../g" "local:b//g" | "//g" "local://g/" | "../../../g" "local:g" | "//g/a/../b" "local://g/b" | "..","g/../../.." "local:" | "/" "local:b//" | "g\h" "local:b/g\h" | "http:g","foo:g","foo:/g" =
+combine 0 "news:b/c" | "g" "news:b/g" | "" "news:b/" | "/g","/a/../g" "news:b//g" | "//g" "news://g/" | "../../../g" "news:g" | "g\h" "news:b/g/h" | "\g\..\h" "news:b//h"
+combine 0 "res://a/b/c" | "g" "res://a/b/g" | "" "res://a/b/" | "?y" "res://a/b/c?y" | "#s" "res://a/b/c#s" | "/g","../../../g","/a/../g" "res://a/g" | "//g" "res://g/" | "//g/a/../b" "res://g/b" | "..","/","g/../../.." "res://a/" | "g\h" "res://a/b/g\h" | "\g\..\h" "res://a/h"
+combine 0 "mk:@b:c" | "g","/g","../../../g","/a/../g" "mk:@b:c/g" | "","..","/","g/../../.." "mk:@b:c/" | "?y" "mk:@b:c/?y" | "#s" "mk:@b:c/#s" | "//g" "mk:@b:c//g" | "//g/a/../b" "mk:@b:c//g/b" | "g\h" "mk:@b:c/g\h" | "g#s?t" "mk:@b:c/g#s?t"
+combine 0 "C:" | "g","../../../g" "file:///C:g" | "","..","g/../../.." "file:///C:" | "?y" "file:///C:?y" | "#s" "file:///C:#s" | "/g","/a/../g" "file:///C:/g" | "//g" "file://g/" | "/" "file:///C:/" | "g\h" "file:///C:g/h" | "\g\..\h" "file:///C:/h"
+combine 0 " http://a/b/c " | "g","http:g" "http://a/b/g" | "" "http://a/b/" | "?y" "http://a/b/c?y"
+combine 8000000 "file:///C:/b c/d" | "g" "file:///C:/b c/g" | "/g" "file:///C:/g" | "//g" "file://g/" | "../../../g" "file:///C:/b c/../../../g" | "/a/../g" "file:///C:/a/../g" | "//g/a/../b" "file://g/a/../b" | ".." "file:///C:/b c/.." | "g\h" "file:///C:/b c/g/h" | "g/../../.." "file:///C:/b c/g/../../.." | "\g\..\h" "file:///C:/g/../h"
+combine 10000000 "file:///C:/b c/d" | "g" "file:///C:/b c/g" | "?y" "file:///C:/b c/d?y" | "g b" "file:///C:/b c/g b" | "g%20h" "file:///C:/b c/g h"
+combine 20000000 "file:///C:/b c/d" | "g" "file:///C:/b%20c/g" | "" "file:///C:/b%20c/" | "?y" "file:///C:/b%20c/d?y" | "#s" "file:///C:/b%20c/d%23s" | "g b" "file:///C:/b%20c/g%20b" | "g#s?t" "file:///C:/b%20c/g%23s?t" | "g%20h" "file:///C:/b%20c/g%20h"
+combine 80000000 "file:///C:/b c/d" | "g" "file://C:\b c\g" | "" "file://C:\b c\" | "?y" "file://C:\b c\d?y" | "#s" "file://C:\b c\d#s" | "/g","../../../g","/a/../g" "file://C:\g" | "//g" "file://\\g\" | "//g/a/../b" "file://\\g\b" | "..","g/../../.." "file://C:\" | "g\h" "file://C:\b c\g\h" | "http:g","foo:g","foo:/g","local:g" = | "file:/g" "file://\g" | "\g\..\h" "file://C:\h" | "g%20h" "file://C:\b c\g%20h"
+== part
+part "http://user:pw@host.example:8080/a/b?q=1#f" | 0 80070057 | 1,1+1 "http" | 2 "host.example" | 3 "user" | 4 "pw" | 5 "8080" | 6,6+1 "q=1" | 7 8000ffff | 2+1 "http:host.example" | 3+1 "http:user" | 4+1 "http:pw" | 5+1 "http:8080"
+part "http://host/a" | 0,3,4,5,3+1,4+1,5+1 80070057 | 1,1+1 "http" | 2 "host" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:host"
+part "http://host:/a" | 0,3,4,3+1,4+1 80070057 | 1,1+1 "http" | 2 "host" | 5,6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:host" | 5+1 "http:"
+part "http://user@host/a" | 0,4,5,4+1,5+1 80070057 | 1,1+1 "http" | 2 "host" | 3 "user" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:host" | 3+1 "http:user"
+part "http://user:@host/a" | 0,5,5+1 80070057 | 1,1+1 "http" | 2 "host" | 3 "user" | 4,6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:host" | 3+1 "http:user" | 4+1 "http:"
+part "http://:pw@host/a" | 0,5,5+1 80070057 | 1,1+1 "http" | 2 "host" | 3,6,6+1 "" A:00000001#0 | 4 "pw" | 7 8000ffff | 2+1 "http:host" | 3+1 "http:" | 4+1 "http:pw"
+part "http://a@b@c:1:2/d" | 0,4,4+1 80070057 | 1,1+1 "http" | 2 "b@c" | 3 "a" | 5 "1:2" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:b@c" | 3+1 "http:a" | 5+1 "http:1:2"
+part "http://u:p:q@h/a" | 0,5,5+1 80070057 | 1,1+1 "http" | 2 "h" | 3 "u" | 4 "p:q" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:h" | 3+1 "http:u" | 4+1 "http:p:q"
+part "http://host#f?q" | 0,3,4,5,3+1,4+1,5+1 80070057 | 1,1+1 "http" | 2 "host" | 6,6+1 "q" | 7 8000ffff | 2+1 "http:host"
+part "http://host/a?q?r#s" | 0,3,4,5,3+1,4+1,5+1 80070057 | 1,1+1 "http" | 2 "host" | 6,6+1 "q?r" | 7 8000ffff | 2+1 "http:host"
+part "http://host/a#f?q" | 0,3,4,5,3+1,4+1,5+1 80070057 | 1,1+1 "http" | 2 "host" | 6,6+1 "q" | 7 8000ffff | 2+1 "http:host"
+part "HTTP://HOST/a" | 0,3,4,5,3+1,4+1,5+1 80070057 | 1,1+1 "http" | 2 "HOST" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:HOST"
+part "ftp://u:p@h:21/a?q" | 0 80070057 | 1,1+1 "ftp" | 2 "h" | 3 "u" | 4 "p" | 5 "21" | 6,6+1 "q" | 7 8000ffff | 2+1 "ftp:h" | 3+1 "ftp:u" | 4+1 "ftp:p" | 5+1 "ftp:21"
+part "http:h" | 0 80070057 | 1,1+1 "http" | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 6,6+1 "" A:00000001#0 | 7 8000ffff
+part "http://" | 0,3,4,5,3+1,4+1,5+1 80070057 | 1,1+1 "http" | 2,6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:"
+part "http://[::1]:80/a" | 0,3,4,3+1,4+1 80070057 | 1,1+1 "http" | 2 "[::1]" | 5 "80" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:[::1]" | 5+1 "http:80"
+part "http:\\h:1\a?q" | 0,3,4,3+1,4+1 80070057 | 1,1+1 "http" | 2 "h" | 5 "1" | 6,6+1 "q" | 7 8000ffff | 2+1 "http:h" | 5+1 "http:1"
+part "http://h/a@b:c" | 0,3,4,5,3+1,4+1,5+1 80070057 | 1,1+1 "http" | 2 "h" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "http:h"
+part "http://\u00E9:1/?\u00E9" | 0,3,4,3+1,4+1 80070057 | 1,1+1 "http" | 2,6,6+1 "\u00E9" | 5 "1" | 7 8000ffff | 2+1 "http:\u00E9" | 5+1 "http:1"
+part "file:///C:/a?q" | 0 80070057 | 1,1+1 "file" | 2,2+1 "" A:00000001#0 | 3,4,5,3+1,4+1,5+1 80004005 | 6,6+1 "q" | 7 8000ffff
+part "file://server/a?q#f" | 0 80070057 | 1,1+1 "file" | 2,2+1 "server" | 3,4,5,3+1,4+1,5+1 80004005 | 6,6+1 "q" | 7 8000ffff
+part "file:///C:/a#f?q" | 0 80070057 | 1,1+1 "file" | 2,2+1 "" A:00000001#0 | 3,4,5,3+1,4+1,5+1 80004005 | 6,6+1 "q" | 7 8000ffff
+part "file://localhost/C:/a" | 0 80070057 | 1,1+1 "file" | 2,6,2+1,6+1 "" A:00000001#0 | 3,4,5,3+1,4+1,5+1 80004005 | 7 8000ffff
+part "C:\a?q" | 0 80070057 | 1,1+1 "" A:00000001#0 | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 6,6+1 "q" | 7 8000ffff
+part "\\server\a" | 0 80070057 | 1,6,1+1,6+1 "" A:00000001#0 | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 7 8000ffff
+part "mailto:u@h?s" | 0 80070057 | 1,1+1 "mailto" | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 6,6+1 "" A:00000001#0 | 7 8000ffff
+part "foo://u:p@h:1/a?q" | 0 80070057 | 1,1+1 "foo" | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 6,6+1 "q" | 7 8000ffff
+part "res://h/a?q" | 0 80070057 | 1,1+1 "res" | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 6,6+1 "q" | 7 8000ffff
+part "gopher://h:1/a?q" | 0,3,4,3+1,4+1 80070057 | 1,1+1 "gopher" | 2 "h" | 5 "1" | 6,6+1 "q" | 7 8000ffff | 2+1 "gopher:h" | 5+1 "gopher:1"
+part "telnet://u:p@h:1" | 0 80070057 | 1,1+1 "telnet" | 2 "h" | 3 "u" | 4 "p" | 5 "1" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "telnet:h" | 3+1 "telnet:u" | 4+1 "telnet:p" | 5+1 "telnet:1"
+part "nntp://h:1/a" | 0,3,4,3+1,4+1 80070057 | 1,1+1 "nntp" | 2 "h" | 5 "1" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "nntp:h" | 5+1 "nntp:1"
+part "snews://h:1/a" | 0,3,4,3+1,4+1 80070057 | 1,1+1 "snews" | 2 "h" | 5 "1" | 6,6+1 "" A:00000001#0 | 7 8000ffff | 2+1 "snews:h" | 5+1 "snews:1"
+part "wais://h:1/a" | 0 80070057 | 1,1+1 "wais" | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 6,6+1 "" A:00000001#0 | 7 8000ffff
+part "ws://h:1/a" | 0 80070057 | 1,1+1 "ws" | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 6,6+1 "" A:00000001#0 | 7 8000ffff
+part "mk:@a:b?q" | 0 80070057 | 1,1+1 "mk" | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 6,6+1 "q" | 7 8000ffff
+part "" | 0 80070057 | 1,6,1+1,6+1 "" A:00000001#0 | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 7 8000ffff
+part " http://h/a" | 0 80070057 | 1,6,1+1,6+1 "" A:00000001#0 | 2,3,4,5,2+1,3+1,4+1,5+1 80004005 | 7 8000ffff
+== room
+room canon "http://h/a/../b c" 0 20000000 -> 80070057#0 -
+room canon "http://h/a/../b c" 1 20000000 -> 80004003#15 -
+room canon "http://h/a/../b c" 16 20000000 -> 00000000#14 "http://h/b%20c"
+room canon "http://h/a/../b c" 100 no-text 20000000 -> 80070057#100 -
+room canon "http://h/a/../b c" 100 no-buffer 20000000 -> 80070057#100 -
+room canon "http://h/a/../b c" 100 no-size 20000000 -> 80070057#100 -
+room canon "http://h/a/../b c" 100 no-text no-buffer no-size 20000000 -> 80070057#100 -
+room canon "http://h/a/../b c" 0 no-buffer 20000000 -> 80070057#0 -
+room canon "http://h/a/../b c" 100 in-place 20000000 -> 00000000#14 - "http://h/b%20c"
+room canon "http://h/a/../b c" 5 in-place 20000000 -> 80004003#15 - "http://h/a/../b c"
+room canon "" 1 20000000 -> 00000000#0 "" A:00000001#0 ""
+room escape "http://h/b c" 0 0 -> 80070057#0 -
+room escape "http://h/b c" 1 0 -> 80004003#15 -
+room escape "http://h/b c" 14 0 -> 80004003#15 -
+room escape "http://h/b c" 15 0 -> 00000000#14 "http://h/b%20c"
+room escape "http://h/b c" 100 no-text 0 -> 80070057#100 -
+room escape "http://h/b c" 100 no-buffer 0 -> 80070057#100 -
+room escape "http://h/b c" 100 no-size 0 -> 80070057#100 -
+room escape "http://h/b c" 0 no-buffer 0 -> 80070057#0 -
+room escape "http://h/b c" 100 in-place 0 -> 00000000#14 - "http://h/b%20c"
+room escape "http://h/b c" 5 in-place 0 -> 80004003#15 - "http://h/b c"
+room escape "" 1 0 -> 00000000#0 "" A:00000001#0 ""
+room unescape "http://h/b%20c" 0 0 -> 80070057#0 -
+room unescape "http://h/b%20c" 1 0 -> 80004003#13 -
+room unescape "http://h/b%20c" 12 0 -> 80004003#13 -
+room unescape "http://h/b%20c" 13 0 -> 00000000#12 "http://h/b c"
+room unescape "http://h/b%20c" 100 no-text 0 -> 80070057#100 -
+room unescape "http://h/b%20c" 100 no-buffer 0 -> 80070057#100 -
+room unescape "http://h/b%20c" 100 no-size 0 -> 80070057#100 -
+room unescape "http://h/b%20c" 0 no-buffer 0 -> 80070057#0 -
+room unescape "http://h/b%20c" 100 in-place 0 -> 00000000#12 - "http://h/b c"
+room unescape "http://h/b%20c" 5 in-place 0 -> 80004003#13 - "http://h/b%20c"
+room unescape "" 1 0 -> 00000000#0 ""
+room combine "http://h/b" 0 0 -> 80004003#11 -
+room combine "http://h/b" 10 0 -> 80004003#11 -
+room combine "http://h/b" 11 0 -> 00000000#10 "http://h/x"
+room combine "http://h/b" 100 no-text 0 -> 80070057#100 -
+room combine "http://h/b" 100 no-buffer 0 -> 00000000#11 - A:80004003#11 -
+room combine "http://h/b" 100 no-size 0 -> 80070057#100 -
+room combine "http://h/b" 0 no-buffer 0 -> 80004003#11 -
+room combine "http://h/b" 100 in-place 0 -> 00000000#10 - "http://h/x"
+room combine "http://h/b" 5 in-place 0 -> 80004003#11 - "http://h/b"
+room combine "" 100 0 -> 00000000#1 "x"
+room combine "" 1 0 -> 80004003#2 -
+room part "http://host/b" 0 0 -> 80070057#0 -
+room part "http://host/b" 4 0 -> 80004003#5 -
+room part "http://host/b" 5 0 -> 00000000#4 "host"
+room part "http://host/b" 100 no-text 0 -> 80070057#100 -
+room part "http://host/b" 100 no-buffer 0 -> 80070057#100 -
+room part "http://host/b" 100 no-size 0 -> 80070057#100 -
+room part "http://host/b" 100 in-place 0 -> 00000000#4 - "host"
+room part "" 1 0 -> 80004005#1 -
+room part "http://host/b" 9 1 -> 80004003#10 -
+room part "http://host/b" 10 1 -> 00000000#9 "http:host"
+room unescape "a%20b%E9" 100 100000 -> 00000000#100 - "a b\u00E9"
+room unescape "a%20b%E9" 1 100000 -> 00000000#1 - "a b\u00E9"
+room unescape "a%20b%E9" 100 no-buffer no-size 100000 -> 00000000#100 - "a b\u00E9"
+room unescape "a%20b%E9" 0 100000 -> 00000000#0 - "a b\u00E9"
+room unescape "a%20b%C3%A9" 100 no-buffer no-size 140000 -> 00000000#100 - "a b\u00E9" A:00000000#100 - "a b\u00C3\u00A9"
+room unescape "a%20b?c%20d" 100 no-buffer no-size 2100000 -> 00000000#100 - "a b?c%20d"
+room unescape "a%20b%00c" 100 no-buffer no-size 100000 -> 80070057#100 - "a b0b%00c" A:80070057#100 - "a b"
+room unescape "a%00b" 1 0 -> 80070057#1 - A:80004003#2 -
+room unescape "%00b" 100 0 -> 80070057#100 - A:00000000#0 ""
+room part "mailto:a" 100 0 -> 80004005#100 -
+room part "mailto:a" 0 0 -> 80070057#0 -
+room part "file:///C:/a" 1 0 -> 00000000#0 "" A:00000001#0 ""
+long canon 2083 -> 00000000#2083 2083
+long canon 5000 -> 00000000#5000 5000
+long escape 5000 -> 00000000#5000 5000
+long unescape 5000 -> 00000000#5000 5000
+long combine 5000 -> 00000000#10 10
+long part 5000 -> 00000000#4993 4993
+== alloc
+alloc "file:///C:/a%20b/c" 0 -> 00000000 "C:\a b\c" 18
+alloc "file:///C:/a%20b/c" 1 -> 00000000 "C:\a b\c" 18
+alloc "file://server/share/a" 0 -> 00000000 "\\server\share\a" 34
+alloc "file:///C:/a.htm#b" 0 -> 00000000 "C:\a.htm" 18
+alloc "file:///C:/%C5%BC\u017C" 0 -> 00000000 "C:\\u00C5\u00BC\u017C" 14
+alloc "file:///" 0 -> 00000000 "" 2
+alloc "file:///C:/a%00b" 0 -> 80070057 NULL
+alloc "http://h/a" 0 -> 80070057 NULL
+alloc "C:\a" 0 -> 80070057 NULL
+alloc "" 0 -> 80070057 NULL
+alloc NULL 0 -> 80070057 NULL
