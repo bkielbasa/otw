@@ -181,6 +181,8 @@ pub fn prepare_drive() {
         ("WINDOWS/SYSTEM/regsvr32.exe", "regsvr32"),
         // Where Windows NT has it (System32), as Windows 95 in WINDOWS.
         ("WINDOWS/SYSTEM/rundll32.exe", "rundll32"),
+        // What AssocQueryString names for a kind nothing opens (#2463).
+        ("WINDOWS/SYSTEM/OpenWith.exe", "the Open with picker"),
         ("WINDOWS/SYSTEM/sc.exe", "the service control manager's sc"),
         ("WINDOWS/SYSTEM/netsh.exe", "netsh"),
         ("WINDOWS/SYSTEM/services.exe", "the service control manager"),
@@ -210,7 +212,7 @@ pub fn prepare_drive() {
 }
 
 /// The built-in programs that have a 32-bit kind in SysWOW64 (#511).
-pub const WOW64_BUILTINS: [&str; 4] = ["cmd.exe", "msiexec.exe", "regsvr32.exe", "rundll32.exe"];
+pub const WOW64_BUILTINS: [&str; 5] = ["cmd.exe", "msiexec.exe", "OpenWith.exe", "regsvr32.exe", "rundll32.exe"];
 
 pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
     let host = host.canonicalize().ok()?;

@@ -1106,6 +1106,8 @@ fn builtin_stub(file: &str) -> Option<(&'static str, u16)> {
         // COM servers' registration (`regsvr32`); 64-bit for a 64-bit DLL
         // (`builtin_program_for`).
         "REGSVR32.EXE" => ("OTW_RegSvr32", 2),
+        // The Open with picker for a file or a link (`openwith`, #2463).
+        "OPENWITH.EXE" => ("OTW_OpenWith", 2),
         // The service control manager's command line (`services::sc`).
         "SC.EXE" => ("OTW_Sc", 3),
         // Network settings from the command line: its DNS-over-HTTPS
@@ -1126,7 +1128,7 @@ fn builtin_stub(file: &str) -> Option<(&'static str, u16)> {
 /// a WOW64 process itself, with the redirector and the 32-bit registry
 /// view ([`as_wow64_program`]). Elsewhere (`SYSTEM`, OTW's 64-bit system
 /// folder, which `System32` is with the redirector off and `Sysnative`
-/// always) CMD.EXE, RUNDLL32.EXE and MSIEXEC.EXE are the x86-64 kind when
+/// always) CMD.EXE and the others of [`X64_BUILTINS`] are the x86-64 kind when
 /// a program for Windows NT starts them (`by_nt`: a 64-bit one, or a
 /// 32-bit one past its redirector), as 64-bit Windows' System32 has them
 /// (#535); started by a Windows 95 program (or the shell) they are the
@@ -1200,7 +1202,7 @@ fn loads_dll_for_nt(file: &str, command_line: &[u8], directory: &[u8]) -> bool {
 /// The built-in programs that 64-bit Windows' System32 has as 64-bit
 /// programs, for a caller for Windows NT (#535): file name, the function
 /// their stub runs, subsystem.
-const X64_BUILTINS: [(&str, &str, u16); 3] = [("CMD.EXE", "OTW_Cmd", 3), ("RUNDLL32.EXE", "OTW_RunDll32", 2), ("MSIEXEC.EXE", "OTW_MsiExec", 2)];
+const X64_BUILTINS: [(&str, &str, u16); 4] = [("CMD.EXE", "OTW_Cmd", 3), ("RUNDLL32.EXE", "OTW_RunDll32", 2), ("MSIEXEC.EXE", "OTW_MsiExec", 2), ("OPENWITH.EXE", "OTW_OpenWith", 2)];
 
 /// Whether `path` names a file in SysWOW64 itself (not further down).
 pub fn in_syswow64(path: &[u8]) -> bool {
@@ -1227,8 +1229,8 @@ pub fn as_wow64_program(mut file: Vec<u8>) -> Vec<u8> {
 
 /// Whether the built-in program at `path` started with `command_line`
 /// runs as a 64-bit process (x86-64 only: on ARM64 the built-in programs
-/// are ARM64 ones): REGSVR32.EXE for a 64-bit DLL; CMD.EXE, RUNDLL32.EXE
-/// and MSIEXEC.EXE outside SysWOW64 for a caller for Windows NT (`by_nt`),
+/// are ARM64 ones): REGSVR32.EXE for a 64-bit DLL; those of
+/// [`X64_BUILTINS`] outside SysWOW64 for a caller for Windows NT (`by_nt`),
 /// rundll32 unless its DLL is a 32-bit one, msiexec unless its package is
 /// (the leaf that runs it reads it: `Dll::builtin_is64`), as 64-bit
 /// Windows' System32 programs hand those to SysWOW64's.

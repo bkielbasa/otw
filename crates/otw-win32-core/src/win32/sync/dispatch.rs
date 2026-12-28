@@ -426,6 +426,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let code = crate::win32::regsvr32::run(ctx, memory, &line);
             Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
+        // OPENWITH.EXE's program (#2463).
+        "OTW_OpenWith" => {
+            let code = crate::win32::openwith::program(ctx, memory);
+            Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
+        }
         "OTW_RunDll32" => {
             // RUNDLL32.EXE's program: its command line names the DLL call.
             let line = crate::win32::command_line_text(ctx, memory);

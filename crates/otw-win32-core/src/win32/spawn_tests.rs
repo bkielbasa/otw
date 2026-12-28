@@ -1584,7 +1584,7 @@ fn regsvr32_is_as_wide_as_its_dll() {
 /// one. Others (sc, conhost) stay 32-bit.
 #[test]
 fn system32s_cmd_rundll32_and_msiexec_are_64_bit_for_a_caller_for_nt() {
-    for (file, function, subsystem) in [("cmd.exe", "OTW_Cmd", 3), ("RUNDLL32.EXE", "OTW_RunDll32", 2), ("msiexec.exe", "OTW_MsiExec", 2)] {
+    for (file, function, subsystem) in [("cmd.exe", "OTW_Cmd", 3), ("RUNDLL32.EXE", "OTW_RunDll32", 2), ("msiexec.exe", "OTW_MsiExec", 2), ("OpenWith.exe", "OTW_OpenWith", 2)] {
         let system = format!("C:\\WINDOWS\\SYSTEM\\{file}");
         let x64 = builtin_program_for(system.as_bytes(), file.as_bytes(), b"C:\\", true).unwrap();
         assert_eq!(x64, stub_program_x64_for(function, subsystem), "{file}");

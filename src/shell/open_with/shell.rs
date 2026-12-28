@@ -26,6 +26,15 @@ impl Shell {
         self.dialog = Some(self.make_dialog("Open with", &text, DialogKind::OpenWith(picker)));
     }
 
+    /// The same for `OpenWith.exe`, which waits for the answer (#2463): the
+    /// picker holds its `asker` until it closes, whatever closes it.
+    pub(in crate::shell) fn ask_open_with_for(&mut self, target: &str, asker: crate::win32::explorer::Asker) {
+        self.ask_open_with(target, false, true);
+        if let Some(Dialog { kind: DialogKind::OpenWith(picker), .. }) = &mut self.dialog {
+            picker.asker = Some(asker);
+        }
+    }
+
     /// "Open with..." on a file of the folder window or the desktop.
     pub(in crate::shell) fn ask_open_with_path(&mut self, path: &[String]) {
         let Some(guest) = self.volume.as_ref().map(|volume| volume.guest_path(path)) else { return };
@@ -36,6 +45,9 @@ impl Shell {
     /// with "Always", is the kind's default from now on).
     pub(in crate::shell) fn open_with_chosen(&mut self, picker: &Picker) {
         let chosen = picker.choose(&self.user_hkcu());
+        if let Some(asker) = picker.asker.as_ref().filter(|_| chosen != Chosen::Nothing) {
+            asker.chosen();
+        }
         // Default apps shows the change.
         if self.settings.as_ref().is_some_and(|window| window.section == settings::Section::Apps) {
             self.show_apps();

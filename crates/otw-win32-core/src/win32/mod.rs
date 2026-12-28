@@ -210,6 +210,7 @@ pub mod profile;
 pub mod registry;
 pub mod rpcrt4;
 pub mod regsvr32;
+pub mod openwith;
 pub mod services;
 pub mod sandbox;
 pub mod empty_path;

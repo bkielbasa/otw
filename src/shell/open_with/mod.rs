@@ -2,9 +2,9 @@
 //! link. Windows shows it when nothing is set up to open one (a file whose
 //! kind no class knows, `mailto:` with no mail program, a link that
 //! applications registered for but none was chosen for), for "Open with"
-//! on a file, for `rundll32 shell32.dll,OpenAs_RunDLL FILE` and
-//! `SHOpenWithDialog`. Settings' Default apps uses it to change a kind's
-//! program.
+//! on a file, for `OpenWith.exe FILE`, `rundll32
+//! shell32.dll,OpenAs_RunDLL FILE` and `SHOpenWithDialog`. Settings'
+//! Default apps uses it to change a kind's program.
 //!
 //! It lists the programs registered for the kind, then for a file the
 //! other programs installed (`assoc_defaults::candidates`), each with its
@@ -70,6 +70,8 @@ pub struct Picker {
     /// Whether the program chosen opens the target (not when Default apps
     /// or a program only asks for the choice).
     pub exec: bool,
+    /// The program that waits for the answer (`OpenWith.exe`, #2463).
+    pub asker: Option<crate::win32::explorer::Asker>,
 }
 
 impl Picker {
@@ -101,7 +103,7 @@ impl Picker {
         // Asked because nothing opens it: the answer is for the kind. Asked
         // for a file that opens already ("Open with"): just this once.
         let opens = kind.as_ref().is_some_and(|kind| assoc_defaults::current(kind, hkcu).is_some_and(|now| usable(&now)));
-        Self { target, kind, choices, registered, selected: 0, scroll: 0, always: !exec || !opens, admin, exec }
+        Self { target, kind, choices, registered, selected: 0, scroll: 0, always: !exec || !opens, admin, exec, asker: None }
     }
 
     /// Whether a link asks which program opens it rather than opening:

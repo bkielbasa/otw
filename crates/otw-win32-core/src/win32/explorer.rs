@@ -24,7 +24,10 @@ use crate::platform::prelude::*;
 
 use std::{
     collections::VecDeque,
-    sync::{Mutex, PoisonError},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, PoisonError,
+    },
 };
 
 use crate::win32::{prompt, ApiContext};
@@ -48,6 +51,9 @@ pub enum Request {
     /// chosen opens it too (`ShellExecute` of what no class knows,
     /// `OpenAs_RunDLL`, `SHOpenWithDialog` with OAIF_EXEC).
     OpenWith { file: String, exec: bool },
+    /// The same, `exec`, for a program that waits for the answer
+    /// (`OpenWith.exe FILE`, #2463).
+    OpenWithFor { file: String, asker: Asker },
     /// A picture (`C:\My Documents\a.png`) no program that is there is
     /// associated with: the shell's picture viewer shows it (#1031).
     Picture(String),
@@ -55,6 +61,34 @@ pub enum Request {
     /// (#2400).
     Program { name: &'static str, arguments: String },
 }
+
+/// Who waits for the Open with picker: the program asking keeps one copy,
+/// the request, then the picker shown, the other. The picker is closed,
+/// however it went, once its copy is gone.
+#[derive(Clone, Debug, Default)]
+pub struct Asker(std::sync::Arc<AtomicBool>);
+
+impl Asker {
+    /// The picker's: the user chose a program.
+    pub fn chosen(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    /// The asking program's: whether a program was chosen, None while the
+    /// picker is (or waits to be) shown.
+    pub fn answer(&mut self) -> Option<bool> {
+        std::sync::Arc::get_mut(&mut self.0).map(|chosen| *chosen.get_mut())
+    }
+}
+
+/// Two askers are the same only when it is one program asking once.
+impl PartialEq for Asker {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Asker {}
 
 /// Windows' programs that OTW's shell is itself: no file on the drive, the
 /// shell opens its own window for each (the launcher's command for it).
@@ -126,7 +160,7 @@ pub fn ask(request: Request) -> bool {
             Request::Folder { path, select } => eprintln!("[shell] folder window {path}, selecting {} (no desktop shell to show it)", select.join(", ")),
             Request::Settings(page) => eprintln!("[shell] Settings, page {page:?} (no desktop shell to show it)"),
             Request::OpenUrl(url) => eprintln!("[shell] which program opens {url}? (no desktop shell to ask)"),
-            Request::OpenWith { file, .. } => eprintln!("[shell] Open with: which program opens {file}? (no desktop shell to ask)"),
+            Request::OpenWith { file, .. } | Request::OpenWithFor { file, .. } => eprintln!("[shell] Open with: which program opens {file}? (no desktop shell to ask)"),
             Request::Picture(path) => eprintln!("[shell] picture viewer {path} (no desktop shell to show it)"),
             Request::Program { name, arguments } => eprintln!("[shell] {name} {arguments} (no desktop shell to open it)"),
         }

@@ -287,6 +287,11 @@ impl Shell {
                 self.ask_open_with(&file, false, exec);
                 true
             }
+            // `OpenWith.exe FILE`, which waits for the answer (#2463).
+            Request::OpenWithFor { file, asker } => {
+                self.ask_open_with_for(&file, asker);
+                true
+            }
             // A program's ShellExecute of a picture no program that is
             // there opens: the viewer (#1031), as a double click on it.
             Request::Picture(path) => {

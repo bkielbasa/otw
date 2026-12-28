@@ -577,6 +577,10 @@ mod native_tests;
 #[path = "vm_memory_tests.rs"]
 mod memory_tests;
 
+#[cfg(all(test, feature = "emulator"))]
+#[path = "vm_openwith_tests.rs"]
+mod openwith_tests;
+
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_dll_directory_tests.rs"]
 mod dll_directory_tests;

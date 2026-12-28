@@ -222,10 +222,56 @@ fn a_program_asks_for_the_picker_with_or_without_opening() {
     assert_eq!(f.shell.take_launch().unwrap().arguments, "\"C:\\My Documents\\README\"");
 }
 
+/// #2463: `OpenWith.exe FILE` shows the picker, waits while it is up, and
+/// exits with 0 when a program was chosen (which starts) and 1 however else
+/// the picker went.
+#[test]
+fn openwith_exe_waits_for_the_picker_and_exits_with_its_answer() {
+    use crate::win32::{openwith, ApiContext};
+    let mut f = fixture("open-with-program");
+    editor(&f);
+    document(&f, "plan b.zzz");
+    crate::win32::prompt::attach_host();
+    let line = "\"C:\\Windows\\System32\\OpenWith.exe\" \"C:\\My Documents\\plan b.zzz\"";
+    // The program run beside the shell: each time it waits the desktop
+    // takes a step, and the user answers once a picker is up.
+    let ask = |f: &mut Fixture, answer: &mut dyn FnMut(&mut Fixture)| {
+        let mut waits = 0;
+        let code = openwith::run(&ApiContext::default(), line, || {
+            waits += 1;
+            assert!(waits < 10, "the answer reaches the program");
+            f.shell.poll_prompts();
+            match f.shell.open_with_picker() {
+                // (Still up at the first look: it goes on waiting.)
+                Some(picker) if waits == 1 => assert_eq!((picker.target.as_str(), picker.exec), ("C:\\My Documents\\plan b.zzz", true)),
+                Some(_) => answer(f),
+                None => panic!("no picker"),
+            }
+            true
+        });
+        assert!(f.shell.dialog.is_none());
+        (code, f.shell.take_launch(), waits)
+    };
+    let (code, launch, waits) = ask(&mut f, &mut |f| press(&mut f.shell, Key::Escape));
+    assert_eq!((code, launch.is_none(), waits), (openwith::NOT_CHOSEN, true, 2), "cancelled");
+    // Its App Center line, or the session's screens, close it too.
+    let (code, launch, _) = ask(&mut f, &mut |f| f.shell.drop_dialogs());
+    assert_eq!((code, launch.is_none()), (openwith::NOT_CHOSEN, true));
+    // Chosen, without "Always": the editor opens the file, this once.
+    let (code, launch, _) = ask(&mut f, &mut |f| {
+        press(&mut f.shell, Key::Char(' '));
+        highlight(f, EDITOR);
+        press(&mut f.shell, Key::Enter);
+    });
+    let launch = launch.expect("the editor starts");
+    assert_eq!((code, launch.path.as_str(), launch.arguments.as_str()), (openwith::CHOSEN, "\\Program Files\\Editor\\EDIT.EXE", "\"C:\\My Documents\\plan b.zzz\""));
+    assert!(assoc_defaults::current(".zzz", &f.shell.user_hkcu()).is_none());
+}
+
 #[test]
 fn the_wheel_and_the_keys_move_through_a_long_list() {
     let handler = |i: usize| crate::win32::assoc::Handler { prog_id: format!("P{i}"), name: format!("Program {i}"), command: format!("\"C:\\p\\p{i}.exe\" \"%1\"") };
-    let mut picker = Picker { target: "C:\\a.zzz".into(), kind: Some(".zzz".into()), choices: (0..9).map(handler).collect(), registered: 2, selected: 0, scroll: 0, always: false, admin: false, exec: true };
+    let mut picker = Picker { target: "C:\\a.zzz".into(), kind: Some(".zzz".into()), choices: (0..9).map(handler).collect(), registered: 2, selected: 0, scroll: 0, always: false, admin: false, exec: true, asker: None };
     assert_eq!(picker.rows(10, 100, 300).iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
     assert_eq!(picker.extra_height(), 6 * open_with::ROW + open_with::LINK + open_with::CHECK + 8);
     picker.wheel(-2);

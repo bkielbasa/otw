@@ -389,7 +389,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "TryEnterCriticalSection" | "InitializeCriticalSection" | "DeleteCriticalSection"
         | "ReinitializeCriticalSection" | "OTW_ThreadStart" | "TlsGetValue"
         | "DisableThreadLibraryCalls" => 1,
-        "OTW_RunDll32" | "OTW_RegSvr32" => 0,
+        "OTW_RunDll32" | "OTW_RegSvr32" | "OTW_OpenWith" => 0,
         "WaitForSingleObject" | "SleepEx" | "GetExitCodeThread" | "TlsSetValue" | "TerminateThread"
         | "GetExitCodeProcess"
         | "InitializeCriticalSectionAndSpinCount" => 2,
