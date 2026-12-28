@@ -50,11 +50,8 @@ pub(crate) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32
     if wait.srw != 0 {
         return srw_free(memory, wait.srw, wait.srw_exclusive);
     }
-    if wait.wake_key != 0 {
-        let wakes = ctx.shared.borrow().sync.wakes.get(&wait.wake_key).copied().unwrap_or_default();
-        if wakes.all != wait.wake_count || wakes.single > 0 {
-            return true;
-        }
+    if wait.wake_key != 0 && would_wake(&ctx.shared.borrow().sync, &wait) {
+        return true;
     }
     if wait.address != 0 {
         return address_changed(memory, &wait);
@@ -263,8 +260,11 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.last_exit = Some(code);
-        shared.sync.waits.remove(&thread);
-        shared.sync.resumed.remove(&thread);
+        let waiting = shared.sync.waits.remove(&thread);
+        // (Ended off the CPU in a wait for a wake-up: none is for it.)
+        if let Some(wait) = shared.sync.resumed.remove(&thread).or(waiting) {
+            leave(&mut shared.sync, wait.wake_key, thread);
+        }
         shared.sync.remaking.remove(&thread);
         shared.sync.before_wait.remove(&thread);
         shared.sync.tls.retain(|(t, _), _| *t != thread);

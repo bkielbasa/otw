@@ -87,7 +87,7 @@ pub fn log_all_waits(ctx: &ApiContext) {
         }
     }
     for (thread, wait) in waits {
-        let wakes = ctx.shared.borrow().sync.wakes.get(&wait.wake_key).copied();
+        let wakes = ctx.shared.borrow().sync.wakes.get(&wait.wake_key).cloned();
         let stack = OFF_CPU_STACKS.lock().unwrap().get(&thread).cloned().unwrap_or_default();
         eprintln!(
             "[wait] process {pid:#x} thread {} is off the CPU waiting for {} (wakes {wakes:?} counted from {}): {stack}",

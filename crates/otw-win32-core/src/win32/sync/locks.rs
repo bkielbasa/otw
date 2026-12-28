@@ -65,16 +65,29 @@ pub(super) fn woken(sync: &mut SyncState, wait: &Wait) -> bool {
         return false;
     }
     let Some(wakes) = sync.wakes.get_mut(&wait.wake_key) else {
-        return false;
+        return wait.wake_count != 0;
     };
-    if wakes.all != wait.wake_count {
-        return true;
+    wakes.all != wait.wake_count || wakes.take(wait.arrival)
+}
+
+/// Whether a wake-up came for a wait of a thread off the CPU (left for it
+/// to take, [`woken`]).
+pub(super) fn would_wake(sync: &SyncState, wait: &Wait) -> bool {
+    match sync.wakes.get(&wait.wake_key) {
+        Some(wakes) => wakes.all != wait.wake_count || wakes.has_one_for(wait.arrival),
+        None => wait.wake_count != 0,
     }
-    if wakes.single > 0 {
-        wakes.single -= 1;
-        return true;
+}
+
+/// `thread`'s wait on the condition or address `key` is over: no wake-up
+/// is for it any more, and with no thread left waiting nothing is kept.
+pub(super) fn leave(sync: &mut SyncState, key: u64, thread: u32) {
+    if let Some(wakes) = sync.wakes.get_mut(&key) {
+        wakes.leave(thread);
+        if wakes.nobody_waits() {
+            sync.wakes.remove(&key);
+        }
     }
-    false
 }
 
 /// AcquireSRWLock*: take the lock, waiting while another holds it.
@@ -117,20 +130,22 @@ pub fn srw_release(ctx: &ApiContext, memory: &mut dyn GuestMemory, lock: impl In
 }
 
 /// WakeConditionVariable / WakeByAddressSingle (`all` false) and the
-/// wake-all forms.
+/// wake-all forms. With no thread waiting (or, for a single wake, none
+/// that has none yet) it is lost, as on Windows (#2525).
 pub fn wake(ctx: &ApiContext, key: impl Into<u64>, all: bool) {
     let key = key.into();
     {
         let mut shared = ctx.shared.borrow_mut();
-        let wakes = shared.sync.wakes.entry(key).or_default();
+        let Some(wakes) = shared.sync.wakes.get_mut(&key) else {
+            note(key, || format!("wake (all {all}): nobody waits"));
+            return;
+        };
         if all {
-            wakes.all += 1;
-            wakes.single = 0;
-        } else {
-            wakes.single = wakes.single.saturating_add(1).min(64);
+            wakes.wake_all();
+        } else if !wakes.wake_one() {
+            return;
         }
-        let now = *wakes;
-        note(key, || format!("wake (all {all}): {now:?}"));
+        note(key, || format!("wake (all {all}): {wakes:?}"));
     }
     if all {
         wake_key(ctx, crate::win32::kobj::KEY_WAKE | key);
@@ -147,14 +162,19 @@ pub fn wake(ctx: &ApiContext, key: impl Into<u64>, all: bool) {
 /// for another reason, its time up, while the one meant for it came),
 /// another waiter is woken for them. Each single wake wakes one thread
 /// (`wake`): without this, two that woke the same thread, or one that
-/// woke a thread already on its way out, left a waiter asleep.
+/// woke a thread already on its way out, left a waiter asleep. (With a
+/// thread among the waiters that came after the wake and may not take it,
+/// all are woken: woken alone, that one would sleep again and leave the
+/// one it is for asleep.)
 pub(super) fn pass_on(ctx: &ApiContext, key: u64) {
     let (pid, left) = {
         let shared = ctx.shared.borrow();
-        (shared.pid, shared.sync.wakes.get(&key).is_some_and(|wakes| wakes.single > 0))
+        (shared.pid, shared.sync.wakes.get(&key).and_then(|wakes| wakes.left()))
     };
-    if left {
-        crate::win32::kobj::wake_one(pid, crate::win32::kobj::KEY_WAKE | key);
+    match left {
+        Some(true) => crate::win32::kobj::wake_one(pid, crate::win32::kobj::KEY_WAKE | key),
+        Some(false) => crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_WAKE | key),
+        None => {}
     }
 }
 

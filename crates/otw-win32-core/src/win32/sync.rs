@@ -25,6 +25,7 @@ mod threads;
 mod schedule;
 mod launch;
 mod wait;
+mod wakes;
 mod trace;
 mod dispatch;
 pub mod access;
@@ -120,6 +121,9 @@ pub struct Wait {
     /// ends the wait: the address's wake count when it began.
     wake_key: u64,
     wake_count: u64,
+    /// The wait's number among those on that address (`Wakes::arrive`):
+    /// it takes no single wake made before it (#2525).
+    arrival: u64,
     /// An alertable wait: the calls of timers' completion routines due to
     /// the thread end it (`apc`).
     alertable: bool,
@@ -140,14 +144,6 @@ pub struct Wait {
     /// A pipe call waiting for what `ipc::wait_over` looks at: an
     /// instance that listens, a synchronous handle's turn (#1577, #1578).
     ipc: bool,
-}
-
-/// Wake-ups of a condition variable or address: all waiters (a count),
-/// or single ones not yet taken.
-#[derive(Clone, Copy, Debug, Default)]
-struct Wakes {
-    all: u64,
-    single: u32,
 }
 
 fn address_changed(memory: &mut dyn GuestMemory, wait: &Wait) -> bool {
@@ -203,8 +199,8 @@ pub struct SyncState {
     /// in their wait: the call, its arguments and the step it waits at
     /// (`made_again`).
     before_wait: HashMap<u32, (&'static str, Vec<u32>, u32)>,
-    /// Wake-ups by address.
-    wakes: HashMap<u64, Wakes>,
+    /// The wake-ups of each address threads wait on.
+    wakes: HashMap<u64, wakes::Wakes>,
     /// Thread-local storage of threads other than the first, by (thread, slot).
     tls: HashMap<(u32, u32), u32>,
     /// Start routines of new threads and their parameters (pointer-sized:

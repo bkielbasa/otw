@@ -1,0 +1,23 @@
+# Windows Server 2025, 64-bit: scripts/windows-oracle/wake2525.c, GitHub Actions run 52391181389 (2026-12-28), branch ci-2525; its whole output (OTW's own measurement, #2525).
+address none = 0 1460
+address single = 0 1460
+address single again = 0 1460
+address five singles = 0 1460
+address all = 0 1460
+address another's = 0 1460
+condition srw single = 0 1460
+condition srw five singles = 0 1460
+condition srw all = 0 1460
+condition cs single = 0 1460
+address 1 waiter 1 wake later = 0 1460
+address 1 waiter 1 wake woke 1 of 1
+address 1 waiter 4 wakes later = 0 1460
+address 1 waiter 4 wakes woke 1 of 1
+address 3 waiters 2 wakes later = 0 1460
+address 3 waiters 2 wakes woke 2 of 3
+condition 1 waiter 1 wake later = 0 1460
+condition 1 waiter 1 wake woke 1 of 1
+condition 1 waiter 4 wakes later = 0 1460
+condition 1 waiter 4 wakes woke 1 of 1
+condition 3 waiters 2 wakes later = 0 1460
+condition 3 waiters 2 wakes woke 2 of 3

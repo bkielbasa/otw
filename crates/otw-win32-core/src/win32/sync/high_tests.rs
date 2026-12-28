@@ -11,6 +11,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
 use crate::win32::{nt6::testing::High, ApiContext, GuestMemory, GuestMemoryAt};
+use super::would_wake;
 
 const HEAP: u64 = 0x8_0000_0000;
 
@@ -158,7 +159,7 @@ fn a_condition_variable_above_4_gib_sleeps_and_wakes_at_its_whole_address() {
     // Thread 1 takes the section and wakes it.
     assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "EnterCriticalSection", &[section]), 1);
     t.call(&ctx, 1, "KERNEL32.dll", "WakeConditionVariable", &[cv]);
-    assert_eq!(ctx.shared.borrow().sync.wakes[&cv].single, 1);
+    assert!(would_wake(&ctx.shared.borrow().sync, &ctx.shared.borrow().sync.waits[&2]), "woken at the whole address");
     t.call(&ctx, 1, "KERNEL32.dll", "LeaveCriticalSection", &[section]);
     // Thread 2's call made again is woken and has the section back.
     assert_eq!(t.call(&ctx, 2, "KERNEL32.dll", "SleepConditionVariableCS", &[cv, section, u64::from(u32::MAX)]), 1);
@@ -206,7 +207,7 @@ fn slim_locks_and_address_waits_above_4_gib_use_their_whole_addresses() {
     t.call(&ctx, 2, synch, "WaitOnAddress", &[word, compare, 4, u64::from(u32::MAX)]);
     assert_eq!(ctx.shared.borrow().sync.waits[&2].address, word);
     t.call(&ctx, 1, synch, "WakeByAddressSingle", &[word]);
-    assert_eq!(ctx.shared.borrow().sync.wakes[&word].single, 1);
+    assert!(would_wake(&ctx.shared.borrow().sync, &ctx.shared.borrow().sync.waits[&2]), "woken at the whole address");
     // A different value: no wait.
     t.write_u32_at(compare, 6).unwrap();
     assert_eq!(t.call(&ctx, 2, synch, "WaitOnAddress", &[word, compare, 4, u64::from(u32::MAX)]), 1);

@@ -255,6 +255,9 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, t
     // (Single wakes it leaves are another waiter's, #2318: also those a
     // thread that came off the CPU was woken for and has yet to take.)
     if waited {
+        if !matches!(outcome, Outcome::Suspended) {
+            leave(&mut ctx.shared.borrow_mut().sync, key, memory.current_thread());
+        }
         pass_on(ctx, key);
     }
     outcome
@@ -346,12 +349,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     // (Only the same wait: a call that came back for another reason, such
     // as a step of a longer wait the subsystem makes, must not pass its
     // deadline on to the next wait.)
-    let previous = {
-        let mut shared = ctx.shared.borrow_mut();
-        let waiting = shared.sync.waits.remove(&thread);
-        waiting.or_else(|| shared.sync.resumed.remove(&thread))
-    }
-    .filter(|p| {
+    let same = |p: &Wait| {
         p.handles == wait.handles
             && p.messages == wait.messages
             && p.asked == wait.asked
@@ -361,7 +359,18 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             && p.wake_key == wait.wake_key
             && p.until_resumed == wait.until_resumed
             && p.timeout == timeout
-    });
+    };
+    let previous = {
+        let mut shared = ctx.shared.borrow_mut();
+        let waiting = shared.sync.waits.remove(&thread);
+        let before = waiting.or_else(|| shared.sync.resumed.remove(&thread));
+        // (Another wait than this one: that one is over, and no wake-up
+        // is for it any more.)
+        if let Some(over) = before.as_ref().filter(|p| !same(p)) {
+            leave(&mut shared.sync, over.wake_key, thread);
+        }
+        before.filter(same)
+    };
     wait.timeout = timeout;
     // The input MsgWaitForMultipleObjects asks for, there already, ends
     // it before anything else is looked at: a set handle, one that is no
@@ -397,7 +406,11 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     // thread was off the CPU (the one that put it back) ends the wait made
     // again; counted from now, it was lost.
     if let Some(previous) = &previous {
-        wait.wake_count = previous.wake_count;
+        (wait.wake_count, wait.arrival) = (previous.wake_count, previous.arrival);
+    } else if wait.wake_key != 0 {
+        // (Still under the lock the call came with: a wake-up made after
+        // the caller gave up its own lock finds this wait counted.)
+        wait.arrival = ctx.shared.borrow_mut().sync.wakes.entry(wait.wake_key).or_default().arrive(thread);
     }
     // A new wait with a time limit gives the CPU up once before its time
     // is up (see the deadline below).
@@ -551,7 +564,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 wait.address,
                 memory.read_bytes_at(wait.address, wait.compare.len()),
                 wait.compare,
-                ctx.shared.borrow().sync.wakes.get(&wait.wake_key).copied(),
+                ctx.shared.borrow().sync.wakes.get(&wait.wake_key).cloned(),
                 wait.wake_count,
                 wait.section,
                 wait.messages
