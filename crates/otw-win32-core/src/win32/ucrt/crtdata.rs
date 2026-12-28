@@ -190,6 +190,11 @@ pub(super) fn page(ctype: locale::Ctype) -> u32 {
     }
 }
 
+/// The code page of LC_COLLATE in `locales`, 0 for "C".
+pub(super) fn collation_page(locales: &locale::Locales) -> u32 {
+    locale::create(0, &locales.names()[0]).map_or(0, page)
+}
+
 /// What `_pctype` holds in the locale setlocale chose.
 pub(super) fn types(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
     let page = page(crt_ctype(ctx, memory));
@@ -216,12 +221,13 @@ pub(super) fn types_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32
 /// asked for: the process's locale, whatever a thread has of its own.
 pub(crate) fn locale_variables(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let at = |name: &str| state(ctx, |s| s.statics.get(&key(name)).copied());
-    let (names, ctype) = state(ctx, |s| (s.locales.shared().names().clone(), s.locales.shared().ctype()));
+    let shared = state(ctx, |s| s.locales.shared().clone());
+    let (names, ctype) = (shared.names(), shared.ctype());
     if let Some(at) = at("__lc_codepage") {
         let _ = memory.write_u32(at, page(ctype));
     }
     if let Some(at) = at("__lc_collate_cp") {
-        let _ = memory.write_u32(at, locale::create(0, &names[0]).map_or(0, page));
+        let _ = memory.write_u32(at, collation_page(&shared));
     }
     if let Some(at) = at("__lc_handle") {
         for (index, name) in names.iter().enumerate() {

@@ -96,7 +96,7 @@ fn gettnames_gives_windows_block() {
         let block = crt(&ctx, &mut m, "_Gettnames", &[]);
         assert_ne!(block, 0);
         let size = number(answer(&m, "tnames msvcrt.dll _Gettnames"), "a block of");
-        assert_eq!(super::locinfo::tnames_bytes(&ctx, &mut m, 0, "HH:mm:ss").len() as u32, size);
+        assert_eq!(super::locinfo::tnames_bytes(&ctx, &mut m, 0, "C", 1).len() as u32, size);
         for index in 0..43u64 {
             let (name, place) = answer(&m, &format!("tnames msvcrt.dll _Gettnames [{index}]")).rsplit_once(" at ").unwrap();
             let at = m.read_ptr_at(block + index * u64::from(p)).unwrap();

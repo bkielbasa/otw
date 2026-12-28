@@ -21,16 +21,16 @@
 //!   alone, and the time names `_Gettnames` gives.
 //! - `_get_current_locale` gives a new object each time and the same
 //!   `locinfo`, whose count goes up by one (3 at the first, 4 at the
-//!   second; `_free_locale` takes it back to 3); `_create_locale`'s has
-//!   its own with a count of 1.
+//!   second; `_free_locale` takes it back to 3), a named locale's too
+//!   (`loc2390.c`); `_create_locale`'s has its own with a count of 1.
 //! - A named locale ("English_United States.1252", "Japanese_Japan.932"):
 //!   the code page in both, the LANGID as each category's handle and as
 //!   its id's language and country, the name with a count, `lc_clike` 1,
 //!   `mb_cur_max` 1 or 2, counts of the lconv's parts, an lconv of its
 //!   own, a table of its own (`pctype` one entry in; 'A' is 0x381 and a
 //!   space 0x248: 0x200 for every character there is, 0x100 for a
-//!   letter), maps for the code page's letters (0xC0 and 0xE0 in 1252),
-//!   and "h:mm:ss tt" as English's time format.
+//!   letter), maps for the code page's letters (0xC0 and 0xE0 in 1252; a
+//!   space for a lead byte), and "h:mm:ss tt" as English's time format.
 //! - `mbcinfo` (544 bytes): a count, the multibyte code page (the
 //!   process's, 1252, in the current locale; 0 in a created "C"; the
 //!   locale's otherwise), whether it has lead bytes, 932's LCID (0x411)
@@ -40,12 +40,13 @@
 //!   64-bit program): 43 pointers to the names (the days short and long
 //!   by turns, the months likewise, AM, PM, "MM/dd/yy",
 //!   "dddd, MMMM dd, yyyy", "HH:mm:ss"), 0x409, 1, 1, 43 more pointers,
-//!   then the names themselves.
+//!   to the same texts in UTF-16, then the names themselves. In a named
+//!   LC_TIME it is the language's: its LANGID, 1, 2, and for English
+//!   "M/d/yyyy", "dddd, MMMM d, yyyy" and "h:mm:ss tt" (`loc2390.c`).
 //!
-//! Not measured, and so not Windows' for sure: what the 43 pointers
-//! after the numbers point at (wide forms of the names here), the
-//! tables' entries above 0x7F, and another language's own day and month
-//! names (English's here).
+//! Not Windows': another language's day and month names and formats are
+//! English's and "C"'s here (#2604). Not measured: the third number in a
+//! named locale's `locinfo`, and whether its lconv is localeconv's.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -55,21 +56,29 @@ use crate::platform::prelude::*;
 use super::*;
 use super::chars;
 
-/// The key (`statics`) of the "C" locale's `locinfo`, which every
-/// `_get_current_locale` of it shares, and of its `mbcinfo`.
+/// The keys (`statics`) of the `locinfo`s that every
+/// `_get_current_locale` shares (with the categories' names after it: one
+/// for each choice of locales, kept) and of the `mbcinfo`.
 const CURRENT: &str = "msvcrt locinfo";
 const CURRENT_MBC: &str = "msvcrt mbcinfo";
+/// English's LANGID.
+const ENGLISH: u32 = 0x409;
 /// A `locinfo`'s count of users before any locale object has it.
 const USERS_AT_REST: u32 = 2;
 
-/// The names `_Gettnames` gives, in its order.
-fn names(time: &str) -> Vec<String> {
+/// The names `_Gettnames` gives with an LC_TIME of `langid` (None: "C"),
+/// in its order.
+fn names(langid: Option<u32>) -> Vec<String> {
+    let formats = match langid {
+        Some(ENGLISH) => ["M/d/yyyy", "dddd, MMMM d, yyyy", "h:mm:ss tt"],
+        _ => ["MM/dd/yy", "dddd, MMMM dd, yyyy", "HH:mm:ss"],
+    };
     let mut all: Vec<String> = Vec::new();
     all.extend(time::DAYS.iter().map(|d| d[..3].to_string()));
     all.extend(time::DAYS.iter().map(|d| d.to_string()));
     all.extend(time::MONTHS.iter().map(|m| m[..3].to_string()));
     all.extend(time::MONTHS.iter().map(|m| m.to_string()));
-    all.extend(["AM", "PM", "MM/dd/yy", "dddd, MMMM dd, yyyy", time].map(String::from));
+    all.extend(["AM", "PM"].into_iter().chain(formats).map(String::from));
     all
 }
 
@@ -87,10 +96,12 @@ fn stored() -> Vec<usize> {
     order
 }
 
-/// The bytes of a `_Gettnames` block that will lie at `at`.
-pub(super) fn tnames_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, time: &str) -> Vec<u8> {
+/// The bytes of a `_Gettnames` block that will lie at `at`, with LC_TIME
+/// `time` and `third` as the last of its numbers.
+pub(super) fn tnames_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, time: &str, third: u32) -> Vec<u8> {
     let p = memory.ptr_size() as usize;
-    let all = names(time);
+    let langid = locale::langid_of(time);
+    let all = names(langid);
     let header = 43 * p + 12 + (if p == 8 { 4 } else { 0 }) + 43 * p;
     let mut places = vec![0u32; 43];
     let mut text = Vec::new();
@@ -103,7 +114,7 @@ pub(super) fn tnames_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u
     for place in &places {
         bytes.extend(word(*place));
     }
-    for number in [0x409u32, 1, 1] {
+    for number in [langid.unwrap_or(ENGLISH), 1, third] {
         bytes.extend(number.to_le_bytes());
     }
     bytes.resize(43 * p + 12 + (if p == 8 { 4 } else { 0 }), 0);
@@ -117,50 +128,55 @@ pub(super) fn tnames_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u
 
 /// MSVCRT's `_Gettnames()`: a block of the heap, the caller's to free.
 pub(crate) fn msvcrt_gettnames(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
-    let size = tnames_bytes(ctx, memory, 0, "HH:mm:ss").len();
+    let thread = memory.current_thread();
+    let time = state(ctx, |s| s.locales.of(thread).names()[4].clone());
+    let third = if time == "C" { 1 } else { 2 };
+    let size = tnames_bytes(ctx, memory, 0, &time, third).len();
     let block = alloc_grow(ctx, memory, size as u64);
     if block != 0 {
-        let bytes = tnames_bytes(ctx, memory, block, "HH:mm:ss");
+        let bytes = tnames_bytes(ctx, memory, block, &time, third);
         let _ = memory.write_bytes(block, &bytes);
     }
     block
 }
 
-/// A block of the heap holding `bytes`.
-fn put(ctx: &ApiContext, memory: &mut dyn GuestMemory, bytes: &[u8]) -> u32 {
+/// A block of the heap holding `bytes`, one of a locale's `own`.
+fn put(ctx: &ApiContext, memory: &mut dyn GuestMemory, own: &mut Vec<u32>, bytes: &[u8]) -> u32 {
     let block = alloc(ctx, bytes.len() as u64);
     let _ = memory.write_bytes(block, bytes);
+    own.push(block);
     block
 }
 
 /// The lower- and upper-case maps of `page` (0: the "C" locale's, the
-/// ASCII letters alone).
+/// ASCII letters alone). A letter whose other case the page has not is
+/// that one's best fit, or '?' ("ù" is 'U' in 437, "Γ" '?'), and a lead
+/// byte a space (`loc2390.c`).
 pub(super) fn case_maps(page: u32) -> (Vec<u8>, Vec<u8>) {
     let mut lower: Vec<u8> = (0..=255u8).collect();
     let mut upper = lower.clone();
+    // Letters Windows' C runtimes know no uppercase of: ƒ, µ, ı and ς.
+    const NO_UPPER: [u16; 4] = [0x192, 0xB5, 0x131, 0x3C2];
     for b in 0..=255u8 {
+        let index = usize::from(b);
         if b < 0x80 || page == 0 {
-            lower[b as usize] = b.to_ascii_lowercase();
-            upper[b as usize] = b.to_ascii_uppercase();
+            lower[index] = b.to_ascii_lowercase();
+            upper[index] = b.to_ascii_uppercase();
             continue;
         }
-        // (No byte above ASCII has a case in a multibyte page.)
-        if unicode::dbcs(page).is_some() {
+        if mbcs::lead(page, b) {
+            (lower[index], upper[index]) = (b' ', b' ');
             continue;
         }
-        let Some(c) = char::decode_utf16(unicode::cp_to_wide(page, &[b])).next().and_then(Result::ok) else { continue };
-        let other = |mapped: String| -> Option<u8> {
-            let units: Vec<u16> = mapped.encode_utf16().collect();
-            match unicode::wide_to_cp(page, &units)[..] {
-                [byte] if units.len() == 1 && unicode::cp_to_wide(page, &[byte]) == units => Some(byte),
-                _ => None,
-            }
-        };
-        if let Some(byte) = other(c.to_lowercase().collect()) {
-            lower[b as usize] = byte;
+        // (No other byte above ASCII has a case in a multibyte page.)
+        if page == 65001 || unicode::dbcs(page).is_some() {
+            continue;
         }
-        if let Some(byte) = other(c.to_uppercase().collect()) {
-            upper[b as usize] = byte;
+        let [unit] = unicode::cp_to_wide(page, &[b])[..] else { continue };
+        let other = |mapped: u16| if mapped == unit { b } else { unicode::wide_to_cp(page, &[mapped]).first().copied().unwrap_or(b) };
+        lower[index] = other(lower_unit(unit));
+        if !NO_UPPER.contains(&unit) {
+            upper[index] = other(upper_unit(unit));
         }
     }
     (lower, upper)
@@ -229,33 +245,29 @@ fn mbcinfo(page: u32, users: u32) -> Vec<u8> {
     bytes
 }
 
-/// The `locinfo` of a locale whose categories are `names` and whose
-/// LC_CTYPE converts as `ctype`, with `users`.
-fn locinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, names: &[String; 5], ctype: locale::Ctype, users: u32) -> u32 {
+/// The `locinfo` of `locales`, its blocks added to `own`. (`current`: the
+/// one the current locale's objects share, whose type table is
+/// `__pctype_func()`'s.)
+fn locinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, locales: &locale::Locales, current: bool, own: &mut Vec<u32>) -> u32 {
     let p = memory.ptr_size();
+    let (names, ctype) = (locales.names(), locales.ctype());
     let size = 72 + 24 * p + 8 + 10 * p;
-    let block = alloc(ctx, u64::from(size));
-    let _ = memory.write_bytes(block, &vec![0; size as usize]);
-    let page = match ctype {
-        locale::Ctype::C => 0,
-        locale::Ctype::CodePage(page) => page,
-        locale::Ctype::Utf8 => 65001,
-    };
-    let _ = memory.write_u32(block, users);
+    let block = put(ctx, memory, own, &vec![0; size as usize]);
+    let page = crtdata::page(ctype);
+    let _ = memory.write_u32(block, if current { USERS_AT_REST } else { 1 });
     let _ = memory.write_u32(block + 4, page);
-    let _ = memory.write_u32(block + 8, page);
-    let mut english_time = false;
+    let _ = memory.write_u32(block + 8, crtdata::collation_page(locales));
     for (index, name) in names.iter().enumerate() {
         let category = index as u32 + 1;
         let entry = block + 72 + category * 4 * p;
-        let text = put(ctx, memory, &name.bytes().chain([0]).collect::<Vec<u8>>());
+        let text = put(ctx, memory, own, &name.bytes().chain([0]).collect::<Vec<u8>>());
         let _ = memory.write_ptr(entry, u64::from(text));
         let Some(langid) = locale::langid_of(name) else { continue };
-        english_time |= category == 5 && langid == 0x409;
         let _ = memory.write_u32(block + 12 + category * 4, langid);
         let id = block + 36 + category * 6;
+        let page = locale::create(0, name).map_or(page, crtdata::page);
         let _ = memory.write_bytes(id, &[(langid as u16).to_le_bytes(), (langid as u16).to_le_bytes(), (page as u16).to_le_bytes()].concat());
-        let count = put(ctx, memory, &1u32.to_le_bytes());
+        let count = put(ctx, memory, own, &1u32.to_le_bytes());
         let _ = memory.write_ptr(entry + 2 * p, u64::from(count));
     }
     let rest = block + 72 + 24 * p;
@@ -264,34 +276,33 @@ fn locinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, names: &[String; 5], 
     let pointers = rest + 8;
     let lconv = call(ctx, memory, "localeconv", &[]).and_then(|o| o.wide).unwrap_or(0) as u32;
     let (lower, upper) = case_maps(page);
-    let time = if english_time { "h:mm:ss tt" } else { "HH:mm:ss" };
     let named = ctype != locale::Ctype::C;
     if named {
         for slot in 0..3 {
-            let count = put(ctx, memory, &1u32.to_le_bytes());
+            let count = put(ctx, memory, own, &1u32.to_le_bytes());
             let _ = memory.write_ptr(pointers + slot * p, u64::from(count));
         }
         // An lconv of its own: localeconv's, copied.
         let bytes = memory.read_bytes(lconv, (p * 18 + 16) as usize).unwrap_or_default();
-        let own = put(ctx, memory, &bytes);
-        let _ = memory.write_ptr(pointers + 3 * p, u64::from(own));
-        let count = put(ctx, memory, &1u32.to_le_bytes());
+        let copy = put(ctx, memory, own, &bytes);
+        let _ = memory.write_ptr(pointers + 3 * p, u64::from(copy));
+        let count = put(ctx, memory, own, &1u32.to_le_bytes());
         let _ = memory.write_ptr(pointers + 4 * p, u64::from(count));
-        let table = put(ctx, memory, &type_table(page));
-        let _ = memory.write_ptr(pointers + 5 * p, u64::from(table));
-        let _ = memory.write_ptr(pointers + 6 * p, u64::from(table + 2));
+        let types = if current { crtdata::types_in(ctx, memory, page) } else { u64::from(put(ctx, memory, own, &type_table(page))) + 2 };
+        let _ = memory.write_ptr(pointers + 5 * p, types - 2);
+        let _ = memory.write_ptr(pointers + 6 * p, types);
     } else {
         let _ = memory.write_ptr(pointers + 3 * p, u64::from(lconv));
         let pctype = plain_types(ctx, memory);
         let _ = memory.write_ptr(pointers + 6 * p, pctype);
     }
-    let lower = put(ctx, memory, &lower);
-    let upper = put(ctx, memory, &upper);
+    let lower = put(ctx, memory, own, &lower);
+    let upper = put(ctx, memory, own, &upper);
     let _ = memory.write_ptr(pointers + 7 * p, u64::from(lower));
     let _ = memory.write_ptr(pointers + 8 * p, u64::from(upper));
-    let size = tnames_bytes(ctx, memory, 0, time).len();
-    let names_at = alloc(ctx, size as u64);
-    let bytes = tnames_bytes(ctx, memory, names_at, time);
+    let size = tnames_bytes(ctx, memory, 0, &names[4], 1).len();
+    let names_at = put(ctx, memory, own, &vec![0; size]);
+    let bytes = tnames_bytes(ctx, memory, names_at, &names[4], 1);
     let _ = memory.write_bytes(names_at, &bytes);
     let _ = memory.write_ptr(pointers + 9 * p, u64::from(names_at));
     block
@@ -314,60 +325,41 @@ pub(crate) fn msvcrt_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, obje
             locales
         }
     };
-    msvcrt_locale(ctx, memory, object, locales.names(), locales.ctype(), made.is_none());
-}
-
-/// Make `object` point at its `locinfo` and `mbcinfo` (`current`: the
-/// thread's own locale, whose "C" one is shared).
-fn msvcrt_locale(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, names: &[String; 5], ctype: locale::Ctype, current: bool) {
-    let p = memory.ptr_size();
-    let plain = ctype == locale::Ctype::C && names.iter().all(|n| n == "C");
-    let (info, multibyte) = if current && plain {
-        // The one every current locale shares.
-        let made = state(ctx, |s| s.statics.get(CURRENT).copied().zip(s.statics.get(CURRENT_MBC).copied()));
-        let (info, multibyte) = match made {
-            Some(both) => both,
-            None => {
-                let info = locinfo(ctx, memory, names, ctype, USERS_AT_REST);
-                let page = mbcs::current(ctx);
-                let multibyte = put(ctx, memory, &mbcinfo(page, USERS_AT_REST));
-                state(ctx, |s| {
-                    s.statics.insert(CURRENT.into(), info);
-                    s.statics.insert(CURRENT_MBC.into(), multibyte);
-                });
-                (info, multibyte)
-            }
-        };
-        for block in [info, multibyte] {
-            let users = memory.read_u32(block).unwrap_or(0);
-            let _ = memory.write_u32(block, users + 1);
-        }
-        (info, multibyte)
+    // `own` goes with the object; the shared blocks count it.
+    let (mut own, mut counted) = (Vec::new(), Vec::new());
+    let (info, multibyte) = if made.is_none() {
+        let both = shared(ctx, memory, &locales);
+        counted.extend([both.0, both.1]);
+        both
     } else {
-        let info = locinfo(ctx, memory, names, ctype, 1);
-        let page = match ctype {
-            locale::Ctype::C => 0,
-            locale::Ctype::CodePage(page) => page,
-            locale::Ctype::Utf8 => 65001,
-        };
-        (info, put(ctx, memory, &mbcinfo(page, 1)))
+        let info = locinfo(ctx, memory, &locales, false, &mut own);
+        let bytes = mbcinfo(crtdata::page(locales.ctype()), 1);
+        (info, put(ctx, memory, &mut own, &bytes))
     };
+    for &block in &counted {
+        let users = memory.read_u32(block).unwrap_or(0);
+        let _ = memory.write_u32(block, users + 1);
+    }
     let _ = memory.write_ptr(object, u64::from(info));
-    let _ = memory.write_ptr(object + p, u64::from(multibyte));
+    let _ = memory.write_ptr(object + memory.ptr_size(), u64::from(multibyte));
+    localedata::adopt(ctx, object, own, counted);
 }
 
-/// `_free_locale(object)`: the shared `locinfo` has one user fewer.
-pub(super) fn freed(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) {
-    let Some(shared) = state(ctx, |s| s.statics.get(CURRENT).copied()) else { return };
-    let p = memory.ptr_size();
-    if memory.read_ptr(object) != Some(u64::from(shared)) {
-        return;
-    }
-    for at in [object, object + p] {
-        let block = memory.read_ptr(at).unwrap_or(0) as u32;
-        let users = memory.read_u32(block).unwrap_or(0);
-        if block != 0 && users > USERS_AT_REST {
-            let _ = memory.write_u32(block, users - 1);
-        }
-    }
+/// The `locinfo` and `mbcinfo` every current locale of `locales` shares,
+/// made once and kept.
+fn shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, locales: &locale::Locales) -> (u32, u32) {
+    let kept = |key: &str| state(ctx, |s| s.statics.get(key).copied());
+    let key = format!("{CURRENT}:{}", locales.names().join(";"));
+    let info = kept(&key).unwrap_or_else(|| {
+        let info = locinfo(ctx, memory, locales, true, &mut Vec::new());
+        state(ctx, |s| s.statics.insert(key.clone(), info));
+        info
+    });
+    let multibyte = kept(CURRENT_MBC).unwrap_or_else(|| {
+        let bytes = mbcinfo(mbcs::current(ctx), USERS_AT_REST);
+        let block = put(ctx, memory, &mut Vec::new(), &bytes);
+        state(ctx, |s| s.statics.insert(CURRENT_MBC.into(), block));
+        block
+    });
+    (info, multibyte)
 }

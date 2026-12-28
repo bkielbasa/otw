@@ -112,7 +112,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "_mbstok_s_l" => arg(3),
         _ => 0,
     };
-    let page = match state(ctx, |s| s.created.get(&(locale as u32)).copied()).filter(|_| locale != 0) {
+    let page = match localedata::ctype_at(ctx, locale) {
         Some(locale::Ctype::CodePage(page)) => page,
         Some(_) => 0,
         None => mbcs::current(ctx),

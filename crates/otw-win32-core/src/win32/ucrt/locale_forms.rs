@@ -58,7 +58,7 @@ pub(super) fn base(name: &str) -> &str {
 /// The multibyte code page a `_locale_t` has: 0 for one with none, and
 /// `_setmbcp`'s for a NULL one.
 pub(super) fn page_of(ctx: &ApiContext, locale: u64) -> u32 {
-    match state(ctx, |s| heap_block(locale).and_then(|block| s.created.get(&block).copied())).filter(|_| locale != 0) {
+    match localedata::ctype_at(ctx, locale) {
         Some(locale::Ctype::CodePage(page)) if matches!(page, 932 | 936 | 949 | 950) => page,
         Some(_) => 0,
         None => mbcs::current(ctx),

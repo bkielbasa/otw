@@ -123,6 +123,7 @@ pub(crate) fn first_time(ctx: &ApiContext, what: &str) -> bool {
 mod locinfo;
 pub(crate) use locinfo::{msvcrt_gettnames, msvcrt_object};
 // Whose locale setlocale chooses, and what the locales hold (#2390, #2593).
+mod localedata;
 mod threadlocale;
 #[cfg(test)]
 mod loc2390_tests;
@@ -479,9 +480,8 @@ pub struct State {
     /// narrow (#782). A thread may have its own (`threadlocale`, #2390).
     locales: threadlocale::Chosen,
     /// The locales `_create_locale` and `_get_current_locale` made and
-    /// `_free_locale` has not freed, by their address: how each converts
-    /// (#796).
-    created: HashMap<u32, locale::Ctype>,
+    /// `_free_locale` has not freed, by their address (#796, #2390).
+    created: HashMap<u32, localedata::Made>,
     /// The descriptors the process's parent handed it (STARTUPINFO's
     /// lpReserved2) are in the table (`inherit::adopt`, #2145).
     adopted: bool,
@@ -785,8 +785,7 @@ pub(crate) fn character_type(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32)
 /// the current locale. (A locale is a block of OTW's heap: a pointer
 /// above 4 GiB is none of them, whatever is at its low half, #2247.)
 pub(crate) fn ctype_of(ctx: &ApiContext, memory: &dyn GuestMemory, locale: u64) -> locale::Ctype {
-    let thread = memory.current_thread();
-    state(ctx, |s| heap_block(locale).and_then(|block| s.created.get(&block).copied()).unwrap_or_else(|| s.locales.of(thread).ctype()))
+    localedata::ctype_at(ctx, locale).unwrap_or_else(|| crt_ctype(ctx, memory))
 }
 
 pub(crate) fn set_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, value: u32) {

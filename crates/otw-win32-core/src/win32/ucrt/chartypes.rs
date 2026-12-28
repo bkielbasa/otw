@@ -93,7 +93,12 @@ fn blank_tab(name: &str, c: u32) -> u32 {
 /// `_tolower_l(c, locale)` and `_toupper_l`.
 pub(super) fn cased(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, at: u64, lower: bool) -> u32 {
     let Ok(byte) = u8::try_from(c) else { return c };
-    let (small, large) = locinfo::case_maps(page_of(ctx, memory, at));
+    let page = page_of(ctx, memory, at);
+    // (The maps have a space for it.)
+    if mbcs::lead(page, byte) {
+        return c;
+    }
+    let (small, large) = locinfo::case_maps(page);
     u32::from(if lower { small } else { large }[usize::from(byte)])
 }
 
