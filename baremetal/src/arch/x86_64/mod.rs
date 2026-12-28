@@ -547,6 +547,11 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
             crate::nic_irq::interrupt();
             crate::apic::end_of_interrupt();
         }
+        // A USB controller's message (#2272): its task woken.
+        v if v == crate::usb::irq::VECTOR as u64 => {
+            crate::usb::irq::interrupt();
+            crate::apic::end_of_interrupt();
+        }
         v if v == SPURIOUS_VECTOR as u64 => {}
         v if v < 32 => exception(frame),
         _ => crate::apic::end_of_interrupt(),

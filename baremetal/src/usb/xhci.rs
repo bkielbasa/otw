@@ -1,11 +1,11 @@
 //! xHCI host controllers (USB 3, and USB 2 and 1 devices on the same
 //! ports: every PC since about 2012). One task per controller takes it from
-//! the firmware, resets it, and then polls its event ring every
-//! millisecond: ports that change (devices plugged in or out), commands
-//! done, reports from devices. A new device gets a slot, an address, its
-//! descriptors read, and the class drivers (`super::DRIVERS`) offered its
-//! interfaces; their endpoints are opened and their interrupt transfers
-//! kept going.
+//! the firmware, resets it, and then takes its events as it interrupts
+//! (`irq`; every millisecond at least): ports that change (devices
+//! plugged in or out), commands done, reports from devices. A new device
+//! gets a slot, an address, its descriptors read, and the class drivers
+//! (`super::DRIVERS`) offered its interfaces; their endpoints are opened
+//! and their interrupt transfers kept going.
 //!
 //! The bits of TRBs, contexts and registers are in the pure modules
 //! (`trb`, `context`); this is what moves them to and from the device.
@@ -339,10 +339,19 @@ const DCBAAP: u64 = 0x30;
 const CONFIG: u64 = 0x38;
 const CMD_RUN: u32 = 1 << 0;
 const CMD_RESET: u32 = 1 << 1;
+const CMD_INTERRUPTS: u32 = 1 << 2;
 const STS_HALTED: u32 = 1 << 0;
+/// An interrupt is pending (cleared by writing one).
+const STS_EVENT: u32 = 1 << 3;
 const STS_NOT_READY: u32 = 1 << 11;
 // Interrupter 0's registers (runtime).
 const IMAN: u64 = 0x20;
+const IMAN_PENDING: u32 = 1 << 0;
+const IMAN_ENABLE: u32 = 1 << 1;
+const IMOD: u64 = 0x24;
+/// The least time between two interrupts, in 250 ns: 40 us, so that a
+/// disk's reads do not interrupt one by one (the reset value is 1 ms).
+const IMOD_INTERVAL: u32 = 160;
 const ERSTSZ: u64 = 0x28;
 const ERSTBA: u64 = 0x30;
 const ERDP: u64 = 0x38;
@@ -381,7 +390,7 @@ fn wait_until(timeout_us: u64, mut done: impl FnMut() -> bool) -> bool {
 }
 
 /// The most controllers the kernel's stop can reach.
-const STOP_CONTROLLERS: usize = 8;
+pub(super) const STOP_CONTROLLERS: usize = 8;
 /// Each controller's state, once its task runs it (`Xhci::run`): the task
 /// holds the lock for each round, the CPU stopping the kernel takes it
 /// between rounds (`stopped`).
@@ -501,9 +510,16 @@ impl Xhci {
         write32(runtime + ERSTSZ, 1);
         write64(runtime + ERDP, event_page.address());
         write64(runtime + ERSTBA, event_table.address());
-        // Polled: no interrupts (clear a pending one).
-        write32(runtime + IMAN, 1);
-        write32(op + USBCMD, CMD_RUN);
+        // Its events interrupt where they can be messages (`irq`), a
+        // pending one cleared; else its task looks every millisecond.
+        let messages = super::irq::enable(device);
+        match messages {
+            Ok(()) => log!("OTW kernel: USB: {name}: its events interrupt"),
+            Err(why) => log!("OTW kernel: USB: {name}: looked at every millisecond ({why})"),
+        }
+        write32(runtime + IMOD, IMOD_INTERVAL);
+        write32(runtime + IMAN, if messages.is_ok() { IMAN_PENDING | IMAN_ENABLE } else { IMAN_PENDING });
+        write32(op + USBCMD, if messages.is_ok() { CMD_RUN | CMD_INTERRUPTS } else { CMD_RUN });
         if !wait_until(100_000, || read32(op + USBSTS) & STS_HALTED == 0) {
             log!("OTW kernel: USB: {name}: does not start");
             return None;
@@ -591,14 +607,20 @@ impl Xhci {
                 }
                 controller.round();
             }
-            // A millisecond, or until a disk has work (a read waits).
-            super::wait_for_work(seen, 1000);
+            // Until the controller interrupts (a mouse's report) or a disk
+            // has work (a read waits), a millisecond at most.
+            if !super::irq::sleep(index, 1000) {
+                super::wait_for_work(seen, 1000);
+            }
         }
     }
 
     /// Events, ports, hubs' ports, halted endpoints, the functions' timed
     /// work and what is waiting for them.
     fn round(&mut self) {
+        if read32(self.op + USBSTS) & STS_EVENT != 0 {
+            write32(self.op + USBSTS, STS_EVENT);
+        }
         while let Some(event) = self.next_event() {
             self.dispatch(event);
         }

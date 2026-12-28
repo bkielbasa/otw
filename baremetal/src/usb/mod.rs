@@ -19,6 +19,7 @@ pub mod descriptor;
 pub mod disk;
 pub mod hid;
 pub mod hub;
+pub mod irq;
 pub mod storage;
 pub mod trb;
 pub mod uas;
@@ -49,6 +50,7 @@ static FILES_READY: AtomicBool = AtomicBool::new(false);
 pub(crate) fn work_arrived() {
     WORK.fetch_add(1, Ordering::SeqCst);
     sched::wake(&WORK, true);
+    irq::wake(false);
 }
 
 /// What `wait_for_work` compares with: read before a round.
