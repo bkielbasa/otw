@@ -4,7 +4,8 @@
 # language (en, pl, de, nn), written here: the icon 32 by 32 of one
 # colour (en red, pl green, de blue, nn white), the cursor with its hot
 # spot at 1, 2, 3, 4, the bitmap 1, 2, 3, 4 pixels wide, the message 1
-# the language's two letters.
+# the language's two letters (the US English table has a message 2,
+# "two", as well).
 # In bin\: seta2483-ARCH.dll, setb2483-ARCH.dll, setc2483-ARCH.dll
 # (resenum2450dll.c with resuse2483.rc's sets of languages), and
 # sata2483-ARCH.dll, satb2483-ARCH.dll and satc2483-ARCH.dll, each the
@@ -72,13 +73,14 @@ function Bitmap([string]$file, [int]$width) {
     Save $file $bytes
 }
 
-# A message table with the message 1, "$text" and a line break: one block
-# (ids 1 to 1, its entries 16 bytes in), one entry of 16 bytes, Unicode.
-function Message([string]$file, [string]$text) {
-    $bytes = New-Object byte[] 32
+# A message table with the message 1, "$text" and a line break, and with
+# $count 2 the message 2, "two" and a line break: one block (ids 1 to
+# $count, its entries 16 bytes in), each entry 16 bytes, Unicode.
+function Message([string]$file, [string]$text, [int]$count) {
+    $bytes = New-Object byte[] (16 + 16 * $count)
     Put $bytes 0 1 4
     Put $bytes 4 1 4
-    Put $bytes 8 1 4
+    Put $bytes 8 $count 4
     Put $bytes 12 16 4
     Put $bytes 16 16 2
     Put $bytes 18 1 2
@@ -86,6 +88,15 @@ function Message([string]$file, [string]$text) {
     $bytes[22] = [byte][char]$text[1]
     $bytes[24] = 13
     $bytes[26] = 10
+    if ($count -eq 2) {
+        Put $bytes 32 16 2
+        Put $bytes 34 1 2
+        $bytes[36] = [byte][char]'t'
+        $bytes[38] = [byte][char]'w'
+        $bytes[40] = [byte][char]'o'
+        $bytes[42] = 13
+        $bytes[44] = 10
+    }
     Save $file $bytes
 }
 
@@ -93,7 +104,8 @@ $variant = 0
 foreach ($language in @(@('en', 0, 0, 255), @('pl', 0, 255, 0), @('de', 255, 0, 0), @('nn', 255, 255, 255))) {
     $variant++
     $short = $language[0]
-    Message "bin\res2483\$short.bin" $short
+    # (The US English table alone has the message 2.)
+    Message "bin\res2483\$short.bin" $short $(if ($variant -eq 1) { 2 } else { 1 })
     Pointer "bin\res2483\$short.ico" 1 0 $language[1] $language[2] $language[3]
     Pointer "bin\res2483\$short.cur" 2 $variant $language[1] $language[2] $language[3]
     Bitmap "bin\res2483\$short.bmp" $variant

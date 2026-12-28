@@ -298,8 +298,7 @@ static void p_message(HMODULE h, DWORD id, DWORD lang, int system) {
     length = FormatMessageW(FORMAT_MESSAGE_FROM_HMODULE | FORMAT_MESSAGE_IGNORE_INSERTS | (system ? FORMAT_MESSAGE_FROM_SYSTEM : 0), h, id, lang, buffer, 512, NULL);
     error = GetLastError();
     while (length && (buffer[length - 1] == L'\r' || buffer[length - 1] == L'\n')) buffer[--length] = 0;
-    if (system) printf(" sys%lu/0x%lX=", id, lang);
-    else printf(" 0x%lX=", lang);
+    printf(" %s%lu/0x%lX=", system ? "sys" : "", id, lang);
     if (length) printf("%s", own_w(buffer, length));
     else printf("err%lu", error);
 }
@@ -471,6 +470,10 @@ static void one(const wchar_t *name, int way, int state) {
     printf("\n");
     printf("msg %s:", who);
     for (i = 0; i < COUNT(MESSAGE_LANGS); i++) p_message(h, 1, MESSAGE_LANGS[i], 0);
+    // (The message the US English table alone has.)
+    p_message(h, 2, 0, 0);
+    p_message(h, 2, 0x409, 0);
+    p_message(h, 2, 0x415, 0);
     printf("\n");
     printf("sys %s:", who);
     p_message(h, 1, 0, 1);
@@ -478,6 +481,8 @@ static void one(const wchar_t *name, int way, int state) {
     p_message(h, 1, 0x40C, 1);
     p_message(h, 2, 0, 1);
     p_message(h, 2, 0x415, 1);
+    p_message(h, 3, 0, 1);
+    p_message(h, 3, 0x415, 1);
     p_message(h, 0x24832483, 0, 1);
     printf("\n");
     if (state == 0 || state == 1 || state == 3) {
@@ -494,7 +499,8 @@ static void one(const wchar_t *name, int way, int state) {
         p_version(who, file, 2);
         p_version(who, file, 3);
     }
-    FreeLibrary(h);
+    // (The file stays loaded: a table of accelerators is kept by where
+    // its resource is, and the next file's would be at this one's place.)
 }
 
 // The icons and cursors a module's name was given once.
