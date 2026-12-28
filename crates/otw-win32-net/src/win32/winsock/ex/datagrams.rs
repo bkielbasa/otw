@@ -199,6 +199,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let Some(kind) = kind else {
         return error(ctx, WSAENOTSOCK, SOCKET_ERROR, count);
     };
+    // No WSAMSG at all: not in valid memory, WSAEFAULT as documented (not
+    // measured), where a blocking socket's receive waited for ever for a
+    // datagram to nowhere (#2265).
+    if matches!(name, "WSARecvMsg" | "WSASendMsg") && whole_arg(ctx, args, 1) == 0 {
+        return error(ctx, WSAEFAULT, SOCKET_ERROR, count);
+    }
     let call = read_call(ctx, memory, name, args);
     // A TCP socket's WSARecvFrom and WSASendTo are WSARecv and WSASend
     // (their whole arguments too, #1979).

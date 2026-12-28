@@ -323,6 +323,23 @@ fn a_control_buffer_without_a_length_or_a_length_without_a_buffer_is_refused() {
     assert!(!super::datagrams::control_refused(64, 0x7200));
 }
 
+/// No WSAMSG is WSAEFAULT, a datagram there or not (#2265).
+#[test]
+fn a_message_call_without_a_message_is_refused() {
+    super::super::ws2265_tests::both(|x64| {
+        let mut p = super::super::ws2265_tests::Probe::listening(x64);
+        let s = p.udp();
+        p.bind(s);
+        p.m.write_u32(super::super::ws2265_tests::BUF, 1);
+        // (FIONBIO: a receive that waited would be WSAEWOULDBLOCK.)
+        assert_eq!(p.ws2("ioctlsocket", &[s, 0x8004_667E, super::super::ws2265_tests::BUF]), 0);
+        assert_eq!(p.call("mswsock.dll", "WSARecvMsg", &[s, 0, 0, 0, 0]), u32::MAX);
+        assert_eq!(p.error(), 10014);
+        assert_eq!(p.ws2("WSASendMsg", &[s, 0, 0, 0, 0, 0]), u32::MAX);
+        assert_eq!(p.error(), 10014);
+    });
+}
+
 #[test]
 fn without_an_overlapped_they_are_sendto_and_recvfrom() {
     if outbound_sockets_permitted() {
