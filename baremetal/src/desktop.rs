@@ -340,7 +340,7 @@ fn settle_owed(screen: (i32, i32)) {
         let input = r.owed.take_input();
         let mut any = !input.is_empty() || deactivated;
         for event in input {
-            otw_vm::win32::virtualized::push_input(&mut shared.gui, event);
+            otw_vm::win32::virtualized::route(&mut shared, event, true);
         }
         if r.owed.left.swap(false, Ordering::AcqRel) {
             any |= otw_vm::win32::user::pointer_left_program(&mut shared.gui);
@@ -1834,7 +1834,7 @@ impl Desktop {
                 }
                 return;
             };
-            otw_vm::win32::virtualized::push_routed(&mut shared.gui, event);
+            otw_vm::win32::virtualized::route(&mut shared, event, false);
             shared.pid
         };
         otw_vm::win32::kobj::wake(pid, otw_vm::win32::kobj::KEY_MESSAGES);
@@ -1936,7 +1936,7 @@ impl Desktop {
         if crate::profile::on() && matches!(event, RawInput::Key { vk: 0x0D, down: true, .. }) {
             log!("OTW kernel: [profile] Enter pressed");
         }
-        otw_vm::win32::virtualized::push_routed(&mut shared.gui, event);
+        otw_vm::win32::virtualized::route(&mut shared, event, false);
         // Its threads waiting for messages sleep until woken (#176).
         let pid = shared.pid;
         drop(shared);

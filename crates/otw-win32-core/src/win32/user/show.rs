@@ -186,7 +186,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                 // shell's that comes and goes, or another program that ends,
                 // does not bring it back (#698).
                 let pid = ctx.shared.borrow().pid;
-                let had_foreground = crate::win32::foreground::window_gone(pid, hwnd);
+                let had_foreground = crate::win32::foreground::window_minimized(pid, hwnd);
                 let next = {
                     let shared = ctx.shared.borrow();
                     let owner = shared.gui.window(hwnd).map_or(0, |w| w.owner);

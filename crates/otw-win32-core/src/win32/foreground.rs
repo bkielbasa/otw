@@ -15,6 +15,9 @@
 //! * one of its threads shares its input with a thread of the foreground
 //!   process (`AttachThreadInput`: NotepadNext brings its window forward
 //!   so when a second copy hands it a file, #35),
+//! * its own foreground window went (hidden, destroyed), or its parent's
+//!   did, and the user has not turned to another program since
+//!   ([`Foreground::left`]),
 //! * the user clicked one of its windows or picked it on the taskbar
 //!   ([`set_by_user`]).
 //!
@@ -41,6 +44,17 @@ pub struct Foreground {
     pub hwnd: u32,
     /// The process the foreground process let take it, or `ASFW_ANY`.
     pub allowed: Option<u32>,
+    /// The process whose own foreground window went (0: none): the window
+    /// before it has the foreground now, but the process, or one it
+    /// started (itself ended or not), may take it back with its next
+    /// window. Firefox's first start shows a dialog and takes it away
+    /// before its main window comes, which else stayed behind the program
+    /// used before (#2516; measured, notes/launchfg2516.md). It ends when
+    /// the user turns to another program ([`Kernel::user_input`],
+    /// [`Kernel::set_foreground`]): Windows lets the process itself take
+    /// it even then, OTW does not, so that no window comes up over the
+    /// one the user types in.
+    pub left: u32,
     /// Counts changes of process (the desktop follows them).
     pub generation: u64,
     /// The windows that had it, the one active last at the end (process,
@@ -80,7 +94,23 @@ impl Kernel {
         if matches!(fg.allowed, Some(allowed) if allowed == ASFW_ANY || allowed == pid) {
             return true;
         }
-        self.input_joined(pid, fg.pid)
+        self.comes_back(pid) || self.input_joined(pid, fg.pid)
+    }
+
+    /// Whether `pid`'s own foreground window went, or that of the process
+    /// that started it (see [`Foreground::left`]).
+    fn comes_back(&self, pid: u32) -> bool {
+        let left = self.foreground.left;
+        left != 0 && (pid == left || self.processes.get(&pid).is_some_and(|p| p.parent == left))
+    }
+
+    /// The user pressed a key or a button for a window of `pid`: another
+    /// process whose foreground window went may no longer take the
+    /// foreground back.
+    pub fn user_input(&mut self, pid: u32) {
+        if self.foreground.left != pid {
+            self.foreground.left = 0;
+        }
     }
 
     /// Whether a thread of `pid` and one of `other` share their input
@@ -120,7 +150,11 @@ impl Kernel {
         if !self.may_take_foreground(pid) {
             return false;
         }
+        // (The window before it, handed the foreground, takes it here: the
+        // process that left it may still come back.)
+        let left = if self.comes_back(pid) { 0 } else { self.foreground.left };
         self.set_foreground(pid, hwnd);
+        self.foreground.left = left;
         true
     }
 
@@ -138,6 +172,7 @@ impl Kernel {
         }
         fg.pid = pid;
         fg.hwnd = hwnd;
+        fg.left = 0;
         if hwnd != 0 {
             remember(&mut fg.recent, pid, hwnd);
         }
@@ -174,8 +209,18 @@ impl Kernel {
 
     /// `hwnd` of `pid` was hidden or destroyed: if it was the foreground
     /// window, no window has the foreground until the next one is
-    /// activated.
+    /// activated, and `pid` may take it back (`Foreground::left`).
     pub fn foreground_window_gone(&mut self, pid: u32, hwnd: u32) -> bool {
+        let was = self.foreground_window_minimized(pid, hwnd);
+        if was {
+            self.foreground.left = pid;
+        }
+        was
+    }
+
+    /// [`Kernel::foreground_window_gone`] for a window minimized: the
+    /// user put it away, so `pid` may not take the foreground back.
+    pub fn foreground_window_minimized(&mut self, pid: u32, hwnd: u32) -> bool {
         for entry in self.foreground.recent.iter_mut() {
             if *entry == (pid, hwnd) {
                 *entry = (0, 0);
@@ -268,6 +313,21 @@ pub fn shell_allows(pid: u32) {
 /// foreground.
 pub fn window_gone(pid: u32, hwnd: u32) -> bool {
     kobj::with(|k| k.foreground_window_gone(pid, hwnd))
+}
+
+/// See [`Kernel::foreground_window_minimized`]: whether it had the
+/// foreground.
+pub fn window_minimized(pid: u32, hwnd: u32) -> bool {
+    kobj::with(|k| k.foreground_window_minimized(pid, hwnd))
+}
+
+/// The desktop gives `pid` this input of the user's: a press is
+/// [`Kernel::user_input`].
+pub fn input_given(pid: u32, event: &crate::win32::RawInput) {
+    use crate::win32::RawInput;
+    if matches!(event, RawInput::Key { down: true, .. } | RawInput::Button { down: true, .. } | RawInput::Wheel { .. }) {
+        kobj::with(|k| k.user_input(pid));
+    }
 }
 
 /// A window of OTW's own shell that had the keyboard (Task Manager, the
@@ -512,6 +572,81 @@ mod tests {
         assert!(k.take_foreground(0x400, 0x4010));
         k.processes.get_mut(&0x400).unwrap().exit = Some(0);
         assert!(k.take_foreground(0x300, 0x3010));
+    }
+
+    /// #2516 (measured, notes/launchfg2516.md): 0x100's dialog had the
+    /// foreground and went, and 0x400's window got it back.
+    fn dialog_gone() -> Kernel {
+        let mut k = kernel();
+        k.set_foreground(0x400, 0x4010);
+        k.set_foreground(0, 0);
+        assert!(k.take_foreground(0x100, 0x1010));
+        assert!(k.foreground_window_gone(0x100, 0x1010));
+        assert!(k.take_foreground(0x400, 0x4010), "handed on (`HAND_ON`)");
+        k
+    }
+
+    /// `first`, `child`, `child-parent-gone`: the process may take it back,
+    /// or one it started; nobody else, and once.
+    #[test]
+    fn a_process_whose_foreground_window_went_may_take_it_back_with_its_next_window() {
+        let mut k = dialog_gone();
+        assert!(!k.take_foreground(0x300, 0x3010), "not a grandchild");
+        assert!(k.take_foreground(0x100, 0x1020));
+        // `twice`: the user goes back to the other program.
+        k.set_foreground(0x400, 0x4010);
+        assert!(!k.take_foreground(0x100, 0x1030));
+        let mut k = dialog_gone();
+        k.processes.get_mut(&0x100).unwrap().exit = Some(0);
+        assert!(k.take_foreground(0x200, 0x2010), "its child, itself ended");
+        k.set_foreground(0x400, 0x4010);
+        assert!(!k.take_foreground(0x200, 0x2020));
+    }
+
+    /// `child-key-in-x-after`; and the process itself, which Windows lets
+    /// (`key-in-x-after-d`, `s-clicked-after-d`): not over what the user
+    /// works in. Input for the process itself takes nothing from it.
+    #[test]
+    fn a_process_whose_foreground_window_went_may_not_take_it_from_a_program_the_user_works_in() {
+        let mut k = dialog_gone();
+        k.user_input(0x100);
+        assert!(k.may_take_foreground(0x100) && k.may_take_foreground(0x200));
+        k.user_input(0x400);
+        assert!(!k.may_take_foreground(0x100) && !k.may_take_foreground(0x200));
+        // The user clicked another program, or opened a window of the
+        // shell's and then went back.
+        for turned_to in [(0x300, 0x3010), (0, 0)] {
+            let mut k = dialog_gone();
+            k.set_foreground(turned_to.0, turned_to.1);
+            assert!(k.take_foreground(0x400, 0x4010) == (turned_to.0 == 0));
+            assert!(!k.may_take_foreground(0x100));
+        }
+        // `gone-in-background`: its window went without the foreground.
+        let mut k = kernel();
+        k.set_foreground(0x100, 0x1010);
+        k.set_foreground(0x400, 0x4010);
+        assert!(!k.foreground_window_gone(0x100, 0x1010));
+        assert!(!k.may_take_foreground(0x100));
+        // Minimized: the user put it away.
+        k.set_foreground(0x100, 0x1010);
+        assert!(k.foreground_window_minimized(0x100, 0x1010));
+        assert!(k.take_foreground(0x400, 0x4010));
+        assert!(!k.may_take_foreground(0x100));
+    }
+
+    /// Only presses are the user working in a program: a key let go or
+    /// the pointer moved over it is not.
+    #[test]
+    fn a_press_for_another_program_ends_the_right_to_come_back() {
+        use crate::win32::RawInput;
+        let key = |down| RawInput::Key { vk: 0x4B, down, ch: None, origin: None, given: None };
+        let button = |down| RawInput::Button { x: 1, y: 1, button: 0, down };
+        let wheel = RawInput::Wheel { x: 1, y: 1, delta: 120, horizontal: false };
+        for (event, ends) in [(key(false), false), (button(false), false), (RawInput::Move { x: 1, y: 1 }, false), (key(true), true), (button(true), true), (wheel, true)] {
+            kobj::with(|k| k.foreground.left = 0x100);
+            input_given(0x400, &event);
+            assert_eq!(current().left == 0, ends, "{event:?}");
+        }
     }
 
     #[test]

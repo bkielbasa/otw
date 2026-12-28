@@ -210,6 +210,18 @@ pub fn push_routed(gui: &mut GuiState, event: RawInput) {
     push_input(gui, event);
 }
 
+/// The desktop routes the user's input to program `shared`:
+/// [`push_routed`], or [`push_input`] when it was `owed` it (its lock was
+/// busy), and the user works in it now (`foreground::input_given`).
+pub fn route(shared: &mut crate::win32::SharedState, event: RawInput, owed: bool) {
+    crate::win32::foreground::input_given(shared.pid, &event);
+    if owed {
+        push_input(&mut shared.gui, event);
+    } else {
+        push_routed(&mut shared.gui, event);
+    }
+}
+
 /// The process's top-level window at physical point (x, y)
 /// (`user::top_level_at`).
 pub fn top_level_at(gui: &GuiState, x: i32, y: i32) -> Option<u32> {

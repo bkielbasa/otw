@@ -192,6 +192,31 @@ fn a_window_put_under_another_programs_window_goes_right_under_it() {
     }
 }
 
+/// #2516, Firefox's first start with Notepad open (measured,
+/// notes/launchfg2516.md: `first`): the program the user starts shows a
+/// dialog and takes it away before its main window comes. Notepad has the
+/// foreground in between, and the main window still comes up in front.
+#[test]
+fn a_started_programs_window_after_its_first_dialog_comes_up_in_front() {
+    let (notepad, theirs) = program("OTW_First_Notepad", &[(0, 0)]);
+    crate::win32::foreground::set_by_user(pid(&notepad), theirs[0]);
+    // The launcher starts it: the shell has the foreground.
+    crate::win32::foreground::set_by_user(0, 0);
+    let (firefox, ours) = program("OTW_First_Firefox", &[(50, 50)]);
+    let front = || crate::win32::kobj::with(|k| k.foreground_window());
+    assert_eq!(front(), ours[0], "its dialog, in front");
+    call(&firefox, "DestroyWindow", &[ours[0]]);
+    call(&notepad, "PeekMessageA", &[0x7000, 0, 0, 0, 0]);
+    assert_eq!(front(), theirs[0], "back to Notepad, as on Windows");
+    let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid(&firefox)));
+    let main = create_window(&firefox, &mut memory, CreateParams { class: "OTW_First_Firefox".into(), style: WS_POPUP | WS_VISIBLE, width: 100, height: 100, ..CreateParams::default() });
+    assert_eq!(front(), main);
+    call(&firefox, "PeekMessageA", &[0x7000, 0, 0, 0, 0]);
+    assert_eq!(crate::win32::zorder::enum_windows(&notepad), [main, theirs[0]], "over Notepad");
+    end_process(&notepad);
+    end_process(&firefox);
+}
+
 /// #1859 (measured, notes/zorder1858.md): WindowFromPoint over another
 /// process's windows honours their window regions, goes through a
 /// layered WS_EX_TRANSPARENT one, and answers the child window there,
