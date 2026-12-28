@@ -19,6 +19,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include <windows.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define B L"C:\\t2538\\"
@@ -247,6 +248,14 @@ int main(void)
         { L"here.tst", NULL }, { L"only.tst", NULL }, { L"onp1.tst", NULL }, { L"onp2", L".tst" }, { L"dir.tst", NULL }, { L"sub", NULL },
         { L"", NULL }, { L"", L".tst" }, { L".", NULL }, { L"NUL", NULL }, { L"none.tst", NULL }, { NULL, NULL }, { L"onp1.tst ", NULL }, { L"onp1.tst.", NULL },
     };
+    static const WCHAR *const ends[][3] = {
+        { B L"a;", L"here.tst", NULL }, { B L"a;;", L"here.tst", NULL }, { B L"a;;" B L"b", L"here.tst", NULL }, { L"C:", L"one.tst", NULL },
+        { B L"a", L"sub\\", NULL }, { B L"a", L"sub\\", L".tst" }, { NULL, L"sub\\", NULL }, { B L"a", L"sub.d/bare", L".tst" },
+        { B L"a", L"sub.d/deep", L".tst" }, { B L"a", L"one.tst  ", NULL }, { B L"a", L"one.tst. .", NULL }, { B L"a", L"one. ", L".tst" },
+        { B L"a", L"plain ", NULL }, { B L"a", L"C:", NULL }, { NULL, L"\\", NULL }, { NULL, L".\\here", L".tst" }, { NULL, L"..\\cur\\sub", NULL },
+        { B L"a", L"..\\", NULL }, { B L"a", L".\\", NULL }, { B L"a", L"...", NULL }, { NULL, L"\\t2538\\a\\one ", L".tst" },
+        { NULL, L"\\t2538\\a\\", L"one.tst" }, { NULL, L"\\t2538\\a\\one", L"" }, { B L"a", L"sub\\..\\one.tst", NULL }, { B L"a", L"./one.tst", NULL },
+    };
     static const WCHAR *const system_names[][2] = {
         { L"kernel32.dll", NULL }, { L"kernel32", L".dll" }, { L"KERNEL32.DLL", NULL }, { L"notepad", L".exe" }, { L"drivers\\etc\\hosts", NULL }, { L"hosts", NULL },
     };
@@ -327,6 +336,27 @@ int main(void)
     ask(B L"a", L"none.tst", NULL, 0, FALSE, TRUE);
     ask(B L"a", L"none.tst", NULL, 0, FALSE, FALSE);
     ask(B L"a", L"caf\u00E9.tst", NULL, 5, TRUE, TRUE);
+
+    printf("# round 2: ends of paths and names\n");
+    for (i = 0; i < (int)(sizeof ends / sizeof *ends); i++)
+        s(ends[i][0], ends[i][1], ends[i][2]);
+    ask(NULL, L"none.tst", NULL, 1, TRUE, TRUE);
+    ask(NULL, L"none.tst", NULL, 0, TRUE, TRUE);
+    ask(NULL, L"none.tst", NULL, 0, FALSE, TRUE);
+    ask(NULL, L"none.tst", NULL, 0, FALSE, FALSE);
+    ask(NULL, L"only.tst", NULL, 5, TRUE, TRUE);
+    ask(NULL, L"only.tst", NULL, 0, TRUE, TRUE);
+    /* Files whose attributes may not be read. */
+    folder(B L"shut");
+    file(B L"shut\\shut.tst");
+    _wsystem(L"icacls C:\\t2538\\shut\\shut.tst /inheritance:r /deny *S-1-1-0:(F) >nul");
+    _wsystem(L"icacls C:\\t2538\\shut /inheritance:r /deny *S-1-1-0:(F) >nul");
+    SetLastError(0);
+    printf("# shut.tst: attributes %#lx", GetFileAttributesW(B L"shut\\shut.tst"));
+    printf(", %lu\n", GetLastError());
+    s(B L"shut;" B L"a", L"shut.tst", NULL);
+    s(B L"shut;" B L"a", L"one.tst", NULL);
+    s(NULL, B L"shut\\shut.tst", NULL);
 
     printf("# the system folders\n");
     GetSystemDirectoryW(system, 300);
