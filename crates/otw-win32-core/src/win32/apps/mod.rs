@@ -94,7 +94,31 @@ pub fn install(root: &std::path::Path) {
             let _ = std::fs::write(&path, crate::win32::spawn::as_wow64_program(crate::win32::spawn::stub_program_x86_for(program.function, 2)));
         }
     }
+    add_shortcuts(root);
     register_text_types();
+}
+
+/// Each program's shortcut in the Start Menu's Accessories for everyone,
+/// where the Menu and the launcher find the programs as they find those
+/// installed (#2505). It names the file of that name on the drive, OTW's
+/// or the drive's own; a shortcut already there stays.
+fn add_shortcuts(root: &std::path::Path) {
+    use crate::win32::lnk::{self, ShellLink};
+    let programs = crate::win32::security::profile::COMMON_PROGRAMS.trim_start_matches("C:\\").replace('\\', "/");
+    let folder = root.join(programs).join("Accessories");
+    for program in PROGRAMS {
+        let link = folder.join(format!("{}.lnk", program.name));
+        if link.exists() {
+            continue;
+        }
+        let leaf = program.files[0].rsplit('/').next().unwrap_or(program.files[0]).to_ascii_uppercase();
+        let Some(file) = std::iter::once(leaf.as_str()).chain(program.files.iter().copied()).find(|file| root.join("WINDOWS").join(file).exists()) else {
+            continue;
+        };
+        let _ = std::fs::create_dir_all(&folder);
+        let shortcut = ShellLink { target: format!("C:\\WINDOWS\\{}", file.replace('/', "\\")), working_dir: "C:\\WINDOWS".into(), ..Default::default() };
+        let _ = std::fs::write(&link, lnk::write(&shortcut));
+    }
 }
 
 /// Whether a program file is OTW's own for `function`: small, and
