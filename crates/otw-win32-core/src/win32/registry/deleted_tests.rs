@@ -799,17 +799,30 @@ fn a_deleted_keys_handles_answer_a_32_bit_program_as_on_windows() {
 
 /// A handle whose key went without its handles being marked (the tree
 /// read anew) still answers that its key is deleted, not that it is none.
+/// Tests on other drives let this drive's tree go at any time (`KEPT`), so
+/// it is let go here before and after the key goes, and the key's going is
+/// marked for the file as any change is: unmarked, a tree saved before it
+/// came back from the file with the key (#2409).
 #[test]
 fn a_key_that_went_some_other_way_is_deleted_too() {
     let drive = crate::win32::crt::TestDir::drive("key2209lazy");
     ::std::fs::create_dir_all(drive.join("WINDOWS")).unwrap();
+    let let_go = |round: &str| {
+        let mut registries = super::REGISTRIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        for i in 0..super::KEPT {
+            super::take_registry(&mut registries, drive.join(format!("{round}{i}/REGISTRY.REG")), super::Registry::load);
+        }
+    };
     let mut p = Process::new(true);
     let h = p.make("lazy", false);
+    let_go("before");
     super::with(|r| {
         let path = r.handles.get(&h).cloned().unwrap();
         let (last, parent) = path.split_last().unwrap();
         r.root.find_mut(parent).unwrap().subkeys.retain(|k| !super::same_name(&k.name, last));
+        r.dirty = true;
     });
+    let_go("after");
     assert_eq!(p.info(h), 1018);
     assert_eq!(p.set(h, "w", 1), 1018);
     assert_eq!(p.close(h), 0);
