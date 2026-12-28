@@ -83,8 +83,8 @@ fn expand_environment(ctx: &ApiContext, memory: &dyn GuestMemory, text: &[u8]) -
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "DebugBreak" | "GetThreadLocale" => 0,
-        "GlobalMemoryStatus" | "SetThreadLocale" => 1,
+        "DebugBreak" => 0,
+        "GlobalMemoryStatus" => 1,
         "IsDBCSLeadByteEx" | "WaitForInputIdle" => 2,
         "OpenEventA" | "OpenEventW" | "OpenProcess" | "CharNextExA" => 3,
         "FormatMessageA" => 7,
@@ -114,7 +114,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ReadProcessMemory" | "MoveFileWithProgressA" => 5,
         "GetKeyboardType" | "DdeFreeDataHandle" | "DdeUnaccessData" | "DdeGetLastError"
         | "LZClose" => 1,
-        "MoveFileExA" | "EnumResourceTypesA" | "SetWindowWord"
+        "MoveFileExA" | "SetWindowWord"
         | "CreateDiscardableBitmap" | "LZOpenFileA" => 3,
         "CreateScalableFontResourceA" => 4,
         "VerFindFileA" => 8,
@@ -151,10 +151,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "OpenSemaphoreW" | "ReleaseSemaphore" | "DdeCreateStringHandleA"
         | "DdeCreateStringHandleW" | "GetUpdateRgn" | "InvalidateRgn" | "SetMenuDefaultItem"
         | "GetTextCharsetInfo" | "TranslateCharsetInfo" => 3,
-        "CreateSemaphoreA" | "CreateSemaphoreW" | "FindResourceExA" | "DdeInitializeA"
+        "CreateSemaphoreA" | "CreateSemaphoreW" | "DdeInitializeA"
         | "DdeInitializeW" | "DdeConnect" | "DdeGetData" | "DdeNameService"
         | "ChildWindowFromPointEx" | "GetCharWidthW" | "GetCharWidth32W" | "GetCharWidth32A" => 4,
-        "GetStringTypeExA" | "EnumResourceLanguagesA" | "EnumResourceLanguagesW"
+        "GetStringTypeExA"
         | "DdeQueryStringA" | "DdeQueryStringW" | "CopyImage" => 5,
         "ThunkConnect32" => 6,
         "SendMessageTimeoutA" | "SendMessageTimeoutW" | "DdeCreateDataHandle" => 7,
@@ -506,7 +506,6 @@ pub fn dispatch(
             let (from, to) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 1));
             move_file(ctx, memory, from, to, if name == "MoveFileExA" { args[2] } else { args[4] })
         }
-        "EnumResourceTypesA" => 1,
         // Drive C: (and D:).
         "GetLogicalDriveStringsA" => {
             let list = crate::win32::crt::drive_strings();
@@ -712,8 +711,6 @@ pub fn dispatch(
             1
         }
         "FormatMessageA" => format_message(ctx, memory, args, false),
-        "GetThreadLocale" => 0x0409,
-        "SetThreadLocale" => 1,
         "IsBadCodePtr" => 0,
         "GetSystemInfo" | "GetNativeSystemInfo" => {
             // SYSTEM_INFO in the process's layout: a Pentium for 32-bit
@@ -752,9 +749,6 @@ pub fn dispatch(
             0
         }
         "GetStringTypeExA" => call(ctx, memory, "KERNEL32.dll", "GetStringTypeA", args),
-        // FindResourceEx(module, type, name, language)
-        "FindResourceExA" => crate::win32::x64::as_call(ctx, &[arg(0), arg(2), arg(1)], || call(ctx, memory, "KERNEL32.dll", "FindResourceA", &[args[0], args[2], args[1]])),
-        "EnumResourceLanguagesA" | "EnumResourceLanguagesW" => 0,
 
         // ── USER32 ──
         "CharNextExA" => {
@@ -1847,15 +1841,13 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
     const FROM_SYSTEM: u32 = 0x1000;
     const ARGUMENT_ARRAY: u32 = 0x2000;
     let flags = args[0];
-    let table = if flags & FROM_HMODULE != 0 && flags & FROM_STRING == 0 {
-        let module = if args[1] == 0 { ctx.image_base } else { args[1] };
-        use crate::win32::user::ResName;
-        crate::win32::user::find_resource(memory, module, &ResName::Id(11), &ResName::Id(1))
-            .and_then(|(va, size)| memory.read_bytes(va, size.min(1 << 20) as usize))
-            .and_then(|data| table_message(&data, args[2]))
-    } else {
-        None
-    };
+    // (The module's table in the language asked for, a satellite's too:
+    // `resfind::message`, #2483.)
+    let table = (flags & FROM_HMODULE != 0 && flags & FROM_STRING == 0).then(|| {
+        let module = match crate::win32::vmem::images::internal_address(ctx, memory, source) { 0 => ctx.image_base, module => module };
+        crate::win32::resfind::message(ctx, memory, module, args[2], args[3] as u16)
+    });
+    let system = flags & FROM_SYSTEM != 0 && table.as_ref().is_none_or(|found| found.as_ref().is_err_and(|&error| crate::win32::resfind::message_falls_to_system(error)));
     // The message as UTF-16 for FormatMessageW, whole (a W module's
     // message table or string past the code page, #767); for
     // FormatMessageA, its bytes one per unit.
@@ -1872,19 +1864,20 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         } else {
             bytes(crate::win32::read_cstr_at(memory, source))
         }
-    } else if let Some(units) = table {
+    } else if let Some(Ok(units)) = table {
         if wide {
             units
         } else {
             bytes(crate::win32::unicode::wide_to_ansi(&units))
         }
-    } else if flags & FROM_SYSTEM != 0 || flags & FROM_HMODULE == 0 {
+    } else if system || flags & FROM_HMODULE == 0 {
         match system_message(args[2]) {
             Some(message) => bytes(format!("{message}\r\n").into_bytes()),
             None => bytes(format!("Error {}.\r\n", args[2]).into_bytes()),
         }
     } else {
-        ctx.shared.borrow_mut().last_error = 317; // ERROR_MR_MID_NOT_FOUND
+        // (What the module is missing; ERROR_MR_MID_NOT_FOUND its message.)
+        ctx.shared.borrow_mut().last_error = table.and_then(Result::err).unwrap_or(317);
         return 0;
     };
     let ascii = |unit: u16| u8::try_from(unit).ok().filter(u8::is_ascii);

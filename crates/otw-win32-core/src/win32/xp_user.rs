@@ -64,7 +64,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ExtractAssociatedIconW" | "ExtractAssociatedIconA" => 3,
         "ExtractAssociatedIconExW" | "ExtractAssociatedIconExA" => 4,
         "GetShortPathNameW" | "GetShortPathNameA" | "GetLongPathNameW" | "GetLongPathNameA" => 3,
-        "EnumResourceNamesW" | "EnumResourceNamesA" => 4,
         // cdecl: the caller pops; the count bounds the arguments read.
         "wsprintfW" => 8,
         "wvsprintfW" => 3,
@@ -894,41 +893,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // Each component's 8.3 name, or its long name, as the drive has
         // them (#772).
         "GetShortPathNameW" | "GetShortPathNameA" | "GetLongPathNameW" | "GetLongPathNameA" => ok(crate::win32::fileattr::path_name_api(ctx, memory, name, args)),
-        "EnumResourceNamesW" | "EnumResourceNamesA" => {
-            // EnumResourceNames(module, type, callback, lparam)
-            let wide = name.ends_with('W');
-            let module = if args[0] == 0 { ctx.image_base } else { args[0] };
-            // A 64-bit program's type name, callback and lParam whole
-            // (#283, #2028).
-            let (kind, lparam) = (crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 3));
-            let callback = crate::win32::x64::whole_arg(ctx, args, 2);
-            let names = resource_names(ctx, memory, module, kind, wide);
-            let mut temps = Vec::new();
-            for entry in names {
-                let name_arg = match entry {
-                    Ok(id) => id,
-                    Err(text) => {
-                        let va = if wide {
-                            let va = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 * 2 + 2).unwrap_or(0);
-                            unicode::write_wide(memory, va, &unicode::ansi_to_wide(&text), true);
-                            va
-                        } else {
-                            temp_string(ctx, memory, &text)
-                        };
-                        temps.push(va);
-                        va
-                    }
-                };
-                let more = memory.call_guest_at(callback, &[u64::from(module), kind, u64::from(name_arg), lparam]).unwrap_or(0) as u32;
-                if more == 0 {
-                    break;
-                }
-            }
-            for va in temps {
-                free(ctx, va);
-            }
-            ok(1)
-        }
         // (code, kind[, layout]): in the program's layout, or the one
         // given (#694).
         "MapVirtualKeyA" | "MapVirtualKeyW" | "MapVirtualKeyExW" | "MapVirtualKeyExA" => {

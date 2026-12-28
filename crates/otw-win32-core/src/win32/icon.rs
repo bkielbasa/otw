@@ -192,13 +192,15 @@ pub fn load(
 /// The bytes of the `RT_ICON` image of icon `name` that [`load`] draws
 /// at `size`.
 pub fn load_dib(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, name: &ResName, size: i32) -> Option<Vec<u8>> {
-    let (group_va, group_size) = user::find_resource_any(ctx, memory, module, &ResName::Id(14), name)?;
-    let group = memory.read_bytes(group_va, group_size.min(4096) as usize)?;
+    // (The group in the language found for the thread, a satellite's
+    // too; its image where the group is, #2483.)
+    let found = user::find_group(ctx, memory, module, 14, name)?;
+    let group = memory.read_bytes(found.va, found.size.min(4096) as usize)?;
     if size > ICON_LARGEST {
         return None;
     }
     let id = pick(&group, size)?;
-    let (icon_va, icon_size) = user::find_resource_any(ctx, memory, module, &ResName::Id(3), &ResName::Id(id))?;
+    let (icon_va, icon_size) = user::find_group_member(ctx, memory, module, &found, 3, id)?;
     memory.read_bytes(icon_va, icon_size.min(0x40000) as usize)
 }
 

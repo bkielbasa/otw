@@ -76,12 +76,43 @@ const NOT_LANGUAGES: &[u16] = &[0x0400, 0x0800, 0x0C00, 0x1000, 0x1400];
 pub struct Preferred {
     process: Vec<&'static str>,
     threads: BTreeMap<u32, Vec<&'static str>>,
+    /// The locale each thread set itself (SetThreadLocale), by thread ID.
+    locales: BTreeMap<u32, u32>,
+}
+
+/// The user's locale: a thread's until it sets its own.
+const USER_LOCALE: u32 = 0x0409;
+
+/// GetThreadLocale: the locale the thread set, else the user's (a new
+/// thread starts with the user's, not its maker's).
+pub fn thread_locale(ctx: &ApiContext, thread: u32) -> u32 {
+    state(ctx, |preferred| preferred.locales.get(&thread).copied().unwrap_or(USER_LOCALE))
+}
+
+/// What SetThreadLocale keeps of `lcid`, None for one it refuses with
+/// ERROR_INVALID_PARAMETER (#2482, measured: `resuse2483.c`). A default
+/// (0, LOCALE_USER_DEFAULT, LOCALE_SYSTEM_DEFAULT, LOCALE_CUSTOM_DEFAULT,
+/// LOCALE_CUSTOM_UNSPECIFIED) is the user's locale;
+/// LOCALE_CUSTOM_UI_DEFAULT is refused. A language is kept as given, a
+/// neutral one (0x15) and the invariant one (0x7F) too. Refused: a
+/// primary language Windows has none of (0x1234, 0x3FF), and a sort the
+/// language has not (0x20409, 0x10415; German's phone book sort 0x10407
+/// is kept, the one measured: any other is refused here).
+pub fn locale_kept(lcid: u32) -> Option<u32> {
+    let (language, sort) = (lcid as u16, lcid >> 16);
+    match (language, sort) {
+        (0 | 0x0400 | 0x0800 | 0x0C00 | 0x1000, 0) => Some(USER_LOCALE),
+        (0x1400, _) => None,
+        (0x0407, 1) => Some(lcid),
+        (_, 0) if language & 0x3FF < 0x200 => Some(lcid),
+        _ => None,
+    }
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "GetThreadUILanguage" => 0,
-        "SetThreadUILanguage" => 1,
+        "GetThreadUILanguage" | "GetThreadLocale" => 0,
+        "SetThreadUILanguage" | "SetThreadLocale" => 1,
         "SetThreadPreferredUILanguages" | "SetProcessPreferredUILanguages" => 3,
         "GetThreadPreferredUILanguages" | "GetProcessPreferredUILanguages" | "GetUserPreferredUILanguages"
         | "GetSystemPreferredUILanguages" | "GetUserDefaultPreferredUILanguages" => 4,
@@ -344,6 +375,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let p = |i: usize| a[i] as u32;
     let thread = memory.current_thread();
     Some(match name {
+        "GetThreadLocale" => u64::from(thread_locale(ctx, thread)),
+        // (LCID): the thread's own from now on; its UI language is not
+        // changed by it.
+        "SetThreadLocale" => match locale_kept(p(0)) {
+            Some(lcid) => {
+                state(ctx, |preferred| preferred.locales.insert(thread, lcid));
+                1
+            }
+            None => {
+                set_error(ctx, ERROR_INVALID_PARAMETER);
+                0
+            }
+        },
         "GetThreadUILanguage" => u64::from(thread_ui_language(ctx, thread)),
         // (LANGID): the thread's one language, its ID back; 0 picks the
         // console's (the thread's first, on an English system); what is

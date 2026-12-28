@@ -153,6 +153,26 @@ pub fn find(image: &PeImage, kind: u32, name: Option<u32>) -> Option<&[u8]> {
     find_of_type(image, |_, id| id == kind, name, false)
 }
 
+/// Every language of the resource (`kind`, `name`), in the directory's
+/// order: its LANGID and its data (#2483: the version a file has in
+/// several languages).
+pub fn languages(image: &PeImage, kind: u32, name: u32) -> Vec<(u16, &[u8])> {
+    let bytes = &image.bytes;
+    let Some(root) = resource_root(image) else { return Vec::new() };
+    let Some((_, types, _)) = entries(bytes, root, 0).into_iter().find(|&(id, _, dir)| id == kind && dir) else { return Vec::new() };
+    let Some((_, languages, _)) = entries(bytes, root, types).into_iter().find(|&(id, _, dir)| id == name && dir) else { return Vec::new() };
+    entries(bytes, root, languages)
+        .into_iter()
+        .filter(|&(_, _, dir)| !dir)
+        .filter_map(|(lang, leaf, _)| {
+            let rva = u32_at(bytes, root + leaf)?;
+            let size = u32_at(bytes, root + leaf + 4)? as usize;
+            let offset = image.rva_to_offset(rva)?;
+            Some((lang as u16, bytes.get(offset..offset.checked_add(size)?)?))
+        })
+        .collect()
+}
+
 /// A directory entry's name (`id` with its high bit set: the offset of a
 /// counted UTF-16 string from the root).
 fn entry_name(bytes: &[u8], root: usize, id: u32) -> Option<String> {

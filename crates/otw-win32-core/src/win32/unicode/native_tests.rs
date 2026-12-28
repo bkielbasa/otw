@@ -135,7 +135,7 @@ fn every_wrapper_has_an_a_function() {
         "CreateFileW", "DeleteFileW", "CreateDirectoryW", "SetCurrentDirectoryW", "GetCurrentDirectoryW", "GetDriveTypeW",
         "GetVolumeInformationW", "OutputDebugStringW",
         "GlobalAddAtomW", "GlobalFindAtomW", "LoadLibraryW",
-        "LoadLibraryExW", "GetTempPathW", "GetModuleFileNameW", "GetModuleHandleW", "MoveFileExW", "FindResourceW",
+        "LoadLibraryExW", "GetTempPathW", "GetModuleFileNameW", "GetModuleHandleW", "MoveFileExW",
         "GetDateFormatW", "GetSystemDirectoryW", "GetWindowsDirectoryW", "CreateWindowExW", "SetWindowTextW",
         "GetWindowTextW", "GetWindowTextLengthW", "GetClassNameW", "SetDlgItemTextW", "GetDlgItemTextW", "SetPropW",
         "GetPropW", "RemovePropW", "UnregisterClassW", "RegisterWindowMessageW", "FindWindowW", "WinHelpW",

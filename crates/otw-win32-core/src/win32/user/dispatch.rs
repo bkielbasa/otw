@@ -2004,6 +2004,13 @@ pub(super) fn dispatch_call(
             if let Some(shape) = (arg(1) < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
                 return ok(shape.handle());
             }
+            // A module's cursor that is not there: NULL, the last error
+            // ERROR_RESOURCE_TYPE_NOT_FOUND (measured, `resuse2483.c`,
+            // #2483).
+            let name = res_name_at(memory, arg(1));
+            if instance != 0 && find_group(ctx, memory, instance, 12, &name).is_none() {
+                return ok(0);
+            }
             let mut shared = ctx.shared.borrow_mut();
             ok(shared.alloc_user_handle())
         }
@@ -2050,6 +2057,11 @@ pub(super) fn dispatch_call(
                 if let Some(shape) = (arg(1) < 0x10000).then(|| crate::win32::cursor::Shape::from_id(args[1])).flatten() {
                     return ok(shape.handle());
                 }
+            }
+            // (A module's cursor that is not there, as LoadCursor's.)
+            let name = res_name_at(memory, arg(1));
+            if args[2] == 2 && instance != 0 && find_group(ctx, memory, instance, 12, &name).is_none() {
+                return ok(0);
             }
             let mut shared = ctx.shared.borrow_mut();
             ok(shared.alloc_user_handle())

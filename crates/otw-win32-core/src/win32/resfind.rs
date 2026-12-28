@@ -46,10 +46,6 @@ pub const ERROR_RESOURCE_LANG_NOT_FOUND: u32 = 1815;
 pub const ERROR_MUI_FILE_NOT_FOUND: u32 = 15100;
 pub const ERROR_MUI_FILE_NOT_LOADED: u32 = 15105;
 
-/// The thread's locale: OTW's threads have the one (SetThreadLocale
-/// changes nothing).
-const THREAD_LOCALE: u16 = 0x0409;
-
 /// A directory entry's type, name or language: a number, or the string
 /// as the file has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -164,19 +160,30 @@ pub fn choose(list: &[u16], asked: u16, preferred: &[u16]) -> Option<usize> {
 /// user's), each followed by its primary language alone, then the
 /// thread's locale.
 pub fn preferred(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u16> {
+    preferred_of(ctx, memory.current_thread(), true)
+}
+
+/// [`preferred`] for the thread `thread`; without `locale`, without the
+/// thread's locale at its end (the language-neutral part of a file's
+/// version is found so, #2483). The locale is the one SetThreadLocale
+/// set (#2482: after `SetThreadLocale(0x415)` an entry 0x415 is found
+/// before the first in the file, where the user's language has none).
+pub fn preferred_of(ctx: &ApiContext, thread: u32, locale: bool) -> Vec<u16> {
     let mut list: Vec<u16> = Vec::new();
     let mut push = |lang: u16| {
         if !list.contains(&lang) {
             list.push(lang);
         }
     };
-    for name in crate::win32::nt6::mui::resource_languages(ctx, memory.current_thread()) {
+    for name in crate::win32::nt6::mui::resource_languages(ctx, thread) {
         let id = crate::win32::nt6::mui::language_id(name);
         if !is_default(id) {
             push(id);
         }
     }
-    push(THREAD_LOCALE);
+    if locale {
+        push(crate::win32::nt6::mui::thread_locale(ctx, thread) as u16);
+    }
     list
 }
 
@@ -237,7 +244,12 @@ fn path_of(ctx: &ApiContext, module: u32) -> Option<String> {
 
 /// Where the satellite of `module` for the language `lang` ("pl-PL") is.
 fn satellite_path(ctx: &ApiContext, module: u32, lang: &str) -> Option<String> {
-    let path = path_of(ctx, module & !3)?;
+    satellite_file(&path_of(ctx, module & !3)?, lang)
+}
+
+/// Where the satellite of the file at `path` for the language `lang` is:
+/// `LANG\NAME.mui` in the file's folder.
+pub fn satellite_file(path: &str, lang: &str) -> Option<String> {
     let (folder, file) = path.rsplit_once(['\\', '/'])?;
     Some(format!("{folder}\\{lang}\\{file}.mui"))
 }
@@ -269,25 +281,58 @@ pub fn satellite(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, la
 /// The satellite of `module` for the first of the thread's preferred
 /// languages that has one.
 pub fn preferred_satellite(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32) -> Result<u32, u32> {
-    let mut first = None;
-    for lang in crate::win32::nt6::mui::resource_languages(ctx, memory.current_thread()) {
-        match satellite(ctx, memory, module, lang) {
-            Ok(handle) => return Ok(handle),
-            Err(error) => {
-                first.get_or_insert(error);
-            }
-        }
-    }
-    Err(first.unwrap_or(ERROR_MUI_FILE_NOT_LOADED))
+    let names = crate::win32::nt6::mui::resource_languages(ctx, memory.current_thread());
+    first_satellite(ctx, memory, module, &names)
 }
 
-/// The satellite of `module` for the language with the ID `lang`.
-pub fn satellite_of_id(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, lang: u16) -> Result<u32, u32> {
-    match crate::win32::nt6::mui::language_of_id(lang) {
-        Some(name) => satellite(ctx, memory, module, name),
-        // (A language OTW has no name of: by its number, never there.)
-        None => satellite(ctx, memory, module, &format!("{lang:04X}")),
+/// The first satellite `module` has of the languages `names`; with none,
+/// what the last one looked for says (ERROR_MUI_FILE_NOT_FOUND where it
+/// was looked for the first time, ERROR_MUI_FILE_NOT_LOADED where it had
+/// been: `resuse2483.c`, #2483).
+fn first_satellite(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, names: &[&str]) -> Result<u32, u32> {
+    let mut last = ERROR_MUI_FILE_NOT_LOADED;
+    for lang in names {
+        match satellite(ctx, memory, module, lang) {
+            Ok(handle) => return Ok(handle),
+            Err(error) => last = error,
+        }
     }
+    Err(last)
+}
+
+/// The satellite of `module` for the language with the ID `lang`: the
+/// language's own, else its neutral language's ("pl" after "pl-PL").
+pub fn satellite_of_id(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, lang: u16) -> Result<u32, u32> {
+    use crate::win32::nt6::mui::language_of_id;
+    // (A language OTW has no name of: by its number, never there.)
+    let number = format!("{lang:04X}");
+    let own = language_of_id(lang).unwrap_or(&number);
+    let neutral = language_of_id(lang & 0x3FF).filter(|neutral| lang & 0x3FF != lang && *neutral != own);
+    let names: Vec<&str> = [Some(own), neutral].into_iter().flatten().collect();
+    first_satellite(ctx, memory, module, &names)
+}
+
+/// The message `id` of `module`'s message table (RT_MESSAGETABLE 1), as
+/// FormatMessage with FORMAT_MESSAGE_FROM_HMODULE finds it (#2483,
+/// measured: `resuse2483.c`): the table is found as FindResourceEx finds
+/// it for `lang` (0 and the defaults: the thread's languages; a language:
+/// that one, its primary language or the neutral one, else
+/// ERROR_RESOURCE_LANG_NOT_FOUND; through a satellite as any resource),
+/// and a message that table has not is ERROR_MR_MID_NOT_FOUND, whatever
+/// another language's table has.
+pub fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, id: u32, lang: u16) -> Result<Vec<u16>, u32> {
+    const ERROR_MR_MID_NOT_FOUND: u32 = 317;
+    let table = find(ctx, memory, module, &ResName::Id(11), &ResName::Id(1), lang)?;
+    let data = memory.read_bytes(table.va, table.size.min(1 << 20) as usize).ok_or(ERROR_RESOURCE_DATA_NOT_FOUND)?;
+    crate::win32::misc::table_message(&data, id).ok_or(ERROR_MR_MID_NOT_FOUND)
+}
+
+/// Whether FormatMessage with FORMAT_MESSAGE_FROM_SYSTEM too goes on to
+/// the system's messages after `error` from the module: where the
+/// module's table has not the message or its satellite is not there, not
+/// where the module has no table or none in the language.
+pub fn message_falls_to_system(error: u32) -> bool {
+    matches!(error, 317 | ERROR_MUI_FILE_NOT_FOUND | ERROR_MUI_FILE_NOT_LOADED)
 }
 
 /// Every satellite `module` has on the disk, of the languages OTW knows.
@@ -320,8 +365,18 @@ pub fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: &
         if own.is_ok() {
             return own;
         }
-        let satellite = preferred_satellite(ctx, memory, module)?;
-        return find_own(ctx, memory, satellite, kind, name, asked);
+        // (LOCALE_CUSTOM_DEFAULT, 0xC00: the satellite of the user's
+        // language before the thread's. One case measured, `resuse2483.c`:
+        // with pl-PL preferred and both satellites there, the en-US one's.)
+        let users = if asked == 0x0C00 { first_satellite(ctx, memory, module, &crate::win32::nt6::mui::merged(&[], &[], true)).ok() } else { None };
+        // (A type the main file has, with no such name: the name is what
+        // is missing, with a satellite or without, `resuse2483.c`.)
+        let in_main = own.err().unwrap_or(ERROR_RESOURCE_DATA_NOT_FOUND);
+        let satellite = match users {
+            Some(satellite) => satellite,
+            None => preferred_satellite(ctx, memory, module).map_err(|no_satellite| if in_main >= ERROR_RESOURCE_NAME_NOT_FOUND { in_main } else { no_satellite })?,
+        };
+        return find_own(ctx, memory, satellite, kind, name, asked).map_err(|in_satellite| in_main.max(in_satellite));
     }
     // The language's satellite first, then the main file.
     match satellite_of_id(ctx, memory, module, asked) {

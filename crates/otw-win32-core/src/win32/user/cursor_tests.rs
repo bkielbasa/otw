@@ -122,10 +122,10 @@ fn a_program_s_own_cursors_show_their_image() {
     // LoadImage(IMAGE_CURSOR) of the resource: the same image.
     let image_handle = call(&mut memory, "LoadImageA", &[MODULE, 101, 2, 0, 0, 0]);
     assert_eq!(cursor_image(&ctx, image_handle).as_deref(), Some(&*image));
-    // A name the module has no cursor of: a handle as before, the arrow.
-    let missing = call(&mut memory, "LoadCursorA", &[MODULE, 102]);
-    assert_ne!(missing, 0);
-    assert!(cursor_image(&ctx, missing).is_none());
+    // A name the module has no cursor of: NULL, as on Windows
+    // (ERROR_RESOURCE_TYPE_NOT_FOUND, `resuse2483.c`, #2483).
+    assert_eq!(call(&mut memory, "LoadCursorA", &[MODULE, 102]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 1813);
     // The system's cursors stay the shared handles.
     assert_eq!(call(&mut memory, "LoadCursorA", &[0, crate::win32::cursor::IDC_ARROW]), Shape::Arrow.handle());
     // CreateCursor: 16 x 2, monochrome planes of a WORD a row. Row 0:

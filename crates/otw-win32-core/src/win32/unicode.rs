@@ -300,7 +300,6 @@ fn plan(name: &str) -> Option<Plan> {
         // (directory, prefix, unique, buffer of MAX_PATH characters)
         "GetTempFileNameW" => Native(4),
         "CopyFileW" => Wrap("CopyFileA", &[Path(0), Path(1)]),
-        "FindResourceW" => Wrap("FindResourceA", &[In(1), In(2)]),
         "GetDateFormatW" => Wrap("GetDateFormatA", &[In(3), Out(4, 5)]),
         "GetTimeFormatW" => Wrap("GetTimeFormatA", &[In(3), Out(4, 5)]),
         "GetSystemDirectoryW" => Wrap("GetSystemDirectoryA", &[Out(0, 1)]),
@@ -308,9 +307,9 @@ fn plan(name: &str) -> Option<Plan> {
         "GetFileAttributesW" => Wrap("GetFileAttributesA", &[Path(0)]),
         "SetFileAttributesW" => Wrap("SetFileAttributesA", &[Path(0)]),
         "RemoveDirectoryW" => Wrap("RemoveDirectoryA", &[Path(0)]),
-        "FindResourceExW" | "GetFullPathNameW" | "FindFirstFileW" | "FindNextFileW" | "GetFileAttributesExW"
+        "GetFullPathNameW" | "FindFirstFileW" | "FindNextFileW" | "GetFileAttributesExW"
         | "GetModuleHandleExW" | "GetModuleHandleExA" => Native(match name {
-            "GetFullPathNameW" | "FindResourceExW" => 4,
+            "GetFullPathNameW" => 4,
             "FindFirstFileW" | "FindNextFileW" => 2,
             _ => 3,
         }),

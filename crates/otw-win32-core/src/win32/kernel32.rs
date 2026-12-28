@@ -8,7 +8,7 @@ use crate::platform::prelude::*;
 use crate::{
     win32::crt,
     win32::security::FileOp,
-    win32::user::{self, ResName},
+    win32::user::ResName,
     win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
@@ -127,7 +127,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "CreateDirectoryA"
         | "InterlockedExchange"
         | "CompareFileTime" => 2,
-        "MulDiv" | "GetModuleFileNameA" | "FindResourceA"
+        "MulDiv" | "GetModuleFileNameA"
         | "GlobalReAlloc" | "LocalReAlloc" | "RtlMoveMemory" | "RtlFillMemory"
         | "RtlZeroMemory" | "_lread" | "_lwrite" | "_llseek" | "GlobalGetAtomNameA"
         | "GetAtomNameA" | "CopyFileA" | "HeapAlloc" | "HeapFree" | "HeapSize"
@@ -548,24 +548,7 @@ fn dispatch_call(
         }
 
         // ── Resources ──
-        "FindResourceA" => {
-            let name_id = user::res_name_at(memory, whole(ctx, args, 1));
-            let kind = user::res_name_at(memory, whole(ctx, args, 2));
-            match user::find_resource_any(ctx, memory, args[0], &kind, &name_id) {
-                Some((va, size)) => {
-                    ctx.shared.borrow_mut().resource_sizes.insert(va, size);
-                    ok(va)
-                }
-                None => {
-                    // (No resources, none of the type, or not the name:
-                    // `datafile2420.c`, #2420.)
-                    let module = if args[0] == 0 { ctx.image_base } else { args[0] };
-                    let error = if crate::win32::datafile::is_bytes_without_the_bit(ctx, module) { 998 } else { user::not_found_error(memory, module, &kind) };
-                    set_error(ctx, error);
-                    ok(0)
-                }
-            }
-        }
+        // (FindResource and FindResourceEx: `resenum`, #2450.)
         "LoadResource" => ok(args[1]),
         "LockResource" => ok(args[0]),
         "FreeResource" => ok(0),

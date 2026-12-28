@@ -226,8 +226,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let ex = name.contains("Ex");
     let module = module_of(ctx, memory, a(0));
     let handle = if a(0) == 0 { crate::win32::vmem::images::public_base(memory, module) } else { a(0) };
-    if matches!(name, "FindResourceA" | "FindResourceW" | "FindResourceExA" | "FindResourceExW") {
-        let (kind_at, name_at, lang) = if ex { (a(1), a(2), a(3) as u16) } else { (a(2), a(1), 0) };
+    // The language a find asks for. (Arms of their own:
+    // `scripts/api-inventory.py` takes the functions OTW exports from
+    // the arms that answer them.)
+    let asked = match name {
+        "FindResourceA" | "FindResourceW" => Some(0),
+        "FindResourceExA" | "FindResourceExW" => Some(a(3) as u16),
+        _ => None,
+    };
+    if let Some(lang) = asked {
+        let (kind_at, name_at) = if ex { (a(1), a(2)) } else { (a(2), a(1)) };
         if datafile::is_bytes_without_the_bit(ctx, module) {
             return fail(ERROR_NOACCESS);
         }

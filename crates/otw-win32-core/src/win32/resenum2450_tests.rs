@@ -39,12 +39,12 @@ fn said(label: &str) -> &'static str {
 
 /// A type or a name: text as the file has it, or a number.
 #[derive(Clone, Debug, PartialEq)]
-enum K {
+pub(super) enum K {
     N(&'static str),
     I(u32),
 }
 
-type Res = (K, K, u16, Vec<u8>);
+pub(super) type Res = (K, K, u16, Vec<u8>);
 
 /// A resource section for the image address `rva`: the directory in the
 /// order of `list` (a type, a name and a language where each first
@@ -120,7 +120,7 @@ fn section(rva: u32, list: &[Res]) -> Vec<u8> {
 
 /// A DLL with the resources `list` (none: no resource directory at all):
 /// OTW's own image of a DLL without its mark, `machine`'s.
-fn dll(wide: bool, list: &[Res]) -> Vec<u8> {
+pub(super) fn dll(wide: bool, list: &[Res]) -> Vec<u8> {
     let exports = [crate::win32::system_exports::Export { ordinal: 1, name: Some("resenum2450_answer"), forward: None }];
     let mut bytes = crate::win32::system_files::image("probe2450.dll", if wide { 0x8664 } else { 0x014C }, &[0; 0x5C], &exports, &[]);
     bytes[0x40..0x54].fill(0);
@@ -158,7 +158,7 @@ fn data(lang: u16, size: usize) -> Vec<u8> {
 }
 
 /// A string table block with the entries 1 and 3.
-fn strings(one: &str, three: &str) -> Vec<u8> {
+pub(super) fn strings(one: &str, three: &str) -> Vec<u8> {
     let mut block = Vec::new();
     for index in 0..16 {
         let text = [(1, one), (3, three)].into_iter().find(|(at, _)| *at == index).map_or("", |(_, text)| text);
@@ -210,7 +210,7 @@ fn rich(wide: bool) -> Vec<u8> {
 }
 
 /// The file `guest` (`C:\…`) on the test's drive.
-fn file(guest: &str, bytes: &[u8]) {
+pub(super) fn file(guest: &str, bytes: &[u8]) {
     let host = crate::win32::crt::drive_root().join(guest[3..].replace('\\', "/"));
     ::std::fs::create_dir_all(host.parent().unwrap()).unwrap();
     ::std::fs::write(host, bytes).unwrap();
@@ -714,7 +714,7 @@ fn the_language_found_where_none_is_asked_for_follows_the_threads_languages_as_o
 /// A "MUI" resource as the resource compiler writes its start: the
 /// signature, the size, the version, and at 16 the file's kind (0x21 the
 /// main file, 0x22 a satellite: "mui resource of main", "… of satellite").
-fn mui_resource(main: bool) -> Vec<u8> {
+pub(super) fn mui_resource(main: bool) -> Vec<u8> {
     let size: u32 = if main { 208 } else { 184 };
     let mut bytes: Vec<u8> = [0xFECD_FECD, size, 0x1_0000, 0, if main { 0x21 } else { 0x22 }, 0, if main { 2 } else { 0 }, 0xD2A2_6F7A].into_iter().flat_map(u32::to_le_bytes).collect();
     bytes.resize(size as usize, 0);

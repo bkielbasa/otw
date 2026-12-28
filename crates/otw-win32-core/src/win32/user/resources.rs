@@ -51,23 +51,6 @@ fn data_file(module: u32) -> bool {
     module & 3 != 0
 }
 
-/// What FindResource's last error is when `kind` and a name were not
-/// found in `module`: ERROR_RESOURCE_DATA_NOT_FOUND for a module with no
-/// resources, ERROR_RESOURCE_TYPE_NOT_FOUND for a type it has none of,
-/// else ERROR_RESOURCE_NAME_NOT_FOUND (`datafile2420.c`).
-pub fn not_found_error(memory: &mut dyn GuestMemory, module: u32, kind: &ResName) -> u32 {
-    let Some(root) = resource_directory(memory, module) else { return 1812 };
-    let count = mem_u16(memory, root + 12).unwrap_or(0) as u32 + mem_u16(memory, root + 14).unwrap_or(0) as u32;
-    let has = (0..count).any(|index| {
-        let Some(id) = memory.read_u32(root + 16 + index * 8) else { return false };
-        match kind {
-            ResName::Id(wanted) => id & 0x8000_0000 == 0 && id == *wanted,
-            ResName::Name(wanted) => id & 0x8000_0000 != 0 && directory_name(memory, root + (id & 0x7FFF_FFFF)).is_some_and(|name| name == *wanted),
-        }
-    });
-    if has { 1814 } else { 1813 }
-}
-
 /// The name of a resource directory entry at `string` (its length, then
 /// UTF-16), in upper case.
 fn directory_name(memory: &mut dyn GuestMemory, string: u32) -> Option<String> {
@@ -122,7 +105,10 @@ pub fn res_name_wide_at(memory: &mut dyn GuestMemory, va: u64) -> ResName {
     ResName::Name(text.to_uppercase())
 }
 
-/// Find a resource: returns (data VA, size).
+/// Find a resource in a module's own directory with no thread to go by
+/// (a loaded image's manifest and version, OTW's own lookups): the
+/// neutral language, US English, English, then the first. What a program
+/// loads goes through [`find_resource_found`]. Returns (data VA, size).
 pub fn find_resource(
     memory: &mut dyn GuestMemory,
     module: u32,
@@ -190,26 +176,68 @@ pub fn find_resource_any(
     kind: &ResName,
     name: &ResName,
 ) -> Option<(u32, u32)> {
-    if module != 0 {
-        if let Some(found) = find_resource(memory, module, kind, name) {
-            return Some(found);
+    find_resource_found(ctx, memory, module, kind, name).map(|found| (found.va, found.size))
+}
+
+/// The resource every loader of USER32 loads (LoadIcon, LoadCursor,
+/// LoadImage, LoadBitmap, LoadMenu, LoadAccelerators, the dialog calls,
+/// #2483): of `module` in the language FindResource finds for the
+/// thread, through its `.mui` satellite (`resfind`; measured,
+/// `resuse2483.c`: each of them gives the variant FindResource finds),
+/// with the module it is in. One asked of no module or of the program's
+/// own that is not there is looked for in the program's other modules
+/// (which Windows does not do: OTW's programs have found theirs so);
+/// with none, the last error is what the module asked is missing.
+pub fn find_resource_found(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: &ResName, name: &ResName) -> Option<crate::win32::resfind::Found> {
+    let own = if module != 0 { crate::win32::resfind::find(ctx, memory, module, kind, name, 0) } else { Err(0) };
+    if let Ok(found) = own {
+        return Some(found);
+    }
+    // (As FindResource's own, `resenum`: with no module or the program's
+    // own. A module that is named has the resource or not.)
+    if module == 0 || module == ctx.image_base {
+        let candidates: Vec<u32> = std::iter::once(ctx.image_base).chain(ctx.modules.borrow().iter().map(|m| m.image_base)).collect();
+        for candidate in candidates {
+            if candidate == module {
+                continue;
+            }
+            if let Ok(found) = crate::win32::resfind::find(ctx, memory, candidate, kind, name, 0) {
+                return Some(found);
+            }
         }
     }
-    if data_file(module) {
-        return None;
-    }
-    let candidates: Vec<u32> = std::iter::once(ctx.image_base)
-        .chain(ctx.modules.borrow().iter().map(|m| m.image_base))
-        .collect();
-    for candidate in candidates {
-        if candidate == module {
-            continue;
-        }
-        if let Some(found) = find_resource(memory, candidate, kind, name) {
-            return Some(found);
-        }
+    if let Err(error @ 1..) = own {
+        ctx.shared.borrow_mut().last_error = error;
     }
     None
+}
+
+/// The image `id` (an RT_ICON or RT_CURSOR, `kind`) a group names: in
+/// the module the group is in (a satellite's group names the satellite's
+/// images) in the group's language, else as any resource of `module`.
+pub fn find_group_member(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, group: &crate::win32::resfind::Found, kind: u32, id: u32) -> Option<(u32, u32)> {
+    let (kind, name) = (ResName::Id(kind), ResName::Id(id));
+    for asked in [group.lang, 0] {
+        if let Ok(found) = crate::win32::resfind::find_own(ctx, memory, group.module, &kind, &name, asked) {
+            return Some((found.va, found.size));
+        }
+    }
+    find_resource_any(ctx, memory, module, &kind, &name)
+}
+
+/// [`find_resource_found`] of an icon's or a cursor's group (`kind`): a
+/// name that is not there, or one in a satellite that is not there, is
+/// ERROR_RESOURCE_TYPE_NOT_FOUND to LoadIcon, LoadCursor and LoadImage
+/// (measured: `resuse2483.c`).
+pub fn find_group(ctx: &ApiContext, memory: &mut dyn GuestMemory, module: u32, kind: u32, name: &ResName) -> Option<crate::win32::resfind::Found> {
+    use crate::win32::resfind::{ERROR_MUI_FILE_NOT_FOUND, ERROR_MUI_FILE_NOT_LOADED, ERROR_RESOURCE_NAME_NOT_FOUND, ERROR_RESOURCE_TYPE_NOT_FOUND};
+    let found = find_resource_found(ctx, memory, module, &ResName::Id(kind), name);
+    let mut shared = ctx.shared.borrow_mut();
+    if found.is_none() && module != 0 && matches!(shared.last_error, ERROR_RESOURCE_NAME_NOT_FOUND | ERROR_MUI_FILE_NOT_FOUND | ERROR_MUI_FILE_NOT_LOADED) {
+        shared.last_error = ERROR_RESOURCE_TYPE_NOT_FOUND;
+    }
+    drop(shared);
+    found
 }
 
 /// Read one ANSI string from a module's RT_STRING table.
@@ -363,6 +391,12 @@ pub fn load_icon_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u3
         None => crate::win32::icon::system_icon(u32::try_from(name_va).unwrap_or(0)),
         Some(name) => icon_resource(ctx, memory, instance, name),
     };
+    // A module's icon that is not there: NULL, the last error
+    // ERROR_RESOURCE_TYPE_NOT_FOUND (`find_group`; measured,
+    // `resuse2483.c`, #2483).
+    if images.is_none() && name.is_some() {
+        return 0;
+    }
     let handle = ctx.shared.borrow_mut().alloc_user_handle();
     if let Some(images) = images {
         ctx.shared.borrow_mut().gui.icons.insert(handle, images);
@@ -549,10 +583,12 @@ pub(super) fn new_cursor(ctx: &ApiContext, image: Option<crate::win32::cursor::P
 /// of its hot spot (two WORDs) and a DIB. A new cursor handle of it, its
 /// planes kept for DrawIconEx and GetIconInfo (#2106).
 pub(super) fn cursor_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name: &ResName) -> Option<u32> {
-    let (group_va, group_size) = find_resource(memory, instance, &ResName::Id(12), name)?;
-    let group = memory.read_bytes(group_va, group_size.min(4096) as usize)?;
+    // (The group in the language found for the thread, a satellite's
+    // too; its image where the group is, #2483.)
+    let found = find_group(ctx, memory, instance, 12, name)?;
+    let group = memory.read_bytes(found.va, found.size.min(4096) as usize)?;
     let id = crate::win32::cursor::pick_cursor(&group, 32)?;
-    let (va, size) = find_resource(memory, instance, &ResName::Id(1), &ResName::Id(id))?;
+    let (va, size) = find_group_member(ctx, memory, instance, &found, 1, id)?;
     let data = memory.read_bytes(va, size.min(0x40_0000) as usize)?;
     let hot = (u16::from_le_bytes([*data.first()?, *data.get(1)?]) as i32, u16::from_le_bytes([*data.get(2)?, *data.get(3)?]) as i32);
     let image = crate::win32::cursor::PointerImage::from_cursor_dib(data.get(4..)?, hot)?;

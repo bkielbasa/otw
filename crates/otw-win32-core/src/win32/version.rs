@@ -117,7 +117,11 @@ const NO_VERSION: u32 = 1812;
 /// file is (`module::find_data_file`): OBS Studio asks for "msvcp140.dll",
 /// which is in the system folder, and gave up when OTW looked in the
 /// current folder alone.
-fn file_block(ctx: &ApiContext, path: &[u8]) -> Result<Vec<u8>, u32> {
+///
+/// A file with its version in several languages, or in its satellites,
+/// gives the one found for `thread` and GetFileVersionInfoEx's `flags`
+/// (`version_lang`, #2483).
+fn file_block(ctx: &ApiContext, thread: u32, path: &[u8], flags: u32) -> Result<Vec<u8>, u32> {
     if path.is_empty() {
         return Err(NO_VERSION);
     }
@@ -141,7 +145,10 @@ fn file_block(ctx: &ApiContext, path: &[u8]) -> Result<Vec<u8>, u32> {
             None => return system_block(ctx, &name).ok_or(NOT_FOUND),
         }
     };
-    version_block(&bytes).ok_or(NO_VERSION)
+    match crate::win32::version_lang::block(ctx, thread, path, &bytes, flags) {
+        Some(found) => found,
+        None => version_block(&bytes).ok_or(NO_VERSION),
+    }
 }
 
 /// The DLL a path in a system folder names (`C:\Windows\System32\x.dll`;
@@ -160,7 +167,7 @@ fn system_dll_in_folder(ctx: &ApiContext, path: &[u8]) -> Option<String> {
 
 /// A version node: wLength, wValueLength, wType (1 for text), its key in
 /// UTF-16, the value and the children, each on 32 bits.
-fn node(key: &str, value: &[u8], value_length: u16, text: bool, children: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn node(key: &str, value: &[u8], value_length: u16, text: bool, children: &[Vec<u8>]) -> Vec<u8> {
     let pad = |bytes: &mut Vec<u8>| bytes.resize(bytes.len().next_multiple_of(4), 0);
     let mut bytes = vec![0u8; 6];
     bytes.extend(key.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
@@ -284,16 +291,23 @@ fn query(block: &[u8], path: &str) -> Option<(usize, usize, bool)> {
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    answer(ctx, memory, name, args, crate::win32::version_lang::PLAIN)
+}
+
+/// [`dispatch`] with the flags of the Ex forms (FILE_VER_GET_LOCALISED,
+/// FILE_VER_GET_NEUTRAL: which language's block, `version_lang`).
+fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], flags: u32) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
-    // The Ex forms take flags first (FILE_VER_GET_LOCALISED and the
-    // like, which change nothing here).
+    // The Ex forms take flags first.
     if let Some(plain) = name.strip_prefix("GetFileVersionInfo").and_then(|rest| rest.strip_prefix("SizeEx").map(|w| ("GetFileVersionInfoSize", w)).or_else(|| rest.strip_prefix("Ex").map(|w| ("GetFileVersionInfo", w)))) {
         let plain = format!("{}{}", plain.0, plain.1);
         // (The plain form's arguments whole, at their own places.)
         let whole = crate::win32::x64::whole_args(ctx, args);
-        let outcome = crate::win32::x64::with_whole(ctx, whole.get(1..).unwrap_or_default(), || dispatch(ctx, memory, &plain, args.get(1..).unwrap_or_default()))?;
+        let flags = args.first().copied().unwrap_or(0);
+        let outcome = crate::win32::x64::with_whole(ctx, whole.get(1..).unwrap_or_default(), || answer(ctx, memory, &plain, args.get(1..).unwrap_or_default(), flags))?;
         return Some(ApiOutcome::new(outcome.value, count));
     }
+    let thread = memory.current_thread();
     let wide = name.ends_with('W');
     // A 64-bit program's names, blocks and buffers whole: Chromium's
     // (VS Code's) are above 4 GiB (#2046).
@@ -301,7 +315,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let value = match name {
         "GetFileVersionInfoSizeA" | "GetFileVersionInfoSizeW" => {
             let path = path_arg(ctx, memory, a(0), wide);
-            let block = file_block(ctx, &path);
+            let block = file_block(ctx, thread, &path, flags);
             if std::env::var_os("OTW_TRACE_FILES").is_some() {
                 eprintln!("[file] version of {:?}: {:?}", String::from_utf8_lossy(&path), block.as_ref().map(Vec::len));
             }
@@ -319,7 +333,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GetFileVersionInfoA" | "GetFileVersionInfoW" => {
             // (path, handle, size, buffer)
             let path = path_arg(ctx, memory, a(0), wide);
-            match file_block(ctx, &path) {
+            match file_block(ctx, thread, &path, flags) {
                 Ok(block) => {
                     let length = block.len().min(args[2] as usize);
                     let _ = memory.write_bytes_at(a(3), &block[..length]);

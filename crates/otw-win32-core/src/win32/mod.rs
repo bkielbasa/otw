@@ -193,6 +193,7 @@ pub mod sync;
 pub mod tid;
 pub mod unicode;
 pub mod version;
+pub mod version_lang;
 pub mod user;
 pub mod wallpaper;
 pub mod werfault;
@@ -1198,6 +1199,14 @@ pub(crate) fn dispatch_program(
         return crate::win32::ole::dispatch(ctx, memory, dll, name, args);
     }
     if let ImportName::ByName(text) = name {
+        // OTW's own FindResource and EnumResource calls are answered as
+        // the program's are (`resenum`, #2450, #2483).
+        if resenum::arg_count(text).is_some() {
+            let whole: Vec<u64> = (0..args.len()).map(|index| x64::whole_arg(ctx, args, index)).collect();
+            if let Some(outcome) = resenum::call(ctx, memory, text, &whole) {
+                return Some(outcome);
+            }
+        }
         // To HWND_BROADCAST: each top-level window in turn (#871).
         if let Some(outcome) = user::broadcast(ctx, memory, text, args) {
             return Some(outcome);

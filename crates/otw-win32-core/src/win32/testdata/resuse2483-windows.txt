@@ -1,0 +1,154 @@
+# What scripts/windows-oracle/resuse2483.c printed on Windows Server 2025 (build 26100), GitHub Actions run 52314901874 (2026-12-28), the 64-bit build: a selection of its lines, as printed (#2483, #2482).
+# The 32-bit build and Server 2022 printed every line the same. The lines of a file loaded with LOAD_LIBRARY_AS_DATAFILE ("datafile" for "module") are the same and are not kept.
+# The probe's files: "seta" has every resource 1 in US English, Polish and German, "setb" in Polish and German, "setc" in the neutral language, Polish and German; "sata" is a main file (the cursor, the bitmap, the RCDATA, the version) with en-US and pl-PL satellites (the icon, the menu, the dialog, the string, the accelerators, the message table); "satb" a main file (the icon, the menu, the dialog, the accelerators, the RCDATA, the message table) with satellites (the cursor, the bitmap, the string, the version); "satc" is "sata" with the version in its satellites as well; "alone" is "sata" with no satellite beside it, "plonly" with its pl-PL satellite alone.
+# The markers of a variant: en, pl, de, nn (the neutral one) as text; 0x409, 0x415, 0x407, 0xAAA as the menu item's and the dialog control's id and the accelerator's command; a bitmap 1, 2, 3, 4 pixels wide; an icon red 0xFF0000, green 0x00FF00, blue 0x0000FF, white 0xFFFFFF; a cursor's hot spot 1, 2, 3, 4; a file version 1, 2, 3, 4. "errN" is the last error of a call that failed (57005 before every call), "other" a text that is not the probe's (a message of the system).
+# "use FILE module STATE": FindResource of the RCDATA, LoadString, LoadMenu, CreateDialogParam, DialogBoxParam, LoadAccelerators, LoadBitmap, LoadImage of the bitmap, LoadIcon, LoadImage of the icon, LoadCursor, LoadImage of the cursor, of the resource 1; "missing": of the resource 99. "msg": FormatMessage with FORMAT_MESSAGE_FROM_HMODULE of ID/LANGUAGE (the US English table alone has the message 2, "two"); "sys": with FORMAT_MESSAGE_FROM_SYSTEM as well. "ver": GetFileVersionInfo ("plain") and GetFileVersionInfoEx with the flags, the file version, \VarFileInfo\Translation and each language's FileDescription.
+# The states: the thread's preferred UI languages none, pl-PL, de-DE, fr-FR; "locale-0x415" SetThreadLocale(0x415) with none preferred; "locale-0x407+pl-PL" SetThreadLocale(0x407) with pl-PL preferred. Each state has a fresh copy of every file, which stays loaded.
+locale first: thread 0x409 user 0x409 system 0x409 thread-ui 0x409
+locale set 0x415: ret 1 err 57005 thread 0x415 thread-ui 0x409
+locale set 0x407: ret 1 err 57005 thread 0x407 thread-ui 0x409
+locale set 0x809: ret 1 err 57005 thread 0x809 thread-ui 0x409
+locale set 0xC0A: ret 1 err 57005 thread 0xC0A thread-ui 0x409
+locale set 0x0: ret 1 err 57005 thread 0x409 thread-ui 0x409
+locale set 0x400: ret 1 err 57005 thread 0x409 thread-ui 0x409
+locale set 0x800: ret 1 err 57005 thread 0x409 thread-ui 0x409
+locale set 0xC00: ret 1 err 57005 thread 0x409 thread-ui 0x409
+locale set 0x1000: ret 1 err 57005 thread 0x409 thread-ui 0x409
+locale set 0x1400: ret 0 err 87 thread 0x409 thread-ui 0x409
+locale set 0x7F: ret 1 err 57005 thread 0x7F thread-ui 0x409
+locale set 0x15: ret 1 err 57005 thread 0x15 thread-ui 0x409
+locale set 0x1234: ret 0 err 87 thread 0x409 thread-ui 0x409
+locale set 0x3FF: ret 0 err 87 thread 0x409 thread-ui 0x409
+locale set 0x10407: ret 1 err 57005 thread 0x10407 thread-ui 0x409
+locale set 0x20409: ret 0 err 87 thread 0x409 thread-ui 0x409
+locale set 0x10415: ret 0 err 87 thread 0x409 thread-ui 0x409
+locale other thread: this one set 0x415; a new one starts 0x409 sets 0x407 ret 1 has 0x407; this one after 0x415
+types seta: #1 #2 #3 #4 #5 #6 #9 #10 #11 #12 #14 #16
+types setb: #1 #2 #3 #4 #5 #6 #9 #10 #11 #12 #14 #16
+types setc: #1 #2 #3 #4 #5 #6 #9 #10 #11 #12 #14 #16
+types sata: "MUI" #1 #2 #10 #12 #16
+types sata en-US satellite: "MUI" #3 #4 #5 #6 #9 #11 #14
+types sata pl-PL satellite: "MUI" #3 #4 #5 #6 #9 #11 #14
+types satb: "MUI" #3 #4 #5 #9 #10 #11 #14
+types satb en-US satellite: "MUI" #1 #2 #6 #12 #16
+types satb pl-PL satellite: "MUI" #1 #2 #6 #12 #16
+types satc: "MUI" #1 #2 #10 #12 #16
+types satc en-US satellite: "MUI" #3 #4 #5 #6 #9 #11 #14 #16
+types satc pl-PL satellite: "MUI" #3 #4 #5 #6 #9 #11 #14 #16
+state none: thread UI 0x409; thread locale 0x409; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+state pl-PL: thread UI 0x415; thread locale 0x409; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+state de-DE: thread UI 0x407; thread locale 0x409; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+state fr-FR: thread UI 0x40C; thread locale 0x409; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+state locale-0x415: thread UI 0x409; thread locale 0x415; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+state locale-0x407+pl-PL: thread UI 0x415; thread locale 0x407; user UI 0x409; system UI 0x409; user language 0x409; system language 0x409
+use seta module none: find=en string=en menu=en/0x409 dialog=en/0x409 dialogbox=en/0x409 accel=0x409 bitmap=1 image-bitmap=1 icon=0xFF0000 image-icon=0xFF0000 cursor=hot1 image-cursor=hot1
+msg seta module none: 1/0x0=en 1/0x409=en 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=en 1/0x800=en 1/0xC00=en 1/0x7F=err1815 2/0x0=two 2/0x409=two 2/0x415=err317
+sys seta module none: sys1/0x0=en sys1/0x415=pl sys1/0x40C=err1815 sys2/0x0=two sys2/0x415=err15100 sys3/0x0=other sys3/0x415=err15105 sys612574339/0x0=err317
+missing seta module none: find=err1814 string=err1814 menu=err1814 dialog=err1814 dialogbox=ret-1/err1814 accel=err1814 bitmap=err1814 image-bitmap=err1814 icon=err1813 image-icon=err1813 cursor=err1813 image-cursor=err1813 99/0x0=err317 99/0x415=err317
+ver seta module none plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver seta module none flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver seta module none flags 0x2: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+use setb module none: find=de string=de menu=de/0x407 dialog=de/0x407 dialogbox=de/0x407 accel=0x407 bitmap=3 image-bitmap=3 icon=0x0000FF image-icon=0x0000FF cursor=hot3 image-cursor=hot3
+msg setb module none: 1/0x0=de 1/0x409=err1815 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=de 1/0x800=de 1/0xC00=de 1/0x7F=err1815 2/0x0=err317 2/0x409=err1815 2/0x415=err317
+ver setb module none plain: file=3 translation=0x407/1200 040904B0=none 041504B0=none 040704B0=de 000004B0=none
+ver setb module none flags 0x1: file=3 translation=0x407/1200 040904B0=none 041504B0=none 040704B0=de 000004B0=none
+ver setb module none flags 0x2: file=3 translation=0x407/1200 040904B0=none 041504B0=none 040704B0=de 000004B0=none
+use setc module none: find=nn string=nn menu=nn/0xAAA dialog=nn/0xAAA dialogbox=nn/0xAAA accel=0xAAA bitmap=4 image-bitmap=4 icon=0xFFFFFF image-icon=0xFFFFFF cursor=hot4 image-cursor=hot4
+msg setc module none: 1/0x0=nn 1/0x409=nn 1/0x415=pl 1/0x407=de 1/0x40C=nn 1/0x809=nn 1/0x9=nn 1/0x15=nn 1/0x400=nn 1/0x800=nn 1/0xC00=nn 1/0x7F=nn 2/0x0=err317 2/0x409=err317 2/0x415=err317
+use sata module none: find=en string=en menu=en/0x409 dialog=en/0x409 dialogbox=en/0x409 accel=0x409 bitmap=1 image-bitmap=1 icon=0xFF0000 image-icon=0xFF0000 cursor=hot1 image-cursor=hot1
+msg sata module none: 1/0x0=en 1/0x409=en 1/0x415=pl 1/0x407=err15100 1/0x40C=err15100 1/0x809=err15100 1/0x9=err15105 1/0x15=err15100 1/0x400=en 1/0x800=en 1/0xC00=en 1/0x7F=err15100 2/0x0=two 2/0x409=two 2/0x415=err317
+missing sata module none: find=err1814 string=err1814 menu=err1814 dialog=err1814 dialogbox=ret-1/err1814 accel=err1814 bitmap=err1814 image-bitmap=err1814 icon=err1813 image-icon=err1813 cursor=err1813 image-cursor=err1813 99/0x0=err317 99/0x415=err317
+use satb module none: find=en string=en menu=en/0x409 dialog=en/0x409 dialogbox=en/0x409 accel=0x409 bitmap=1 image-bitmap=1 icon=0xFF0000 image-icon=0xFF0000 cursor=hot1 image-cursor=hot1
+msg satb module none: 1/0x0=en 1/0x409=en 1/0x415=err1815 1/0x407=err1815 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=en 1/0x800=en 1/0xC00=en 1/0x7F=err1815 2/0x0=two 2/0x409=two 2/0x415=err1815
+sys satb module none: sys1/0x0=en sys1/0x415=err1815 sys1/0x40C=err1815 sys2/0x0=two sys2/0x415=err1815 sys3/0x0=other sys3/0x415=err1815 sys612574339/0x0=err317
+missing satb module none: find=err1814 string=err1814 menu=err1814 dialog=err1814 dialogbox=ret-1/err1814 accel=err1814 bitmap=err1814 image-bitmap=err1814 icon=err1813 image-icon=err1813 cursor=err1813 image-cursor=err1813 99/0x0=err317 99/0x415=err1815
+ver satb module none plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satb module none flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satb module none flags 0x2: size=0 err1813
+ver satc module none plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satc module none flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satc module none flags 0x2: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+use alone module none: find=en string=err15100 menu=err15105 dialog=err15105 dialogbox=ret-1/err15105 accel=err15105 bitmap=1 image-bitmap=1 icon=err1813 image-icon=err1813 cursor=hot1 image-cursor=hot1
+msg alone module none: 1/0x0=err15105 1/0x409=err15105 1/0x415=err15100 1/0x407=err15100 1/0x40C=err15100 1/0x809=err15105 1/0x9=err15105 1/0x15=err15105 1/0x400=err15105 1/0x800=err15105 1/0xC00=err15105 1/0x7F=err15100 2/0x0=err15105 2/0x409=err15105 2/0x415=err15105
+sys alone module none: sys1/0x0=other sys1/0x415=err15105 sys1/0x40C=err15105 sys2/0x0=other sys2/0x415=err15105 sys3/0x0=other sys3/0x415=err15105 sys612574339/0x0=err317
+missing alone module none: find=err1814 string=err15105 menu=err15105 dialog=err15105 dialogbox=ret-1/err15105 accel=err15105 bitmap=err1814 image-bitmap=err1814 icon=err1813 image-icon=err1813 cursor=err1813 image-cursor=err1813 99/0x0=err15105 99/0x415=err15105
+use plonly module none: find=en string=err15100 menu=err15105 dialog=err15105 dialogbox=ret-1/err15105 accel=err15105 bitmap=1 image-bitmap=1 icon=err1813 image-icon=err1813 cursor=hot1 image-cursor=hot1
+msg plonly module none: 1/0x0=err15105 1/0x409=err15105 1/0x415=pl 1/0x407=err15100 1/0x40C=err15100 1/0x809=err15105 1/0x9=err15105 1/0x15=err15100 1/0x400=err15105 1/0x800=err15105 1/0xC00=err15105 1/0x7F=err15100 2/0x0=err15105 2/0x409=err15105 2/0x415=err317
+missing plonly module none: find=err1814 string=err15105 menu=err15105 dialog=err15105 dialogbox=ret-1/err15105 accel=err15105 bitmap=err1814 image-bitmap=err1814 icon=err1813 image-icon=err1813 cursor=err1813 image-cursor=err1813 99/0x0=err15105 99/0x415=err317
+use seta module pl-PL: find=pl string=pl menu=pl/0x415 dialog=pl/0x415 dialogbox=pl/0x415 accel=0x415 bitmap=2 image-bitmap=2 icon=0x00FF00 image-icon=0x00FF00 cursor=hot2 image-cursor=hot2
+msg seta module pl-PL: 1/0x0=pl 1/0x409=en 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=pl 1/0x800=pl 1/0xC00=pl 1/0x7F=err1815 2/0x0=err317 2/0x409=two 2/0x415=err317
+sys seta module pl-PL: sys1/0x0=pl sys1/0x415=pl sys1/0x40C=err1815 sys2/0x0=other sys2/0x415=err15105 sys3/0x0=other sys3/0x415=err15105 sys612574339/0x0=err317
+ver seta module pl-PL plain: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+ver seta module pl-PL flags 0x1: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+ver seta module pl-PL flags 0x2: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+use setb module pl-PL: find=pl string=pl menu=pl/0x415 dialog=pl/0x415 dialogbox=pl/0x415 accel=0x415 bitmap=2 image-bitmap=2 icon=0x00FF00 image-icon=0x00FF00 cursor=hot2 image-cursor=hot2
+msg setb module pl-PL: 1/0x0=pl 1/0x409=err1815 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=pl 1/0x800=pl 1/0xC00=pl 1/0x7F=err1815 2/0x0=err317 2/0x409=err1815 2/0x415=err317
+ver setb module pl-PL plain: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+ver setb module pl-PL flags 0x1: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+ver setb module pl-PL flags 0x2: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+use setc module pl-PL: find=nn string=nn menu=nn/0xAAA dialog=nn/0xAAA dialogbox=nn/0xAAA accel=0xAAA bitmap=4 image-bitmap=4 icon=0xFFFFFF image-icon=0xFFFFFF cursor=hot4 image-cursor=hot4
+msg setc module pl-PL: 1/0x0=nn 1/0x409=nn 1/0x415=pl 1/0x407=de 1/0x40C=nn 1/0x809=nn 1/0x9=nn 1/0x15=nn 1/0x400=pl 1/0x800=pl 1/0xC00=pl 1/0x7F=nn 2/0x0=err317 2/0x409=err317 2/0x415=err317
+ver setc module pl-PL plain: file=4 translation=0xAAA/1200 040904B0=none 041504B0=none 040704B0=none 000004B0=nn
+ver setc module pl-PL flags 0x1: file=4 translation=0xAAA/1200 040904B0=none 041504B0=none 040704B0=none 000004B0=nn
+ver setc module pl-PL flags 0x2: file=4 translation=0xAAA/1200 040904B0=none 041504B0=none 040704B0=none 000004B0=nn
+use sata module pl-PL: find=en string=pl menu=pl/0x415 dialog=pl/0x415 dialogbox=pl/0x415 accel=0x415 bitmap=1 image-bitmap=1 icon=0x00FF00 image-icon=0x00FF00 cursor=hot1 image-cursor=hot1
+msg sata module pl-PL: 1/0x0=pl 1/0x409=en 1/0x415=pl 1/0x407=err15100 1/0x40C=err15100 1/0x809=err15100 1/0x9=err15105 1/0x15=err15100 1/0x400=pl 1/0x800=pl 1/0xC00=en 1/0x7F=err15100 2/0x0=err317 2/0x409=two 2/0x415=err317
+use satb module pl-PL: find=en string=pl menu=en/0x409 dialog=en/0x409 dialogbox=en/0x409 accel=0x409 bitmap=2 image-bitmap=2 icon=0xFF0000 image-icon=0xFF0000 cursor=hot2 image-cursor=hot2
+msg satb module pl-PL: 1/0x0=en 1/0x409=en 1/0x415=err1815 1/0x407=err1815 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=en 1/0x800=en 1/0xC00=en 1/0x7F=err1815 2/0x0=two 2/0x409=two 2/0x415=err1815
+sys satb module pl-PL: sys1/0x0=en sys1/0x415=err1815 sys1/0x40C=err1815 sys2/0x0=two sys2/0x415=err1815 sys3/0x0=other sys3/0x415=err1815 sys612574339/0x0=err317
+ver satb module pl-PL plain: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+ver satb module pl-PL flags 0x1: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+ver satb module pl-PL flags 0x2: size=0 err1813
+ver satc module pl-PL plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satc module pl-PL flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satc module pl-PL flags 0x2: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+use alone module pl-PL: find=en string=err15100 menu=err15105 dialog=err15105 dialogbox=ret-1/err15105 accel=err15105 bitmap=1 image-bitmap=1 icon=err1813 image-icon=err1813 cursor=hot1 image-cursor=hot1
+msg alone module pl-PL: 1/0x0=err15105 1/0x409=err15105 1/0x415=err15105 1/0x407=err15100 1/0x40C=err15100 1/0x809=err15105 1/0x9=err15105 1/0x15=err15105 1/0x400=err15105 1/0x800=err15105 1/0xC00=err15105 1/0x7F=err15100 2/0x0=err15105 2/0x409=err15105 2/0x415=err15105
+sys alone module pl-PL: sys1/0x0=other sys1/0x415=err15105 sys1/0x40C=err15105 sys2/0x0=other sys2/0x415=err15105 sys3/0x0=other sys3/0x415=err15105 sys612574339/0x0=err317
+use plonly module pl-PL: find=en string=pl menu=pl/0x415 dialog=pl/0x415 dialogbox=pl/0x415 accel=0x415 bitmap=1 image-bitmap=1 icon=0x00FF00 image-icon=0x00FF00 cursor=hot1 image-cursor=hot1
+msg plonly module pl-PL: 1/0x0=pl 1/0x409=err15100 1/0x415=pl 1/0x407=err15100 1/0x40C=err15100 1/0x809=err15105 1/0x9=err15105 1/0x15=err15100 1/0x400=pl 1/0x800=pl 1/0xC00=pl 1/0x7F=err15100 2/0x0=err317 2/0x409=err15105 2/0x415=err317
+missing plonly module pl-PL: find=err1814 string=err1814 menu=err1814 dialog=err1814 dialogbox=ret-1/err1814 accel=err1814 bitmap=err1814 image-bitmap=err1814 icon=err1813 image-icon=err1813 cursor=err1813 image-cursor=err1813 99/0x0=err317 99/0x415=err317
+use seta module de-DE: find=de string=de menu=de/0x407 dialog=de/0x407 dialogbox=de/0x407 accel=0x407 bitmap=3 image-bitmap=3 icon=0x0000FF image-icon=0x0000FF cursor=hot3 image-cursor=hot3
+msg seta module de-DE: 1/0x0=de 1/0x409=en 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=de 1/0x800=de 1/0xC00=de 1/0x7F=err1815 2/0x0=err317 2/0x409=two 2/0x415=err317
+use setb module de-DE: find=de string=de menu=de/0x407 dialog=de/0x407 dialogbox=de/0x407 accel=0x407 bitmap=3 image-bitmap=3 icon=0x0000FF image-icon=0x0000FF cursor=hot3 image-cursor=hot3
+msg setb module de-DE: 1/0x0=de 1/0x409=err1815 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=de 1/0x800=de 1/0xC00=de 1/0x7F=err1815 2/0x0=err317 2/0x409=err1815 2/0x415=err317
+use sata module de-DE: find=en string=en menu=en/0x409 dialog=en/0x409 dialogbox=en/0x409 accel=0x409 bitmap=1 image-bitmap=1 icon=0xFF0000 image-icon=0xFF0000 cursor=hot1 image-cursor=hot1
+msg sata module de-DE: 1/0x0=en 1/0x409=en 1/0x415=pl 1/0x407=err15105 1/0x40C=err15100 1/0x809=err15100 1/0x9=err15105 1/0x15=err15100 1/0x400=en 1/0x800=en 1/0xC00=en 1/0x7F=err15100 2/0x0=two 2/0x409=two 2/0x415=err317
+use seta module fr-FR: find=en string=en menu=en/0x409 dialog=en/0x409 dialogbox=en/0x409 accel=0x409 bitmap=1 image-bitmap=1 icon=0xFF0000 image-icon=0xFF0000 cursor=hot1 image-cursor=hot1
+msg seta module fr-FR: 1/0x0=en 1/0x409=en 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=en 1/0x800=en 1/0xC00=en 1/0x7F=err1815 2/0x0=two 2/0x409=two 2/0x415=err317
+ver seta module fr-FR plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver seta module fr-FR flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver seta module fr-FR flags 0x2: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+use setb module fr-FR: find=de string=de menu=de/0x407 dialog=de/0x407 dialogbox=de/0x407 accel=0x407 bitmap=3 image-bitmap=3 icon=0x0000FF image-icon=0x0000FF cursor=hot3 image-cursor=hot3
+msg setb module fr-FR: 1/0x0=de 1/0x409=err1815 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=de 1/0x800=de 1/0xC00=de 1/0x7F=err1815 2/0x0=err317 2/0x409=err1815 2/0x415=err317
+ver setb module fr-FR plain: file=3 translation=0x407/1200 040904B0=none 041504B0=none 040704B0=de 000004B0=none
+ver setb module fr-FR flags 0x1: file=3 translation=0x407/1200 040904B0=none 041504B0=none 040704B0=de 000004B0=none
+ver setb module fr-FR flags 0x2: file=3 translation=0x407/1200 040904B0=none 041504B0=none 040704B0=de 000004B0=none
+ver satb module fr-FR plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satb module fr-FR flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satb module fr-FR flags 0x2: size=0 err1813
+ver satc module fr-FR plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satc module fr-FR flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satc module fr-FR flags 0x2: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+use seta module locale-0x415: find=en string=en menu=en/0x409 dialog=en/0x409 dialogbox=en/0x409 accel=0x409 bitmap=1 image-bitmap=1 icon=0xFF0000 image-icon=0xFF0000 cursor=hot1 image-cursor=hot1
+msg seta module locale-0x415: 1/0x0=en 1/0x409=en 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=en 1/0x800=en 1/0xC00=en 1/0x7F=err1815 2/0x0=two 2/0x409=two 2/0x415=err317
+ver seta module locale-0x415 plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver seta module locale-0x415 flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver seta module locale-0x415 flags 0x2: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+use setb module locale-0x415: find=pl string=pl menu=pl/0x415 dialog=pl/0x415 dialogbox=pl/0x415 accel=0x415 bitmap=2 image-bitmap=2 icon=0x00FF00 image-icon=0x00FF00 cursor=hot2 image-cursor=hot2
+msg setb module locale-0x415: 1/0x0=pl 1/0x409=err1815 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=pl 1/0x800=pl 1/0xC00=pl 1/0x7F=err1815 2/0x0=err317 2/0x409=err1815 2/0x415=err317
+ver setb module locale-0x415 plain: file=3 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+ver setb module locale-0x415 flags 0x1: file=2 translation=0x415/1200 040904B0=none 041504B0=pl 040704B0=none 000004B0=none
+ver setb module locale-0x415 flags 0x2: file=3 translation=0x407/1200 040904B0=none 041504B0=none 040704B0=de 000004B0=none
+use sata module locale-0x415: find=en string=en menu=en/0x409 dialog=en/0x409 dialogbox=en/0x409 accel=0x409 bitmap=1 image-bitmap=1 icon=0xFF0000 image-icon=0xFF0000 cursor=hot1 image-cursor=hot1
+msg sata module locale-0x415: 1/0x0=en 1/0x409=en 1/0x415=pl 1/0x407=err15100 1/0x40C=err15100 1/0x809=err15100 1/0x9=err15105 1/0x15=err15100 1/0x400=en 1/0x800=en 1/0xC00=en 1/0x7F=err15100 2/0x0=two 2/0x409=two 2/0x415=err317
+ver satb module locale-0x415 plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satb module locale-0x415 flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satb module locale-0x415 flags 0x2: size=0 err1813
+ver satc module locale-0x415 plain: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satc module locale-0x415 flags 0x1: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+ver satc module locale-0x415 flags 0x2: file=1 translation=0x409/1200 040904B0=en 041504B0=none 040704B0=none 000004B0=none
+use seta module locale-0x407+pl-PL: find=pl string=pl menu=pl/0x415 dialog=pl/0x415 dialogbox=pl/0x415 accel=0x415 bitmap=2 image-bitmap=2 icon=0x00FF00 image-icon=0x00FF00 cursor=hot2 image-cursor=hot2
+msg seta module locale-0x407+pl-PL: 1/0x0=pl 1/0x409=en 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=pl 1/0x800=pl 1/0xC00=pl 1/0x7F=err1815 2/0x0=err317 2/0x409=two 2/0x415=err317
+use setb module locale-0x407+pl-PL: find=pl string=pl menu=pl/0x415 dialog=pl/0x415 dialogbox=pl/0x415 accel=0x415 bitmap=2 image-bitmap=2 icon=0x00FF00 image-icon=0x00FF00 cursor=hot2 image-cursor=hot2
+msg setb module locale-0x407+pl-PL: 1/0x0=pl 1/0x409=err1815 1/0x415=pl 1/0x407=de 1/0x40C=err1815 1/0x809=err1815 1/0x9=err1815 1/0x15=err1815 1/0x400=pl 1/0x800=pl 1/0xC00=pl 1/0x7F=err1815 2/0x0=err317 2/0x409=err1815 2/0x415=err317
