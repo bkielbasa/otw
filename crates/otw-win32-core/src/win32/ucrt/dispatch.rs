@@ -1257,14 +1257,15 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             None => signed(-1),
         },
         "_open_osfhandle" => {
-            // No handle (0, INVALID_HANDLE_VALUE): EBADF (#2329; Windows
-            // says the same of any value that is no handle of the
-            // process's, which is not checked here).
-            if p(0) == 0 || p(0) == u32::MAX {
-                set_errno(ctx, memory, EBADF);
+            // No handle of the process's, or an object's that is no file:
+            // EBADF, `_doserrno` and the last error ERROR_INVALID_HANDLE
+            // (`crt2388.c`, #2389).
+            let Some(handle) = crate::win32::no_handle::file_like(ctx, arg(0)) else {
+                set_dos_error(ctx, memory, 6);
+                ctx.shared.borrow_mut().last_error = 6;
                 return signed(-1);
-            }
-            let fd = new_fd(ctx, Fd::File(p(0)));
+            };
+            let fd = new_fd(ctx, Fd::File(handle));
             set_fd_mode(ctx, fd, textmode::Mode::of_open_flags(p(1)).unwrap_or_default());
             ok(fd as u64)
         }

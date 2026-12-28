@@ -163,6 +163,8 @@ mod invalid2424_tests;
 mod nested_runtime_tests;
 #[cfg(test)]
 mod ctype2388_tests;
+#[cfg(test)]
+mod osfhandle2389_tests;
 
 // The functions `inv2424.c` called that the UCRT lacked (#2480), and
 // the calls it refuses otherwise than OTW did (#2479).

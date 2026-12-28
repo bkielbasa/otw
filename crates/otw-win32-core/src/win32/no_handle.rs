@@ -161,6 +161,23 @@ pub(crate) fn is_no_file(ctx: &ApiContext, handle: u32) -> bool {
     ctx.shared.borrow().sync.objects.contains_key(&handle) || kobj::with(|k| k.sync_kind(pid, handle).is_some())
 }
 
+/// The handle `value` is when `_open_osfhandle` takes it (#2389): a
+/// file's, folder's, pipe's, socket's, console's or device's, what
+/// GetFileType knows (`crt2388.c`). None: no handle of the process's, or
+/// an object's that is no file.
+pub(crate) fn file_like(ctx: &ApiContext, value: u64) -> Option<u32> {
+    let handle = narrow(value)?;
+    if is_no_handle(ctx, handle) || is_closed_std(ctx, handle) || is_no_file(ctx, handle) {
+        return None;
+    }
+    if crate::win32::sync::access::kind_of(ctx, handle).is_some() {
+        return None;
+    }
+    let key = handle < 0x8000_0000 && crate::win32::registry::handle_path(handle).is_some();
+    let shared = ctx.shared.borrow();
+    (!key && !shared.file_mappings.contains_key(&handle) && !shared.procs.snapshots.contains_key(&handle)).then_some(handle)
+}
+
 /// A handle argument as OTW numbers handles: a 64-bit program's -1 is
 /// all ones too; a value above 32 bits is none of OTW's (None).
 pub(crate) fn narrow(value: u64) -> Option<u32> {
