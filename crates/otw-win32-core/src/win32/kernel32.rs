@@ -610,7 +610,7 @@ fn dispatch_call(
 
         // ── Files ──
         "CreateFileA" => {
-            let path = crt::read_path_at(ctx, memory, whole(ctx, args, 0));
+            let path = crt::defined_path(crt::read_path_at(ctx, memory, whole(ctx, args, 0)));
             // (A DLL OTW provides has a file to open, #2349.)
             crate::win32::system_files::provide(ctx, &path);
             let access = args[1];

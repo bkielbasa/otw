@@ -57,7 +57,7 @@ pub mod locales;
 mod nls;
 mod path;
 mod process;
-mod volume;
+pub(in crate::win32) mod volume;
 pub mod working_set;
 mod sspi;
 mod minidump;

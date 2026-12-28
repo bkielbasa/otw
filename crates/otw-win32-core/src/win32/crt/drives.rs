@@ -298,8 +298,14 @@ pub fn in_listing_order(entries: &mut [(Vec<u8>, std::fs::Metadata)]) {
 
 /// The drives there are, as GetLogicalDrives says: bit 0 for A:, 2 for C:.
 pub fn drive_letters() -> u32 {
-    // (And the letters mapped to shares, #479.)
-    (b'D'..=b'Z').filter(|&l| drive_letter_root(l).is_some()).fold(1 << 2, |mask, l| mask | 1 << (l - b'A')) | crate::win32::netfs::mapped_letters()
+    // (And the letters mapped to shares, #479, or that a program defined,
+    // #2260.)
+    own_drive_letters() | crate::win32::netfs::mapped_letters() | dos_defined::defined_letters()
+}
+
+/// The drives that are OTW's own: no share's, none a program defined.
+pub fn own_drive_letters() -> u32 {
+    (b'D'..=b'Z').filter(|&l| drive_letter_root(l).is_some()).fold(1 << 2, |mask, l| mask | 1 << (l - b'A'))
 }
 
 /// The drives' roots as GetLogicalDriveStrings gives them ("C:\", ...).
@@ -317,7 +323,7 @@ pub fn drive_strings() -> Vec<u8> {
 
 /// What a drive's file system is called and its label (FAT32 for C:).
 pub fn drive_file_system(letter: u8) -> (String, String) {
-    let letter = letter.to_ascii_uppercase() as char;
+    let letter = dos_defined::drive_behind(letter).to_ascii_uppercase() as char;
     let kind = std::env::var(format!("OTW_DRIVE_{letter}_FS")).unwrap_or_else(|_| "FAT32".into());
     let label = std::env::var(format!("OTW_DRIVE_{letter}_LABEL")).unwrap_or_else(|_| "OTW".into());
     (kind, label)
@@ -328,7 +334,7 @@ pub fn drive_file_system(letter: u8) -> (String, String) {
 /// 2 GB let LibreOffice's installer start an install that could not
 /// fit). None when unknown.
 pub fn drive_space(letter: u8) -> Option<(u64, u64, u32)> {
-    let root = root_of(letter)?;
+    let root = root_of(dos_defined::drive_behind(letter))?;
     crate::platform::load::disk_space(&root.to_string_lossy())
 }
 

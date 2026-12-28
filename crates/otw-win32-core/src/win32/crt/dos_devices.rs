@@ -27,21 +27,54 @@ const STANDARD: &[(&str, &str)] = &[
 ];
 
 /// Every MS-DOS device name, as QueryDosDevice(NULL) lists them: the
-/// standard names, then each drive letter there is (`C:`).
+/// standard names, those programs defined (`dos_defined`), then each
+/// drive letter there is (`C:`).
 pub fn dos_device_names() -> Vec<String> {
     let mask = drive_letters();
-    STANDARD.iter().map(|(name, _)| (*name).to_string()).chain((b'A'..=b'Z').filter(|l| mask & 1 << (l - b'A') != 0).map(|l| format!("{}:", l as char))).collect()
+    STANDARD.iter().map(|(name, _)| (*name).to_string()).chain(dos_defined::defined_names()).chain((b'A'..=b'Z').filter(|l| mask & 1 << (l - b'A') != 0).map(|l| format!("{}:", l as char))).collect()
+}
+
+/// The standard name whose device is `device`.
+pub(super) fn standard_name(device: &str) -> Option<&'static str> {
+    STANDARD.iter().find(|(_, target)| target.eq_ignore_ascii_case(device)).map(|(name, _)| *name)
+}
+
+/// Whether `name` is a device or a drive OTW has itself, not one a
+/// program defined (DefineDosDevice, #2260).
+pub fn is_own_device(name: &str) -> bool {
+    let drives = own_drive_letters() | crate::win32::netfs::mapped_letters();
+    let is_drive = matches!(name.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic() && drives & 1 << (letter.to_ascii_uppercase() - b'A') != 0);
+    is_drive || STANDARD.iter().any(|(known, _)| known.eq_ignore_ascii_case(name))
+}
+
+/// Whether `name` begins with the letter of a drive there is.
+fn is_there(name: &[u16]) -> bool {
+    match name {
+        [letter, colon, ..] if *colon == u16::from(b':') && *letter < 0x80 && (*letter as u8).is_ascii_alphabetic() => drive_letters() & 1 << ((*letter as u8).to_ascii_uppercase() - b'A') != 0,
+        _ => false,
+    }
 }
 
 /// What QueryDosDevice says of `name` (#1410, view1409.c's `mapped1410
 /// dosdevice` line): a drive there is (`C:`, `c:`) its volume's device
 /// (`volume_device`); a drive's root (`C:\`) ERROR_INVALID_HANDLE; a
-/// standard name (`NUL`, any case) its device; any other name
-/// ERROR_FILE_NOT_FOUND.
+/// standard name (`NUL`, any case) its device; one a program defined all
+/// it stands for, a NUL between (`dos_defined`); any other name
+/// ERROR_FILE_NOT_FOUND, with a backslash in it ERROR_PATH_NOT_FOUND
+/// (`kern2260.c`, section `dos`, #2260).
 pub fn dos_device(name: &[u16]) -> Result<String, u32> {
     let text = String::from_utf16_lossy(name);
     if let Some((_, device)) = STANDARD.iter().find(|(known, _)| known.eq_ignore_ascii_case(&text)) {
         return Ok((*device).to_string());
+    }
+    if let Some(list) = dos_defined::device_list(&text) {
+        return Ok(list);
+    }
+    if text.is_empty() {
+        return Err(6);
+    }
+    if !is_there(name) && text.contains('\\') {
+        return Err(3);
     }
     let letter = match name {
         [letter, colon, ..] if *colon == u16::from(b':') && *letter < 0x80 && (*letter as u8).is_ascii_alphabetic() => (*letter as u8).to_ascii_uppercase(),

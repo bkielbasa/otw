@@ -152,6 +152,10 @@ pub(super) fn dispatch(
             // C: (and D:, when a program came from elsewhere) are fixed
             // disks; A: and B: floppies; others do not exist.
             let letter = path.first().map(u8::to_ascii_uppercase).unwrap_or(b'C');
+            // One a program defined as a folder: that folder's (#2260).
+            if let Some(there) = crate::win32::crt::defined_folder_is_there(letter).filter(|_| path.get(1) == Some(&b':')) {
+                return Some(ApiOutcome::new(if there { 3 } else { 1 }, count));
+            }
             let kind = match letter {
                 b'A' | b'B' => 2,
                 b'C' => 3,
@@ -173,6 +177,11 @@ pub(super) fn dispatch(
             }
             // Another drive says what it is (an NTFS disk, say).
             let letter = if arg(0) != 0 { read_cstr_at(memory, arg(0)).first().copied().unwrap_or(b'C') } else { b'C' };
+            // (One a program defined as a folder that is not there, #2260.)
+            if crate::win32::crt::defined_folder_is_there(letter) == Some(false) {
+                ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
+                return Some(ApiOutcome::new(0, count));
+            }
             let (system, label) = crate::win32::crt::drive_file_system(letter);
             if arg(1) != 0 && args[2] > 0 {
                 let _ = write_cstr_at(memory, arg(1), label.as_bytes());

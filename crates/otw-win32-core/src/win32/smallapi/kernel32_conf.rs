@@ -72,7 +72,7 @@ const SETTABLE: &[u32] = &[
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "SetUserGeoID" | "ZombifyActCtx" | "CloseConsoleHandle" | "DeleteVolumeMountPointA" | "ImpersonateNamedPipeClient" => 1,
+        "SetUserGeoID" | "ZombifyActCtx" | "CloseConsoleHandle" | "DeleteVolumeMountPointA" | "DeleteVolumeMountPointW" | "ImpersonateNamedPipeClient" => 1,
         "QueryIdleProcessorCycleTime" => 2,
         "_hread" | "EnumTimeFormatsA" | "EnumTimeFormatsW" | "EnumDateFormatsA" | "QueryIdleProcessorCycleTimeEx" | "GetThreadSelectorEntry"
         | "GetDefaultCommConfigA" | "WaitCommEvent" | "SetLocaleInfoA" | "SetLocaleInfoW" => 3,
@@ -314,12 +314,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             copy
         }
-        "DeleteVolumeMountPointA" => {
+        "DeleteVolumeMountPointA" | "DeleteVolumeMountPointW" => {
             let path = whole(ctx, args, 0);
             if path == 0 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            let units = read_text_at(memory, path, false);
+            let units = read_text_at(memory, path, name.ends_with('W'));
             let wide = scratch_wide(ctx, memory, &units, 0);
             let attributes = api(ctx, memory, K32, "GetFileAttributesW", &[wide]);
             release(ctx, wide);

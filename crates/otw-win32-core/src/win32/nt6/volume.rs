@@ -84,10 +84,23 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// The local drives (GetLogicalDrives' less the mapped shares): the
-/// volumes OTW has, one a drive.
+/// The local drives (GetLogicalDrives' less the mapped shares and the
+/// folders a program defined as drives, #2260): the volumes OTW has, one
+/// a drive.
 fn local_drives() -> u32 {
-    crate::win32::crt::drive_letters() & !crate::win32::netfs::mapped_letters()
+    crate::win32::crt::own_drive_letters()
+}
+
+/// Whether `path` is a drive a program defined as a folder that is there:
+/// it has no volume of its own, ERROR_INVALID_PARAMETER (`kern2260.c`,
+/// section `dos`; one that is not there is no drive).
+fn is_defined_folder(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', b'\\'] if crate::win32::crt::defined_folder_is_there(*letter) == Some(true))
+}
+
+/// Whether `name` is the GUID name of a volume there is.
+pub fn is_volume(name: &str) -> bool {
+    name.starts_with("\\\\?\\Volume{") && mount_point_volume(name, local_drives()).is_ok()
 }
 
 /// The drive letters of `drives`, in order: the volumes as
@@ -147,7 +160,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if room == 0 || buffer == 0 {
         return Some(fail(ctx, ERROR_INVALID_PARAMETER));
     }
-    let result = mount_point_volume(&read_text_at(memory, path, wide), local_drives()).and_then(|volume| {
+    let path = read_text_at(memory, path, wide);
+    if is_defined_folder(&path) {
+        return Some(fail(ctx, ERROR_INVALID_PARAMETER));
+    }
+    let result = mount_point_volume(&path, local_drives()).and_then(|volume| {
         if (volume.len() as u32) < room { Ok(volume) } else { Err(ERROR_FILENAME_EXCED_RANGE) }
     });
     Some(match result {

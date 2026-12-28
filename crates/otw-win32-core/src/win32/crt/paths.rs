@@ -207,6 +207,7 @@ pub fn shown_only(host: &std::path::Path) -> bool {
 /// ([`shown_only`]): a font of OTW's set the drive has no file of its
 /// own for.
 pub fn shows_only(guest: &[u8]) -> bool {
+    let guest = &*dos_defined::through(guest);
     // (Asked on every open: nothing is looked up for a path elsewhere.)
     if in_fonts_folder(guest) {
         return translate(guest).is_some_and(|(host, _)| shown_only(&host));
@@ -288,7 +289,9 @@ pub(super) fn translate(guest: &[u8]) -> Option<(PathBuf, String)> {
 /// whatever read the set afterwards got the installer's fonts (#891).
 /// A file the program put there is the one it reads back.
 fn translate_for(guest: &[u8], changing: bool) -> Option<(PathBuf, String)> {
-    let text = String::from_utf8_lossy(guest).replace('/', "\\");
+    // (On a drive a program defined as a folder: the folder's, #2260.)
+    let guest = dos_defined::through(guest);
+    let text = String::from_utf8_lossy(&guest).replace('/', "\\");
     // Win32 file namespace paths (\\?\C:\...) are the plain paths.
     let text = text.strip_prefix("\\\\?\\").map(str::to_string).unwrap_or(text);
     // (And `\\.\C:\...`, a file below a volume's device name, #2014.)
@@ -590,6 +593,7 @@ pub fn lookup_error(host: &std::path::Path, op: FileOp, existing: bool) -> Optio
 
 pub(super) fn resolve_checked(token: &Token, guest: &[u8], op: FileOp, existing: bool) -> Result<PathBuf, u32> {
     use crate::win32::security::object_acl;
+    let guest = &*dos_defined::through(guest);
     // A system DLL OTW provides is read, never changed (#2406).
     if matches!(op, FileOp::Write | FileOp::Delete) && crate::win32::system_files::protected(guest) {
         return Err(5); // ERROR_ACCESS_DENIED
