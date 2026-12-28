@@ -1,0 +1,44 @@
+// resnull2503's resources: the program's (1 "exe") and, with HELPER, the
+// DLL's (1 "dll", 2 "dll2").
+
+#include <windows.h>
+
+#ifdef HELPER
+#define ONE "dll"
+#define COMMAND 201
+#else
+#define ONE "exe"
+#define COMMAND 101
+#endif
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+1 RCDATA { ONE, "\0" }
+
+STRINGTABLE { 16 ONE }
+
+1 MENU { MENUITEM ONE, 1 }
+
+1 ACCELERATORS { "A", COMMAND }
+
+1 DIALOGEX 0, 0, 100, 40
+STYLE WS_POPUP | WS_CAPTION
+CAPTION ONE
+FONT 8, "MS Shell Dlg"
+{ LTEXT ONE, 100, 2, 2, 50, 10 }
+
+#ifdef HELPER
+2 RCDATA { "dll2", "\0" }
+
+STRINGTABLE { 32 "dll2" }
+
+2 MENU { MENUITEM "dll2", 1 }
+
+2 ACCELERATORS { "A", 202 }
+
+2 DIALOGEX 0, 0, 100, 40
+STYLE WS_POPUP | WS_CAPTION
+CAPTION "dll2"
+FONT 8, "MS Shell Dlg"
+{ LTEXT "dll2", 100, 2, 2, 50, 10 }
+#endif

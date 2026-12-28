@@ -1,0 +1,55 @@
+# In which module a resource asked of no module, of the program's own and
+# of a DLL is looked for, asked by the program's code and by the DLL's
+# (#2503). Built x64 and x86, run on Server 2025 and 2022.
+name: resnull2503
+on:
+  push:
+    branches: [ci-2503]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin out
+          rc /nologo /fobin\program.res resnull2503.rc || exit /b 1
+          rc /nologo /dHELPER /fobin\helper.res resnull2503.rc || exit /b 1
+          cl /nologo /W3 /MT /Fobin\ /Febin\resnull2503-x86.exe resnull2503.c bin\program.res || exit /b 1
+          cl /nologo /W3 /MT /LD /DHELPER /Fobin\ /Febin\resnull2503-x86.dll resnull2503.c bin\helper.res || exit /b 1
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT /Fobin\ /Febin\resnull2503-x64.exe resnull2503.c bin\program.res || exit /b 1
+          cl /nologo /W3 /MT /LD /DHELPER /Fobin\ /Febin\resnull2503-x64.dll resnull2503.c bin\helper.res || exit /b 1
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          foreach ($arch in "x86", "x64") {
+            cmd /c "bin\resnull2503-$arch.exe > out\resnull2503-$arch.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content out\resnull2503-$arch.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resnull2503-${{ matrix.os }}
+          path: scripts/windows-oracle/out
