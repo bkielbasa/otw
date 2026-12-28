@@ -1133,6 +1133,9 @@ GUARDED = {
     # SHLWAPI's URL functions, A and to a block (#2455).
     "UrlCanonicalizeA", "UrlEscapeA", "UrlUnescapeA", "UrlCombineA", "UrlGetPartA",
     "PathCreateFromUrlAlloc",
+    # WS2_32's rarer calls (#2265).
+    "WSAAccept", "WSAConnectByNameA", "WSAAsyncGetServByName", "WSAAsyncGetServByPort", "WSAProviderConfigChange",
+    "WSASendDisconnect", "WSARecvDisconnect", "WSAEnumNameSpaceProvidersA", "WSAEnumNameSpaceProvidersW",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

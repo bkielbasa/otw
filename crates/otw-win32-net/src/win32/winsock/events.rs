@@ -507,7 +507,11 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Op
             }
         }
         "accept" | "WSAAccept" => {
-            rearm(&mut shared, socket, FD_ACCEPT);
+            // (A connection its callback deferred is not said again:
+            // `ws2265.c acc-event-after-defer`, #2265.)
+            if !(failed && error == WSATRY_AGAIN) {
+                rearm(&mut shared, socket, FD_ACCEPT);
+            }
             if !failed && outcome.value != INVALID_SOCKET {
                 // Selected as its listener is.
                 let accepted = outcome.value;

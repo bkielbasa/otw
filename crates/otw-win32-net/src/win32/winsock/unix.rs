@@ -462,6 +462,10 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, s: u32, w: &
         "bind" => bind(ctx, memory, s, arg(1), arg(2) as u32),
         "listen" => listen(ctx, s),
         "connect" | "WSAConnect" => connect(ctx, memory, s, arg(1), arg(2) as u32),
+        // (A condition callback is not asked, `condition`, #2265.)
+        "WSAAccept" if arg(3) != 0 => Err(WSAEOPNOTSUPP),
+        "WSASendDisconnect" => shutdown(ctx, s, 1),
+        "WSARecvDisconnect" => shutdown(ctx, s, 0),
         "accept" | "WSAAccept" => accept(ctx, memory, s, arg(1), arg(2)),
         "send" | "sendto" => send(ctx, memory, s, &[(arg(1), arg(2) as u32)], arg(3) as u32),
         "recv" | "recvfrom" => recv(ctx, memory, s, &[(arg(1), arg(2) as u32)], arg(3) as u32),

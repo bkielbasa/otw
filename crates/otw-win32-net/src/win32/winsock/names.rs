@@ -181,6 +181,10 @@ pub(super) fn looked_up(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &s
             String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, node()))
         }
         "WSAAsyncGetHostByName" => ansi_name(memory, crate::win32::x64::whole_arg(ctx, args, 2)),
+        "WSAConnectByNameA" => match crate::win32::x64::whole_arg(ctx, args, 1) {
+            0 => return None,
+            node => ansi_name(memory, node), // (#2265)
+        },
         _ => return None,
     };
     (!host.is_empty()).then_some(host)

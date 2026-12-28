@@ -22,6 +22,7 @@ const WINDOWS: &str = include_str!("testdata/ws2265-windows.txt");
 /// Where the tests put names, their lengths and texts, and buffers.
 pub(super) const ADDRESS: u32 = 0x6000;
 pub(super) const LENGTH: u32 = 0x6100;
+pub(super) const TEXT: u32 = 0x6400;
 pub(super) const BUF: u32 = 0x7000;
 /// INVALID_SOCKET and SOCKET_ERROR.
 pub(super) const NONE: u32 = u32::MAX;

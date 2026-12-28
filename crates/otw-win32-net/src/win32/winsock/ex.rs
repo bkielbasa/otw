@@ -253,8 +253,9 @@ fn update(ctx: &ApiContext, args: &[u32], count: usize) -> ApiOutcome {
     error(ctx, 0, 0, count)
 }
 
-/// A socket AcceptEx or ConnectEx connected (`accepted`: AcceptEx).
-fn connected(ctx: &ApiContext, socket: u32, accepted: bool) {
+/// A socket AcceptEx or ConnectEx (or WSAConnectByName) connected
+/// (`accepted`: AcceptEx).
+pub(super) fn connected(ctx: &ApiContext, socket: u32, accepted: bool) {
     let mut shared = ctx.shared.borrow_mut();
     let ex = shared.ext.get_mut::<Ex>();
     ex.unupdated.retain(|&(s, _)| s != socket);

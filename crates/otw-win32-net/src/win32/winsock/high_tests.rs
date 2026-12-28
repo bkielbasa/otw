@@ -947,3 +947,76 @@ fn the_connect_time_is_written_above_4_gib() {
     p.ws2("closesocket", &[s]);
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the call in the low 64 KiB");
 }
+
+/// The rarer calls' structures above 4 GiB (#2265): WSAAccept's address
+/// and length, WSAConnectByNameA's texts and buffers, the service calls'
+/// SERVENT, the name spaces, WSAProviderConfigChange's handle and
+/// OVERLAPPED, SO_BSP_STATE's CSADDR_INFO and the pointers in it.
+#[test]
+fn the_rarer_calls_read_and_write_above_4_gib() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let mut p = P::new();
+    let listener = p.socket(1);
+    let at = p.bind(listener);
+    assert_eq!(p.ws2("listen", &[listener, 5]), 0);
+
+    // (node, service, &local length, local, &remote length, remote.)
+    let s = p.socket(1);
+    p.put(NAME, b"127.0.0.1\0");
+    p.put(TEXT, format!("{}\0", at.port()).as_bytes());
+    p.put(N, &16u32.to_le_bytes());
+    p.put(FLAGS, &16u32.to_le_bytes());
+    assert_eq!(p.ws2("WSAConnectByNameA", &[s, NAME, TEXT, N, FROM, FLAGS, PACKET, 0, 0]), 1);
+    assert_eq!(p.read_sockaddr(PACKET), at);
+    assert_eq!(p.read_sockaddr(FROM), SocketAddrV4::new([127, 0, 0, 1].into(), 0));
+
+    p.put(BUF, &[0xEE; 72]);
+    p.put(FLAGS, &72u32.to_le_bytes());
+    assert_eq!(p.ws2("getsockopt", &[s, 0xFFFF, 0x1009, BUF, FLAGS]), 0);
+    assert_eq!((p.u64_at(BUF), p.u64_at(BUF + 16)), (BUF + 40, BUF + 56));
+    assert_eq!(p.read_sockaddr(BUF + 56), at);
+
+    // (address, &length, condition, its value.)
+    p.put(FROM_LENGTH, &16u32.to_le_bytes());
+    p.put(FROM, &[0; 16]);
+    let accepted = p.ws2("WSAAccept", &[listener, FROM, FROM_LENGTH, 0, 0]);
+    assert_ne!(accepted, SOCKET_ERROR);
+    assert_eq!(p.read_sockaddr(FROM).ip().octets(), [127, 0, 0, 1]);
+
+    p.put(NAME, b"http\0");
+    p.put(TEXT, b"tcp\0");
+    assert_ne!(p.ws2("WSAAsyncGetServByName", &[0, 0, NAME, TEXT, BUF, 256]), 0);
+    assert_eq!((p.u64_at(BUF), p.u64_at(BUF + 8)), (BUF + 56, BUF + 32));
+    p.put(BUF, &[0xEE; 64]);
+    assert_ne!(p.ws2("WSAAsyncGetServByPort", &[0, 0, u64::from(80u16.to_be()), TEXT, BUF, 256]), 0);
+    assert_eq!(p.u64_at(BUF + 16), BUF + 61, "s_proto");
+
+    for name in ["WSAEnumNameSpaceProvidersA", "WSAEnumNameSpaceProvidersW"] {
+        p.put(N, &256u32.to_le_bytes());
+        assert_eq!(p.ws2(name, &[N, BUF]), 2);
+        assert_eq!(p.u64_at(BUF + 32), BUF + 80, "the first name");
+    }
+
+    p.put(OUT, &[0; 8]);
+    p.overlapped(OV);
+    assert_eq!(p.ws2("WSAProviderConfigChange", &[OUT, 0, 0]), 0);
+    assert_eq!(p.ws2("WSAProviderConfigChange", &[OUT, OV, 0]), SOCKET_ERROR);
+    assert_eq!((p.error(), p.u64_at(OV)), (997, 0x103));
+    let handle = p.u64_at(OUT);
+    // (KERNEL32's through the calls' table.)
+    let close = ImportName::ByName("CloseHandle".into());
+    let closed = crate::kernel::syscall::SystemCalls::call(&p.ctx, &mut p.m, "KERNEL32.dll", &close, &Args::new(vec![handle], true), 0);
+    assert!(closed.is_some());
+    assert_eq!(p.u64_at(OV), 0xC000_014B);
+
+    // WSASendDisconnect's data is not read, wherever it is.
+    p.wsabuf(WSABUF, 3, TEXT);
+    assert_eq!(p.ws2("WSASendDisconnect", &[s, WSABUF]), 0);
+    assert_eq!(p.ws2("WSARecvDisconnect", &[s, WSABUF]), 0);
+    for s in [s, accepted, listener] {
+        p.ws2("closesocket", &[s]);
+    }
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}

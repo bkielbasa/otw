@@ -678,6 +678,8 @@ pub fn ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
         101 => "WSAAsyncSelect",
         102 => "WSAAsyncGetHostByAddr",
         103 => "WSAAsyncGetHostByName",
+        106 => "WSAAsyncGetServByPort",
+        107 => "WSAAsyncGetServByName",
         108 => "WSACancelAsyncRequest",
         109 => "WSASetBlockingHook",
         110 => "WSAUnhookBlockingHook",
@@ -730,6 +732,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "select" | "setsockopt" | "getsockopt" | "WSAAsyncGetHostByName" => 5,
         "sendto" | "recvfrom" => 6,
         "WSAAsyncGetHostByAddr" | "WSAConnect" => 7,
+        // (#2265.)
+        "WSASendDisconnect" | "WSARecvDisconnect" => 2,
+        "WSAProviderConfigChange" => 3,
+        "WSAAccept" => 5,
+        "WSAAsyncGetServByName" | "WSAAsyncGetServByPort" => 6,
+        "WSAConnectByNameA" => 9,
         _ => return super::ws2::arg_count(name).or_else(|| overlapped::arg_count(name)).or_else(|| events::arg_count(name)),
     })
 }
@@ -810,6 +818,9 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
     // does not ask again with the lock, kept or not (#1735).
     if let Some(host) = looked_up(ctx, memory, name, args) {
         let looked = names::Looked::ask(ctx, host);
+        if name == "WSAConnectByNameA" {
+            return Some(by_name::connect_by_name(ctx, memory, args, count, Some(&looked)));
+        }
         if super::ws2::arg_count(name).is_some() {
             return super::ws2::dispatch_looked(ctx, memory, name, args, Some(&looked));
         }
@@ -817,6 +828,19 @@ fn dispatch_socket(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String
     }
     if name == "select" {
         return Some(select_waiting(ctx, memory, args, count));
+    }
+    // The rarer calls (#2265).
+    if name == "WSAAccept" {
+        return condition::wsa_accept(ctx, memory, args, count);
+    }
+    if name == "WSAConnectByNameA" {
+        return Some(by_name::connect_by_name(ctx, memory, args, count, None));
+    }
+    let rarer = disconnect::dispatch(ctx, memory, name, args, count)
+        .or_else(|| async_service::dispatch(ctx, memory, name, args, count))
+        .or_else(|| config_change::dispatch(ctx, memory, name, args, count));
+    if rarer.is_some() {
+        return rarer;
     }
     // Overlapped WSASend and WSARecv (#1517).
     if let Some(outcome) = overlapped::dispatch(ctx, memory, name, args, count) {
@@ -870,12 +894,13 @@ fn connect_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32],
         return outcome;
     }
     blocking::enter(ctx, memory, args[0]);
-    let outcome = connect_wait(ctx, memory, args, count);
+    let outcome = connect_wait(ctx, memory, args, count, CONNECT_TIMEOUT);
     blocking::leave(ctx, memory);
     outcome
 }
 
-fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize) -> ApiOutcome {
+/// Wait for the connect under way, at most `limit`.
+fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count: usize, limit: Duration) -> ApiOutcome {
     let started = Instant::now();
     loop {
         let seen = asleep::seen(); // (Before the look, #2254.)
@@ -895,7 +920,7 @@ fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], co
                 }
                 return ok(shared.ext.get_mut::<WinSockState>(), 0, count);
             }
-            if started.elapsed() >= CONNECT_TIMEOUT {
+            if started.elapsed() >= limit {
                 entry.connecting = false;
                 entry.error = WSAETIMEDOUT;
                 return fail(shared.ext.get_mut::<WinSockState>(), WSAETIMEDOUT, count);
@@ -911,7 +936,7 @@ fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], co
         if crate::win32::remote::serve(ctx, memory) {
             continue;
         }
-        asleep::sleep(ctx, memory, seen, Some(started + CONNECT_TIMEOUT));
+        asleep::sleep(ctx, memory, seen, Some(started + limit));
     }
 }
 
@@ -972,7 +997,8 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u
         }
         // SO_RCVTIMEO is for receiving: accept waits for ever, as on
         // Windows.
-        if name != "accept" && timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
+        let accepts = matches!(name, "accept" | "WSAAccept");
+        if !accepts && timeout.is_some_and(|timeout| started.elapsed() >= timeout) {
             return fail(&mut ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAETIMEDOUT, count);
         }
         blocking::enter(ctx, memory, args[0]);
@@ -988,7 +1014,7 @@ fn waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u
             continue;
         }
         // (SO_RCVTIMEO's end is a receive's deadline.)
-        asleep::sleep(ctx, memory, seen, timeout.filter(|_| name != "accept").map(|timeout| started + timeout));
+        asleep::sleep(ctx, memory, seen, timeout.filter(|_| !accepts).map(|timeout| started + timeout));
     }
 }
 
@@ -1128,6 +1154,7 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
         }
         "connect" => connect(&mut shared, memory, args, count),
         "accept" => accept(&mut shared, memory, args, count),
+        "WSAAccept" => condition::arrived(&mut shared, args, count), // (#2265)
         "send" => send(&mut shared, memory, args, count),
         // Without overlapped I/O, at once (`overlapped`).
         "WSASend" | "WSARecv" => overlapped::gather_call(&mut shared, memory, name, args, count),
@@ -1908,10 +1935,15 @@ fn accept(
         }
         _ => return fail(shared.ext.get_mut::<WinSockState>(), WSAEOPNOTSUPP, count),
     };
-    let (stream, address) = match accepted {
-        Ok(value) => value,
-        Err(error) => return io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
-    };
+    match accepted {
+        Ok(connection) => self::accepted(shared, memory, args, count, connection),
+        Err(error) => io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
+    }
+}
+
+/// accept(socket, name, &length) of `connection`, taken from the
+/// listener: its socket, its name written.
+fn accepted(shared: &mut SharedState, memory: &mut dyn GuestMemory, args: &[u32], count: usize, (stream, address): (TcpStream, SocketAddr)) -> ApiOutcome {
     let nonblocking = shared.ext.get_mut::<WinSockState>().sockets[&args[0]].nonblocking;
     // The listener's overlapped I/O or not (`eof1191.c bind1247`, #1251).
     let synchronous = shared.ext.get_mut::<WinSockState>().sockets[&args[0]].synchronous;
@@ -1976,6 +2008,10 @@ fn send_given(shared: &mut SharedState, socket: u32, bytes: &[u8], count: usize)
         return fail(shared.ext.get_mut::<WinSockState>(), code, count);
     }
     if let (GuestSocket::Udp(_), Some(remote)) = (&entry.kind, entry.remote_addr) {
+        // (Its sending side shut: `ws2265.c sd-udp-send`, #2265.)
+        if entry.end.shut_sending {
+            return fail(shared.ext.get_mut::<WinSockState>(), WSAESHUTDOWN, count);
+        }
         let local = entry.local_addr.unwrap_or(ANY);
         if !firewall::check_outbound(&shared.ext.get_mut::<WinSockState>().program, Transport::Udp, local, remote) {
             return fail(shared.ext.get_mut::<WinSockState>(), WSAEACCES, count);
@@ -2472,6 +2508,9 @@ impl crate::win32::dlls::Dll for Network {
         if let Some(cancelled) = afd::cancel_device(ctx, memory, handle, overlapped) {
             return Some(cancelled);
         }
+        if let Some(cancelled) = config_change::cancel(ctx, memory, handle, overlapped) {
+            return Some(cancelled); // (#2265)
+        }
         let socket = file_handle::socket_of(ctx, handle);
         let polls = afd::cancel(ctx, memory, socket, overlapped);
         let cancelled = overlapped::cancel(ctx, memory, socket, overlapped)? | polls;
@@ -2497,6 +2536,7 @@ impl crate::win32::dlls::Dll for Network {
         // (Its information calls, #1596.)
         // (The poll of `\Device\Afd`, its handles and its cancelling, #2289.)
         afd::call(ctx, memory, name, args)
+            .or_else(|| config_change::call(ctx, memory, name, args)) // (#2265)
             .or_else(|| file_object::call(ctx, memory, name, args))
             .or_else(|| file_info::call(ctx, memory, name, args))
             .or_else(|| file_handle::call(ctx, memory, name, args))
@@ -2525,7 +2565,7 @@ impl crate::win32::dlls::Dll for Network {
 
     fn file_object(&self, ctx: &ApiContext, handle: u32) -> Option<(u32, bool)> {
         // (A wait on a socket, #1552; on a handle of `\Device\Afd`, #2289.)
-        afd::file_object(ctx, handle).or_else(|| file_object::of(ctx, handle))
+        afd::file_object(ctx, handle).or_else(|| config_change::file_object(ctx, handle)).or_else(|| file_object::of(ctx, handle))
     }
 
     fn bound_to_port(&self, ctx: &ApiContext, handle: u32, port: u32, key: u64) {
@@ -2557,6 +2597,9 @@ impl crate::win32::dlls::Dll for Network {
         shared.ext.reset::<ex::Ex>();
         shared.ext.reset::<file_handle::Handles>();
         shared.ext.reset::<afd::Afd>(); // (#2289)
+        condition::reset(shared); // (#2265)
+        async_service::reset(shared);
+        config_change::reset(shared);
         shared.ext.reset::<file_info::Files>();
         shared.ext.reset::<crate::win32::nt6::net::AddrWaits>();
         shared.ext.reset::<crate::win32::nt6::winhttp_requests::Handles>();
@@ -2587,6 +2630,11 @@ mod retry; // (#1736)
 mod cmsg; // (#1550)
 mod bsp_state; // (#2265)
 mod shared_listeners; // (#2265)
+mod async_service; // (#2265)
+mod by_name; // (#2265)
+mod condition; // (#2265)
+mod config_change; // (#2265)
+mod disconnect; // (#2265)
 use self::share::Host;
 pub(crate) mod ex;
 mod afd; // (#2289)
@@ -2622,6 +2670,8 @@ mod ordinals_tests;
 mod lockless_tests; // (#2372)
 #[cfg(test)]
 mod ws2265_tests;
+#[cfg(test)]
+mod name_spaces_tests; // (#2265)
 
 #[cfg(test)]
 mod tests;

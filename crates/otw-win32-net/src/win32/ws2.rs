@@ -48,7 +48,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "WSAEnumProtocolsW" | "WSAEnumProtocolsA" => 3,
         "WSCGetProviderInfo" => 6,
         "getnameinfo" | "GetNameInfoW" => 7,
-        _ => return addrinfo_ex::arg_count(name).or_else(|| addr_text::arg_count(name)).or_else(|| lookup::arg_count(name)),
+        _ => return addrinfo_ex::arg_count(name).or_else(|| addr_text::arg_count(name)).or_else(|| lookup::arg_count(name)).or_else(|| name_spaces::arg_count(name)),
     })
 }
 
@@ -63,6 +63,9 @@ pub mod addr_text;
 pub mod lookup;
 #[cfg(test)]
 mod lookup_tests;
+
+/// WSAEnumNameSpaceProviders (#2265).
+pub mod name_spaces;
 
 /// What `winsock` knows of a socket: whether it is one, and its type
 /// (SOCK_STREAM 1, SOCK_DGRAM 2).
@@ -84,6 +87,7 @@ pub(crate) fn dispatch_looked(ctx: &ApiContext, memory: &mut dyn GuestMemory, na
         return addr_text::dispatch(ctx, memory, name, args);
     }
     if lookup::arg_count(name).is_some() { return lookup::dispatch(ctx, memory, name, args); }
+    if name_spaces::arg_count(name).is_some() { return name_spaces::dispatch(ctx, memory, name, args); }
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

@@ -90,7 +90,7 @@ pub(super) const SOCKET_FIRST: &[&str] = &[
     "closesocket", "connect", "bind", "accept", "ioctlsocket", "getpeername", "getsockname", "listen", "shutdown", "send", "recv", "WSARecvEx", "WSAAsyncSelect",
     "setsockopt", "getsockopt", "sendto", "recvfrom", "WSASend", "WSARecv", "WSAIoctl", "WSAEventSelect", "WSAEnumNetworkEvents", "WSAGetOverlappedResult",
     "WSASendTo", "WSARecvFrom", "WSAConnect", "WSAAccept", "WSADuplicateSocketA", "WSADuplicateSocketW", "WSASendMsg", "WSARecvMsg", "AcceptEx", "ConnectEx",
-    "TransmitFile", "TransmitPackets", "DisconnectEx",
+    "TransmitFile", "TransmitPackets", "DisconnectEx", "WSASendDisconnect", "WSARecvDisconnect", "WSAConnectByNameA",
 ];
 
 /// The socket `handle` names: a copy's socket, a socket itself; a socket
@@ -158,6 +158,7 @@ pub(super) fn after(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
                 crate::win32::kobj::with(|k| k.close(pid, args[0]));
             }
             super::afd::socket_closed(ctx, memory, args[0]); // (the polls that name it, #2289)
+            super::condition::closed(ctx, args[0]); // (#2265)
             overlapped::closed(ctx, memory, args[0]);
             if outcome.is_some_and(|outcome| outcome.value == 0) {
                 file_object::closed(ctx, args[0]); // (#1552)
