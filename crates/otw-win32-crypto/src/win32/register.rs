@@ -401,15 +401,19 @@ mod tests {
 
     #[test]
     fn policy_flags_default_and_persist() {
-        // INITPKI's DllInstall (IE5, #388).
+        // INITPKI's DllInstall (IE5, #388). On a drive of its own: the
+        // flags are one value of the user's, which other tests read on the
+        // drive they share (#2515).
+        let _drive = crate::win32::crt::TestDir::drive("policy-flags");
         let (ctx, mut m) = x86();
-        registry::delete_value(super::POLICY_KEY, "State");
         assert_eq!(call32(&ctx, &mut m, "WINTRUST.dll", "WintrustGetRegPolicyFlags", &[0x100]), 0);
         assert_eq!(m.read_u32(0x100), Some(super::DEFAULT_POLICY));
         assert_eq!(call32(&ctx, &mut m, "WINTRUST.dll", "WintrustSetRegPolicyFlags", &[0x23C]), 1);
         call32(&ctx, &mut m, "WINTRUST.dll", "WintrustGetRegPolicyFlags", &[0x100]);
         assert_eq!(m.read_u32(0x100), Some(0x23C));
-        registry::delete_value(super::POLICY_KEY, "State");
+        // A test on another thread does not see them.
+        let shared = std::thread::spawn(|| registry::query(super::POLICY_KEY, "State").map(|(_, data)| data)).join().unwrap();
+        assert_ne!(shared, Some(0x23Cu32.to_le_bytes().to_vec()));
     }
 
     #[test]

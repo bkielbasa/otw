@@ -125,6 +125,9 @@ fn the_default_dll_list_as_windows_gives_it() {
     assert_eq!(dll_list_units(&[]), [0, 0]);
     assert_eq!(dll_list_units(&["a.dll".into(), "b".into()]), "a.dll\0b\0\0".encode_utf16().collect::<Vec<_>>());
 
+    // (Its registration stays: on a drive of its own, or the next run on
+    // the same drive finds it, #2515.)
+    let _drive = crate::win32::crt::TestDir::drive("crypt431-default");
     let (ctx, mut m) = x86();
     m.write_bytes(NAME, b"Otw431Default\0").unwrap();
     let set = call32(&ctx, &mut m, "CryptInitOIDFunctionSet", &[NAME, 0]);
