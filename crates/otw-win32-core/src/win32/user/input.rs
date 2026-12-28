@@ -404,6 +404,10 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             let alt_before = shared.gui.async_keys[0x12] & 0x80 != 0;
             crate::win32::keystate::routed(&mut shared.gui, key, down);
             crate::win32::keystate::held::alt_with_key(&mut shared.gui.alt_with_key, alt_before, crate::win32::keystate::generic(key), down);
+            // (A hot key taken under Alt was a key pressed under it, #2438.)
+            if !down && crate::win32::keystate::generic(key) == 0x12 && crate::win32::hotkey::alt_had_hot_key() {
+                shared.gui.alt_with_key = true;
+            }
             // RIDEV_NOLEGACY: the keyboard's raw input alone (#1612).
             if crate::win32::rawinput::registry::no_legacy(shared.pid, 6) {
                 return false;
@@ -429,7 +433,9 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             // one only when no other key went down since it did (the menu
             // bar's); after Alt+F4, Alt+X or Alt then Ctrl it is WM_KEYUP.
             // Measured, keys2058.c's round 2077 (#2077).
-            let alt_alone_up = vk == 0x12 && !down && !shared.gui.alt_with_key;
+            // (Nor is it one with Ctrl still held, a key between or not:
+            // hotkey2438.c, Ctrl, Alt, Alt let go, #2438.)
+            let alt_alone_up = vk == 0x12 && !down && !shared.gui.alt_with_key && !ctrl;
             let sys = (alt && !ctrl) || vk == 0x79 || alt_alone_up;
             if down && vk != 0x12 && vk != 0x79 {
                 shared.gui.alt_alone = false;

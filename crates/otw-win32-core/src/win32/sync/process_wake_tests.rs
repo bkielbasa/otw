@@ -27,6 +27,8 @@ type Change = fn(&Two);
 #[derive(Clone, Copy, Debug)]
 enum Gets {
     Posted(u32),
+    /// Posted to its thread, for no window.
+    ThreadPosted(u32),
     Sent(&'static [u32]),
     Activation,
     /// Its window takes the new frame sizes.
@@ -71,7 +73,25 @@ fn posts(two: &Two, target: Option<u32>, kind: Kind, hwnd: u32) {
     assert!(sent.is_ok(), "{kind:?}");
 }
 
-const CHANGES: [(&str, Change, Gets); 13] = [
+/// The waiting process's thread registered Ctrl+K as a hot key, of its
+/// window (`window`) or its own; the keyboard types it (#2438).
+fn hot_key_typed(two: &Two, window: bool) {
+    use crate::win32::hotkey::{self, Window};
+    hotkey::testing_reset();
+    let registered = if window {
+        hotkey::register(two.pid, WAITER, two.hwnd, Window::Own, 7, hotkey::MOD_CONTROL, 0x4B)
+    } else {
+        hotkey::register(two.pid, WAITER, 0, Window::Thread, 7, hotkey::MOD_CONTROL, 0x4B)
+    };
+    assert_eq!(registered, Ok(()));
+    assert!(!hotkey::key(0xA2, true), "Ctrl is nobody's hot key");
+    assert!(hotkey::key(0x4B, true), "taken");
+    hotkey::testing_reset();
+}
+
+const CHANGES: [(&str, Change, Gets); 15] = [
+    ("a hot key of its window", |two| hot_key_typed(two, true), Gets::Posted(0x0312)),
+    ("a hot key of its thread", |two| hot_key_typed(two, false), Gets::ThreadPosted(0x0312)),
     ("PostMessage", |two| posts(two, Some(two.pid), Kind::Posted, two.hwnd), Gets::Posted(0xC123)),
     ("SendNotifyMessage", |two| posts(two, Some(two.pid), Kind::Notify, two.hwnd), Gets::Sent(&[0xC123])),
     ("PostMessage to every window", |two| posts(two, None, Kind::Posted, xmsg::BROADCAST), Gets::Posted(0xC123)),
@@ -164,6 +184,10 @@ fn check(what: &str, two: &Two, gets: Gets) {
             let shared = two.waiter.shared.borrow();
             assert!(shared.gui.posted.iter().any(|m| (m.hwnd, m.message) == (two.hwnd, number)), "{what}: posted");
         }
+        Gets::ThreadPosted(number) => {
+            let shared = two.waiter.shared.borrow();
+            assert!(shared.gui.thread_posted.iter().any(|(thread, m)| (*thread, m.hwnd, m.message) == (WAITER, 0, number)), "{what}: posted to the thread");
+        }
         Gets::Sent(numbers) => {
             let shared = two.waiter.shared.borrow();
             let sent: Vec<u32> = shared.gui.sent.iter().filter(|s| s.hwnd == two.hwnd).map(|s| s.message).collect();
@@ -211,13 +235,13 @@ fn what_another_process_does_ends_get_messages_sleep() {
             match gets {
                 Gets::Frame | Gets::WorkArea => taken(what, &two, gets),
                 Gets::Sent(_) => assert!(two.waiter.shared.borrow().gui.sent.is_empty(), "{what}: carried out"),
-                Gets::Posted(_) | Gets::Activation => {}
+                Gets::Posted(_) | Gets::ThreadPosted(_) | Gets::Activation => {}
             }
             end(&two);
             (parks, message)
         });
         assert_eq!(parks, (1, 0), "{what}: one sleep, ended by the wake (it got message {message:#x})");
-        if let Gets::Posted(number) = gets {
+        if let Gets::Posted(number) | Gets::ThreadPosted(number) = gets {
             assert_eq!(message, number, "{what}");
         }
     }

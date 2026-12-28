@@ -137,6 +137,20 @@ mod tests {
     }
 
     #[test]
+    fn a_program_cannot_register_the_shells_own_shortcuts_as_hot_keys() {
+        // RegisterHotKey refuses them (#2438): they stay the shell's.
+        use crate::win32::hotkey::{shell_owns, MOD_ALT, MOD_SHIFT, MOD_WIN};
+        for &(shift, alt, key, what) in SHELL {
+            let mods = MOD_WIN | if shift { MOD_SHIFT } else { 0 } | if alt { MOD_ALT } else { 0 };
+            assert!(shell_owns(mods, key.to_ascii_uppercase() as u32), "Win+{key} {what}");
+        }
+        // The launcher's own presets are a program's to take, as Windows
+        // gives Alt+Space and Ctrl+Space; Win+Space is the layouts'.
+        assert!(!shell_owns(MOD_ALT, 0x20));
+        assert!(shell_owns(MOD_WIN, 0x20));
+    }
+
+    #[test]
     fn keys_that_are_typed_or_the_shells_own_are_refused() {
         assert!(matches!(check(keys(false, false, false, false, 'k')), Verdict::Refuse(why) if why.contains("typed in every program")));
         assert!(matches!(check(keys(false, false, true, false, ' ')), Verdict::Refuse(_)), "Shift+Space");

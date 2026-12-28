@@ -379,6 +379,9 @@ pub(super) fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
 }
 
 pub fn post(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lparam: u32) {
+    // What was posted to this process before it (a hot key, another
+    // process's message) comes before it (#2438, hotkey2438.c).
+    crate::win32::xmsg::take(ctx);
     ctx.shared.borrow_mut().gui.posted.push_back(GuestMessage {
         hwnd,
         message: msg,

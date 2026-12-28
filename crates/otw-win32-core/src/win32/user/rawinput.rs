@@ -47,7 +47,8 @@ pub fn take_input_for(ctx: &ApiContext, thread: u32) -> Option<RawInput> {
 
 pub fn take_input(ctx: &ApiContext) -> Option<RawInput> {
     let mut shared = ctx.shared.borrow_mut();
-    let event = shared.gui.pop_input();
+    // (But a key that is a program's hot key, where no desktop asked: #2438.)
+    let event = crate::win32::hotkey::next_input(&mut shared.gui);
     if let Some(event) = &event {
         // (Delivered now: the script's keys are the keyboard's from here.)
         crate::win32::keystate::held::delivered(event);

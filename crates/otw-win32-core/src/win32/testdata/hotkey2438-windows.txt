@@ -1,0 +1,455 @@
+# Windows Server 2022, 64-bit: scripts/windows-oracle/hotkey2438.c, GitHub Actions run 52308563644 (2026-12-28), branch ci-2438; whole sections of its output (OTW's own measurement, #2438).
+== foreground A
+== pointer size 8
+## answers
+reg hwnd=A id=1 mods=0003 vk=4B -> 1 0
+reg hwnd=A id=1 mods=0003 vk=4B -> 0 1409
+reg hwnd=A id=1 mods=0003 vk=4A -> 1 0
+reg hwnd=A id=2 mods=0003 vk=4B -> 0 1409
+reg hwnd=A id=2 mods=0003 vk=4A -> 0 1409
+reg hwnd=0 id=1 mods=0003 vk=4C -> 1 0
+reg hwnd=0 id=1 mods=0003 vk=4D -> 1 0
+reg hwnd=0 id=2 mods=0003 vk=4C -> 0 1409
+reg hwnd=0 id=3 mods=0003 vk=4B -> 0 1409
+unreg hwnd=A id=99 -> 0 1419
+unreg hwnd=0 id=99 -> 0 1419
+unreg hwnd=A id=1 -> 1 0
+unreg hwnd=A id=1 -> 0 1419
+reg hwnd=A id=3 mods=0003 vk=4B -> 1 0
+reg hwnd=A id=3 mods=0003 vk=4A -> 1 0
+unreg hwnd=A id=2 -> 0 1419
+unreg hwnd=A id=3 -> 1 0
+unreg hwnd=0 id=1 -> 1 0
+unreg hwnd=0 id=2 -> 0 1419
+unreg hwnd=0 id=3 -> 0 1419
+## a window that is none, modifiers and keys that are none
+reg hwnd=bad id=1 mods=0003 vk=4B -> 0 1400
+unreg hwnd=bad id=1 -> 0 1400
+reg hwnd=A id=100 mods=0000 vk=51 -> 1 0
+unreg hwnd=A id=100 -> 1 0
+reg hwnd=A id=101 mods=0010 vk=51 -> 0 1004
+reg hwnd=A id=102 mods=0020 vk=51 -> 0 1004
+reg hwnd=A id=103 mods=4000 vk=51 -> 1 0
+unreg hwnd=A id=103 -> 1 0
+reg hwnd=A id=104 mods=8000 vk=51 -> 0 1004
+reg hwnd=A id=105 mods=FFFF vk=51 -> 0 1004
+reg hwnd=A id=106 mods=10003 vk=51 -> 0 1004
+reg hwnd=A id=107 mods=0004 vk=51 -> 1 0
+unreg hwnd=A id=107 -> 1 0
+reg hwnd=A id=108 mods=4003 vk=51 -> 1 0
+unreg hwnd=A id=108 -> 1 0
+reg hwnd=A id=120 mods=0003 vk=00 -> 1 0
+unreg hwnd=A id=120 -> 1 0
+reg hwnd=A id=121 mods=0003 vk=FF -> 1 0
+unreg hwnd=A id=121 -> 1 0
+reg hwnd=A id=122 mods=0003 vk=151 -> 1 0
+unreg hwnd=A id=122 -> 1 0
+reg hwnd=A id=123 mods=0003 vk=1234 -> 1 0
+unreg hwnd=A id=123 -> 1 0
+reg hwnd=A id=124 mods=0003 vk=10 -> 1 0
+unreg hwnd=A id=124 -> 1 0
+reg hwnd=A id=125 mods=0003 vk=11 -> 1 0
+unreg hwnd=A id=125 -> 1 0
+reg hwnd=A id=126 mods=0003 vk=12 -> 1 0
+unreg hwnd=A id=126 -> 1 0
+reg hwnd=A id=127 mods=0003 vk=5B -> 1 0
+unreg hwnd=A id=127 -> 1 0
+reg hwnd=A id=128 mods=0003 vk=A0 -> 1 0
+unreg hwnd=A id=128 -> 1 0
+reg hwnd=A id=129 mods=0003 vk=07 -> 1 0
+unreg hwnd=A id=129 -> 1 0
+reg hwnd=A id=130 mods=0003 vk=E8 -> 1 0
+unreg hwnd=A id=130 -> 1 0
+reg hwnd=A id=140 mods=0003 vk=151 -> 1 0
+reg hwnd=A id=141 mods=0003 vk=51 -> 1 0
+unreg hwnd=A id=140 -> 1 0
+unreg hwnd=A id=141 -> 1 0
+reg hwnd=A id=142 mods=4003 vk=4E -> 1 0
+reg hwnd=A id=143 mods=0003 vk=4E -> 0 1409
+unreg hwnd=A id=142 -> 1 0
+unreg hwnd=A id=143 -> 0 1419
+## ids
+reg hwnd=A id=0 mods=0007 vk=41 -> 1 0
+reg hwnd=A id=49151 mods=0007 vk=42 -> 1 0
+reg hwnd=A id=49152 mods=0007 vk=43 -> 1 0
+reg hwnd=A id=65535 mods=0007 vk=44 -> 1 0
+reg hwnd=A id=65536 mods=0007 vk=45 -> 1 0
+reg hwnd=A id=74565 mods=0007 vk=46 -> 1 0
+reg hwnd=A id=2147483647 mods=0007 vk=47 -> 1 0
+reg hwnd=A id=-1 mods=0007 vk=48 -> 1 0
+reg hwnd=A id=-2 mods=0007 vk=49 -> 1 0
+reg hwnd=A id=-3 mods=0007 vk=4A -> 1 0
+type +A2 +A4 +A0 +46 -46 -A0 -A4 -A2
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00990099
+A got HOTKEY hwnd=A w=12345 l=00460007
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYDOWN 10
+A got KEYUP 46
+A got KEYUP 10
+A got KEYUP 12
+A got KEYUP 11
+type +A2 +A4 +A0 +48 -48 -A0 -A4 -A2
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=ffffffffffffffff l=00480007
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYDOWN 10
+A got KEYUP 48
+A got KEYUP 10
+A got KEYUP 12
+A got KEYUP 11
+type +A2 +A4 +A0 +4A -4A -A0 -A4 -A2
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=fffffffffffffffd l=004a0007
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYDOWN 10
+A got KEYUP 4a
+A got KEYUP 10
+A got KEYUP 12
+A got KEYUP 11
+unreg hwnd=A id=0 -> 1 0
+unreg hwnd=A id=49151 -> 1 0
+unreg hwnd=A id=49152 -> 1 0
+unreg hwnd=A id=65535 -> 1 0
+unreg hwnd=A id=65536 -> 1 0
+unreg hwnd=A id=74565 -> 1 0
+unreg hwnd=A id=2147483647 -> 1 0
+unreg hwnd=A id=-1 -> 1 0
+unreg hwnd=A id=-2 -> 1 0
+unreg hwnd=A id=-3 -> 1 0
+## keys: a window's hot key
+reg hwnd=A id=10 mods=0003 vk=4B -> 1 0
+type +A2 +A4 +4B -4B -A4 -A2
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=a l=004b0003
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+type +A2 +4B -4B -A2
+A queue: wait QS_POSTMESSAGE 258, wait QS_HOTKEY 258, status 00010001
+A got KEYDOWN 11
+A got KEYDOWN 4b
+A got CHAR 0b
+A got KEYUP 4b
+A got KEYUP 11
+type +A2 +A4 +A0 +4B -4B -A0 -A4 -A2
+A queue: wait QS_POSTMESSAGE 258, wait QS_HOTKEY 258, status 00010001
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYDOWN 10
+A got KEYDOWN 4b
+A got KEYUP 4b
+A got KEYUP 10
+A got KEYUP 12
+A got KEYUP 11
+type +A3 +A5 +4B -4B -A5 -A3
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=a l=004b0003
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+type +A2 +A4 +4B +4B +4B -4B +4B -4B -A4 -A2
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=a l=004b0003
+A got HOTKEY hwnd=A w=a l=004b0003
+A got HOTKEY hwnd=A w=a l=004b0003
+A got HOTKEY hwnd=A w=a l=004b0003
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4b
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+type +4B +A2 +A4 +4B -4B -A4 -A2
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=a l=004b0003
+A got KEYDOWN 4b
+A got CHAR 6b
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+## keys: a posted message behind the hot key
+type +A2 +A4 +4B -4B -A4 -A2
+A got HOTKEY hwnd=A w=a l=004b0003
+A got APP
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+## keys: a posted message before the hot key
+type +A2 +A4 +4B -4B -A4 -A2
+A got APP
+A got HOTKEY hwnd=A w=a l=004b0003
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+## keys: MOD_NOREPEAT
+unreg hwnd=A id=10 -> 1 0
+reg hwnd=A id=10 mods=4003 vk=4B -> 1 0
+type +A2 +A4 +4B +4B +4B -4B +4B -4B -A4 -A2
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=a l=004b0003
+A got HOTKEY hwnd=A w=a l=004b0003
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4b
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+unreg hwnd=A id=10 -> 1 0
+reg hwnd=A id=10 mods=0003 vk=4B -> 1 0
+## keys: a thread's hot key
+reg hwnd=0 id=11 mods=0003 vk=4C -> 1 0
+type +A2 +A4 +4C -4C -A4 -A2
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=0 w=b l=004c0003
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4c
+A got KEYUP 12
+A got KEYUP 11
+## keys: no modifier, Shift
+reg hwnd=A id=13 mods=0000 vk=77 -> 1 0
+reg hwnd=A id=14 mods=0004 vk=4A -> 1 0
+type +77 -77
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=d l=00770000
+A got KEYUP 77
+type +A0 +4A -4A -A0
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=e l=004a0004
+A got KEYDOWN 10
+A got KEYUP 4a
+A got KEYUP 10
+type +4A -4A
+A queue: wait QS_POSTMESSAGE 258, wait QS_HOTKEY 258, status 00010001
+A got KEYDOWN 4a
+A got CHAR 6a
+A got KEYUP 4a
+unreg hwnd=A id=13 -> 1 0
+unreg hwnd=A id=14 -> 1 0
+## keys: another thread of the process
+== a second thread of A
+reg hwnd=A id=41 mods=0003 vk=59 -> 0 1408
+unreg hwnd=A id=10 -> 0 1419
+unreg hwnd=0 id=11 -> 0 1419
+reg hwnd=0 id=42 mods=0003 vk=4B -> 0 1409
+reg hwnd=0 id=43 mods=0003 vk=59 -> 1 0
+reg hwnd=A id=44 mods=0003 vk=59 -> 1 0
+unreg hwnd=A id=44 -> 1 0
+reg hwnd=A id=10 mods=0003 vk=4B -> 0 1409
+## keys: a low-level hook that passes every key
+type +A2 +A4 +4B -4B -A4 -A2
+LL A2 10
+LL A4 10
+LL 4B 10
+LL 4B 90
+LL A4 90
+LL A2 90
+A got HOTKEY hwnd=A w=a l=004b0003
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+## keys: a low-level hook that swallows K
+type +A2 +A4 +4B -4B -A4 -A2
+LL A2 10
+LL A4 10
+LL 4B 10
+LL 4B 90
+LL A4 90
+LL A2 90
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 12
+A got KEYUP 11
+unreg hwnd=A id=10 -> 1 0
+unreg hwnd=0 id=11 -> 1 0
+## keys: unregistered
+type +A2 +A4 +4B -4B -A4 -A2
+A queue: wait QS_POSTMESSAGE 258, wait QS_HOTKEY 258, status 00010001
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYDOWN 4b
+A got KEYUP 4b
+A got KEYUP 12
+A got KEYUP 11
+== foreground A
+## two processes
+B reg hwnd=B id=1 mods=0003 vk=50 -> 1 0
+B reg hwnd=0 id=2 mods=0003 vk=4F -> 1 0
+B reg hwnd=0 id=3 mods=0003 vk=49 -> 1 0
+B reg hwnd=T id=4 mods=0003 vk=55 -> 1 0
+== foreground A
+reg hwnd=A id=30 mods=0003 vk=50 -> 0 1409
+reg hwnd=0 id=30 mods=0003 vk=4F -> 0 1409
+reg hwnd=B id=40 mods=0003 vk=59 -> 0 1408
+unreg hwnd=B id=1 -> 0 1419
+## two processes: B's hot keys typed to A, B looks
+type +A2 +A4 +50 -50 -A4 -A2
+A queue: wait QS_POSTMESSAGE 258, wait QS_HOTKEY 258, status 00010001
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 50
+A got KEYUP 12
+A got KEYUP 11
+type +A2 +A4 +4F -4F -A4 -A2
+A queue: wait QS_POSTMESSAGE 258, wait QS_HOTKEY 258, status 00010001
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4f
+A got KEYUP 12
+A got KEYUP 11
+B queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00880088
+B peek PM_QS_INPUT -> 0
+B peek PM_QS_SENDMESSAGE -> 0
+B peek PM_QS_PAINT -> 0
+B peek PM_QS_POSTMESSAGE -> 1
+B peek WM_KEYFIRST..WM_KEYLAST -> 0
+B peek WM_HOTKEY -> 1
+B peek window B -> 1
+B peek window -1 (the thread's) -> 1
+B got HOTKEY hwnd=B w=1 l=00500003
+B got HOTKEY hwnd=0 w=2 l=004f0003
+B queue after: status 00000000
+## two processes: B asleep in GetMessage, then in MsgWaitForMultipleObjects
+B sleeps in GetMessage
+type +A2 +A4 +50 -50 -A4 -A2
+B got HOTKEY hwnd=B w=1 l=00500003
+B after it took the hot key: wait QS_HOTKEY 0, status 00000000
+B after GetQueueStatus: wait QS_HOTKEY 258
+B sleeps in MsgWaitForMultipleObjects QS_HOTKEY
+type +A2 +A4 +4F -4F -A4 -A2
+B woke: 0
+B got HOTKEY hwnd=0 w=2 l=004f0003
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 50
+A got KEYUP 12
+A got KEYUP 11
+A got KEYDOWN 11
+A got KEYDOWN 12
+A got KEYUP 4f
+A got KEYUP 12
+A got KEYUP 11
+## two processes: B's window destroyed
+B DestroyWindow B: 1
+reg hwnd=A id=31 mods=0003 vk=50 -> 1 0
+reg hwnd=A id=32 mods=0003 vk=4F -> 0 1409
+## two processes: B's second thread ended
+reg hwnd=A id=33 mods=0003 vk=49 -> 0 1409
+reg hwnd=A id=34 mods=0003 vk=55 -> 0 1409
+B's second thread ended
+reg hwnd=A id=33 mods=0003 vk=49 -> 1 0
+reg hwnd=A id=34 mods=0003 vk=55 -> 1 0
+## two processes: B ended
+reg hwnd=A id=32 mods=0003 vk=4F -> 1 0
+unreg hwnd=A id=30 -> 0 1419
+unreg hwnd=A id=31 -> 1 0
+unreg hwnd=A id=32 -> 1 0
+unreg hwnd=A id=33 -> 1 0
+unreg hwnd=A id=34 -> 1 0
+## the system's keys: Shell_TrayWnd 1, Progman 1
+reg hwnd=0 id=200 mods=0003 vk=2E -> 0 1409
+reg hwnd=0 id=201 mods=0001 vk=09 -> 0 1409
+reg hwnd=0 id=202 mods=0005 vk=09 -> 0 1409
+reg hwnd=0 id=203 mods=0001 vk=1B -> 1 0
+unreg hwnd=0 id=203 -> 1 0
+reg hwnd=0 id=204 mods=0002 vk=1B -> 0 1409
+reg hwnd=0 id=205 mods=0006 vk=1B -> 0 1409
+reg hwnd=0 id=206 mods=0001 vk=73 -> 0 1409
+reg hwnd=0 id=207 mods=0001 vk=20 -> 1 0
+unreg hwnd=0 id=207 -> 1 0
+reg hwnd=0 id=208 mods=0000 vk=2C -> 1 0
+unreg hwnd=0 id=208 -> 1 0
+reg hwnd=0 id=209 mods=0001 vk=2C -> 1 0
+unreg hwnd=0 id=209 -> 1 0
+reg hwnd=0 id=210 mods=0000 vk=7B -> 0 1409
+reg hwnd=0 id=211 mods=0000 vk=79 -> 1 0
+unreg hwnd=0 id=211 -> 1 0
+reg hwnd=0 id=212 mods=0000 vk=5B -> 1 0
+unreg hwnd=0 id=212 -> 1 0
+reg hwnd=0 id=213 mods=0000 vk=5D -> 1 0
+unreg hwnd=0 id=213 -> 1 0
+reg hwnd=0 id=214 mods=0003 vk=09 -> 0 1409
+reg hwnd=0 id=215 mods=0002 vk=09 -> 1 0
+unreg hwnd=0 id=215 -> 1 0
+reg hwnd=0 id=216 mods=0000 vk=AD -> 1 0
+unreg hwnd=0 id=216 -> 1 0
+reg hwnd=0 id=217 mods=0000 vk=B3 -> 1 0
+unreg hwnd=0 id=217 -> 1 0
+reg hwnd=0 id=218 mods=0000 vk=90 -> 1 0
+unreg hwnd=0 id=218 -> 1 0
+reg hwnd=0 id=219 mods=0000 vk=14 -> 1 0
+unreg hwnd=0 id=219 -> 1 0
+reg hwnd=0 id=220 mods=0004 vk=79 -> 1 0
+unreg hwnd=0 id=220 -> 1 0
+## the logo key's: one a program took, typed
+reg hwnd=A id=60 mods=0008 vk=78 -> 1 0
+type +5B +78 -78 -5B
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=3c l=00780008
+A got KEYDOWN 5b
+A got KEYUP 78
+A got KEYUP 5b
+== foreground A
+unreg hwnd=A id=60 -> 1 0
+## Print Screen: nobody registered
+type +2C -2C
+A queue: wait QS_POSTMESSAGE 258, wait QS_HOTKEY 258, status 00010001
+A got KEYUP 2c
+clipboard bitmap 1
+type +A4 +2C -2C -A4
+A queue: wait QS_POSTMESSAGE 258, wait QS_HOTKEY 258, status 00010001
+A got SYSKEYDOWN 12
+A got SYSKEYUP 2c
+A got KEYUP 12
+clipboard bitmap 1
+== foreground A
+## Print Screen: IDHOT_SNAPDESKTOP and IDHOT_SNAPWINDOW, WM_HOTKEY answered
+reg hwnd=A id=-2 mods=0000 vk=2C -> 1 0
+reg hwnd=A id=-1 mods=0001 vk=2C -> 1 0
+type +2C -2C
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=fffffffffffffffe l=002c0000
+A got KEYUP 2c
+clipboard bitmap 0
+type +A4 +2C -2C -A4
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=ffffffffffffffff l=002c0001
+A got SYSKEYDOWN 12
+A got SYSKEYUP 2c
+A got KEYUP 12
+clipboard bitmap 0
+unreg hwnd=A id=-2 -> 1 0
+unreg hwnd=A id=-1 -> 1 0
+## Print Screen: an id of the program's, WM_HOTKEY answered
+reg hwnd=A id=50 mods=0000 vk=2C -> 1 0
+reg hwnd=A id=51 mods=0001 vk=2C -> 1 0
+type +2C -2C
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=32 l=002c0000
+A got KEYUP 2c
+clipboard bitmap 0
+type +A4 +2C -2C -A4
+A queue: wait QS_POSTMESSAGE 0, wait QS_HOTKEY 0, status 00890089
+A got HOTKEY hwnd=A w=33 l=002c0001
+A got SYSKEYDOWN 12
+A got SYSKEYUP 2c
+A got KEYUP 12
+clipboard bitmap 0
+unreg hwnd=A id=50 -> 1 0
+unreg hwnd=A id=51 -> 1 0
+== foreground A

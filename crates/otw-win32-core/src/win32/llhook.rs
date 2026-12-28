@@ -285,6 +285,8 @@ pub fn thread_ended(pid: u32, thread: u32) {
 
 /// A process ended: its hooks go, and nobody waits for its answers.
 pub fn process_ended(pid: u32) {
+    // (And its hot keys, the keyboard's other registrations: #2438.)
+    crate::win32::hotkey::process_ended(pid);
     if !any() && !pending() {
         return;
     }

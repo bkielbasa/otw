@@ -2402,6 +2402,7 @@ impl Desktop {
                 self.shell.layout_chord(chord, !released);
             }
         }
+        if self.input.logo.hot_key(&self.input.keyboard, scan, extended, released) { return false; } // A program's hot key (#2438).
         // The logo key let go: Win+Space's list of layouts goes.
         if extended && matches!(scan, 0x5B | 0x5C) && released && self.shell.logo_released() {
             self.dirty = true;

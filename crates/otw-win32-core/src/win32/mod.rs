@@ -157,6 +157,7 @@ pub mod kbddll;
 pub mod kbdlayout;
 pub mod keystate;
 pub mod inputhook;
+pub mod hotkey;
 pub mod llhook;
 /// Raw input, the pointer API for a mouse, touch and gestures (#1612).
 pub mod rawinput;

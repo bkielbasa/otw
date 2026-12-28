@@ -44,6 +44,7 @@ pub const QS_POSTMESSAGE: u32 = 0x0008;
 pub const QS_TIMER: u32 = 0x0010;
 pub const QS_PAINT: u32 = 0x0020;
 pub const QS_SENDMESSAGE: u32 = 0x0040;
+pub const QS_HOTKEY: u32 = 0x0080;
 pub const QS_ALLPOSTMESSAGE: u32 = 0x0100;
 
 /// Where messages come from, each with the kinds it shows as.
@@ -54,7 +55,10 @@ const MOVES: usize = 3;
 const BUTTONS: usize = 4;
 const PAINT: usize = 5;
 const TIMERS: usize = 6;
-const SOURCES: usize = 7;
+/// WM_HOTKEY among the posted messages (#2438, hotkey2438.c: a hot key
+/// waiting alone is 0x0088, QS_HOTKEY and QS_POSTMESSAGE).
+const HOTKEYS: usize = 7;
+const SOURCES: usize = 8;
 const MASKS: [u32; SOURCES] = [
     QS_POSTMESSAGE | QS_ALLPOSTMESSAGE,
     QS_SENDMESSAGE | QS_POSTMESSAGE,
@@ -63,6 +67,7 @@ const MASKS: [u32; SOURCES] = [
     QS_MOUSEBUTTON,
     QS_PAINT,
     QS_TIMER | QS_POSTMESSAGE,
+    QS_HOTKEY,
 ];
 
 /// One source now: whether something waits, and a level that grows when
@@ -103,16 +108,21 @@ fn sources(gui: &GuiState, now: u64, thread: u32, hooked: bool) -> [Source; SOUR
     let mut s = [Source::default(); SOURCES];
     // Posted, by when: the last one's number (one put back in front has
     // none: it waits, but it is not new).
+    // (A hot key is a posted message, and a kind of its own too.)
+    let mut posted = |message: u32, seq: u64| {
+        for source in [Some(POSTED), (message == crate::win32::hotkey::WM_HOTKEY).then_some(HOTKEYS)].into_iter().flatten() {
+            s[source].waiting = true;
+            s[source].level = s[source].level.max(seq);
+        }
+    };
     for index in 0..gui.posted.len() {
         if owned_by(gui, gui.posted[index].hwnd, thread) {
-            s[POSTED].waiting = true;
-            s[POSTED].level = s[POSTED].level.max(gui.posted.seq(index));
+            posted(gui.posted[index].message, gui.posted.seq(index));
         }
     }
     for index in 0..gui.thread_posted.len() {
         if gui.thread_posted[index].0 == thread {
-            s[POSTED].waiting = true;
-            s[POSTED].level = s[POSTED].level.max(gui.thread_posted.seq(index));
+            posted(gui.thread_posted[index].1.message, gui.thread_posted.seq(index));
         }
     }
     if gui.quit && (gui.quit_thread == 0 || gui.quit_thread == thread) {

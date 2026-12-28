@@ -249,6 +249,8 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     crate::win32::kobj::thread_ended(thread);
     // Its low-level hooks go with it (#803).
     crate::win32::llhook::thread_ended(ctx.shared.borrow().pid, thread);
+    // And its hot keys (#2438).
+    crate::win32::hotkey::thread_ended(ctx.shared.borrow().pid, thread);
     // (TerminateThread's word to it, if any, is done with: #582; and its
     // handles name no thread to end, #595.)
     crate::kernel::terminate::forget(thread);

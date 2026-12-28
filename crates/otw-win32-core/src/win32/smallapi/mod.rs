@@ -45,6 +45,8 @@ mod user32_state;
 mod user32_more;
 mod user32_monitor;
 mod user32_lookup;
+mod user32_hotkey;
+pub use user32_hotkey::hot_key;
 #[cfg(test)]
 #[path = "user32_lookup_tests.rs"]
 mod user32_lookup_tests;

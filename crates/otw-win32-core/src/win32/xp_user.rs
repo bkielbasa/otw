@@ -974,7 +974,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(done as u32)
         }
-        "RegisterHotKey" | "UnregisterHotKey" | "SetWindowContextHelpId" => ok(1),
+        "RegisterHotKey" | "UnregisterHotKey" => ok(crate::win32::smallapi::hot_key(ctx, memory, name, args)),
+        "SetWindowContextHelpId" => ok(1),
         "TrackMouseEvent" => ok(crate::win32::user::track_mouse_event(ctx, memory, whole(0))),
         "GetWindowContextHelpId" => ok(0),
         "ShowCursor" => {

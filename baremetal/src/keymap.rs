@@ -646,6 +646,22 @@ pub struct LogoKey {
 }
 
 impl LogoKey {
+    /// Whether the key going down or up (after `Keyboard::key` saw it and
+    /// the low-level hooks let it go) is a hot key a program registered
+    /// (RegisterHotKey, #2438): told to that program by
+    /// `otw_vm::win32::hotkey::key`, and nobody else's, the shell's
+    /// shortcuts included (those it keeps cannot be registered). One
+    /// taken with the logo key held is a key pressed with it: the Menu
+    /// does not open when the logo key is let go.
+    pub fn hot_key(&mut self, keyboard: &Keyboard, scan: u8, extended: bool, released: bool) -> bool {
+        let Some(vk) = keyboard.sided_key(scan, extended) else { return false };
+        if !otw_vm::win32::hotkey::key(vk, !released) {
+            return false;
+        }
+        self.used |= self.held;
+        true
+    }
+
     /// A key went down or up (after `Keyboard::key` saw it).
     pub fn key(&mut self, keyboard: &Keyboard, scan: u8, extended: bool, released: bool) -> Logo {
         if extended && matches!(scan, 0x5B | 0x5C) {
