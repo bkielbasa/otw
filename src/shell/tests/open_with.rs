@@ -268,6 +268,30 @@ fn openwith_exe_waits_for_the_picker_and_exits_with_its_answer() {
     assert!(assoc_defaults::current(".zzz", &f.shell.user_hkcu()).is_none());
 }
 
+/// #2461: a file whose kind only names a class in `OpenWithProgids` opens
+/// with it at a double click, and Default apps shows it; a picture or a
+/// text file a program only offers itself for stays with the viewer and
+/// Notepad.
+#[test]
+fn a_kind_only_openwithprogids_names_a_class_for_opens_with_it() {
+    let mut f = fixture("open-with-progids");
+    editor(&f);
+    let hkcu = f.shell.user_hkcu();
+    let classes = format!("{HKLM}\\SOFTWARE\\Classes");
+    registry::set_string(&format!("{classes}\\Editor.Any\\shell\\open\\command"), "", format!("\"{EDITOR}\" \"%1\"").as_bytes());
+    let before = assoc_defaults::current(".txt", &hkcu).expect(".txt opens").program();
+    for kind in [".zzz", ".txt", ".png"] {
+        registry::set(&format!("{classes}\\{kind}\\OpenWithProgids"), "Editor.Any", 0, &[]);
+    }
+    let plan = document(&f, "plan.zzz");
+    f.shell.open_path(plan, 0);
+    assert!(f.shell.dialog.is_none(), "not asked");
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\Program Files\\Editor\\EDIT.EXE");
+    assert_eq!(assoc_defaults::current(".zzz", &hkcu).unwrap().prog_id, "Editor.Any");
+    assert_eq!(assoc_defaults::current(".txt", &hkcu).unwrap().program(), before);
+    assert!(assoc_defaults::current(".png", &hkcu).is_none());
+}
+
 #[test]
 fn the_wheel_and_the_keys_move_through_a_long_list() {
     let handler = |i: usize| crate::win32::assoc::Handler { prog_id: format!("P{i}"), name: format!("Program {i}"), command: format!("\"C:\\p\\p{i}.exe\" \"%1\"") };

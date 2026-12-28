@@ -22,11 +22,11 @@
 //!   clients of `Clients\StartMenuInternet` and `Clients\Mail` that
 //!   registered no capabilities.
 //!
-//! [`current`] is what `ShellExecute`, the Run box and a double click
-//! open with (`assoc::open_command`). [`class`] is what Windows answers a
-//! program that asks (measured, `assoc2440.c`); the two differ where
-//! Windows lets the class a single registered application names for a
-//! protocol, or a class only `OpenWithProgids` names, open it.
+//! [`class`] is what Windows answers a program that asks (measured,
+//! `assoc2440.c`), and [`opening_class`] the same class where it opens the
+//! kind: what `ShellExecute`, the Run box and a double click open with
+//! (`assoc::url_opens`, `document_opens`, `open_command`; #2461), and what
+//! [`current`] shows.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -70,10 +70,15 @@ pub fn kind_of(target: &str) -> Option<String> {
     assoc::url_scheme(target).map(|scheme| scheme.to_ascii_lowercase()).or_else(|| assoc::extension(target))
 }
 
+/// Whether class `scheme` says it is a protocol's.
+fn is_protocol(hkcu: &str, scheme: &str) -> bool {
+    class_roots(hkcu).iter().any(|root| registry::query(&format!("{root}\\{scheme}"), "URL Protocol").is_some())
+}
+
 /// Whether the protocol's own class can open a link: it has `URL
 /// Protocol` and a command (measured, #2413).
 fn protocol_class(hkcu: &str, scheme: &str) -> bool {
-    class_roots(hkcu).iter().any(|root| registry::query(&format!("{root}\\{scheme}"), "URL Protocol").is_some()) && assoc::command(scheme, "open", hkcu).is_some()
+    is_protocol(hkcu, scheme) && assoc::command(scheme, "open", hkcu).is_some()
 }
 
 /// The class Windows says opens `kind` for the user (measured,
@@ -104,6 +109,30 @@ pub fn class(kind: &str, hkcu: &str) -> Option<String> {
     })
 }
 
+/// The class `kind` opens with (`ShellExecute`, the Run box, a double
+/// click): [`class`]'s answer, but for what Windows answers a program that
+/// asks and does not open with, and what OTW opens itself:
+///
+/// - a protocol's own class without its `URL Protocol` (measured, #2413);
+/// - a class only `OpenWithProgids` names that has no command to open
+///   with (not measured: the picker asks, as for a kind nothing opens), or
+///   for a kind that opens without any class: Windows 95's WIN.INI pairs
+///   it with a program, or the shell's picture viewer shows it. A program
+///   that only offers itself for `.txt` does not take it from Notepad.
+///
+/// The class may have no command, or not be there.
+pub fn opening_class(kind: &str, hkcu: &str) -> Option<String> {
+    let kind = kind.to_ascii_lowercase();
+    let class = class(&kind, hkcu)?;
+    let opens = if is_link(&kind) {
+        !class.eq_ignore_ascii_case(&kind) || is_protocol(hkcu, &kind)
+    } else {
+        assoc::registered_class(hkcu, &kind).is_some() || (assoc::command(&class, "open", hkcu).is_some() && !assoc::is_picture(&kind) && assoc::win_ini(&kind).is_none())
+    };
+    let chosen = || userchoice::chosen(hkcu, &kind).is_some_and(|chosen| chosen.eq_ignore_ascii_case(&class));
+    (opens || chosen()).then_some(class)
+}
+
 /// What a program is called to the user: the name of the registered
 /// application that names class `prog_id`, else the class's or the
 /// program's `FriendlyAppName`, else its file name tidied.
@@ -127,17 +156,14 @@ pub fn handler(prog_id: &str, hkcu: &str) -> Option<Handler> {
 }
 
 /// The program that opens `kind` for the user now, as `ShellExecute`, the
-/// Run box and a double click open it: the user's choice, else the kind's
-/// class (a protocol's own counts with its `URL Protocol`), else for a
-/// file Windows 95's WIN.INI.
+/// Run box and a double click open it: [`opening_class`]'s, else for a file
+/// Windows 95's WIN.INI.
 pub fn current(kind: &str, hkcu: &str) -> Option<Handler> {
     let kind = kind.to_ascii_lowercase();
     if !is_link(&kind) {
         return assoc::default_handler(&kind, hkcu);
     }
-    let chosen = userchoice::chosen(hkcu, &kind).filter(|class| assoc::class_exists(hkcu, class));
-    let class = chosen.or_else(|| protocol_class(hkcu, &kind).then(|| kind.clone()))?;
-    handler(&class, hkcu)
+    handler(&opening_class(&kind, hkcu)?, hkcu)
 }
 
 /// The class a client of `Clients\Mail` or `Clients\StartMenuInternet`

@@ -589,3 +589,7 @@ pub(crate) mod fixture;
 #[cfg(test)]
 #[path = "assocapi_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "assoc2440_execute_tests.rs"]
+mod execute_tests;

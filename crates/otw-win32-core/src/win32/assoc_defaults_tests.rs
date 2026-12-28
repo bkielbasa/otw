@@ -100,6 +100,74 @@ fn a_link_kinds_program_is_the_users_choice_then_the_protocols_own_class() {
     assert_eq!(assoc::url_opens("mailto", "", HKCU), Opens::With("\"C:\\tb\\thunderbird.exe\" \"%1\"".into()), "ShellExecute's");
 }
 
+/// #2461 (measured, assoc2440 `a40link`): of a protocol with a class of
+/// its own that exactly one registered application names a class for, the
+/// application's opens it; with a second one the protocol's own (not
+/// measured), and the user's choice over both. Every way to open a link
+/// says the same.
+#[test]
+fn the_one_registered_applications_class_opens_a_protocol_before_its_own() {
+    let _drive = drive("link-application");
+    let opens = |program: &str| {
+        let command = format!("\"{program}\" \"%1\"");
+        assert_eq!(current("mailto", HKCU).unwrap().program(), program);
+        for verb in ["", "open"] {
+            assert_eq!(assoc::url_opens("MailTo", verb, HKCU), Opens::With(command.clone()), "verb {verb:?}");
+            assert_eq!(assoc::open_command("mailto:ann@example.com", verb, "", HKCU), Some((program.to_string(), "\"mailto:ann@example.com\"".to_string())), "verb {verb:?}");
+        }
+    };
+    thunderbird();
+    // The capabilities alone, without a key of the protocol's: nothing.
+    assert_eq!(assoc::url_opens("mailto", "", HKCU), Opens::Unknown);
+    class_in(HKLM, "mailto", "\"C:\\old\\mail.exe\" \"%1\"");
+    set(&format!("{HKLM}\\SOFTWARE\\Classes\\mailto"), "URL Protocol", "");
+    opens("C:\\tb\\thunderbird.exe");
+    assert_eq!(assoc::url_opens("mailto", "print", HKCU), Opens::NoVerb);
+    firefox();
+    opens("C:\\old\\mail.exe");
+    set(&format!("{HKCU}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\mailto\\UserChoice"), "ProgId", "FirefoxURL-1");
+    opens("C:\\ff\\firefox.exe");
+    set(&format!("{HKCU}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\mailto\\UserChoice"), "ProgId", "mailto");
+    opens("C:\\old\\mail.exe");
+}
+
+/// #2461 (measured, assoc2440 `.a43`): a kind of file only
+/// `OpenWithProgids` names a class for opens with that class; not when the
+/// class cannot open anything (the picker asks), and not when the kind
+/// opens without any class (WIN.INI's program, the picture viewer).
+#[test]
+fn a_file_kind_with_only_openwithprogids_opens_with_the_class_named() {
+    let root = drive("file-progids");
+    let offer = |kind: &str, class: &str| registry::set(&format!("{HKLM}\\SOFTWARE\\Classes\\{kind}\\OpenWithProgids"), class, 0, &[]);
+    class_in(HKLM, "anydoc", "\"C:\\a\\any.exe\" \"%1\"");
+    set(&format!("{HKLM}\\SOFTWARE\\Classes\\baredoc"), "", "A class without a verb");
+    offer(".zzo", "gonedoc");
+    offer(".zzo", "anydoc");
+    assert_eq!(opening_class(".ZZO", HKCU).as_deref(), Some("anydoc"));
+    assert_eq!(current(".zzo", HKCU).unwrap().program(), "C:\\a\\any.exe");
+    for verb in ["", "open"] {
+        assert_eq!(assoc::document_opens("C:\\a.zzo", verb, HKCU), Opens::With("\"C:\\a\\any.exe\" \"%1\"".into()));
+        assert_eq!(assoc::open_command("C:\\a.zzo", verb, "", HKCU), Some(("C:\\a\\any.exe".into(), "\"C:\\a.zzo\"".into())));
+    }
+    offer(".zzp", "baredoc");
+    assert_eq!((class(".zzp", HKCU).as_deref(), opening_class(".zzp", HKCU)), (Some("baredoc"), None));
+    assert_eq!(assoc::document_opens("C:\\a.zzp", "", HKCU), Opens::Unknown);
+    // The extension's own class counts with no command too: no such verb.
+    set(&format!("{HKLM}\\SOFTWARE\\Classes\\.zzr"), "", "baredoc");
+    assert_eq!(assoc::document_opens("C:\\a.zzr", "", HKCU), Opens::NoVerb);
+    std::fs::create_dir_all(root.join("WINDOWS")).unwrap();
+    std::fs::write(root.join("WINDOWS/WIN.INI"), b"[Extensions]\r\ntxt=notepad.exe ^.txt\r\n").unwrap();
+    std::fs::write(root.join("WINDOWS/NOTEPAD.EXE"), b"MZ").unwrap();
+    offer(".txt", "anydoc");
+    offer(".png", "anydoc");
+    assert_eq!(current(".txt", HKCU).unwrap().program(), "C:\\WINDOWS\\NOTEPAD.EXE");
+    assert_eq!(assoc::document_opens("C:\\a.txt", "", HKCU), Opens::With("\"C:\\WINDOWS\\NOTEPAD.EXE\" %L".into()));
+    assert_eq!((current(".png", HKCU), assoc::document_opens("C:\\a.png", "", HKCU)), (None, Opens::Unknown));
+    // Chosen by the user, it opens them.
+    userchoice::choose(HKCU, ".png", "anydoc");
+    assert_eq!(current(".png", HKCU).unwrap().program(), "C:\\a\\any.exe");
+}
+
 /// The programs offered for a kind of file: the one that opens it, the
 /// classes of OpenWithProgids, the programs of OpenWithList, the classes
 /// registered applications name, then the other programs installed.

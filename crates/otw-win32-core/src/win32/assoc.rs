@@ -270,7 +270,7 @@ pub fn default_icon(ext: &str, hkcu: &str) -> Option<String> {
 /// The program that opens `ext` for the user, with how (None: nothing
 /// opens it).
 pub fn default_handler(ext: &str, hkcu: &str) -> Option<Handler> {
-    prog_id(ext, hkcu).and_then(|id| handler(&id, hkcu)).or_else(|| win_ini(ext))
+    crate::win32::assoc_defaults::opening_class(&normal_ext(ext), hkcu).and_then(|id| handler(&id, hkcu)).or_else(|| win_ini(ext))
 }
 
 /// The lines of `WIN.INI [Extensions]`: extension (`.txt`) and program.
@@ -645,13 +645,12 @@ fn exact_command(prog_id: &str, verb: &str, hkcu: &str) -> Option<String> {
 }
 
 /// What opens a URL of `scheme` with `verb` (lower case; empty: none) for
-/// the user: the class they chose, else the scheme's own, which counts
-/// only with its `URL Protocol` value (measured, #2413). Without a verb a
-/// class that cannot open it is as none.
+/// the user: `assoc_defaults::opening_class`'s command (#2461). Without a
+/// verb a class that cannot open it is as none.
 pub fn url_opens(scheme: &str, verb: &str, hkcu: &str) -> Opens {
-    let chosen = string(&format!("{hkcu}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\{scheme}\\UserChoice"), "ProgId").filter(|id| class_exists(hkcu, id));
-    let is_protocol = chosen.is_some() || class_has(hkcu, scheme, "URL Protocol");
-    let class = chosen.unwrap_or_else(|| scheme.to_ascii_lowercase());
+    let opening = crate::win32::assoc_defaults::opening_class(scheme, hkcu);
+    let is_protocol = opening.is_some();
+    let class = opening.unwrap_or_else(|| scheme.to_ascii_lowercase());
     match exact_command(&class, verb, hkcu).filter(|_| is_protocol) {
         Some(command) => Opens::With(command),
         None if verb.is_empty() || !class_exists(hkcu, &class) => Opens::Unknown,
@@ -660,15 +659,16 @@ pub fn url_opens(scheme: &str, verb: &str, hkcu: &str) -> Opens {
 }
 
 /// What opens the document at `path` with `verb` (lower case; empty: none)
-/// for the user: its class ([`prog_id`]), else Windows 95's WIN.INI, which
-/// only opens. A batch file runs (`open`, `runas`).
+/// for the user: its class (`assoc_defaults::opening_class`, #2461), else
+/// Windows 95's WIN.INI, which only opens. A batch file runs (`open`,
+/// `runas`).
 pub fn document_opens(path: &str, verb: &str, hkcu: &str) -> Opens {
     let opens = verb.is_empty() || verb == "open";
     let Some(ext) = extension(path) else { return Opens::Unknown };
     if is_batch(path) && (opens || verb == "runas") {
         return Opens::With(COMSPEC.to_string());
     }
-    match prog_id(&ext, hkcu) {
+    match crate::win32::assoc_defaults::opening_class(&ext, hkcu) {
         Some(class) if !class_exists(hkcu, &class) => Opens::Unknown,
         Some(class) => exact_command(&class, verb, hkcu).map_or(Opens::NoVerb, Opens::With),
         None => win_ini(&ext).filter(|_| opens).map_or(Opens::Unknown, |handler| Opens::With(handler.command)),
@@ -680,17 +680,13 @@ pub fn document_opens(path: &str, verb: &str, hkcu: &str) -> Opens {
 /// the registry opens it.
 pub fn open_command(file: &str, verb: &str, parameters: &str, hkcu: &str) -> Option<(String, String)> {
     let prog_id = match url_scheme(file) {
-        Some(scheme) => {
-            string(&format!("{hkcu}\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\{scheme}\\UserChoice"), "ProgId")
-                .filter(|id| class_exists(hkcu, id))
-                .unwrap_or_else(|| scheme.to_ascii_lowercase())
-        }
+        Some(scheme) => crate::win32::assoc_defaults::opening_class(scheme, hkcu).unwrap_or_else(|| scheme.to_ascii_lowercase()),
         _ => {
             let ext = extension(file)?;
             if let Some(run) = batch_open(file, &ext, verb, parameters, hkcu) {
                 return Some(run);
             }
-            match prog_id(&ext, hkcu) {
+            match crate::win32::assoc_defaults::opening_class(&ext, hkcu) {
                 Some(id) => id,
                 None if verb == "open" => {
                     let h = win_ini(&ext)?;
