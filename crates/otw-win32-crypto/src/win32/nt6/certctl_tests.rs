@@ -64,7 +64,12 @@ impl Process {
         self.kernel32("CreateEventW", &[0, 0, 0, 0])
     }
 
+    /// As a program's call starts, the events due are set first (`kernel32`
+    /// goes past where `ApiContext::call` does it): a change made while
+    /// another test's thread held the system's objects leaves its event to
+    /// the next call (#2470).
     fn waited(&mut self, event: u32) -> &'static str {
+        crate::win32::registry::notify::drain();
         if self.kernel32("WaitForSingleObject", &[event, 0]) == 0 { "set" } else { "unset" }
     }
 
