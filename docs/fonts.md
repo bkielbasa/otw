@@ -316,7 +316,8 @@ it. OTW writes ` (OpenType)` for PostScript outlines (not measured).
   process's, as before, and writes nothing (as measured).
 
 Settings has a **Fonts** page (`src/shell/fonts_page.rs`): the families
-with a line in the font itself and "Built in", "Installed for me" or
+with a line in the font itself (of characters it has: a font without
+Latin letters shows others) and "Built in", "Installed for me" or
 "Installed for everyone", a search box, a family's details (styles, files,
 version and copyright from the name table, a sample the user types, at 12
 to 48 pixels), "Add fonts..." (a chooser in the page: a folder's font

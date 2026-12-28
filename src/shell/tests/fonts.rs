@@ -113,6 +113,34 @@ fn part_rect_before(a: &Surface, b: &Surface) -> bool {
     (0..700).any(|y| (0..1024).any(|x| a.get(x, y) != b.get(x, y)))
 }
 
+/// The line in a font is of characters it has (#2518): Droid Sans
+/// Fallback, without Latin letters, was a row of boxes.
+#[test]
+fn a_family_s_line_is_of_characters_its_font_has() {
+    let mut f = fixture("fonts-sample");
+    open_fonts(&mut f);
+    let db = crate::win32::fonts::db();
+    let samples: Vec<(&str, String)> = page(&f)
+        .families
+        .iter()
+        .filter_map(|listed| {
+            let face = db.face_data(*listed.faces.first()?);
+            let sample = fonts_page::sample_for(&face, fonts_page::SAMPLE);
+            let lacking: Vec<char> = sample.chars().filter(|&c| face.glyph_index(c as u32) == 0).collect();
+            assert!(lacking.is_empty() && !sample.is_empty(), "{}: {sample:?} without {lacking:?}", listed.family);
+            Some((listed.family.as_str(), sample.into_owned()))
+        })
+        .collect();
+    let of = |family: &str| samples.iter().find(|(name, _)| *name == family).unwrap().1.as_str();
+    assert_eq!(of("Carlito"), fonts_page::SAMPLE);
+    assert_eq!(of("Droid Sans Fallback"), "天地人山水火木金土日月春夏秋冬");
+    // The user's own words stay, whatever the font has.
+    let droid = page(&f).families.iter().find(|x| x.family == "Droid Sans Fallback").unwrap().faces[0];
+    assert_eq!(fonts_page::sample_for(&db.face_data(droid), "Hello"), "Hello");
+    // Its style's name in the details, too.
+    assert_eq!(fonts_page::readable(&db.face_data(droid), "Regular"), "天地人山水火木金土日月春夏秋冬");
+}
+
 #[test]
 fn a_family_s_details_have_its_styles_its_facts_and_a_sample_the_user_types() {
     let mut f = fixture("fonts-details");

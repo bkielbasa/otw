@@ -19,6 +19,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::shell::glyphs::{self, Draw};
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::form::{self, BUTTON_H};
@@ -584,7 +585,10 @@ impl Page {
         p.utext(row.right - 10 - label_w, row.top + 5, label, theme::text_dim(), false);
         p.utext(row.left + 10, row.top + 5, &fit(&listed.family, row.width() - 40 - label_w), theme::text(), true);
         match listed.faces.first() {
-            Some(&face) => sample_line(p, &fonts::db().face_data(face), row.left + 10, row.top + 21, LINE_EM, row.width() - 20, self.sample_text(), theme::text()),
+            Some(&face) => {
+                let face = fonts::db().face_data(face);
+                sample_line(p, &face, row.left + 10, row.top + 21, LINE_EM, row.width() - 20, &sample_for(&face, self.sample_text()), theme::text());
+            }
             None => {
                 p.utext(row.left + 10, row.top + 23, "No preview: OTW cannot draw this font.", theme::text_dim(), false);
             }
@@ -604,7 +608,7 @@ impl Page {
         for (name, face) in shown.styles.iter().take(4) {
             p.utext(left, y + 3, &fit(name, 150), theme::text(), false);
             match face {
-                Some(face) => sample_line(p, face, left + 160, y, LINE_EM, width - 160, name, theme::text()),
+                Some(face) => sample_line(p, face, left + 160, y, LINE_EM, width - 160, &readable(face, name), theme::text()),
                 None => {
                     p.utext(left + 160, y + 3, "no preview", theme::text_dim(), false);
                 }
@@ -622,7 +626,7 @@ impl Page {
         };
         for (size, top) in self.sample_sizes() {
             p.utext(left, top + (size - 10).max(0) / 2, &size.to_string(), theme::text_dim(), false);
-            sample_line(p, face, left + 30, top, size, width - 30, self.sample_text(), theme::text());
+            sample_line(p, face, left + 30, top, size, width - 30, &sample_for(face, self.sample_text()), theme::text());
         }
     }
 }
@@ -687,6 +691,34 @@ pub fn shown_file(name: &str, bytes: Result<Vec<u8>, String>, families: &[Listed
     facts.extend(checked.faces.first().map(|f| f.copyright.clone()).filter(|c| !c.is_empty()));
     let state = if installed { "Already installed" } else { "Not installed" };
     (Ok(Shown { title: checked.title(), state: state.to_string(), styles, facts }), installed)
+}
+
+/// The samples of fonts made for other scripts than Latin: characters
+/// Chinese and Japanese share, Hangul, and emoji.
+const OTHER_SAMPLES: [&str; 3] = ["天地人山水火木金土日月春夏秋冬", "가나다라마바사아자차카타파하", "😀😎🐱🌍🌸🍎🚗🎵📷💡"];
+
+/// The sample `text` for `face`: what the user typed as it is, the usual
+/// line ([`SAMPLE`]) in characters the font has.
+pub fn sample_for<'a>(face: &FaceData, text: &'a str) -> Cow<'a, str> {
+    if text == SAMPLE { readable(face, text) } else { Cow::Borrowed(text) }
+}
+
+/// `text`, or characters `face` has when it has no glyph for most of
+/// `text`'s letters and digits, which would be a row of boxes (#2518).
+pub fn readable<'a>(face: &FaceData, text: &'a str) -> Cow<'a, str> {
+    let has = |c: char| face.glyph_index(c as u32) != 0;
+    let written = || text.chars().filter(|c| c.is_alphanumeric());
+    if written().filter(|&c| !has(c)).count() * 2 <= written().count() {
+        return Cow::Borrowed(text);
+    }
+    if let Some(other) = OTHER_SAMPLES.iter().find(|other| other.chars().all(has)) {
+        return Cow::Borrowed(other);
+    }
+    // The first it has: letters, or (a font of symbols) anything.
+    let mut all: Vec<char> = face.characters().iter().filter(|(_, &glyph)| glyph != 0).filter_map(|(&code, _)| char::from_u32(code)).filter(|c| !c.is_whitespace() && !c.is_control()).collect();
+    all.sort_unstable();
+    let letters: String = all.iter().filter(|c| c.is_alphabetic()).take(24).collect();
+    Cow::Owned(if letters.chars().count() >= 8 { letters } else { all.iter().take(24).collect() })
 }
 
 /// How many of `text`'s characters fit in `width` pixels in `face` with
