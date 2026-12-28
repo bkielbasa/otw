@@ -5,6 +5,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::window_move::Held;
 use super::*;
 
 impl Shell {
@@ -65,19 +66,21 @@ impl Shell {
             }
             Layer::Foreground => {
                 if let Some(window) = self.window_in_use() {
-                    self.paint_shell_window(&mut p, window);
+                    self.paint_window(&mut p, Held::Window(window), |p| self.paint_shell_window(p, window));
                 }
             }
             Layer::Top => {
                 if let Some(window) = &self.taskmgr {
-                    window.paint(&mut p, self.taskmgr_focus);
+                    self.paint_window(&mut p, Held::TaskManager, |p| window.paint(p, self.taskmgr_focus));
                 }
+                let viewer = |p: &mut Painter<'_>| self.paint_window(p, Held::Viewer, |p| self.paint_viewer(p));
+                let markup = |p: &mut Painter<'_>| self.paint_window(p, Held::Markup, |p| self.paint_markup(p));
                 if self.viewer.over_markup {
-                    self.paint_markup(&mut p);
-                    self.paint_viewer(&mut p);
+                    markup(&mut p);
+                    viewer(&mut p);
                 } else {
-                    self.paint_viewer(&mut p);
-                    self.paint_markup(&mut p);
+                    viewer(&mut p);
+                    markup(&mut p);
                 }
                 self.paint_dock(&mut p, tasks);
                 self.paint_tray(&mut p);
@@ -93,7 +96,7 @@ impl Shell {
                 }
                 self.paint_job(&mut p);
                 if let Some(dialog) = &self.dialog {
-                    self.paint_dialog(&mut p, dialog);
+                    self.paint_window(&mut p, Held::Dialog, |p| self.paint_dialog(p, dialog));
                 }
                 // The launcher, over everything.
                 self.paint_launcher(&mut p);
@@ -729,8 +732,7 @@ impl Shell {
         // The Run dialog's suggestions, over what is under its box.
         if let DialogKind::Run(run) = &dialog.kind {
             let rows = Self::run_list_rects(dialog);
-            if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
-                let frame = Rect::new(first.left, first.top - 1, first.right, last.bottom + 1);
+            if let Some(frame) = Self::run_list_frame(dialog) {
                 theme::rounded_box(p, frame, 3, theme::raised(), theme::border());
                 for (index, (row, text)) in rows.iter().zip(&run.list).enumerate() {
                     if run.picked == Some(index) {

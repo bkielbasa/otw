@@ -19,8 +19,9 @@ mod frames;
 #[path = "../baremetal/src/desktop/present.rs"]
 mod present;
 
-use otw_vm::shell::{Layer, Shell, Task};
+use otw_vm::shell::{Button, Layer, Moved, Shell, Task};
 use otw_vm::win32::cursor::Shape;
+use otw_vm::win32::gdi::stretched::{self, StretchedWindows};
 use otw_vm::win32::gdi::{shoot_window, SurfaceCopies, WindowShot};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::shown_rects;
@@ -51,12 +52,30 @@ struct Piece {
     at: (i32, i32),
     place: Vec<Rect>,
     shot: WindowShot,
+    stretch: Option<u32>,
     drawn: u64,
     copied: bool,
 }
 
+impl Piece {
+    fn of(program: usize, shared: &SharedState, stretch: Option<u32>, drawn: u64, copied: bool) -> Self {
+        let (window, surface) = (&shared.gui.windows[0], &shared.gdi.surfaces[&TOP]);
+        let place = shown_rects(window, surface.width, surface.height);
+        let (at, place) = match stretch {
+            Some(dpi) => stretched::place(window.x, window.y, &place, dpi),
+            None => ((window.x, window.y), place),
+        };
+        Piece { program: program as u64, at, place, shot: shoot_window(shared, TOP).unwrap(), stretch, drawn, copied }
+    }
+}
+
 /// The desktop's frame state, as `Desktop` keeps it.
 struct Desk {
+    /// The scale program 1's window is stretched by: it knows nothing of
+    /// DPI (#1771).
+    stretch: Option<u32>,
+    stretched: StretchedWindows,
+    counters: frames::Counters,
     shell: Shell,
     tasks: Vec<Task>,
     /// Back to front, the dragged one last.
@@ -95,7 +114,7 @@ impl Desk {
         let tasks = (1..=4).map(|n| Task { label: format!("Window {n}"), active: n == 4, window: (n, TOP), ..Task::default() }).collect();
         let mut framebuffer = vec![0u32; (SCREEN.0 * SCREEN.1) as usize];
         let screen = present::ScreenCopy::new(framebuffer.as_mut_ptr(), SCREEN.0 as usize, SCREEN.1 as usize, SCREEN.0 as usize, true);
-        Self { shell, tasks, programs, background, frame: Surface::new(SCREEN.0, SCREEN.1, 24), copies: SurfaceCopies::default(), tracker: damage::Tracker::new(), screen, framebuffer, now_us: 5_000_000 }
+        Self { stretch: None, stretched: StretchedWindows::default(), counters: frames::Counters::new(), shell, tasks, programs, background, frame: Surface::new(SCREEN.0, SCREEN.1, 24), copies: SurfaceCopies::default(), tracker: damage::Tracker::new(), screen, framebuffer, now_us: 5_000_000 }
     }
 
     /// The dragged window goes to (x, y), as its program's move loop
@@ -111,12 +130,10 @@ impl Desk {
     fn take(&mut self) -> Vec<Piece> {
         let mut pieces = Vec::new();
         for (id, shared) in self.programs.iter().enumerate() {
-            let window = &shared.gui.windows[0];
             let surface = &shared.gdi.surfaces[&TOP];
-            let shot = shoot_window(shared, TOP).unwrap();
-            let drawn = shared.gui.drawn();
-            let copied = self.copies.update(id as u64, TOP, drawn, self.now_us, surface, &shot.reads(surface.bounds(), true));
-            pieces.push(Piece { program: id as u64, at: (window.x, window.y), place: shown_rects(window, surface.width, surface.height), shot, drawn, copied });
+            let mut piece = Piece::of(id, shared, self.stretch.filter(|_| id == 0), shared.gui.drawn(), false);
+            piece.copied = self.copies.update(id as u64, TOP, piece.drawn, self.now_us, surface, &piece.shot.reads(surface.bounds(), true));
+            pieces.push(piece);
         }
         self.copies.sweep();
         pieces
@@ -125,12 +142,15 @@ impl Desk {
     /// A whole frame into `frame`, as the desktop composes one: every
     /// window, the background where none is, the shell's layers over
     /// them. How many pixels the windows and the background were.
-    fn compose_whole(&self, frame: &mut Surface, pieces: &[Piece]) -> usize {
+    fn compose_whole(&self, frame: &mut Surface, stretched: &mut StretchedWindows, pieces: &[Piece]) -> usize {
         let mut covered = Vec::new();
         let mut composed = 0;
         for piece in pieces {
             let surface = self.copies.get(piece.program, TOP).unwrap();
-            piece.shot.clone().compose(surface, frame, piece.at.0, piece.at.1, true);
+            match piece.stretch {
+                Some(dpi) => stretched.compose(piece.program, TOP, piece.shot.clone(), surface, frame, piece.at.0, piece.at.1, dpi, &piece.place),
+                None => drop(piece.shot.clone().compose(surface, frame, piece.at.0, piece.at.1, true)),
+            }
             composed += damage::area(&Region { rects: piece.place.clone() }.intersect_rect(&frame.bounds()));
             covered.extend(piece.place.iter().copied());
         }
@@ -148,9 +168,10 @@ impl Desk {
         let mut composed = 0;
         for piece in pieces {
             let surface = self.copies.get(piece.program, TOP).unwrap();
-            composed += piece.shot.compose_within(surface, &mut self.frame, piece.at.0, piece.at.1, within);
+            composed += self.stretched.compose_within(piece.program, TOP, &piece.shot, surface, piece.copied, &mut self.frame, piece.at, piece.stretch, &piece.place, within);
             covered.extend(piece.place.iter().copied());
         }
+        self.stretched.sweep();
         composed += damage::copy_uncovered_within(&mut self.frame, &self.background, &covered, within);
         self.shell.paint_within(&mut self.frame, Layer::Foreground, &self.tasks, within.clone());
         self.shell.paint_within(&mut self.frame, Layer::Top, &self.tasks, within.clone());
@@ -167,12 +188,12 @@ impl Desk {
             screen: SCREEN,
             windows: pieces
                 .iter()
-                .map(|p| damage::Seen { window: (p.program, TOP), at: p.at, place: p.place.clone(), drawn: p.drawn, copied: p.copied, plain: p.shot.plain(), caret: p.shot.has_caret() })
+                .map(|p| damage::Seen { window: (p.program, TOP), at: p.at, place: p.place.clone(), drawn: p.drawn, copied: p.copied, plain: damage::copied_only(&p.shot, false), caret: p.shot.has_caret() })
                 .collect(),
             exact: true,
         };
         self.tracker.only_programs(only_programs && partial);
-        match self.tracker.plan(self.now_us, scene) {
+        let cost = match self.tracker.plan(self.now_us, scene) {
             Some(within) => {
                 let composed = self.compose_part(&pieces, &within);
                 let sent = self.screen.show_within(&self.frame, &within, NO_POINTER, Shape::Arrow.into());
@@ -180,28 +201,28 @@ impl Desk {
             }
             None => {
                 let mut frame = core::mem::replace(&mut self.frame, Surface::new(0, 0, 24));
-                let composed = self.compose_whole(&mut frame, &pieces);
-                self.frame = frame;
+                let mut stretched = core::mem::take(&mut self.stretched);
+                let composed = self.compose_whole(&mut frame, &mut stretched, &pieces);
+                (self.frame, self.stretched) = (frame, stretched);
+                self.stretched.sweep();
                 let sent = self.screen.show(&self.frame, NO_POINTER, Shape::Arrow.into());
                 Cost { part: false, composed, sent }
             }
+        };
+        self.counters.frame(self.now_us, [0; 7], cost.sent.pixels);
+        if cost.part {
+            self.counters.part_frame();
         }
+        cost
     }
 
     /// The frame, the screen's copy and the framebuffer are what a whole
-    /// frame composed from nothing gives.
-    fn assert_as_whole(&self, step: usize) {
-        let pieces: Vec<Piece> = self
-            .programs
-            .iter()
-            .enumerate()
-            .map(|(id, shared)| {
-                let (window, surface) = (&shared.gui.windows[0], &shared.gdi.surfaces[&TOP]);
-                Piece { program: id as u64, at: (window.x, window.y), place: shown_rects(window, surface.width, surface.height), shot: shoot_window(shared, TOP).unwrap(), drawn: 0, copied: false }
-            })
-            .collect();
+    /// frame composed from nothing gives, the shell's windows drawn again.
+    fn assert_as_whole(&mut self, step: usize) {
+        let pieces: Vec<Piece> = self.programs.iter().enumerate().map(|(id, shared)| Piece::of(id, shared, self.stretch.filter(|_| id == 0), 0, false)).collect();
         let mut whole = Surface::new(SCREEN.0, SCREEN.1, 24);
-        self.compose_whole(&mut whole, &pieces);
+        self.shell.window_changed();
+        self.compose_whole(&mut whole, &mut StretchedWindows::default(), &pieces);
         assert!(whole.pixels == self.frame.pixels, "step {step}: the frame composed in part differs from a whole one");
         assert!(present::SHOWN.lock().unwrap().pixels == whole.pixels, "step {step}: the screen's copy");
         assert!(self.framebuffer == whole.pixels, "step {step}: the framebuffer");
@@ -253,6 +274,56 @@ fn a_drag_step_composes_and_sends_only_where_the_window_was_and_is() {
     let drew = desk.frame(true, true);
     assert!(drew.part);
     assert!(drew.sent.compared <= 700 * 500 && drew.sent.pixels == 1, "{drew:?}");
+    desk.assert_as_whole(100);
+}
+
+/// Settings dragged at 125 % over the window of a program that knows
+/// nothing of DPI (#2517): that window, only stretched, made every frame a
+/// whole one, and the About page said "0 in part" of a second of them.
+#[test]
+fn settings_dragged_over_a_stretched_window_is_composed_in_part_and_counted_so() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut desk = Desk::new();
+    desk.stretch = Some(120);
+    desk.shell.open_settings_home();
+    let caption = desk.shell.settings().map(|w| w.on_screen(w.caption_rect())).unwrap();
+    let from = (caption.left + 200, (caption.top + caption.bottom) / 2);
+    desk.shell.pointer_move(from.0, from.1);
+    desk.shell.pointer_down(from.0, from.1, Button::Left, false, &[]);
+    assert!(!desk.frame(false, true).part);
+    let settings = desk.shell.settings().unwrap().rect;
+    let limit = ((settings.width() + 12) * (settings.height() + 4)) as usize;
+    desk.stretched.take_filtered();
+    // (A second of frames from its start: 59, the first of them whole.)
+    for step in 1..=58 {
+        let at = (from.0 + 12 * (step % 9), from.1 + 4 * (step % 9));
+        match desk.shell.pointer_moved(at.0, at.1) {
+            Moved::Window(was, is) => desk.tracker.window_moved(was, is),
+            other => panic!("{other:?}"),
+        }
+        let cost = desk.frame(true, true);
+        assert!(cost.part, "step {step}");
+        if step % 9 != 0 {
+            assert!(cost.sent.compared <= limit, "step {step}: {cost:?}, at most {limit}");
+        }
+        if step % 20 == 0 {
+            desk.assert_as_whole(step as usize);
+        }
+    }
+    assert_eq!(desk.stretched.take_filtered(), 0, "its picture was kept, not stretched again");
+    let second = desk.counters.last_second(6_000_000);
+    assert_eq!((second.frames, second.part), (59, 58), "{second:?}");
+    let text = frames::describe((1920, 1080), "write-combining", &second, None);
+    assert!(text.contains("last second: 59 frames (58 in part)"), "{text}");
+    // The program draws in it: stretched again, in part.
+    desk.shell.pointer_up(from.0, from.1, Button::Left, false);
+    desk.frame(false, true);
+    assert!(desk.frame(true, true).part);
+    assert_eq!(desk.stretched.take_filtered(), 0);
+    desk.programs[0].gdi.surfaces.get_mut(&TOP).unwrap().pixels[640 * 200 + 300] ^= 0xFF_FFFF;
+    desk.programs[0].gui.mark_dirty();
+    assert!(desk.frame(true, true).part);
+    assert!(desk.stretched.take_filtered() > 0);
     desk.assert_as_whole(100);
 }
 

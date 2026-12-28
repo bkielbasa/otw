@@ -462,6 +462,7 @@ impl Shell {
         button: Button,
         program_hit: bool,
     ) -> PointerOutcome {
+        self.window_changed();
         if button == Button::Left && self.text_box_release() {
             self.captured = false;
             return PointerOutcome::Handled;

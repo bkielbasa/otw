@@ -109,6 +109,46 @@ fn only_what_changed_is_stretched_again() {
     assert_eq!(windows.take_filtered(), 200 * 160);
 }
 
+/// Composed in part (#2517): inside the part what a whole frame has,
+/// nothing outside it, and nothing stretched again while the program has
+/// not drawn.
+#[test]
+fn in_part_it_has_a_whole_frames_pixels_and_its_picture_is_kept() {
+    let mut surface = filled(60, 40, 0);
+    for (i, p) in surface.pixels.iter_mut().enumerate() {
+        *p = (i as u32).wrapping_mul(0x9E37_79B1) & 0xFF_FFFF;
+    }
+    let mut shared = program(0x10, -4, 6, surface);
+    let within = Region { rects: vec![Rect::new(0, 0, 30, 20), Rect::new(12, 25, 200, 31)] };
+    let mut windows = StretchedWindows::default();
+    // The first time, moved, and drawn in (`copied`).
+    for (step, copied) in [(0, true), (1, false), (2, false), (3, true)] {
+        shared.gui.windows[0].x += 3;
+        if copied {
+            shared.gdi.surfaces.get_mut(&0x10).unwrap().pixels[10 * 60 + 10] ^= 0xFF_FFFF;
+        }
+        let mut whole = filled(100, 80, 0xDE_AD00);
+        compose(&mut StretchedWindows::default(), &shared, 0x10, &mut whole, 120);
+        let (window, surface) = (&shared.gui.windows[0], &shared.gdi.surfaces[&0x10]);
+        let (at, place) = place(window.x, window.y, &crate::win32::user::shown_rects(window, surface.width, surface.height), 120);
+        let shot = super::super::shoot_window_at(&shared, 0x10, 0).unwrap();
+        let mut frame = filled(100, 80, 0xDE_AD00);
+        let count = windows.compose_within(1, 0x10, &shot, surface, copied, &mut frame, at, Some(120), &place, &within);
+        windows.sweep();
+        assert_eq!(windows.take_filtered() > 0, copied, "step {step}");
+        let mut shown = 0;
+        for y in 0..80 {
+            for x in 0..100 {
+                let inside = within.rects.iter().any(|r| r.contains(x, y));
+                shown += usize::from(inside && place.iter().any(|r| r.contains(x, y)));
+                let expected = if inside { whole.pixels[(y * 100 + x) as usize] } else { 0xDE_AD00 };
+                assert_eq!(frame.pixels[(y * 100 + x) as usize], expected, "step {step}, ({x}, {y})");
+            }
+        }
+        assert_eq!(count, shown, "step {step}");
+    }
+}
+
 /// A menu or a combo box's list of the program, placed at its logical
 /// pointer, opens under the physical pointer.
 #[test]

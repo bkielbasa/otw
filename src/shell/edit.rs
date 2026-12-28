@@ -602,6 +602,19 @@ impl Edit {
         self.blink.off.set(off);
     }
 
+    /// Paint the box's window without the caret, for a picture of it
+    /// (#2517): what `paint` gives, and the caret left out, if the window
+    /// has it. The blink's phase stays for the paint after it, and a
+    /// caret drawn before stays noted if this window has none.
+    pub fn without_caret<R>(&self, paint: impl FnOnce() -> R) -> (R, Option<CaretPaint>) {
+        let off = self.blink.off.replace(true);
+        let before = self.take_caret_paint();
+        let result = paint();
+        let caret = std::mem::replace(&mut *self.blink.drawn.borrow_mut(), before);
+        self.blink.off.set(off);
+        (result, caret)
+    }
+
     /// The caret as the last paint with the keyboard drew it (or left it
     /// out in its blink's off phase), taken.
     pub fn take_caret_paint(&self) -> Option<CaretPaint> {
@@ -643,19 +656,24 @@ impl Edit {
                 // at 100 %), the text's height.
                 let cx = x + self.width_to(self.caret, size);
                 let thick = ((size + 8) / 16).max(1);
-                let rect = Rect::new(cx, y - 1, cx + thick, y + h + 1);
-                // What it covers, and what is under it: a blink puts
-                // either back without painting the box again (#647).
-                let area = p.clip.intersect_rect(&rect.offset(p.ox, p.oy)).intersect_rect(&p.surface.bounds());
-                let width = p.surface.width;
-                let under: Vec<Rgb> = area.rects.iter().flat_map(|r| (r.top..r.bottom).flat_map(move |y| (r.left..r.right).map(move |x| (y * width + x) as usize))).map(|i| p.surface.pixels[i] & 0xFF_FFFF).collect();
-                let on = !self.blink.off.take();
-                if on {
-                    p.fill(rect, colour);
-                }
-                *self.blink.drawn.borrow_mut() = Some(CaretPaint { area, colour: colour & 0xFF_FFFF, under, on });
+                self.paint_caret(p, Rect::new(cx, y - 1, cx + thick, y + h + 1), colour);
             }
         });
+    }
+
+    /// Draw the caret at `rect` (unless its blink is off), over the box
+    /// as painted, or as copied from a picture of its window (#2517).
+    pub fn paint_caret(&self, p: &mut Painter<'_>, rect: Rect, colour: Rgb) {
+        // What it covers, and what is under it: a blink puts either back
+        // without painting the box again (#647).
+        let area = p.clip.intersect_rect(&rect.offset(p.ox, p.oy)).intersect_rect(&p.surface.bounds());
+        let width = p.surface.width;
+        let under: Vec<Rgb> = area.rects.iter().flat_map(|r| (r.top..r.bottom).flat_map(move |y| (r.left..r.right).map(move |x| (y * width + x) as usize))).map(|i| p.surface.pixels[i] & 0xFF_FFFF).collect();
+        let on = !self.blink.off.take();
+        if on {
+            p.fill(rect, colour);
+        }
+        *self.blink.drawn.borrow_mut() = Some(CaretPaint { area, colour: colour & 0xFF_FFFF, under, on });
     }
 
     /// What a screen reader says of the box's text: the text (or how many

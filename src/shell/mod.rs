@@ -104,6 +104,7 @@ pub mod viewer;
 pub mod volume;
 mod window_move;
 pub use window_move::Moved;
+mod window_picture;
 pub mod wlan;
 pub mod zoom;
 
@@ -645,6 +646,9 @@ pub struct Shell {
     resize: Option<Resize>,
     /// The last pointer move carried a window along (`window_move`).
     window_moved: bool,
+    /// The windows as last drawn, copied while the one held is only moved
+    /// (`window_picture`).
+    pictures: RefCell<window_picture::State>,
     captured: bool,
     /// The left button is held after a press in a text box: moves select.
     text_drag: bool,
@@ -1045,7 +1049,7 @@ fn size_text(size: u64) -> String {
 }
 
 fn with_clip(p: &mut Painter<'_>, rect: Rect, paint: impl FnOnce(&mut Painter<'_>)) {
-    let narrowed = p.clip.intersect_rect(&p.zoom.rect(rect));
+    let narrowed = p.clip.intersect_rect(&p.device(rect));
     let saved = std::mem::replace(&mut p.clip, narrowed);
     paint(p);
     p.clip = saved;
@@ -1082,6 +1086,7 @@ impl Shell {
             drag: None,
             resize: None,
             window_moved: false,
+            pictures: RefCell::default(),
             captured: false,
             text_drag: false,
             text_press: None,

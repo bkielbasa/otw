@@ -279,7 +279,16 @@ fn blend(fg: Rgb, bg: Rgb, coverage: u8) -> Rgb {
     mix(16) | mix(8) | mix(0)
 }
 
+#[cfg(test)]
+::std::thread_local! {
+    /// How many glyphs this test's thread drew (what a frame costs,
+    /// counted: #2517).
+    pub(crate) static DRAWN: ::core::cell::Cell<usize> = const { ::core::cell::Cell::new(0) };
+}
+
 fn draw_glyphs(p: &mut Painter<'_>, face: &FontFace, x: i32, y: i32, glyphs: &[(Glyph, i32)], color: Rgb) -> i32 {
+    #[cfg(test)]
+    DRAWN.set(DRAWN.get() + glyphs.len());
     let mut pen = x;
     for (glyph, advance) in glyphs {
         match glyph {

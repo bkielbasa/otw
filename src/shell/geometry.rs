@@ -524,6 +524,13 @@ impl Shell {
         (0..run.list.len() as i32).map(|i| Rect::new(edit.left, edit.bottom + 1 + i * 18, edit.right, edit.bottom + 1 + (i + 1) * 18)).collect()
     }
 
+    /// The frame round them, when there are any.
+    pub(super) fn run_list_frame(dialog: &Dialog) -> Option<Rect> {
+        let rows = Self::run_list_rects(dialog);
+        let (first, last) = (rows.first()?, rows.last()?);
+        Some(Rect::new(first.left, first.top - 1, first.right, last.bottom + 1))
+    }
+
     /// Where the URL chooser's list starts: under the text (left, top, right).
     pub(super) fn chooser_area(dialog: &Dialog) -> (i32, i32, i32) {
         let r = dialog.area();

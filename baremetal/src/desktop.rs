@@ -1105,10 +1105,10 @@ impl Desktop {
         }
         let interactive = self.input.buttons != 0 || now.saturating_sub(self.pointer_moved_at) < frames::INTERACTIVE_AFTER_US;
         let caret_due = self.caret_due.is_some_and(|due| otw_vm::win32::caret::now_us() >= due);
-        // (A frame drawn for the programs alone composes only what they
-        // changed; with the shell's caret blinking in the frame, all. One
-        // for a window of the shell's that moved: where it was and is, and
-        // the caret.)
+        // (A frame for the programs alone composes only what they changed;
+        // with the shell's caret blinking in it, all. One for a window of
+        // the shell's that moved: where it was and is, and the caret.)
+        if self.dirty { self.shell.window_changed() }
         let window_waits = self.damage.window_waits();
         self.damage.only_programs(!self.dirty && (self.shell_caret.is_none() || window_waits));
         if running && frames::program_frame_due(now, self.last_frame, interactive, self.shell.secure_shown(), || programs_changed() || caret_due) {
@@ -1517,24 +1517,24 @@ impl Desktop {
                     place: s.place.clone(),
                     drawn: s.drawn,
                     copied: s.copied,
-                    plain: s.shot.plain() && !s.hung && s.stretch.is_none(),
+                    plain: damage::copied_only(&s.shot, s.hung),
                     caret: s.shot.has_caret(),
                 })
                 .collect(),
             exact: exact && inks.is_empty() && tasks == self.tasks,
         };
         let within = self.damage.plan(started, scene);
+        let stretched = &mut self.stretched;
         if let Some(part) = &within {
             for s in shots.drain(..) {
                 if let Some(surface) = copies.get(s.program, s.hwnd) {
-                    s.shot.compose_within(surface, frame, s.x, s.y, part);
+                    stretched.compose_within(s.program, s.hwnd, &s.shot, surface, s.copied, frame, (s.x, s.y), s.stretch, &s.place, part);
                     drawn.extend(s.place);
                 }
             }
             damage::copy_uncovered_within(frame, background, &drawn, part);
         }
         // Then (a whole frame), without the locks, the windows back to front.
-        let stretched = &mut self.stretched;
         for Shot { program, hwnd, x, y, place, shot, ghost, hung, stretch, .. } in shots {
             let Some(surface) = copies.get(program, hwnd) else { continue };
             if let (Some(room), Some(&(_, pid))) = (picture_room, pids.iter().find(|(id, _)| *id == program)) {

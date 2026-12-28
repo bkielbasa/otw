@@ -22,7 +22,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 use crate::win32::dpi;
-use crate::win32::gfx::{Rect, Surface};
+use crate::win32::gfx::{Rect, Region, Surface};
 use crate::win32::virtualized::to_physical;
 
 use super::WindowShot;
@@ -53,6 +53,8 @@ struct Pictures {
     logical: Surface,
     stretched: Surface,
     dpi: u32,
+    /// The caret is in them.
+    caret: bool,
     seen: bool,
 }
 
@@ -71,9 +73,37 @@ impl StretchedWindows {
     /// rectangles, [`place`]). Its GL layer and caret are in the picture.
     #[allow(clippy::too_many_arguments)]
     pub fn compose(&mut self, program: u64, hwnd: u32, shot: WindowShot, surface: &Surface, frame: &mut Surface, x: i32, y: i32, dpi: u32, place: &[Rect]) {
+        self.picture(program, hwnd, shot, surface, frame, (x, y), dpi);
+        self.show(program, hwnd, frame, (x, y), place);
+    }
+
+    /// Compose a [`plain`](WindowShot::plain) window, stretched
+    /// (`stretch`) or not, only inside `within` (the frame's
+    /// coordinates): the pixels there are what a whole frame gives them.
+    /// `copied`: its surface may have changed since the last frame; else
+    /// a stretched one's picture is used as it is (#2517). How many
+    /// pixels it copied.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compose_within(&mut self, program: u64, hwnd: u32, shot: &WindowShot, surface: &Surface, copied: bool, frame: &mut Surface, at: (i32, i32), stretch: Option<u32>, place: &[Rect], within: &Region) -> usize {
+        let Some(dpi) = stretch else {
+            return shot.compose_within(surface, frame, at.0, at.1, within);
+        };
+        match self.windows.get_mut(&(program, hwnd)) {
+            Some(kept) if !copied && !kept.caret && !shot.has_caret() && kept.dpi == dpi && (kept.logical.width, kept.logical.height) == (surface.width, surface.height) => kept.seen = true,
+            _ => self.picture(program, hwnd, shot.clone(), surface, frame, at, dpi),
+        }
+        self.show(program, hwnd, frame, at, &Region { rects: place.to_vec() }.intersect(within).rects)
+    }
+
+    /// Bring window `hwnd`'s pictures up to date with `shot` (and with
+    /// what `frame` has behind it, where that shows).
+    #[allow(clippy::too_many_arguments)]
+    fn picture(&mut self, program: u64, hwnd: u32, shot: WindowShot, surface: &Surface, frame: &Surface, (x, y): (i32, i32), dpi: u32) {
+        let caret = shot.has_caret();
         let (w, h) = (surface.width, surface.height);
         let mut logical = Surface::new(w, h, 24);
         if logical.pixels.len() != (w.max(0) as usize) * (h.max(0) as usize) {
+            self.windows.remove(&(program, hwnd));
             return;
         }
         if shot.shows_behind() {
@@ -91,8 +121,8 @@ impl StretchedWindows {
         }
         let _ = shot.compose(surface, &mut logical, 0, 0, false);
         let (sw, sh) = (dpi::scale(w, dpi), dpi::scale(h, dpi));
-        let pictures = self.windows.entry((program, hwnd)).or_insert_with(|| Pictures { logical: Surface::new(0, 0, 24), stretched: Surface::new(0, 0, 24), dpi, seen: true });
-        pictures.seen = true;
+        let pictures = self.windows.entry((program, hwnd)).or_insert_with(|| Pictures { logical: Surface::new(0, 0, 24), stretched: Surface::new(0, 0, 24), dpi, caret, seen: true });
+        (pictures.seen, pictures.caret) = (true, caret);
         let same_size = (pictures.logical.width, pictures.logical.height) == (w, h) && pictures.dpi == dpi && (pictures.stretched.width, pictures.stretched.height) == (sw, sh);
         let changed = if same_size { changed_box(&pictures.logical, &logical) } else { Some(Rect::new(0, 0, w, h)) };
         if !same_size {
@@ -108,8 +138,14 @@ impl StretchedWindows {
             self.filtered += (dest.width().max(0) as u64) * (dest.height().max(0) as u64);
         }
         pictures.logical = logical;
-        let stretched = &pictures.stretched;
+    }
+
+    /// Copy window `hwnd`'s stretched picture to (`x`, `y`) of `frame`,
+    /// inside `place`. How many pixels.
+    fn show(&self, program: u64, hwnd: u32, frame: &mut Surface, (x, y): (i32, i32), place: &[Rect]) -> usize {
+        let Some(Pictures { stretched, .. }) = self.windows.get(&(program, hwnd)) else { return 0 };
         let screen = frame.bounds();
+        let mut copied = 0;
         for rect in place {
             let to = rect.intersect(&screen).intersect(&Rect::sized(x, y, stretched.width, stretched.height));
             if to.is_empty() {
@@ -121,7 +157,9 @@ impl StretchedWindows {
                 let row = (fy * frame.width + to.left) as usize;
                 frame.pixels[row..row + width].copy_from_slice(&stretched.pixels[from..from + width]);
             }
+            copied += width * to.height() as usize;
         }
+        copied
     }
 
     /// Forget the windows not composed since the last sweep.

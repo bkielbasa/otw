@@ -1,7 +1,8 @@
 //! Which part of the screen a frame must compose again (#1770). A window
 //! dragged changes where it was and where it is, not the screen: when only
 //! the programs changed anything since the last frame, and every window is
-//! one whose surface is simply copied, the frame composes and shows only
+//! one whose surface, or its stretched picture (#2517), is simply copied,
+//! the frame composes and shows only
 //! the windows that changed (moved, drew, or have the caret), where they
 //! were and where they are; so too when a window of the shell's went with
 //! the pointer (#2272). Anything else (the shell changed, a window
@@ -12,6 +13,7 @@
 
 use alloc::vec::Vec;
 
+use otw_vm::win32::gdi::WindowShot;
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 
 /// A top-level window as a frame composed it.
@@ -27,11 +29,18 @@ pub struct Seen {
     pub drawn: u64,
     /// The desktop's copy of its surface was made again for this frame.
     pub copied: bool,
-    /// It is composed by copying its surface: opaque, no layer over it,
-    /// not stretched, not washed out.
+    /// It is composed by copying its surface ([`copied_only`]).
     pub plain: bool,
     /// The caret shows in it.
     pub caret: bool,
+}
+
+/// Whether a window is composed by copying its surface, or its stretched
+/// picture: opaque, no layer over it, not washed out (`hung`). (A
+/// stretched one made every frame a whole one before #2517: at 125 % any
+/// program that knows nothing of DPI, wherever its window was.)
+pub fn copied_only(shot: &WindowShot, hung: bool) -> bool {
+    shot.plain() && !hung
 }
 
 /// What a frame composed, back to front.
