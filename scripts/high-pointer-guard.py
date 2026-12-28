@@ -2928,6 +2928,7 @@ GUARDED |= {
     "SHPathPrepareForWriteA", "SHPathPrepareForWriteW", "SHGetFolderPathAndSubDirA", "SHGetFolderPathAndSubDirW",
     "SHGetKnownFolderIDList", "SHBindToObject", "ReadCabinetState",
     "SHBrowseForFolder", "SHBrowseForFolderA", "SHBrowseForFolderW",
+    "SHCreateStreamOnFileA", "SHCreateStreamOnFileW", "SHCreateStreamOnFileEx",
 }
 
 

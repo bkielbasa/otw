@@ -1,0 +1,91 @@
+# Measured by OTW's own probe scripts/windows-oracle/shl2264.c (#2264), GitHub Actions run 52362202365, Windows Server 2025 and 2022, 32-bit and 64-bit builds (all four the same). A selection of its stream.txt.
+# FUNCTION MODE missing|there | HRESULT, or for a stream: Stat's size, read HRESULT COUNT of 3 bytes, write HRESULT COUNT of 2 (99: not set), others: the error of CreateFile, while the stream is there, to read and to write sharing all, to read sharing reads, to read and write sharing nothing; then the file's size after Release (-1: no file). The file there is 0123456789.
+# plain is SHCreateStreamOnFileW (SHCreateStreamOnFileA the same for 0 to 3 and 1000 to 1002); ex MODE missing|there ATTRIBUTES CREATE is SHCreateStreamOnFileEx, with the file's attributes last.
+plain 0 missing | 80070002
+plain 3 missing | 80070002
+plain 12 missing | 80070002
+plain 0 there | 10 read 0 3 write 80030005 99 others 0 0 0 32 then 10
+plain 1 there | 10 read 1 0 write 0 2 others 0 0 32 32 then 10
+plain 2 there | 10 read 0 3 write 0 2 others 0 0 32 32 then 10
+plain 3 there | 10 read 0 3 write 0 2 others 0 0 32 32 then 10
+plain 1000 missing | 0 read 1 0 write 80030005 99 others 0 0 32 32 then 0
+plain 1000 there | 0 read 1 0 write 80030005 99 others 0 0 32 32 then 0
+plain 1001 missing | 0 read 1 0 write 0 2 others 0 0 32 32 then 2
+plain 1001 there | 0 read 1 0 write 0 2 others 0 0 32 32 then 2
+plain 1002 missing | 0 read 1 0 write 0 2 others 0 0 32 32 then 2
+plain 1002 there | 0 read 1 0 write 0 2 others 0 0 32 32 then 2
+plain 1011 there | 0 read 1 0 write 0 2 others 0 0 32 32 then 2
+plain 10 there | 10 read 0 3 write 80030005 99 others 32 32 32 32 then 10
+plain 20 there | 10 read 0 3 write 80030005 99 others 0 32 0 32 then 10
+plain 30 there | 10 read 0 3 write 80030005 99 others 32 0 32 32 then 10
+plain 40 there | 10 read 0 3 write 80030005 99 others 0 0 0 32 then 10
+plain 50 there | 10 read 0 3 write 80030005 99 others 0 0 0 32 then 10
+plain 12 there | 10 read 0 3 write 0 2 others 32 32 32 32 then 10
+plain 22 there | 10 read 0 3 write 0 2 others 0 32 32 32 then 10
+plain 42 there | 10 read 0 3 write 0 2 others 0 0 32 32 then 10
+plain 21 there | 10 read 1 0 write 0 2 others 0 32 32 32 then 10
+plain 20002 there | 80070057
+plain 20000 there | 80070057
+plain 10000 there | 80070057
+plain 10002 missing | 80070057
+plain 4000002 there | 80070057
+plain 4001002 missing | 80070057
+plain 8000000 there | 80070057
+plain 400000 there | 80070057
+plain 40000 there | 80070057
+plain 100000 there | 80070057
+plain 200000 there | 80070057
+plain 80 there | 80070057
+plain 100 there | 80070057
+plain 101 there | 80070057
+plain 80000000 there | 80070057
+ex 0 missing 0 0 | 80070002
+ex 0 missing 0 1 | 0 read 1 0 write 80030005 99 others 0 0 0 32 then 0 20
+ex 0 there 0 0 | 10 read 0 3 write 80030005 99 others 0 0 0 32 then 10 20
+ex 0 there 0 1 | 80070050
+ex 1 missing 0 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then 2 20
+ex 2 missing 0 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then 2 20
+ex 2 there 0 1 | 80070050
+ex 1002 missing 0 0 | 0 read 1 0 write 0 2 others 0 0 32 32 then 2 20
+ex 1002 there 0 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then 2 20
+ex 1000 missing 0 0 | 0 read 1 0 write 80030005 99 others 0 0 0 32 then 0 20
+ex 1000 there 0 1 | 0 read 1 0 write 80030005 99 others 0 0 0 32 then 0 20
+ex 12 missing 0 1 | 0 read 1 0 write 0 2 others 32 32 32 32 then 2 20
+ex 22 there 0 0 | 10 read 0 3 write 0 2 others 0 32 32 32 then 10 20
+ex 4000002 missing 0 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then 2 20
+ex 10002 missing 0 0 | 80070002
+ex 10002 missing 0 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then 0 20
+ex 10002 there 0 0 | 10 read 0 3 write 0 2 others 0 0 32 32 then 10 20
+ex 20002 missing 0 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then 2 20
+ex 80002 there 0 0 | 10 read 0 3 write 0 2 others 0 0 32 32 then 10 20
+ex 2 missing 2 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then 2 22
+ex 1002 there 2 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then 2 22
+ex 1002 missing 4000080 1 | 0 read 1 0 write 0 2 others 0 0 32 32 then -1 FFFFFFFF
+# On one stream (STGM_READWRITE) on that file, one after the other: the HRESULT, the position and the size after it. A seek's number after `gives` is the new position it told (85: it told none), a read's and a write's the count.
+on seek 4 set gives 4 | 0 at 4 size 10
+on seek -1 cur gives 3 | 0 at 3 size 10
+on seek -9 cur gives 85 | 80070083 at 3 size 10
+on seek -1 set gives 85 | 80070083 at 3 size 10
+on seek 0 end gives 10 | 0 at 10 size 10
+on seek 5 end gives 15 | 0 at 15 size 10
+on read 3 gives 0 | 1 at 15 size 10
+on write 1 gives 1 | 0 at 16 size 16
+on seek 0 none gives 85 | 80070057 at 16 size 16
+on seek 14 set gives 14 | 0 at 14 size 16
+on read 8 gives 2 | 1 at 16 size 16
+on seek 0 set gives 0 | 0 at 0 size 16
+on read 0 gives 0 | 0 at 0 size 16
+on read 2 | 0 at 2 size 16
+on write 0 gives 0 | 0 at 2 size 16
+on write 2 | 0 at 4 size 16
+on setsize 6 | 0 at 4 size 6
+on setsize 2 | 0 at 4 size 2
+on setsize 12 | 0 at 4 size 12
+on commit | 0 at 4 size 12
+on revert | 80004001 at 4 size 12
+on lock | 0 at 4 size 12
+on unlock | 0 at 4 size 12
+on clone | 80004001 at 4 size 12
+on seek 8 set gives 8 | 0 at 8 size 12
+on copyto 3 gives 3 | 0 at 11 size 12
+on copyto 100 gives 1 | 0 at 12 size 12

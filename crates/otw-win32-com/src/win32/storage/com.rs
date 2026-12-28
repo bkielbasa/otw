@@ -85,11 +85,13 @@ impl crate::win32::dlls::Dll for Com {
             "Stg_"
         } else if own_stream(ctx, this).is_some() {
             "Stm_"
+        } else if filestream::file_stream(ctx, this).is_some() {
+            "Fst_"
         } else {
             return None;
         };
         let name = STORAGE_METHODS.iter().filter(|name| name.starts_with(prefix)).nth(slot as usize)?;
-        if matches!(*name, "Stm_Seek" | "Stm_SetSize" | "Stm_CopyTo" | "Stm_LockRegion" | "Stm_UnlockRegion") {
+        if prefix != "Stg_" && matches!(&name[4..], "Seek" | "SetSize" | "CopyTo" | "LockRegion" | "UnlockRegion") {
             return None;
         }
         let count = method_args(name)?;
@@ -106,17 +108,17 @@ impl crate::win32::dlls::Dll for Com {
     // OLE pictures (`picture`): OleCreatePictureIndirect,
     // OleLoadPicturePath and the IPicture and IPictureDisp methods, with
     // whole arguments (a 64-bit DLL's IID may be above 4 GiB), for 32-bit
-    // programs too.
+    // programs too. And SHLWAPI's streams on files (`filestream`).
     fn nt6_arg_count(&self, name: &str) -> Option<usize> {
-        crate::win32::picture::arg_count(name)
+        crate::win32::picture::arg_count(name).or_else(|| filestream::arg_count(name))
     }
 
     fn nt6_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
-        crate::win32::picture::call(ctx, memory, name, a)
+        crate::win32::picture::call(ctx, memory, name, a).or_else(|| filestream::call(ctx, memory, name, a))
     }
 
     fn nt6_for_32_bit(&self, name: &str) -> bool {
-        crate::win32::picture::arg_count(name).is_some()
+        self.nt6_arg_count(name).is_some()
     }
 
     fn ordinal_arg_count(&self, dll: &str, ordinal: u16) -> crate::win32::dlls::Answer<usize> {

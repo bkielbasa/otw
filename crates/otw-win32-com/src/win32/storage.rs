@@ -29,6 +29,7 @@ mod stat;
 mod copy;
 mod mode;
 mod com;
+mod filestream;
 #[cfg(test)]
 mod store_tests;
 #[cfg(test)]
@@ -286,6 +287,8 @@ pub struct StorageState {
     pub lockbytes: HashMap<u32, LockBytes>,
     /// IEnumSTATSTG objects.
     pub enums: HashMap<u32, Enumerator>,
+    /// Streams on files (SHCreateStreamOnFile, #2264).
+    pub files: HashMap<u32, filestream::FileStream>,
 }
 
 /// Interface prefixes in `BUILTIN_COM`, in vtable order.
@@ -332,6 +335,20 @@ pub const STORAGE_METHODS: &[&str] = &[
     "Stm_UnlockRegion",
     "Stm_Stat",
     "Stm_Clone",
+    "Fst_QueryInterface",
+    "Fst_AddRef",
+    "Fst_Release",
+    "Fst_Read",
+    "Fst_Write",
+    "Fst_Seek",
+    "Fst_SetSize",
+    "Fst_CopyTo",
+    "Fst_Commit",
+    "Fst_Revert",
+    "Fst_LockRegion",
+    "Fst_UnlockRegion",
+    "Fst_Stat",
+    "Fst_Clone",
     "Sen_QueryInterface",
     "Sen_AddRef",
     "Sen_Release",
@@ -342,6 +359,10 @@ pub const STORAGE_METHODS: &[&str] = &[
 ];
 
 pub fn method_args(name: &str) -> Option<usize> {
+    // (A stream on a file has the methods of every stream.)
+    if let Some(method) = name.strip_prefix("Fst_") {
+        return method_args(&format!("Stm_{method}"));
+    }
     Some(match name {
         "Lkb_AddRef" | "Lkb_Release" | "Lkb_Flush" | "Stg_AddRef" | "Stg_Release"
         | "Stg_Revert" | "Stm_AddRef" | "Stm_Release" | "Stm_Revert" | "Sen_AddRef"
@@ -679,6 +700,9 @@ pub fn dispatch(
     // whole: a 64-bit program's may be above 4 GiB (#1689). `args` stay
     // for values and OTW's own objects (`this`).
     let w = whole_args(ctx, args, count);
+    if name.starts_with("Fst_") {
+        return ok(filestream::method(ctx, memory, name, &w));
+    }
     // (A pointer: 8 bytes in a 64-bit program.)
     let out_ptr = |memory: &mut dyn GuestMemory, va: u64, value: u32| put_ptr(memory, va, u64::from(value));
     // A storage, a stream of one or an enumerator whose root storage had
