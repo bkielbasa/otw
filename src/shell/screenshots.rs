@@ -4,7 +4,16 @@
 //! - **Print Screen** and **Win+Shift+S** open the overlay (Windows 11's
 //!   default for Print Screen since 2023); **Alt+Print Screen** takes the
 //!   window in use at once, **Win+Print Screen** every screen at once.
-//!   The launcher has "Take a screenshot" (#586) too.
+//!   The launcher has "Take a screenshot" (#586) too. Settings, Clipboard
+//!   (#2442, `prefs`) can make Print Screen take the whole screen at
+//!   once, as before Windows 11, and keep screenshots on the clipboard
+//!   alone.
+//! - **A program hears Print Screen first where Windows lets it:** the
+//!   key goes past the programs' low-level keyboard hooks before the
+//!   shell (the desktop's `keyboard_key`, #814), and one that refuses it
+//!   keeps it; otherwise it is the shell's and the program in use gets no
+//!   key message for it, as for the shell's other keys (Win+letter,
+//!   Ctrl+Shift+Esc).
 //! - The desktop hands the shell the screen as it is ([`Shell::wants_screen`],
 //!   [`Shell::screen_taken`]): composed without the shell's own capture
 //!   parts, without the pointer (drawn in again if asked).
@@ -45,6 +54,9 @@ use crate::win32::registry;
 
 const REG_SZ: u32 = 1;
 use crate::win32::user::Painter;
+
+pub mod prefs;
+pub use prefs::Prefs;
 
 /// Where the user's choices are kept, under their HKCU.
 pub const SAVED: &str = "Software\\OTW\\Screenshots";
@@ -122,6 +134,19 @@ impl Shell {
         }
     }
 
+    /// The user's choices in Settings (#2442): whether a screenshot is
+    /// saved too, and what Print Screen alone does.
+    pub fn screenshot_prefs(&self) -> Prefs {
+        registry::query(&self.capture_key(), "Settings").map_or_else(Prefs::default, |(_, data)| Prefs::parse(String::from_utf8_lossy(&data).trim_end_matches('\0')))
+    }
+
+    pub fn set_screenshot_prefs(&self, prefs: Prefs) {
+        if self.screenshot_prefs() != prefs {
+            registry::set(&self.capture_key(), "Settings", REG_SZ, prefs.to_text().as_bytes());
+            registry::flush();
+        }
+    }
+
     /// Begin a screenshot: the screen is taken now, or after `delay`
     /// seconds.
     pub fn start_capture(&mut self, then: After, delay: u32) {
@@ -135,24 +160,22 @@ impl Shell {
         };
     }
 
-    /// The screenshot keys: Print Screen (the overlay; again during a
-    /// countdown, calls it off), Alt+Print Screen (the window in use),
-    /// Win+Print Screen (every screen), Win+Shift+S (the overlay).
+    /// The screenshot keys (`prefs::key_takes`): Print Screen (the
+    /// overlay, or the whole screen at once if the user chose so; again
+    /// during a countdown, calls it off), Alt+Print Screen (the window in
+    /// use), Win+Print Screen (every screen), Win+Shift+S (the overlay).
     pub(super) fn screenshot_key(&mut self, key: Key, mods: Mods) -> bool {
-        let shortcut = key == Key::PrintScreen || (mods.logo && mods.shift && matches!(key, Key::Char('s' | 'S')));
-        if !shortcut || self.secure_shown() {
+        // (The registry is read for a screenshot key alone.)
+        if prefs::key_takes(key, mods, Prefs::default()).is_none() || self.secure_shown() {
             return false;
         }
         match self.screenshots.stage {
             Stage::Countdown { .. } | Stage::Freezing(_) => self.screenshots.stage = Stage::Off,
             Stage::Picking(_) => {}
             Stage::Off => {
-                let then = match key {
-                    Key::PrintScreen if mods.alt => After::ActiveWindow,
-                    Key::PrintScreen if mods.logo => After::AllScreens,
-                    _ => After::Pick(None),
-                };
-                self.start_capture(then, 0);
+                if let Some(then) = prefs::key_takes(key, mods, self.screenshot_prefs()) {
+                    self.start_capture(then, 0);
+                }
             }
         }
         true
@@ -405,16 +428,23 @@ impl Shell {
     }
 
     /// Take `shot` from the frozen screen: onto the clipboard, into
-    /// Pictures\Screenshots, and a notice with it.
-    /// `edit`: then open it in the markup window (#615).
+    /// Pictures\Screenshots (unless the user chose the clipboard alone,
+    /// #2442), and a notice with it.
+    /// `edit`: then open it in the markup window (#615), which edits a
+    /// file: it is saved whatever the user chose.
     pub(super) fn finish_capture(&mut self, frozen: &Frozen, shot: &Shot, edit: bool) {
         let Some(image) = capture::picture(frozen, shot) else { return };
         let png = capture::png_file(&image);
         let sequence = capture::copy_picture(&self.clip_system(), &image, &png);
         let size = format!("{} \u{d7} {}", image.width, image.height);
         let thumbnail = capture::thumbnail(&image, THUMBNAIL);
+        if !edit && !self.screenshot_prefs().save {
+            let notice = Notice::new(App::screenshots(), "Screenshot copied", &format!("{size}. It is on the clipboard: paste it where you need it."));
+            self.post_notice(notice.glyph(Art::Picture).picture(thumbnail).silent());
+            return;
+        }
         let mut saved = None;
-        let notice = match self.save_screenshot(&png) {
+        let notice = match self.save_screenshot(&png, crate::win32::clock::local_now()) {
             Ok((guest, shown)) => {
                 self.screenshots.saved = Some(guest.clone());
                 self.screenshots.copied = Some((guest.clone(), sequence));
@@ -435,8 +465,10 @@ impl Shell {
     }
 
     /// Save a screenshot's PNG: its guest path, and where it is in words
-    /// ("Pictures\Screenshots\Screenshot 2026-12-17 101530.png").
-    fn save_screenshot(&self, png: &[u8]) -> Result<(String, String), String> {
+    /// ("Pictures\Screenshots\Screenshot 2026-12-17 101530.png"), named
+    /// by the local time `t` it was taken at; a second one in the same
+    /// second is "... 101530 (2).png" (none is written over).
+    pub(super) fn save_screenshot(&self, png: &[u8], t: crate::win32::clock::SystemTime) -> Result<(String, String), String> {
         let volume = self.volume.as_ref().ok_or("There is no drive C:.")?;
         let dir = self.screenshots_folder().ok_or("There is no Pictures folder.")?;
         for depth in 1..=dir.len() {
@@ -445,7 +477,6 @@ impl Shell {
                 volume.create_dir(part)?;
             }
         }
-        let t = crate::win32::clock::local_now();
         let stem = capture::file_stem(t.year, t.month, t.day, t.hour, t.minute, t.second);
         let name = volume.unique_name(&dir, &stem, "png");
         let path = join(&dir, &name);

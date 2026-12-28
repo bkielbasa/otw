@@ -652,15 +652,11 @@ impl Shell {
     /// The Clipboard page, made when first shown.
     pub(super) fn show_clip_page(&mut self) {
         self.clip_follow_user();
-        let (on, kept) = (self.cliphist.on, self.clip_kept());
+        let (on, kept, shots) = (self.cliphist.on, self.clip_kept(), self.screenshot_prefs());
         let Some(window) = self.settings.as_mut() else { return };
-        match &mut window.clipboard {
-            Some(page) => {
-                page.on = on;
-                page.kept = kept;
-            }
-            None => window.clipboard = Some(page::Page::new(window.content_rect(), on, kept)),
-        }
+        let rect = window.content_rect();
+        let page = window.clipboard.get_or_insert_with(|| page::Page::new(rect, on, kept));
+        (page.on, page.kept, page.shots) = (on, kept, shots);
     }
 
     fn refresh_clip_page(&mut self) {
@@ -674,6 +670,10 @@ impl Shell {
         match outcome {
             page::Outcome::Nothing | page::Outcome::Redraw => {}
             page::Outcome::Turn(on) => self.set_clip_history(on),
+            page::Outcome::Screenshots(prefs) => {
+                self.set_screenshot_prefs(prefs);
+                self.show_clip_page();
+            }
             page::Outcome::Clear => {
                 // Windows' "Clear clipboard data": the clipboard and every
                 // unpinned item.

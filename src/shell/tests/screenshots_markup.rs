@@ -240,6 +240,91 @@ fn alt_print_screen_takes_the_window_in_use_and_win_print_screen_every_screen_at
     assert!(f.shell.notices().list[0].text.contains(&format!("({} \u{d7} {})", settings_rect.width(), settings_rect.height())));
 }
 
+/// #2442: Settings, Clipboard has the screenshots' two switches. With
+/// "Print Screen opens the capture bar" off, Print Screen takes the whole
+/// screen at once, the keyboard left with the program; with "Save
+/// screenshots" off it is on the clipboard alone, and the notice says so.
+#[test]
+fn settings_switches_make_print_screen_copy_the_whole_screen_and_keep_it_off_the_disk() {
+    use crate::shell::screenshots::Prefs;
+    let mut f = fixture("shot-prefs");
+    assert_eq!(f.shell.screenshot_prefs(), Prefs { save: true, overlay: true });
+    f.shell.open_settings(settings::Section::Clipboard);
+    f.shell.focus_settings();
+    let page = f.shell.settings().unwrap().clipboard.as_ref().unwrap();
+    assert_eq!(page.shots, Prefs::default());
+    let (save, overlay) = (page.save_rect(), page.overlay_rect());
+    // The bar off: by the mouse.
+    f.shell.pointer_down(overlay.left + 100, overlay.top + 12, Button::Left, true, &[]);
+    f.shell.pointer_up(overlay.left + 100, overlay.top + 12, Button::Left, true);
+    assert_eq!(f.shell.screenshot_prefs(), Prefs { save: true, overlay: false });
+    assert!(!f.shell.settings().unwrap().clipboard.as_ref().unwrap().shots.overlay, "the page shows it");
+    f.shell.close_settings();
+    f.shell.focus_program();
+    assert!(f.shell.key(Key::PrintScreen, Mods::default()));
+    assert!(f.shell.wants_screen() && !f.shell.wants_keyboard(), "at once: the program keeps the keyboard");
+    let frozen = screen_shot();
+    f.shell.screen_taken(frozen.clone());
+    assert!(!f.shell.capturing(), "no overlay");
+    let names = screenshots_saved(&f);
+    assert_eq!(names.len(), 1);
+    assert_eq!(saved_picture(&f, &names[0]).pixels, frozen.image.pixels, "the whole screen, without the pointer");
+    assert_eq!(f.shell.notices().list[0].title, "Screenshot copied and saved");
+    // Win+Shift+S is the overlay still; Escape takes nothing.
+    assert!(f.shell.key(Key::Char('s'), Mods { logo: true, shift: true, ..Mods::default() }));
+    f.shell.screen_taken(frozen.clone());
+    assert!(f.shell.capturing());
+    assert!(f.shell.key(Key::Escape, Mods::default()));
+    assert!(!f.shell.capturing());
+    assert_eq!(screenshots_saved(&f).len(), 1);
+    // Saving off: the clipboard alone.
+    f.shell.open_settings(settings::Section::Clipboard);
+    f.shell.focus_settings();
+    f.shell.pointer_down(save.left + 100, save.top + 12, Button::Left, true, &[]);
+    f.shell.pointer_up(save.left + 100, save.top + 12, Button::Left, true);
+    assert_eq!(f.shell.screenshot_prefs(), Prefs { save: false, overlay: false });
+    f.shell.close_settings();
+    f.shell.focus_program();
+    f.shell.key(Key::PrintScreen, Mods { alt: true, ..Mods::default() });
+    f.shell.screen_taken(frozen.clone());
+    assert_eq!(screenshots_saved(&f).len(), 1, "nothing more on the disk");
+    let listed = &f.shell.notices().list[0];
+    assert_eq!(listed.title, "Screenshot copied");
+    assert_eq!(listed.text, "300 \u{d7} 200. It is on the clipboard: paste it where you need it.");
+    assert_eq!(listed.action, notice::Action::Nothing, "no file to open");
+    assert!(listed.choices.is_empty() && listed.picture.is_some());
+    let dib = f.shell.clip_system().with(|c| c.entries.iter().find(|(k, _)| *k == crate::win32::clipboard::ClipFormat::Standard(crate::win32::clipboard::CF_DIB)).map(|(_, d)| d.clone()));
+    // (Another test may have used the clipboard since.)
+    if let Some(dib) = dib.filter(|d| d.len() == 40 + 300 * 200 * 3) {
+        assert_eq!(crate::win32::clipboard::dib_to_surface(&dib).unwrap().pixels, expected(&frozen, Rect::sized(100, 100, 300, 200)));
+    }
+    // "Then edit" edits a file: saved whatever the switch says.
+    let shot = capture::Shot { rect: Rect::sized(0, 0, 40, 30), what: "Region".into(), pointer: false };
+    f.shell.finish_capture(&frozen, &shot, true);
+    assert_eq!(screenshots_saved(&f).len(), 2);
+    assert!(f.shell.markup().is_some());
+}
+
+/// #2442: a screenshot's file is named by the time it was taken; another
+/// in the same second gets a number, and none is written over.
+#[test]
+fn screenshots_taken_in_the_same_second_get_a_number_and_none_is_written_over() {
+    let f = fixture("shot-names");
+    let at = crate::win32::clock::SystemTime { year: 2026, month: 12, weekday: 1, day: 28, hour: 9, minute: 5, second: 3, millis: 0 };
+    let (first, shown) = f.shell.save_screenshot(b"one", at).unwrap();
+    assert_eq!(first, "C:\\My Documents\\Screenshots\\Screenshot 2026-12-28 090503.png");
+    assert_eq!(shown, "My Documents\\Screenshots\\Screenshot 2026-12-28 090503.png");
+    let (second, _) = f.shell.save_screenshot(b"two", at).unwrap();
+    assert_eq!(second, "C:\\My Documents\\Screenshots\\Screenshot 2026-12-28 090503 (2).png");
+    let (third, _) = f.shell.save_screenshot(b"three", at).unwrap();
+    assert_eq!(third, "C:\\My Documents\\Screenshots\\Screenshot 2026-12-28 090503 (3).png");
+    let later = crate::win32::clock::SystemTime { second: 4, ..at };
+    assert_eq!(f.shell.save_screenshot(b"four", later).unwrap().0, "C:\\My Documents\\Screenshots\\Screenshot 2026-12-28 090504.png");
+    assert_eq!(std::fs::read(disk(&f, "My Documents/Screenshots/Screenshot 2026-12-28 090503.png")).unwrap(), b"one");
+    assert_eq!(std::fs::read(disk(&f, "My Documents/Screenshots/Screenshot 2026-12-28 090503 (2).png")).unwrap(), b"two");
+    assert_eq!(screenshots_saved(&f).len(), 4);
+}
+
 #[test]
 fn win_shift_s_opens_the_overlay_the_keyboard_alone_takes_a_window_and_the_choices_are_kept() {
     let mut f = fixture("shot-keyboard");

@@ -15,11 +15,14 @@ use crate::shell::glyphs::Draw;
 use super::super::panel::{self, Scale};
 use super::super::{fit, form, Key, Mods};
 use super::model::{MAX_ITEMS, MAX_PINNED};
+use crate::shell::screenshots::Prefs;
 use crate::win32::gfx::Rect;
 use crate::win32::theme;
 use crate::win32::user::Painter;
 
 const SWITCH_W: i32 = 120;
+const SAVE_HINT: &str = "A screenshot is copied, and also saved in Pictures\\Screenshots.";
+const OVERLAY_HINT: &str = "Off: Print Screen copies the whole screen at once.";
 
 /// What the page asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +33,8 @@ pub enum Outcome {
     Turn(bool),
     /// Clear the clipboard and every unpinned item.
     Clear,
+    /// The screenshots' choices, one of them turned (#2442).
+    Screenshots(Prefs),
 }
 
 pub struct Page {
@@ -37,15 +42,22 @@ pub struct Page {
     pub on: bool,
     /// Items kept now, and how many are pinned.
     pub kept: (usize, usize),
-    /// 0: the switch, 1: Clear.
+    /// 0: the switch, 1: Clear, 2: save screenshots, 3: Print Screen
+    /// opens the capture bar.
     pub focus: usize,
     /// What Clear did ("Cleared").
     pub note: Option<String>,
+    /// The screenshots' choices (#2442): what is copied is also saved,
+    /// and what Print Screen does.
+    pub shots: Prefs,
 }
+
+/// The parts Tab goes through.
+const STOPS: usize = 4;
 
 impl Page {
     pub fn new(rect: Rect, on: bool, kept: (usize, usize)) -> Self {
-        Self { rect, on, kept, focus: 0, note: None }
+        Self { rect, on, kept, focus: 0, note: None, shots: Prefs::default() }
     }
 
     fn left(&self) -> i32 {
@@ -60,6 +72,24 @@ impl Page {
         Rect::sized(self.rect.right - 18 - 90, self.rect.top + 142, 90, form::BUTTON_H)
     }
 
+    /// "Save screenshots" (#2442).
+    pub fn save_rect(&self) -> Rect {
+        Rect::sized(self.rect.right - 18 - SWITCH_W, self.rect.top + 240, SWITCH_W, 24)
+    }
+
+    /// "Print Screen opens the capture bar" (#2442).
+    pub fn overlay_rect(&self) -> Rect {
+        Rect::sized(self.rect.right - 18 - SWITCH_W, self.rect.top + 286, SWITCH_W, 24)
+    }
+
+    /// The choices with the switch at `focus` (2 or 3) turned.
+    fn shots_turned(&self, focus: usize) -> Outcome {
+        Outcome::Screenshots(match focus {
+            2 => Prefs { save: !self.shots.save, ..self.shots },
+            _ => Prefs { overlay: !self.shots.overlay, ..self.shots },
+        })
+    }
+
     pub fn click(&mut self, x: i32, y: i32) -> Outcome {
         if self.switch_rect().contains(x, y) {
             self.focus = 0;
@@ -69,29 +99,40 @@ impl Page {
             self.focus = 1;
             return Outcome::Clear;
         }
+        for (focus, rect) in [(2, self.save_rect()), (3, self.overlay_rect())] {
+            if rect.contains(x, y) {
+                self.focus = focus;
+                return self.shots_turned(focus);
+            }
+        }
         Outcome::Nothing
     }
 
-    pub fn key(&mut self, key: Key, _mods: Mods) -> Outcome {
+    pub fn key(&mut self, key: Key, mods: Mods) -> Outcome {
         match key {
             Key::Tab => {
-                self.focus = 1 - self.focus.min(1);
+                let at = self.focus.min(STOPS - 1);
+                self.focus = if mods.shift { (at + STOPS - 1) % STOPS } else { (at + 1) % STOPS };
                 Outcome::Redraw
             }
             Key::Char(' ') | Key::Enter if self.focus == 0 => Outcome::Turn(!self.on),
-            Key::Char(' ') | Key::Enter => Outcome::Clear,
+            Key::Char(' ') | Key::Enter if self.focus == 1 => Outcome::Clear,
+            Key::Char(' ') | Key::Enter => self.shots_turned(self.focus),
             _ => Outcome::Nothing,
         }
     }
 
     /// What a screen reader says for what has the keyboard.
     pub fn spoken(&self) -> String {
+        let state = |on: bool| if on { "On" } else { "Off" };
         match self.focus {
-            0 => format!("Clipboard history, switch, {}. Press Windows logo key plus V to see it.", if self.on { "On" } else { "Off" }),
-            _ => {
+            0 => format!("Clipboard history, switch, {}. Press Windows logo key plus V to see it.", state(self.on)),
+            1 => {
                 let note = self.note.as_ref().map(|n| format!(", {n}")).unwrap_or_default();
                 format!("Clear clipboard data, button{note}")
             }
+            2 => format!("Save screenshots, switch, {}. {}", state(self.shots.save), SAVE_HINT),
+            _ => format!("Print Screen opens the capture bar, switch, {}. {}", state(self.shots.overlay), OVERLAY_HINT),
         }
     }
 
@@ -119,12 +160,23 @@ impl Page {
         if self.focus == 1 {
             panel::ring(p, clear, Scale::NORMAL);
         }
-        let mut y = clear.bottom + 14;
         if let Some(note) = &self.note {
-            form::note(p, left, y, width, note, false);
-            y += 20;
+            form::note(p, left, clear.bottom + 8, width, note, false);
         }
-        y += 8;
+        // Screenshots (#2442): they go to the clipboard, and what else.
+        let save = self.save_rect();
+        p.hline(left, r.right - 18, save.top - 42, theme::border());
+        p.utext(left, save.top - 30, "Screenshots", theme::text(), true);
+        for (focus, rect, on, name, hint) in [(2, save, self.shots.save, "Save screenshots", SAVE_HINT), (3, self.overlay_rect(), self.shots.overlay, "Print Screen opens the capture bar", OVERLAY_HINT)] {
+            let words = rect.left - 10 - left;
+            p.utext(left, rect.top - 4, name, theme::text(), false);
+            p.utext(left, rect.top + 12, &fit(hint, words), theme::text_dim(), false);
+            panel::switch(p, rect, on, true, if on { "On" } else { "Off" }, Scale::NORMAL);
+            if self.focus == focus {
+                panel::ring(p, rect, Scale::NORMAL);
+            }
+        }
+        let mut y = self.overlay_rect().bottom + 16;
         p.hline(left, r.right - 18, y, theme::border());
         y += 12;
         p.utext(left, y, "What is kept", theme::text(), true);
@@ -168,11 +220,32 @@ mod tests {
         assert_eq!(page.click(x, y), Outcome::Clear);
         assert_eq!(page.focus, 1);
         assert_eq!(page.spoken(), "Clear clipboard data, button");
-        page.key(Key::Tab, Mods::default());
+        let back = Mods { shift: true, ..Mods::default() };
+        page.key(Key::Tab, back);
         assert_eq!(page.spoken(), "Clipboard history, switch, Off. Press Windows logo key plus V to see it.");
         assert_eq!(page.key(Key::Char(' '), Mods::default()), Outcome::Turn(true));
-        page.key(Key::Tab, Mods { shift: true, ..Mods::default() });
+        page.key(Key::Tab, Mods::default());
         assert_eq!(page.key(Key::Enter, Mods::default()), Outcome::Clear);
+        // The screenshots' switches (#2442): after Clear, each turns its
+        // own choice; Tab goes round to the first, Shift+Tab back.
+        page.key(Key::Tab, Mods::default());
+        assert_eq!(page.spoken(), "Save screenshots, switch, On. A screenshot is copied, and also saved in Pictures\\Screenshots.");
+        assert_eq!(page.key(Key::Char(' '), Mods::default()), Outcome::Screenshots(Prefs { save: false, overlay: true }));
+        page.key(Key::Tab, Mods::default());
+        assert_eq!(page.spoken(), "Print Screen opens the capture bar, switch, On. Off: Print Screen copies the whole screen at once.");
+        assert_eq!(page.key(Key::Enter, Mods::default()), Outcome::Screenshots(Prefs { save: true, overlay: false }));
+        page.key(Key::Tab, Mods::default());
+        assert_eq!(page.focus, 0);
+        page.key(Key::Tab, back);
+        assert_eq!(page.focus, 3);
+        page.shots = Prefs { save: false, overlay: false };
+        let (x, y) = center(page.save_rect());
+        assert_eq!(page.click(x, y), Outcome::Screenshots(Prefs { save: true, overlay: false }));
+        assert_eq!(page.focus, 2);
+        let (x, y) = center(page.overlay_rect());
+        assert_eq!(page.click(x, y), Outcome::Screenshots(Prefs { save: false, overlay: true }));
+        // Laid out one under the other, clear of Clear and inside the page.
+        assert!(page.clear_rect().bottom < page.save_rect().top - 42 && page.save_rect().bottom < page.overlay_rect().top && page.overlay_rect().bottom < page.rect.bottom);
         assert_eq!(page.key(Key::Up, Mods::default()), Outcome::Nothing, "the window's");
         let mut surface = crate::win32::gfx::Surface::new(1024, 700, 24);
         let clip = crate::win32::gfx::Region::from_rect(surface.bounds());

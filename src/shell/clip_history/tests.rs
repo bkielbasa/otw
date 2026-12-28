@@ -277,7 +277,7 @@ fn settings_turn_it_on_and_clear_the_clipboard_data() {
     let page = f.shell.settings().unwrap().clipboard.as_ref().unwrap();
     assert_eq!(page.note.as_deref(), Some("Cleared."));
     // Off again: nothing kept while it is.
-    f.shell.key(Key::Tab, Mods::default());
+    f.shell.key(Key::Tab, Mods { shift: true, ..Mods::default() });
     press(&mut f.shell, Key::Enter);
     assert!(!f.shell.clip_history_on());
     copies(&mut f, text("while off"));
