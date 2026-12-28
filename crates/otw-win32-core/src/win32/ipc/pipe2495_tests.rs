@@ -222,6 +222,7 @@ fn replay(kept: &str, x64: bool) -> usize {
 
 const DATA_LINES: &str = include_str!("../testdata/pipe2495-data-windows.txt");
 const PORT_LINES: &str = include_str!("../testdata/pipe2495-port-windows.txt");
+const ACCESS_LINES: &str = include_str!("../testdata/pipe2495-acc-windows.txt");
 
 #[test]
 fn a_64_bit_programs_reads_have_the_bytes_they_have_on_windows() {
@@ -243,6 +244,18 @@ fn a_64_bit_programs_operations_end_as_on_windows() {
 #[test]
 fn a_32_bit_programs_operations_end_as_on_windows() {
     assert_eq!(replay(PORT_LINES, false), 20);
+}
+
+/// What NtQueryObject says each end, client and copy was granted, and
+/// every pipe call without the right it needs.
+#[test]
+fn a_64_bit_programs_pipe_handles_may_do_what_they_may_on_windows() {
+    assert_eq!(replay(ACCESS_LINES, true), 19);
+}
+
+#[test]
+fn a_32_bit_programs_pipe_handles_may_do_what_they_may_on_windows() {
+    assert_eq!(replay(ACCESS_LINES, false), 19);
 }
 
 /// A thread that ended (TerminateThread) in its blocking read reads no

@@ -45,6 +45,12 @@ fn accesses() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<u64, 
     ACCESS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// The access pipe `pipe` was made with (PIPE_ACCESS_INBOUND,
+/// PIPE_ACCESS_OUTBOUND or both); None: not by CreateNamedPipe.
+pub(super) fn access_of(pipe: u64) -> Option<u32> {
+    accesses().get(&pipe).copied()
+}
+
 /// What the pipe named `name` (its key) is, if an instance of it is
 /// there: its first instance, how many there are, how many there may be,
 /// whether it is a message pipe, and its access.
@@ -144,6 +150,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         if open_mode & FILE_FLAG_OVERLAPPED == 0 {
             k.set_synchronous(me, end);
         }
+        k.set_file_access(me, end, Some(rights::of_server(open_mode)));
         let mut accesses = accesses();
         accesses.retain(|id, _| k.pipes.contains_key(id));
         accesses.insert(pipe, open_mode & PIPE_ACCESS);

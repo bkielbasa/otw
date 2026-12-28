@@ -477,6 +477,10 @@ impl ApiContext {
         // A value that is no handle, or no file (#1223).
         if let Some((error, count)) = name.as_str().and_then(|text| crate::win32::no_handle::refused(self, text, args.all_wide())) {
             self.shared.borrow_mut().last_error = error;
+            // (Nothing read or written, `pipe2495.c err`, #2495.)
+            if name.as_str().is_some_and(|text| matches!(text, "ReadFile" | "WriteFile")) && args.wide(3) != 0 {
+                let _ = memory.write_u32_at(args.wide(3), 0);
+            }
             if args.x64() {
                 let _ = memory.write_u32(memory.current_tib() + native::TEB_LAST_ERROR, error);
             }

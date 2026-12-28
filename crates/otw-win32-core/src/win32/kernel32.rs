@@ -1039,6 +1039,9 @@ fn dispatch_call(
                     }
                 }
                 None => {
+                    if name == "ReadFile" && read_at != 0 {
+                        let _ = memory.write_u32_at(read_at, 0); // (#2495)
+                    }
                     set_error(ctx, 6);
                     ok(if name == "ReadFile" { 0 } else { INVALID })
                 }
@@ -1146,6 +1149,9 @@ fn dispatch_call(
                     }
                 }
                 None => {
+                    if name == "WriteFile" && written_at != 0 {
+                        let _ = memory.write_u32_at(written_at, 0); // (#2495)
+                    }
                     set_error(ctx, if refused == 112 { 112 } else { 6 });
                     ok(if name == "WriteFile" { 0 } else { INVALID })
                 }

@@ -194,8 +194,8 @@ pub(crate) const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
 /// console's, NUL's).
 const READ_WRITE: u32 = 0x0012_019F;
 /// An anonymous pipe's read end and its write end (CreatePipe's rights).
-const ANONYMOUS_READ: u32 = 0x0012_0189;
-const ANONYMOUS_WRITE: u32 = 0x0012_0196;
+pub(crate) const ANONYMOUS_READ: u32 = 0x0012_0189;
+pub(crate) const ANONYMOUS_WRITE: u32 = 0x0012_0196;
 
 /// The handle's access (FileAccessInformation).
 fn access_of(ctx: &ApiContext, handle: u32, kind: Kind) -> u32 {
@@ -209,15 +209,20 @@ fn access_of(ctx: &ApiContext, handle: u32, kind: Kind) -> u32 {
     if mode_note(ctx, handle).is_some_and(|mode| mode & DELETE_ON_CLOSE != 0) { access | DELETE } else { access }
 }
 
+/// What pipe end `handle` may do (`ipc::rights`, #2495); None: it is none.
+pub(crate) fn pipe_access(ctx: &ApiContext, handle: u32) -> Option<u32> {
+    kind_of(ctx, handle).ok().filter(|kind| matches!(kind, Kind::Pipe { .. })).map(|kind| access_of(ctx, handle, kind))
+}
+
 /// Whether pipe end `handle` may be written and so flushed (`ipc::flush`,
-/// #2492).
+/// #2492): FILE_APPEND_DATA alone is not enough (`pipe2495.c acc`).
 pub(crate) fn may_write_pipe(ctx: &ApiContext, handle: u32) -> bool {
-    kind_of(ctx, handle).is_ok_and(|kind| access_of(ctx, handle, kind) & (FILE_WRITE_DATA | FILE_APPEND_DATA) != 0)
+    pipe_access(ctx, handle).is_some_and(|access| access & FILE_WRITE_DATA != 0)
 }
 
 /// Whether pipe end `handle` has FILE_READ_DATA (`ipc::peek`, #2491).
 pub(crate) fn may_read_pipe(ctx: &ApiContext, handle: u32) -> bool {
-    kind_of(ctx, handle).is_ok_and(|kind| access_of(ctx, handle, kind) & crate::win32::sync::access::FILE_READ_DATA != 0)
+    pipe_access(ctx, handle).is_some_and(|access| access & crate::win32::sync::access::FILE_READ_DATA != 0)
 }
 
 /// The handle's facts (its file's, for a file or folder).

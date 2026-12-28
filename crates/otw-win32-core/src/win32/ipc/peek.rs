@@ -89,18 +89,6 @@ impl Pipe {
     }
 }
 
-/// A client's end opened with `desired`: one that may not both read and
-/// write keeps what it may (no note: both), so that a peek of one that
-/// only writes, and a read, are ERROR_ACCESS_DENIED.
-pub(super) fn keep_access(k: &mut kobj::Kernel, (pid, handle): (u32, u32), desired: u32) {
-    use crate::win32::sync::access;
-    let granted = access::on_open_file(desired);
-    let both = access::FILE_READ_DATA | access::FILE_WRITE_DATA;
-    if granted & both != both {
-        k.set_file_access(pid, handle, Some(granted));
-    }
-}
-
 /// PeekNamedPipe(pipe, buffer, size, &read, &available, &left): what is
 /// left of a message pipe's first message past what was copied (#1518).
 /// The error; no pipe: `not_pipe`'s, the outputs untouched (#1851).

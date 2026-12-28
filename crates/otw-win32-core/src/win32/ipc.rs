@@ -928,8 +928,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
     if let Some(outcome) = pipe_info::call(ctx, memory, name, a).or_else(|| mailslot::call(ctx, memory, name, a)).or_else(|| impersonate::call(ctx, name, a)) {
         return Some(outcome);
     }
-    // CreateNamedPipe (#2382).
-    if let Some(outcome) = create::call(ctx, memory, name, a) {
+    // CreateNamedPipe (#2382); a call the end has not the right for (#2495).
+    if let Some(outcome) = create::call(ctx, memory, name, a).or_else(|| rights::call(ctx, memory, name, a)) {
         return Some(outcome);
     }
     match name {
@@ -994,6 +994,9 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // sandboxed process's broker may open it for it (through its
             // interception of NtCreateFile), or it is ERROR_ACCESS_DENIED.
             if let Some(pipe) = pipe_instance(&pipe_name) {
+                if create::access_of(pipe).is_some_and(|mode| rights::refuses(mode, p(1))) {
+                    return fail(ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE); // (#2495)
+                }
                 if !may_use_pipe(ctx, pipe, p(1)) {
                     if let Some(handle) = crate::win32::ntfile::brokered_open(ctx, memory, &pipe_name, p(1), p(2), p(4), p(5)) {
                         set_error(ctx, 0);
@@ -1023,7 +1026,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if p(5) & FILE_FLAG_OVERLAPPED == 0 {
                     k.set_synchronous(me, end);
                 }
-                peek::keep_access(k, (me, end), p(1)); // (#2491)
+                k.set_file_access(me, end, Some(sync::access::on_open_file(p(1)))); // (#2491)
                 Some(Some(end))
             });
             if handle == Some(None) {
@@ -1246,9 +1249,6 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         "WriteFile" => {
             // (handle, buffer, length, &written, overlapped)
             let end = pipe_end(ctx, p(0))?;
-            if is_pipe_read_end(ctx, p(0)) {
-                return fail(ERROR_ACCESS_DENIED, 0);
-            }
             start(ctx, memory, arg(4));
             // 0 written if it fails (a broken pipe, #1258), or until it is
             // done (one larger than the room in its reader's buffer
@@ -1976,17 +1976,15 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                         return fail(ERROR_ACCESS_DENIED, 0);
                     }
                 }
-                // An open file's: no right the source had not (#1400).
+                // An open file's or a pipe end's: no right the source had
+                // not (#1400, #2495).
                 let file_rights = if kobj::with(|k| matches!(k.get(source, p(1)), Some(Object::File { .. }))) {
                     let kept = if source == me { sync::access::file_of(ctx, p(1)) } else { kobj::with(|k| k.file_access(source, p(1))) };
-                    match kept.map(|granted| sync::access::on_duplicate_file(granted, p(4), p(6))) {
-                        Some(Err(error)) => return fail(error, 0),
-                        Some(Ok(access)) => Some(access),
-                        None => None,
-                    }
+                    kept.map(|granted| sync::access::on_duplicate_file(granted, p(4), p(6)))
                 } else {
-                    None
+                    rights::of_copy(source, p(1), p(4), p(6))
                 };
+                let Ok(file_rights) = file_rights.transpose() else { return fail(ERROR_ACCESS_DENIED, 0) };
                 let close_here = close_source && !own_sync(p(1));
                 if close_source && source == me && ctx.shared.borrow().file_mappings.contains_key(&p(1)) {
                     // A file's mapping another process gave this one (#1400).
@@ -2732,6 +2730,7 @@ pub mod ntpipe;
 pub mod peek;
 mod pipe_info;
 mod quota;
+mod rights;
 mod turn;
 pub mod volume;
 mod wait_named;
