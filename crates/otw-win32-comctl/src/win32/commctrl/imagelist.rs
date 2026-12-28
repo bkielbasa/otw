@@ -145,6 +145,8 @@ pub fn add_image_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: Imag
 pub(super) const CLR_DEFAULT: u32 = 0xFF00_0000;
 pub(super) const ILC_MASK: u32 = 0x1;
 pub(super) const ILC_COLOR32: u32 = 0x20;
+/// ILC_COLORDDB: a list of the screen's depth, its images copied as they are.
+const ILC_COLORDDB: u32 = 0xFE;
 
 /// A list of `bitmap` cut into images `cx` wide, `key` the see-through
 /// colour (CLR_NONE: none; CLR_DEFAULT: the top left pixel's); 0 when it
@@ -238,9 +240,12 @@ pub(super) fn split_by_alpha(list: &ImageList, argb: &Surface, comctl6: bool, ma
 /// set: its pixels blended by their alpha over white, opaque (measured,
 /// il2105.c: 0x80402010 is kept as 0x9F8F87, alpha 0 white). The mask or
 /// colour key decides as they do without alpha, the key by the bitmap's
-/// own colours. None: kept as they are.
+/// own colours. None: kept as they are, as an ILC_COLORDDB list keeps
+/// every bitmap, the alpha not looked at (measured, ilddb2003.c: Lazarus's
+/// TBitBtn paints a glyph with alpha and a caption of alpha 0 into one
+/// bitmap; blended, the black caption was white, #2003).
 pub(super) fn over_white(list: &ImageList, argb: &Surface, comctl6: bool) -> Option<Surface> {
-    if list.deep() || !has_alpha(argb, comctl6) {
+    if list.deep() || list.flags & ILC_COLORDDB == ILC_COLORDDB || !has_alpha(argb, comctl6) {
         return None;
     }
     let mut flat = argb.clone();
