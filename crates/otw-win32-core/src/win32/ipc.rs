@@ -237,7 +237,6 @@ fn take_locked(pipe: u64, side: usize, len: u32, peek: bool, wake: &mut Vec<u32>
             impersonate::read(p, side); // (#2210)
             wake.append(&mut p.wake);
             if !peek {
-                handed::taken(p, side, taken.bytes.len());
                 if let Some(written) = p.written[side] {
                     kobj::note_pipe_wait(written);
                 }
@@ -1264,7 +1263,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             if let Some(code) = disconnect::query_error(pipe, side, true) {
                 return fail(code, 0);
             }
-            let (available, message) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.inbound[side].len() as u32, p.message))).unwrap_or((0, false));
+            let (available, message) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (handed::unclaimed(p, side), p.message))).unwrap_or((0, false));
             let taken = match take(pipe, side, p(2), true) {
                 Some(Ok(taken)) => taken,
                 Some(Err(code)) => return fail(code, 0),
@@ -1349,7 +1348,6 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let pipe = pipe_end(ctx, p(0)).is_some();
             // (The OVERLAPPED and the count whole, #1961.)
             let (internal, high, event_at) = overlapped_fields(memory, arg(1));
-            let wait = if name == "GetOverlappedResult" { p(3) != 0 } else { p(3) != 0 };
             loop {
                 let (since, sockets) = (kobj::generation(), kobj::socket_generation()); // (Before the look, #2231.)
                 // (A socket's receive under way ends in its leaf's poll,
@@ -1364,7 +1362,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 }
                 let status = memory.read_ptr_at(internal).unwrap_or(0);
                 if status != STATUS_PENDING {
-                    let bytes = memory.read_ptr_at(high).unwrap_or(0) as u32;
+                    let bytes = woken::result_done(ctx, memory, arg(1), high);
                     if arg(2) != 0 {
                         let _ = memory.write_u32_at(arg(2), bytes);
                     }
@@ -1393,9 +1391,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                         _ => fail(ERROR_GEN_FAILURE, 0),
                     };
                 }
-                if !wait {
-                    return fail(ERROR_IO_INCOMPLETE, 0);
-                }
+                let left = match woken::result_wait(ctx, memory, name, p(3), arg(1)) {
+                    Ok(left) => left, // (GetOverlappedResultEx's time, #2436.)
+                    Err(code) => return fail(code, 0),
+                };
                 // Waiting is for its event: one the program set itself
                 // over an operation still under way (CPython's
                 // multiprocessing.Pipe, after an overlapped
@@ -1404,7 +1403,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 // (`pipe1913.c result-wait-event-set`, #1913).
                 let event = memory.read_ptr_at(event_at).unwrap_or(0) as u32 & !1;
                 if event != 0 && sync::event_is_set(&ctx.shared.borrow().sync, event) {
-                    let bytes = memory.read_ptr_at(high).unwrap_or(0) as u32;
+                    let bytes = woken::result_done(ctx, memory, arg(1), high);
                     if arg(2) != 0 {
                         let _ = memory.write_u32_at(arg(2), bytes);
                     }
@@ -1428,13 +1427,13 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                     (_, true) => woken::Until::Leaf { handle: p(0), overlapped: arg(1), event },
                     _ => woken::Until::Watch { handle: p(0), overlapped: arg(1), event },
                 };
-                if woken::off_cpu(ctx, memory, until, woken::FALLBACK_MS) {
+                if woken::off_cpu(ctx, memory, until, left.min(woken::FALLBACK_MS)) {
                     return ok(0);
                 }
                 // (In place, until a change, or socket activity for a
                 // socket's: the look above polls.)
                 let went = if pipe {
-                    woken::wait_here(ctx, memory, woken::Until::Change { since }, u32::MAX)
+                    woken::wait_here(ctx, memory, woken::Until::Change { since }, left)
                 } else {
                     woken::sleep_here(ctx, memory, &[kobj::KEY_HANDLE | u64::from(event)], since, leaf.then_some(sockets))
                 };

@@ -114,6 +114,9 @@ impl Pipe {
             self.inbound[side].iter().take(n).copied().collect()
         } else {
             let bytes = self.inbound[side].drain(..n).collect();
+            // (What was handed to waiting reads goes first, #1905, before
+            // the waiting writes are looked at: #2436.)
+            super::handed::taken(self, side, n);
             // (The writes waiting for room are nearer their end, #1542.)
             self.consumed(side, n);
             bytes

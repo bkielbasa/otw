@@ -245,6 +245,57 @@ pub(super) fn wait_here(ctx: &ApiContext, memory: &mut dyn GuestMemory, until: U
     turn::wait_in_place(ctx, memory, deadline, || came(ctx, thread, until) || kobj::generation() != start).is_some()
 }
 
+/// GetOverlappedResultEx's timed waits under way: (process, thread,
+/// OVERLAPPED) and when each ends. Its call is made again as its thread
+/// comes back to the CPU, and its time runs from the first.
+type ResultWait = ((u32, u32, u64), std::time::Instant);
+static RESULT_WAITS: std::sync::Mutex<Vec<ResultWait>> = std::sync::Mutex::new(Vec::new());
+
+fn result_waits() -> std::sync::MutexGuard<'static, Vec<ResultWait>> {
+    RESULT_WAITS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+const WAIT_TIMEOUT: u32 = 258;
+
+/// GetOverlappedResult (`wait`: bWait) or GetOverlappedResultEx (`wait`:
+/// its milliseconds) of an operation still under way. As measured
+/// (`pipe2436.c more`, #2436): no wait asked for, ERROR_IO_INCOMPLETE;
+/// GetOverlappedResultEx's time over, WAIT_TIMEOUT as the last error
+/// (alertable or not, with no APC queued). Ok: it waits, for so many
+/// milliseconds at most (u32::MAX: no limit).
+pub(super) fn result_wait(ctx: &ApiContext, memory: &dyn GuestMemory, name: &str, wait: u32, overlapped: u64) -> Result<u32, u32> {
+    if wait == 0 {
+        return Err(ERROR_IO_INCOMPLETE);
+    }
+    if name == "GetOverlappedResult" || wait == u32::MAX {
+        return Ok(u32::MAX);
+    }
+    let key = (pid(ctx), memory.current_thread(), overlapped);
+    let now = std::time::Instant::now();
+    let mut waits = result_waits();
+    let end = match waits.iter().find(|(k, _)| *k == key) {
+        Some(&(_, end)) => end,
+        None => {
+            let end = now + std::time::Duration::from_millis(u64::from(wait));
+            waits.push((key, end));
+            end
+        }
+    };
+    if now >= end {
+        waits.retain(|(k, _)| *k != key);
+        return Err(WAIT_TIMEOUT);
+    }
+    Ok((end - now).as_millis() as u32 + 1)
+}
+
+/// The operation at `overlapped` is over (or its event set): its timed
+/// wait is forgotten. Its count, read at `high`.
+pub(super) fn result_done(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64, high: u64) -> u32 {
+    let key = (pid(ctx), memory.current_thread(), overlapped);
+    result_waits().retain(|(k, _)| *k != key);
+    memory.read_ptr_at(high).unwrap_or(0) as u32
+}
+
 #[cfg(test)]
 ::std::thread_local! {
     /// How many times this host thread's blocking pipe calls came off the

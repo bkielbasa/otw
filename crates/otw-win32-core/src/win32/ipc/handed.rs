@@ -47,8 +47,21 @@ pub(super) fn forget(pipe: u64, side: usize, (pid, key): (u32, u32)) {
     kobj::with(|k| {
         if let Some(p) = k.pipes.get_mut(&pipe) {
             p.readers[side].retain(|r| !(r.pid == pid && r.key == key));
+            // (Nothing is handed to a read that is no more: one cancelled
+            // before it took its bytes leaves them in the pipe, #2436.)
+            if !p.readers[side].iter().any(|r| r.served) {
+                p.handed[side] = 0;
+            }
         }
     });
+}
+
+/// The bytes waiting for `side` that no waiting read has been given: what
+/// PeekNamedPipe counts (`pipe2436.c`: nothing left to peek at once a
+/// write went to a read that waits, though that read's thread has not
+/// taken it yet here).
+pub(super) fn unclaimed(p: &Pipe, side: usize) -> u32 {
+    (p.inbound[side].len() - p.handed[side].min(p.inbound[side].len())) as u32
 }
 
 /// `take` for a read by `reader`: noted as waiting while there is
@@ -79,14 +92,39 @@ pub(super) fn hand(p: &mut Pipe, to: usize, len: usize) {
     if len == 0 && !message {
         return;
     }
-    if let Some(reader) = p.readers[to].iter_mut().find(|r| !r.served) {
-        reader.served = true;
-        if empty {
-            reader.empty = true;
-            p.messages[to].pop_back();
+    if len == 0 {
+        if let Some(reader) = p.readers[to].iter_mut().find(|r| !r.served) {
+            reader.served = true;
+            if empty {
+                reader.empty = true;
+                p.messages[to].pop_back();
+            }
         }
-        p.handed[to] += if message { len } else { len.min(reader.len as usize) };
+        return;
     }
+    // Each waiting read in turn has what it asked for of the write, a
+    // message's too (`pipe2436.c rr4-10`: two reads of 4 have 4 each of a
+    // write of 10, in message mode each with ERROR_MORE_DATA).
+    let mut left = len;
+    for reader in p.readers[to].iter_mut().filter(|r| !r.served) {
+        if left == 0 {
+            break;
+        }
+        reader.served = true;
+        let n = left.min(reader.len as usize);
+        left -= n;
+        p.handed[to] += n;
+    }
+}
+
+/// How many of a write of `len` bytes into side `to` the reads waiting
+/// there would have at once ([`hand`]).
+pub(super) fn wanted(p: &Pipe, to: usize, len: usize) -> usize {
+    let mut left = len;
+    for reader in p.readers[to].iter().filter(|r| !r.served) {
+        left -= left.min(reader.len as usize);
+    }
+    len - left
 }
 
 /// A read of `n` bytes from side `side`: the handed ones go first.

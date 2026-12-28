@@ -10,8 +10,20 @@
 //!   hold one of 4097 until a byte of it was read; one of 200 after 4000
 //!   that were read of nothing waits for 104 to be read; a pipe of size 0
 //!   holds every write but an empty one until all of it was read.
-//! - A write made while such a one waits is not in the pipe until the one
-//!   before it is done: it waits behind it to go in.
+//! - A blocking write made while such a one waits is not in the pipe
+//!   until the one before it is done: it waits behind it to go in. An
+//!   overlapped one is in the pipe at once, however many wait
+//!   (`pipe2436.c ww20-1`, #2436).
+//! - What a write gives to reads that wait for it (`handed`) is theirs
+//!   and takes no room (`pipe2436.c`, #2436): a write to a pipe of 0
+//!   bytes whose read waits is done at once, with all its bytes, when the
+//!   reads asked for all of it (a blocking ReadFile on another thread and
+//!   an overlapped one alike); when they asked for less (4 of 10), it
+//!   waits for the rest to be read, unless the rest fits (a pipe of 16).
+//! - PIPE_NOWAIT: a write that does not fit writes nothing (TRUE, 0
+//!   bytes); with reads waiting, a byte pipe's writes what they asked for
+//!   and, if it fits, the rest (4 of 10 into a pipe of 0, all 10 into
+//!   one of 16, 4 of 30); a message goes whole or not at all.
 //! - Cancelled (CancelIoEx, CancelSynchronousIo, its thread or process
 //!   ending) before it was done, what of it is unread goes and WriteFile
 //!   says ERROR_OPERATION_ABORTED and 0 bytes, however much was read.
@@ -57,22 +69,39 @@ impl Pipe {
         self.sizes[1 - to] as usize
     }
 
-    /// Whether a write into `to` that is in the pipe is done.
-    pub fn stall_done(&self, to: usize, s: &Stalled) -> bool {
-        s.queued.is_none() && !s.cancelled && s.ahead <= self.quota(to)
+    /// Whether the `ahead` bytes waiting for `to` up to a write's end are
+    /// no more than its buffer holds: those handed to reads that wait
+    /// (`handed`) are theirs already and do not count (#2436).
+    fn held(&self, to: usize, ahead: usize) -> bool {
+        ahead.saturating_sub(self.handed[to]) <= self.quota(to)
     }
 
-    /// A write into `to`: in the pipe if nothing waits before it. None
-    /// when it is done at once; else what to ask after it by.
+    /// Whether a write into `to` that is in the pipe is done.
+    pub fn stall_done(&self, to: usize, s: &Stalled) -> bool {
+        s.queued.is_none() && !s.cancelled && self.held(to, s.ahead)
+    }
+
+    /// Whether write `id` into `to` waits no more (done, cancelled, its
+    /// reader gone): a look that leaves it for `outcome`.
+    pub fn settled(&self, to: usize, id: u64) -> bool {
+        self.closed[to] || self.stalled[to].iter().find(|s| s.id == id).is_none_or(|s| s.cancelled || self.stall_done(to, s))
+    }
+
+    /// A write into `to`: in the pipe, unless a blocking one waits before
+    /// a blocking one (overlapped writes all go in at once, `pipe2436.c
+    /// ww20-1`: 21 bytes to peek at of a pipe of 16). None when it is done
+    /// at once; else what to ask after it by.
     pub fn write_into(&mut self, to: usize, bytes: &[u8], mut stalled: Stalled) -> Option<u64> {
-        let behind = self.stalled[to].iter().any(|s| !s.cancelled && !self.stall_done(to, s));
+        let behind = stalled.blocking && self.stalled[to].iter().any(|s| s.blocking && !s.cancelled && !self.stall_done(to, s));
         stalled.len = bytes.len();
         if behind {
             stalled.queued = Some(bytes.to_vec());
         } else {
             self.push(to, bytes);
             stalled.ahead = self.inbound[to].len();
-            if stalled.ahead <= self.quota(to) {
+            // (A write of no bytes is done at once, behind writes that
+            // wait too: `pipe2436.c wz20-0`.)
+            if self.held(to, stalled.ahead) || bytes.is_empty() {
                 return None;
             }
         }
@@ -94,9 +123,9 @@ impl Pipe {
         self.admit(side);
         // The writers of those now done are woken by this read, not found
         // by a nap of theirs.
-        let quota = self.quota(side);
+        let room = self.quota(side) + self.handed[side];
         for s in self.stalled[side].iter_mut() {
-            if !s.woken && !s.cancelled && s.queued.is_none() && s.ahead <= quota {
+            if !s.woken && !s.cancelled && s.queued.is_none() && s.ahead <= room {
                 s.woken = true;
                 if !self.wake.contains(&s.pid) {
                     self.wake.push(s.pid);
@@ -229,8 +258,20 @@ pub(super) fn put((pipe, side): (u64, usize), bytes: &[u8], stalled: Stalled) ->
         if listening(p, side) {
             return Err(ERROR_PIPE_LISTENING);
         }
-        if p.mode[side] & message::PIPE_NOWAIT != 0 && !p.fits(to, bytes.len()) {
-            return Ok(Put::Done(0));
+        // PIPE_NOWAIT: the reads that wait have what they asked for of
+        // it; the rest goes in whole if it fits and is dropped if not,
+        // WriteFile counting what went (`pipe2436.c nowait`: 10 bytes to
+        // a waiting read of 4, 4 written of a pipe of 0, 10 of one of 16);
+        // a message goes whole or not at all (0 written, the read waits on).
+        let mut bytes = bytes;
+        if p.mode[side] & message::PIPE_NOWAIT != 0 {
+            let wanted = handed::wanted(p, to, bytes.len());
+            if !p.fits(to, bytes.len() - wanted) {
+                if wanted == 0 || p.message {
+                    return Ok(Put::Done(0));
+                }
+                bytes = &bytes[..wanted];
+            }
         }
         if !p.waiting(to) {
             p.written[to] = Some(std::time::Instant::now());
@@ -326,10 +367,14 @@ pub(super) fn write_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
                 if woken::off_cpu(ctx, memory, woken::Until::Change { since: generation }, woken::FALLBACK_MS) {
                     return Read::Again;
                 }
-                // (A thread that cannot come off: it waits in the call.)
-                if wait_here(ctx, memory, (pipe, to), id, generation, FALLBACK) {
+                // (A thread that cannot come off: it waits in the call,
+                // the other threads of its process running meanwhile:
+                // the read it waits for may be one of theirs, #2436.)
+                let settled = || kobj::with(|k| k.pipes.get(&pipe).is_none_or(|p| p.settled(to, id)));
+                if turn::wait_in_place(ctx, memory, None, settled).is_some() {
                     continue;
                 }
+                cancel_write(pipe, to, id);
                 Some(ERROR_OPERATION_ABORTED)
             }
         };
@@ -420,3 +465,6 @@ pub fn connect_now(pipe: u64, side: usize) -> Option<u32> {
 #[cfg(test)]
 #[path = "quota_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "quota2436_tests.rs"]
+mod tests2436;

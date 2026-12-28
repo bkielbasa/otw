@@ -1,0 +1,473 @@
+# What scripts/windows-oracle/pipe2436.c printed on Windows Server 2025 (x64
+# build), GitHub Actions run 52297408261 (2026-12-28); Server 2022 and the
+# x86 build printed the same, line for line. OTW's own measurement, a
+# selection (scripts/windows-oracle/notes/pipe2436.md). Replayed by
+# ipc/quota2436_tests.rs.
+byte-0x0-c2s fresh reader: info ret=1 gle=57005 flags=1 out=0 in=0 most=1
+byte-0x0-c2s fresh writer: info ret=1 gle=57005 flags=0 out=0 in=0 most=1
+byte-0x0-c2s fresh reader: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=1
+byte-0x0-c2s fresh writer: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=0
+byte-0x0-s2c fresh reader: info ret=1 gle=57005 flags=0 out=0 in=0 most=1
+byte-0x0-s2c fresh writer: info ret=1 gle=57005 flags=1 out=0 in=0 most=1
+byte-0x0-s2c fresh reader: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=0
+byte-0x0-s2c fresh writer: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=1
+byte-0x16-c2s fresh reader: info ret=1 gle=57005 flags=1 out=0 in=16 most=1
+byte-0x16-c2s fresh writer: info ret=1 gle=57005 flags=0 out=0 in=16 most=1
+byte-0x16-c2s fresh reader: local status=0x0 in_quota=16 readable=0 out_quota=0 write_quota=0 state=3 end=1
+byte-0x16-c2s fresh writer: local status=0x0 in_quota=16 readable=0 out_quota=0 write_quota=16 state=3 end=0
+byte-16x0-c2s fresh reader: info ret=1 gle=57005 flags=1 out=16 in=0 most=1
+byte-16x0-c2s fresh writer: info ret=1 gle=57005 flags=0 out=16 in=0 most=1
+byte-16x0-c2s fresh reader: local status=0x0 in_quota=0 readable=0 out_quota=16 write_quota=16 state=3 end=1
+byte-16x0-c2s fresh writer: local status=0x0 in_quota=0 readable=0 out_quota=16 write_quota=0 state=3 end=0
+byte-16x16-c2s fresh reader: info ret=1 gle=57005 flags=1 out=16 in=16 most=1
+byte-16x16-c2s fresh writer: info ret=1 gle=57005 flags=0 out=16 in=16 most=1
+byte-16x16-c2s fresh reader: local status=0x0 in_quota=16 readable=0 out_quota=16 write_quota=16 state=3 end=1
+byte-16x16-c2s fresh writer: local status=0x0 in_quota=16 readable=0 out_quota=16 write_quota=16 state=3 end=0
+msg-0x0-c2s fresh reader: info ret=1 gle=57005 flags=5 out=0 in=0 most=1
+msg-0x0-c2s fresh writer: info ret=1 gle=57005 flags=4 out=0 in=0 most=1
+msg-0x0-c2s fresh reader: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=1
+msg-0x0-c2s fresh writer: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=0
+byte-0x0-c2s rf100-1 a: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rf100-1 b: write 1 ret=1 gle=57005 n=1 internal=0x0
+byte-0x0-c2s rf100-1 a: event=0 ret=1 gle=0 n=1 internal=0x0
+byte-0x0-c2s rf100-1 b: event=0 ret=1 gle=0 n=1 internal=0x0
+byte-0x0-c2s rf100-1 after: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s rf100-1 rest: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rf100-1 b-after: event=0 ret=1 gle=0 n=1 internal=0x0
+byte-0x0-c2s rf4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rf4-10 b: write 10 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rf4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-0x0-c2s rf4-10 b: event=258 ret=0 gle=996 n=77 internal=0x103
+byte-0x0-c2s rf4-10 after: peek ret=1 gle=57005 avail=6 left=0
+byte-0x0-c2s rf4-10 reader: local status=0x0 in_quota=0 readable=6 out_quota=0 write_quota=0 state=3 end=1
+byte-0x0-c2s rf4-10 writer: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=0
+byte-0x0-c2s rf4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+byte-0x0-c2s rf4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x16-c2s rf4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s rf4-10 b: write 10 ret=1 gle=57005 n=10 internal=0x0
+byte-16x16-c2s rf4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-16x16-c2s rf4-10 b: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x16-c2s rf4-10 after: peek ret=1 gle=57005 avail=6 left=0
+byte-16x16-c2s rf4-10 reader: local status=0x0 in_quota=16 readable=6 out_quota=16 write_quota=16 state=3 end=1
+byte-16x16-c2s rf4-10 writer: local status=0x0 in_quota=16 readable=0 out_quota=16 write_quota=10 state=3 end=0
+byte-16x16-c2s rf4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+byte-16x16-c2s rf4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+msg-0x0-c2s rf100-1 a: read 100 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s rf100-1 b: write 1 ret=1 gle=57005 n=1 internal=0x0
+msg-0x0-c2s rf100-1 a: event=0 ret=1 gle=0 n=1 internal=0x0
+msg-0x0-c2s rf100-1 b: event=0 ret=1 gle=0 n=1 internal=0x0
+msg-0x0-c2s rf100-1 after: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s rf100-1 rest: read 100 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s rf100-1 b-after: event=0 ret=1 gle=0 n=1 internal=0x0
+msg-0x0-c2s rf4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s rf4-10 b: write 10 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s rf4-10 a: event=0 ret=0 gle=234 n=4 internal=0x80000005
+msg-0x0-c2s rf4-10 b: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s rf4-10 after: peek ret=1 gle=57005 avail=6 left=6
+msg-0x0-c2s rf4-10 reader: local status=0x0 in_quota=0 readable=6 out_quota=0 write_quota=0 state=3 end=1
+msg-0x0-c2s rf4-10 writer: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=0
+msg-0x0-c2s rf4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+msg-0x0-c2s rf4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+msg-16x16-c2s rf4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+msg-16x16-c2s rf4-10 b: write 10 ret=1 gle=57005 n=10 internal=0x0
+msg-16x16-c2s rf4-10 a: event=0 ret=0 gle=234 n=4 internal=0x80000005
+msg-16x16-c2s rf4-10 b: event=0 ret=1 gle=0 n=10 internal=0x0
+msg-16x16-c2s rf4-10 after: peek ret=1 gle=57005 avail=6 left=6
+msg-16x16-c2s rf4-10 reader: local status=0x0 in_quota=16 readable=6 out_quota=16 write_quota=16 state=3 end=1
+msg-16x16-c2s rf4-10 writer: local status=0x0 in_quota=16 readable=0 out_quota=16 write_quota=10 state=3 end=0
+msg-16x16-c2s rf4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+msg-16x16-c2s rf4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-0x0-c2s rf100-20 a: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rf100-20 b: write 20 ret=1 gle=57005 n=20 internal=0x0
+byte-0x0-c2s rf100-20 a: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-0x0-c2s rf100-20 b: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-0x0-c2s rf100-20 after: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s rf100-20 rest: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rf100-20 b-after: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-0x0-c2s rr4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rr4-10 a2: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rr4-10 b: write 10 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s rr4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-0x0-c2s rr4-10 a2: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-0x0-c2s rr4-10 b: event=258 ret=0 gle=996 n=77 internal=0x103
+byte-0x0-c2s rr4-10 after: peek ret=1 gle=57005 avail=2 left=0
+byte-0x0-c2s rr4-10 rest: read 100 ret=1 gle=57005 n=2 internal=0x0
+byte-0x0-c2s rr4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x16-c2s rr4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s rr4-10 a2: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s rr4-10 b: write 10 ret=1 gle=57005 n=10 internal=0x0
+byte-16x16-c2s rr4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-16x16-c2s rr4-10 a2: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-16x16-c2s rr4-10 b: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x16-c2s rr4-10 after: peek ret=1 gle=57005 avail=2 left=0
+byte-16x16-c2s rr4-10 rest: read 100 ret=1 gle=57005 n=2 internal=0x0
+byte-16x16-c2s rr4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+msg-0x0-c2s rr4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s rr4-10 a2: read 4 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s rr4-10 b: write 10 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s rr4-10 a: event=0 ret=0 gle=234 n=4 internal=0x80000005
+msg-0x0-c2s rr4-10 a2: event=0 ret=0 gle=234 n=4 internal=0x80000005
+msg-0x0-c2s rr4-10 b: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s rr4-10 after: peek ret=1 gle=57005 avail=2 left=2
+msg-0x0-c2s rr4-10 rest: read 100 ret=1 gle=57005 n=2 internal=0x0
+msg-0x0-c2s rr4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-0x0-c2s wf10-4 b: write 10 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s wf10-4 before: peek ret=1 gle=57005 avail=10 left=0
+byte-0x0-c2s wf10-4 reader: local status=0x0 in_quota=0 readable=10 out_quota=0 write_quota=0 state=3 end=1
+byte-0x0-c2s wf10-4 writer: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=0
+byte-0x0-c2s wf10-4 piece0: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-0x0-c2s wf10-4 piece0: event=258 ret=0 gle=996 n=77 internal=0x103
+byte-0x0-c2s wf10-4 piece0: peek ret=1 gle=57005 avail=6 left=0
+byte-0x0-c2s wf10-4 piece1: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-0x0-c2s wf10-4 piece1: event=258 ret=0 gle=996 n=77 internal=0x103
+byte-0x0-c2s wf10-4 piece1: peek ret=1 gle=57005 avail=2 left=0
+byte-0x0-c2s wf10-4 piece2: read 4 ret=1 gle=57005 n=2 internal=0x0
+byte-0x0-c2s wf10-4 piece2: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-0x0-c2s wf10-4 piece2: peek ret=1 gle=57005 avail=0 left=0
+byte-16x16-c2s wf10-4 b: write 10 ret=1 gle=57005 n=10 internal=0x0
+byte-16x16-c2s wf10-4 before: peek ret=1 gle=57005 avail=10 left=0
+byte-16x16-c2s wf10-4 reader: local status=0x0 in_quota=16 readable=10 out_quota=16 write_quota=16 state=3 end=1
+byte-16x16-c2s wf10-4 writer: local status=0x0 in_quota=16 readable=0 out_quota=16 write_quota=6 state=3 end=0
+byte-16x16-c2s wf10-4 piece0: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-16x16-c2s wf10-4 piece0: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x16-c2s wf10-4 piece0: peek ret=1 gle=57005 avail=6 left=0
+byte-16x16-c2s wf10-4 piece1: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-16x16-c2s wf10-4 piece1: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x16-c2s wf10-4 piece1: peek ret=1 gle=57005 avail=2 left=0
+byte-16x16-c2s wf10-4 piece2: read 4 ret=1 gle=57005 n=2 internal=0x0
+byte-16x16-c2s wf10-4 piece2: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x16-c2s wf10-4 piece2: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s wf10-4 b: write 10 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s wf10-4 before: peek ret=1 gle=57005 avail=10 left=10
+msg-0x0-c2s wf10-4 reader: local status=0x0 in_quota=0 readable=10 out_quota=0 write_quota=0 state=3 end=1
+msg-0x0-c2s wf10-4 writer: local status=0x0 in_quota=0 readable=0 out_quota=0 write_quota=0 state=3 end=0
+msg-0x0-c2s wf10-4 piece0: read 4 ret=0 gle=234 n=0 internal=0x80000005
+msg-0x0-c2s wf10-4 piece0: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s wf10-4 piece0: peek ret=1 gle=57005 avail=6 left=6
+msg-0x0-c2s wf10-4 piece1: read 4 ret=0 gle=234 n=0 internal=0x80000005
+msg-0x0-c2s wf10-4 piece1: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s wf10-4 piece1: peek ret=1 gle=57005 avail=2 left=2
+msg-0x0-c2s wf10-4 piece2: read 4 ret=1 gle=57005 n=2 internal=0x0
+msg-0x0-c2s wf10-4 piece2: event=0 ret=1 gle=0 n=10 internal=0x0
+msg-0x0-c2s wf10-4 piece2: peek ret=1 gle=57005 avail=0 left=0
+msg-16x16-c2s wf10-4 b: write 10 ret=1 gle=57005 n=10 internal=0x0
+msg-16x16-c2s wf10-4 before: peek ret=1 gle=57005 avail=10 left=10
+msg-16x16-c2s wf10-4 reader: local status=0x0 in_quota=16 readable=10 out_quota=16 write_quota=16 state=3 end=1
+msg-16x16-c2s wf10-4 writer: local status=0x0 in_quota=16 readable=0 out_quota=16 write_quota=6 state=3 end=0
+msg-16x16-c2s wf10-4 piece0: read 4 ret=0 gle=234 n=0 internal=0x80000005
+msg-16x16-c2s wf10-4 piece0: event=0 ret=1 gle=0 n=10 internal=0x0
+msg-16x16-c2s wf10-4 piece0: peek ret=1 gle=57005 avail=6 left=6
+msg-16x16-c2s wf10-4 piece1: read 4 ret=0 gle=234 n=0 internal=0x80000005
+msg-16x16-c2s wf10-4 piece1: event=0 ret=1 gle=0 n=10 internal=0x0
+msg-16x16-c2s wf10-4 piece1: peek ret=1 gle=57005 avail=2 left=2
+msg-16x16-c2s wf10-4 piece2: read 4 ret=1 gle=57005 n=2 internal=0x0
+msg-16x16-c2s wf10-4 piece2: event=0 ret=1 gle=0 n=10 internal=0x0
+msg-16x16-c2s wf10-4 piece2: peek ret=1 gle=57005 avail=0 left=0
+byte-16x16-c2s ww20-1 a: write 20 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s ww20-1 b: write 1 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s ww20-1 before: peek ret=1 gle=57005 avail=21 left=0
+byte-16x16-c2s ww20-1 piece0: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-16x16-c2s ww20-1 a: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-16x16-c2s ww20-1 b: event=258 ret=0 gle=996 n=77 internal=0x103
+byte-16x16-c2s ww20-1 piece0: peek ret=1 gle=57005 avail=17 left=0
+byte-16x16-c2s ww20-1 piece1: read 100 ret=1 gle=57005 n=17 internal=0x0
+byte-16x16-c2s ww20-1 a: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-16x16-c2s ww20-1 b: event=0 ret=1 gle=0 n=1 internal=0x0
+byte-16x16-c2s ww20-1 piece1: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s ww20-1 a: write 20 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s ww20-1 b: write 1 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s ww20-1 before: peek ret=1 gle=57005 avail=21 left=20
+msg-0x0-c2s ww20-1 piece0: read 4 ret=0 gle=234 n=0 internal=0x80000005
+msg-0x0-c2s ww20-1 a: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s ww20-1 b: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s ww20-1 piece0: peek ret=1 gle=57005 avail=17 left=16
+msg-0x0-c2s ww20-1 piece1: read 100 ret=1 gle=57005 n=16 internal=0x0
+msg-0x0-c2s ww20-1 a: event=0 ret=1 gle=0 n=20 internal=0x0
+msg-0x0-c2s ww20-1 b: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s ww20-1 piece1: peek ret=1 gle=57005 avail=1 left=1
+msg-0x0-c2s ww20-1 piece2: read 100 ret=1 gle=57005 n=1 internal=0x0
+msg-0x0-c2s ww20-1 a: event=0 ret=1 gle=0 n=20 internal=0x0
+msg-0x0-c2s ww20-1 b: event=0 ret=1 gle=0 n=1 internal=0x0
+msg-0x0-c2s ww20-1 piece2: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s zero b: write 0 ret=1 gle=57005 n=0 internal=0x0
+byte-0x0-c2s zero before: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s zero a: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s zero b: event=0 ret=1 gle=0 n=0 internal=0x0
+byte-0x0-c2s zero one: write 1 ret=1 gle=57005 n=1 internal=0x0
+byte-0x0-c2s zero a: event=0 ret=1 gle=0 n=1 internal=0x0
+byte-0x0-c2s zero after: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s zero b: write 0 ret=1 gle=57005 n=0 internal=0x0
+msg-0x0-c2s zero before: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s zero a: read 100 ret=1 gle=57005 n=0 internal=0x0
+msg-0x0-c2s zero b: event=0 ret=1 gle=0 n=0 internal=0x0
+msg-0x0-c2s zero one: write 1 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s zero a: event=0 ret=1 gle=0 n=0 internal=0x0
+msg-0x0-c2s zero after: peek ret=1 gle=57005 avail=1 left=1
+byte-0x0-c2s nowait set: ret=1
+byte-0x0-c2s nowait empty-pipe-0: write 0 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait empty-pipe-1: write 1 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait after-1: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait empty-pipe-16: write 16 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait after-16: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait empty-pipe-20: write 20 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait after-20: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait first-10: write 10 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait second-10: write 10 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait after-10-10: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait third-0: write 0 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait after-0: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait a: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s nowait to-read-5: write 5 ret=1 gle=57005 n=5
+byte-0x0-c2s nowait a: event=0 ret=1 gle=0 n=5 internal=0x0
+byte-0x0-c2s nowait after-to-read-5: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait a4: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s nowait to-read4-10: write 10 ret=1 gle=57005 n=4
+byte-0x0-c2s nowait a4: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-0x0-c2s nowait after-to-read4-10: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait a100: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s nowait to-read100-20: write 20 ret=1 gle=57005 n=20
+byte-0x0-c2s nowait a100: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-0x0-c2s nowait after-to-read100-20: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait b4: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s nowait to-read4-30: write 30 ret=1 gle=57005 n=4
+byte-0x0-c2s nowait b4: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-0x0-c2s nowait after-to-read4-30: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s nowait before-read-10: write 10 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait c4: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s nowait unread6-10: write 10 ret=1 gle=57005 n=4
+byte-0x0-c2s nowait unread6-11: write 11 ret=1 gle=57005 n=0
+byte-0x0-c2s nowait after-unread6: peek ret=1 gle=57005 avail=0 left=0
+byte-16x16-c2s nowait set: ret=1
+byte-16x16-c2s nowait empty-pipe-0: write 0 ret=1 gle=57005 n=0
+byte-16x16-c2s nowait empty-pipe-1: write 1 ret=1 gle=57005 n=1
+byte-16x16-c2s nowait after-1: peek ret=1 gle=57005 avail=1 left=0
+byte-16x16-c2s nowait empty-pipe-16: write 16 ret=1 gle=57005 n=16
+byte-16x16-c2s nowait after-16: peek ret=1 gle=57005 avail=16 left=0
+byte-16x16-c2s nowait empty-pipe-20: write 20 ret=1 gle=57005 n=0
+byte-16x16-c2s nowait after-20: peek ret=1 gle=57005 avail=0 left=0
+byte-16x16-c2s nowait first-10: write 10 ret=1 gle=57005 n=10
+byte-16x16-c2s nowait second-10: write 10 ret=1 gle=57005 n=0
+byte-16x16-c2s nowait after-10-10: peek ret=1 gle=57005 avail=10 left=0
+byte-16x16-c2s nowait third-0: write 0 ret=1 gle=57005 n=0
+byte-16x16-c2s nowait after-0: peek ret=1 gle=57005 avail=10 left=0
+byte-16x16-c2s nowait a: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s nowait to-read-5: write 5 ret=1 gle=57005 n=5
+byte-16x16-c2s nowait a: event=0 ret=1 gle=0 n=5 internal=0x0
+byte-16x16-c2s nowait after-to-read-5: peek ret=1 gle=57005 avail=0 left=0
+byte-16x16-c2s nowait a4: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s nowait to-read4-10: write 10 ret=1 gle=57005 n=10
+byte-16x16-c2s nowait a4: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-16x16-c2s nowait after-to-read4-10: peek ret=1 gle=57005 avail=6 left=0
+byte-16x16-c2s nowait a100: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s nowait to-read100-20: write 20 ret=1 gle=57005 n=20
+byte-16x16-c2s nowait a100: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-16x16-c2s nowait after-to-read100-20: peek ret=1 gle=57005 avail=0 left=0
+byte-16x16-c2s nowait b4: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s nowait to-read4-30: write 30 ret=1 gle=57005 n=4
+byte-16x16-c2s nowait b4: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-16x16-c2s nowait after-to-read4-30: peek ret=1 gle=57005 avail=0 left=0
+byte-16x16-c2s nowait before-read-10: write 10 ret=1 gle=57005 n=10
+byte-16x16-c2s nowait c4: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-16x16-c2s nowait unread6-10: write 10 ret=1 gle=57005 n=10
+byte-16x16-c2s nowait unread6-11: write 11 ret=1 gle=57005 n=0
+byte-16x16-c2s nowait after-unread6: peek ret=1 gle=57005 avail=16 left=0
+msg-0x0-c2s nowait set: ret=1
+msg-0x0-c2s nowait empty-pipe-0: write 0 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait empty-pipe-1: write 1 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait after-1: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait empty-pipe-16: write 16 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait after-16: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait empty-pipe-20: write 20 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait after-20: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait first-10: write 10 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait second-10: write 10 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait after-10-10: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait third-0: write 0 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait after-0: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait a: read 100 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s nowait to-read-5: write 5 ret=1 gle=57005 n=5
+msg-0x0-c2s nowait a: event=0 ret=1 gle=0 n=5 internal=0x0
+msg-0x0-c2s nowait after-to-read-5: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait a4: read 4 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s nowait to-read4-10: write 10 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait a4: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s nowait after-to-read4-10: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait a100: read 100 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s nowait to-read100-20: write 20 ret=1 gle=57005 n=20
+msg-0x0-c2s nowait a100: event=0 ret=1 gle=0 n=20 internal=0x0
+msg-0x0-c2s nowait after-to-read100-20: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait b4: read 4 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s nowait to-read4-30: write 30 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait b4: event=258 ret=0 gle=996 n=77 internal=0x103
+msg-0x0-c2s nowait after-to-read4-30: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s nowait before-read-10: write 10 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait c4: read 4 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s nowait unread6-10: write 10 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait unread6-11: write 11 ret=1 gle=57005 n=0
+msg-0x0-c2s nowait after-unread6: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s close-reader-ov-write b: write 20 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s close-reader-ov-write b: event=0 ret=0 gle=109 n=0 internal=0xc000014b
+byte-0x0-c2s close-reader-ov-write next: write 1 ret=0 gle=232 n=0 internal=0x103
+byte-0x0-c2s close-writer-ov-write b: write 20 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s close-writer-ov-write event: 258 internal=0x103
+byte-0x0-c2s close-writer-ov-write after: peek ret=1 gle=57005 avail=20 left=0
+byte-0x0-c2s close-writer-ov-write first: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-0x0-c2s close-writer-ov-write event-after: 258 internal=0x103
+byte-0x0-c2s close-writer-ov-write second: read 100 ret=1 gle=57005 n=16 internal=0x0
+byte-0x0-c2s close-writer-ov-write third: read 100 ret=0 gle=109 n=0 internal=0x103
+byte-0x0-c2s close-writer-ov-read a: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s close-writer-ov-read a: event=0 ret=0 gle=109 n=0 internal=0xc000014b
+byte-0x0-c2s close-writer-ov-read next: read 100 ret=0 gle=109 n=0 internal=0x103
+msg-16x16-c2s close-reader-ov-write b: write 20 ret=0 gle=997 n=0 internal=0x103
+msg-16x16-c2s close-reader-ov-write b: event=0 ret=0 gle=109 n=0 internal=0xc000014b
+msg-16x16-c2s close-reader-ov-write next: write 1 ret=0 gle=232 n=0 internal=0x103
+msg-16x16-c2s close-writer-ov-write b: write 20 ret=0 gle=997 n=0 internal=0x103
+msg-16x16-c2s close-writer-ov-write event: 258 internal=0x103
+msg-16x16-c2s close-writer-ov-write after: peek ret=1 gle=57005 avail=20 left=20
+msg-16x16-c2s close-writer-ov-write first: read 4 ret=0 gle=234 n=0 internal=0x80000005
+msg-16x16-c2s close-writer-ov-write event-after: 0 internal=0x0
+msg-16x16-c2s close-writer-ov-write second: read 100 ret=1 gle=57005 n=16 internal=0x0
+msg-16x16-c2s close-writer-ov-write third: read 100 ret=0 gle=109 n=0 internal=0x103
+msg-16x16-c2s close-writer-ov-read a: read 100 ret=0 gle=997 n=0 internal=0x103
+msg-16x16-c2s close-writer-ov-read a: event=0 ret=0 gle=109 n=0 internal=0xc000014b
+msg-16x16-c2s close-writer-ov-read next: read 100 ret=0 gle=109 n=0 internal=0x103
+byte-0x16-c2s rf4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x16-c2s rf4-10 b: write 10 ret=1 gle=57005 n=10 internal=0x0
+byte-0x16-c2s rf4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-0x16-c2s rf4-10 b: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-0x16-c2s rf4-10 after: peek ret=1 gle=57005 avail=6 left=0
+byte-0x16-c2s rf4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+byte-0x16-c2s rf4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-0x16-s2c rf4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x16-s2c rf4-10 b: write 10 ret=0 gle=997 n=0 internal=0x103
+byte-0x16-s2c rf4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-0x16-s2c rf4-10 b: event=258 ret=0 gle=996 n=77 internal=0x103
+byte-0x16-s2c rf4-10 after: peek ret=1 gle=57005 avail=6 left=0
+byte-0x16-s2c rf4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+byte-0x16-s2c rf4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x0-c2s rf4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-16x0-c2s rf4-10 b: write 10 ret=0 gle=997 n=0 internal=0x103
+byte-16x0-c2s rf4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-16x0-c2s rf4-10 b: event=258 ret=0 gle=996 n=77 internal=0x103
+byte-16x0-c2s rf4-10 after: peek ret=1 gle=57005 avail=6 left=0
+byte-16x0-c2s rf4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+byte-16x0-c2s rf4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x0-s2c rf4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-16x0-s2c rf4-10 b: write 10 ret=1 gle=57005 n=10 internal=0x0
+byte-16x0-s2c rf4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-16x0-s2c rf4-10 b: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-16x0-s2c rf4-10 after: peek ret=1 gle=57005 avail=6 left=0
+byte-16x0-s2c rf4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+byte-16x0-s2c rf4-10 b-after: event=0 ret=1 gle=0 n=10 internal=0x0
+byte-0x0-c2s brf-sync a: read 100 over=0
+byte-0x0-c2s brf-sync b: write 1 over=1 ret=1 gle=57005 n=1
+byte-0x0-c2s brf-sync a-after: read 100 over=1 ret=1 gle=57005 n=1
+byte-0x0-c2s brf-sync after: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s brf-ovhandle a: read 100 over=0
+byte-0x0-c2s brf-ovhandle b: write 1 over=1 ret=1 gle=57005 n=1
+byte-0x0-c2s brf-ovhandle a-after: read 100 over=1 ret=1 gle=57005 n=1
+byte-0x0-c2s brf-ovhandle after: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s brf-both-ovhandle a: read 100 over=0
+byte-0x0-c2s brf-both-ovhandle b: write 1 over=1 ret=1 gle=57005 n=1
+byte-0x0-c2s brf-both-ovhandle a-after: read 100 over=1 ret=1 gle=57005 n=1
+byte-0x0-c2s brf-both-ovhandle after: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s brf-sync20 a: read 100 over=0
+byte-0x0-c2s brf-sync20 b: write 20 over=1 ret=1 gle=57005 n=20
+byte-0x0-c2s brf-sync20 a-after: read 100 over=1 ret=1 gle=57005 n=20
+byte-0x0-c2s brf-sync20 after: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s bwf10-4 b: write 10 over=0
+byte-0x0-c2s bwf10-4 before: peek ret=1 gle=57005 avail=10 left=0
+byte-0x0-c2s bwf10-4 reader: local status=0x0 in_quota=0 readable=10 out_quota=0 write_quota=0 state=3 end=1
+byte-0x0-c2s bwf10-4 piece0: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-0x0-c2s bwf10-4 piece0: write 10 over=0
+byte-0x0-c2s bwf10-4 piece0: peek ret=1 gle=57005 avail=6 left=0
+byte-0x0-c2s bwf10-4 piece1: read 4 ret=1 gle=57005 n=4 internal=0x0
+byte-0x0-c2s bwf10-4 piece1: write 10 over=0
+byte-0x0-c2s bwf10-4 piece1: peek ret=1 gle=57005 avail=2 left=0
+byte-0x0-c2s bwf10-4 piece2: read 4 ret=1 gle=57005 n=2 internal=0x0
+byte-0x0-c2s bwf10-4 piece2: write 10 over=1 ret=1 gle=57005 n=10
+byte-0x0-c2s bwf10-4 piece2: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s bwr100-1 a: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s bwr100-1 b: write 1 over=1 ret=1 gle=57005 n=1
+byte-0x0-c2s bwr100-1 a: event=0 ret=1 gle=0 n=1 internal=0x0
+byte-0x0-c2s bwr100-1 after: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s bwr100-20 a: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s bwr100-20 b: write 20 over=1 ret=1 gle=57005 n=20
+byte-0x0-c2s bwr100-20 a: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-0x0-c2s bwr100-20 after: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s bwr4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s bwr4-10 b: write 10 over=0
+byte-0x0-c2s bwr4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-0x0-c2s bwr4-10 after: peek ret=1 gle=57005 avail=6 left=0
+byte-0x0-c2s bwr4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+byte-0x0-c2s bwr4-10 b-after: write 10 over=1 ret=1 gle=57005 n=10
+msg-0x0-c2s brf-sync a: read 100 over=0
+msg-0x0-c2s brf-sync b: write 1 over=1 ret=1 gle=57005 n=1
+msg-0x0-c2s brf-sync a-after: read 100 over=1 ret=1 gle=57005 n=1
+msg-0x0-c2s brf-sync after: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s brf-ovhandle a: read 100 over=0
+msg-0x0-c2s brf-ovhandle b: write 1 over=1 ret=1 gle=57005 n=1
+msg-0x0-c2s brf-ovhandle a-after: read 100 over=1 ret=1 gle=57005 n=1
+msg-0x0-c2s brf-ovhandle after: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s bwf10-4 b: write 10 over=0
+msg-0x0-c2s bwf10-4 before: peek ret=1 gle=57005 avail=10 left=10
+msg-0x0-c2s bwf10-4 reader: local status=0x0 in_quota=0 readable=10 out_quota=0 write_quota=0 state=3 end=1
+msg-0x0-c2s bwf10-4 piece0: read 4 ret=0 gle=234 n=0 internal=0x80000005
+msg-0x0-c2s bwf10-4 piece0: write 10 over=0
+msg-0x0-c2s bwf10-4 piece0: peek ret=1 gle=57005 avail=6 left=6
+msg-0x0-c2s bwf10-4 piece1: read 4 ret=0 gle=234 n=0 internal=0x80000005
+msg-0x0-c2s bwf10-4 piece1: write 10 over=0
+msg-0x0-c2s bwf10-4 piece1: peek ret=1 gle=57005 avail=2 left=2
+msg-0x0-c2s bwf10-4 piece2: read 4 ret=1 gle=57005 n=2 internal=0x0
+msg-0x0-c2s bwf10-4 piece2: write 10 over=1 ret=1 gle=57005 n=10
+msg-0x0-c2s bwf10-4 piece2: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s bwr100-1 a: read 100 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s bwr100-1 b: write 1 over=1 ret=1 gle=57005 n=1
+msg-0x0-c2s bwr100-1 a: event=0 ret=1 gle=0 n=1 internal=0x0
+msg-0x0-c2s bwr100-1 after: peek ret=1 gle=57005 avail=0 left=0
+msg-0x0-c2s bwr4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+msg-0x0-c2s bwr4-10 b: write 10 over=0
+msg-0x0-c2s bwr4-10 a: event=0 ret=0 gle=234 n=4 internal=0x80000005
+msg-0x0-c2s bwr4-10 after: peek ret=1 gle=57005 avail=6 left=6
+msg-0x0-c2s bwr4-10 rest: read 100 ret=1 gle=57005 n=6 internal=0x0
+msg-0x0-c2s bwr4-10 b-after: write 10 over=1 ret=1 gle=57005 n=10
+byte-0x0-c2s close-reader-blk-write b: write 20 over=0
+byte-0x0-c2s close-reader-blk-write b-after: write 20 over=1 ret=0 gle=109 n=0
+byte-0x0-c2s close-writer-blk-read a: read 100 over=0
+byte-0x0-c2s close-writer-blk-read a-after: read 100 over=1 ret=0 gle=109 n=0
+byte-16x16-c2s bwr4-10 a: read 4 ret=0 gle=997 n=0 internal=0x103
+byte-16x16-c2s bwr4-10 b: write 10 over=1 ret=1 gle=57005 n=10
+byte-16x16-c2s bwr4-10 a: event=0 ret=1 gle=0 n=4 internal=0x0
+byte-16x16-c2s bwr4-10 after: peek ret=1 gle=57005 avail=6 left=0
+# Section `more`, run 52312007575 (2026-12-28), the same on both systems
+# and builds.
+byte-0x0-c2s wz20-0 a: write 20 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s wz20-0 z: write 0 ret=1 gle=57005 n=0 internal=0x0
+byte-0x0-c2s wz20-0 z: event=0 ret=1 gle=0 n=0 internal=0x0
+byte-0x0-c2s wz20-0 before: peek ret=1 gle=57005 avail=20 left=0
+byte-0x0-c2s wz20-0 a-0: ex 0 0 ret=0 gle=996 n=77 waited=0
+byte-0x0-c2s wz20-0 a-0-alertable: ex 0 1 ret=0 gle=996 n=77 waited=0
+byte-0x0-c2s wz20-0 a-50: ex 50 0 ret=0 gle=258 n=77 waited=1
+byte-0x0-c2s wz20-0 a-50-alertable: ex 50 1 ret=0 gle=258 n=77 waited=1
+byte-0x0-c2s wz20-0 first: read 100 ret=1 gle=57005 n=20 internal=0x0
+byte-0x0-c2s wz20-0 a: event=0 ret=1 gle=0 n=20 internal=0x0
+byte-0x0-c2s wz20-0 a-done: ex 50 0 ret=1 gle=0 n=20 waited=0
+byte-0x0-c2s wz20-0 between: peek ret=1 gle=57005 avail=0 left=0
+byte-0x0-c2s wz20-0 second: read 100 ret=0 gle=997 n=0 internal=0x103
+byte-0x0-c2s wz20-0 z-after: event=0 ret=1 gle=0 n=0 internal=0x0
+byte-0x0-c2s wz20-0 after: peek ret=1 gle=57005 avail=0 left=0
+msg-16x16-c2s wz20-0 a: write 20 ret=0 gle=997 n=0 internal=0x103
+msg-16x16-c2s wz20-0 z: write 0 ret=1 gle=57005 n=0 internal=0x0
+msg-16x16-c2s wz20-0 z: event=0 ret=1 gle=0 n=0 internal=0x0
+msg-16x16-c2s wz20-0 before: peek ret=1 gle=57005 avail=20 left=20
+msg-16x16-c2s wz20-0 a-0: ex 0 0 ret=0 gle=996 n=77 waited=0
+msg-16x16-c2s wz20-0 a-0-alertable: ex 0 1 ret=0 gle=996 n=77 waited=0
+msg-16x16-c2s wz20-0 a-50: ex 50 0 ret=0 gle=258 n=77 waited=1
+msg-16x16-c2s wz20-0 a-50-alertable: ex 50 1 ret=0 gle=258 n=77 waited=1
+msg-16x16-c2s wz20-0 first: read 100 ret=1 gle=57005 n=20 internal=0x0
+msg-16x16-c2s wz20-0 a: event=0 ret=1 gle=0 n=20 internal=0x0
+msg-16x16-c2s wz20-0 a-done: ex 50 0 ret=1 gle=0 n=20 waited=0
+msg-16x16-c2s wz20-0 between: peek ret=1 gle=57005 avail=0 left=0
+msg-16x16-c2s wz20-0 second: read 100 ret=1 gle=57005 n=0 internal=0x0
+msg-16x16-c2s wz20-0 z-after: event=0 ret=1 gle=0 n=0 internal=0x0
+msg-16x16-c2s wz20-0 after: peek ret=1 gle=57005 avail=0 left=0

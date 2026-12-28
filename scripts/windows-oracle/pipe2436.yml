@@ -1,0 +1,56 @@
+# A write to a named pipe larger than the room in its reader's buffer,
+# with and without a read waiting for it (#2436): buffer sizes 0 and 16,
+# byte and message pipes, overlapped and blocking calls in either order,
+# PIPE_NOWAIT writes, an end closing while the other waits. Built x86 and
+# x64, run on Server 2025 and 2022; each section in a process of its own
+# that ends itself if it stalls.
+name: pipe2436
+on:
+  push:
+    branches: [ci-2436]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT pipe2436.c /Febin/pipe2436-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'info','ov','blk','nowait','close','more') {
+            cmd /c "bin\pipe2436-x86.exe $s >> out\pipe2436-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\pipe2436-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT pipe2436.c /Febin/pipe2436-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'info','ov','blk','nowait','close','more') {
+            cmd /c "bin\pipe2436-x64.exe $s >> out\pipe2436-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\pipe2436-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipe2436-${{ matrix.os }}
+          path: scripts/windows-oracle/out
