@@ -1,0 +1,87 @@
+# What scripts/windows-oracle/fmtsys2501.c printed on Windows Server 2025 (build 26100, en-US the only language installed), GitHub Actions run 52352167374 (2026-12-28), the 64-bit build: a selection of its lines, as printed (#2501).
+# The 32-bit build and Server 2022 printed every "system", "lengths" and "seq" line the same; the "langs" lines are the 64-bit build's (Server 2022 differs in 0x458 alone, which it has).
+# No text of the system is here: a message of the system is "sysLENGTH", in UTF-16 units (FormatMessageW) or bytes (FormatMessageA).
+# "seq": the calls of one process, in order; each is FORM MODULE SYSTEM:number:language (hexadecimal) = what it gave.
+#   FORM: w, a FormatMessageW, FormatMessageA into a buffer; W, A with FORMAT_MESSAGE_ALLOCATE_BUFFER ("/null": the pointer was set to NULL). All with FORMAT_MESSAGE_IGNORE_INSERTS.
+#   MODULE: - without FORMAT_MESSAGE_FROM_HMODULE; 0 a file with no resources, 1 with no message table, 2 with a message table named 2, 3 with message table 1 in US English ("en") and Polish ("pl"), 4 in Polish alone; a table has the message 1 alone.
+#   SYSTEM: s FORMAT_MESSAGE_FROM_SYSTEM, - without. 24820003 is a number the system has no message of.
+#   "ui=" SetThreadPreferredUILanguages, "loc=" SetThreadLocale, "thread" the rest on a new thread.
+# "langs": what the first FormatMessage(FROM_SYSTEM) of a process gave for each language id, 0 for a text.
+system: user UI 0x409, system UI 0x409, installed en-US
+lengths: 0=39 1=21 2=44 3=44 4=34 5=19 6=24 8=68 14=71 15=45 18=26 32=81 50=31 53=33 59=39 64=52 67=35 80=18 85=42 86=48 87=29 112=40 122=53 123=68 126=42 127=45 183=53 193=38 206=40 740=45 1052=54 1053=82 1056=48 1058=119 1060=63 1061=58 1062=35 1063=66 1067=38 1072=53 1073=39 1077=70 1078=80 1155=74 1168=20 1200=39 1219=203 1223=41 1314=49 1326=41 2250=41 2401=61
+seq: w-s:2:0=sys44 w-s:2:0=sys44 a-s:2:0=sys44 w-s:5:0=sys19 w-s:24820003:0=err317 w-s:2:0=sys44
+seq: a-s:24820003:0=err317 a-s:24820003:0=err317 a-s:2:0=sys44 w-s:2:0=sys44
+seq: w-s:2:400=sys44 w-s:2:400=sys44 a-s:2:400=sys44 w-s:5:400=sys19 w-s:24820003:400=err317 w-s:2:0=sys44
+seq: w-s:2:C00=sys44 w-s:2:C00=sys44 a-s:2:C00=sys44 w-s:5:C00=sys19 w-s:24820003:C00=err317 w-s:2:0=sys44
+seq: w-s:2:1400=sys44 w-s:2:1400=sys44 a-s:2:1400=sys44 w-s:5:1400=sys19 w-s:24820003:1400=err317 w-s:2:0=sys44
+seq: w-s:2:7F=err15100 w-s:2:7F=err15105 a-s:2:7F=err15105 w-s:5:7F=err15105 w-s:24820003:7F=err15105 w-s:2:0=sys44
+seq: w-s:2:409=sys44 w-s:2:409=sys44 a-s:2:409=sys44 w-s:5:409=sys19 w-s:24820003:409=err317 w-s:2:0=sys44
+seq: a-s:24820003:409=err317 a-s:24820003:409=err317 a-s:2:409=sys44 w-s:2:409=sys44
+seq: w-s:2:9=err15100 w-s:2:9=err15105 a-s:2:9=err15105 w-s:5:9=err15105 w-s:24820003:9=err15105 w-s:2:0=sys44
+seq: a-s:24820003:9=err15100 a-s:24820003:9=err15105 a-s:2:9=err15105 w-s:2:9=err15105
+seq: w-s:2:809=err15100 w-s:2:809=err15105 a-s:2:809=err15105 w-s:5:809=err15105 w-s:24820003:809=err15105 w-s:2:0=sys44
+seq: w-s:2:415=err15100 w-s:2:415=err15105 a-s:2:415=err15105 w-s:5:415=err15105 w-s:24820003:415=err15105 w-s:2:0=sys44
+seq: a-s:24820003:415=err15100 a-s:24820003:415=err15105 a-s:2:415=err15105 w-s:2:415=err15105
+seq: w-s:2:1234=err87 w-s:2:1234=err87 a-s:2:1234=err15105 w-s:5:1234=err15105 w-s:24820003:1234=err15105 w-s:2:0=sys44
+seq: a-s:24820003:1234=err87 a-s:24820003:1234=err87 a-s:2:1234=err15105 w-s:2:1234=err15105
+seq: w-s:2:FFFF=err87 w-s:2:FFFF=err87 a-s:2:FFFF=err15105 w-s:5:FFFF=err15105 w-s:24820003:FFFF=err15105 w-s:2:0=sys44
+seq: w-s:2:10000=sys44 w-s:2:10000=sys44 a-s:2:10000=sys44 w-s:5:10000=sys19 w-s:24820003:10000=err317 w-s:2:0=sys44
+seq: w-s:2:10415=err15100 w-s:2:10415=err15105 a-s:2:10415=err15105 w-s:5:10415=err15105 w-s:24820003:10415=err15105 w-s:2:0=sys44
+seq: w-s:2:4150000=sys44 w-s:2:4150000=sys44 a-s:2:4150000=sys44 w-s:5:4150000=sys19 w-s:24820003:4150000=err317 w-s:2:0=sys44
+seq: w-s:2:415=err15100 w-s:2:40C=err15100 w-s:2:415=err15105 w-s:2:40C=err15105 w-s:2:407=err15100
+seq: w-s:2:415=err15100 w-s:2:15=err15105 w-s:2:415=err15105
+seq: w-s:2:15=err15100 w-s:2:415=err15105 w-s:2:15=err15105
+seq: w-s:2:C0C=err15100 w-s:2:C=err15105 w-s:2:40C=err15105
+seq: w-s:2:809=err15100 w-s:2:9=err15105 w-s:2:409=sys44
+seq: w-s:2:9=err15100 w-s:2:809=err15105 w-s:2:C09=err15105
+seq: w-s:2:415=err15100 thread=1 w-s:2:415=err15105 w-s:2:40C=err15100
+seq: w-s:2:415=err15100 a-s:2:409=sys44 a-s:2:0=sys44 a-s:2:415=err15105
+seq: w-s:2:1234=err87 w-s:2:1234=err87 w-s:2:3FF=err87 w-s:2:3FF=err87 w-s:2:3FF=err15105 w-s:2:1234=err15105
+seq: w-s:2:1234=err87 w-s:2:3FF=err87 w-s:2:1234=err87 w-s:2:3FF=err87 w-s:2:1234=err15105 w-s:2:3FF=err15105
+seq: w-s:2:1234=err87 w-s:2:234=err87 w-s:2:234=err87 w-s:2:1234=err87 w-s:2:234=err15105
+seq: w-s:2:3FF=err87 w-s:2:FFFF=err87 w-s:2:3FF=err87 w-s:2:FFFF=err87 w-s:2:3FF=err15105
+seq: w-s:2:1234=err87 w-s:2:415=err15100 w-s:2:1234=err87 w-s:2:1234=err15105 w-s:2:415=err15105
+seq: w-s:2:415=err15100 w-s:2:1234=err87 w-s:2:1234=err87 w-s:2:1234=err15105
+seq: w-s:2:0=sys44 w-s:2:1234=err87 w-s:2:0=sys44 w-s:2:1234=err87 w-s:2:1234=err15105
+seq: w-s:2:1234=err87 thread=1 w-s:2:1234=err87 w-s:2:1234=err15105
+seq: w-s:80072482:1234=err87 w-s:80072482:1234=err87 w-s:80072482:1234=err15105
+seq: ui=pl-PL=1 w-s:2:0=sys44 w-s:2:400=sys44 w-s:2:800=sys44 w-s:2:409=sys44 w-s:2:415=err15100 w-s:2:415=err15105
+seq: ui=pl-PL=1 w-s:2:415=err15100 w-s:2:0=sys44 w-s:2:415=err15105
+seq: ui=en-GB=1 w-s:2:0=sys44 w-s:2:809=err15100 w-s:2:9=err15105
+seq: ui=pl-PL=1 a-s:24820003:0=err317 a-s:2:0=sys44
+seq: loc=415=1 w-s:2:0=sys44 w-s:2:400=sys44 w-s:2:409=sys44 w-s:2:415=err15100 w-s:24820003:0=err317
+seq: W-s:2:0=sys44 W-s:2:415=err15100/null W-s:2:415=err15105/null W-s:24820003:0=err317/null
+seq: A-s:2:0=sys44 A-s:2:415=err15100/null A-s:2:415=err15105/null A-s:24820003:0=err317/null
+seq: w--:2:0=err87 a--:2:0=err87 w--:2:415=err87 W--:2:0=err87/null A--:2:0=err87/null w--:24820003:0=err87
+seq: w-s:80070002:415=err15100 w-s:80070002:415=err15105 w-s:80072482:415=err15105 w-s:80072482:415=err15105
+seq: a-s:80070002:0=sys44 a-s:80072482:0=err317 a-s:80070002:415=err15100 a-s:80070002:415=err15105
+seq: w0-:1:0=err1812 w0s:1:0=err1812 w0s:2:0=err1812 w0s:2:0=err1812 w0s:24820003:0=err1812 w0-:2:0=err1812 w0s:1:0=err1812
+seq: a0s:2:415=err1812 a0s:2:415=err1812 A0s:24820003:415=err1812/null A0-:2:415=err1812/null A0s:1:415=err1812/null a-s:2:415=err15100
+seq: w1-:1:0=err1813 w1s:1:0=err1813 w1s:2:0=err1813 w1s:2:0=err1813 w1s:24820003:0=err1813 w1-:2:0=err1813 w1s:1:0=err1813
+seq: a1s:2:1234=err1813 a1s:2:1234=err1813 A1s:24820003:1234=err1813/null A1-:2:1234=err1813/null A1s:1:1234=err1813/null a-s:2:1234=err87
+seq: w2-:1:0=err1814 w2s:1:0=err1814 w2s:2:0=err1814 w2s:2:0=err1814 w2s:24820003:0=err1814 w2-:2:0=err1814 w2s:1:0=err1814
+seq: a2s:2:809=err1814 a2s:2:809=err1814 A2s:24820003:809=err1814/null A2-:2:809=err1814/null A2s:1:809=err1814/null a-s:2:809=err15100
+seq: w3-:1:0=en w3s:1:0=en w3s:2:0=sys44 w3s:2:0=sys44 w3s:24820003:0=err317 w3-:2:0=err317 w3s:1:0=en
+seq: a3s:2:0=sys44 a3s:2:0=sys44 A3s:24820003:0=err317/null A3-:2:0=err317/null A3s:1:0=en a-s:2:0=sys44
+seq: w3-:1:409=en w3s:1:409=en w3s:2:409=sys44 w3s:2:409=sys44 w3s:24820003:409=err317 w3-:2:409=err317 w3s:1:409=en
+seq: w3-:1:9=err1815 w3s:1:9=err1815 w3s:2:9=err1815 w3s:2:9=err1815 w3s:24820003:9=err1815 w3-:2:9=err1815 w3s:1:9=err1815
+seq: w3-:1:415=pl w3s:1:415=pl w3s:2:415=err15100 w3s:2:415=err15105 w3s:24820003:415=err15105 w3-:2:415=err317 w3s:1:415=pl
+seq: a3s:2:415=err15100 a3s:2:415=err15105 A3s:24820003:415=err15105/null A3-:2:415=err317/null A3s:1:415=pl a-s:2:415=err15105
+seq: a3s:2:1234=err1815 a3s:2:1234=err1815 A3s:24820003:1234=err1815/null A3-:2:1234=err1815/null A3s:1:1234=err1815/null a-s:2:1234=err87
+seq: w4-:1:0=pl w4s:1:0=pl w4s:2:0=sys44 w4s:2:0=sys44 w4s:24820003:0=err317 w4-:2:0=err317 w4s:1:0=pl
+seq: a4s:2:409=err1815 a4s:2:409=err1815 A4s:24820003:409=err1815/null A4-:2:409=err1815/null A4s:1:409=err1815/null a-s:2:409=sys44
+seq: w4-:1:415=pl w4s:1:415=pl w4s:2:415=err15100 w4s:2:415=err15105 w4s:24820003:415=err15105 w4-:2:415=err317 w4s:1:415=pl
+langs primary err0: 400 409
+langs primary err15100: 401-408 40A-43B 43D-445 447-457 45A-45E 460-470 472-47A 47C 47E 480-488 48C 491-492 501 5FE
+langs primary err87: 43C 446 458-459 45F 471 47B 47D 47F 489-48B 48D-490 493-500 502-5FD 5FF-7FF
+langs neutral err0: 0
+langs neutral err15100: 1-7A 7C 7E-88 8C 91-92
+langs neutral err87: 7B 7D 89-8B 8D-90 93-3FF
+langs sub-of-0 err0: 0-FC00
+langs sub-of-7 err15100: 7-1407
+langs sub-of-7 err87: 1807-FC07
+langs sub-of-9 err15100: 9 809-4C09
+langs sub-of-9 err0: 409
+langs sub-of-9 err87: 5009-FC09
+langs sub-of-15 err15100: 15-415
+langs sub-of-15 err87: 815-FC15

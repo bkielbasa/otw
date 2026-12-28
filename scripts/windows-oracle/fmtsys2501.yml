@@ -1,0 +1,57 @@
+# FormatMessage with FORMAT_MESSAGE_FROM_SYSTEM: its language id, its
+# errors, the numbers it has a message of, and a module's message table
+# before it (#2501). Built x64 and x86, run on Server 2025 and 2022.
+name: fmtsys2501
+on:
+  push:
+    branches: [ci-2501]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT fmtsys2501.c /Febin/fmtsys2501-x86.exe /link /MANIFEST:NO
+          exit $LASTEXITCODE
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT fmtsys2501.c /Febin/fmtsys2501-x64.exe /link /MANIFEST:NO
+          exit $LASTEXITCODE
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 14
+        run: |
+          foreach ($arch in "x86", "x64") {
+            cmd /c "bin\fmtsys2501-$arch.exe > out\fmtsys2501-$arch.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\fmtsys2501-$arch.txt"
+          }
+          cmd /c "bin\fmtsys2501-x64.exe langs > out\fmtsys2501-langs-x64.txt 2>&1"
+          cmd /c "bin\fmtsys2501-x86.exe scan 0 > out\fmtsys2501-scan-x86.txt 2>&1"
+          # (Run 52350543483 had `scan 1`; both would not fit in the time.)
+          cmd /c "bin\fmtsys2501-x64.exe scan 2 > out\fmtsys2501-scan-x64.txt 2>&1"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fmtsys2501-${{ matrix.os }}
+          path: scripts/windows-oracle/out
