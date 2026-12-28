@@ -599,3 +599,6 @@ mod resources2450;
 // calls give, and SetThreadLocale (#2483, #2482).
 #[path = "resuse2483_tests.rs"]
 mod resources2483;
+// FormatMessage's system messages: their languages and numbers (#2501).
+#[path = "fmtsys2501_tests.rs"]
+mod sysmsg2501;

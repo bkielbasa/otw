@@ -1820,8 +1820,8 @@ pub fn system_message(code: u32) -> Option<&'static str> {
 }
 
 /// FormatMessageA/W(flags, source, id, language, buffer, size, arguments):
-/// strings from the caller, a module's message table or a generic text
-/// for system messages, with `%1`... inserted from an argument array or a
+/// strings from the caller, a module's message table or the system's
+/// messages (`sysmsg`), with `%1`... inserted from an argument array or a
 /// va_list.
 ///
 /// The string, the buffer and the arguments are a 64-bit program's whole
@@ -1838,7 +1838,6 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
     const IGNORE_INSERTS: u32 = 0x200;
     const FROM_STRING: u32 = 0x400;
     const FROM_HMODULE: u32 = 0x800;
-    const FROM_SYSTEM: u32 = 0x1000;
     const ARGUMENT_ARRAY: u32 = 0x2000;
     let flags = args[0];
     // (The module's table in the language asked for, a satellite's too:
@@ -1847,7 +1846,6 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         let module = match crate::win32::vmem::images::internal_address(ctx, memory, source) { 0 => ctx.image_base, module => module };
         crate::win32::resfind::message(ctx, memory, module, args[2], args[3] as u16)
     });
-    let system = flags & FROM_SYSTEM != 0 && table.as_ref().is_none_or(|found| found.as_ref().is_err_and(|&error| crate::win32::resfind::message_falls_to_system(error)));
     // The message as UTF-16 for FormatMessageW, whole (a W module's
     // message table or string past the code page, #767); for
     // FormatMessageA, its bytes one per unit.
@@ -1870,15 +1868,17 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
         } else {
             bytes(crate::win32::unicode::wide_to_ansi(&units))
         }
-    } else if system || flags & FROM_HMODULE == 0 {
-        match system_message(args[2]) {
-            Some(message) => bytes(format!("{message}\r\n").into_bytes()),
-            None => bytes(format!("Error {}.\r\n", args[2]).into_bytes()),
-        }
     } else {
-        // (What the module is missing; ERROR_MR_MID_NOT_FOUND its message.)
-        ctx.shared.borrow_mut().last_error = table.and_then(Result::err).unwrap_or(317);
-        return 0;
+        match crate::win32::sysmsg::after_module(ctx, flags, table.and_then(Result::err), args[2], args[3] as u16) {
+            Ok(message) => bytes(message.into_bytes()),
+            Err(error) => {
+                if flags & ALLOCATE_BUFFER != 0 {
+                    let _ = memory.write_ptr_at(buffer, 0);
+                }
+                ctx.shared.borrow_mut().last_error = error;
+                return 0;
+            }
+        }
     };
     let ascii = |unit: u16| u8::try_from(unit).ok().filter(u8::is_ascii);
     let mut text: Vec<u16> = Vec::new();
@@ -2605,8 +2605,8 @@ mod tests {
         let length = format_message(&ctx, &mut memory, &[flags, 0, 1223, 0, 0x600, 200, 0], true);
         let units: Vec<u16> = memory.read_bytes(0x600, length as usize * 2).unwrap().chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(String::from_utf16(&units).unwrap(), "The operation was canceled by the user.\r\n");
-        let length = format_message(&ctx, &mut memory, &[flags, 0, 12345, 0, 0x800, 200, 0], false);
-        assert_eq!(memory.read_bytes(0x800, length as usize).unwrap(), b"Error 12345.\r\n");
+        let length = format_message(&ctx, &mut memory, &[flags, 0, 7, 0, 0x800, 200, 0], false);
+        assert_eq!(memory.read_bytes(0x800, length as usize).unwrap(), b"Error 7.\r\n");
         // %1 is kept with FORMAT_MESSAGE_IGNORE_INSERTS.
         assert_eq!(system_message(193), Some("%1 is not a valid Win32 application."));
     }

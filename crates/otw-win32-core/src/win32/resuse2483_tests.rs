@@ -8,10 +8,7 @@
 //! variants.
 //!
 //! Not replayed: DialogBoxParam of a dialog that is there (the same
-//! lookup as CreateDialogParam's; a modal dialog needs a user), and a
-//! message of the system asked for in a language (Windows has it in the
-//! system's language alone and says ERROR_MUI_FILE_NOT_FOUND; OTW gives
-//! its one text) or by a number the system has none of.
+//! lookup as CreateDialogParam's; a modal dialog needs a user).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -325,12 +322,7 @@ fn formatted(p: &mut Proc, h: u64, key: &str) -> String {
 fn used(p: &mut Proc, h: u64, key: &str, id: u64, windows: &str) -> Option<String> {
     let answer = |answer: Result<String, String>| Some(answer.unwrap_or_else(|error| error));
     if key.contains('/') {
-        // (A message of the system in a language: see the file's start.)
-        // (And a number the system has no message of: OTW, which has few
-        // of the system's, gives "Error N." where Windows has
-        // ERROR_MR_MID_NOT_FOUND.)
-        let skipped = key.starts_with("sys") && (key.starts_with("sys612574339/") || !key.ends_with("/0x0") && windows.starts_with("err151"));
-        return (!skipped).then(|| formatted(p, h, key));
+        return Some(formatted(p, h, key));
     }
     answer(match key {
         "find" => handle(p, "kernel32.dll", "FindResourceW", &[h, id, 10]).map(|found| {
@@ -444,6 +436,12 @@ fn every_loader_and_formatmessage_give_the_language_findresource_finds_as_on_win
                 }
             };
             let id = if kind == "missing" { 99 } else { 1 };
+            if label == "sys alone module none" {
+                // (The probe's lines "sys sata" and "sys satc" come before
+                // this one and are not kept: the process has asked the
+                // system for French there, which it remembers, #2501.)
+                formatted(p, h, "sys1/0x40C");
+            }
             let ours = replayed(windows, |key, said| used(p, h, key, id, said));
             assert_eq!(ours, windows, "{label}, {bits} bits");
             counts[which] += 1;

@@ -63,6 +63,7 @@ pub mod xview_ex;
 pub mod xview_unmap;
 pub mod system_files;
 pub mod system_exports;
+pub mod sysmsg;
 // LoadLibraryEx as a data file (#2420).
 pub mod datafile;
 pub mod image_base;
