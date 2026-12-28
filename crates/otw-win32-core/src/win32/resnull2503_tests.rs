@@ -47,8 +47,7 @@ fn loaded(p: &mut Proc) -> u64 {
 fn asked(p: &mut Proc, call: &str, h: u64, id: u64, caller: u32) -> Option<String> {
     let run = |p: &mut Proc, name: &str, args: &[u64]| {
         let dll = if name == "FindResourceW" { "kernel32.dll" } else { "user32.dll" };
-        p.ctx.shared.borrow_mut().last_error = BEFORE;
-        let _ = p.m.write_u32(p.m.current_tib() + crate::win32::native::TEB_LAST_ERROR, BEFORE);
+        p.ctx.set_thread_error(&mut p.m, p.wide, BEFORE);
         let outcome = SystemCalls::call(&p.ctx, &mut p.m, dll, &ImportName::ByName(name.into()), &Args::from_wide(args, p.wide), caller).unwrap();
         (outcome.wide.unwrap_or(u64::from(outcome.value)), p.ctx.shared.borrow().last_error)
     };

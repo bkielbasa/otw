@@ -76,7 +76,8 @@ fn search(ctx: &ApiContext, m: &mut Sparse, fields: &[&str], wide: bool) -> Stri
     args[5] = if no_part { 0 } else { PART };
     fill(m, OUT, 300, wide);
     m.write_ptr(PART, UNTOUCHED).unwrap();
-    ctx.shared.borrow_mut().last_error = 57005;
+    let x64 = m.1 == 8;
+    ctx.set_thread_error(m, x64, 57005);
     let ret = api(ctx, m, K32, if wide { "SearchPathW" } else { "SearchPathA" }, &args);
     let error = ctx.shared.borrow().last_error;
     let part = match m.read_ptr(PART).unwrap() {
