@@ -170,6 +170,24 @@ pub fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner
     user::set_window_pos(ctx, memory, dialog, 0, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+/// Put an Explorer-style `dialog` with a hook or template, the program's
+/// own dialog not made yet, at its first place: the hook's WM_INITDIALOG
+/// finds it there (#2471; fdplace2464.c). Its corner then.
+pub fn settle_first(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner: u32) -> Option<(i32, i32)> {
+    settle(ctx, memory, dialog, owner, Kind::Explorer);
+    ctx.shared.borrow().gui.window(dialog).map(|w| (w.x, w.y))
+}
+
+/// The program's dialog is inside (a template's room added): a dialog
+/// still at `first` (`settle_first`) is pulled back into the work area at
+/// the size it has now; one the hook moved stays where the hook put it.
+pub fn settle_grown(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner: u32, first: Option<(i32, i32)>) {
+    let now = ctx.shared.borrow().gui.window(dialog).map(|w| (w.x, w.y));
+    if now == first {
+        settle(ctx, memory, dialog, owner, Kind::Explorer);
+    }
+}
+
 #[cfg(test)]
 #[path = "filedlg_place_tests.rs"]
 mod tests;

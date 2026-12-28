@@ -111,3 +111,7 @@ pub(super) fn closed(ctx: &ApiContext, dialog: u32, owner: u32) {
 #[cfg(test)]
 #[path = "filedlg_sized_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "filedlg_first_tests.rs"]
+mod first_tests;

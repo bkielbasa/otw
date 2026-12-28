@@ -1230,6 +1230,9 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
     }
 
     let custom = request.explorer() && flags & (OFN_ENABLEHOOK | OFN_ENABLETEMPLATE | OFN_ENABLETEMPLATEHANDLE) != 0;
+    // An Explorer-style hook sees the dialog at its first place from
+    // WM_INITDIALOG on; a kept one comes after CDN_INITDONE (#2471).
+    let first = custom.then(|| filedlg_place::settle_first(ctx, memory, dialog, placed_by)).flatten();
     if custom {
         match custom_dialog(ctx, memory, request, dialog) {
             Ok(custom) => {
@@ -1247,7 +1250,8 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
         // Its size from here on is what `resized` places the controls
         // by (a hook's WM_INITDIALOG that made the dialog larger before
         // this left them where they were, as on Windows); then its
-        // place, and an item dialog's size.
+        // place (a custom one's is settled already), and an item
+        // dialog's size.
         let (_, _, w, h) = place(ctx, dialog);
         // What it can be sized to (`min_max`): an item dialog between
         // its least size and the work area; an Explorer-style one no
@@ -1269,12 +1273,15 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request, o
             (false, false) => filedlg_place::Kind::OldStyle,
         };
         // (A sizable Explorer-style one comes up as the last one closed.)
-        if item || !sized::settle(ctx, memory, dialog, placed_by, request.explorer() && flags & OFN_ENABLESIZING != 0) {
+        if custom {
+            filedlg_place::settle_grown(ctx, memory, dialog, placed_by, first);
+        } else if item || !sized::settle(ctx, memory, dialog, placed_by, request.explorer() && flags & OFN_ENABLESIZING != 0) {
             filedlg_place::settle(ctx, memory, dialog, placed_by, kind);
         }
     }
     if custom {
         notify(ctx, memory, dialog, CDN_INITDONE);
+        sized::settle(ctx, memory, dialog, placed_by, flags & OFN_ENABLESIZING != 0);
         notify(ctx, memory, dialog, CDN_FOLDERCHANGE);
         notify(ctx, memory, dialog, CDN_SELCHANGE);
     } else if flags & OFN_ENABLEHOOK != 0 && request.hook != 0 {
