@@ -32,7 +32,7 @@ fn process() -> (ApiContext, Sparse, u32) {
     (ctx, Sparse::new(4), console)
 }
 
-fn call(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), false);
     SystemCalls::call(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value
 }
@@ -688,24 +688,61 @@ fn a_wait_on_the_console_input_ends_when_input_waits_and_takes_nothing() {
     assert_eq!(memory.read_u32(OUT), Some(2), "the key down and up are both there");
 }
 
+/// A program's memory that says when its thread, having looked at what it
+/// waits for, goes to sleep.
+struct Sleeper {
+    memory: Sparse,
+    asleep: ::std::sync::mpsc::Sender<()>,
+    slept: bool,
+}
+
+impl GuestMemory for Sleeper {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.memory.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.memory.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.memory.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        self.memory.ptr_size()
+    }
+    fn current_thread(&self) -> u32 {
+        self.memory.current_thread()
+    }
+    /// (A wait catches up with the other threads' memory as it parks.)
+    fn sync_memory(&mut self) {
+        self.slept = true;
+        let _ = self.asleep.send(());
+    }
+}
+
 #[test]
 fn a_lone_threads_endless_wait_on_the_console_input_waits_for_a_key() {
     // #281: a console program's only thread waits for good on an event of
     // its own or its input (WaitForMultipleObjects; WaitForSingleObject
     // on the input alone has a loop of its own). Nothing else of the
     // process can run, but the user may still type: it got WAIT_OBJECT_0
-    // at once, "the event", set by no one.
-    let (ctx, mut memory, console) = process();
+    // at once, "the event", set by no one. (The key is typed once the wait
+    // sleeps, not after a while by the clock, #2514.)
+    let (ctx, memory, console) = process();
+    let (asleep, sleeps) = ::std::sync::mpsc::channel();
+    let mut memory = Sleeper { memory, asleep, slept: false };
     let event = call(&ctx, &mut memory, "CreateEventA", &[0, 1, 0, 0]);
     let _ = memory.write_u32(BUFFER, event);
     let _ = memory.write_u32(BUFFER + 4, STD_INPUT);
     let typist = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        type_text(console, "k");
+        // (Err: the wait ended without ever sleeping.)
+        if sleeps.recv().is_ok() {
+            type_text(console, "k");
+            // (As the console's window does once a key is in.)
+            crate::win32::kobj::notify();
+        }
     });
-    let start = std::time::Instant::now();
     assert_eq!(call(&ctx, &mut memory, "WaitForMultipleObjects", &[2, BUFFER, 0, u32::MAX]), 1, "the input, not the event");
-    assert!(start.elapsed() >= std::time::Duration::from_millis(50), "it succeeded at once, with no input");
+    assert!(memory.slept, "it succeeded at once, with no input");
     typist.join().unwrap();
     assert_eq!(call(&ctx, &mut memory, "GetNumberOfConsoleInputEvents", &[STD_INPUT, OUT]), 1);
     assert_eq!(memory.read_u32(OUT), Some(2), "the key is there to read");
