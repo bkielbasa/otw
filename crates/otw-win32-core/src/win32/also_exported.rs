@@ -67,12 +67,11 @@ const ALSO: &[(&str, &str, &[&str])] = &[
     ("kernelbase.dll", "SHLWAPI.dll", &["SHRegGetBoolUSValueA", "StrStrIA", "StrStrIW", "StrStrW"]),
     ("kernelbase.dll", "SHELL32.dll", &["SHCoCreateInstance"]),
     // The universal C runtime's that OTW has in MSVCRT alone and that
-    // keep no state of the runtime's: C++ exceptions and the integer
-    // conversions. (Its multibyte functions follow the runtime's own code
-    // page, `_expand` and `_mbsdup` its heap: not MSVCRT's.)
+    // keep no state of the runtime's: C++ exceptions. (Its multibyte
+    // functions follow the runtime's own code page, `_expand` and
+    // `_mbsdup` its heap: not MSVCRT's.)
     ("ucrtbase.dll", "MSVCRT.dll", &[
         "_CxxThrowException", "__CxxFrameHandler", "__CxxFrameHandler2", "__CxxFrameHandler3", "__uncaught_exception",
-        "_itoa", "_itow", "_wtol",
     ]),
     // Uniscribe: USP10's before Windows 10, GDI32's too since.
     ("gdi32.dll", "USP10.dll", &[

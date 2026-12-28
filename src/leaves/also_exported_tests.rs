@@ -121,22 +121,16 @@ fn the_registrys_functions_of_kernel32_and_kernelbase_are_advapi32s() {
     }
 }
 
-/// The universal C runtime's integer conversions and exception state
-/// that OTW has in MSVCRT are MSVCRT's, from ucrtbase.dll and from its
-/// API sets.
+/// The integer conversions are the universal C runtime's own (#2480), for
+/// programs of both widths; its exception state, which OTW has in MSVCRT,
+/// is MSVCRT's: from ucrtbase.dll and from its API sets.
 #[test]
-fn the_c_runtimes_conversions_of_ucrtbase_are_msvcrts() {
+fn ucrtbase_has_conversions_of_its_own_and_msvcrts_exception_state() {
     for (ctx, mut m) in both() {
         let bits = m.1 * 8;
         wide(&mut m, TEXT, "-4711x");
         for dll in ["MSVCRT.dll", "ucrtbase.dll", "api-ms-win-crt-convert-l1-1-0.dll"] {
             let _ = m.write_bytes_at(OUT, &[0xAA; 32]);
-            // (OTW's MSVCRT has the conversions for 32-bit programs alone:
-            // a 64-bit one finds them in neither.)
-            if m.1 == 8 {
-                assert_eq!(count(&ctx, &m, dll, "_itoa"), count(&ctx, &m, "MSVCRT.dll", "_itoa"), "{dll} ({bits}-bit)");
-                continue;
-            }
             assert_eq!(call(&ctx, &mut m, dll, "_itoa", &[255, OUT, 16]), OUT, "{dll} ({bits}-bit)");
             assert_eq!(m.read_bytes_at(OUT, 3).unwrap(), b"ff\0", "{dll} ({bits}-bit)");
             assert_eq!(call(&ctx, &mut m, dll, "_itow", &[42, OUT, 10]), OUT, "{dll} ({bits}-bit)");
