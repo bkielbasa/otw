@@ -4616,6 +4616,13 @@
 [mscms.dll]
 37 DllCanUnloadNow
 38 DllGetClassObject
+43 GetColorDirectoryA
+44 GetColorDirectoryW
+54 GetStandardColorSpaceProfileA
+55 GetStandardColorSpaceProfileW
+95 WcsGetDefaultColorProfile
+96 WcsGetDefaultColorProfileSize
+98 WcsGetUsePerUserProfiles
 [mscoree.dll]
 61 DllCanUnloadNow
 62 DllGetClassObject
