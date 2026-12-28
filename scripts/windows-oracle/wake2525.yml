@@ -1,0 +1,36 @@
+# Whether a wake-up no thread waits for is kept for a later wait (#2525).
+name: wake2525
+on:
+  push:
+    branches: [ci-2525]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT wake2525.c synchronization.lib /Febin/wake2525.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\wake2525.exe > out\wake2525-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\wake2525-${{ matrix.arch }}.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wake2525-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
