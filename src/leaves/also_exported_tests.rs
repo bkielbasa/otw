@@ -157,6 +157,31 @@ fn the_c_runtimes_conversions_of_ucrtbase_are_msvcrts() {
     }
 }
 
+/// What USP10 and GDI32 answer three Uniscribe calls: Latin text is not
+/// complex, no out pointers are refused, an empty cache is freed.
+fn uniscribe(ctx: &ApiContext, m: &mut Sparse, dll: &str) -> [u32; 3] {
+    wide(m, TEXT, "plain");
+    let _ = m.write_bytes_at(OUT, &[0; 16]);
+    [
+        call(ctx, m, dll, "ScriptIsComplex", &[TEXT, 5, 1]) as u32,
+        call(ctx, m, dll, "ScriptGetProperties", &[0, 0]) as u32,
+        call(ctx, m, dll, "ScriptFreeCache", &[OUT]) as u32,
+    ]
+}
+
+/// Uniscribe's functions from GDI32 (Windows 10 and later) are USP10's.
+#[test]
+fn uniscribes_functions_of_gdi32_are_usp10s() {
+    for (ctx, mut m) in both() {
+        let own = uniscribe(&ctx, &mut m, "USP10.dll");
+        assert_eq!(own, [1, 0x8007_0057, 0], "S_FALSE, E_INVALIDARG, S_OK ({}-bit)", m.1 * 8);
+        assert_eq!(uniscribe(&ctx, &mut m, "GDI32.dll"), own, "GDI32's ({}-bit)", m.1 * 8);
+        // GDI32's own are GDI32's still.
+        assert_eq!(owner("gdi32.dll", "TextOutW"), None);
+        assert!(count(&ctx, &m, "gdi32.dll", "TextOutW").is_some());
+    }
+}
+
 /// KERNELBASE's functions of USER32 and SHLWAPI are theirs.
 #[test]
 fn kernelbases_functions_of_user32_and_shlwapi_are_theirs() {

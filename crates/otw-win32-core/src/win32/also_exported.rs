@@ -70,6 +70,18 @@ const ALSO: &[(&str, &str, &[&str])] = &[
         "_CxxThrowException", "__CxxFrameHandler", "__CxxFrameHandler2", "__CxxFrameHandler3", "__uncaught_exception",
         "_itoa", "_itow", "_wtol",
     ]),
+    // Uniscribe: USP10's before Windows 10, GDI32's too since.
+    ("gdi32.dll", "USP10.dll", &[
+        "ScriptApplyDigitSubstitution", "ScriptBreak", "ScriptCPtoX", "ScriptCacheGetHeight", "ScriptFreeCache",
+        "ScriptGetCMap", "ScriptGetFontAlternateGlyphs", "ScriptGetFontFeatureTags", "ScriptGetFontLanguageTags",
+        "ScriptGetFontProperties", "ScriptGetFontScriptTags", "ScriptGetGlyphABCWidth", "ScriptGetLogicalWidths",
+        "ScriptGetProperties", "ScriptIsComplex", "ScriptItemize", "ScriptItemizeOpenType", "ScriptJustify", "ScriptLayout",
+        "ScriptPlace", "ScriptPlaceOpenType", "ScriptPositionSingleGlyph", "ScriptRecordDigitSubstitution", "ScriptShape",
+        "ScriptShapeOpenType", "ScriptStringAnalyse", "ScriptStringCPtoX", "ScriptStringFree",
+        "ScriptStringGetLogicalWidths", "ScriptStringGetOrder", "ScriptStringOut", "ScriptStringValidate",
+        "ScriptStringXtoCP", "ScriptString_pLogAttr", "ScriptString_pSize", "ScriptString_pcOutChars",
+        "ScriptSubstituteSingleGlyph", "ScriptTextOut", "ScriptXtoCP",
+    ]),
 ];
 
 fn is_set(dll: &str) -> bool {
