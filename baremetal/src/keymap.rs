@@ -340,6 +340,7 @@ impl Keyboard {
             0x3E => Key::F4,
             0x3F => Key::F5,
             0x44 => Key::F10,
+            0x57 => Key::F11,
             // SysRq: what a PS/2 keyboard sends for Print Screen with Alt.
             SYS_RQ => Key::PrintScreen,
             _ => Key::Char(self.printable(scan)?),

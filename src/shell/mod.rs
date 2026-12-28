@@ -214,6 +214,8 @@ pub enum Key {
     F4,
     F5,
     F10,
+    /// The picture viewer's whole screen (#2442).
+    F11,
     Insert,
     /// The context-menu key.
     Apps,

@@ -23,6 +23,11 @@
 //!   picture chosen), **Delete** (Delete: to the Recycle Bin, asked as
 //!   the folder window asks). Its size in pixels and the file's in bytes
 //!   are on the line under it.
+//! - **Turned, copied, alone on the screen** (#2442): L and R turn what
+//!   shows a quarter (the file is not changed), Ctrl+S saves it as shown
+//!   as a new PNG beside it, F11 shows the picture alone on the whole
+//!   screen (F11 or Escape goes back). An icon file shows its largest
+//!   image. A file too large, damaged or no picture says so (`load`).
 //! - **Keyboard-first and heard:** every button shows its key; Tab goes
 //!   through them and back to the picture; a screen reader hears the
 //!   picture, where it is in the folder, the zoom and the keys
@@ -49,8 +54,13 @@ use crate::win32::user::Painter;
 
 // ── What it opens ────────────────────────────────────────────────────────
 
+pub mod load;
+
 /// The extensions it shows (upper case, as `volume::extension` gives).
-pub const KINDS: [&str; 7] = ["PNG", "BMP", "JPG", "JPEG", "JPE", "JFIF", "GIF"];
+/// (An icon file, #2442, from the folder window; `win32::assoc`'s
+/// pictures, what a program's ShellExecute hands it and Default apps
+/// lists, are the others.)
+pub const KINDS: [&str; 8] = ["PNG", "BMP", "JPG", "JPEG", "JPE", "JFIF", "GIF", "ICO"];
 
 /// Whether a file named `name` is a picture it shows.
 pub fn is_picture(name: &str) -> bool {
@@ -124,6 +134,12 @@ pub enum Part {
     Edit,
     OpenFolder,
     Delete,
+    /// Under the picture (#2442): a quarter turn, a copy of it as it
+    /// shows, and the picture alone on the whole screen.
+    RotateLeft,
+    RotateRight,
+    SaveCopy,
+    FullScreen,
     Close,
 }
 
@@ -142,6 +158,10 @@ impl Part {
             Self::Edit => ("Edit", "E"),
             Self::OpenFolder => ("Open folder", "O"),
             Self::Delete => ("Delete", "Del"),
+            Self::RotateLeft => ("Rotate left", "L"),
+            Self::RotateRight => ("Rotate right", "R"),
+            Self::SaveCopy => ("Save a copy", "Ctrl+S"),
+            Self::FullScreen => ("Full screen", "F11"),
             Self::Close => ("Close", "Escape"),
         }
     }
@@ -158,6 +178,8 @@ pub enum Outcome {
     Edit,
     OpenFolder,
     Delete,
+    /// Save the picture as it shows (turned) as a new PNG beside it.
+    SaveCopy,
     Close,
 }
 
@@ -180,6 +202,14 @@ pub struct Viewer {
     pub index: usize,
     /// The picture (None: it could not be read).
     pub picture: Option<Surface>,
+    /// Why there is none, when the shell said (#2442).
+    pub problem: Option<load::Problem>,
+    /// The quarter turns to the right it shows with (the file is as it
+    /// was: "Save a copy" keeps the turned picture).
+    pub turned: u8,
+    /// On the whole screen (F11): the window's place to go back to.
+    pub full: Option<Rect>,
+    screen: (i32, i32),
     pub rect: Rect,
     pub zoom: Zoom,
     scroll: (i32, i32),
@@ -205,6 +235,10 @@ impl Viewer {
             index: index.min(files.len().saturating_sub(1)),
             files,
             picture: None,
+            problem: None,
+            turned: 0,
+            full: None,
+            screen,
             rect: super::markup::window_rect(screen, taskbar, scale),
             zoom: Zoom::Fit,
             scroll: (0, 0),
@@ -222,9 +256,51 @@ impl Viewer {
     /// A new picture is fitted again.
     pub fn show(&mut self, picture: Option<Surface>) {
         self.picture = picture;
+        self.problem = None;
+        self.turned = 0;
         self.zoom = Zoom::Fit;
         self.scroll = (0, 0);
         *self.fitted.borrow_mut() = None;
+    }
+
+    /// The file shown has no picture to show, and why (#2442).
+    pub fn show_problem(&mut self, problem: load::Problem) {
+        self.show(None);
+        self.problem = Some(problem);
+    }
+
+    /// Why the file is not shown, in words.
+    fn problem_words(&self) -> String {
+        self.problem.as_ref().map_or_else(|| "This picture cannot be shown: it is not a PNG, BMP, JPEG or GIF this viewer reads.".into(), load::Problem::words)
+    }
+
+    /// A quarter turn of what shows (the file stays as it is), fitted
+    /// again.
+    pub fn turn(&mut self, clockwise: bool) -> Outcome {
+        let Some(picture) = &self.picture else { return Outcome::Nothing };
+        self.picture = Some(load::rotated(picture, clockwise));
+        self.turned = (self.turned + if clockwise { 1 } else { 3 }) % 4;
+        self.zoom = Zoom::Fit;
+        self.scroll = (0, 0);
+        *self.fitted.borrow_mut() = None;
+        self.message = Some(format!("Rotated {}. The file is unchanged: Save a copy keeps it turned.", if clockwise { "right" } else { "left" }));
+        Outcome::Redraw
+    }
+
+    /// The picture alone on the whole screen, or back in its window.
+    pub fn toggle_full(&mut self) -> Outcome {
+        match self.full.take() {
+            Some(rect) => self.rect = rect,
+            None => {
+                self.full = Some(self.rect);
+                self.rect = Rect::sized(0, 0, self.screen.0, self.screen.1);
+                self.focus = Focus::default();
+                self.drag = Drag::None;
+            }
+        }
+        self.hot = None;
+        self.scroll = (0, 0);
+        Outcome::Redraw
     }
 
     /// The file's name.
@@ -264,28 +340,38 @@ impl Viewer {
 
     // ── Where things are ─────────────────────────────────────────────────
 
+    /// A size of the window's own parts: none on the whole screen, where
+    /// the picture is alone.
+    fn chrome(&self, size: i32) -> i32 {
+        if self.full.is_some() {
+            0
+        } else {
+            self.scale.px(size)
+        }
+    }
+
     pub fn caption_rect(&self) -> Rect {
-        Rect::new(self.rect.left, self.rect.top, self.rect.right, self.rect.top + self.scale.px(CAPTION))
+        Rect::new(self.rect.left, self.rect.top, self.rect.right, self.rect.top + self.chrome(CAPTION))
     }
 
     fn bar(&self) -> Rect {
         let top = self.caption_rect().bottom;
-        Rect::new(self.rect.left, top, self.rect.right, top + self.scale.px(BAR))
+        Rect::new(self.rect.left, top, self.rect.right, top + self.chrome(BAR))
     }
 
     fn status_row(&self) -> Rect {
-        Rect::new(self.rect.left, self.rect.bottom - self.scale.px(BAR), self.rect.right, self.rect.bottom)
+        Rect::new(self.rect.left, self.rect.bottom - self.chrome(BAR), self.rect.right, self.rect.bottom)
     }
 
     /// Where the picture is shown.
     pub fn canvas(&self) -> Rect {
-        let pad = self.scale.px(PAD);
+        let pad = self.chrome(PAD);
         Rect::new(self.rect.left + pad, self.bar().bottom, self.rect.right - pad, self.status_row().top)
     }
 
     /// The room the picture has: the canvas less its margin.
     pub fn room(&self) -> Rect {
-        self.canvas().inflate(-self.scale.px(PAD), -self.scale.px(PAD))
+        self.canvas().inflate(-self.chrome(PAD), -self.chrome(PAD))
     }
 
     fn size(&self) -> (i32, i32) {
@@ -320,8 +406,18 @@ impl Viewer {
         }
     }
 
+    /// The width of the buttons under the picture.
+    fn under_width(&self) -> i32 {
+        let (s, tier) = (self.scale, self.tier());
+        UNDER.iter().map(|p| button_width(*p, tier, s) + s.px(GAP)).sum::<i32>() - s.px(GAP)
+    }
+
     /// The parts, in reading order.
     pub fn items(&self) -> Vec<Item<Part>> {
+        // On the whole screen the picture is alone: the keys do it all.
+        if self.full.is_some() {
+            return Vec::new();
+        }
         let s = self.scale;
         let tier = self.tier();
         let (gap, h) = (s.px(GAP), s.px(BUTTON_H));
@@ -358,6 +454,17 @@ impl Viewer {
         for part in right {
             let enabled = part == Part::OpenFolder || part == Part::Delete || some;
             add(&mut items, &mut x, part, enabled, key(part));
+        }
+        // Under the picture, at the right of its line (#2442): the turns,
+        // the copy and the whole screen.
+        let row = self.status_row();
+        let top = row.top + (row.height() - h) / 2;
+        let mut x = row.right - s.px(PAD) - self.under_width();
+        for part in UNDER {
+            let w = button_width(part, tier, s);
+            let state = if part == Part::SaveCopy { format!("as a PNG file beside it, {}", key(part)) } else { key(part) };
+            items.push(Item::new(part, Rect::sized(x, top, w, h), Role::Button, part.label().0, state).disabled(!some));
+            x += w + gap;
         }
         let cap = self.caption_rect();
         let close = s.px(CAPTION - 8);
@@ -434,6 +541,11 @@ impl Viewer {
             Part::Copy | Part::Edit => Outcome::Nothing,
             Part::OpenFolder => Outcome::OpenFolder,
             Part::Delete => Outcome::Delete,
+            Part::RotateLeft => self.turn(false),
+            Part::RotateRight => self.turn(true),
+            Part::SaveCopy if self.picture.is_some() => Outcome::SaveCopy,
+            Part::SaveCopy => Outcome::Nothing,
+            Part::FullScreen => self.toggle_full(),
             Part::Close => Outcome::Close,
         }
     }
@@ -545,17 +657,25 @@ impl Viewer {
             Key::Char(c) => Some(c.to_ascii_lowercase()),
             _ => None,
         };
+        // F11: the whole screen and back; Escape there is back too.
+        if key == Key::F11 || (key == Key::Escape && self.full.is_some()) {
+            return self.toggle_full();
+        }
         if mods.ctrl && !mods.alt {
             match letter {
                 Some('=' | '+') => return self.zoom_step(true, None),
                 Some('-' | '_') => return self.zoom_step(false, None),
                 Some('0') => return self.set_zoom(Zoom::Percent(100), None),
                 Some('c') => return self.activate(Part::Copy),
+                Some('s') => return self.activate(Part::SaveCopy),
                 Some('w') => return Outcome::Close,
                 _ => {}
             }
         }
         let items = self.items();
+        if key == Key::Tab && items.is_empty() {
+            return Outcome::Nothing;
+        }
         if key == Key::Tab {
             // Through the parts, and from the last back to the picture.
             let current = self.focus.index(&items);
@@ -610,6 +730,8 @@ impl Viewer {
                 Some('f') => return self.set_zoom(Zoom::Fit, None),
                 Some('e') => return self.activate(Part::Edit),
                 Some('o') => return self.activate(Part::OpenFolder),
+                Some('l') => return self.turn(false),
+                Some('r') => return self.turn(true),
                 _ => {}
             }
         }
@@ -651,6 +773,7 @@ impl Viewer {
         let bytes = self.files.get(self.index).map_or(0, |(_, b)| *b);
         let place = format!("{} of {}", self.index + 1, self.files.len().max(1));
         match &self.picture {
+            Some(p) if self.turned != 0 => format!("{} \u{d7} {} pixels  \u{b7}  {}  \u{b7}  {place}  \u{b7}  {} %  \u{b7}  rotated {}\u{b0}", p.width, p.height, super::recycle::size_text(bytes), self.percent(), 90 * self.turned as u32),
             Some(p) => format!("{} \u{d7} {} pixels  \u{b7}  {}  \u{b7}  {place}  \u{b7}  {} %", p.width, p.height, super::recycle::size_text(bytes), self.percent()),
             None => format!("{}  \u{b7}  {place}", super::recycle::size_text(bytes)),
         }
@@ -675,7 +798,11 @@ impl Viewer {
                 let zoom = if self.zoom == Zoom::Fit { format!("fitted, {} %", self.percent()) } else { format!("zoom {} %", self.percent()) };
                 words.push_str(&format!("Pictures, {}, {} by {} pixels, {bytes}, {place}, {zoom}. ", self.name(), p.width, p.height));
             }
+            None if self.problem.is_some() => words.push_str(&format!("Pictures, {}, {bytes}, {place}. {} ", self.name(), self.problem_words())),
             None => words.push_str(&format!("Pictures, {}, {bytes}, {place}. It cannot be shown: it is not a PNG, BMP, JPEG or GIF picture this viewer reads. ", self.name())),
+        }
+        if self.full.is_some() {
+            words.push_str("On the whole screen: F11 or Escape goes back to the window. ");
         }
         let (across, down) = self.scrolls();
         if across || down {
@@ -683,7 +810,7 @@ impl Viewer {
         } else {
             words.push_str("Left and Right go to the previous and next picture. ");
         }
-        words.push_str("Control plus and minus zoom, Control 0 shows it at its size, F fits it. Control C copies it, E edits it, O opens its folder, Delete deletes it. Tab for the toolbar, Escape closes.");
+        words.push_str("Control plus and minus zoom, Control 0 shows it at its size, F fits it. Control C copies it, E edits it, O opens its folder, Delete deletes it. L and R rotate it, Control S saves a copy, F11 shows it on the whole screen. Tab for the toolbar, Escape closes.");
         words
     }
 
@@ -692,6 +819,15 @@ impl Viewer {
     pub fn paint(&self, p: &mut Painter<'_>, active: bool) {
         let s = self.scale;
         let r = self.rect;
+        // On the whole screen: the picture alone, on black.
+        if self.full.is_some() {
+            p.fill(r, 0x000000);
+            let clip = p.clip.clone();
+            p.clip = clip.intersect_rect(&p.device(r));
+            self.paint_picture(p);
+            p.clip = clip;
+            return;
+        }
         theme::rounded_box(p, r, s.px(8), theme::surface(), if active { theme::accent() } else { theme::border() });
         let items = self.items();
         let cap = self.caption_rect();
@@ -709,7 +845,9 @@ impl Viewer {
         }
         let row = self.status_row();
         let line = self.message.clone().unwrap_or_else(|| self.status());
-        panel::text_in(p, row, row.left + s.px(PAD + 4), &panel::fit(&line, row.width() - s.px(PAD * 3), false, TEXT, s), if self.message.is_some() { theme::text() } else { theme::text_secondary() }, false, s);
+        // (Up to the buttons at its right.)
+        let room = row.width() - s.px(PAD * 4) - self.under_width();
+        panel::text_in(p, row, row.left + s.px(PAD + 4), &panel::fit(&line, room, false, TEXT, s), if self.message.is_some() { theme::text() } else { theme::text_secondary() }, false, s);
         if let Some(item) = self.focus.ring.then(|| self.focus.item(&items)).flatten() {
             panel::ring(p, item.rect, s);
         } else if self.canvas_ring && self.focus.id.is_none() && active {
@@ -720,11 +858,16 @@ impl Viewer {
     fn paint_picture(&self, p: &mut Painter<'_>) {
         let s = self.scale;
         let Some(picture) = &self.picture else {
-            let words = "This picture cannot be shown: it is not a PNG, BMP, JPEG or GIF this viewer reads.";
+            // Why not, in as many lines as it takes, in the middle.
             let c = self.canvas();
-            let text = panel::fit(words, c.width() - s.px(32), false, TEXT, s);
-            let w = panel::width(&text, false, TEXT, s);
-            panel::text_in(p, c, c.left + (c.width() - w) / 2, &text, theme::text_secondary(), false, s);
+            let lines = panel::wrap(&self.problem_words(), c.width() - s.px(32), TEXT, s);
+            let pitch = s.px(20);
+            let mut top = c.top + (c.height() - pitch * lines.len() as i32) / 2;
+            for line in lines {
+                let w = panel::width(&line, false, TEXT, s);
+                panel::text_in(p, Rect::sized(c.left, top, c.width(), pitch), c.left + (c.width() - w) / 2, &line, theme::text_secondary(), false, s);
+                top += pitch;
+            }
             return;
         };
         let view = self.view();
@@ -782,6 +925,9 @@ impl Viewer {
 
 /// The toolbar's buttons, for the tier.
 const BUTTONS: [Part; 10] = [Part::Previous, Part::Next, Part::ZoomOut, Part::ZoomIn, Part::ActualSize, Part::Fit, Part::Copy, Part::Edit, Part::OpenFolder, Part::Delete];
+
+/// The buttons under the picture, at the right of its line (#2442).
+const UNDER: [Part; 4] = [Part::RotateLeft, Part::RotateRight, Part::SaveCopy, Part::FullScreen];
 
 /// A button's width with its key (tier 0) or without (1).
 fn button_width(part: Part, tier: u8, s: Scale) -> i32 {
@@ -843,7 +989,7 @@ impl Shell {
             }
         };
         let folder = volume.guest_path(parent);
-        let rect = self.viewer.window.as_ref().map(|w| w.rect);
+        let rect = self.viewer.window.as_ref().map(|w| w.full.unwrap_or(w.rect));
         let mut viewer = Viewer::new(&folder, files, index, self.screen, crate::win32::user::taskbar_height(), self.panel_scale());
         // Another picture opened goes in the same place.
         if let Some(rect) = rect {
@@ -864,8 +1010,41 @@ impl Shell {
         let Some(volume) = self.volume.clone() else { return };
         let Some(viewer) = self.viewer.window.as_mut() else { return };
         let path = volume::from_guest(&viewer.path());
-        let picture = volume.read(&path).ok().and_then(|bytes| decode(&bytes));
-        viewer.show(picture);
+        // (A file too large is not read at all, #2442.)
+        let size = viewer.files.get(viewer.index).map_or(0, |(_, bytes)| *bytes);
+        let picture = if size > load::MAX_FILE { Err(load::Problem::FileTooLarge(size)) } else { volume.read(&path).map_err(|_| load::Problem::Unreadable).and_then(|bytes| load::load(&bytes)) };
+        match picture {
+            Ok(picture) => viewer.show(Some(picture)),
+            Err(problem) => viewer.show_problem(problem),
+        }
+    }
+
+    /// "Save a copy" (#2442): the picture as it shows (turned) as a new
+    /// PNG file beside its file, "<name> (copy).png", none written over.
+    /// The line under the picture says what it is called, or why not.
+    fn viewer_save_copy(&mut self) {
+        let Some(volume) = self.volume.clone() else { return };
+        let Some(viewer) = self.viewer.window.as_ref() else { return };
+        let Some(picture) = viewer.picture.clone() else { return };
+        let path = volume::from_guest(&viewer.path());
+        let Some((name, parent)) = path.split_last() else { return };
+        let stem = name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem);
+        let copy = volume.unique_name(parent, &format!("{stem} (copy)"), "png");
+        let target = volume::join(parent, &copy);
+        let said = if !volume.writable() {
+            "The copy could not be saved: the disk is write-protected.".to_string()
+        } else if crate::win32::security::access::file(&self.acting_token(), crate::win32::security::FileOp::Write, &volume.guest_path(&target), &|_| false) == crate::win32::security::Decision::Deny {
+            "The copy could not be saved: you do not have permission to save in this folder.".to_string()
+        } else {
+            match volume.write(&target, &super::capture::png_file(&picture)) {
+                Ok(()) => format!("Saved a copy as {copy}."),
+                Err(why) => format!("The copy could not be saved: {why}"),
+            }
+        };
+        self.refresh();
+        if let Some(viewer) = self.viewer.window.as_mut() {
+            viewer.message = Some(said);
+        }
     }
 
     pub fn viewer(&self) -> Option<&Viewer> {
@@ -920,6 +1099,7 @@ impl Shell {
                 let path = volume::from_guest(&guest);
                 self.ask_delete_file(path, false);
             }
+            Outcome::SaveCopy => self.viewer_save_copy(),
             Outcome::Close => self.close_viewer(),
         }
         true
@@ -1059,7 +1239,7 @@ mod tests {
 
     #[test]
     fn it_opens_pictures_by_their_kind_only_where_nothing_else_is_registered() {
-        for name in ["a.png", "B.PNG", "c.bmp", "d.jpg", "e.jpeg", "f.JPE", "g.jfif", "h.gif"] {
+        for name in ["a.png", "B.PNG", "c.bmp", "d.jpg", "e.jpeg", "f.JPE", "g.jfif", "h.gif", "i.ico", "J.ICO"] {
             assert!(is_picture(name) && opens(name, false), "{name}");
             // An installed IrfanView (or Paint for .bmp) keeps them.
             assert!(!opens(name, true), "{name}");
@@ -1067,8 +1247,9 @@ mod tests {
         for name in ["a.txt", "png", "a.png.exe", "a.tif", "a.webp"] {
             assert!(!opens(name, false), "{name}");
         }
-        // The kinds a program's ShellExecute hands it (#1031) are these.
-        let mut kinds: Vec<String> = KINDS.iter().map(|k| format!(".{}", k.to_ascii_lowercase())).collect();
+        // The kinds a program's ShellExecute hands it (#1031) are these,
+        // but an icon file (#2442: from the folder window).
+        let mut kinds: Vec<String> = KINDS.iter().filter(|k| **k != "ICO").map(|k| format!(".{}", k.to_ascii_lowercase())).collect();
         kinds.sort();
         assert_eq!(kinds, crate::win32::assoc::PICTURE_EXTENSIONS);
     }
@@ -1262,6 +1443,129 @@ mod tests {
         let small = viewer(plain(10, 10, 0));
         let big = Viewer::new("C:\\", files(3), 0, (2048, 1536), 56, Scale(200));
         assert_eq!(item(&big, Part::Copy).rect.height(), 2 * item(&small, Part::Copy).rect.height());
+    }
+
+    /// #2442: L and R turn what shows a quarter (the file is not
+    /// touched), fitted again; the line under it says so; Ctrl+S asks the
+    /// shell for a copy.
+    #[test]
+    fn l_and_r_turn_the_picture_a_quarter_and_ctrl_s_saves_a_copy() {
+        let mut picture = plain(400, 300, 0x102030);
+        picture.pixels[0] = 0xFF0000;
+        let mut v = viewer(picture);
+        v.key(Key::Char('0'), ctrl());
+        assert_eq!(v.key(Key::Char('r'), none()), Outcome::Redraw);
+        let p = v.picture.as_ref().unwrap();
+        assert_eq!((p.width, p.height, v.turned, v.zoom), (300, 400, 1, Zoom::Fit));
+        assert_eq!(p.pixels[299], 0xFF0000, "the top left corner is the top right now");
+        assert_eq!(v.message.as_deref(), Some("Rotated right. The file is unchanged: Save a copy keeps it turned."));
+        assert_eq!(v.status(), "300 \u{d7} 400 pixels  \u{b7}  1.9 KB  \u{b7}  2 of 3  \u{b7}  100 %  \u{b7}  rotated 90\u{b0}");
+        v.key(Key::Char('L'), none());
+        assert_eq!((v.turned, v.picture.as_ref().unwrap().pixels[0]), (0, 0xFF0000));
+        assert_eq!(v.status(), "400 \u{d7} 300 pixels  \u{b7}  1.9 KB  \u{b7}  2 of 3  \u{b7}  100 %");
+        assert_eq!(click(&mut v, Part::RotateLeft), Outcome::Redraw);
+        assert_eq!(v.turned, 3);
+        assert!(v.status().ends_with("rotated 270\u{b0}"));
+        assert_eq!(click(&mut v, Part::RotateRight), Outcome::Redraw);
+        assert_eq!(v.turned, 0);
+        // A copy: by the key and the button.
+        assert_eq!(v.key(Key::Char('s'), ctrl()), Outcome::SaveCopy);
+        assert_eq!(click(&mut v, Part::SaveCopy), Outcome::SaveCopy);
+        // Ctrl+R, Alt+L are not the viewer's.
+        assert_eq!(v.key(Key::Char('r'), ctrl()), Outcome::Nothing);
+        assert_eq!(v.turned, 0);
+        // Another picture shows as its file is.
+        v.key(Key::Char('r'), none());
+        v.show(Some(plain(10, 10, 0)));
+        assert_eq!(v.turned, 0);
+        // Nothing to turn or save where there is no picture.
+        v.show(None);
+        assert_eq!(v.key(Key::Char('r'), none()), Outcome::Nothing);
+        assert_eq!(v.key(Key::Char('s'), ctrl()), Outcome::Nothing);
+        assert!(!item(&v, Part::RotateLeft).enabled && !item(&v, Part::SaveCopy).enabled);
+    }
+
+    /// #2442: F11 shows the picture alone on the whole screen; F11 or
+    /// Escape goes back to the window where it was, a second Escape
+    /// closes.
+    #[test]
+    fn f11_shows_the_picture_on_the_whole_screen_and_escape_goes_back() {
+        let mut v = viewer(plain(4000, 3000, 0x2060A0));
+        let window = v.rect;
+        let fitted = v.view();
+        assert_eq!(v.key(Key::F11, none()), Outcome::Redraw);
+        assert_eq!((v.rect, v.full), (Rect::sized(0, 0, 1024, 768), Some(window)));
+        assert_eq!(v.canvas(), v.rect, "no caption, toolbar or line");
+        assert!(v.items().is_empty());
+        assert!(v.view().width() > fitted.width() && v.view().width() <= 1024 && v.view().height() <= 768);
+        // The keys still work: the next picture, a turn; Tab has nowhere to go.
+        assert_eq!(v.key(Key::Right, none()), Outcome::Load);
+        assert_eq!(v.key(Key::Tab, none()), Outcome::Nothing);
+        assert_eq!(v.key(Key::Char('r'), none()), Outcome::Redraw);
+        assert!(v.spoken().contains("On the whole screen: F11 or Escape goes back to the window."));
+        // Painted: black around the picture, to the screen's corners.
+        let mut target = Surface::new(1024, 768, 32);
+        target.pixels.fill(0x777777);
+        let clip = crate::win32::gfx::Region::from_rect(target.bounds());
+        v.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() }, true);
+        let view = v.view();
+        let at = |x: i32, y: i32| target.pixels[(y * 1024 + x) as usize];
+        assert_eq!((at(0, 0), at(1023, 767)), (0, 0));
+        assert_eq!(at(view.left + view.width() / 2, view.top + view.height() / 2), 0x2060A0);
+        // Escape: back in its window, not closed; then it closes.
+        assert_eq!(v.key(Key::Escape, none()), Outcome::Redraw);
+        assert_eq!((v.rect, v.full), (window, None));
+        assert_eq!(v.key(Key::Escape, none()), Outcome::Close);
+        // The button, and F11 back.
+        assert_eq!(click(&mut v, Part::FullScreen), Outcome::Redraw);
+        assert!(v.full.is_some());
+        v.key(Key::F11, none());
+        assert_eq!((v.rect, v.full), (window, None));
+    }
+
+    /// #2442: the buttons under the picture are in its line, at the
+    /// right, inside the window, clear of each other, and the keyboard
+    /// reaches them; a file that cannot be shown says why.
+    #[test]
+    fn the_buttons_under_the_picture_are_laid_out_in_its_line_and_a_problem_is_said() {
+        for (screen, taskbar, scale) in [((1024, 768), 28, Scale::NORMAL), ((1920, 1080), 28, Scale::NORMAL), ((2048, 1536), 56, Scale(200))] {
+            let mut v = Viewer::new("C:\\", files(3), 0, screen, taskbar, scale);
+            v.show(Some(plain(40, 30, 0)));
+            let under: Vec<Item<Part>> = UNDER.iter().map(|p| item(&v, *p)).collect();
+            for pair in under.windows(2) {
+                assert!(pair[0].rect.right < pair[1].rect.left, "{:?} before {:?}", pair[0].id, pair[1].id);
+            }
+            for i in &under {
+                assert!(i.rect.left > v.rect.left + v.rect.width() / 3 && i.rect.right < v.rect.right && i.rect.top > v.canvas().bottom && i.rect.bottom < v.rect.bottom, "{:?} {:?} in {:?}", i.id, i.rect, v.rect);
+            }
+            // The toolbar's own buttons stay inside the window too.
+            assert!(item(&v, Part::Delete).rect.right < v.rect.right, "{screen:?}");
+        }
+        let mut v = viewer(plain(40, 30, 0));
+        let mut heard = Vec::new();
+        for _ in 0..20 {
+            v.key(Key::Tab, none());
+            match v.focus.id {
+                Some(_) => heard.push(v.spoken()),
+                None => break,
+            }
+        }
+        for words in ["Rotate left, button, shortcut L", "Rotate right, button, shortcut R", "Save a copy, button, as a PNG file beside it, shortcut Ctrl+S", "Full screen, button, shortcut F11"] {
+            assert!(heard.contains(&words.to_string()), "{words}: {heard:?}");
+        }
+        // Why a file is not shown: in the window and for a screen reader.
+        v.show_problem(load::Problem::TooLarge { width: 8000, height: 8000 });
+        assert!(v.picture.is_none());
+        assert!(v.spoken().contains("This picture is too large to show: 8000 \u{d7} 8000 pixels (64 megapixels)."), "{}", v.spoken());
+        let mut target = Surface::new(1024, 768, 32);
+        let clip = crate::win32::gfx::Region::from_rect(target.bounds());
+        v.paint(&mut Painter { surface: &mut target, clip, ox: 0, oy: 0, mirror: None, zoom: Default::default() }, true);
+        let c = v.canvas();
+        let ink = (c.top..c.bottom).flat_map(|y| (c.left..c.right).map(move |x| (x, y))).filter(|&(x, y)| target.pixels[(y * 1024 + x) as usize] != theme::well()).count();
+        assert!(ink > 200, "the words are drawn: {ink}");
+        // The next picture read shows, the problem gone.
+        v.show(Some(plain(10, 10, 0)));
+        assert!(v.problem.is_none());
     }
 
     #[test]

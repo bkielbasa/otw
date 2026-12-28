@@ -26,6 +26,25 @@ Print Screen behaviour still finds the screen there. A PS/2 keyboard
 sends Alt+Print Screen as SysRq (scan code 54): it is taken as Print
 Screen with Alt.
 
+A program's low-level keyboard hook (WH_KEYBOARD_LL) is asked about
+Print Screen before the shell, as about every key (#814): one that
+refuses it keeps it, and no screenshot is taken. RegisterHotKey is not
+implemented for any key yet, so a program's Print Screen hot key does not
+fire.
+
+Settings, Clipboard has two switches for screenshots (#2442,
+`src/shell/screenshots/prefs.rs`), both on at first:
+
+| Switch | On | Off |
+| --- | --- | --- |
+| Save screenshots | Copied, and a PNG in Pictures\Screenshots | Copied only; the notice says so and has no file to open |
+| Print Screen opens the capture bar | The overlay | The whole screen at once, as before Windows 11 |
+
+The overlay's "Then edit" saves the picture whatever the first switch
+says: the markup window edits a file. A file is named by the second it
+was taken in, "Screenshot 2026-12-28 090503.png"; another in the same
+second is "... 090503 (2).png", none is written over.
+
 ## The overlay
 
 The screen freezes, dimmed, with a toolbar at the top of the screen the
@@ -271,6 +290,17 @@ the decoders of otw-win32-core. A screenshot's notice and a double click
 - Like the markup window it stays on top of the programs' windows; of
   the two, the one used last is in front. The wheel over either is
   theirs even where a program's window is under it.
+- Since #2442: an icon file (.ico, its largest image) opens from the
+  folder window; L and R turn what shows a quarter (the file is not
+  changed) and Ctrl+S saves it as shown as "<name> (copy).png" beside
+  it; F11 shows the picture alone on the whole screen (F11 or Escape
+  goes back). These four have buttons at the right of the line under
+  the picture.
+- A picture is bounded before it is decoded (`viewer/load.rs`), since
+  the shell decodes on its own thread: a file over 256 MB is not read,
+  a picture over 40 megapixels (8000 x 8000 is 64) is not decoded, and
+  the window says which; a damaged file says so too. A GIF shows its
+  first frame.
 
 ## Not yet
 

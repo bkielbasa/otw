@@ -193,3 +193,88 @@ fn the_viewer_and_the_markup_window_take_the_wheel_over_programs_and_the_one_use
     let own = f.shell.own_windows();
     assert!(own[0].title.ends_with("- Markup") && own[1].title == "big.png - Pictures", "{:?}", own.iter().map(|t| &t.title).collect::<Vec<_>>());
 }
+
+/// #2442: R turns what shows and Ctrl+S saves it turned as a new PNG
+/// beside the file (none written over, the file itself untouched); F11
+/// puts the picture on the whole screen and Escape brings the window back.
+#[test]
+fn the_viewer_turns_a_picture_saves_a_copy_beside_it_and_shows_it_on_the_whole_screen() {
+    let mut f = fixture("viewer-turn");
+    let mut picture = Surface::new(4, 2, 32);
+    picture.pixels = vec![1, 2, 3, 4, 5, 6, 7, 8];
+    std::fs::create_dir_all(disk(&f, "My Documents/Pics")).unwrap();
+    let original = capture::png_file(&picture);
+    std::fs::write(disk(&f, "My Documents/Pics/a.png"), &original).unwrap();
+    f.shell.open_path(parse_path("\\My Documents\\Pics\\a.png"), 0);
+    press(&mut f.shell, Key::Char('r'));
+    assert_eq!(f.shell.viewer().unwrap().turned, 1);
+    ctrl(&mut f.shell, 's');
+    assert_eq!(f.shell.viewer().unwrap().message.as_deref(), Some("Saved a copy as a (copy).png."));
+    let copy = capture::from_png(&std::fs::read(disk(&f, "My Documents/Pics/a (copy).png")).unwrap()).unwrap();
+    assert_eq!((copy.width, copy.height), (2, 4));
+    assert_eq!(copy.pixels, vec![5, 1, 6, 2, 7, 3, 8, 4]);
+    assert_eq!(std::fs::read(disk(&f, "My Documents/Pics/a.png")).unwrap(), original, "the file is as it was");
+    // Again: another name.
+    ctrl(&mut f.shell, 's');
+    assert_eq!(f.shell.viewer().unwrap().message.as_deref(), Some("Saved a copy as a (copy) (2).png."));
+    assert!(disk(&f, "My Documents/Pics/a (copy) (2).png").exists());
+    // F11: the whole screen; Escape: the window again, still open.
+    let window = f.shell.viewer().unwrap().rect;
+    press(&mut f.shell, Key::F11);
+    assert_eq!(f.shell.viewer().unwrap().rect, Rect::sized(0, 0, f.shell.screen.0, f.shell.screen.1));
+    press(&mut f.shell, Key::Escape);
+    assert_eq!(f.shell.viewer().map(|v| v.rect), Some(window));
+    press(&mut f.shell, Key::Escape);
+    assert!(f.shell.viewer().is_none());
+}
+
+/// #2442: an icon file opens from the folder window (its largest image);
+/// a file that is no picture, one cut short and one whose picture is too
+/// large each say why in the window, and the folder's next picture still
+/// shows.
+#[test]
+fn an_icon_file_opens_and_a_damaged_or_too_large_picture_says_why() {
+    use crate::shell::viewer::load::{Kind, Problem};
+    let mut f = fixture("viewer-problems");
+    let good = picture_file(&f, "My Documents/Pics/e good.png", 6, 4, 0x336699);
+    // A 2 x 2 icon, 32 bits a pixel, all of one opaque colour.
+    let mut ico = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0];
+    ico.extend_from_slice(&(40u32 + 16 + 8).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(&40u32.to_le_bytes());
+    ico.extend_from_slice(&2u32.to_le_bytes());
+    ico.extend_from_slice(&4u32.to_le_bytes());
+    ico.extend_from_slice(&[1, 0, 32, 0]);
+    ico.extend_from_slice(&[0; 24]);
+    for _ in 0..4 {
+        ico.extend_from_slice(&[0x33, 0x22, 0x11, 0xFF]);
+    }
+    ico.extend_from_slice(&[0; 8]);
+    std::fs::write(disk(&f, "My Documents/Pics/a icon.ico"), ico).unwrap();
+    let png = std::fs::read(disk(&f, "My Documents/Pics/e good.png")).unwrap();
+    std::fs::write(disk(&f, "My Documents/Pics/b cut.png"), &png[..png.len() / 2]).unwrap();
+    std::fs::write(disk(&f, "My Documents/Pics/c text.jpg"), b"not a picture, whatever its name").unwrap();
+    // A PNG whose header says 8000 x 8000: refused before it is decoded.
+    let mut huge = png.clone();
+    huge[16..20].copy_from_slice(&8000u32.to_be_bytes());
+    huge[20..24].copy_from_slice(&8000u32.to_be_bytes());
+    std::fs::write(disk(&f, "My Documents/Pics/d huge.png"), huge).unwrap();
+    f.shell.explore(parse_path("\\My Documents\\Pics"));
+    let at = f.shell.explorer.as_ref().unwrap().entries.iter().position(|e| e.name == "a icon.ico").unwrap();
+    f.shell.explorer.as_mut().unwrap().selected = Some(at);
+    press(&mut f.shell, Key::Enter);
+    let viewer = f.shell.viewer().expect("the viewer opens an icon file");
+    assert_eq!(viewer.files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["a icon.ico", "b cut.png", "c text.jpg", "d huge.png", "e good.png"]);
+    let icon = viewer.picture.as_ref().expect("the icon's image");
+    assert_eq!((icon.width, icon.height, icon.pixels[0]), (2, 2, 0x112233));
+    for (name, problem) in [("b cut.png", Problem::Broken(Kind::Png)), ("c text.jpg", Problem::NotPicture), ("d huge.png", Problem::TooLarge { width: 8000, height: 8000 })] {
+        press(&mut f.shell, Key::Right);
+        let viewer = f.shell.viewer().unwrap();
+        assert_eq!((viewer.name(), viewer.problem.as_ref(), viewer.picture.is_none()), (name, Some(&problem), true));
+        assert!(f.shell.viewer_spoken().unwrap().contains(&problem.words()), "{name}");
+    }
+    press(&mut f.shell, Key::Right);
+    let viewer = f.shell.viewer().unwrap();
+    assert_eq!(viewer.picture.as_ref().unwrap().pixels, good.pixels);
+    assert!(viewer.problem.is_none());
+}
