@@ -3754,6 +3754,7 @@
 913 GlobalReAlloc 916
 914 GlobalSize 917
 915 GlobalUnlock 918
+918 HashData 921
 919 HeapAlloc 922
 920 HeapCompact 923
 921 HeapCreate 924
@@ -3898,6 +3899,8 @@
 1162 OpenWaitableTimerW 1168
 1163 OutputDebugStringA 1169
 1164 OutputDebugStringW 1170
+1186 ParseURLA 1192
+1187 ParseURLW 1193
 1188 PathAddBackslashA 1194
 1189 PathAddBackslashW 1195
 1190 PathAddExtensionA 1196
@@ -3970,6 +3973,8 @@
 1278 PathRemoveFileSpecW 1284
 1279 PathRenameExtensionA 1285
 1280 PathRenameExtensionW 1286
+1281 PathSearchAndQualifyA 1287
+1282 PathSearchAndQualifyW 1288
 1283 PathSkipRootA 1289
 1284 PathSkipRootW 1290
 1285 PathStripPathA 1291
@@ -4278,17 +4283,30 @@
 1847 UnregisterTraceGuids 1853
 1848 UnregisterWaitEx 1854
 1856 UpdateProcThreadAttribute 1862
+1857 UrlApplySchemeA 1863
+1858 UrlApplySchemeW 1864
 1859 UrlCanonicalizeA 1865
 1860 UrlCanonicalizeW 1866
 1861 UrlCombineA 1867
 1862 UrlCombineW 1868
+1863 UrlCompareA 1869
+1864 UrlCompareW 1870
 1865 UrlCreateFromPathA 1871
 1866 UrlCreateFromPathW 1872
 1867 UrlEscapeA 1873
 1868 UrlEscapeW 1874
+1869 UrlFixupW 1875
+1870 UrlGetLocationA 1876
+1871 UrlGetLocationW 1877
 1872 UrlGetPartA 1878
 1873 UrlGetPartW 1879
+1874 UrlHashA 1880
+1875 UrlHashW 1881
 1876 UrlIsA 1882
+1877 UrlIsNoHistoryA 1883
+1878 UrlIsNoHistoryW 1884
+1879 UrlIsOpaqueA 1885
+1880 UrlIsOpaqueW 1886
 1881 UrlIsW 1887
 1882 UrlUnescapeA 1888
 1883 UrlUnescapeW 1889
@@ -7103,6 +7121,9 @@
 38 SHAnsiToAnsi
 39 SHAnsiToUnicode
 42 SHCreateMemStream
+43 SHCreateStreamOnFileA
+44 SHCreateStreamOnFileEx
+45 SHCreateStreamOnFileW
 51 SHDeleteKeyA
 52 SHDeleteKeyW
 53 SHDeleteValueA
@@ -7115,6 +7136,8 @@
 61 SHGetValueW
 66 SHQueryInfoKeyA
 67 SHQueryInfoKeyW
+68 SHQueryValueExA
+69 SHQueryValueExW
 80 SHSetValueA
 81 SHSetValueW
 82 SHStrDupA
@@ -7242,7 +7265,10 @@
 319 SHAppBarMessage
 320 SHAssocEnumHandlers
 321 SHAssocEnumHandlersForProtocolByApplication
+324 SHBindToObject
 325 SHBindToParent
+326 SHBrowseForFolder
+327 SHBrowseForFolderA
 328 SHBrowseForFolderW
 329 SHChangeNotify
 339 SHCreateDirectoryExA
@@ -7258,7 +7284,10 @@
 500 SHGetFileInfoW
 501 SHGetFolderLocation
 502 SHGetFolderPathA
+503 SHGetFolderPathAndSubDirA
+504 SHGetFolderPathAndSubDirW
 506 SHGetFolderPathW
+513 SHGetKnownFolderIDList
 515 SHGetKnownFolderPath
 517 SHGetMalloc
 518 SHGetNameFromIDList
@@ -7275,6 +7304,8 @@
 546 SHOpenFolderAndSelectItems
 548 SHOpenWithDialog
 549 SHParseDisplayName
+550 SHPathPrepareForWriteA
+551 SHPathPrepareForWriteW
 564 SetCurrentProcessExplicitAppUserModelID
 569 ShellAboutA
 570 ShellAboutW
@@ -7304,9 +7335,12 @@
 609 StrStrIA
 610 StrStrIW
 611 StrStrW
+654 ReadCabinetState
 680 IsUserAnAdmin
 727 SHGetImageList
 [shlwapi.dll]
+1 ParseURLA
+2 ParseURLW
 12 SHCreateMemStream
 29 IsCharSpaceW
 151 StrCmpNCA
@@ -7324,6 +7358,7 @@
 345 SHAnsiToAnsi
 346 SHUnicodeToUnicode
 437 IsOS
+462 UrlFixupW
 569 DelayLoadFailureHook
 588 AssocQueryStringA 579
 591 AssocQueryStringW 586
@@ -7332,6 +7367,7 @@
 594 ColorAdjustLuma 589
 595 ColorHLSToRGB 590
 607 ColorRGBToHLS 591
+612 HashData 595
 623 IsCharSpaceA 609
 624 PathAddBackslashA 610
 625 PathAddBackslashW 612
@@ -7387,6 +7423,8 @@
 713 PathIsUNCW 708
 714 PathIsURLA 709
 715 PathIsURLW 710
+716 PathMakePrettyA 711
+717 PathMakePrettyW 712
 720 PathMatchSpecA 715
 723 PathMatchSpecW 718
 726 PathQuoteSpacesA 721
@@ -7403,15 +7441,22 @@
 739 PathRemoveFileSpecW 734
 740 PathRenameExtensionA 735
 741 PathRenameExtensionW 736
+742 PathSearchAndQualifyA 737
+743 PathSearchAndQualifyW 738
 746 PathSkipRootA 741
 747 PathSkipRootW 742
 748 PathStripPathA 743
 749 PathStripPathW 744
 750 PathStripToRootA 745
 751 PathStripToRootW 746
+754 PathUndecorateA 749
+755 PathUndecorateW 750
 758 PathUnquoteSpacesA 753
 759 PathUnquoteSpacesW 754
 760 SHAutoComplete 755
+764 SHCreateStreamOnFileA 759
+765 SHCreateStreamOnFileEx 760
+766 SHCreateStreamOnFileW 761
 771 SHDeleteKeyA 766
 772 SHDeleteKeyW 767
 775 SHDeleteValueA 770
@@ -7424,6 +7469,8 @@
 784 SHGetValueW 779
 790 SHQueryInfoKeyA 785
 791 SHQueryInfoKeyW 786
+792 SHQueryValueExA 787
+793 SHQueryValueExW 788
 806 SHRegGetBoolUSValueA 801
 829 SHSetValueA 824
 830 SHSetValueW 825
@@ -7453,6 +7500,8 @@
 858 StrCpyW 853
 859 StrDupA 854
 860 StrDupW 855
+867 StrFromTimeIntervalA 862
+868 StrFromTimeIntervalW 863
 871 StrNCatA 866
 872 StrNCatW 867
 873 StrPBrkA 868
@@ -7479,17 +7528,29 @@
 899 StrToIntW 894
 900 StrTrimA 895
 901 StrTrimW 896
+902 UrlApplySchemeA 897
+903 UrlApplySchemeW 898
 904 UrlCanonicalizeA 899
 905 UrlCanonicalizeW 900
 906 UrlCombineA 901
 907 UrlCombineW 902
+908 UrlCompareA 903
+909 UrlCompareW 904
 910 UrlCreateFromPathA 905
 911 UrlCreateFromPathW 906
 912 UrlEscapeA 907
 913 UrlEscapeW 908
+914 UrlGetLocationA 909
+915 UrlGetLocationW 910
 916 UrlGetPartA 911
 917 UrlGetPartW 912
+918 UrlHashA 913
+919 UrlHashW 914
 920 UrlIsA 915
+921 UrlIsNoHistoryA 916
+922 UrlIsNoHistoryW 917
+923 UrlIsOpaqueA 918
+924 UrlIsOpaqueW 919
 925 UrlIsW 920
 926 UrlUnescapeA 921
 927 UrlUnescapeW 922
@@ -10204,7 +10265,9 @@
 335 ParseField
 339 PathCleanupSpec
 349 PathIsExe
+372 ReadCabinetState
 384 SHAlloc
+389 SHBindToObject
 392 SHBindToParent
 394 SHChangeNotify
 396 SHCloneSpecialIDList
@@ -10222,8 +10285,11 @@
 453 SHGetFileInfoW
 454 SHGetFolderLocation
 455 SHGetFolderPathA
+456 SHGetFolderPathAndSubDirA
+457 SHGetFolderPathAndSubDirW
 459 SHGetFolderPathW
 461 SHGetImageList
+465 SHGetKnownFolderIDList
 468 SHGetKnownFolderPath
 471 SHGetMalloc
 472 SHGetNameFromIDList
