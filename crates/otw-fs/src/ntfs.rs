@@ -26,7 +26,7 @@
 
 mod index;
 mod link;
-mod lznt1;
+pub mod lznt1;
 mod record;
 mod wof;
 mod write;

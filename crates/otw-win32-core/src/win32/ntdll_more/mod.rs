@@ -5,7 +5,8 @@
 //! (`timefields`), the native names of what KERNEL32 does and the
 //! loader's queries (`native`), environments (`env`) and DOS paths
 //! (`path`). A second round, against `ntdll2255.c`: UTF-8, OEM and size
-//! conversions (`codepages`), access control lists and tokens (`acls`).
+//! conversions (`codepages`), access control lists and tokens (`acls`),
+//! the registry (`keys`), times, bits and compression (`numbers`).
 //!
 //! What each does is Microsoft's documentation of it and, where that
 //! says nothing, what Windows Server 2025 answered the probe
@@ -27,7 +28,9 @@ mod acls;
 mod bitmaps;
 mod codepages;
 mod env;
+mod keys;
 mod native;
+mod numbers;
 mod path;
 mod strings;
 mod timefields;
@@ -62,6 +65,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| path::arg_count(name))
         .or_else(|| codepages::arg_count(name))
         .or_else(|| acls::arg_count(name))
+        .or_else(|| keys::arg_count(name))
+        .or_else(|| numbers::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
@@ -76,7 +81,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         .or_else(|| env::call(ctx, memory, name, a))
         .or_else(|| path::call(ctx, memory, name, a))
         .or_else(|| codepages::call(ctx, memory, name, a))
-        .or_else(|| acls::call(ctx, memory, name, a))?;
+        .or_else(|| acls::call(ctx, memory, name, a))
+        .or_else(|| keys::call(ctx, memory, name, a))
+        .or_else(|| numbers::call(ctx, memory, name, a))?;
     Some(ApiOutcome::wide(value, count))
 }
 

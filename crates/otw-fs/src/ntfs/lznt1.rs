@@ -12,7 +12,8 @@ use alloc::vec::Vec;
 
 use super::NtfsError;
 
-pub(super) const CHUNK: usize = 4096;
+/// The bytes a chunk holds.
+pub const CHUNK: usize = 4096;
 
 fn corrupt() -> NtfsError {
     NtfsError::Corrupt("bad LZNT1 compressed data".into())
@@ -49,7 +50,9 @@ pub(super) fn decompress(input: &[u8], limit: usize) -> Result<Vec<u8>, NtfsErro
     Ok(out)
 }
 
-fn decompress_chunk(data: &[u8], out: &mut Vec<u8>, chunk_start: usize) -> Result<(), NtfsError> {
+/// Append what a compressed chunk's `data` (after its header) holds to
+/// `out`, where the chunk starts at `chunk_start`.
+pub fn decompress_chunk(data: &[u8], out: &mut Vec<u8>, chunk_start: usize) -> Result<(), NtfsError> {
     let mut i = 0usize;
     while i < data.len() {
         let flags = data[i];
@@ -95,9 +98,10 @@ fn decompress_chunk(data: &[u8], out: &mut Vec<u8>, chunk_start: usize) -> Resul
     Ok(())
 }
 
-/// Compress (greedy matching), for tests: what Windows would store.
-#[cfg(test)]
-pub(super) fn compress(input: &[u8]) -> Vec<u8> {
+/// Compress (greedy matching): RtlCompressBuffer's chunks, without the
+/// zeros after the last (#2255). Like Windows (`ntdll2255.c`), a chunk is
+/// stored as it is only when compressed it is no shorter than 4 KiB.
+pub fn compress(input: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     for chunk in input.chunks(CHUNK) {
         let mut body = Vec::new();
@@ -125,6 +129,9 @@ pub(super) fn compress(input: &[u8]) -> Vec<u8> {
                     }
                     if len > best.0 {
                         best = (len, back);
+                        if len == max_len {
+                            break;
+                        }
                     }
                 }
                 if best.0 >= 3 {
@@ -138,7 +145,7 @@ pub(super) fn compress(input: &[u8]) -> Vec<u8> {
                 }
             }
         }
-        if body.len() >= chunk.len() {
+        if body.len() >= CHUNK {
             out.extend_from_slice(&(0x3000u16 | (chunk.len() as u16 - 1)).to_le_bytes());
             out.extend_from_slice(chunk);
         } else {

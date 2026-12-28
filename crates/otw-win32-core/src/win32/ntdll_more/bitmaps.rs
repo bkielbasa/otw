@@ -34,7 +34,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// The map's bits (`true`: set) and where they are.
-fn read(memory: &mut dyn GuestMemory, map: u64) -> (Vec<bool>, u64) {
+pub(super) fn read(memory: &mut dyn GuestMemory, map: u64) -> (Vec<bool>, u64) {
     let size = memory.read_u32_at(map).unwrap_or(0).min(1 << 27) as usize;
     let buffer = memory.read_ptr_at(map + u64::from(memory.ptr_size())).unwrap_or(0);
     let bytes = memory.read_bytes_at(buffer, size.div_ceil(8)).unwrap_or_default();
