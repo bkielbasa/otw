@@ -137,6 +137,8 @@ struct SocketEntry {
     reports_off: bool,
     /// The control messages asked for, IP_PKTINFO and the like (#1550).
     control: cmsg::Asked,
+    /// A stream socket that connected without a bind (SO_BSP_STATE, #2265).
+    never_bound: bool,
 }
 
 /// How many peers a socket remembers.
@@ -553,6 +555,7 @@ impl WinSockState {
                 host_shared: false,
                 reports_off: false,
                 control: cmsg::Asked::default(),
+                never_bound: false,
             },
         );
     }
@@ -1241,6 +1244,9 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
                 return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
             }
+            if args[1] == 0xFFFF && args[2] == bsp_state::SO_BSP_STATE {
+                return Some(bsp_state::get(&mut shared, memory, args[0], value_at, length_at, count)); // (#2265)
+            }
             // SO_ERROR (level SOL_SOCKET): why a non-blocking connect
             // failed; SO_TYPE and SO_RCVTIMEO what they are (a socket
             // another process gave this one: as they were then, #1551);
@@ -1857,6 +1863,7 @@ fn connect(
                 _ => None,
             };
             entry.remote_addr = Some(address);
+            entry.never_bound = from.is_none() && matches!(kind, GuestSocket::TcpStream(_));
             note_connected(entry, matches!(kind, GuestSocket::Udp(_)));
             entry.kind = kind;
             unreachable::adopt(entry);
@@ -2567,6 +2574,7 @@ pub(crate) mod unreachable; // (#1546)
 mod address_wait; // (#1706)
 mod retry; // (#1736)
 mod cmsg; // (#1550)
+mod bsp_state; // (#2265)
 use self::share::Host;
 pub(crate) mod ex;
 mod afd; // (#2289)
@@ -2600,6 +2608,8 @@ mod ordinals_tests;
 #[cfg(test)]
 #[path = "winsock/lockless_tests.rs"]
 mod lockless_tests; // (#2372)
+#[cfg(test)]
+mod ws2265_tests;
 
 #[cfg(test)]
 mod tests;
