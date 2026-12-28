@@ -164,7 +164,7 @@ pub fn deactivation_waits_for(gui: &GuiState, thread: u32) -> bool {
 /// WM_DISPLAYCHANGE, and a sent message ends a
 /// MsgWaitForMultipleObjects. It was woken and waited on until some
 /// other message came (#2374).
-fn display_waits_for(gui: &GuiState, thread: u32) -> bool {
+pub(super) fn display_waits_for(gui: &GuiState, thread: u32) -> bool {
     gui.display_pending.iter().any(|&hwnd| owned_by(gui, hwnd, thread))
 }
 
@@ -298,12 +298,13 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         // The thread answers (`procs`: not "not responding"), if the look
         // is one that counts on Windows ([`look_answers`]).
         crate::win32::procs::looked(ctx, memory, thread, answers);
-        // Nothing waiting is new to GetQueueStatus after a look, whatever
-        // its range (qs2204.c, #2204).
+        // Nothing waiting of the kinds it looks at is new to
+        // GetQueueStatus and MsgWaitForMultipleObjects after a look
+        // (#2204, #2497).
         {
             let mut shared = ctx.shared.borrow_mut();
             let now = shared.ticks();
-            super::queuestatus::looked(&mut shared.gui, now, thread);
+            super::queuestatus::looked(&mut shared.gui, now, thread, filter, kinds);
         }
         advance_timed_script(ctx, memory);
         // Raw input made for the process: its WM_INPUT messages (#1612).
@@ -381,14 +382,19 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         let mut hooked_input = None;
         {
             let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
             let gui = &mut shared.gui;
             // (One queue for the thread's own and its windows', #1687.)
-            let first = (kinds & QS_KINDS_POSTED != 0).then(|| first_posted(gui, thread, |m| matches_filter(m, hwnd, min, max, gui), |m| matches_filter(m, hwnd, min, max, gui))).flatten();
+            // (WM_INPUT waits among them, but is QS_RAWINPUT: PM_QS_INPUT
+            // takes it, PM_QS_POSTMESSAGE does not, #2497.)
+            let looked_at = |m: &GuestMessage| kinds & if m.message == crate::win32::rawinput::WM_INPUT { QS_KINDS_INPUT } else { QS_KINDS_POSTED } != 0 && matches_filter(m, hwnd, min, max, gui);
+            let first = first_posted(gui, thread, looked_at, looked_at);
             if let Some(first) = first {
                 let message = first.message(gui);
                 if remove {
                     first.take(gui);
                 }
+                super::queuestatus::handed_posted(gui, thread, &message, remove);
                 return Some(message);
             }
             // WM_QUIT once no posted message is left, before input,
@@ -399,6 +405,7 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
             if quit {
                 if remove {
                     gui.quit = false;
+                    super::queuestatus::gone(gui, now, thread);
                 }
                 return Some(GuestMessage { hwnd: 0, message: WM_QUIT, wparam: gui.quit_code, lparam: 0 });
             }
@@ -410,6 +417,7 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
                     // Input taken: GetKeyState follows it.
                     crate::win32::keystate::taken(gui, &message);
                 }
+                super::queuestatus::handed_input(gui, now, thread, &message, remove);
                 if !crate::win32::inputhook::input_hooked(gui, thread, message.message) {
                     return Some(message);
                 }
@@ -442,6 +450,9 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         let event = if kinds & QS_KINDS_INPUT != 0 { take_input_for(ctx, thread) } else { None };
         if let Some(event) = event {
             route_input(ctx, memory, event);
+            let mut shared = ctx.shared.borrow_mut();
+            let now = shared.ticks();
+            super::queuestatus::routed(&mut shared.gui, now, thread);
             continue;
         }
         let wants_paint = kinds & QS_KINDS_PAINT != 0 && in_range(min, max, WM_PAINT);
@@ -461,6 +472,7 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
             let mut shared = ctx.shared.borrow_mut();
             let now = shared.ticks();
             if let Some(message) = take_hover(&mut shared.gui, now, thread, MessageFilter { hwnd, min, max }, remove) {
+                super::queuestatus::gone(&mut shared.gui, now, thread);
                 return Some(message);
             }
         }

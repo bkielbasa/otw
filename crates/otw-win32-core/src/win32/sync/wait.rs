@@ -35,8 +35,8 @@ const UNKNOWN_PARK_LIMIT_MS: u64 = 50;
 /// How long a thread waiting for messages may sleep from `now` (ticks):
 /// until the first of its window timers is due, at most
 /// [`MESSAGE_PARK_LIMIT_MS`].
-pub(super) fn message_park_ms(gui: &crate::win32::GuiState, thread: u32, now: u64) -> u64 {
-    crate::win32::user::next_timer_due(gui, thread).map_or(message_limit(), |due| due.saturating_sub(now).min(message_limit()))
+pub(super) fn message_park_ms(gui: &crate::win32::GuiState, wait: &Wait, thread: u32, now: u64) -> u64 {
+    super::asked::next_input_due(gui, wait, thread, now).map_or(message_limit(), |due| due.saturating_sub(now).min(message_limit()))
 }
 
 /// A thread with no message to take (GetMessage) sleeps, without the
@@ -348,6 +348,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     .filter(|p| {
         p.handles == wait.handles
             && p.messages == wait.messages
+            && p.asked == wait.asked
             && p.section == wait.section
             && p.address == wait.address
             && p.srw == wait.srw
@@ -356,6 +357,14 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             && p.timeout == timeout
     });
     wait.timeout = timeout;
+    // The input MsgWaitForMultipleObjects asks for, there already, ends
+    // it before anything else is looked at: a set handle, one that is no
+    // handle, a call queued to the thread (`asked`, #2497). (Suspended or
+    // ending, the thread goes the way of any wait.)
+    let both = wait.needs_both();
+    if wait.asked.is_some() && !both && !crate::kernel::suspend::asked(thread) && !memory.stopping() && super::asked::input_ends(ctx, &wait, thread) {
+        return Outcome::Signaled(wait.handles.len() as u32);
+    }
     // A handle the program closed fails the wait; one closed while the
     // wait was under way (it came off the CPU and makes the call again)
     // does not: the wait holds its object, as on Windows.
@@ -420,6 +429,10 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         if wait.messages {
             keys.push(KEY_MESSAGES);
+        }
+        // (A window of its own that another thread changed, #2497.)
+        if wait.asks_paint() {
+            keys.push(crate::win32::guistate::key_of(thread));
         }
         if wait.alertable {
             keys.push(KEY_APC | u64::from(thread));
@@ -564,7 +577,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // How many of the started programs it waits for were running at
         // this look (see below, before it sleeps).
         let running_at_look = running_programs(ctx, &wait);
-        {
+        // (With MWMO_WAITALL nothing is taken before the input is there.)
+        let had_input = both && super::asked::input_ends(ctx, &wait, thread);
+        if !both || had_input {
             let mut shared = ctx.shared.borrow_mut();
             shared.sync.now = shared.ticks();
             if let Some((index, abandoned)) = try_wait(&mut shared.sync, &wait, thread) {
@@ -604,7 +619,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 crate::win32::user::feed_script(ctx);
             }
         }
-        if wait.messages && messages_waiting(ctx, thread) {
+        if wait.messages && !both && super::asked::input_ends(ctx, &wait, thread) {
             found(&wait, "a message");
             return Outcome::Signaled(wait.handles.len() as u32);
         }
@@ -737,7 +752,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 }
             };
             if wait.messages {
-                let left = message_park_ms(&ctx.shared.borrow().gui, thread, now);
+                let left = message_park_ms(&ctx.shared.borrow().gui, &wait, thread, now);
                 shorten((left < message_limit()).then_some(left));
             }
             shorten(next_timer(ctx, &wait).map(|due| due.saturating_sub(now)));
@@ -757,6 +772,15 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // Windows', #1602.)
             super::asleep::frame(ctx, memory, thread, &wait);
             super::asleep::sleeps(ctx, thread, &wait);
+            // A window of its own to paint, if it asks for that: from
+            // here another thread's change to one wakes it, and one made
+            // since its look is seen now, as in GetMessage's sleep
+            // (`park_for_messages`; its own changes must not wake it).
+            let painting = wait.asks_paint().then(|| ctx.shared.borrow().gui.sleepers.getting(pid, thread));
+            if painting.is_some() && !had_input && super::asked::input_ends(ctx, &wait, thread) {
+                super::asleep::woke(ctx, thread);
+                continue;
+            }
             let woken = crate::kernel::lock::unlocked(|| {
                 // Keep up with other threads' memory changes meanwhile,
                 // without the lock. Not again once it is taken back: the
@@ -770,6 +794,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 memory.sync_memory();
                 crate::win32::kobj::park(std::time::Duration::from_millis(remaining.max(1)))
             });
+            drop(painting);
             idle::slept(woken, by_fallback);
             idle::trace(if wait.messages { "a wait with messages" } else if wait.handles.is_empty() { "a sleep or lock" } else { "a wait for objects" }, remaining, by_fallback, woken);
             super::asleep::woke(ctx, thread);

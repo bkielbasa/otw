@@ -20,6 +20,10 @@ use crate::win32::{GuestMessage, GuestTimer, GuestWindow, GuiState, RawInput, Se
 #[path = "process_wake_tests.rs"]
 mod another_process;
 
+/// Only what a wake mask asks for (#2497).
+#[path = "mask_wake_tests.rs"]
+mod wake_masks;
+
 /// The waiting thread, another of its process, and the first's window.
 const WAITER: u32 = 5;
 const OTHER: u32 = 6;
@@ -37,6 +41,8 @@ struct Queues {
     ctx: ApiContext,
     act: core::cell::Cell<Option<Box<dyn FnOnce(&ApiContext)>>>,
     at: u32,
+    /// What happens in its sleeps, one after another.
+    in_sleep: std::collections::VecDeque<Box<dyn FnOnce(&ApiContext)>>,
     asked: core::cell::Cell<u32>,
     stop: bool,
     /// How often it asked since a sleep of its ended.
@@ -56,6 +62,7 @@ impl Queues {
             ctx: ctx.clone(),
             act: core::cell::Cell::new(Some(act)),
             at,
+            in_sleep: Default::default(),
             asked: core::cell::Cell::new(0),
             stop,
             after: core::cell::Cell::new(0),
@@ -101,6 +108,12 @@ impl GuestMemory for Queues {
     }
     fn pump(&mut self, _block: bool) {
         panic!("a wait for messages pumped");
+    }
+    /// (The last thing before the sleep itself, past every look.)
+    fn sync_memory(&mut self) {
+        if let Some(act) = self.in_sleep.pop_front() {
+            act(&self.ctx);
+        }
     }
     fn stopping(&self) -> bool {
         let asked = self.asked.get();
@@ -257,12 +270,12 @@ fn the_sleep_of_a_wait_for_messages_is_the_slow_looks_or_its_next_timers() {
     let gui = &mut ctx.shared.borrow_mut().gui;
     // No timer: the slow look's second, where it was 10 ms.
     assert_eq!(wait::MESSAGE_PARK_LIMIT_MS, 1000);
-    assert_eq!(wait::message_park_ms(gui, WAITER, 5000), 1000);
+    assert_eq!(wait::message_park_ms(gui, &Wait::default(), WAITER, 5000), 1000);
     // Its timers: the earliest one's time, however far within that.
     gui.timers.push(GuestTimer { hwnd: WINDOW, thread: WAITER, id: 1, interval: 700, proc_va: 0, due: 5700 });
     gui.timers.push(GuestTimer { hwnd: WINDOW, thread: WAITER, id: 2, interval: 40, proc_va: 0, due: 5040 });
-    assert_eq!(wait::message_park_ms(gui, WAITER, 5000), 40);
+    assert_eq!(wait::message_park_ms(gui, &Wait::default(), WAITER, 5000), 40);
     assert_eq!(crate::win32::user::next_timer_due(gui, WAITER), Some(5040));
     // Another thread's timer is not this wait's.
-    assert_eq!(wait::message_park_ms(gui, OTHER, 5000), 1000);
+    assert_eq!(wait::message_park_ms(gui, &Wait::default(), OTHER, 5000), 1000);
 }

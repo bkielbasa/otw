@@ -205,9 +205,20 @@ impl Probe {
 
 /// Every line of the probe's but one: after KillTimer of a due timer
 /// Windows still answers QS_TIMER until the next look, OTW no longer.
+///
+/// The QS_POSTMESSAGE (0008) of two lines, a due timer and a sent
+/// message, was a message the system had posted to that window meanwhile:
+/// asked with nothing else about, Windows answers QS_TIMER and
+/// QS_SENDMESSAGE alone (mwmo2497.c, `testdata/mwmo2497-windows.txt`:
+/// 00100010, 00400040).
 #[test]
 fn get_queue_status_answers_the_kinds_waiting_and_new_as_windows() {
-    let expected: Vec<&str> = ORACLE.lines().filter(|line| !line.starts_with("timer-killed ")).collect();
+    let alone = |line: &str| match line {
+        "timer-due flags=0x1CFF -> hi=0x0018 lo=0x0018" => "timer-due flags=0x1CFF -> hi=0x0010 lo=0x0010".to_string(),
+        "sent flags=0x1CFF -> hi=0x0048 lo=0x0048" => "sent flags=0x1CFF -> hi=0x0040 lo=0x0040".to_string(),
+        line => line.to_string(),
+    };
+    let expected: Vec<String> = ORACLE.lines().filter(|line| !line.starts_with("timer-killed ")).map(alone).collect();
     for process in both() {
         let x64 = process.1 .1 == 8;
         let lines = Probe::new(process).run();

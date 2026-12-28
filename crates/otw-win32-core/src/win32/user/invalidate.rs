@@ -38,6 +38,9 @@ pub fn invalidate(
         .map(|r| r.normalized().intersect(&client))
         .unwrap_or(client);
     let clip_children = window.style & WS_CLIPCHILDREN != 0;
+    if !area.is_empty() {
+        super::queuestatus::to_paint(gui, hwnd);
+    }
     if let Some(window) = gui.window_mut(hwnd) {
         if !area.is_empty() {
             window.update = window.update.union_rect(&area);

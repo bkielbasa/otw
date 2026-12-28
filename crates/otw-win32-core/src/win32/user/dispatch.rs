@@ -1120,6 +1120,9 @@ pub(super) fn dispatch_call(
                 // One WM_PAINT even with nothing invalid (winit's
                 // request_redraw, #2010); RDW_NOINTERNALPAINT takes a pending
                 // one back.
+                if flags & RDW_INTERNALPAINT != 0 {
+                    queuestatus::to_paint(&mut shared.gui, hwnd);
+                }
                 if let Some(window) = shared.gui.window_mut(hwnd) {
                     if flags & RDW_INTERNALPAINT != 0 {
                         window.internal_paint = true;
@@ -1327,7 +1330,11 @@ pub(super) fn dispatch_call(
             let message = read_message_at(memory, arg(0));
             if message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN {
                 let mut shared = ctx.shared.borrow_mut();
+                let posted = shared.gui.posted.len();
                 post_key_chars(&mut shared.gui, message.hwnd, Some(message.lparam));
+                if shared.gui.posted.len() != posted {
+                    super::queuestatus::translated(&mut shared.gui, memory.current_thread());
+                }
             }
             // Nonzero for a key message, whether it typed a character or
             // not (Alt, F10, an arrow, a key let go), 0 for any other, a

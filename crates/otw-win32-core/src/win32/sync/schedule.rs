@@ -68,8 +68,13 @@ pub(super) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32
             crate::win32::user::feed_script(ctx);
         }
     }
-    if wait.messages && messages_waiting(ctx, thread) {
-        return true;
+    if wait.messages {
+        // (With MWMO_WAITALL the input and the handles, else either, #2497.)
+        match (super::asked::input_ends(ctx, &wait, thread), wait.needs_both()) {
+            (true, false) => return true,
+            (false, true) => return false,
+            _ => {}
+        }
     }
     let shared = ctx.shared.borrow();
     if wait.all {

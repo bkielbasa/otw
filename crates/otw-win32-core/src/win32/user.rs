@@ -219,6 +219,8 @@ mod toplevel_tests;
 pub mod queuestatus;
 #[cfg(test)]
 mod queuestatus_tests;
+#[cfg(test)]
+mod msgwait_tests;
 
 // Window styles.
 pub const WS_POPUP: u32 = 0x8000_0000;

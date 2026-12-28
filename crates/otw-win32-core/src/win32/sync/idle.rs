@@ -231,7 +231,7 @@ pub(super) fn others_due(ctx: &ApiContext, memory: &dyn GuestMemory, now: u64) -
             note(shared.sync.apcs.next_due(thread));
         }
         if wait.messages {
-            note(crate::win32::user::next_timer_due(&shared.gui, thread));
+            note(super::asked::next_input_due(&shared.gui, &wait, thread, now));
         }
     }
     first

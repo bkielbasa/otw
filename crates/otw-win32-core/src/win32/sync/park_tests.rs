@@ -316,13 +316,13 @@ fn a_parked_wait_for_messages_wakes_for_its_window_timer() {
 #[test]
 fn a_parked_wait_for_messages_sleeps_until_the_next_timer_at_most() {
     let mut gui = crate::win32::GuiState::default();
-    assert_eq!(message_park_ms(&gui, 5, 1000), MESSAGE_PARK_LIMIT_MS);
+    assert_eq!(message_park_ms(&gui, &Wait::default(), 5, 1000), MESSAGE_PARK_LIMIT_MS);
     gui.timers.push(crate::win32::GuestTimer { hwnd: 0, thread: 5, id: 1, interval: 3, proc_va: 0, due: 1003 });
-    assert_eq!(message_park_ms(&gui, 5, 1000), 3);
+    assert_eq!(message_park_ms(&gui, &Wait::default(), 5, 1000), 3);
     // Another thread's timer is not this wait's.
-    assert_eq!(message_park_ms(&gui, 6, 1000), MESSAGE_PARK_LIMIT_MS);
+    assert_eq!(message_park_ms(&gui, &Wait::default(), 6, 1000), MESSAGE_PARK_LIMIT_MS);
     // Overdue: no sleep.
-    assert_eq!(message_park_ms(&gui, 5, 1010), 0);
+    assert_eq!(message_park_ms(&gui, &Wait::default(), 5, 1010), 0);
 }
 
 #[test]

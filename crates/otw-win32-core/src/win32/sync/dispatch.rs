@@ -210,17 +210,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "WaitForMultipleObjects" | "WaitForMultipleObjectsEx" | "MsgWaitForMultipleObjects" | "MsgWaitForMultipleObjectsEx" => {
             // (count, handles, wait all, timeout[, wake mask or alertable]);
             // MsgWaitForMultipleObjectsEx: (count, handles, timeout, wake
-            // mask, flags: MWMO_WAITALL 1, MWMO_ALERTABLE 2).
+            // mask, flags: MWMO_*).
             // HANDLEs: pointer-sized.
+            use super::asked::{Asked, MWMO_ALERTABLE, MWMO_INPUTAVAILABLE, MWMO_KNOWN, MWMO_WAITALL};
+            let ex = name == "MsgWaitForMultipleObjectsEx";
             let (all, timeout, alertable) = match name {
-                "MsgWaitForMultipleObjectsEx" => (args[4] & 1 != 0, args[2], args[4] & 2 != 0),
+                "MsgWaitForMultipleObjectsEx" => (args[4] & MWMO_WAITALL != 0, args[2], args[4] & MWMO_ALERTABLE != 0),
                 "WaitForMultipleObjectsEx" => (args[2] != 0, args[3], args[4] != 0),
                 _ => (args[2] != 0, args[3], false),
             };
             let messages = name.starts_with("MsgWait");
+            // The input that ends it (#2497).
+            let asked = messages.then(|| Asked { mask: if ex { args[3] } else { args[4] }, available: ex && args[4] & MWMO_INPUTAVAILABLE != 0 });
             // 1 to 64 handles; 0 to 63 with the messages (#1373).
             let counts = if messages { 0..=63 } else { 1..=64 };
-            if !counts.contains(&args[0]) {
+            if !counts.contains(&args[0]) || (ex && args[4] & !MWMO_KNOWN != 0) {
                 ctx.shared.borrow_mut().last_error = super::refuse::ERROR_INVALID_PARAMETER;
                 return ok(WAIT_FAILED);
             }
@@ -237,7 +241,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             // (Both MsgWait calls are in win32u's NtUserMsgWaitForMultipleObjectsEx, #1602.)
             let win32u = messages.then_some(super::asleep::MSG_WAIT);
-            let spec = Wait { handles, all, messages, win32u, alertable, ..Wait::default() };
+            let spec = Wait { handles, all, messages, asked, win32u, alertable, ..Wait::default() };
             if !messages {
                 let outcome = wait(ctx, memory, spec, timeout);
                 return ok(finish(ctx, memory, outcome));
@@ -247,6 +251,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // however long it waits. Firefox's threads wait here when idle.
             crate::win32::procs::waits(ctx, thread);
             let outcome = wait(ctx, memory, spec, timeout);
+            // (Handles counted and no array of them, #2497.)
+            if matches!(outcome, Outcome::Failed) && array == 0 {
+                ctx.shared.borrow_mut().last_error = super::refuse::ERROR_INVALID_PARAMETER;
+            }
             if matches!(outcome, Outcome::IdleEnd) {
                 // Idle on after WM_QUIT: the process ends (#412).
                 return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(0) });

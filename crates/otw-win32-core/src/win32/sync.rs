@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory, ThreadRun};
 
+mod asked;
 mod objects;
 mod locks;
 mod threads;
@@ -99,6 +100,9 @@ pub struct Wait {
     deadline: Option<u64>,
     /// Messages also end the wait.
     messages: bool,
+    /// MsgWaitForMultipleObjects(Ex)'s wake mask; none: any message
+    /// (`asked`, #2497).
+    asked: Option<asked::Asked>,
     /// A wait for messages: the win32u function Windows waits in for the
     /// USER32 call making it (`asleep::GET_MESSAGE`, ..., #1602).
     win32u: Option<&'static str>,

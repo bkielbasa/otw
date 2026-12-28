@@ -14,11 +14,11 @@
 //! Not replayed: the `LL` lines (a hook that swallows the key is the
 //! key never asked about: the producers ask only about what the hooks let
 //! go), `clipboard` (the screenshot is the shell's), WM_CHAR (nothing
-//! here translates), the two `wait` answers of a `queue` line (OTW's
-//! MsgWaitForMultipleObjects wakes for any message) and what B's waits
-//! said right after it took a hot key. Of Print Screen and the logo key
-//! only the hot keys are compared: which key messages a window gets of
-//! them is the keyboard's business, not the hot keys'.
+//! here translates) and what B's waits said right after it took a hot key
+//! (a wait that ended for the hot key taken: mwmo2497.c, which asked the
+//! same of a posted WM_HOTKEY, could not repeat it). Of Print Screen and
+//! the logo key only the hot keys are compared: which key messages a
+//! window gets of them is the keyboard's business, not the hot keys'.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -259,7 +259,7 @@ fn replay(a_x64: bool, b_x64: bool) {
     let a_hwnd = two.a.hwnd;
     let lines: Vec<&str> = ORACLE.lines().skip(1).collect();
     let (mut section, mut a_thread) = ("", two.a.first);
-    let mut replayed = 0;
+    let (mut replayed, mut waits) = (0, 0);
     let mut at = 0;
     while at < lines.len() {
         let line = lines[at];
@@ -305,6 +305,13 @@ fn replay(a_x64: bool, b_x64: bool) {
             let process = if line.starts_with("A ") { &mut two.a } else { &mut two.b };
             let windows = u32::from_str_radix(line.rsplit_once(' ').unwrap().1, 16).unwrap();
             let thread = process.first;
+            // (Its two waits for one kind of input, with no time.)
+            for (kind, mask) in [("wait QS_POSTMESSAGE ", 0x0008), ("wait QS_HOTKEY ", 0x0080)] {
+                let Some((_, rest)) = line.split_once(kind) else { continue };
+                let windows: u32 = rest.split(',').next().unwrap().parse().unwrap();
+                assert_eq!(call(process, thread, "MsgWaitForMultipleObjects", &[0, 0, 0, 0, mask]).0, windows, "{kind}: {what}");
+                waits += 1;
+            }
             let (status, _) = call(process, thread, "GetQueueStatus", &[0x04FF]);
             assert_eq!(format!("{:08X}", status & !TIMER_BITS), format!("{:08X}", windows & !TIMER_BITS), "{what}");
             replayed += 1;
@@ -349,6 +356,8 @@ fn replay(a_x64: bool, b_x64: bool) {
         }
     }
     assert_eq!(replayed, 367, "the lines replayed");
+    let of_lines: usize = lines.iter().filter(|line| line.contains(" queue: ")).map(|line| line.matches("wait QS_").count()).sum();
+    assert_eq!((waits, of_lines), (50, 50), "the waits replayed");
     kobj::with(|k| k.end(two.a.pid, 0));
     testing_reset();
 }

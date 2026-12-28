@@ -306,7 +306,9 @@ pub struct GuestMessage {
 /// before all.
 #[derive(Clone, Debug)]
 pub struct PostQueue<T> {
-    items: VecDeque<(u64, T)>,
+    /// Each with its place in that order and when it came (the same
+    /// number but for one put back in front).
+    items: VecDeque<((u64, u64), T)>,
     /// Who sleeps for the process's messages: a message posted wakes
     /// them (#2319).
     wake: MessageWake,
@@ -333,19 +335,27 @@ impl<T> PostQueue<T> {
     }
 
     pub fn push_back(&mut self, item: T) {
-        self.items.push_back((POSTED.fetch_add(1, core::sync::atomic::Ordering::Relaxed), item));
+        let came = POSTED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        self.items.push_back(((came, came), item));
         self.wake.arrived();
     }
 
     /// Put back first: before every message waiting in either queue.
     pub fn push_front(&mut self, item: T) {
-        self.items.push_front((0, item));
+        let came = POSTED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        self.items.push_front(((0, came), item));
         self.wake.arrived();
     }
 
     /// When the message at `index` was posted, against the other queue's.
     pub fn seq(&self, index: usize) -> u64 {
-        self.items.get(index).map_or(u64::MAX, |(seq, _)| *seq)
+        self.items.get(index).map_or(u64::MAX, |((seq, _), _)| *seq)
+    }
+
+    /// When the message at `index` came, put in front or not: later ones
+    /// have a higher number (`user::queuestatus`: what is new, #2497).
+    pub fn came(&self, index: usize) -> u64 {
+        self.items.get(index).map_or(0, |((_, came), _)| *came)
     }
 
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator + Clone + '_ {
@@ -399,10 +409,10 @@ impl<T> core::ops::Index<usize> for PostQueue<T> {
 
 impl<'a, T> IntoIterator for &'a PostQueue<T> {
     type Item = &'a T;
-    type IntoIter = core::iter::Map<std::collections::vec_deque::Iter<'a, (u64, T)>, fn(&'a (u64, T)) -> &'a T>;
+    type IntoIter = core::iter::Map<std::collections::vec_deque::Iter<'a, ((u64, u64), T)>, fn(&'a ((u64, u64), T)) -> &'a T>;
 
     fn into_iter(self) -> Self::IntoIter {
-        let item: fn(&'a (u64, T)) -> &'a T = |(_, item)| item;
+        let item: fn(&'a ((u64, u64), T)) -> &'a T = |(_, item)| item;
         self.items.iter().map(item)
     }
 }
