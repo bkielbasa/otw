@@ -36,6 +36,9 @@ const VALUES: u32 = 0x2_4000;
 /// The probe's registered message.
 const R: u32 = 0xC0DE;
 const WM_SYSCOLORCHANGE: u32 = 0x0015;
+const WM_TIMECHANGE: u32 = 0x001E;
+/// A SYSTEMTIME or a time zone's description.
+const BUFFER: u32 = 0x2_5000;
 const BROADCAST_QUERY_DENY: u64 = 0x424D_5144;
 const WS_CHILD: u32 = 0x4000_0000;
 const WS_POPUP: u32 = 0x8000_0000;
@@ -67,6 +70,7 @@ impl Program {
         let name = match message {
             R => "R",
             WM_SYSCOLORCHANGE => "SYSCOLORCHANGE",
+            WM_TIMECHANGE => "TIMECHANGE",
             _ => return Some(0),
         };
         let window = self.windows.iter().find(|w| w.1 == hwnd)?.0;
@@ -138,6 +142,8 @@ impl Process {
             shared.pid = pid;
             shared.x64 = x64;
             shared.main_thread = first;
+            // An administrator's, elevated: it may set the clock.
+            shared.token = crate::win32::security::Token::legacy();
         }
         let program = Program { ctx, memory: Sparse::new(if x64 { 8 } else { 4 }), thread: first, process, windows: Vec::new(), board };
         Process { program, pid, x64, first, second }
@@ -171,16 +177,21 @@ impl Process {
     /// `name` of USER32 as `thread` calls it: its answer and the last
     /// error after it (0 was set before).
     fn call(&mut self, thread: u32, name: &str, args: &[u32]) -> (u32, u32) {
+        self.call_in(U32, thread, name, args)
+    }
+
+    /// [`Process::call`] of a function of `dll`.
+    fn call_in(&mut self, dll: &str, thread: u32, name: &str, args: &[u32]) -> (u32, u32) {
         self.program.thread = thread;
         let ctx = self.program.ctx.clone();
         ctx.shared.borrow_mut().last_error = 0;
         let import = ImportName::ByName(name.into());
         let value = if self.x64 {
             let wide = Args::new(args.iter().map(|&a| u64::from(a)).collect(), true);
-            crate::win32::x64::call(&ctx, &mut self.program, U32, &import, &wide, 0).unwrap_or_else(|| panic!("{name} (64-bit)")).value
+            crate::win32::x64::call(&ctx, &mut self.program, dll, &import, &wide, 0).unwrap_or_else(|| panic!("{name} (64-bit)")).value
         } else {
-            assert_eq!(SystemCalls::arg_count(&ctx, U32, &import), Some(args.len()), "{name}'s stack arguments");
-            SystemCalls::call(&ctx, &mut self.program, U32, &import, &Args::narrow(args), 0).unwrap_or_else(|| panic!("{name} (32-bit)")).value
+            assert_eq!(SystemCalls::arg_count(&ctx, dll, &import), Some(args.len()), "{name}'s stack arguments");
+            SystemCalls::call(&ctx, &mut self.program, dll, &import, &Args::narrow(args), 0).unwrap_or_else(|| panic!("{name} (32-bit)")).value
         };
         let error = ctx.shared.borrow().last_error;
         (value, error)
@@ -250,9 +261,10 @@ impl Two {
     /// it answered, the last error, and whether it came back before B's
     /// first thread looked.
     fn calls(&mut self, name: &str, args: &[u32], asleep: bool) -> (u32, u32, bool) {
+        let dll = if name.contains("Time") { "KERNEL32.dll" } else { U32 };
         for round in 0.. {
             let first = self.a.first;
-            let (value, error) = self.a.call(first, name, args);
+            let (value, error) = self.a.call_in(dll, first, name, args);
             let b_slept = round <= if asleep { ASLEEP } else { 0 };
             if !self.a.waits() {
                 return (value, error, b_slept);
@@ -321,8 +333,10 @@ fn replay(a_x64: bool, b_x64: bool, kind: &str) -> usize {
     for (title, lines) in sections().into_iter().filter(|(title, _)| title.starts_with(kind)) {
         let asleep = title.contains("asleep");
         // (The probe prints no answer of the call B slept through.)
-        let call = lines.iter().find(|line| line.contains(" -> ")).copied().unwrap_or("SetSysColors(1) -> 1 err 0");
-        assert!(title.starts_with(call.split(['(', ' ']).next().unwrap()) || call.starts_with("bsm "), "{title}: `{call}`");
+        let function = title.split(':').next().unwrap();
+        let unprinted = if function == "SetSysColors" { "SetSysColors(1) -> 1 err 0".to_string() } else { format!("{function} -> 1 err 0") };
+        let call = lines.iter().find(|line| line.contains(" -> ")).copied().unwrap_or(&unprinted);
+        assert!(call.starts_with(function) || call.starts_with("bsm "), "{title}: `{call}`");
         let expected: Vec<String> = lines.iter().filter(|line| line.contains(" got ")).map(|line| line.to_string()).collect();
         let slept = lines.iter().find_map(|line| line.strip_prefix("returned while B slept: "));
         two.board.borrow_mut().clear();
@@ -353,6 +367,13 @@ fn replay(a_x64: bool, b_x64: bool, kind: &str) -> usize {
             let denied = if window == "BH" { two.b.hwnd("BH") } else { 0 };
             assert_eq!(memory.read_u32(INFO + window_at).unwrap(), denied, "{title}: the window in the BSMINFO ({what})");
             returned_asleep
+        } else if let Some(get) = function.strip_prefix("Set").filter(|rest| rest.contains("Time")) {
+            // What there is, set again.
+            let first = two.a.first;
+            two.a.call_in("KERNEL32.dll", first, &format!("Get{get}"), &[BUFFER]);
+            let (value, error, returned_asleep) = two.calls(function, &[BUFFER], asleep);
+            assert_eq!((value, error), answer(call), "{title} ({what})");
+            returned_asleep
         } else {
             panic!("{title}: `{call}`");
         };
@@ -378,6 +399,32 @@ fn broadcast_system_message_goes_to_every_process_as_its_flags_say() {
     assert_eq!(replay(true, false, "BroadcastSystemMessageEx"), 14);
     assert_eq!(replay(false, true, "BroadcastSystemMessageEx"), 14);
     assert_eq!(replay(true, true, "BroadcastSystemMessageEx"), 14);
+}
+
+/// The clock and the zone are set to what they are, on a drive of the
+/// test's own (the zone is the registry's), by an administrator.
+#[test]
+fn setting_the_clock_or_the_zone_posts_wm_timechange_to_every_top_level_window() {
+    let _drive = crate::win32::crt::TestDir::drive("tell2438");
+    for (a_x64, b_x64) in [(true, false), (false, true)] {
+        // (SetSysColors' three sections and the five of the time.)
+        assert_eq!(replay(a_x64, b_x64, "Set"), 3 + 5);
+    }
+}
+
+/// Without the privilege nothing is set and nobody is told.
+#[test]
+fn a_clock_that_was_not_set_tells_nobody() {
+    let mut two = Two::new(true, true);
+    let sid = crate::win32::security::Sid::parse("S-1-5-21-1-2-3-1001").unwrap();
+    two.a.program.ctx.shared.borrow_mut().token = crate::win32::security::Token::user("Bob", sid, true, "C:\\Users\\Bob", false);
+    let first = two.a.first;
+    two.a.call_in("KERNEL32.dll", first, "GetSystemTime", &[BUFFER]);
+    let before = kobj::with(|k| k.inbox.get(&two.b.pid).map_or(0, |inbox| inbox.len()));
+    assert_eq!(two.a.call_in("KERNEL32.dll", first, "SetSystemTime", &[BUFFER]), (0, 1314));
+    two.everyone_looks();
+    assert_eq!(kobj::with(|k| k.inbox.get(&two.b.pid).map_or(0, |inbox| inbox.len())), before);
+    assert!(two.board.borrow().is_empty());
 }
 
 /// A window that is not waited for is told when its thread next looks,

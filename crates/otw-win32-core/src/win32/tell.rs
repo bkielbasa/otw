@@ -20,8 +20,11 @@
 //!   stops at the first window that answers BROADCAST_QUERY_DENY: 0, that
 //!   window in the BSMINFO, the windows after it not asked.
 //!
+//! - WM_TIMECHANGE: [`time_changed`].
+//!
 //! The functions themselves are where they were (`smallapi`,
-//! `user::broadcast_system`); here is what they share.
+//! `user::broadcast_system`, `clock::api`); here is what they share.
+//! Not told: the time or zone the shell's own Date and time page sets.
 //!
 //! Not as Windows: what a sent broadcast answers when a window of the
 //! runner's own programs refuses it (0 with ERROR_ACCESS_DENIED there;
@@ -56,6 +59,21 @@ pub fn tell_others(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
     let thread = memory.current_thread();
     for (hwnd, pid) in others(ctx) {
         xmsg::deliver_to(pid, Message { id: 0, high: (0, 0), from: me, thread, hwnd, message, wparam, lparam, wide: true, kind, data: None });
+    }
+}
+
+const WM_TIMECHANGE: u32 = 0x001E;
+
+/// The clock or the time zone was set (SetSystemTime, SetLocalTime,
+/// SetTimeZoneInformation, SetDynamicTimeZoneInformation; each also when
+/// it set what there was): WM_TIMECHANGE, wParam and lParam 0, posted to
+/// every top-level window of every process, the caller's and the owned
+/// ones too; nobody is waited for (tell2438.c, #2438).
+pub fn time_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    tell_others(ctx, memory, Kind::Posted, WM_TIMECHANGE, 0, 0);
+    let own = crate::win32::user::broadcast_windows(&ctx.shared.borrow().gui, false);
+    for hwnd in own {
+        let _ = crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", crate::kernel::pe::ImportName::named("PostMessageW"), &[hwnd, WM_TIMECHANGE, 0, 0], 0);
     }
 }
 

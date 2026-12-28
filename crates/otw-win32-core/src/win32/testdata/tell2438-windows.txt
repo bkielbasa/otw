@@ -133,3 +133,43 @@ B BD got R w=2d l=1234 ismex=2
 B BO got R w=2d l=1234 ismex=2
 B BH got R w=2d l=1234 ismex=2
 B BV got R w=2d l=1234 ismex=2
+## SetSystemTime: the time it is
+SetSystemTime -> 1 err 0
+B BT got TIMECHANGE w=0 l=0 ismex=0
+B BD got TIMECHANGE w=0 l=0 ismex=0
+B BO got TIMECHANGE w=0 l=0 ismex=0
+B BH got TIMECHANGE w=0 l=0 ismex=0
+A AV got TIMECHANGE w=0 l=0 ismex=0
+B BV got TIMECHANGE w=0 l=0 ismex=0
+## SetLocalTime: the time it is
+SetLocalTime -> 1 err 0
+B BT got TIMECHANGE w=0 l=0 ismex=0
+B BD got TIMECHANGE w=0 l=0 ismex=0
+B BO got TIMECHANGE w=0 l=0 ismex=0
+B BH got TIMECHANGE w=0 l=0 ismex=0
+A AV got TIMECHANGE w=0 l=0 ismex=0
+B BV got TIMECHANGE w=0 l=0 ismex=0
+## SetTimeZoneInformation: the zone it has
+SetTimeZoneInformation -> 1 err 0
+B BT got TIMECHANGE w=0 l=0 ismex=0
+B BD got TIMECHANGE w=0 l=0 ismex=0
+B BO got TIMECHANGE w=0 l=0 ismex=0
+B BH got TIMECHANGE w=0 l=0 ismex=0
+A AV got TIMECHANGE w=0 l=0 ismex=0
+B BV got TIMECHANGE w=0 l=0 ismex=0
+## SetDynamicTimeZoneInformation: the zone it has
+SetDynamicTimeZoneInformation -> 1 err 0
+B BT got TIMECHANGE w=0 l=0 ismex=0
+B BD got TIMECHANGE w=0 l=0 ismex=0
+B BO got TIMECHANGE w=0 l=0 ismex=0
+B BH got TIMECHANGE w=0 l=0 ismex=0
+A AV got TIMECHANGE w=0 l=0 ismex=0
+B BV got TIMECHANGE w=0 l=0 ismex=0
+## SetSystemTime: B's first thread asleep
+returned while B slept: 1
+B BT got TIMECHANGE w=0 l=0 ismex=0
+A AV got TIMECHANGE w=0 l=0 ismex=0
+B BD got TIMECHANGE w=0 l=0 ismex=0
+B BO got TIMECHANGE w=0 l=0 ismex=0
+B BH got TIMECHANGE w=0 l=0 ismex=0
+B BV got TIMECHANGE w=0 l=0 ismex=0

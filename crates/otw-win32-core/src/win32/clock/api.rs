@@ -168,7 +168,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(fail(ctx, ERROR_INVALID_PARAMETER));
             };
             let utc = if name == "SetLocalTime" { zone::to_utc_us(&zone::current(), at) } else { at };
-            ok(u32::from(super::set_now_us(utc)))
+            let set = super::set_now_us(utc);
+            if set {
+                crate::win32::tell::time_changed(ctx, memory);
+            }
+            ok(u32::from(set))
         }
         "GetTimeZoneInformation" | "GetDynamicTimeZoneInformation" => {
             // This year's rule (Windows keeps it in TimeZoneInformation).
@@ -183,6 +187,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             let size = if name == "SetTimeZoneInformation" { TZI_SIZE } else { DTZI_SIZE };
             zone::save(&read_zone(memory, arg(0), size));
+            crate::win32::tell::time_changed(ctx, memory);
             ok(1)
         }
         // (year, zone or NULL for the machine's, &TIME_ZONE_INFORMATION):
