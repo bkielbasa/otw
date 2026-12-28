@@ -99,8 +99,9 @@ What it settled (#2438):
 Replayed by `crates/otw-win32-core/src/win32/hotkey_tests.rs` (the two
 processes a 64-bit and a 32-bit one, each way round) and, for a thread
 asleep in GetMessage or MsgWaitForMultipleObjects, by
-`sync/process_wake_tests.rs`. OTW is not held to the wait "seen and not
-asked for", to the `LL` and `clipboard` lines, nor to the key messages of
-Print Screen and the logo key (the tests say what they leave out). The
+`sync/process_wake_tests.rs`. The two waits of a `queue` line are
+replayed since #2497 ([mwmo2497](mwmo2497.md)). OTW is not held to the
+wait "seen and not asked for" (mwmo2497 could not repeat it), to the
+`LL` and `clipboard` lines, nor to the key messages of Print Screen and the logo key (the tests say what they leave out). The
 combinations OTW refuses as taken are its own shell's, not explorer's
 (`hotkey::shell_owns`).

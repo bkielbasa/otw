@@ -1,0 +1,36 @@
+# Which input ends MsgWaitForMultipleObjects(Ex) for each wake mask (#2497).
+name: mwmo2497
+on:
+  push:
+    branches: [ci-2497]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT mwmo2497.c user32.lib /Febin/mwmo2497.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\mwmo2497.exe > out\mwmo2497-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mwmo2497-${{ matrix.arch }}.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mwmo2497-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
