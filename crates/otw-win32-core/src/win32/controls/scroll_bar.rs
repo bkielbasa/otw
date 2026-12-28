@@ -69,6 +69,14 @@ pub(super) fn scrollbar_proc(
             0
         }
         WM_ERASEBKGND => 1,
+        // The SCROLLINFO's address whole (a 64-bit program's own, #2392).
+        user::scrollctl::SBM_SETSCROLLINFO | user::scrollctl::SBM_GETSCROLLINFO => {
+            let info = crate::win32::x64::relayed_params(ctx, msg, wparam, lparam).1;
+            if info == 0 {
+                return 0;
+            }
+            user::control_scroll_info(ctx, memory, hwnd, msg == user::scrollctl::SBM_SETSCROLLINFO, wparam, info)
+        }
         0x00E0 | 0x00E1 | 0x00E2 | 0x00E3 | 0x00E6 => {
             let mut shared = ctx.shared.borrow_mut();
             let Some(w) = shared.gui.window_mut(hwnd) else {

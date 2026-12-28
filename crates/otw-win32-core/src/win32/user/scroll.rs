@@ -78,20 +78,54 @@ pub(super) fn scroll_api(
     args: &[u32],
     count: usize,
 ) -> Option<ApiOutcome> {
-    use crate::win32::GuestMemoryAt;
-    let ok = |value: u32| Some(ApiOutcome::new(value, count));
     // The outs and the SCROLLINFO whole: a 64-bit program's may be above
     // 4 GiB (#2028).
-    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
-    let hwnd = args[0];
-    let bar = args[1];
+    let whole: Vec<u64> = (0..args.len()).map(|i| crate::win32::x64::whole_arg(ctx, args, i)).collect();
+    if args[1] == SB_CTL {
+        if let Some(answer) = super::scrollctl::call(ctx, memory, name, args, &whole) {
+            return Some(ApiOutcome::new(answer, count));
+        }
+    }
     let is_ctl = ctx
         .shared
         .borrow()
         .gui
-        .window(hwnd)
+        .window(args[0])
         .map(|w| w.class.eq_ignore_ascii_case("ScrollBar"))
         .unwrap_or(false);
+    bar_state(ctx, memory, name, args, &whole, is_ctl).map(|value| ApiOutcome::new(value, count))
+}
+
+/// The bar that is the window itself.
+const SB_CTL: u32 = 2;
+
+/// SBM_SETSCROLLINFO and SBM_GETSCROLLINFO of the SCROLLBAR control
+/// (`info`: the SCROLLINFO's address, whole; `redraw`: wParam). Setting
+/// answers the position, the one before with SetScrollPos' own mask bit
+/// (#2392, msg2392.c `scrollbar`: 3, then 9, for 9 and 11 set).
+pub(in crate::win32) fn control_scroll_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, set: bool, redraw: u32, info: u64) -> u32 {
+    use crate::win32::GuestMemoryAt;
+    let args = [hwnd, SB_CTL, info as u32, redraw];
+    let whole = [u64::from(hwnd), u64::from(SB_CTL), info, u64::from(redraw)];
+    let name = if set { "SetScrollInfo" } else { "GetScrollInfo" };
+    let previous = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.scroll[0].2 as u32);
+    let mask = memory.read_u32_at(info + 4).unwrap_or(0);
+    let answer = bar_state(ctx, memory, name, &args, &whole, true).unwrap_or(0);
+    if set && mask & super::scrollctl::SIF_ANSWER_PREVIOUS != 0 {
+        previous
+    } else {
+        answer
+    }
+}
+
+/// What OTW keeps of a window's bars, and of a SCROLLBAR control's
+/// (`is_ctl`), read or changed as the function says.
+fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], whole: &[u64], is_ctl: bool) -> Option<u32> {
+    use crate::win32::GuestMemoryAt;
+    let ok = |value: u32| Some(value);
+    let arg = |i: usize| whole[i];
+    let hwnd = args[0];
+    let bar = args[1];
     let index = if bar == 2 || is_ctl {
         0
     } else {
