@@ -267,6 +267,11 @@ impl Listing {
     pub fn new(entries: &[Entry]) -> Self {
         let mut listing = Self::default();
         for (index, entry) in entries.iter().enumerate() {
+            // A symbolic link is neither listed nor extracted.
+            if entry.symlink() {
+                listing.skipped.push(format!("{}: it is a symbolic link", entry.name));
+                continue;
+            }
             let path = match safe_path(&entry.name) {
                 Ok(path) => path,
                 Err(why) => {
@@ -423,5 +428,20 @@ mod tests {
         assert_eq!(listing.size_under(&["docs".to_string()]), 30);
         assert_eq!(listing.under(&["docs".to_string()]).len(), 4);
         assert_eq!(listing.skipped.len(), 1);
+    }
+
+    /// #2442: a symbolic link (a Unix mode of type S_IFLNK in the
+    /// external attributes) is neither listed nor extracted, whatever it
+    /// points at; a file and a folder with Unix modes are.
+    #[test]
+    fn a_symbolic_link_is_left_out_of_a_listing_and_said() {
+        let mode = |name: &str, mode: u32| Entry { external_attributes: mode << 16, ..entry(name, 11) };
+        let entries = [mode("bin/tool", 0o100755), mode("bin/link", 0o120777), mode("escape", 0o120777), mode("lib/", 0o040755), entry("dos.txt", 3)];
+        assert_eq!(entries.iter().map(Entry::symlink).collect::<Vec<_>>(), [false, true, true, false, false]);
+        let listing = Listing::new(&entries);
+        assert_eq!(listing.list(&[]).iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["bin", "lib", "dos.txt"]);
+        assert_eq!(listing.list(&["bin".to_string()]).iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["tool"]);
+        assert_eq!(listing.skipped, ["bin/link: it is a symbolic link", "escape: it is a symbolic link"]);
+        assert!(listing.all().iter().all(|(path, _, _)| path.last().is_some_and(|n| n != "link" && n != "escape")));
     }
 }

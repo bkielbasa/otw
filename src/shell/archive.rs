@@ -137,6 +137,8 @@ struct Writing {
     file: fs::File,
     temporary: PathBuf,
     target: PathBuf,
+    /// The entry's last change (a Unix time): the file's, once written.
+    modified: u64,
 }
 
 /// Something to extract: an entry (or a folder implied by entries' paths)
@@ -348,6 +350,10 @@ impl Job {
             if ended {
                 let writing = job.writing.take().expect("writing");
                 let (temporary, target) = (writing.temporary, writing.target);
+                // The file is as old as its entry says (#2442), as
+                // Explorer's and every unzip tool's is; where the disk
+                // cannot say so, it is new.
+                let _ = writing.file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(writing.modified));
                 drop(writing.file);
                 if target.exists() {
                     let _ = fs::remove_file(&target);
@@ -367,7 +373,7 @@ impl Job {
             let message = (!job.skipped.is_empty()).then(|| {
                 let shown: Vec<&str> = job.skipped.iter().take(5).map(String::as_str).collect();
                 let more = if job.skipped.len() > 5 { format!("\n...and {} more.", job.skipped.len() - 5) } else { String::new() };
-                format!("{} item(s) were not extracted, because their names are not safe to use on Windows:\n{}{more}", job.skipped.len(), shown.join("\n"))
+                format!("{} item(s) were not extracted, because they are not safe to extract on Windows (a name it cannot have, a path out of the folder, or a link):\n{}{more}", job.skipped.len(), shown.join("\n"))
             });
             return Ok(Status::Done(message));
         };
@@ -408,7 +414,7 @@ impl Job {
         }
         let temporary = target.with_file_name(format!("{name}.otw-partial"));
         let file = fs::File::create(&temporary).map_err(|e| format!("Cannot write {}: {e}", self.volume.guest_path(&path)))?;
-        job.writing = Some(Writing { reader, file, temporary, target });
+        job.writing = Some(Writing { reader, file, temporary, target, modified: entry.modified() });
         Ok(Status::Working)
     }
 
@@ -638,6 +644,56 @@ mod tests {
         assert_eq!(fs::read(root.join("Out/ok/fine.txt")).unwrap(), b"evil");
         assert!(!root.join("escape.txt").exists());
         assert_eq!(fs::read_dir(root.join("Out")).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// #2442: a symbolic link in a ZIP file (a Unix tool's) is not
+    /// extracted, as a file or as a link, and the user is told; the rest
+    /// is.
+    #[test]
+    fn a_symbolic_link_is_not_extracted_and_is_reported() {
+        let (volume, root) = temp("symlink");
+        let mut writer = ZipWriter::new(fs::File::create(root.join("links.zip")).unwrap(), 6);
+        for (name, data) in [("real.txt", &b"real"[..]), ("link", b"../../outside/secret.txt")] {
+            writer.start_file(name, 0, data.len() as u64).unwrap();
+            writer.write_data(data).unwrap();
+            while !writer.finish_file().unwrap() {
+                writer.write_data(data).unwrap();
+            }
+        }
+        writer.finish().unwrap();
+        // The second entry's mode in the central directory: a link's
+        // (S_IFLNK | 0777), as Info-ZIP on Unix writes it.
+        let mut zip = fs::read(root.join("links.zip")).unwrap();
+        let second = zip.windows(4).enumerate().filter(|(_, w)| *w == [0x50, 0x4B, 0x01, 0x02]).nth(1).unwrap().0;
+        zip[second + 38..second + 42].copy_from_slice(&(0o120777u32 << 16).to_le_bytes());
+        fs::write(root.join("links.zip"), zip).unwrap();
+        let opened = open(&volume, &path("links.zip")).unwrap();
+        assert_eq!(opened.listing.list(&[]).iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["real.txt"], "not shown in the folder window either");
+        let mut job = Job::extract(&volume, &Token::legacy(), &path("links.zip"), None, path("Out")).unwrap();
+        let Status::Done(Some(message)) = run(&mut job) else { panic!("a report") };
+        assert!(message.starts_with("1 item(s) were not extracted") && message.contains("link: it is a symbolic link"), "{message}");
+        assert_eq!(fs::read(root.join("Out/real.txt")).unwrap(), b"real");
+        assert_eq!(fs::read_dir(root.join("Out")).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// #2442: an extracted file is as old as its entry says, not as new
+    /// as the extraction.
+    #[test]
+    fn an_extracted_file_has_its_entrys_time() {
+        let (volume, root) = temp("times");
+        fs::write(root.join("old.txt"), b"written long ago").unwrap();
+        // 2001-02-03 04:05:06 UTC.
+        let then = std::time::UNIX_EPOCH + Duration::from_secs(981_173_106);
+        fs::OpenOptions::new().write(true).open(root.join("old.txt")).unwrap().set_modified(then).unwrap();
+        let mut job = Job::compress(&volume, &Token::legacy(), &[path("old.txt")], path("old.zip")).unwrap();
+        assert_eq!(run(&mut job), Status::Done(None));
+        assert_eq!(open(&volume, &path("old.zip")).unwrap().archive.entries[0].modified() / 2, 981_173_106 / 2, "kept in the ZIP file (to DOS time's two seconds)");
+        let mut job = Job::extract(&volume, &Token::legacy(), &path("old.zip"), None, path("Out")).unwrap();
+        assert_eq!(run(&mut job), Status::Done(None));
+        let extracted = fs::metadata(root.join("Out/old.txt")).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        assert_eq!(extracted / 2, 981_173_106 / 2);
         let _ = fs::remove_dir_all(root);
     }
 

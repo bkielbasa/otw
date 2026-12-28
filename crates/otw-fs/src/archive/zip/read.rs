@@ -42,6 +42,15 @@ impl Entry {
         self.modified_unix.unwrap_or_else(|| unix_time(self.dos_time))
     }
 
+    /// A symbolic link, as Unix tools store one: its mode (the external
+    /// attributes' high half) has the file type S_IFLNK. Its data is the
+    /// path it points at; it is not extracted (as a file it would be that
+    /// path's text, as a link it could lead out of the folder): a
+    /// `Listing` leaves it out.
+    pub fn symlink(&self) -> bool {
+        (self.external_attributes >> 16) & 0xF000 == 0xA000
+    }
+
     pub fn encrypted(&self) -> bool {
         self.flags & (FLAG_ENCRYPTED | FLAG_STRONG_ENCRYPTION) != 0 || self.method == 99
     }
