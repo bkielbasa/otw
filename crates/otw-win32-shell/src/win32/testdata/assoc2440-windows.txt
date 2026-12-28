@@ -1,0 +1,154 @@
+# What Windows answers about default programs: OTW's own measurement, the
+# output of scripts/windows-oracle/assoc2440.c (see notes/assoc2440.md) on
+# GitHub's windows-2025 runner, 64-bit, run 51948781367 (2026-12-26). The
+# 32-bit build and windows-2022 printed the same lines. <W> is the probe's
+# work folder (D:\a\_temp\a2440w), which the probe prints so, except in the
+# five characters a too small buffer got ("D:\a"); the file the probe asked
+# about by its path is written "<W>\some.a40" here. Left out: the lines
+# about the run itself (#), and the queries repeated after SetAppAsDefault
+# (they printed what they printed before it).
+query COMMAND ".a40" verb (null) flags 0 room -1 | A 00000000 36 ""<W>\a40app.exe" "%1"" | W 00000000 36 ""<W>\a40app.exe" "%1""
+query EXECUTABLE ".a40" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a40app.exe" | W 00000000 29 "<W>\a40app.exe"
+query FRIENDLYDOCNAME ".a40" verb (null) flags 0 room -1 | A 00000000 13 "A40 Document" | W 00000000 13 "A40 Document"
+query FRIENDLYAPPNAME ".a40" verb (null) flags 0 room -1 | A 00000000 7 "a40app" | W 00000000 7 "a40app"
+query COMMAND "a40doc" verb (null) flags 0 room -1 | A 00000000 36 ""<W>\a40app.exe" "%1"" | W 00000000 36 ""<W>\a40app.exe" "%1""
+query EXECUTABLE "a40doc" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a40app.exe" | W 00000000 29 "<W>\a40app.exe"
+query FRIENDLYDOCNAME "a40doc" verb (null) flags 0 room -1 | A 00000000 13 "A40 Document" | W 00000000 13 "A40 Document"
+query FRIENDLYAPPNAME "a40doc" verb (null) flags 0 room -1 | A 00000000 7 "a40app" | W 00000000 7 "a40app"
+query COMMAND ".a41" verb (null) flags 0 room -1 | A 00000000 38 "C:\Windows\system32\OpenWith.exe "%1"" | W 00000000 38 "C:\Windows\system32\OpenWith.exe "%1""
+query EXECUTABLE ".a41" verb (null) flags 0 room -1 | A 00000000 33 "C:\Windows\system32\OpenWith.exe" | W 00000000 33 "C:\Windows\system32\OpenWith.exe"
+query FRIENDLYDOCNAME ".a41" verb (null) flags 0 room -1 | A 00000000 9 "A41 File" | W 00000000 9 "A41 File"
+query FRIENDLYAPPNAME ".a41" verb (null) flags 0 room -1 | A 00000000 12 "Pick an app" | W 00000000 12 "Pick an app"
+query COMMAND ".a42" verb (null) flags 0 room -1 | A 00000000 37 ""<W>\a42gone.exe" "%1"" | W 00000000 37 ""<W>\a42gone.exe" "%1""
+query EXECUTABLE ".a42" verb (null) flags 0 room -1 | A 800401f5 600 "" | W 800401f5 600 ""
+query FRIENDLYDOCNAME ".a42" verb (null) flags 0 room -1 | A 00000000 9 "A42 File" | W 00000000 9 "A42 File"
+query FRIENDLYAPPNAME ".a42" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query COMMAND ".a43" verb (null) flags 0 room -1 | A 00000000 36 ""<W>\a40app.exe" "%1"" | W 00000000 36 ""<W>\a40app.exe" "%1""
+query EXECUTABLE ".a43" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a40app.exe" | W 00000000 29 "<W>\a40app.exe"
+query FRIENDLYDOCNAME ".a43" verb (null) flags 0 room -1 | A 00000000 13 "A40 Document" | W 00000000 13 "A40 Document"
+query FRIENDLYAPPNAME ".a43" verb (null) flags 0 room -1 | A 00000000 7 "a40app" | W 00000000 7 "a40app"
+query COMMAND ".a44" verb (null) flags 0 room -1 | A 00000000 38 "C:\Windows\system32\OpenWith.exe "%1"" | W 00000000 38 "C:\Windows\system32\OpenWith.exe "%1""
+query EXECUTABLE ".a44" verb (null) flags 0 room -1 | A 00000000 33 "C:\Windows\system32\OpenWith.exe" | W 00000000 33 "C:\Windows\system32\OpenWith.exe"
+query FRIENDLYDOCNAME ".a44" verb (null) flags 0 room -1 | A 00000000 9 "A44 File" | W 00000000 9 "A44 File"
+query FRIENDLYAPPNAME ".a44" verb (null) flags 0 room -1 | A 00000000 12 "Pick an app" | W 00000000 12 "Pick an app"
+query COMMAND ".a45" verb (null) flags 0 room -1 | A 00000000 35 "<W>\a45app.exe -o %1" | W 00000000 35 "<W>\a45app.exe -o %1"
+query EXECUTABLE ".a45" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a45app.exe" | W 00000000 29 "<W>\a45app.exe"
+query FRIENDLYDOCNAME ".a45" verb (null) flags 0 room -1 | A 00000000 9 "A45 File" | W 00000000 9 "A45 File"
+query FRIENDLYAPPNAME ".a45" verb (null) flags 0 room -1 | A 00000000 13 "A45 Friendly" | W 00000000 13 "A45 Friendly"
+query COMMAND ".a46" verb (null) flags 0 room -1 | A 00000000 35 "<W>\a45app.exe -o %1" | W 00000000 35 "<W>\a45app.exe -o %1"
+query EXECUTABLE ".a46" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a45app.exe" | W 00000000 29 "<W>\a45app.exe"
+query FRIENDLYDOCNAME ".a46" verb (null) flags 0 room -1 | A 00000000 9 "A46 File" | W 00000000 9 "A46 File"
+query FRIENDLYAPPNAME ".a46" verb (null) flags 0 room -1 | A 00000000 13 "A45 Friendly" | W 00000000 13 "A45 Friendly"
+query COMMAND ".a47" verb (null) flags 0 room -1 | A 00000000 38 "C:\Windows\system32\OpenWith.exe "%1"" | W 00000000 38 "C:\Windows\system32\OpenWith.exe "%1""
+query EXECUTABLE ".a47" verb (null) flags 0 room -1 | A 00000000 33 "C:\Windows\system32\OpenWith.exe" | W 00000000 33 "C:\Windows\system32\OpenWith.exe"
+query FRIENDLYDOCNAME ".a47" verb (null) flags 0 room -1 | A 00000000 9 "A47 File" | W 00000000 9 "A47 File"
+query FRIENDLYAPPNAME ".a47" verb (null) flags 0 room -1 | A 00000000 12 "Pick an app" | W 00000000 12 "Pick an app"
+query COMMAND "a40link" verb (null) flags 0 room -1 | A 00000000 41 ""<W>\a45app.exe" -app "%1"" | W 00000000 41 ""<W>\a45app.exe" -app "%1""
+query EXECUTABLE "a40link" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a45app.exe" | W 00000000 29 "<W>\a45app.exe"
+query FRIENDLYDOCNAME "a40link" verb (null) flags 0 room -1 | A 00000000 13 "URL:A40 Link" | W 00000000 13 "URL:A40 Link"
+query FRIENDLYAPPNAME "a40link" verb (null) flags 0 room -1 | A 00000000 13 "A45 Friendly" | W 00000000 13 "A45 Friendly"
+query COMMAND "a41link" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query EXECUTABLE "a41link" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query FRIENDLYDOCNAME "a41link" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query FRIENDLYAPPNAME "a41link" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query COMMAND "a42link" verb (null) flags 0 room -1 | A 00000000 41 ""<W>\a40app.exe" -url "%1"" | W 00000000 41 ""<W>\a40app.exe" -url "%1""
+query EXECUTABLE "a42link" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a40app.exe" | W 00000000 29 "<W>\a40app.exe"
+query FRIENDLYDOCNAME "a42link" verb (null) flags 0 room -1 | A 80070002 600 "" | W 80070002 600 ""
+query FRIENDLYAPPNAME "a42link" verb (null) flags 0 room -1 | A 00000000 7 "a40app" | W 00000000 7 "a40app"
+query COMMAND "a43link" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query EXECUTABLE "a43link" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query FRIENDLYDOCNAME "a43link" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query FRIENDLYAPPNAME "a43link" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query COMMAND "a40url" verb (null) flags 0 room -1 | A 00000000 41 ""<W>\a45app.exe" -app "%1"" | W 00000000 41 ""<W>\a45app.exe" -app "%1""
+query EXECUTABLE "a40url" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a45app.exe" | W 00000000 29 "<W>\a45app.exe"
+query FRIENDLYDOCNAME "a40url" verb (null) flags 0 room -1 | A 00000000 8 "A40 URL" | W 00000000 8 "A40 URL"
+query FRIENDLYAPPNAME "a40url" verb (null) flags 0 room -1 | A 00000000 13 "A45 Friendly" | W 00000000 13 "A45 Friendly"
+query COMMAND "<W>\some.a40" verb (null) flags 0 room -1 | A 00000000 36 ""<W>\a40app.exe" "%1"" | W 00000000 36 ""<W>\a40app.exe" "%1""
+query EXECUTABLE "<W>\some.a40" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a40app.exe" | W 00000000 29 "<W>\a40app.exe"
+query FRIENDLYDOCNAME "<W>\some.a40" verb (null) flags 0 room -1 | A 00000000 13 "A40 Document" | W 00000000 13 "A40 Document"
+query FRIENDLYAPPNAME "<W>\some.a40" verb (null) flags 0 room -1 | A 00000000 7 "a40app" | W 00000000 7 "a40app"
+query COMMAND "a45app.exe" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query EXECUTABLE "a45app.exe" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query FRIENDLYDOCNAME "a45app.exe" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query FRIENDLYAPPNAME "a45app.exe" verb (null) flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query COMMAND ".a40" verb open flags 0 room -1 | A 00000000 36 ""<W>\a40app.exe" "%1"" | W 00000000 36 ""<W>\a40app.exe" "%1""
+query COMMAND ".a40" verb edit flags 0 room -1 | A 00000000 39 ""<W>\a40app.exe" /e "%1"" | W 00000000 39 ""<W>\a40app.exe" /e "%1""
+query EXECUTABLE ".a40" verb edit flags 0 room -1 | A 00000000 29 "<W>\a40app.exe" | W 00000000 29 "<W>\a40app.exe"
+query COMMAND ".a40" verb print flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query EXECUTABLE ".a40" verb print flags 0 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query COMMAND ".A40" verb (null) flags 0 room -1 | A 00000000 36 ""<W>\a40app.exe" "%1"" | W 00000000 36 ""<W>\a40app.exe" "%1""
+query EXECUTABLE ".a42" verb (null) flags 40 room -1 | A 800401f5 600 "" | W 800401f5 600 ""
+query COMMAND ".a42" verb (null) flags 40 room -1 | A 00000000 37 ""<W>\a42gone.exe" "%1"" | W 00000000 37 ""<W>\a42gone.exe" "%1""
+query EXECUTABLE ".a41" verb (null) flags 400 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query COMMAND ".a41" verb (null) flags 400 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query FRIENDLYAPPNAME ".a41" verb (null) flags 400 room -1 | A 80070483 600 "" | W 80070483 600 ""
+query EXECUTABLE ".a41" verb (null) flags 4 room -1 | A 00000000 33 "C:\Windows\system32\OpenWith.exe" | W 00000000 33 "C:\Windows\system32\OpenWith.exe"
+query EXECUTABLE ".a46" verb (null) flags 10 room -1 | A 00000000 29 "<W>\a45app.exe" | W 00000000 29 "<W>\a45app.exe"
+query EXECUTABLE ".a40" verb (null) flags 0 room 0 | A 00000001 58 "" | W 00000001 29 ""
+query EXECUTABLE ".a40" verb (null) flags 0 room 5 | A 00000000 5 "D:\a" | W 8007007a 29 "D:\a"
+query EXECUTABLE ".a40" verb (null) flags 20 room 5 | A 00000000 5 "D:\a" | W 80004003 29 ""
+query FRIENDLYAPPNAME ".a40" verb (null) flags 0 room 0 | A 00000001 14 "" | W 00000001 7 ""
+query FRIENDLYAPPNAME ".a40" verb (null) flags 0 room 5 | A 00000000 5 "a40a" | W 8007007a 7 "a40a"
+query FRIENDLYAPPNAME ".a40" verb (null) flags 20 room 5 | A 00000000 5 "a40a" | W 80004003 7 ""
+query no size | A 80070057
+query no assoc | A 80070057 40
+query empty assoc | A 80070057 40
+handlers ".a40" recommended | 00000000 count 1 | own [<W>\a40app.exe|a40app|recommended]
+handlers ".a40" all | 00000000 at least one yes | own [<W>\a40app.exe|a40app|recommended] [<W>\a45app.exe|A45 Friendly|not recommended]
+handlers ".a41" recommended | 00000000 count 0 | own none
+handlers ".a41" all | 00000000 at least one yes | own [<W>\a45app.exe|A45 Friendly|not recommended]
+handlers ".a42" recommended | 00000000 count 1 | own none
+handlers ".a43" recommended | 00000000 count 1 | own [<W>\a40app.exe|a40app|recommended]
+handlers ".a44" recommended | 00000000 count 1 | own [<W>\a40app.exe|a40app|recommended]
+handlers ".a45" recommended | 00000000 count 1 | own [<W>\a45app.exe|A45 Friendly|recommended]
+handlers ".a47" recommended | 00000000 count 1 | own [<W>\a45app.exe|A45 Friendly|recommended]
+handlers "a40" recommended | 00000000 count 0 | own none
+handlers "" recommended | 00000000 count 0 | own none
+protocol handlers "a40link" | 00000000 count 1 | [<W>\a45app.exe|A45 Friendly]
+protocol handlers "a41link" | 80070483 count 0 | none
+protocol handlers "a43link" | 80070483 count 0 | none
+current extension ".a40" | machine 80070483 "(null)" | effective 00000000 "a40doc" | user 80070483 "(null)"
+current extension ".A40" | machine 80070483 "(null)" | effective 00000000 "a40doc" | user 80070483 "(null)"
+current extension "a40" | machine 80070057 "(null)" | effective 80070483 "(null)" | user 80070057 "(null)"
+current extension ".a41" | machine 80070483 "(null)" | effective 80070483 "(null)" | user 80070483 "(null)"
+current extension ".a42" | machine 80070483 "(null)" | effective 00000000 "a42doc" | user 80070483 "(null)"
+current extension ".a43" | machine 80070483 "(null)" | effective 00000000 "a40doc" | user 80070483 "(null)"
+current extension ".a44" | machine 80070483 "(null)" | effective 80070483 "(null)" | user 80070483 "(null)"
+current extension ".a46" | machine 80070483 "(null)" | effective 00000000 "a45doc" | user 80070483 "(null)"
+current extension ".a48" | machine 80070483 "(null)" | effective 00000000 "a45doc" | user 80070483 "(null)"
+query COMMAND ".a48" verb (null) flags 0 room -1 | A 00000000 35 "<W>\a45app.exe -o %1" | W 00000000 35 "<W>\a45app.exe -o %1"
+query EXECUTABLE ".a48" verb (null) flags 0 room -1 | A 00000000 29 "<W>\a45app.exe" | W 00000000 29 "<W>\a45app.exe"
+query FRIENDLYDOCNAME ".a48" verb (null) flags 0 room -1 | A 00000000 9 "A48 File" | W 00000000 9 "A48 File"
+query FRIENDLYAPPNAME ".a48" verb (null) flags 0 room -1 | A 00000000 13 "A45 Friendly" | W 00000000 13 "A45 Friendly"
+handlers ".a48" recommended | 00000000 count 2 | own [<W>\a45app.exe|A45 Friendly|recommended] [<W>\a40app.exe|a40app|recommended]
+current protocol "a40link" | machine 80070483 "(null)" | effective 00000000 "a40url" | user 80070483 "(null)"
+current protocol "a41link" | machine 80070483 "(null)" | effective 80070483 "(null)" | user 80070483 "(null)"
+current protocol "a42link" | machine 80070483 "(null)" | effective 00000000 "a42link" | user 80070483 "(null)"
+current protocol "a43link" | machine 80070483 "(null)" | effective 80070483 "(null)" | user 80070483 "(null)"
+current protocol ".a40" | machine 80070483 "(null)" | effective 00000000 "a40doc" | user 80070483 "(null)"
+current extension "a40link" | machine 80070057 "(null)" | effective 00000000 "a40url" | user 80070057 "(null)"
+current client "A40Client" | machine 80070483 "(null)" | effective 80070483 "(null)" | user 80070483 "(null)"
+current mime "application/x-a40" | machine 80070483 "(null)" | effective 80070483 "(null)" | user 80070483 "(null)"
+is default extension ".a40" app "A40App" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+is default extension ".a44" app "A40App" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+is default extension ".a45" app "A40App" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+is default extension ".a41" app "A40App" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+is default protocol "a40link" app "A40App" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+is default protocol "a43link" app "A40App" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+is default extension ".a40" app "A40Nobody" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+is default all app "A40App" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+is default all app "A40Nobody" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+set default app "A40App" extension ".a44" | 80070483
+choice ".a44" | ProgId "(none)" | Hash none
+set default app "A40App" extension ".a45" | 80004005
+choice ".a45" | ProgId "(none)" | Hash none
+set default app "A40Nobody" extension ".a40" | 80004005
+choice ".a40" | ProgId "(none)" | Hash none
+set default app "A40App" protocol "a43link" | 80070483
+choice "a43link" | ProgId "(none)" | Hash none
+set default all app "A40App" | 00000000
+choice "a40link" | ProgId "(none)" | Hash none
+is default all app "A40App" | machine 00000000 1 | effective 00000000 1 | user 00000000 1
+set default all app "A40Nobody" | 80070002
+page "A40Nobody" | 80070057
+page "A40App" | 80070057

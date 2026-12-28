@@ -400,7 +400,7 @@ impl crate::win32::dlls::Dll for Shell {
 
     fn entry_points(&self, entries: &mut Vec<(String, String)>) {
         use crate::win32::{appassoc, filedialog, taskbar, webbrowser};
-        let names = SHELL_LINK_METHODS.iter().chain(filedialog::methods()).chain(webbrowser::methods()).copied().chain(appassoc::methods()).chain(taskbar::methods());
+        let names = SHELL_LINK_METHODS.iter().chain(filedialog::methods()).chain(webbrowser::methods()).copied().chain(appassoc::methods()).chain(taskbar::methods()).chain(crate::win32::assocapi::methods());
         entries.extend(names.map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
     }
 
@@ -411,9 +411,11 @@ impl crate::win32::dlls::Dll for Shell {
                 .or_else(|| filedialog::arg_count(name))
                 .or_else(|| webbrowser::arg_count(name))
                 .or_else(|| appassoc::arg_count(name))
-                .or_else(|| taskbar::arg_count(name)),
+                .or_else(|| taskbar::arg_count(name))
+                .or_else(|| crate::win32::assocapi::arg_count(dll, name)),
             "comdlg32.dll" if name == "ChooseColorA" => Some(1),
-            _ => None,
+            // AssocQueryString, SHAssocEnumHandlers, SHOpenWithDialog (#2440).
+            _ => crate::win32::assocapi::arg_count(dll, name),
         }
     }
 
@@ -429,6 +431,7 @@ impl crate::win32::dlls::Dll for Shell {
             "comdlg32.dll" if name == "ChooseColorA" => {
                 Some(Some(ApiOutcome::new(commdlg::choose_color(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0)), count)))
             }
+            _ if crate::win32::assocapi::arg_count(dll, name).is_some() => Some(crate::win32::assocapi::dispatch(ctx, memory, dll, name, args)),
             _ => None,
         }
     }

@@ -5,17 +5,30 @@
 //! then that class's command against its own path) and, after making
 //! itself the default, whether the choice took.
 //!
+//! What Windows answers (measured, `assoc2440.c`,
+//! testdata/assoc2440-windows.txt, #2440): `QueryCurrentDefault` the class
+//! at the level asked (`assoc_defaults::current_default`);
+//! `QueryAppIsDefault` and `QueryAppIsDefaultAll` yes, whatever is asked;
+//! `SetAppAsDefault` and `SetAppAsDefaultAll` choose nothing (the first
+//! fails with ERROR_NO_ASSOCIATION for an association the application
+//! registered and E_FAIL otherwise, the second succeeds for a registered
+//! application): a program does not make itself the default, the user
+//! does, in Settings. `ClearUserAssociations` was not measured (it would
+//! have cleared the runner's own) and stays E_NOTIMPL.
+//!
 //! `IApplicationAssociationRegistrationUI` (`LaunchAdvancedAssociationUI`)
 //! is Windows' "Set Program Associations" page for one application. Firefox
 //! opens it when it could not make itself the default with one click (its
 //! classes not registered yet: a copy of Firefox that was never installed
-//! registers them in the user's classes through its helper only then). The
-//! user asked to make the program the default, so OTW makes its registered
-//! associations the user's choices at once, signed, rather than showing a
-//! page to tick them on.
+//! registers them in the user's classes through its helper only then).
+//! OTW opens Settings' Default apps, on the web browser, where the user
+//! chooses; an application that is not registered is an invalid argument.
+//! (The runners answered E_INVALIDARG for a registered one too; they have
+//! no desktop to show a page on.) Without a shell (the headless runner)
+//! there is no page and nobody to choose: the application's registered
+//! associations become the user's choices at once, signed.
 //!
-//! The answers are `userchoice`'s. An object holds only its vtable and
-//! its reference count.
+//! An object holds only its vtable and its reference count.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -27,7 +40,11 @@ use crate::win32::{com::guid, unicode, userchoice, ApiContext, ApiOutcome, Guest
 const S_OK: u32 = 0;
 const E_NOINTERFACE: u32 = 0x8000_4002;
 const E_POINTER: u32 = 0x8000_4003;
+const E_FAIL: u32 = 0x8000_4005;
 const E_OUTOFMEMORY: u32 = 0x8007_000E;
+const E_INVALIDARG: u32 = 0x8007_0057;
+/// HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND).
+const FILE_NOT_FOUND: u32 = 0x8007_0002;
 /// HRESULT_FROM_WIN32(ERROR_NO_ASSOCIATION).
 pub const NO_ASSOCIATION: u32 = 0x8007_0483;
 
@@ -127,15 +144,6 @@ fn task_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u3
     address
 }
 
-/// What a query of `query` is: an extension, or a protocol.
-fn kind_of(query: &str) -> u32 {
-    if query.starts_with('.') {
-        userchoice::AT_FILEEXTENSION
-    } else {
-        userchoice::AT_URLPROTOCOL
-    }
-}
-
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if args.len() < count {
@@ -184,8 +192,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return Some(ApiOutcome::new(E_POINTER, count));
             }
             let query = wide(memory, w[1]);
-            match userchoice::current_default(&hkcu, &query, args[2], args[3]) {
-                Some(class) => {
+            match crate::win32::assoc_defaults::current_default(&hkcu, &query, args[2], args[3]) {
+                Ok(class) => {
                     let text = task_string(ctx, memory, &class);
                     write_ptr(memory, w[4], u64::from(text));
                     if text == 0 {
@@ -194,61 +202,59 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         S_OK
                     }
                 }
-                None => {
+                Err(failure) => {
                     write_ptr(memory, w[4], 0);
-                    NO_ASSOCIATION
+                    failure
                 }
             }
         }
-        // (query, type, level, application, &is default)
-        "AppAssoc_QueryAppIsDefault" => {
-            let (query, app) = (wide(memory, w[1]), wide(memory, w[4]));
-            let current = userchoice::current_default(&hkcu, &query, args[2], args[3]);
-            let class = userchoice::app_class(&hkcu, &app, &query);
-            let yes = matches!((current, class), (Some(a), Some(b)) if a.eq_ignore_ascii_case(&b));
-            if w[5] != 0 {
-                put32(memory, w[5], u32::from(yes));
+        // (query, type, level, application, &is default), and (level,
+        // application, &is default) for all it registered: yes, whatever
+        // is asked, of an application that is not registered too.
+        "AppAssoc_QueryAppIsDefault" | "AppAssoc_QueryAppIsDefaultAll" => {
+            let out = w[count - 1];
+            if out != 0 {
+                put32(memory, out, 1);
             }
             S_OK
         }
-        // (level, application, &is default): for all it registered.
-        "AppAssoc_QueryAppIsDefaultAll" => {
-            let app = wide(memory, w[2]);
-            let caps = userchoice::capabilities(&hkcu, &app);
-            let yes = !caps.is_empty()
-                && caps.iter().all(|(query, class)| {
-                    userchoice::current_default(&hkcu, query, kind_of(query), args[1]).is_some_and(|c| c.eq_ignore_ascii_case(class))
-                });
-            if w[3] != 0 {
-                put32(memory, w[3], u32::from(yes));
-            }
-            S_OK
-        }
-        // (application, extension or protocol, type): the user's choice.
+        // (application, extension or protocol, type): nothing is chosen.
         "AppAssoc_SetAppAsDefault" => {
             let (app, query) = (wide(memory, w[1]), wide(memory, w[2]));
             match userchoice::app_class(&hkcu, &app, &query) {
-                Some(class) => {
-                    let query = if query.starts_with('.') { query.to_ascii_lowercase() } else { query };
-                    userchoice::choose(&hkcu, &query, &class);
-                    S_OK
-                }
-                None => NO_ASSOCIATION,
+                Some(_) => NO_ASSOCIATION,
+                None => E_FAIL,
             }
         }
-        // SetAppAsDefaultAll(application), and the "Set Program
-        // Associations" page for it: every association it registered.
-        "AppAssoc_SetAppAsDefaultAll" | "AppAssocUI_LaunchAdvancedAssociationUI" => {
+        // (application): nothing is chosen either.
+        "AppAssoc_SetAppAsDefaultAll" => {
+            let app = wide(memory, w[1]);
+            if crate::win32::assoc_defaults::is_registered(&hkcu, &app) {
+                S_OK
+            } else {
+                FILE_NOT_FOUND
+            }
+        }
+        // (application): Default apps, where the user chooses.
+        "AppAssocUI_LaunchAdvancedAssociationUI" => {
             let app = wide(memory, w[1]);
             let caps = userchoice::capabilities(&hkcu, &app);
-            for (query, class) in &caps {
-                let query = if query.starts_with('.') { query.to_ascii_lowercase() } else { query.clone() };
-                userchoice::choose(&hkcu, &query, class);
-            }
-            if caps.is_empty() {
-                NO_ASSOCIATION
-            } else {
+            if !crate::win32::assoc_defaults::is_registered(&hkcu, &app) {
+                E_INVALIDARG
+            } else if crate::win32::explorer::ask(crate::win32::explorer::Request::Settings("defaultapps".to_string())) {
                 S_OK
+            } else {
+                // No shell to show the page: the application's associations
+                // are the user's choices at once.
+                for (query, class) in &caps {
+                    let query = if query.starts_with('.') { query.to_ascii_lowercase() } else { query.clone() };
+                    userchoice::choose(&hkcu, &query, class);
+                }
+                if caps.is_empty() {
+                    NO_ASSOCIATION
+                } else {
+                    S_OK
+                }
             }
         }
         // The user's choices go back to the classes registered: not
@@ -316,24 +322,95 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// The kept lines of `assoc2440.c` about the registration object, with
+    /// the probe's keys in the registry: QueryCurrentDefault at the three
+    /// levels, QueryAppIsDefault(All), SetAppAsDefault(All) and what the
+    /// user's choice is after each, and the page for an application that
+    /// is not registered.
     #[test]
-    fn set_app_as_default_makes_a_signed_choice() {
-        let root = drive("set");
+    fn the_registration_object_answers_as_windows_measured() {
+        use crate::win32::assoc2440_fixture as fixture;
+        let root = drive("measured");
+        let ctx = ApiContext::default();
+        let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
+        fixture::register(&hkcu);
+        let mut memory = Sparse::new(4);
+        assert_eq!(create(&ctx, &mut memory, &guid(CLSID), &guid(IID), 0x100), S_OK);
+        let object = memory.read_u32(0x100).unwrap();
+        assert_eq!(create(&ctx, &mut memory, &guid(CLSID_UI), &guid(IID_UI), 0x104), S_OK);
+        let page = memory.read_u32(0x104).unwrap();
+        let kind = |name: &str| ["extension", "protocol", "client", "mime"].iter().position(|k| *k == name).unwrap() as u32;
+        let mut replayed = 0;
+        for line in fixture::LINES.lines().filter(|line| !line.starts_with('#')) {
+            let parts: Vec<&str> = line.split(" | ").collect();
+            let quoted = fixture::quoted(parts[0]);
+            let head: Vec<&str> = parts[0].split(' ').collect();
+            let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
+            if line.starts_with("current ") {
+                put_wide(&mut memory, 0x200, &quoted[0]);
+                for (level, part) in parts[1..].iter().enumerate() {
+                    memory.write_u32(0x108, 0x1234).unwrap();
+                    let got = call(&mut memory, "AppAssoc_QueryCurrentDefault", &[object, 0x200, kind(head[1]), level as u32, 0x108]);
+                    let text = memory.read_u32(0x108).unwrap();
+                    let class = if text == 0 { "(null)".to_string() } else { String::from_utf16_lossy(&unicode::read_wstr(&mut memory, text)) };
+                    assert_eq!(format!("{} {got:08x} \"{class}\"", ["machine", "effective", "user"][level]), *part, "{line}");
+                }
+            } else if line.starts_with("is default ") {
+                let all = head[2] == "all";
+                put_wide(&mut memory, 0x200, &quoted[0]);
+                put_wide(&mut memory, 0x300, quoted.last().unwrap());
+                for (level, part) in parts[1..].iter().enumerate() {
+                    memory.write_u32(0x10C, 77).unwrap();
+                    let got = if all {
+                        call(&mut memory, "AppAssoc_QueryAppIsDefaultAll", &[object, level as u32, 0x300, 0x10C])
+                    } else {
+                        call(&mut memory, "AppAssoc_QueryAppIsDefault", &[object, 0x200, kind(head[2]), level as u32, 0x300, 0x10C])
+                    };
+                    assert_eq!(format!("{} {got:08x} {}", ["machine", "effective", "user"][level], memory.read_u32(0x10C).unwrap()), *part, "{line}");
+                }
+            } else if line.starts_with("set default all ") {
+                put_wide(&mut memory, 0x300, &quoted[0]);
+                assert_eq!(format!("{:08x}", call(&mut memory, "AppAssoc_SetAppAsDefaultAll", &[object, 0x300])), parts[1], "{line}");
+            } else if line.starts_with("set default ") {
+                put_wide(&mut memory, 0x300, &quoted[0]);
+                put_wide(&mut memory, 0x200, &quoted[1]);
+                assert_eq!(format!("{:08x}", call(&mut memory, "AppAssoc_SetAppAsDefault", &[object, 0x300, 0x200, kind(head[4])])), parts[1], "{line}");
+            } else if line.starts_with("choice ") {
+                let chosen = userchoice::chosen(&hkcu, &quoted[0]).unwrap_or_else(|| "(none)".to_string());
+                assert_eq!(format!("ProgId \"{chosen}\""), parts[1], "{line}");
+            } else if line.starts_with("page \"A40Nobody\"") {
+                put_wide(&mut memory, 0x300, &quoted[0]);
+                assert_eq!(format!("{:08x}", call(&mut memory, "AppAssocUI_LaunchAdvancedAssociationUI", &[page, 0x300])), parts[1], "{line}");
+            } else {
+                continue;
+            }
+            replayed += 1;
+        }
+        assert_eq!(replayed, 39);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// The page for a registered application is Settings' Default apps
+    /// when a shell is there to show it; nothing is chosen for the user.
+    #[test]
+    fn the_program_associations_page_is_default_apps_when_a_shell_is_there() {
+        use crate::win32::explorer::{self, Request};
+        let root = drive("page");
         let ctx = ApiContext::default();
         let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
         let mut memory = Sparse::new(4);
-        let caps = "Software\\Clients\\StartMenuInternet\\Browser\\Capabilities";
-        registry::set_string(&format!("{hkcu}\\Software\\RegisteredApplications"), "Browser", caps.as_bytes());
-        registry::set_string(&format!("{hkcu}\\{caps}\\FileAssociations"), ".HTM", b"BrowserHTML");
-        registry::set_string(&format!("{hkcu}\\Software\\Classes\\BrowserHTML\\shell\\open\\command"), "", b"browser.exe %1");
-        assert_eq!(create(&ctx, &mut memory, &guid(CLSID), &guid(IID), 0x100), S_OK);
+        let caps = "Software\\Clients\\StartMenuInternet\\Firefox-1\\Capabilities";
+        registry::set_string(&format!("{hkcu}\\Software\\RegisteredApplications"), "Firefox-1", caps.as_bytes());
+        registry::set_string(&format!("{hkcu}\\{caps}\\URLAssociations"), "https", b"FirefoxURL-1");
+        assert_eq!(create(&ctx, &mut memory, &guid(CLSID_UI), &guid(IID_UI), 0x100), S_OK);
         let object = memory.read_u32(0x100).unwrap();
-        put_wide(&mut memory, 0x300, "Browser");
-        assert_eq!(dispatch(&ctx, &mut memory, "AppAssoc_SetAppAsDefaultAll", &[object, 0x300]).unwrap().value, S_OK);
-        assert_eq!(userchoice::chosen(&hkcu, ".htm").as_deref(), Some("BrowserHTML"));
-        assert!(userchoice::signed(&hkcu, ".htm"));
-        put_wide(&mut memory, 0x300, "Nobody");
-        assert_eq!(dispatch(&ctx, &mut memory, "AppAssoc_SetAppAsDefaultAll", &[object, 0x300]).unwrap().value, NO_ASSOCIATION);
+        put_wide(&mut memory, 0x300, "Firefox-1");
+        crate::win32::prompt::attach_host();
+        assert_eq!(dispatch(&ctx, &mut memory, "AppAssocUI_LaunchAdvancedAssociationUI", &[object, 0x300]).unwrap().value, S_OK);
+        assert_eq!(explorer::take_next(), Some(Request::Settings("defaultapps".into())));
+        // (What is there is what the object's making left for a profile
+        // without a browser, `ensure_browser_choices`.)
+        assert_ne!(userchoice::chosen(&hkcu, "https").as_deref(), Some("FirefoxURL-1"));
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -393,7 +470,7 @@ mod tests {
         assert_eq!(m.read_bytes_at(OUT + 8, 8), Some(vec![0; 8]), "cleared at the whole address");
         let _ = m.write_bytes_at(OUT + 16, &[0xAA; 4]);
         assert_eq!(call(&mut m, "AppAssoc_QueryAppIsDefault", &[object, QUERY, 0, 1, QUERY, OUT + 16]), S_OK);
-        assert_eq!(m.read_bytes_at(OUT + 16, 4), Some(vec![0; 4]), "not the default, written whole");
+        assert_eq!(m.read_bytes_at(OUT + 16, 4), Some(vec![1, 0, 0, 0]), "the answer, written whole");
         assert_eq!(m.read_bytes(OUT as u32, 24), Some(vec![0; 24]), "nothing at the low halves");
         let _ = std::fs::remove_dir_all(root);
     }
