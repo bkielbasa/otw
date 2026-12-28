@@ -400,6 +400,15 @@
 113 CLSIDFromProgID 89
 114 CLSIDFromProgIDEx 91
 115 CLSIDFromString 94
+239 CStdStubBuffer_AddRef 132
+240 CStdStubBuffer_Connect 144
+241 CStdStubBuffer_CountRefs 205
+242 CStdStubBuffer_DebugServerQueryInterface 206
+243 CStdStubBuffer_DebugServerRelease 207
+244 CStdStubBuffer_Disconnect 208
+245 CStdStubBuffer_Invoke 209
+246 CStdStubBuffer_IsIIDSupported 210
+247 CStdStubBuffer_QueryInterface 211
 254 CoAddRefServerProcess 218
 257 CoCopyProxy 221
 259 CoCreateFreeThreadedMarshaler 223
@@ -444,6 +453,7 @@
 357 CoUninitialize 329
 360 CoUnmarshalInterface 332
 364 CoWaitForMultipleHandles 336
+366 CreateErrorInfo 338
 367 CreateStreamOnHGlobal 339
 370 DllGetActivationFactory 342
 371 DllGetClassObject 343
@@ -451,6 +461,7 @@
 376 GetErrorInfo 348
 378 GetHGlobalFromStream 350
 470 IIDFromString 398
+533 NdrCStdStubBuffer_Release 461
 538 ProgIDFromCLSID 466
 539 PropVariantClear 467
 540 PropVariantCopy 468
@@ -6009,6 +6020,7 @@
 991 CreateClassMoniker 984
 992 CreateDataAdviseHolder 985
 993 CreateDataCache 986
+994 CreateErrorInfo 987
 995 CreateFileMoniker 988
 996 CreateGenericComposite 989
 997 CreateILockBytesOnHGlobal 990
@@ -7243,6 +7255,9 @@
 605 StrRStrIA
 606 StrRStrIW
 608 StrStrA
+609 StrStrIA
+610 StrStrIW
+611 StrStrW
 680 IsUserAnAdmin
 727 SHGetImageList
 [shlwapi.dll]
