@@ -100,15 +100,21 @@ fn module_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &str, id:
         let named = String::from_utf8_lossy(&m.path).to_ascii_lowercase();
         named.rsplit(['\\', '/']).next() == Some(file_name.as_str()) || m.name.eq_ignore_ascii_case(&file_name)
     }).map(|m| m.image_base);
-    let (module, mapped) = match loaded {
-        Some(base) => (base, false),
+    // (The last error is the caller's: a registry call sets none.)
+    let error = ctx.shared.borrow().last_error;
+    let module = match loaded {
+        Some(base) => Ok(base),
         // (A file that is not there: ERROR_FILE_NOT_FOUND, whatever
         // LoadLibrary says.)
-        None => (crate::win32::module::load_library(ctx, memory, file, crate::win32::module::AS_DATAFILE).map_err(|_| NOT_FOUND)?, true),
+        None => crate::win32::module::load_library(ctx, memory, file, crate::win32::module::AS_DATAFILE).map_err(|_| NOT_FOUND),
     };
-    let found = crate::win32::user::resource_string_entry(memory, module & !3, id).map(|(_, units)| units).filter(|units| !units.is_empty());
-    if mapped {
-        let _ = crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("FreeLibrary".into()), &[module], 0);
-    }
-    found.ok_or(RESOURCE_NAME_NOT_FOUND)
+    // (A data file's handle has the bit that says its view is the
+    // file's bytes: `datafile`.)
+    let found = module.map(|module| {
+        let found = crate::win32::user::resource_string_entry(memory, module, id).map(|(_, units)| units).filter(|units| !units.is_empty());
+        let _ = crate::win32::datafile::free(ctx, memory, module);
+        found
+    });
+    ctx.shared.borrow_mut().last_error = error;
+    found?.ok_or(RESOURCE_NAME_NOT_FOUND)
 }

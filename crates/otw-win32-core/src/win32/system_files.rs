@@ -186,7 +186,7 @@ pub fn image(file: &str, machine: u16, version: &[u8], exports: &[Export], servi
 /// The system folder and the DLL a full path names, when it is a `.dll`
 /// file in one of the system folders itself: (whether the folder is
 /// `SysWOW64`, the file's name).
-fn system_dll(path: &[u8]) -> Option<(bool, String)> {
+pub(crate) fn system_dll(path: &[u8]) -> Option<(bool, String)> {
     let path = String::from_utf8_lossy(path).replace('/', "\\");
     let (folder, name) = path.rsplit_once('\\')?;
     if !name.to_ascii_lowercase().ends_with(".dll") {

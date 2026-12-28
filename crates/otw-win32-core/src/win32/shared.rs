@@ -202,6 +202,8 @@ pub struct SharedState {
     pub kept_times: HashMap<u32, crate::win32::kernel32::KeptTimes>,
     /// Sizes of resources located by FindResourceA.
     pub resource_sizes: HashMap<u32, u32>,
+    /// The files loaded as data files (LoadLibraryEx, #2420).
+    pub data_files: crate::win32::datafile::Loaded,
     /// Open FindFirstFileA searches: (directory, pattern, next index).
     pub finds: HashMap<u32, FindSearch>,
     /// Guest address of the IMalloc object returned by CoGetMalloc.
@@ -508,6 +510,7 @@ impl Default for SharedState {
             file_access: HashMap::new(),
             kept_times: HashMap::new(),
             resource_sizes: HashMap::new(),
+            data_files: Default::default(),
             finds: HashMap::new(),
             imalloc: 0,
             uia_reserved: [0; 2],
@@ -640,6 +643,7 @@ impl SharedState {
         self.global_atoms.clear();
         self.file_paths.clear();
         self.resource_sizes.clear();
+        self.data_files = Default::default();
         self.finds.clear();
         self.imalloc = 0;
         self.rot = 0;

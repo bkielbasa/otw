@@ -581,3 +581,6 @@ mod leftovers;
 mod images;
 #[path = "xmap2406_ex_tests.rs"]
 mod extended;
+// LoadLibraryEx as a data file (#2420), with this file's processes.
+#[path = "datafile2420_tests.rs"]
+mod datafile;

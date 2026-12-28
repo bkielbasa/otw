@@ -15,8 +15,13 @@ fn mem_u16(memory: &mut dyn GuestMemory, va: u32) -> Option<u16> {
     Some(u16::from_le_bytes([bytes[0], bytes[1]]))
 }
 
-/// Locate a PE32 module's resource directory in guest memory.
+/// Locate a module's resource directory in guest memory. `module` may be
+/// the handle of a file loaded as a data file (`datafile`, #2420): the
+/// view's address with a low bit, bit 0 for a view of the file's bytes,
+/// where an address in the image is looked up through the sections.
 pub fn resource_directory(memory: &mut dyn GuestMemory, module: u32) -> Option<u32> {
+    let handle = module;
+    let module = handle & !3;
     let pe_offset = memory.read_u32(module.wrapping_add(0x3c))?;
     let pe = module.wrapping_add(pe_offset);
     if memory.read_bytes(pe, 4)? != *b"PE\0\0" {
@@ -37,7 +42,39 @@ pub fn resource_directory(memory: &mut dyn GuestMemory, module: u32) -> Option<u
     if rva == 0 {
         return None;
     }
-    Some(module.wrapping_add(rva))
+    crate::win32::datafile::address(memory, handle, rva)
+}
+
+/// Whether `module` is the handle of a file loaded as a data file: its
+/// resources are its own, none looked for in another module.
+fn data_file(module: u32) -> bool {
+    module & 3 != 0
+}
+
+/// What FindResource's last error is when `kind` and a name were not
+/// found in `module`: ERROR_RESOURCE_DATA_NOT_FOUND for a module with no
+/// resources, ERROR_RESOURCE_TYPE_NOT_FOUND for a type it has none of,
+/// else ERROR_RESOURCE_NAME_NOT_FOUND (`datafile2420.c`).
+pub fn not_found_error(memory: &mut dyn GuestMemory, module: u32, kind: &ResName) -> u32 {
+    let Some(root) = resource_directory(memory, module) else { return 1812 };
+    let count = mem_u16(memory, root + 12).unwrap_or(0) as u32 + mem_u16(memory, root + 14).unwrap_or(0) as u32;
+    let has = (0..count).any(|index| {
+        let Some(id) = memory.read_u32(root + 16 + index * 8) else { return false };
+        match kind {
+            ResName::Id(wanted) => id & 0x8000_0000 == 0 && id == *wanted,
+            ResName::Name(wanted) => id & 0x8000_0000 != 0 && directory_name(memory, root + (id & 0x7FFF_FFFF)).is_some_and(|name| name == *wanted),
+        }
+    });
+    if has { 1814 } else { 1813 }
+}
+
+/// The name of a resource directory entry at `string` (its length, then
+/// UTF-16), in upper case.
+fn directory_name(memory: &mut dyn GuestMemory, string: u32) -> Option<String> {
+    let length = mem_u16(memory, string)? as usize;
+    let bytes = memory.read_bytes(string + 2, length * 2)?;
+    let text: String = bytes.chunks_exact(2).map(|c| char::from_u32(u16::from_le_bytes([c[0], c[1]]) as u32).unwrap_or('?')).collect();
+    Some(text.to_ascii_uppercase())
 }
 
 /// A resource name or type: integer id or (upper-cased) string.
@@ -113,17 +150,7 @@ pub fn find_resource(
                     if id & 0x8000_0000 == 0 {
                         false
                     } else {
-                        let string = root + (id & 0x7FFF_FFFF);
-                        let length = mem_u16(memory, string)? as usize;
-                        let bytes = memory.read_bytes(string + 2, length * 2)?;
-                        let text: String = bytes
-                            .chunks_exact(2)
-                            .map(|c| {
-                                char::from_u32(u16::from_le_bytes([c[0], c[1]]) as u32)
-                                    .unwrap_or('?')
-                            })
-                            .collect();
-                        text.to_ascii_uppercase() == *wanted
+                        directory_name(memory, root + (id & 0x7FFF_FFFF))? == *wanted
                     }
                 }
             };
@@ -139,7 +166,7 @@ pub fn find_resource(
             let data = root + value;
             let rva = memory.read_u32(data)?;
             let size = memory.read_u32(data + 4)?;
-            return Some((module + rva, size));
+            return Some((crate::win32::datafile::address(memory, module, rva)?, size));
         }
     }
     None
@@ -157,6 +184,9 @@ pub fn find_resource_any(
         if let Some(found) = find_resource(memory, module, kind, name) {
             return Some(found);
         }
+    }
+    if data_file(module) {
+        return None;
     }
     let candidates: Vec<u32> = std::iter::once(ctx.image_base)
         .chain(ctx.modules.borrow().iter().map(|m| m.image_base))
@@ -232,7 +262,7 @@ pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
             .unwrap_or(ctx.image_base)
     };
     let own = resource_string_entry(memory, module, id);
-    if own.as_ref().is_some_and(|(_, units)| !units.is_empty()) {
+    if own.as_ref().is_some_and(|(_, units)| !units.is_empty()) || data_file(module) {
         return own;
     }
     for candidate in ctx.modules.borrow().iter().map(|m| m.image_base).collect::<Vec<_>>() {

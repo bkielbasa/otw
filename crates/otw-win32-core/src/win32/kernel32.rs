@@ -557,7 +557,11 @@ fn dispatch_call(
                     ok(va)
                 }
                 None => {
-                    set_error(ctx, 1814);
+                    // (No resources, none of the type, or not the name:
+                    // `datafile2420.c`, #2420.)
+                    let module = if args[0] == 0 { ctx.image_base } else { args[0] };
+                    let error = if crate::win32::datafile::is_bytes_without_the_bit(ctx, module) { 998 } else { user::not_found_error(memory, module, &kind) };
+                    set_error(ctx, error);
                     ok(0)
                 }
             }

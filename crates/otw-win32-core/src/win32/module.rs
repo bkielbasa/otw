@@ -99,9 +99,9 @@ fn setup_tls(memory: &mut dyn GuestMemory, base: u32) -> Vec<u32> {
     list
 }
 
-/// `LOAD_LIBRARY_AS_DATAFILE`, `_AS_IMAGE_RESOURCE` and
-/// `_AS_DATAFILE_EXCLUSIVE`: map for resources only.
-pub const AS_DATAFILE: u32 = 0x2 | 0x20 | 0x40;
+/// `LOAD_LIBRARY_AS_DATAFILE`: mapped for its resources only
+/// (`datafile`, with `_AS_IMAGE_RESOURCE` and `_AS_DATAFILE_EXCLUSIVE`).
+pub const AS_DATAFILE: u32 = crate::win32::datafile::AS_DATAFILE;
 
 /// `LOAD_WITH_ALTERED_SEARCH_PATH`: a DLL given by its path has the DLLs
 /// it needs looked for in its own folder first (not the program's).
@@ -130,6 +130,10 @@ pub fn load_library(
     flags: u32,
 ) -> Result<u32, u32> {
     let trimmed = requested.trim();
+    // As a data file: a view of it, nothing loaded (#2420).
+    if flags & crate::win32::datafile::FLAGS != 0 {
+        return crate::win32::datafile::load(ctx, memory, trimmed, flags);
+    }
     if flags & (WITH_ALTERED_SEARCH_PATH | SEARCH_DLL_LOAD_DIR) == 0 || !trimmed.contains(['\\', '/', ':']) {
         return load_library_from(ctx, memory, trimmed, flags);
     }
@@ -175,12 +179,11 @@ fn load_library_from(
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     }
     let is_native = native.is_some();
-    // A data file may be of either kind; a DLL to run, the process's.
-    let process = Bitness::of(memory);
-    let wanted = (flags & AS_DATAFILE == 0).then_some(process);
-    // A big DLL loaded to run where its image's pages can be shared is
-    // read in parts, as its pages are touched (#1952).
-    let in_parts = memory.can_share_pages() && flags & AS_DATAFILE == 0;
+    // A DLL to run is of the process's kind.
+    let wanted = Some(Bitness::of(memory));
+    // A big DLL loaded where its image's pages can be shared is read in
+    // parts, as its pages are touched (#1952).
+    let in_parts = memory.can_share_pages();
     let found = native.or_else(|| find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest), in_parts));
     let Some(found) = found else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
@@ -190,15 +193,15 @@ fn load_library_from(
     // A .NET assembly of IL only, built for any CPU (PE32), loads in a
     // 64-bit process as well: mapped, with nothing of it to run or bind
     // (the .NET runtime loads assemblies this way).
-    let flags = if !image.is64 && memory.ptr_size() == 8 && image.is_il_only() { flags | 2 } else { flags };
+    let nothing_runs = !image.is64 && memory.ptr_size() == 8 && image.is_il_only();
     // A 64-bit process loads only 64-bit DLLs, a 32-bit one 32-bit DLLs;
     // a system DLL of the other kind is the subsystem's own. (Resources
-    // are read from either, as on Windows.)
-    if (image.is64 != (memory.ptr_size() == 8) || image.is_arm64() != memory.is_arm64()) && flags & AS_DATAFILE == 0 {
+    // are read from either, as a data file: `datafile`.)
+    if (image.is64 != (memory.ptr_size() == 8) || image.is_arm64() != memory.is_arm64()) && !nothing_runs {
         return kernel32::process_module_handle(ctx, &file).ok_or(193);
     }
     // Everything it needs is there, or nothing of it is loaded.
-    if flags & AS_DATAFILE == 0 {
+    if !nothing_runs {
         if let Some(missing) = missing_dependency(ctx, memory, &image) {
             if trace() || is_native {
                 eprintln!("[module] {file}: {missing}");
@@ -218,7 +221,7 @@ fn load_library_from(
     let shared = found
         .identity
         .as_deref()
-        .filter(|_| memory.can_share_pages() && flags & AS_DATAFILE == 0)
+        .filter(|_| memory.can_share_pages() && !nothing_runs)
         .and_then(|identity| shared_image(&file, &image, identity, base, found.file.clone()));
     if !shared.is_some_and(|pages| memory.map_shared_pages(base, &pages)) {
         // Laid out into the process: from the whole file.
@@ -230,7 +233,7 @@ fn load_library_from(
     let mut module = LoadedModule::at(file.clone(), &image, base);
     module.path = found.guest;
     let native_host = is_native.then(|| found.host.clone());
-    if flags & AS_DATAFILE != 0 {
+    if nothing_runs {
         // Nothing of it runs: not even for new threads (an IL-only
         // assembly's entry jumps through an import left unbound).
         module.entry = 0;
@@ -239,7 +242,7 @@ fn load_library_from(
     if trace() {
         eprintln!("[module] {file} at {base:#010x}");
     }
-    if flags & AS_DATAFILE != 0 {
+    if nothing_runs {
         return Ok(base);
     }
 
@@ -387,7 +390,7 @@ fn is_genuine(ctx: &ApiContext, handle: u32) -> bool {
 }
 
 /// The last path component, with `.dll` added when there is no extension.
-fn file_name(requested: &str) -> String {
+pub(crate) fn file_name(requested: &str) -> String {
     let file = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
     if file.contains('.') {
         file.trim_end_matches('.').to_owned()
@@ -396,7 +399,7 @@ fn file_name(requested: &str) -> String {
     }
 }
 
-fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
+pub(crate) fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
     let stem = |name: &str| {
         let name = name.rsplit(['\\', '/']).next().unwrap_or(name).to_ascii_lowercase();
         name.strip_suffix(".dll").map(str::to_owned).unwrap_or(name)
@@ -477,6 +480,61 @@ fn brokered_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8]) -
     true
 }
 
+/// The guest paths the DLL `requested` is looked for at, in order
+/// (`.dll` added to a name without an extension): the path it gives, or
+/// its name in the folder of a DLL being loaded with an altered search
+/// path, the program's, SetDllDirectory's, the current one, the system
+/// folders (SysWOW64 before `System32` for a 32-bit `wanted`) and those
+/// on the PATH.
+pub(crate) fn search(ctx: &ApiContext, requested: &str, wanted: Option<Bitness>) -> Vec<Vec<u8>> {
+    let mut candidates: Vec<Vec<u8>> = Vec::new();
+    let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
+    let mut with_ext = requested.as_bytes().to_vec();
+    if !last.contains('.') {
+        with_ext.extend_from_slice(b".dll");
+    }
+    if requested.contains(['\\', '/', ':']) {
+        return vec![crt::absolute(ctx, &with_ext)];
+    }
+    // Loading a DLL with an altered search path: its folder first.
+    let pid = ctx.shared.borrow().pid;
+    if let Some(folder) = altered_folders().get(&pid).and_then(|stack| stack.last().cloned()) {
+        candidates.push(folder);
+    }
+    let dll_directory = crate::win32::smallapi::dll_directory(ctx);
+    let shared = ctx.shared.borrow();
+    let program = &shared.program_path;
+    if let Some(end) = program.iter().rposition(|&b| b == b'\\') {
+        candidates.push(program[..end].to_vec());
+    }
+    // SetDllDirectory's folder, the process's own or its parent's
+    // (`crt2145.c`, #2145: GIMP's plug-ins import libgimp from
+    // GIMP's `bin`, the folder GIMP sets).
+    if let Some(directory) = dll_directory {
+        candidates.push(String::from_utf16_lossy(&directory).into_bytes());
+    }
+    candidates.push(shared.current_dir.clone());
+    drop(shared);
+    for dir in SYSTEM_FOLDERS {
+        if dir.eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM32") && wanted.is_some_and(|wanted| !wanted.x64) {
+            candidates.push(SYSWOW64.as_bytes().to_vec());
+        }
+        candidates.push(dir.as_bytes().to_vec());
+    }
+    // Then the folders on the PATH.
+    let path = crate::win32::env::get(ctx, "PATH").unwrap_or_default();
+    for dir in path.split(';').map(str::trim).filter(|dir| !dir.is_empty()) {
+        candidates.push(dir.as_bytes().to_vec());
+    }
+    for dir in &mut candidates {
+        if dir.last() != Some(&b'\\') {
+            dir.push(b'\\');
+        }
+        dir.extend_from_slice(&with_ext);
+    }
+    candidates
+}
+
 /// The DLL's guest path, contents and, for a big DLL, what tells its file
 /// apart (path, size, time), under which processes share its image
 /// (`load_library`), searched for as Windows does. A file there that the
@@ -493,53 +551,7 @@ fn find_dll(
     in_parts: bool,
 ) -> Option<FoundDll> {
     let has_dir = requested.contains(['\\', '/', ':']);
-    let mut candidates: Vec<Vec<u8>> = Vec::new();
-    let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
-    let mut with_ext = requested.as_bytes().to_vec();
-    if !last.contains('.') {
-        with_ext.extend_from_slice(b".dll");
-    }
-    if has_dir {
-        candidates.push(crt::absolute(ctx, &with_ext));
-    } else {
-        // Loading a DLL with an altered search path: its folder first.
-        let pid = ctx.shared.borrow().pid;
-        if let Some(folder) = altered_folders().get(&pid).and_then(|stack| stack.last().cloned()) {
-            candidates.push(folder);
-        }
-        let dll_directory = crate::win32::smallapi::dll_directory(ctx);
-        let shared = ctx.shared.borrow();
-        let program = &shared.program_path;
-        if let Some(end) = program.iter().rposition(|&b| b == b'\\') {
-            candidates.push(program[..end].to_vec());
-        }
-        // SetDllDirectory's folder, the process's own or its parent's
-        // (`crt2145.c`, #2145: GIMP's plug-ins import libgimp from
-        // GIMP's `bin`, the folder GIMP sets).
-        if let Some(directory) = dll_directory {
-            candidates.push(String::from_utf16_lossy(&directory).into_bytes());
-        }
-        candidates.push(shared.current_dir.clone());
-        drop(shared);
-        for dir in SYSTEM_FOLDERS {
-            if dir.eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM32") && wanted.is_some_and(|wanted| !wanted.x64) {
-                candidates.push(SYSWOW64.as_bytes().to_vec());
-            }
-            candidates.push(dir.as_bytes().to_vec());
-        }
-        // Then the folders on the PATH.
-        let path = crate::win32::env::get(ctx, "PATH").unwrap_or_default();
-        for dir in path.split(';').map(str::trim).filter(|dir| !dir.is_empty()) {
-            candidates.push(dir.as_bytes().to_vec());
-        }
-        for dir in &mut candidates {
-            if dir.last() != Some(&b'\\') {
-                dir.push(b'\\');
-            }
-            dir.extend_from_slice(&with_ext);
-        }
-    }
-    for guest in candidates {
+    for guest in search(ctx, requested, wanted) {
         // A path the program gave goes through its file system redirector
         // (`System32` is SysWOW64 for a 32-bit one); the folders searched
         // by name are taken as they are, a DLL of the other kind passed

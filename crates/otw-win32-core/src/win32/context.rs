@@ -525,6 +525,22 @@ impl ApiContext {
                 return Some(outcome);
             }
         }
+        // The module calls of a file loaded as a data file (#2420), the
+        // last error a 64-bit thread's own.
+        if let Some(text) = name.as_str().filter(|text| crate::win32::datafile::answers(text)) {
+            let teb = memory.current_tib() + native::TEB_LAST_ERROR;
+            if args.x64() {
+                let own = memory.read_u32(teb).unwrap_or(0);
+                self.shared.borrow_mut().last_error = own;
+            }
+            if let Some(outcome) = crate::win32::datafile::call(self, memory, text, args.all_wide()) {
+                if args.x64() {
+                    let error = self.shared.borrow().last_error;
+                    let _ = memory.write_u32(teb, error);
+                }
+                return Some(outcome);
+            }
+        }
         // GetFileAttributes and FindFirstFile of a volume, the disk or a
         // device (#2014).
         if let Some(text) = name.as_str() {
