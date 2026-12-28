@@ -544,8 +544,8 @@ fn logfont(face: &str, weight: i32, italic: bool) -> LogFont {
 #[test]
 fn the_committed_set_parses_and_stands_in_for_windows_fonts() {
     let Some(dir) = fetched_fonts() else { return };
-    // Every font of the manifest is there and parses as TrueType here,
-    // under the Windows family the manifest says.
+    // Every font of the manifest is there and parses here (TrueType, or
+    // CFF outlines), under the Windows family the manifest says.
     let manifest = include_str!("../../../../../scripts/fonts.manifest");
     let mut count = 0;
     for line in manifest.lines().filter(|l| l.trim().starts_with("font ")) {

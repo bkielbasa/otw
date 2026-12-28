@@ -1638,6 +1638,8 @@ mod ink_tests;
 #[cfg(test)]
 mod smooth_tests;
 #[cfg(test)]
+mod source_sans_tests;
+#[cfg(test)]
 mod mapping_tests;
 #[cfg(test)]
 mod raster_charset_tests;

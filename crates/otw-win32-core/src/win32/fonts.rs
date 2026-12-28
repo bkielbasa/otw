@@ -1988,7 +1988,7 @@ mod tests {
         assert_eq!(listed(&dir.join("LICENSES")), licenses);
         for file in &fonts {
             let head = std::fs::read(dir.join(file)).unwrap();
-            assert!(head.starts_with(&[0, 1, 0, 0]) || head.starts_with(b"true"), "{file}: not TrueType");
+            assert!(if file.ends_with(".otf") { head.starts_with(b"OTTO") } else { head.starts_with(&[0, 1, 0, 0]) || head.starts_with(b"true") }, "{file}: not a font");
         }
     }
 
@@ -2021,7 +2021,7 @@ mod tests {
         unique.sort();
         unique.dedup();
         assert_eq!(unique.len(), files.len());
-        assert!(files.iter().all(|f| f.ends_with(".TTF")));
+        assert!(files.iter().all(|f| f.ends_with(".TTF") || f.ends_with(".OTF")));
     }
 
     // ── Variable fonts (#374) ──

@@ -1,5 +1,6 @@
 # The fonts on OTW's drive C: (C:\WINDOWS\FONTS): openly licensed stand-ins
-# for Windows' core fonts, pinned to an upstream release or commit with the
+# for Windows' core fonts (and one font that is no stand-in, Source Sans 3,
+# at the end), pinned to an upstream release or commit with the
 # SHA-256 of what is downloaded. scripts/fetch-fonts.py fetches, checks and
 # installs them into fonts/, which is committed (builds and tests read it and
 # need no network); docs/fonts.md says why each is here.
@@ -136,3 +137,17 @@ source  | noto-emoji         | 3.002 | OFL-1.1 | de6c18832938afc99caf132b39d6a30
 source  | noto-emoji-license | 3.002 | OFL-1.1 | 500bb1ccf43df7bbb522112f9133a52b16e1c35e809632f5d8609b179152de5b | https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/notoemoji/OFL.txt
 font    | noto-emoji         | - | NotoEmoji-Regular.ttf | Noto Emoji
 license | noto-emoji-license | - | NotoEmoji.txt
+
+# Source Sans 3 (Adobe): the first font with CFF outlines (.otf); it stands
+# in for no Windows font. The static Regular, Italic, Semibold, Bold and Bold
+# Italic. The 3.052R archives hold no license file: its text is the one the
+# newest release archive that has it carries (3.042R; the repository's at
+# 3.052R differs in the copyright line's years alone, 2010-2022 for 2010-2020).
+source  | sourcesans3         | 3.052R | OFL-1.1 | a4ebbdea20b08ccbd7bf3665a9462454eefdd01d9a6307129d3b3d4672981074 | https://github.com/adobe-fonts/source-sans/releases/download/3.052R/OTF-source-sans-3.052R.zip
+source  | sourcesans3-license | 3.042R | OFL-1.1 | 604d99a42b871e19de3654b936fb145db7094941efcdca4981d742d291382b94 | https://github.com/adobe-fonts/source-sans/releases/download/3.042R/source-sans-3.042R.zip
+font    | sourcesans3 | OTF/SourceSans3-Regular.otf  | SourceSans3-Regular.otf  | Source Sans 3
+font    | sourcesans3 | OTF/SourceSans3-It.otf       | SourceSans3-It.otf       | Source Sans 3
+font    | sourcesans3 | OTF/SourceSans3-Semibold.otf | SourceSans3-Semibold.otf | Source Sans 3 Semibold
+font    | sourcesans3 | OTF/SourceSans3-Bold.otf     | SourceSans3-Bold.otf     | Source Sans 3
+font    | sourcesans3 | OTF/SourceSans3-BoldIt.otf   | SourceSans3-BoldIt.otf   | Source Sans 3
+license | sourcesans3-license | LICENSE.md | SourceSans3.txt

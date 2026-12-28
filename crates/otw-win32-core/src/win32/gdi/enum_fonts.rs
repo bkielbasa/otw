@@ -223,6 +223,12 @@ const TRUETYPE: [(&str, u8, &[TrueTypeStyle]); 42] = [
     ("Yu Gothic", 34, &[(R, 400, 0x2002009f, false), (B, 700, 0x2002009f, false)]),
 ];
 
+/// The families of OTW's shipped fonts that stand in for no Windows font
+/// (docs/fonts.md): listed among every family under their own names, after
+/// Windows', as a font installed on Windows is (#2478). A program is told of
+/// the stand-ins (Liberation Sans, Selawik) by the Windows names alone.
+pub(super) const SHIPPED: [&str; 2] = ["Source Sans 3", "Source Sans 3 Semibold"];
+
 /// Families whose regular face's full name has the style in it.
 const FULL_REGULAR: [&str; 2] = ["Yu Gothic", "Yu Gothic UI"];
 
@@ -418,13 +424,15 @@ fn families_named(ctx: &ApiContext, name: &str) -> Vec<EnumFamily> {
 }
 
 /// Every family: Windows' that OTW has, in Windows' order (the raster
-/// fonts, the vector fonts, the TrueType families), then the enumerable
-/// fonts the program added.
+/// fonts, the vector fonts, the TrueType families), then OTW's own that
+/// stand in for none (`SHIPPED`) and the enumerable fonts the program
+/// added.
 fn all_families(ctx: &ApiContext) -> Vec<EnumFamily> {
     let db = fonts::db();
     let mut out: Vec<EnumFamily> = RASTER.iter().map(|r| raster_family(r.0, *r)).collect();
     out.extend(VECTOR.iter().map(|v| vector_family(v.0, *v)));
     out.extend(TRUETYPE.iter().filter(|t| has_font(db, t.0)).map(|t| truetype_family(t.0, *t)));
+    out.extend(SHIPPED.iter().filter(|name| has_font(db, name)).filter_map(|name| own_family(ctx, name)));
     for name in ttfont::more_families(ctx, None) {
         let name = unicode::ansi_to_string(&name);
         if !out.iter().any(|f| f.name.eq_ignore_ascii_case(&name)) {

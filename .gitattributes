@@ -1,6 +1,7 @@
 # OTW's committed fonts (fonts/): binary, no text diffs.
 *.ttf binary
 *.TTF binary
+*.otf binary
 
 # fxc reference output compared byte for byte by the reflection tests (#432):
 # keep LF on Windows checkouts too.

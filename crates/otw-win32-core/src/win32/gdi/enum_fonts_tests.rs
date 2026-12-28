@@ -187,7 +187,11 @@ fn every_family_is_enumerated_in_windows_order() {
     };
     let mut checked = 0;
     for block in blocks().iter().filter(|b| b.header.starts_with("all")) {
-        let got = enum_callbacks(&ctx, &request(block.header).unwrap());
+        let mut got = enum_callbacks(&ctx, &request(block.header).unwrap());
+        // OTW's own Source Sans 3, which Windows has not, comes last
+        // (`source_sans_tests`).
+        let own = got.iter().rev().take_while(|e| super::enum_fonts::SHIPPED.contains(&unicode::ansi_to_string(&e.logfont.face).as_str())).count();
+        got.truncate(got.len() - own);
         let windows: Vec<_> = block.lines.iter().map(|l| short(l)).collect();
         let ours: Vec<_> = got
             .iter()

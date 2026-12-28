@@ -59,6 +59,8 @@ mod variable_tests;
 mod high_tests;
 #[cfg(test)]
 mod factory6_tests;
+#[cfg(test)]
+mod source_sans_tests;
 
 use crate::win32::{
     colr,

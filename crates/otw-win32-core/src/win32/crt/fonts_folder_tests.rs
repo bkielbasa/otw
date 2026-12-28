@@ -65,6 +65,11 @@ fn own_set() -> Vec<String> {
     names
 }
 
+/// Those of them a search for this extension finds.
+fn own_set_of(extension: &str) -> Vec<String> {
+    own_set().into_iter().filter(|n| n.to_ascii_lowercase().ends_with(extension)).collect()
+}
+
 #[test]
 fn the_fonts_folder_is_a_folder() {
     for x64 in [false, true] {
@@ -86,9 +91,11 @@ fn a_search_of_the_fonts_folder_finds_otws_fonts() {
     assert!(set.len() >= 40 && set.iter().any(|n| n.eq_ignore_ascii_case("DejaVuSans.ttf")), "{set:?}");
     for x64 in [false, true] {
         let mut p = Program::new("list", x64);
-        let mut names: Vec<String> = p.find("C:\\WINDOWS\\Fonts\\*.ttf").into_iter().map(|(n, _)| n).collect();
-        names.sort();
-        assert_eq!(names, set);
+        for extension in [".ttf", ".otf"] {
+            let mut names: Vec<String> = p.find(&format!("C:\\WINDOWS\\Fonts\\*{extension}")).into_iter().map(|(n, _)| n).collect();
+            names.sort();
+            assert_eq!(names, own_set_of(extension));
+        }
         // `*` with "." and ".."; another case and '/' alike.
         let all: Vec<String> = p.find("c:/windows/FONTS/*").into_iter().map(|(n, _)| n).collect();
         assert_eq!(&all[..2], [".", ".."]);
@@ -111,7 +118,7 @@ fn the_drives_own_file_is_listed_in_place_of_otws() {
     assert_eq!(dejavu.len(), 1);
     assert_eq!(dejavu[0].1, 3, "the drive's own");
     assert!(found.iter().any(|(n, size)| n == "Extra.ttf" && *size == 5));
-    assert_eq!(found.len(), own_set().len() + 1);
+    assert_eq!(found.len(), own_set_of(".ttf").len() + 1);
 }
 
 /// MinGW's `opendir`, as fontconfig lists the folder: the UCRT's

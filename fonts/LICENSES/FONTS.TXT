@@ -100,6 +100,16 @@ NanumGothic-Regular.ttf: NanumGothic 3.020, OFL-1.1 (LICENSES\NanumGothic.txt)
     https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/nanumgothic/NanumGothic-Regular.ttf
 NotoEmoji-Regular.ttf: Noto Emoji 3.002, OFL-1.1 (LICENSES\NotoEmoji.txt)
     https://raw.githubusercontent.com/google/fonts/3be84ecb1cb6f259e6766badc72d86fcb28f5232/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf
+SourceSans3-Regular.otf: Source Sans 3 3.052R, OFL-1.1 (LICENSES\SourceSans3.txt)
+    https://github.com/adobe-fonts/source-sans/releases/download/3.052R/OTF-source-sans-3.052R.zip
+SourceSans3-It.otf: Source Sans 3 3.052R, OFL-1.1 (LICENSES\SourceSans3.txt)
+    https://github.com/adobe-fonts/source-sans/releases/download/3.052R/OTF-source-sans-3.052R.zip
+SourceSans3-Semibold.otf: Source Sans 3 Semibold 3.052R, OFL-1.1 (LICENSES\SourceSans3.txt)
+    https://github.com/adobe-fonts/source-sans/releases/download/3.052R/OTF-source-sans-3.052R.zip
+SourceSans3-Bold.otf: Source Sans 3 3.052R, OFL-1.1 (LICENSES\SourceSans3.txt)
+    https://github.com/adobe-fonts/source-sans/releases/download/3.052R/OTF-source-sans-3.052R.zip
+SourceSans3-BoldIt.otf: Source Sans 3 3.052R, OFL-1.1 (LICENSES\SourceSans3.txt)
+    https://github.com/adobe-fonts/source-sans/releases/download/3.052R/OTF-source-sans-3.052R.zip
 
 tahoma.ttf and tahomabd.ttf are Wine's, based on Bitstream Vera Sans: the
 Bitstream Vera license is in DejaVu.txt.

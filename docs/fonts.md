@@ -23,12 +23,13 @@ pinned tag, `wine-10.0`).
 
 ## The set
 
-All 50 files are TrueType (`glyf` outlines); none is a variable font except
-Noto Emoji, of which OTW draws the default instance. 21.2 MiB in all.
+Of the 55 files 50 are TrueType (`glyf` outlines) and five, Source Sans 3,
+OpenType with CFF outlines; none is a variable font except Noto Emoji, of
+which OTW draws the default instance. 22.6 MiB in all.
 
 OTW also reads and draws OpenType fonts with CFF outlines (`.otf`, `.otc`;
-`win32::fonts::cff`, #2443): a font a program brings or installs, or one put
-in `C:\Windows\Fonts`. GDI and DirectWrite answer for such a face as Windows
+`win32::fonts::cff`, #2443): Source Sans 3 of the set, a font a program
+brings or installs, or one put in `C:\Windows\Fonts`. GDI and DirectWrite answer for such a face as Windows
 does (measured: `scripts/windows-oracle/notes/cff2443.md`); its stem hints
 are read and not applied, so small sizes are drawn from the unfitted
 outline, and of a CFF2 variable font the default instance is drawn.
@@ -48,6 +49,19 @@ outline, and of a CFF2 variable font the default instance is drawn.
 | Droid Sans Fallback | android-14.0.0_r1 | MS Gothic, MS PGothic, MS UI Gothic, MS Mincho, Meiryo, Yu Gothic, SimSun, NSimSun, SimHei, Microsoft YaHei, DengXian, PMingLiU, MingLiU, Microsoft JhengHei (and their Japanese/Chinese names) | Chinese and Japanese in TrueType outlines: 20,902 of the 20,992 CJK Unified Ideographs, all of Hiragana and Katakana, in 3.8 MiB. | Apache-2.0 |
 | NanumGothic | 3.020 | Malgun Gothic, Gulim, Dotum, Batang (and their Korean names) | Droid Sans Fallback has 3 of the 11,172 Hangul syllables; Nanum Gothic has all of them, in TrueType outlines. | OFL-1.1 |
 | Noto Emoji | 3.002 | Segoe UI Emoji | Monochrome emoji in TrueType outlines (OTW draws no colour fonts: COLR, CBDT, sbix). | OFL-1.1 |
+| Source Sans 3 (Regular, Italic, Semibold, Bold, Bold Italic) | 3.052R | none | The first font of the set with CFF outlines: `.otf` text can be seen and checked on a real system (#2478). Adobe's own static files. Unhinted for now (#2467). | OFL-1.1 |
+
+Source Sans 3 is the one font here that stands in for no Windows font. It
+keeps its own name, nothing links to it or falls back to it, and a program
+gets it only by asking for "Source Sans 3" (or, in GDI, "Source Sans 3
+Semibold"). So that a font picker offers it, GDI's list of every family ends
+with those two (`SHIPPED` in `gdi/enum_fonts.rs`): the stand-ins are listed
+under the Windows names alone. Its other weights (Extra Light, Light, Medium,
+Black) and its variable fonts are left out: five files, 1.4 MiB, show every
+style a program's Bold and Italic buttons ask for and one family of a weight
+of its own. The release's archives hold no license file, so its text comes
+from the archive of an earlier release (3.042R); the font files name the
+license too.
 
 ### What was looked at and left out
 
@@ -263,6 +277,9 @@ unit test checks that `fonts/` holds exactly the manifest's files.
   Tahoma, SimSun: Droid Sans Fallback, Malgun Gothic: NanumGothic), the
   manifest pins every source and licenses every font, and each name's first
   stand-in is in the manifest.
+* `ttfont/source_sans_tests.rs` and `dwrite/source_sans_tests.rs`: Source
+  Sans 3 is listed, each style is its own file, its text has ink and is laid
+  out with its own widths, and no other name finds it.
 * `src/win32/registry.rs`: FontSubstitutes as above.
 * `src/win32/ttfont/tests.rs`, `make test-real`: every font of the set as
   fetched parses in OTW's TrueType code, and GDI and DirectWrite select the

@@ -140,8 +140,9 @@ def member(source, data, name):
         raise Error(f"{source['id']}: cannot read {url_name(source['url'])}: {error}") from None
 
 
-def is_truetype(data):
-    return data[:4] in (b"\x00\x01\x00\x00", b"true")
+def is_font(data):
+    """TrueType outlines, or an OpenType font's CFF ones (`OTTO`, .otf)."""
+    return data[:4] in (b"\x00\x01\x00\x00", b"true", b"OTTO")
 
 
 def license_file(font, licenses):
@@ -166,8 +167,8 @@ def install(manifest, dest, cache, offline, quiet):
     total = 0
     for font in fonts:
         bytes_ = member(sources[font["source"]], data[font["source"]], font["member"])
-        if not is_truetype(bytes_):
-            raise Error(f"{font['file']}: not a TrueType font")
+        if not is_font(bytes_):
+            raise Error(f"{font['file']}: not a TrueType or OpenType font")
         with open(os.path.join(dest, font["file"]), "wb") as f:
             f.write(bytes_)
         total += len(bytes_)
