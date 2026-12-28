@@ -184,7 +184,14 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // "U". The search for "U" starts as that key is read, so the only
     // real wait left was the one for results, and "U"'s results met it:
     // under load the screenshot showed "U" and its results, "r" and "i"
-    // not yet read. The deadlines are generous; a step out of time ends
+    // not yet read. The File menu is a WPF popup, a layered window that
+    // WPF shows first and fades in over some frames (UpdateLayeredWindow
+    // at a rising alpha): the first frame already changes its place, so
+    // the script also waits for the menu's own background (#F6F6F6), the
+    // menu whole, before its screenshot (#2120: OTW showed the window
+    // before its first picture, as Windows does not, and the screenshot
+    // was now and then of the moment between the two, the menu not in
+    // it). The deadlines are generous; a step out of time ends
     // the script there (OTW_INPUT_FAIL_FAST, #745): the screenshots are
     // taken at once and the checks fail, the step named in the log,
     // rather than every later step waiting out its own deadline.
@@ -196,7 +203,7 @@ fn ilspy_opens_its_main_window_and_takes_input() {
         ("k 40; p 84 170 55 14 3399FF 300 300; k 39; c 64 184 250 170 1500 300; p 332 119 120 14 <450 100 600", "keys"),
         ("m 504 404; d; u; p 334 99 150 15 007ACC 200 300", "editor"),
         ("m 104 143; d; u; p 29 99 55 15 007ACC 400 300; p 64 137 210 13 3399FF 1000 300; p 334 119 400 415 000080 20 600", "reselect"),
-        ("m 34 45; d; u; c 19 56 275 220 10000 300", "menu"),
+        ("m 34 45; d; u; c 19 56 275 220 10000 300; p 19 56 275 220 F6F6F6 40000 300", "menu"),
         ("k 27; c 19 56 275 220 10000 300", "closed"),
         ("m 634 74; d; u; c 332 96 420 220 20000 300; m 454 128; d; u; k 85 U; k 82 r; k 73 i; p 350 121 4 16 <300 3 300; p 334 166 400 150 <300 800 600", "search"),
     ];
@@ -308,6 +315,9 @@ fn ilspy_opens_its_main_window_and_takes_input() {
     // The File menu, open and closed.
     let file_menu = [19, 56, 275, 220];
     assert!(changed(&area(&reselect, file_menu), &area(&menu, file_menu)) > 10000, "the File menu open");
+    // The menu faded in whole: its background, not the tree through it.
+    const MENU: u32 = 0xF6F6F6;
+    assert!(count(&area(&menu, file_menu), |p| p == MENU) > 40000, "the File menu opaque");
     assert!(changed(&area(&menu, file_menu), &area(&closed, file_menu)) > 10000, "the File menu closed");
     // The search pane, with what was typed found.
     let pane = [332, 96, 420, 220];

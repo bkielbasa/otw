@@ -543,7 +543,9 @@ fn layered_windows_blend_at_their_alpha_key_and_per_pixel_alpha() {
     api(&mut m, "USER32.dll", "FillRect", &[hdc, 0x6000, white]);
     api(&mut m, "GDI32.dll", "SetPixel", &[hdc, 0, 0, 0x00FF_00FF]);
     api(&mut m, "USER32.dll", "ReleaseDC", &[hwnd, hdc]);
-    assert_eq!(composed_over(&ctx, hwnd, 0)[..2], [0xFF00FF, 0xFFFFFF], "opaque until it asks");
+    // (Given the style while hidden: nothing of it shows until it asks,
+    // #2120, pop2120.c `hidden-set`.)
+    assert_eq!(composed_over(&ctx, hwnd, 0x000010)[..2], [0x000010, 0x000010], "what is behind until it asks");
     // LWA_ALPHA | LWA_COLORKEY: half, magenta not shown.
     assert_eq!(api(&mut m, "USER32.dll", "SetLayeredWindowAttributes", &[hwnd, 0x00FF_00FF, 128, 3]), 1);
     assert_eq!(api(&mut m, "USER32.dll", "GetLayeredWindowAttributes", &[hwnd, 0x6100, 0x6104, 0x6108]), 1);

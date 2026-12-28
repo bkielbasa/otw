@@ -1,0 +1,34 @@
+name: pop2120
+on:
+  push:
+    branches: [ci-2120]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: What shows of a layered window before its first attributes or picture (#2120)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 pop2120.c user32.lib gdi32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "pop2120.exe > out\pop2120.txt 2>&1"
+          Write-Host "pop2120.exe exited with $LASTEXITCODE"
+          Get-Content out\pop2120.txt | Select-Object -First 80
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pop2120-${{ matrix.os }}
+          path: scripts/windows-oracle/out

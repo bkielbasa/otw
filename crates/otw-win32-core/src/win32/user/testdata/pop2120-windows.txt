@@ -1,0 +1,77 @@
+# What scripts/windows-oracle/pop2120.c printed on Windows Server 2025
+# (10.0.26100, x64), GitHub Actions run 51948658047 (2026-12-26, branch
+# ci-2120, workflow pop2120.yml). Windows Server 2022 printed the same
+# but for the tooltip's width (81x19, 1539 of 1539 and 0 of 1539).
+# Measured output of OTW's own probe; the lines starting with # are not
+# the probe's.
+pop2120 64-bit build 9200
+plain: a window without WS_EX_LAYERED
+  shown                              screen 0000ff (window) point window visible 1 layered 0 erases 1 paints 1 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+attributes: created layered, shown, then SetLayeredWindowAttributes
+  shown                              screen ff0000 (behind) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  invalidated and updated            screen ff0000 (behind) point window visible 1 layered 1 erases 0 paints 1 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  SetLayeredWindowAttributes(0, 255, 0x2): ret 1 err 57005
+  alpha 255                          screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 2 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+  drawn green with GetDC             screen 00ff00 (picture) point window visible 1 layered 1 erases 1 paints 2 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+drawn-first: created layered, shown, drawn with GetDC, then SetLayeredWindowAttributes
+  drawn green with GetDC             screen ff0000 (behind) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  SetLayeredWindowAttributes(0, 255, 0x2): ret 1 err 57005
+  alpha 255                          screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 1 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+flags-0: created layered, shown, SetLayeredWindowAttributes with no flags
+  SetLayeredWindowAttributes(0, 0, 0): ret 1 err 57005
+  no flags                           screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 1 GLWA ret 1 err 57005 key 0 alpha 0 flags 0
+picture: created layered, shown, then UpdateLayeredWindow
+  shown                              screen ff0000 (behind) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  UpdateLayeredWindow(green, alpha 255): ret 1 err 57005
+  picture, alpha 255                 screen 00ff00 (picture) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  UpdateLayeredWindow(green, alpha 0): ret 1 err 57005
+  picture, alpha 0                   screen ff0000 (behind) point behind visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  UpdateLayeredWindow(green, alpha 255): ret 1 err 57005
+  picture, alpha 255 again           screen 00ff00 (picture) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+hidden-first: created layered, SetLayeredWindowAttributes while hidden, then shown
+  SetLayeredWindowAttributes(0, 255, 0x2): ret 1 err 57005
+  alpha 255, hidden                  screen ff0000 (behind) point behind visible 0 layered 1 erases 0 paints 1 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+  shown                              screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 2 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+style-later: created plain, shown, WS_EX_LAYERED set and cleared with SetWindowLong
+  shown                              screen 0000ff (window) point window visible 1 layered 0 erases 1 paints 1 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+  style set                          screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 1 GLWA ret 1 err 57005 key 0 alpha 0 flags 0
+  invalidated and updated            screen 0000ff (window) point window visible 1 layered 1 erases 2 paints 2 GLWA ret 1 err 57005 key 0 alpha 0 flags 0
+  SetLayeredWindowAttributes(0, 255, 0x2): ret 1 err 57005
+  alpha 255                          screen 0000ff (window) point window visible 1 layered 1 erases 2 paints 2 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+  style cleared                      screen 0000ff (window) point window visible 1 layered 0 erases 2 paints 2 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+  style set again                    screen 0000ff (window) point window visible 1 layered 1 erases 2 paints 2 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+  SetLayeredWindowAttributes(0, 255, 0x2): ret 1 err 57005
+  alpha 255 again                    screen 0000ff (window) point window visible 1 layered 1 erases 2 paints 2 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+picture-then-style: UpdateLayeredWindow, style cleared and set again
+  UpdateLayeredWindow(green, alpha 255): ret 1 err 57005
+  picture, alpha 255                 screen 00ff00 (picture) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  style cleared                      screen 00ff00 (picture) point window visible 1 layered 0 erases 0 paints 0 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+  style set again                    screen 00ff00 (picture) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+  UpdateLayeredWindow(green, alpha 255): ret 1 err 57005
+  picture, alpha 255 again           screen 00ff00 (picture) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+hidden-cleared-set: created layered, the style cleared and set again while hidden, then shown
+  style cleared, hidden              screen ff0000 (behind) point behind visible 0 layered 0 erases 0 paints 0 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+  style set again, hidden            screen ff0000 (behind) point behind visible 0 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  shown                              screen ff0000 (behind) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  invalidated and updated            screen ff0000 (behind) point window visible 1 layered 1 erases 0 paints 1 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  UpdateLayeredWindow(green, alpha 255): ret 1 err 57005
+  picture, alpha 255                 screen 00ff00 (picture) point window visible 1 layered 1 erases 0 paints 1 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+hidden-set: created plain, the style set while hidden, then shown
+  style set, hidden                  screen ff0000 (behind) point behind visible 0 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  shown                              screen ff0000 (behind) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  SetLayeredWindowAttributes(0, 255, 0x2): ret 1 err 57005
+  alpha 255                          screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 1 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+hidden-cleared: created layered, the style cleared while hidden, then shown, then the style set
+  style cleared, hidden              screen ff0000 (behind) point behind visible 0 layered 0 erases 0 paints 0 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+  shown                              screen 0000ff (window) point window visible 1 layered 0 erases 1 paints 1 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+  style set again                    screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 1 GLWA ret 1 err 57005 key 0 alpha 0 flags 0
+shown-cleared-set: created layered, shown, the style cleared and set again
+  shown                              screen ff0000 (behind) point window visible 1 layered 1 erases 0 paints 0 GLWA ret 0 err 57005 key 0x777777 alpha 119 flags 0x77
+  style cleared                      screen ff0000 (behind) point window visible 1 layered 0 erases 0 paints 0 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+  invalidated and updated            screen 0000ff (window) point window visible 1 layered 0 erases 1 paints 1 GLWA ret 0 err 87 key 0x777777 alpha 119 flags 0x77
+  style set again                    screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 1 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+  SetLayeredWindowAttributes(0, 255, 0x2): ret 1 err 57005
+  alpha 255                          screen 0000ff (window) point window visible 1 layered 1 erases 1 paints 1 GLWA ret 1 err 57005 key 0 alpha 255 flags 0x2
+tooltip:a tracking tooltip (comctl32 5, no manifest) made with and without WS_EX_LAYERED
+  made plain                         visible 1 layered as made 0 now 0 size 80x19 not red 1520 of 1520
+  made layered                       visible 1 layered as made 1 now 1 size 80x19 not red 0 of 1520

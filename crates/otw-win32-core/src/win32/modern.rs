@@ -687,7 +687,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 eprintln!("[layered] SetLayeredWindowAttributes {:#x} key {:#x} alpha {} flags {:#x}", args[0], args[1], args[2], args[3]);
             }
             let layering = crate::win32::see_through::Layering::attributes(args[1], args[2] as u8, args[3]);
-            ok(set_layering(ctx, memory, args[0], layering))
+            // (The first for a window made layered: now it shows, erased
+            // and painted anew, #2120: RDW_INVALIDATE | RDW_ERASE |
+            // RDW_ALLCHILDREN | RDW_FRAME.)
+            let first = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| w.ex_style & crate::win32::see_through::WS_EX_LAYERED != 0 && w.layering.is_none());
+            let set = set_layering(ctx, memory, args[0], layering);
+            if first && set != 0 {
+                call(ctx, memory, "USER32.dll", "RedrawWindow", &[args[0], 0, 0, 0x485]);
+            }
+            ok(set)
         }
         "ChangeWindowMessageFilterEx" | "ChangeWindowMessageFilter" => ok(1),
         "NotifyWinEvent" => ok(0),
@@ -1663,6 +1671,10 @@ fn update_layered(ctx: &ApiContext, memory: &mut dyn GuestMemory, layered: &Laye
         let dc = call(ctx, memory, "USER32.dll", "GetWindowDC", &[layered.window]);
         call(ctx, memory, "GDI32.dll", "BitBlt", &[dc, 0, 0, width, height, layered.source, sx, sy, 0x00CC_0020]);
         call(ctx, memory, "USER32.dll", "ReleaseDC", &[layered.window, dc]);
+        // (The picture is the window: nothing of it is left to paint.
+        // Windows sends a window given pictures no WM_PAINT, pop2120.c;
+        // one still due from its ShowWindow painted over the picture.)
+        call(ctx, memory, "USER32.dll", "ValidateRect", &[layered.window, 0]);
     }
     1
 }

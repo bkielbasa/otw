@@ -153,11 +153,28 @@ fn framed(window: &GuestWindow) -> bool {
     window.style & (crate::win32::user::WS_CAPTION | crate::win32::user::WS_THICKFRAME) != 0
 }
 
+/// A window made with WS_EX_LAYERED, or given the style while hidden,
+/// before its first SetLayeredWindowAttributes or UpdateLayeredWindow:
+/// nothing of it is on the screen, shown, erased and drawn in or not,
+/// though the mouse finds it (#2120, scripts/windows-oracle/pop2120.c on
+/// Windows Server 2025 and 2022). A WPF menu's popup is shown so (made
+/// with the style, which WPF clears and sets again before it shows the
+/// window), and gets its picture later.
+pub const NOT_YET: Layering = Layering { alpha: 0, key: None, per_pixel: false, flags: 0 };
+
+/// What a window is asked with as WS_EX_LAYERED is set on it while it
+/// shows (SetWindowLong), and what is left of a look as the style is
+/// cleared: it stays on the screen as it shows, also with the style set
+/// again (pop2120.c, `style-later` and `picture-then-style`).
+pub const AS_IT_WAS: Layering = Layering { alpha: 255, key: None, per_pixel: false, flags: 0 };
+
 /// How `window` is composed.
 pub fn look(window: &GuestWindow) -> Look {
     if window.ex_style & WS_EX_LAYERED != 0 {
-        if let Some(layering) = window.layering.filter(Layering::shows_through) {
-            return Look::Layered(layering);
+        match window.layering {
+            None => return Look::Layered(NOT_YET),
+            Some(layering) if layering.shows_through() => return Look::Layered(layering),
+            Some(_) => {}
         }
     }
     if let Some(glass) = window.glass {

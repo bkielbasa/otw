@@ -129,6 +129,9 @@ mod foreign_dc_tests;
 mod dwmframe_tests;
 #[cfg(test)]
 mod affinity_tests;
+/// What shows of a window made layered before it is given a look (#2120).
+#[cfg(test)]
+mod layered_tests;
 /// RegisterSuspendResumeNotification and RegisterPointerDeviceNotifications (#2132).
 #[cfg(test)]
 mod powernotify_tests;

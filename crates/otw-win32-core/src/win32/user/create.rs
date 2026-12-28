@@ -180,6 +180,14 @@ pub fn set_style(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, inde
             new = (new & !WS_EX_TOPMOST) | (window.ex_style & WS_EX_TOPMOST);
             // (WS_EX_WINDOWEDGE as the style says, #953.)
             new = with_window_edge(window.style, new);
+            // (WS_EX_LAYERED set on a window that shows, or cleared from
+            // one given a look: it stays on the screen as it is. Set on
+            // a hidden one, as WPF does for a popup, it shows nothing
+            // until it is given a look, #2120.)
+            let (was, now) = (window.ex_style & crate::win32::see_through::WS_EX_LAYERED != 0, new & crate::win32::see_through::WS_EX_LAYERED != 0);
+            if was != now && window.layering.is_some() == was && (was || window.visible) {
+                window.layering = Some(crate::win32::see_through::AS_IT_WAS);
+            }
             window.ex_style = new;
         }
         window.nc_dirty = true;
