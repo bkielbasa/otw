@@ -37,6 +37,25 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
+/// `_makepath_s(path, size, drive, dir, name, ext)` and `_wmakepath_s`: a
+/// path that does not fit is ERANGE, the text emptied and what fitted left
+/// behind its first character; MSVCRT and NTDLL leave the last place as it
+/// was (#2489).
+pub(super) fn secure(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], wide: bool) -> u64 {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let mut part = |i: usize| if arg(i) == 0 { Vec::new() } else { units_at(memory, arg(i), wide) };
+    let text = compose([&part(2), &part(3), &part(4), &part(5)]);
+    let (path, size) = (arg(0), arg(1));
+    let answer = if invalid::is_msvcrt(ctx, memory) && path != 0 && size != 0 && text.len() as u64 >= size {
+        write_units(memory, path, &text[..size as usize - 1], wide, false);
+        write_units(memory, path, &[], wide, true);
+        ERANGE
+    } else {
+        secure_copy(memory, path, size, &text, wide, false)
+    };
+    invalid::copied(ctx, memory, answer)
+}
+
 /// A path composed of its parts as `_makepath` composes it.
 pub(super) fn compose(parts: [&[u16]; 4]) -> Vec<u16> {
     let [drive, dir, name, ext] = parts;

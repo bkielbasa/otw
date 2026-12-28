@@ -109,8 +109,14 @@ fn state_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, given: u64, function
     u64::from(static_block(ctx, memory, &format!("{function} state"), 8))
 }
 
-/// The bytes a state holds of a character not yet whole.
-fn pending(memory: &mut dyn GuestMemory, state: u64) -> Vec<u8> {
+/// The bytes a state holds of a character not yet whole. (MSVCRT's state
+/// is an `int`, the lead byte alone: nothing is to be read or written past
+/// it, #2489.)
+fn pending(ctx: &ApiContext, memory: &mut dyn GuestMemory, state: u64) -> Vec<u8> {
+    if invalid::is_msvcrt(ctx, memory) {
+        let lead = memory.read_u32_at(state).unwrap_or(0) as u8;
+        return if lead == 0 { Vec::new() } else { vec![lead] };
+    }
     let bytes = memory.read_bytes_at(state, 5).unwrap_or_else(|| vec![0; 5]);
     let held = usize::from(bytes[4]).min(3);
     if bytes[0] == 0 {
@@ -119,7 +125,11 @@ fn pending(memory: &mut dyn GuestMemory, state: u64) -> Vec<u8> {
     bytes[..held].to_vec()
 }
 
-fn keep(memory: &mut dyn GuestMemory, state: u64, bytes: &[u8]) {
+fn keep(ctx: &ApiContext, memory: &mut dyn GuestMemory, state: u64, bytes: &[u8]) {
+    if invalid::is_msvcrt(ctx, memory) {
+        let _ = memory.write_u32_at(state, bytes.first().copied().unwrap_or(0).into());
+        return;
+    }
     let mut block = [0u8; 8];
     block[..bytes.len().min(3)].copy_from_slice(&bytes[..bytes.len().min(3)]);
     block[4] = bytes.len().min(3) as u8;
@@ -136,7 +146,7 @@ fn put_unit(memory: &mut dyn GuestMemory, at: u64, unit: u16) {
 /// the character (0 for the terminator), or INCOMPLETE or FAILED.
 fn mbrtowc(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, source: u64, most: u64, state: u64) -> u64 {
     if source == 0 {
-        keep(memory, state, &[]);
+        keep(ctx, memory, state, &[]);
         return 0;
     }
     if most == 0 {
@@ -144,7 +154,7 @@ fn mbrtowc(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, source: u64
         return 0;
     }
     let ctype = crt_ctype(ctx);
-    let held = pending(memory, state);
+    let held = pending(ctx, memory, state);
     let wanted = (ctype.max_bytes() as usize).saturating_sub(held.len()).max(1).min(most.min(4) as usize);
     // (A buffer may end before `n` says: the bytes that can be read.)
     let fresh = (1..=wanted).rev().find_map(|n| memory.read_bytes_at(source, n)).unwrap_or_default();
@@ -152,7 +162,7 @@ fn mbrtowc(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, source: u64
     bytes.extend_from_slice(&fresh);
     if bytes.first() == Some(&0) {
         put_unit(memory, out, 0);
-        keep(memory, state, &[]);
+        keep(ctx, memory, state, &[]);
         return 0;
     }
     let lead_alone = match ctype {
@@ -164,17 +174,17 @@ fn mbrtowc(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, source: u64
         locale::First::Character(c, length) => {
             // (One past U+FFFF does not fit: U+FFFD.)
             put_unit(memory, out, u16::try_from(u32::from(c)).unwrap_or(0xFFFD));
-            keep(memory, state, &[]);
+            keep(ctx, memory, state, &[]);
             (length - held.len()) as u64
         }
         locale::First::Incomplete => {
             put_unit(memory, out, 0);
-            keep(memory, state, &bytes);
+            keep(ctx, memory, state, &bytes);
             INCOMPLETE
         }
         locale::First::Invalid => {
             put_unit(memory, out, ctype.refused_unit(&bytes).unwrap_or(0));
-            keep(memory, state, &[]);
+            keep(ctx, memory, state, &[]);
             set_errno(ctx, memory, EILSEQ);
             FAILED
         }

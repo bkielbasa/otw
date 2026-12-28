@@ -203,12 +203,14 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 }
 
 /// (`_iswctype_l`'s locale changes nothing: every locale classifies
-/// alike.)
-pub(super) fn call(memory: &mut dyn crate::win32::GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
+/// alike. `wctype` of the older runtime is MSVCP60.DLL's, which knows no
+/// class "blank": testdata/ntcrt2489-windows.txt.)
+pub(super) fn call(ctx: &crate::win32::ApiContext, memory: &mut dyn crate::win32::GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     if name == "wctype" {
         let mask = if arg(0) == 0 { 0 } else { wctype(&class_name(memory, arg(0))) };
+        let mask = if mask == BLANK && super::invalid::is_msvcrt(ctx, memory) { 0 } else { mask };
         return Some(ApiOutcome::wide(u64::from(mask), count));
     }
     Some(ApiOutcome::wide(iswctype(arg(0), arg(1)), count))

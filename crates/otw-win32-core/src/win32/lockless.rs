@@ -128,7 +128,13 @@ pub mod shared;
 
 /// Whether `dll!name` is answered without the lock (for a 64-bit program).
 pub fn handles(dll: &str, name: &str) -> bool {
-    CALLS.contains(&name) && system_dll(dll)
+    CALLS.contains(&name) && system_dll(dll) && !ntdll_errno(dll, name)
+}
+
+/// NTDLL's `errno` is its own (`ucrt::ntdll_errno`), not the C runtimes',
+/// which the heap keeps (#2489).
+fn ntdll_errno(dll: &str, name: &str) -> bool {
+    name == "_errno" && dll.eq_ignore_ascii_case("ntdll.dll")
 }
 
 /// The threads of a process waiting for a wake-up on an address
@@ -317,7 +323,7 @@ pub fn code(described: &str) -> u8 {
     // (WinSock's imports by ordinal, as Firefox's are.)
     let name = pure::winsock_ordinal(dll, name).unwrap_or(name);
     match CALLS.iter().position(|&call| call == name) {
-        Some(index) if system_dll(dll) => index as u8 + 1,
+        Some(index) if system_dll(dll) && !ntdll_errno(dll, name) => index as u8 + 1,
         _ => NOT_HANDLED,
     }
 }
@@ -805,6 +811,7 @@ mod tests {
         assert!(handles("msvcrt.dll", "realloc") && handles("ucrtbase.dll", "_aligned_free") && handles("msvcrt.dll", "getenv"));
         assert!(!handles("libvlccore.dll", "malloc"), "a program's own malloc");
         assert_eq!(name_of(super::code("msvcrt.dll!malloc")), Some("malloc"));
+        assert!(handles("msvcrt.dll", "_errno") && !handles("ntdll.dll", "_errno") && super::code("ntdll.dll!_errno") == NOT_HANDLED, "NTDLL's is another variable (#2489)");
         let heap = crate::win32::GuestHeap::default();
         // The subsystem's view of the process's heap (under its lock) and
         // the kernel's (without it) are the same heap.

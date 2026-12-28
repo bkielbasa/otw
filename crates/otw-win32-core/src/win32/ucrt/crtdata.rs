@@ -140,7 +140,7 @@ fn wide_table(msvcrt: bool) -> Vec<u8> {
 /// the UCRT's: the tab and the no-break space are blanks, U+0085 no
 /// space, the soft hyphen no control character, and "ª", "º" and "µ"
 /// signs, not letters.
-pub(super) fn msvcrt_classes(unit: u16) -> u16 {
+pub(crate) fn msvcrt_classes(unit: u16) -> u16 {
     match unit {
         0x09 => wctype::CONTROL | wctype::SPACE | wctype::BLANK,
         0x85 => wctype::CONTROL,

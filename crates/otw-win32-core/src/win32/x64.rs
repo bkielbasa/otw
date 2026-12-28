@@ -988,6 +988,9 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(text) = by_name(name).filter(|text| crate::win32::ntdll_crt::serves64(dll, text)) {
         return crate::win32::ntdll_crt::arg_count64(text);
     }
+    if by_name(name).is_some_and(|text| crate::win32::ntdll_crt::only_x86(dll, text)) {
+        return None;
+    }
     if crate::win32::mscoree::is_mscoree(dll) {
         return crate::win32::mscoree::arg_count(name);
     }

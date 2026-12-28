@@ -74,6 +74,23 @@ const ALSO: &[(&str, &str, &[&str])] = &[
         "_CxxThrowException", "__CxxFrameHandler", "__CxxFrameHandler2", "__CxxFrameHandler3", "__CxxFrameHandler4",
         "__uncaught_exception", "__uncaught_exceptions", "_except_handler4_common",
     ]),
+    // `setjmp` as a function (64-bit alone): the compiler's
+    // `__intrinsic_setjmp`, which MSVCRT has as `setjmp` (#2489).
+    ("ucrtbase.dll", "MSVCRT.dll", &["setjmp"]),
+    // The C runtime's own that the older C++ runtime exports (it forwards
+    // seven of them to MSVCRT and has `towctrans`, `wctrans` and `wctype`
+    // itself, #2489).
+    ("msvcp60.dll", "MSVCRT.dll", &[
+        "btowc", "mbrlen", "mbrtowc", "mbsrtowcs", "towctrans", "wcrtomb", "wcsrtombs", "wctob", "wctrans", "wctype",
+    ]),
+    // The old iostream library's class `exception`: the same class as
+    // MSVCRT's, field by field (#2489). (Not its vtable, a variable.)
+    ("msvcirt.dll", "MSVCRT.dll", &[
+        "??0exception@@QAE@ABQBD@Z", "??0exception@@QAE@ABV0@@Z", "??0exception@@QAE@XZ", "??0exception@@QEAA@AEBQEBD@Z",
+        "??0exception@@QEAA@AEBV0@@Z", "??0exception@@QEAA@XZ", "??1exception@@UAE@XZ", "??1exception@@UEAA@XZ",
+        "??4exception@@QAEAAV0@ABV0@@Z", "??4exception@@QEAAAEAV0@AEBV0@@Z", "??_Eexception@@UAEPAXI@Z",
+        "??_Gexception@@UAEPAXI@Z", "?what@exception@@UBEPBDXZ", "?what@exception@@UEBAPEBDXZ",
+    ]),
     // Uniscribe: USP10's before Windows 10, GDI32's too since.
     ("gdi32.dll", "USP10.dll", &[
         "ScriptApplyDigitSubstitution", "ScriptBreak", "ScriptCPtoX", "ScriptCacheGetHeight", "ScriptFreeCache",
