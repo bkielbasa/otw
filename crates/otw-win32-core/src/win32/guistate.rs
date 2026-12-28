@@ -907,6 +907,10 @@ pub struct GuiState {
     pub later_chars: VecDeque<PendingChar>,
     /// The key presses that became messages so far (`PendingChar::key`).
     pub key_presses: u32,
+    /// The raw input the last key message was made of, a key-down's
+    /// (None: a key-up's, or it made none): the same again while that
+    /// message waits is counted in it (`user::repeats`, #2287).
+    pub last_key_down: Option<RawInput>,
     /// Activation requested by the host shell (taskbar click), or by
     /// another process (`SetForegroundWindow`).
     pub pending_activate: Option<u32>,
@@ -1100,6 +1104,7 @@ impl Default for GuiState {
             pending_chars: VecDeque::new(),
             later_chars: VecDeque::new(),
             key_presses: 0,
+            last_key_down: None,
             pending_activate: None,
             pending_restore: false,
             display_pending: Vec::new(),

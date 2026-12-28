@@ -222,14 +222,32 @@ pub fn run_starts() {
     });
 }
 
+/// A key a program typed (SendInput, keybd_event) is the keyboard's at
+/// once, before anyone takes its message: GetAsyncKeyState right after the
+/// call says 0x8001, then 0x8000, and 0 after the release (#2287,
+/// windows-oracle altmenu2286.c, `testdata/altmenu2286-windows.txt`). Told
+/// as nothing keeps the key back any more (a low-level hook asked about it
+/// may refuse it); its delivery, by the desktop or by a program taking its
+/// input, does not tell of it again. Without a desktop what is delivered
+/// tells of the rest of the keyboard from here on.
+pub fn typed(event: &RawInput) {
+    let RawInput::Key { vk, down, .. } = *event else { return };
+    with(|k| {
+        k.script |= !k.desktop;
+        k.held.get_or_insert_with(Held::new).key(vk & 0xFF, down);
+    });
+}
+
 /// `event` left a program's input (`user::take_input`): with a script
-/// typing and no desktop, the keyboard's keys follow it now.
+/// typing and no desktop, the keyboard's keys follow it now. (Not one a
+/// program typed: [`typed`] told of it.)
 pub fn delivered(event: &RawInput) {
     with(|k| {
         if !k.script || k.desktop {
             return;
         }
         match *event {
+            RawInput::Key { given: Some(_), .. } => {}
             RawInput::Key { vk, down, .. } => k.held.get_or_insert_with(Held::new).key(vk & 0xFF, down),
             RawInput::Button { button, down, .. } => k.held.get_or_insert_with(Held::new).button([0x01, 0x02, 0x04][button.min(2) as usize], down),
             _ => {}

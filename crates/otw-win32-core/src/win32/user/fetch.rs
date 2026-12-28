@@ -383,6 +383,9 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         }
         // Another process's posted WM_DROPFILES: its block made here (#1565).
         crate::win32::xmsg::dropfiles::materialize(ctx, memory);
+        // A key that went down again before its message is taken: counted
+        // in it (#2287).
+        super::repeats::merge(ctx, memory, thread);
         // A key or mouse message from the input queue that goes past the
         // thread's WH_KEYBOARD or WH_MOUSE hooks first (#801).
         let mut hooked_input = None;
@@ -425,14 +428,14 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
                 }
                 super::queuestatus::handed_input(gui, now, thread, &message, remove);
                 if !crate::win32::inputhook::input_hooked(gui, thread, message.message) {
-                    return Some(message);
+                    return Some(if remove { message } else { super::repeats::shown(gui, message) });
                 }
                 hooked_input = Some(message);
             }
         }
         if let Some(message) = hooked_input {
             if !crate::win32::inputhook::input_refused(ctx, memory, message, remove) {
-                return Some(message);
+                return Some(if remove { message } else { super::repeats::shown(&ctx.shared.borrow().gui, message) });
             }
             // Refused: gone from the queue, PM_NOREMOVE or not, with a
             // key's characters (Wine's accept_hardware_message).

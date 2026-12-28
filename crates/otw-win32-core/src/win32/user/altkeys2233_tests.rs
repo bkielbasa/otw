@@ -154,6 +154,8 @@ fn window() -> ApiContext {
         shared.gui.active_hwnd = WINDOW;
         shared.gui.focus_hwnd = WINDOW;
     }
+    let pid = ctx.shared.borrow().pid;
+    crate::win32::foreground::set_by_user(pid, WINDOW);
     ctx
 }
 
@@ -211,8 +213,9 @@ fn sections(round: &str) -> Vec<Section> {
     found
 }
 
-/// `key` typed by `source`; `shift`: whether Shift is held.
-fn type_key(browser: &mut Browser, source: Source, key: Key, shift: bool) {
+/// `key` typed by `source`; `shift`: whether Shift is held; `plain`:
+/// whether it is typed alone (the script names its character then, `k 70 f`).
+fn type_key(browser: &mut Browser, source: Source, key: Key, shift: bool, plain: bool) {
     let ctx = browser.ctx;
     match source {
         Source::SendInput => {
@@ -230,6 +233,8 @@ fn type_key(browser: &mut Browser, source: Source, key: Key, shift: bool) {
             // (A key of the main block comes with the layout it was
             // typed in, `keymap::Keyboard::origin`.)
             let origin = (key.vk == 0x46).then(|| crate::win32::KeyOrigin { hkl: crate::win32::kbdlayout::current(), scan: 0x21, shift, ..Default::default() });
+            // (The desktop tells of the key first.)
+            crate::win32::keystate::held::pressed(key.vk, key.down);
             ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk: key.vk, down: key.down, ch, origin, given: None });
         }
         Source::Script => {
@@ -238,7 +243,8 @@ fn type_key(browser: &mut Browser, source: Source, key: Key, shift: bool) {
                 0xA0 => 0x10,
                 vk => vk,
             };
-            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down: key.down, ch: None, origin: None, given: None });
+            let ch = (plain && key.down && vk == 0x46).then_some(0x66);
+            ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down: key.down, ch, origin: None, given: None });
         }
     }
 }
@@ -287,7 +293,7 @@ fn replay(source: Source) -> Vec<Replayed> {
                 if key.vk == 0xA0 {
                     shift = key.down;
                 }
-                type_key(&mut browser, source, key, shift);
+                type_key(&mut browser, source, key, shift, section.title == "F");
             }
             pump(&mut browser);
             out.push(Replayed { round, title: section.title, otw: std::mem::take(&mut browser.lines), windows: section.lines });
@@ -296,39 +302,18 @@ fn replay(source: Source) -> Vec<Replayed> {
     out
 }
 
-/// The sections OTW is not held to. Alt going down twice before the
-/// program takes a message: Windows hands the two over as one
-/// WM_SYSKEYDOWN with a repeat count of 2, OTW as two. A plain F from the
-/// script: it types the characters the script names (`k 70 f`), none
-/// here.
-fn left_out(source: Source, title: &str) -> bool {
-    title == "Alt held (a repeat), let go" || (source == Source::Script && title == "F")
-}
-
-/// What of a line OTW is held to (None: not the line at all).
-///
-/// Not GetAsyncKeyState's part: the probe's keys were all up again
-/// before its window took the first message (all 0 on Windows), while
-/// OTW's keyboard is as far as the keys the program has taken.
-///
-/// Not the Alt bit of Alt's own release seen waiting behind its key-down
-/// (PM_NOREMOVE): Windows shows it set there (0xE0380001) and clear once
-/// the message is taken (0xC0380001); OTW shows it as it will be taken.
-///
-/// Not the menu loop DefWindowProc's SC_KEYMENU runs in a window without
-/// a menu bar (WM_ENTERMENULOOP to WM_EXITMENULOOP, and the Esc the probe
-/// typed to leave it): OTW starts none there.
-fn held_to(line: &str) -> Option<String> {
-    const LOOP: [&str; 6] = ["A: WM_ENTERMENULOOP ", "A: WM_EXITMENULOOP ", "A: WM_INITMENU ", "A: WM_MENUSELECT ", "A: WM_MENUCHAR ", "A: WM_CAPTURECHANGED "];
-    if LOOP.iter().any(|name| line.starts_with(name)) || line.contains(" 001b ") {
-        return None;
-    }
-    let mut line = line.replace(" | next WM_SYSKEYUP 0012 e", " | next WM_SYSKEYUP 0012 c");
-    if let Some(from) = line.find(" | as") {
+/// What of a line OTW is held to: all of it. Only for the headless
+/// runner's script not GetAsyncKeyState's part: the probe's keys were all
+/// up again before its window took the first message (all 0 on Windows),
+/// while the script's keys go down and up as they are delivered, on
+/// purpose (`keystate::held::delivered`, #2088).
+fn held_to(source: Source, line: &str) -> String {
+    let mut line = line.to_string();
+    if let Some(from) = line.find(" | as").filter(|_| source == Source::Script) {
         let to = line.find(" | next").unwrap_or(line.len());
         line.replace_range(from..to, "");
     }
-    Some(line)
+    line
 }
 
 /// Where OTW's lines of `round` differ from Windows', for every source.
@@ -336,23 +321,18 @@ fn differences(round: &str) -> Vec<String> {
     let mut wrong = Vec::new();
     for source in [Source::SendInput, Source::Keyboard, Source::Script] {
         for section in replay(source) {
-            if section.round != round || left_out(source, section.title) {
+            if section.round != round {
                 continue;
             }
-            let otw: Vec<String> = section.otw.iter().filter_map(|l| held_to(l)).collect();
-            let windows: Vec<String> = section.windows.iter().filter_map(|l| held_to(l)).collect();
-            assert!(windows.len() >= 2 * section_keys(round, section.title), "{}: Windows' lines {windows:?}", section.title);
+            let otw: Vec<String> = section.otw.iter().map(|l| held_to(source, l)).collect();
+            let windows: Vec<String> = section.windows.iter().map(|l| held_to(source, l)).collect();
+            assert!(windows.len() >= 4, "{}: Windows' lines {windows:?}", section.title);
             if otw != windows {
                 wrong.push(format!("{source:?}, {}:\n  OTW:\n    {}\n  Windows:\n    {}", section.title, otw.join("\n    "), windows.join("\n    ")));
             }
         }
     }
     wrong
-}
-
-/// How many keys the probe typed in a section.
-fn section_keys(round: &str, title: &str) -> usize {
-    sections(round).iter().find(|s| s.title == title).map_or(0, |s| s.keys.len())
 }
 
 /// Alt alone, Alt+F, Alt+Shift+F, the right Alt alone and with F, F10,
@@ -372,7 +352,8 @@ fn a_window_handling_alt_itself_sees_what_windows_gives_it() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The same keys handed to DefWindowProc: the same messages, and its
+/// The same keys handed to DefWindowProc: the same messages, the menu loop
+/// of a window without a menu bar with the Esc that leaves it, and its
 /// WM_SYSCOMMAND SC_KEYMENU 0 when Alt, the right Alt or F10 is let go
 /// alone and SC_KEYMENU with the letter after Alt+F's WM_SYSCHAR (after
 /// Alt+Shift+F's the capital), none after Alt+Down.

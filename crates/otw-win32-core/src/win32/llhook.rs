@@ -78,6 +78,9 @@ pub struct Info {
     /// cursor as the program that made it last saw it; a desktop moves
     /// its pointer by this instead ([`place`], #831).
     pub by: Option<(i32, i32)>,
+    /// GetAsyncKeyState knows the key already ([`told_ahead`]): who
+    /// carries it out does not tell of it again.
+    pub told: bool,
 }
 
 /// A low-level hook of a thread of some process.
@@ -318,6 +321,26 @@ pub fn inject(events: impl IntoIterator<Item = (RawInput, Info)>) {
     tell_desktop();
 }
 
+/// `info` of an event a program typed, on its way to the desktop: a key no
+/// low-level hook is asked about is the keyboard's now
+/// (`keystate::held::typed`, #2287), before the desktop looks.
+pub fn told_ahead(event: &RawInput, info: Info) -> Info {
+    let told = matches!(event, RawInput::Key { .. }) && !hooked(event);
+    if told {
+        crate::win32::keystate::held::typed(event);
+    }
+    Info { told, ..info }
+}
+
+/// `event` goes into the program's input, no hook to ask about it any
+/// more: one a program typed is the keyboard's now.
+fn let_go(gui: &mut crate::win32::GuiState, event: RawInput) {
+    if matches!(event, RawInput::Key { given: Some(_), .. }) {
+        crate::win32::keystate::held::typed(&event);
+    }
+    gui.push_input(event);
+}
+
 /// What input for the desktop calls ([`inject`], and a hook's answer it
 /// waits for: `serve`), on the program's thread, perhaps with its lock
 /// held (0: nothing): it must only wake the desktop (#2272).
@@ -489,7 +512,12 @@ pub fn poll(asking: &mut Asking, now_ms: u64) -> Verdict {
     match answer(asking, now_ms) {
         None => Verdict::Pending,
         Some(0) => Verdict::Pass,
-        Some(_) => Verdict::Refused,
+        Some(_) => {
+            if asking.kind == WH_KEYBOARD_LL && matches!(asking.wparam, crate::win32::user::WM_KEYDOWN | crate::win32::user::WM_SYSKEYDOWN) {
+                crate::win32::hotkey::swallowed(asking.fields[0] as u32);
+            }
+            Verdict::Refused
+        }
     }
 }
 
@@ -927,7 +955,7 @@ pub fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                 None => {
                     let mut shared = ctx.shared.borrow_mut();
                     shared.gui.held.pop_front();
-                    shared.gui.push_input(front.0);
+                    let_go(&mut shared.gui, front.0);
                     moved = true;
                     continue;
                 }
@@ -946,7 +974,7 @@ pub fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
             }
             Verdict::Pass => {
                 shared.gui.held.pop_front();
-                shared.gui.push_input(front.0);
+                let_go(&mut shared.gui, front.0);
             }
             Verdict::Refused => {
                 shared.gui.held.pop_front();
@@ -961,7 +989,7 @@ pub fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// into its input.
 pub fn hold_or_push(gui: &mut crate::win32::GuiState, event: RawInput, info: Info) {
     if gui.held.is_empty() && !hooked(&event) {
-        gui.push_input(event);
+        let_go(gui, event);
     } else {
         gui.held.push_back((event, info));
     }
@@ -1019,6 +1047,29 @@ mod tests {
         with(|r| r.requests[0].answer = Some(1));
         assert_eq!(poll(&mut asking, 10), Verdict::Refused);
         assert!(with(|r| r.requests.is_empty()));
+    }
+
+    /// A key-down a hook keeps under Ctrl and Alt is one pressed under Alt
+    /// (hotkey2438.c); under Alt alone, let go by the hook, or a key-up,
+    /// it is not told of.
+    #[test]
+    fn a_key_kept_by_a_hook_counts_as_pressed_under_ctrl_and_alt() {
+        use crate::win32::hotkey;
+        let _desktop = TestDesktop::new();
+        register(7, 70, 0x100, WH_KEYBOARD_LL, 1000);
+        for (ctrl, down, answer, told) in [(true, true, 1, true), (true, true, 0, false), (true, false, 1, false), (false, true, 1, false)] {
+            if ctrl {
+                hotkey::key(0xA2, true);
+            }
+            hotkey::key(0xA4, true);
+            let mut asking = ask(&key(0x4B, down), Info::default(), 0, 0).unwrap();
+            assert_eq!(poll(&mut asking, 0), Verdict::Pending);
+            with(|r| r.requests[0].answer = Some(answer));
+            assert_eq!(poll(&mut asking, 1), if answer == 0 { Verdict::Pass } else { Verdict::Refused });
+            assert_eq!(hotkey::alt_had_hot_key(), told, "ctrl {ctrl}, down {down}, answer {answer}");
+            hotkey::key(0xA4, false);
+            hotkey::key(0xA2, false);
+        }
     }
 
     /// The thread answering a request takes it (as `serve` does).

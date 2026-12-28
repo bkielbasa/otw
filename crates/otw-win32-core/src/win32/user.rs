@@ -92,6 +92,7 @@ mod windowpos;
 mod defwndproc;
 mod input;
 mod fetch;
+mod repeats;
 mod script;
 mod rawinput;
 mod tracking;
@@ -199,6 +200,8 @@ mod keyboard_tests;
 mod altkeys2233_tests;
 #[cfg(test)]
 mod altmenu2286_tests;
+#[cfg(test)]
+mod repeats2287_tests;
 #[cfg(test)]
 mod keyboard2077_tests;
 #[cfg(test)]
