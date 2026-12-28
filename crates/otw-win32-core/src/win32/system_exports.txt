@@ -4784,10 +4784,12 @@
 101 _W_Gettnames 128
 102 _Wcsftime 129
 103 _XcptFilter 130
+104 __AdjustPointer 131
 107 __C_specific_handler -
 109 __CxxFrameHandler 140
 110 __CxxFrameHandler2 141
 111 __CxxFrameHandler3 142
+112 __CxxFrameHandler4 -
 113 __DestructExceptionObject 147
 114 __RTCastToVoid 148
 115 __RTDynamicCast 149
@@ -6055,6 +6057,7 @@
 - _adjust_fdiv 272
 - _chkesp 311
 - _except_handler3 372
+- _except_handler4_common 373
 - _ftol 433
 - _ftol2 434
 - _ftol2_sse 435
@@ -8526,11 +8529,13 @@
 25 _W_Getmonths 41
 26 _W_Gettnames 42
 27 _Wcsftime 43
+28 __AdjustPointer 44
 33 __CxxDetectRethrow 47
 34 __CxxExceptionFilter 48
 35 __CxxFrameHandler 49
 36 __CxxFrameHandler2 -
 37 __CxxFrameHandler3 -
+38 __CxxFrameHandler4 -
 39 __CxxQueryExceptionSize 53
 40 __CxxRegisterExceptionObject 54
 41 __CxxUnregisterExceptionObject 55
@@ -8618,6 +8623,7 @@
 134 __unDName 168
 135 __unDNameEx 169
 136 __uncaught_exception -
+137 __uncaught_exceptions -
 138 __wcserror 172
 139 __wcserror_s 173
 140 __wcsncnt 174
@@ -10881,6 +10887,7 @@
 - __libm_sse2_tan 114
 - __libm_sse2_tanf 115
 - _chkesp 218
+- _except_handler4_common 271
 - _ftol 345
 - _global_unwind2 398
 - _libm_sse2_acos_precise 536
