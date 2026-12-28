@@ -59,7 +59,7 @@ pub(super) fn lower_unit(unit: u16) -> u16 {
         .unwrap_or(unit)
 }
 
-pub(super) fn upper_unit(unit: u16) -> u16 {
+pub(in crate::win32) fn upper_unit(unit: u16) -> u16 {
     char::from_u32(unit as u32)
         .map(|c| {
             let mut u = c.to_uppercase();
