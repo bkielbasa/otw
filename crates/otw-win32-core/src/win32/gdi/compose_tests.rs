@@ -316,8 +316,9 @@ fn the_copies_of_a_busy_program_are_kept_through_a_sweep() {
     let mut copies = SurfaceCopies::default();
     let surface = Surface::new(8, 8, 24);
     let all = Region::from_rect(surface.bounds());
-    assert!(copies.update(1, 0x10, 1, 0, &surface, &all));
-    assert!(copies.update(2, 0x20, 1, 0, &surface, &all));
+    let parts = drawn_parts::DrawnParts::default();
+    assert_eq!(copies.update(1, 0x10, &parts, 1, 0, &surface, &all), Changed::All);
+    assert_eq!(copies.update(2, 0x20, &parts, 1, 0, &surface, &all), Changed::All);
     copies.sweep();
     // The next frame: program 1 busy (kept), program 2 gone.
     copies.keep(1);
@@ -345,7 +346,7 @@ fn the_desktop_copies_a_window_surface_again_only_once_it_changed() {
         let shared = ctx.shared.borrow();
         let surface = &shared.gdi.surfaces[&top];
         let reads = shoot_window(&shared, top).unwrap().reads(surface.bounds(), with_layer);
-        copies.update(7, top, shared.gui.drawn(), now, surface, &reads)
+        copies.update(7, top, &shared.gdi.drawn_parts, shared.gui.drawn(), now, surface, &reads).any()
     };
     let update = |copies: &mut SurfaceCopies, now: u64| update_with(copies, now, true);
     assert!(update(&mut copies, 0), "the first frame copies it");
@@ -411,9 +412,10 @@ fn the_desktop_copies_a_window_surface_again_only_once_it_changed() {
     let all = Region::from_rect(Rect::new(0, 0, 10, 10));
     let mut small = Surface::new(10, 10, 24);
     small.pixels.fill(0x0012_3456);
-    assert!(copies.update(7, top, drawn, 4_000 + SURFACE_COPY_US, &small, &all));
+    let parts = drawn_parts::DrawnParts::default();
+    assert_eq!(copies.update(7, top, &parts, drawn, 4_000 + SURFACE_COPY_US, &small, &all), Changed::All);
     assert_eq!((copies.get(7, top).unwrap().width, copies.get(7, top).unwrap().pixels[99]), (10, 0x12_3456));
-    assert!(copies.update(7, top, drawn, 4_000 + SURFACE_COPY_US, &Surface::with_alpha(10, 10), &all));
+    assert_eq!(copies.update(7, top, &parts, drawn, 4_000 + SURFACE_COPY_US, &Surface::with_alpha(10, 10), &all), Changed::All);
     assert!(copies.get(7, top).unwrap().alpha);
     // A window not composed in a frame (gone, hidden) is forgotten.
     copies.sweep();

@@ -22,7 +22,7 @@ mod present;
 use otw_vm::shell::{Button, Layer, Moved, Shell, Task};
 use otw_vm::win32::cursor::Shape;
 use otw_vm::win32::gdi::stretched::{self, StretchedWindows};
-use otw_vm::win32::gdi::{shoot_window, SurfaceCopies, WindowShot};
+use otw_vm::win32::gdi::{shoot_window, Changed, SurfaceCopies, WindowShot};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::shown_rects;
 use otw_vm::win32::{GuestWindow, SharedState};
@@ -54,18 +54,18 @@ struct Piece {
     shot: WindowShot,
     stretch: Option<u32>,
     drawn: u64,
-    copied: bool,
+    changed: Changed,
 }
 
 impl Piece {
-    fn of(program: usize, shared: &SharedState, stretch: Option<u32>, drawn: u64, copied: bool) -> Self {
+    fn of(program: usize, shared: &SharedState, stretch: Option<u32>, drawn: u64) -> Self {
         let (window, surface) = (&shared.gui.windows[0], &shared.gdi.surfaces[&TOP]);
         let place = shown_rects(window, surface.width, surface.height);
         let (at, place) = match stretch {
             Some(dpi) => stretched::place(window.x, window.y, &place, dpi),
             None => ((window.x, window.y), place),
         };
-        Piece { program: program as u64, at, place, shot: shoot_window(shared, TOP).unwrap(), stretch, drawn, copied }
+        Piece { program: program as u64, at, place, shot: shoot_window(shared, TOP).unwrap(), stretch, drawn, changed: Changed::Nothing }
     }
 }
 
@@ -131,8 +131,8 @@ impl Desk {
         let mut pieces = Vec::new();
         for (id, shared) in self.programs.iter().enumerate() {
             let surface = &shared.gdi.surfaces[&TOP];
-            let mut piece = Piece::of(id, shared, self.stretch.filter(|_| id == 0), shared.gui.drawn(), false);
-            piece.copied = self.copies.update(id as u64, TOP, piece.drawn, self.now_us, surface, &piece.shot.reads(surface.bounds(), true));
+            let mut piece = Piece::of(id, shared, self.stretch.filter(|_| id == 0), shared.gui.drawn());
+            piece.changed = self.copies.update(id as u64, TOP, &shared.gdi.drawn_parts, piece.drawn, self.now_us, surface, &piece.shot.reads(surface.bounds(), true));
             pieces.push(piece);
         }
         self.copies.sweep();
@@ -168,7 +168,7 @@ impl Desk {
         let mut composed = 0;
         for piece in pieces {
             let surface = self.copies.get(piece.program, TOP).unwrap();
-            composed += self.stretched.compose_within(piece.program, TOP, &piece.shot, surface, piece.copied, &mut self.frame, piece.at, piece.stretch, &piece.place, within);
+            composed += self.stretched.compose_within(piece.program, TOP, &piece.shot, surface, piece.changed.any(), &mut self.frame, piece.at, piece.stretch, &piece.place, within);
             covered.extend(piece.place.iter().copied());
         }
         self.stretched.sweep();
@@ -188,7 +188,7 @@ impl Desk {
             screen: SCREEN,
             windows: pieces
                 .iter()
-                .map(|p| damage::Seen { window: (p.program, TOP), at: p.at, place: p.place.clone(), drawn: p.drawn, copied: p.copied, plain: damage::copied_only(&p.shot, false), caret: p.shot.has_caret() })
+                .map(|p| damage::Seen { window: (p.program, TOP), at: p.at, place: p.place.clone(), drawn: p.drawn, copied: p.changed.any(), part: damage::part_of(&p.changed, p.at, p.stretch.is_some()), plain: damage::copied_only(&p.shot, false), stretched: p.stretch.is_some(), caret: p.shot.caret().cloned() })
                 .collect(),
             exact: true,
         };
@@ -219,7 +219,7 @@ impl Desk {
     /// The frame, the screen's copy and the framebuffer are what a whole
     /// frame composed from nothing gives, the shell's windows drawn again.
     fn assert_as_whole(&mut self, step: usize) {
-        let pieces: Vec<Piece> = self.programs.iter().enumerate().map(|(id, shared)| Piece::of(id, shared, self.stretch.filter(|_| id == 0), 0, false)).collect();
+        let pieces: Vec<Piece> = self.programs.iter().enumerate().map(|(id, shared)| Piece::of(id, shared, self.stretch.filter(|_| id == 0), 0)).collect();
         let mut whole = Surface::new(SCREEN.0, SCREEN.1, 24);
         self.shell.window_changed();
         self.compose_whole(&mut whole, &mut StretchedWindows::default(), &pieces);
@@ -367,7 +367,12 @@ fn the_shell_s_layers_painted_in_a_part_are_as_painted_whole() {
 }
 
 fn seen(window: u32, x: i32, drawn: u64) -> damage::Seen {
-    damage::Seen { window: (1, window), at: (x, 10), place: vec![Rect::sized(x, 10, 100, 50)], drawn, copied: false, plain: true, caret: false }
+    damage::Seen { window: (1, window), at: (x, 10), place: vec![Rect::sized(x, 10, 100, 50)], drawn, copied: false, part: None, plain: true, stretched: false, caret: None }
+}
+
+/// A caret 2 by 12 at (5, 6) of its window's surface.
+fn caret() -> otw_vm::win32::caret::Shot {
+    otw_vm::win32::caret::Shot { rect: Rect::sized(5, 6, 2, 12), clip: Region::from_rect(Rect::sized(0, 0, 100, 50)), look: Default::default() }
 }
 
 fn scene(windows: Vec<damage::Seen>) -> damage::Scene {
@@ -394,9 +399,14 @@ fn only_what_the_programs_moved_or_drew_is_a_part_and_anything_else_is_whole() {
     // The desktop's copy of its surface was made again (a second old).
     let copied = planned(scene(two()), scene(vec![damage::Seen { copied: true, ..seen(1, 20, 7) }, seen(2, 300, 7)])).unwrap();
     assert_eq!(copied.bounds(), Rect::sized(20, 10, 100, 50));
-    // The caret went: its window.
-    let caret = planned(scene(vec![damage::Seen { caret: true, ..seen(1, 20, 7) }, seen(2, 300, 7)]), scene(two())).unwrap();
-    assert_eq!(caret.bounds(), Rect::sized(20, 10, 100, 50));
+    // The caret went: its pixels; of a stretched window, whose picture has
+    // it, the window (`baremetal_desktop_parts.rs` has the rest).
+    let with_caret = |stretched| damage::Seen { stretched, caret: Some(caret()), ..seen(1, 20, 7) };
+    let went = planned(scene(vec![with_caret(false), seen(2, 300, 7)]), scene(two())).unwrap();
+    assert_eq!(went.bounds(), Rect::sized(25, 16, 2, 12));
+    let still = vec![damage::Seen { stretched: true, ..seen(1, 20, 7) }, seen(2, 300, 7)];
+    let went = planned(scene(vec![with_caret(true), seen(2, 300, 7)]), scene(still)).unwrap();
+    assert_eq!(went.bounds(), Rect::sized(20, 10, 100, 50));
     // Off the screen's edge: only what is on it.
     let edge = planned(scene(two()), scene(vec![seen(1, 20, 7), seen(2, 750, 8)])).unwrap();
     assert_eq!(edge.bounds(), Rect::new(300, 10, 800, 60));

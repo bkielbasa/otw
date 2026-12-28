@@ -231,8 +231,15 @@ impl Published {
 
     /// Something the desktop shows changed, perhaps a window's pixels.
     pub fn mark_changed(&self) {
-        self.0.drawn.fetch_add(1, Ordering::AcqRel);
+        self.mark_drawn();
+    }
+
+    /// [`mark_changed`](Self::mark_changed): the count of changes with
+    /// this one.
+    pub fn mark_drawn(&self) -> u64 {
+        let count = self.0.drawn.fetch_add(1, Ordering::AcqRel) + 1;
         self.0.note_changed();
+        count
     }
 
     /// The program's notification-area icons (or its requests of it)

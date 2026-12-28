@@ -1895,7 +1895,7 @@ pub fn dispatch(
                     return ok(0);
                 }
             }
-            with_dc(ctx, memory, hdc, |target, dctx| {
+            with_dc_drawing(ctx, memory, hdc, |target, dctx| {
                 // (SetDIBitsToDevice's picture keeps its size: only its
                 // point is mapped, #1035.)
                 let (dw, dh) = if stretch { dctx.extent(x, y, w, h) } else { (w, h) };
@@ -1921,6 +1921,7 @@ pub fn dispatch(
                 // Windows, #863.)
                 let how = if stretch { gfx::Stretch::Gdi { mode: dctx.attrs.stretch_mode, by_one: false } } else { gfx::Stretch::Nearest };
                 gfx::blit_stretch(target.surface, target.clip, Some(&source), &params, gfx::BlitSelect::All, how);
+                ((), Some(blit_reach(target.clip, params.dest)))
             });
             ok(lines as u32)
         }

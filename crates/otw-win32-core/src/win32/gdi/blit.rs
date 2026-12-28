@@ -33,7 +33,7 @@ pub(super) fn blit_dcs(
     let uses_source = gfx::rop_uses_source(rop)
         || matches!(select, Select::Transparent(_))
         || matches!(select, Select::Mask { background, .. } if gfx::rop_uses_source(background));
-    with_two_surfaces(ctx, memory, hdc, uses_source.then_some(src_dc), src, |surface, clip, dst, source| {
+    with_two_surfaces_drawing(ctx, memory, hdc, uses_source.then_some(src_dc), src, |surface, clip, dst, source| {
         let (x, y, w, h) = dest;
         // (Each extent from the mapped corners, signed; a source's from
         // its own DC's mapping, so a BitBlt between DCs that map its
@@ -117,7 +117,14 @@ pub(super) fn blit_dcs(
             _ => gfx::BlitSelect::All,
         };
         gfx::blit_stretch(surface, clip, src_surface, &params, select, stretch);
+        Some(blit_reach(clip, dest_rect))
     })
+}
+
+/// Where a blit to `dest` (its extents of either sign) inside `clip`
+/// may draw.
+pub(super) fn blit_reach(clip: &Region, dest: Rect) -> Rect {
+    clip.intersect_rect(&dest.normalized()).bounds()
 }
 
 /// Whether the mapping of the DC `hdc` turns the logical rectangle
@@ -179,6 +186,22 @@ pub(super) fn with_two_surfaces(
     src_dc: Option<u32>,
     src: (i32, i32, i32, i32),
     draw: impl FnOnce(&mut Surface, &Region, &DrawCtx, Option<(&Surface, &DrawCtx)>),
+) -> bool {
+    with_two_surfaces_drawing(ctx, memory, hdc, src_dc, src, |surface, clip, dst, source| {
+        draw(surface, clip, dst, source);
+        None
+    })
+}
+
+/// [`with_two_surfaces`] of a `draw` that says which rectangle of the
+/// destination it drew inside (None: anywhere).
+fn with_two_surfaces_drawing(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    src_dc: Option<u32>,
+    src: (i32, i32, i32, i32),
+    draw: impl FnOnce(&mut Surface, &Region, &DrawCtx, Option<(&Surface, &DrawCtx)>) -> Option<Rect>,
 ) -> bool {
     let uses_source = src_dc.is_some();
     let src_dc = src_dc.unwrap_or(0);
@@ -249,8 +272,8 @@ pub(super) fn with_two_surfaces(
         };
         (surface.unwrap_or_else(|| Surface::new(0, 0, 24)), s, taken)
     });
-    draw(&mut surface, &dst.clip, &dst.ctx, source_surface.as_ref().map(|(surface, info, _)| (surface, &info.ctx)));
-    put_surface(shared, dst.key, surface);
+    let drawn = draw(&mut surface, &dst.clip, &dst.ctx, source_surface.as_ref().map(|(surface, info, _)| (surface, &info.ctx)));
+    put_surface(shared, dst.key, surface, drawn);
     if let Some((source, info, true)) = source_surface {
         put_back_surface(shared, info.key, source);
     }

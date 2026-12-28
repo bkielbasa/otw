@@ -27,6 +27,7 @@ pub mod screen;
 pub mod stretched;
 mod colors;
 mod compose;
+pub mod drawn_parts;
 mod dib;
 mod dib_view;
 mod font;
@@ -46,6 +47,8 @@ pub use self::{colors::*, compose::*, dib::*, enum_fonts::*, shapes::*, text::*,
 use self::{blit::*, blend::*};
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod drawn_parts_tests;
 #[cfg(test)]
 mod colors_tests;
 #[cfg(test)]
@@ -1227,6 +1230,8 @@ pub struct GdiState {
     next: u32,
     /// Backing surfaces of top-level windows, keyed by HWND.
     pub surfaces: HashMap<u32, Surface>,
+    /// Where in them the last pictures were drawn (#2525).
+    pub drawn_parts: drawn_parts::DrawnParts,
     /// The screen DC's surface (GetDC(NULL), CreateDC("DISPLAY")): the
     /// screen as shown where a call last read from that DC or drew on it
     /// ([`read_screen`], #919, #956).
@@ -1329,6 +1334,7 @@ impl Default for GdiState {
             dcs: HashMap::new(),
             next: DYNAMIC_BASE,
             surfaces: HashMap::new(),
+            drawn_parts: drawn_parts::DrawnParts::default(),
             screen: Surface::new(1, 1, 24),
             ink: screen::ScreenInk::default(),
             shown: None,
@@ -1843,15 +1849,20 @@ fn put_back_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface)
         SurfaceKey::Window(hwnd) => {
             shared.gdi.surfaces.insert(hwnd, surface);
         }
-        key => put_surface(shared, key, surface),
+        key => put_surface(shared, key, surface, None),
     }
 }
 
-fn put_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface) {
+/// Put back a surface `take_surface` took to draw on: inside `drawn` (in
+/// its own coordinates) alone, or (None) anywhere.
+fn put_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface, drawn: Option<Rect>) {
     match key {
         SurfaceKey::Window(hwnd) => {
             shared.gdi.surfaces.insert(hwnd, surface);
-            shared.gui.mark_dirty();
+            let count = shared.gui.mark_drawn();
+            if let Some(rect) = drawn {
+                shared.gdi.drawn_parts.note(count, hwnd, rect);
+            }
         }
         SurfaceKey::Bitmap(handle) => {
             if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {
@@ -1868,6 +1879,17 @@ pub fn with_dc<R>(
     hdc: u32,
     draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> R,
 ) -> Option<R> {
+    with_dc_drawing(ctx, memory, hdc, |target, dctx| (draw(target, dctx), None))
+}
+
+/// [`with_dc`] of a `draw` that says too which rectangle of the surface
+/// it drew inside (None: anywhere).
+fn with_dc_drawing<R>(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> (R, Option<Rect>),
+) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
     // (A drawing call may read what is there too: a GL window's layer
@@ -1880,14 +1902,14 @@ pub fn with_dc<R>(
         track_drawing(shared, handle);
     }
     let mut surface = take_surface(shared, resolved.key)?;
-    let result = {
+    let (result, drawn) = {
         let mut target = Target {
             surface: &mut surface,
             clip: &resolved.clip,
         };
         draw(&mut target, &resolved.ctx)
     };
-    put_surface(shared, resolved.key, surface);
+    put_surface(shared, resolved.key, surface, drawn);
     drawn_on_screen(shared, before);
     if let Some(handle) = resolved.dib {
         sync_out(memory, shared, handle);

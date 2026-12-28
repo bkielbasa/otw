@@ -261,22 +261,27 @@ impl WindowShot {
         self.caret.is_some()
     }
 
+    /// The caret that shows in it now.
+    pub fn caret(&self) -> Option<&crate::win32::caret::Shot> {
+        self.caret.as_ref()
+    }
+
     /// Compose a [`plain`](Self::plain) window with `surface` at `(x, y)`
-    /// of `frame`, only inside `within` (the frame's coordinates): the
-    /// pixels there are what [`compose`](Self::compose) gives them. With
-    /// the caret in it, `within` must have all of the window (the caret is
-    /// XORed once over what was copied). How many pixels it copied.
+    /// of `frame`, only inside `within` (the frame's coordinates, none of
+    /// its rectangles over another): the pixels there are what
+    /// [`compose`](Self::compose) gives them, the caret's too. How many
+    /// pixels it copied.
     pub fn compose_within(&self, surface: &Surface, frame: &mut Surface, x: i32, y: i32, within: &Region) -> usize {
         let whole = match &self.shape {
             Some(region) => region.intersect_rect(&surface.bounds()),
             None => Region::from_rect(surface.bounds()),
         };
-        let mut within = within.intersect_rect(&frame.bounds());
-        within.offset(-x, -y);
-        let part = whole.intersect(&within);
+        let mut inside = within.intersect_rect(&frame.bounds());
+        inside.offset(-x, -y);
+        let part = whole.intersect(&inside);
         blit_surface(frame, surface, x, y, &part);
         if let Some(caret) = &self.caret {
-            caret.draw_on(frame, x, y);
+            caret.draw_within(frame, x, y, within);
         }
         part.rects.iter().map(|r| (r.width() * r.height()) as usize).sum()
     }
@@ -346,6 +351,32 @@ pub struct SurfaceCopies {
     /// [`take_counts`](Self::take_counts) (OTW_PROFILE).
     pub(super) copied: u64,
     pub(super) kept: u64,
+    /// Pixels copied since the last [`take_pixels`](Self::take_pixels).
+    pub(super) pixels: u64,
+}
+
+/// What bringing the desktop's copy of a surface up to date changed in it
+/// ([`SurfaceCopies::update`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Changed {
+    /// The copy was good as it was.
+    Nothing,
+    /// Only this part, in the surface's coordinates, was copied again
+    /// (#2525); empty: the program drew in another of its windows.
+    Part(Region),
+    /// All of it may have changed.
+    All,
+}
+
+impl Changed {
+    /// Whether any pixel of the copy may be another.
+    pub fn any(&self) -> bool {
+        match self {
+            Changed::Nothing => false,
+            Changed::Part(part) => !part.is_empty(),
+            Changed::All => true,
+        }
+    }
 }
 
 pub(super) struct SurfaceCopy {
@@ -365,9 +396,12 @@ impl SurfaceCopies {
     /// Bring the copy of program `program`'s window `hwnd` up to date
     /// with its `surface` (`drawn`: the program's count of changes, now
     /// `now_us`) where the frame reads it (`reads`, as
-    /// [`WindowShot::reads`]), with the program's lock held. Whether it
-    /// copied.
-    pub fn update(&mut self, program: u64, hwnd: u32, drawn: u64, now_us: u64, surface: &Surface, reads: &Region) -> bool {
+    /// [`WindowShot::reads`]), with the program's lock held. Where the
+    /// program only drew pictures since (`parts`), those rectangles alone
+    /// are copied (#2525); all of it is still copied once in
+    /// [`SURFACE_COPY_US`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(&mut self, program: u64, hwnd: u32, parts: &drawn_parts::DrawnParts, drawn: u64, now_us: u64, surface: &Surface, reads: &Region) -> Changed {
         let format = |s: &Surface| (s.width, s.height, s.bits_per_pixel, s.alpha);
         let copy = self.copies.entry((program, hwnd)).or_insert_with(|| SurfaceCopy {
             drawn: drawn.wrapping_sub(1),
@@ -377,29 +411,27 @@ impl SurfaceCopies {
             surface: Surface::new(0, 0, 24),
         });
         copy.seen = true;
-        let fresh = copy.drawn == drawn
-            && now_us.saturating_sub(copy.at_us) < SURFACE_COPY_US
-            && format(&copy.surface) == format(surface)
-            && reads.subtract(&copy.valid).is_empty();
-        if fresh {
+        let good = now_us.saturating_sub(copy.at_us) < SURFACE_COPY_US && format(&copy.surface) == format(surface) && reads.subtract(&copy.valid).is_empty();
+        if good && copy.drawn == drawn {
             self.kept += 1;
-            return false;
+            return Changed::Nothing;
+        }
+        if let Some(part) = parts.since(hwnd, copy.drawn, drawn).filter(|_| good) {
+            let part = part.intersect(&copy.valid);
+            self.pixels += copy_part(&mut copy.surface, surface, &part);
+            copy.drawn = drawn;
+            self.copied += 1;
+            return Changed::Part(part);
         }
         if format(&copy.surface) != format(surface) {
             copy.surface = Surface { pixels: vec![0; surface.pixels.len()], drawn: None, ..Surface::new(0, 0, surface.bits_per_pixel) };
             (copy.surface.width, copy.surface.height, copy.surface.alpha) = (surface.width, surface.height, surface.alpha);
         }
-        let width = surface.width as usize;
         let reads = reads.intersect_rect(&surface.bounds());
-        for rect in &reads.rects {
-            let (left, right) = (rect.left as usize, rect.right as usize);
-            for y in rect.top as usize..rect.bottom as usize {
-                copy.surface.pixels[y * width + left..y * width + right].copy_from_slice(&surface.pixels[y * width + left..y * width + right]);
-            }
-        }
+        self.pixels += copy_part(&mut copy.surface, surface, &reads);
         (copy.drawn, copy.at_us, copy.valid) = (drawn, now_us, reads);
         self.copied += 1;
-        true
+        Changed::All
     }
 
     /// The copy of program `program`'s window `hwnd`.
@@ -429,6 +461,26 @@ impl SurfaceCopies {
     pub fn take_counts(&mut self) -> (u64, u64) {
         (core::mem::take(&mut self.copied), core::mem::take(&mut self.kept))
     }
+
+    /// How many pixels were copied since the last call.
+    pub fn take_pixels(&mut self) -> u64 {
+        core::mem::take(&mut self.pixels)
+    }
+}
+
+/// Copy `part` (inside both) of `surface` to `copy`, of the same size.
+/// How many pixels.
+fn copy_part(copy: &mut Surface, surface: &Surface, part: &Region) -> u64 {
+    let width = surface.width as usize;
+    let mut pixels = 0;
+    for rect in &part.rects {
+        let (left, right) = (rect.left as usize, rect.right as usize);
+        for y in rect.top as usize..rect.bottom as usize {
+            copy.pixels[y * width + left..y * width + right].copy_from_slice(&surface.pixels[y * width + left..y * width + right]);
+        }
+        pixels += (right - left) as u64 * (rect.bottom - rect.top) as u64;
+    }
+    pixels
 }
 
 /// Whether top-level window `top` shows what is behind it (#288): the

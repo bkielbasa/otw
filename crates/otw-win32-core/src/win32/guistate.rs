@@ -1151,6 +1151,12 @@ impl GuiState {
         self.shown.mark_changed();
     }
 
+    /// [`mark_dirty`](Self::mark_dirty) for drawing on a window's surface:
+    /// what [`drawn`](Self::drawn) counts now, with this change.
+    pub fn mark_drawn(&self) -> u64 {
+        self.shown.mark_drawn()
+    }
+
     /// Only a layer over a window changed (a GL frame, another process's
     /// frame), or a window's place: the desktop draws again, its copies of
     /// the windows' surfaces still good (#277, #2272).

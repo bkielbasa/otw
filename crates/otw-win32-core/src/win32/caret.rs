@@ -159,9 +159,22 @@ impl Shot {
     /// XOR it onto `frame`, where its top-level window's surface is at
     /// `(ox, oy)`.
     pub fn draw_on(&self, frame: &mut Surface, ox: i32, oy: i32) {
-        let mut clip = self.clip.intersect_rect(&self.rect);
-        clip.offset(ox, oy);
-        let clip = clip.intersect_rect(&frame.bounds());
+        self.draw_within(frame, ox, oy, &Region::from_rect(frame.bounds()));
+    }
+
+    /// Where it shows on a frame its top-level window's surface is at
+    /// `(ox, oy)` of.
+    pub fn area(&self, ox: i32, oy: i32) -> Region {
+        let mut area = self.clip.intersect_rect(&self.rect);
+        area.offset(ox, oy);
+        area
+    }
+
+    /// [`draw_on`](Self::draw_on) only inside `within` of `frame` (none of
+    /// its rectangles over another): the pixels composed anew. One left as
+    /// it was has the caret already, and a second XOR would take it off.
+    pub fn draw_within(&self, frame: &mut Surface, ox: i32, oy: i32, within: &Region) {
+        let clip = self.area(ox, oy).intersect(within).intersect_rect(&frame.bounds());
         let (x0, y0) = (self.rect.left + ox, self.rect.top + oy);
         for r in &clip.rects {
             for y in r.top..r.bottom {

@@ -228,10 +228,10 @@ struct Shot {
     /// Its band of the desktop's Z order (`zorder::band`, bottom first).
     band: u8,
     /// Its program's count of changes to its surfaces when taken, and
-    /// whether the desktop's copy of its surface was made again then
-    /// (`damage::Seen`, #1770).
+    /// what of the desktop's copy of its surface was made again then
+    /// (`damage::Seen`, #1770, #2525).
     drawn: u64,
-    copied: bool,
+    changed: otw_vm::win32::gdi::Changed,
 }
 
 /// What the last frame took of a program under its lock: its windows, its
@@ -1455,7 +1455,7 @@ impl Desktop {
                     let hung = shared.procs.heartbeat.hung(window.thread, now);
                     // (Only what the frame shows of it: not VLC's surface
                     // under its video.)
-                    let copied = copies.update(r.id, window.hwnd, drawn, started, surface, &shot.reads(surface.bounds(), !hung));
+                    let changed = copies.update(r.id, window.hwnd, &shared.gdi.drawn_parts, drawn, started, surface, &shot.reads(surface.bounds(), !hung));
                     // Where it shows: its surface, inside its window region
                     // if it has one (SetWindowRgn, #259); the desktop
                     // elsewhere. Stretched: scaled, at its physical place.
@@ -1469,7 +1469,7 @@ impl Desktop {
                         }
                         None => ((window.x, window.y), place),
                     };
-                    its_shots.push(Shot { program: r.id, hwnd: window.hwnd, x, y, place, shot, ghost, hung, stretch, band: otw_vm::win32::zorder::band(window), drawn, copied });
+                    its_shots.push(Shot { program: r.id, hwnd: window.hwnd, x, y, place, shot, ghost, hung, stretch, band: otw_vm::win32::zorder::band(window), drawn, changed });
                 }
                 // (Its rows shared, not copied.)
                 let ink = shared.gdi.ink.clone();
@@ -1516,9 +1516,11 @@ impl Desktop {
                     at: (s.x, s.y),
                     place: s.place.clone(),
                     drawn: s.drawn,
-                    copied: s.copied,
+                    copied: s.changed.any(),
+                    part: damage::part_of(&s.changed, (s.x, s.y), s.stretch.is_some()),
                     plain: damage::copied_only(&s.shot, s.hung),
-                    caret: s.shot.has_caret(),
+                    stretched: s.stretch.is_some(),
+                    caret: s.shot.caret().cloned(),
                 })
                 .collect(),
             exact: exact && inks.is_empty() && tasks == self.tasks,
@@ -1528,7 +1530,7 @@ impl Desktop {
         if let Some(part) = &within {
             for s in shots.drain(..) {
                 if let Some(surface) = copies.get(s.program, s.hwnd) {
-                    stretched.compose_within(s.program, s.hwnd, &s.shot, surface, s.copied, frame, (s.x, s.y), s.stretch, &s.place, part);
+                    stretched.compose_within(s.program, s.hwnd, &s.shot, surface, s.changed.any(), frame, (s.x, s.y), s.stretch, &s.place, part);
                     drawn.extend(s.place);
                 }
             }
@@ -1618,9 +1620,9 @@ impl Desktop {
         otw_vm::win32::dragdrop::publish_screen(otw_vm::win32::dragdrop::Screen { views: self.views.clone(), shell: self.shell.drop_places() });
         let painted = apic::now_us();
         if self.stats.frames % 200 == 1 && crate::profile::on() {
-            let (copied, kept) = self.copies.take_counts();
+            let ((copied, kept), copied_pixels) = (self.copies.take_counts(), self.copies.take_pixels());
             log!(
-                "OTW kernel: [paint] background {} us, windows {} us ({} us with the programs' locks; surfaces copied {copied}, kept {kept}), layers and background {} us, top {} us",
+                "OTW kernel: [paint] background {} us, windows {} us ({} us with the programs' locks; surfaces copied {copied}, {copied_pixels} pixels of them, kept {kept}), layers and background {} us, top {} us",
                 t1 - started,
                 t2 - t1,
                 t_locks - t1,

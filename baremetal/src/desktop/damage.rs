@@ -3,9 +3,10 @@
 //! the programs changed anything since the last frame, and every window is
 //! one whose surface, or its stretched picture (#2517), is simply copied,
 //! the frame composes and shows only
-//! the windows that changed (moved, drew, or have the caret), where they
-//! were and where they are; so too when a window of the shell's went with
-//! the pointer (#2272). Anything else (the shell changed, a window
+//! the windows that changed (moved, drew, or their caret blinked), where
+//! they were and where they are, less what windows in front hide; of one
+//! whose program only drew pictures in it, those rectangles (#2525); so
+//! too when a window of the shell's went with the pointer (#2272). Anything else (the shell changed, a window
 //! came, went or changed its place in the order, a see-through window, a
 //! video's layer, a program that keeps its lock) is a whole frame, as is
 //! one frame a second in any case: what this does not know of shows then.
@@ -13,7 +14,8 @@
 
 use alloc::vec::Vec;
 
-use otw_vm::win32::gdi::WindowShot;
+use otw_vm::win32::caret::Shot as Caret;
+use otw_vm::win32::gdi::{Changed, WindowShot};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 
 /// A top-level window as a frame composed it.
@@ -29,10 +31,16 @@ pub struct Seen {
     pub drawn: u64,
     /// The desktop's copy of its surface was made again for this frame.
     pub copied: bool,
+    /// The only part of it, on the screen, that its program drew in since
+    /// the last frame, where that is known ([`part_of`], #2525): `drawn`
+    /// and `copied` do not count then.
+    pub part: Option<Region>,
     /// It is composed by copying its surface ([`copied_only`]).
     pub plain: bool,
-    /// The caret shows in it.
-    pub caret: bool,
+    /// What is copied is its stretched picture, the caret in it (#1771).
+    pub stretched: bool,
+    /// The caret, where it shows in it.
+    pub caret: Option<Caret>,
 }
 
 /// Whether a window is composed by copying its surface, or its stretched
@@ -66,25 +74,69 @@ pub fn area(region: &Region) -> usize {
 }
 
 /// The part of the screen that differs between two frames' scenes, when
-/// only their windows can differ: where each window that moved, drew or
-/// has the caret was and is. None: all of it (see the module).
+/// only their windows can differ: where each window that moved was and is,
+/// and what changed of the others, as far as they show. None: all of it
+/// (see the module).
 pub fn changed(before: &Scene, now: &Scene) -> Option<Region> {
     if !before.exact || !now.exact || before.screen != now.screen || before.windows.len() != now.windows.len() {
         return None;
     }
     let mut region = Region::empty();
-    for (b, n) in before.windows.iter().zip(&now.windows) {
+    // Front to back: what the windows in front hide of one changes nothing
+    // on the screen (each is opaque where it shows, `plain`; one that moved
+    // is in the part where it was and is). An animation in a window behind
+    // another is not composed at all (#2525).
+    let (mut over_before, mut over_now) = (Region::empty(), Region::empty());
+    for (b, n) in before.windows.iter().zip(&now.windows).rev() {
         if b.window != n.window || !b.plain || !n.plain {
             return None;
         }
-        let same = b.at == n.at && b.place == n.place && b.drawn == n.drawn && !n.copied && !b.caret && !n.caret;
-        if !same {
-            for rect in b.place.iter().chain(&n.place) {
-                region = region.union_rect(rect);
-            }
+        let (was, is) = n.changed_since(b);
+        for rect in was.subtract(&over_before).rects.iter().chain(&is.subtract(&over_now).rects) {
+            region = region.union_rect(rect);
         }
+        over_before.rects.extend_from_slice(&b.place);
+        over_now.rects.extend_from_slice(&n.place);
     }
     small(region, now.screen)
+}
+
+impl Seen {
+    /// What of this window changed since `before`, on the screen: where
+    /// it showed then, and where it shows now.
+    fn changed_since(&self, before: &Seen) -> (Region, Region) {
+        let place = |of: &Seen| Region { rects: of.place.clone() };
+        let caret = self.caret != before.caret;
+        if self.at != before.at || self.place != before.place || self.stretched != before.stretched || (caret && self.stretched) {
+            return (place(before), place(self));
+        }
+        let mut drew = match &self.part {
+            Some(part) => part.intersect(&place(self)),
+            None if self.drawn == before.drawn && !self.copied => Region::empty(),
+            None => place(self),
+        };
+        if !caret {
+            return (Region::empty(), drew);
+        }
+        // The caret came, went or moved: its own pixels.
+        let caret_of = |of: &Seen| of.caret.as_ref().map_or_else(Region::empty, |shot| shot.area(of.at.0, of.at.1));
+        drew.rects.extend(caret_of(self).rects);
+        (caret_of(before), drew)
+    }
+}
+
+/// [`Seen::part`] of a window whose surface's corner is at `at` on the
+/// screen, by what `changed` in the desktop's copy of it. (A stretched
+/// window's picture is of other pixels: all of it, unless none changed.)
+pub fn part_of(changed: &Changed, at: (i32, i32), stretched: bool) -> Option<Region> {
+    match changed {
+        Changed::Part(part) if part.is_empty() || !stretched => {
+            let mut part = part.clone();
+            part.offset(at.0, at.1);
+            Some(part)
+        }
+        _ => None,
+    }
 }
 
 /// `region` on a `screen` of this size; None when it is most of it.
