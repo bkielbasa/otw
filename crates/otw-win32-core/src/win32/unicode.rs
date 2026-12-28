@@ -396,7 +396,7 @@ fn plan(name: &str) -> Option<Plan> {
         | "PathRemoveFileSpecW" | "PathAddBackslashW" | "PathQuoteSpacesW" | "PathUnquoteSpacesW" => Native(1),
         "PathAppendW" | "PathCombineW" => Native(if name == "PathAppendW" { 2 } else { 3 }),
         // SHELL32
-        "SHGetSpecialFolderLocation" | "SHGetPathFromIDListW" | "SHGetSpecialFolderPathW" | "SHBrowseForFolderW"
+        "SHGetSpecialFolderLocation" | "SHGetPathFromIDListW" | "SHGetSpecialFolderPathW"
         | "ShellExecuteW" | "SHChangeNotify" | "SHGetFolderPathW" | "ILFree" | "SHAddToRecentDocs" | "SHGetNameFromIDList" => Native(match name {
             "SHGetSpecialFolderLocation" | "SHGetNameFromIDList" => 3,
             "SHGetPathFromIDListW" | "SHAddToRecentDocs" => 2,

@@ -1,0 +1,222 @@
+# Measured by OTW's own probe scripts/windows-oracle/shl2264.c (#2264), GitHub Actions run 52362202365, Windows Server 2025 and 2022, 32-bit and 64-bit builds (all four the same, but where said). A selection of its path.txt and shell.txt, put together by input.
+# pretty, undecorate "PATH" | VALUE "PATH AFTER": PathMakePretty, PathUndecorate (which gives nothing); A: the A function's where it differs.
+# qualify "PATH" | VALUE "RESULT" [room N]: PathSearchAndQualify in the current folder C:\r64, over "kept", into 260 characters or N.
+# time MILLISECONDS | StrFromTimeInterval's text for 1 to 5 digits.
+# query VALUE W|A ROOMS | ERROR TYPE SIZE [BYTES]: SHQueryValueEx into so many bytes (none: no buffer).
+# prepare "PATH" | FLAGS HRESULT [FOLDERS MADE]; ...: SHPathPrepareForWrite without a window; there.txt is a file, nothing else is there. (On 2022 8007007B for 8007010B.)
+# subdir "BELOW" csidl CSIDL flags TYPE | HRESULT "RESULT" there ITS FOLDER IS THERE: SHGetFolderPathAndSubDir over "kept"; BASE: SHGetFolderPath's.
+# bind WHAT INTERFACE | HRESULT OBJECT: SHBindToObject.
+# cabinet SIZE | VALUE BYTES WRITTEN: ReadCabinetState, nothing in the registry.
+pretty "C:\FOO\BAR.TXT" | 1 "C:\foo\bar.txt"
+pretty "C:\FOO\BAr.TXT" | 0 "C:\FOO\BAr.TXT"
+pretty "FOO" | 1 "Foo"
+pretty "F" | 1 "F"
+pretty "" | 1 ""
+pretty "foo" | 0 "foo"
+pretty "FOO BAR" | 1 "Foo bar"
+pretty "FOO.BAR" | 1 "Foo.bar"
+pretty "\\SERVER\SHARE\FILE" | 1 "\\server\share\file"
+pretty "C:\" | 1 "C:\"
+pretty "C:\\u00C9T\u00C9" | 1 "C:\\u00E9t\u00E9"
+pretty "123" | 1 "123"
+pretty "A1B" | 1 "A1b"
+pretty "..\FOO" | 1 "..\foo"
+pretty "FOO-BAR_\BAZ" | 1 "Foo-bar_\baz"
+pretty "\FOO" | 1 "\foo"
+pretty "/FOO/BAR" | 1 "/foo/bar"
+pretty "\u0141A" | 1 "\u0141a" A:1 "La"
+undecorate "C:\a[1].txt" | 0 "C:\a.txt"
+undecorate "a[1].txt" | 0 "a.txt"
+undecorate "a[12].txt" | 0 "a.txt"
+undecorate "a[1]" | 0 "a"
+undecorate "a[].txt" | 0 "a.txt"
+undecorate "a[x].txt" | 0 "a[x].txt"
+undecorate "a[1x].txt" | 0 "a[1x].txt"
+undecorate "a[1][2].txt" | 0 "a[1].txt"
+undecorate "a[1].b.txt" | 0 "a[1].b.txt"
+undecorate "[1].txt" | 0 "[1].txt"
+undecorate "C:\[1].txt" | 0 "C:\[1].txt"
+undecorate "a [1].txt" | 0 "a .txt"
+undecorate "a[1] .txt" | 0 "a[1] .txt"
+undecorate "C:\a[1]\b.txt" | 0 "C:\a[1]\b.txt"
+undecorate "C:\a[1]\b[2].txt" | 0 "C:\a[1]\b.txt"
+undecorate "a(1).txt" | 0 "a(1).txt"
+undecorate "" | 0 ""
+undecorate "a]1[.txt" | 0 "a]1[.txt"
+undecorate "a[1]].txt" | 0 "a[1]].txt"
+undecorate "a[[1].txt" | 0 "a[.txt"
+undecorate "a[123456789].txt" | 0 "a.txt"
+undecorate "C:\a[1]\" | 0 "C:\a[1]\"
+undecorate "a[-1].txt" | 0 "a[-1].txt"
+undecorate "a.txt[1]" | 0 "a.txt[1]"
+undecorate "/[1].txt" | 0 "/.txt"
+qualify "foo.txt" | 1 "C:\r64\foo.txt"
+qualify "C:\a\..\b" | 1 "C:\b"
+qualify "C:\Windows\" | 1 "C:\Windows\"
+qualify "C:\Windows\.\System32" | 1 "C:\Windows\System32"
+qualify "" | 0 ""
+qualify "\a" | 1 "C:\a"
+qualify "C:a" | 1 "C:\r64\a"
+qualify "C:" | 1 "C:\r64"
+qualify "C:/a/b" | 1 "C:\a\b"
+qualify "\\s\t\..\u" | 1 "\\s\t\u"
+qualify "r64.txt" | 1 "C:\r64\r64.txt"
+qualify "%windir%\a" | 1 "C:\r64\%windir%\a"
+qualify "\u0022C:\a b\u0022" | 1 "C:\r64\\u0022C:\a b\u0022"
+qualify "C:\a." | 1 "C:\a"
+qualify "C:\a " | 1 "C:\a"
+qualify "C:\a\b" | 0 "kept" room 0
+qualify "C:\a\b" | 0 "" room 1
+qualify "C:\a\b" | 0 "" room 2
+qualify "C:\a\b" | 0 "" room 3
+qualify "C:\a\b" | 0 "" room 4
+qualify "C:\a\b" | 0 "" room 5
+qualify "C:\a\b" | 0 "" room 6
+qualify "C:\a\b" | 1 "C:\a\b" room 7
+time 499 | " 0 sec" " 0 sec" " 0 sec" " 0 sec" " 0 sec"
+time 500 | " 1 sec" " 1 sec" " 1 sec" " 1 sec" " 1 sec"
+time 9999 | " 10 sec" " 10 sec" " 10 sec" " 10 sec" " 10 sec"
+time 34000 | " 30 sec" " 34 sec" " 34 sec" " 34 sec" " 34 sec"
+time 59499 | " 50 sec" " 59 sec" " 59 sec" " 59 sec" " 59 sec"
+time 59500 | " 1 min" " 1 min 0 sec" " 1 min 0 sec" " 1 min 0 sec" " 1 min 0 sec"
+time 74000 | " 1 min" " 1 min 10 sec" " 1 min 14 sec" " 1 min 14 sec" " 1 min 14 sec"
+time 119999 | " 2 min" " 2 min 0 sec" " 2 min 0 sec" " 2 min 0 sec" " 2 min 0 sec"
+time 600000 | " 10 min" " 10 min" " 10 min 0 sec" " 10 min 0 sec" " 10 min 0 sec"
+time 3599000 | " 50 min" " 59 min" " 59 min 50 sec" " 59 min 59 sec" " 59 min 59 sec"
+time 3600000 | " 1 hr" " 1 hr 0 sec" " 1 hr 0 sec" " 1 hr 0 sec" " 1 hr 0 sec"
+time 3661000 | " 1 hr" " 1 hr 1 min" " 1 hr 1 min 1 sec" " 1 hr 1 min 1 sec" " 1 hr 1 min 1 sec"
+time 7265000 | " 2 hr" " 2 hr 1 min" " 2 hr 1 min 5 sec" " 2 hr 1 min 5 sec" " 2 hr 1 min 5 sec"
+time 35999000 | " 9 hr" " 9 hr 50 min" " 9 hr 59 min" " 9 hr 59 min 50 sec" " 9 hr 59 min 59 sec"
+time 36000000 | " 10 hr" " 10 hr" " 10 hr 0 sec" " 10 hr 0 sec" " 10 hr 0 sec"
+time 86400000 | " 20 hr" " 24 hr" " 24 hr 0 sec" " 24 hr 0 sec" " 24 hr 0 sec"
+time 100000000 | " 20 hr" " 27 hr" " 27 hr 40 min" " 27 hr 46 min" " 27 hr 46 min 40 sec"
+time 4294967295 | " 0 sec" " 0 sec" " 0 sec" " 0 sec" " 0 sec"
+query text W 0,1,4,6 | 234 1 10
+query text A 0,1 | 234 1 5
+query text A 4,6,8,10,12,16,18,20,24,500 | 0 1 4 61626300
+query text W 8,10,12,16,18,20,24,500 | 0 1 8 6100620063000000
+query text W none | 0 1 10
+query text A none | 0 1 5
+query expand W 0,1,4,6,8,10,12,16 | 234 1 18
+query expand A 0,1,4,6,8 | 234 1 9
+query expand A 10,12,16,18,20,24,500 | 0 1 9 31323334355C610000
+query expand W 18,20,24,500 | 0 1 18 310032003300340035005C00610000000000
+query expand W none | 0 1 18
+query expand A none | 0 1 9
+query odd W 0,1,4 | 234 1 7
+query odd A 0,1 | 234 1 3
+query odd A 4,6,8,10,12,16,18,20,24,500 | 0 1 3 616200
+query odd W 6,8,10,12,16,18,20,24,500 | 0 1 6 610062000000
+query odd W none | 0 1 7
+query odd A none | 0 1 3
+query number W 0,1 | 234 4 4
+query number A 0,1 | 234 4 4
+query number W 4,6,8,10,12,16,18,20,24,500 | 0 4 4 04000000
+query number A 4,6,8,10,12,16,18,20,24,500 | 0 4 4 04000000
+query number W none | 0 4 4
+query number A none | 0 4 4
+query bytes W 0,1 | 234 3 3
+query bytes A 0,1 | 234 3 3
+query bytes W 4,6,8,10,12,16,18,20,24,500 | 0 3 3 616263
+query bytes A 4,6,8,10,12,16,18,20,24,500 | 0 3 3 616263
+query bytes W none | 0 3 3
+query bytes A none | 0 3 3
+query multi W 0,1,4,6,8 | 234 7 14
+query multi A 0,1,4 | 234 7 7
+query multi A 6,8,10,12,16,18,20,24,500 | 0 7 5 6100620000
+query multi W 10,12,16,18,20,24,500 | 0 7 10 61000000620000000000
+query multi W none | 0 7 14
+query multi A none | 0 7 7
+query empty W 0,1 | 234 1 4
+query empty A 0 | 234 1 2
+query empty A 1,4,6,8,10,12,16,18,20,24,500 | 0 1 1 00
+query empty W 4,6,8,10,12,16,18,20,24,500 | 0 1 2 0000
+query empty W none | 0 1 4
+query empty A none | 0 1 2
+query nothing W 0,1 | 234 1 2
+query nothing A 0 | 234 1 1
+query nothing A 1,4,6,8,10,12,16,18,20,24,500 | 0 1 1 00
+query nothing W 4,6,8,10,12,16,18,20,24,500 | 0 1 2 0000
+query nothing W none | 0 1 2
+query nothing A none | 0 1 1
+query expandlong W 0,1,4,6,8,10,12,16,18,20,24 | 234 1 36
+query expandlong A 0,1,4,6,8,10,12,16 | 234 1 18
+query expandlong A 18,20,24,500 | 0 1 18 310036346C6F6E677661726961626C652500
+query expandlong W 500 | 0 1 36 31000000360034006C006F006E0067007600610072006900610062006C00650025000000
+query expandlong W none | 0 1 36
+query expandlong A none | 0 1 18
+prepare "C:\r64" | all 0
+prepare "C:\r64\" | all 0
+prepare "C:\r64\new" | 0,8,10 80070003; 1,9,11 0 new; 4,5,C,D,6 0; 2,3 800704C7
+prepare "C:\r64\new\" | 0,4,8,C,10 80070003; 1,5,9,D,11 0 new; 2,6,3 800704C7
+prepare "C:\r64\new\deep" | 0,4,8,C,10 80070003; 1,9,11 0 new deep; 5,D 0 new; 2,6,3 800704C7
+prepare "C:\r64\new\deep\f.txt" | 0,4,8,C,10 80070003; 1,9,11 0 new deep file; 5,D 0 new deep; 2,6,3 800704C7
+prepare "C:\r64\f.txt" | 0,8,10 80070003; 1,9,11 0 file; 4,5,C,D,6 0; 2,3 800704C7
+prepare "C:\r64\there.txt" | 0,1,8,9,10,11,2,3 8007010B; 4,5,C,D,6 0
+prepare "C:\r64\there.txt\sub" | 0,1,8,9,10,11 80070003; 4,5,C,D,6 8007010B; 2,3 800704C7
+prepare "new" | 0,1,8,9,10,11,2,3 80070003; 4,5,C,D,6 0
+prepare "C:\" | all 0
+prepare "C:" | all 0
+prepare "Q:\a" | all 80070003
+prepare "\\no-such-server-r64\a\b" | all 80070035
+prepare "" | all 0
+prepare "C:\Windows\System32" | all 0
+prepare "C:\r64\a*b" | 0,1,8,9,10,11 8007007B; 4,5,C,D,6 0; 2,3 800704C7
+prepare "C:\r64\file.x\y.z" | 0,4,8,C,10 80070003; 1,9,11 0 file file.x; 5,D 0 file.x; 2,6,3 800704C7
+subdir "System32" csidl 24 flags 0 | 0 BASE"\System32" there 1
+subdir "r64no" csidl 24 flags 0 | 80070003 "" there 0
+subdir "r64a" csidl 1C flags 0 | 80070003 "" there 0
+subdir "r64a\b" csidl 1C flags 0 | 80070003 "" there 0
+subdir "\r64a" csidl 1C flags 0 | 80070003 "" there 0
+subdir "r64a\" csidl 1C flags 0 | 80070003 "" there 0
+subdir "" csidl 1C flags 0 | 0 BASE"" there 1
+subdir NULL csidl 1C flags 0 | 0 BASE"" there 1
+subdir "r64?" csidl 1C flags 0 | 80070003 "" there 0
+subdir "System32" csidl 8024 flags 0 | 0 BASE"\System32" there 1
+subdir "r64no" csidl 8024 flags 0 | 0 BASE"\r64no" there 1
+subdir "r64a" csidl 801C flags 0 | 0 BASE"\r64a" there 1
+subdir "r64a\b" csidl 801C flags 0 | 0 BASE"\r64a\b" there 1
+subdir "\r64a" csidl 801C flags 0 | 0 BASE"\r64a" there 1
+subdir "r64a\" csidl 801C flags 0 | 0 BASE"\r64a\" there 1
+subdir "" csidl 801C flags 0 | 0 BASE"" there 1
+subdir NULL csidl 801C flags 0 | 0 BASE"" there 1
+subdir "r64?" csidl 801C flags 0 | 8007007B "" there 0
+subdir "System32" csidl 4024 flags 0 | 0 BASE"\System32" there 1
+subdir "r64no" csidl 4024 flags 0 | 0 BASE"\r64no" there 0
+subdir "r64a" csidl 401C flags 0 | 0 BASE"\r64a" there 0
+subdir "r64a\b" csidl 401C flags 0 | 0 BASE"\r64a\b" there 0
+subdir "\r64a" csidl 401C flags 0 | 0 BASE"\r64a" there 0
+subdir "r64a\" csidl 401C flags 0 | 0 BASE"\r64a\" there 0
+subdir "" csidl 401C flags 0 | 0 BASE"" there 1
+subdir NULL csidl 401C flags 0 | 0 BASE"" there 1
+subdir "r64?" csidl 401C flags 0 | 0 BASE"\r64?" there 0
+subdir "r64a" csidl 1C flags 1 | 80070003 "" there 0
+subdir "r64a" csidl 1C flags 2 | 80070003 "" there 0
+bind folder IShellFolder | 0 made
+bind folder from the desktop IShellFolder | 0 made
+bind empty IShellFolder | 0 the desktop
+bind empty from the desktop IShellFolder | 0 the desktop
+bind file IShellFolder | 80004005 NULL
+bind file from its folder IShellFolder | 80004005 NULL
+bind empty from a folder IShellFolder | 0 made
+bind folder IShellFolder2 | 0 made
+bind folder from the desktop IShellFolder2 | 0 made
+bind empty IShellFolder2 | 0 the desktop
+bind empty from the desktop IShellFolder2 | 0 the desktop
+bind file IShellFolder2 | 80004005 NULL
+bind file from its folder IShellFolder2 | 80004005 NULL
+bind empty from a folder IShellFolder2 | 0 made
+bind folder IStream | 80004005 NULL
+bind folder from the desktop IStream | 80004005 NULL
+bind empty IStream | 80004002 NULL
+bind empty from the desktop IStream | 80004002 NULL
+bind file IStream | 0 made
+bind file from its folder IStream | 0 made
+bind empty from a folder IStream | 80004002 NULL
+cabinet 0 | 0 
+cabinet 8 | 0 080002000A010000
+cabinet 10 | 0 0A0002000A0100006000
+cabinet 12 | 0 0C0002000A01000060000000
+cabinet 14 | 0 0C0002000A01000060000000
+cabinet 16 | 0 0C0002000A01000060000000
+cabinet 18 | 0 0C0002000A01000060000000

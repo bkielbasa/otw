@@ -1120,7 +1120,6 @@ pub(super) fn native(
             }
             0
         }
-        "SHBrowseForFolderW" => 0, // cancelled
         // (A void function: OTW keeps no list of recent documents. Sublime
         // Text imports it, #1914.)
         "SHChangeNotify" | "SHAddToRecentDocs" => 0,

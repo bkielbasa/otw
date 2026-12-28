@@ -1,0 +1,123 @@
+# Measured by OTW's own probe scripts/windows-oracle/shl2264.c (#2264), GitHub Actions run 52362202365, Windows Server 2025 and 2022, 32-bit and 64-bit builds (all four the same). A selection of its browse.txt.
+# browse A|W flags ulFlags root work (C:\r64) or none, select: BFFM_SETSELECTION's path in BFFM_INITIALIZED, end 1: OK; 2: Cancel; 3: "no such name" typed, OK (BFFM_VALIDATEFAILED answered 1), Cancel; 4: BFFM_ENABLEOK 0, Cancel.
+# selchanged: BFFM_SELCHANGED's item list and whether OK is enabled then. initialized: BFFM_INITIALIZED, the dialog's client area, its style and its controls (id, class, style, place). gives: the function's item list, pszDisplayName ("kept" before) and whether iImage was set.
+browse W flags 0 root none select "C:\r64\sub" end 1
+  selchanged no path ok 1
+  selchanged no path ok 1
+  initialized client 318x306 style 4C808CC
+  14146 Static 50020000 11,11 296x33
+  14147 Static 40020000 11,44 296x20
+  14145 SysTreeView32 50214001 13,44 292x204
+  1 Button 50030001 150,270 75x23
+  2 Button 50030000 231,270 75x23
+  selchanged "C:\r64\sub" ok 1
+  gives "C:\r64\sub" display "sub" image set
+browse A flags 1 root none select "C:\r64\sub" end 1
+  selchanged no path ok 0
+  selchanged no path ok 0
+  initialized client 318x306 style 4C808CC
+  14146 Static 50020000 11,11 296x33
+  14147 Static 40020000 11,44 296x20
+  14145 SysTreeView32 50214001 13,44 292x204
+  1 Button 58030001 150,270 75x23
+  2 Button 50030000 231,270 75x23
+  selchanged "C:\r64\sub" ok 1
+  gives "C:\r64\sub" display "sub" image set
+browse W flags 1 root work select NULL end 1
+  initialized client 318x306 style 4C808CC
+  14146 Static 50020000 11,11 296x33
+  14147 Static 40020000 11,44 296x20
+  14145 SysTreeView32 50014001 13,44 292x204
+  1 Button 50030001 150,270 75x23
+  2 Button 50030000 231,270 75x23
+  selchanged "C:\r64" ok 1
+  gives "C:\r64" display "r64" image set
+browse W flags 41 root work select "C:\r64\sub\deep" end 1
+  selchanged "C:\r64" ok 1
+  selchanged "C:\r64" ok 1
+  initialized client 318x288 style 84CC08CC
+  14146 Static 50020000 15,11 288x39
+  100 SysTreeView32 56014E29 16,58 286x182
+  14152 Static 48020000 15,224 45x13
+  14148 Edit 48010080 68,218 236x23
+  14150 Button 50010000 15,254 105x23
+  1 Button 50010001 147,254 75x23
+  2 Button 50010000 228,254 75x23
+  selchanged "C:\r64\sub\deep" ok 1
+  selchanged "C:\r64\sub\deep" ok 1
+  gives "C:\r64\sub\deep" display "deep" image untouched
+browse W flags 5 root work select "C:\r64\sub" end 2
+  initialized client 318x306 style 4C808CC
+  14146 Static 50020000 11,11 296x33
+  14147 Static 50020000 11,44 296x20
+  14145 SysTreeView32 50014001 11,68 296x182
+  1 Button 50030001 150,270 75x23
+  2 Button 50030000 231,270 75x23
+  selchanged "C:\r64\sub" ok 1
+  gives NULL display "kept" image untouched
+browse W flags 31 root work select NULL end 3
+  initialized client 318x306 style 4C808CC
+  14146 Static 50020000 11,11 296x33
+  14147 Static 40020000 11,44 296x20
+  14148 Edit 50010080 13,44 296x20
+  14145 SysTreeView32 50014001 13,68 292x180
+  1 Button 50030001 150,270 75x23
+  2 Button 50030000 231,270 75x23
+  validatefailed 4 "no such name"
+  gives NULL display "" image untouched
+browse A flags 31 root work select NULL end 3
+  initialized client 318x306 style 4C808CC
+  14146 Static 50020000 11,11 296x33
+  14147 Static 40020000 11,44 296x20
+  14148 Edit 50010080 13,44 296x20
+  14145 SysTreeView32 50014001 13,68 292x180
+  1 Button 50030001 150,270 75x23
+  2 Button 50030000 231,270 75x23
+  validatefailed 3 "no such name"
+  gives NULL display "kept" image untouched
+browse W flags 4000 root work select "C:\r64\file.txt" end 1
+  initialized client 318x306 style 4C808CC
+  14146 Static 50020000 11,11 296x33
+  14147 Static 40020000 11,44 296x20
+  14145 SysTreeView32 50014001 13,44 292x204
+  1 Button 50030001 150,270 75x23
+  2 Button 50030000 231,270 75x23
+  selchanged "C:\r64\file.txt" ok 1
+  gives "C:\r64\file.txt" display "file" image set
+browse W flags 1 root work select "C:\r64\missing" end 4
+  initialized client 318x306 style 4C808CC
+  14146 Static 50020000 11,11 296x33
+  14147 Static 40020000 11,44 296x20
+  14145 SysTreeView32 50014001 13,44 292x204
+  1 Button 50030001 150,270 75x23
+  2 Button 50030000 231,270 75x23
+  selchanged "C:\r64" ok 1
+  ok enabled 0
+  gives NULL display "kept" image untouched
+browse W flags 241 root work select NULL end 4
+  selchanged "C:\r64" ok 1
+  selchanged "C:\r64" ok 1
+  initialized client 318x288 style 84CC08CC
+  14146 Static 50020000 15,11 288x39
+  100 SysTreeView32 56014E29 16,58 286x182
+  14152 Static 48020000 15,224 45x13
+  14148 Edit 48010080 68,218 236x23
+  14150 Button 40010000 15,254 105x23
+  1 Button 50010001 147,254 75x23
+  2 Button 50010000 228,254 75x23
+  selchanged "C:\r64" ok 1
+  ok enabled 0
+  gives NULL display "kept" image untouched
+browse W flags 51 root work select NULL end 2
+  selchanged "C:\r64" ok 1
+  selchanged "C:\r64" ok 1
+  initialized client 318x288 style 84CC08CC
+  14146 Static 50020000 15,11 288x39
+  100 SysTreeView32 56014E29 16,58 286x146
+  14152 Static 50020000 15,224 45x13
+  14148 Edit 50010080 68,218 236x23
+  14150 Button 50010000 15,254 105x23
+  1 Button 50010001 147,254 75x23
+  2 Button 50010000 228,254 75x23
+  selchanged "C:\r64" ok 1
+  gives NULL display "kept" image untouched

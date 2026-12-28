@@ -225,6 +225,13 @@ pub trait Dll: Sync {
         false
     }
 
+    /// WM_NOTIFY or one of WM_USER + 100 to + 106 to one of the leaf's
+    /// dialogs (SHBrowseForFolder's, #2264), its parameters whole: its
+    /// answer, or None when the leaf has none.
+    fn dialog_message(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _dialog: u32, _msg: u32, _wparam: u64, _lparam: u64) -> Option<u32> {
+        None
+    }
+
     /// While a thread makes a call, waits or looks for messages: what the
     /// leaf has done since (sound buffers played, their events set).
     fn poll(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory) {}
@@ -715,6 +722,11 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_name: &s
 /// WM_COMMAND to a leaf's dialog, by the leaf whose it is.
 pub fn dialog_command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: u32, code: u32) -> bool {
     dlls().iter().any(|leaf| leaf.dialog_command(ctx, memory, dialog, id, code))
+}
+
+/// The first leaf's answer at [`Dll::dialog_message`].
+pub fn dialog_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, msg: u32, wparam: u64, lparam: u64) -> Option<u32> {
+    dlls().iter().find_map(|leaf| leaf.dialog_message(ctx, memory, dialog, msg, wparam, lparam))
 }
 
 /// Each leaf's [`Dll::poll`].

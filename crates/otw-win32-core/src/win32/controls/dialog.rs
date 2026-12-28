@@ -110,6 +110,14 @@ pub fn def_dlg_proc(
             return answer;
         }
     }
+    // A leaf's dialog (SHBrowseForFolder's): its tree's notifications and
+    // what the program's callback asks it, BFFM_* (#2264).
+    if matches!(msg, 0x004E | 0x0464..=0x046A) {
+        let (wparam, lparam) = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam);
+        if let Some(answer) = crate::win32::dlls::registry::dialog_message(ctx, &mut *memory, hwnd, msg, wparam, lparam) {
+            return answer;
+        }
+    }
     match msg {
         WM_CLOSE => {
             let cancel = dialog_item(ctx, hwnd, 2);

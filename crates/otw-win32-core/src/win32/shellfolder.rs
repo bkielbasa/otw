@@ -30,6 +30,7 @@ const FILE_NOT_FOUND: u32 = 0x8007_0002;
 const IID_IUNKNOWN: [u8; 16] = guid(0);
 const IID_ISHELLFOLDER: [u8; 16] = guid(0x0002_14E6);
 const IID_IENUMIDLIST: [u8; 16] = guid(0x0002_14F2);
+const IID_ISTREAM: [u8; 16] = guid(0xC);
 const IID_IPERSISTFOLDER: [u8; 16] = guid(0x0002_14EA);
 /// {93F2F68C-1D1B-11D3-A30E-00C04F79ABD1}
 const IID_ISHELLFOLDER2: [u8; 16] =
@@ -453,15 +454,82 @@ fn bind(
     let Some(path) = items_path(fs_base(base), &items) else {
         return E_INVALIDARG;
     };
+    // A file is a stream, no folder; a folder no stream (`shl2264.c`).
+    let is_file = crate::win32::crt::host_path(path.as_bytes()).is_some_and(|host| host.is_file());
+    if wanted == IID_ISTREAM && (is_file || is_dir(&path)) {
+        return if is_file { file_stream(ctx, memory, &path, out) } else { E_FAIL };
+    }
     if !is_folder_iid(&wanted) {
         return E_NOINTERFACE;
     }
     if !is_dir(&path) {
-        return FILE_NOT_FOUND;
+        return if is_file { E_FAIL } else { FILE_NOT_FOUND };
     }
     let object = folder(ctx, memory, &path);
     write_ptr(memory, out, u64::from(object));
     S_OK
+}
+
+/// A stream that reads the file `path`: SHLWAPI's (`otw-win32-com`).
+fn file_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, out: u64) -> u32 {
+    use crate::win32::nt6::typeinfo::write_ptr;
+    // STGM_READ | STGM_SHARE_DENY_NONE.
+    const MODE: u32 = 0x40;
+    let units: Vec<u16> = path.encode_utf16().collect();
+    let block = ctx.shared.borrow().heap.alloc(units.len() as u32 * 2 + 10).unwrap_or(0);
+    if block == 0 {
+        return E_FAIL;
+    }
+    let _ = memory.write_bytes(block, &[0; 8]);
+    unicode::write_wide(memory, block + 8, &units, true);
+    let args = [block + 8, MODE, block].map(u64::from);
+    let made = crate::win32::nt6::call(ctx, memory, "SHCreateStreamOnFileW", &args);
+    let stream = memory.read_ptr(block).unwrap_or(0);
+    free(ctx, block);
+    write_ptr(memory, out, stream);
+    match made {
+        Some(outcome) if outcome.value == S_OK && stream == 0 => E_FAIL,
+        Some(outcome) => outcome.value,
+        None => E_NOINTERFACE,
+    }
+}
+
+/// `SHBindToObject(folder, pidl, bind context, riid, &object)`, its
+/// arguments whole (#2264): what the list names in the folder (NULL: the
+/// desktop), an empty list the folder itself.
+pub fn bind_object_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    use crate::win32::nt6::typeinfo::write_ptr;
+    let &[parent, pidl, context, iid, out] = a else { return E_INVALIDARG };
+    if out == 0 {
+        return E_INVALIDARG;
+    }
+    write_ptr(memory, out, 0);
+    let itself = read_items_at(memory, pidl).is_empty();
+    match (parent, itself) {
+        (0, true) => {
+            let own = u64::from(desktop(ctx, memory));
+            let status = folder_call(ctx, memory, own, 0, &[iid, out]);
+            folder_call(ctx, memory, own, 2, &[]);
+            status
+        }
+        (0, false) => bind(ctx, memory, "", pidl, iid, out),
+        (_, true) => folder_call(ctx, memory, parent, 0, &[iid, out]),
+        // IShellFolder::BindToObject
+        (_, false) => folder_call(ctx, memory, parent, 5, &[pidl, context, iid, out]),
+    }
+}
+
+/// Method `index` of a folder: OTW's own at once, a program's by its
+/// vtable ([`method`]).
+fn folder_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, folder: u64, index: u32, args: &[u64]) -> u32 {
+    let own = u32::try_from(folder).is_ok_and(|folder| ctx.shared.borrow().shell_folders.contains_key(&folder));
+    let name = METHODS.iter().filter(|name| name.starts_with("ShellFolder_")).nth(index as usize);
+    let Some(name) = name.filter(|_| own) else {
+        return method(memory, folder, index, args);
+    };
+    let whole: Vec<u64> = [&[folder], args].concat();
+    let narrow: Vec<u32> = whole.iter().map(|&value| value as u32).collect();
+    crate::win32::x64::as_call(ctx, &whole, || dispatch(ctx, memory, name, &narrow)).map_or(E_FAIL, |outcome| outcome.value)
 }
 
 fn scratch_guid(ctx: &ApiContext, memory: &mut dyn GuestMemory, guid: &[u8; 16]) -> u32 {

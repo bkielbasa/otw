@@ -163,7 +163,7 @@ pub(super) fn skip_root(path: &[u16]) -> Option<usize> {
 
 /// Where the extension starts (the end where there is none), as
 /// PathFindExtension finds it.
-fn extension(path: &[u16]) -> usize {
+pub(super) fn extension(path: &[u16]) -> usize {
     let name = path.iter().rposition(|&u| u == BACKSLASH).map_or(0, |i| i + 1);
     path[name..].iter().rposition(|&u| u == u16::from(b'.')).map_or(path.len(), |i| i + name)
 }

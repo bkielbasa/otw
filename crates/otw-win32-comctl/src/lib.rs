@@ -38,6 +38,7 @@ pub mod win32 {
 
     pub use otw_win32_core::win32::*;
 
+    pub mod browsefolder;
     pub mod comctl32;
     pub mod listsort;
     pub mod listselect;

@@ -189,6 +189,27 @@ impl crate::win32::dlls::Dll for CommonControls {
         shared.ext.reset::<crate::win32::commctrl::imagelist_com::ListObjects>();
     }
 
+    // SHELL32's folder dialog, in both kinds of program (#2264).
+    fn nt6_arg_count(&self, name: &str) -> Option<usize> {
+        crate::win32::browsefolder::arg_count(name)
+    }
+
+    fn nt6_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+        crate::win32::browsefolder::call(ctx, memory, name, a)
+    }
+
+    fn nt6_for_32_bit(&self, name: &str) -> bool {
+        crate::win32::browsefolder::arg_count(name).is_some()
+    }
+
+    fn dialog_command(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: u32, code: u32) -> bool {
+        crate::win32::browsefolder::command(ctx, memory, dialog, id, code)
+    }
+
+    fn dialog_message(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, msg: u32, wparam: u64, lparam: u64) -> Option<u32> {
+        crate::win32::browsefolder::message(ctx, memory, dialog, msg, wparam, lparam)
+    }
+
     fn ordinal_arg_count(&self, dll: &str, ordinal: u16) -> crate::win32::dlls::Answer<usize> {
         crate::win32::commctrl::ordinal_name(dll, ordinal).map(|named| crate::win32::commctrl::arg_count(named).or_else(|| crate::win32::taskdialog::arg_count(named)))
     }

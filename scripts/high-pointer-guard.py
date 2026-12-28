@@ -2923,6 +2923,11 @@ GUARDED |= {
     "ParseURLA", "ParseURLW", "UrlCompareA", "UrlCompareW", "UrlFixupW", "UrlGetLocationA", "UrlGetLocationW",
     "UrlIsOpaqueA", "UrlIsOpaqueW", "UrlIsNoHistoryA", "UrlIsNoHistoryW", "UrlApplySchemeA", "UrlApplySchemeW",
     "UrlHashA", "UrlHashW", "HashData",
+    "PathMakePrettyA", "PathMakePrettyW", "PathUndecorateA", "PathUndecorateW", "PathSearchAndQualifyA",
+    "PathSearchAndQualifyW", "StrFromTimeIntervalA", "StrFromTimeIntervalW", "SHQueryValueExA", "SHQueryValueExW",
+    "SHPathPrepareForWriteA", "SHPathPrepareForWriteW", "SHGetFolderPathAndSubDirA", "SHGetFolderPathAndSubDirW",
+    "SHGetKnownFolderIDList", "SHBindToObject", "ReadCabinetState",
+    "SHBrowseForFolder", "SHBrowseForFolderA", "SHBrowseForFolderW",
 }
 
 
