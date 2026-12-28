@@ -1,0 +1,139 @@
+# loc2390.c on Windows Server 2025 (run 52408449204), x64 build: the lines OTW's tests replay (#2390, #2593), ucrtbase.dll's unless they say msvcrt.dll. The x86 build and Server 2022 printed the same but for the header line.
+# "from-to:value": the characters (decimal) with a value (hexadecimal); the others have 0. "from 127", "from 128", "from 80" (hexadecimal): cut, what comes before is in the "[.1252]" line or is ASCII's letters. msvcrt.dll's tables are ucrtbase.dll's.
+x64 [header] pointers 16, locinfo at 0, mbcinfo at 8; public data 16, _locale_pctype at 0, _locale_mb_cur_max at 8, _locale_lc_codepage at 12
+x86 [header] pointers 8, locinfo at 0, mbcinfo at 4; public data 12, _locale_pctype at 0, _locale_mb_cur_max at 4, _locale_lc_codepage at 8
+[C] __pctype_func: 0-8:20 9-13:28 14-31:20 32-32:48 33-47:10 48-57:84 58-64:10 65-70:81 71-90:1 91-96:10 97-102:82 103-122:2 123-126:10 127-127:20
+[.1250] __pctype_func from 127: 127-127:220 128-128:200 129-129:220 130-130:210 131-131:220 132-135:210 136-136:220 137-137:210 138-138:301 139-139:210 140-143:301 144-144:220 145-151:210 152-152:220 153-153:200 154-154:302 155-155:210 156-159:302 160-160:248 161-162:200 163-163:301 164-164:210 165-165:301 166-169:210 170-170:301 171-172:210 173-173:230 174-174:210 175-175:301 176-177:210 178-178:200 179-179:302 180-180:210 181-181:312 182-184:210 185-186:302 187-187:210 188-188:301 189-189:200 190-191:302 192-214:301 215-215:210 216-222:301 223-246:302 247-247:210 248-254:302 255-255:200
+[.1251] __pctype_func from 127: 127-127:220 128-129:301 130-130:210 131-131:302 132-135:210 136-136:200 137-137:210 138-138:301 139-139:210 140-143:301 144-144:302 145-151:210 152-152:220 153-153:200 154-154:302 155-155:210 156-159:302 160-160:248 161-161:301 162-162:302 163-163:301 164-164:210 165-165:301 166-167:210 168-168:301 169-169:210 170-170:301 171-172:210 173-173:230 174-174:210 175-175:301 176-177:210 178-178:301 179-180:302 181-181:312 182-183:210 184-184:302 185-185:200 186-186:302 187-187:210 188-188:302 189-189:301 190-191:302 192-223:301 224-255:302
+[.1252] __pctype_func: 0-8:220 9-9:268 10-13:228 14-31:220 32-32:248 33-47:210 48-57:284 58-64:210 65-70:381 71-90:301 91-96:210 97-102:382 103-122:302 123-126:210 127-127:220 128-128:200 129-129:220 130-130:210 131-131:302 132-135:210 136-136:200 137-137:210 138-138:301 139-139:210 140-140:301 141-141:220 142-142:301 143-144:220 145-151:210 152-153:200 154-154:302 155-155:210 156-156:302 157-157:220 158-158:302 159-159:301 160-160:248 161-169:210 170-170:312 171-172:210 173-173:230 174-177:210 178-179:214 180-180:210 181-181:312 182-184:210 185-185:214 186-186:312 187-191:210 192-214:301 215-215:210 216-222:301 223-246:302 247-247:210 248-255:302
+[.1253] __pctype_func from 127: 127-127:220 128-128:200 129-129:220 130-130:210 131-131:302 132-135:210 136-136:220 137-137:210 138-138:220 139-139:210 140-144:220 145-151:210 152-152:220 153-153:200 154-154:220 155-155:210 156-159:220 160-160:248 161-161:200 162-162:301 163-169:210 170-170:200 171-172:210 173-173:230 174-177:210 178-179:214 180-180:200 181-181:312 182-183:210 184-186:301 187-187:210 188-188:301 189-189:210 190-191:301 192-192:302 193-209:301 210-210:200 211-219:301 220-254:302 255-255:200
+[.437] __pctype_func from 127: 127-127:220 128-128:301 129-141:302 142-144:301 145-145:302 146-146:301 147-152:302 153-154:301 155-157:210 158-158:200 159-164:302 165-165:301 166-167:312 168-168:210 169-169:200 170-175:210 176-223:200 224-225:302 226-226:301 227-227:302 228-228:301 229-229:302 230-230:312 231-231:302 232-234:301 235-235:302 236-236:200 237-238:302 239-240:200 241-241:210 242-245:200 246-246:210 247-247:200 248-248:210 249-249:200 250-250:210 251-251:200 252-252:302 253-253:214 254-254:200 255-255:248
+[.850] __pctype_func from 127: 127-127:220 128-128:301 129-141:302 142-144:301 145-145:302 146-146:301 147-152:302 153-154:301 155-155:302 156-156:210 157-157:301 158-158:210 159-164:302 165-165:301 166-167:312 168-175:210 176-180:200 181-183:301 184-184:210 185-188:200 189-190:210 191-197:200 198-198:302 199-199:301 200-206:200 207-207:210 208-208:302 209-212:301 213-213:302 214-216:301 217-220:200 221-221:210 222-222:301 223-223:200 224-224:301 225-225:302 226-227:301 228-228:302 229-229:301 230-230:312 231-231:302 232-235:301 236-236:302 237-237:301 238-239:210 240-240:230 241-250:210 251-253:214 254-254:200 255-255:248
+[.852] __pctype_func from 127: 127-127:220 128-128:301 129-137:302 138-138:301 139-140:302 141-145:301 146-148:302 149-149:301 150-150:302 151-151:301 152-152:302 153-155:301 156-156:302 157-157:301 158-158:210 159-163:302 164-164:301 165-165:302 166-166:301 167-167:302 168-168:301 169-169:302 170-170:210 171-171:302 172-172:301 173-173:302 174-175:210 176-180:200 181-184:301 185-188:200 189-189:301 190-190:302 191-197:200 198-198:301 199-199:302 200-206:200 207-207:210 208-208:302 209-211:301 212-212:302 213-215:301 216-216:302 217-220:200 221-222:301 223-223:200 224-224:301 225-225:302 226-227:301 228-229:302 230-230:301 231-231:302 232-233:301 234-234:302 235-235:301 236-236:302 237-237:301 238-238:302 239-239:210 240-240:230 241-244:200 245-249:210 250-250:200 251-251:302 252-252:301 253-253:302 254-254:200 255-255:248
+[.866] __pctype_func from 127: 127-127:220 128-159:301 160-175:302 176-223:200 224-239:302 240-240:301 241-241:302 242-242:301 243-243:302 244-244:301 245-245:302 246-246:301 247-247:302 248-248:210 249-249:200 250-250:210 251-252:200 253-253:210 254-254:200 255-255:248
+[.932] __pctype_func from 127: 127-128:220 129-159:8000 160-160:200 161-165:210 166-223:300 224-252:8000 253-255:200
+[.936] __pctype_func from 127: 127-127:220 128-128:200 129-254:8000 255-255:200
+[.949] __pctype_func from 127: 127-128:220 129-254:8000 255-255:200
+[.950] __pctype_func from 127: 127-128:220 129-254:8000 255-255:200
+[.UTF8] __pctype_func from 127: 127-127:220 194-244:8000
+[C] isalpha: 65-90:1 97-122:2
+[C] isblank: 9-9:40 32-32:40
+[C] iscntrl: 0-31:20 127-127:20
+[C] isgraph: 33-47:10 48-57:4 58-64:10 65-90:1 91-96:10 97-122:2 123-126:10
+[C] isprint: 32-32:40 33-47:10 48-57:4 58-64:10 65-90:1 91-96:10 97-122:2 123-126:10
+[C] ispunct: 33-47:10 58-64:10 91-96:10 123-126:10
+[C] isspace: 9-13:8 32-32:8
+[C] _isblank_l: 32-32:40
+[.1252] isalpha: 65-90:101 97-122:102 131-131:102 138-138:101 140-140:101 142-142:101 154-154:102 156-156:102 158-158:102 159-159:101 170-170:102 181-181:102 186-186:102 192-214:101 216-222:101 223-246:102 248-255:102
+[.1252] isblank: 9-9:40 32-32:40 160-160:40
+[.1252] iscntrl: 0-31:20 127-127:20 129-129:20 141-141:20 143-144:20 157-157:20 173-173:20
+[.1252] isgraph: 33-47:10 48-57:4 58-64:10 65-90:101 91-96:10 97-122:102 123-126:10 130-130:10 131-131:102 132-135:10 137-137:10 138-138:101 139-139:10 140-140:101 142-142:101 145-151:10 154-154:102 155-155:10 156-156:102 158-158:102 159-159:101 161-169:10 170-170:112 171-177:10 178-179:14 180-180:10 181-181:112 182-184:10 185-185:14 186-186:112 187-191:10 192-214:101 215-215:10 216-222:101 223-246:102 247-247:10 248-255:102
+[.1252] isprint: 9-9:40 32-32:40 33-47:10 48-57:4 58-64:10 65-90:101 91-96:10 97-122:102 123-126:10 130-130:10 131-131:102 132-135:10 137-137:10 138-138:101 139-139:10 140-140:101 142-142:101 145-151:10 154-154:102 155-155:10 156-156:102 158-158:102 159-159:101 160-160:40 161-169:10 170-170:112 171-177:10 178-179:14 180-180:10 181-181:112 182-184:10 185-185:14 186-186:112 187-191:10 192-214:101 215-215:10 216-222:101 223-246:102 247-247:10 248-255:102
+[.1252] ispunct: 33-47:10 58-64:10 91-96:10 123-126:10 130-130:10 132-135:10 137-137:10 139-139:10 145-151:10 155-155:10 161-191:10 215-215:10 247-247:10
+[.1252] isspace: 9-13:8 32-32:8 160-160:8
+[.1252] _isblank_l: 9-9:40 32-32:40 160-160:40
+[C] _create_locale: locinfo set mbcinfo set mb_cur_max 1 codepage 0 pctype __pctype_func's
+[C] setlocale: "C" ___mb_cur_max_func 1 ___lc_codepage_func 0 ___lc_collate_cp_func 0
+[C] _get_current_locale: locinfo set mbcinfo set mb_cur_max 1 codepage 0 pctype __pctype_func's
+[en-US] _create_locale: locinfo set mbcinfo set mb_cur_max 1 codepage 1252 pctype another
+[en-US] setlocale: "en-US" ___mb_cur_max_func 1 ___lc_codepage_func 1252 ___lc_collate_cp_func 1252
+[en-US] _get_current_locale: locinfo set mbcinfo set mb_cur_max 1 codepage 1252 pctype __pctype_func's
+[pl-PL] _create_locale: locinfo set mbcinfo set mb_cur_max 1 codepage 1250 pctype another
+[pl-PL] setlocale: "pl-PL" ___mb_cur_max_func 1 ___lc_codepage_func 1250 ___lc_collate_cp_func 1250
+[pl-PL] _get_current_locale: locinfo set mbcinfo set mb_cur_max 1 codepage 1250 pctype __pctype_func's
+[ja-JP] _create_locale: locinfo set mbcinfo set mb_cur_max 2 codepage 932 pctype another
+[ja-JP] setlocale: "ja-JP" ___mb_cur_max_func 2 ___lc_codepage_func 932 ___lc_collate_cp_func 932
+[ja-JP] _get_current_locale: locinfo set mbcinfo set mb_cur_max 2 codepage 932 pctype __pctype_func's
+[.UTF8] _create_locale: locinfo set mbcinfo set mb_cur_max 4 codepage 65001 pctype another
+[.UTF8] setlocale: "English_United States.utf8" ___mb_cur_max_func 4 ___lc_codepage_func 65001 ___lc_collate_cp_func 65001
+[.UTF8] _get_current_locale: locinfo set mbcinfo set mb_cur_max 4 codepage 65001 pctype __pctype_func's
+[pl-PL] _create_locale category 1: locinfo set mbcinfo set mb_cur_max 1 codepage 0 pctype __pctype_func's
+[pl-PL] _create_locale category 2: locinfo set mbcinfo set mb_cur_max 1 codepage 1250 pctype another
+[LC_CTYPE pl-PL] ___mb_cur_max_func 1 ___lc_codepage_func 1250 ___lc_collate_cp_func 0
+[LC_COLLATE pl-PL] ___mb_cur_max_func 1 ___lc_codepage_func 0 ___lc_collate_cp_func 1250
+C's table after setlocale(en-US): as it was, another pointer
+[en-US] the object of C: locinfo set mbcinfo set mb_cur_max 1 codepage 0 pctype another
+[en-US] the object of en-US: locinfo set mbcinfo set mb_cur_max 1 codepage 1252 pctype __pctype_func's
+setlocale(en-US) again: the same table
+en-US's table, an object holding it, after setlocale(pl-PL): as it was
+[pl-PL] the object of en-US: locinfo set mbcinfo set mb_cur_max 1 codepage 1252 pctype another
+setlocale(LC_NUMERIC, C): the same table
+[pl-PL, numeric C] the object of pl-PL: locinfo set mbcinfo set mb_cur_max 1 codepage 1250 pctype __pctype_func's
+setlocale(C) again: the first table
+pl-PL's table, an object holding it, after setlocale(C): as it was
+[C] the object of pl-PL: locinfo set mbcinfo set mb_cur_max 1 codepage 1250 pctype another
+[C] the object of ja-JP: locinfo set mbcinfo set mb_cur_max 2 codepage 932 pctype another
+[C] another object of C after _free_locale: locinfo set mbcinfo set mb_cur_max 1 codepage 0 pctype __pctype_func's
+[start] main: mode 2 setlocale "C" mb_cur_max 1 codepage 0 'A' 81 0xC0 0 isalpha(0xC0) 0
+[start] one: mode 2 setlocale "C" mb_cur_max 1 codepage 0 'A' 81 0xC0 0 isalpha(0xC0) 0
+[main] _configthreadlocale(1): 2 errno 0
+[main] _configthreadlocale(1): 1 errno 0
+[main] setlocale(pl-PL): pl-PL
+[main chose for itself] main: mode 1 setlocale "pl-PL" mb_cur_max 1 codepage 1250 'A' 381 0xC0 301 isalpha(0xC0) 101
+[main chose for itself] one: mode 2 setlocale "C" mb_cur_max 1 codepage 0 'A' 81 0xC0 0 isalpha(0xC0) 0
+[main chose for itself] two (started after): mode 2 setlocale "C" mb_cur_max 1 codepage 0 'A' 81 0xC0 0 isalpha(0xC0) 0
+[one] setlocale(.932): English_United States.932
+[one chose for all] main: mode 1 setlocale "pl-PL" mb_cur_max 1 codepage 1250 'A' 381 0xC0 301 isalpha(0xC0) 101
+[one chose for all] one: mode 2 setlocale "English_United States.932" mb_cur_max 2 codepage 932 'A' 381 0xC0 300 isalpha(0xC0) 100
+[one chose for all] two: mode 2 setlocale "English_United States.932" mb_cur_max 2 codepage 932 'A' 381 0xC0 300 isalpha(0xC0) 100
+[two] _configthreadlocale(1): 2 errno 0
+[two has its own now] two: mode 1 setlocale "English_United States.932" mb_cur_max 2 codepage 932 'A' 381 0xC0 300 isalpha(0xC0) 100
+[two] setlocale(.1251): English_United States.1251
+[two chose for itself] main: mode 1 setlocale "pl-PL" mb_cur_max 1 codepage 1250 'A' 381 0xC0 301 isalpha(0xC0) 101
+[two chose for itself] one: mode 2 setlocale "English_United States.932" mb_cur_max 2 codepage 932 'A' 381 0xC0 300 isalpha(0xC0) 100
+[two chose for itself] two: mode 1 setlocale "English_United States.1251" mb_cur_max 1 codepage 1251 'A' 381 0xC0 301 isalpha(0xC0) 101
+[main] _configthreadlocale(2): 1 errno 0
+[main shares again] main: mode 2 setlocale "English_United States.932" mb_cur_max 2 codepage 932 'A' 381 0xC0 300 isalpha(0xC0) 100
+[main shares again] one: mode 2 setlocale "English_United States.932" mb_cur_max 2 codepage 932 'A' 381 0xC0 300 isalpha(0xC0) 100
+[main] setlocale(en-US): en-US
+[main chose for all] main: mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[main chose for all] one: mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[main chose for all] two: mode 1 setlocale "English_United States.1251" mb_cur_max 1 codepage 1251 'A' 381 0xC0 301 isalpha(0xC0) 101
+[main chose for all] three (started after): mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+  (the invalid-parameter handler)
+[main] _configthreadlocale(3): -1 errno 22
+  (the invalid-parameter handler)
+[main] _configthreadlocale(-2): -1 errno 22
+[main] _configthreadlocale(-1): 2 errno 0
+[after -1] main: mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[after -1] one: mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[after -1] four (started after): mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[four] setlocale(pl-PL): pl-PL
+[four chose] four: mode 2 setlocale "pl-PL" mb_cur_max 1 codepage 1250 'A' 381 0xC0 301 isalpha(0xC0) 101
+[four chose] main: mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[main after -1] setlocale(.1253): English_United States.1253
+[main chose after -1] one: mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[main chose after -1] five (started after): mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[one after -1] _configthreadlocale(1): 2 errno 0
+[one has its own after -1] one: mode 1 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+[one after -1] _configthreadlocale(2): 1 errno 0
+[one shares after -1] one: mode 2 setlocale "en-US" mb_cur_max 1 codepage 1252 'A' 381 0xC0 301 isalpha(0xC0) 101
+msvcrt.dll [C] numbers: 409 1 1
+msvcrt.dll [C] current: refcount 3 codepage 0 collate 0 clike 1 mb_cur_max 1
+msvcrt.dll [C] current category 5: handle 0 id 0 0 0 name "C" wide NULL refcount NULL
+msvcrt.dll [C] current again: the same locinfo, refcount 4
+msvcrt.dll [C] after _free_locale: refcount 3
+msvcrt.dll [C] name 40: "MM/dd/yy" at 929
+msvcrt.dll [C] name 41: "dddd, MMMM dd, yyyy" at 938
+msvcrt.dll [C] name 42: "HH:mm:ss" at 958
+msvcrt.dll [C] wide 7: "Sunday"
+msvcrt.dll [C] wide 40: "MM/dd/yy"
+msvcrt.dll [en-US] numbers: 409 1 2
+msvcrt.dll [en-US] current: refcount 3 codepage 1252 collate 1252 clike 1 mb_cur_max 1
+msvcrt.dll [en-US] current category 5: handle 409 id 409 409 1252 name "English_United States.1252" wide NULL refcount set
+msvcrt.dll [en-US] current again: the same locinfo, refcount 4
+msvcrt.dll [en-US] after _free_locale: refcount 3
+msvcrt.dll [en-US] name 40: "M/d/yyyy" at 929
+msvcrt.dll [en-US] name 41: "dddd, MMMM d, yyyy" at 938
+msvcrt.dll [en-US] name 42: "h:mm:ss tt" at 957
+msvcrt.dll [en-US] wide 7: "Sunday"
+msvcrt.dll [en-US] wide 40: "M/d/yyyy"
+msvcrt.dll [pl-PL] numbers: 415 1 2
+msvcrt.dll [pl-PL] current: refcount 3 codepage 1250 collate 1250 clike 1 mb_cur_max 1
+msvcrt.dll [pl-PL] current category 5: handle 415 id 415 415 1250 name "Polish_Poland.1250" wide NULL refcount set
+msvcrt.dll [pl-PL] current again: the same locinfo, refcount 4
+msvcrt.dll [pl-PL] after _free_locale: refcount 3
+msvcrt.dll [ja-JP] current lower map from 128: 129-159:20 224-252:20
+msvcrt.dll [ja-JP] current upper map from 128: 129-159:20 224-252:20
+[.437] tolower changes from 80: 80>87 8e>84 8f>86 90>82 92>91 99>94 9a>81 a5>a4 e2>3f e4>e5 e8>ed e9>3f ea>3f
+[.437] toupper changes from 80: 81>9a 82>90 83>41 84>8e 85>41 86>8f 87>80 88>45 89>45 8a>45 8b>49 8c>49 8d>49 91>92 93>4f 94>99 95>4f 96>55 97>55 98>59 a0>41 a1>49 a2>4f a3>55 a4>a5 e5>e4 ed>e8

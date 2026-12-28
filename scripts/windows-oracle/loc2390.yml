@@ -1,0 +1,56 @@
+# What a _locale_t of the C runtimes points at and what follows setlocale
+# (#2390, #2593). Built x64 and x86, run on Server 2025 and 2022.
+name: loc2390
+on:
+  push:
+    branches: [ci-2390]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT loc2390.c /Febin/loc2390-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'ucrtbase.dll','msvcrt.dll') {
+            foreach ($s in 'objects','follow','held','threads','names') {
+              cmd /c "bin\loc2390-x86.exe $s $d >> out\loc2390-x86.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\loc2390-x86.txt
+            }
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT loc2390.c /Febin/loc2390-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($d in 'ucrtbase.dll','msvcrt.dll') {
+            foreach ($s in 'objects','follow','held','threads','names') {
+              cmd /c "bin\loc2390-x64.exe $s $d >> out\loc2390-x64.txt 2>&1"
+              "exit $s $d=$LASTEXITCODE" | Add-Content out\loc2390-x64.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loc2390-${{ matrix.os }}
+          path: scripts/windows-oracle/out
