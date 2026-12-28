@@ -57,7 +57,7 @@ pub(crate) const STUB_SIZE: u32 = 32;
 /// syscall; ret`, so that a sandbox's broker recognises it and can
 /// intercept it in its target (the kernel turns the `syscall` into a call
 /// of the function's thunk, see `SystemCalls::service_thunk`); for the
-/// rest a jump to the thunk.
+/// rest a jump to the thunk (NTDLL's own are [`function_stub`]s).
 pub fn export_stub(name: &str, index: u32, thunk: u32) -> Vec<u8> {
     export_stub_for(crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64, name, index, thunk)
 }
@@ -83,6 +83,34 @@ pub fn export_stub_for(machine: u16, name: &str, index: u32, thunk: u32) -> Vec<
         code.extend_from_slice(&(thunk as u64).to_le_bytes());
         code
     };
+    code.resize(STUB_SIZE as usize, 0xCC);
+    code
+}
+
+/// The bytes of a [`function_stub`] before its jump: what a detour of an
+/// x64 function takes (`mov r11, address; jmp r11`).
+pub(crate) const DETOUR_SIZE: usize = 13;
+
+/// The stub of one of 64-bit NTDLL's exports that is no system call
+/// (`LdrLoadDll`, `Rtl…`): a function that begins in NTDLL's image and can
+/// be detoured there, as on Windows. [`DETOUR_SIZE`] bytes of `nop`s
+/// (whole instructions that run the same anywhere, and leave every
+/// register), then the jump to the thunk.
+///
+/// A stub that begins with the jump is taken for a forwarder: who detours
+/// the function follows it to the thunk and patches that. On the kernel a
+/// thunk is 4 bytes (`abi32::THUNK_CODE`), no room for a detour and an
+/// `int 0x80` Firefox does not decode: its launcher process could not
+/// intercept LdrLoadDll in the browser process, reported
+/// ERROR_UNIDENTIFIED_ERROR, ended the browser process it had made, went on
+/// as the browser itself and turned the launcher process off (#2522).
+pub(crate) fn function_stub(thunk: u32) -> Vec<u8> {
+    // nop dword [rax + rax + 0], twice; nop for the rest.
+    let mut code = vec![0x0F, 0x1F, 0x44, 0, 0, 0x0F, 0x1F, 0x44, 0, 0];
+    code.resize(DETOUR_SIZE, 0x90);
+    // jmp [rip+0]; the thunk's address.
+    code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
+    code.extend_from_slice(&u64::from(thunk).to_le_bytes());
     code.resize(STUB_SIZE as usize, 0xCC);
     code
 }
@@ -380,10 +408,14 @@ fn write_exports(
         crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64
     };
     let stub_stride = if arm64 { 16 } else { STUB_SIZE };
+    // (KERNEL32's own begin with a jump on Windows too, to KERNELBASE's.)
+    let functions_here = !arm64 && dll.eq_ignore_ascii_case("ntdll.dll");
     for (index, (name, thunk)) in thunks.iter().enumerate() {
         let index = index as u32;
         let stub = 0x8000 + index * stub_stride;
-        let _ = memory.write_bytes(base + stub, &export_stub_for(machine, name, index, *thunk));
+        let service = name.starts_with("Nt") || name.starts_with("Zw");
+        let code = if functions_here && !service { function_stub(*thunk) } else { export_stub_for(machine, name, index, *thunk) };
+        let _ = memory.write_bytes(base + stub, &code);
         let _ = memory.write_u32(base + functions + 4 * index, stub);
         let _ = memory.write_u32(base + name_table + 4 * index, strings);
         let _ = memory.write_bytes(base + ordinals + 2 * index, &(index as u16).to_le_bytes());

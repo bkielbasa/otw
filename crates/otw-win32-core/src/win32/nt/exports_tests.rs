@@ -25,7 +25,7 @@ pub(super) fn module_handle(ctx: &crate::win32::ApiContext, memory: &mut crate::
 /// The RVA of export `name` of the module at `module`, found as
 /// Firefox's `PEExportSection` finds it: the headers checked, then a
 /// binary search of the export names.
-fn export_rva(memory: &mut crate::win32::nt6::testing::Sparse, module: u32, name: &str) -> Option<u32> {
+pub(super) fn export_rva(memory: &mut crate::win32::nt6::testing::Sparse, module: u32, name: &str) -> Option<u32> {
     use crate::win32::GuestMemory;
     if memory.read_bytes(module, 2)? != b"MZ" {
         return None;

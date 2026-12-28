@@ -46,6 +46,8 @@ mod security_tests;
 #[cfg(test)]
 mod exports_tests;
 #[cfg(test)]
+mod exports_detour_tests;
+#[cfg(test)]
 mod rtl_tests;
 #[cfg(test)]
 mod debug_string_tests;
