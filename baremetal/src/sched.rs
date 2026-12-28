@@ -669,13 +669,22 @@ impl Waker {
         // The deadline first, then the look: a wake after the look comes
         // after the deadline too, and its "at once" stays.
         unsafe { (*me).wake_at.store(apic::now_us().saturating_add(us), Ordering::SeqCst) };
-        if self.pending.swap(false, Ordering::SeqCst) {
-            return true;
+        if !self.pending.load(Ordering::SeqCst) {
+            let next = next_ready().unwrap_or(IDLE[index].load(Ordering::SeqCst));
+            switch_to(next, State::Sleeping);
         }
-        let next = next_ready().unwrap_or(IDLE[index].load(Ordering::SeqCst));
-        switch_to(next, State::Sleeping);
+        // (Not asleep here any more: a wake now must not cut short a sleep
+        // of the task's elsewhere, a USB port's reset time.)
+        self.task.store(core::ptr::null_mut(), Ordering::SeqCst);
         self.pending.swap(false, Ordering::SeqCst)
     }
+}
+
+/// Tasks made due without the scheduler's locks (`Waker::wake`) are ready
+/// now: the next switch on any CPU may run them. Not from an interrupt
+/// handler (it takes the locks).
+pub fn ready_the_due() {
+    wake_sleepers();
 }
 
 /// Tasks woken by time: no longer waiting on a word (a wake must go to

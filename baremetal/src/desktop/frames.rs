@@ -49,6 +49,12 @@ pub fn program_frame_due(now: u64, last_frame: u64, interactive: bool, hidden: b
     since >= period && (since >= HEARTBEAT_US || changed())
 }
 
+/// When the desktop looks for a frame next while the user moves something
+/// (`interactive`): when one may be due. None: it waits for none.
+pub fn next_due(last_frame: u64, interactive: bool) -> Option<u64> {
+    interactive.then(|| last_frame.saturating_add(INTERACTIVE_PERIOD_US))
+}
+
 /// What a frame drawn at `now` counts as drawn at, for when the next is
 /// due (`program_frame_due`'s `last_frame`): when it was due, a period
 /// after the one before, if it came less than half a period late; else

@@ -27,7 +27,9 @@ use crate::{apic, log, System};
 pub mod bridge;
 mod ending;
 mod frames;
+mod frame_stats;
 mod damage;
+mod hung;
 mod kept;
 mod present;
 mod stacking;
@@ -35,6 +37,7 @@ mod tray;
 mod wake_rules;
 pub mod wakeup;
 
+use frame_stats::FrameStats;
 use present::{read_shown, ScreenCopy, SHOWN};
 
 /// What the frames cost, for the About page (#1770).
@@ -100,6 +103,9 @@ struct Input8042 {
     /// it only to another point (while input is held the pointer itself
     /// is behind, #832).
     reported_at: Option<(i32, i32)>,
+    /// Keys, mouse reports and held input this step carried out: what
+    /// programs waiting for input are woken for (#2272).
+    events: usize,
 }
 
 /// A program on the desktop: its windows, and where its input goes.
@@ -510,6 +516,7 @@ pub fn run(system: &System) -> ! {
             sticky: crate::keymap::Sticky::default(),
             reported_buttons: 0,
             reported_at: None,
+            events: 0,
         },
         frame: Surface::new(width as i32, height as i32, 24),
         background: Surface::new(width as i32, height as i32, 24),
@@ -949,19 +956,19 @@ impl Desktop {
         // What programs typed and clicked (SendInput), as the keyboard's
         // and the mouse's (#803, #831); then the input the hooks let go.
         let injected = llhook::take_injected();
-        let (injected_count, mut bytes) = (injected.len(), 0);
+        let injected_count = injected.len();
+        self.input.events = 0;
         for (event, info) in injected {
             self.dirty |= self.injected(event, info);
         }
         self.dirty |= self.release_held();
         while let Some(byte) = io::ps2_poll().or_else(crate::usb::poll_input) {
             self.dirty |= self.handle(byte);
-            bytes += 1;
         }
         // (The hooks asked about what came at once.)
         self.dirty |= self.release_held();
         // Programs waiting for input (a window being moved) look now.
-        wakeup::routed(bytes, injected_count);
+        wakeup::routed(self.input.events, injected_count);
         self.dirty |= self.shell.clock_changed();
         static LAST_REPORT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
         // The status and profile reports run on a task of their own
@@ -1129,7 +1136,7 @@ impl Desktop {
         crate::latency::STEP_WORK.add(apic::now_us() - step_started);
         if block {
             // Until input comes or a program draws, a millisecond at most.
-            wakeup::sleep_desktop();
+            wakeup::sleep_desktop(frames::next_due(self.last_frame, interactive));
         }
     }
 
@@ -1772,6 +1779,7 @@ impl Desktop {
             let Some((item, verdict)) = next else {
                 return changed;
             };
+            self.input.events += 1;
             if trace_hooks() && verdict == llhook::Verdict::Refused {
                 log!("OTW kernel: [input] {item:?} refused by a low-level hook");
             }
@@ -1952,7 +1960,10 @@ impl Desktop {
                 self.input.extended = true;
                 false
             }
-            Input::Key(code) => self.key(code),
+            Input::Key(code) => {
+                self.input.events += 1;
+                self.key(code)
+            }
         }
     }
 
@@ -1978,6 +1989,7 @@ impl Desktop {
     /// the ones after it (#832).
     fn mouse_report(&mut self, to: Result<(i32, i32), (i32, i32)>, flags: u8, wheel: i32, pan: i32) -> bool {
         FRAMES.lock().unwrap().pointer_report(apic::now_us());
+        self.input.events += 1;
         let (flags, width, height) = (flags & 7, self.width, self.height);
         let clamp = move |x: i32, y: i32| (x.clamp(0, width - 1), y.clamp(0, height - 1));
         let pointer = self.input.pointer;
@@ -1993,6 +2005,7 @@ impl Desktop {
             };
             return self.pointer_now(x, y, buttons, wheel, pan);
         }
+        let mut changed = false;
         let (at, moved, by) = match to {
             Ok((x, y)) => {
                 let at = clamp(x, y);
@@ -2003,7 +2016,6 @@ impl Desktop {
             }
             Err((dx, dy)) => (clamp(pointer.0 + dx, pointer.1 + dy), (dx, dy) != (0, 0), Some((dx, dy))),
         };
-        let mut changed = false;
         for mut event in llhook::report_events(at, moved, changed_buttons, flags, wheel, pan) {
             let by = by.filter(|_| matches!(event, RawInput::Move { .. }));
             if !self.hold(HeldEvent::Mouse(event, by), Some((event, Info::default()))) {
@@ -2697,48 +2709,6 @@ fn menu_program() -> Option<u64> {
     RUNNING.lock().unwrap().0.iter().find(|r| r.shown.in_menu()).map(|r| r.id)
 }
 
-impl Desktop {
-    /// The process with the keyboard, if its window in front does not
-    /// respond (#872): its lock busy for five seconds (#563), or the
-    /// window's thread stopped looking for messages.
-    fn hung_in_front(&self) -> Option<u32> {
-        let id = self.keyboard_program_id()?;
-        let now = otw_vm::win32::procs::now();
-        let front = otw_vm::win32::foreground::current().hwnd;
-        let running = RUNNING.lock().unwrap();
-        let r = running.0.iter().find(|r| r.id == id)?;
-        let hung = match look_state(r, Look::Input) {
-            Some(shared) => otw_vm::win32::procs::front_window_hung(&shared, front, now).then_some(shared.pid),
-            None => self.kept.get(&r.id).is_some_and(|k| k.hung(otw_vm::win32::procs::heartbeat_of(r.pid).as_deref(), Some(front), None, now)).then_some(r.pid),
-        };
-        hung
-    }
-
-    /// The process whose window at (x, y) does not respond, if it does
-    /// not: one whose windows are drawn as they last were, its lock busy
-    /// for five seconds (#563), or one that stopped looking for messages.
-    fn hung_at(&self, x: i32, y: i32) -> Option<u32> {
-        let now = otw_vm::win32::procs::now();
-        let running = RUNNING.lock().unwrap();
-        for r in running.0.iter().rev() {
-            if !on_screen(r) {
-                continue;
-            }
-            let Some(shared) = look_state(r, Look::Input) else {
-                if let Some(k) = self.kept.get(&r.id).filter(|k| k.view.contains(x, y)) {
-                    return k.hung(otw_vm::win32::procs::heartbeat_of(r.pid).as_deref(), None, Some((x, y)), now).then_some(r.pid);
-                }
-                continue;
-            };
-            if let Some(hwnd) = top_level_at(&shared.gui, x, y) {
-                let thread = shared.gui.window(hwnd).map_or(0, |w| w.thread);
-                return shared.procs.heartbeat.hung(thread, now).then_some(shared.pid);
-            }
-        }
-        None
-    }
-}
-
 /// Whether a program changed what it shows since the last look (set by
 /// drawing in a window and by changes to windows, `GuiState::mark_dirty`;
 /// cleared here). Asked every step until one did, without the programs'
@@ -2752,33 +2722,6 @@ fn programs_changed() -> bool {
         changed |= r.shown.take_changed();
     }
     changed
-}
-
-/// How long frames take, reported now and then.
-#[derive(Default)]
-struct FrameStats {
-    frames: u64,
-    paint_us: u64,
-    show_us: u64,
-    rows: u64,
-}
-
-impl FrameStats {
-    fn add(&mut self, paint_us: u64, show_us: u64, rows: usize) {
-        self.frames += 1;
-        self.paint_us += paint_us;
-        self.show_us += show_us;
-        self.rows += rows as u64;
-        if self.frames % 200 == 1 && crate::profile::on() {
-            log!(
-                "OTW kernel: frames: {} so far; on average {} us painting, {} us showing, {} rows changed",
-                self.frames,
-                self.paint_us / self.frames,
-                self.show_us / self.frames,
-                self.rows / self.frames
-            );
-        }
-    }
 }
 
 /// Whether a program shows a top-level window the user can see (WiX

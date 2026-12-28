@@ -2,8 +2,9 @@
 //! without the kernel around them (tested on the host). The desktop's
 //! step and a program's modal loop used to sleep a millisecond and look:
 //! a pointer report waited for the timer tick twice on its way to the
-//! window. Now the keyboard's or mouse's interrupt, the USB task's report
-//! and a program's first change since the last frame make the desktop's
+//! window. Now the keyboard's or mouse's interrupt, the USB task's report,
+//! input a program makes (SendInput), a low-level hook's answer and a
+//! program's first change since the last frame make the desktop's
 //! task due at once, and the desktop wakes the programs that wait for
 //! input once it has routed some. The millisecond stays as the longest
 //! either sleeps: a wake lost costs what every wake cost before.
@@ -35,8 +36,11 @@ pub fn cpu_to_wake(halted: u64, this_cpu: usize, in_interrupt: bool, one_write: 
 
 /// Input routed to programs, counted: what a program's wait for input
 /// sleeps on. A program reads the count (`seen`), finds nothing to do and
-/// sleeps only while the count is still that (`still`); the desktop adds
-/// one (`arrived`) each step in which it routed input and wakes them.
+/// sleeps only while the count is still that (`still`). Input is put in
+/// its queue under its lock, which it holds from its look there to its
+/// sleep unless it painted in between: then what came meanwhile waits for
+/// the fallback. The desktop adds one (`arrived`) each step in which it
+/// routed input and wakes them.
 pub struct Arrivals(AtomicU32);
 
 impl Arrivals {
@@ -64,9 +68,23 @@ impl Arrivals {
     }
 }
 
-/// Whether a step of the desktop's that read `bytes` inputs from the
-/// keyboard, mouse and USB and took `injected` from programs (SendInput)
-/// wakes the programs waiting for input: only one that routed something.
-pub fn wakes_programs(bytes: usize, injected: usize) -> bool {
-    bytes + injected > 0
+/// Whether a step of the desktop's that carried out `events` (keys, mouse
+/// reports, input a hook let go) and took `injected` from programs
+/// (SendInput) wakes the programs waiting for input: only one that routed
+/// something. (Part of a PS/2 mouse's packet is no event.)
+pub fn wakes_programs(events: usize, injected: usize) -> bool {
+    events + injected > 0
+}
+
+/// How long the desktop's step sleeps at most, microseconds, when a frame
+/// may be due at `due` (None: none is waited for). A sleep ends on the
+/// first timer tick at or after its end: one of a whole tick's length,
+/// begun a little after a tick, ends on the next but one, and a drag's
+/// frame came up to two ticks after it was due. Ending when the frame is
+/// due it comes on the tick after that.
+pub fn step_sleep_us(now: u64, due: Option<u64>) -> u64 {
+    match due {
+        Some(due) if due > now => (due - now).min(FALLBACK_US),
+        _ => FALLBACK_US,
+    }
 }

@@ -95,9 +95,9 @@ fn a_program_sleeps_only_while_no_input_was_routed() {
 
 #[test]
 fn only_a_step_that_routed_input_wakes_the_programs() {
-    // 1000 steps of the desktop's, a mouse packet (4 bytes) in every
-    // eighth and an injected event in every hundredth.
-    let wakes = (0..1000).filter(|step| wakes_programs(if step % 8 == 0 { 4 } else { 0 }, usize::from(step % 100 == 0))).count();
+    // 1000 steps of the desktop's, a mouse's report in every eighth
+    // and an injected event in every hundredth.
+    let wakes = (0..1000).filter(|step| wakes_programs(usize::from(step % 8 == 0),usize::from(step % 100 == 0))).count();
     // (125 with the mouse's, and the 5 injected ones that fall between.)
     assert_eq!(wakes, 130);
     assert!(!wakes_programs(0, 0) && wakes_programs(1, 0) && wakes_programs(0, 1));

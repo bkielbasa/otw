@@ -315,6 +315,25 @@ pub fn has_desktop() -> bool {
 /// keyboard's and the mouse's (asking the hooks first).
 pub fn inject(events: impl IntoIterator<Item = (RawInput, Info)>) {
     INJECTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(events);
+    tell_desktop();
+}
+
+/// What input for the desktop calls ([`inject`], and a hook's answer it
+/// waits for: `serve`), on the program's thread, perhaps with its lock
+/// held (0: nothing): it must only wake the desktop (#2272).
+static ON_INPUT: AtomicUsize = AtomicUsize::new(0);
+
+/// The desktop's wake, set once by the kernel.
+pub fn set_on_input(hook: fn()) {
+    ON_INPUT.store(hook as usize, Ordering::Release);
+}
+
+fn tell_desktop() {
+    let hook = ON_INPUT.load(Ordering::Acquire);
+    if hook != 0 {
+        // SAFETY: only `set_on_input` stores here, a `fn()`.
+        (unsafe { core::mem::transmute::<usize, fn()>(hook) })();
+    }
 }
 
 /// The events SendInput made since the desktop last looked.
@@ -615,6 +634,9 @@ pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         });
         if request.asker != 0 {
             crate::win32::kobj::wake(request.asker, crate::win32::kobj::KEY_MESSAGES);
+        } else {
+            // (The desktop asked: the event it holds goes on.)
+            tell_desktop();
         }
     }
 }
@@ -944,6 +966,10 @@ pub fn hold_or_push(gui: &mut crate::win32::GuiState, event: RawInput, info: Inf
         gui.held.push_back((event, info));
     }
 }
+
+#[cfg(test)]
+#[path = "llhook_wake_tests.rs"]
+mod wake_tests;
 
 #[cfg(test)]
 mod tests {

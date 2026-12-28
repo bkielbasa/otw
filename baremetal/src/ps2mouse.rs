@@ -36,6 +36,42 @@ const TIMEOUT_US: u64 = 30_000;
 /// pause this long starts one.
 const PAUSE_US: u64 = 3_000;
 
+/// Which of the mouse's bytes the desktop is woken for (#2272): the one
+/// that ends a packet, not each of its three or four, which come about a
+/// millisecond apart. Counted by the interrupt handler, apart from
+/// [`Packets`]. In doubt a byte wakes it; one wrongly passed over is found
+/// at the next timer tick.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))] // (No PS/2 there.)
+#[derive(Debug, Default)]
+pub struct PacketEnds {
+    have: core::sync::atomic::AtomicU8,
+    last_at: core::sync::atomic::AtomicU64,
+}
+
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+impl PacketEnds {
+    pub const fn new() -> Self {
+        Self { have: core::sync::atomic::AtomicU8::new(0), last_at: core::sync::atomic::AtomicU64::new(0) }
+    }
+
+    /// The next byte, at `at_us`, of the mouse that answered `id`: whether
+    /// the desktop is to look. (Only the interrupt handler calls it, on
+    /// one CPU.)
+    pub fn ends(&self, id: u8, byte: u8, at_us: u64) -> bool {
+        use core::sync::atomic::Ordering::Relaxed;
+        let pause = at_us.saturating_sub(self.last_at.swap(at_us, Relaxed));
+        let have = if pause >= PAUSE_US { 0 } else { self.have.load(Relaxed) };
+        // (Not a packet's first byte: out of step.)
+        if have == 0 && byte & 0x08 == 0 {
+            self.have.store(0, Relaxed);
+            return true;
+        }
+        let whole = have + 1 >= if id == 0 { 3 } else { 4 };
+        self.have.store(if whole { 0 } else { have + 1 }, Relaxed);
+        whole
+    }
+}
+
 impl Packets {
     /// For the mouse that answered `id`: 0 a plain mouse, 3 an IntelliMouse
     /// (a wheel), 4 an IntelliMouse Explorer (a wheel and 5 buttons).
@@ -237,6 +273,40 @@ mod tests {
         let notch = [report(0, 0, 1, 0), report(0, 0, 0, 0)];
         let click = [report(0, 0, 0, 4), report(0, 0, 0, 0)];
         assert_eq!(got, [&notch[..], &click, &notch].concat());
+    }
+
+    /// How many of the bytes (each when it came) wake the desktop.
+    fn wakes(ends: &PacketEnds, id: u8, bytes: &[(u64, u8)]) -> usize {
+        bytes.iter().filter(|&&(at, byte)| ends.ends(id, byte, at)).count()
+    }
+
+    #[test]
+    fn the_desktop_is_woken_once_a_packet_not_once_a_byte() {
+        for (id, len) in [(0u8, 3u64), (3, 4), (4, 4)] {
+            // 100 packets, 10 ms apart, a byte every 1.1 ms.
+            let ends = PacketEnds::new();
+            let mut bytes = Vec::new();
+            for packet in 0..100u64 {
+                for (n, byte) in [0x08, 2, 0xFE, 0].into_iter().enumerate().take(len as usize) {
+                    bytes.push((packet * 10 * MS + n as u64 * 1100 + 5 * MS, byte));
+                }
+            }
+            assert_eq!(wakes(&ends, id, &bytes), 100, "mouse {id}");
+            // And the byte that wakes is the last: the packet is whole.
+            assert!(!ends.ends(id, 0x08, 2000 * MS));
+        }
+    }
+
+    #[test]
+    fn in_doubt_a_mouse_byte_wakes_the_desktop() {
+        let ends = PacketEnds::new();
+        // No packet's first byte: the middle of one whose start was lost.
+        assert!(ends.ends(3, 0x00, 10 * MS));
+        assert!(ends.ends(3, 0xF0, 11 * MS));
+        // A packet cut short; after the pause the next is whole again.
+        assert_eq!(wakes(&ends, 3, &[(20 * MS, 0x08), (21 * MS, 1)]), 0);
+        assert_eq!(wakes(&ends, 3, &[(30 * MS, 0x08), (31 * MS, 1), (32 * MS, 1)]), 0);
+        assert!(ends.ends(3, 0, 33 * MS));
     }
 
     #[test]
