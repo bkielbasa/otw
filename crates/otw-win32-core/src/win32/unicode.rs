@@ -24,6 +24,8 @@ mod bestfit;
 mod compose;
 mod dbcs;
 mod dbcs_tables;
+mod fold;
+mod folding;
 mod oem;
 mod oem_bestfit;
 mod multibyte;
@@ -54,6 +56,7 @@ mod message_high_tests;
 mod native_high_tests;
 
 pub use dbcs::{dbcs, Dbcs};
+pub use folding::fold_string;
 pub use self::{multibyte::*, codepage::*, text::*, chars::*, messages::*, counts::*, native::*, version::*};
 
 use crate::{
