@@ -174,6 +174,11 @@ fn palette(colours: &[u32], size: usize) -> Vec<u32> {
         used.resize(size, 0);
         return used;
     }
+    default_table(size)
+}
+
+/// The colours of a list with a table of `size` before a program sets any.
+pub fn default_table(size: usize) -> Vec<u32> {
     if size == 16 {
         return VGA.to_vec();
     }

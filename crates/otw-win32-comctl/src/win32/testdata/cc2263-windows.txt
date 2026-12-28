@@ -1,0 +1,430 @@
+# scripts/windows-oracle/cc2263.c on Windows Server 2025 (x64 and x86), run
+# 52385457310. Windows Server 2022 gave the same but for the last part of
+# DllGetVersion's 64-bit number. A part of its lines, in their order; a section is "part comctl32's version
+# widths". "classes" and "room" are of the probe's part "more", "sizes" of
+# "dpa" and "dsa".
+
+== alloc 5 x64 x86
+Alloc 0: a block zeroed 1 GetSize 0 LocalSize 0 process heap 1 Free 1
+Alloc 1: a block zeroed 1 GetSize 1 LocalSize 1 process heap 1 Free 1
+Alloc 5: a block zeroed 1 GetSize 5 LocalSize 5 process heap 1 Free 1
+Alloc 100: a block zeroed 1 GetSize 100 LocalSize 100 process heap 1 Free 1
+Alloc 70000: a block zeroed 1 GetSize 70000 LocalSize 70000 process heap 1 Free 1
+Alloc -1: NULL error 8
+ReAlloc NULL 10: a block zeroed 1 size 10
+ReAlloc to 5000: a block kept 1 rest zeroed 1 size 5000
+ReAlloc to 4: a block kept 1 size 4
+ReAlloc to 0: a block size 0
+ReAlloc NULL 0: a block
+Free NULL: 1
+GetSize NULL: 0
+== str 5 x64 x86
+Str_GetPtrA abcdef 0: 7 '' then '######################'
+Str_GetPtrA abcdef NULL 0: 7
+Str_GetPtrA NULL 0: 0 ''
+Str_GetPtrW abcdef 1: 1 '' then '######################'
+Str_GetPtrA abcdef 3: 3 'ab' then '####################'
+Str_GetPtrA abcdef NULL 3: 7
+Str_GetPtrA NULL 3: 0 ''
+Str_GetPtrW NULL 3: 0 ''
+Str_GetPtrW abcdef 6: 6 'abcde' then '#################'
+Str_GetPtrA abcdef 7: 7 'abcdef' then '################'
+Str_GetPtrW abcdef 20: 7 'abcdef' then '################'
+Str_GetPtrA abcdef -1: 0 '' then '######################'
+Str_GetPtrW abcdef -1: 0 '' then '######################'
+Str_GetPtrA abcdef NULL -1: 0
+Str_GetPtrW NULL -1: 0 ''
+Str_SetPtrA longer: 1 'a longer text than before' GetSize 26
+Str_SetPtrA shorter: 1 'ab' GetSize 3
+Str_SetPtrA empty: 1 '' GetSize 1
+Str_SetPtrA NULL: 1 (NULL)
+Str_SetPtrA NULL again: 1 (NULL)
+Str_SetPtrW empty: 1 '' GetSize 2
+Str_SetPtrW NULL: 1 (NULL)
+== str 6 x64 x86
+Str_GetPtrA abcdef 0: 7 '#######################' then ''
+Str_GetPtrW abcdef 0: 7 '#######################' then ''
+Str_GetPtrA abcdef NULL 0: 7
+Str_GetPtrA NULL 0: 0 '#######################'
+Str_GetPtrW abcdef 1: 1 '' then '######################'
+Str_GetPtrA abcdef 3: 3 'ab' then '####################'
+Str_GetPtrA NULL 3: 0 ''
+Str_GetPtrW abcdef 20: 7 'abcdef' then '################'
+Str_GetPtrA abcdef -1: 0 '#######################' then ''
+Str_GetPtrW NULL -1: 0 '#######################'
+== dpa 5 x64 x86
+DPA_Create 0: an array count 0 items NULL insert 0 room 8 DPA_Destroy 1
+DPA_Create 1: an array count 0 items NULL insert 0 room 8 DPA_Destroy 1
+DPA_Create 8: an array count 0 items NULL insert 0 room 8 DPA_Destroy 1
+DPA_Create 100: an array count 0 items NULL insert 0 room 100 DPA_Destroy 1
+DPA_Create -1: an array count 0 items NULL insert 0 room 8 DPA_Destroy 1
+DPA_CreateEx NULL heap: an array
+DPA_Destroy NULL: 1
+DPA_InsertPtr 0 of 3: 0 [77 11 21 31]
+DPA_SetPtr 0 of 3: 1 [77 21 31]
+DPA_DeletePtr 0 of 3: 11 [21 31]
+DPA_GetPtr 0 of 2 or 3: 21
+DPA_InsertPtr 1 of 3: 1 [11 77 21 31]
+DPA_SetPtr 1 of 3: 1 [11 77 31]
+DPA_DeletePtr 1 of 3: 21 [11 31]
+DPA_GetPtr 1 of 2 or 3: 31
+DPA_InsertPtr 3 of 3: 3 [11 21 31 77]
+DPA_SetPtr 3 of 3: 1 [11 21 31 77]
+DPA_DeletePtr 3 of 3: 0 [11 21 31]
+DPA_GetPtr 3 of 2 or 3: 0
+DPA_InsertPtr 9 of 3: 3 [11 21 31 77]
+DPA_SetPtr 9 of 3: 1 [11 21 31 0 0 0 0 0 0 77]
+DPA_InsertPtr -1 of 3: -1 [11 21 31]
+DPA_SetPtr -1 of 3: 0 [11 21 31]
+DPA_DeletePtr -1 of 3: 0 [11 21 31]
+DPA_GetPtr -1 of 2 or 3: 0
+DPA_InsertPtr 2147483647 of 3: 3 [11 21 31 77]
+DPA_SetPtr 2147483647 of 3: 0 [11 21 31]
+DPA_GetPtrIndex 21: 1 99: -1
+DPA_Grow 50: 1 room 64 [11 21 21 31]
+DPA_Grow 1: 1 room 64 [11 21 21 31]
+DPA_Clone to a new one: an array [11 21 21 31]
+DPA_Clone over six: the same 1 [11 21 21 31]
+DPA_DeleteAllPtrs: 1 items NULL []
+insert after it: 0 [5]
+DPA_EnumCallback stopped at 31: (11,7) (21,7) (31,7) [11 21 31 41]
+DPA_EnumCallback: (11,7) (21,7) (31,7) (41,7)
+DPA_DestroyCallback stopped at 21: (11,7) (21,7)
+DPA_Sort: 1 [5 11 12 13 21 22 31 32 33]
+DPA_Sort of one: 1 [5]
+DPA_Sort of none: 1 []
+DPA_Search key 5 from 0 options 0: -1
+DPA_Search key 5 from 0 options 1: -1
+DPA_Search key 5 from 0 options 3: 0
+DPA_Search key 5 from 0 options 5: 0
+DPA_Search key 5 from 0 options 2: -1
+DPA_Search key 10 from 0 options 0: 0
+DPA_Search key 10 from 3 options 0: -1
+DPA_Search key 10 from -1 options 0: 0
+DPA_Search key 10 from 3 options 1: 0
+DPA_Search key 20 from 0 options 0: 1
+DPA_Search key 20 from 3 options 0: 3
+DPA_Search key 20 from 3 options 1: 1
+DPA_Search key 20 from 3 options 5: 1
+DPA_Search key 30 from 0 options 1: -1
+DPA_Search key 30 from 0 options 3: 5
+DPA_Search key 30 from 3 options 5: 5
+DPA_Search key 30 from -1 options 7: 5
+DPA_Search key 30 from 0 options 4: -1
+DPA_Search key 50 from 3 options 1: 5
+DPA_Search key 95 from 0 options 1: -1
+DPA_Search key 95 from 0 options 3: 7
+DPA_Search key 95 from 0 options 5: 7
+DPA_Search asks: (20?11) (20?21)
+DPA_Search sorted asks: (20?23) (20?22) (20?21) (20?11)
+DPA_Search of none: -1
+DPA_Search of none sorted: -1
+DPA_Search of none before: 0
+DPA_Search of none after: 0
+DPA_Merge flags 0 null for 0: 1(21,22,5) 1(11,12,5) -> 1 [11 21 31 71]
+  source [12 22 52 82]
+DPA_Merge flags 1 null for 0: 1(11,12,5) -> 1 [31 11 21 71]
+  source [52 22 12 82]
+DPA_Merge flags 1 null for 1: 1(11,12,5) -> 0 [31 11 21 71]
+DPA_Merge flags 4 null for 0: 3(82,0,5) 3(52,0,5) 1(21,22,5) 1(11,12,5) -> 1 [11 21 31 52 71 82]
+  source [12 22 52 82]
+DPA_Merge flags 5 null for 0: 3(82,0,5) 1(11,12,5) 3(22,0,5) 3(52,0,5) -> 1 [52 22 31 11 21 71 82]
+DPA_Merge flags 5 null for 1: 3(82,0,5) 1(11,12,5) 3(12,0,5) 3(22,0,5) 3(52,0,5) -> 0 [52 22 12 31 11 21 71 82]
+DPA_Merge flags 5 null for 3: 3(82,0,5) 3(82,0,5) -> 0 [31 11 21 71]
+DPA_Merge flags 8 null for 0: 2(71,0,5) 2(31,0,5) 1(21,22,5) 1(11,12,5) -> 1 [11 21]
+DPA_Merge flags 9 null for 0: 2(71,0,5) 2(21,0,5) 1(11,12,5) 2(31,0,5) -> 1 [11]
+DPA_Merge flags 9 null for 1: 2(71,0,5) 2(21,0,5) 1(11,12,5) -> 0 [31 11]
+DPA_Merge flags 9 null for 2: 2(71,0,5) 2(21,0,5) 1(11,12,5) 2(31,0,5) -> 1 [11]
+DPA_Merge flags 6 null for 0: 3(82,0,5) 3(52,0,5) 1(21,22,5) 1(11,12,5) -> 1 [11 21 31 52 71 82]
+DPA_Merge equal ones flags 1: 1(22,24,5) 1(21,23,5) -> 1 [11 21 22 31]
+DPA_Merge equal ones flags 5: 3(41,0,5) 1(22,24,5) 1(21,23,5) -> 1 [11 21 22 31 41]
+DPA_Merge equal ones flags 9: 2(31,0,5) 1(22,24,5) 1(21,23,5) -> 1 [11 21 22]
+DPA_Merge into nothing flags 5: 3(21,0,5) 3(11,0,5) -> 1 [11 21]
+DPA_Merge nothing in flags 9: -> 1 [11 21]
+DPA_Merge into nothing flags 9: -> 1 []
+== dsa 6 x64 x86
+DSA_Create 4 2: an array count 0 insert 0 and 1 apart 4 second field the items 1 DSA_Destroy 1
+DSA_Create 0 2: NULL
+DSA_Create 4 0: an array count 0 insert 0 and 1 apart 4 second field the items 1 DSA_Destroy 1
+DSA_Create -1 2: NULL
+DSA_Create 4 -1: an array count 0 insert 0 and 1 apart 4 second field the items 1 DSA_Destroy 1
+DSA_Create 3 2: an array count 0 insert 0 and 1 apart 3 second field the items 1 DSA_Destroy 1
+DSA_Destroy NULL: 1
+DSA_InsertItem 0 of 3: 0 [77 1 2 3]
+DSA_SetItem 0 of 3: 1 [77 2 3]
+DSA_GetItem 0 of 3: 1 gives 1
+DSA_GetItemPtr 0 of 3: a pointer
+DSA_DeleteItem 0 of 3: 1 [2 3]
+DSA_InsertItem 1 of 3: 1 [1 77 2 3]
+DSA_DeleteItem 1 of 3: 1 [1 3]
+DSA_InsertItem 3 of 3: 3 [1 2 3 77]
+DSA_SetItem 3 of 3: 1 [1 2 3 77]
+DSA_GetItem 3 of 3: 0 gives 55
+DSA_GetItemPtr 3 of 3: NULL
+DSA_DeleteItem 3 of 3: 0 [1 2 3]
+DSA_InsertItem 9 of 3: 3 [1 2 3 77]
+DSA_SetItem 9 of 3: 1 [1 2 3 0 0 0 0 0 0 77]
+DSA_InsertItem -1 of 3: -1 [1 2 3]
+DSA_SetItem -1 of 3: 0 [1 2 3]
+DSA_GetItem -1 of 3: 0 gives 55
+DSA_DeleteItem -1 of 3: 0 [1 2 3]
+DSA_InsertItem 2147483647 of 3: 3 [1 2 3 77]
+DSA_SetItem 2147483647 of 3: 0 [1 2 3]
+DSA_DeleteAllItems: 1 []
+insert after it: 0 [5]
+DSA_EnumCallback stopped at 2: (1,7) (2,7) [1 2 3]
+DSA_DestroyCallback stopped at 2: (1,7) (2,7)
+DSA_Clone: [1 2 3]
+== dsa 5 x64 x86
+DSA_InsertItem 1 of 3: 1 [1 77 2 3]
+DSA_SetItem 9 of 3: 1 [1 2 3 0 0 0 0 0 0 77]
+DSA_DestroyCallback stopped at 2: (1,7) (2,7)
+== sizes 6 x64
+DPA_GetSize of 3: 96 grown to 50: 544 of none: 32 NULL: 0; pointer size 8
+DSA_GetSize of 3 of 4 bytes: 48 of none 32 NULL 0; pointer size 8
+== sizes 6 x86
+DPA_GetSize of 3: 52 grown to 50: 276 of none: 20 NULL: 0; pointer size 4
+DSA_GetSize of 3 of 4 bytes: 36 of none 20 NULL 0; pointer size 4
+== stream 5 x64 x86
+DPA_SaveStream with 00000000 at the second: (0,11,6) (1,21,6) (2,31,6) -> 00000000
+DPA_SaveStream with 00000001 at the second: (0,11,6) (1,21,6) (1,31,6) -> 00000000
+  at 20 bytes 14 00 00 00 01 00 00 00 02 00 00 00 0b 00 00 00 1f 00 00 00
+DPA_SaveStream with 80004005 at the second: (0,11,6) (1,21,6) -> 00000000
+  at 16 bytes 10 00 00 00 01 00 00 00 01 00 00 00 0b 00 00 00
+DPA_SaveStream with 00000002 at the second: (0,11,6) (1,21,6) (1,31,6) -> 00000000
+DPA_SaveStream of none: -> 00000000
+  at 12 bytes 0c 00 00 00 01 00 00 00 00 00 00 00
+DPA_SaveStream after six bytes: (0,11,6) (1,21,6) (2,31,6) -> 00000000
+  at 30 bytes 70 72 65 66 69 78 18 00 00 00 01 00 00 00 03 00 00 00 0b 00 00 00 15 00 00 00 1f 00 00 00
+DPA_LoadStream with 00000001 at the second: (0,0,6) (1,0,6) (1,0,6) (2,0,6) -> 00000000 at 24 [11 31 0]
+DPA_LoadStream with 80004005 at the second: (0,0,6) (1,0,6) -> 00000001 at 24 [11]
+DPA_LoadStream header 24 1 3, 24 bytes: (0,0,6) (1,0,6) (2,0,6) -> 00000000 at 24 [11 21 31]
+DPA_LoadStream header 12 1 3, 24 bytes: (0,0,6) (1,0,6) (2,0,6) -> 00000000 at 24 [11 21 31]
+DPA_LoadStream header 24 2 3, 24 bytes: -> 80004005 at 0 (no array)
+DPA_LoadStream header 12 1 0, 12 bytes: -> 00000000 at 12 []
+DPA_LoadStream header 24 1 3, 8 bytes: -> 80004005 at 0 (no array)
+DPA_LoadStream header 24 1 3, 0 bytes: -> 80004005 at 0 (no array)
+DPA_LoadStream header 100 1 3, 24 bytes: (0,0,6) (1,0,6) (2,0,6) -> 00000000 at 24 [11 21 31]
+== room 5 x64 x86
+DPA room with grow 1: 1:8 9:16 17:32 33:64 65:128 129:256 257:512 513:768 769:1024 1025:1280 1281:1536 down 1279:1280 down 1023:1024 down 767:768 down 511:512 down 255:256
+DPA room with grow 8: 1:8 9:16 17:32 33:64 65:128 129:256 257:512 513:768 769:1024 1025:1280 1281:1536 down 1279:1280 down 1023:1024 down 767:768 down 511:512 down 255:256
+DPA room with grow 10: 1:10 11:20 21:40 41:80 81:160 161:320 321:640 641:960 961:1280 1281:1600 down 1279:1280 down 959:960 down 639:640 down 319:320
+DPA room with grow 100: 1:100 101:200 201:400 401:800 801:1200 1201:1600 down 1199:1200 down 799:800 down 399:400
+DPA room with grow 300: 1:300 301:600 601:900 901:1200 1201:1500 down 1199:1200 down 899:900 down 599:600 down 299:300
+== mru 5 x64 x86
+CreateMRUListW: a list
+AddMRUStringW 'one': 0
+  key: a='one'(8) MRUList='a'(4)
+AddMRUStringW 'two': 1
+AddMRUStringW 'three': 2
+  key: a='one'(8) MRUList='cba'(8) b='two'(8) c='three'(12)
+  items 3: 5'three' 3'two' 3'one'
+AddMRUStringW 'ONE': 0
+  key: a='one'(8) MRUList='acb'(8) b='two'(8) c='three'(12)
+  items 3: 3'one' 5'three' 3'two'
+AddMRUStringW 'four': 1
+  key: a='one'(8) MRUList='bac'(8) b='four'(10) c='three'(12)
+  items 3: 4'four' 3'one' 5'three'
+AddMRUStringW 'two': 2
+  key: a='one'(8) MRUList='cba'(8) b='four'(10) c='two'(8)
+AddMRUStringW '': 0
+  key: a=''(2) MRUList='acb'(8) b='four'(10) c='two'(8)
+  items 3: 0'' 3'two' 4'four'
+FindMRUStringW FOUR: 2 slot 1
+FindMRUStringW none: -1 slot 77
+FindMRUStringW no slot: 1
+EnumMRUListW 1 in 3: 3 'tw'
+EnumMRUListW 9: -1 '#########'
+EnumMRUListW -2: 3 '#########'
+EnumMRUListW 1 to NULL: 3
+AddMRUStringW NULL: 1
+DelMRUString 1: 1
+  key: a=''(2) MRUList='bc'(6) b='four'(10) c='two'(8)
+  items 2: -1'?' 3'two'
+DelMRUString 9: 0
+AddMRUStringW after: 0
+  key: a='after'(12) MRUList='abc'(8) b='four'(10) c='two'(8)
+  items 3: 5'after' -1'?' 3'two'
+again,   items 3: 5'after' 4'four' 3'two'
+again with room for 2,   items 0:
+AddMRUStringW no list: -1
+EnumMRUListW no list: -1
+DelMRUString no list: 0
+CreateMRUListW no key: NULL
+CreateMRUListW no subkey: NULL
+CreateMRUListW room 0: a list
+with a compare function, flags 2:
+AddMRUStringW 'one': 0
+AddMRUStringW 'two': {two?one} 1
+AddMRUStringW 'three': {three?one} {three?two} 2
+  key: a='one'(8) MRUList='cba'(8) b='two'(8) c='three'(12)
+AddMRUStringW 'ONE': {ONE?one} {ONE?two} {ONE?three} 3
+  key: a='one'(8) MRUList='dcba'(10) b='two'(8) c='three'(12) d='ONE'(8)
+FindMRUStringW two: {two?one} {two?two} 2
+28 more, room 30: last 2
+binary, flags 1: a list
+AddMRUData 1 2 3: 0
+  key: a=type3:010203 MRUList='a'(4)
+AddMRUData 4 5: {2} 1
+  key: a=type3:010203 MRUList='ba'(6) b=type3:0405
+AddMRUData 1 2 3 again: {3} 0
+  key: a=type3:010203 MRUList='ab'(6) b=type3:0405
+FindMRUData 4 5: {2} {2} 1 slot 1
+FindMRUData 4 6: {2} {2} -1 slot 77
+EnumMRUListW 0: 3 1 2 3 9
+EnumMRUListW 0 in 2: 2 1 2 9
+binary, flags 3: a list
+AddMRUData 1 2 3: 0
+AddMRUData 4 5: 1
+AddMRUData 1 2 3 again: 0
+  key: a=type3:010203 MRUList='ba'(6) b=type3:0405
+FindMRUData 4 5: 1 slot 1
+FindMRUData 4 6: -1 slot 77
+  key: a=type3:010203 MRUList='ab'(6) b=type3:0405
+CreateMRUListA: a list
+AddMRUStringA: 0
+AddMRUStringA: 1
+FindMRUStringA ALPHA: 1 slot 0
+CreateMRUListLazyA alpha: a list slot -1
+AddMRUStringA gamma: 2
+CreateMRUListLazyW no data: a list slot 77
+== more 5 x64 x86
+read 'abc' with room for 2,  items 0:
+  new: 0  key: a='new'(8) b='two'(8) c='three'(12) MRUList='a'(4)
+read 'abc' with room for 3,  items 3: 3'one' 3'two' 5'three'
+  new: 2  key: a='one'(8) b='two'(8) c='new'(8) MRUList='cab'(8)
+read 'abc' with room for 4,  items 3: 3'one' 3'two' 5'three'
+  new: 3  key: a='one'(8) b='two'(8) c='three'(12) MRUList='dabc'(10) d='new'(8)
+read 'ca' with room for 2,  items 1: 3'one'
+  new: 1  key: a='one'(8) b='new'(8) c='three'(12) MRUList='ba'(6)
+read 'ca' with room for 3,  items 2: 5'three' 3'one'
+  new: 1  key: a='one'(8) b='new'(8) c='three'(12) MRUList='bca'(8)
+read 'cab' with room for 3,  items 3: 5'three' 3'one' 3'two'
+  new: 1  key: a='one'(8) b='new'(8) c='three'(12) MRUList='bca'(8)
+read 'aab' with room for 2,  items 0:
+read 'aab' with room for 3,  items 2: 3'one' 3'two'
+  new: 2  key: a='one'(8) b='two'(8) c='new'(8) MRUList='cab'(8)
+read 'abz' with room for 4,  items 2: 3'one' 3'two'
+read 'ABC' with room for 3,  items 3: 3'one' 3'two' 5'three'
+read '' with room for 2,  items 0:
+flags 2: again 0  key: a='one'(8) MRUList='ba'(6) b='two'(8)
+deleted 0: 1  key: a='one'(8) MRUList='ba'(6) b='two'(8)
+deleted -1: 0  key: a='one'(8) MRUList='ba'(6) b='two'(8)
+freed  key: a='one'(8) MRUList='b'(4) b='two'(8)
+binary 4 5: 0
+binary 4 5 6: 1
+binary 4: 2  key: a=type3:0405 MRUList='cba'(8) b=type3:040506 c=type3:04
+binary count 3
+binary of no bytes: 0  key: a=type3: MRUList='acb'(8) b=type3:040506 c=type3:04
+lazy binary of 0 bytes: slot 1
+lazy binary of 1 bytes: slot 2
+lazy binary of 2 bytes: slot -1
+lazy binary of 3 bytes: slot 3
+then added: 1  key: a=type3: MRUList='bac'(8) b=type3:040506 c=type3:04
+A compare: 0 {two?one} 1 {one?one} 0
+ {two?one} {two?two}a W text in the A list: 1
+== image 5 x64 x86
+ImageList_GetFlags created 0: 4
+ImageList_GetFlags created 1: 5
+ImageList_GetFlags created 4: 4
+ImageList_GetFlags created 5: 5
+ImageList_GetFlags created 8: 8
+ImageList_GetFlags created 18: 18
+ImageList_GetFlags created 19: 19
+ImageList_GetFlags created 20: 20
+ImageList_GetFlags created 21: 21
+ImageList_GetFlags created fe: fe
+ImageList_GetFlags created ff: ff
+ImageList_GetFlags created 2001: 2005
+ImageList_GetFlags NULL: 0
+ImageList_GetFlags not a list: 0
+ImageList_GetDragImage before a drag: NULL at -77,-77 hot spot -77,-77
+ImageList_SetDragCursorImage before a drag: 0
+ImageList_BeginDrag: 1
+ImageList_GetDragImage in the drag: a list images 1 of 32x24 at 0,0 hot spot 5,6
+ImageList_BeginDrag again: 0
+ImageList_DragEnter 40,50: 1
+ImageList_GetDragImage entered: a list images 1 of 32x24 at 40,50 hot spot 5,6
+ImageList_DragMove 60,70: 1
+ImageList_GetDragImage moved: a list images 1 of 32x24 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage 0,0: 1
+ImageList_GetDragImage with it: a list images 1 of 32x24 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage 3,4: 0
+ImageList_SetDragCursorImage -10,-7: 0
+ImageList_SetDragCursorImage 30,20: 0
+ImageList_GetDragImage with it: a list images 1 of 32x24 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage of 64x64: 1
+ImageList_GetDragImage with it: a list images 1 of 64x64 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage no such image: 1
+ImageList_GetDragImage with it: a list images 1 of 32x24 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage NULL: 0
+ImageList_DragLeave: 1
+ImageList_DragMove outside: 1
+ImageList_GetDragImage moved outside: a list images 1 of 32x24 at 60,70 hot spot 5,6
+ImageList_GetDragImage after EndDrag: NULL at -77,-77 hot spot -77,-77
+ImageList_BeginDrag no such image: 1
+ImageList_GetDragImage then: a list images 1 of 32x24 at 60,70 hot spot 1,1
+ImageList_BeginDrag NULL: 0
+ImageList_GetDragImage then: NULL at -77,-77 hot spot -77,-77
+ImageList_DragMove no drag: 0
+ImageList_DragEnter no drag: 0
+ImageList_GetDragImage in the next drag: a list images 1 of 32x24 at 60,70 hot spot 2,3
+390 of a list of 1 bits: 4
+390 of a list of 4 bits: 4
+390 of a list of 8 bits: 4
+390 from 254, four: 2
+390 none: 0
+390 of a list of 24 bits: 0
+390 of a list of 32 bits: 0
+390 NULL: -1
+== image 6 x64 x86
+ImageList_BeginDrag: 1
+ImageList_BeginDrag again: 0
+ImageList_SetDragCursorImage 0,0: 1
+ImageList_GetDragImage with it: a list images 1 of 32x24 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage 3,4: 1
+ImageList_GetDragImage with it: a list images 1 of 32x24 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage -10,-7: 1
+ImageList_GetDragImage with it: a list images 1 of 42x31 at 60,70 hot spot 15,13
+ImageList_SetDragCursorImage 30,20: 1
+ImageList_GetDragImage with it: a list images 1 of 46x36 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage of 64x64: 1
+ImageList_GetDragImage with it: a list images 1 of 64x64 at 60,70 hot spot 5,6
+ImageList_SetDragCursorImage no such image: 0
+ImageList_SetDragCursorImage NULL: 0
+ImageList_GetDragImage with it: a list images 1 of 64x64 at 60,70 hot spot 5,6
+ImageList_DragLeave: 1
+ImageList_DragMove outside: 0
+ImageList_GetDragImage moved outside: a list images 1 of 64x64 at 60,70 hot spot 5,6
+ImageList_BeginDrag no such image: 0
+ImageList_GetDragImage then: NULL at -77,-77 hot spot -77,-77
+== misc 5 x64 x86
+DllGetVersion size 20: 00000000: 5.82.10586 platform 2; then cccccccc cccccccccccccccc
+DllGetVersion size 32: 00000000: 5.82.10586 platform 2; then 00000000 00050052295a805c
+DllGetVersion NULL: 80070057
+== misc 6 x64 x86
+DllGetVersion size 20: 00000000: 6.16.10586 platform 2; then cccccccc cccccccccccccccc
+DllGetVersion size 32: 00000000: 6.16.10586 platform 2; then 00000000 00060010295a8370
+DllGetVersion NULL: 80070057
+== classes 5 x64 x86
+RegisterClassNameW msctls_progress32: 1
+RegisterClassNameW SysListView32: 1
+RegisterClassNameW ReBarWindow32: 1
+RegisterClassNameW SysLink: 0
+RegisterClassNameW Button: 0
+RegisterClassNameW ComboLBox: 0
+RegisterClassNameW #32770: 0
+RegisterClassNameW MDIClient: 0
+RegisterClassNameW RichEdit20W: 0
+RegisterClassNameW syslistview32: 1
+== classes 6 x64 x86
+RegisterClassNameW msctls_progress32: 1
+RegisterClassNameW SysListView32: 1
+RegisterClassNameW ReBarWindow32: 1
+RegisterClassNameW SysLink: 1
+RegisterClassNameW Button: 1
+RegisterClassNameW ComboLBox: 1
+RegisterClassNameW #32770: 0
+RegisterClassNameW MDIClient: 0
+RegisterClassNameW RichEdit20W: 0
+RegisterClassNameW syslistview32: 1

@@ -461,6 +461,7 @@ OWNERS = [(re.compile(r'(?:^|/)' + path + '$'), frozenset(stems.split())) for pa
     (r'win32/cryptapi\.rs', 'bcrypt advapi32 crypt32'),
     (r'audio/dsound\.rs', 'dsound'),
     (r'win32/wic\.rs', 'windowscodecs'),
+    (r'otw-win32-comctl/src/win32/helpers\.rs', 'comctl32'),
 )]
 
 

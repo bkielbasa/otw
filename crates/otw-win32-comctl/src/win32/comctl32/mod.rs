@@ -187,6 +187,28 @@ impl crate::win32::dlls::Dll for CommonControls {
     // The image list vtable is on the process's heap.
     fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
         shared.ext.reset::<crate::win32::commctrl::imagelist_com::ListObjects>();
+        crate::win32::helpers::reset_for_process(shared);
+    }
+
+    // The memory functions, DPA, DSA, MRU lists, the drag image: in both
+    // kinds of program with whole pointers (#2263).
+    fn wide32_arg_count(&self, dll: &str, name: &crate::kernel::pe::ImportName) -> crate::win32::dlls::Answer<usize> {
+        crate::win32::helpers::count(dll, name).map(Some)
+    }
+
+    fn wide32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &crate::kernel::pe::ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        crate::win32::helpers::count(dll, name)?;
+        let wide: Vec<u64> = args.iter().map(|&arg| arg.into()).collect();
+        Some(crate::win32::helpers::call(ctx, memory, dll, name, &wide))
+    }
+
+    fn arg_count64(&self, dll: &str, name: &crate::kernel::pe::ImportName) -> crate::win32::dlls::Answer<usize> {
+        crate::win32::helpers::count(dll, name).map(Some)
+    }
+
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &crate::kernel::pe::ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
+        crate::win32::helpers::count(dll, name)?;
+        Some(crate::win32::helpers::call(ctx, memory, dll, name, args))
     }
 
     // SHELL32's folder dialog, in both kinds of program (#2264).

@@ -14,6 +14,7 @@ use crate::platform::prelude::*;
 pub mod adapter;
 pub mod also_exported;
 mod api_set_hosts;
+mod comctl32_versions;
 pub mod dpi;
 pub mod virtualized;
 pub mod caret;

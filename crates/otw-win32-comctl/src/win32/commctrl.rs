@@ -316,9 +316,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let list = shared.ext.get_mut::<ImageLists>().get_mut(&handle).expect("checked above");
             if name == "ImageList_Replace" {
                 let index = args[1] as usize;
-                match (images.into_iter().next(), list.images.get_mut(index)) {
-                    (Some(image), Some(slot)) => {
-                        *slot = image;
+                match images.into_iter().next() {
+                    Some(image) if index < list.images.len() => {
+                        list.put(index, image);
                         ok(1)
                     }
                     _ => ok(0),
@@ -341,7 +341,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if index < 0 || index as usize >= list.images.len() {
                 ok(list.push(vec![image]) as u32)
             } else {
-                list.images[index as usize] = image;
+                list.put(index as usize, image);
                 ok(index as u32)
             }
         }

@@ -29,6 +29,9 @@ pub struct ImageList {
     pub background: u32,
     /// The images overlays 1 to 4 are (-1: none).
     pub overlays: [i16; 4],
+    /// The colours its images get, for a list of 8 bits a pixel or fewer
+    /// whose table the program set (COMCTL32's ordinal 390, #2263).
+    pub table: Option<Vec<Rgb>>,
 }
 
 /// `ILC_MIRROR`: the list's images are drawn unreflected on a mirrored
@@ -40,7 +43,7 @@ pub const CLR_NONE: u32 = 0xFFFF_FFFF;
 
 impl Default for ImageList {
     fn default() -> Self {
-        Self { width: 0, height: 0, images: Vec::new(), flags: 0, initial: 0, grow: 4, max: 1, background: CLR_NONE, overlays: [-1; 4] }
+        Self { width: 0, height: 0, images: Vec::new(), flags: 0, initial: 0, grow: 4, max: 1, background: CLR_NONE, overlays: [-1; 4], table: None }
     }
 }
 
@@ -67,7 +70,28 @@ impl ImageList {
         self.reserve(images.len());
         let first = self.images.len();
         self.images.extend(images.into_iter().map(Into::into));
+        for index in first..self.images.len() {
+            self.match_table(index);
+        }
         first
+    }
+
+    /// Image `index` put in the list: with a colour table each of its
+    /// pixels gets the nearest colour of it, the last of equally near ones
+    /// (cc2263.c "image" and "more").
+    pub fn put(&mut self, index: usize, image: ListImage) {
+        self.images[index] = image;
+        self.match_table(index);
+    }
+
+    fn match_table(&mut self, index: usize) {
+        let Some(table) = self.table.as_ref().filter(|table| !table.is_empty()) else { return };
+        let part = |colour: Rgb, shift: u32| (colour >> shift & 0xFF) as i32;
+        let distance = |a: Rgb, b: Rgb| [0, 8, 16].iter().map(|&shift| (part(a, shift) - part(b, shift)).pow(2)).sum::<i32>();
+        for pixel in self.images[index].image.pixels.iter_mut().flatten() {
+            let colour = *pixel;
+            *pixel = table.iter().rev().copied().min_by_key(|&entry| distance(entry, colour)).unwrap_or(colour);
+        }
     }
 
     /// The list is 32-bit (ILC_COLOR32).

@@ -750,10 +750,9 @@ fn read_dll(host: &std::path::Path, in_parts: bool) -> Option<(std::sync::Arc<Ve
 
 /// Whether the comctl32 a process has (version 6 with the common
 /// controls manifest, `version_6`, else version 5) exports `name` (an
-/// ordinal as `#n`): TaskDialog (344) and TaskDialogIndirect (345) are
-/// version 6's alone. Any other DLL's or name's: yes.
+/// ordinal as `#n`; `win32::comctl32_versions`). Any other DLL's: yes.
 pub fn comctl32_exports(dll: &str, name: &str, version_6: bool) -> bool {
-    version_6 || !dll.eq_ignore_ascii_case("comctl32.dll") || !matches!(name, "TaskDialog" | "TaskDialogIndirect" | "#344" | "#345")
+    !dll.eq_ignore_ascii_case("comctl32.dll") || crate::win32::comctl32_versions::exports(name, version_6)
 }
 
 /// An export of a genuine module, following forwarders.

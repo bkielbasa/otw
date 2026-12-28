@@ -2934,6 +2934,22 @@ GUARDED |= {
 # SearchPathW: its texts, buffer and *lpFilePart (#2538).
 GUARDED |= {"SearchPathW"}
 
+# COMCTL32's memory, Str_*, DPA, DSA and MRU functions, the dragged image,
+# DllGetVersion (#2263, #2241).
+GUARDED |= {
+    "ReAlloc", "GetSize", "Str_GetPtrA", "Str_GetPtrW", "Str_SetPtrA", "Str_SetPtrW",
+    "DPA_Destroy", "DPA_Grow", "DPA_Clone", "DPA_GetPtr", "DPA_GetPtrIndex", "DPA_InsertPtr", "DPA_SetPtr",
+    "DPA_DeletePtr", "DPA_DeleteAllPtrs", "DPA_Sort", "DPA_Search", "DPA_Merge", "DPA_EnumCallback",
+    "DPA_DestroyCallback", "DPA_GetSize", "DPA_LoadStream", "DPA_SaveStream",
+    "DSA_Destroy", "DSA_GetItem", "DSA_GetItemPtr", "DSA_InsertItem", "DSA_SetItem", "DSA_DeleteItem",
+    "DSA_DeleteAllItems", "DSA_EnumCallback", "DSA_DestroyCallback", "DSA_Clone", "DSA_Sort", "DSA_GetSize",
+    "CreateMRUListA", "CreateMRUListW", "CreateMRUListLazyA", "CreateMRUListLazyW", "FreeMRUList",
+    "AddMRUStringA", "AddMRUStringW", "AddMRUData", "FindMRUStringA", "FindMRUStringW", "FindMRUData",
+    "DelMRUString", "EnumMRUListA", "EnumMRUListW",
+    "ImageList_GetFlags", "ImageList_BeginDrag", "ImageList_GetDragImage", "ImageList_SetDragCursorImage",
+    "ImageList_SetColorTable", "DllGetVersion", "RegisterClassNameW",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())
