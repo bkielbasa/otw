@@ -368,6 +368,28 @@ fn a_font_of_otws_own_is_enumerated_by_its_name() {
     assert!(!all.iter().any(|e| e.logfont.face == b"Liberation Sans" || e.logfont.face == b"Meiryo"));
 }
 
+/// A font a user installed is enumerated at once, among all families
+/// and by its name, and no longer once removed (#2445).
+#[test]
+fn an_installed_font_is_enumerated_without_a_restart() {
+    use crate::win32::fonts::installed::{self, testing, Scope, User};
+    let _drive = crate::win32::crt::TestDir::drive("fonts-enumerated");
+    let ctx = ApiContext::default();
+    let user = User { hkcu: "HKEY_USERS\\S-1-5-21-2445-1001".into(), local: "C:\\Users\\Alice\\AppData\\Local".into() };
+    let all = |ctx: &ApiContext| enum_callbacks(ctx, &EnumRequest::new(EnumCall::Families, None, 1)).iter().filter(|e| e.logfont.face == b"Probe Sans").count();
+    assert_eq!(all(&ctx), 0);
+    let regular = installed::install("ProbeSans.ttf", &testing::font("Probe Sans", "Regular", false, &[]), Scope::User, &user, false).unwrap();
+    installed::install("ProbeSans-Bold.ttf", &testing::font("Probe Sans", "Bold", false, &[]), Scope::Machine, &user, false).unwrap();
+    assert_eq!(all(&ctx), 1, "one callback for the family");
+    let named = enum_callbacks(&ctx, &EnumRequest::new(EnumCall::Families, Some(b"Probe Sans".to_vec()), 1));
+    let styles: Vec<(&str, i32, u32)> = named.iter().map(|e| (e.style.as_str(), e.logfont.weight, e.kind)).collect();
+    assert_eq!(styles, [("Regular", 400, 4), ("Bold", 700, 4)], "its faces, TrueType");
+    assert_eq!(named[0].full, "Probe Sans");
+    installed::remove(&regular.path, &user).unwrap();
+    let named = enum_callbacks(&ctx, &EnumRequest::new(EnumCall::Families, Some(b"Probe Sans".to_vec()), 1));
+    assert_eq!(named.iter().map(|e| e.style.as_str()).collect::<Vec<_>>(), ["Bold"]);
+}
+
 /// The charsets of code page bits in Windows' order (Malgun Gothic
 /// Semilight's: Western, Japanese, Hangul, Johab, GB2312, Big5, Hebrew,
 /// Greek, Turkish, Baltic, Cyrillic, Vietnamese); Western where none;

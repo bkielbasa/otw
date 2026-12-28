@@ -1357,6 +1357,7 @@ pub(super) fn dispatch_call(
         "PostMessageA" => {
             if is_broadcast(args[0]) {
                 // (The last error is left as it was: #871.)
+                crate::win32::fonts::installed::program_broadcast(ctx, args[1]);
                 let tops = broadcast_windows(&ctx.shared.borrow().gui, true);
                 for top in tops {
                     post(ctx, top, args[1], args[2], args[3]);

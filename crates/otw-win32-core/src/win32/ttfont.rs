@@ -109,7 +109,8 @@ impl State {
     /// added or removed, when a LOGFONT may select another face. What a
     /// font measured once is kept for (`EditFont::of`, #1117).
     pub fn generation(&self) -> (u32, usize) {
-        (self.changes, self.private.len())
+        // (And after one was installed or removed for everyone, #2445.)
+        (self.changes.wrapping_add(fonts::generation() << 16), self.private.len())
     }
 }
 

@@ -88,7 +88,8 @@ fn logfont(font: &FontObj, wide: bool) -> Vec<u8> {
 /// The families of the installed fonts.
 fn installed_families() -> Vec<String> {
     let db = fonts::db();
-    let mut names: Vec<String> = db.families.iter().map(|f| f.name.clone()).collect();
+    // (A removed font's family has no faces and no name: #2445.)
+    let mut names: Vec<String> = db.families.iter().filter(|f| !f.faces.is_empty()).map(|f| f.name.clone()).collect();
     if names.is_empty() {
         names.push("Segoe UI".into());
     }

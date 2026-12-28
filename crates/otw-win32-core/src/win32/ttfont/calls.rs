@@ -100,9 +100,16 @@ pub fn more_families(ctx: &ApiContext, filter: Option<&[u8]>) -> Vec<Vec<u8>> {
             }
         }
     }
+    let db = fonts::db();
+    // The fonts a user or a setup program installed (#2445).
+    for name in fonts::installed::families(db) {
+        let name = unicode::string_to_ansi(&name);
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
     if let Some(filter) = filter {
         let wanted = unicode::ansi_to_string(filter);
-        let db = fonts::db();
         let found = db
             .faces
             .iter()

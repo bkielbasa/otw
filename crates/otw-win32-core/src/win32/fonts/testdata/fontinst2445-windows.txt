@@ -1,0 +1,46 @@
+# What installing a font leaves behind on Windows (#2445): lines of
+# scripts/windows-oracle/fontinst2445.c's output, GitHub Actions run
+# 52302845057 (2026-12-28), Windows Server 2025 (build 26100); Server 2022
+# (build 20348) printed the same. The fonts are OTW's own open ones
+# (fonts/Carlito-Regular.ttf as otw2445user.ttf, Carlito-Bold.ttf as
+# otw2445all.ttf, Carlito-Italic.ttf as otw2445copy.ttf, Gelasio-Regular
+# and Gelasio-Bold as the collection otw2445pair.ttc, Caladea-Regular.ttf
+# as otw2445add.ttf, LiberationSans-Regular.ttf as otw2445lib.ttf,
+# DejaVuSans.ttf as otw2445dv.ttf, Inconsolata-SemiExpanded.ttf as
+# otw2445inc.ttf, and Caladea-Bold.ttf as a second otw2445user.ttf).
+# Replayed by fonts/installed_tests.rs.
+== invoke otw2445user.ttf user (build 26100, 64-bit)
+invoke "Install": 0x00000000
+HKCU Fonts: "Carlito Regular (TrueType)" type 1 = "%LOCALAPPDATA%\Microsoft\Windows\Fonts\otw2445user.ttf"
+== invoke otw2445all.ttf all (build 26100, 64-bit)
+invoke "Install for all users": 0x00000000
+HKLM Fonts: "Carlito Bold (TrueType)" type 1 = "otw2445all.ttf"
+== invoke otw2445pair.ttc user (build 26100, 64-bit)
+invoke "Install": 0x00000000
+HKCU Fonts: "Gelasio Regular & Gelasio Bold (TrueType)" type 1 = "%LOCALAPPDATA%\Microsoft\Windows\Fonts\otw2445pair.ttc"
+== CopyHere otw2445copy.ttf into the Fonts folder
+HKCU Fonts: "Carlito Italic (TrueType)" type 1 = "%LOCALAPPDATA%\Microsoft\Windows\Fonts\otw2445copy.ttf"
+== invoke otw2445lib.ttf user (build 26100, 64-bit)
+invoke "Install": 0x00000000
+HKCU Fonts: "Liberation Sans (TrueType)" type 1 = "%LOCALAPPDATA%\Microsoft\Windows\Fonts\otw2445lib.ttf"
+== invoke otw2445dv.ttf user (build 26100, 64-bit)
+invoke "Install": 0x00000000
+HKCU Fonts: "DejaVu Sans (TrueType)" type 1 = "%LOCALAPPDATA%\Microsoft\Windows\Fonts\otw2445dv.ttf"
+== invoke otw2445inc.ttf user (build 26100, 64-bit)
+invoke "Install": 0x00000000
+HKCU Fonts: "Inconsolata SemiExpanded (TrueType)" type 1 = "%LOCALAPPDATA%\Microsoft\Windows\Fonts\otw2445inc.ttf"
+== invoke otw2445user.ttf user (build 26100, 64-bit)
+invoke "Install": 0x00000000
+HKCU Fonts: "Caladea Bold (TrueType)" type 1 = "%LOCALAPPDATA%\Microsoft\Windows\Fonts\otw2445user_0.ttf"
+== add otw2445add.ttf Caladea (build 26100, 64-bit)
+AddFontResourceW: 1
+HKCU Fonts: 0 values with "Caladea"
+HKLM Fonts: 0 values with "Caladea"
+EnumFontFamiliesEx "Caladea": 1 faces
+WM_FONTCHANGE broadcast: 1
+AddFontResourceW again: 1
+RemoveFontResourceW: 1
+EnumFontFamiliesEx "Caladea": 1 faces
+RemoveFontResourceW again: 1
+EnumFontFamiliesEx "Caladea": 0 faces
+RemoveFontResourceW a third time: 0

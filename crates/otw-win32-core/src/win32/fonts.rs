@@ -22,6 +22,13 @@ mod files;
 #[cfg(test)]
 mod files_tests;
 mod index;
+pub mod installed;
+#[cfg(test)]
+mod installed_tests;
+mod live;
+#[cfg(any(test, feature = "testing"))]
+pub use live::forget_changes;
+pub use live::{change, generation};
 mod names;
 #[cfg(test)]
 mod names_tests;
@@ -108,10 +115,11 @@ struct Tables {
     read: HashMap<(usize, u32, [u8; 4]), Option<Table>>,
 }
 
-/// The fonts, found once.
+/// The fonts, found once; after a font was installed or removed, the
+/// database that took their place (`live`, #2445).
 pub fn db() -> &'static FontDb {
     static DB: OnceLock<FontDb> = OnceLock::new();
-    DB.get_or_init(build)
+    live::current().unwrap_or_else(|| DB.get_or_init(build))
 }
 
 fn font_dirs() -> Vec<PathBuf> {

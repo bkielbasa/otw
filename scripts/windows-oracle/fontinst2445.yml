@@ -1,0 +1,80 @@
+name: fontinst2445
+on:
+  push:
+    branches: [ci-2445]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Installing a font (#2445)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          New-Item -ItemType Directory -Force work | Out-Null
+          cl /nologo /W3 fontinst2445.c user32.lib gdi32.lib advapi32.lib shell32.lib ole32.lib shlwapi.lib
+          if ($LASTEXITCODE) { exit 1 }
+          # OTW's own open fonts (the repository's fonts/), under names of
+          # the probe's; no font is downloaded.
+          Copy-Item ..\..\fonts\Carlito-Regular.ttf work\otw2445user.ttf
+          Copy-Item ..\..\fonts\Carlito-Bold.ttf work\otw2445all.ttf
+          Copy-Item ..\..\fonts\Carlito-Italic.ttf work\otw2445copy.ttf
+          Copy-Item ..\..\fonts\Caladea-Regular.ttf work\otw2445add.ttf
+          python fontinst2445_ttc.py ..\..\fonts\Gelasio-Regular.ttf ..\..\fonts\Gelasio-Bold.ttf work\otw2445pair.ttc
+          $w = (Resolve-Path work).Path
+          $o = "out\fontinst2445.txt"
+          cmd /c "fontinst2445.exe snap Carlito > $o 2>&1"
+          cmd /c "fontinst2445.exe menu $w\otw2445user.ttf >> $o 2>&1"
+          cmd /c "fontinst2445.exe menu $w\otw2445pair.ttc >> $o 2>&1"
+          cmd /c "fontinst2445.exe invoke $w\otw2445user.ttf user >> $o 2>&1"
+          cmd /c "fontinst2445.exe snap Carlito >> $o 2>&1"
+          cmd /c "fontinst2445.exe invoke $w\otw2445all.ttf all >> $o 2>&1"
+          cmd /c "fontinst2445.exe snap Carlito >> $o 2>&1"
+          cmd /c "fontinst2445.exe invoke $w\otw2445pair.ttc user >> $o 2>&1"
+          cmd /c "fontinst2445.exe snap Gelasio >> $o 2>&1"
+          cmd /c "fontinst2445.exe add $w\otw2445add.ttf Caladea >> $o 2>&1"
+          # The Fonts shell folder taking a file (the scripted way).
+          "== CopyHere otw2445copy.ttf into the Fonts folder" | Add-Content $o
+          $fonts = (New-Object -ComObject Shell.Application).Namespace(0x14)
+          $fonts.CopyHere("$w\otw2445copy.ttf", 0x14)
+          Start-Sleep -Seconds 8
+          cmd /c "fontinst2445.exe snap Carlito >> $o 2>&1"
+          cmd /c "fontinst2445.exe snap otw2445 >> $o 2>&1"
+          # Round 3: fonts whose full name (name 4) is not their family
+          # and style (names 1 and 2), and one whose names 16 and 17
+          # differ from 1 and 2: which the value is named after.
+          Copy-Item ..\..\fonts\LiberationSans-Regular.ttf work\otw2445lib.ttf
+          Copy-Item ..\..\fonts\DejaVuSans.ttf work\otw2445dv.ttf
+          Copy-Item ..\..\fonts\Inconsolata-SemiExpanded.ttf work\otw2445inc.ttf
+          cmd /c "fontinst2445.exe invoke $w\otw2445lib.ttf user >> $o 2>&1"
+          cmd /c "fontinst2445.exe invoke $w\otw2445dv.ttf user >> $o 2>&1"
+          cmd /c "fontinst2445.exe invoke $w\otw2445inc.ttf user >> $o 2>&1"
+          cmd /c "fontinst2445.exe snap otw2445 >> $o 2>&1"
+          # Last, as it may ask: another font in a file of a name that is
+          # installed already.
+          New-Item -ItemType Directory -Force work\other | Out-Null
+          Copy-Item ..\..\fonts\Caladea-Bold.ttf work\other\otw2445user.ttf
+          cmd /c "fontinst2445.exe invoke $w\other\otw2445user.ttf user >> $o 2>&1"
+          cmd /c "fontinst2445.exe snap otw2445 >> $o 2>&1"
+          # (Not run: installing a file that is installed already. Windows
+          # asks, and run 52296703981 waited for the answer until the
+          # step's time was up.)
+          Get-Content $o
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fontinst2445-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -125,6 +125,49 @@ fn structures_and_arrays_go_to_a_64_bit_programs_buffers_above_4_gib() {
     assert_ne!(m.read_bytes_at(HEAP + 0x600, 20).unwrap(), vec![0xAA; 20]);
 }
 
+/// A font installed while a program runs is in the system collection
+/// (the one it has and the one it asks for next), with its glyphs, and
+/// has no family there once removed (#2445). The families before it
+/// keep their numbers.
+#[test]
+fn an_installed_font_is_in_the_system_collection_without_a_restart() {
+    use crate::win32::fonts::installed::{self, testing, Scope, User};
+    let _drive = crate::win32::crt::TestDir::drive("dwrite-installed");
+    let user = User { hkcu: "HKEY_USERS\\S-1-5-21-2445-1001".into(), local: "C:\\Users\\Alice\\AppData\\Local".into() };
+    let (ctx, mut m) = (x64(), High::new());
+    let (factory, collection, ..) = objects(&ctx, &mut m);
+    let count = call(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[collection]);
+    let first = fonts::db().families[0].name.clone();
+    put_text(&mut m, HEAP + 0x200, "Probe Sans");
+    let mut find = |m: &mut High| {
+        assert_eq!(call(&ctx, m, "DW_Collection_FindFamilyName", &[collection, HEAP + 0x200, HEAP + 0x30, HEAP + 0x34]), S_OK);
+        (u64::from(dword(m, HEAP + 0x30)), dword(m, HEAP + 0x34))
+    };
+    assert_eq!(find(&mut m).1, 0, "not there yet");
+    let font = installed::install("ProbeSans.ttf", &testing::font("Probe Sans", "Regular", false, &[]), Scope::User, &user, false).unwrap();
+    assert_eq!(find(&mut m), (count, 1), "after the families that were there");
+    assert_eq!(call(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[collection]), count + 1);
+    assert_eq!(fonts::db().families[0].name, first);
+    // Asked for again: the same fonts.
+    assert_eq!(call(&ctx, &mut m, "DW_Factory_GetSystemFontCollection", &[factory, HEAP + 0x60, 1]), S_OK);
+    let again = ptr(&mut m, HEAP + 0x60);
+    assert_eq!(call(&ctx, &mut m, "DW_Collection_GetFontFamilyCount", &[again]), count + 1);
+    // Its family, font and face: the file's glyphs.
+    assert_eq!(call(&ctx, &mut m, "DW_Collection_GetFontFamily", &[collection, count, HEAP + 0x10]), S_OK);
+    let family = ptr(&mut m, HEAP + 0x10);
+    assert_eq!(call(&ctx, &mut m, "DW_Family_GetFontCount", &[family]), 1);
+    assert_eq!(call(&ctx, &mut m, "DW_Family_GetFont", &[family, 0, HEAP + 0x18]), S_OK);
+    let dw_font = ptr(&mut m, HEAP + 0x18);
+    assert_eq!(call(&ctx, &mut m, "DW_Font_CreateFontFace", &[dw_font, HEAP + 0x20]), S_OK);
+    let face = ptr(&mut m, HEAP + 0x20);
+    assert_eq!(call(&ctx, &mut m, "DW_Face_GetGlyphCount", &[face]), 2);
+    // Removed: no family of that name; the object the program holds has
+    // no fonts.
+    installed::remove(&font.path, &user).unwrap();
+    assert_eq!(find(&mut m).1, 0);
+    assert_eq!(call(&ctx, &mut m, "DW_Family_GetFontCount", &[family]), 0);
+}
+
 #[test]
 fn strings_go_to_and_come_from_a_64_bit_programs_buffers_above_4_gib() {
     let (ctx, mut m) = (x64(), High::new());

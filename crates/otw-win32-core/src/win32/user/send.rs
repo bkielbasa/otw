@@ -1006,6 +1006,8 @@ pub fn broadcast(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
     if args.len() < count || !is_broadcast(args[0]) {
         return None;
     }
+    // A setup program that registered a font says so (#2445).
+    crate::win32::fonts::installed::program_broadcast(ctx, args[1]);
     let wide = name.ends_with('W');
     let done = match call {
         0 => broadcast_waited(ctx, memory, wide, &args[..4], None).is_some(),
