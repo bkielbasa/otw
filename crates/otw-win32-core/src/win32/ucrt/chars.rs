@@ -4,11 +4,12 @@
 //!
 //! - `_tolower(c)` is c + 0x20 and `_toupper(c)` c - 0x20 whatever the
 //!   character ('a' gives 0x81, '1' 0x11).
-//! - `isblank(c)`: space and tab. `_isblank_l(c, NULL)`: space only.
+//! - In the "C" locale (`chartypes` has the others') `isblank(c)`: space
+//!   and tab; `_isblank_l(c, NULL)`: space only.
 //!   `iswblank(c)`: space, tab and U+3000; `_iswblank_l`: space and tab.
 //! - `_isctype(c, mask)`: the character's class bits under the mask
 //!   (_UPPER 1, _LOWER 2, _DIGIT 4, _SPACE 8, _PUNCT 0x10, _CONTROL 0x20,
-//!   _BLANK 0x40, _HEX 0x80); _ALPHA (0x100) is not a bit of the table:
+//!   _BLANK 0x40, _HEX 0x80); _ALPHA (0x100) is not a bit of "C"'s table:
 //!   a mask of 0x103 gives a letter's 1 or 2.
 //! - `_tolower_l(c, NULL)`, `_toupper_l(c, NULL)`: A-Z and a-z only in
 //!   the "C" locale.
@@ -41,7 +42,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// `_isctype(c, mask)`.
+/// `_isctype(c, mask)` in the "C" locale.
 pub(super) fn isctype(c: u32, mask: u32) -> u32 {
     // (Windows' table marks only the space _BLANK, not the tab.)
     let blank = if c == 9 { 0x40 } else { 0 };
@@ -75,10 +76,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let value = match name {
         "_tolower" => u64::from(c.wrapping_add(0x20)),
         "_toupper" => u64::from(c.wrapping_sub(0x20)),
-        "isblank" | "_iswblank_l" => u64::from(c == 0x20 || c == 9),
-        "_isblank_l" => u64::from(c == 0x20),
+        "isblank" => u64::from(chartypes::narrow(ctx, memory, name, c).unwrap_or(0)),
+        "_isblank_l" => u64::from(chartypes::types(ctx, memory, c, arg(1)) & wctype::BLANK),
+        "_iswblank_l" => u64::from(c == 0x20 || c == 9),
         "iswblank" => u64::from(matches!(c & 0xFFFF, 0x20 | 9 | 0x3000)),
-        "_isctype" => u64::from(isctype(c, arg(1) as u32)),
+        "_isctype" => u64::from(u32::from(chartypes::types(ctx, memory, c, 0)) & arg(1) as u32),
         // (The letters of the locale's code page, #2256.)
         "_tolower_l" => u64::from(chartypes::cased(ctx, memory, c, arg(1), true)),
         "_toupper_l" => u64::from(chartypes::cased(ctx, memory, c, arg(1), false)),

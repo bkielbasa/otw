@@ -490,13 +490,3 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
     }
     (assigned, k, false)
 }
-
-/// iscntrl, isgraph and ispunct in the "C" locale.
-pub fn ascii_class(name: &str, c: u32) -> bool {
-    let Ok(b) = u8::try_from(c) else { return false };
-    match name {
-        "iscntrl" => b < 0x20 || b == 0x7F,
-        "isgraph" => (0x21..0x7F).contains(&b),
-        _ => b.is_ascii_punctuation(),
-    }
-}

@@ -6,6 +6,10 @@
 //!   that `c` has in the locale's table of character types: in code page
 //!   1252 "é" is a letter, "²" a digit. NULL is the current locale.
 //!   `_tolower_l` and `_toupper_l` change the letters of its code page.
+//! - `isalpha(c)` and its kin and `_isctype(c, mask)` answer the same of
+//!   the locale setlocale chose (#2593, `loc2390.c`), so a tab prints in
+//!   a named locale (0x40) and not in "C". Only `isblank` of a tab is
+//!   0x40 in "C" too, whose table does not say so.
 //! - `iswcntrl`, `iswgraph`, `iswprint`, `iswpunct`, `iswxdigit` and the
 //!   `_isw*_l` forms answer the bits of the wide table, the same in every
 //!   locale but not the same in MSVCRT.DLL and the UCRT
@@ -51,12 +55,39 @@ fn page_of(ctx: &ApiContext, memory: &dyn GuestMemory, at: u64) -> u32 {
 
 /// The entry of character `c` (0 to 255, else none) in the table of
 /// character types of the locale at `at`.
-fn types(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, at: u64) -> u16 {
+pub(super) fn types(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, at: u64) -> u16 {
     let Ok(byte) = u8::try_from(c) else { return 0 };
     match page_of(ctx, memory, at) {
         0 => chars::isctype(c, 0xFFFF) as u16,
         page => locinfo::type_of(page, byte),
     }
+}
+
+/// `isalpha(c)` and its kin, `isblank` among them, in the locale
+/// setlocale chose; None: `name` is none of them.
+pub(crate) fn narrow(ctx: &ApiContext, memory: &dyn GuestMemory, name: &str, c: u32) -> Option<u32> {
+    let mask = narrow_mask(name)?;
+    Some(blank_tab(name, c) | u32::from(types(ctx, memory, c, 0) & mask))
+}
+
+/// The same in the "C" locale, whatever setlocale chose.
+#[cfg(test)]
+pub(crate) fn narrow_in_c(name: &str, c: u32) -> Option<u32> {
+    let mask = narrow_mask(name)?;
+    Some(blank_tab(name, c) | chars::isctype(c, mask.into()))
+}
+
+fn narrow_mask(name: &str) -> Option<u16> {
+    let is_one = matches!(
+        name,
+        "isalnum" | "isalpha" | "isblank" | "iscntrl" | "isdigit" | "isgraph" | "islower" | "isprint" | "ispunct" | "isspace" | "isupper"
+            | "isxdigit"
+    );
+    is_one.then(|| class(name))
+}
+
+fn blank_tab(name: &str, c: u32) -> u32 {
+    if name == "isblank" && c == 9 { wctype::BLANK.into() } else { 0 }
 }
 
 /// `_tolower_l(c, locale)` and `_toupper_l`.
@@ -118,7 +149,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         },
         // (MSVCP60's knows the letters A to Z alone in the "C" locale,
         // #2489.)
-        "towctrans" if wide >= 0x80 && invalid::is_msvcrt(ctx, memory) && crt_ctype(ctx) == locale::Ctype::C => wide.into(),
+        "towctrans" if wide >= 0x80 && invalid::is_msvcrt(ctx, memory) && crt_ctype(ctx, memory) == locale::Ctype::C => wide.into(),
         "towctrans" => u64::from(if arg(1) as u16 == 1 { upper_unit(wide) } else { lower_unit(wide) }),
         _ if name.trim_start_matches('_').starts_with("isw") => u64::from(classes(wide) & class(name)),
         _ => u64::from(types(ctx, memory, c, arg(1)) & class(name)),

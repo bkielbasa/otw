@@ -195,7 +195,7 @@ pub(crate) mod intrinsics;
 #[cfg(test)]
 mod intrinsics_tests;
 // More strings, numbers, characters and times (#2256, #2257).
-mod chartypes;
+pub(crate) mod chartypes;
 mod convmore;
 mod errtext;
 mod integers;
@@ -371,7 +371,7 @@ pub use fd::*;
 use format::*;
 use math::*;
 pub use native::*;
-pub use parse::*;
+pub(in crate::win32) use parse::*;
 pub(crate) use stream::*;
 use strings::*;
 use time::*;
@@ -737,7 +737,7 @@ pub(crate) fn as_ntdll<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: 
     let block = errno_block(ctx, memory);
     let before = memory.read_u64(block).unwrap_or(0);
     let _ = memory.write_u32(block, 0);
-    let locales = (crt_ctype(ctx) != locale::Ctype::C).then(|| state(ctx, |s| core::mem::take(&mut s.locales)));
+    let locales = (crt_ctype(ctx, memory) != locale::Ctype::C).then(|| state(ctx, |s| core::mem::take(&mut s.locales)));
     let result = call(memory);
     if let Some(locales) = locales {
         state(ctx, |s| s.locales = locales);
@@ -776,9 +776,9 @@ pub(crate) fn crt_ctype(ctx: &ApiContext, memory: &dyn GuestMemory) -> locale::C
     state(ctx, |s| s.locales.of(thread).ctype())
 }
 
-/// Whether setlocale chose another character type than "C"'s.
-pub(crate) fn named_ctype(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
-    crtdata::page(crt_ctype(ctx, memory)) != 0
+/// The entry of `c` in the type table of the locale setlocale chose.
+pub(crate) fn character_type(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32) -> u32 {
+    chartypes::types(ctx, memory, c, 0).into()
 }
 
 /// How a `_locale_t` given to an `_l` function converts (#796): NULL is
