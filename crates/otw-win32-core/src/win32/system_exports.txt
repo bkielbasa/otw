@@ -4616,6 +4616,7 @@
 168 __wgetmainargs 252
 169 __winitenv 253
 171 _access 256
+172 _access_s 257
 173 _acmdln 258
 175 _aligned_free 274
 177 _aligned_malloc 276
@@ -4631,7 +4632,9 @@
 200 _c_exit 299
 202 _callnewh 301
 204 _cexit 303
+206 _cgets_s 305
 209 _chdir 308
+210 _chdrive 309
 213 _chmod 312
 214 _chsize 313
 215 _chsize_s 314
@@ -4649,12 +4652,15 @@
 235 _creat 333
 236 _create_locale 334
 244 _ctime32 342
+245 _ctime32_s 343
 246 _ctime64 344
+247 _ctime64_s 345
 249 _cwait 347
 262 _difftime64 360
 264 _dup 362
 265 _dup2 363
 266 _ecvt 364
+267 _ecvt_s 365
 268 _endthread 366
 269 _endthreadex 367
 270 _environ 368
@@ -4672,6 +4678,7 @@
 282 _expand 383
 284 _fcloseall 385
 285 _fcvt 386
+286 _fcvt_s 387
 287 _fdopen 388
 288 _fgetchar 389
 289 _fgetwchar 390
@@ -4702,12 +4709,14 @@
 326 _fstat64 426
 327 _fstati64 427
 331 _ftime64 431
+332 _ftime64_s 432
 333 _fullpath 437
 335 _futime 439
 336 _futime32 440
 337 _futime64 441
 338 _fwprintf_l 442
 344 _gcvt 448
+345 _gcvt_s 449
 346 _get_current_locale 450
 347 _get_doserrno 451
 348 _get_environ 452
@@ -4715,9 +4724,11 @@
 351 _get_fmode 455
 352 _get_heap_handle 456
 353 _get_osfhandle 457
+357 _get_pgmptr 461
 359 _get_terminate 463
 360 _get_unexpected 464
 361 _get_wenviron 465
+365 _get_wpgmptr 469
 366 _getch 470
 367 _getche 471
 368 _getcwd 472
@@ -4735,9 +4746,11 @@
 383 _gmtime64 489
 384 _gmtime64_s 490
 386 _heapmin 493
+388 _heapwalk 496
 389 _hypot 497
 390 _hypotf -
 391 _i64toa 498
+392 _i64toa_s 499
 394 _i64tow_s 501
 395 _initterm 502
 396 _initterm_e 503
@@ -4763,6 +4776,7 @@
 487 _itow 596
 488 _itow_s 597
 492 _kbhit 601
+493 _lfind 602
 496 _localtime32 618
 497 _localtime32_s 619
 498 _localtime64 620
@@ -4770,6 +4784,7 @@
 500 _lock 622
 501 _locking 623
 502 _logb 624
+506 _lsearch 628
 508 _lseek 630
 509 _lseeki64 631
 511 _ltoa_s 633
@@ -4793,17 +4808,22 @@
 542 _mblen_l 664
 543 _mbsbtype 665
 545 _mbscat 667
+546 _mbscat_s 668
 548 _mbschr 670
 550 _mbscmp 672
 551 _mbscmp_l 673
 554 _mbscpy 676
+555 _mbscpy_s 677
 557 _mbscspn 679
 559 _mbsdec 681
 561 _mbsdup 683
 562 _mbsicmp 684
+564 _mbsicoll 686
 566 _mbsinc 688
 568 _mbslen 690
 570 _mbslwr 692
+572 _mbslwr_s 694
+576 _mbsnbcat_s 698
 578 _mbsnbcmp 700
 584 _mbsnbcpy 706
 586 _mbsnbcpy_s 708
@@ -4836,6 +4856,7 @@
 648 _mbstrnlen 770
 649 _mbstrnlen_l 771
 650 _mbsupr 772
+652 _mbsupr_s 774
 654 _mbtowc_l 776
 656 _memicmp 778
 657 _memicmp_l 779
@@ -4860,6 +4881,7 @@
 685 _putch 809
 686 _putenv 810
 687 _putenv_s 811
+688 _putw 812
 689 _putwch 813
 690 _putws 814
 692 _read 816
@@ -4875,6 +4897,7 @@
 712 _searchenv_s 839
 714 _set_doserrno 844
 715 _set_errno 845
+716 _set_error_mode 846
 718 _set_fmode 848
 722 _setjmp 852
 723 _setjmpex -
@@ -4915,6 +4938,7 @@
 778 _stricoll 908
 779 _stricoll_l 909
 780 _strlwr 910
+782 _strlwr_s 912
 784 _strncoll 914
 785 _strncoll_l 915
 786 _strnicmp 916
@@ -4929,6 +4953,7 @@
 798 _strtoi64 928
 801 _strtoui64 931
 804 _strupr 934
+806 _strupr_s 936
 809 _swab 939
 810 _swprintf 940
 812 _swprintf_c_l 942
@@ -4948,7 +4973,9 @@
 831 _towupper_l 961
 833 _tzset 963
 834 _ui64toa 964
+835 _ui64toa_s 965
 837 _ui64tow_s 967
+839 _ultoa_s 969
 841 _ultow_s 971
 842 _umask 972
 843 _umask_s 973
@@ -4980,6 +5007,9 @@
 899 _vswprintf_l 1029
 901 _vswprintf_s_l 1031
 906 _waccess 1036
+907 _waccess_s 1037
+908 _wasctime 1038
+909 _wasctime_s 1039
 910 _wassert 1040
 911 _wchdir 1041
 912 _wchmod 1042
@@ -4993,6 +5023,7 @@
 923 _wcsicoll 1053
 924 _wcsicoll_l 1054
 925 _wcslwr 1055
+927 _wcslwr_s 1057
 929 _wcsncoll 1059
 930 _wcsncoll_l 1060
 931 _wcsnicmp 1061
@@ -5007,6 +5038,8 @@
 946 _wcstoui64 1076
 949 _wcsupr 1079
 951 _wcsupr_s 1081
+957 _wctime64 1087
+958 _wctime64_s 1088
 959 _wctomb_l 1089
 960 _wctomb_s_l 1090
 962 _wenviron 1092
@@ -5018,6 +5051,7 @@
 968 _wexecve 1098
 969 _wexecvp 1099
 970 _wexecvpe 1100
+971 _wfdopen 1101
 972 _wfindfirst 1102
 973 _wfindfirst64 1103
 974 _wfindfirsti64 1104
@@ -5037,6 +5071,7 @@
 990 _winminor 1120
 992 _winver 1122
 993 _wmakepath 1123
+994 _wmakepath_s 1124
 995 _wmkdir 1125
 996 _wmktemp 1126
 997 _wmktemp_s 1127
@@ -5074,7 +5109,10 @@
 1037 _wsystem 1167
 1038 _wtempnam 1168
 1040 _wtmpnam 1170
+1041 _wtmpnam_s 1171
+1042 _wtof 1172
 1044 _wtoi 1174
+1045 _wtoi64 1175
 1048 _wtol 1178
 1050 _wunlink 1180
 1051 _wutime 1181
@@ -5085,6 +5123,7 @@
 1059 acos 1189
 1060 acosf -
 1061 asctime 1190
+1062 asctime_s 1191
 1063 asin 1192
 1064 asinf -
 1065 atan 1193
@@ -5096,11 +5135,13 @@
 1071 atoi 1197
 1072 atol 1198
 1073 bsearch 1199
+1074 bsearch_s 1200
 1075 btowc 1201
 1076 calloc 1202
 1077 ceil 1203
 1078 ceilf -
 1079 clearerr 1204
+1080 clearerr_s 1205
 1081 clock 1206
 1082 cos 1207
 1083 cosf -
@@ -5135,6 +5176,7 @@
 1114 fread 1234
 1115 free 1235
 1116 freopen 1236
+1117 freopen_s 1237
 1118 frexp 1238
 1119 fscanf 1239
 1121 fseek 1241
@@ -5191,6 +5233,7 @@
 1185 memcpy 1303
 1186 memcpy_s 1304
 1187 memmove 1305
+1188 memmove_s 1306
 1189 memset 1307
 1190 mktime 1308
 1191 modf 1309
@@ -5205,6 +5248,7 @@
 1201 putwc 1317
 1202 putwchar 1318
 1203 qsort 1319
+1204 qsort_s 1320
 1205 raise 1321
 1206 rand 1322
 1207 rand_s 1323
@@ -5263,7 +5307,9 @@
 1265 tanh 1376
 1266 tanhf -
 1267 time 1377
+1269 tmpfile_s 1379
 1270 tmpnam 1380
+1271 tmpnam_s 1381
 1272 tolower 1382
 1273 toupper 1383
 1274 towlower 1384
@@ -7571,6 +7617,7 @@
 106 __std_type_info_hash 140
 107 __std_type_info_name 141
 108 __stdio_common_vfprintf 142
+109 __stdio_common_vfprintf_p 143
 110 __stdio_common_vfprintf_s 144
 111 __stdio_common_vfscanf 145
 112 __stdio_common_vfwprintf 146
@@ -7597,8 +7644,10 @@
 135 __unDNameEx 169
 136 __uncaught_exception -
 142 _access 176
+143 _access_s 177
 144 _aligned_free 178
 145 _aligned_malloc 179
+146 _aligned_msize 180
 147 _aligned_offset_malloc 181
 150 _aligned_realloc 184
 153 _atodbl 187
@@ -7610,7 +7659,9 @@
 173 _callnewh 207
 174 _calloc_base 208
 175 _cexit 209
+177 _cgets_s 211
 180 _chdir 214
+181 _chdrive 215
 184 _chmod 219
 185 _chsize 220
 186 _chsize_s 221
@@ -7632,7 +7683,9 @@
 202 _crt_at_quick_exit 237
 203 _crt_atexit 238
 204 _ctime32 240
+205 _ctime32_s 241
 206 _ctime64 242
+207 _ctime64_s 243
 208 _cwait 244
 210 _dclass 246
 213 _difftime64 249
@@ -7642,6 +7695,7 @@
 224 _dup2 260
 225 _dupenv_s 261
 226 _ecvt 262
+227 _ecvt_s 263
 228 _endthread 264
 229 _endthreadex 265
 230 _eof 266
@@ -7656,8 +7710,11 @@
 240 _execvp 279
 241 _execvpe 280
 242 _exit 281
+243 _expand 282
+244 _fclose_nolock 283
 245 _fcloseall 284
 246 _fcvt 285
+247 _fcvt_s 286
 249 _fdclass 288
 253 _fdopen 292
 257 _fdsign 296
@@ -7685,6 +7742,7 @@
 285 _fputc_nolock 322
 286 _fputchar 323
 288 _fputwchar 325
+289 _fread_nolock 326
 291 _free_base 328
 292 _free_locale 329
 294 _fseeki64 331
@@ -7695,9 +7753,13 @@
 300 _fstat64i32 337
 302 _ftelli64 339
 306 _ftime64 343
+307 _ftime64_s 344
 308 _fullpath 346
 309 _futime32 347
 310 _futime64 348
+311 _fwrite_nolock 349
+312 _gcvt 350
+313 _gcvt_s 351
 315 _get_current_locale 352
 316 _get_daylight 353
 317 _get_doserrno 354
@@ -7710,12 +7772,15 @@
 324 _get_invalid_parameter_handler 361
 325 _get_narrow_winmain_command_line 362
 326 _get_osfhandle 363
+327 _get_pgmptr 364
 330 _get_stream_buffer_pointers 367
 331 _get_terminate 368
 332 _get_thread_local_invalid_parameter_handler 369
 333 _get_timezone 370
+334 _get_tzname 371
 335 _get_unexpected 372
 336 _get_wide_winmain_command_line 373
+337 _get_wpgmptr 374
 338 _getc_nolock 375
 339 _getch 376
 340 _getch_nolock 377
@@ -7736,9 +7801,11 @@
 363 _gmtime64 401
 364 _gmtime64_s 402
 366 _heapmin 404
+367 _heapwalk 405
 368 _hypot 406
 369 _hypotf 407
 370 _i64toa 408
+371 _i64toa_s 409
 373 _i64tow_s 411
 374 _initialize_narrow_environment 412
 375 _initialize_onexit_table 413
@@ -7771,6 +7838,7 @@
 487 _ldclass 524
 493 _ldsign 530
 495 _ldtest 532
+497 _lfind 534
 501 _localtime32 550
 502 _localtime32_s 551
 503 _localtime64 552
@@ -7779,6 +7847,7 @@
 506 _lock_locales 555
 507 _locking 556
 508 _logb 557
+512 _lsearch 561
 514 _lseek 563
 515 _lseeki64 564
 517 _ltoa_s 566
@@ -7802,12 +7871,19 @@
 546 _mbctoupper 595
 548 _mblen_l 597
 549 _mbsbtype 598
+551 _mbscat_s 600
 555 _mbscmp 604
 556 _mbscmp_l 605
+559 _mbscpy_s 608
 561 _mbscspn 610
 563 _mbsdec 612
+566 _mbsicmp 615
+568 _mbsicoll 617
 570 _mbsinc 619
 572 _mbslen 621
+576 _mbslwr_s 625
+580 _mbsnbcat_s 629
+582 _mbsnbcmp 631
 588 _mbsnbcpy 637
 590 _mbsnbcpy_s 639
 610 _mbsncpy 659
@@ -7816,6 +7892,7 @@
 613 _mbsncpy_s_l 662
 614 _mbsnextc 663
 615 _mbsnextc_l 664
+616 _mbsnicmp 665
 620 _mbsninc 669
 622 _mbsnlen 671
 623 _mbsnlen_l 672
@@ -7833,6 +7910,7 @@
 651 _mbstrlen_l 700
 652 _mbstrnlen 701
 653 _mbstrnlen_l 702
+656 _mbsupr_s 705
 658 _mbtowc_l 707
 660 _memicmp 709
 661 _memicmp_l 710
@@ -7877,6 +7955,7 @@
 713 _o___std_type_info_destroy_list 798
 714 _o___std_type_info_name 799
 715 _o___stdio_common_vfprintf 800
+716 _o___stdio_common_vfprintf_p 801
 717 _o___stdio_common_vfprintf_s 802
 718 _o___stdio_common_vfscanf 803
 719 _o___stdio_common_vfwprintf 804
@@ -7895,8 +7974,10 @@
 733 _o___timezone 818
 734 _o___tzname 819
 736 _o__access 821
+737 _o__access_s 822
 738 _o__aligned_free 823
 739 _o__aligned_malloc 824
+740 _o__aligned_msize 825
 741 _o__aligned_offset_malloc 826
 744 _o__aligned_realloc 829
 746 _o__atodbl 831
@@ -7907,7 +7988,9 @@
 762 _o__callnewh 847
 763 _o__calloc_base 848
 764 _o__cexit 849
+766 _o__cgets_s 851
 769 _o__chdir 854
+770 _o__chdrive 855
 771 _o__chmod 856
 772 _o__chsize 857
 773 _o__chsize_s 858
@@ -7922,6 +8005,8 @@
 782 _o__creat 867
 783 _o__create_locale 868
 784 _o__crt_atexit 869
+785 _o__ctime32_s 870
+786 _o__ctime64_s 871
 787 _o__cwait 872
 789 _o__dclass 874
 791 _o__difftime64 876
@@ -7931,6 +8016,7 @@
 802 _o__dup2 887
 803 _o__dupenv_s 888
 804 _o__ecvt 889
+805 _o__ecvt_s 890
 806 _o__endthread 891
 807 _o__endthreadex 892
 808 _o__eof 893
@@ -7941,8 +8027,11 @@
 814 _o__execvp 899
 815 _o__execvpe 900
 816 _o__exit 901
+817 _o__expand 902
+818 _o__fclose_nolock 903
 819 _o__fcloseall 904
 820 _o__fcvt 905
+821 _o__fcvt_s 906
 823 _o__fdclass 908
 826 _o__fdopen 911
 830 _o__fdsign 915
@@ -7967,6 +8056,7 @@
 852 _o__fputc_nolock 936
 853 _o__fputchar 937
 855 _o__fputwchar 939
+856 _o__fread_nolock 940
 858 _o__free_base 942
 859 _o__free_locale 943
 861 _o__fseeki64 945
@@ -7977,9 +8067,13 @@
 867 _o__fstat64i32 951
 869 _o__ftelli64 953
 873 _o__ftime64 957
+874 _o__ftime64_s 958
 875 _o__fullpath 959
 876 _o__futime32 960
 877 _o__futime64 961
+878 _o__fwrite_nolock 962
+879 _o__gcvt 963
+880 _o__gcvt_s 964
 881 _o__get_daylight 965
 882 _o__get_doserrno 966
 883 _o__get_dstbias 967
@@ -7991,11 +8085,14 @@
 889 _o__get_invalid_parameter_handler 973
 890 _o__get_narrow_winmain_command_line 974
 891 _o__get_osfhandle 975
+892 _o__get_pgmptr 976
 893 _o__get_stream_buffer_pointers 977
 894 _o__get_terminate 978
 895 _o__get_thread_local_invalid_parameter_handler 979
 896 _o__get_timezone 980
+897 _o__get_tzname 981
 898 _o__get_wide_winmain_command_line 982
+899 _o__get_wpgmptr 983
 900 _o__getc_nolock 984
 901 _o__getch 985
 902 _o__getch_nolock 986
@@ -8017,6 +8114,7 @@
 927 _o__hypot 1011
 928 _o__hypotf 1012
 929 _o__i64toa 1013
+930 _o__i64toa_s 1014
 932 _o__i64tow_s 1016
 933 _o__initialize_narrow_environment 1017
 934 _o__initialize_onexit_table 1018
@@ -8036,12 +8134,15 @@
 1000 _o__ismbslead 1084
 1002 _o__ismbstrail 1086
 1004 _o__iswctype_l 1088
+1005 _o__itoa 1089
 1006 _o__itoa_s 1090
+1007 _o__itow 1091
 1008 _o__itow_s 1092
 1012 _o__kbhit 1096
 1014 _o__ldclass 1098
 1020 _o__ldsign 1104
 1022 _o__ldtest 1106
+1024 _o__lfind 1108
 1027 _o__localtime32 1122
 1028 _o__localtime32_s 1123
 1029 _o__localtime64 1124
@@ -8049,6 +8150,7 @@
 1031 _o__lock_file 1126
 1032 _o__locking 1127
 1033 _o__logb 1128
+1035 _o__lsearch 1129
 1037 _o__lseek 1131
 1038 _o__lseeki64 1132
 1040 _o__ltoa_s 1134
@@ -8072,12 +8174,19 @@
 1068 _o__mbctoupper 1162
 1070 _o__mblen_l 1164
 1071 _o__mbsbtype 1165
+1073 _o__mbscat_s 1167
 1077 _o__mbscmp 1171
 1078 _o__mbscmp_l 1172
+1081 _o__mbscpy_s 1175
 1083 _o__mbscspn 1177
 1085 _o__mbsdec 1179
+1087 _o__mbsicmp 1181
+1089 _o__mbsicoll 1183
 1091 _o__mbsinc 1185
 1093 _o__mbslen 1187
+1097 _o__mbslwr_s 1191
+1101 _o__mbsnbcat_s 1195
+1103 _o__mbsnbcmp 1197
 1109 _o__mbsnbcpy 1203
 1111 _o__mbsnbcpy_s 1205
 1131 _o__mbsncpy 1225
@@ -8086,6 +8195,7 @@
 1134 _o__mbsncpy_s_l 1228
 1135 _o__mbsnextc 1229
 1136 _o__mbsnextc_l 1230
+1137 _o__mbsnicmp 1231
 1141 _o__mbsninc 1235
 1143 _o__mbsnlen 1237
 1144 _o__mbsnlen_l 1238
@@ -8103,6 +8213,7 @@
 1172 _o__mbstrlen_l 1266
 1173 _o__mbstrnlen 1267
 1174 _o__mbstrnlen_l 1268
+1177 _o__mbsupr_s 1271
 1179 _o__mbtowc_l 1273
 1180 _o__memicmp 1274
 1181 _o__memicmp_l 1275
@@ -8124,6 +8235,7 @@
 1199 _o__putch_nolock 1292
 1200 _o__putenv 1293
 1201 _o__putenv_s 1294
+1202 _o__putw 1295
 1204 _o__putwch 1297
 1205 _o__putwch_nolock 1298
 1206 _o__putws 1299
@@ -8168,6 +8280,8 @@
 1254 _o__stricmp 1346
 1256 _o__stricoll 1348
 1257 _o__stricoll_l 1349
+1258 _o__strlwr 1350
+1260 _o__strlwr_s 1352
 1262 _o__strncoll 1354
 1263 _o__strncoll_l 1355
 1264 _o__strnicmp 1356
@@ -8182,6 +8296,8 @@
 1273 _o__strtof_l 1365
 1274 _o__strtoi64 1366
 1279 _o__strtoui64 1371
+1283 _o__strupr 1375
+1285 _o__strupr_s 1377
 1288 _o__swab 1380
 1289 _o__tell 1381
 1290 _o__telli64 1382
@@ -8193,7 +8309,9 @@
 1298 _o__towupper_l 1390
 1299 _o__tzset 1391
 1300 _o__ui64toa 1392
+1301 _o__ui64toa_s 1393
 1303 _o__ui64tow_s 1395
+1305 _o__ultoa_s 1397
 1307 _o__ultow_s 1399
 1308 _o__umask 1400
 1309 _o__umask_s 1401
@@ -8205,6 +8323,9 @@
 1319 _o__utime32 1411
 1320 _o__utime64 1412
 1321 _o__waccess 1413
+1322 _o__waccess_s 1414
+1323 _o__wasctime 1415
+1324 _o__wasctime_s 1416
 1325 _o__wchdir 1417
 1326 _o__wchmod 1418
 1327 _o__wcreat 1419
@@ -8217,6 +8338,7 @@
 1336 _o__wcsicoll 1428
 1337 _o__wcsicoll_l 1429
 1338 _o__wcslwr 1430
+1340 _o__wcslwr_s 1432
 1342 _o__wcsncoll 1434
 1343 _o__wcsncoll_l 1435
 1344 _o__wcsnicmp 1436
@@ -8230,7 +8352,10 @@
 1359 _o__wcstombs_l 1451
 1360 _o__wcstombs_s_l 1452
 1361 _o__wcstoui64 1453
+1365 _o__wcsupr 1457
 1367 _o__wcsupr_s 1459
+1372 _o__wctime64 1464
+1373 _o__wctime64_s 1465
 1374 _o__wctomb_l 1466
 1375 _o__wctomb_s_l 1467
 1376 _o__wdupenv_s 1468
@@ -8238,6 +8363,7 @@
 1378 _o__wexecve 1470
 1379 _o__wexecvp 1471
 1380 _o__wexecvpe 1472
+1381 _o__wfdopen 1473
 1382 _o__wfindfirst32 1474
 1383 _o__wfindfirst32i64 1475
 1384 _o__wfindfirst64 1476
@@ -8256,6 +8382,7 @@
 1398 _o__wgetenv 1490
 1399 _o__wgetenv_s 1491
 1400 _o__wmakepath 1492
+1401 _o__wmakepath_s 1493
 1402 _o__wmkdir 1494
 1403 _o__wmktemp 1495
 1404 _o__wmktemp_s 1496
@@ -8286,7 +8413,11 @@
 1430 _o__wstrtime 1522
 1431 _o__wstrtime_s 1523
 1432 _o__wsystem 1524
+1433 _o__wtmpnam_s 1525
+1434 _o__wtof 1526
 1436 _o__wtoi 1528
+1437 _o__wtoi64 1529
+1440 _o__wtol 1532
 1444 _o__wunlink 1536
 1445 _o__wutime32 1537
 1446 _o__wutime64 1538
@@ -8296,6 +8427,7 @@
 1453 _o_acosh 1544
 1454 _o_acoshf 1545
 1456 _o_asctime 1547
+1457 _o_asctime_s 1548
 1458 _o_asin 1549
 1459 _o_asinf -
 1460 _o_asinh 1550
@@ -8310,6 +8442,7 @@
 1471 _o_atoi 1559
 1472 _o_atol 1560
 1474 _o_bsearch 1562
+1475 _o_bsearch_s 1563
 1476 _o_btowc 1564
 1477 _o_calloc 1565
 1478 _o_cbrt 1566
@@ -8317,6 +8450,7 @@
 1480 _o_ceil 1568
 1481 _o_ceilf -
 1482 _o_clearerr 1569
+1483 _o_clearerr_s 1570
 1484 _o_cos 1571
 1485 _o_cosf -
 1486 _o_cosh 1572
@@ -8353,8 +8487,10 @@
 1521 _o_fputwc 1603
 1522 _o_fputws 1604
 1523 _o_fread 1605
+1524 _o_fread_s 1606
 1525 _o_free 1607
 1526 _o_freopen 1608
+1527 _o_freopen_s 1609
 1528 _o_frexp 1610
 1529 _o_fseek 1611
 1530 _o_fsetpos 1612
@@ -8364,6 +8500,7 @@
 1534 _o_getchar 1616
 1535 _o_getenv 1617
 1536 _o_getenv_s 1618
+1538 _o_gets_s 1620
 1539 _o_getwc 1621
 1540 _o_getwchar 1622
 1541 _o_hypot 1623
@@ -8439,6 +8576,7 @@
 1632 _o_putwc 1711
 1633 _o_putwchar 1712
 1634 _o_qsort 1713
+1635 _o_qsort_s 1714
 1636 _o_raise 1715
 1637 _o_rand 1716
 1638 _o_rand_s 1717
@@ -8487,6 +8625,8 @@
 1692 _o_tanh 1767
 1693 _o_tanhf -
 1694 _o_terminate 1768
+1698 _o_tmpfile_s 1772
+1699 _o_tmpnam_s 1773
 1700 _o_tolower 1774
 1701 _o_toupper 1775
 1702 _o_towlower 1776
@@ -8515,6 +8655,7 @@
 1729 _o_wctomb 1803
 1730 _o_wctomb_s 1804
 1731 _o_wmemcpy_s 1805
+1732 _o_wmemmove_s 1806
 1733 _open 1807
 1734 _open_osfhandle 1808
 1735 _pclose 1809
@@ -8526,6 +8667,7 @@
 1741 _putch_nolock 1815
 1742 _putenv 1816
 1743 _putenv_s 1817
+1744 _putw 1818
 1746 _putwch 1820
 1747 _putwch_nolock 1821
 1748 _putws 1822
@@ -8547,6 +8689,7 @@
 1772 _set_app_type 1847
 1774 _set_doserrno 1849
 1775 _set_errno 1850
+1776 _set_error_mode 1851
 1777 _set_fmode 1852
 1778 _set_invalid_parameter_handler 1853
 1779 _set_new_handler 1854
@@ -8581,6 +8724,8 @@
 1816 _stricmp 1893
 1818 _stricoll 1895
 1819 _stricoll_l 1896
+1820 _strlwr 1897
+1822 _strlwr_s 1899
 1824 _strncoll 1901
 1825 _strncoll_l 1902
 1826 _strnicmp 1903
@@ -8595,6 +8740,8 @@
 1838 _strtof_l 1915
 1839 _strtoi64 1916
 1845 _strtoui64 1922
+1850 _strupr 1927
+1852 _strupr_s 1929
 1855 _swab 1932
 1856 _tell 1933
 1857 _telli64 1934
@@ -8609,7 +8756,9 @@
 1868 _towupper_l 1945
 1869 _tzset 1946
 1870 _ui64toa 1947
+1871 _ui64toa_s 1948
 1873 _ui64tow_s 1950
+1875 _ultoa_s 1952
 1877 _ultow_s 1954
 1878 _umask 1955
 1879 _umask_s 1956
@@ -8622,6 +8771,9 @@
 1890 _utime32 1967
 1891 _utime64 1968
 1892 _waccess 1969
+1893 _waccess_s 1970
+1894 _wasctime 1971
+1895 _wasctime_s 1972
 1896 _wassert 1973
 1897 _wchdir 1974
 1898 _wchmod 1975
@@ -8635,6 +8787,7 @@
 1908 _wcsicoll 1985
 1909 _wcsicoll_l 1986
 1910 _wcslwr 1987
+1912 _wcslwr_s 1989
 1914 _wcsncoll 1991
 1915 _wcsncoll_l 1992
 1916 _wcsnicmp 1993
@@ -8648,7 +8801,10 @@
 1933 _wcstombs_l 2010
 1934 _wcstombs_s_l 2011
 1935 _wcstoui64 2012
+1940 _wcsupr 2017
 1942 _wcsupr_s 2019
+1947 _wctime64 2024
+1948 _wctime64_s 2025
 1949 _wctomb_l 2026
 1950 _wctomb_s_l 2027
 1952 _wdupenv_s 2029
@@ -8660,6 +8816,7 @@
 1958 _wexecve 2035
 1959 _wexecvp 2036
 1960 _wexecvpe 2037
+1961 _wfdopen 2038
 1962 _wfindfirst32 2039
 1963 _wfindfirst32i64 2040
 1964 _wfindfirst64 2041
@@ -8678,6 +8835,7 @@
 1978 _wgetenv 2055
 1979 _wgetenv_s 2056
 1980 _wmakepath 2057
+1981 _wmakepath_s 2058
 1982 _wmkdir 2059
 1983 _wmktemp 2060
 1984 _wmktemp_s 2061
@@ -8716,7 +8874,10 @@
 2018 _wsystem 2095
 2019 _wtempnam 2096
 2020 _wtmpnam 2097
+2021 _wtmpnam_s 2098
+2022 _wtof 2099
 2024 _wtoi 2101
+2025 _wtoi64 2102
 2032 _wunlink 2109
 2033 _wutime32 2110
 2034 _wutime64 2111
@@ -8727,6 +8888,7 @@
 2042 acosh 2118
 2043 acoshf 2119
 2045 asctime 2121
+2046 asctime_s 2122
 2047 asin 2123
 2048 asinf -
 2049 asinh 2124
@@ -8741,6 +8903,7 @@
 2060 atoi 2133
 2061 atol 2134
 2063 bsearch 2136
+2064 bsearch_s 2137
 2065 btowc 2138
 2068 cabs 2141
 2069 cabsf 2142
@@ -8784,6 +8947,7 @@
 2108 cimagf 2180
 2109 cimagl 2181
 2110 clearerr 2182
+2111 clearerr_s 2183
 2112 clock 2184
 2113 clog 2185
 2114 clog10 2186
@@ -8872,8 +9036,10 @@
 2208 fputwc 2275
 2209 fputws 2276
 2210 fread 2277
+2211 fread_s 2278
 2212 free 2279
 2213 freopen 2280
+2214 freopen_s 2281
 2215 frexp 2282
 2216 fseek 2283
 2217 fsetpos 2284
@@ -8883,6 +9049,7 @@
 2221 getchar 2288
 2222 getenv 2289
 2223 getenv_s 2290
+2225 gets_s 2292
 2226 getwc 2293
 2227 getwchar 2294
 2228 hypot 2295
@@ -8950,6 +9117,7 @@
 2310 memcpy 2375
 2311 memcpy_s 2376
 2312 memmove 2377
+2313 memmove_s 2378
 2314 memset 2379
 2315 modf 2380
 2316 modff -
@@ -8972,6 +9140,7 @@
 2338 putwc 2402
 2339 putwchar 2403
 2340 qsort 2404
+2341 qsort_s 2405
 2342 quick_exit 2406
 2343 raise 2407
 2344 rand 2408
@@ -9038,7 +9207,9 @@
 2419 tanh 2478
 2420 tanhf -
 2421 terminate 2479
+2426 tmpfile_s 2484
 2427 tmpnam 2485
+2428 tmpnam_s 2486
 2429 tolower 2487
 2430 toupper 2488
 2432 towlower 2490
@@ -9084,6 +9255,7 @@
 2480 wctomb_s 2538
 2482 wctype 2540
 2483 wmemcpy_s 2541
+2484 wmemmove_s 2542
 - __control87_2 77
 - _itoa 515
 - _itow 517
