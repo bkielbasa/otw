@@ -1,0 +1,45 @@
+name: cc2263
+on:
+  push:
+    branches: [ci-2263]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: COMCTL32's helpers, versions 5 and 6 (#2263, #2241)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 12
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          rc /nologo /fo cc2263v6.res ctl2222v6.rc
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /Od cc2263.c user32.lib gdi32.lib comctl32.lib advapi32.lib ole32.lib uuid.lib /Fecc2263-v5.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /Od cc2263.c cc2263v6.res user32.lib gdi32.lib comctl32.lib advapi32.lib ole32.lib uuid.lib /Fecc2263-v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($v in 'v5', 'v6') {
+            foreach ($part in 'exports', 'alloc', 'str', 'dpa', 'dsa', 'stream', 'mru', 'shl', 'image', 'misc', 'found', 'more') {
+              $p = Start-Process -FilePath ".\cc2263-$v.exe" -ArgumentList $part -RedirectStandardOutput "out\$v-$part.txt" -PassThru -NoNewWindow
+              if (-not $p.WaitForExit(30000)) { $p.Kill(); Write-Host "$v $part did not end" }
+              Write-Host "$v $part ended with $($p.ExitCode)"
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cc2263-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
