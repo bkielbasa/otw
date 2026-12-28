@@ -1,0 +1,64 @@
+// The resources of resuse2483's files (#2483): one variant of each kind
+// of resource per language, each with a marker of its language
+// (resuse2483-body.rc). Compiled with /d SET_A (US English, Polish,
+// German), /d SET_B (Polish, German), /d SET_C (language neutral,
+// Polish, German) for the files with several languages, and with
+// /d ENGLISH or /d POLISH for a main file and its `.mui` satellites
+// (split by resuse2483a.rcconfig or resuse2483b.rcconfig). /d NOMSG
+// leaves the message table out.
+
+#if defined(SET_A) || defined(ENGLISH)
+#define PRI 0x09
+#define SUB 0x01
+#define MARK 0x409
+#define VER 1
+#define TEXT "en"
+#define WIDE L"en\r\n"
+#define SFI "040904B0"
+#define ICO "bin\\res2483\\en.ico"
+#define CUR "bin\\res2483\\en.cur"
+#define BMP "bin\\res2483\\en.bmp"
+#include "resuse2483-body.rc"
+#endif
+
+#if defined(SET_A) || defined(SET_B) || defined(SET_C) || defined(POLISH)
+#define PRI 0x15
+#define SUB 0x01
+#define MARK 0x415
+#define VER 2
+#define TEXT "pl"
+#define WIDE L"pl\r\n"
+#define SFI "041504B0"
+#define ICO "bin\\res2483\\pl.ico"
+#define CUR "bin\\res2483\\pl.cur"
+#define BMP "bin\\res2483\\pl.bmp"
+#include "resuse2483-body.rc"
+#endif
+
+#if defined(SET_A) || defined(SET_B) || defined(SET_C) || defined(GERMAN)
+#define PRI 0x07
+#define SUB 0x01
+#define MARK 0x407
+#define VER 3
+#define TEXT "de"
+#define WIDE L"de\r\n"
+#define SFI "040704B0"
+#define ICO "bin\\res2483\\de.ico"
+#define CUR "bin\\res2483\\de.cur"
+#define BMP "bin\\res2483\\de.bmp"
+#include "resuse2483-body.rc"
+#endif
+
+#if defined(SET_C)
+#define PRI 0x00
+#define SUB 0x00
+#define MARK 0xAAA
+#define VER 4
+#define TEXT "nn"
+#define WIDE L"nn\r\n"
+#define SFI "000004B0"
+#define ICO "bin\\res2483\\nn.ico"
+#define CUR "bin\\res2483\\nn.cur"
+#define BMP "bin\\res2483\\nn.bmp"
+#include "resuse2483-body.rc"
+#endif

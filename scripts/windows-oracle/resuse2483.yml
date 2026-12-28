@@ -1,0 +1,59 @@
+# Which language's variant of a resource LoadIcon, LoadCursor, LoadImage,
+# LoadBitmap, LoadMenu, the dialog calls, LoadAccelerators, FormatMessage
+# and the version calls give, of a file with several languages and of one
+# with `.mui` satellites (#2483); what SetThreadLocale keeps (#2482).
+# Built x64 and x86, run on Server 2025 and 2022.
+name: resuse2483
+on:
+  push:
+    branches: [ci-2483]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT resuse2483.c /Febin/resuse2483-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          .\resuse2483-build.ps1 x86 X86 *> out\build-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT resuse2483.c /Febin/resuse2483-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          .\resuse2483-build.ps1 x64 X64 *> out\build-x64.txt
+          exit 0
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 8
+        run: |
+          cmd /c "bin\resuse2483-x86.exe > out\resuse2483-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\resuse2483-x86.txt
+          cmd /c "bin\resuse2483-x64.exe > out\resuse2483-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\resuse2483-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resuse2483-${{ matrix.os }}
+          path: scripts/windows-oracle/out
