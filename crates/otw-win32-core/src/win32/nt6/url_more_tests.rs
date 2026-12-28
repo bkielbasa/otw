@@ -300,14 +300,19 @@ fn a_url_put_right_is_cut_to_the_buffer() {
 /// and then it is no misspelling (measured on one and one without).
 #[test]
 fn a_registered_protocol_is_not_misspelt() {
-    let p = &mut programs()[0];
-    p.put(TEXT, &wide_text("htp2264://a"), true);
-    assert_eq!(p.fixed(400).0, 1);
-    p.put(TEXT, &wide_text("httq:a"), true);
-    assert_eq!(p.fixed(400), (0, "http://a".into()));
-    let hkcu = p.ctx.shared.borrow().token.hkcu().join("\\");
-    registry::set_string(&format!("{hkcu}\\Software\\Classes\\httq"), "URL Protocol", b"");
-    assert_eq!(p.fixed(400), (0, "httq:a".into()));
+    // Twice: what a run registers is not there for the next one, as it was
+    // on a drive C: kept between runs or shared with other tests (#2565).
+    for _ in 0..2 {
+        let _drive = crate::win32::crt::TestDir::drive("url-misspelt");
+        let p = &mut programs()[0];
+        p.put(TEXT, &wide_text("htp2264://a"), true);
+        assert_eq!(p.fixed(400).0, 1);
+        p.put(TEXT, &wide_text("httq:a"), true);
+        assert_eq!(p.fixed(400), (0, "http://a".into()));
+        let hkcu = p.ctx.shared.borrow().token.hkcu().join("\\");
+        registry::set_string(&format!("{hkcu}\\Software\\Classes\\httq"), "URL Protocol", b"");
+        assert_eq!(p.fixed(400), (0, "httq:a".into()));
+    }
 }
 
 #[test]
