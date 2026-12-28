@@ -5388,7 +5388,36 @@
 54 TransmitFile
 55 WSARecvEx
 [ncrypt.dll]
+3 BCryptCloseAlgorithmProvider
+7 BCryptCreateHash
+10 BCryptDecrypt
+12 BCryptDeriveKey
+14 BCryptDeriveKeyPBKDF2
+15 BCryptDestroyHash
+16 BCryptDestroyKey
+17 BCryptDestroySecret
+18 BCryptDuplicateHash
+19 BCryptDuplicateKey
+21 BCryptEncrypt
+24 BCryptEnumContextFunctions
+28 BCryptExportKey
+29 BCryptFinalizeKeyPair
+30 BCryptFinishHash
+31 BCryptFreeBuffer
 32 BCryptGenRandom
+33 BCryptGenerateKeyPair
+34 BCryptGenerateSymmetricKey
+35 BCryptGetFipsAlgorithmMode
+36 BCryptGetProperty
+37 BCryptHash
+38 BCryptHashData
+39 BCryptImportKey
+40 BCryptImportKeyPair
+41 BCryptKeyDerivation
+42 BCryptOpenAlgorithmProvider
+53 BCryptSecretAgreement
+56 BCryptSetProperty
+60 BCryptVerifySignature
 82 NCryptFreeObject
 100 NCryptSignHash
 [netapi32.dll]
