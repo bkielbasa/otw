@@ -53,6 +53,7 @@ mod gdi32_shapes;
 mod gdi32_dc;
 mod gdi32_font;
 mod gdi32_icm;
+mod mscms;
 mod user32_state;
 mod user32_more;
 mod user32_monitor;
@@ -129,6 +130,8 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| user32_more::arg_count(name))
         .or_else(|| user32_monitor::arg_count(name))
         .or_else(|| user32_lookup::arg_count(name))
+        // The display's colour profile (#2310).
+        .or_else(|| mscms::arg_count(name))
 }
 
 /// [`dispatch`] of the functions #2229 added.
@@ -156,6 +159,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| user32_more::call(ctx, memory, name, args))
         .or_else(|| user32_monitor::call(ctx, memory, name, args))
         .or_else(|| user32_lookup::call(ctx, memory, name, args))
+        .or_else(|| mscms::call(ctx, memory, name, args))
 }
 
 /// SHLWAPI's exports by ordinal only, or imported so, that are here.

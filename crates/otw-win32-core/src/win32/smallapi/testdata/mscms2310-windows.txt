@@ -1,0 +1,49 @@
+# Measured by scripts/windows-oracle/mscms2310.c on GitHub's windows-2025 runner, 64-bit program, run 52359765812 (#2310). A part of its lines; windows-2022 and the 32-bit programs printed the same. 57005 is the last error set before the call.
+peruser monitor-key: 1 error=2 value=0x0
+peruser no-such: 1 error=2 value=0x0
+peruser empty: 1 error=2 value=0x0
+peruser null: 0 error=87 value=0xcccccccc
+peruser printer: 1 error=2 value=0x0
+peruser scanner: 1 error=2 value=0x0
+peruser class0: 0 error=87 value=0xcccccccc
+peruser no-out: 0 error=87 value=0xcccccccc
+size system monitor-key icc-none: 0 error=2 value=0xcccccccc
+name system monitor-key icc-none: 0 error=2 untouched
+size system no-such icc-none: 0 error=2 value=0xcccccccc
+name system no-such icc-none: 0 error=2 untouched
+size system null icc-none: 0 error=87 value=0xcccccccc
+name system null icc-none: 0 error=87 untouched
+size system null icc-rgb: 0 error=2 value=0xcccccccc
+name system null icc-rgb: 0 error=2 untouched
+size system null icc-custom: 0 error=2 value=0xcccccccc
+size system monitor-key icc-perceptual: 0 error=2 value=0xcccccccc
+size system monitor-key type9: 0 error=87 value=0xcccccccc
+size system monitor-key no-out: 0 error=87 value=0xcccccccc
+name system monitor-key no-out: 0 error=87 untouched
+name system monitor-key two-bytes: 0 error=2 untouched
+size user monitor-key icc-none: 0 error=2 value=0xcccccccc
+name user monitor-key icc-none: 0 error=2 untouched
+standardW 0x73524742 ask: 0 error=122 size=138 untouched
+standardA 0x73524742 ask: 0 error=122 size=69 untouched
+standardW 0x73524742 get: 1 error=57005 size=138 length=68 path=1 "sRGB Color Space Profile.icm"
+standardA 0x73524742 get: 1 error=57005 size=69 length=68 "sRGB Color Space Profile.icm"
+standardW 0x57696e20 ask: 0 error=122 size=138 untouched
+standardW 0x57696e20 get: 1 error=57005 size=138 length=68 path=1 "sRGB Color Space Profile.icm"
+standardW 0x0 ask: 0 error=2 size=0 untouched
+standardW 0x0 get: 0 error=2 size=780 untouched
+standardA 0x0 get: 0 error=2 size=390 untouched
+standardW 0x12345678 get: 0 error=2 size=780 untouched
+standardW srgb ask-with-size: 0 error=122 size=138 untouched
+standardW srgb exact: 1 error=57005 size=138 length=68 path=1 "sRGB Color Space Profile.icm"
+standardW srgb exact-minus-1: 0 error=122 size=138 untouched
+standardW srgb exact-minus-2: 0 error=122 size=138 untouched
+standardW srgb zero: 0 error=122 size=138 untouched
+standardW srgb no-size: 0 error=87 size=4294967295 untouched
+standardW srgb machine: 0 error=50 size=780 untouched
+directoryW ask: 0 error=122 size=80 untouched
+directoryA ask: 0 error=122 size=40 untouched
+directoryW get: 1 error=57005 size=80 "C:\Windows\system32\spool\drivers\color"
+directoryA get: 1 error=57005 size=40 "C:\Windows\system32\spool\drivers\color"
+directoryW short: 0 error=122 size=80 untouched
+directoryA short: 0 error=122 size=40 untouched
+directoryW no-size: 0 error=87 size=0 untouched

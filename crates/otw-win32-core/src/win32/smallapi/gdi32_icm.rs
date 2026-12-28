@@ -128,7 +128,7 @@ pub fn straight_ramp() -> Vec<u16> {
 }
 
 /// The sRGB profile's file, where Windows keeps it.
-fn srgb_file(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u16> {
+pub(super) fn srgb_file(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u16> {
     let scratch = crate::win32::user::scratch(ctx, 600);
     let length = if scratch == 0 { 0 } else { api(ctx, memory, "KERNEL32.dll", "GetSystemDirectoryW", &[scratch, MAX_PATH as u32]) };
     let mut path = if length == 0 { r"C:\Windows\system32".encode_utf16().collect() } else { unicode::read_wstr(memory, scratch) };
