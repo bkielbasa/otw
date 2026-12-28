@@ -23,7 +23,7 @@ use crate::{
 mod system;
 mod debug_string;
 mod rtl;
-mod rtl_native;
+pub(in crate::win32) mod rtl_native;
 mod hstring;
 mod exports;
 pub mod win32u;

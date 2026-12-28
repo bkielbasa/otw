@@ -143,9 +143,28 @@ pub(super) const SE_PRIVILEGE_ENABLED: u32 = 2;
 pub(super) const SE_PRIVILEGE_REMOVED: u32 = 4;
 pub(super) const CHANGE_NOTIFY: &str = "SeChangeNotifyPrivilege";
 
-/// The LUID OTW gives a privilege's name (LookupPrivilegeValue).
+/// The privileges by their LUIDs, from 2 on (the Windows Driver Kit's
+/// SE_*_PRIVILEGE: SE_CREATE_TOKEN_PRIVILEGE is 2). Native programs name
+/// a privilege by its number (RtlAdjustPrivilege, #2255).
+const PRIVILEGES: [&str; 35] = [
+    "SeCreateTokenPrivilege", "SeAssignPrimaryTokenPrivilege", "SeLockMemoryPrivilege", "SeIncreaseQuotaPrivilege",
+    "SeMachineAccountPrivilege", "SeTcbPrivilege", "SeSecurityPrivilege", "SeTakeOwnershipPrivilege", "SeLoadDriverPrivilege",
+    "SeSystemProfilePrivilege", "SeSystemtimePrivilege", "SeProfileSingleProcessPrivilege", "SeIncreaseBasePriorityPrivilege",
+    "SeCreatePagefilePrivilege", "SeCreatePermanentPrivilege", "SeBackupPrivilege", "SeRestorePrivilege", "SeShutdownPrivilege",
+    "SeDebugPrivilege", "SeAuditPrivilege", "SeSystemEnvironmentPrivilege", CHANGE_NOTIFY, "SeRemoteShutdownPrivilege",
+    "SeUndockPrivilege", "SeSyncAgentPrivilege", "SeEnableDelegationPrivilege", "SeManageVolumePrivilege",
+    "SeImpersonatePrivilege", "SeCreateGlobalPrivilege", "SeTrustedCredManAccessPrivilege", "SeRelabelPrivilege",
+    "SeIncreaseWorkingSetPrivilege", "SeTimeZonePrivilege", "SeCreateSymbolicLinkPrivilege",
+    "SeDelegateSessionUserImpersonatePrivilege",
+];
+
+/// The LUID of a privilege's name (LookupPrivilegeValue); a name that is
+/// none has one of OTW's past Windows'.
 pub fn privilege_luid(name: &str) -> u32 {
-    2 + name.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b.to_ascii_lowercase()))) % 30
+    match PRIVILEGES.iter().position(|known| known.eq_ignore_ascii_case(name)) {
+        Some(index) => index as u32 + 2,
+        None => 100 + name.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b.to_ascii_lowercase()))) % 1000,
+    }
 }
 
 /// A token's privileges (LUID, SE_PRIVILEGE_* attributes): a user's few,

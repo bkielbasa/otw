@@ -5,7 +5,7 @@
 //! (`timefields`), the native names of what KERNEL32 does and the
 //! loader's queries (`native`), environments (`env`) and DOS paths
 //! (`path`). A second round, against `ntdll2255.c`: UTF-8, OEM and size
-//! conversions (`codepages`).
+//! conversions (`codepages`), access control lists and tokens (`acls`).
 //!
 //! What each does is Microsoft's documentation of it and, where that
 //! says nothing, what Windows Server 2025 answered the probe
@@ -23,6 +23,7 @@ use crate::platform::prelude::*;
 use crate::kernel::pe::ImportName;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
+mod acls;
 mod bitmaps;
 mod codepages;
 mod env;
@@ -60,6 +61,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| env::arg_count(name))
         .or_else(|| path::arg_count(name))
         .or_else(|| codepages::arg_count(name))
+        .or_else(|| acls::arg_count(name))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
@@ -73,7 +75,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         .or_else(|| native::call(ctx, memory, name, a))
         .or_else(|| env::call(ctx, memory, name, a))
         .or_else(|| path::call(ctx, memory, name, a))
-        .or_else(|| codepages::call(ctx, memory, name, a))?;
+        .or_else(|| codepages::call(ctx, memory, name, a))
+        .or_else(|| acls::call(ctx, memory, name, a))?;
     Some(ApiOutcome::wide(value, count))
 }
 
@@ -182,6 +185,7 @@ fn status_of(error: u32) -> u32 {
         8 => STATUS_NO_MEMORY,
         158 => STATUS_RANGE_NOT_LOCKED,
         258 => STATUS_TIMEOUT,
+        1309 => 0xC000_005C, // STATUS_NO_IMPERSONATION_TOKEN
         _ => STATUS_INVALID_PARAMETER,
     }
 }

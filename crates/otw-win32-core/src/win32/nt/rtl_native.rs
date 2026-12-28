@@ -140,7 +140,7 @@ fn append(memory: &mut dyn GuestMemory, target: u64, more: &[u16]) -> u32 {
 }
 
 /// The SID at `va`, whole (its bytes), when it is one.
-fn sid_bytes(memory: &mut dyn GuestMemory, va: u64) -> Option<Vec<u8>> {
+pub(in crate::win32) fn sid_bytes(memory: &mut dyn GuestMemory, va: u64) -> Option<Vec<u8>> {
     let head = memory.read_bytes_at(va, 2)?;
     if head[0] != 1 || head[1] > 15 {
         return None;
@@ -167,7 +167,7 @@ fn acl_end(memory: &mut dyn GuestMemory, acl: u64) -> Option<(u16, u16, u64)> {
 }
 
 /// Add an ACE of `kind` (mask, SID) at the ACL's end.
-fn add_ace(memory: &mut dyn GuestMemory, acl: u64, revision: u32, kind: u8, flags: u8, mask: u32, sid: u64) -> u32 {
+pub(in crate::win32) fn add_ace(memory: &mut dyn GuestMemory, acl: u64, revision: u32, kind: u8, flags: u8, mask: u32, sid: u64) -> u32 {
     let Some(sid) = sid_bytes(memory, sid) else {
         return STATUS_INVALID_SID;
     };

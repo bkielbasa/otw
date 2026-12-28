@@ -149,7 +149,7 @@ fn ldr_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, size: u3
 
 /// A security descriptor's parts, each a SID's or an ACL's bytes: SACL,
 /// DACL, owner, group, as a self-relative one keeps them.
-fn descriptor_parts(memory: &mut dyn GuestMemory, sd: u64) -> Option<(u16, [Vec<u8>; 4])> {
+pub(super) fn descriptor_parts(memory: &mut dyn GuestMemory, sd: u64) -> Option<(u16, [Vec<u8>; 4])> {
     let header = memory.read_bytes_at(sd, 4)?;
     let control = u16::from_le_bytes([header[2], header[3]]);
     let ptr = u64::from(memory.ptr_size());
