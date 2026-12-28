@@ -87,6 +87,9 @@ pub struct Reader {
     pub served: bool,
     /// Ended by an empty message: it reads 0 bytes (#2210).
     pub empty: bool,
+    /// Given an empty message it reads as a message: that is still first
+    /// in `Pipe::messages`, but its own (#2491).
+    pub nothing: bool,
 }
 
 /// A write that did not fit in its reader's buffer (`ipc::quota`): its

@@ -209,6 +209,11 @@ fn access_of(ctx: &ApiContext, handle: u32, kind: Kind) -> u32 {
     if mode_note(ctx, handle).is_some_and(|mode| mode & DELETE_ON_CLOSE != 0) { access | DELETE } else { access }
 }
 
+/// Whether pipe end `handle` has FILE_READ_DATA (`ipc::peek`, #2491).
+pub(crate) fn may_read_pipe(ctx: &ApiContext, handle: u32) -> bool {
+    kind_of(ctx, handle).is_ok_and(|kind| access_of(ctx, handle, kind) & crate::win32::sync::access::FILE_READ_DATA != 0)
+}
+
 /// The handle's facts (its file's, for a file or folder).
 pub(crate) fn facts(ctx: &ApiContext, handle: u32, kind: Kind) -> Facts {
     let pid = ctx.shared.borrow().pid;

@@ -1026,6 +1026,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                 if p(5) & FILE_FLAG_OVERLAPPED == 0 {
                     k.set_synchronous(me, end);
                 }
+                peek::keep_access(k, (me, end), p(1)); // (#2491)
                 Some(Some(end))
             });
             if handle == Some(None) {
@@ -1196,36 +1197,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             ok(1)
         }
         "PeekNamedPipe" => {
-            // (pipe, buffer, size, &read, &available, &left): a message
-            // pipe's first message, what is left of it past what was
-            // copied (#1518). No pipe: `not_pipe`'s error, the outputs
-            // untouched (#1851).
-            let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Control), 0) };
-            // (A server end no client came to: ERROR_BAD_PIPE, its outputs
-            // untouched, `pipe1518.c cn-nowait-none-peek`; any mode, #2300.)
-            if kobj::with(|k| k.pipes.get(&pipe).is_some_and(|p| quota::listening(p, side))) {
-                return fail(ERROR_BAD_PIPE, 0);
+            match peek::named(ctx, memory, a) {
+                Ok(()) => ok(1),
+                Err(code) => fail(code, 0),
             }
-            if let Some(code) = disconnect::query_error(pipe, side, true) {
-                return fail(code, 0);
-            }
-            let (available, message) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (handed::unclaimed(p, side), p.message))).unwrap_or((0, false));
-            let taken = match take(pipe, side, p(2), true) {
-                Some(Ok(taken)) => taken,
-                Some(Err(code)) => return fail(code, 0),
-                None => message::Taken { bytes: Vec::new(), left: 0 },
-            };
-            let left = message::peek_left(message, &taken);
-            let bytes = taken.bytes;
-            if arg(1) != 0 {
-                let _ = memory.write_bytes_at(arg(1), &bytes);
-            }
-            for (i, value) in [(3, bytes.len() as u32), (4, available), (5, left)] {
-                if arg(i) != 0 {
-                    let _ = memory.write_u32_at(arg(i), value);
-                }
-            }
-            ok(1)
         }
         "GetFileType" => {
             let (_, _) = pipe_end(ctx, p(0))?;
@@ -2744,6 +2719,7 @@ pub(crate) mod mailslot;
 mod message;
 mod not_pipe;
 pub mod ntpipe;
+pub mod peek;
 mod pipe_info;
 mod quota;
 mod turn;

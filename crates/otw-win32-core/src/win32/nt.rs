@@ -2111,7 +2111,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "NtQueryInformationThread" => ok(u64::from(thread_info::query(ctx, memory, a))),
         // Reparse points' FSCTLs (#1680); the others are not offered.
-        "NtFsControlFile" => ok(crate::win32::ipc::impersonate::fs_control(ctx, memory, a).or_else(|| crate::win32::ntfile::symlink::fs_control(ctx, memory, a)).map_or(STATUS_NOT_IMPLEMENTED, u64::from)),
+        // (And a pipe's peek, #2491.)
+        "NtFsControlFile" => ok(crate::win32::ipc::impersonate::fs_control(ctx, memory, a).or_else(|| crate::win32::ipc::peek::fs_control(ctx, memory, a)).or_else(|| crate::win32::ntfile::symlink::fs_control(ctx, memory, a)).map_or(STATUS_NOT_IMPLEMENTED, u64::from)),
         // Native calls for what OTW does not offer through them.
         "NtQuerySection" | "NtSetInformationProcess" | "NtQuerySystemInformation"
         | "NtCreateFile" => ok(STATUS_NOT_IMPLEMENTED),

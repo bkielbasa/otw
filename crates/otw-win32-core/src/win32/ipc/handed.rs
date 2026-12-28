@@ -64,6 +64,28 @@ pub(super) fn unclaimed(p: &Pipe, side: usize) -> u32 {
     (p.inbound[side].len() - p.handed[side].min(p.inbound[side].len())) as u32
 }
 
+/// The lengths of the messages waiting for `side`, less what waiting reads
+/// have been given of them ([`hand`]): what a peek finds (#2491). None of
+/// a byte pipe.
+pub(super) fn unclaimed_messages(p: &Pipe, side: usize) -> VecDeque<usize> {
+    let mut messages = p.messages[side].clone();
+    let mut handed = p.handed[side];
+    for reader in p.readers[side].iter().filter(|r| r.served && !r.empty) {
+        let Some(front) = messages.front_mut() else { break };
+        // (An empty message is its reader's whole.)
+        let n = if reader.nothing { 0 } else { (*front).min(reader.len as usize).min(handed) };
+        if reader.nothing != (*front == 0) {
+            continue;
+        }
+        handed -= n;
+        *front -= n;
+        if *front == 0 {
+            messages.pop_front();
+        }
+    }
+    messages
+}
+
 /// `take` for a read by `reader`: noted as waiting while there is
 /// nothing, forgotten once it has its answer.
 pub(super) fn take_for(pipe: u64, side: usize, len: u32, reader: (u32, u32)) -> Option<Result<message::Taken, u32>> {
@@ -98,6 +120,8 @@ pub(super) fn hand(p: &mut Pipe, to: usize, len: usize) {
             if empty {
                 reader.empty = true;
                 p.messages[to].pop_back();
+            } else {
+                reader.nothing = true;
             }
         }
         return;
