@@ -39,6 +39,7 @@ pub mod search;
 pub mod select;
 pub mod source;
 pub mod sqlite;
+pub mod starter;
 pub mod ui;
 pub mod uninstall;
 pub mod update_check;
