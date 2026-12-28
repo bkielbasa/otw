@@ -1,0 +1,47 @@
+// The resources of resenum2450's file with a `.mui` satellite: split by
+// resenum2450.rcconfig into the main file's (RCDATA, type 301) and the
+// satellite's (the strings, type 300, type "PICT"). Compiled once per
+// language of a satellite (/d POLISH, /d GERMAN; US English otherwise).
+#ifdef POLISH
+LANGUAGE 0x15, 0x01
+#define ONE "pl-jeden"
+#define THREE "pl-trzy"
+#define FAR_ONE "pl-daleko"
+#elif defined(GERMAN)
+LANGUAGE 0x07, 0x01
+#define ONE "de-eins"
+#define THREE "de-drei"
+#define FAR_ONE "de-weit"
+#else
+LANGUAGE 0x09, 0x01
+#define ONE "en-one"
+#define THREE "en-three"
+#define FAR_ONE "en-far"
+#endif
+
+STRINGTABLE
+BEGIN
+    1 ONE
+    3 THREE
+    65 FAR_ONE
+END
+
+5 RCDATA
+BEGIN
+    "neutral-five"
+END
+
+6 300
+BEGIN
+    "localized-six"
+END
+
+7 301
+BEGIN
+    "neutral-seven"
+END
+
+8 PICT
+BEGIN
+    "localized-eight"
+END
