@@ -1,0 +1,43 @@
+# What NanaZip 7 imports and OTW lacked (#2588), on Server 2025 and 2022,
+# x64 and x86.
+name: nana2588
+on:
+  push:
+    branches: [ci-2588]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /O2 /EHsc /MT nana2588.cpp /link cabinet.lib shell32.lib ole32.lib oleaut32.lib uuid.lib uxtheme.lib user32.lib runtimeobject.lib 2>&1 | Tee-Object out\build.txt
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'affinity','streams','stream0','stream1','stream2','stream3','compress1','headers','compress2','shell','foreground','winrt','agile','failfast','theme','abort0','abort1','abort2','abort3','abort4','abort5','abort6') {
+            "== $s" | Add-Content out\nana2588.txt
+            cmd /c ">>out\nana2588.txt 2>&1 nana2588.exe $s"
+            ('exit {0} {1:x}' -f $s, $LASTEXITCODE) | Add-Content out\nana2588.txt
+          }
+          if (Test-Path otw2588) {
+            cmd /c ">>out\nana2588.txt 2>&1 nana2588.exe packed otw2588"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nana2588-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

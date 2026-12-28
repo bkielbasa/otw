@@ -794,6 +794,28 @@ static void copy_throws()
     current("after");
 }
 
+/* A structured exception raised by a call: through frames of /EHs code
+   with an object to destroy, and out of a catch block. */
+NOINLINE void raise_seh() { RaiseException(0xE0000009, 0, 0, 0); }
+static void seh_between() { between(raise_seh); }
+static void seh_old_frame() { old_frame(raise_seh); }
+static void seh_out_of_catch() { try { throw_c(); } catch (C &) { D d(96); raise_seh(); } }
+static void seh_through()
+{
+    say("new frame %d", eha_catch_all(seh_between));
+    say("old frame %d", eha_catch_all(seh_old_frame));
+    say("out of a catch %d", eha_catch_all(seh_out_of_catch));
+}
+/* An exception out of a catch block in a destructor an unwind runs. */
+struct Leaving {
+    NOINLINE ~Leaving()
+    {
+        try { changer(); } catch (int) { say("in the destructor uncaught=%d", uncaught()); }
+    }
+};
+NOINLINE void leaving_thrower() { Leaving l; throw_long(); }
+static void leaving() { try { leaving_thrower(); } catch (long) { say("caught uncaught=%d", uncaught()); } }
+
 #if defined(_M_IX86)
 int seh3_run(int n);
 int seh4_run(int n);
@@ -825,6 +847,7 @@ static const struct {
     {"noexcept3", noexcept3}, {"noexcept4", noexcept4}, {"noexcept5", noexcept5}, {"noexcept6", noexcept6}, {"noexcept7", noexcept7},
     {"uncaught", uncaught_throw}, {"dtor1", dtor1}, {"dtor2", dtor2}, {"nocurrent", nocurrent}, {"eptr", eptr}, {"eptrseh", eptr_seh},
     {"eptrcopythrows", eptr_copythrows}, {"copythrows", copy_throws},
+    {"sehthrough", seh_through}, {"leaving", leaving},
 #if defined(_M_IX86)
     {"seh4", seh4}, {"seh3", seh3},
 #endif
