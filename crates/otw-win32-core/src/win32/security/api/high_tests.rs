@@ -196,7 +196,8 @@ fn descriptors_private_objects_and_tokens_above_4_gib_are_used_whole() {
     let _ = m.write_u64_at(HEAP + 0x78, 7);
     assert_eq!(advapi(&mut m, "GetSecurityDescriptorOwner", &[descriptor, HEAP + 0x78, HEAP + 0x80]), 1);
     assert_eq!(m.read_u64_at(HEAP + 0x78), Some(0), "no owner");
-    assert_eq!(advapi(&mut m, "GetSecurityDescriptorLength", &[descriptor]) as usize, descriptor::self_relative(None, None, Some(&dacl)).len());
+    // (An absolute header's five pointers of 8 bytes, #2544.)
+    assert_eq!(advapi(&mut m, "GetSecurityDescriptorLength", &[descriptor]) as usize, 40 + dacl.len());
     assert_eq!(advapi(&mut m, "ConvertSecurityDescriptorToStringSecurityDescriptorW", &[descriptor, 1, 4, HEAP + 0x50, HEAP + 0x58]), 1);
     let text = m.read_u64_at(HEAP + 0x50).unwrap();
     assert_eq!(wide(&mut m, text), "D:(A;;GA;;;WD)");

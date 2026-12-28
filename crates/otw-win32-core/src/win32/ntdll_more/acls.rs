@@ -234,11 +234,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let ptr = u64::from(memory.ptr_size());
     match name {
         "RtlValidSid" => Some(u64::from(arg(0) != 0 && sid_bytes(memory, arg(0)).is_some())),
-        // The header (an absolute one's has five pointers' room) and the parts.
         "RtlLengthSecurityDescriptor" => {
             let (control, parts) = descriptor_parts(memory, arg(0)).unwrap_or_default();
-            let header = if control & SE_SELF_RELATIVE != 0 { 20 } else { 5 * ptr as usize };
-            Some((header + parts.iter().map(|part| part.len().next_multiple_of(4)).sum::<usize>()) as u64)
+            Some(u64::from(crate::win32::security::descriptor::length(control, ptr as u32, parts.map(|part| part.len() as u32))))
         }
         "RtlMapGenericMask" => {
             win32(ctx, memory, ADVAPI, "MapGenericMask", a);

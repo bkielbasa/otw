@@ -31,6 +31,8 @@ mod acl_header_tests;
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]
+mod sd_length_tests;
+#[cfg(test)]
 mod inno_temp_dir_tests;
 // AUTHZ.dll's access checks (#2210).
 pub mod authz;
@@ -1135,15 +1137,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             Some(parts) => {
                 // (Its parts at their whole addresses, #2028.)
                 let mut sid_length = |at: u64| memory.read_bytes_at(at + 1, 1).map_or(0, |n| Sid::length(n[0] as usize) as u32);
-                let owner = sid_length(parts.owner);
-                let group = sid_length(parts.group);
-                let mut acl = |at: u64| memory.read_bytes_at(at, 4).unwrap_or_default();
-                let (sacl, dacl) = (acl(parts.sacl), acl(parts.dacl));
-                descriptor::length(
-                    &parts,
-                    |at| if at == parts.owner { owner } else { group },
-                    |at| if at == parts.sacl { sacl.clone() } else { dacl.clone() },
-                )
+                let [owner, group] = [parts.owner, parts.group].map(|at| if at == 0 { 0 } else { sid_length(at) });
+                // (An ACL's AclSize, of one that is there.)
+                let mut acl_size = |at: u64, present: u16| {
+                    if at == 0 || parts.control & present == 0 {
+                        return 0;
+                    }
+                    memory.read_bytes_at(at + 2, 2).map_or(0, |b| u32::from(u16::from_le_bytes([b[0], b[1]])))
+                };
+                let sacl = acl_size(parts.sacl, descriptor::SE_SACL_PRESENT);
+                let dacl = acl_size(parts.dacl, descriptor::SE_DACL_PRESENT);
+                descriptor::length(parts.control, crate::win32::ptr_size(ctx), [owner, group, sacl, dacl])
             }
             None => 0,
         },

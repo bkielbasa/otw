@@ -78,11 +78,6 @@ pub fn parts(head: &[u8], address: u64, ptr64: bool) -> Option<Parts> {
     Some(Parts { revision, control, owner, group, sacl, dacl })
 }
 
-/// An ACL's size (AclSize, at offset 2).
-fn acl_size(acl: &[u8]) -> u32 {
-    acl.get(2..4).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32)
-}
-
 /// A self-relative descriptor with `owner`, `group` and, if `dacl` says
 /// so, a DACL: Some(acl bytes), or Some(empty) for a NULL DACL (everyone
 /// may do everything), None for no DACL information.
@@ -125,22 +120,13 @@ pub fn build(owner: Option<&Sid>, group: Option<&Sid>, sacl: Option<&[u8]>, dacl
     bytes
 }
 
-/// GetSecurityDescriptorLength: the bytes a self-relative copy takes
-/// (`sid_length` and `acl` read the parts at an address).
-pub fn length(parts: &Parts, sid_length: impl Fn(u64) -> u32, acl: impl Fn(u64) -> Vec<u8>) -> u32 {
-    let mut total = 20;
-    for sid in [parts.owner, parts.group] {
-        if sid != 0 {
-            total += sid_length(sid);
-        }
-    }
-    if parts.control & SE_SACL_PRESENT != 0 && parts.sacl != 0 {
-        total += acl_size(&acl(parts.sacl));
-    }
-    if parts.control & SE_DACL_PRESENT != 0 && parts.dacl != 0 {
-        total += acl_size(&acl(parts.dacl));
-    }
-    total
+/// GetSecurityDescriptorLength and RtlLengthSecurityDescriptor: the
+/// header, then each part (`parts`: their sizes, 0 for none) rounded up to
+/// 4. A self-relative header is 20 bytes; an absolute one is counted as
+/// five pointers of the process's size (`ntdll2255 sec`, #2255, #2544).
+pub fn length(control: u16, ptr_size: u32, parts: impl IntoIterator<Item = u32>) -> u32 {
+    let header = if control & SE_SELF_RELATIVE != 0 { 20 } else { 5 * ptr_size };
+    header + parts.into_iter().map(|size| size.next_multiple_of(4)).sum::<u32>()
 }
 
 /// SDDL's two-letter names for SIDs, as ConvertSecurityDescriptorTo
@@ -577,8 +563,8 @@ mod tests {
         // A NULL DACL: present, but no list.
         assert_eq!((p.dacl, p.sacl), (0, 0));
         assert_eq!(Sid::from_bytes(&bytes[20..]).unwrap(), owner);
-        let size = |_: u64| owner.to_bytes().len() as u32;
-        assert_eq!(length(&p, size, |_| Vec::new()) as usize, bytes.len());
+        let sizes = [&owner, &group].map(|sid| sid.to_bytes().len() as u32);
+        assert_eq!(length(p.control, 8, sizes) as usize, bytes.len());
         // The pointer size does not matter to a self-relative one.
         assert_eq!(parts(&bytes, 0x5000, true), Some(p));
         // Only what was asked for.
