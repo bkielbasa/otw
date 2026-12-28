@@ -20,6 +20,7 @@ pub mod assoc;
 #[cfg(test)]
 mod assoc_run2400_tests;
 pub mod userchoice;
+pub mod assoc_defaults;
 pub mod apc;
 pub mod embed;
 pub mod gpu;

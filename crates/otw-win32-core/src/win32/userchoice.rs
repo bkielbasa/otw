@@ -278,7 +278,7 @@ impl Browser {
 
 /// The registered applications (the user's, then the machine's): name,
 /// the root key its `Capabilities` path is under, and that path.
-fn registered_applications(hkcu: &str) -> Vec<(String, String, String)> {
+pub fn registered_applications(hkcu: &str) -> Vec<(String, String, String)> {
     let mut out: Vec<(String, String, String)> = Vec::new();
     for root in [hkcu, "HKEY_LOCAL_MACHINE"] {
         for (name, kind, data) in registry::values(&format!("{root}\\Software\\RegisteredApplications")) {
