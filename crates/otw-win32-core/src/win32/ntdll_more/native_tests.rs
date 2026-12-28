@@ -163,3 +163,50 @@ fn memory_is_filled_cleared_and_moved() {
         assert_eq!(bytes(&mut m, OUT, 16), answer(windows, "nt memory"));
     }
 }
+
+/// The slim lock's tries under their native names (#2485: they had code
+/// for a 64-bit x86 program and no argument count, so no import of them
+/// resolved): one argument, a BOOLEAN.
+#[test]
+fn a_slim_lock_is_tried_by_its_native_names() {
+    for (ctx, mut m, _) in both() {
+        let lock = A;
+        let try_lock = |m: &mut super::super::testing::Sparse, name: &str| status(&ctx, m, name, &[lock]) & 0xFF;
+        call(&ctx, &mut m, "RtlInitializeSRWLock", &[lock]);
+        assert_eq!(try_lock(&mut m, "RtlTryAcquireSRWLockExclusive"), 1, "a free lock");
+        assert_eq!(try_lock(&mut m, "RtlTryAcquireSRWLockExclusive"), 0, "held exclusively");
+        assert_eq!(try_lock(&mut m, "RtlTryAcquireSRWLockShared"), 0, "held exclusively");
+        call(&ctx, &mut m, "RtlReleaseSRWLockExclusive", &[lock]);
+        assert_eq!(try_lock(&mut m, "RtlTryAcquireSRWLockShared"), 1, "a free lock");
+        assert_eq!(try_lock(&mut m, "RtlTryAcquireSRWLockShared"), 1, "a second reader");
+        assert_eq!(try_lock(&mut m, "RtlTryAcquireSRWLockExclusive"), 0, "held by readers");
+        call(&ctx, &mut m, "RtlReleaseSRWLockShared", &[lock]);
+        assert_eq!(try_lock(&mut m, "RtlTryAcquireSRWLockExclusive"), 0, "one reader still");
+        call(&ctx, &mut m, "RtlReleaseSRWLockShared", &[lock]);
+        assert_eq!(try_lock(&mut m, "RtlTryAcquireSRWLockExclusive"), 1, "free again");
+        // KERNEL32's names see the same lock.
+        let import = crate::kernel::pe::ImportName::ByName("TryAcquireSRWLockShared".into());
+        let args = if m.1 == 8 { crate::kernel::syscall::Args::new(vec![lock], true) } else { crate::kernel::syscall::Args::narrow(&[lock as u32]) };
+        let kernel32 = crate::kernel::syscall::SystemCalls::call(&ctx, &mut m, "KERNEL32.dll", &import, &args, 0).expect("TryAcquireSRWLockShared");
+        assert_eq!(kernel32.value & 0xFF, 0);
+    }
+}
+
+/// RtlExitUserProcess(status) ends the process with the status (#2485).
+#[test]
+fn rtl_exit_user_process_ends_the_process_with_its_status() {
+    use crate::kernel::pe::ImportName;
+    use crate::kernel::syscall::{Args, SystemCalls};
+    for (ctx, mut m, _) in both() {
+        let import = ImportName::ByName("RtlExitUserProcess".into());
+        let (count, args) = if m.1 == 8 {
+            (SystemCalls::arg_count64(&ctx, "ntdll.dll", &import), Args::new(vec![0xC000_0005], true))
+        } else {
+            (SystemCalls::arg_count(&ctx, "ntdll.dll", &import), Args::narrow(&[0xC000_0005]))
+        };
+        assert_eq!(count, Some(1), "{}-bit", m.1 * 8);
+        let outcome = SystemCalls::call(&ctx, &mut m, "ntdll.dll", &import, &args, 0).expect("RtlExitUserProcess");
+        assert_eq!(outcome.exit_code, Some(0xC000_0005), "{}-bit", m.1 * 8);
+        assert_eq!(outcome.arg_count, 1);
+    }
+}

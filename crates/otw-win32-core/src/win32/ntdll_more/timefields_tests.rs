@@ -13,6 +13,26 @@ const TIME: u64 = 0x1_0000;
 const FIELDS: u64 = 0x2_0000;
 const OUT: u64 = 0x3_0000;
 
+/// RtlQueryPerformanceFrequency is what KERNEL32's QueryPerformanceFrequency
+/// is, for a program that asks NTDLL (#2485: it had no argument count, so
+/// an import of it did not resolve).
+#[test]
+fn the_native_performance_frequency_is_kernel32s() {
+    use crate::kernel::pe::ImportName;
+    use crate::kernel::syscall::{Args, SystemCalls};
+    for (ctx, mut m, _) in both() {
+        let _ = m.write_bytes_at(OUT, &[0; 16]);
+        assert_eq!(status(&ctx, &mut m, "RtlQueryPerformanceFrequency", &[OUT]), 1);
+        let import = ImportName::ByName("QueryPerformanceFrequency".into());
+        let args = if m.1 == 8 { Args::new(vec![OUT + 8], true) } else { Args::narrow(&[OUT as u32 + 8]) };
+        let kernel32 = SystemCalls::call(&ctx, &mut m, "KERNEL32.dll", &import, &args, 0).expect("QueryPerformanceFrequency");
+        assert_eq!(kernel32.value, 1);
+        let native = m.read_bytes_at(OUT, 8).unwrap();
+        assert_ne!(native, vec![0; 8], "a frequency");
+        assert_eq!(native, m.read_bytes_at(OUT + 8, 8).unwrap(), "{}-bit", m.1 * 8);
+    }
+}
+
 #[test]
 fn a_time_becomes_its_fields() {
     for (ctx, mut m, windows) in both() {

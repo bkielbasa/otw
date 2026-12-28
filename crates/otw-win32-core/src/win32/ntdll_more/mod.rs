@@ -61,6 +61,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    if name == "RtlExitUserProcess" {
+        return native::exit_process(ctx, memory, a);
+    }
     let value = strings::call(ctx, memory, name, a)
         .or_else(|| bitmaps::call(memory, name, a))
         .or_else(|| timefields::call(ctx, memory, name, a))

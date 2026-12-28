@@ -32,7 +32,7 @@ struct Resolution(Option<u32>);
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NtGetTickCount" => 0,
-        "RtlQueryUnbiasedInterruptTime" => 1,
+        "RtlQueryUnbiasedInterruptTime" | "RtlQueryPerformanceFrequency" => 1,
         "RtlTimeToTimeFields" | "RtlTimeFieldsToTime" | "NtQueryPerformanceCounter" => 2,
         "NtQueryTimerResolution" | "NtSetTimerResolution" => 3,
         _ => return None,
@@ -164,6 +164,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             u64::from(STATUS_SUCCESS)
         }
+        // QueryPerformanceFrequency's native name (a 32-bit and an ARM64
+        // program's; a 64-bit x86 one's is its own code, #2485).
+        "RtlQueryPerformanceFrequency" => win32(ctx, memory, "KERNEL32.dll", "QueryPerformanceFrequency", &[arg(0)]) & 0xFFFF_FFFF,
         "RtlQueryUnbiasedInterruptTime" => win32(ctx, memory, "KERNEL32.dll", "QueryUnbiasedInterruptTime", &[arg(0)]) & 0xFF,
         "NtGetTickCount" => win32(ctx, memory, "KERNEL32.dll", "GetTickCount", &[]) & 0xFFFF_FFFF,
         _ => return None,

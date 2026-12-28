@@ -53,6 +53,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NtFlushProcessWriteBuffers" | "NtGetCurrentProcessorNumber" | "RtlGetThreadErrorMode" => 0,
         "NtDeleteFile" | "RtlDeregisterWait" | "RtlFreeSid" | "RtlValidSecurityDescriptor" | "RtlWow64EnableFsRedirection" => 1,
+        // (A 64-bit x86 program's try is its own code, `native::kernel_native`;
+        // a 32-bit and an ARM64 program's come here, #2485.)
+        "RtlTryAcquireSRWLockExclusive" | "RtlTryAcquireSRWLockShared" | "RtlExitUserProcess" => 1,
         "NtSuspendThread" | "NtResumeThread" | "NtTerminateThread" | "LdrAddRefDll"
         | "LdrFindEntryForAddress" | "RtlDeregisterWaitEx" | "RtlSetThreadErrorMode" | "RtlWow64EnableFsRedirectionEx"
         | "RtlZeroMemory" => 2,
@@ -64,6 +67,13 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RtlAllocateAndInitializeSid" => 11,
         _ => return None,
     })
+}
+
+/// RtlExitUserProcess(status): what ExitProcess, which is forwarded to it
+/// on Windows, does; the process ends with the status as the call returns.
+pub(super) fn exit_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Option<ApiOutcome> {
+    let outcome = crate::win32::dispatch_with_memory(ctx, memory, K32, &ImportName::ByName("ExitProcess".into()), &[super::arg(a, 0) as u32], 0)?;
+    Some(ApiOutcome { arg_count: 1, ..outcome })
 }
 
 /// The status of a BOOL a Win32 function gave.
@@ -208,6 +218,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let ptr = u64::from(memory.ptr_size());
     match name {
         "NtFlushProcessWriteBuffers" => status(STATUS_SUCCESS),
+        // TryAcquireSRWLock*'s native names: a BOOLEAN.
+        "RtlTryAcquireSRWLockExclusive" | "RtlTryAcquireSRWLockShared" => {
+            Some(u64::from(crate::win32::sync::srw_try(memory, arg(0), name.ends_with("Exclusive"))))
+        }
         "NtGetCurrentProcessorNumber" => Some(win32(ctx, memory, K32, "GetCurrentProcessorNumber", &[]) & 0xFFFF_FFFF),
         "NtSuspendThread" | "NtResumeThread" => {
             let function = if name == "NtSuspendThread" { "SuspendThread" } else { "ResumeThread" };
