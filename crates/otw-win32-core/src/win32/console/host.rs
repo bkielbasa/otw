@@ -544,6 +544,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     });
     call(ctx, memory, "USER32.dll", "ShowWindow", &[hwnd, 1]);
     call(ctx, memory, "USER32.dll", "SetForegroundWindow", &[hwnd]);
+    crate::win32::foreground::console_shown(me, &super::with(|s| s.processes_of(console)));
     call(ctx, memory, "USER32.dll", "SetTimer", &[hwnd, 1, 25, 0]);
     let msg = crate::win32::user::scratch(ctx, 48);
     while pump_one(ctx, memory, msg) {}

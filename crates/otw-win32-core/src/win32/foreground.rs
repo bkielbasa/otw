@@ -18,6 +18,9 @@
 //! * its own foreground window went (hidden, destroyed), or its parent's
 //!   did, and the user has not turned to another program since
 //!   ([`Foreground::left`]),
+//! * a program in the console in the foreground started it, and the user
+//!   has not typed or clicked since ([`Foreground::from_console`]: the
+//!   console's window is the console host's, not its parent's),
 //! * the user clicked one of its windows or picked it on the taskbar
 //!   ([`set_by_user`]).
 //!
@@ -55,6 +58,16 @@ pub struct Foreground {
     /// it even then, OTW does not, so that no window comes up over the
     /// one the user types in.
     pub left: u32,
+    /// The processes programs in a console started while the console's
+    /// window had the foreground, the last at the end (0: none): each may
+    /// take it with its window, the console closed meanwhile or not. The
+    /// window is `CONHOST.EXE`'s, so what `start notepad` started was no
+    /// child of the foreground process and got no keys (#2552; measured,
+    /// notes/confg2552.md). It ends with the user's next key or click, in
+    /// the console too, and when the user turns to another program. (Of
+    /// one a console behind another program's window starts, Windows lets
+    /// the window up as well; OTW does not: the user works in the other.)
+    pub from_console: [u32; FROM_CONSOLE],
     /// Counts changes of process (the desktop follows them).
     pub generation: u64,
     /// The windows that had it, the one active last at the end (process,
@@ -65,6 +78,9 @@ pub struct Foreground {
 
 /// How many windows that had the foreground are remembered.
 pub const RECENT: usize = 16;
+
+/// How many processes started from the console are remembered.
+pub const FROM_CONSOLE: usize = 16;
 
 /// The window that gets the foreground when the foreground window goes:
 /// one of the same process (its own thread activates it at once) or of
@@ -94,7 +110,25 @@ impl Kernel {
         if matches!(fg.allowed, Some(allowed) if allowed == ASFW_ANY || allowed == pid) {
             return true;
         }
-        self.comes_back(pid) || self.input_joined(pid, fg.pid)
+        self.comes_back(pid) || (pid != 0 && fg.from_console.contains(&pid)) || self.input_joined(pid, fg.pid)
+    }
+
+    /// Programs in the console whose window is process `host`'s started
+    /// `pids`: they may take the foreground if that window has it, or had
+    /// it until what they started before took it, the user doing nothing
+    /// since (`two-after`; so the host is remembered with them,
+    /// [`Foreground::from_console`]).
+    pub fn started_from_console(&mut self, host: u32, pids: &[u32]) {
+        let fg = &mut self.foreground;
+        if host == 0 || (fg.pid != host && !fg.from_console.contains(&host)) {
+            return;
+        }
+        for &pid in core::iter::once(&host).chain(pids) {
+            if !fg.from_console.contains(&pid) {
+                fg.from_console.rotate_left(1);
+                fg.from_console[FROM_CONSOLE - 1] = pid;
+            }
+        }
     }
 
     /// Whether `pid`'s own foreground window went, or that of the process
@@ -106,8 +140,9 @@ impl Kernel {
 
     /// The user pressed a key or a button for a window of `pid`: another
     /// process whose foreground window went may no longer take the
-    /// foreground back.
+    /// foreground back, nor may what a console started take it.
     pub fn user_input(&mut self, pid: u32) {
+        self.foreground.from_console = [0; FROM_CONSOLE];
         if self.foreground.left != pid {
             self.foreground.left = 0;
         }
@@ -153,8 +188,11 @@ impl Kernel {
         // (The window before it, handed the foreground, takes it here: the
         // process that left it may still come back.)
         let left = if self.comes_back(pid) { 0 } else { self.foreground.left };
+        // (No act of the user's: what the console started keeps its right.)
+        let from_console = self.foreground.from_console;
         self.set_foreground(pid, hwnd);
         self.foreground.left = left;
+        self.foreground.from_console = from_console;
         true
     }
 
@@ -173,6 +211,7 @@ impl Kernel {
         fg.pid = pid;
         fg.hwnd = hwnd;
         fg.left = 0;
+        fg.from_console = [0; FROM_CONSOLE];
         if hwnd != 0 {
             remember(&mut fg.recent, pid, hwnd);
         }
@@ -281,6 +320,22 @@ impl Kernel {
 /// Who has the foreground now.
 pub fn current() -> Foreground {
     kobj::with(|k| k.foreground)
+}
+
+/// See [`Kernel::started_from_console`].
+pub fn started_from_console(host: u32, pid: u32) {
+    kobj::with(|k| k.started_from_console(host, &[pid]));
+}
+
+/// The console of `programs` got its window, process `host`'s: what ran in
+/// it before, and what those started, came from it as well (a program's
+/// console comes up after the program started: `cmd /c start notepad`).
+pub fn console_shown(host: u32, programs: &[u32]) {
+    kobj::with(|k| {
+        let mut pids = programs.to_vec();
+        pids.extend(k.processes.iter().filter(|(_, p)| p.exit.is_none() && programs.contains(&p.parent)).map(|(&pid, _)| pid));
+        k.started_from_console(host, &pids);
+    });
 }
 
 /// See [`Kernel::take_foreground`].

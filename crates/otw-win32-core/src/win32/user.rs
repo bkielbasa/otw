@@ -146,6 +146,8 @@ mod props_tests;
 #[cfg(test)]
 mod stacking_tests;
 #[cfg(test)]
+mod started_front_tests;
+#[cfg(test)]
 mod setparent_tests;
 #[cfg(test)]
 mod cursor_tests;

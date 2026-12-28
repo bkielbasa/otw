@@ -689,11 +689,17 @@ pub fn set_title(ctx: &ApiContext, title: &str) {
 /// creation flags (`DETACHED_PROCESS`, `CREATE_NEW_CONSOLE`,
 /// `CREATE_NO_WINDOW`) and whether its window would be hidden.
 pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool, title: Option<String>) {
-    with(|s| {
+    let host = with(|s| {
         let parent_console = s.console_of(parent);
         s.child_group(parent, child, flags);
         s.starting.insert(child, Starting { parent_console, flags, hidden, title, pseudo: None });
+        s.consoles.get(&parent_console?)?.host
     });
+    // The console's window is its host's: with the foreground, the child's
+    // window may take it, as if its parent had it (#2552).
+    if let Some(host) = host {
+        crate::win32::foreground::started_from_console(host, child);
+    }
 }
 
 /// The process `child`, just created, starts in the pseudoconsole `hpcon`
