@@ -161,7 +161,8 @@ pub(super) fn apply_resume_full(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
         // AC; #1562), the others as they are.
         Some(mut full) => {
             let current = uc.reg_read(Reg::EFLAGS).unwrap_or(0x202) as u32;
-            full.eflags = memory::merge_eflags(current, full.eflags as u32, memory::USER_EFLAGS_64).into();
+            let mask = if engine_x64(uc) { memory::USER_EFLAGS_64 } else { memory::USER_EFLAGS_32 };
+            full.eflags = memory::merge_eflags(current, full.eflags as u32, mask).into();
             state.borrow_mut().stepping = full.eflags & u64::from(memory::EFLAGS_TF) != 0;
             // (A 32-bit thread's, with its x87 and SSE state, #1722.)
             if engine_x64(uc) {

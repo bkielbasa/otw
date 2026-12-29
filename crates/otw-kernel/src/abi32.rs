@@ -23,7 +23,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::eh;
-use crate::memory::ApiOutcome;
+use crate::memory::{ApiOutcome, FullRegisters};
 
 /// What callbacks return to: `int 0x81`.
 pub const CALLBACK_RETURN_CODE: [u8; 2] = [0xCD, 0x81];
@@ -223,40 +223,39 @@ pub struct Context32 {
 /// exception `code` at `at` (with `params`) of a thread in `context`:
 /// where it goes (the new ESP) and its bytes. At ESP: a return address
 /// (the context's EIP), the record's address, the context's; the EXCEPTION_RECORD and
-/// the CONTEXT (CONTEXT_FULL) after them; 0x40 bytes and more under the
-/// thread's ESP, 16-byte aligned.
+/// the CONTEXT after them; 0x40 bytes and more under the thread's ESP,
+/// 16-byte aligned.
 pub fn dispatch_frame(code: u32, at: u32, params: &[u64], context: &Context32) -> (u32, Vec<u8>) {
-    let base = context.esp.wrapping_sub(0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) & !0xF;
+    let mut full = FullRegisters::default();
+    full.gpr[..8].copy_from_slice(
+        &[context.eax, context.ecx, context.edx, context.ebx, context.esp, context.ebp, context.esi, context.edi]
+            .map(u64::from),
+    );
+    full.rip = u64::from(context.eip);
+    full.eflags = u64::from(context.eflags);
+    dispatch_frame_full(code, at, params, &full, context.cs, context.ss)
+}
+
+/// [`dispatch_frame`] with the thread's x87 and SSE registers in `full`
+/// (`trap2301.c`, #2618).
+pub fn dispatch_frame_full(code: u32, at: u32, params: &[u64], full: &FullRegisters, cs: u16, ss: u16) -> (u32, Vec<u8>) {
+    let esp = full.gpr[4] as u32;
+    let base = esp.wrapping_sub(0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) & !0xF;
     let (record, context_at) = (base + 12, base + 12 + eh::RECORD_SIZE);
     let mut frame = vec![0u8; (12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) as usize];
     let mut put = |offset: u32, value: u32| frame[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
-    put(0, context.eip);
+    put(0, full.rip as u32);
     put(4, record);
     put(8, context_at);
     put(12, code);
     put(12 + 12, at);
-    put(12 + 16, params.len() as u32);
-    for (i, p) in params.iter().enumerate() {
+    let count = params.len().min(15);
+    put(12 + 16, count as u32);
+    for (i, p) in params.iter().take(count).enumerate() {
         put(12 + 20 + i as u32 * 4, *p as u32);
     }
-    let c = 12 + eh::RECORD_SIZE;
-    put(c, 0x0001_0007); // CONTEXT_FULL
-    for (offset, value) in [
-        (eh::CTX_EDI, context.edi),
-        (eh::CTX_ESI, context.esi),
-        (eh::CTX_EBX, context.ebx),
-        (eh::CTX_EDX, context.edx),
-        (eh::CTX_ECX, context.ecx),
-        (eh::CTX_EAX, context.eax),
-        (eh::CTX_EBP, context.ebp),
-        (eh::CTX_EFLAGS, context.eflags),
-        (eh::CTX_ESP, context.esp),
-        (eh::CTX_EIP, context.eip),
-    ] {
-        put(c + offset, value);
-    }
-    put(c + 0xBC, context.cs as u32);
-    put(c + 0xC8, context.ss as u32);
+    let c = (12 + eh::RECORD_SIZE) as usize;
+    frame[c..].copy_from_slice(&crate::context32::encode_exception(full, cs, ss));
     (base, frame)
 }
 
@@ -356,7 +355,7 @@ mod tests {
         assert_eq!(word(12 + 12), 0x40_1000, "ExceptionAddress");
         assert_eq!((word(12 + 16), word(12 + 20), word(12 + 24)), (2, 1, 0x1234));
         let c = 12 + eh::RECORD_SIZE;
-        assert_eq!(word(c), 0x0001_0007);
+        assert_eq!(word(c), crate::context32::CONTEXT_EXCEPTION);
         assert_eq!((word(c + eh::CTX_EAX), word(c + eh::CTX_EDI), word(c + eh::CTX_ESP)), (1, 8, 0x8_0000));
         assert_eq!((word(c + eh::CTX_EIP), word(c + eh::CTX_EFLAGS)), (0x40_1000, 0x246));
         assert_eq!((word(c + 0xBC), word(c + 0xC8)), (0x23, 0x2B));

@@ -120,8 +120,9 @@ impl GuestMemory for Stepper {
                 self.steps += 1;
                 let n = self.steps;
                 let (eip, eflags) = (rd(self, context + eh::CTX_EIP), rd(self, context + eh::CTX_EFLAGS));
+                let (cflags, dr6) = (rd(self, context), rd(self, context + 0x14));
                 let line = format!(
-                    "{name} step {n}: code 0x{code:08X} flags 0x{flags:X} n {} addr +0x{:X} ip +0x{:X} eflags 0x{eflags:X}",
+                    "{name} step {n}: code 0x{code:08X} flags 0x{flags:X} n {} addr +0x{:X} ip +0x{:X} eflags 0x{eflags:X} cflags 0x{cflags:X} dr6 0x{dr6:X}",
                     rd(self, record + 16),
                     off(rd(self, record + 12)),
                     off(eip)
@@ -225,7 +226,8 @@ impl Stepper {
     /// A stop of the interpreter raised as the kernels raise it, the
     /// dispatcher run; false when the process ended.
     fn raise(&mut self, cpu: &mut Cpu, vector: u8) -> bool {
-        cpu.eflags &= !memory::EFLAGS_TF;
+        let stopped_with = u64::from(cpu.eflags);
+        cpu.eflags = crate::kernel::traps::handler_eflags(stopped_with) as u32;
         let (code, params) = abi32::exception_for(vector, 0, 0);
         self.take(cpu);
         let r = self.regs;
@@ -239,7 +241,7 @@ impl Stepper {
             esi: r.esi,
             edi: r.edi,
             eip: cpu.rip as u32,
-            eflags: cpu.eflags,
+            eflags: crate::kernel::traps::context_eflags(code, stopped_with, false) as u32,
             cs: abi32::CODE_SELECTOR,
             ss: abi32::DATA_SELECTOR,
         };
@@ -320,30 +322,18 @@ fn cpu(eflags: u32) -> Cpu {
     cpu
 }
 
-/// Windows' lines of a case, what is left out (see the module) taken off.
+/// Windows' lines of a case.
 fn windows(name: &str) -> Vec<String> {
     let prefix = format!("{name} ");
-    WINDOWS
-        .lines()
-        .filter(|l| l.starts_with(&prefix))
-        .map(|l| {
-            let l = l.split(" cflags ").next().unwrap().to_string();
-            match l.split_once(" eflags 0x") {
-                Some((head, hex)) if l.contains(" veh: ") => {
-                    format!("{head} eflags 0x{:X}", u32::from_str_radix(hex, 16).unwrap() & !0x1_0000)
-                }
-                _ => l,
-            }
-        })
-        .collect()
+    WINDOWS.lines().filter(|l| l.starts_with(&prefix)).map(String::from).collect()
 }
 
 /// The thread's flags where the probe's case began on Windows (what its
 /// C code left in them; RF aside).
 fn flags_before(name: &str) -> u32 {
     let first = windows(name).into_iter().find(|l| l.contains(" eflags ")).unwrap();
-    let hex = first.rsplit("eflags 0x").next().unwrap();
-    u32::from_str_radix(hex, 16).unwrap()
+    let hex = first.rsplit("eflags 0x").next().unwrap().split(' ').next().unwrap();
+    u32::from_str_radix(hex, 16).unwrap() & !0x1_0000
 }
 
 #[test]

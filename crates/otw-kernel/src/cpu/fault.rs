@@ -78,7 +78,7 @@ pub(super) fn fault_frame64(fault: &Fault, mut full: memory::FullRegisters) -> F
     let params: Vec<u64> = fault.params.iter().take(fault.param_count as usize).copied().collect();
     let writes = vec![
         (record, context64::record(fault.code, 0, fault.address, &params)),
-        (context, context64::encode(&full)),
+        (context, context64::encode_exception(&full)),
         (base, fault.pc.to_le_bytes().to_vec()),
     ];
     FaultFrame64 { base, record, context, writes }
@@ -168,6 +168,12 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
             state.borrow_mut().error = Some(format!("{} (cannot raise it)", fault.describe()));
             return false;
         }
+        crate::debugregs::into_context(
+            &mut UnicornGuestMemory { uc, run: Some(state) },
+            frame.context,
+            true,
+            fault.code,
+        );
         return true;
     }
     let read = |uc: &Unicorn<'_, ()>, register| uc.reg_read(register).unwrap_or(0) as u32;
@@ -182,8 +188,18 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
             read(uc, Reg::ESI), read(uc, Reg::EDI), read(uc, Reg::EBP), stack.join(" ")
         );
     }
-    // Below the faulting frame: return address, &record, &context, record, context.
-    let base = esp.wrapping_sub(0x40 + 12 + RECORD_SIZE + CONTEXT_SIZE) & !0xF;
+    let mut full = read_full32(uc);
+    full.rip = fault.pc & 0xFFFF_FFFF;
+    full.eflags = crate::traps::context_eflags(fault.code, stopped_with, false);
+    let params: Vec<u64> = fault.params.iter().take(fault.param_count as usize).copied().collect();
+    let (base, frame) = crate::abi32::dispatch_frame_full(
+        fault.code,
+        fault.address as u32,
+        &params,
+        &full,
+        CODE_SELECTOR as u16,
+        DATA_SELECTOR as u16,
+    );
     // The faulting thread's own stack (its TIB holds the bounds).
     let (stack_base, stack_top) = {
         let tib = current_tib(&state.borrow());
@@ -200,37 +216,6 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
         ));
         return false;
     }
-    let (record, context) = (base + 12, base + 12 + RECORD_SIZE);
-    let mut frame = vec![0u8; (12 + RECORD_SIZE + CONTEXT_SIZE) as usize];
-    let mut put = |offset: u32, value: u32| {
-        frame[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
-    };
-    put(0, fault.pc as u32);
-    put(4, record);
-    put(8, context);
-    put(12, fault.code);
-    put(12 + 12, fault.address as u32);
-    put(12 + 16, fault.param_count);
-    put(12 + 20, fault.params[0] as u32);
-    put(12 + 24, fault.params[1] as u32);
-    let c = 12 + RECORD_SIZE;
-    put(c, 0x0001_0007); // CONTEXT_FULL
-    for (offset, register) in [
-        (CTX_EDI, Reg::EDI),
-        (CTX_ESI, Reg::ESI),
-        (CTX_EBX, Reg::EBX),
-        (CTX_EDX, Reg::EDX),
-        (CTX_ECX, Reg::ECX),
-        (CTX_EAX, Reg::EAX),
-        (CTX_EBP, Reg::EBP),
-        (CTX_ESP, Reg::ESP),
-    ] {
-        put(c + offset, read(uc, register));
-    }
-    put(c + CTX_EFLAGS, crate::traps::context_eflags(fault.code, stopped_with, false) as u32);
-    put(c + CTX_EIP, fault.pc as u32);
-    put(c + 0xBC, CODE_SELECTOR);
-    put(c + 0xC8, DATA_SELECTOR);
     let delivered = uc
         .mem_write(base as u64, &frame)
         .and_then(|()| uc.reg_write(Reg::ESP, base as u64))
@@ -239,5 +224,11 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
         state.borrow_mut().error = Some(format!("{} (cannot raise it)", fault.describe()));
         return false;
     }
+    crate::debugregs::into_context(
+        &mut UnicornGuestMemory { uc, run: Some(state) },
+        (base + 12 + RECORD_SIZE).into(),
+        false,
+        fault.code,
+    );
     true
 }

@@ -634,10 +634,14 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     }
 
     fn set_full_registers(&mut self, registers: &memory::FullRegisters) {
-        let rip = self.uc.reg_read(Reg::RIP).unwrap_or(0);
         let mut registers = registers.clone();
-        registers.rip = rip;
-        let _ = write_full(self.uc, &registers);
+        if engine_x64(self.uc) {
+            registers.rip = self.uc.reg_read(Reg::RIP).unwrap_or(0);
+            let _ = write_full(self.uc, &registers);
+        } else {
+            registers.rip = self.uc.reg_read(Reg::EIP).unwrap_or(0);
+            let _ = write_full32(self.uc, &registers);
+        }
     }
 
     fn full_registers(&mut self) -> Option<memory::FullRegisters> {
