@@ -517,8 +517,10 @@ fn tolower_and_toupper_change_the_letters_of_the_chosen_locale() {
     for mut p in programs() {
         for dll in [UCRT, "msvcrt.dll"] {
             for name in names {
-                // MSVCRT has its own names and no UTF-8 (the probe's `known`).
-                if dll != UCRT && name.ends_with("UTF8") || dll != UCRT && name.ends_with("UTF-8") {
+                // MSVCRT has its own names and no UTF-8 (the probe's `known`, #2629).
+                if dll != UCRT && (name.ends_with("UTF8") || name.ends_with("UTF-8")) {
+                    p.m.write_bytes_at(TEXT, &[name.as_bytes(), &[0]].concat()).unwrap();
+                    assert_eq!(p.call(dll, "setlocale", &[0, TEXT]), 0, "{dll} setlocale({name})");
                     continue;
                 }
                 let known = match name {
@@ -527,6 +529,10 @@ fn tolower_and_toupper_change_the_letters_of_the_chosen_locale() {
                     "ja-JP" if dll != UCRT => "Japanese_Japan.932",
                     other => other,
                 };
+                if known != name {
+                    p.m.write_bytes_at(TEXT, &[name.as_bytes(), &[0]].concat()).unwrap();
+                    assert_eq!(p.call(dll, "setlocale", &[0, TEXT]), 0, "{dll} setlocale({name})");
+                }
                 p.choose(dll, 0, known);
                 for (function, lower) in [("tolower", true), ("toupper", false)] {
                     let got: Vec<u32> = (-1..256i64).map(|c| p.call(dll, function, &[c as u64]) as u32).collect();

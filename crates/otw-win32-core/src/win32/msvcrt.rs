@@ -110,7 +110,7 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "vswprintf" | "vsprintf" => 3,
         "vprintf" | "vwprintf" => 2,
         "vfprintf" | "vfwprintf" => 3,
-        "_create_locale" => 2,
+        "_create_locale" | "_wcreate_locale" | "setlocale" | "_wsetlocale" => 2,
         "_get_fmode" => 1,
         "_setmode" => 2,
         "_vsnwprintf" | "_vsnprintf" => 4,
@@ -314,15 +314,21 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             ok(ucrt::stringtold(memory, &wide) as u32)
         }
-        // MSVCRT knows fewer names than the UCRT (#796).
-        "_create_locale" => {
-            if args[1] != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[1]))) {
+        // MSVCRT knows fewer names than the UCRT (#796, #963, #2629).
+        "_create_locale" | "_wcreate_locale" | "setlocale" | "_wsetlocale" => {
+            let locale = (args[1] != 0).then(|| {
+                if name.starts_with("_w") {
+                    String::from_utf16_lossy(&read_wide(memory, args[1]))
+                } else {
+                    String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[1])).into_owned()
+                }
+            });
+            if args[0] <= 5 && locale.as_deref().is_some_and(|locale| !ucrt::locale::msvcrt_takes(locale)) {
                 return ok(0);
             }
             let outcome = ucrt::x86::call(ctx, memory, name, args)?;
-            if args[1] != 0 {
+            if let (true, Some(locale)) = (name.ends_with("create_locale"), locale) {
                 // What a program reads through it (#2329).
-                let locale = String::from_utf8_lossy(&crate::win32::read_cstr(memory, args[1])).into_owned();
                 ucrt::msvcrt_object(ctx, memory, u64::from(outcome.value), Some((args[0], locale)));
             }
             Some(outcome)
@@ -1123,6 +1129,149 @@ mod tests {
         }
         fn ptr_size(&self) -> u32 {
             self.1
+        }
+    }
+
+    /// #2629: a 32-bit program's `msvcrt.dll` refuses the locale names only
+    /// the UCRT knows in `setlocale` and `_wsetlocale` (as in
+    /// `_create_locale`), leaving the chosen locale and `errno` alone, while
+    /// `ucrtbase.dll` takes them.
+    #[test]
+    fn setlocale_and_create_locale_take_only_msvcrts_names() {
+        use crate::kernel::syscall::{Args, SystemCalls};
+        use crate::win32::nt6::testing::x86;
+
+        let (ctx, mut m) = x86();
+        let call_dll = |m: &mut crate::win32::nt6::testing::Sparse, dll: &str, name: &str, args: &[u32]| -> u32 {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            let outcome = ctx.call(m, dll, &ImportName::ByName(name.into()), &Args::new(wide, false), 0).unwrap();
+            assert_eq!(outcome.arg_count, 0, "{dll}!{name} is cdecl");
+            outcome.value
+        };
+        let put_c = |m: &mut crate::win32::nt6::testing::Sparse, va: u32, text: &str| {
+            m.write_bytes(va, &[text.as_bytes(), &[0]].concat()).unwrap();
+            va
+        };
+        let put_w = |m: &mut crate::win32::nt6::testing::Sparse, va: u32, text: &str| {
+            let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+            m.write_bytes(va, &bytes).unwrap();
+            va
+        };
+        let read_c = |m: &mut crate::win32::nt6::testing::Sparse, va: u32| {
+            String::from_utf8(crate::win32::read_cstr(m, va)).unwrap()
+        };
+        let read_w = |m: &mut crate::win32::nt6::testing::Sparse, va: u32| {
+            String::from_utf16(&read_wide(m, va)).unwrap()
+        };
+        let errno = |m: &mut crate::win32::nt6::testing::Sparse, set: Option<u32>| -> u32 {
+            let at = call_dll(m, "msvcrt.dll", "_errno", &[]);
+            if let Some(v) = set {
+                m.write_u32(at, v).unwrap();
+            }
+            m.read_u32(at).unwrap()
+        };
+
+        // NULL queries the starting "C" locale.
+        let got = call_dll(&mut m, "msvcrt.dll", "setlocale", &[0, 0]);
+        assert_eq!(read_c(&mut m, got), "C");
+        let got_w = call_dll(&mut m, "msvcrt.dll", "_wsetlocale", &[0, 0]);
+        assert_eq!(read_w(&mut m, got_w), "C");
+
+        // "", "C", and MSVCRT's classic names succeed in both narrow and wide forms.
+        for (asked, expected) in [
+            ("", "English_United States.1252"),
+            ("C", "C"),
+            ("English_United States.1252", "English_United States.1252"),
+            ("Japanese_Japan.932", "Japanese_Japan.932"),
+        ] {
+            let narrow = put_c(&mut m, 0x1000, asked);
+            let got = call_dll(&mut m, "msvcrt.dll", "setlocale", &[0, narrow]);
+            assert_ne!(got, 0, "setlocale({asked:?})");
+            assert_eq!(read_c(&mut m, got), expected);
+
+            let c_narrow = put_c(&mut m, 0x1080, "C");
+            call_dll(&mut m, "msvcrt.dll", "setlocale", &[0, c_narrow]);
+
+            let wide = put_w(&mut m, 0x1100, asked);
+            let got_w = call_dll(&mut m, "msvcrt.dll", "_wsetlocale", &[0, wide]);
+            assert_ne!(got_w, 0, "_wsetlocale({asked:?})");
+            assert_eq!(read_w(&mut m, got_w), expected);
+
+            let made = call_dll(&mut m, "msvcrt.dll", "_create_locale", &[0, narrow]);
+            assert_ne!(made, 0, "_create_locale({asked:?})");
+            call_dll(&mut m, "msvcrt.dll", "_free_locale", &[made]);
+
+            let made_w = call_dll(&mut m, "msvcrt.dll", "_wcreate_locale", &[0, wide]);
+            assert_ne!(made_w, 0, "_wcreate_locale({asked:?})");
+            let info = m.read_u32(made_w).unwrap();
+            assert_eq!(m.read_u32(info + 4), Some(if expected == "C" { 0 } else if expected.ends_with("932") { 932 } else { 1252 }));
+            call_dll(&mut m, "msvcrt.dll", "_free_locale", &[made_w]);
+        }
+        assert_eq!(call_dll(&mut m, "msvcrt.dll", "_create_locale", &[0, 0]), 0);
+        assert_eq!(call_dll(&mut m, "msvcrt.dll", "_wcreate_locale", &[0, 0]), 0);
+
+        // Names only the UCRT takes: NULL, errno stays 0, and Japanese_Japan.932 stays chosen.
+        for refused in [
+            "en-US",
+            "ja-JP",
+            "pl-PL",
+            ".UTF8",
+            ".utf-8",
+            ".65001",
+            "Polish.OCP",
+            "LC_COLLATE=C;LC_CTYPE=en-US;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C",
+            "LC_COLLATE=C;LC_CTYPE=.UTF8;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C",
+        ] {
+            let narrow = put_c(&mut m, 0x1200, refused);
+            let wide = put_w(&mut m, 0x1300, refused);
+            errno(&mut m, Some(0));
+            assert_eq!(call_dll(&mut m, "msvcrt.dll", "setlocale", &[0, narrow]), 0, "msvcrt setlocale({refused:?})");
+            assert_eq!(errno(&mut m, None), 0, "errno after setlocale({refused:?})");
+            assert_eq!(call_dll(&mut m, "msvcrt.dll", "_wsetlocale", &[0, wide]), 0, "msvcrt _wsetlocale({refused:?})");
+            assert_eq!(errno(&mut m, None), 0, "errno after _wsetlocale({refused:?})");
+            assert_eq!(call_dll(&mut m, "msvcrt.dll", "_create_locale", &[0, narrow]), 0, "msvcrt _create_locale({refused:?})");
+            assert_eq!(call_dll(&mut m, "msvcrt.dll", "_wcreate_locale", &[0, wide]), 0, "msvcrt _wcreate_locale({refused:?})");
+
+            let kept = call_dll(&mut m, "msvcrt.dll", "setlocale", &[0, 0]);
+            assert_eq!(read_c(&mut m, kept), "Japanese_Japan.932");
+            let kept_w = call_dll(&mut m, "msvcrt.dll", "_wsetlocale", &[0, 0]);
+            assert_eq!(read_w(&mut m, kept_w), "Japanese_Japan.932");
+        }
+
+        // A category out of range sets EINVAL (22) and returns NULL even for a refused name.
+        let c_narrow = put_c(&mut m, 0x1400, "C");
+        let en_narrow = put_c(&mut m, 0x1420, "en-US");
+        let c_wide = put_w(&mut m, 0x1440, "C");
+        for (fn_name, cat, arg) in [
+            ("setlocale", 99u32, c_narrow),
+            ("setlocale", u32::MAX, 0),
+            ("setlocale", 99, en_narrow),
+            ("_wsetlocale", 99, c_wide),
+        ] {
+            errno(&mut m, Some(0));
+            assert_eq!(call_dll(&mut m, "msvcrt.dll", fn_name, &[cat, arg]), 0, "{fn_name}({cat}, ...)");
+            assert_eq!(errno(&mut m, None), 22, "{fn_name}({cat}, ...) sets EINVAL");
+        }
+
+        // In the same 32-bit process, ucrtbase.dll takes BCP-47 and UTF-8 names.
+        for accepted in ["en-US", "ja-JP"] {
+            let narrow = put_c(&mut m, 0x1500, accepted);
+            let got = call_dll(&mut m, "ucrtbase.dll", "setlocale", &[0, narrow]);
+            assert_ne!(got, 0, "ucrtbase setlocale({accepted:?})");
+            assert_eq!(read_c(&mut m, got), accepted);
+
+            let wide = put_w(&mut m, 0x1600, accepted);
+            let got_w = call_dll(&mut m, "ucrtbase.dll", "_wsetlocale", &[0, wide]);
+            assert_ne!(got_w, 0, "ucrtbase _wsetlocale({accepted:?})");
+            assert_eq!(read_w(&mut m, got_w), accepted);
+
+            let made = call_dll(&mut m, "ucrtbase.dll", "_create_locale", &[0, narrow]);
+            assert_ne!(made, 0, "ucrtbase _create_locale({accepted:?})");
+            call_dll(&mut m, "ucrtbase.dll", "_free_locale", &[made]);
+
+            let made_w = call_dll(&mut m, "ucrtbase.dll", "_wcreate_locale", &[0, wide]);
+            assert_ne!(made_w, 0, "ucrtbase _wcreate_locale({accepted:?})");
+            call_dll(&mut m, "ucrtbase.dll", "_free_locale", &[made_w]);
         }
     }
 }

@@ -152,7 +152,7 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "_filbuf" => 1,
         "_flsbuf" => 2,
         "__getmainargs" | "__wgetmainargs" => 5,
-        "_create_locale" | "setlocale" => 2,
+        "_create_locale" | "_wcreate_locale" | "setlocale" | "_wsetlocale" => 2,
         "_get_fmode" => 1,
         "_setmode" => 2,
         _ => return None,
@@ -266,17 +266,23 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             ok(0)
         }
         // MSVCRT knows fewer names than the UCRT (#796; setlocale's
-        // "ja-JP" is NULL too, #963).
-        "_create_locale" | "setlocale" => {
+        // "ja-JP" is NULL too, #963, #2629).
+        "_create_locale" | "_wcreate_locale" | "setlocale" | "_wsetlocale" => {
             // (The name whole: a 64-bit program's may be above 4 GiB, #2028.)
-            if arg(1) != 0 && !ucrt::locale::msvcrt_takes(&String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, arg(1)))) {
+            let locale = (arg(1) != 0).then(|| {
+                if name.starts_with("_w") {
+                    String::from_utf16_lossy(&unicode::read_wstr_at(memory, arg(1)))
+                } else {
+                    String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, arg(1))).into_owned()
+                }
+            });
+            if p(0) <= 5 && locale.as_deref().is_some_and(|locale| !ucrt::locale::msvcrt_takes(locale)) {
                 return ok(0);
             }
             let outcome = ucrt::call(ctx, memory, name, a)?;
-            if name == "_create_locale" && arg(1) != 0 {
+            if let (true, Some(locale)) = (name.ends_with("create_locale"), locale) {
                 // What a program reads through it (#2329).
-                let locale = String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, arg(1))).into_owned();
-                ucrt::msvcrt_object(ctx, memory, outcome.wide.unwrap_or(0), Some((arg(0) as u32, locale)));
+                ucrt::msvcrt_object(ctx, memory, outcome.wide.unwrap_or(0), Some((p(0), locale)));
             }
             Some(outcome)
         }
