@@ -752,6 +752,10 @@ impl ApiContext {
 
 /// Win32 is the environment subsystem of its processes.
 impl SystemCalls for ApiContext {
+    fn guard_state(&self, lock: &crate::kernel::lock::BigLock) {
+        crate::win32::slow::guard_state(lock, &self.shared);
+    }
+
     // The calls answered without the process's lock (#2372): `lockless`.
     fn lockless_code(&self, dll: &str, name: &ImportName) -> u8 {
         crate::win32::lockless::code(&self.describe(dll, name))

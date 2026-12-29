@@ -943,8 +943,8 @@ pub static RELEASED_FOR_WORK: std::sync::atomic::AtomicU64 = std::sync::atomic::
 ///   not by the desktop looking at a program (`Hold::urgent`: what it
 ///   looks at must not change under it);
 /// - the process says its state is not in use (`set_in_use_check`; a
-///   process that says nothing keeps its lock: the hosted runner's, whose
-///   threads also keep their own copies of the memory map);
+///   process that says nothing keeps its lock: one whose threads take
+///   turns in the headless runner);
 /// - an enclosing `released` has not given it up already (then `f` just
 ///   runs).
 ///

@@ -249,6 +249,11 @@ pub trait SystemCalls {
     /// instructions and goes on there.
     fn slice_ended(&self, _memory: &mut dyn GuestMemory) {}
 
+    /// `lock` is the process's, whose threads run at once: the subsystem
+    /// says when its state is in use, so that slow work can go without the
+    /// lock, and what of a call goes with the lock (#2762).
+    fn guard_state(&self, _lock: &super::lock::BigLock) {}
+
     /// Which call answered without the process's lock the import is
     /// (`lockless`, #2372): asked with the lock, once an import, as it
     /// resolves. [`NOT_HANDLED`](crate::lockless::NOT_HANDLED): none.

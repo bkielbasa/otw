@@ -364,6 +364,30 @@ pub fn keep_call_state(lock: &crate::kernel::lock::BigLock, shared: *const std::
     lock.set_call_state(save, restore, shared as usize);
 }
 
+/// Tell `lock`, the lock of the process whose state is `shared`, when that
+/// state is in use, and have it keep each thread's call state
+/// ([`keep_call_state`]): slow work then runs without the lock where that
+/// is safe ([`rendering`], [`blocking`]), as in the bare-metal kernel. For
+/// the headless runner's processes whose threads run at once: until #2762
+/// a thread that drew held the lock for the whole draw there, 40 ms at a
+/// time, and the program's window waited for it at every call.
+pub fn guard_state(lock: &crate::kernel::lock::BigLock, shared: &std::rc::Rc<std::cell::RefCell<SharedState>>) {
+    type State = std::rc::Weak<std::cell::RefCell<SharedState>>;
+    fn in_use(state: usize) -> bool {
+        // SAFETY: the box made below, never freed. The lock asks only while
+        // the asking thread holds it, as whoever counts or uses the state
+        // does.
+        let state = unsafe { &*(state as *const State) };
+        // (The last hold of a process may outlast its state.)
+        state.strong_count() != 0 && unsafe { &*state.as_ptr() }.try_borrow_mut().is_err()
+    }
+    // (A few words a process: the lock is asked until the last thread that
+    // has it lets it go, and none of them knows it is the last.)
+    let state: &'static State = Box::leak(Box::new(std::rc::Rc::downgrade(shared)));
+    lock.set_in_use_check(in_use, state as *const State as usize);
+    keep_call_state(lock, std::rc::Rc::as_ptr(shared));
+}
+
 #[cfg(any(test, feature = "testing"))]
 thread_local! {
     /// For each piece of work `blocking` ran: whether without the lock.
@@ -412,6 +436,10 @@ pub mod testing {
         (lock, hold, super::file_call(call))
     }
 }
+
+#[cfg(test)]
+#[path = "slow_guard_tests.rs"]
+mod guard_tests;
 
 #[cfg(test)]
 mod tests {

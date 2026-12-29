@@ -28,6 +28,9 @@ pub(super) fn build<'a>(
     // not only where they make calls (#1107).
     start_slice(&uc, if parallel { 0 } else { insn_slice() });
     let process_shared = ProcessShared::new(parallel);
+    if parallel {
+        syscalls.guard_state(&process_shared.lock);
+    }
     stall_watchdog(&process_shared);
     mem_report(&process_shared, &process.command_line);
     // Loading holds the subsystem lock (except while guest code runs).

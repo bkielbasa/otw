@@ -27,6 +27,9 @@ pub(super) fn build<'a>(
     start_slice(&uc, if parallel { 0 } else { insn_slice() });
 
     let process_shared = ProcessShared::new(parallel);
+    if parallel {
+        syscalls.guard_state(&process_shared.lock);
+    }
     let _hold = super::lock::Hold::new(&process_shared.lock);
     let state = Rc::new(RefCell::new(RunState::new(process_shared.clone())));
 
