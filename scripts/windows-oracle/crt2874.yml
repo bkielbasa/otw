@@ -1,0 +1,56 @@
+# What a child is given for each kind of lpReserved2 block, and what a C runtime's start-up makes of it (#2874).
+name: crt2874
+on:
+  push:
+    branches: [ci-2874]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin\x86, out, work-x86 | Out-Null
+          cl /nologo /W3 /MT crt2874.c /Febin\x86\crt2874.exe
+          cl /nologo /W3 /MD crt2874.c /Febin\x86\crt2874d.exe
+          cl /nologo /W3 /GS- /Od crt2874n.c /Febin\x86\crt2874n.exe /link /NODEFAULTLIB /ENTRY:entry /SUBSYSTEM:CONSOLE kernel32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location work-x86
+          cmd /c "..\bin\x86\crt2874.exe > ..\out\crt2874-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content ..\out\crt2874-x86.txt
+          Pop-Location
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin\x64, out, work-x64 | Out-Null
+          cl /nologo /W3 /MT crt2874.c /Febin\x64\crt2874.exe
+          cl /nologo /W3 /MD crt2874.c /Febin\x64\crt2874d.exe
+          cl /nologo /W3 /GS- /Od crt2874n.c /Febin\x64\crt2874n.exe /link /NODEFAULTLIB /ENTRY:entry /SUBSYSTEM:CONSOLE kernel32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location work-x64
+          cmd /c "..\bin\x64\crt2874.exe > ..\out\crt2874-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content ..\out\crt2874-x64.txt
+          Pop-Location
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: crt2874-${{ matrix.os }}
+          path: scripts/windows-oracle/out
