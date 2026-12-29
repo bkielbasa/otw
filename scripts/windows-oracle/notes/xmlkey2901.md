@@ -4,6 +4,7 @@ issues: [2885, 2901]
 prints: "what XmlLite's IXmlReader gives for documents right and wrong (nodes, attributes, depths, lines and positions, errors, encodings, DTDs, properties, functions), and what PSPropertyKeyFromString and PSStringFromPropertyKey take and give"
 kept_as:
   - crates/otw-win32-com/src/win32/propsys/testdata/propkey2885-windows.txt
+  - crates/otw-win32-com/src/win32/xmllite/testdata/xmlkey2901-windows.txt
 ---
 
 # xmlkey2901: `xmlkey2901.cpp`

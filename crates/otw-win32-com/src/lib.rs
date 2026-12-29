@@ -1,4 +1,4 @@
-//! COM servers: MSXML (`msxml`, `xml`), the Task Scheduler (`taskschd`), WinRT (`winrt`, `toast`, `streams`), component categories (`catmgr`), DirectShow's filter graph (`quartz`) and device enumerator (`devenum`), bind contexts (`bindctx`), OLE pictures (`picture`) and structured storage (`storage`); OLEAUT32's SAFEARRAYs, error objects and VARIANT conversions (`oleaut`), PROPSYS's of PROPVARIANTs (`propsys`).
+//! COM servers: MSXML (`msxml`, `xml`), the Task Scheduler (`taskschd`), WinRT (`winrt`, `toast`, `streams`), component categories (`catmgr`), DirectShow's filter graph (`quartz`) and device enumerator (`devenum`), bind contexts (`bindctx`), OLE pictures (`picture`) and structured storage (`storage`); OLEAUT32's SAFEARRAYs, error objects and VARIANT conversions (`oleaut`), PROPSYS's of PROPVARIANTs (`propsys`), XmlLite's reader (`xmllite`).
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
 //! (`win32::dlls::registry`), which never names it. Its modules keep the
@@ -52,6 +52,7 @@ pub mod win32 {
     pub mod quartz;
     pub mod oleaut;
     pub mod propsys;
+    pub mod xmllite;
 
     // What the core's `win32` imports for its children (`super::...`).
     #[allow(unused_imports)]
@@ -84,5 +85,6 @@ otw_win32_core::before_unit_tests! {
         &win32::storage::DLL,
         &win32::oleaut::DLL,
         &win32::propsys::DLL,
+        &win32::xmllite::DLL,
     ]);
 }

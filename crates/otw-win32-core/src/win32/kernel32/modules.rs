@@ -120,6 +120,8 @@ fn system_module(name: &str) -> Option<u32> {
         "normaliz" => 0xBE28_0000,
         // The .NET Framework's shim (`mscoree.rs`), part of Windows.
         "mscoree" => 0xBE60_0000,
+        // The XML reader (`xmllite` in the COM crate, #2901).
+        "xmllite" => 0xBE1C_0000,
         // Its functions are the subsystem's (`msvcrt.rs`); programs that
         // load it themselves (UPX-packed ones) get them too.
         "msvcrt" => 0xBE6C_0000,
@@ -245,6 +247,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE6C_0000 => "MSVCRT.dll",
         0xBE64_0000 => "AUTHZ.dll",
         0xBE68_0000 => "RstrtMgr.DLL",
+        0xBE1C_0000 => "xmllite.dll",
         _ => return crate::win32::kbddll::module_name(handle),
     })
 }

@@ -449,6 +449,7 @@ OWNERS = [(re.compile(r'(?:^|/)' + path + '$'), frozenset(stems.split())) for pa
     (r'win32/com\.rs', 'ole32'),
     (r'win32/oleaut\.rs', 'oleaut32'),
     (r'win32/propsys\.rs', 'propsys'),
+    (r'win32/xmllite\.rs', 'xmllite'),
     (r'win32/rpcrt4\.rs', 'rpcrt4'),
     (r'win32/registry/(?:api|connect)\.rs', 'advapi32'),
     (r'win32/shell(?:32)?\.rs', 'shell32'),

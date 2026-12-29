@@ -202,10 +202,10 @@ fn a_program_walking_the_file_finds_each_export_as_in_windows_files() {
         }
     }
     // A DLL OTW has no function of exports nothing, and is a DLL still.
-    let (line, found) = walked(&file_of("xmllite.dll", IMAGE_FILE_MACHINE_AMD64));
-    assert!(of("xmllite.dll").is_empty() && found.is_empty());
+    let (line, found) = walked(&file_of("dxva2.dll", IMAGE_FILE_MACHINE_AMD64));
+    assert!(of("dxva2.dll").is_empty() && found.is_empty());
     assert_eq!(part(&line, "functions"), "0");
-    assert_eq!(part(&line, "name"), "\"xmllite.dll\"");
+    assert_eq!(part(&line, "name"), "\"dxva2.dll\"");
 }
 
 #[test]

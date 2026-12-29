@@ -1,0 +1,716 @@
+# What scripts/windows-oracle/xmlkey2901.cpp (OTW's own probe, #2901) measured
+# of XmlLite's IXmlReader: run 52616490561, Windows Server 2025; Server 2022,
+# x64 and x86, gave the same. Kept: all but markup in an entity, ATTLIST
+# defaults and the two billion laughs (OTW does not do the first two), and
+# inputs that repeat another.
+# "case NAME options", "< the document" (\n \r \t \\ \xNN), then each node as
+# "type depth line:position {namespace}name=value" (" /": an empty element),
+# "@" lines its attributes, and "eof" or "! HRESULT line:position" (no place
+# for an entity's recursion or expansion limit).
+case rich
+< <?xml version="1.0" encoding="UTF-8" standalone="no"?>\r\n<!-- note -->\r\n<?pi  some data ?>\r\n<svg xmlns="urn:s" xmlns:x="urn:x" width="16" x:height = '1&amp;2&#x41;&#10;\r\n\t3'>\r\n  <g id="a">\r\n    <path d="M0 0"/>\r\n    <x:e></x:e>\r\n  </g>\r\n  <style><![CDATA[.a{fill:#000}\r\n]]></style>\r\n  <text>a &lt;b&gt; &quot;c&apos;<tspan>d</tspan> tail</text>\r\n</svg>\r\n
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+@ 1 1:21 encoding=UTF-8
+@ 1 1:38 standalone=no
+13 0 1:55 =\n
+8 0 2:5 = note 
+13 0 2:14 =\n
+7 0 3:3 pi=some data 
+13 0 3:19 =\n
+1 0 4:2 {urn:s}svg
+@ 1 4:6 {XMLNS}xmlns=urn:s
+@ 1 4:20 {XMLNS}xmlns:x=urn:x
+@ 1 4:36 width=16
+@ 1 4:47 {urn:x}x:height=1&2A\n  3
+13 1 5:5 =\n  
+1 1 6:4 {urn:s}g
+@ 2 6:6 id=a
+13 2 6:13 =\n    
+1 2 7:6 {urn:s}path /
+@ 3 7:11 d=M0 0
+13 2 7:21 =\n    
+1 2 8:6 {urn:x}x:e
+15 3 8:12 {urn:x}x:e
+13 2 8:16 =\n  
+15 2 9:5 {urn:s}g
+13 1 9:7 =\n  
+1 1 10:4 {urn:s}style
+4 2 10:19 =.a{fill:#000}\n
+15 2 11:6 {urn:s}style
+13 1 11:12 =\n  
+1 1 12:4 {urn:s}text
+3 2 12:9 =a <b> "c'
+1 2 12:35 {urn:s}tspan
+3 3 12:41 =d
+15 3 12:44 {urn:s}tspan
+3 2 12:50 = tail
+15 2 12:57 {urn:s}text
+13 1 12:62 =\n
+15 1 13:3 {urn:s}svg
+13 0 13:7 =\n
+eof
+case oneline
+< <a b="1" c=""><d/><e>f</e><!--g--><?h?></a>
+1 0 1:2 a
+@ 1 1:4 b=1
+@ 1 1:10 c
+1 1 1:16 d /
+1 1 1:20 e
+3 2 1:22 =f
+15 2 1:25 e
+8 1 1:31 =g
+7 1 1:37 h
+15 1 1:42 a
+eof
+case emptyroot
+< <a/>
+1 0 1:2 a /
+eof
+case declonly-space
+< <?xml version='1.0'?>   <a>  </a>   
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+13 0 1:22 =   
+1 0 1:26 a
+13 1 1:28 =  
+15 1 1:32 a
+13 0 1:34 =   
+eof
+case mixedtext
+< <a>x<![CDATA[y]]>z&amp;w<!--c-->v\r\rq\n</a>
+1 0 1:2 a
+3 1 1:4 =x
+4 1 1:14 =y
+3 1 1:18 =z&w
+8 1 1:29 =c
+3 1 1:33 =v\n\nq\n
+15 1 4:3 a
+eof
+case spacerefs
+< <a> &#32; </a>
+1 0 1:2 a
+13 1 1:4 =   
+15 1 1:13 a
+eof
+case crspace
+< <a>\r\n\r</a>
+1 0 1:2 a
+13 1 1:4 =\n\n
+15 1 3:3 a
+eof
+case xmlspace
+< <a xml:space="preserve"> <b xml:lang="en">  </b> </a>
+1 0 1:2 a
+@ 1 1:4 {XML}xml:space=preserve
+13 1 1:25 = 
+1 1 1:27 b
+@ 2 1:29 {XML}xml:lang=en
+13 2 1:43 =  
+15 2 1:47 b
+13 1 1:49 = 
+15 1 1:52 a
+eof
+case emptycdata
+< <a><![CDATA[]]><!----><?p ?></a>
+1 0 1:2 a
+4 1 1:13 
+8 1 1:20 
+7 1 1:25 p
+15 1 1:31 a
+eof
+case nsrebind
+< <p:a xmlns:p="urn:1"><p:b xmlns:p="urn:2" p:c="3"/><p:d/><e xmlns="urn:3" f="g"><h xmlns=""/></e></p:a>
+1 0 1:2 {urn:1}p:a
+@ 1 1:6 {XMLNS}xmlns:p=urn:1
+1 1 1:23 {urn:2}p:b /
+@ 2 1:27 {XMLNS}xmlns:p=urn:2
+@ 2 1:43 {urn:2}p:c=3
+1 1 1:53 {urn:1}p:d /
+1 1 1:59 {urn:3}e
+@ 2 1:61 {XMLNS}xmlns=urn:3
+@ 2 1:75 f=g
+1 2 1:82 h /
+@ 3 1:84 {XMLNS}xmlns
+15 2 1:96 {urn:3}e
+15 1 1:100 {urn:1}p:a
+eof
+case unicode
+< <\xc3\xa9 \xc3\xa0="\xe2\x82\xac">\xf0\x9f\x98\x80x</\xc3\xa9>
+1 0 1:2 \u00e9
+@ 1 1:4 \u00e0=\u20ac
+3 1 1:10 =\ud83d\ude00x
+15 1 1:15 \u00e9
+eof
+case bom8
+< \xef\xbb\xbf<a>b</a>
+1 0 1:2 a
+3 1 1:4 =b
+15 1 1:7 a
+eof
+case bom16le
+< \xff\xfe<\x00a\x00>\x00b\x00<\x00/\x00a\x00>\x00
+1 0 1:2 a
+3 1 1:4 =b
+15 1 1:7 a
+eof
+case nobom16le
+< <\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00'\x001\x00.\x000\x00'\x00?\x00>\x00<\x00a\x00/\x00>\x00
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+1 0 1:23 a /
+eof
+case nobom16le-nodecl
+< <\x00a\x00>\x00b\x00<\x00/\x00a\x00>\x00
+1 0 1:2 a
+3 1 1:4 =b
+15 1 1:7 a
+eof
+case cp1200 cp=1200
+< <\x00a\x00>\x00b\x00<\x00/\x00a\x00>\x00
+1 0 1:2 a
+3 1 1:4 =b
+15 1 1:7 a
+eof
+case cp1200-bom cp=1200
+< \xff\xfe<\x00a\x00/\x00>\x00
+1 0 1:2 a /
+eof
+case cp1200-bytes cp=1200
+< <a>b</a>
+! c00cee2d 1:1
+case cp1200-declutf8 cp=1200
+< <\x00?\x00x\x00m\x00l\x00 \x00v\x00e\x00r\x00s\x00i\x00o\x00n\x00=\x00'\x001\x00.\x000\x00'\x00 \x00e\x00n\x00c\x00o\x00d\x00i\x00n\x00g\x00=\x00'\x00u\x00t\x00f\x00-\x008\x00'\x00?\x00>\x00<\x00a\x00/\x00>\x00
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+@ 1 1:21 encoding=utf-8
+1 0 1:40 a /
+eof
+case cp1252 cp=1252
+< <a>\xe9\x80</a>
+1 0 1:2 a
+3 1 1:4 =\u00e9\u20ac
+15 1 1:8 a
+eof
+case name-utf16 enc=utf-16
+< <\x00a\x00/\x00>\x00
+1 0 1:2 a /
+eof
+case name-unknown enc=nonesuch
+< <a/>
+! c00cee04 0:1
+case name-unknown-hint enc=nonesuch hint=1
+< <a/>
+1 0 1:2 a /
+eof
+case latin1
+< <?xml version="1.0" encoding="ISO-8859-1"?><a>\xe9</a>
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+@ 1 1:21 encoding=ISO-8859-1
+1 0 1:45 a
+3 1 1:47 =\u00e9
+15 1 1:50 a
+eof
+case win1252
+< <?xml version="1.0" encoding="windows-1252"?><a>\x80</a>
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+@ 1 1:21 encoding=windows-1252
+1 0 1:47 a
+3 1 1:49 =\u20ac
+15 1 1:52 a
+eof
+case usascii
+< <?xml version="1.0" encoding="us-ascii"?><a>b</a>
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+@ 1 1:21 encoding=us-ascii
+1 0 1:43 a
+3 1 1:45 =b
+15 1 1:48 a
+eof
+case usascii-high
+< <?xml version="1.0" encoding="us-ascii"?><a>\xe9</a>
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+@ 1 1:21 encoding=us-ascii
+1 0 1:43 a
+3 1 1:45 =i
+15 1 1:48 a
+eof
+case declutf16-bytes
+< <?xml version="1.0" encoding="utf-16"?><a/>
+! c00cee03 1:40
+case declunknown
+< <?xml version="1.0" encoding="nonesuch"?><a/>
+! c00cee04 1:42
+case empty
+< 
+! c00cee3a 1:1
+case space
+<   \r\n 
+13 0 1:1 =  \n 
+! c00cee3a 2:2
+case noroot
+< <!--c-->
+8 0 1:5 =c
+! c00cee3a 1:9
+case declnoroot
+< <?xml version="1.0"?>
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+! c00cee3a 1:22
+case tworoots
+< <a/><b/>
+1 0 1:2 a /
+! c00cee3a 1:6
+case textafter
+< <a/>x
+1 0 1:2 a /
+! c00cee2d 1:5
+case textbefore
+< x<a/>
+! c00cee2d 1:1
+case cdatabefore
+< <![CDATA[x]]><a/>
+! c00cee3a 1:3
+case unclosed
+< <a><b>x
+1 0 1:2 a
+1 1 1:5 b
+3 2 1:7 =x
+! c00cee01 1:8
+case unclosed1
+< <a>
+1 0 1:2 a
+! c00cee01 1:4
+case unclosed2
+< <a
+! c00cee61 1:2
+case unclosed3
+< <a b="1"
+! c00cee01 1:9
+case unclosed4
+< <a b="1
+! c00cee01 1:7
+case unclosed5
+< <a><b></b>
+1 0 1:2 a
+1 1 1:5 b
+15 2 1:9 b
+! c00cee01 1:11
+case unclosedend
+< <a></a
+1 0 1:2 a
+! c00cee61 1:6
+case mismatch
+< <a>\n  <b>x</c>\n</a>
+1 0 1:2 a
+13 1 1:4 =\n  
+1 1 2:4 b
+3 2 2:6 =x
+! c00cee3b 2:9
+case mismatch2
+< <a></b>
+1 0 1:2 a
+! c00cee3b 1:6
+case strayend
+< </a>
+! c00cee61 1:2
+case strayend2
+< <a/></a>
+1 0 1:2 a /
+! c00cee61 1:6
+case dupattr
+< <a b="1"\n b="2"/>
+! c00cee3c 2:9
+case dupnsattr
+< <a xmlns:p="u" xmlns:q="u" p:b="1" q:b="2"/>
+! c00cee3c 1:45
+case unquoted
+< <a b=1/>
+! c00cee24 1:6
+case noequals
+< <a b/>
+! c00cee25 1:5
+case nospaceattr
+< <a b="1"c="2"/>
+! c00cee21 1:9
+case ltinattr
+< <a b="<"/>
+! c00cee26 1:7
+case gtintext
+< <a b=">">></a>
+1 0 1:2 a
+@ 1 1:4 b=>
+3 1 1:10 =>
+15 1 1:13 a
+eof
+case undefentity
+< <a>\n x &nbsp; y</a>
+1 0 1:2 a
+3 0 2:5 =!c00cee47
+! c00cee47 2:5
+case undefentityattr
+< <a b="&nbsp;"/>
+! c00cee47 1:8
+case amp
+< <a>x & y</a>
+1 0 1:2 a
+3 0 1:7 =!c00cee2c
+! c00cee2c 1:7
+case nosemi
+< <a>&amp y</a>
+1 0 1:2 a
+! c00cee22 1:8
+case charref0
+< <a>&#0;</a>
+1 0 1:2 a
+! c00cee2b 1:6
+case charrefbig
+< <a>&#x110000;</a>
+1 0 1:2 a
+! c00cee2b 1:7
+case charrefbad
+< <a>&#xg;</a>
+1 0 1:2 a
+! c00cee22 1:7
+case charrefsurr
+< <a>&#xD800;</a>
+1 0 1:2 a
+! c00cee2b 1:7
+case charrefupper
+< <a>&#X41;</a>
+1 0 1:2 a
+! c00cee22 1:6
+case cdataend
+< <a>x]]>y</a>
+1 0 1:2 a
+! c00cee4d 1:5
+case dashdash
+< <a><!-- x -- y --></a>
+1 0 1:2 a
+! c00cee2f 1:11
+case dashend
+< <a><!-- x ---></a>
+1 0 1:2 a
+! c00cee2f 1:11
+case opencomment
+< <a><!-- x </a>
+1 0 1:2 a
+8 0 1:15 =!c00cee2f
+! c00cee2f 1:15
+case opencdata
+< <a><![CDATA[x </a>
+1 0 1:2 a
+4 0 1:19 =!c00cee2e
+! c00cee2e 1:19
+case openpi
+< <a><?p x </a>
+1 0 1:2 a
+7 0 1:14 p=!c00cee4a
+! c00cee4a 1:14
+case badname
+< <1a/>
+! c00cee61 1:2
+case badname2
+< <a 1="2"/>
+! c00cee61 1:4
+case spacename
+< < a/>
+! c00cee61 1:2
+case control
+< <a>\x01</a>
+1 0 1:2 a
+! c00cee2b 1:4
+case nul
+< <a>x\x00y</a>
+1 0 1:2 a
+! c00cee2b 1:5
+case badutf8
+< <a>\xc3(</a>
+! c00cee2b 1:4
+case noprefix
+< <p:a/>
+! c00cee65 1:7
+case noattrprefix
+< <a p:b="1"/>
+! c00cee65 1:13
+case twocolons
+< <a:b:c/>
+! c00cee62 1:5
+case emptyprefixns
+< <a xmlns:p=""/>
+! c00cee66 1:14
+case latedecl
+<  <?xml version="1.0"?><a/>
+13 0 1:1 = 
+! c00cee3d 1:4
+case pixml
+< <a><?xml version="1.0"?></a>
+1 0 1:2 a
+! c00cee3d 1:6
+case badversion
+< <?xml version="2.0"?><a/>
+! c00cee40 1:16
+case noversion
+< <?xml encoding="utf-8"?><a/>
+! c00cee40 1:7
+case badstandalone
+< <?xml version="1.0" standalone="maybe"?><a/>
+! c00cee40 1:33
+case lessthan
+< <a>1 < 2</a>
+1 0 1:2 a
+3 1 1:4 =1 
+! c00cee61 1:7
+case bang
+< <a><!x></a>
+1 0 1:2 a
+! c00cee2d 1:6
+case errorline
+< <a>\r\n\r\n\t<b\r\n c='1' c='2'/></a>
+1 0 1:2 a
+13 1 1:4 =\n\n\t
+! c00cee3c 4:15
+case dtd-default
+< <?xml version="1.0"?>\n<!DOCTYPE a SYSTEM "a.dtd">\n<a/>
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+13 0 1:22 =\n
+! c00cee4f 2:3
+case dtd-prohibit dtd=0
+< <!DOCTYPE a [<!ENTITY e "v">]><a>&e;</a>
+! c00cee4f 1:3
+case dtd-system dtd=1
+< <?xml version="1.0"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n<svg/>
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+13 0 1:22 =\n
+10 0 2:11 svg
+@ 1 2:15 PUBLIC=-//W3C//DTD SVG 1.1//EN
+@ 1 2:15 SYSTEM=http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd
+13 0 2:99 =\n
+1 0 3:2 svg /
+eof
+case dtd-internal dtd=1
+< <!DOCTYPE a [\n <!ELEMENT a ANY> <!-- ] -->\n <!ENTITY e "v]>">\n]>\n<a>&e;</a>
+10 0 1:11 a=\n <!ELEMENT a ANY> <!-- ] -->\n <!ENTITY e "v]>">\n
+13 0 4:3 =\n
+1 0 5:2 a
+3 1 5:4 =v]>
+15 1 5:9 a
+eof
+case dtd-plain dtd=1
+< <!DOCTYPE a><a/>
+10 0 1:11 a
+1 0 1:14 a /
+eof
+case dtd-twice dtd=1
+< <!DOCTYPE a><!DOCTYPE a><a/>
+10 0 1:11 a
+! c00cee2d 1:15
+case dtd-late dtd=1
+< <a><!DOCTYPE a></a>
+1 0 1:2 a
+! c00cee2d 1:6
+case dtd-open dtd=1
+< <!DOCTYPE a [
+! c00cee01 1:14
+case ent-nested dtd=1
+< <!DOCTYPE a [<!ENTITY e "1"><!ENTITY f "&e;2&#x41;&amp;">]><a b="x&f;y">x&f;&e;y<c/>&e;</a>
+10 0 1:11 a=<!ENTITY e "1"><!ENTITY f "&e;2&#x41;&amp;">
+1 0 1:61 a
+@ 1 1:63 b=x12A&y
+3 1 1:73 =x12A&1y
+1 1 1:82 c /
+3 1 1:85 =1
+15 1 1:90 a
+eof
+case ent-space dtd=1
+< <!DOCTYPE a [<!ENTITY s "  ">]><a>&s;</a>
+10 0 1:11 a=<!ENTITY s "  ">
+1 0 1:33 a
+13 1 1:35 =  
+15 1 1:40 a
+eof
+case ent-empty dtd=1
+< <!DOCTYPE a [<!ENTITY s ''>]><a>&s;</a>
+10 0 1:11 a=<!ENTITY s ''>
+1 0 1:31 a
+15 1 1:38 a
+eof
+case ent-namespace dtd=1
+< <!DOCTYPE a [<!ENTITY ns 'urn:x'>]><a xmlns:x="&ns;" x:b="1"/>
+10 0 1:11 a=<!ENTITY ns 'urn:x'>
+1 0 1:37 a /
+@ 1 1:39 {XMLNS}xmlns:x=urn:x
+@ 1 1:54 {urn:x}x:b=1
+eof
+case ent-markup-attr dtd=1
+< <!DOCTYPE a [<!ENTITY e "&#60;">]><a b="&e;"/>
+10 0 1:11 a=<!ENTITY e "&#60;">
+! c00cee26 1:26
+case ent-recursive dtd=1
+< <!DOCTYPE a [<!ENTITY e "x&f;"><!ENTITY f "&e;">]><a>&e;</a>
+10 0 1:11 a=<!ENTITY e "x&f;"><!ENTITY f "&e;">
+1 0 1:52 a
+3 0 1:45 =!c00cee45
+! c00cee45
+case ent-recursive-attr dtd=1
+< <!DOCTYPE a [<!ENTITY e "&e;">]><a b="&e;"/>
+10 0 1:11 a=<!ENTITY e "&e;">
+! c00cee45
+case ent-twice dtd=1
+< <!DOCTYPE a [<!ENTITY e "1"><!ENTITY e "2">]><a>&e;</a>
+10 0 1:11 a=<!ENTITY e "1"><!ENTITY e "2">
+1 0 1:47 a
+3 1 1:49 =1
+15 1 1:54 a
+eof
+case ent-predefined dtd=1
+< <!DOCTYPE a [<!ENTITY amp "z">]><a>&amp;</a>
+10 0 1:11 a=<!ENTITY amp "z">
+1 0 1:34 a
+3 1 1:36 =&
+15 1 1:43 a
+eof
+case ent-external dtd=1
+< <!DOCTYPE a [<!ENTITY e SYSTEM "x.ent">]><a>x&e;y</a>
+10 0 1:11 a=<!ENTITY e SYSTEM "x.ent">
+1 0 1:43 a
+3 1 1:45 =xy
+15 1 1:52 a
+eof
+case ent-external-attr dtd=1
+< <!DOCTYPE a [<!ENTITY e SYSTEM "x.ent">]><a b="&e;"/>
+10 0 1:11 a=<!ENTITY e SYSTEM "x.ent">
+! c00cee49 1:49
+case ent-unparsed dtd=1
+< <!DOCTYPE a [<!NOTATION n SYSTEM 'n'><!ENTITY e SYSTEM "x" NDATA n>]><a>&e;</a>
+10 0 1:11 a=<!NOTATION n SYSTEM 'n'><!ENTITY e SYSTEM "x" NDATA n>
+1 0 1:71 a
+! c00cee48 1:74
+case ent-undeclared-external dtd=1
+< <!DOCTYPE a SYSTEM "x.dtd"><a b="&e;">&e;</a>
+10 0 1:11 a
+@ 1 1:13 SYSTEM=x.dtd
+1 0 1:29 a
+@ 1 1:31 b
+15 1 1:44 a
+eof
+case ent-undeclared dtd=1
+< <!DOCTYPE a []><a>x&e;</a>
+10 0 1:11 a
+1 0 1:17 a
+3 0 1:21 =!c00cee47
+! c00cee47 1:21
+case ent-parameter dtd=1
+< <!DOCTYPE a [<!ENTITY % p "<!ENTITY e 'v'>"> %p;]><a>&e;</a>
+10 0 1:11 a=<!ENTITY % p "<!ENTITY e 'v'>"> %p;
+1 0 1:52 a
+3 1 1:54 =v
+15 1 1:59 a
+eof
+case ent-badsubset dtd=1
+< <!DOCTYPE a [<!WHAT x>]><a/>
+! c00cee2d 1:16
+case ent-badentity dtd=1
+< <!DOCTYPE a [<!ENTITY e>]><a/>
+! c00cee21 1:24
+case attr-multiline
+< <a\n b='x\n  <'/>
+! c00cee26 3:3
+case attr-entity-line
+< <a\n b='x\n  &no;'/>
+! c00cee47 3:4
+case text-entity-line
+< <a>\n\n abc &no; d</a>
+1 0 1:2 a
+3 0 3:7 =!c00cee47
+! c00cee47 3:7
+case comment-before-open
+< <!-- x
+! c00cee2f 1:5
+case pi-before-open
+< <?p x
+! c00cee4a 1:5
+case declopen
+< <?xml version='1.0'
+! c00cee40 1:20
+case decltwice
+< <?xml version='1.0'?><?xml version='1.0'?><a/>
+17 0 1:3 xml
+@ 1 1:7 version=1.0
+! c00cee3d 1:24
+case endtag-space
+< <a></a ></a>
+1 0 1:2 a
+15 1 1:6 a
+! c00cee61 1:10
+case endtag-junk
+< <a></a b>
+1 0 1:2 a
+! c00cee23 1:8
+case slash-junk
+< <a/ >
+! c00cee23 1:4
+case amp-name
+< <a>&1;</a>
+1 0 1:2 a
+! c00cee2c 1:5
+case amp-end
+< <a>x&
+1 0 1:2 a
+3 0 1:6 =!c00cee2c
+! c00cee2c 1:6
+case lt-end
+< <a>x<
+1 0 1:2 a
+3 1 1:4 =x
+! c00cee01 1:6
+case bracket-after
+< <a>]]</a>
+1 0 1:2 a
+3 1 1:4 =]]
+15 1 1:8 a
+eof
+case deep-3 depth=3
+< <a><b><c/></b></a>
+1 0 1:2 a
+1 1 1:5 b
+1 2 1:8 c /
+15 2 1:13 b
+15 1 1:17 a
+eof
+case deep-4 depth=3
+< <a><b><c><d/></c></b></a>
+1 0 1:2 a
+1 1 1:5 b
+1 2 1:8 c
+! c00cee81 1:11
+case deep-4t depth=3
+< <a><b><c>t</c></b></a>
+1 0 1:2 a
+1 1 1:5 b
+1 2 1:8 c
+3 3 1:10 =t
+15 3 1:13 c
+15 2 1:17 b
+15 1 1:21 a
+eof
+case deep-0 depth=0
+< <a><b><c><d/></c></b></a>
+1 0 1:2 a
+1 1 1:5 b
+1 2 1:8 c
+1 3 1:11 d /
+15 3 1:16 c
+15 2 1:20 b
+15 1 1:24 a
+eof
+levels 255 00000001 nodes=510 at=0:0
+levels 256 00000001 nodes=512 at=0:0
+levels 257 c00cee81 nodes=256 at=1:770
+levels 258 c00cee81 nodes=256 at=1:770

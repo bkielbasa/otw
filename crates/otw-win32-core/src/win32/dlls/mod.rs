@@ -85,7 +85,7 @@ const WINDOWS_DLLS: &[&str] = &[
     "schannel", "sechost", "sfc", "sfc_os", "shdocvw", "slc", "srvcli", "sxs", "tapi32", "tbs", "tdh",
     "twinapi", "url", "vssapi", "wbemprox", "wimgapi", "windows.data.pdf", "windowscodecs", "winnsi", "winscard", "winsta",
     "wintypes", "winusb", "wkscli", "wlanapi", "wldap32", "ws2help", "wsnmp32", "xaudio2_8", "xaudio2_9",
-    "xinput9_1_0", "xmllite",
+    "xinput9_1_0",
 ];
 
 /// Whether OTW provides `dll` as part of the system, so a program needs no

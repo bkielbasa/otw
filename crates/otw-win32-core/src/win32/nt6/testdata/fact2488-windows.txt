@@ -3,6 +3,9 @@
 # 64-bit program's answers; the 32-bit program's are the same. The format and
 # what is left out: scripts/windows-oracle/notes/fact2488.md.
 dll avifil32.dll GC 0 8000ffff:null 8000ffff:null 8000ffff:null
+# (xmllite.dll, which has none of the four: run 52616490561 of
+# scripts/windows-oracle/xmlkey2901.cpp, #2901.)
+dll xmllite.dll - -
 dll bcp47langs.dll G - 80040111:null 80040111:null 80040111:null
 dll bluetoothapis.dll C 0
 dll clbcatq.dll GCRU 1 80040111:null 80040111:null 80040111:null
