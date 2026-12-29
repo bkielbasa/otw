@@ -447,7 +447,8 @@ fn read_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, read: bool, socket
         // the call too (`dup1553 readfile-event`, `readfile-noevent`, #1552;
         // `ms1665 wf-event-done-set`, `wf-noevent-done-unset`, #1597).
         file_object::pended(ctx, socket);
-        let outcome = crate::win32::x64::as_call(ctx, &whole, || overlapped::dispatch(ctx, memory, name, &args, 7)).map_or(SOCKET_ERROR, |outcome| outcome.value);
+        let call = |memory: &mut dyn GuestMemory| crate::win32::x64::as_call(ctx, &whole, || overlapped::dispatch(ctx, memory, name, &args, 7));
+        let outcome = super::thread_error::own(ctx, memory, call).map_or(SOCKET_ERROR, |outcome| outcome.value);
         ctx.shared.borrow_mut().heap.free(temp);
         if outcome == SOCKET_ERROR && ctx.shared.borrow().ext.get::<WinSockState>().last_error == 997 {
             file_object::pended(ctx, socket);

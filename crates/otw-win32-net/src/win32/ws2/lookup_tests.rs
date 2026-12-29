@@ -420,7 +420,8 @@ fn a_name_there_is_none_of_is_host_not_found_at_next() {
     let nowhere = |_: &str| Ok(Vec::new());
     let call = |m: &mut Sparse, length: u32| {
         m.write_u32_at(LENGTH, length).unwrap();
-        let r = lookup::dispatch_resolving(&ctx, m, "WSALookupServiceNextW", &[h as u32, flags, LENGTH as u32, BUF as u32], &nowhere).unwrap().value as i32;
+        // (With the thread's last error kept, as `winsock::dispatch` does.)
+        let r = crate::win32::winsock::thread_error::own(&ctx, m, |m| lookup::dispatch_resolving(&ctx, m, "WSALookupServiceNextW", &[h as u32, flags, LENGTH as u32, BUF as u32], &nowhere)).unwrap().value as i32;
         (r, error(&ctx, m))
     };
     let line = format!("lookup b no such name begin: ret {r} err 0");

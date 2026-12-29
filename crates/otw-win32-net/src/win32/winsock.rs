@@ -763,6 +763,11 @@ pub fn dispatch(
     if args.len() < count {
         return None;
     }
+    thread_error::own(ctx, memory, |memory| dispatch_call(ctx, memory, name, args, count))
+}
+
+/// `dispatch`'s call, the caller's last error taken in (`thread_error`).
+fn dispatch_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &String, args: &[u32], count: usize) -> Option<ApiOutcome> {
     // WSAConnect(socket, name, length, caller data, callee data, QoS, group
     // QoS) (#1884): connect, the connect data and the QoS asked for left
     // aside (a TCP connection has none: the callee's data comes back
@@ -2666,6 +2671,7 @@ mod overlapped;
 mod share;
 mod stream_send; // (#1620)
 mod stream_end; // (#1649)
+pub(crate) mod thread_error;
 mod loopback; // (#1645)
 mod binds; // (#1575)
 pub(crate) mod unreachable; // (#1546)

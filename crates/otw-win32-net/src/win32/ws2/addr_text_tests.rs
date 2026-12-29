@@ -34,6 +34,11 @@ fn wsa_error(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
     crate::win32::winsock::dispatch(ctx, memory, &ImportName::ByName("WSAGetLastError".into()), &[]).unwrap().value
 }
 
+/// A call as the program makes it, its thread's last error kept.
+fn called(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
+    crate::win32::winsock::dispatch(ctx, memory, &ImportName::ByName(name.into()), args).unwrap_or_else(|| panic!("{name}")).value
+}
+
 fn signed(value: u32) -> String {
     (value as i32).to_string()
 }
@@ -51,9 +56,9 @@ fn string_to_address_line(wide: bool, text: &str, family: u32, room: u32) -> (St
     }
     let _ = memory.write_bytes(OUT, &[0xCC; 64]);
     let _ = memory.write_u32(LEN, room);
-    crate::win32::winsock::set_last_error(&ctx, BEEF);
+    called(&ctx, &mut memory, "WSASetLastError", &[BEEF]);
     let name = if wide { "WSAStringToAddressW" } else { "WSAStringToAddressA" };
-    let value = dispatch(&ctx, &mut memory, name, &[TEXT, family, 0, OUT, LEN]).unwrap().value;
+    let value = called(&ctx, &mut memory, name, &[TEXT, family, 0, OUT, LEN]);
     let shown = if room > 0 && room < 40 { room } else { 40 };
     let bytes: String = memory.read_bytes(OUT, shown as usize).unwrap().iter().map(|b| format!("{b:02x}")).collect();
     (signed(value), wsa_error(&ctx, &mut memory).to_string(), memory.read_u32(LEN).unwrap().to_string(), bytes)
@@ -118,7 +123,7 @@ fn text_becomes_an_address_as_on_windows() {
     crate::win32::unicode::write_wide(&mut memory, TEXT, &"1.2.3.4".encode_utf16().collect::<Vec<_>>(), true);
     let _ = memory.write_u32(LEN, 16);
     let line = measured(WINDOWS, "s2a-null-out");
-    assert_eq!(signed(dispatch(&ctx, &mut memory, "WSAStringToAddressW", &[TEXT, AF_INET, 0, 0, LEN]).unwrap().value), field(line, "ret"));
+    assert_eq!(signed(called(&ctx, &mut memory, "WSAStringToAddressW", &[TEXT, AF_INET, 0, 0, LEN])), field(line, "ret"));
     assert_eq!(wsa_error(&ctx, &mut memory).to_string(), field(line, "wsa"));
 }
 
@@ -184,9 +189,9 @@ fn addresses_become_text_as_on_windows() {
         let _ = memory.write_bytes(ADDR, &address);
         let _ = memory.write_bytes(OUT, &[b'#'; 256]);
         let _ = memory.write_u32(LEN, room);
-        crate::win32::winsock::set_last_error(&ctx, BEEF);
+        called(&ctx, &mut memory, "WSASetLastError", &[BEEF]);
         let name = if wide { "WSAAddressToStringW" } else { "WSAAddressToStringA" };
-        let value = dispatch(&ctx, &mut memory, name, &[ADDR, length, 0, OUT, LEN]).unwrap().value;
+        let value = called(&ctx, &mut memory, name, &[ADDR, length, 0, OUT, LEN]);
         assert_eq!(signed(value), field(line, "ret"), "{line}");
         assert_eq!(wsa_error(&ctx, &mut memory).to_string(), field(line, "wsa"), "{line}");
         assert_eq!(memory.read_u32(LEN).unwrap().to_string(), field(line, "len"), "{line}");
@@ -210,7 +215,7 @@ fn addresses_become_text_as_on_windows() {
     for (label, args) in [("a2s-null-addr", [0, 16, 0, OUT, LEN]), ("a2s-null-buf", [ADDR, 16, 0, 0, LEN])] {
         let _ = memory.write_bytes(ADDR, &[2, 0, 0, 80, 1, 2, 3, 4]);
         let line = measured(WINDOWS, label);
-        assert_eq!(signed(dispatch(&ctx, &mut memory, "WSAAddressToStringW", &args).unwrap().value), field(line, "ret"));
+        assert_eq!(signed(called(&ctx, &mut memory, "WSAAddressToStringW", &args)), field(line, "ret"));
         assert_eq!(wsa_error(&ctx, &mut memory).to_string(), field(line, "wsa"), "{line}");
         assert_eq!(memory.read_u32(LEN).unwrap().to_string(), field(line, "len"), "{line}");
     }
@@ -230,7 +235,7 @@ fn byte_order_calls_take_sockets_only() {
         for (function, name, wide) in [("htonl", "WSAHtonl", true), ("ntohl", "WSANtohl", true), ("htons", "WSAHtons", false), ("ntohs", "WSANtohs", false)] {
             let line = measured(ROUND2, &format!("r2-ord-{label} {function}"));
             let _ = memory.write_u32(OUT, 0xCCCC_CCCC);
-            crate::win32::winsock::set_last_error(&ctx, BEEF);
+            call(&mut memory, "WSASetLastError", &[BEEF]);
             let value = if wide { 0x1122_3344 } else { 0x1122 };
             let ret = call(&mut memory, name, &[socket, value, if out { OUT } else { 0 }]);
             assert_eq!(signed(ret), field(line, "ret"), "{line}");
