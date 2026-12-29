@@ -739,6 +739,9 @@
 1293 I_CryptSetTls 1306
 1294 I_CryptTouchLruEntry 1307
 1296 I_CryptUninstallOssGlobal 1309
+1304 PFXImportCertStore 1317
+1305 PFXIsPFXBlob 1318
+1306 PFXVerifyPassword 1319
 [cryptbase.dll]
 9 SystemFunction036
 10 SystemFunction040
