@@ -244,6 +244,16 @@ pub(super) fn make_part(ctx: &ApiContext, memory: &mut dyn GuestMemory, combo: u
     hwnd
 }
 
+const CB_GETDROPPEDWIDTH: u32 = 0x015F;
+const CB_SETDROPPEDWIDTH: u32 = 0x0160;
+
+/// How wide a combo box's list drops: CB_SETDROPPEDWIDTH's width, but no
+/// less than the combo (ctl2261.c, #2261: of one 100 wide, 50 and -5 give
+/// 100 and 200 gives 200).
+fn dropped_width(w: &crate::win32::GuestWindow) -> i32 {
+    w.control.dropped_width.max(w.width)
+}
+
 /// The rows of `item_height` a combo box's list holds in `room` pixels
 /// with its `frame` (both edges).
 fn combo_list_rows(room: i32, frame: i32, item_height: i32) -> i32 {
@@ -792,7 +802,7 @@ fn combo_min_visible(ctx: &ApiContext, hwnd: u32) -> Option<i32> {
 /// and the combo the keys.
 fn combo_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, pressed: bool) {
     let list = list_of(ctx, hwnd);
-    let Some((style, width, room, dropped)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.width, w.control.drop_height, w.control.dropped)) else {
+    let Some((style, width, room, dropped)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, dropped_width(w), w.control.drop_height, w.control.dropped)) else {
         return;
     };
     // (A CBS_SIMPLE combo's list is always there.)
@@ -1518,6 +1528,18 @@ pub(super) fn combo_proc(
         // WS_VISIBLE stays, where DefWindowProc's takes it (#2303,
         // vis2303.c `controls`).
         crate::win32::user::WM_SETREDRAW => 0,
+        // CB_GETDROPPEDWIDTH and CB_SETDROPPEDWIDTH: the width asked for,
+        // or the combo's when that is more; 0 leaves it, a CBS_SIMPLE
+        // combo has none (CB_ERR).
+        CB_GETDROPPEDWIDTH | CB_SETDROPPEDWIDTH => {
+            if msg == CB_SETDROPPEDWIDTH && wparam != 0 {
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.control.dropped_width = wparam as i32;
+                }
+            }
+            let shared = ctx.shared.borrow();
+            shared.gui.window(hwnd).filter(|w| w.style & 3 != CBS_SIMPLE).map_or(u32::MAX, |w| dropped_width(w) as u32)
+        }
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }

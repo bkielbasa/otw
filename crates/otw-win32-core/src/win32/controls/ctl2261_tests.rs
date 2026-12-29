@@ -358,6 +358,27 @@ fn a_static_takes_the_size_of_its_image() {
     });
 }
 
+/// CB_SETDROPPEDWIDTH: the list is as wide as asked, no less than the
+/// combo.
+#[test]
+fn a_combo_boxs_list_drops_as_wide_as_asked() {
+    in_both_widths(|p| {
+        let simple = p.make("ComboBox", 1, 100, 100);
+        assert_eq!([p.send(simple, 0x0160, 200, 0), p.send(simple, 0x015F, 0, 0)], [-1, -1]);
+        for style in [2, 3] {
+            let hwnd = p.make("ComboBox", style, 100, 100);
+            assert_eq!(p.send(hwnd, 0x015F, 0, 0), 100);
+            for (asked, width) in [(50, 100), (200, 200), (0, 200), (-5, 100), (90, 100), (200, 200)] {
+                assert_eq!(p.send(hwnd, 0x0160, asked, 0), width, "{asked}");
+                assert_eq!(p.send(hwnd, 0x015F, 0, 0), width, "{asked}");
+            }
+            assert_eq!(p.send(hwnd, 0x014F, 1, 0), 1);
+            let list = p.ctx.shared.borrow().gui.window(hwnd).unwrap().control.combo_list;
+            assert_eq!(p.size(list).0, 200);
+        }
+    });
+}
+
 /// The same of comctl32 6's edit, where it does otherwise: the caret after
 /// an undo, Left and Right from a selection, Ctrl+Delete, Ctrl+A, the
 /// password character, a paste into ES_NUMBER.
