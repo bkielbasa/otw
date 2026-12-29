@@ -220,6 +220,24 @@ impl Registry {
     }
 }
 
+/// Run `f` in the transaction `key` was opened in, if any
+/// (`Err(TRANSACTION_NOT_ACTIVE)` once that transaction has ended).
+pub(super) fn in_key_transaction<R>(key: u32, f: impl FnOnce() -> Result<R, u32>) -> Result<R, u32> {
+    if TRANSACTIONS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return f();
+    }
+    let Some(id) = with(|r| r.transactions.keys.get(&key).copied()) else {
+        return f();
+    };
+    if !with(|r| r.transactions.active.contains_key(&id)) {
+        return Err(TRANSACTION_NOT_ACTIVE);
+    }
+    let outer = IN_TRANSACTION.with(|t| t.replace(Some(id)));
+    let result = f();
+    IN_TRANSACTION.with(|t| t.set(outer));
+    result
+}
+
 /// [`call_transacted_whole`] of arguments that are all the program's own
 /// (a test's).
 #[cfg(test)]

@@ -900,31 +900,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "GradientFill" => ok(call(ctx, memory, "GDI32.dll", "GdiGradientFill", &args[..6])),
         // ── ADVAPI32 / crypto: no providers ──
         "RegGetValueW" | "RegGetValueA" => {
-            // RegGetValue(key, subkey, value, flags, &type, data, &size);
-            // the A form's names and text in the code page (Rufus, #2694).
-            // The names, the data and the outs handed on whole: a 64-bit
-            // program's may be above 4 GiB (#1962).
-            let (open_name, query_name) = if name.ends_with('W') { ("RegOpenKeyExW", "RegQueryValueExW") } else { ("RegOpenKeyExA", "RegQueryValueExA") };
-            let w = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
-            let key = if w(1) != 0 {
-                let slot = ctx.shared.borrow_mut().heap.alloc(8).unwrap_or(0);
-                let open = [args[0], args[1], 0, 0x2_0019, slot];
-                let status = crate::win32::x64::with_whole(ctx, &[u64::from(args[0]), w(1), 0, 0x2_0019, u64::from(slot)], || forward(ctx, memory, "ADVAPI32.dll", open_name, &open));
-                let key = memory.read_u32(slot).unwrap_or(0);
-                ctx.shared.borrow_mut().heap.free(slot);
-                if status != 0 {
-                    return ok(status);
-                }
-                key
-            } else {
-                args[0]
-            };
-            let query = [key, args[2], 0, args[4], args[5], args[6]];
-            let status = crate::win32::x64::with_whole(ctx, &[u64::from(key), w(2), 0, w(4), w(5), w(6)], || forward(ctx, memory, "ADVAPI32.dll", query_name, &query));
-            if w(1) != 0 {
-                call(ctx, memory, "ADVAPI32.dll", "RegCloseKey", &[key]);
-            }
-            ok(status)
+            let whole = crate::win32::x64::whole_args(ctx, args);
+            ok(crate::win32::registry::get_value(ctx, memory, name.ends_with('W'), &whole))
         }
         // SHDeleteKey(key, subkey): the subkey with everything under it,
         // as RegDeleteTree (VLC's axvlc.dll cleans up so when its
