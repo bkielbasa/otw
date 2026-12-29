@@ -271,6 +271,8 @@ fn pipes(p: &mut Pool) {
         let said = p.read();
         p.write(b"abcd");
         p.cb("pipe-read-blocked", said, true);
+        // Also when the waiter's time slice is up as its call begins.
+        crate::win32::sync::use_up_slice(&p.me.ctx);
         p.wait_starts("pipe-blocked-wait", cancel);
         p.returns();
         p.wait_ends("pipe-blocked-done");

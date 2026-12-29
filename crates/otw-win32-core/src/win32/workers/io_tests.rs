@@ -82,7 +82,18 @@ impl Me {
     fn call(&mut self, name: &str, args: &[u64]) -> u64 {
         let args = if self.wide { Args::new(args.to_vec(), true) } else { Args::narrow(&args.iter().map(|&a| a as u32).collect::<Vec<_>>()) };
         let import = crate::win32::ImportName::ByName(name.into());
-        let outcome = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &import, &args, 0).unwrap_or_else(|| panic!("{name}"));
+        let mut remade = 0;
+        let outcome = loop {
+            self.m.suspended = false;
+            let outcome = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &import, &args, 0).unwrap_or_else(|| panic!("{name}"));
+            // A call whose time slice was up (`sync::preempt`) came off
+            // without a wait: the runner makes it again.
+            if !self.m.suspended || self.ctx.shared.borrow().sync.waits_for_thread(self.m.thread) {
+                break outcome;
+            }
+            remade += 1;
+            assert!(remade < 10_000, "{name} never gets the CPU");
+        };
         if self.wide { outcome.wide.unwrap_or(outcome.value as u64) } else { u64::from(outcome.value) }
     }
 
