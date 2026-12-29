@@ -605,6 +605,12 @@ impl PeImage {
         self.bytes.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
     }
 
+    /// The optional header's SizeOfStackReserve and SizeOfStackCommit
+    /// (the linkers' defaults if unreadable).
+    pub fn stack_header(&self) -> crate::stack::Header {
+        crate::stack::Header::of(&self.bytes).unwrap_or_default()
+    }
+
     /// The optional header's DllCharacteristics (0 if unreadable).
     pub fn dll_characteristics(&self) -> u16 {
         let Ok(pe) = read_u32(&self.bytes, 0x3c) else { return 0 };

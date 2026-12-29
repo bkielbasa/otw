@@ -51,21 +51,46 @@ const STILL_ACTIVE: u32 = 0x103;
 const CREATE_SUSPENDED: u32 = 0x4;
 /// CreateThread's flag that makes its stack size the reserve.
 const STACK_SIZE_PARAM_IS_A_RESERVATION: u32 = 0x1_0000;
-/// A thread's stack reserve: a program's default (its SizeOfStackReserve,
-/// which linkers make 1 MB), and the step a larger one is rounded to.
-const STACK_RESERVE: u32 = 0x10_0000;
+/// What a 64-bit program's thread gets where its own stack has no room
+/// below 4 GiB: the size linkers ask for.
+const SMALLER_STACK: u64 = 0x10_0000;
 
 /// The stack (reserved) a new thread gets for CreateThread's size and
-/// flags. Without STACK_SIZE_PARAM_IS_A_RESERVATION the size is what is
-/// committed at first, and the thread still has the default reserve to
-/// grow into (more, rounded up to 1 MB, for a larger size). LibreOffice
-/// starts threads with 64 KB through _beginthreadex: given only that,
-/// one of them wrote past its stack on bare metal (#482).
-fn thread_stack(size: u32, flags: u32) -> u32 {
-    if size != 0 && flags & STACK_SIZE_PARAM_IS_A_RESERVATION != 0 {
-        return size;
+/// flags in a program whose header says `header`. Without
+/// STACK_SIZE_PARAM_IS_A_RESERVATION the size is what is committed at
+/// first, and the thread still has the header's reserve to grow into
+/// (`stack::Header::reserve_for`, #2587). LibreOffice starts threads with
+/// 64 KB through _beginthreadex: given only that, one of them wrote past
+/// its stack on bare metal (#482).
+fn thread_stack(header: crate::kernel::stack::Header, size: u64, flags: u32) -> u64 {
+    if flags & STACK_SIZE_PARAM_IS_A_RESERVATION != 0 { header.reserve_for(0, size) } else { header.reserve_for(size, 0) }
+}
+
+/// A new thread of the process at the built-in entry `start`, with a
+/// stack of `reserve` bytes: its id, or the error Windows gives when a
+/// 32-bit process has no room for the stack (one as large as its address
+/// space: ERROR_INVALID_ADDRESS; else ERROR_NOT_ENOUGH_MEMORY). A 64-bit
+/// one has 128 TiB for stacks on Windows and what is free below 4 GiB
+/// here: its thread is made with a smaller stack rather than not at all,
+/// and its TEB says how large.
+fn make_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, start: u32, argument: u32, reserve: u64) -> Result<u32, u32> {
+    const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
+    const ERROR_INVALID_ADDRESS: u32 = 487;
+    if !ctx.shared.borrow().x64 {
+        return match u32::try_from(reserve) {
+            Ok(size) if size < 0x7FFF_0000 => memory.create_thread(start, argument, size).ok_or(ERROR_NOT_ENOUGH_MEMORY),
+            _ => Err(ERROR_INVALID_ADDRESS),
+        };
     }
-    size.max(1).div_ceil(STACK_RESERVE).saturating_mul(STACK_RESERVE)
+    let size = reserve.min(crate::kernel::stack::MOST_64);
+    if let Some(id) = memory.create_thread(start, argument, size as u32) {
+        return Ok(id);
+    }
+    if size <= SMALLER_STACK {
+        return Err(ERROR_NOT_ENOUGH_MEMORY);
+    }
+    eprintln!("[thread] no room below 4 GiB for a stack of {size:#x} bytes: {SMALLER_STACK:#x} instead");
+    memory.create_thread(start, argument, SMALLER_STACK as u32).ok_or(ERROR_NOT_ENOUGH_MEMORY)
 }
 
 /// A waitable object.
@@ -578,6 +603,8 @@ mod cpu_tests;
 mod wake_tests;
 #[cfg(test)]
 mod thread_tests;
+#[cfg(test)]
+mod stack_size_tests;
 #[cfg(test)]
 mod park_tests;
 #[cfg(test)]

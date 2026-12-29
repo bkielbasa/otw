@@ -353,9 +353,16 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
 
     fn create_thread(&mut self, entry: u32, param: u32, stack_size: u32) -> Option<u32> {
         let run = self.run?;
-        let stack_size = align_up(stack_size.clamp(0x1_0000, 0x100_0000), PAGE_SIZE);
+        let ended = run.borrow().process.ended_stacks();
+        for (base, size) in ended {
+            self.unmap(base, size);
+        }
+        let stack_size = stack_size.max(0x1_0000).checked_next_multiple_of(PAGE_SIZE)?;
         let stack = self.map_region(0x1000_0000, stack_size)?;
-        let tib = self.map_region(0x1000_0000, if run.borrow().x64 { TEB64_SIZE } else { PAGE_SIZE })?;
+        let Some(tib) = self.map_region(0x1000_0000, if run.borrow().x64 { TEB64_SIZE } else { PAGE_SIZE }) else {
+            self.unmap(stack, stack_size);
+            return None;
+        };
         let top = stack + stack_size;
         if run.borrow().x64 {
             return self.create_thread64(entry, param, stack, top, tib);
@@ -364,6 +371,7 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
         let process = run.borrow().process.clone();
         let subsystem = run.borrow().subsystem.clone();
         let id = process.new_thread_id(subsystem.as_ref());
+        process.has_stack(id, stack, stack_size);
         let client_id = subsystem.as_ref().and_then(|calls| super::layout::tib32_client_id(calls.windows_version().0 >= 5, calls.process_id(), id));
         // A copy of the first thread's TIB with its own exception chain,
         // stack bounds and self pointer.

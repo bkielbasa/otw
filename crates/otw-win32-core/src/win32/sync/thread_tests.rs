@@ -353,7 +353,9 @@ pub(super) struct Thread {
     pub(super) resumed: Option<crate::win32::Resume>,
     resumed_full: Option<crate::kernel::memory::FullRegisters>,
     /// The stack size each thread was created with.
-    stacks: Vec<u32>,
+    pub(super) stacks: Vec<u32>,
+    /// The largest stack there is room for (none: any).
+    pub(super) room: Option<u32>,
 }
 
 impl GuestMemory for Thread {
@@ -379,6 +381,9 @@ impl GuestMemory for Thread {
         Some(preferred)
     }
     fn create_thread(&mut self, _entry: u32, _param: u32, stack_size: u32) -> Option<u32> {
+        if self.room.is_some_and(|room| stack_size > room) {
+            return None;
+        }
         self.stacks.push(stack_size);
         Some(8)
     }

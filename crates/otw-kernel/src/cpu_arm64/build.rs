@@ -65,14 +65,6 @@ pub(super) fn build<'a>(
             .map_err(|error| RunError::Unicorn("writing ARM64 sentinel", error))?;
     }
 
-    map_in(&mut uc, &state, ARM64_STACK_LOW as u64, (STACK_BASE + STACK_SIZE - ARM64_STACK_LOW) as u64)
-        .map_err(|error| RunError::Unicorn("mapping ARM64 guest stack", error))?;
-    process_shared
-        .data
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .push((ARM64_STACK_LOW as u64, (STACK_BASE + STACK_SIZE) as u64));
-
     let mut images: Vec<(u32, u32)> = process
         .modules
         .iter()
@@ -100,6 +92,14 @@ pub(super) fn build<'a>(
             .map_err(|error| RunError::Unicorn("mapping ARM64 NTDLL and KERNEL32 headers", error))?;
     }
 
+    // The first thread's stack, as large as the program's header asks
+    // (#2587), where everything above leaves room for it.
+    let taken: Vec<(u64, u64)> = process_shared.space.ranges().into_iter().map(|(start, last)| (start, last + 1)).collect();
+    let stack = FirstStack::place(image.stack_header(), true, false, &taken)
+        .ok_or(RunError::Unicorn("finding room in memory for the stack its header asks for", uc_error::NOMEM))?;
+    map_in(&mut uc, &state, stack.low.into(), stack.size().into()).map_err(|error| RunError::Unicorn("mapping ARM64 guest stack", error))?;
+    process_shared.data.lock().unwrap_or_else(|p| p.into_inner()).push((stack.low.into(), stack.end.into()));
+
     {
         let (major, minor, build) = syscalls.windows_version();
         map_in(&mut uc, &state, memory::SHARED_USER_DATA as u64, PAGE_SIZE as u64)
@@ -109,7 +109,7 @@ pub(super) fn build<'a>(
 
     map_in(&mut uc, &state, TIB_BASE as u64, TEB64_SIZE as u64)
         .map_err(|error| RunError::Unicorn("mapping ARM64 TEB", error))?;
-    init_teb64(&mut uc, TIB_BASE, STACK_TOP, ARM64_STACK_LOW, syscalls.process_id(), first_thread)?;
+    init_teb64(&mut uc, TIB_BASE, stack.end, stack.low, syscalls.process_id(), first_thread)?;
 
     let thunk_end = align_up(THUNK_BASE.wrapping_add((iat.thunk_count() as u32 + 1) * 4), PAGE_SIZE);
     let thunk_size = thunk_end - THUNK_BASE;
@@ -139,7 +139,7 @@ pub(super) fn build<'a>(
     }
 
     let thread_return = process.entry_point(KERNEL_DLL, THREAD_RETURN).unwrap_or(0);
-    let initial_sp = STACK_TOP & !0xF;
+    let initial_sp = stack.top() & !0xF;
     uc.reg_write(Reg::SP, initial_sp as u64)
         .map_err(|error| RunError::Unicorn("initialising ARM64 SP", error))?;
     uc.reg_write(Reg::X29, 0)
@@ -198,7 +198,7 @@ pub(super) fn build<'a>(
         if SYSTEM_DLLS.iter().any(|name| module.name.eq_ignore_ascii_case(name)) && !syscalls.runs_system_dll_entry(&module.name) {
             continue;
         }
-        let frame = (STACK_TOP - 0x40) & !0xF;
+        let frame = (stack.top() - 0x40) & !0xF;
         uc.reg_write(Reg::SP, frame as u64)
             .and_then(|()| uc.reg_write(Reg::X0, module.image.image_base as u64))
             .and_then(|()| uc.reg_write(Reg::X1, 1))
@@ -226,7 +226,7 @@ pub(super) fn build<'a>(
     }
     // The user APCs the DllMains queued to the thread (#1999).
     if state.borrow().exit_code.is_none() {
-        let _ = uc.reg_write(Reg::SP, ((STACK_TOP - 0x40) & !0xF) as u64);
+        let _ = uc.reg_write(Reg::SP, ((stack.top() - 0x40) & !0xF) as u64);
         let mut memory = Arm64GuestMemory { uc: &mut uc, run: Some(&state) };
         syscalls.dlls_initialised(&mut memory);
     }

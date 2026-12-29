@@ -185,9 +185,15 @@ fn lock_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
     STATUS_SUCCESS
 }
 
-/// CreateRemoteThread of what the native calls take.
-fn create_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, [process, stack, start, parameter]: [u64; 4], suspended: bool, id_at: u64) -> Result<u64, u32> {
-    let flags = if suspended { CREATE_SUSPENDED } else { 0 };
+/// CreateRemoteThread of what the native calls take. `most`: the stack's reserve (MaximumStackSize; 0: the header's), which
+/// CreateThread takes in place of the commit (#2587).
+fn create_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, [process, commit, most, start, parameter]: [u64; 5], suspended: bool, id_at: u64) -> Result<u64, u32> {
+    const STACK_SIZE_PARAM_IS_A_RESERVATION: u64 = 0x1_0000;
+    let (stack, reservation) = match most {
+        0 => (commit, 0),
+        _ => (ctx.shared.borrow().stack.reserve_for(commit, most), STACK_SIZE_PARAM_IS_A_RESERVATION),
+    };
+    let flags = reservation | if suspended { CREATE_SUSPENDED } else { 0 };
     match win32(ctx, memory, K32, "CreateRemoteThread", &[process, 0, stack, start, parameter, flags, id_at]) {
         0 => Err(status_of(last_error(ctx))),
         thread => Ok(thread),
@@ -373,7 +379,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // zero bits, stack, its most, attribute list)
         "NtCreateThreadEx" => {
             let suspended = arg(6) as u32 & THREAD_CREATE_SUSPENDED != 0;
-            match create_thread(ctx, memory, [arg(3), arg(8), arg(4), arg(5)], suspended, 0) {
+            match create_thread(ctx, memory, [arg(3), arg(8), arg(9), arg(4), arg(5)], suspended, 0) {
                 Ok(thread) => {
                     let _ = memory.write_ptr_at(arg(0), thread);
                     status(STATUS_SUCCESS)
@@ -385,7 +391,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // most, stack, start, parameter, &thread, &CLIENT_ID)
         "RtlCreateUserThread" => {
             let id_at = u64::from(alloc(ctx, 4));
-            let made = create_thread(ctx, memory, [arg(0), arg(5), arg(6), arg(7)], arg(2) as u8 != 0, id_at);
+            let made = create_thread(ctx, memory, [arg(0), arg(5), arg(4), arg(6), arg(7)], arg(2) as u8 != 0, id_at);
             let id = memory.read_u32_at(id_at).unwrap_or(0);
             free(ctx, id_at as u32);
             let thread = match made {

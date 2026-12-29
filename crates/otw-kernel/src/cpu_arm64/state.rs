@@ -25,6 +25,10 @@ pub(super) struct ProcessShared {
     pub(super) lock: Arc<BigLock>,
     pub(super) space: Arc<AddressSpace>,
     pub(super) tibs: Mutex<Vec<(u32, u32)>>,
+    /// The stacks made for threads: (thread, base, size). An ended
+    /// thread's goes back when the next thread is made
+    /// ([`ended_stacks`](Self::ended_stacks)).
+    pub(super) stacks: Mutex<Vec<(u32, u32, u32)>>,
     next_thread: AtomicU32,
     pub(super) first_thread: AtomicU32,
     pub(super) tls_templates: Mutex<Vec<Vec<u8>>>,
@@ -44,6 +48,7 @@ impl ProcessShared {
             lock: BigLock::new(),
             space: AddressSpace::new(),
             tibs: Mutex::new(Vec::new()),
+            stacks: Mutex::new(Vec::new()),
             next_thread: AtomicU32::new(2),
             first_thread: AtomicU32::new(1),
             tls_templates: Mutex::new(Vec::new()),
@@ -60,6 +65,21 @@ impl ProcessShared {
 
     pub(super) fn tibs(&self) -> std::sync::MutexGuard<'_, Vec<(u32, u32)>> {
         self.tibs.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Thread `id` has the stack of `size` bytes at `base`.
+    pub(super) fn has_stack(&self, id: u32, base: u32, size: u32) {
+        self.stacks.lock().unwrap_or_else(|p| p.into_inner()).push((id, base, size));
+    }
+
+    /// The stacks (base, size) of threads that have ended, forgotten
+    /// here: to be unmapped (as the x86 runner's, #2587).
+    pub(super) fn ended_stacks(&self) -> Vec<(u32, u32)> {
+        let tibs = self.tibs();
+        let mut stacks = self.stacks.lock().unwrap_or_else(|p| p.into_inner());
+        let ended = stacks.iter().filter(|s| !tibs.iter().any(|t| t.0 == s.0)).map(|s| (s.1, s.2)).collect();
+        stacks.retain(|s| tibs.iter().any(|t| t.0 == s.0));
+        ended
     }
 
     pub(super) fn templates(&self) -> Vec<Vec<u8>> {

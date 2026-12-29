@@ -209,10 +209,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         }
     }
     Arch::write_thunks_and_sentinel(&runner);
-    // Stack, heap, and (64-bit) the larger heap and NTDLL's headers.
-    let stack_low = if x64 { X64_STACK_LOW } else { STACK_BASE as u64 };
-    runner.reserve(stack_low, (STACK_BASE + STACK_SIZE) as u64 - stack_low);
-    runner.data.borrow_mut().push((stack_low, (STACK_BASE + STACK_SIZE) as u64));
+    // Heap, and (64-bit) the larger heap and NTDLL's headers.
     runner.reserve(memory::HEAP_BASE as u64, memory::HEAP_SIZE as u64);
     if x64 {
         runner.reserve(memory::HEAP64_EXTRA_BASE as u64, memory::HEAP64_EXTRA_SIZE as u64);
@@ -228,6 +225,14 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             runner.write(base as u64, &headers);
         }
     }
+    // The first thread's stack, as large as the program's header asks
+    // (#2587), where everything above leaves room for it. Reserved: its
+    // pages are made when touched (`fault_in`).
+    let Some(stack) = FirstStack::place(main.stack_header(), x64, runner.large_address_aware, &runner.reserved.borrow()) else {
+        return (Ended::Failed(format!("no room in memory for the stack {path} asks for ({:#x} bytes)", main.stack_header().first())), runner.state.clone());
+    };
+    runner.reserve(stack.low.into(), stack.size().into());
+    runner.data.borrow_mut().push((stack.low.into(), stack.end.into()));
     // KUSER_SHARED_DATA, with the Windows version the program is told.
     {
         let version = otw_vm::win32::unicode::os_version(runner.vm.api_context());
@@ -246,7 +251,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     let tib = TIB_BASE as u64;
     runner.reserve(tib, if x64 { TEB64_SIZE } else { TIB_SIZE });
     if x64 {
-        runner.init_teb64(tib, STACK_TOP as u64, X64_STACK_LOW, runner.first_thread.get());
+        runner.init_teb64(tib, stack.end.into(), stack.low.into(), runner.first_thread.get());
         let peb = tib + 0x2000;
         runner.write(peb + 0x20, &(peb + 0x400).to_le_bytes());
         // LoaderLock: a critical section nobody holds (#1851).
@@ -259,7 +264,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         // RTL_USER_PROCESS_PARAMETERS after it (the UCRT reads its flags as
         // a program ends).
         let deallocation = layout::TIB32_DEALLOCATION_STACK as u64;
-        for (offset, value) in [(0u64, u32::MAX), (4, layout::STACK_END), (8, STACK_BASE), (0x18, TIB_BASE), (0x30, TIB_BASE + 0x800), (0x810, TIB_BASE + 0xC00), (deallocation, STACK_BASE)] {
+        for (offset, value) in [(0u64, u32::MAX), (4, stack.end), (8, stack.low), (0x18, TIB_BASE), (0x30, TIB_BASE + 0x800), (0x810, TIB_BASE + 0xC00), (deallocation, stack.low)] {
             runner.write(tib + offset, &value.to_le_bytes());
         }
         // NT's ClientId for a program told it runs on NT (#112).
@@ -273,7 +278,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
 
     // The entry point, returning to the thread's end.
     let entry = main.start_va();
-    let top = (STACK_TOP as u64) & !0xF;
+    let top = u64::from(stack.top()) & !0xF;
     let mut regs = Box::new(Arch::init_thread_regs(&runner, x64, tib, top, entry, None, runner.thread_return));
     log!(
         "OTW kernel: running {path} ({}-bit, {} modules, {} imports) after {} ms of loading",
@@ -357,7 +362,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     // #1999). Win95's system DLLs' entry points are the loader's private
     // hooks, not DllMains: skipped.
     const SYSTEM_DLLS: &[&str] = &["kernel32.dll", "user32.dll", "gdi32.dll", "advapi32.dll", "comctl32.dll", "shell32.dll", "comdlg32.dll"];
-    let attach = (STACK_TOP as u64 - otw_vm::kernel::loader::ATTACH_CONTEXT_SPACE) & !0xF;
+    let attach = (u64::from(stack.top()) - otw_vm::kernel::loader::ATTACH_CONTEXT_SPACE) & !0xF;
     if !runner.write(attach, &otw_vm::kernel::loader::attach_context(x64, entry)) {
         log!("OTW kernel: cannot write the DllMains' context");
     }

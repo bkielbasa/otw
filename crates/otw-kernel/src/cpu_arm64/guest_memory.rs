@@ -245,13 +245,21 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
 
     fn create_thread(&mut self, entry: u32, param: u32, stack_size: u32) -> Option<u32> {
         let run = self.run?;
-        let stack_size = align_up(stack_size.clamp(0x1_0000, 0x100_0000), PAGE_SIZE);
+        let ended = run.borrow().process.ended_stacks();
+        for (base, size) in ended {
+            self.unmap(base, size);
+        }
+        let stack_size = stack_size.max(0x1_0000).checked_next_multiple_of(PAGE_SIZE)?;
         let stack = self.map_region(0x1000_0000, stack_size)?;
-        let teb = self.map_region(0x1000_0000, TEB64_SIZE)?;
+        let Some(teb) = self.map_region(0x1000_0000, TEB64_SIZE) else {
+            self.unmap(stack, stack_size);
+            return None;
+        };
         let top = stack + stack_size;
         let process = run.borrow().process.clone();
         let subsystem = run.borrow().subsystem.clone();
         let id = process.new_thread_id(subsystem.as_ref());
+        process.has_stack(id, stack, stack_size);
         let pid = subsystem.as_ref().map_or(1, |calls| calls.process_id());
         let thread_return = run.borrow().thread_return;
         let mut current = self.uc.context_alloc().ok()?;

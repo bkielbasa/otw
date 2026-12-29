@@ -4,17 +4,16 @@
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+/// The place of the first thread's stack when it is of the size linkers
+/// ask for, 1 MiB (`stack::FirstStack::place`: a smaller one has the top
+/// of it, a larger one goes elsewhere, #2587).
 pub const STACK_BASE: u32 = 0x0010_0000;
 
-pub const STACK_SIZE: u32 = 0x0010_0000;
-
-pub const STACK_TOP: u32 = STACK_BASE + STACK_SIZE - 0x100;
-
-/// The first thread's NT_TIB.StackBase in a 32-bit process: the stack's
-/// high end, as Windows has it (not the first ESP, STACK_TOP). 32-bit
-/// Firefox takes StackBase minus the stack's allocation base as the stack's
-/// size and asserts it is over 1 MiB - 1 (#172).
-pub const STACK_END: u32 = STACK_BASE + STACK_SIZE;
+/// The first thread's NT_TIB.StackBase there: the stack's high end, as
+/// Windows has it (not the first stack pointer, `FirstStack::top`).
+/// 32-bit Firefox takes StackBase minus the stack's allocation base as
+/// the stack's size and asserts it is over 1 MiB - 1 (#172).
+pub const STACK_END: u32 = STACK_BASE + 0x0010_0000;
 
 /// Synthetic Win95 pages sit above genuine high-based DLLs. OLE32 loads at
 /// `0x7ff60000` with a `0x86000` image, ending at `0x7ffe6000`, so the TIB,
@@ -108,9 +107,10 @@ mod tests {
     #[test]
     fn the_first_threads_stack_base_is_its_stacks_high_end() {
         // 32-bit xul.dll: StackBase - AllocationBase(esp) > 0xFFFFF (#172).
-        assert_eq!(STACK_END, STACK_BASE + STACK_SIZE);
+        let stack = crate::stack::FirstStack::place(Default::default(), false, false, &[]).unwrap();
+        assert_eq!((stack.low, stack.end), (STACK_BASE, STACK_END));
         assert!(STACK_END - STACK_BASE > 0xF_FFFF);
-        assert!(STACK_TOP < STACK_END, "the first ESP is inside the stack");
+        assert!(stack.top() < STACK_END, "the first ESP is inside the stack");
     }
 
     #[test]
