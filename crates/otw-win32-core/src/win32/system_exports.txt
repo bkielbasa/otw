@@ -6261,7 +6261,11 @@
 85 NetApiBufferSize
 133 NetGetAnyDCName
 134 NetGetDCName
+142 NetGroupEnum
+143 NetGroupGetInfo
 157 NetLocalGroupGetInfo
+225 NetShareEnum
+239 NetUserEnum
 240 NetUserGetGroups
 241 NetUserGetInfo
 242 NetUserGetLocalGroups
@@ -8681,6 +8685,7 @@
 931 wvnsprintfW 926
 [slc.dll]
 [srvcli.dll]
+58 NetShareEnum
 [sspicli.dll]
 4 AcceptSecurityContext
 5 AcquireCredentialsHandleA
