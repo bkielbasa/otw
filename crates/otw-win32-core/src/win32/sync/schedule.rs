@@ -48,6 +48,9 @@ pub(crate) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32
         let pid = ctx.shared.borrow().pid;
         return crate::win32::console::reads::over(pid, thread, waiting);
     }
+    if let Some(seen) = wait.screen {
+        return crate::win32::gdi::duplicate::moment() != seen;
+    }
     if wait.section != 0 {
         return section_free(memory, wait.section, thread);
     }

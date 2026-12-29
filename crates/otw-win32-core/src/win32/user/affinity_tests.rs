@@ -339,7 +339,8 @@ fn a_program_reading_the_screen_sees_its_window_with_an_affinity_black() {
     // wda2042b's capture: a WS_OVERLAPPEDWINDOW 300 x 200 at 100,100; with
     // WDA_MONITOR or WDA_EXCLUDEFROMCAPTURE the screen there is black
     // from 108,101 (inside the line of the frame that shows), the desktop
-    // and the frame's line outside it; other values are not drawn so.
+    // and the frame's line outside it; so under any value with bit 0 set,
+    // and 0x10 hides nothing (`dda2754.c`, GetPixel at 350,300).
     let (ctx, top) = process_with_window(CLASS, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, "top");
     let mut m = memory(&ctx);
     user(&ctx, &mut m, "MoveWindow", &[top, 100, 100, 300, 200, 0]);
@@ -350,17 +351,17 @@ fn a_program_reading_the_screen_sees_its_window_with_an_affinity_black() {
         crate::win32::gdi::screen::compose_area(&ctx.shared.borrow(), Rect::new(0, 0, 1024, 768), &mut s, capture);
         s
     };
-    for value in [0, 1, 0x11, 3] {
+    for value in [0, 1, 0x11, 3, 0x10, 0xFFFF_FFFF] {
         assert_eq!(user(&ctx, &mut m, "SetWindowDisplayAffinity", &[top, value]), 1);
         let s = screen(&ctx, true);
         for (y, row) in rows.iter().enumerate() {
             for (x, c) in row.chars().enumerate() {
                 let (sx, sy) = (96 + x as i32, 96 + y as i32);
                 let black = s.get(sx, sy) == Some(0);
-                assert_eq!(black, c == '#' && matches!(value, 1 | 0x11), "{value:#x} at {sx},{sy}");
+                assert_eq!(black, c == '#' && value & 1 != 0, "{value:#x} at {sx},{sy}");
             }
         }
-        assert_eq!(s.get(250, 200) == Some(0), matches!(value, 1 | 0x11), "{value:#x}");
+        assert_eq!(s.get(250, 200) == Some(0), value & 1 != 0, "{value:#x}");
         // (The runner's own screenshot shows it.)
         assert_ne!(screen(&ctx, false).get(250, 200), Some(0));
     }

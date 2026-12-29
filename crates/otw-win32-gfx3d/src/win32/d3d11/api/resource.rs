@@ -4,6 +4,8 @@ use super::*;
 
 /// D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX
 pub(super) const MISC_SHARED_KEYEDMUTEX: u32 = 0x100;
+/// D3D11_RESOURCE_MISC_RESTRICT_SHARED_RESOURCE
+const MISC_RESTRICT_SHARED_RESOURCE: u32 = 0x2000;
 
 /// A buffer's or texture's MiscFlags, from its description as given.
 pub(super) fn misc_flags(kind: Kind, desc: &[u8]) -> u32 {
@@ -82,7 +84,12 @@ pub(super) fn dxgi_resource(ctx: &ApiContext, memory: &mut dyn GuestMemory, meth
         }
         // There is one process and one device, so the handle that opens
         // the resource elsewhere is the resource's own object.
+        // (Not for a desktop duplication's picture: `dda2754`.)
         "GetSharedHandle" => {
+            if matches!(object(ctx, resource), Some(Object::Resource { kind, desc, .. }) if misc_flags(kind, &desc) & MISC_RESTRICT_SHARED_RESOURCE != 0) {
+                put_ptr_at(memory, w(1), 0);
+                return E_INVALIDARG;
+            }
             put_ptr_at(memory, w(1), resource);
             S_OK
         }

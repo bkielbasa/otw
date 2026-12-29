@@ -174,6 +174,9 @@ pub struct Wait {
     inputs: Vec<(u32, u32)>,
     /// A read's wait on a console's input (`console::reads`, #2633).
     console: Option<crate::win32::console::reads::Waiting>,
+    /// A wait for the screen's next frame: what `gdi::duplicate::moment`
+    /// was at the look that found none (#2754).
+    screen: Option<u64>,
     /// The handles that are never signalled as OTW keeps them (a
     /// console's output, an empty completion port, a job: #1373).
     never: Vec<u32>,

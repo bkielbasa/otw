@@ -180,7 +180,7 @@ fn running_programs(ctx: &ApiContext, wait: &Wait) -> usize {
 /// the sound, the completion routines and the messages make a wait not
 /// `endless`.
 fn set_from_outside(ctx: &ApiContext, wait: &Wait) -> bool {
-    if wait.console.is_some() || !wait.inputs.is_empty() || crate::win32::ipc::has_pending(ctx) {
+    if wait.console.is_some() || wait.screen.is_some() || !wait.inputs.is_empty() || crate::win32::ipc::has_pending(ctx) {
         return true;
     }
     let (pid, pullable) = {
@@ -356,6 +356,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             && p.wake_key == wait.wake_key
             && p.until_resumed == wait.until_resumed
             && p.console == wait.console
+            && p.screen == wait.screen
             && p.timeout == timeout
     };
     let previous = {
@@ -484,7 +485,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     };
     // (The consoles it waits on, for every process' threads: `KEY_SHARED`
     // wakes one thread of a process, which may not be the reader, #2633.)
-    let consoles: Vec<u64> = wait.console.iter().map(|w| w.console).chain(wait.inputs.iter().map(|&(_, console)| console)).map(crate::win32::console::reads::key_of).collect();
+    // (And the screen's next frame, which the desktop shows, #2754.)
+    let consoles: Vec<u64> = wait.console.iter().map(|w| w.console).chain(wait.inputs.iter().map(|&(_, console)| console)).map(crate::win32::console::reads::key_of).chain(wait.screen.map(|_| crate::win32::gdi::duplicate::KEY_SCREEN)).collect();
     let pid = ctx.shared.borrow().pid;
     idle::begin();
     // (The interest its last sleep had, held until the next look's is
@@ -665,6 +667,10 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         if wait.console.is_some_and(|waiting| crate::win32::console::reads::over(pid, thread, waiting)) {
             found(&wait, "its console's input");
+            return Outcome::Signaled(0);
+        }
+        if wait.screen.is_some_and(|seen| crate::win32::gdi::duplicate::moment() != seen) {
+            found(&wait, "the screen's next frame");
             return Outcome::Signaled(0);
         }
         let harmless = idle::address_harmless(&ctx.shared.borrow().sync, pid, &wait);

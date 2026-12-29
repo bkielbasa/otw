@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use crate::win32::{
     gfx::{Rect, Region, Surface},
-    SharedState,
+    GuestWindow, SharedState,
 };
 
 /// The desktop's colour where no window is, in the headless runner.
@@ -213,18 +213,35 @@ pub fn shown_rows(surface: &mut Surface, rows: core::ops::Range<i32>, (width, he
     }
 }
 
+/// Whether `window` shows on the desktop as a window of its own.
+pub fn on_the_desktop(window: &GuestWindow) -> bool {
+    const WS_CHILD: u32 = 0x4000_0000;
+    (window.parent == 0 || window.style & WS_CHILD == 0) && window.visible && !window.minimized
+}
+
+/// The part of `window` (in its own coordinates) captures of the screen
+/// show black: with a display affinity (WDA_MONITOR and
+/// WDA_EXCLUDEFROMCAPTURE, any value with bit 0 set; 0x10 hides nothing,
+/// `dda2754`), all inside the frame's line that shows, or all of a window
+/// without a wide frame (Windows Server 2025; `wda2042`).
+pub fn masked_part(window: &GuestWindow) -> Option<Rect> {
+    if window.display_affinity & 1 == 0 {
+        return None;
+    }
+    let shown = crate::win32::user::shown_bounds(window);
+    let line = crate::win32::user::wide_frame(window.style) as i32;
+    Some(Rect::new(shown.left + line, shown.top + line, shown.right - line, shown.bottom - line))
+}
+
 /// `area` of the screen as the headless runner shows it into `screen`
 /// (the screen's size): the program's top-level windows, back to front,
 /// on the desktop's colour, and what it drew on the screen DC over them.
 /// Only `area` is composed: a colour picker's GetPixel composes one pixel
 /// (#956). `capture`: the program reads the screen (BitBlt or GetPixel
-/// of the screen DC), which shows a window with a display affinity
-/// (WDA_MONITOR, WDA_EXCLUDEFROMCAPTURE) black inside the frame's line
-/// that shows (a window without a wide frame black whole), under the
-/// windows above it (#2042, wda2042.c on Windows Server 2025; other
-/// values Windows takes are kept, not drawn so: not measured).
+/// of the screen DC, desktop duplication), which shows a window with a
+/// display affinity black ([`masked_part`]), under the windows above it
+/// (#2042).
 pub fn compose_area(shared: &SharedState, area: Rect, screen: &mut Surface, capture: bool) {
-    const WS_CHILD: u32 = 0x4000_0000;
     let area = area.intersect(&screen.bounds());
     if area.is_empty() {
         return;
@@ -232,14 +249,11 @@ pub fn compose_area(shared: &SharedState, area: Rect, screen: &mut Surface, capt
     let mut part = Surface::new(area.right - area.left, area.bottom - area.top, 24);
     part.pixels.fill(DESKTOP);
     for window in &shared.gui.windows {
-        if !(window.parent == 0 || window.style & WS_CHILD == 0) || !window.visible || window.minimized {
+        if !on_the_desktop(window) {
             continue;
         }
         super::compose_window(shared, window.hwnd, &mut part, window.x - area.left, window.y - area.top, false);
-        if capture && matches!(window.display_affinity, 1 | 0x11) {
-            let shown = crate::win32::user::shown_bounds(window);
-            let line = crate::win32::user::wide_frame(window.style) as i32;
-            let inside = Rect::new(shown.left + line, shown.top + line, shown.right - line, shown.bottom - line);
+        if let Some(inside) = masked_part(window).filter(|_| capture) {
             let inside = inside.offset(window.x - area.left, window.y - area.top).intersect(&part.bounds());
             let width = part.width as usize;
             for y in (inside.top..inside.bottom).filter(|_| !inside.is_empty()) {

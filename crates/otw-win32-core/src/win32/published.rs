@@ -111,6 +111,8 @@ impl Shown {
                 // SAFETY: only `set_on_change` stores here, a `fn()`.
                 (unsafe { core::mem::transmute::<usize, fn()>(hook) })();
             }
+            // (The headless runner's screen duplicated, #2754.)
+            crate::win32::gdi::duplicate::drew();
         }
         first
     }

@@ -107,9 +107,11 @@ pub enum Kind {
     VideoProcessor,
     VideoProcessorInputView,
     VideoProcessorOutputView,
+    /// IDXGIOutputDuplication: the desktop's frames (#2754).
+    Duplication,
 }
 
-pub const KINDS: [Kind; 65] = [
+pub const KINDS: [Kind; 66] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -175,6 +177,7 @@ pub const KINDS: [Kind; 65] = [
     Kind::VideoProcessor,
     Kind::VideoProcessorInputView,
     Kind::VideoProcessorOutputView,
+    Kind::Duplication,
 ];
 
 /// Whether an interface starts with IUnknown's three methods (all but a
@@ -265,6 +268,19 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
             &["CheckOverlayColorSpaceSupport"],
             &["DuplicateOutput1"],
             &["GetDesc1", "CheckHardwareCompositionSupport"],
+        ]),
+        Kind::Duplication => join(&[
+            &OBJECT,
+            &[
+                "GetDesc",
+                "AcquireNextFrame",
+                "GetFrameDirtyRects",
+                "GetFrameMoveRects",
+                "GetFramePointerShape",
+                "MapDesktopSurface",
+                "UnMapDesktopSurface",
+                "ReleaseFrame",
+            ],
         ]),
         Kind::DxgiDevice => join(&[
             &OBJECT,
@@ -973,6 +989,11 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
         "GetDisplaySurfaceData1" | "CheckHardwareCompositionSupport" => 1,
         "DuplicateOutput" => 2,
         "DuplicateOutput1" => 5,
+        // IDXGIOutputDuplication
+        "AcquireNextFrame" | "GetFrameDirtyRects" | "GetFrameMoveRects" => 3,
+        "GetFramePointerShape" => 4,
+        "MapDesktopSurface" => 1,
+        "UnMapDesktopSurface" | "ReleaseFrame" => 0,
         "SupportsOverlays" => 0,
         // ID3D11Device
         "CreateBuffer" | "CreateTexture1D" | "CreateTexture2D" | "CreateTexture3D" | "CreateShaderResourceView"
@@ -1173,6 +1194,7 @@ pub const IDXGIOUTPUTS: [&str; 6] = [
     "80a07424-ab52-42eb-833c-0c42fd282d98",
     "068346e8-aaec-4b84-add7-137f513f77a1",
 ];
+pub const IDXGIOUTPUTDUPLICATION: &str = "191cfac3-a341-470d-b26e-a864f428319c";
 pub const IDXGISWAPCHAIN3: &str = "94d99bdb-f1f8-4ab0-b236-7da0170edab1";
 pub const ID3D11VIDEODEVICE: &str = "10ec4d5b-975a-4689-b9e4-d0aac30fe333";
 pub const ID3D11VIDEODEVICE1: &str = "29da1d51-1321-4454-804b-f5fc9f861f0f";
@@ -1195,6 +1217,7 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
             IDXGIOUTPUTS[4],
             IDXGIOUTPUTS[5],
         ],
+        Kind::Duplication => &[IDXGIOBJECT, IDXGIOUTPUTDUPLICATION],
         Kind::Device => &[ID3D11DEVICE, ID3D11DEVICE1],
         Kind::DxgiDevice => &[IDXGIOBJECT, IDXGIDEVICE, IDXGIDEVICE1, IDXGIDEVICE2, IDXGIDEVICE3],
         Kind::Context => &[
@@ -1376,6 +1399,8 @@ mod tests {
         assert_eq!(total(Kind::Adapter), 19);
         // IDXGIOutput6 (#391).
         assert_eq!(total(Kind::Output), 29);
+        // IDXGIOutputDuplication (#2754).
+        assert_eq!(total(Kind::Duplication), 15);
         // IDXGISwapChain4 (#391).
         assert_eq!(total(Kind::SwapChain), 41);
         assert_eq!(total(Kind::DxgiDevice), 18);

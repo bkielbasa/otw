@@ -67,6 +67,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                     w.display_affinity = value;
                 }
+                // (Captures of the screen show it another way, #2754.)
+                ctx.shared.borrow().gui.mark_layer_dirty();
                 // (Other processes' GetWindowDisplayAffinity reads it.)
                 crate::win32::embed::publish(ctx);
                 1

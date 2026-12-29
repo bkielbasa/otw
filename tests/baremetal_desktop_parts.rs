@@ -18,10 +18,11 @@ mod frames;
 mod present;
 
 use otw_vm::win32::cursor::Shape;
+use otw_vm::win32::gdi::duplicate::{Duplicate, Look};
 use otw_vm::win32::gdi::{shoot_window_at, SurfaceCopies, WindowShot};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 use otw_vm::win32::user::shown_rects;
-use otw_vm::win32::{GuestWindow, SharedState};
+use otw_vm::win32::{ApiContext, GuestWindow, SharedState};
 
 const SCREEN: (i32, i32) = (1920, 1080);
 const TOP: u32 = 0x10;
@@ -231,6 +232,50 @@ fn a_caret_in_the_window_in_front_costs_its_blinks_not_the_window() {
         desk.draw(NOTEPAD, Rect::sized(11, 0, 64, 30), true);
         desk.frame();
     }
+}
+
+#[test]
+fn a_program_that_duplicates_the_screen_gets_the_parts_shown() {
+    // (#2754: the desktop's side of `gdi::duplicate`.)
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut desk = Desk::new();
+    let ctx = ApiContext::default();
+    let mut screen = Duplicate::new(&ctx).unwrap();
+    assert_eq!(screen.size(), (1920, 1080));
+    let mut picture = vec![0u8; WHOLE * 4];
+    let mut look = |desk: &Desk, screen: &mut Duplicate| {
+        let Look::Frame(frame) = screen.look(&ctx, &mut picture) else { return None };
+        let masked = Rect::new(500, 300, 520, 310);
+        for (i, (p, &shown)) in picture.chunks(4).zip(&desk.frame.pixels).enumerate() {
+            let hidden = frame.masked && masked.contains(i as i32 % 1920, i as i32 / 1920);
+            assert_eq!(u32::from_le_bytes(p.try_into().unwrap()), 0xFF00_0000 | if hidden { 0 } else { shown }, "pixel {i}");
+        }
+        Some(frame)
+    };
+    let first = look(&desk, &mut screen).unwrap();
+    assert_eq!((first.frames, first.dirty), (1, vec![Rect::new(0, 0, 1920, 1080)]));
+    // A frame that shows nothing new is none; an animation's are its own.
+    desk.frame();
+    assert!(look(&desk, &mut screen).is_none());
+    for _ in 0..2 {
+        desk.draw(BROWSER, Rect::sized(100, 100, 64, 64), true);
+        desk.frame();
+    }
+    let two = look(&desk, &mut screen).unwrap();
+    assert_eq!((two.frames, two.dirty, two.pointer_at), (2, vec![Rect::sized(100, 100, 64, 64)], 0));
+    // Only the pointer moves.
+    desk.screen.move_pointer((50, 60), Shape::Arrow.into());
+    let moved = look(&desk, &mut screen).unwrap();
+    assert_eq!((moved.frames, moved.dirty.len(), moved.pointer.is_some(), moved.shape), (0, 0, true, None));
+    // What captures leave out is black in them with its first frame.
+    desk.screen.cover(Region::from_rect(Rect::new(500, 300, 520, 310)), false);
+    desk.frame();
+    let hidden = look(&desk, &mut screen).unwrap();
+    assert_eq!((hidden.masked, hidden.dirty), (true, vec![Rect::new(500, 300, 520, 310)]));
+    // The secure screen ends it.
+    desk.screen.cover(Region::empty(), true);
+    desk.frame();
+    assert!(matches!(screen.look(&ctx, &mut []), Look::Lost));
 }
 
 #[test]

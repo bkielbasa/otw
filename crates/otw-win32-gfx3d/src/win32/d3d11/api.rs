@@ -34,6 +34,7 @@ mod compiler;
 mod composition;
 mod context;
 mod device;
+mod duplication;
 mod dxgi;
 mod reflection;
 mod resource;
@@ -145,6 +146,8 @@ enum Object {
     VideoProcessor(Box<video::Processor>),
     /// A video processor input or output view.
     VideoView(video::VideoView),
+    /// IDXGIOutputDuplication: the desktop's frames (#2754).
+    Duplication(duplication::Duplication),
 }
 
 /// An ID3D11ClassInstance: its linkage, its name (none when created by
@@ -203,6 +206,7 @@ impl Object {
             Object::VideoEnumerator(_) => Kind::VideoProcessorEnumerator,
             Object::VideoProcessor(_) => Kind::VideoProcessor,
             Object::VideoView(v) => v.kind,
+            Object::Duplication(_) => Kind::Duplication,
             Object::DcompTransform(t) => {
                 use super::dcomp::Transform as T;
                 match t {
@@ -1101,6 +1105,17 @@ fn release(ctx: &ApiContext, this: u32) -> u64 {
                 release(ctx, buffer);
                 release(ctx, device);
             }
+            Object::Duplication(duplication) => {
+                let (held, memory) = duplication.leftovers();
+                state.objects.remove(&this);
+                if let Some(at) = memory {
+                    shared.heap.free(at);
+                }
+                drop(shared);
+                for va in held {
+                    release(ctx, va);
+                }
+            }
             _ => {
                 state.objects.remove(&this);
             }
@@ -1139,6 +1154,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         Kind::KeyedMutex => keyed_mutex(ctx, memory, method, a),
         Kind::Multithread => multithread(ctx, method, this, a),
         Kind::Factory | Kind::Adapter | Kind::Output | Kind::DxgiDevice | Kind::SwapChain => dxgi(ctx, memory, kind, method, this, a),
+        Kind::Duplication => duplication::call(ctx, memory, method, this, a),
         Kind::Device => making(ctx, Some(this), || device(ctx, memory, method, this, a)),
         Kind::Context => context(ctx, memory, method, this, a),
         Kind::DcompDevice

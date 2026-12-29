@@ -212,6 +212,12 @@ pub fn nap_for_console(ctx: &ApiContext, memory: &mut dyn GuestMemory, waiting: 
     nap_in(ctx, memory, Wait { console: Some(waiting), ..Wait::default() }, timeout)
 }
 
+/// Sleep until something on the screen changed since `seen`
+/// (`gdi::duplicate::moment`, #2754) or the timeout passes.
+pub fn nap_for_screen(ctx: &ApiContext, memory: &mut dyn GuestMemory, seen: u64, timeout: u32) -> Nap {
+    nap_in(ctx, memory, Wait { screen: Some(seen), ..Wait::default() }, timeout)
+}
+
 fn nap_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Wait, timeout: u32) -> Nap {
     match wait(ctx, memory, spec, timeout) {
         Outcome::Signaled(_) | Outcome::Abandoned(_) | Outcome::Alerted | Outcome::ThreadAlerted => Nap::Woken,

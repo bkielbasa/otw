@@ -19,7 +19,7 @@ fn write_wide(memory: &mut dyn GuestMemory, at: u64, text: &str, capacity: usize
 }
 
 /// UINTs written 4 bytes apart from a whole address.
-fn put_words(memory: &mut dyn GuestMemory, at: u64, values: &[u32]) {
+pub(super) fn put_words(memory: &mut dyn GuestMemory, at: u64, values: &[u32]) {
     for (i, v) in values.iter().enumerate() {
         let _ = memory.write_u32_at(at + 4 * i as u64, *v);
     }
@@ -445,10 +445,7 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             S_OK
         }
         (Kind::Output, "ReleaseOwnership") => S_OK,
-        (Kind::Output, "DuplicateOutput" | "DuplicateOutput1") => {
-            put_ptr_at(memory, if method == "DuplicateOutput" { w(2) } else { w(5) }, 0);
-            DXGI_ERROR_UNSUPPORTED
-        }
+        (Kind::Output, "DuplicateOutput" | "DuplicateOutput1") => duplication::duplicate_output(ctx, memory, method, a),
         // IDXGIOutput2, 3, 4 (#391): DirectComposition shows swap chains
         // as overlays of RGB formats; there are no YUV overlay planes, so
         // Firefox's video swap chains are BGRA.

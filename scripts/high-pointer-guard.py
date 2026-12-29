@@ -3541,6 +3541,12 @@ GUARDED |= {
     "SHCreateShellItemArrayFromShellItem",
 }
 
+# DXGI's desktop duplication: its frames, rectangles and pointer (#2754).
+GUARDED |= {
+    "DuplicateOutput", "DuplicateOutput1", "AcquireNextFrame", "GetFrameDirtyRects", "GetFrameMoveRects",
+    "GetFramePointerShape", "MapDesktopSurface",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

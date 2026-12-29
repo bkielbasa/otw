@@ -33,6 +33,7 @@ mod damage;
 mod drags;
 mod hung;
 mod kept;
+mod masked;
 mod moves;
 mod present;
 mod stacking;
@@ -1410,8 +1411,7 @@ impl Desktop {
                         .and_then(|w| shared.gdi.surfaces.get(&w.hwnd).map(|s| (w.x, w.y, s.width, s.height)))
                         .is_some_and(|(x, y, w, h)| x <= 0 && y <= 0 && x + w >= screen_w && y + h >= screen_h);
                 }
-                // (Where its file's icon is, for a window with no icon of
-                // its own, #870.)
+                // (For its file's icon, of a window with none of its own, #870.)
                 let path = alloc::string::String::from_utf8_lossy(&shared.program_path).into_owned();
                 let its_tasks: Vec<Task> = otw_vm::win32::user::taskbar_windows(&shared.gui)
                     .map(|w| {
@@ -1501,6 +1501,7 @@ impl Desktop {
         }
         self.targets = targets;
         self.active_target = active_target;
+        self.screen.cover(masked::region(&shots), hidden);
         // A frame only the programs changed, all its windows plain ones:
         // only where the windows that moved or drew were and are is
         // composed and shown (a window dragged: itself and what it
@@ -1615,8 +1616,7 @@ impl Desktop {
         self.shell_caret = self.shell.caret_frame(&self.frame);
         self.tasks = tasks;
         self.views = views;
-        // What a drag sees on the screen (a program's DoDragDrop finds the
-        // window under the pointer by it, #516).
+        // What a program's DoDragDrop finds the window under the pointer by (#516).
         otw_vm::win32::dragdrop::publish_screen(otw_vm::win32::dragdrop::Screen { views: self.views.clone(), shell: self.shell.drop_places() });
         let painted = apic::now_us();
         if self.stats.frames % 200 == 1 && crate::profile::on() {

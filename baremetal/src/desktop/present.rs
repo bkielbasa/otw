@@ -10,6 +10,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use otw_vm::win32::cursor::{Pointer, Shape};
+use otw_vm::win32::gdi::duplicate::{self, Changed, Feed};
 use otw_vm::win32::gfx::{Rect, Region, Surface};
 
 use super::frames;
@@ -26,9 +27,20 @@ pub struct Shown {
     /// Where the framebuffer is mapped (the About page reads its
     /// mapping's memory type, #1770).
     pub framebuffer: usize,
+    /// What each frame changed, for the programs that duplicate the
+    /// screen (#2754).
+    pub feed: Feed,
 }
 
-pub static SHOWN: otw_vm::platform::sync::Mutex<Shown> = otw_vm::platform::sync::Mutex::new(Shown { width: 0, height: 0, bgr: true, pixels: Vec::new(), framebuffer: 0 });
+pub static SHOWN: otw_vm::platform::sync::Mutex<Shown> =
+    otw_vm::platform::sync::Mutex::new(Shown { width: 0, height: 0, bgr: true, pixels: Vec::new(), framebuffer: 0, feed: Feed::new() });
+
+/// The screen for a program's desktop duplication (`duplicate::Host`),
+/// called on its thread with its lock, as [`read_shown`] is.
+fn duplicated(f: &mut dyn FnMut(duplicate::Screen<'_>)) {
+    let shown = SHOWN.lock().unwrap();
+    f(duplicate::Screen { feed: &shown.feed, width: shown.width, height: shown.height, bgr: shown.bgr, pixels: &shown.pixels });
+}
 
 /// The screen as shown, for a program's reads from the screen DC
 /// (`GdiState::shown`): `surface` becomes the screen's size and gets its
@@ -64,6 +76,12 @@ pub struct ScreenCopy {
     pub pointer_now: Pointer,
     /// Night light's warming at scan-out (#551): None when off.
     tint: Option<otw_vm::shell::night::Tint>,
+    /// What the frame being shown changed so far.
+    changed: Changed,
+    /// What captures leave out of the next frame, and whether nobody may
+    /// capture it ([`cover`](Self::cover)).
+    masked: Region,
+    secure: bool,
 }
 
 impl ScreenCopy {
@@ -71,8 +89,42 @@ impl ScreenCopy {
     /// pixels apart at `framebuffer`, blue first (`bgr`) or red.
     pub fn new(framebuffer: *mut u32, width: usize, height: usize, stride: usize, bgr: bool) -> Self {
         // Nothing matches: the first frame is written whole.
-        *SHOWN.lock().unwrap() = Shown { width, height, bgr, pixels: vec![0xFF00_0000; width * height], framebuffer: framebuffer as usize };
-        Self { framebuffer, width, height, stride, bgr, row: vec![0; width], pointer: (-100, -100), pointer_now: Shape::Arrow.into(), tint: None }
+        let mut shown = SHOWN.lock().unwrap();
+        let mut feed = core::mem::take(&mut shown.feed);
+        feed.restart();
+        *shown = Shown { width, height, bgr, pixels: vec![0xFF00_0000; width * height], framebuffer: framebuffer as usize, feed };
+        drop(shown);
+        duplicate::set_host(duplicated);
+        Self {
+            framebuffer,
+            width,
+            height,
+            stride,
+            bgr,
+            row: vec![0; width],
+            pointer: (-100, -100),
+            pointer_now: Shape::Arrow.into(),
+            tint: None,
+            changed: Changed::new(),
+            masked: Region::empty(),
+            secure: false,
+        }
+    }
+
+    /// The next frame shown has `masked` black in captures of it, and with
+    /// `secure` (the log-on and the elevation screen) nobody may capture
+    /// it. It holds from that frame on, together with its pixels: no
+    /// capture sees what is to be hidden for a moment.
+    pub fn cover(&mut self, masked: Region, secure: bool) {
+        (self.masked, self.secure) = (masked, secure);
+    }
+
+    /// The frame is on the screen but for the pointer.
+    fn finish(&mut self, shown: &mut Shown, pointer: (i32, i32), shape: Pointer) {
+        let now = otw_vm::win32::clock::uptime_us();
+        shown.feed.frame(core::mem::take(&mut self.changed), self.masked.clone(), self.secure, now);
+        shown.feed.pointer(&shape, pointer, now);
+        self.move_pointer_over(&shown.pixels, pointer, shape);
     }
 
     /// Night light's strength on the screen (0: off).
@@ -114,6 +166,7 @@ impl ScreenCopy {
         let Some((a, b)) = frames::changed_span(new, copy) else { return };
         copy[a..b].copy_from_slice(&new[a..b]);
         self.write_row(shown, y, x0 + a, x0 + b);
+        self.changed.row(y, x0 + a, x0 + b);
         sent.rows += 1;
         sent.pixels += b - a;
     }
@@ -127,7 +180,7 @@ impl ScreenCopy {
             self.send(&mut shown.pixels, frame, y, 0, width, &mut sent);
         }
         // The rows under the old pointer may not have changed: restore them.
-        self.move_pointer_over(&shown.pixels, pointer, shape);
+        self.finish(&mut shown, pointer, shape);
         sent
     }
 
@@ -146,7 +199,7 @@ impl ScreenCopy {
                 self.send(&mut shown.pixels, frame, y as usize, rect.left as usize, rect.right as usize, &mut sent);
             }
         }
-        self.move_pointer_over(&shown.pixels, pointer, shape);
+        self.finish(&mut shown, pointer, shape);
         sent
     }
 
@@ -168,15 +221,18 @@ impl ScreenCopy {
                     }
                 }
                 self.write_row(&shown.pixels, y, x0, x1);
+                self.changed.row(y, x0, x1);
             }
         }
-        self.move_pointer_over(&shown.pixels, pointer, shape);
+        self.finish(&mut shown, pointer, shape);
     }
 
     /// Put back what was under the pointer and draw it at `pointer` with
     /// `shape`.
     pub fn move_pointer(&mut self, pointer: (i32, i32), shape: Pointer) {
-        let shown = SHOWN.lock().unwrap();
+        let mut shown = SHOWN.lock().unwrap();
+        // (No frame: what the last one's captures leave out stays.)
+        shown.feed.pointer(&shape, pointer, otw_vm::win32::clock::uptime_us());
         self.move_pointer_over(&shown.pixels, pointer, shape);
     }
 

@@ -124,7 +124,8 @@ fn the_output_writes_its_description_and_modes_whole() {
     assert_eq!(invoke(&ctx, &mut m, Kind::Output, output, "CheckHardwareCompositionSupport", &[HEAP + 0x708]), S_OK);
     assert_eq!(m.read_bytes_at(HEAP + 0x700, 12).unwrap(), words(&[3, 1, 3]));
     m.write_bytes_at(HEAP + 0x710, &[0xEE; 8]).unwrap();
-    assert_eq!(invoke(&ctx, &mut m, Kind::Output, output, "DuplicateOutput", &[0, HEAP + 0x710]), DXGI_ERROR_UNSUPPORTED);
+    let (warp, _) = super::super::create_device_on(&ctx, &mut m, 0, 1);
+    assert_eq!(invoke(&ctx, &mut m, Kind::Output, output, "DuplicateOutput", &[u64::from(warp), HEAP + 0x710]), E_INVALIDARG);
     assert_eq!(m.read_u64_at(HEAP + 0x710), Some(0));
     low_half_untouched(&m);
 }

@@ -187,7 +187,8 @@ pub fn shoot_window_at(shared: &SharedState, top: u32, now_us: u64) -> Option<Wi
     let (caret, caret_due) = crate::win32::caret::shoot(&shared.gui, top, now_us);
     // (The caption buttons the DWM draws on its glass, #2004.)
     let dwm = shared.gui.window(top).and_then(|window| crate::win32::dwmcaption::shoot(window, shared.gui.active_hwnd == top));
-    Some(WindowShot { look, shape, layer, caret, caret_due, dwm })
+    let masked = shared.gui.window(top).and_then(super::screen::masked_part);
+    Some(WindowShot { look, shape, layer, caret, caret_due, dwm, masked })
 }
 
 /// A top-level window as [`shoot_window`] took it, to compose with its
@@ -206,9 +207,17 @@ pub struct WindowShot {
     caret_due: Option<u64>,
     /// The caption buttons the DWM draws over its glass (#2004).
     dwm: Option<crate::win32::dwmcaption::Shot>,
+    /// What of it captures of the screen show black (#2754).
+    masked: Option<Rect>,
 }
 
 impl WindowShot {
+    /// The part of it, in its own coordinates, that captures of the screen
+    /// show black (`screen::masked_part`).
+    pub fn masked(&self) -> Option<Rect> {
+        self.masked
+    }
+
     /// When the frame should be composed again for the caret's blink
     /// (`caret::now_us`'s clock).
     pub fn caret_due(&self) -> Option<u64> {

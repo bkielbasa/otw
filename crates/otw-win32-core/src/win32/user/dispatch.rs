@@ -1674,6 +1674,7 @@ pub(super) fn dispatch_call(
         }
         "SetCursorPos" => {
             ctx.shared.borrow_mut().gui.cursor = (a(0), a(1));
+            crate::win32::gdi::duplicate::drew();
             ok(1)
         }
         "ClipCursor" => ok(1),
