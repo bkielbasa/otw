@@ -45,6 +45,8 @@ mod listview_focus;
 // The state bits a list's parent keeps (LVM_SETCALLBACKMASK, #2356).
 mod listview_state;
 mod listview_looks;
+// Rows the parent draws (LVS_OWNERDRAWFIXED, #2845).
+mod listview_ownerdraw;
 // A list's type-ahead: WM_CHAR, LVN_INCREMENTALSEARCH (#2377).
 mod listview_search;
 

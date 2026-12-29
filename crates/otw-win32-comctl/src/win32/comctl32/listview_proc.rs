@@ -1014,6 +1014,10 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                 _ => false,
             };
             if wparam == 1 {
+                if lparam != 0 {
+                    let height = with_list(ctx, hwnd, |list| list.image_rooms[1].1);
+                    listview_ownerdraw::images_raise_rows(ctx, hwnd, height);
+                }
                 if measure {
                     state_as_it_is(ctx, hwnd);
                 }
@@ -1880,14 +1884,20 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             with_list(ctx, hwnd, |list| list.made_size = made);
             if view_of(ctx, hwnd) == LVS_REPORT {
                 ensure_header(ctx, memory, hwnd);
+                listview_ownerdraw::measure_rows(ctx, memory, hwnd);
             }
             0
         }
-        // WM_SIZE, WM_STYLECHANGED: the header follows.
+        // WM_SIZE, WM_STYLECHANGED: the header follows. The rows the
+        // parent draws are measured again (#2845).
         0x0005 | 0x007D => {
-            style_changed(ctx, memory, hwnd, msg, wparam, at);
+            let report = style_changed(ctx, memory, hwnd, msg, wparam, at);
             let window = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height));
             with_list(ctx, hwnd, |list| list.resized |= msg == 0x0005 && list.made_size != window);
+            // (Not at the WM_SIZE of its making: one question then.)
+            if report || msg == 0x0005 && with_list(ctx, hwnd, |list| list.resized) {
+                listview_ownerdraw::measure_rows(ctx, memory, hwnd);
+            }
             layout_header(ctx, memory, hwnd);
             invalidate_control(ctx, hwnd);
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)

@@ -494,6 +494,9 @@ pub struct ListView {
     /// another since (`view_rect_answer`, #1207).
     pub(super) made_size: Option<(i32, i32)>,
     pub(super) resized: bool,
+    /// The height the parent gave the rows it draws
+    /// (`listview_ownerdraw`, #2845).
+    pub(super) owner_height: Option<i32>,
     /// Where the list was when its scroll bars last followed it: down
     /// (the top row, or the icons' pixels) and across (the report's
     /// pixels, or the list view's columns). The bars move by what the

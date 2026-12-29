@@ -1,0 +1,42 @@
+# What an LVS_OWNERDRAWFIXED list view asks its parent to measure and draw (#2845).
+name: lvod2845
+on:
+  push:
+    branches: [ci-2845]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          rc /nologo /fo ctl2222v6.res ctl2222v6.rc
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT lvod2845.c user32.lib gdi32.lib comctl32.lib /Felvod-v5.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT lvod2845.c ctl2222v6.res user32.lib gdi32.lib comctl32.lib /Felvod-v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($v in @("v5", "v6")) {
+            cmd /c "lvod-$v.exe > out\$v.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content "out\$v.txt"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lvod2845-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

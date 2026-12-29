@@ -1030,6 +1030,7 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     let (list_colours, full_row, hide_focus) = with_list(ctx, hwnd, |list| ((list.text_colour.unwrap_or(CLR_DEFAULT), list.text_bk_colour.unwrap_or(CLR_DEFAULT)), list.ex_style & LVS_EX_FULLROWSELECT != 0, list.hide_focus));
     let ask = |memory: &mut dyn GuestMemory, stage: u32, rect: Rect, item: (u32, u32, u64), sub: u32| draw.as_ref().map_or(0, |d| d.ask(ctx, memory, stage, rect, item, sub));
     let cues = keyboard_cues(ctx, hwnd);
+    let owner_drawn = listview_ownerdraw::owner_drawn(ctx, hwnd);
     let flags = ask(memory, CDDS_PREPAINT, client, (0, 0, 0), 0);
     // A list that asks its parent for its items tells it the rows it is
     // about to ask for: the top one to the one after the whole rows
@@ -1128,6 +1129,15 @@ pub(super) fn paint_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 }
                 (item.texts[0], item.image, item.state) = (label, image, state);
                 is_selected = state & LVIS_SELECTED != 0;
+            }
+            // The parent draws the row (LVS_OWNERDRAWFIXED, #2845).
+            if owner_drawn {
+                let bounds = layout.item(row as i32, 0).bounds;
+                listview_ownerdraw::draw_row(ctx, memory, hwnd, hdc, font.handle(), (index as u32, item.state, item.lparam), bounds);
+                if item_flags & CDRF_NOTIFYPOSTPAINT != 0 {
+                    ask(memory, CDDS_ITEMPOSTPAINT, last, spec, 0);
+                }
+                continue;
             }
             // The row's state image (a program's state list's, by its
             // index).

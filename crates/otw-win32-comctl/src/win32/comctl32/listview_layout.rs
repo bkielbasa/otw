@@ -157,10 +157,15 @@ pub(super) fn rows_top(ctx: &ApiContext, hwnd: u32) -> i32 {
 /// 50856691219: "Vreport O" in Segoe UI 9, cells of 15, rows of 19 at
 /// 24, 43; "X32" 33; version 5 16 and 33), as LVM_GETITEMSPACING answers
 /// them there (`small_answer`); in any font, its tmHeight (`ListFont::
-/// cell`; #1294, lv1313: the system font's 16 makes rows of 20).
+/// cell`; #1294, lv1313: the system font's 16 makes rows of 20). The
+/// parent's of rows it draws (#2845).
 pub(super) fn row_height(ctx: &ApiContext, hwnd: u32) -> i32 {
+    listview_ownerdraw::given_height(ctx, hwnd).unwrap_or_else(|| font_row_height(ctx, hwnd, row_images(ctx, hwnd)))
+}
+
+/// The height the font and `images` give a report view's rows.
+pub(super) fn font_row_height(ctx: &ApiContext, hwnd: u32, images: Option<(i32, i32)>) -> i32 {
     let font = ListFont::of(ctx, hwnd);
-    let images = row_images(ctx, hwnd);
     if ctx.shared.borrow().uxtheme.themed {
         return small_icon_rows_v6(font.cell(), images.map_or(0, |i| i.1), false).1;
     }

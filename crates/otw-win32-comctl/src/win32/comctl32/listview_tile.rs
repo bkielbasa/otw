@@ -145,10 +145,10 @@ pub(super) fn get_view(ctx: &ApiContext, hwnd: u32) -> u32 {
 /// view bits are others than before: the view is the style's again,
 /// whatever LVM_SETVIEW set ("LVM_SETVIEW 4, the style LVS_LIST:
 /// LVM_GETVIEW 3 style 3", "in tiles, the style LVS_REPORT: LVM_GETVIEW
-/// 1").
-pub(super) fn style_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, which: u32, at: u64) {
+/// 1"). Whether that made it a report.
+pub(super) fn style_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, which: u32, at: u64) -> bool {
     if msg != 0x007D || which != -16i32 as u32 {
-        return;
+        return false;
     }
     // (A style that makes it a report gives it its header, as
     // LVM_SETVIEW does: "the style LVS_REPORT: ... item 1 0 43 240 62",
@@ -157,7 +157,7 @@ pub(super) fn style_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
         ensure_header(ctx, memory, hwnd);
     }
     if at == 0 {
-        return;
+        return false;
     }
     let (old, new) = (memory.read_u32_at(at).unwrap_or(0), memory.read_u32_at(at + 4).unwrap_or(0));
     if (old ^ new) & 3 != 0 {
@@ -166,6 +166,7 @@ pub(super) fn style_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
             list.tile.on = false;
         });
     }
+    (old ^ new) & 3 != 0 && new & 3 == LVS_REPORT
 }
 
 /// LVM_SETTILEVIEWINFO(0, LVTILEVIEWINFO*). Version 6 answers 1, in any

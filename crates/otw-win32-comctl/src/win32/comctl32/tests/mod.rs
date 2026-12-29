@@ -84,6 +84,7 @@ mod list_2407_tile;
 mod list_filedlg_view;
 mod list_2410;
 mod list_2411;
+mod list_2845;
 // ComboBoxEx32's item images (#2214).
 mod combo_ex_images;
 // What a ComboBoxEx32 draws of its ComboBox's items (#2423).
@@ -294,6 +295,10 @@ struct Program {
     /// What the parent leaves in LVN_INCREMENTALSEARCH's lParam, if
     /// anything (#2377).
     search_answer: Option<i32>,
+    /// The WM_MEASUREITEMs seen (CtlType, CtlID, itemHeight), and the
+    /// itemHeight the parent leaves, if another (#2845).
+    measured: Vec<(u32, u32, u32)>,
+    measure_to: Option<u32>,
 }
 
 /// `draw_colours`' clrText that leaves the structure's own.
@@ -304,7 +309,7 @@ const COMPARE_PROC: u32 = 0x40_9800;
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
-        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new(), item_states: [0; 8], first_states: false, found: 0, finds: Vec::new(), search_answer: None }
+        Self { memory: crate::win32::nt6::testing::Sparse::new(ptr_size), seen: Vec::new(), answers: Default::default(), commands: Vec::new(), draw_answers: Default::default(), draw_colours: Default::default(), draw_skips: Vec::new(), draw_seen: Vec::new(), dispinfo: Default::default(), drawn: Vec::new(), draw_states: Default::default(), scrolls: Vec::new(), compares: Vec::new(), compare: None, compare_fails_at: usize::MAX, host: false, waits: 0, context_menus: Vec::new(), refuse_changing: None, asks_list: None, loop_log: Vec::new(), on_wait: None, asked: Vec::new(), asked_states: Vec::new(), item_states: [0; 8], first_states: false, found: 0, finds: Vec::new(), search_answer: None, measured: Vec::new(), measure_to: None }
     }
 
     /// The NM_CUSTOMDRAWs seen, and forget all (#609).
@@ -377,6 +382,15 @@ impl GuestMemory for Program {
             self.context_menus.push((wparam, lparam));
         }
         use crate::win32::x64::{View, LVITEM, NMHDR, NMLISTVIEW};
+        if msg == 0x002C {
+            let view = View::new(&self.memory, &crate::win32::x64::MEASUREITEMSTRUCT, lparam);
+            let seen = [0, 1, 4].map(|f| view.get32(self, f));
+            self.measured.push((seen[0], seen[1], seen[2]));
+            if let Some(height) = self.measure_to {
+                view.set(self, 4, height);
+            }
+            return Some(1);
+        }
         if msg == 0x002B {
             let dis = View::new(&self.memory, &crate::win32::x64::DRAWITEMSTRUCT, lparam);
             let rect = crate::win32::gdi::read_rect(self, dis.at(7)).unwrap();
