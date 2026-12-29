@@ -31,7 +31,8 @@
 //! a desktop, Start menu or Startup folder shortcut to put on drive C:.
 //!
 //! `pack-kernel` makes the kernel the ESP holds and releases offer: the
-//! boot stub (`baremetal/boot`) with the kernel deflated in it (#1782);
+//! boot stub (`baremetal/boot`) with SECTION in it, the kernel as
+//! `scripts/pack-kernel.py KERNEL SECTION` compressed it (#1782, #2605);
 //! `unpack-kernel` gives the kernel back. `kernel-room` fails when a
 //! kernel's update does not fit the ESP of new images or of OTW 0.5.0's
 //! (`otw_vm::update::room`).
@@ -172,7 +173,7 @@ const USAGE: &str = "usage: otw-disk sync IMAGE LABEL [--replace] DIRECTORY[+DIR
        otw-disk symbols MAP OUT
        otw-disk crash-stack MAP|SYMBOLS SHORT-REPORT
        otw-disk cat IMAGE LABEL PATH
-       otw-disk pack-kernel STUB KERNEL OUT
+       otw-disk pack-kernel STUB KERNEL SECTION OUT
        otw-disk unpack-kernel PACKED OUT
        otw-disk kernel-room [--esp-mib MIB] [--arch x86_64|aarch64] KERNEL [SYMBOLS]";
 
@@ -309,16 +310,13 @@ fn run(args: &[String]) -> Result<String, String> {
             std::fs::write(out, symbols.text()).map_err(|e| format!("{out}: {e}"))?;
             Ok(format!("{out}: {} function names of build {:08x}", symbols.entries.len(), symbols.timestamp))
         }
-        [command, stub, kernel, out] if command == "pack-kernel" => {
+        [command, stub, kernel, section, out] if command == "pack-kernel" => {
             // The kernel as the ESP keeps it (#1782): the boot stub with
-            // the kernel deflated in it.
+            // the kernel's section in it, checked to unpack to the kernel
+            // with the stub's decoder.
             let read = |path: &String| std::fs::read(path).map_err(|e| format!("{path}: {e}"));
             let kernel_bytes = read(kernel)?;
-            let packed = otw_vm::update::packed::pack(&read(stub)?, &kernel_bytes)?;
-            // Checked before it is used: what the stub will inflate.
-            if otw_vm::update::packed::unpack(&packed)? != kernel_bytes {
-                return Err(format!("{out}: does not unpack to {kernel}"));
-            }
+            let packed = otw_vm::update::packed::pack(&read(stub)?, &kernel_bytes, &read(section)?)?;
             std::fs::write(out, &packed).map_err(|e| format!("{out}: {e}"))?;
             Ok(format!("{out}: {kernel} packed, {} bytes of {} ({}%)", packed.len(), kernel_bytes.len(), packed.len() * 100 / kernel_bytes.len().max(1)))
         }

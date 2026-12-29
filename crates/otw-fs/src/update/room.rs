@@ -12,7 +12,7 @@
 //! and its install copied the old kernel to `PREVIOUS.EFI` and the new
 //! one over `BOOTX64.EFI` (two more copies). A 25.7 MB kernel fits none
 //! of that ("EFI/OTW/STAGED.NEW: Full"). A packed kernel (`super::packed`)
-//! is about half its size, so 0.5.0 can stage it, and the kernel it then
+//! is about a third its size, so 0.5.0 can stage it, and the kernel it then
 //! starts installs itself with links, taking no room at all.
 
 #[allow(unused_imports)]

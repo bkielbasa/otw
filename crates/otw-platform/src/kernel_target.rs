@@ -57,7 +57,8 @@ fn the_image_builds_the_x86_64_kernel_for_its_own_target() {
     assert!(IMAGE_SCRIPT.contains("-Z build-std=core,alloc,compiler_builtins"));
     // Packed into the boot stub for the ESP (#1782).
     assert!(IMAGE_SCRIPT.contains("KERNEL_EFI=\"$ROOT/baremetal/target/$kernel_dir/release/otw-kernel.efi\""));
-    assert!(IMAGE_SCRIPT.contains("pack-kernel \"$STUB_EFI\" \"$KERNEL_EFI\" \"$PACKED_EFI\""));
+    assert!(IMAGE_SCRIPT.contains("pack-kernel.py\" \"$KERNEL_EFI\" \"$KERNEL_EFI.section\""));
+    assert!(IMAGE_SCRIPT.contains("pack-kernel \"$STUB_EFI\" \"$KERNEL_EFI\" \"$KERNEL_EFI.section\" \"$PACKED_EFI\""));
 }
 
 #[test]

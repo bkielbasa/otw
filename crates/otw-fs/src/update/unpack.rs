@@ -1,33 +1,39 @@
 //! What the boot stub needs to start a packed kernel (#1782): the packed
 //! kernel's section found in a PE image, its header read, the kernel
-//! inflated into one buffer and its Adler-32 checked.
+//! unpacked into one buffer and its Adler-32 checked.
 //!
 //! A packed kernel is the small UEFI program `baremetal/boot` (the boot
-//! stub) with the kernel, deflated, in a section of its own named
-//! [`SECTION`]: a [`Header`], then a raw deflate stream (RFC 1951).
-//! Packing (`super::packed`) halves the room a kernel takes on the EFI
-//! system partition, which is what let a 40 MiB partition hold the
-//! installed kernel and a staged one.
+//! stub) with the kernel, compressed, in a section of its own named
+//! [`SECTION`]: a [`Header`], then a raw LZMA stream with its end marker
+//! (#2605; deflate, before that, left a kernel too large for an update on
+//! a 40 MiB EFI system partition). An x86_64 kernel went through the x86
+//! branch filter first ([`undo_x86`]). `scripts/pack-kernel.py` makes the
+//! section, `super::packed` puts it into the stub.
 //!
 //! This file is the stub's as well (`#[path]` in `baremetal/boot`): it
 //! uses `core` alone, allocates nothing and does not panic on any input.
-//! The whole output is in memory, so the window back-references copy from
-//! is the output itself.
+//! The whole output is in memory, so LZMA's dictionary is the output
+//! itself; besides it the decoder takes 28 KiB of stack
+//! ([`Probabilities`]; UEFI gives at least 128 KiB).
 
 /// The packed kernel's section.
 pub const SECTION: [u8; 8] = *b".otwkrnl";
-/// The section's first bytes.
-pub const MAGIC: [u8; 8] = *b"OTWPACK1";
+/// The section's first bytes ("OTWPACK1" was a deflated kernel's).
+pub const MAGIC: [u8; 8] = *b"OTWPACK2";
 /// The header's size.
 pub const HEADER: usize = 24;
 
-/// The section's header: magic, the kernel's size, the deflated stream's
-/// size, the kernel's Adler-32, a reserved word (all little-endian).
+/// The section's header: magic, the kernel's size, the stream's size, the
+/// kernel's Adler-32 (little-endian), LZMA's properties byte, the filter
+/// (0 none, 1 x86), two zero bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
     pub size: u32,
     pub packed: u32,
     pub adler32: u32,
+    pub properties: Properties,
+    /// The kernel went through the x86 branch filter.
+    pub x86: bool,
 }
 
 impl Header {
@@ -36,17 +42,11 @@ impl Header {
             return None;
         }
         let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
-        let header = Self { size: word(8)?, packed: word(12)?, adler32: word(16)? };
+        let &[properties, filter @ (0 | 1), 0, 0] = bytes.get(20..HEADER)? else {
+            return None;
+        };
+        let header = Self { size: word(8)?, packed: word(12)?, adler32: word(16)?, properties: Properties::parse(properties)?, x86: filter == 1 };
         (bytes.len() >= HEADER + header.packed as usize).then_some(header)
-    }
-
-    pub fn bytes(&self) -> [u8; HEADER] {
-        let mut out = [0u8; HEADER];
-        out[..8].copy_from_slice(&MAGIC);
-        out[8..12].copy_from_slice(&self.size.to_le_bytes());
-        out[12..16].copy_from_slice(&self.packed.to_le_bytes());
-        out[16..20].copy_from_slice(&self.adler32.to_le_bytes());
-        out
     }
 }
 
@@ -94,365 +94,353 @@ pub fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-/// Why a stream did not inflate.
+/// Why a section did not unpack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// The header is not one, or more is said to follow it than does.
+    Header,
     /// The input ended inside the stream.
     Truncated,
     /// More output than the buffer holds.
     TooLong,
-    /// Not a deflate stream (a bad block type, code or distance).
+    /// The stream ended before the buffer was full.
+    TooShort,
+    /// Not an LZMA stream (a distance before the output's start, a bad
+    /// first byte or end).
     Invalid,
+    /// The output's Adler-32 is not the header's.
+    Checksum,
 }
 
-const LENGTH_BASE: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-const LENGTH_EXTRA: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const DIST_BASE: [u16; 30] = [
-    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
-];
-const DIST_EXTRA: [u8; 30] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-const CODE_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
-/// Codes this long or shorter are decoded with one look-up.
-const FAST: u32 = 9;
+/// Unpack `section` (a [`Header`] and its stream) into `out`, which has
+/// the header's `size`. Only when this is `Ok` is `out` the kernel packed.
+pub fn unpack(section: &[u8], out: &mut [u8]) -> Result<(), Error> {
+    let header = Header::parse(section).ok_or(Error::Header)?;
+    let stream = section.get(HEADER..HEADER + header.packed as usize).ok_or(Error::Header)?;
+    if out.len() != header.size as usize {
+        return Err(Error::Header);
+    }
+    if lzma(stream, header.properties, out)? != out.len() {
+        return Err(Error::TooShort);
+    }
+    if header.x86 {
+        undo_x86(out);
+    }
+    if adler32(out) != header.adler32 {
+        return Err(Error::Checksum);
+    }
+    Ok(())
+}
 
-/// The input, a bit at a time from the lowest.
-struct Bits<'a> {
+/// How many bits of what choose a probability: the literal's previous byte
+/// (`lc`), the literal's position (`lp`), other symbols' position (`pb`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Properties {
+    lc: u8,
+    lp: u8,
+    pb: u8,
+}
+
+impl Properties {
+    /// From LZMA's properties byte, `(pb * 5 + lp) * 9 + lc`; `lc + lp` at
+    /// most 4 (LZMA2's limit too), which [`Probabilities`] has room for.
+    pub fn parse(byte: u8) -> Option<Self> {
+        let (lc, lp, pb) = (byte % 9, byte / 9 % 5, byte / 45);
+        (pb <= 4 && lc + lp <= 4).then_some(Self { lc, lp, pb })
+    }
+}
+
+/// An adaptive probability that the next bit is 0, of 2048.
+type Probability = u16;
+const EVEN: Probability = 1024;
+/// The states: what the last symbols were (below 7, the last was a literal).
+const STATES: usize = 12;
+
+struct Lengths {
+    long: [Probability; 2],
+    low: [[Probability; 8]; 16],
+    middle: [[Probability; 8]; 16],
+    high: [Probability; 256],
+}
+
+const LENGTHS: Lengths = Lengths { long: [EVEN; 2], low: [[EVEN; 8]; 16], middle: [[EVEN; 8]; 16], high: [EVEN; 256] };
+
+struct Probabilities {
+    literal: [[Probability; 0x300]; 16],
+    is_match: [[Probability; 16]; STATES],
+    is_repeat: [Probability; STATES],
+    is_repeat_0: [Probability; STATES],
+    is_repeat_0_long: [[Probability; 16]; STATES],
+    is_repeat_1: [Probability; STATES],
+    is_repeat_2: [Probability; STATES],
+    slot: [[Probability; 64]; 4],
+    distance: [Probability; 115],
+    align: [Probability; 16],
+    lengths: Lengths,
+    repeat_lengths: Lengths,
+}
+
+/// The range decoder over the input.
+struct Range<'a> {
     data: &'a [u8],
     at: usize,
-    buffer: u64,
-    count: u32,
+    range: u32,
+    code: u32,
 }
 
-impl Bits<'_> {
-    /// At least `n` (≤ 32) bits in the buffer; past the end of the input
-    /// they are zeros, which [`Self::overrun`] tells.
-    fn fill(&mut self, n: u32) {
-        while self.count < n {
-            let byte = self.data.get(self.at).copied().unwrap_or(0);
+impl Range<'_> {
+    /// Past the end of the input the bytes are zeros, and `at` tells.
+    #[inline(always)]
+    fn normalize(&mut self) {
+        if self.range < 1 << 24 {
+            self.range <<= 8;
+            self.code = self.code << 8 | self.data.get(self.at).copied().unwrap_or(0) as u32;
             self.at += 1;
-            self.buffer |= (byte as u64) << self.count;
-            self.count += 8;
         }
     }
 
-    fn take(&mut self, n: u32) -> Result<u32, Error> {
-        if n == 0 {
-            return Ok(0);
+    #[inline(always)]
+    fn bit(&mut self, probability: &mut Probability) -> usize {
+        self.normalize();
+        // The probability stays within 31..=2017, so neither part is empty.
+        let bound = (self.range >> 11) * *probability as u32;
+        if self.code < bound {
+            self.range = bound;
+            *probability += (2048 - *probability) >> 5;
+            0
+        } else {
+            self.range -= bound;
+            self.code -= bound;
+            *probability -= *probability >> 5;
+            1
         }
-        self.fill(n);
-        let value = (self.buffer & ((1u64 << n) - 1)) as u32;
-        self.buffer >>= n;
-        self.count -= n;
-        if self.overrun() {
-            return Err(Error::Truncated);
+    }
+
+    /// `count` bits of even odds.
+    fn direct(&mut self, count: u32) -> u32 {
+        let mut value = 0;
+        for _ in 0..count {
+            self.normalize();
+            self.range >>= 1;
+            let one = self.code >= self.range;
+            if one {
+                self.code -= self.range;
+            }
+            value = value << 1 | one as u32;
+        }
+        value
+    }
+
+    /// A number below `N` (a power of two), its highest bit first.
+    #[inline(always)]
+    fn tree<const N: usize>(&mut self, probabilities: &mut [Probability; N]) -> usize {
+        let mut node = 1;
+        while node < N {
+            node = node << 1 | self.bit(&mut probabilities[node]);
+        }
+        node - N
+    }
+
+    /// A number of `count` bits, its lowest first.
+    fn reverse_tree(&mut self, probabilities: &mut [Probability], count: u32) -> Result<u32, Error> {
+        let (mut node, mut value) = (1, 0);
+        for i in 0..count {
+            let bit = self.bit(probabilities.get_mut(node).ok_or(Error::Invalid)?);
+            node = node << 1 | bit;
+            value |= (bit as u32) << i;
         }
         Ok(value)
     }
 
-    /// Whether bits past the end of the input were used.
-    fn overrun(&self) -> bool {
-        self.at > self.data.len() + (self.count / 8) as usize
+    /// A match's length, less the 2 every match has.
+    fn length(&mut self, lengths: &mut Lengths, position: usize) -> usize {
+        if self.bit(&mut lengths.long[0]) == 0 {
+            self.tree(&mut lengths.low[position])
+        } else if self.bit(&mut lengths.long[1]) == 0 {
+            8 + self.tree(&mut lengths.middle[position])
+        } else {
+            16 + self.tree(&mut lengths.high)
+        }
+    }
+
+    /// A new match's distance, less 1; all ones is the end marker.
+    fn distance(&mut self, p: &mut Probabilities, length: usize) -> Result<u32, Error> {
+        let slot = self.tree(&mut p.slot[length.min(3)]) as u32;
+        if slot < 4 {
+            return Ok(slot);
+        }
+        let bits = (slot >> 1) - 1;
+        let base = (2 | slot & 1) << bits;
+        if slot < 14 {
+            let probabilities = p.distance.get_mut((base - slot) as usize..).ok_or(Error::Invalid)?;
+            return Ok(base + self.reverse_tree(probabilities, bits)?);
+        }
+        let high = self.direct(bits - 4) << 4;
+        Ok(base + high + self.reverse_tree(&mut p.align, 4)?)
     }
 }
 
-/// A canonical Huffman code (puff's tables, and a look-up for short codes).
-struct Code {
-    count: [u16; 16],
-    symbol: [u16; 288],
-    /// For the next FAST bits: the symbol and its length (`len << 9 |
-    /// symbol`), 0 for a longer code.
-    fast: [u16; 1 << FAST],
-}
-
-impl Code {
-    fn new(lengths: &[u8]) -> Result<Self, Error> {
-        let mut code = Self { count: [0; 16], symbol: [0; 288], fast: [0; 1 << FAST] };
-        if lengths.len() > 288 {
-            return Err(Error::Invalid);
-        }
-        for &len in lengths {
-            if len > 15 {
-                return Err(Error::Invalid);
-            }
-            code.count[len as usize] += 1;
-        }
-        code.count[0] = 0;
-        // Over-subscribed is not a code; incomplete is allowed (a single
-        // distance code).
-        let mut left = 1i32;
-        for len in 1..16 {
-            left = (left << 1) - code.count[len] as i32;
-            if left < 0 {
-                return Err(Error::Invalid);
-            }
-        }
-        let mut offsets = [0u16; 16];
-        for len in 1..15 {
-            offsets[len + 1] = offsets[len] + code.count[len];
-        }
-        for (symbol, &len) in lengths.iter().enumerate() {
-            if len != 0 {
-                code.symbol[offsets[len as usize] as usize] = symbol as u16;
-                offsets[len as usize] += 1;
-            }
-        }
-        // The look-up: each short code, bit-reversed (codes are sent from
-        // their highest bit), at every index that starts with it.
-        let mut next = 0u32;
-        let mut index = 0usize;
-        for len in 1..=FAST {
-            for _ in 0..code.count[len as usize] {
-                let reversed = next.reverse_bits() >> (32 - len);
-                let entry = ((len as u16) << 9) | code.symbol[index];
-                let mut at = reversed as usize;
-                while at < 1 << FAST {
-                    code.fast[at] = entry;
-                    at += 1 << len;
-                }
-                next += 1;
-                index += 1;
-            }
-            next <<= 1;
-        }
-        Ok(code)
+/// Decode the raw LZMA stream `input`, which ends with the end marker, into
+/// `out`: the bytes written.
+pub fn lzma(input: &[u8], properties: Properties, out: &mut [u8]) -> Result<usize, Error> {
+    // The range coder's first byte is 0, its first code the four after it.
+    let Some((&[first, code @ ..], _)) = input.split_first_chunk::<5>() else {
+        return Err(Error::Truncated);
+    };
+    if first != 0 {
+        return Err(Error::Invalid);
     }
-
-    fn decode(&self, bits: &mut Bits<'_>) -> Result<u16, Error> {
-        bits.fill(FAST);
-        let entry = self.fast[(bits.buffer & ((1 << FAST) - 1)) as usize];
-        if entry != 0 {
-            let len = (entry >> 9) as u32;
-            bits.take(len)?;
-            return Ok(entry & 0x1FF);
-        }
-        // Longer: a bit at a time (puff's decode).
-        let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
-        for len in 1..16 {
-            code |= bits.take(1)? as i32;
-            let count = self.count[len] as i32;
-            if code - first < count {
-                return self.symbol.get((index + code - first) as usize).copied().ok_or(Error::Invalid);
-            }
-            index += count;
-            first = (first + count) << 1;
-            code <<= 1;
-        }
-        Err(Error::Invalid)
-    }
-}
-
-/// Inflate the raw deflate stream `input` into `out`: the bytes written.
-pub fn inflate(input: &[u8], out: &mut [u8]) -> Result<usize, Error> {
-    let mut bits = Bits { data: input, at: 0, buffer: 0, count: 0 };
+    let mut range = Range { data: input, at: 5, range: u32::MAX, code: u32::from_be_bytes(code) };
+    let mut p = Probabilities {
+        literal: [[EVEN; 0x300]; 16],
+        is_match: [[EVEN; 16]; STATES],
+        is_repeat: [EVEN; STATES],
+        is_repeat_0: [EVEN; STATES],
+        is_repeat_0_long: [[EVEN; 16]; STATES],
+        is_repeat_1: [EVEN; STATES],
+        is_repeat_2: [EVEN; STATES],
+        slot: [[EVEN; 64]; 4],
+        distance: [EVEN; 115],
+        align: [EVEN; 16],
+        lengths: LENGTHS,
+        repeat_lengths: LENGTHS,
+    };
+    let Properties { lc, lp, pb } = properties;
+    let (literal_mask, position_mask) = ((1usize << lp) - 1, (1usize << pb) - 1);
+    let mut state = 0usize;
+    // The last four distances, each less 1.
+    let mut recent = [0u32; 4];
     let mut at = 0usize;
+    // Each turn writes a byte at least, or ends.
     loop {
-        let last = bits.take(1)? == 1;
-        match bits.take(2)? {
-            0 => {
-                // Stored: from the next byte, LEN and its complement.
-                let drop = bits.count % 8;
-                bits.take(drop)?;
-                let len = bits.take(16)? as usize;
-                if bits.take(16)? as usize != !len & 0xFFFF {
-                    return Err(Error::Invalid);
-                }
-                for _ in 0..len {
-                    *out.get_mut(at).ok_or(Error::TooLong)? = bits.take(8)? as u8;
-                    at += 1;
-                }
-            }
-            1 => {
-                let mut lengths = [0u8; 288 + 30];
-                for (i, len) in lengths.iter_mut().enumerate() {
-                    *len = match i {
-                        0..=143 => 8,
-                        144..=255 => 9,
-                        256..=279 => 7,
-                        280..=287 => 8,
-                        _ => 5,
-                    };
-                }
-                at = codes(&mut bits, out, at, &Code::new(&lengths[..288])?, &Code::new(&lengths[288..])?)?;
-            }
-            2 => {
-                let literals = bits.take(5)? as usize + 257;
-                let distances = bits.take(5)? as usize + 1;
-                let lengths_count = bits.take(4)? as usize + 4;
-                if literals > 286 || distances > 30 {
-                    return Err(Error::Invalid);
-                }
-                let mut code_lengths = [0u8; 19];
-                for &index in CODE_ORDER.iter().take(lengths_count) {
-                    code_lengths[index] = bits.take(3)? as u8;
-                }
-                let lengths_code = Code::new(&code_lengths)?;
-                let mut lengths = [0u8; 286 + 30];
-                let mut i = 0;
-                while i < literals + distances {
-                    let symbol = lengths_code.decode(&mut bits)?;
-                    let (value, repeat) = match symbol {
-                        0..=15 => (symbol as u8, 1),
-                        16 if i > 0 => (lengths[i - 1], 3 + bits.take(2)? as usize),
-                        17 => (0, 3 + bits.take(3)? as usize),
-                        18 => (0, 11 + bits.take(7)? as usize),
-                        _ => return Err(Error::Invalid),
-                    };
-                    if i + repeat > literals + distances {
-                        return Err(Error::Invalid);
+        if range.at > input.len() {
+            return Err(Error::Truncated);
+        }
+        let position = at & position_mask;
+        if range.bit(&mut p.is_match[state][position]) == 0 {
+            let before = if at == 0 { 0 } else { out[at - 1] as usize };
+            let probabilities = &mut p.literal[((at & literal_mask) << lc) + (before >> (8 - lc))];
+            let mut node = 1usize;
+            if state >= 7 {
+                // After a match: the byte the match would have gone on with
+                // chooses the probabilities, as long as the literal is it.
+                let mut other = at.checked_sub(recent[0] as usize + 1).and_then(|i| out.get(i)).copied().ok_or(Error::Invalid)? as usize;
+                while node < 0x100 {
+                    let expected = other >> 7 & 1;
+                    other <<= 1;
+                    let bit = range.bit(&mut probabilities[((1 + expected) << 8) + node]);
+                    node = node << 1 | bit;
+                    if bit != expected {
+                        break;
                     }
-                    lengths[i..i + repeat].fill(value);
-                    i += repeat;
                 }
-                if lengths[256] == 0 {
-                    return Err(Error::Invalid);
-                }
-                at = codes(&mut bits, out, at, &Code::new(&lengths[..literals])?, &Code::new(&lengths[literals..literals + distances])?)?;
             }
-            _ => return Err(Error::Invalid),
-        }
-        if last {
-            return Ok(at);
-        }
-    }
-}
-
-/// A compressed block's symbols, to its end code.
-fn codes(bits: &mut Bits<'_>, out: &mut [u8], mut at: usize, literals: &Code, distances: &Code) -> Result<usize, Error> {
-    loop {
-        let symbol = literals.decode(bits)? as usize;
-        if symbol < 256 {
-            *out.get_mut(at).ok_or(Error::TooLong)? = symbol as u8;
+            while node < 0x100 {
+                node = node << 1 | range.bit(&mut probabilities[node]);
+            }
+            *out.get_mut(at).ok_or(Error::TooLong)? = node as u8;
             at += 1;
+            state = match state {
+                0..=3 => 0,
+                4..=9 => state - 3,
+                _ => state - 6,
+            };
             continue;
         }
-        if symbol == 256 {
-            return Ok(at);
-        }
-        let index = symbol - 257;
-        let len = *LENGTH_BASE.get(index).ok_or(Error::Invalid)? as usize + bits.take(LENGTH_EXTRA[index] as u32)? as usize;
-        let index = distances.decode(bits)? as usize;
-        let distance = *DIST_BASE.get(index).ok_or(Error::Invalid)? as usize + bits.take(DIST_EXTRA[index] as u32)? as usize;
+        let after_literal = state < 7;
+        let length = if range.bit(&mut p.is_repeat[state]) == 0 {
+            let length = range.length(&mut p.lengths, position);
+            recent = [range.distance(&mut p, length)?, recent[0], recent[1], recent[2]];
+            if recent[0] == u32::MAX {
+                // The end marker: nothing of the input is left, and nothing
+                // of the code.
+                range.normalize();
+                return match range.at.cmp(&input.len()) {
+                    core::cmp::Ordering::Greater => Err(Error::Truncated),
+                    core::cmp::Ordering::Equal if range.code == 0 => Ok(at),
+                    _ => Err(Error::Invalid),
+                };
+            }
+            state = if after_literal { 7 } else { 10 };
+            length + 2
+        } else {
+            // One of the last four distances again, which becomes the last.
+            let mut one_byte = false;
+            if range.bit(&mut p.is_repeat_0[state]) == 0 {
+                one_byte = range.bit(&mut p.is_repeat_0_long[state][position]) == 0;
+            } else if range.bit(&mut p.is_repeat_1[state]) == 0 {
+                recent.swap(0, 1);
+            } else if range.bit(&mut p.is_repeat_2[state]) == 0 {
+                recent = [recent[2], recent[0], recent[1], recent[3]];
+            } else {
+                recent = [recent[3], recent[0], recent[1], recent[2]];
+            }
+            if one_byte {
+                state = if after_literal { 9 } else { 11 };
+                1
+            } else {
+                state = if after_literal { 8 } else { 11 };
+                range.length(&mut p.repeat_lengths, position) + 2
+            }
+        };
+        let distance = recent[0] as usize + 1;
         if distance > at {
             return Err(Error::Invalid);
         }
-        if at + len > out.len() {
+        let end = at + length;
+        if end > out.len() {
             return Err(Error::TooLong);
         }
-        if distance >= len {
-            out.copy_within(at - distance..at - distance + len, at);
-        } else {
-            // Overlapping: the bytes repeat.
-            for i in at..at + len {
-                out[i] = out[i - distance];
+        // Byte by byte: a match may run into what it writes.
+        for i in at..end {
+            out[i] = out[i - distance];
+        }
+        at = end;
+    }
+}
+
+/// Undo the x86 branch filter in `code`. Before compressing, the filter
+/// made the relative targets of calls and jumps (E8 and E9, their operand's
+/// top byte 00 or FF) absolute, so that calls of one function are the same
+/// bytes everywhere. An opcode byte just before may have been a part of an
+/// instruction the filter left alone, which decides what it did here.
+pub fn undo_x86(code: &mut [u8]) {
+    let is_sign = |byte: u8| byte == 0 || byte == 0xFF;
+    // Bit n: the byte n + 1 before is an opcode left alone.
+    let mut left_alone = 0u8;
+    let mut at = 0usize;
+    while let Some(instruction) = code.get_mut(at..).and_then(|rest| rest.first_chunk_mut::<5>()) {
+        let is_opcode = instruction[0] & 0xFE == 0xE8;
+        let distance = match left_alone {
+            0 => Some(0),
+            1 => Some(1),
+            2 => Some(2),
+            4 => Some(3),
+            _ => None,
+        };
+        match distance {
+            Some(distance) if is_opcode && is_sign(instruction[4]) && (distance == 0 || !is_sign(instruction[4 - distance])) => {
+                let next = (at as u32).wrapping_add(5);
+                let operand = u32::from_le_bytes([instruction[1], instruction[2], instruction[3], instruction[4]]);
+                let mut target = operand.wrapping_sub(next);
+                let shift = 24 - 8 * distance as u32;
+                if distance != 0 && is_sign((target >> shift) as u8) {
+                    target = (target ^ ((0x100 << shift) - 1)).wrapping_sub(next);
+                }
+                // 25 bits, sign-extended.
+                let target = ((target << 7) as i32 >> 7) as u32;
+                instruction[1..].copy_from_slice(&target.to_le_bytes());
+                left_alone = 0;
+                at += 5;
+            }
+            _ => {
+                left_alone = (left_alone << 1 | is_opcode as u8) & 7;
+                at += 1;
             }
         }
-        at += len;
     }
 }
 
 #[cfg(test)]
-mod tests {
-    #[allow(unused_imports)]
-    use crate::platform as std;
-    #[allow(unused_imports)]
-    use crate::platform::prelude::*;
-
-    use super::*;
-    use crate::archive::deflate::deflate;
-
-    fn round_trip(data: &[u8], level: u32) {
-        let packed = deflate(data, level);
-        let mut out = vec![0u8; data.len()];
-        assert_eq!(inflate(&packed, &mut out), Ok(data.len()), "level {level}, {} bytes", data.len());
-        assert!(out == data, "level {level}");
-    }
-
-    /// Bytes like a program's: runs, repeats near and far, noise.
-    fn sample(len: usize) -> Vec<u8> {
-        let mut state = 0x1234_5678u32;
-        let mut out = Vec::with_capacity(len);
-        while out.len() < len {
-            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
-            match state >> 29 {
-                0 => out.extend(core::iter::repeat_n((state >> 8) as u8, (state >> 16) as usize % 40)),
-                1 | 2 if out.len() > 300 => {
-                    let back = 1 + (state >> 4) as usize % out.len().min(40_000);
-                    let start = out.len() - back;
-                    for i in 0..(3 + (state >> 20) as usize % 200) {
-                        out.push(out[start + i % back]);
-                    }
-                }
-                _ => out.extend_from_slice(&state.to_le_bytes()),
-            }
-        }
-        out.truncate(len);
-        out
-    }
-
-    #[test]
-    fn what_deflate_makes_inflates_back_at_every_level() {
-        for level in [0, 1, 6, 9] {
-            for len in [0, 1, 100, 70_000, 300_000] {
-                round_trip(&sample(len), level);
-            }
-        }
-        round_trip(&[0u8; 200_000], 9);
-        round_trip(b"abcabcabcabcabcabcabcabcabcabcabcabc", 9);
-    }
-
-    #[test]
-    fn fixed_and_stored_blocks_inflate() {
-        // Python's zlib (wbits -15, Z_FIXED) of "hello hello hello\n", and
-        // its stored block of "abc" (level 0).
-        let fixed = [0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x90, 0x5c, 0x00];
-        let mut out = [0u8; 64];
-        assert_eq!(inflate(&fixed, &mut out), Ok(18));
-        assert_eq!(&out[..18], b"hello hello hello\n");
-        let stored = [0x01, 0x03, 0x00, 0xfc, 0xff, b'a', b'b', b'c'];
-        assert_eq!(inflate(&stored, &mut out), Ok(3));
-        assert_eq!(&out[..3], b"abc");
-    }
-
-    #[test]
-    fn broken_input_is_an_error_never_a_panic() {
-        let data = sample(50_000);
-        let packed = deflate(&data, 9);
-        let mut out = vec![0u8; data.len()];
-        assert_eq!(inflate(&packed[..packed.len() / 2], &mut out), Err(Error::Truncated));
-        let mut small = vec![0u8; data.len() - 1];
-        assert_eq!(inflate(&packed, &mut small), Err(Error::TooLong));
-        assert_eq!(inflate(&[0x07], &mut out), Err(Error::Invalid), "block type 3");
-        // Every byte flipped in turn: an error or other bytes, no panic.
-        for i in (0..packed.len()).step_by(97) {
-            let mut bad = packed.clone();
-            bad[i] ^= 0x5A;
-            let _ = inflate(&bad, &mut out);
-        }
-        assert_eq!(inflate(&[], &mut out), Err(Error::Truncated));
-    }
-
-    #[test]
-    fn adler32_is_rfc_1950_s() {
-        assert_eq!(adler32(b""), 1);
-        assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
-        assert_eq!(adler32(&[0xFF; 100_000]), {
-            let (mut a, mut b) = (1u64, 0u64);
-            for _ in 0..100_000 {
-                a = (a + 0xFF) % 65521;
-                b = (b + a) % 65521;
-            }
-            (b << 16 | a) as u32
-        });
-    }
-
-    #[test]
-    fn headers_round_trip_and_short_ones_are_refused() {
-        let header = Header { size: 26_000_000, packed: 4, adler32: 0xDEAD_BEEF };
-        let mut bytes = header.bytes().to_vec();
-        assert_eq!(Header::parse(&bytes), None, "the stream is missing");
-        bytes.extend_from_slice(&[1, 2, 3, 4]);
-        assert_eq!(Header::parse(&bytes), Some(header));
-        bytes[0] = b'X';
-        assert_eq!(Header::parse(&bytes), None);
-    }
-}
+#[path = "unpack_tests.rs"]
+mod tests;

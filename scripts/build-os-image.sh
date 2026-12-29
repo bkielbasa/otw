@@ -104,8 +104,9 @@ fi
 
 KERNEL_EFI="$ROOT/baremetal/target/$kernel_dir/release/otw-kernel.efi"
 
-# The boot stub (#1782): the kernel on the ESP is packed into it, half its
-# size, so that an update fits beside it (otw-disk pack-kernel, below).
+# The boot stub (#1782): the kernel on the ESP is packed into it, a third its
+# size, so that an update fits beside it (pack-kernel.py compresses it,
+# otw-disk pack-kernel puts it in, below).
 echo "==> building the boot stub ($ARCH)"
 if [[ -d "$sysroot/lib/rustlib/$UEFI_TARGET" ]]; then
   (cd "$ROOT/baremetal/boot" && cargo build --release --target "$UEFI_TARGET" ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"})
@@ -165,7 +166,10 @@ fi
 # C:\Program Files\App Center with a shortcut on the desktop and in the
 # Start menu. OTW_APP_CENTER=0 leaves it out.
 (cd "$ROOT" && scripts/cargo.sh build --quiet --no-default-features --features std ${extra_cargo_flags[@]+"${extra_cargo_flags[@]}"} --bin otw-disk)
-"$ROOT/target/debug/otw-disk" pack-kernel "$STUB_EFI" "$KERNEL_EFI" "$PACKED_EFI"
+echo "==> packing the kernel"
+python3 "$ROOT/scripts/pack-kernel.py" "$KERNEL_EFI" "$KERNEL_EFI.section"
+"$ROOT/target/debug/otw-disk" pack-kernel "$STUB_EFI" "$KERNEL_EFI" "$KERNEL_EFI.section" "$PACKED_EFI"
+rm "$KERNEL_EFI.section"
 cp "$PACKED_EFI" "$ESP/EFI/BOOT/$EFI_BOOT"
 # The kernel's function names for its crash screen (#28): from the map the
 # linker wrote with it (baremetal/.cargo/config.toml asks for one), the

@@ -13,3 +13,6 @@ crates/otw-win32-d3dcompiler/src/win32/d3dcompiler/testdata/fxc/*.dxbc binary
 # What Windows answered (the windows-oracle programs), read by tests that
 # look for "...:\n" lines: keep LF on Windows checkouts too.
 crates/otw-win32-core/src/win32/security/testdata/*.txt text eol=lf
+
+# Kernels and LZMA streams the boot stub's decoder is tested with (#2605).
+crates/otw-fs/src/update/testdata/* binary

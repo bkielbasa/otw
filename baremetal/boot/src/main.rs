@@ -1,7 +1,7 @@
 //! OTW's boot stub (#1782): the UEFI program a packed kernel is. The
 //! firmware (or a kernel trying an update, which starts the staged kernel
-//! the same way) loads it; it finds the kernel deflated in its own image
-//! (the `.otwkrnl` section `otw-disk pack-kernel` added), inflates it into
+//! the same way) loads it; it finds the kernel compressed in its own image
+//! (the `.otwkrnl` section `otw-disk pack-kernel` added), unpacks it into
 //! pool memory, checks its Adler-32, and starts it with UEFI LoadImage and
 //! StartImage as if the firmware had loaded it from the stub's own file:
 //! the same device (so the kernel finds its ESP), the same file path, the
@@ -9,7 +9,7 @@
 //! when the kernel could not be started, with why: the firmware then tries
 //! its next boot option, and a kernel trying an update rolls it back.
 //!
-//! Packed, a kernel takes half the room on the ESP, which is what lets a
+//! Packed, a kernel takes a third of the room on the ESP, which lets a
 //! 40 MiB ESP (every image before #1782) hold the installed kernel and an
 //! update beside it.
 
@@ -181,10 +181,9 @@ unsafe fn start(image: Handle, system: *mut SystemTable) -> Status {
         return OUT_OF_RESOURCES;
     }
     let kernel = core::slice::from_raw_parts_mut(memory as *mut u8, size);
-    let stream = &section[unpack::HEADER..unpack::HEADER + header.packed as usize];
-    if unpack::inflate(stream, kernel) != Ok(size) || unpack::adler32(kernel) != header.adler32 {
+    if unpack::unpack(section, kernel).is_err() {
         ((*boot).free_pool)(memory);
-        say(system, "OTW: the packed kernel is damaged (it does not inflate to the kernel packed).");
+        say(system, "OTW: the packed kernel is damaged (it does not unpack to the kernel packed).");
         return CORRUPTED;
     }
     // The device's path, then this program's file path: the kernel is
