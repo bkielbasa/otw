@@ -68,7 +68,7 @@ fn words(ctx: &ApiContext, memory: &mut Sparse, source: u64) -> Vec<u32> {
 }
 
 /// A 2 by 2 PNG: opaque red, half-transparent green, transparent, white.
-fn png() -> Vec<u8> {
+pub(super) fn png() -> Vec<u8> {
     encode_png(&Bitmap::new(2, 2, FORMAT_32BPP_ARGB, vec![0xFFFF_0000, 0x8000_FF00, 0x0000_0000, 0xFFFF_FFFF]))
 }
 
@@ -482,12 +482,9 @@ fn co_create_instance_of_the_imaging_factory_gives_the_factory() {
     assert_eq!(DLL.create_instance(&ctx, &mut memory, &clsid, 0, iid, OUT), Some(E_NOINTERFACE as u32));
     assert_eq!(ptr(&mut memory, OUT), 0);
     // Aggregated with a non-IUnknown IID: CLASS_E_NOAGGREGATION. Another
-    // class, or a 32-bit program (WIC's methods are counted for 64-bit
-    // callers only): not WIC's.
+    // class: not WIC's.
     assert_eq!(DLL.create_instance(&ctx, &mut memory, &clsid, 0x5000, iid, OUT), Some(0x8004_0110));
     assert_eq!(DLL.create_instance(&ctx, &mut memory, &guid("00000000-0000-0000-0000-000000000001"), 0, iid, OUT), None);
-    let (ctx32, mut memory32) = crate::win32::nt6::testing::x86();
-    assert_eq!(DLL.create_instance(&ctx32, &mut memory32, &clsid, 0, iid, OUT), None);
 }
 
 #[test]

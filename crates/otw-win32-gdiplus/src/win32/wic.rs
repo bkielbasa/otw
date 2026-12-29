@@ -17,9 +17,8 @@
 //! them; conversions cover the 8-bit-per-channel formats (BGRA, PBGRA,
 //! BGR, RGB, RGBA, PRGBA, grey) and indexed ones with a palette.
 //! Encoders and metadata are not there: they answer
-//! WINCODEC_ERR_UNSUPPORTEDOPERATION, which WPF takes as "none". Only
-//! 64-bit processes call it (a 32-bit caller's stack slots, which each
-//! method removes, are not counted yet).
+//! WINCODEC_ERR_UNSUPPORTEDOPERATION, which WPF takes as "none". How a
+//! 32-bit program's calls come is in [`abi`].
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -74,6 +73,16 @@ impl crate::win32::dlls::Dll for Wic {
         21
     }
 
+    fn wide32_arg_count(&self, dll: &str, name: &ImportName) -> Answer<usize> {
+        is_wic(dll).then(|| name.as_str().and_then(abi::arg_count32))
+    }
+
+    fn wide32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u32]) -> Answer<ApiOutcome> {
+        let text = name.as_str().filter(|_| is_wic(dll))?;
+        let count = abi::arg_count32(text)?;
+        Some(call(ctx, memory, text, &abi::widen32(text, args)).map(|outcome| ApiOutcome { arg_count: count, ..outcome }))
+    }
+
     fn arg_count64(&self, dll: &str, name: &ImportName) -> Answer<usize> {
         is_wic(dll).then(|| name.as_str().and_then(arg_count))
     }
@@ -87,15 +96,16 @@ impl crate::win32::dlls::Dll for Wic {
     }
 
     fn classes(&self) -> Vec<Class> {
-        [CLSID_IMAGING_FACTORY, CLSID_IMAGING_FACTORY2].map(|clsid| Class { x64_only: true, ..Class::new(guid(clsid), "windowscodecs.dll") }).to_vec()
+        [CLSID_IMAGING_FACTORY, CLSID_IMAGING_FACTORY2].map(|clsid| Class::new(guid(clsid), "windowscodecs.dll")).to_vec()
     }
 
     /// CoCreateInstance(CLSID_WICImagingFactory or ...Factory2): the
-    /// factory WICCreateImagingFactory_Proxy gives, for 64-bit programs.
-    /// Double Commander's Free Pascal start makes one and stops on
-    /// REGDB_E_CLASSNOTREG (#1874).
+    /// factory WICCreateImagingFactory_Proxy gives. Double Commander's
+    /// Free Pascal start makes one and stops on REGDB_E_CLASSNOTREG
+    /// (#1874), as does the form of a 32-bit Delphi program with a
+    /// TImageCollection (#2897).
     fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {
-        if ![CLSID_IMAGING_FACTORY, CLSID_IMAGING_FACTORY2].iter().any(|c| clsid == guid(c)) || !ctx.shared.borrow().x64 {
+        if ![CLSID_IMAGING_FACTORY, CLSID_IMAGING_FACTORY2].iter().any(|c| clsid == guid(c)) {
             return None;
         }
         if out == 0 {
@@ -1267,8 +1277,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             return ok(if interface.is_some_and(|i| i.starts_with("IEnum") || i.starts_with("IPropertyBag")) { E_NOTIMPL } else { E_INVALIDARG });
         };
-        let rest = a.get(1..a.len().min(10)).unwrap_or(&[]);
-        let result = call_method(memory, this, 3 + slot as u32, rest).unwrap_or(E_FAIL);
+        let rest = if memory.ptr_size() == 4 { abi::slots32(name, a) } else { a.get(1..a.len().min(10)).unwrap_or(&[]).to_vec() };
+        let result = call_method(memory, this, 3 + slot as u32, &rest).unwrap_or(E_FAIL);
         return ok(result);
     };
     let result = method_call(ctx, memory, this, here, method, a);
@@ -1664,8 +1674,15 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             S_OK
         }
         (Object::Bitmap { width, height, format, buffer, stride, palette, .. }, "SetResolution") => {
-            // Two DOUBLEs: XMM1 and XMM2 for x64 code (D1, D2... D0, D1 for ARM64).
-            let (x, y) = if memory.is_arm64() { (memory.xmm(0), memory.xmm(1)) } else { (memory.xmm(1), memory.xmm(2)) };
+            // Two DOUBLEs: XMM1 and XMM2 for x64 code (D1, D2... D0, D1 for
+            // ARM64), on the stack for 32-bit code.
+            let (x, y) = if memory.ptr_size() == 4 {
+                (arg(1), arg(2))
+            } else if memory.is_arm64() {
+                (memory.xmm(0), memory.xmm(1))
+            } else {
+                (memory.xmm(1), memory.xmm(2))
+            };
             let dpi = (f64::from_bits(x), f64::from_bits(y));
             set_object(ctx, this as u32, Object::Bitmap { width, height, format, buffer, stride, dpi, palette });
             S_OK
@@ -1888,7 +1905,8 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             let given: Vec<usize> = codecs.iter().skip(at).take(wanted).copied().collect();
             for (i, &codec) in given.iter().enumerate() {
                 let info = new_object(ctx, memory, Object::CodecInfo(codec));
-                put_ptr(memory, arg(2) + 8 * i as u64, u64::from(info));
+                let size = u64::from(memory.ptr_size());
+                put_ptr(memory, arg(2) + size * i as u64, u64::from(info));
             }
             if arg(3) != 0 {
                 put32(memory, arg(3), given.len() as u32);
@@ -1956,5 +1974,10 @@ fn read_handle(ctx: &ApiContext, handle: u64) -> Option<Vec<u8>> {
     read_file(ctx, &String::from_utf8_lossy(&path))
 }
 
+mod abi;
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod wide32_tests;
