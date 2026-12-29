@@ -904,6 +904,7 @@ pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
                 || (mscoree::is_mscoree(dll) && mscoree::arg_count(name).is_some())
                 || (msvcrt::is_msvcrt(dll) && (msvcrt64::arg_count(text).is_some() || msvcrt::data_import(text).is_some()))
                 || ntdll_crt::serves64(dll, text)
+                || (is_ucrt(dll) && ucrt::arg_count64(text).is_some())
         })
 }
 

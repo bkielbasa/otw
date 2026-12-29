@@ -103,7 +103,7 @@ fn the_files_of_the_system_dlls_export_what_otw_serves() {
             let import = name.map_or(ImportName::Ordinal(ordinal), ImportName::ByName);
             let (in32, in64) = (served(&ctx32, dll, &import, false), served(&ctx64, dll, &import, true));
             // A function of another DLL (`also_exported`, #2486): the count
-            // of the file's own width (`ALSO_ONE_WIDTH` in the script).
+            // of the file's own width.
             // Else either program's: the script tells no widths apart.
             let another = import.as_str().is_some_and(|name| also_exported::owner(dll, name).is_some());
             let has = match (another, pe32) {

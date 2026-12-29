@@ -1,8 +1,8 @@
-//! The MSVC language runtime's exception handling (MSVCRT20): C++
-//! `try`/`catch` (`__CxxFrameHandler`, MSVC 2.x–4.x `FuncInfo`, magic
-//! `0x19930520`), `throw` (`_CxxThrowException`) and `__try`/`__except`/
-//! `__finally` (`_except_handler3`). These are frame handlers called by the
-//! kernel's exception dispatcher (`kernel::eh`).
+//! The MSVC language runtime's exception handling for 32-bit programs:
+//! C++ `try`/`catch` and `throw` ([`frame32`]) and `__try`/`__except`/
+//! `__finally` (`_except_handler3`, `_except_handler4_common`), from
+//! MSVCRT20.DLL, MSVCRT.DLL and ucrtbase.dll. These are frame handlers
+//! called by the kernel's exception dispatcher (`kernel::eh`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -10,20 +10,52 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::{
-    kernel::layout::TIB_BASE,
     kernel::eh::{
-        global_unwind, raise, rd, rdi, trace, wr, CONTINUE_EXECUTION, CONTINUE_SEARCH,
+        self, global_unwind, raise, rd, rdi, trace, wr, CONTINUE_EXECUTION, CONTINUE_SEARCH,
         EH_EXIT_UNWIND, EH_NONCONTINUABLE, EH_UNWINDING,
     },
     win32::{ApiContext, ApiOutcome, GuestMemory, Resume},
 };
 
+mod frame32;
+pub use frame32::{frame_handler, throw, Cxx32};
+
 #[cfg(test)]
 mod except_handler4_tests;
 
 pub const CXX_EXCEPTION: u32 = 0xE06D_7363;
-const CXX_MAGIC_MIN: u32 = 0x1993_0520;
-const CXX_MAGIC_MAX: u32 = 0x1993_0522;
+
+/// The functions here that MSVCRT.DLL and ucrtbase.dll both export to
+/// 32-bit programs (`__uncaught_exceptions` ucrtbase.dll alone), and
+/// their arguments.
+pub fn arg_count(name: &str) -> Option<usize> {
+    Some(match name {
+        "__uncaught_exception" | "__uncaught_exceptions" => 0,
+        "_CxxThrowException" => 2,
+        "__CxxFrameHandler" | "__CxxFrameHandler2" | "__CxxFrameHandler3" | "_except_handler3" => 4,
+        // What `__except` of code built with /GS calls (#2551).
+        "_except_handler4_common" => 6,
+        _ => return None,
+    })
+}
+
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    arg_count(name)?;
+    let arg = |i: usize| args.get(i).copied().unwrap_or(0);
+    Some(match name {
+        "_CxxThrowException" => throw(memory, arg(0), arg(1)),
+        // `std::uncaught_exceptions` and its forerunner.
+        "__uncaught_exceptions" => ApiOutcome::cdecl(crate::win32::ucrt::cxx_helpers::processing(ctx, memory) as u32),
+        "__uncaught_exception" => ApiOutcome::cdecl(u32::from(crate::win32::ucrt::cxx_helpers::processing(ctx, memory) != 0)),
+        "_except_handler3" => ApiOutcome::cdecl(except_handler3(ctx, memory, arg(0), arg(1), arg(2))),
+        "_except_handler4_common" => ApiOutcome::cdecl(except_handler4_common(ctx, memory, args)),
+        _ => {
+            // The function's FuncInfo is in EAX.
+            let funcinfo = memory.registers().map_or(0, |r| r.eax);
+            frame_handler(ctx, memory, arg(0), arg(1), arg(2), funcinfo)
+        }
+    })
+}
 
 /// Name of the thrown C++ type, for diagnostics.
 pub fn cxx_type_name(memory: &mut dyn GuestMemory, record: u32) -> Option<String> {
@@ -41,271 +73,6 @@ pub fn cxx_type_name(memory: &mut dyn GuestMemory, record: u32) -> Option<String
     Some(String::from_utf8_lossy(&name).into_owned())
 }
 
-// ── C++ (__CxxFrameHandler) ──────────────────────────────────────────────
-
-/// Unwind map walk: run destructors of a frame from its current state down
-/// to `target`.
-fn cxx_local_unwind(
-    memory: &mut dyn GuestMemory,
-    frame: u32,
-    funcinfo: u32,
-    target: i32,
-) {
-    let max_state = rdi(memory, funcinfo + 4);
-    let table = rd(memory, funcinfo + 8);
-    let mut state = rdi(memory, frame + 8);
-    for _ in 0..1024 {
-        if state == target || state < 0 || state >= max_state {
-            break;
-        }
-        let entry = table + state as u32 * 8;
-        let prev = rdi(memory, entry);
-        let handler = rd(memory, entry + 4);
-        // Leave the state updated first, so a destructor that throws does
-        // not run again.
-        wr(memory, frame + 8, prev as u32);
-        if handler != 0 {
-            if trace() {
-                eprintln!("[eh] unwind state {state} -> {prev} via {handler:#010x}");
-            }
-            memory.call_guest_ex(handler, &[], Some(frame + 12), None);
-            if memory.resume_pending() || memory.stopping() {
-                return;
-            }
-        }
-        state = prev;
-    }
-    wr(memory, frame + 8, target as u32);
-}
-
-fn type_name(memory: &mut dyn GuestMemory, descriptor: u32) -> Vec<u8> {
-    crate::win32::read_cstr(memory, descriptor + 8)
-}
-
-/// Find the CatchableType of the thrown object that matches a catch block.
-/// `Some(None)` is a catch-all (`catch (...)`).
-fn match_catch(
-    memory: &mut dyn GuestMemory,
-    catch_type: u32,
-    catch_flags: u32,
-    info: u32,
-) -> Option<Option<u32>> {
-    if catch_type == 0 || rd(memory, catch_type + 8) & 0xFF == 0 {
-        return Some(None);
-    }
-    if info == 0 {
-        return None;
-    }
-    let info_flags = rd(memory, info);
-    let table = rd(memory, info + 12);
-    let count = rd(memory, table).min(64);
-    let wanted = type_name(memory, catch_type);
-    for index in 0..count {
-        let catchable = rd(memory, table + 4 + index * 4);
-        let descriptor = rd(memory, catchable + 4);
-        if descriptor != catch_type && type_name(memory, descriptor) != wanted {
-            continue;
-        }
-        // A const/volatile thrown object needs a const/volatile catch.
-        if info_flags & 1 != 0 && catch_flags & 1 == 0 {
-            continue;
-        }
-        if info_flags & 2 != 0 && catch_flags & 2 == 0 {
-            continue;
-        }
-        return Some(Some(catchable));
-    }
-    None
-}
-
-/// Adjust the thrown object pointer to the base class a CatchableType names.
-fn adjust_this(memory: &mut dyn GuestMemory, object: u32, catchable: u32) -> u32 {
-    let mdisp = rdi(memory, catchable + 8);
-    let pdisp = rdi(memory, catchable + 12);
-    let vdisp = rdi(memory, catchable + 16);
-    let mut ptr = object as i32;
-    if pdisp >= 0 {
-        ptr += pdisp;
-        let vbtable = rd(memory, ptr as u32);
-        ptr += rdi(memory, (vbtable as i32 + vdisp) as u32);
-    }
-    (ptr + mdisp) as u32
-}
-
-/// `__CxxFrameHandler(record, frame, context, dispatcher)` with the
-/// function's FuncInfo in EAX.
-pub fn cxx_frame_handler(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    record: u32,
-    frame: u32,
-    context: u32,
-    funcinfo: u32,
-) -> u32 {
-    let magic = rd(memory, funcinfo);
-    if !(CXX_MAGIC_MIN..=CXX_MAGIC_MAX).contains(&magic) {
-        return CONTINUE_SEARCH;
-    }
-    let flags = rd(memory, record + 4);
-    if flags & (EH_UNWINDING | EH_EXIT_UNWIND) != 0 {
-        if rdi(memory, funcinfo + 4) > 0 {
-            cxx_local_unwind(memory, frame, funcinfo, -1);
-        }
-        return CONTINUE_SEARCH;
-    }
-    let try_count = rd(memory, funcinfo + 12).min(256);
-    if try_count == 0 {
-        return CONTINUE_SEARCH;
-    }
-    let code = rd(memory, record);
-    let is_cxx = code == CXX_EXCEPTION
-        && rd(memory, record + 16) >= 3
-        && (CXX_MAGIC_MIN..=CXX_MAGIC_MAX).contains(&rd(memory, record + 20));
-    let (object, info) = if is_cxx {
-        (rd(memory, record + 24), rd(memory, record + 28))
-    } else {
-        (0, 0)
-    };
-    let state = rdi(memory, frame + 8);
-    let tries = rd(memory, funcinfo + 16);
-    for index in 0..try_count {
-        let block = tries + index * 20;
-        let (start, end) = (rdi(memory, block), rdi(memory, block + 4));
-        if state < start || state > end {
-            continue;
-        }
-        let catch_count = rd(memory, block + 12).min(64);
-        let catches = rd(memory, block + 16);
-        for c in 0..catch_count {
-            let entry = catches + c * 16;
-            let (catch_flags, catch_type, catch_offset, handler) = (
-                rd(memory, entry),
-                rd(memory, entry + 4),
-                rdi(memory, entry + 8),
-                rd(memory, entry + 12),
-            );
-            let Some(catchable) = match_catch(memory, catch_type, catch_flags, info) else {
-                continue;
-            };
-            if !is_cxx && catchable.is_some() {
-                continue;
-            }
-            let frame_ebp = frame + 12;
-            if trace() {
-                let name = if catch_type != 0 {
-                    String::from_utf8_lossy(&type_name(memory, catch_type)).into_owned()
-                } else {
-                    "...".into()
-                };
-                eprintln!("[eh] frame {frame:#010x}: catch ({name}) at {handler:#010x}, state {state} in try {start}..={end}");
-            }
-            // Copy the exception object into the catch parameter.
-            if let Some(catchable) = catchable {
-                if object != 0 && catch_offset != 0 {
-                    let dest = (frame_ebp as i32 + catch_offset) as u32;
-                    let source = adjust_this(memory, object, catchable);
-                    let class_flags = rd(memory, catchable);
-                    let size = rd(memory, catchable + 20) as usize;
-                    let copy_ctor = rd(memory, catchable + 24);
-                    if catch_flags & 8 != 0 {
-                        wr(memory, dest, source);
-                    } else if class_flags & 1 != 0 || copy_ctor == 0 {
-                        if let Some(bytes) = memory.read_bytes(source, size.min(4096)) {
-                            let _ = memory.write_bytes(dest, &bytes);
-                        }
-                    } else {
-                        let ctor_args: &[u32] = if class_flags & 4 != 0 {
-                            &[source, 1]
-                        } else {
-                            &[source]
-                        };
-                        let ctor_args = ctor_args.to_vec();
-                        memory.call_guest_ex(copy_ctor, &ctor_args, None, Some(dest));
-                    }
-                }
-            }
-            global_unwind(memory, frame, record, context);
-            if memory.resume_pending() || memory.stopping() {
-                return CONTINUE_SEARCH;
-            }
-            cxx_local_unwind(memory, frame, funcinfo, start);
-            if memory.resume_pending() || memory.stopping() {
-                return CONTINUE_SEARCH;
-            }
-            wr(memory, frame + 8, (end + 1) as u32);
-            // Run the catch block; it returns the continuation address.
-            ctx.shared.borrow_mut().eh_current.push((object, info));
-            let continuation = memory.call_guest_ex(handler, &[], Some(frame_ebp), None);
-            ctx.shared.borrow_mut().eh_current.pop();
-            if memory.resume_pending() || memory.stopping() {
-                // The catch block threw (or rethrew) and someone else handled it.
-                return CONTINUE_SEARCH;
-            }
-            let Some(continuation) = continuation else {
-                return CONTINUE_SEARCH;
-            };
-            // The exception object dies when its catch block exits.
-            if object != 0 && info != 0 {
-                let destructor = rd(memory, info + 4);
-                if destructor != 0 {
-                    memory.call_guest_ex(destructor, &[], None, Some(object));
-                }
-            }
-            wr(memory, TIB_BASE, frame);
-            let resume = Resume {
-                eip: continuation,
-                esp: rd(memory, frame - 4),
-                ebp: frame_ebp,
-                regs: None,
-                eflags: None,
-            };
-            if trace() {
-                eprintln!(
-                    "[eh] resume at {:#010x} esp={:#010x} ebp={:#010x}",
-                    resume.eip, resume.esp, resume.ebp
-                );
-            }
-            memory.request_resume(resume);
-            return CONTINUE_SEARCH;
-        }
-    }
-    CONTINUE_SEARCH
-}
-
-/// `_CxxThrowException(object, throw_info)`; a null `throw_info` rethrows
-/// the exception currently being handled.
-pub fn throw(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    object: u32,
-    info: u32,
-) -> ApiOutcome {
-    let (object, info) = if info == 0 {
-        match ctx.shared.borrow().eh_current.last().copied() {
-            Some(current) => current,
-            None => {
-                eprintln!("[eh] rethrow with no active exception; terminating");
-                return ApiOutcome {
-                    wide: None,
-                    value: 0,
-                    arg_count: 2,
-                    exit_code: Some(3),
-                };
-            }
-        }
-    } else {
-        (object, info)
-    };
-    let _ = ctx;
-    raise(
-        memory,
-        CXX_EXCEPTION,
-        EH_NONCONTINUABLE,
-        &[CXX_MAGIC_MIN, object, info],
-        2,
-    )
-}
-
 // ── SEH (_except_handler3) ───────────────────────────────────────────────
 
 /// Run `__finally` blocks from the current try level down to `stop`
@@ -315,10 +82,11 @@ pub fn seh_local_unwind(memory: &mut dyn GuestMemory, frame: u32, stop: i32) {
     local_unwind(memory, frame, scope_table, stop);
 }
 
-/// [`seh_local_unwind`] by the scopes at `scope_table`.
-fn local_unwind(memory: &mut dyn GuestMemory, frame: u32, scope_table: u32, stop: i32) {
+/// [`seh_local_unwind`] by the scopes at `scope_table`; whether a block ran.
+fn local_unwind(memory: &mut dyn GuestMemory, frame: u32, scope_table: u32, stop: i32) -> bool {
     let ebp = frame + 16;
     let mut level = rdi(memory, frame + 12);
+    let mut ran = false;
     for _ in 0..1024 {
         if level == -1 || level == stop || level < 0 {
             break;
@@ -329,13 +97,15 @@ fn local_unwind(memory: &mut dyn GuestMemory, frame: u32, scope_table: u32, stop
         let handler = rd(memory, entry + 8);
         wr(memory, frame + 12, prev as u32);
         if filter == 0 && handler != 0 {
+            ran = true;
             memory.call_guest_ex(handler, &[], Some(ebp), None);
             if memory.resume_pending() || memory.stopping() {
-                return;
+                return ran;
             }
         }
         level = prev;
     }
+    ran
 }
 
 /// `_except_handler3(record, frame, context, dispatcher)`.
@@ -347,7 +117,7 @@ pub fn except_handler3(
     context: u32,
 ) -> u32 {
     let scope_table = rd(memory, frame + 8);
-    except_handler(ctx, memory, record, frame, context, scope_table)
+    except_handler(ctx, memory, record, frame, context, scope_table, &mut |_| ())
 }
 
 /// `_except_handler4_common(cookie, check, record, frame, context,
@@ -360,32 +130,51 @@ pub fn except_handler3(
 /// GSCookieXOROffset, EHCookieOffset, EHCookieXOROffset, from EBP, with
 /// `(ebp + XOROffset) ^ [ebp + Offset]` the security cookie. The
 /// program's `check` (`__fastcall`) is given each and does not return
-/// from another value.
+/// from another value: at first, and again once a filter or a `__finally`
+/// block of the frame's ran and before its `__except` block is entered,
+/// as each could have written over them (eh2551.cpp's `seh4`).
 pub fn except_handler4_common(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let &[cookie, check, record, frame, context, ..] = args else { return CONTINUE_SEARCH };
     let table = rd(memory, frame.wrapping_add(8)) ^ rd(memory, cookie);
     let ebp = frame.wrapping_add(16);
-    for place in [0, 8] {
-        let offset = rdi(memory, table.wrapping_add(place));
-        if place == 0 && offset == -2 {
-            continue;
+    let mut checks = |memory: &mut dyn GuestMemory| {
+        for place in [0, 8] {
+            let offset = rdi(memory, table.wrapping_add(place));
+            if place == 0 && offset == -2 {
+                continue;
+            }
+            let xor = rd(memory, table.wrapping_add(place + 4));
+            let value = rd(memory, ebp.wrapping_add_signed(offset)) ^ ebp.wrapping_add(xor);
+            memory.call_guest_ex(check, &[], None, Some(value));
+            if memory.resume_pending() || memory.stopping() {
+                return;
+            }
         }
-        let xor = rd(memory, table.wrapping_add(place + 4));
-        let value = rd(memory, ebp.wrapping_add_signed(offset)) ^ ebp.wrapping_add(xor);
-        memory.call_guest_ex(check, &[], None, Some(value));
-        if memory.resume_pending() || memory.stopping() {
-            return CONTINUE_SEARCH;
-        }
+    };
+    checks(memory);
+    if memory.resume_pending() || memory.stopping() {
+        return CONTINUE_SEARCH;
     }
-    except_handler(ctx, memory, record, frame, context, table.wrapping_add(16))
+    except_handler(ctx, memory, record, frame, context, table.wrapping_add(16), &mut checks)
 }
 
 /// A frame's `__try` blocks by the scopes at `scope_table` ({ the level
-/// outside, filter or 0, `__except` block or `__finally` }).
-fn except_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, frame: u32, context: u32, scope_table: u32) -> u32 {
+/// outside, filter or 0, `__except` block or `__finally` }). `checks` runs
+/// after the program's functions did.
+fn except_handler(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    record: u32,
+    frame: u32,
+    context: u32,
+    scope_table: u32,
+    checks: &mut dyn FnMut(&mut dyn GuestMemory),
+) -> u32 {
     let flags = rd(memory, record + 4);
     if flags & (EH_UNWINDING | EH_EXIT_UNWIND) != 0 {
-        local_unwind(memory, frame, scope_table, -1);
+        if local_unwind(memory, frame, scope_table, -1) && !memory.resume_pending() && !memory.stopping() {
+            checks(memory);
+        }
         return CONTINUE_SEARCH;
     }
     let ebp = frame + 16;
@@ -396,6 +185,7 @@ fn except_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, f
     wr(memory, frame - 4, pointers);
     let mut level = rdi(memory, frame + 12);
     let mut result = CONTINUE_SEARCH;
+    let mut asked = false;
     for _ in 0..1024 {
         if level < 0 {
             break;
@@ -405,6 +195,7 @@ fn except_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, f
         let filter = rd(memory, entry + 4);
         let handler = rd(memory, entry + 8);
         if filter != 0 {
+            asked = true;
             let verdict = memory
                 .call_guest_ex(filter, &[], Some(ebp), None)
                 .unwrap_or(0) as i32;
@@ -424,8 +215,16 @@ fn except_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, f
                     break;
                 }
                 local_unwind(memory, frame, scope_table, level);
+                if memory.resume_pending() || memory.stopping() {
+                    break;
+                }
+                checks(memory);
+                if memory.resume_pending() || memory.stopping() {
+                    break;
+                }
                 wr(memory, frame + 12, prev as u32);
-                wr(memory, TIB_BASE, frame);
+                let tib = memory.current_tib();
+                wr(memory, tib, frame);
                 let esp = rd(memory, frame - 8);
                 memory.request_resume(Resume {
                     eip: handler,
@@ -438,6 +237,9 @@ fn except_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, f
             }
         }
         level = prev;
+    }
+    if asked && !memory.resume_pending() && !memory.stopping() {
+        checks(memory);
     }
     ctx.shared.borrow_mut().heap.free(pointers);
     result

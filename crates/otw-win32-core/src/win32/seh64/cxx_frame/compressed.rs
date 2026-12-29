@@ -37,8 +37,8 @@
 //! (`std::terminate`). It is ended where the search for a catch meets it,
 //! before any frame is unwound: the compiler writes no destructors for
 //! such a frame. So does one that leaves a destructor an unwind runs, as
-//! C++ asks. A structured exception goes on past both (what Windows does
-//! with one was not measured).
+//! C++ asks. A structured exception goes on past both (as on Windows,
+//! eh2551.cpp's `noexcept4` and `noexcept7`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -259,6 +259,7 @@ fn read(memory: &mut dyn GuestMemory, base: u64, at: u64, start: u32, pc: u32) -
         ip_map: 0,
         ip_count: 0,
         ehs: flags & FUNC_EHS != 0,
+        noexcept: flags & FUNC_NOEXCEPT != 0,
         compressed: true,
     };
     Some(Tables { info, flags, frame, unwinds, state })
@@ -292,44 +293,63 @@ pub(super) fn frame_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, reco
     let flags = rd32(memory, record + 4);
     if flags & (EH_UNWINDING | EH_EXIT_UNWIND) != 0 {
         let handler = base + u64::from(start);
+        if let Some(index) = active {
+            // (A catch block whose funclet has no handler to say so.)
+            let leaving = leaving(ctx, memory, record).unwrap_or(0);
+            left_catch(ctx, memory, leaving, |a| a.establisher == establisher && a.func == at && a.try_index == index);
+        }
         unwinding(ctx, memory, &tables, base, establisher, state, handler, record, flags);
         return on;
     }
-    // Out of a destructor an unwind runs: the frames further out are the
-    // ones being unwound.
-    let escaped = ctx.shared.borrow().seh.cxx.destructors.iter().any(|&(t, sp)| t == thread && frame >= sp);
-    let cxx = thrown(memory, record);
-    if !(escaped && cxx.is_some()) {
-        let view = View { establisher, funclet: None, state, active };
-        let caught = search(ctx, memory, f, base, &view, record, frame, context, dc);
-        if caught || tables.flags & FUNC_NOEXCEPT == 0 || memory.resume_pending() || memory.stopping() {
-            return on;
-        }
+    if let Some(ended) = escaped(ctx, memory, record, frame, context, count) {
+        return ended;
     }
-    let Some(cxx) = cxx else { return on };
-    if trace() {
-        let what = if escaped { "a destructor run by an unwind, to" } else { "the noexcept" };
-        eprintln!("[eh64] a C++ exception leaves {what} function at {:#x}: terminate()", base + u64::from(start));
+    let view = View { establisher, funclet: None, state, active };
+    let caught = search(ctx, memory, f, base, &view, record, frame, context, dc);
+    if caught || memory.resume_pending() || memory.stopping() {
+        return on;
     }
-    // The handler `set_terminate` set may ask for the exception: for
-    // `throw;` the one being handled.
-    let handled = ctx.shared.borrow().seh.cxx.catches.iter().rev().find(|a| a.thread == thread).map(|a| a.record);
-    let current = handled.filter(|_| cxx.info == 0).unwrap_or(record);
-    let (before, before_context) = crate::win32::ucrt::exchange_current_exception(ctx, memory, current, context);
-    let ended = crate::win32::ucrt::call(ctx, memory, "terminate", &[]);
-    crate::win32::ucrt::exchange_current_exception(ctx, memory, before, before_context);
-    ended.map_or(on, |outcome| ApiOutcome { exit_code: outcome.exit_code, ..on })
+    if tables.flags & FUNC_CATCH != 0 {
+        let handler = base + u64::from(start);
+        let block = |a: &Active| a.establisher == establisher && a.handler == handler;
+        leave_block(ctx, memory, record, context, dc, block, |memory| destroy_objects(ctx, memory, &tables, base, establisher, state, -1));
+    }
+    if !f.noexcept || memory.resume_pending() || memory.stopping() {
+        return on;
+    }
+    left_noexcept(ctx, memory, record, context, count)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn unwinding(ctx: &ApiContext, memory: &mut dyn GuestMemory, tables: &Tables, base: u64, establisher: u64, state: i32, handler: u64, record: u64, flags: u32) {
+/// The object an unwind to a catch is for (0: none, a structured
+/// exception); None for another unwind.
+fn leaving(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64) -> Option<u64> {
     let p = |memory: &mut dyn GuestMemory, i: u64| rd64(memory, record + 0x20 + i * 8);
     let callback = ctx.shared.borrow().seh.cxx.callback.map(u64::from);
     let ours = rd32(memory, record) == STATUS_UNWIND_CONSOLIDATE
         && rd32(memory, record + 0x18) >= param::COUNT
         && callback.is_some_and(|c| c == p(memory, param::CALLBACK));
+    ours.then(|| p(memory, param::OBJECT))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn unwinding(ctx: &ApiContext, memory: &mut dyn GuestMemory, tables: &Tables, base: u64, establisher: u64, state: i32, handler: u64, record: u64, flags: u32) {
+    let leaving = leaving(ctx, memory, record);
     let target = flags & EH_TARGET_UNWIND != 0;
-    let to = if target && ours { p(memory, param::TARGET_STATE) as i32 } else { -1 };
+    let to = if target && leaving.is_some() { rd64(memory, record + 0x20 + param::TARGET_STATE * 8) as i32 } else { -1 };
+    // (Catch blocks of the same code are one funclet: the innermost whose
+    // object lives is the one this frame is.)
+    let block = |a: &Active| a.establisher == establisher && a.handler == handler && !a.destroyed && !a.left;
+    if tables.flags & FUNC_CATCH == 0 || !emptied(ctx, memory.current_thread(), block) {
+        destroy_objects(ctx, memory, tables, base, establisher, state, to);
+    }
+    if memory.resume_pending() || memory.stopping() || target || tables.flags & FUNC_CATCH == 0 {
+        return;
+    }
+    left_catch(ctx, memory, leaving.unwrap_or(0), block);
+}
+
+/// The objects of a frame's states from `state` on to `to`.
+fn destroy_objects(ctx: &ApiContext, memory: &mut dyn GuestMemory, tables: &Tables, base: u64, establisher: u64, state: i32, to: i32) {
     let mut state = state;
     // (A state's parent is always before it: this ends.)
     while state != to {
@@ -345,26 +365,11 @@ fn unwinding(ctx: &ApiContext, memory: &mut dyn GuestMemory, tables: &Tables, ba
             Action::Funclet(funclet) => (funclet, vec![0, establisher]),
         };
         if function != 0 {
-            let sp = memory.full_registers().unwrap_or_default().gpr[4];
-            let thread = memory.current_thread();
-            ctx.shared.borrow_mut().seh.cxx.destructors.push((thread, sp));
-            memory.call_guest_at(base + u64::from(function), &args);
-            // (Other threads' may have come and gone since.)
-            let destructors = &mut ctx.shared.borrow_mut().seh.cxx.destructors;
-            if let Some(own) = destructors.iter().rposition(|&d| d == (thread, sp)) {
-                destructors.remove(own);
-            }
+            guarded(ctx, memory, Guarded::Destructor, base + u64::from(function), &args);
         }
         if memory.resume_pending() || memory.stopping() {
             return;
         }
         state = parent;
     }
-    if target || tables.flags & FUNC_CATCH == 0 {
-        return;
-    }
-    let leaving = if ours { p(memory, param::OBJECT) } else { 0 };
-    // (Catch blocks of the same code are one funclet: the innermost whose
-    // object lives is the one this frame is.)
-    left_catch(ctx, memory, leaving, |a| a.establisher == establisher && a.handler == handler && !a.destroyed);
 }

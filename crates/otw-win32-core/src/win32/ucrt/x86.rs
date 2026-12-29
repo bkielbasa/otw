@@ -180,8 +180,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if sse2_helper(name).is_some() {
         return Some(0);
     }
-    // (`_CIpow`, `_ftol`, `_local_unwind2`..., #2256.)
-    if let Some(count) = super::intrinsics::arg_count(name) {
+    // (`_CIpow`, `_ftol`, `_local_unwind2`..., #2256; the exception
+    // handlers, #2585.)
+    if let Some(count) = super::intrinsics::arg_count(name).or_else(|| super::cxx_eh::arg_count32(name)) {
         return Some(count);
     }
     let count = super::arg_count(name)?;
@@ -300,6 +301,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, slots: &
         return call(ctx, memory, base, slots);
     }
     if let Some(outcome) = super::intrinsics::call(ctx, memory, name, slots) {
+        return Some(outcome);
+    }
+    if let Some(outcome) = super::cxx_eh::call32(ctx, memory, name, slots) {
         return Some(outcome);
     }
     // A complex number is two stack arguments here (#2399).

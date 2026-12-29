@@ -1305,11 +1305,20 @@ mod signal_tests {
     fn abort_calls_the_sigabrt_handler_then_ends() {
         let ctx = ApiContext::default();
         let mut m = process(&ctx, 0);
-        assert_eq!(call(&ctx, &mut m, "abort", &[]).exit_code, Some(3));
+        assert_eq!(call(&ctx, &mut m, "abort", &[]).exit_code, Some(0xC000_0409));
         assert!(m.calls.is_empty());
         value(&ctx, &mut m, "signal", &[SIGABRT as u64, HANDLER]);
-        assert_eq!(call(&ctx, &mut m, "abort", &[]).exit_code, Some(3));
+        assert_eq!(call(&ctx, &mut m, "abort", &[]).exit_code, Some(0xC000_0409));
         assert_eq!(m.calls, vec![(HANDLER, vec![SIGABRT as u64], 0, 0)]);
+        // With fault reports off (nana2588.cpp's `abort2` and `abort6`).
+        assert_eq!(value(&ctx, &mut m, "_set_abort_behavior", &[0, 2]), 2);
+        assert_eq!(value(&ctx, &mut m, "_set_abort_behavior", &[1, 1]), 0);
+        assert_eq!(call(&ctx, &mut m, "abort", &[]).exit_code, Some(3));
+        assert_eq!(call(&ctx, &mut m, "terminate", &[]).exit_code, Some(3));
+        assert_eq!(value(&ctx, &mut m, "_set_abort_behavior", &[2, 3]), 1);
+        assert_eq!(call(&ctx, &mut m, "terminate", &[]).exit_code, Some(0xC000_0409));
+        // MSVCRT's.
+        assert_eq!(crate::win32::msvcrt64::call(&ctx, &mut m, "abort", &[]).unwrap().exit_code, Some(3));
     }
 
     #[test]

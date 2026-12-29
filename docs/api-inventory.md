@@ -110,8 +110,6 @@ artifact, and
   `crates/otw-win32-core/src/win32/also_exported.rs` (#2486): OTW asks
   that table before any count and answers the import as the owner's, and
   the script reads the same table (`also_exported`, `Inventory.owner`).
-  One OTW serves to 32-bit or to 64-bit programs alone is in that width's
-  file only (`ALSO_ONE_WIDTH` in the script).
   Only the same function goes there, not another one under the same name
   (KERNELBASE's own C runtime, TBS's `GetDeviceID`).
 - **A static reading.** Names built at run time are missed unless the

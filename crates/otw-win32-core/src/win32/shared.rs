@@ -223,9 +223,8 @@ pub struct SharedState {
     pub uia_reserved: [u32; 2],
     /// Guest address of the running object table object.
     pub rot: u32,
-    /// C++ exceptions whose catch block is running: (object, ThrowInfo),
-    /// innermost last. `throw;` rethrows the top entry.
-    pub eh_current: Vec<(u32, u32)>,
+    /// The C++ exceptions of a 32-bit process's threads.
+    pub cxx32: crate::win32::cxx::Cxx32,
     /// The IDataObject returned by OleGetClipboard in this process.
     pub clipboard_object: u32,
     /// System clipboard contents (kept across process launches).
@@ -534,7 +533,7 @@ impl Default for SharedState {
             rot: 0,
             clipboard: crate::win32::clipboard::Clipboard::default(),
             clipboard_object: 0,
-            eh_current: Vec::new(),
+            cxx32: Default::default(),
             dynamic_imports: Vec::new(),
             dynamic_resolved: Vec::new(),
             dynamic_index: HashMap::new(),
@@ -672,7 +671,7 @@ impl SharedState {
         // Clipboard data outlives the process; its handles do not.
         self.clipboard.reset_process();
         self.clipboard_object = 0;
-        self.eh_current.clear();
+        self.cxx32.clear();
         self.dynamic_imports.clear();
         self.dynamic_resolved.clear();
         self.dynamic_index.clear();

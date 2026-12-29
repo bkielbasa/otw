@@ -207,7 +207,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
     own_arg_count(name)
         .or_else(|| super::msvcrt20::arg_count(name))
         .or_else(|| x86_more::arg_count(name))
-        .or_else(|| (!floating_point(name)).then(|| ucrt::x86::arg_count(name)).flatten())
+        // (`__uncaught_exceptions` is the UCRT's alone: a program that asks
+        // GetProcAddress for it does without, #2585.)
+        .or_else(|| (!floating_point(name) && name != "__uncaught_exceptions").then(|| ucrt::x86::arg_count(name)).flatten())
 }
 
 /// Call an MSVCRT function from 32-bit code.

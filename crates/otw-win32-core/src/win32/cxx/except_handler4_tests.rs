@@ -7,6 +7,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::kernel::layout::TIB_BASE;
 use crate::win32::{msvcrt, ImportName};
 
 const COOKIE_AT: u32 = 0x40_3000;
@@ -127,8 +128,9 @@ fn an_except_block_is_entered_after_the_finally_blocks_inside_it() {
     let mut p = Program::new(1, -2, &[(-2, FILTER, EXCEPT), (0, 0, FINALLY)]);
     p.answers.insert(FILTER, 1);
     p.handle();
-    assert_eq!(p.functions(), vec![CHECK, FILTER, FINALLY]);
-    assert!(p.calls[1..].iter().all(|call| call.1 == Some(EBP)), "in the function's frame");
+    // (The cookie once more before the block, eh2551.cpp's `seh4`.)
+    assert_eq!(p.functions(), vec![CHECK, FILTER, FINALLY, CHECK]);
+    assert!(p.calls[1..3].iter().all(|call| call.1 == Some(EBP)), "in the function's frame");
     let resume = p.resumed.expect("on in the __except block");
     assert_eq!((resume.eip, resume.esp, resume.ebp), (EXCEPT, 0x8F00, EBP));
     assert_eq!(p.level(), -2, "outside that __try");
@@ -140,14 +142,14 @@ fn filters_are_asked_from_the_inside_out() {
     // 0: none takes it.
     let mut p = Program::new(1, -2, &scopes);
     assert_eq!(p.handle(), CONTINUE_SEARCH);
-    assert_eq!(p.functions(), vec![CHECK, FILTER + 8, FILTER]);
+    assert_eq!(p.functions(), vec![CHECK, FILTER + 8, FILTER, CHECK]);
     assert!(p.resumed.is_none());
     assert_eq!(p.level(), 1);
     // -1: go on where it was raised.
     let mut p = Program::new(1, -2, &scopes);
     p.answers.insert(FILTER + 8, u32::MAX);
     assert_eq!(p.handle(), CONTINUE_EXECUTION);
-    assert_eq!(p.functions(), vec![CHECK, FILTER + 8]);
+    assert_eq!(p.functions(), vec![CHECK, FILTER + 8, CHECK]);
 }
 
 #[test]
@@ -156,5 +158,5 @@ fn an_unwind_runs_the_finally_blocks_left() {
     p.write_u32(RECORD + 4, EH_UNWINDING).unwrap();
     assert_eq!(p.handle(), CONTINUE_SEARCH);
     // (Each with the level it leaves to: one that raises is not run again.)
-    assert_eq!(p.calls[1..], [(FINALLY + 8, Some(EBP), None, 0), (FINALLY, Some(EBP), None, -2)]);
+    assert_eq!(p.calls[1..3], [(FINALLY + 8, Some(EBP), None, 0), (FINALLY, Some(EBP), None, -2)]);
 }

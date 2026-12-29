@@ -66,14 +66,10 @@ const ALSO: &[(&str, &str, &[&str])] = &[
     ]),
     ("kernelbase.dll", "SHLWAPI.dll", &["SHRegGetBoolUSValueA", "StrStrIA", "StrStrIW", "StrStrW"]),
     ("kernelbase.dll", "SHELL32.dll", &["SHCoCreateInstance"]),
-    // The universal C runtime's that OTW has in MSVCRT alone and that
-    // keep no state of the runtime's: C++ exceptions. (Its multibyte
-    // functions follow the runtime's own code page, `_expand` and
-    // `_mbsdup` its heap: not MSVCRT's.)
-    ("ucrtbase.dll", "MSVCRT.dll", &[
-        "_CxxThrowException", "__CxxFrameHandler", "__CxxFrameHandler2", "__CxxFrameHandler3", "__CxxFrameHandler4",
-        "__uncaught_exception", "__uncaught_exceptions", "_except_handler4_common",
-    ]),
+    // (None of the universal C runtime's but `setjmp`: its multibyte
+    // functions follow the runtime's own code page, `_expand` and `_mbsdup`
+    // its heap, and an exception out of a `noexcept` function ends the
+    // program with its own code, `ucrt::cxx_eh`: not MSVCRT's.)
     // `setjmp` as a function (64-bit alone): the compiler's
     // `__intrinsic_setjmp`, which MSVCRT has as `setjmp` (#2489).
     ("ucrtbase.dll", "MSVCRT.dll", &["setjmp"]),

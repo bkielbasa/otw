@@ -141,8 +141,11 @@ mod fp2385_tests;
 #[cfg(test)]
 mod fp2385_cpu_tests;
 // The C++ exception helpers of managed code's catch blocks (#2386).
-mod cxx_helpers;
+pub(crate) mod cxx_helpers;
 pub(crate) use cxx_helpers::exchange_current_exception;
+// The frame handlers and `throw` (#2585, #2588).
+mod cxx_eh;
+pub use cxx_eh::{arg_count64, call64};
 #[cfg(test)]
 mod cxx2386_tests;
 // A thrown object's destructor that raises (#2427).

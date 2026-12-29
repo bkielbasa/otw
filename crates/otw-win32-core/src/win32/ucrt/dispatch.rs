@@ -7,6 +7,11 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+/// What `_set_abort_behavior` set, and its flag for a fault report: what
+/// a process starts with.
+const ABORT_BEHAVIOR: &str = "abort behavior";
+const CALL_REPORTFAULT: u32 = 2;
+
 /// Perform a C library call. One whose read or write of a file a
 /// byte-range lock refused (`_read`, `_write`, `fread`, `fflush`,
 /// `fclose`, `fgets`...) leaves errno EACCES and _doserrno
@@ -91,8 +96,16 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32(at, p(0));
             ok(0)
         }
+        // (flags, mask): the flags before (nana2588.cpp's `abort2`). Kept
+        // turned over against what a process starts with, 0 as first read.
+        "_set_abort_behavior" => {
+            let before = cxx_classes::exchange(ctx, memory, ABORT_BEHAVIOR, None) as u32 ^ CALL_REPORTFAULT;
+            let flags = before & !p(1) | p(0) & p(1);
+            cxx_classes::exchange(ctx, memory, ABORT_BEHAVIOR, Some(u64::from(flags ^ CALL_REPORTFAULT)));
+            ok(before.into())
+        }
         "_set_app_type" | "__setusermatherr" | "_register_thread_local_exe_atexit_callback"
-        | "_lock_locales" | "_unlock_locales" | "_tzset" | "srand" | "_c_exit" | "_set_abort_behavior"
+        | "_lock_locales" | "_unlock_locales" | "_tzset" | "srand" | "_c_exit"
         | "_resetstkoflw" => {
             if name == "srand" {
                 state(ctx, |s| s.seed = p(0));
@@ -240,7 +253,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "abort" | "terminate" | "_purecall" | "_wassert" => {
             if name == "abort" {
                 // SIGABRT's handler first, as raise(SIGABRT) (#332); the
-                // process ends with 3 all the same.
+                // process ends all the same.
                 runtime::abort_signal(ctx, memory);
                 if memory.resume_pending() || memory.stopping() {
                     return ok(0);
@@ -273,11 +286,18 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             // (MSVCRT's ends in `_exit(3)`: the DLLs are told, as the
             // UCRT's fail-fast tells none, #2620.)
-            if name == "abort" && invalid::is_msvcrt(ctx, memory) {
+            let msvcrt = invalid::is_msvcrt(ctx, memory);
+            if name == "abort" && msvcrt {
                 msvcrt_done(ctx);
                 return Some(crate::win32::dll_notices::exit_process(ctx, memory, 3, count));
             }
-            Some(ApiOutcome { value: 3, wide: None, arg_count: count, exit_code: Some(3) })
+            // (The UCRT's ends as `__fastfail` does, MSVCRT's with 3:
+            // eh2551.cpp's `noexcept6`; and the UCRT's too with fault
+            // reports off, nana2588.cpp's `abort0` to `abort6`.)
+            let aborts = matches!(name, "abort" | "terminate") && !msvcrt;
+            let reports = aborts && cxx_classes::exchange(ctx, memory, ABORT_BEHAVIOR, None) as u32 & CALL_REPORTFAULT == 0;
+            let code = if reports { crate::kernel::eh::STATUS_STACK_BUFFER_OVERRUN } else { 3 };
+            Some(ApiOutcome { value: code, wide: None, arg_count: count, exit_code: Some(code) })
         }
         "_errno" => ok(errno_block(ctx, memory) as u64),
         "__doserrno" => ok(errno_block(ctx, memory) as u64 + 4),

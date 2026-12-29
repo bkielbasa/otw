@@ -967,7 +967,7 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
         return count;
     }
     if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
-        return crate::win32::ucrt::arg_count(by_name(name)?);
+        return crate::win32::ucrt::arg_count64(by_name(name)?);
     }
     // A 64-bit program's MSVCRT (MinGW builds): mostly the UCRT's functions.
     if crate::win32::msvcrt::is_msvcrt(dll) {
@@ -1133,7 +1133,7 @@ fn dispatch(
         }
     }
     if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
-        return crate::win32::ucrt::call(ctx, memory, by_name(name)?, args);
+        return crate::win32::ucrt::call64(ctx, memory, by_name(name)?, args);
     }
     if crate::win32::msvcrt::is_msvcrt(dll) {
         return crate::win32::msvcrt64::call(ctx, memory, by_name(name)?, args);

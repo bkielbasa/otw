@@ -364,7 +364,7 @@ fn throw(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: Class, text: &st
     if p == 8 {
         crate::win32::seh64::cxx_call(ctx, memory, "_CxxThrowException", &[object, info])
     } else {
-        Some(crate::win32::cxx::throw(ctx, memory, object as u32, info as u32))
+        Some(crate::win32::cxx::throw(memory, object as u32, info as u32))
     }
 }
 

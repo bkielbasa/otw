@@ -9,6 +9,9 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+// How an exception leaves a catch block (#2585).
+mod leaving;
+
 /// What `std::current_exception` would find: the exception's code and object.
 pub(super) fn current(ctx: &ApiContext, p: &mut Program) -> String {
     let mut word = |name: &str| {

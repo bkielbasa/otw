@@ -84,10 +84,10 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 /// the image base the ThrowInfo's offsets are from (0 in a 32-bit
 /// program, whose are addresses).
 #[derive(Clone, Copy, Debug)]
-struct Thrown {
-    object: u64,
-    info: u64,
-    base: u64,
+pub(crate) struct Thrown {
+    pub object: u64,
+    pub info: u64,
+    pub base: u64,
 }
 
 fn rd32(memory: &mut dyn GuestMemory, at: u64) -> u32 {
@@ -99,7 +99,7 @@ fn pointer(memory: &mut dyn GuestMemory, at: u64) -> u64 {
 }
 
 /// The C++ exception of `record`, if it is one.
-fn thrown(memory: &mut dyn GuestMemory, record: u64) -> Option<Thrown> {
+pub(crate) fn thrown(memory: &mut dyn GuestMemory, record: u64) -> Option<Thrown> {
     let wide = memory.ptr_size() == 8;
     let (count_at, parameters, size, count) = if wide { (0x18, 0x20, 8, 4) } else { (0x10, 0x14, 4, 3) };
     if record == 0 || rd32(memory, record) != CXX_EXCEPTION || rd32(memory, record + count_at) != count {
@@ -127,7 +127,7 @@ fn member(memory: &mut dyn GuestMemory, function: u64, this: u64, args: &[u64]) 
 /// The thrown object dies: its ThrowInfo's destructor, if it has one.
 /// Whether the destructor raised an exception that is on its way past
 /// this call.
-fn destroy(memory: &mut dyn GuestMemory, thrown: &Thrown) -> bool {
+pub(crate) fn destroy(memory: &mut dyn GuestMemory, thrown: &Thrown) -> bool {
     if thrown.info == 0 {
         return false;
     }
@@ -153,7 +153,7 @@ fn type_name(memory: &mut dyn GuestMemory, descriptor: u64) -> Vec<u8> {
 }
 
 /// The CatchableType a `catch` of `type_` with `flags` takes `thrown` as.
-fn matching(memory: &mut dyn GuestMemory, thrown: &Thrown, type_: u64, flags: u32) -> Option<u64> {
+pub(crate) fn matching(memory: &mut dyn GuestMemory, thrown: &Thrown, type_: u64, flags: u32) -> Option<u64> {
     let attributes = rd32(memory, thrown.info);
     let array = rd32(memory, thrown.info + 12);
     if array == 0 {
@@ -196,7 +196,7 @@ fn adjust(memory: &mut dyn GuestMemory, object: u64, displacement: u64) -> u64 {
 }
 
 /// The catch's variable at `copy` filled from the object.
-fn fill(memory: &mut dyn GuestMemory, copy: u64, flags: u32, catchable: u64, thrown: &Thrown) {
+pub(crate) fn fill(memory: &mut dyn GuestMemory, copy: u64, flags: u32, catchable: u64, thrown: &Thrown) {
     if flags & HT_REFERENCE != 0 {
         let at = adjust(memory, thrown.object, catchable + 8);
         let _ = memory.write_ptr_at(copy, at);
@@ -250,8 +250,15 @@ pub(crate) fn exchange_current_exception(ctx: &ApiContext, memory: &mut dyn Gues
     (exchange("__current_exception", record), exchange("__current_exception_context", context))
 }
 
+/// `__processing_throw`: the exceptions a catch was found for and whose
+/// catch block has not begun.
+pub(crate) fn processing(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> i32 {
+    let at = word(ctx, memory, "__processing_throw");
+    rd32(memory, at) as i32
+}
+
 /// `__processing_throw` counted up or down.
-fn count(ctx: &ApiContext, memory: &mut dyn GuestMemory, by: i32) {
+pub(crate) fn count(ctx: &ApiContext, memory: &mut dyn GuestMemory, by: i32) {
     let at = word(ctx, memory, "__processing_throw");
     let now = rd32(memory, at) as i32;
     let _ = memory.write_u32_at(at, now.wrapping_add(by) as u32);

@@ -335,18 +335,10 @@ pub(super) fn dispatch(
             ApiOutcome::cdecl(0)
         }
 
-        // __CxxFrameHandler receives the function's FuncInfo in EAX.
-        "__CxxFrameHandler" => {
-            let funcinfo = memory.registers().map(|r| r.eax).unwrap_or(0);
-            ApiOutcome::cdecl(cxx::cxx_frame_handler(
-                ctx, memory, args[0], args[1], args[2], funcinfo,
-            ))
-        }
-        "_except_handler3" => {
-            ApiOutcome::cdecl(cxx::except_handler3(ctx, memory, args[0], args[1], args[2]))
+        "__CxxFrameHandler" | "_except_handler3" | "_CxxThrowException" => {
+            return cxx::call(ctx, memory, name, args);
         }
         "_XcptFilter" => ApiOutcome::cdecl(cxx::xcpt_filter(ctx, memory, args[0], u64::from(args[1]))),
-        "_CxxThrowException" => cxx::throw(ctx, memory, args[0], args[1]),
         _ => return crate::win32::crt::dispatch(ctx, memory, name, args),
     };
     Some(outcome)

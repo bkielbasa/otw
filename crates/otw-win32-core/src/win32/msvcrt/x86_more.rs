@@ -77,6 +77,12 @@ fn scan(name: &str) -> Option<(usize, bool, bool, bool)> {
     })
 }
 
+/// The exception functions of 32-bit MSVCRT.DLL that MSVCRT20.DLL has
+/// not. (`__uncaught_exceptions` is ucrtbase.dll's alone.)
+fn exceptions(name: &str) -> bool {
+    matches!(name, "__CxxFrameHandler2" | "__CxxFrameHandler3" | "__uncaught_exception" | "_except_handler4_common")
+}
+
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     if let Some((fixed, ..)) = scan(name) {
         return Some(fixed + super::VARIADIC_SLOTS);
@@ -84,8 +90,8 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     match name {
         "_filbuf" => Some(1),
         "_flsbuf" => Some(2),
-        // What `__except` of code built with /GS calls (#2551).
-        "_except_handler4_common" => Some(6),
+        // C++'s and `__except`'s (#2551, #2585).
+        _ if exceptions(name) => crate::win32::cxx::arg_count(name),
         _ => (x87(name) || ucrt::intrinsics::is(name)).then(|| ucrt::x86::arg_count(name)).flatten(),
     }
 }
@@ -104,8 +110,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         };
         return outcome.map(|o| ApiOutcome::cdecl(o.wide.unwrap_or(u64::from(o.value)) as u32));
     }
-    if name == "_except_handler4_common" {
-        return Some(ApiOutcome::cdecl(crate::win32::cxx::except_handler4_common(ctx, memory, args)));
+    if exceptions(name) {
+        return crate::win32::cxx::call(ctx, memory, name, args);
     }
     let Some((fixed, wide, stream, input)) = scan(name) else {
         return (x87(name) || ucrt::intrinsics::is(name)).then(|| ucrt::x86::call(ctx, memory, name, args)).flatten();

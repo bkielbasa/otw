@@ -122,10 +122,10 @@ fn the_registrys_functions_of_kernel32_and_kernelbase_are_advapi32s() {
 }
 
 /// The integer conversions are the universal C runtime's own (#2480), for
-/// programs of both widths; its exception state, which OTW has in MSVCRT,
-/// is MSVCRT's: from ucrtbase.dll and from its API sets.
+/// programs of both widths, and so are its exception functions (#2585,
+/// #2588): from ucrtbase.dll and from its API sets.
 #[test]
-fn ucrtbase_has_conversions_of_its_own_and_msvcrts_exception_state() {
+fn ucrtbase_has_conversions_and_exceptions_of_its_own() {
     for (ctx, mut m) in both() {
         let bits = m.1 * 8;
         wide(&mut m, TEXT, "-4711x");
@@ -138,11 +138,12 @@ fn ucrtbase_has_conversions_of_its_own_and_msvcrts_exception_state() {
             assert_eq!(call(&ctx, &mut m, dll, "_wtol", &[TEXT]) as u32, -4711i32 as u32, "{dll} ({bits}-bit)");
         }
         for dll in ["ucrtbase.dll", "api-ms-win-crt-private-l1-1-0.dll"] {
-            // (OTW has it for 64-bit programs alone.)
-            assert_eq!(count(&ctx, &m, dll, "__uncaught_exception"), count(&ctx, &m, "MSVCRT.dll", "__uncaught_exception"), "{dll} ({bits}-bit)");
-            if m.1 == 8 {
-                assert_eq!(call(&ctx, &mut m, dll, "__uncaught_exception", &[]) as u8, 0, "{dll} ({bits}-bit)");
+            for name in ["__uncaught_exception", "__uncaught_exceptions"] {
+                assert_eq!(count(&ctx, &m, dll, name), Some(0), "{dll} {name} ({bits}-bit)");
+                assert_eq!(call(&ctx, &mut m, dll, name, &[]) as u8, 0, "{dll} {name} ({bits}-bit)");
             }
+            let seh = if m.1 == 8 { "__C_specific_handler" } else { "_except_handler3" };
+            assert_eq!(count(&ctx, &m, dll, seh), Some(4), "{dll} {seh}");
             assert_eq!(count(&ctx, &m, dll, "_CxxThrowException"), count(&ctx, &m, "MSVCRT.dll", "_CxxThrowException"), "{dll} ({bits}-bit)");
             assert!(count(&ctx, &m, dll, "_CxxThrowException").is_some(), "{dll} ({bits}-bit)");
             // (The multibyte functions are the runtime's own, #2257.)
