@@ -588,6 +588,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     crate::win32::ntnames::inherited(parent, pid, &sync_handles);
     // The priority class its flags name (#1853).
     crate::win32::procs::priority::created(pid, options.creation_flags);
+    // Its parent's processors (#2588).
+    crate::win32::procs::affinity::inherited(parent_pid, pid);
     // Its standard handles (`std1209.c`, #1209): the values STARTUPINFO
     // names, or else its parent's, when it inherits handles (each the
     // child's only if it inherited it); none when it does not, and none

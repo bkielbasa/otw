@@ -240,6 +240,15 @@ pub trait System: Send + Sync {
     fn flush_write_buffers(&self) {
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
     }
+    /// The program's thread `thread` runs on the processors of `mask`
+    /// alone from now on (0: on any), see `affinity`.
+    fn restrict_thread(&self, _thread: u32, _mask: u64) {}
+    /// The caller goes on on a processor its thread may run on.
+    fn settle_thread(&self) {}
+    /// The processor the caller runs on.
+    fn current_processor(&self) -> usize {
+        0
+    }
 }
 
 /// Why a network operation did not succeed.

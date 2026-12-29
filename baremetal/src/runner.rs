@@ -1304,6 +1304,7 @@ fn worker_main(runner: usize, id: u32, mut regs: Box<UserRegs>, tib: u64) {
     // Its time is the process's.
     crate::sched::current().pid = runner.state.borrow().pid;
     crate::sched::current().thread = id;
+    crate::sched::settle();
     runner.set_thread_block(tib);
     // Created suspended: it waits to be resumed (or ended, #582), its
     // registers at its start kept for GetThreadContext and

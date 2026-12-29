@@ -592,12 +592,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (process, &process mask, &system mask): the processors its
         // threads run on (#468), DWORD_PTRs.
-        "GetProcessAffinityMask" => {
-            let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, memory.ptr_size() == 8));
-            let _ = memory.write_ptr_at(w(1), mask);
-            let _ = memory.write_ptr_at(w(2), mask);
-            ok(1)
-        }
+        "GetProcessAffinityMask" => return crate::win32::procs::affinity::call(ctx, memory, name, &[w(0), w(1), w(2)]),
         "GetUserDefaultLCID" | "GetSystemDefaultLCID" => ok(0x0409),
         // (lcid, flags): the identifiers Windows has installed (#2298).
         "IsValidLocale" => ok(u32::from(crate::win32::nt6::locales::is_valid_locale(args[0], args[1]))),

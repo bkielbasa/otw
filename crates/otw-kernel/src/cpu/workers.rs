@@ -192,6 +192,8 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, start: WorkerStar
             let cursor = process.space.attach(&mut uc);
             (uc, (cursor, slot))
         });
+    // (On the processors it may run on, #2588.)
+    let _here = crate::platform::affinity::enter(id);
     let hold = super::lock::Hold::new(&process.lock);
     let outcome = (|| -> Result<(), RunError> {
         let (mut uc, (cursor, denied_fetch)) = made?;

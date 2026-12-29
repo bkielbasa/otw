@@ -12,10 +12,11 @@
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 
 use crate::apic::{self, MAX_CPUS};
 use crate::sync::SpinLock;
+use crate::thread_masks::{self, Masks};
 
 const STACK_SIZE: usize = 512 * 1024;
 
@@ -406,7 +407,14 @@ fn finish_switch() {
     }
     let state = unsafe { (*previous).state };
     match state {
-        State::Ready => READY.lock().push_back(TaskPtr(previous)),
+        State::Ready => {
+            // (Looked at before it is queued: then it is another CPU's.)
+            let stays = may_run(previous, cpu());
+            READY.lock().push_back(TaskPtr(previous));
+            if !stays {
+                wake_halted_cpus(1);
+            }
+        }
         State::Sleeping => {
             // Woken (or due) while it was still switching away: ready now.
             if unsafe { (*previous).wake_at.load(Ordering::SeqCst) } <= apic::now_us() {
@@ -531,23 +539,64 @@ fn switch_to(next: *mut Task, state: State) {
     crate::arch::enable_interrupts();
 }
 
+/// The CPUs each program's thread may run on (#2588), and how many have a
+/// mask at all: mostly none, and then nothing is looked up.
+static MASKS: SpinLock<Masks> = SpinLock::new(Masks::new());
+static MASKED: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether `task` may run on CPU `index`. (Takes `MASKS` alone, also with
+/// `READY` held.)
+fn may_run(task: *mut Task, index: usize) -> bool {
+    MASKED.load(Ordering::SeqCst) == 0 || MASKS.lock().allow(unsafe { (*task).thread }, index)
+}
+
+/// The program's thread `thread` runs on the CPUs of `mask` from now on
+/// (0: on any). Running on another now, it moves at its next timer tick;
+/// the caller itself with [`settle`].
+pub fn restrict(thread: u32, mask: u64) {
+    if mask == 0 && MASKED.load(Ordering::SeqCst) == 0 {
+        return;
+    }
+    let mut masks = MASKS.lock();
+    // (Counted before the lock goes: a CPU that sees the count waits for
+    // the mask.)
+    MASKED.store(masks.set(thread, mask), Ordering::SeqCst);
+    drop(masks);
+    // It may be waiting for a CPU it may use only now.
+    wake_others();
+}
+
+/// Go on on a CPU the running task may use.
+pub fn settle() {
+    while !may_run(current(), cpu()) {
+        yield_now();
+    }
+}
+
 fn next_ready() -> Option<*mut Task> {
-    READY.lock().pop_front().map(|t| t.0)
+    let index = cpu();
+    thread_masks::take_first(&mut READY.lock(), |t| may_run(t.0, index)).map(|t| t.0)
 }
 
 /// Let another ready task run (if there is one); this one stays ready.
 pub fn yield_now() {
     wake_sleepers();
+    let index = cpu();
     if let Some(next) = next_ready() {
         switch_to(next, State::Ready);
+    } else if !may_run(CURRENT[index].load(Ordering::SeqCst), index) {
+        // Not to stay here: this CPU has nothing else to do.
+        switch_to(IDLE[index].load(Ordering::SeqCst), State::Ready);
     } else {
         core::hint::spin_loop();
     }
 }
 
-/// Whether tasks are waiting for a CPU.
+/// Whether tasks are waiting for this CPU (or the one it runs must leave
+/// it).
 pub fn others_ready() -> bool {
-    !READY.lock().is_empty()
+    let index = cpu();
+    READY.lock().iter().any(|t| may_run(t.0, index)) || !may_run(CURRENT[index].load(Ordering::SeqCst), index)
 }
 
 /// Sleep for `us` microseconds, letting other tasks run.
@@ -701,6 +750,9 @@ fn forget_waits(tasks: &[TaskPtr]) {
 /// them now rather than at their next timer interrupt.
 fn wake_halted_cpus(tasks: usize) {
     let mut halted = HALTED.load(Ordering::SeqCst) & !(1 << cpu());
+    // (With threads kept to some CPUs, all of them: which ones may run
+    // the tasks each finds out by looking.)
+    let tasks = if MASKED.load(Ordering::SeqCst) == 0 { tasks } else { MAX_CPUS };
     for _ in 0..tasks {
         if halted == 0 {
             return;
@@ -779,7 +831,7 @@ pub fn idle_loop() -> ! {
                 // look at the queue to the halt, so a wake is not missed.
                 crate::arch::disable_interrupts();
                 HALTED.fetch_or(bit, Ordering::SeqCst);
-                if READY.lock().is_empty() {
+                if !others_ready() {
                     crate::arch::wait_for_interrupt();
                 } else {
                     crate::arch::enable_interrupts();

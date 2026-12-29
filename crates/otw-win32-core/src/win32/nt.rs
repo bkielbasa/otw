@@ -611,9 +611,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             win32(ctx, memory, "KERNEL32.dll", "Sleep", &[0]);
             ok(1)
         }
-        "GetCurrentProcessorNumber" => ok(0),
+        "GetCurrentProcessorNumber" => ok(crate::win32::procs::affinity::current(ctx, memory).into()),
         "GetCurrentProcessorNumberEx" => {
-            let _ = memory.write_bytes_at(arg(0), &[0u8; 4]);
+            // PROCESSOR_NUMBER: the group (0), the number, a reserved byte.
+            let number = crate::win32::procs::affinity::current(ctx, memory) as u8;
+            let _ = memory.write_bytes_at(arg(0), &[0, 0, number, 0]);
             ok(0)
         }
         // A handle that names no thread (a process's, NULL, a closed one, a
@@ -702,7 +704,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32_at(arg(1), u32::from(wow64));
             ok(1)
         }
-        "SetThreadAffinityMask" => ok(1),
+        "SetThreadAffinityMask" => crate::win32::procs::affinity::call(ctx, memory, name, &[arg(0), arg(1)]),
         "SetThreadInformation" | "HeapSetInformation" | "SetDefaultDllDirectories"
         | "SetHandleInformation"
         | "EnumSystemLocalesEx" => ok(1),
@@ -1001,7 +1003,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             // ExitStatus (STATUS_PENDING while it runs), PebBaseAddress, AffinityMask, BasePriority,
             // UniqueProcessId (its own id, #1327), InheritedFromUniqueProcessId (its parent's, #1786).
-            let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, size == 8));
+            let mask = crate::win32::procs::affinity::of_process(ctx, target, size == 8);
             let parent = crate::win32::spawn::parent_of(target).unwrap_or(ctx.shared.borrow().pid);
             for (index, value) in [0x103u64, peb, mask, 8, u64::from(target), u64::from(parent)].into_iter().enumerate() {
                 let _ = memory.write_ptr_at(arg(2) + u64::from(index as u32 * size), value);
@@ -1042,7 +1044,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let teb = memory.current_tib();
             let peb = if size == 8 { memory.read_u64(teb + 0x60).unwrap_or(0) } else { memory.read_u32(teb + 0x30).unwrap_or(0) as u64 };
             // (The same of this process: its id, #1327; its parent's, #1786.)
-            let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, size == 8));
+            let mask = crate::win32::procs::affinity::of_process(ctx, ctx.shared.borrow().pid, size == 8);
             let values = [0x103u64, peb, mask, 8, u64::from(ctx.shared.borrow().pid), u64::from(crate::win32::spawn::parent_of(ctx.shared.borrow().pid).unwrap_or(0))];
             for (index, value) in values.into_iter().enumerate() {
                 let _ = memory.write_ptr_at(arg(2) + u64::from(index as u32 * size), value);

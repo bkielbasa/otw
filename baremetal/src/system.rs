@@ -301,6 +301,18 @@ impl System for Kernel {
         apic::cpu_count()
     }
 
+    fn restrict_thread(&self, thread: u32, mask: u64) {
+        crate::sched::restrict(thread, mask);
+    }
+
+    fn settle_thread(&self) {
+        crate::sched::settle();
+    }
+
+    fn current_processor(&self) -> usize {
+        apic::cpu_index()
+    }
+
     fn flush_write_buffers(&self) {
         crate::paging::flush_write_buffers();
     }

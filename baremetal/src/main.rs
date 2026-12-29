@@ -91,6 +91,7 @@ mod smp;
 mod sync;
 mod system;
 mod tcp_window;
+mod thread_masks;
 mod thread_tasks;
 mod tls_threads;
 mod uefi;

@@ -53,6 +53,8 @@ impl<'a> Process<'a> {
     pub fn resume(&mut self) -> Result<Option<RunResult>, RunError> {
         let lock = self.state.borrow().process.lock.clone();
         let _hold = super::lock::Hold::new(&lock);
+        // (On the processors its first thread may run on, #2588.)
+        let _here = crate::platform::affinity::enter(self.state.borrow().process.first_thread());
         if !self.started {
             if let Some(exit_code) = self.state.borrow().exit_code {
                 return Ok(Some(RunResult { exit_code, api_calls: 0 }));

@@ -6,7 +6,7 @@
 //!   ExitStatus (STATUS_PENDING while the thread runs, its exit code
 //!   after), TebBaseAddress (0 once it ended), ClientId (its process's id
 //!   and its own, the ids GetProcessIdOfThread and GetThreadId give),
-//!   AffinityMask (the process's), Priority and BasePriority.
+//!   AffinityMask (the process's, or its own), Priority and BasePriority.
 //! - ThreadQuerySetWin32StartAddress (9), pointer-sized: the routine
 //!   CreateThread was given; the program's entry point for its first
 //!   thread.
@@ -107,7 +107,7 @@ fn answer(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, class: u3
     Ok(match class {
         BASIC => {
             let (teb, _) = facts(ctx, memory, thread);
-            let affinity = crate::win32::processor_mask(crate::win32::processor_count(ctx, wide));
+            let affinity = crate::win32::procs::affinity::of_thread(ctx, thread.pid, thread.id, wide);
             let mut bytes = thread.exit.unwrap_or(STATUS_PENDING).to_le_bytes().to_vec();
             bytes.resize(width as usize, 0);
             for value in [teb, u64::from(thread.pid), u64::from(thread.id), affinity] {

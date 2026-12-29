@@ -311,6 +311,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     runner.running.borrow_mut().push((runner.first_thread.get(), tib));
     runner.set_thread_block(tib);
     crate::sched::current().thread = runner.first_thread.get();
+    crate::sched::settle();
     let thread_start = {
         // Created suspended: it waits here, loaded, to be resumed.
         let mut memory = NativeMemory { runner: &runner, regs: &mut *regs as *mut UserRegs };

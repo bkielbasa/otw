@@ -30,6 +30,7 @@ use crate::platform::load;
 use crate::win32::{kobj, security::Token, ApiContext, GuestMemory};
 
 pub mod api;
+pub mod affinity;
 pub mod priority;
 pub mod input_idle;
 

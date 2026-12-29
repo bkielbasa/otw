@@ -589,6 +589,11 @@ pub const CALLS: &[CallRight] = &[
     right("GetProcessTimes", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 5),
     right("GetPriorityClass", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 1),
     right("SetPriorityClass", 0, Kind::Process, 0x200, 0, 2), // PROCESS_SET_INFORMATION
+    // (`nana2588.cpp`, #2588; a thread's as documented:
+    // THREAD_SET_LIMITED_INFORMATION and THREAD_QUERY_LIMITED_INFORMATION.)
+    right("GetProcessAffinityMask", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 3),
+    right("SetProcessAffinityMask", 0, Kind::Process, 0x200, 0, 2),
+    right("SetThreadAffinityMask", 0, Kind::Thread, 0xC00, 0, 2),
     right("IsWow64Process", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 2),
     right("QueryFullProcessImageNameW", 0, Kind::Process, PROCESS_QUERY_LIMITED_INFORMATION, 0, 4),
     right("ReadProcessMemory", 0, Kind::Process, 0x10, 0, 5), // PROCESS_VM_READ

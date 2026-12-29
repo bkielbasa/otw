@@ -206,6 +206,7 @@ pub mod fs {
 #[cfg(feature = "std")]
 mod host_fs;
 pub mod fs_watch;
+pub mod affinity;
 pub mod barrier;
 pub mod bluetooth;
 pub mod bound_tcp;

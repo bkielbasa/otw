@@ -61,18 +61,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes_at(a[2], &0u16.to_le_bytes());
             1
         }
-        "GetThreadGroupAffinity" => {
-            // GROUP_AFFINITY: mask, group, reserved.
-            write_group_affinity(ctx, memory, a[1]);
-            1
-        }
-        "SetThreadGroupAffinity" => {
-            // (thread, new, &previous)
-            if a[2] != 0 {
-                write_group_affinity(ctx, memory, a[2]);
-            }
-            1
-        }
+        // (thread, &GROUP_AFFINITY), (thread, new, &previous)
+        "GetThreadGroupAffinity" => crate::win32::procs::affinity::group(ctx, memory, p(0), 0, a[1]),
+        "SetThreadGroupAffinity" => crate::win32::procs::affinity::group(ctx, memory, p(0), a[1], a[2]),
         "GetThreadIdealProcessorEx" => {
             // PROCESSOR_NUMBER: group 0, number 0.
             let _ = memory.write_u32_at(a[1], 0);
@@ -232,19 +223,6 @@ pub fn fail_fast(memory: &mut dyn GuestMemory, record: u64) -> crate::win32::Api
     let code = if record != 0 { memory.read_u32_at(record).unwrap_or(STATUS_FAIL_FAST_EXCEPTION) } else { STATUS_FAIL_FAST_EXCEPTION };
     eprintln!("[clr] RaiseFailFastException {code:#x}");
     crate::win32::ApiOutcome { value: code, wide: Some(code as u64), arg_count: 3, exit_code: Some(code) }
-}
-
-/// GROUP_AFFINITY: every processor of group 0 the program's threads run
-/// on (#468), the group (0), reserved words.
-fn write_group_affinity(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) {
-    let mut bytes = vec![0u8; 16];
-    let mask = crate::win32::processor_mask(crate::win32::processor_count(ctx, memory.ptr_size() == 8));
-    if memory.ptr_size() == 8 {
-        bytes[..8].copy_from_slice(&mask.to_le_bytes());
-    } else {
-        bytes[..4].copy_from_slice(&(mask as u32).to_le_bytes());
-    }
-    let _ = memory.write_bytes_at(va, &bytes);
 }
 
 use crate::win32::sync::ObjectKind;

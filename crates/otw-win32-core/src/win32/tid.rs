@@ -101,6 +101,8 @@ pub fn new_thread(pid: u32) -> u32 {
     let mut registry = registry();
     registry.threads.insert(id, pid);
     registry.plain.insert(id);
+    drop(registry);
+    crate::win32::procs::affinity::thread_made(pid, id);
     id
 }
 
@@ -151,6 +153,8 @@ pub fn first_thread(pid: u32) -> u32 {
     registry.first.insert(pid, id);
     registry.threads.insert(id, pid);
     registry.plain.insert(id);
+    drop(registry);
+    crate::win32::procs::affinity::thread_made(pid, id);
     id
 }
 
@@ -169,6 +173,8 @@ pub fn thread_ended(id: u32) {
     let mut registry = registry();
     registry.threads.remove(&id);
     registry.plain.remove(&id);
+    drop(registry);
+    crate::win32::procs::affinity::thread_ended(id);
 }
 
 /// Process `pid` ended: so did its threads.
@@ -176,8 +182,12 @@ pub fn process_ended(pid: u32) {
     let mut registry = registry();
     let Registry { threads, plain, .. } = &mut *registry;
     plain.retain(|id| threads.get(id) != Some(&pid));
+    let ended: Vec<u32> = threads.iter().filter(|(_, &owner)| owner == pid).map(|(&id, _)| id).collect();
     threads.retain(|_, owner| *owner != pid);
     registry.first.remove(&pid);
+    drop(registry);
+    ended.into_iter().for_each(crate::win32::procs::affinity::thread_ended);
+    crate::win32::procs::affinity::process_ended(pid);
 }
 
 /// The live threads of process `pid`, in the order they were made.

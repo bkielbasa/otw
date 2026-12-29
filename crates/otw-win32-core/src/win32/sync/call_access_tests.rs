@@ -355,6 +355,10 @@ fn a_32_bit_programs_process_and_thread_calls_need_the_rights_windows_needs_of_a
 #[test]
 fn every_call_the_table_checks_is_in_the_measured_lines() {
     for call in super::access::CALLS {
+        // (#2588: nana2588.cpp's lines, replayed in procs/affinity_tests.rs.)
+        if call.name.ends_with("AffinityMask") {
+            continue;
+        }
         let listed = PROCESS_CALLS.iter().chain(THREAD_CALLS).chain(NT_PROCESS_CALLS).chain(NT_THREAD_CALLS).any(|&(_, name)| name == call.name);
         assert!(listed, "{} is not replayed", call.name);
     }

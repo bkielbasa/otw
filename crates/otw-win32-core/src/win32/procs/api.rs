@@ -63,7 +63,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "EnumProcessModules" | "K32EnumProcessModules" | "NtQuerySystemInformation" | "ZwQuerySystemInformation"
         | "RtlGetNativeSystemInformation" | "GetMappedFileNameW" | "GetMappedFileNameA" | "K32GetMappedFileNameW" | "K32GetMappedFileNameA" => 4,
         "GetProcessTimes" | "EnumProcessModulesEx" | "K32EnumProcessModulesEx" => 5,
-        _ => return super::priority::arg_count(name),
+        _ => return super::priority::arg_count(name).or_else(|| super::affinity::arg_count(name)),
     })
 }
 
@@ -311,6 +311,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let count = arg_count(name)?;
     // (A process's priority class, #1853.)
     if let Some(outcome) = super::priority::call(ctx, memory, name, args) {
+        return Some(outcome);
+    }
+    // (Its processors, #2588.)
+    if let Some(outcome) = super::affinity::call(ctx, memory, name, args) {
         return Some(outcome);
     }
     let mut a = args.to_vec();
