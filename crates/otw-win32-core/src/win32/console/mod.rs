@@ -620,7 +620,6 @@ fn pid(ctx: &ApiContext) -> u32 {
 
 /// Process `pid` ended: it leaves its console.
 pub fn process_ended(pid: u32) {
-    cancel::process_ended(pid);
     with(|s| {
         s.detach(pid);
         s.calls.retain(|&(owner, _), _| owner != pid);
@@ -628,6 +627,7 @@ pub fn process_ended(pid: u32) {
             PENDING.fetch_sub(p.events.len().min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
         }
     });
+    cancel::process_ended(pid);
     condrv::process_ended(pid);
 }
 
@@ -1006,7 +1006,7 @@ fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: 
     // (Its waits in NtReadFile's stub as on Windows, #1602; so too while
     // it is off the CPU.)
     crate::win32::sync::asleep::reads(ctx, thread);
-    let read = reading(ctx, memory, console, handle, Wants::Text, &[u64::from(handle), len as u64], |memory| read_narrow(ctx, memory, console, len, true));
+    let read = reading(ctx, memory, console, handle, Wants::Bytes, &[u64::from(handle), len as u64], |memory| read_narrow(ctx, memory, console, len, true));
     if read != Err(Stop::OffCpu) {
         crate::win32::sync::asleep::read_over(ctx, thread);
     }
@@ -1022,6 +1022,18 @@ fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: 
 /// testdata/console-input-cuts-windows.txt).
 fn read_narrow(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, len: usize, eof: bool) -> Result<Vec<u8>, Stop> {
     let len = len.max(1);
+    let (me, thread) = (pid(ctx), memory.current_thread());
+    let aborted = Stop::Failed(ERROR_OPERATION_ABORTED);
+    while !cancel::may_take(console, me, thread) {
+        if with(|s| s.processes.get(&me).is_some_and(|p| p.events.iter().any(|&e| !p.internal || ends_process(e)))) {
+            return Err(aborted);
+        }
+        match reads::wait(ctx, memory, console, Wants::Bytes) {
+            Waited::Look => {}
+            Waited::GiveUp => return Err(aborted),
+            Waited::OffCpu => return Err(Stop::OffCpu),
+        }
+    }
     // What was left; more only when nothing was or more is ready
     // without waiting.
     let (mut out, more, cp) = with(|s| {
@@ -1037,7 +1049,7 @@ fn read_narrow(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, len
     // (With some to give it never waits: a thread that came off the CPU
     // would lose them.)
     let none = out.is_empty();
-    let units = match read_units_with(ctx, console, len - out.len(), eof, &mut || if none { reads::wait(ctx, memory, console, Wants::Text) } else { Waited::GiveUp }) {
+    let units = match read_units_with(ctx, console, thread, len - out.len(), eof, &mut || if none { reads::wait(ctx, memory, console, Wants::Bytes) } else { Waited::GiveUp }) {
         Ok(units) => units,
         Err(_) if !out.is_empty() => return Ok(out),
         Err(code) => return Err(code),
@@ -1077,76 +1089,81 @@ pub fn has_ready(ctx: &ApiContext) -> bool {
 /// `eof`: a line that starts with Ctrl+Z reads as nothing (ReadFile's end
 /// of file).
 fn read_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, max: usize, eof: bool) -> Result<Vec<u16>, Stop> {
-    read_units_with(ctx, console, max, eof, &mut || reads::wait(ctx, memory, console, Wants::Text))
+    let thread = memory.current_thread();
+    read_units_with(ctx, console, thread, max, eof, &mut || reads::wait(ctx, memory, console, Wants::Text))
 }
 
 /// [`read_units`], waiting for keys with `wait`. When that takes the
 /// thread off the CPU, the half-typed line is the console's until the
 /// call is made again.
-fn read_units_with(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &mut dyn FnMut() -> Waited) -> Result<Vec<u16>, Stop> {
+fn read_units_with(ctx: &ApiContext, console: u32, thread: u32, max: usize, eof: bool, wait: &mut dyn FnMut() -> Waited) -> Result<Vec<u16>, Stop> {
     let me = pid(ctx);
     let aborted = Stop::Failed(ERROR_OPERATION_ABORTED);
     loop {
-        let outcome = with(|s| {
-            let Some(c) = s.consoles.get_mut(&console) else { return Some(Err(Stop::Failed(ERROR_INVALID_HANDLE))) };
-            if c.interrupted {
-                c.interrupted = false;
-                c.editor.cancel();
-                return Some(Err(aborted));
-            }
-            let mode = c.input_mode;
-            let line_mode = mode & input::ENABLE_LINE_INPUT != 0;
-            // A cancelled read takes what is its own first (`cancel`).
-            c.zombie_takes();
-            if c.ready.is_empty() {
-                while let Some(record) = c.input.pop_front() {
-                    let Record::Key(key) = record else { continue };
-                    if !key.down {
-                        continue;
-                    }
-                    if line_mode {
-                        let echo = mode & input::ENABLE_ECHO_INPUT != 0;
-                        let processed = mode & input::ENABLE_PROCESSED_INPUT != 0;
-                        let active = c.active;
-                        let screen = c.screens.get_mut(&active).expect("active screen");
-                        // (A cancelled read's line is its own.)
-                        let cancelled = c.zombie.filter(|&(kept, _)| kept == Zombie::Text);
-                        c.line_of = cancelled.map_or(me, |(_, owner)| owner);
-                        match c.editor.key(&key, screen, echo, processed) {
-                            Edit::Done(_) if cancelled.is_some() => c.zombie = None,
-                            Edit::Done(line) => {
-                                c.ready.extend(line);
+        let outcome = if cancel::may_take(console, me, thread) {
+            with(|s| {
+                let Some(c) = s.consoles.get_mut(&console) else { return Some(Err(Stop::Failed(ERROR_INVALID_HANDLE))) };
+                if c.interrupted {
+                    c.interrupted = false;
+                    c.editor.cancel();
+                    return Some(Err(aborted));
+                }
+                let mode = c.input_mode;
+                let line_mode = mode & input::ENABLE_LINE_INPUT != 0;
+                // A cancelled read takes what is its own first (`cancel`).
+                c.zombie_takes();
+                if c.ready.is_empty() {
+                    while let Some(record) = c.input.pop_front() {
+                        let Record::Key(key) = record else { continue };
+                        if !key.down {
+                            continue;
+                        }
+                        if line_mode {
+                            let echo = mode & input::ENABLE_ECHO_INPUT != 0;
+                            let processed = mode & input::ENABLE_PROCESSED_INPUT != 0;
+                            let active = c.active;
+                            let screen = c.screens.get_mut(&active).expect("active screen");
+                            // (A cancelled read's line is its own.)
+                            let cancelled = c.zombie.filter(|&(kept, _)| kept == Zombie::Text);
+                            c.line_of = cancelled.map_or(me, |(_, owner)| owner);
+                            match c.editor.key(&key, screen, echo, processed) {
+                                Edit::Done(_) if cancelled.is_some() => c.zombie = None,
+                                Edit::Done(line) => {
+                                    c.ready.extend(line);
+                                    break;
+                                }
+                                Edit::Interrupted => return Some(Err(aborted)),
+                                Edit::Pending => {}
+                            }
+                        } else if key.ch != 0 {
+                            for _ in 0..key.repeat.max(1) {
+                                c.ready.push_back(key.ch);
+                            }
+                            // The rest stays in the input for later reads.
+                            if c.ready.len() >= max {
                                 break;
                             }
-                            Edit::Interrupted => return Some(Err(aborted)),
-                            Edit::Pending => {}
-                        }
-                    } else if key.ch != 0 {
-                        for _ in 0..key.repeat.max(1) {
-                            c.ready.push_back(key.ch);
-                        }
-                        // The rest stays in the input for later reads.
-                        if c.ready.len() >= max {
-                            break;
                         }
                     }
                 }
-            }
-            // (What a cancelled read waited for in raw mode is its own.)
-            if c.keeps(Zombie::Text) && !line_mode && !c.ready.is_empty() {
-                c.ready.clear();
-                c.zombie = None;
-            }
-            if c.ready.is_empty() {
-                return None;
-            }
-            if eof && line_mode && c.ready.front() == Some(&0x1A) {
-                c.ready.clear();
-                return Some(Ok(Vec::new()));
-            }
-            let n = max.min(c.ready.len());
-            Some(Ok(c.ready.drain(..n).collect()))
-        });
+                // (What a cancelled read waited for in raw mode is its own.)
+                if c.keeps(Zombie::Text) && !line_mode && !c.ready.is_empty() {
+                    c.ready.clear();
+                    c.zombie = None;
+                }
+                if c.ready.is_empty() {
+                    return None;
+                }
+                if eof && line_mode && c.ready.front() == Some(&0x1A) {
+                    c.ready.clear();
+                    return Some(Ok(Vec::new()));
+                }
+                let n = max.min(c.ready.len());
+                Some(Ok(c.ready.drain(..n).collect()))
+            })
+        } else {
+            None
+        };
         if let Some(result) = outcome {
             return result;
         }
@@ -1184,7 +1201,7 @@ pub fn read_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, len: usize) -> O
     if let Some(calls::Got::Bytes(bytes)) = calls::again(ctx, thread) {
         return Some(bytes);
     }
-    let read = reading(ctx, memory, console, STD_HANDLES[0], Wants::Text, &[u64::from(STD_INPUT), len as u64], |memory| read_narrow(ctx, memory, console, len, true));
+    let read = reading(ctx, memory, console, STD_HANDLES[0], Wants::Bytes, &[u64::from(STD_INPUT), len as u64], |memory| read_narrow(ctx, memory, console, len, true));
     if read == Err(Stop::OffCpu) {
         return Some(Some(Vec::new()));
     }
@@ -1687,7 +1704,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (handle, buffer, characters, &read, control)
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
             // (Bytes: the A read's own, `read_narrow`, #951.)
-            let result = reading(ctx, memory, console, p(0), Wants::Text, &[u64::from(wide), arg(1), arg(2)], |memory| match wide {
+            let wants = if wide { Wants::Text } else { Wants::Bytes };
+            let result = reading(ctx, memory, console, p(0), wants, &[u64::from(wide), arg(1), arg(2)], |memory| match wide {
                 true => read_units(ctx, memory, console, p(2).max(1) as usize, false),
                 false => read_narrow(ctx, memory, console, p(2) as usize, false)
                     .map(|bytes| bytes.into_iter().map(u16::from).collect()),
@@ -1756,9 +1774,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Ok(look())
             } else {
                 reading(ctx, memory, console, p(0), Wants::Record, &[u64::from(wide), arg(1), arg(2)], |memory| loop {
-                    let records = look();
-                    if !records.is_empty() {
-                        return Ok(records);
+                    if cancel::may_take(console, me, memory.current_thread()) {
+                        let records = look();
+                        if !records.is_empty() {
+                            return Ok(records);
+                        }
                     }
                     // (A ctrl event nothing takes ends the process.)
                     if with(|s| s.processes.get(&me).is_some_and(|p| !p.events.is_empty())) {
@@ -2537,3 +2557,5 @@ mod high_tests;
 mod exits_tests;
 #[cfg(test)]
 mod made_again_tests;
+#[cfg(test)]
+mod order_tests;

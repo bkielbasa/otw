@@ -34,6 +34,7 @@ struct Reader {
     pid: u32,
     thread: u32,
     console: u32,
+    own_process: bool,
 }
 
 impl Reader {
@@ -43,8 +44,14 @@ impl Reader {
         ctx.shared.borrow_mut().pid = pid;
         ctx.shared.borrow_mut().x64 = ptr_size == 8;
         with(|s| s.attach(pid, console));
-        let thread = crate::win32::tid::next_id();
-        Self { ctx, m: Worker::of(ptr_size, thread), pid, thread, console }
+        let thread = crate::win32::tid::new_thread(pid);
+        Self { ctx, m: Worker::of(ptr_size, thread), pid, thread, console, own_process: true }
+    }
+
+    /// Another thread of this process.
+    fn another_thread(&self) -> Self {
+        let thread = crate::win32::tid::new_thread(self.pid);
+        Self { ctx: self.ctx.clone(), m: Worker::of(self.m.ptr_size(), thread), pid: self.pid, thread, console: self.console, own_process: false }
     }
 
     fn new(ptr_size: u32) -> Self {
@@ -187,8 +194,12 @@ impl Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
-        process_ended(self.pid);
-        crate::win32::kobj::with(|k| k.end(self.pid, 0));
+        if self.own_process {
+            process_ended(self.pid);
+            crate::win32::kobj::with(|k| k.end(self.pid, 0));
+        } else {
+            crate::win32::tid::thread_ended(self.thread);
+        }
     }
 }
 
@@ -537,9 +548,38 @@ fn case(how: &str, kind: &str, ptr_size: u32) -> Vec<String> {
     lines
 }
 
+/// The probe's `order()`: two threads of the process in ReadFile, one
+/// after the other, two lines typed (`order-file`, #2680). Even when the
+/// second looks first, the first gets the first line.
+fn order_case(ptr_size: u32) -> Vec<String> {
+    let mut first = Reader::new(ptr_size);
+    let mut second = first.another_thread();
+    first.mode(LINE_MODE);
+    first.set_last_error();
+    probes_read(&mut first, "file");
+    assert!(first.m.is_off());
+    second.set_last_error();
+    probes_read(&mut second, "file");
+    assert!(second.m.is_off());
+    first.types("a\r");
+    // The second looks before the first gets the CPU: it still waits.
+    assert!(!crate::win32::sync::can_go(&second.ctx, &mut second.m, second.thread, 0, false));
+    assert!(crate::win32::sync::can_go(&first.ctx, &mut first.m, first.thread, 0, false));
+    back_on_the_cpu(&first.ctx, &mut first.m);
+    let first_answer = probes_read(&mut first, "file");
+    assert!(!first.m.is_off());
+    let first_line = format!("order-file first {}", probes_line(&mut first, "file", first_answer));
+    first.types("b\r");
+    back_on_the_cpu(&second.ctx, &mut second.m);
+    let second_answer = probes_read(&mut second, "file");
+    assert!(!second.m.is_off());
+    let second_line = format!("order-file second {}", probes_line(&mut second, "file", second_answer));
+    vec![first_line, second_line]
+}
+
 #[test]
 fn a_read_given_up_leaves_the_console_as_on_windows() {
-    let windows: Vec<&str> = WINDOWS.lines().filter(|l| !l.starts_with(['#', 'o'])).collect();
+    let windows: Vec<&str> = WINDOWS.lines().filter(|l| !l.starts_with('#')).collect();
     for ptr_size in [4, 8] {
         let mut lines = case("none", "file", ptr_size);
         for how in ["thread", "exit", "cancel", "cancelexit"] {
@@ -547,6 +587,7 @@ fn a_read_given_up_leaves_the_console_as_on_windows() {
                 lines.extend(case(how, kind, ptr_size));
             }
         }
+        lines.extend(order_case(ptr_size));
         assert_eq!(lines, windows, "{ptr_size}");
     }
 }

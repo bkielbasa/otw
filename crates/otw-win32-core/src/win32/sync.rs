@@ -271,6 +271,8 @@ pub struct SyncState {
     slice_start: Option<std::time::Instant>,
     /// The main thread is letting others run.
     preempting: bool,
+    /// `preempt` just took the running thread off the CPU before its call.
+    pub(crate) preempted: bool,
     /// Threads that came off the CPU in Sleep(0) (`yield_cpu`): the call
     /// made again when they next run returns at once.
     yielded: HashSet<u32>,
@@ -417,6 +419,24 @@ impl SyncState {
         self.waits.contains_key(&thread)
     }
 
+    /// Whether `thread` waits off the CPU in a console read (or is
+    /// remaking one, with `include_resumed`).
+    pub(crate) fn in_console_read(&self, thread: u32, include_resumed: bool) -> bool {
+        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console::reads::Wants::Signal);
+        self.waits.get(&thread).is_some_and(is) || (include_resumed && self.resumed.get(&thread).is_some_and(is))
+    }
+
+    /// Forget a console read wait `thread` left without remaking.
+    pub(crate) fn clear_console_read(&mut self, thread: u32) {
+        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console::reads::Wants::Signal);
+        if self.waits.get(&thread).is_some_and(is) {
+            self.waits.remove(&thread);
+        }
+        if self.resumed.get(&thread).is_some_and(is) {
+            self.resumed.remove(&thread);
+        }
+    }
+
     /// The timeout of the wait `thread` is off the CPU in.
     pub fn wait_timeout_of(&self, thread: u32) -> Option<u32> {
         self.waits.get(&thread).map(|w| w.timeout)
@@ -501,6 +521,9 @@ pub fn suspend_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, win3
         return false;
     }
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+    if crate::win32::console::reads::any_off_cpu() {
+        crate::win32::console::reads::left(ctx, thread);
+    }
     true
 }
 
@@ -558,6 +581,9 @@ pub fn nap_off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> b
     }
     let wait = Wait { deadline: Some(deadline_after(ms)), timeout: ms, ..Wait::default() };
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+    if crate::win32::console::reads::any_off_cpu() {
+        crate::win32::console::reads::left(ctx, thread);
+    }
     true
 }
 
@@ -578,6 +604,9 @@ pub fn off_cpu_for_pipe_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u
     let deadline = (ms != INFINITE).then(|| deadline_after(ms));
     let wait = Wait { deadline, timeout: ms, ipc: true, alertable, ..Wait::default() };
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+    if crate::win32::console::reads::any_off_cpu() {
+        crate::win32::console::reads::left(ctx, thread);
+    }
     true
 }
 

@@ -29,14 +29,22 @@ pub(super) const INFINITE: u32 = u32::MAX;
 /// What a wait on a console's input is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wants {
-    /// Text (ReadFile, ReadConsole): Ctrl+C ends the read too.
+    /// Wide text (ReadConsoleW): Ctrl+C ends the read too.
     Text,
+    /// Narrow text (ReadFile, ReadConsoleA): `read_rest` ends the wait too.
+    Bytes,
     /// Records (ReadConsoleInput).
     Record,
     /// A character (`_getch`).
     Char,
     /// The input handle signalled: anything typed, nothing taken.
     Signal,
+}
+
+impl Wants {
+    pub(super) fn is_text(self) -> bool {
+        matches!(self, Self::Text | Self::Bytes)
+    }
 }
 
 /// A thread's wait on console `console`'s input (`sync::Wait::console`).
@@ -91,13 +99,16 @@ pub fn over(pid: u32, thread: u32, waiting: Waiting) -> bool {
     if waiting.wants != Wants::Signal && cancel::is_cancelled(pid, thread) {
         return true;
     }
+    let turn = waiting.wants == Wants::Signal || cancel::may_take(waiting.console, pid, thread);
     with(|s| {
         let Some(c) = s.consoles.get(&waiting.console) else { return true };
         let event = |ends: fn(u32) -> bool| s.processes.get(&pid).is_some_and(|p| p.events.iter().any(|&e| !p.internal || ends(e)));
         match waiting.wants {
-            Wants::Text => c.interrupted || !c.input.is_empty() || !c.ready.is_empty() || event(ends_process),
-            Wants::Record => !c.input.is_empty() || event(|_| false),
-            Wants::Char | Wants::Signal => !c.input.is_empty() || !c.ready.is_empty(),
+            Wants::Text => (turn && (c.interrupted || !c.input.is_empty() || !c.ready.is_empty())) || event(ends_process),
+            Wants::Bytes => (turn && (c.interrupted || !c.input.is_empty() || !c.ready.is_empty() || !c.read_rest.is_empty())) || event(ends_process),
+            Wants::Record => (turn && !c.input.is_empty()) || event(|_| false),
+            Wants::Char => turn && (!c.input.is_empty() || !c.ready.is_empty()),
+            Wants::Signal => !c.input.is_empty() || !c.ready.is_empty(),
         }
     })
 }
@@ -127,11 +138,29 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32,
 pub(super) fn reading<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, handle: u32, wants: Wants, args: &[u64], work: impl FnOnce(&mut dyn GuestMemory) -> Result<R, Stop>) -> Result<R, Stop> {
     let (me, thread) = (pid(ctx), memory.current_thread());
     limits::limited(ctx, memory, "a console read", args, |_| INFINITE, |memory, limit| {
-        if !limit.again() || !cancel::is_under_way(me, thread) {
+        let continuing = (limit.again() || calls::is_running(ctx, thread)) && cancel::is_under_way(me, thread);
+        if !continuing {
             cancel::begin(me, thread, handle, console, wants);
+        } else {
+            cancel::resume(me, thread);
         }
+        struct Active(u32, u32, bool);
+        impl Drop for Active {
+            fn drop(&mut self) {
+                if self.2 {
+                    cancel::off_cpu(self.0, self.1);
+                    cancel::left(self.0, self.1);
+                }
+            }
+        }
+        let mut active = Active(me, thread, true);
         let result = if cancel::is_cancelled(me, thread) { Err(Stop::Cancelled) } else { work(memory) };
+        active.2 = false;
         if matches!(result, Err(Stop::OffCpu)) {
+            cancel::off_cpu(me, thread);
+            return result;
+        }
+        if calls::is_running(ctx, thread) && !cancel::is_cancelled(me, thread) && crate::kernel::terminate::code_of(thread).is_none() {
             return result;
         }
         if cancel::end(me, thread) {
@@ -139,6 +168,50 @@ pub(super) fn reading<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, console
         }
         result
     })
+}
+
+/// Whether any thread is off the CPU in a console read.
+pub fn any_off_cpu() -> bool {
+    cancel::any_off_cpu()
+}
+
+/// Whether `thread` of `ctx`'s process currently waits off the CPU in a
+/// console read.
+pub fn in_wait(ctx: &ApiContext, thread: u32) -> bool {
+    ctx.shared.borrow().sync.in_console_read(thread, false)
+}
+
+/// Thread `thread` of `ctx`'s process is no longer in the console read it
+/// came off the CPU in (an exception or `SetThreadContext` took it
+/// elsewhere): its read holds up nobody else (#2680).
+pub fn left(ctx: &ApiContext, thread: u32) {
+    let me = pid(ctx);
+    if cancel::left(me, thread) {
+        with(|s| s.calls.remove(&(me, thread)));
+        sync::asleep::read_over(ctx, thread);
+    }
+}
+
+/// After a system call (not preempted) by the running thread: if an
+/// unwind or `SetThreadContext` took it elsewhere, or it is no longer
+/// waiting in or remaking a console read, that read is over (#2680).
+pub fn after_call(ctx: &ApiContext, memory: &dyn GuestMemory, name: Option<&str>) {
+    if matches!(name, Some("OTW_DispatchException64" | "NtContinue" | "ZwContinue")) {
+        return;
+    }
+    let thread = memory.current_thread();
+    let jumped = memory.resume_pending() || matches!(name, Some("RtlUnwind" | "RtlUnwindEx" | "RtlRestoreContext"));
+    if jumped {
+        ctx.shared.borrow_mut().sync.clear_console_read(thread);
+        left(ctx, thread);
+        return;
+    }
+    if !memory.callback_levels().is_empty() {
+        return;
+    }
+    if !ctx.shared.borrow().sync.in_console_read(thread, true) {
+        left(ctx, thread);
+    }
 }
 
 /// Thread `thread` of `pid` ended: a read it was in is the console's now

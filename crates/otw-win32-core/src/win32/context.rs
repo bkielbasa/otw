@@ -866,7 +866,13 @@ impl SystemCalls for ApiContext {
     ) -> Option<ApiOutcome> {
         // A 64-bit program's C heap calls need none of what follows (#2196).
         if let Some(outcome) = crt_heap64::call(self, memory, dll, name, args) {
+            if console::reads::any_off_cpu() {
+                console::reads::after_call(self, memory, None);
+            }
             return Some(outcome);
+        }
+        if console::reads::any_off_cpu() {
+            self.shared.borrow_mut().sync.preempted = false;
         }
         let own = own_last_error(self, memory, args.x64());
         if let Some(error) = teb32_last_error(self, memory, args.x64()).and_then(|at| memory.read_u32(at)) {
@@ -925,6 +931,9 @@ impl SystemCalls for ApiContext {
             let mut shared = self.shared.borrow_mut();
             let error = shared.last_error;
             shared.sync.set_last_error_of(thread, error);
+        }
+        if console::reads::any_off_cpu() && !core::mem::take(&mut self.shared.borrow_mut().sync.preempted) {
+            console::reads::after_call(self, memory, name.as_str());
         }
         outcome
     }

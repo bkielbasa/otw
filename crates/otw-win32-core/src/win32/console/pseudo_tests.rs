@@ -131,7 +131,8 @@ impl Terminal {
 
     /// The program reads a line, giving up when no more was typed.
     fn reads_line(&mut self) -> Option<String> {
-        let read = read_units_with(&self.program, self.console(), 128, false, &mut || Waited::GiveUp);
+        let thread = self.memory.current_thread();
+        let read = read_units_with(&self.program, self.console(), thread, 128, false, &mut || Waited::GiveUp);
         show(&self.program, &mut self.memory);
         read.ok().map(|units| String::from_utf16_lossy(&units))
     }

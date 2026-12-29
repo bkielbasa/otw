@@ -63,8 +63,10 @@ fn next_char(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> (Option<u16>, bo
     };
     // (No handle of the program's names it: CancelIoEx finds none.)
     let read = reading(ctx, memory, console, 0, Wants::Char, &[], |memory| loop {
-        if let Some(unit) = look() {
-            return Ok(unit);
+        if super::cancel::may_take(console, me, memory.current_thread()) {
+            if let Some(unit) = look() {
+                return Ok(unit);
+            }
         }
         match reads::wait(ctx, memory, console, Wants::Char) {
             Waited::Look => {}

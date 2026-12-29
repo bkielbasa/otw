@@ -372,6 +372,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             && p.screen == wait.screen
             && p.timeout == timeout
     };
+    let mut left_console = false;
     let previous = {
         let mut shared = ctx.shared.borrow_mut();
         let waiting = shared.sync.waits.remove(&thread);
@@ -380,6 +381,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // is for it any more.)
         if let Some(over) = before.as_ref().filter(|p| !same(p)) {
             leave(&mut shared.sync, over.wake_key, thread);
+            left_console = over.console.is_some_and(|w| w.wants != crate::win32::console::reads::Wants::Signal);
         }
         let previous = before.filter(same);
         if let Some(previous) = previous.as_ref().filter(|p| !p.handles.is_empty()) {
@@ -387,6 +389,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         previous
     };
+    if left_console {
+        crate::win32::console::reads::left(ctx, thread);
+    }
     wait.timeout = timeout;
     // One of its objects ended it while it was off the CPU, before
     // whatever came since (#2536, #2632).
