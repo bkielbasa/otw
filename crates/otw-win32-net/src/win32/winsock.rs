@@ -928,6 +928,10 @@ fn connect_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], co
                 if error != 0 {
                     return fail(shared.ext.get_mut::<WinSockState>(), error, count);
                 }
+                let (local, remote) = (entry.local_addr, entry.remote_addr);
+                if let Some(to) = remote {
+                    loopback::wait_connected(shared.ext.get_mut::<WinSockState>(), local, to);
+                }
                 return ok(shared.ext.get_mut::<WinSockState>(), 0, count);
             }
             if started.elapsed() >= limit {
@@ -1186,10 +1190,23 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
             // (Reset under it: shutdown succeeds, `rd-cancel-shutdown`.)
             if entry.end.aborted {
-                return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
+                return Some(if args[1] <= 2 {
+                    ok(shared.ext.get_mut::<WinSockState>(), 0, count)
+                } else {
+                    fail(shared.ext.get_mut::<WinSockState>(), WSAEINVAL, count)
+                });
             }
+            let tcp_connected = matches!(entry.kind, GuestSocket::TcpStream(_)) && !still_connecting(entry) && entry.failed == 0;
+            let udp_connected = matches!(entry.kind, GuestSocket::Udp(_)) && entry.remote_addr.is_some();
+            if !tcp_connected && !udp_connected {
+                return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTCONN, count));
+            }
+            if args[1] > 2 {
+                return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEINVAL, count));
+            }
+            let was_shut_sending = entry.end.shut_sending;
             if matches!(args[1], 1 | 2) {
-                if !entry.end.shut_sending {
+                if !was_shut_sending {
                     fin_sent(entry);
                 }
                 entry.end.shut_sending = true;
@@ -1198,32 +1215,27 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
             // from now on; the host's read side stays open (what came is
             // told from none by `stream_end::receive_shut`). Windows
             // shuts a connected datagram socket's too.
-            let connected = matches!(entry.kind, GuestSocket::TcpStream(_)) || (matches!(entry.kind, GuestSocket::Udp(_)) && entry.remote_addr.is_some());
-            if matches!(args[1], 0 | 2) && connected {
+            if matches!(args[1], 0 | 2) {
                 entry.end.shut_receiving = true;
             }
             // After what its sends took and its host socket not yet (#1620).
-            let later = match args[1] {
-                1 => stream_send::shut_after(entry, std::net::Shutdown::Write),
-                2 => stream_send::shut_after(entry, std::net::Shutdown::Both),
-                _ => None,
-            };
-            if later.is_some() {
-                return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
+            // Once shut for sending, the host's write side is not shut again;
+            // and a connection the peer ended or reset already may say
+            // ENOTCONN on macOS, where Windows' shutdown of a connected
+            // socket is 0 (#2639).
+            if tcp_connected && matches!(args[1], 1 | 2) && !was_shut_sending {
+                if stream_send::shut_after(entry, std::net::Shutdown::Write).is_some() {
+                    return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
+                }
+                if let GuestSocket::TcpStream(stream) = &mut entry.kind {
+                    match stream.shutdown(std::net::Shutdown::Write) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == io::ErrorKind::NotConnected => {}
+                        Err(error) => return Some(io_failure(shared.ext.get_mut::<WinSockState>(), &error, count)),
+                    }
+                }
             }
-            let result = match &mut entry.kind {
-                GuestSocket::TcpStream(stream) => match args[1] {
-                    0 => Ok(()),
-                    1 | 2 => stream.shutdown(std::net::Shutdown::Write),
-                    _ => return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEINVAL, count)),
-                },
-                GuestSocket::Udp(_) if connected && args[1] <= 2 => Ok(()),
-                _ => Err(io::Error::from(io::ErrorKind::NotConnected)),
-            };
-            match result {
-                Ok(()) => ok(shared.ext.get_mut::<WinSockState>(), 0, count),
-                Err(error) => io_failure(shared.ext.get_mut::<WinSockState>(), &error, count),
-            }
+            ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
         "ioctlsocket" => ioctlsocket(&mut shared, memory, args, count),
         "setsockopt" => {
@@ -1911,9 +1923,11 @@ fn connect(
                 GuestSocket::Udp(socket) => socket.local_addr().ok().and_then(ipv4),
                 _ => None,
             };
+            let local_addr = entry.local_addr;
+            let stream = matches!(kind, GuestSocket::TcpStream(_));
             entry.remote_addr = Some(address);
-            entry.never_bound = from.is_none() && matches!(kind, GuestSocket::TcpStream(_));
-            entry.by_connect = matches!(kind, GuestSocket::TcpStream(_));
+            entry.never_bound = from.is_none() && stream;
+            entry.by_connect = stream;
             note_connected(entry, matches!(kind, GuestSocket::Udp(_)));
             entry.kind = kind;
             unreachable::adopt(entry);
@@ -1923,6 +1937,9 @@ fn connect(
             entry.reset = false;
             if connecting {
                 return fail(shared.ext.get_mut::<WinSockState>(), WSAEWOULDBLOCK, count);
+            }
+            if stream {
+                loopback::wait_connected(shared.ext.get_mut::<WinSockState>(), local_addr, address);
             }
             ok(shared.ext.get_mut::<WinSockState>(), 0, count)
         }
@@ -1941,6 +1958,9 @@ fn accept(
     }
     let state = shared.ext.get_mut::<WinSockState>();
     shared_listeners::gather(state); // (#2265)
+    if shared_listeners::suppressed(state, args[0]) {
+        return fail(state, WSAEWOULDBLOCK, count);
+    }
     let accepted = match &mut state.sockets.get_mut(&args[0]).unwrap().kind {
         GuestSocket::TcpListener { listener, pending } => {
             if let Some(accepted) = pending.pop_front() {
@@ -2023,6 +2043,9 @@ fn send_given(shared: &mut SharedState, socket: u32, bytes: &[u8], count: usize)
     // A connection reset under it, or by the peer (#1649).
     if let Some(code) = stream_end::failed(entry) {
         return fail(shared.ext.get_mut::<WinSockState>(), code, count);
+    }
+    if entry.end.shut_sending && matches!(entry.kind, GuestSocket::TcpStream(_)) {
+        return fail(shared.ext.get_mut::<WinSockState>(), WSAESHUTDOWN, count);
     }
     if let (GuestSocket::Udp(_), Some(remote)) = (&entry.kind, entry.remote_addr) {
         // (Its sending side shut: `ws2265.c sd-udp-send`, #2265.)
@@ -2154,6 +2177,9 @@ fn sendto(
         entry.sent_to(to);
     }
     let stream = matches!(entry.kind, GuestSocket::TcpStream(_));
+    if stream && entry.end.shut_sending {
+        return fail(shared.ext.get_mut::<WinSockState>(), WSAESHUTDOWN, count);
+    }
     let result = if stream {
         stream_send::take(entry, &bytes)
     } else {

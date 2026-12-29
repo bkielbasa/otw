@@ -25,15 +25,37 @@ use crate::platform::prelude::*;
 use super::*;
 
 /// Whether `entry` may have its address with another listener.
-fn shares(entry: &SocketEntry) -> bool {
+pub(super) fn shares(entry: &SocketEntry) -> bool {
     entry.reuse == binds::Reuse::Shared && matches!(entry.kind, GuestSocket::TcpListener { .. })
 }
 
+/// Whether `socket` shares its address with listeners and is not the one
+/// Windows gives connections to (another bound before it listens, or it
+/// does not listen itself, #2639).
+pub(super) fn suppressed(state: &WinSockState, socket: u32) -> bool {
+    let Some(entry) = state.sockets.get(&socket).filter(|entry| shares(entry)) else {
+        return false;
+    };
+    if !entry.listens_tcp {
+        return true;
+    }
+    let (Some(address), Some(claim)) = (entry.local_addr, &entry.claim) else {
+        return false;
+    };
+    state.sockets.iter().any(|(&other, other_entry)| {
+        other != socket
+            && shares(other_entry)
+            && other_entry.listens_tcp
+            && other_entry.local_addr == Some(address)
+            && other_entry.claim.as_ref().is_some_and(|c| c.order() < claim.order())
+    })
+}
+
 /// Put the connections that came to listeners sharing an address in the
-/// queue of the one they are for.
-pub(super) fn gather(state: &mut WinSockState) {
+/// queue of the one they are for: whether any were moved.
+pub(super) fn gather(state: &mut WinSockState) -> bool {
     if state.sockets.values().filter(|entry| shares(entry)).count() < 2 {
-        return;
+        return false;
     }
     let mut groups: Vec<(SocketAddrV4, Vec<(u64, u32, bool)>)> = Vec::new();
     for (&socket, entry) in state.sockets.iter().filter(|(_, entry)| shares(entry)) {
@@ -44,23 +66,30 @@ pub(super) fn gather(state: &mut WinSockState) {
             None => groups.push((address, vec![member])),
         }
     }
+    let mut moved = false;
     for (_, members) in groups {
         // (The first bound that listens.)
         let Some(&(_, owner, _)) = members.iter().filter(|member| member.2).min() else { continue };
         let mut came = Vec::new();
         for (_, socket, _) in members.into_iter().filter(|member| member.1 != owner) {
             let program = &state.program;
-            let Some(SocketEntry { kind: GuestSocket::TcpListener { listener, pending }, .. }) = state.sockets.get_mut(&socket) else { continue };
+            let Some(SocketEntry { nonblocking, kind: GuestSocket::TcpListener { listener, pending }, .. }) = state.sockets.get_mut(&socket) else { continue };
             came.extend(pending.drain(..));
+            let nonblocking = *nonblocking;
             let _ = listener.set_nonblocking(true);
             while let Ok(connection) = accept_allowed(listener, program) {
                 came.push(connection);
             }
+            let _ = listener.set_nonblocking(nonblocking);
         }
-        if let Some(GuestSocket::TcpListener { pending, .. }) = state.sockets.get_mut(&owner).map(|entry| &mut entry.kind) {
-            pending.extend(came);
+        if !came.is_empty() {
+            moved = true;
+            if let Some(GuestSocket::TcpListener { pending, .. }) = state.sockets.get_mut(&owner).map(|entry| &mut entry.kind) {
+                pending.extend(came);
+            }
         }
     }
+    moved
 }
 
 #[cfg(test)]

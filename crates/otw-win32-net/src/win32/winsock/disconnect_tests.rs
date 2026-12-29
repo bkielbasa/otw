@@ -6,6 +6,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::super::overlapped::arrival;
 use super::super::ws2265_tests::{both, windows, Probe, ADDRESS, BUF, NONE, TEXT};
 use crate::win32::GuestMemory;
 
@@ -78,6 +79,7 @@ fn wsarecvdisconnect_ends_what_the_socket_reads() {
         // With data there: neither it nor the buffer is touched.
         let (a, b) = p.pair();
         p.sends(b, "data");
+        arrival::landed(&p.ctx, a, 4);
         p.m.write_bytes(BUF, &[0x55; 8]);
         p.m.write_u32(TEXT, 8);
         let size = p.ptr();
@@ -107,5 +109,41 @@ fn the_disconnects_of_other_sockets() {
         let mut p = Probe::new(x64);
         p.say("no-senddisconnect", "WSASendDisconnect", &[NONE, 0]);
         p.say("no-recvdisconnect", "WSARecvDisconnect", &[NONE, 0]);
+    });
+}
+
+/// Repeated shutdown(SD_SEND) / shutdown(SD_BOTH) and WSASendDisconnect
+/// after the peer closed its end succeed with 0 (macOS's host shutdown
+/// returns ENOTCONN once shut or disconnected, #2639), and sends after
+/// fail with WSAESHUTDOWN (0-byte sends and sendto too).
+#[test]
+fn shutdown_and_disconnect_succeed_again_and_after_peer_end() {
+    both(|x64| {
+        let mut p = Probe::listening(x64);
+        let (a, b) = p.pair();
+        for how in [1, 1, 2, 2] {
+            assert_eq!(p.ws2("shutdown", &[a, how]), 0);
+            assert_eq!(p.error(), 0);
+        }
+        assert_eq!((p.ws2("send", &[a, BUF, 0, 0]), p.error()), (NONE, 10058));
+        assert_eq!((p.ws2("sendto", &[a, BUF, 1, 0, 0, 0]), p.error()), (NONE, 10058));
+        assert_eq!((p.ws2("shutdown", &[a, 3]), p.error()), (NONE, 10022));
+        p.ws2("closesocket", &[a]);
+        p.ws2("closesocket", &[b]);
+
+        // Peer closes first (FIN read): local WSASendDisconnect and
+        // shutdown(SD_SEND) still succeed with 0, and send is WSAESHUTDOWN.
+        let (a, b) = p.pair();
+        assert_eq!(p.ws2("closesocket", &[b]), 0);
+        assert_eq!(p.ws2("recv", &[a, BUF, 16, 0]), 0);
+        assert_eq!((p.ws2("WSASendDisconnect", &[a, 0]), p.error()), (0, 0));
+        assert_eq!((p.ws2("shutdown", &[a, 1]), p.error()), (0, 0));
+        assert_eq!((p.ws2("send", &[a, BUF, 1, 0]), p.error()), (NONE, 10058));
+        p.ws2("closesocket", &[a]);
+
+        let udp = p.udp();
+        p.address(p.port);
+        assert_eq!(p.ws2("connect", &[udp, ADDRESS, 16]), 0);
+        assert_eq!((p.ws2("shutdown", &[udp, 3]), p.error()), (NONE, 10022));
     });
 }
