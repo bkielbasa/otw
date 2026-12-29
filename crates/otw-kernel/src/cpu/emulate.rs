@@ -10,8 +10,9 @@ use super::*;
 /// Run one emulation level, raising CPU faults as guest exceptions and
 /// continuing in the dispatcher until the level ends.
 /// Where the running thread ends now, if TerminateThread was called on
-/// it (#582): as a thread, with its process (the first thread alone on
-/// the CPU), or later (inside a callback).
+/// it (#582), or ExitThread by it inside a callback (#2655): as a thread,
+/// with its process (the first thread alone on the CPU), or first out of
+/// the callback it is in.
 pub(super) fn terminated_here(state: &RunState<'_>) -> Option<super::terminate::Ends> {
     if !super::terminate::any() {
         return None;
@@ -23,9 +24,14 @@ pub(super) fn terminated_here(state: &RunState<'_>) -> Option<super::terminate::
 
 /// At a call's thunk: the running thread, if TerminateThread was called on
 /// it, ends here (#582), as one whose start routine returned (or its
-/// process, as one that called ExitProcess). Whether it does.
+/// process, as one that called ExitProcess); inside a callback just that
+/// level ends, and the thunk of the call that made it comes here next
+/// (#2655). Whether it does.
 pub(super) fn end_terminated(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) -> bool {
     let ends = terminated_here(&state.borrow());
+    if ends.is_some() {
+        forget_resume(state);
+    }
     match ends {
         Some(super::terminate::Ends::Thread(code)) => {
             state.borrow_mut().thread_signal = Some(ThreadSignal::Exit(code));
@@ -38,8 +44,20 @@ pub(super) fn end_terminated(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunSta
             let _ = uc.emu_stop();
             true
         }
-        Some(super::terminate::Ends::Later) | None => false,
+        Some(super::terminate::Ends::Level(_)) => {
+            let _ = uc.reg_write(Reg::EIP, SENTINEL_BASE as u64);
+            true
+        }
+        None => false,
     }
+}
+
+/// The running thread ends: an exception of its own on the way to a
+/// handler goes nowhere. (The state is all threads' that take turns.)
+pub(super) fn forget_resume(state: &Rc<RefCell<RunState<'_>>>) {
+    let mut state = state.borrow_mut();
+    state.resume = None;
+    state.resume_full = None;
 }
 
 /// The first thread ends as a thread, with `code` (#594): the process
@@ -255,6 +273,8 @@ pub(super) fn emulate(
                 // TerminateThread on a thread running its own code on a CPU
                 // of its own (#582): it ends where it was stopped.
                 let ends = terminated_here(&state.borrow());
+                // (Inside a callback just that level ends here, #2655.)
+                let leaves = matches!(ends, Some(super::terminate::Ends::Level(_)));
                 match ends {
                     Some(super::terminate::Ends::Thread(code)) => state.borrow_mut().thread_signal = Some(ThreadSignal::Exit(code)),
                     Some(super::terminate::Ends::First(code)) => {
@@ -265,12 +285,13 @@ pub(super) fn emulate(
                         end_process(state, code);
                         depth = lock.release_all();
                     }
-                    Some(super::terminate::Ends::Later) | None => {}
+                    Some(super::terminate::Ends::Level(_)) | None => {}
                 }
                 let rip = program_counter(uc, x64);
                 let done = {
                     let s = state.borrow();
-                    rip == until as u64
+                    leaves
+                        || rip == until as u64
                         || s.exit_code.is_some()
                         || s.error.is_some()
                         || s.thread_signal.is_some()

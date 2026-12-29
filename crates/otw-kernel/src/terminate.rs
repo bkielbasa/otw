@@ -10,6 +10,8 @@
 //! code, and as each call returns; a call that waits sees its thread
 //! `stopping` and returns). A thread off the CPU in its process (waiting
 //! to be run again) is ended at once by the process that marks it.
+//! ExitThread inside a callback leaves the same word for the thread that
+//! called it (#2655): it has to leave its callbacks first.
 //!
 //! The list is shared by every process (thread ids are system-wide), so
 //! that another process's TerminateThread reaches the thread too. A
@@ -72,14 +74,15 @@ pub fn forget(thread: u32) {
 /// as a thread, end as the process's first thread (alone on the CPU, the
 /// others run nested in its waits: it ends as with ExitThread, and the
 /// process goes on while it has other threads, #594:
-/// `SystemCalls::first_thread_ended`), or go on for now (inside a
-/// callback the program's code runs, until the call that made it
-/// returns: it ends there).
+/// `SystemCalls::first_thread_ended`), or, inside a callback, leave it
+/// (#2655): none of the program's code runs on, the call that made the
+/// callback gets no answer and lets go of what it holds, and the runner
+/// looks again as that call returns, one level further out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ends {
     Thread(u32),
     First(u32),
-    Later,
+    Level(u32),
 }
 
 /// [`Ends`] for a thread marked with `code`: `own_cpu`, a thread on a CPU
@@ -88,7 +91,7 @@ pub enum Ends {
 /// is in.
 pub fn ends(code: u32, own_cpu: bool, beneath: usize, levels: usize) -> Ends {
     if levels > 0 {
-        Ends::Later
+        Ends::Level(code)
     } else if own_cpu || beneath > 0 {
         Ends::Thread(code)
     } else {
@@ -218,9 +221,10 @@ mod tests {
         // The first thread, alone on the CPU: it ends as with ExitThread,
         // the process going on while it has other threads (#594).
         assert_eq!(ends(5, false, 0, 0), Ends::First(5));
-        // Inside a callback: once the call that made it returns.
-        assert_eq!(ends(5, true, 0, 1), Ends::Later);
-        assert_eq!(ends(5, false, 2, 1), Ends::Later);
+        // Inside a callback: out of it first (#2655).
+        assert_eq!(ends(5, true, 0, 1), Ends::Level(5));
+        assert_eq!(ends(5, false, 2, 1), Ends::Level(5));
+        assert_eq!(ends(5, false, 0, 3), Ends::Level(5));
     }
 
     #[test]

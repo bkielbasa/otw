@@ -404,6 +404,8 @@ pub(super) fn build<'a>(
         let _ = uc.reg_write(Reg::ESP, frame);
         let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
         syscalls.dlls_initialised(&mut memory);
+        // (One of them ended the thread, #2655.)
+        end_terminated(&mut uc, &state);
     }
 
     let _ = uc.reg_write(Reg::ESP, stack.top().into());

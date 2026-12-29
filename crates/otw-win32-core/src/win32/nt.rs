@@ -1313,6 +1313,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 _ => return ok(0xC000_0001),
             }
             let result = memory.call_guest_at(arg(1), &[arg(0), arg(2), arg(3)]).unwrap_or(0) as u32;
+            if crate::win32::sync::leaving(memory) {
+                return ok(0); // (Under way for good, #2655.)
+            }
             let context = if result != 0 && arg(3) != 0 { memory.read_ptr_at(arg(3)).unwrap_or(0) & !3 } else { 0 };
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
             let _ = crate::win32::once::complete(ctx, memory, arg(0), flags, context);

@@ -141,6 +141,8 @@ pub(super) fn emulate(
                 // TerminateThread on a thread running its own code on a CPU
                 // of its own (#582): it ends where it was stopped.
                 let ends = terminated_here(&state.borrow());
+                // (Inside a callback just that level ends here, #2655.)
+                let leaves = matches!(ends, Some(super::terminate::Ends::Level(_)));
                 match ends {
                     Some(super::terminate::Ends::Thread(code)) => state.borrow_mut().thread_signal = Some(ThreadSignal::Exit(code)),
                     Some(super::terminate::Ends::First(code)) => {
@@ -151,12 +153,13 @@ pub(super) fn emulate(
                         end_process(state, code);
                         depth = lock.release_all();
                     }
-                    Some(super::terminate::Ends::Later) | None => {}
+                    Some(super::terminate::Ends::Level(_)) | None => {}
                 }
                 let cur_pc = uc.reg_read(Reg::PC).unwrap_or(until as u64);
                 let done = {
                     let s = state.borrow();
-                    cur_pc == until as u64
+                    leaves
+                        || cur_pc == until as u64
                         || s.exit_code.is_some()
                         || s.error.is_some()
                         || s.thread_signal.is_some()

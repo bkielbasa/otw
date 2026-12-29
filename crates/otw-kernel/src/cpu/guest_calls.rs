@@ -232,6 +232,8 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
                 || state.error.is_some()
                 || state.resume.is_some()
                 || state.callback_depth >= MAX_CALLBACK_DEPTH
+                // (The thread is on its way out: it runs nothing more.)
+                || terminated_here(&state).is_some()
             {
                 return None;
             }
@@ -288,6 +290,15 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
             let mut state = run.borrow_mut();
             state.callback_depth -= 1;
             state.levels.pop();
+        }
+        if terminated_here(&run.borrow()).is_some() {
+            // The thread ended in there (#2655): the call that made the
+            // callback, its registers back, gets no answer.
+            forget_resume(run);
+            for (slot, register) in registers.iter().enumerate() {
+                let _ = self.uc.reg_write(*register, saved[slot]);
+            }
+            return None;
         }
         let eax = if x64 { self.uc.reg_read(Reg::RAX).unwrap_or(0) } else { self.uc.reg_read(Reg::EAX).unwrap_or(0) & 0xFFFF_FFFF };
         // Did the program leave this level on its own (not for a pending

@@ -88,13 +88,16 @@ impl GuestMemory for Process {
         self.memory.ptr_size()
     }
     fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
-        if self.ended.is_some() {
+        if self.stopping() {
             return None;
         }
         self.depth += 1;
         let value = self.code(func, args);
         self.depth -= 1;
-        self.ended.is_none().then_some(value)
+        (!self.stopping()).then_some(value)
+    }
+    fn callback_levels(&self) -> Vec<u64> {
+        vec![0; self.depth as usize]
     }
     fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
         let args: Vec<u64> = args.iter().map(|&arg| arg.into()).collect();
@@ -134,7 +137,7 @@ impl GuestMemory for Process {
         true
     }
     fn stopping(&self) -> bool {
-        self.ended.is_some()
+        self.ended.is_some() || sync::leaving(self)
     }
 }
 
@@ -282,7 +285,7 @@ impl Process {
             }
             _ => panic!("{what}"),
         }
-        if self.ended.is_none() && self.leaves.is_none() {
+        if !self.stopping() && self.leaves.is_none() {
             self.say(format!("done {what}"));
         }
     }
@@ -307,8 +310,11 @@ impl Process {
     }
 
     fn goes(&mut self) {
-        if let Some(code) = self.leaves.take() {
+        // (Marked inside a callback, it ends out of it: as its runner does.)
+        let marked = crate::kernel::terminate::code_of(self.thread);
+        if let Some(code) = self.leaves.take().or(marked) {
             let ctx = self.ctx.clone();
+            crate::kernel::terminate::forget(self.thread);
             sync::thread_exited(&ctx, self.thread, code);
             self.thread = self.first;
         }
@@ -512,10 +518,6 @@ fn replay(wide: bool) {
             process.say(format!("exit code {code:x}"));
             process_ended(&process.ctx);
         }
-        // Not as on Windows yet: ExitThread inside a callback, a DllMain
-        // too, ends the process, not the thread alone (#2655).
-        let ends = " | three.main:PD1o | two.tls:PD0o | two.main:PD1o | one.tls:PD0o | one.main:PD1o | exit code 10";
-        let lines = if case == "in-leaves" { format!("{lines}{ends}") } else { lines.to_owned() };
         assert_eq!(process.lines.join(" | "), lines, "{case}, 64-bit {wide}");
         cases += 1;
     }

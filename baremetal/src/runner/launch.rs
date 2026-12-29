@@ -384,7 +384,8 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         let calls = otw_vm::kernel::loader::attach_calls(module);
         for (index, &call) in calls.iter().enumerate() {
             let result = runner.call(&caller, call, &[base, 1, attach], None, None);
-            if runner.has_ended() {
+            // (Or the thread ended in there, #2655: `execute` ends it.)
+            if runner.has_ended() || runner.terminated_here().is_some() {
                 break 'modules;
             }
             // (The entry point is the last, if it has one.)

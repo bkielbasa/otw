@@ -112,6 +112,8 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
                 || state.error.is_some()
                 || state.resume.is_some()
                 || state.callback_depth >= MAX_CALLBACK_DEPTH
+                // (The thread is on its way out: it runs nothing more.)
+                || terminated_here(&state).is_some()
             {
                 return None;
             }
@@ -154,6 +156,14 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
             let mut state = run.borrow_mut();
             state.callback_depth -= 1;
             state.levels.pop();
+        }
+        if terminated_here(&run.borrow()).is_some() {
+            // The thread ended in there (#2655): the call that made the
+            // callback, its registers back, gets no answer.
+            forget_resume(run);
+            let teb = current_tib(&run.borrow());
+            let _ = write_full(self.uc, &saved, teb);
+            return None;
         }
         let x0 = self.uc.reg_read(Reg::X0).unwrap_or(0);
         let d0 = self.uc.reg_read_long(Reg::Q0).ok().and_then(|b| b.get(..8).map(|b| u64::from_le_bytes(b.try_into().unwrap_or([0; 8])))).unwrap_or(0);

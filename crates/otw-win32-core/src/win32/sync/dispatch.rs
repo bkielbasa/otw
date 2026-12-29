@@ -429,17 +429,22 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // The DLLs hear of it first, of the process's end if it is the
             // last thread (#2620): then some of them may end the process.
             use crate::win32::dll_notices::{self, End, Leave};
+            if super::leave::leaving(memory) {
+                // (It ended in what the call did first: a DllMain
+                // FreeLibraryAndExitThread called. #2655)
+                return ok(0);
+            }
             match dll_notices::thread_ends(ctx, memory, args[0]) {
                 Leave::Ends => {}
                 Leave::Again => return ok(0),
                 Leave::Process(code) => return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }),
             }
-            if memory.end_thread(args[0]) {
+            // (Inside a callback it leaves that first, #2655.)
+            if memory.end_thread(args[0]) || super::leave::leave_callbacks(ctx, memory, args[0]) {
                 return ok(0);
             }
             // The first thread: the process goes on while it has others
-            // (#594), and ends with the last one's code. (Another here is
-            // inside a callback, where the runner cannot end it alone.)
+            // (#594), and ends with the last one's code.
             let code = if is_main_thread(ctx, thread) {
                 first_thread_ends(ctx, memory, args[0])
             } else {
@@ -448,16 +453,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     End::Told(code) | End::Cut(code) => code,
                 }
             };
-            // The last thread's ExitThread ends the process as ExitProcess
-            // does: the C run-time's buffers are written (Windows: the
-            // stream's and stdout's text after the worker that ended last,
-            // probe999.c `end1019`, #1019). Not when it was ended from
-            // outside meanwhile.
-            if !memory.stopping() {
-                crate::win32::ucrt::flush_streams(ctx, memory);
-                crate::win32::ucrt::flush_stderr();
-                crate::win32::mapped_file::process_exiting(ctx, memory);
-            }
+            super::leave::last_thread_left(ctx, memory);
             Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
         "TerminateThread" => {
@@ -479,7 +475,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     // As ExitThread, without the DLLs hearing of it: as the
                     // call returns; the first thread as ExitThread does
                     // there (the process goes on while it has others,
-                    // #594); inside a callback, once it is out of it.
+                    // #594); inside a callback it leaves that first (#2655).
                     if memory.end_thread(code) {
                         return ok(1);
                     }

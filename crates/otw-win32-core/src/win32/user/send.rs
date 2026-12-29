@@ -740,6 +740,10 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     // What other processes sent this one's windows.
     crate::win32::xmsg::take(ctx);
     loop {
+        if crate::win32::sync::leaving(memory) {
+            // (The others wait for windows that go with the thread.)
+            return delivered;
+        }
         let entry = {
             let mut shared = ctx.shared.borrow_mut();
             let gui = &mut shared.gui;
@@ -805,6 +809,10 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                     crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", ImportName::named(name), &args, 0).map(|o| o.value).unwrap_or(0)
                 });
                 ctx.shared.borrow_mut().gui.foreign_send = 0;
+                if crate::win32::sync::leaving(memory) {
+                    // (The thread ended in there, #2655: nothing answers.)
+                    return None;
+                }
                 Some(if ctx.shared.borrow().x64 { crate::win32::x64::result_whole(ctx, result) } else { u64::from(result) })
             });
             done(ctx);
@@ -835,6 +843,11 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                 deliver(memory, entry.wparam, entry.lparam)
             };
             ctx.shared.borrow_mut().gui.foreign_send = 0;
+            if crate::win32::sync::leaving(memory) {
+                // The thread ended in there (#2655): its end lets the
+                // sender go (`thread_ended`), not an answer of 0 now.
+                return true;
+            }
             result
         } else {
             0

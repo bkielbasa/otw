@@ -1003,7 +1003,7 @@ impl SystemCalls for ApiContext {
     }
 
     fn first_thread_ended(&self, memory: &mut dyn GuestMemory, code: u32) -> u32 {
-        sync::first_thread_ends(self, memory, code)
+        sync::first_thread_ended(self, memory, code)
     }
 
     fn native_x64(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {

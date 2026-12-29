@@ -669,9 +669,9 @@ impl Runner {
     }
 
     /// Where the running thread ends now, if TerminateThread was called on
-    /// it (#582; with the lock): as a thread, with its process (the first
-    /// thread alone on the CPU, as with ExitThread there), or later
-    /// (inside a callback: once the call that made it returns).
+    /// it (#582; with the lock), or ExitThread by it inside a callback
+    /// (#2655): as a thread, with its process (the first thread alone on
+    /// the CPU, as with ExitThread there), or first out of the callback.
     fn terminated_here(&self) -> Option<otw_vm::kernel::terminate::Ends> {
         if !otw_vm::kernel::terminate::any() {
             return None;
@@ -683,13 +683,18 @@ impl Runner {
         Some(otw_vm::kernel::terminate::ends(code, worker, beneath, levels))
     }
 
-    /// [`terminated_here`], as the stop the running thread makes now.
+    /// [`terminated_here`], as the stop the running thread makes now. (An
+    /// exception of its own on the way to a handler goes nowhere. Inside a
+    /// callback the stop ends that level alone: `call_vector` gives the
+    /// call that made it no answer, and that call comes here as it returns.)
     fn end_terminated(&self, regs: &mut UserRegs) -> Option<Stop> {
-        match self.terminated_here()? {
-            otw_vm::kernel::terminate::Ends::Thread(code) => Some(Stop::ThreadExited(code)),
-            otw_vm::kernel::terminate::Ends::First(code) => Some(self.first_thread_ends(regs, code)),
-            otw_vm::kernel::terminate::Ends::Later => None,
-        }
+        let ends = self.terminated_here()?;
+        self.resume.borrow_mut().take();
+        self.resume_full.borrow_mut().take();
+        Some(match ends {
+            otw_vm::kernel::terminate::Ends::Thread(code) | otw_vm::kernel::terminate::Ends::Level(code) => Stop::ThreadExited(code),
+            otw_vm::kernel::terminate::Ends::First(code) => self.first_thread_ends(regs, code),
+        })
     }
 
     /// The first thread ends as a thread, with `code` (#594): the process
@@ -1174,6 +1179,12 @@ impl Runner {
             Some(Signal::Exit(code)) => return Some(Stop::ThreadExited(code)),
             None => {}
         }
+        // TerminateThread on this thread while it was in the call (#582),
+        // or ExitThread by it inside a callback (#2655): nothing of the
+        // call's comes back to its code.
+        if let Some(stop) = self.end_terminated(regs) {
+            return Some(stop);
+        }
         // Exception handling continues elsewhere: here, or in an outer
         // level (this callback ends).
         let pending = *self.resume.borrow();
@@ -1259,7 +1270,8 @@ impl Runner {
     /// bits): what it returned, and its floating-point result
     /// (`ArchProcess::float_result`: XMM0, V0, or a 32-bit call's ST0).
     fn call_vector(&self, caller: &UserRegs, function: u64, args: &[u64], vectors: &[(usize, u64)], ebp: Option<u64>, ecx: Option<u64>) -> Option<(u64, u64)> {
-        if self.levels.borrow().len() >= MAX_DEPTH {
+        // (A thread on its way out runs nothing more, #2655.)
+        if self.levels.borrow().len() >= MAX_DEPTH || self.terminated_here().is_some() {
             return None;
         }
         // The level is the caller's stack pointer (its return address, for

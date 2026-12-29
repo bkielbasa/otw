@@ -23,6 +23,7 @@ mod objects;
 mod locks;
 mod threads;
 mod schedule;
+mod leave;
 mod launch;
 mod wait;
 mod wakes;
@@ -41,6 +42,7 @@ mod quoted_program;
 pub mod asleep;
 pub mod idle;
 pub use self::idle::wait_in_place;
+pub use self::leave::{first_thread_ended, leaving};
 pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*, files::*};
 pub(crate) use self::launch::*;
 
@@ -294,6 +296,9 @@ pub struct SyncState {
     /// first thread ended goes on while it has others, and ends with the
     /// last one's code).
     last_exit: Option<u32>,
+    /// The process's first thread called ExitThread inside a callback and
+    /// is on its way out of it (#2655).
+    first_leaves: bool,
     /// `kobj::TERMINATIONS` as [`ended_by_another`] last looked, and the
     /// exit code another process ended this one with once it saw it did
     /// (#770).
@@ -628,6 +633,8 @@ mod launch_tests;
 mod launch_search_tests;
 #[cfg(test)]
 mod terminate_tests;
+#[cfg(test)]
+mod leave_tests;
 #[cfg(test)]
 mod cpu_tests;
 #[cfg(test)]

@@ -194,6 +194,9 @@ pub fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: 
                 _ => return Some(0),
             }
             let result = memory.call_guest_at(arg(1), &[arg(0), arg(2), arg(3)]).unwrap_or(0) as u32;
+            if crate::win32::sync::leaving(memory) {
+                return Some(0); // (Under way for good, #2655.)
+            }
             let context = if result != 0 && context_at != 0 { memory.read_ptr_at(context_at).unwrap_or(0) & !3 } else { 0 };
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
             let _ = crate::win32::once::complete(ctx, memory, once, flags, context);
@@ -368,6 +371,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 _ => return ok(0),
             }
             let result = memory.call_guest(args[1], &[args[0], args[2], args[3]]).unwrap_or(0); // guard: values (a 32-bit program's)
+            if crate::win32::sync::leaving(memory) {
+                return ok(0); // (Under way for good, #2655.)
+            }
             let context = if result != 0 && w(3) != 0 { memory.read_ptr_at(w(3)).unwrap_or(0) & !3 } else { 0 };
             let flags = if result != 0 { 0 } else { crate::win32::once::INIT_FAILED };
             let _ = crate::win32::once::complete(ctx, memory, w(0), flags, context);
