@@ -62,6 +62,8 @@ mod dispatch_high_tests;
 #[cfg(test)]
 mod exit_unwind_tests;
 #[cfg(test)]
+mod function_tables_tests;
+#[cfg(test)]
 mod guest_run_tests;
 #[cfg(test)]
 mod high_base_tests;
@@ -513,11 +515,8 @@ fn lookup_low(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option
         return None;
     }
     // Tables added for generated code.
-    let tables = ctx.shared.borrow().nt.function_tables.clone();
-    for (base, table, count) in tables {
-        if pc < base {
-            continue;
-        }
+    let tables = ctx.shared.borrow().nt.function_tables.covering(pc);
+    for super::function_tables::FunctionTable { base, table, count, .. } in tables {
         let rva = pc - base;
         if is_arm64_base(memory, base) {
             for index in 0..count as u64 {

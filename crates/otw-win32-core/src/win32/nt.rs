@@ -103,8 +103,8 @@ pub struct State {
     /// Their count, for a call made without the lock (`lockless`).
     pub vectored_count: std::sync::Arc<crate::win32::lockless::VectoredHandlers>,
     next_vectored: u32,
-    /// Function tables added for generated code: (base, table, count).
-    pub function_tables: Vec<(u64, u64, u32)>,
+    /// Function tables added for generated code.
+    pub function_tables: crate::win32::function_tables::FunctionTables,
     /// Where OTW's machine code that makes no frame lies (C runtime and
     /// KERNEL32 leaves placed in the program, `native::placed_at`): [start,
     /// end) ranges. An exception there unwinds as from a leaf (#262).
@@ -1769,31 +1769,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "RtlAddFunctionTable" => {
             // (table, entry count, base)
-            ctx.shared.borrow_mut().nt.function_tables.push((arg(2), arg(0), p(1)));
+            ctx.shared.borrow_mut().nt.function_tables.add(arg(2), arg(0), p(1));
             ok(1)
         }
         // (skip, count, frames, &hash), #1613.
         "RtlCaptureStackBackTrace" => ok(crate::win32::dbghelp::walk::capture_back_trace(ctx, memory, p(0), p(1), arg(2), arg(3))),
         "RtlAddGrowableFunctionTable" => {
             // (&handle, table, count, maximum, base, limit)
-            let index = {
-                let mut shared = ctx.shared.borrow_mut();
-                shared.nt.function_tables.push((arg(4), arg(1), p(2)));
-                shared.nt.function_tables.len() as u64
-            };
-            let _ = memory.write_ptr_at(arg(0), 0x6F00_0000 + index);
+            let handle = ctx.shared.borrow_mut().nt.function_tables.add_growable(arg(4), arg(5), arg(1), p(2));
+            let _ = memory.write_ptr_at(arg(0), handle);
             ok(STATUS_SUCCESS)
         }
         "RtlGrowFunctionTable" => {
-            let index = (arg(0).wrapping_sub(0x6F00_0000)) as usize;
-            if let Some(entry) = ctx.shared.borrow_mut().nt.function_tables.get_mut(index.wrapping_sub(1)) {
-                entry.2 = p(1);
-            }
+            ctx.shared.borrow_mut().nt.function_tables.grow(arg(0), p(1));
             ok(0)
         }
-        "RtlDeleteGrowableFunctionTable" | "RtlDeleteFunctionTable" => {
-            crate::win32::nt6::clr::delete_table_callback(ctx, arg(0));
-            ok(1)
+        "RtlDeleteGrowableFunctionTable" => {
+            ctx.shared.borrow_mut().nt.function_tables.delete_growable(arg(0));
+            ok(0)
+        }
+        // (A table installed with a callback by its identifier.)
+        "RtlDeleteFunctionTable" => {
+            let deleted = crate::win32::nt6::clr::delete_table_callback(ctx, arg(0)) || ctx.shared.borrow_mut().nt.function_tables.delete(arg(0));
+            ok(deleted.into())
         }
         // (descriptor, &control, &revision)
         "GetSecurityDescriptorControl" => {

@@ -49,6 +49,7 @@ pub mod explorer;
 pub mod foreground;
 pub mod seh32;
 pub mod seh64;
+pub mod function_tables;
 pub mod env;
 pub mod vmem;
 pub mod nt;

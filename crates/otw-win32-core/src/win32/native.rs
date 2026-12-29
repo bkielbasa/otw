@@ -575,9 +575,7 @@ pub fn placed_at(ctx: &crate::win32::ApiContext, native: Native, at: u64) {
     let mut shared = ctx.shared.borrow_mut();
     let nt = &mut shared.nt;
     if let Some(table) = crate::win32::ucrt::native_x64_unwind(native.code) {
-        if !nt.function_tables.iter().any(|&(base, _, _)| base == at) {
-            nt.function_tables.push((at, at + u64::from(table), 1));
-        }
+        nt.function_tables.add_once(at, at + u64::from(table), 1);
     }
     let range = (at, at + native.code.len() as u64);
     if !makes_frame(native.code) && !nt.native_leaves.contains(&range) {
