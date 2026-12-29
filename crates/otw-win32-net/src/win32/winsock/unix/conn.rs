@@ -11,7 +11,13 @@
 //! - A side that shuts its sending side (or closes with nothing unread)
 //!   ends its direction: its peer reads what was sent, then 0.
 //! - A side closed with bytes unread, or with SO_LINGER {1, 0}, resets the
-//!   connection: its peer's receives and sends fail with WSAECONNRESET.
+//!   connection: its peer's receives and sends fail with WSAECONNRESET
+//!   (WriteFile: ERROR_NETNAME_DELETED). So does shutting the receiving
+//!   side (SD_RECEIVE, SD_BOTH) with bytes unread, at once, the socket
+//!   still open (`afunix2290.c`, `read=before`).
+//! - Whether the closed side had shut its sending side first makes no
+//!   difference (`afunix2290.c`, #2290): with nothing unread the first
+//!   send by `send`, WSASend or WriteFile is taken either way.
 //! - Bytes sent to a peer that closed are taken (the send succeeds) and
 //!   reset the connection for the sender (WSAECONNRESET from then on);
 //!   sent to a peer that shut its receiving side, the same, and the peer's
@@ -189,15 +195,28 @@ impl Conn {
     }
 
     /// Side `side` shuts its sending side (`send`), its receiving side
-    /// (`receive`) or both.
+    /// (`receive`) or both. Shutting the receiving side with bytes unread
+    /// resets the peer there and then.
     pub(super) fn shut(&mut self, side: usize, send: bool, receive: bool) {
         if send {
             self.fin[side] = true;
         }
         if receive {
             self.receive_shut[side] = true;
+            if !self.waiting[side].is_empty() {
+                self.reset_peer(side);
+            }
         }
         self.wake(1 - side);
+    }
+
+    /// Side `side` resets its peer's connection, unless that one is closed
+    /// or reset already.
+    fn reset_peer(&mut self, side: usize) {
+        let peer = 1 - side;
+        if self.reset[peer] == 0 && !self.closed[peer] {
+            self.reset[peer] = WSAECONNRESET;
+        }
     }
 
     /// Side `side`'s socket is closed: gracefully, or resetting its peer
@@ -206,8 +225,8 @@ impl Conn {
         let abortive = abortive || !self.waiting[side].is_empty();
         self.closed[side] = true;
         self.fin[side] = true;
-        if abortive && self.reset[1 - side] == 0 && !self.closed[1 - side] {
-            self.reset[1 - side] = WSAECONNRESET;
+        if abortive {
+            self.reset_peer(side);
         }
         self.wake(1 - side);
     }

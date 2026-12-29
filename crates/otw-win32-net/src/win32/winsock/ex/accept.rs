@@ -83,6 +83,16 @@ pub(super) fn accept_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[
     outcome
 }
 
+/// AF_UNIX AcceptExes under way take their turns newest first, one with
+/// room too short too (`afunix2290.c` `accepts`, #2290): their places in
+/// `ops` reversed among themselves. A second call puts them back.
+pub(super) fn newest_first(shared: &SharedState, ops: &mut [Op]) {
+    let places: Vec<usize> = (0..ops.len()).filter(|&at| of(&ops[at].kind).is_some() && unix::is_unix(shared, ops[at].socket)).collect();
+    for at in 0..places.len() / 2 {
+        ops.swap(places[at], places[places.len() - 1 - at]);
+    }
+}
+
 /// The room an AF_UNIX address needs: sizeof(SOCKADDR_UN) + 16.
 const UNIX_ROOM: u32 = 126;
 

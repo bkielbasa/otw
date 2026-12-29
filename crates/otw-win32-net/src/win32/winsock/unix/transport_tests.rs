@@ -8,13 +8,12 @@
 //! is asked for without waiting (the probe's 300 ms), after the leaf's
 //! poll, as a wait of the process makes it.
 //!
-//! Not replayed, since OTW differs or has it not: `ax-two-*` and
-//! `ax-listener-closed*` (two AcceptEx under way), `ax-cli-file` (the
-//! socket file's reparse point), `ax-after-update-peername` (family 0 for
-//! a client not bound; `afunix2175.c` saw 1), `sync-writefile-closed-peer`
-//! and the two lines after it (a send to a peer that shut its sending
-//! side, then closed). The `afd-*` lines are replayed by `afd_tests.rs`
-//! (#2289).
+//! Not replayed, since OTW differs or has it not: `ax-cli-file` (the
+//! socket file's reparse point) and `ax-after-update-peername` (family 0
+//! for a client not bound, `unix::transport`'s "Unexplained"). The
+//! `afd-*` lines are replayed by `afd_tests.rs` (#2289).
+//!
+//! `closes` replays `afunix2290.c` (#2290).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -690,7 +689,21 @@ fn accept_ex_is_cancelled_through_its_listener_and_refuses_the_wrong_sockets() {
         let ov = p.fresh(1, false);
         let (ok, e) = p.accept_ex(l, tcp, 0, 0, ROOM, ov);
         p.check(format!("ax-tcp-accept-socket ok={ok} err={e}"));
-        for s in [tcp, idle, accepted, l] {
+        // Two under way, the second short of room: it tries the
+        // connection first, and the first takes it.
+        let (first, second) = (p.socket(), p.socket());
+        let ov = p.fresh(0, false);
+        p.accept_ex(l, first, 0, 0, ROOM, ov);
+        let short = p.fresh(1, false);
+        p.accept_ex(l, second, 300, 0, 16, short);
+        let c = p.socket();
+        assert_eq!(p.connect(c, b"ax"), (0, 0));
+        p.packet("ax-two-first", port);
+        p.close(c);
+        p.close(l);
+        p.packet("ax-listener-closed-packet", port);
+        p.state("ax-listener-closed", short);
+        for s in [first, second, tcp, idle, accepted] {
             p.close(s);
         }
     }
@@ -1167,11 +1180,23 @@ fn the_socket_is_a_file_handle_for_readfile_writefile_and_the_handle_calls() {
         p.check(format!("sync-readfile-eof {line}"));
         let kind = p.k32("GetFileType", &[u64::from(c)]);
         p.check(format!("sync-filetype={kind}"));
-        for s in [a, c, l] {
+        // The accepted side closes with "sync" and more of the client's
+        // unread: a reset (not its shutdown before, #2290).
+        p.close(a);
+        let line = p.write_file(c, b"gone", 0);
+        p.check(format!("sync-writefile-closed-peer {line}"));
+        let line = p.write_file(c, b"gone", 0);
+        p.check(format!("sync-writefile-reset {line}"));
+        let line = p.file_io(true, c, 32, 0);
+        p.check(format!("sync-readfile-reset {line}"));
+        for s in [c, l] {
             p.close(s);
         }
     }
 }
+
+#[path = "close_tests.rs"]
+mod closes;
 
 /// Whether the test's thread, waiting for `key` of process `pid`, is
 /// woken by `act` (its park not waited for: no clock).

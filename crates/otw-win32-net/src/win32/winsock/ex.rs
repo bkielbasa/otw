@@ -277,7 +277,8 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if ctx.shared.borrow().ext.find::<Ex>().is_none_or(|ex| ex.ops.is_empty()) {
         return;
     }
-    let under_way = std::mem::take(&mut ctx.shared.borrow_mut().ext.get_mut::<Ex>().ops);
+    let mut under_way = std::mem::take(&mut ctx.shared.borrow_mut().ext.get_mut::<Ex>().ops);
+    accept::newest_first(&ctx.shared.borrow(), &mut under_way);
     // (The program's WSAGetLastError stays what its own call left.)
     let last_error = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
     let mut waiting: Vec<Op> = Vec::new();
@@ -301,6 +302,7 @@ pub(super) fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         }
     }
     // (Those made meanwhile, by a callback, after.)
+    accept::newest_first(&ctx.shared.borrow(), &mut waiting);
     let mut shared = ctx.shared.borrow_mut();
     shared.ext.get_mut::<WinSockState>().last_error = last_error;
     let ops = &mut shared.ext.get_mut::<Ex>().ops;

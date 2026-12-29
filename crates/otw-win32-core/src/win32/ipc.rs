@@ -1400,15 +1400,14 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
                         Err(code) => fail(code, 0),
                     };
                 }
-                // A socket's receives (#1517) and blocking calls (#1579);
-                // CancelIoEx(socket, NULL) with nothing under way is
-                // FALSE, the last error left as it was (`bind1246.c
-                // cx-idle-cix`). No handle at all: ERROR_INVALID_HANDLE.
+                // A socket's receives (#1517) and blocking calls (#1579). With none, CancelIoEx(socket, NULL) is FALSE (`bind1246.c cx-idle-cix`)
+                // and CancelIo TRUE, the last error left (an AF_UNIX socket's too, `afunix2290.c`). No handle: ERROR_INVALID_HANDLE.
+                let left = ctx.shared.borrow().last_error;
                 return crate::win32::dlls::registry::cancel_io(ctx, memory, p(0), overlapped)
                     .map(|cancelled| match (cancelled, overlapped) {
                         (true, _) => ok(1),
                         (false, None) if name == "CancelIoEx" => Some(ApiOutcome::wide(0, count)),
-                        (false, None) => ok(1),
+                        (false, None) => ok(1).inspect(|_| ctx.shared.borrow_mut().last_error = left),
                         (false, Some(_)) => fail(1168, 0), // ERROR_NOT_FOUND
                     })
                     .unwrap_or_else(|| fail(ERROR_INVALID_HANDLE, 0));

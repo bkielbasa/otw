@@ -55,10 +55,16 @@
 //!   an OVERLAPPED too, done in the call (a TCP socket's fail with
 //!   ERROR_INVALID_PARAMETER); with one they are WSARecv and WSASend.
 //!
-//! Not as Windows: of two AcceptEx under way Windows gave the connection
-//! to the first and ended the second (whose room was short) with
-//! STATUS_BUFFER_TOO_SMALL before it; here the first takes it and the
-//! second waits. An overlapped receive's MSG_WAITALL is not waited for.
+//! AcceptExes under way take a connection newest first; one with room too
+//! short ends and the next newest tries it (`afunix2290.c` `accepts`).
+//!
+//! Not as Windows: an overlapped receive's MSG_WAITALL is not waited for,
+//! and TransmitFile fails with WSAENOTCONN.
+//!
+//! Unexplained: getpeername after SO_UPDATE_ACCEPT_CONTEXT of a client
+//! that was not bound gave family 0 after `afunix2199.c`'s first AcceptEx,
+//! and 1 in `afunix2175.c`'s accept and in all of `afunix2290.c`'s
+//! `peername` lines (AcceptEx with and without first data); here 1.
 
 #[allow(unused_imports)]
 use crate::platform as std;

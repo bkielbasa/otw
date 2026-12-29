@@ -2536,8 +2536,8 @@ impl crate::win32::dlls::Dll for Network {
         // (An AF_UNIX socket's CancelIoEx with nothing under way says
         // ERROR_NOT_FOUND without an OVERLAPPED too, where a TCP socket's
         // leaves the last error: `afunix2199.c` `rv-cancel-nothing`,
-        // `ax-cancel-accept-socket`, #2199. CancelIo's TRUE was not
-        // measured with it.)
+        // `ax-cancel-accept-socket`, #2199. Its CancelIo is TRUE and
+        // leaves it, which KERNEL32 sees to: `afunix2290.c`.)
         if !(cancelled | blocked) && overlapped.is_none() && unix::is_unix(&ctx.shared.borrow(), socket) {
             ctx.shared.borrow_mut().last_error = 1168;
         }

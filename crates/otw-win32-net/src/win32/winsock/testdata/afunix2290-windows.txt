@@ -1,0 +1,61 @@
+# Printed by scripts/windows-oracle/afunix2290.c on Windows Server 2025 and
+# 2022, x86 and x64, all four alike (GitHub Actions). Lines taken from run
+# 52470970064 (half) and run 52472612304 (accepts, peername, cancel).
+half closer=a sync=0 how=close cun=0 sun=0 read=none send=1/0,-1/10054,r-1/10054,o0,e-1 wsasend=0/0,-1/10054,r-1/10054,o0,e-1 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e-1 writefile=1/0,0/64,r-1/10054,o0,e-1 writefile-ov=1/0,0/64,r-1/10054,o0,e-1
+half closer=a sync=0 how=close cun=0 sun=0 read=after send=1/0,-1/10054,r-1/10054,o0,e0 wsasend=0/0,-1/10054,r-1/10054,o0,e0 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e0 writefile=1/0,0/64,r-1/10054,o0,e0 writefile-ov=1/0,0/64,r-1/10054,o0,e0
+half closer=a sync=0 how=close cun=0 sun=0 read=pend send=1/0,-1/10054,r-1/10054,o0,e0 wsasend=0/0,-1/10054,r-1/10054,o0,e0 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e0 writefile=1/0,0/64,r-1/10054,o0,e0 writefile-ov=1/0,0/64,r-1/10054,o0,e0
+half closer=a sync=0 how=close cun=0 sun=1 read=none send=1/0,-1/10054,r-1/10054,o0,e-1 wsasend=0/0,-1/10054,r-1/10054,o0,e-1 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e-1 writefile=1/0,0/64,r-1/10054,o0,e-1 writefile-ov=1/0,0/64,r-1/10054,o0,e-1
+half closer=a sync=0 how=close cun=1 sun=0 read=none send=-1/10054,-1/10054,r-1/10054,o0,e-1 wsasend=-1/10054,-1/10054,r-1/10054,o0,e-1 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e-1 writefile=0/64,0/64,r-1/10054,o0,e-1 writefile-ov=0/64,0/64,r-1/10054,o0,e-1
+half closer=a sync=0 how=close cun=1 sun=0 read=after send=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e10054 writefile=0/64,0/64,r-1/10054,o0,e10054 writefile-ov=0/64,0/64,r-1/10054,o0,e10054
+half closer=a sync=0 how=send-close cun=0 sun=0 read=none send=1/0,-1/10054,r-1/10054,o0,e-1 wsasend=0/0,-1/10054,r-1/10054,o0,e-1 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e-1 writefile=1/0,0/64,r-1/10054,o0,e-1 writefile-ov=1/0,0/64,r-1/10054,o0,e-1
+half closer=a sync=0 how=send-close cun=0 sun=0 read=before send=1/0,-1/10054,r-1/10054,o0,e0 wsasend=0/0,-1/10054,r-1/10054,o0,e0 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e0 writefile=1/0,0/64,r-1/10054,o0,e0 writefile-ov=1/0,0/64,r-1/10054,o0,e0
+half closer=a sync=0 how=send-close cun=0 sun=0 read=pend send=1/0,-1/10054,r-1/10054,o0,e0 wsasend=0/0,-1/10054,r-1/10054,o0,e0 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e0 writefile=1/0,0/64,r-1/10054,o0,e0 writefile-ov=1/0,0/64,r-1/10054,o0,e0
+half closer=a sync=0 how=send-close cun=0 sun=1 read=before send=1/0,-1/10054,r-1/10054,o0,e0 wsasend=0/0,-1/10054,r-1/10054,o0,e0 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e0 writefile=1/0,0/64,r-1/10054,o0,e0 writefile-ov=1/0,0/64,r-1/10054,o0,e0
+half closer=a sync=0 how=send-close cun=1 sun=0 read=none send=-1/10054,-1/10054,r-1/10054,o0,e-1 wsasend=-1/10054,-1/10054,r-1/10054,o0,e-1 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e-1 writefile=0/64,0/64,r-1/10054,o0,e-1 writefile-ov=0/64,0/64,r-1/10054,o0,e-1
+half closer=a sync=0 how=send-close cun=1 sun=0 read=before send=-1/10054,-1/10054,r-1/10054,o0,e0 wsasend=-1/10054,-1/10054,r-1/10054,o0,e0 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e0 writefile=0/64,0/64,r-1/10054,o0,e0 writefile-ov=0/64,0/64,r-1/10054,o0,e0
+half closer=a sync=0 how=send-close cun=1 sun=1 read=after send=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e10054 writefile=0/64,0/64,r-1/10054,o0,e10054 writefile-ov=0/64,0/64,r-1/10054,o0,e10054
+half closer=a sync=0 how=both-close cun=0 sun=0 read=before send=1/0,-1/10054,r-1/10054,o0,e0 wsasend=0/0,-1/10054,r-1/10054,o0,e0 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e0 writefile=1/0,0/64,r-1/10054,o0,e0 writefile-ov=1/0,0/64,r-1/10054,o0,e0
+half closer=a sync=0 how=both-close cun=1 sun=0 read=before send=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e10054 writefile=0/64,0/64,r-1/10054,o0,e10054 writefile-ov=0/64,0/64,r-1/10054,o0,e10054
+half closer=a sync=0 how=recv-close cun=0 sun=1 read=none send=1/0,-1/10054,r-1/10054,o0,e-1 wsasend=0/0,-1/10054,r-1/10054,o0,e-1 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e-1 writefile=1/0,0/64,r-1/10054,o0,e-1 writefile-ov=1/0,0/64,r-1/10054,o0,e-1
+half closer=a sync=0 how=recv-close cun=1 sun=0 read=before send=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e10054 writefile=0/64,0/64,r-1/10054,o0,e10054 writefile-ov=0/64,0/64,r-1/10054,o0,e10054
+half closer=a sync=0 how=send-only cun=0 sun=0 read=before send=1/0,1/0,r0/0,o0,e0 wsasend=0/0,0/0,r0/0,o0,e0 wsasend-ov=0/0,0/0,r0/0,o0,e0 writefile=1/0,1/0,r0/0,o0,e0 writefile-ov=1/0,1/0,r0/0,o0,e0
+half closer=a sync=0 how=send-only cun=0 sun=1 read=none send=1/0,1/0,r2/0,o0,e-1 wsasend=0/0,0/0,r2/0,o0,e-1 wsasend-ov=0/0,0/0,r2/0,o0,e-1 writefile=1/0,1/0,r2/0,o0,e-1 writefile-ov=1/0,1/0,r2/0,o0,e-1
+half closer=a sync=1 how=close cun=0 sun=0 read=after send=1/0,-1/10054,r-1/10054,o0,e0 wsasend=0/0,-1/10054,r-1/10054,o0,e0 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e0 writefile=1/0,0/64,r-1/10054,o0,e0 writefile-ov=1/0,0/64,r-1/10054,o0,e0
+half closer=a sync=1 how=close cun=1 sun=0 read=none send=-1/10054,-1/10054,r-1/10054,o0,e-1 wsasend=-1/10054,-1/10054,r-1/10054,o0,e-1 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e-1 writefile=0/64,0/64,r-1/10054,o0,e-1 writefile-ov=0/64,0/64,r-1/10054,o0,e-1
+half closer=a sync=1 how=send-close cun=0 sun=0 read=before send=1/0,-1/10054,r-1/10054,o0,e0 wsasend=0/0,-1/10054,r-1/10054,o0,e0 wsasend-ov=0/0,-1/10054,r-1/10054,o0,e0 writefile=1/0,0/64,r-1/10054,o0,e0 writefile-ov=1/0,0/64,r-1/10054,o0,e0
+half closer=a sync=1 how=send-close cun=1 sun=0 read=before send=-1/10054,-1/10054,r-1/10054,o0,e0 wsasend=-1/10054,-1/10054,r-1/10054,o0,e0 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e0 writefile=0/64,0/64,r-1/10054,o0,e0 writefile-ov=0/64,0/64,r-1/10054,o0,e0
+half closer=a sync=1 how=both-close cun=1 sun=0 read=before send=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend=-1/10054,-1/10054,r-1/10054,o0,e10054 wsasend-ov=-1/10054,-1/10054,r-1/10054,o0,e10054 writefile=0/64,0/64,r-1/10054,o0,e10054 writefile-ov=0/64,0/64,r-1/10054,o0,e10054
+accepts rooms=ff connect=1 B/1/0/0
+accepts rooms=ff connect=2 A/1/0/0
+accepts rooms=ff listener-closed
+accepts rooms=fff connect=1 C/1/0/0
+accepts rooms=fff connect=2 B/1/0/0
+accepts rooms=fff connect=3 A/1/0/0
+accepts rooms=fff listener-closed
+accepts rooms=fs connect=1 B/0/122/0 A/1/0/0
+accepts rooms=fs connect=2
+accepts rooms=fs listener-closed
+accepts rooms=sf connect=1 B/1/0/0
+accepts rooms=sf connect=2 A/0/122/0
+accepts rooms=sf listener-closed
+accepts rooms=fsf connect=1 C/1/0/0
+accepts rooms=fsf connect=2 B/0/122/0 A/1/0/0
+accepts rooms=fsf connect=3
+accepts rooms=fsf listener-closed
+accepts rooms=ss connect=1 B/0/122/0 A/0/122/0
+accepts rooms=ss connect=2
+accepts rooms=ss listener-closed
+peername way=0 client=0 accept=len110/fam1/b0 first=0/0/len110/fam1/b0 again=0/0/len110/fam1/b0
+peername way=0 client=1 accept=len110/fam1/b0 first=0/0/len110/fam1/b0 again=0/0/len110/fam1/b0
+peername way=0 client=2 accept=len110/fam1/b112 first=0/0/len110/fam1/b112 again=0/0/len110/fam1/b112
+peername way=1 client=0 before-update=-1/10057 first=0/0/len110/fam1/b0 again=0/0/len110/fam1/b0
+peername way=1 client=1 before-update=-1/10057 first=0/0/len110/fam1/b0 again=0/0/len110/fam1/b0
+peername way=1 client=2 before-update=-1/10057 first=0/0/len110/fam1/b112 again=0/0/len110/fam1/b112
+peername way=2 client=0 before-update=-1/10057 first=0/0/len110/fam1/b0 again=0/0/len110/fam1/b0
+peername way=2 client=1 before-update=-1/10057 first=0/0/len110/fam1/b0 again=0/0/len110/fam1/b0
+peername way=2 client=2 before-update=-1/10057 first=0/0/len110/fam1/b112 again=0/0/len110/fam1/b112
+cancel unix-fresh io=1/48879 ioex=0/1168
+cancel unix-listener io=1/48879 ioex=0/1168
+cancel unix-connected io=1/48879 ioex=0/1168
+cancel unix-accepted io=1/48879 ioex=0/1168
+cancel unix-under-way io=1/48879

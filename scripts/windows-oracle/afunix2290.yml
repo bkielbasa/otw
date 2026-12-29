@@ -1,0 +1,41 @@
+name: afunix2290
+on:
+  push:
+    branches: [ci-2290]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: AF_UNIX half-closed peers and leftovers (#2290)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          New-Item -ItemType Directory -Force work | Out-Null
+          cl /nologo /W3 afunix2290.c ws2_32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          Push-Location work
+          cmd /c "..\afunix2290.exe > ..\out\afunix2290.txt 2>&1"
+          $code = $LASTEXITCODE
+          Pop-Location
+          Get-Content out\afunix2290.txt | Select-Object -Last 40
+          Write-Host "afunix2290.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: afunix2290-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
