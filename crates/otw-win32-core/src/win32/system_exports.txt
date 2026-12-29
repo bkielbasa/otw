@@ -442,6 +442,7 @@
 274 CoFileTimeNow 246
 275 CoFreeUnusedLibraries 247
 279 CoGetApartmentType 251
+280 CoGetCallContext 252
 282 CoGetCallerTID 254
 284 CoGetClassObject 256
 287 CoGetContextToken 259
@@ -2393,6 +2394,9 @@
 157 CloseConsoleHandle 159
 158 CloseHandle 160
 163 ClosePseudoConsole 165
+165 CloseThreadpool 167
+166 CloseThreadpoolCleanupGroup 168
+167 CloseThreadpoolCleanupGroupMembers 169
 168 CloseThreadpoolIo 170
 169 CloseThreadpoolTimer 171
 170 CloseThreadpoolWait 172
@@ -2462,6 +2466,8 @@
 267 CreateSymbolicLinkA 270
 270 CreateSymbolicLinkW 273
 272 CreateThread 275
+273 CreateThreadpool 276
+274 CreateThreadpoolCleanupGroup 277
 275 CreateThreadpoolIo 278
 276 CreateThreadpoolTimer 279
 277 CreateThreadpoolWait 280
@@ -3078,6 +3084,7 @@
 1155 QueryPerformanceFrequency 1153
 1157 QueryProcessCycleTime 1155
 1159 QueryThreadCycleTime 1157
+1161 QueryThreadpoolStackInformation 1159
 1163 QueryUnbiasedInterruptTime 1160
 1164 QueueUserAPC 1162
 1165 QueueUserAPC2 1161
@@ -3262,8 +3269,13 @@
 1452 SetThreadStackGuarantee 1438
 1453 SetThreadToken 1439
 1454 SetThreadUILanguage 1440
+1455 SetThreadpoolStackInformation 1441
+1456 SetThreadpoolThreadMaximum 1442
+1457 SetThreadpoolThreadMinimum 1443
 1458 SetThreadpoolTimer 1444
+1459 SetThreadpoolTimerEx 1445
 1460 SetThreadpoolWait 1446
+1461 SetThreadpoolWaitEx 1447
 1462 SetTimeZoneInformation 1448
 1465 SetUnhandledExceptionFilter 1450
 1466 SetUserGeoID 1451
@@ -3495,6 +3507,9 @@
 153 ClearCommError 159
 154 CloseHandle 160
 158 ClosePseudoConsole 164
+164 CloseThreadpool 170
+165 CloseThreadpoolCleanupGroup 171
+166 CloseThreadpoolCleanupGroupMembers 172
 167 CloseThreadpoolIo 173
 168 CloseThreadpoolTimer 174
 169 CloseThreadpoolWait 175
@@ -3561,6 +3576,8 @@
 251 CreateSemaphoreW 256
 257 CreateSymbolicLinkW 262
 258 CreateThread 263
+259 CreateThreadpool 264
+260 CreateThreadpoolCleanupGroup 265
 261 CreateThreadpoolIo 266
 262 CreateThreadpoolTimer 267
 263 CreateThreadpoolWait 268
@@ -4232,6 +4249,7 @@
 1381 QueryPerformanceFrequency 1387
 1383 QueryProcessCycleTime 1389
 1389 QueryThreadCycleTime 1395
+1390 QueryThreadpoolStackInformation 1396
 1391 QueryUnbiasedInterruptTime 1397
 1392 QueryUnbiasedInterruptTimePrecise 1398
 1394 QueryWorkingSet 1400
@@ -4405,8 +4423,13 @@
 1706 SetThreadStackGuarantee 1712
 1707 SetThreadToken 1713
 1708 SetThreadUILanguage 1714
+1709 SetThreadpoolStackInformation 1715
+1710 SetThreadpoolThreadMaximum 1716
+1711 SetThreadpoolThreadMinimum 1717
 1712 SetThreadpoolTimer 1718
+1713 SetThreadpoolTimerEx 1719
 1714 SetThreadpoolWait 1720
+1715 SetThreadpoolWaitEx 1721
 1716 SetTimeZoneInformation 1722
 1717 SetTokenInformation 1723
 1718 SetUnhandledExceptionFilter 1724
@@ -7104,6 +7127,7 @@
 886 CoFileTimeNow 879
 890 CoFreeUnusedLibraries 883
 894 CoGetApartmentType 887
+895 CoGetCallContext 888
 897 CoGetCallerTID 890
 899 CoGetClassObject 892
 902 CoGetContextToken 895
