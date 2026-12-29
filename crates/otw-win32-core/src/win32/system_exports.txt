@@ -12227,9 +12227,13 @@
 247 HttpSendRequestExW
 248 HttpSendRequestW
 258 InternetAttemptConnect
+262 InternetCanonicalizeUrlA
+263 InternetCanonicalizeUrlW
 264 InternetCheckConnectionA
 265 InternetCheckConnectionW
 267 InternetCloseHandle
+268 InternetCombineUrlA
+269 InternetCombineUrlW
 273 InternetConnectA
 274 InternetConnectW
 276 InternetCrackUrlA
