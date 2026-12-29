@@ -73,14 +73,12 @@ pub(super) fn read_pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: 
     if let Some(calls::Got::Bytes(bytes)) = calls::again(ctx, thread) {
         return bytes;
     }
-    if crate::win32::ipc::pipe_read_waits(ctx, handle) {
-        if no_wait {
-            calls::took(ctx, thread, calls::Got::Bytes(Some(Vec::new())));
-            return Some(Vec::new());
-        }
-        if crate::win32::ipc::off_cpu_for_read(ctx, memory, handle) {
-            return Some(Vec::new());
-        }
+    if no_wait && !crate::win32::ipc::pipe_holds(ctx, handle, 1) {
+        calls::took(ctx, thread, calls::Got::Bytes(Some(Vec::new())));
+        return Some(Vec::new());
+    }
+    if crate::win32::ipc::pipe_read_waits(ctx, handle) && crate::win32::ipc::off_cpu_for_read(ctx, memory, handle) {
+        return Some(Vec::new());
     }
     let bytes = crt::read_file(ctx, memory, handle, length);
     calls::took(ctx, thread, calls::Got::Bytes(bytes.clone()));

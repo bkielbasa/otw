@@ -105,6 +105,25 @@ pub(super) fn off_cpu_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, until: 
     false
 }
 
+/// Whether a read of pipe end `handle` would wait: nothing in it, and a
+/// writer still there. (False for a handle that is not a pipe end, and for
+/// an end whose read of nothing answers at once: one in PIPE_NOWAIT, or a
+/// server's that no client came to, `ipc::take`. A look says "nothing yet"
+/// of those too, and a thread that came off the CPU for one was put back
+/// at once, for ever, #2678.)
+pub fn pipe_read_waits(ctx: &ApiContext, handle: u32) -> bool {
+    let Some((pipe, side)) = pipe_end(ctx, handle) else { return false };
+    kobj::with(|k| {
+        let nothing = take_locked(k, pipe, side, 1, true, &mut Vec::new()).is_none();
+        nothing && k.pipes.get(&pipe).is_some_and(|p| p.mode[side] & message::PIPE_NOWAIT == 0 && !quota::listening(p, side))
+    })
+}
+
+/// Whether pipe end `handle` has `count` bytes to read now.
+pub fn pipe_holds(ctx: &ApiContext, handle: u32, count: u32) -> bool {
+    pipe_end(ctx, handle).is_some_and(|(pipe, side)| matches!(take(pipe, side, count, true), Some(Ok(taken)) if taken.bytes.len() >= count as usize))
+}
+
 /// The calling thread's read of pipe end `handle` (the C library's
 /// `_read`), which found nothing in it, comes off the CPU until there is
 /// something to read; true when it came off (the call is made again).

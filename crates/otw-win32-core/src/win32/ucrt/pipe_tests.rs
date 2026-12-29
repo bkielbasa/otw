@@ -285,6 +285,35 @@ impl Drop for PipeReader {
     }
 }
 
+/// A read of a pipe that answers at once whatever is in it, its end in
+/// PIPE_NOWAIT or a server's no client came to: nothing in it ends the
+/// call, which does not come off the CPU to be made again for ever.
+#[test]
+fn reads_of_an_empty_nowait_or_listening_pipe_answer_at_once() {
+    type Change = fn(&mut kobj::Pipe);
+    let nowait: Change = |p| p.mode[0] |= 1; // PIPE_NOWAIT
+    let listening: Change = |p| (p.name, p.connected) = ("\\\\.\\pipe\\otw2678".into(), false);
+    for (ptr_size, as_stdin, change) in [4, 8].into_iter().flat_map(|w| [true, false].into_iter().flat_map(move |s| [nowait, listening].map(|c| (w, s, c)))) {
+        let empty = || {
+            let p = PipeReader::new(ptr_size, O_TEXT as u32, as_stdin);
+            kobj::with(|k| {
+                let Some(&kobj::Object::PipeEnd { pipe, .. }) = k.get(p.pid, p.writer) else { panic!("the write end") };
+                change(k.pipes.get_mut(&pipe).unwrap());
+            });
+            p
+        };
+        assert_eq!(empty().fgetc(&[]), -1);
+        assert_eq!(empty().fgets(&[]), None);
+        assert_eq!(empty().fread(4, &[]), b"");
+        assert_eq!(empty().scanf("%d", &[]), -1);
+        let mut p = empty();
+        let fd = p.read_fd;
+        assert_eq!(p.made_again(UCRT, "_read", &[fd, TEXT_OUT, 4], &[]), 0);
+        p.write(b"12");
+        assert_eq!((p.scanf("%d", &[]), p.number(0)), (1, 12), "what is there is read");
+    }
+}
+
 #[test]
 fn two_scanfs_of_a_closed_pipe_get_both_numbers_and_leave_the_rest() {
     for ptr_size in [4, 8] {
