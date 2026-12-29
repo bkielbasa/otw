@@ -70,10 +70,16 @@ fn font_substitutes_name_the_fonts_standing_in() {
         Some((REG_MULTI_SZ, b"DEJAVUSANS.TTF,DejaVu Sans\0DROIDSANSFALLBACKFULL.TTF,Droid Sans Fallback\0NANUMGOTHIC-REGULAR.TTF,NanumGothic\0NOTOEMOJI-REGULAR.TTF,Noto Emoji\0\0".to_vec()))
     );
     assert!(link(&registry, "SimSun").is_some_and(|(_, d)| d.starts_with(b"LIBERATIONSANS-REGULAR.TTF,Liberation Sans\0")));
-    // A user's change stays.
+    // The files of the fonts, by their Windows names (#2803).
+    let fonts = split(FONTS);
+    let file = |registry: &Registry, name: &str| registry.root.find(&fonts).unwrap().value(name).map(|v| (v.kind, v.data.clone()));
+    assert_eq!(file(&registry, "Segoe UI (TrueType)"), Some((REG_SZ, sz(b"SELAWK.TTF"))));
+    // A user's change stays, and so does a font installed as Arial.
     registry.root.find_mut(&path).unwrap().set_value("Calibri", REG_SZ, sz(b"DejaVu Sans"));
+    registry.root.find_mut(&fonts).unwrap().set_value("Arial (TrueType)", REG_SZ, sz(b"arial.ttf"));
     registry.seed_nt();
     assert_eq!(value(&registry, "Calibri"), Some(sz(b"DejaVu Sans")));
+    assert_eq!(file(&registry, "Arial (TrueType)"), Some((REG_SZ, sz(b"arial.ttf"))));
 }
 
 #[test]

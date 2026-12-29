@@ -256,6 +256,19 @@ the chain into `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\FontLink\
 SystemLink` (Segoe UI = `DEJAVUSANS.TTF,DejaVu Sans`,
 `DROIDSANSFALLBACKFULL.TTF,Droid Sans Fallback`, ...).
 
+A program that draws text itself may look a font's file up in
+`HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts` by the full name
+GDI enumerates it with, as Windows has it there (`Segoe UI Bold
+(TrueType)` = a file of the fonts folder; measured,
+`scripts/windows-oracle/notes/fontreg2803.md`). Qt's FreeType font
+database does, and a face without a value is no font for it: MuseScore 4
+drew its texts in one of its own music fonts (#2803). OTW writes a value
+for each style it enumerates (`fonts/own_values.rs`), with the stand-in's
+own file: `Segoe UI Bold (TrueType)` = `SELAWKB.TTF`. Each name has a value
+of its own, where Windows has one for a collection's faces, as each of
+OTW's files has one face. The icon fonts have none: their stand-in is in
+no file.
+
 ## Fonts a user or a program installs
 
 `win32/fonts/installed.rs` (#2445) is the model; what Windows writes was

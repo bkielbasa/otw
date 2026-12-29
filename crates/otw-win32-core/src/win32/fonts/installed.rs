@@ -292,13 +292,20 @@ pub struct Registered {
 }
 
 /// The TrueType and OpenType fonts the registry names: everyone's, then
-/// `user`'s. A bare file name is a file of `C:\WINDOWS\Fonts`.
+/// `user`'s. A bare file name is a file of `C:\WINDOWS\Fonts`. The values
+/// OTW has there for its own fonts (`own_values`, #2803) are left out:
+/// they are not installed fonts.
 pub fn registered(user: Option<&User>) -> Vec<Registered> {
+    let own = super::own_values();
+    let own = &own;
     let read = |key: String, scope: Scope| {
         registry::values(&key).into_iter().filter(|(_, kind, _)| *kind == REG_SZ).filter_map(move |(value, _, data)| {
             let file = unicode::ansi_to_string(&data);
             let file = file.trim_end_matches('\0').trim();
             file_name(file).ok()?;
+            if own.iter().any(|(name, its)| name.eq_ignore_ascii_case(&value) && its.eq_ignore_ascii_case(file)) {
+                return None;
+            }
             let path = if file.contains(['\\', '/']) { file.to_string() } else { format!("{MACHINE_FOLDER}\\{file}") };
             Some(Registered { scope, value, path })
         })
@@ -427,6 +434,13 @@ fn unregister(font: &Registered, user: &User) -> Vec<PathBuf> {
         Scope::Machine => machine_key(),
     };
     registry::delete_value(&key, &font.value);
+    // An Arial installed for everyone had the name of OTW's stand-in,
+    // which has it back.
+    if font.scope == Scope::Machine {
+        if let Some((value, file)) = super::own_values().into_iter().find(|(value, _)| value.eq_ignore_ascii_case(&font.value)) {
+            registry::set(&key, &value, REG_SZ, file.as_bytes());
+        }
+    }
     let Some(path) = host(&font.path) else { return Vec::new() };
     let folder = font.path.rsplit_once(['\\', '/']).map_or("", |(folder, _)| folder);
     if same_path(folder, MACHINE_FOLDER) || same_path(folder, &user.folder()) {

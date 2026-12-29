@@ -35,8 +35,12 @@ pub use live::{change, generation};
 mod names;
 #[cfg(test)]
 mod names_tests;
+mod own_values;
+#[cfg(test)]
+mod own_values_tests;
 pub use files::{Disk, FontFiles};
 pub use names::name_table_with_families;
+pub use own_values::own_values;
 use index::Stamp;
 use limits::Trace;
 

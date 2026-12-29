@@ -130,6 +130,16 @@ impl Registry {
                 key.set_value(name, REG_MULTI_SZ, crate::win32::fontlink::multi_sz(&entries));
             }
         }
+        // The files of OTW's own fonts, by the Windows names they stand
+        // for (#2803); a font installed under one of the names stays.
+        let fonts = split(FONTS);
+        self.root.create(&fonts);
+        let key = self.root.find_mut(&fonts).expect("created");
+        for (name, file) in crate::win32::fonts::own_values() {
+            if key.value(&name).is_none() {
+                key.set_value(&name, REG_SZ, sz(file.as_bytes()));
+            }
+        }
         // User Account Control is on: administrators run unelevated until
         // they agree to elevate (installers' UAC plug-ins read this).
         let policies = split(UAC_POLICIES);
@@ -458,6 +468,7 @@ pub(super) fn replace_subtree(root: &mut Key, path: &[String], from: Option<&Key
 
 pub(super) const NT_CURRENT_VERSION: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
 pub(super) const FONT_SUBSTITUTES: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontSubstitutes";
+pub(super) const FONTS: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
 pub(super) const SYSTEM_LINK: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontLink\\SystemLink";
 
 /// Give a user their `HKEY_CURRENT_USER` (`hkcu`, `HKEY_USERS\\<SID>`)

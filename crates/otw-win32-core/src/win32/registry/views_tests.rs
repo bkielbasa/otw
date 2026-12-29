@@ -59,6 +59,22 @@ fn a_32_bit_process_sees_the_32_bit_frameworks_keys() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Programs of both widths read the files of OTW's own fonts in the Fonts
+/// key (#2803), which both views share.
+#[test]
+fn both_views_have_the_files_of_the_own_fonts() {
+    let root = drive("own-fonts");
+    const FONTS_KEY: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
+    let mut x86 = Calls::new(user(1003, false));
+    let mut x64 = Calls64::new(user(1003, false));
+    let key = x86.open(HKLM, FONTS_KEY, 1).unwrap();
+    assert_eq!(x86.get(key, "Segoe UI (TrueType)").as_deref(), Some("SELAWK.TTF"));
+    let key = x64.open(HKLM, FONTS_KEY, 1).unwrap();
+    assert_eq!(x64.get(key, "Segoe UI (TrueType)").as_deref(), Some("SELAWK.TTF"));
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// 64-bit Windows' registry redirector (#465): a 32-bit process's
 /// `HKLM\SOFTWARE\X` is `HKLM\SOFTWARE\WOW6432Node\X`, so a 32-bit and
 /// a 64-bit install of one product keep their keys apart;

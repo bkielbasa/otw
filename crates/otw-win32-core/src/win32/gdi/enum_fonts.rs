@@ -307,6 +307,36 @@ fn vector_family(name: &str, (face, pitch, height, width): (&str, u8, i32, i32))
     EnumFamily { name: name.to_string(), lookup: face.to_string(), kind: 0, pitch: Some(pitch), styles: vec![style] }
 }
 
+/// elfFullName of a style of the Windows family `face`.
+fn full_name(face: &str, style: Style) -> String {
+    if style == R && !FULL_REGULAR.contains(&face) {
+        face.to_string()
+    } else {
+        format!("{face} {}", style.name())
+    }
+}
+
+/// A style of a Windows TrueType family, by the names it is enumerated
+/// under.
+#[derive(Clone, Debug)]
+pub struct WindowsStyle {
+    pub family: &'static str,
+    /// elfFullName: the name its file has in the registry's Fonts key.
+    pub full: String,
+    pub weight: u16,
+    /// The family's bold style (not Segoe UI Semibold's or Black's own).
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// Every style of the Windows TrueType families OTW enumerates.
+pub fn truetype_styles() -> Vec<WindowsStyle> {
+    let of = |&(family, _, styles): &(&'static str, u8, &'static [TrueTypeStyle])| {
+        styles.iter().map(move |&(style, weight, _, _)| WindowsStyle { family, full: full_name(family, style), weight, bold: matches!(style, B | BI), italic: matches!(style, BI | I) })
+    };
+    TRUETYPE.iter().flat_map(of).collect()
+}
+
 fn truetype_family(name: &str, (face, pitch, styles): (&str, u8, &[TrueTypeStyle])) -> EnumFamily {
     let styles = styles
         .iter()
@@ -314,7 +344,7 @@ fn truetype_family(name: &str, (face, pitch, styles): (&str, u8, &[TrueTypeStyle
             weight: i32::from(weight),
             italic: matches!(style, BI | I),
             style: style.name().to_string(),
-            full: if style == R && !FULL_REGULAR.contains(&face) { face.to_string() } else { format!("{face} {}", style.name()) },
+            full: full_name(face, style),
             charsets: charsets_of(csb),
             oem,
             csb,
