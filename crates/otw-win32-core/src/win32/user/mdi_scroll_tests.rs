@@ -34,15 +34,18 @@ struct Step {
     states: Vec<Vec<String>>,
 }
 
-/// The steps of the probe's round `round` (from "round NAME" to the next
-/// round) in `kept`, up to the step `until`.
-fn steps(kept: &str, round: &str, until: &str) -> Vec<Step> {
+/// The initial state (if the round prints " after made:" before its
+/// first step) and the steps of the probe's round `round` (from "round
+/// NAME" to the next round) in `kept`, up to the step `until`.
+fn steps(kept: &str, round: &str, until: &str) -> (Option<Vec<String>>, Vec<Step>) {
+    let mut made: Option<Vec<String>> = None;
     let mut out: Vec<Step> = Vec::new();
     let mut inside = false;
     let mut block = false;
     for line in kept.lines() {
         if line.starts_with("round ") {
             inside = line.starts_with(&format!("round {round}"));
+            block = false;
             continue;
         }
         if !inside {
@@ -54,6 +57,19 @@ fn steps(kept: &str, round: &str, until: &str) -> Vec<Step> {
             }
             out.push(Step { name: name.into(), calcs: 0, at_once: false, states: Vec::new() });
             block = false;
+            continue;
+        }
+        if out.is_empty() {
+            if line == " after made:" {
+                made = Some(Vec::new());
+                block = true;
+            } else if let (true, Some(text), Some(lines)) = (block, line.strip_prefix("  "), made.as_mut()) {
+                if ["child", "client ", "horz:", "vert:"].iter().any(|s| text.starts_with(s)) {
+                    lines.push(shown(text));
+                } else {
+                    block = false;
+                }
+            }
             continue;
         }
         let Some(step) = out.last_mut() else { continue };
@@ -71,12 +87,13 @@ fn steps(kept: &str, round: &str, until: &str) -> Vec<Step> {
             }
         }
     }
-    out
+    (made, out)
 }
 
 /// A state line of the probe in the words compared: a child's place and
-/// size (and iconic or zoomed), the client area and its bars, a bar's
-/// range, page, position and whether it shows.
+/// size (and iconic or zoomed), the client area and its bars, and each
+/// bar's GetScrollInfo (with its return and error, #2012) and
+/// GetScrollBarInfo line whole.
 fn shown(line: &str) -> String {
     let words: Vec<&str> = line.split(' ').collect();
     if line.starts_with("child") {
@@ -87,9 +104,7 @@ fn shown(line: &str) -> String {
         let style = u32::from_str_radix(words[5], 16).unwrap();
         return format!("client {} bars {:x}", words[1], (style >> 20) & 3);
     }
-    let field = |name: &str| words.iter().position(|w| *w == name).map(|i| words[i + 1].trim_end_matches(';')).unwrap();
-    let hidden = u32::from_str_radix(words.last().unwrap(), 16).unwrap() & 0x8000 != 0;
-    format!("{} min {} max {} page {} pos {} {}", words[0], field("min"), field("max"), field("page"), field("pos"), if hidden { "hidden" } else { "shown" })
+    line.to_string()
 }
 
 /// A child's style in words: hidden, iconic, zoomed.
@@ -101,21 +116,44 @@ fn flags(style: u32) -> String {
         .collect()
 }
 
-/// The same lines of the windows here.
-fn state(p: &Program) -> Vec<String> {
-    let shared = p.ctx.shared.borrow();
-    let gui = &shared.gui;
+/// The same lines of the windows here, calling GetScrollInfo and
+/// GetScrollBarInfo as the probe's `bar_state` does.
+fn state(p: &mut Program) -> Vec<String> {
     let mut out = Vec::new();
-    for &c in &p.children {
-        let Some(w) = gui.window(c) else { continue };
-        out.push(format!("{}: {},{} {}x{}{}", p.name(c), w.x, w.y, w.width, w.height, flags(reported_style(w))));
+    {
+        let shared = p.ctx.shared.borrow();
+        let gui = &shared.gui;
+        for &c in &p.children {
+            let Some(w) = gui.window(c) else { continue };
+            out.push(format!("{}: {},{} {}x{}{}", p.name(c), w.x, w.y, w.width, w.height, flags(reported_style(w))));
+        }
+        let client = gui.window(p.client).unwrap();
+        let (cw, ch) = client_size(client);
+        out.push(format!("client {cw}x{ch} bars {:x}", (client.style >> 20) & 3));
     }
-    let client = gui.window(p.client).unwrap();
-    let (cw, ch) = client_size(client);
-    out.push(format!("client {cw}x{ch} bars {:x}", (client.style >> 20) & 3));
-    for (name, i, bit) in [("horz:", 0, WS_HSCROLL), ("vert:", 1, WS_VSCROLL)] {
-        let (min, max, pos, page) = client.scroll[i];
-        out.push(format!("{name} min {min} max {max} page {page} pos {pos} {}", if client.style & bit != 0 { "shown" } else { "hidden" }));
+    let (ctx, client_hwnd) = (p.ctx, p.client);
+    let (info, sb) = (0x5_8000u32, 0x5_8100u32);
+    for (name, which, objid) in [("horz:", 0u32, 0xFFFF_FFFAu32), ("vert:", 1, 0xFFFF_FFFB)] {
+        p.write_bytes(info, &[0; 28]).unwrap();
+        p.write_u32(info, 28).unwrap();
+        p.write_u32(info + 4, 0x17).unwrap();
+        ctx.shared.borrow_mut().last_error = 0;
+        let r = crate::win32::dispatch_with_memory(ctx, p, "USER32.dll", &ImportName::ByName("GetScrollInfo".into()), &[client_hwnd, which, info], 0)
+            .unwrap()
+            .value;
+        let err = ctx.shared.borrow().last_error;
+        let min = p.read_u32(info + 8).unwrap() as i32;
+        let max = p.read_u32(info + 12).unwrap() as i32;
+        let page = p.read_u32(info + 16).unwrap();
+        let pos = p.read_u32(info + 20).unwrap() as i32;
+        let track = p.read_u32(info + 24).unwrap() as i32;
+        p.write_bytes(sb, &[0; 60]).unwrap();
+        p.write_u32(sb, 60).unwrap();
+        let rb = crate::win32::dispatch_with_memory(ctx, p, "USER32.dll", &ImportName::ByName("GetScrollBarInfo".into()), &[client_hwnd, objid, sb], 0)
+            .unwrap()
+            .value;
+        let rgstate = p.read_u32(sb + 36).unwrap();
+        out.push(format!("{name} ret {r} error {err} min {min} max {max} page {page} pos {pos} track {track}; bar info {rb} state {rgstate:08X}"));
     }
     out
 }
@@ -233,7 +271,10 @@ fn replay(kept: &str, round: &str, until: &str, style: u32) {
         p.mdi_create("A", 10, 10, 200, 150, 0, 0);
     }
     pump(&mut p);
-    let all = steps(kept, round, until);
+    let (made, all) = steps(kept, round, until);
+    if let Some(made) = made {
+        assert_eq!(state(&mut p), made, "{round}: after made");
+    }
     assert!(all.len() > 5, "{round}: steps not found");
     for step in all {
         let between = act(&mut p, &step.name);
@@ -243,10 +284,10 @@ fn replay(kept: &str, round: &str, until: &str, style: u32) {
             assert_eq!(lines, &step.states[n], "{round}: {}: state {n}", step.name);
         }
         if step.at_once {
-            assert_eq!(state(&p), step.states[0], "{round}: {}: right after the call", step.name);
+            assert_eq!(state(&mut p), step.states[0], "{round}: {}: right after the call", step.name);
         }
         calcs += pump(&mut p);
-        assert_eq!(&state(&p), step.states.last().unwrap(), "{round}: {}: after it", step.name);
+        assert_eq!(&state(&mut p), step.states.last().unwrap(), "{round}: {}: after it", step.name);
         assert_eq!(calcs, step.calcs, "{round}: {}: WM_MDICALCCHILDSCROLL posted", step.name);
     }
 }

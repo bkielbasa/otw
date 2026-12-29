@@ -97,6 +97,11 @@ pub struct GuestWindow {
     pub wide_props: Vec<(String, u64)>,
     /// Horizontal and vertical scroll bar state: (min, max, pos, page).
     pub scroll: [(i32, i32, i32, u32); 2],
+    /// Whether the window has scroll bar information (`pSBInfo`): false
+    /// until made with WS_HSCROLL or WS_VSCROLL or given scroll bar
+    /// state, and false again after ShowScrollBar(SB_BOTH, FALSE) or
+    /// when an MDICLIENT needs neither bar (#2012).
+    pub scroll_info: bool,
     /// The arrows EnableScrollBar disabled, of the horizontal and the
     /// vertical bar (a scroll bar control's in the first): ESB_DISABLE_LTUP
     /// 1, ESB_DISABLE_RTDN 2 (#859).
@@ -511,6 +516,26 @@ impl GuiState {
     /// The small image of an icon handle.
     pub fn small_icon(&self, handle: u32) -> Option<&icon::IconImage> {
         self.icons.get(&handle).map(|icon| &icon.small)
+    }
+}
+
+impl GuestWindow {
+    /// Give the window scroll bar information (`pSBInfo`) if it has
+    /// none yet: both bars start at 0..100, page 0, position 0 (#2012).
+    pub fn ensure_scroll_info(&mut self) {
+        if !self.scroll_info {
+            self.scroll = [(0, 100, 0, 0); 2];
+            self.scroll_disabled = [0; 2];
+            self.scroll_info = true;
+        }
+    }
+
+    /// Drop the window's scroll bar information (`pSBInfo`).
+    pub fn clear_scroll_info(&mut self) {
+        self.scroll = Default::default();
+        self.scroll_disabled = [0; 2];
+        self.scroll_track = [None; 2];
+        self.scroll_info = false;
     }
 }
 

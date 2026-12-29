@@ -37,6 +37,7 @@ fn edit_sync_scroll(ctx: &ApiContext, hwnd: u32) {
     };
     w.control.scroll_line = w.control.scroll_line.clamp(0, (count - visible).max(0));
     if w.style & 0x0020_0000 != 0 {
+        w.ensure_scroll_info();
         let bar = (0, count - 1, w.control.scroll_line, visible as u32);
         if w.scroll[1] != bar {
             w.scroll[1] = bar;

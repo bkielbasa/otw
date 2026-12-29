@@ -299,7 +299,7 @@ fn a_dragged_thumbs_place_is_get_scroll_infos_track_position() {
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.gui.screen = (1024, 768);
-            shared.gui.windows.push(GuestWindow { hwnd: 0x20, class: "Scrolled".into(), style: WS_POPUP | WS_VSCROLL, wndproc: PROGRAM_PROC, visible: true, x: 100, y: 100, width: 200, height: 200, scroll: [(0, 0, 0, 0), (0, 100, 0, 10)], ..Default::default() });
+            shared.gui.windows.push(GuestWindow { hwnd: 0x20, class: "Scrolled".into(), style: WS_POPUP | WS_VSCROLL, wndproc: PROGRAM_PROC, visible: true, x: 100, y: 100, width: 200, height: 200, scroll: [(0, 0, 0, 0), (0, 100, 0, 10)], scroll_info: true, ..Default::default() });
             // The left button, held on the thumb; the pointer goes
             // down twice and the button up.
             shared.gui.keys[0x01] = 0x80;

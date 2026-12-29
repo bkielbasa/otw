@@ -413,6 +413,11 @@ fn follow_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
         // a bar shown later is as if neither ever was), where one going
         // while the other stays or was never shown is 0..0 page 1.
         let wiped = style & (user::WS_HSCROLL | user::WS_VSCROLL) == user::WS_HSCROLL | user::WS_VSCROLL && ways == [IconBar::Hidden; 2];
+        if wiped {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.clear_scroll_info();
+            }
+        }
         let (shown, set) = with_list(ctx, hwnd, |list| {
             if wiped {
                 list.bars_shown = [false; 2];
@@ -513,6 +518,9 @@ fn follow_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 w.scroll[index] = (0, last, pos, page);
                 *(if index == 1 { &mut short.0 } else { &mut short.1 }) = wanted - pos;
             }
+            if !icons || w.scroll != [(0, 0, 0, 0); 2] {
+                w.scroll_info = true;
+            }
         }
         // Large and small icons are not kept inside their items (#927):
         // they go as far as their bar does, from where they are. After a
@@ -528,6 +536,8 @@ fn follow_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
                 list.synced = (list.scrolled, list.scrolled_across);
             });
         }
+    } else if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.clear_scroll_info();
     }
     layout_header(ctx, memory, hwnd);
 }

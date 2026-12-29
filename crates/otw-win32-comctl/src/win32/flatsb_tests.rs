@@ -45,6 +45,7 @@ impl Probe {
             height: 200,
             // A new window's scroll bars: 0..100.
             scroll: [(0, 100, 0, 0); 2],
+            scroll_info: true,
             ..Default::default()
         });
         Self { ctx, memory, lines: vec!["window made".into()] }

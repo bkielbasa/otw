@@ -123,6 +123,8 @@ mod system_bitmaps_tests;
 mod api;
 mod dispatch;
 mod scroll;
+#[cfg(test)]
+mod scroll_tests;
 /// The scroll bar functions with SB_CTL, messages to the window (#2392).
 pub(in crate::win32) mod scrollctl;
 #[cfg(test)]
