@@ -33,6 +33,9 @@ struct Blocked {
     /// I/O (`pipe2490.c wait`: `bs.r.5=io y0=0,1168 j0=stuck`, #2490).
     overlapped: bool,
     cancelled: bool,
+    /// It has what it waited for and is about to return: no cancel finds
+    /// it (`read_done`, #2640).
+    over: bool,
     /// How many times the call has looked and waited on (a test tells a
     /// call that waits for good from one woken but not yet run).
     #[cfg(test)]
@@ -88,6 +91,7 @@ pub(super) fn block(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) {
             x.handle = handle;
             x.object = object.or(x.object);
             x.cancelled |= cancelled;
+            x.over = false;
             #[cfg(test)]
             {
                 x.looks += 1;
@@ -100,9 +104,22 @@ pub(super) fn block(ctx: &ApiContext, memory: &dyn GuestMemory, handle: u32) {
             object,
             overlapped,
             cancelled,
+            over: false,
             #[cfg(test)]
             looks: 1,
         }),
+    }
+}
+
+/// The blocking read of thread `thread` of `pid` has its answer, taken from
+/// the pipe in the hold of the shared objects this is called in
+/// (`handed::take_blocking`): from that moment no cancel finds it, though
+/// its thread has yet to return (`unblock`). Its note told only by
+/// `unblock`, a cancel between the two said it had cancelled a read that
+/// then ended with its bytes (#2640).
+pub(super) fn read_done((pid, thread): (u32, u32)) {
+    if let Some(x) = blocked().iter_mut().find(|x| x.pid == pid && x.thread == thread) {
+        x.over = true;
     }
 }
 
@@ -176,7 +193,7 @@ pub fn cancel(ctx: &ApiContext, handle: Option<u32>, thread: Option<u32>) -> boo
     let done = handed::done_threads(me);
     let woken: Vec<u32> = blocked()
         .iter_mut()
-        .filter(|x| !x.cancelled && x.pid == me && !done.contains(&x.thread) && handle.is_none_or(|h| h == x.handle || (object.is_some() && x.object == object)) && thread.is_none_or(|t| t == x.thread && !x.overlapped))
+        .filter(|x| !x.cancelled && !x.over && x.pid == me && !done.contains(&x.thread) && handle.is_none_or(|h| h == x.handle || (object.is_some() && x.object == object)) && thread.is_none_or(|t| t == x.thread && !x.overlapped))
         .map(|x| {
             x.cancelled = true;
             x.thread
@@ -235,7 +252,7 @@ pub(super) fn is_cancelled_blocked(pid: u32, thread: u32) -> bool {
 /// or connect (a test's look for the probe's Sleep(200)).
 #[cfg(test)]
 pub(super) fn is_blocked(pid: u32, thread: u32) -> bool {
-    blocked().iter().any(|x| x.pid == pid && x.thread == thread && !x.cancelled)
+    blocked().iter().any(|x| x.pid == pid && x.thread == thread && !x.cancelled && !x.over)
 }
 
 /// How many times the blocking pipe read or connect of thread `thread` of
@@ -243,7 +260,7 @@ pub(super) fn is_blocked(pid: u32, thread: u32) -> bool {
 /// waits uncancelled now, in one look (a test's).
 #[cfg(test)]
 pub(super) fn looks(pid: u32, thread: u32) -> (u32, bool) {
-    blocked().iter().find(|x| x.pid == pid && x.thread == thread).map_or((0, false), |x| (x.looks, !x.cancelled))
+    blocked().iter().find(|x| x.pid == pid && x.thread == thread).map_or((0, false), |x| (x.looks, !x.cancelled && !x.over))
 }
 
 #[cfg(test)]

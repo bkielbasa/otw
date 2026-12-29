@@ -337,6 +337,45 @@ fn a_read_that_is_done_is_not_forgotten() {
     line.run.finish();
 }
 
+/// A blocking read has taken what a write gave it and its thread is about
+/// to return: it is over, for the replay's look (`waits`, which said `io`
+/// now and then, #2640) and for a cancel, which finds nothing, as of any
+/// read a write has done (`notes/pipe2495.md`).
+#[test]
+fn no_cancel_finds_a_blocking_read_that_has_its_bytes() {
+    for x64 in [true, false] {
+        for (cfg, write) in [("byte/y/y/64x64/3", "Ts.5.s"), ("msb/y/y/16x16/3", "Ts.0.s")] {
+            let mut line = Line::new(cfg, x64);
+            assert_eq!(line.step("V.c0000000", ""), "1");
+            let client = line.run.ends[1];
+            let (pipe, side) = pipe_end(&line.run.p.ctx, client as u32).unwrap();
+            // The steps of `read_end` on a thread of its own, one at a time.
+            let mut reading = Probe::new(x64, line.run.p.pid);
+            let reader = (reading.pid, reading.m.thread);
+            assert!(handed::take_blocking(pipe, side, 10, reader).is_none(), "nothing there: it waits");
+            cancel::block(&reading.ctx, &reading.m, client as u32);
+            let (_tx, rx) = ::std::sync::mpsc::channel();
+            let blk = Blk { rx, thread: reader.1, handle: client, call: 'r', result: None };
+            assert!(line.run.waits(&blk), "{cfg}: it waits");
+            assert!(line.step(write, "").starts_with("1,"));
+            assert!(!line.run.waits(&blk), "{cfg}: done by the write");
+            assert!(!cancel::cancel(&line.run.p.ctx, None, Some(reader.1)), "{cfg}: done by the write");
+            assert!(handed::take_blocking(pipe, side, 10, reader).unwrap().is_ok());
+            assert!(!line.run.waits(&blk), "{cfg}: about to return");
+            assert!(!cancel::cancel(&line.run.p.ctx, None, Some(reader.1)), "{cfg}: CancelSynchronousIo");
+            assert!(!cancel::cancel(&line.run.p.ctx, Some(client as u32), None), "{cfg}: CancelIoEx");
+            cancel::unblock(&reading.ctx, &reading.m);
+            // Its next read waits, and is cancelled as any.
+            assert!(handed::take_blocking(pipe, side, 10, reader).is_none());
+            cancel::block(&reading.ctx, &reading.m, client as u32);
+            assert!(line.run.waits(&blk), "{cfg}: the next one waits");
+            assert!(cancel::cancel(&line.run.p.ctx, None, Some(reader.1)), "{cfg}: the next one is cancelled");
+            assert_eq!(reading.blocking('r', client, 10), "0,995,0");
+            line.run.finish();
+        }
+    }
+}
+
 /// A thread that ended (TerminateThread) in its blocking read reads no
 /// more: what is written after it is the next read's.
 #[test]

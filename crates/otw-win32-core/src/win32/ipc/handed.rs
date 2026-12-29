@@ -80,27 +80,46 @@ pub(super) fn over(pipe: u64, side: usize, reader: (u32, u32)) -> bool {
 /// else what there is; noted as waiting while there is nothing.
 pub(super) fn take_for(pipe: u64, side: usize, len: u32, reader: (u32, u32)) -> Option<Result<message::Taken, u32>> {
     let mut wake = Vec::new();
-    // (What a write gave it, what there is and the note in one hold of the
-    // objects. A write between the first two gave the read its bytes, and
-    // it took others and dropped those; one between the last two would
-    // find no read waiting, and go into the pipe.)
+    let taken = kobj::with(|k| take_noted(k, (pipe, side), len, reader, &mut wake));
+    kobj::wake_writers(&wake);
+    taken
+}
+
+/// [`take_for`] of a blocking read (`reader`: its process and thread). As
+/// it has its answer it is over for a cancel, in the same hold of the
+/// objects: a cancel after it finds no read done here ([`done_threads`])
+/// any more (`cancel::read_done`, #2640).
+pub(super) fn take_blocking(pipe: u64, side: usize, len: u32, reader: (u32, u32)) -> Option<Result<message::Taken, u32>> {
+    let mut wake = Vec::new();
     let taken = kobj::with(|k| {
-        if let Some(p) = k.pipes.get_mut(&pipe) {
-            let readers = &mut p.readers[side];
-            if let Some(at) = readers.iter().position(|r| (r.pid, r.key) == reader && r.got.is_some()) {
-                return readers.remove(at).got.map(|(bytes, left)| Ok(message::Taken { bytes, left }));
-            }
-        }
-        let taken = take_locked(k, pipe, side, len, false, &mut wake);
-        if let Some(p) = k.pipes.get_mut(&pipe) {
-            match taken {
-                None => note(p, side, reader, len),
-                Some(_) => p.readers[side].retain(|r| (r.pid, r.key) != reader),
-            }
+        let taken = take_noted(k, (pipe, side), len, reader, &mut wake);
+        if taken.is_some() {
+            cancel::read_done(reader);
         }
         taken
     });
     kobj::wake_writers(&wake);
+    taken
+}
+
+/// (What a write gave it, what there is and the note in one hold of the
+/// objects. A write between the first two gave the read its bytes, and
+/// it took others and dropped those; one between the last two would
+/// find no read waiting, and go into the pipe.)
+fn take_noted(k: &mut kobj::Kernel, (pipe, side): (u64, usize), len: u32, reader: (u32, u32), wake: &mut Vec<u32>) -> Option<Result<message::Taken, u32>> {
+    if let Some(p) = k.pipes.get_mut(&pipe) {
+        let readers = &mut p.readers[side];
+        if let Some(at) = readers.iter().position(|r| (r.pid, r.key) == reader && r.got.is_some()) {
+            return readers.remove(at).got.map(|(bytes, left)| Ok(message::Taken { bytes, left }));
+        }
+    }
+    let taken = take_locked(k, pipe, side, len, false, wake);
+    if let Some(p) = k.pipes.get_mut(&pipe) {
+        match taken {
+            None => note(p, side, reader, len),
+            Some(_) => p.readers[side].retain(|r| (r.pid, r.key) != reader),
+        }
+    }
     taken
 }
 

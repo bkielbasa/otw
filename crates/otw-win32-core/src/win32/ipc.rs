@@ -538,7 +538,7 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
         if overlapped == 0 && !handed::over(pipe, side, reader) && cancel::cancelled(ctx, memory) && handed::forget(pipe, side, reader) {
             return Read::Failed(ERROR_OPERATION_ABORTED);
         }
-        let read = handed::take_for(pipe, side, len, reader);
+        let read = if overlapped == 0 { handed::take_blocking(pipe, side, len, reader) } else { handed::take_for(pipe, side, len, reader) };
         // (Disconnected since the caller looked up its end, which went to a
         // pipe of its own with the reply handed to this read: there, #2210.)
         if matches!(read, Some(Err(disconnect::ERROR_PIPE_NOT_CONNECTED))) {
