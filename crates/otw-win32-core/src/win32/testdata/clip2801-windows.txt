@@ -1,0 +1,14 @@
+plain child, parent: got=1 0,0,200,10 0,10,20,50 70,10,200,50 0,50,200,100
+plain child, DCX_CLIPCHILDREN: got=1 0,0,200,10 0,10,20,50 70,10,200,50 0,50,200,100
+plain child, BeginPaint: got=1 0,0,200,10 0,10,20,50 70,10,200,50 0,50,200,100
+plain child with a plain child, parent: got=1 0,0,200,10 0,10,20,50 70,10,200,50 0,50,200,100
+plain child over all, parent: got=1
+plain sibling above, the one below: got=1 0,0,100,10 0,10,20,50 70,10,100,50 0,50,100,60
+plain sibling above its parent, a child: got=1 0,0,80,10 0,10,20,50 70,10,80,50
+transparent child, parent: got=1 0,0,200,100
+transparent child, DCX_CLIPCHILDREN: got=1 0,0,200,100
+transparent child, BeginPaint: got=1 0,0,200,100
+transparent child with a plain child, parent: got=1 0,0,200,100
+transparent child over all, parent: got=1 0,0,200,100
+transparent sibling above, the one below: got=1 0,0,100,60
+transparent sibling above its parent, a child: got=1 0,0,80,50

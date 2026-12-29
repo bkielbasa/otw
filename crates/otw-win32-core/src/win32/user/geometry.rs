@@ -497,7 +497,7 @@ pub fn dc_geometry(gui: &GuiState, hwnd: u32, client: bool) -> Option<(u32, i32,
             let Some(child_window) = gui.window(child) else {
                 continue;
             };
-            if !child_window.visible {
+            if !covers(child_window) {
                 continue;
             }
             let (_, cx, cy) = origin_in_top(gui, child)?;
@@ -515,6 +515,16 @@ pub fn dc_geometry(gui: &GuiState, hwnd: u32, client: bool) -> Option<(u32, i32,
     Some((top, ox, oy, clip))
 }
 
+/// Whether `window` takes its place out of the visible region of its
+/// parent (WS_CLIPCHILDREN) and of the siblings below it
+/// (WS_CLIPSIBLINGS): a visible one does, a WS_EX_TRANSPARENT one does
+/// not (`clip2801-windows.txt`). Chromium lays such a child over its whole
+/// WS_CLIPCHILDREN window, whose DC its GPU process draws the page with
+/// (#2801).
+fn covers(window: &GuestWindow) -> bool {
+    window.visible && window.ex_style & crate::win32::see_through::WS_EX_TRANSPARENT == 0
+}
+
 /// `clip` less the visible siblings above `window` (WS_CLIPSIBLINGS).
 fn without_siblings_above(gui: &GuiState, window: &GuestWindow, mut clip: Region) -> Option<Region> {
     let siblings = children(gui, window.parent);
@@ -523,7 +533,7 @@ fn without_siblings_above(gui: &GuiState, window: &GuestWindow, mut clip: Region
         let Some(sibling_window) = gui.window(*sibling) else {
             continue;
         };
-        if !sibling_window.visible {
+        if !covers(sibling_window) {
             continue;
         }
         let (_, sx, sy) = origin_in_top(gui, *sibling)?;

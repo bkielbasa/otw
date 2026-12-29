@@ -1,0 +1,34 @@
+# The visible regions a WS_EX_TRANSPARENT window leaves its parent and its
+# siblings (#2801). Built x64, run on Server 2025 and 2022.
+name: clip2801
+on:
+  push:
+    branches: [ci-2801]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT clip2801.c /Febin/clip2801.exe user32.lib gdi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\clip2801.exe > out\clip2801.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\clip2801.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clip2801-${{ matrix.os }}
+          path: scripts/windows-oracle/out
