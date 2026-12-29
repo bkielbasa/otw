@@ -29,7 +29,7 @@ use crate::platform::prelude::*;
 
 use std::collections::BTreeMap;
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// E_INVALIDARG, as CRYPT32 sets it for an index or algorithm it lacks.
 pub const E_INVALIDARG: u32 = 0x8007_0057;
@@ -194,16 +194,17 @@ impl OssRuntime for ProcessOss<'_> {
 // ---------------------------------------------------------------------
 // The LRU cache
 
-/// CRYPT_LRU_CACHE_CONFIG: what the program gives a new cache.
+/// CRYPT_LRU_CACHE_CONFIG: what the program gives a new cache (its
+/// functions whole: a 64-bit program's may be above 4 GiB, #2028).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LruConfig {
     pub flags: u32,
     /// (data): frees an entry's data, when its last reference goes.
-    pub free: u32,
+    pub free: u64,
     /// (&identifier blob) -> hash.
-    pub hash: u32,
+    pub hash: u64,
     /// (data, removal context): an entry leaves the cache.
-    pub removed: u32,
+    pub removed: u64,
     pub buckets: u32,
     /// The most entries the cache holds (0: any number).
     pub max_entries: u32,
@@ -217,15 +218,18 @@ pub const LRU_NO_COPY: u32 = 0x2;
 pub const LRU_NO_REMOVAL_CALL: u32 = 0x4;
 
 impl LruConfig {
-    pub fn read(memory: &mut dyn GuestMemory, at: u32) -> Option<Self> {
-        let field = |memory: &mut dyn GuestMemory, i: u32| memory.read_u32(at + 4 * i);
+    /// The program's structure at `at`: a DWORD, three pointers and two
+    /// DWORDs, 24 bytes, a 64-bit program's 40 (measured, #2028).
+    pub fn read(memory: &mut dyn GuestMemory, at: u64) -> Option<Self> {
+        let pointer = u64::from(memory.ptr_size());
+        let after = 4 * pointer;
         Some(Self {
-            flags: field(memory, 0)?,
-            free: field(memory, 1)?,
-            hash: field(memory, 2)?,
-            removed: field(memory, 3)?,
-            buckets: field(memory, 4)?,
-            max_entries: field(memory, 5)?,
+            flags: memory.read_u32_at(at)?,
+            free: memory.read_ptr_at(at + pointer)?,
+            hash: memory.read_ptr_at(at + 2 * pointer)?,
+            removed: memory.read_ptr_at(at + 3 * pointer)?,
+            buckets: memory.read_u32_at(at + after)?,
+            max_entries: memory.read_u32_at(at + after + 4)?,
         })
     }
 }
@@ -233,8 +237,8 @@ impl LruConfig {
 /// A call of the program's own code an LRU operation makes, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Callback {
-    pub function: u32,
-    pub args: Vec<u32>,
+    pub function: u64,
+    pub args: Vec<u64>,
 }
 
 #[derive(Debug)]
@@ -252,7 +256,8 @@ struct Entry {
     references: u32,
     identifier: Vec<u8>,
     bucket: u32,
-    data: u32,
+    /// The program's pointer, whole.
+    data: u64,
     /// When it was last used (inserted or found).
     used: u32,
     cached: bool,
@@ -264,7 +269,7 @@ pub struct LruCaches {
     caches: BTreeMap<u32, Cache>,
     entries: BTreeMap<u32, Entry>,
     /// Entries left of a freed cache: the free function it had.
-    orphan_free: BTreeMap<u32, u32>,
+    orphan_free: BTreeMap<u32, u64>,
 }
 
 impl LruCaches {
@@ -286,7 +291,7 @@ impl LruCaches {
 
     /// A new entry, outside the cache, held once by its creator; `hash` is
     /// the program's hash of `identifier`.
-    pub fn create_entry(&mut self, handle: u32, cache: u32, identifier: Vec<u8>, hash: u32, data: u32) -> bool {
+    pub fn create_entry(&mut self, handle: u32, cache: u32, identifier: Vec<u8>, hash: u32, data: u64) -> bool {
         let Some(c) = self.caches.get(&cache) else {
             return false;
         };
@@ -299,7 +304,7 @@ impl LruCaches {
         self.entries.get(&entry).map(|e| e.references)
     }
 
-    pub fn data(&self, entry: u32) -> Option<u32> {
+    pub fn data(&self, entry: u32) -> Option<u64> {
         self.entries.get(&entry).map(|e| e.data)
     }
 
@@ -351,7 +356,7 @@ impl LruCaches {
 
     /// Take `entry` out of its cache: the removal function told (unless
     /// `flags` says not to), the cache's reference let go.
-    fn unlink(&mut self, entry: u32, flags: u32, context: u32, calls: &mut Vec<Callback>) {
+    fn unlink(&mut self, entry: u32, flags: u32, context: u64, calls: &mut Vec<Callback>) {
         let Some(e) = self.entries.get_mut(&entry) else {
             return;
         };
@@ -371,7 +376,7 @@ impl LruCaches {
 
     /// Put `entry` in its cache (the cache's reference): a full cache
     /// first lets its least recently used entry go.
-    pub fn insert(&mut self, entry: u32, context: u32, calls: &mut Vec<Callback>) -> bool {
+    pub fn insert(&mut self, entry: u32, context: u64, calls: &mut Vec<Callback>) -> bool {
         let Some(cache) = self.entries.get(&entry).filter(|e| !e.cached).map(|e| e.cache) else {
             return false;
         };
@@ -414,13 +419,13 @@ impl LruCaches {
         }
     }
 
-    pub fn remove(&mut self, entry: u32, flags: u32, context: u32, calls: &mut Vec<Callback>) {
+    pub fn remove(&mut self, entry: u32, flags: u32, context: u64, calls: &mut Vec<Callback>) {
         self.unlink(entry, flags, context, calls);
     }
 
     /// Every entry out of the cache, bucket by bucket, the last put in a
     /// bucket first (the order Windows lets them go in, measured, #431).
-    pub fn flush(&mut self, cache: u32, flags: u32, context: u32, calls: &mut Vec<Callback>) -> bool {
+    pub fn flush(&mut self, cache: u32, flags: u32, context: u64, calls: &mut Vec<Callback>) -> bool {
         let Some(mut entries) = self.caches.get(&cache).map(|c| c.entries.clone()) else {
             return false;
         };
@@ -434,7 +439,7 @@ impl LruCaches {
 
     /// Flush the cache and forget it. Entries their creators still hold
     /// stay, with the cache's free function for when they go.
-    pub fn free(&mut self, cache: u32, flags: u32, context: u32, calls: &mut Vec<Callback>) -> bool {
+    pub fn free(&mut self, cache: u32, flags: u32, context: u64, calls: &mut Vec<Callback>) -> bool {
         let context = if flags != 0 { context } else { 0 };
         if !self.flush(cache, flags, context, calls) {
             return false;
@@ -476,21 +481,22 @@ pub fn default_provider_type(algorithm: u32) -> Option<u32> {
 }
 
 /// The blob at `at` ({size, pointer}): its bytes.
-fn blob(memory: &mut dyn GuestMemory, at: u32) -> Vec<u8> {
+fn blob(memory: &mut dyn GuestMemory, at: u64) -> Vec<u8> {
     if at == 0 {
         return Vec::new();
     }
-    let size = memory.read_u32(at).unwrap_or(0);
-    let data = memory.read_u32(at + 4).unwrap_or(0);
+    let size = memory.read_u32_at(at).unwrap_or(0);
+    let pointer = u64::from(memory.ptr_size());
+    let data = memory.read_ptr_at(at + pointer).unwrap_or(0);
     if size == 0 || data == 0 {
         return Vec::new();
     }
-    memory.read_bytes(data, size.min(1 << 20) as usize).unwrap_or_default()
+    memory.read_bytes_at(data, size.min(1 << 20) as usize).unwrap_or_default()
 }
 
 fn run(memory: &mut dyn GuestMemory, calls: Vec<Callback>) {
     for call in calls {
-        let _ = memory.call_guest(call.function, &call.args);
+        let _ = memory.call_guest_at(call.function, &call.args);
     }
 }
 
@@ -508,6 +514,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         return None;
     }
     let done = |value: u32| Some(ApiOutcome::new(value, count));
+    // The LRU cache's pointers (the identifier, the data, the contexts,
+    // the variables that take the handles) are the program's: whole
+    // (#2028, `scripts/windows-oracle/lru2028.c`).
+    let whole = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     match name {
         // (control table, flags, reserved): the table's index.
         "I_CryptInstallOssGlobal" => done(state(ctx).oss.install(args[0])),
@@ -552,25 +562,27 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         // (&config, &cache)
         "I_CryptCreateLruCache" => {
-            let config = (args[0] != 0).then(|| LruConfig::read(memory, args[0])).flatten();
+            let (given, out) = (whole(0), whole(1));
+            let config = (given != 0).then(|| LruConfig::read(memory, given)).flatten();
             let handle = crate::win32::nt6::new_handle(ctx);
             if !config.is_some_and(|config| state(ctx).lru.create(handle, config)) {
                 set_error(ctx, E_INVALIDARG);
-                let _ = memory.write_u32(args[1], 0);
+                let _ = memory.write_ptr_at(out, 0);
                 return done(0);
             }
-            let _ = memory.write_u32(args[1], handle);
+            let _ = memory.write_ptr_at(out, handle.into());
             done(1)
         }
         // (cache, flags, removal context)
         "I_CryptFreeLruCache" | "I_CryptFlushLruCache" => {
             let mut calls = Vec::new();
+            let context = whole(2);
             let ok = {
                 let mut s = state(ctx);
                 if name == "I_CryptFreeLruCache" {
-                    s.lru.free(args[0], args[1], args[2], &mut calls)
+                    s.lru.free(args[0], args[1], context, &mut calls)
                 } else {
-                    s.lru.flush(args[0], args[1], args[2], &mut calls)
+                    s.lru.flush(args[0], args[1], context, &mut calls)
                 }
             };
             run(memory, calls);
@@ -582,24 +594,27 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 set_error(ctx, E_INVALIDARG);
                 return done(0);
             };
-            let identifier = blob(memory, args[1]);
-            let hash = memory.call_guest(config.hash, &[args[1]]).unwrap_or(0);
+            let (id, data, out) = (whole(1), whole(2), whole(3));
+            let identifier = blob(memory, id);
+            let hash = memory.call_guest_at(config.hash, &[id]).unwrap_or(0) as u32;
             let handle = crate::win32::nt6::new_handle(ctx);
-            state(ctx).lru.create_entry(handle, args[0], identifier, hash, args[2]);
-            let _ = memory.write_u32(args[3], handle);
+            state(ctx).lru.create_entry(handle, args[0], identifier, hash, data);
+            let _ = memory.write_ptr_at(out, handle.into());
             done(1)
         }
         // (entry, removal context)
         "I_CryptInsertLruEntry" => {
             let mut calls = Vec::new();
-            let ok = state(ctx).lru.insert(args[0], args[1], &mut calls);
+            let context = whole(1);
+            let ok = state(ctx).lru.insert(args[0], context, &mut calls);
             run(memory, calls);
             done(u32::from(ok))
         }
         // (entry, flags, removal context)
         "I_CryptRemoveLruEntry" => {
             let mut calls = Vec::new();
-            state(ctx).lru.remove(args[0], args[1], args[2], &mut calls);
+            let context = whole(2);
+            state(ctx).lru.remove(args[0], args[1], context, &mut calls);
             run(memory, calls);
             done(1)
         }
@@ -617,25 +632,28 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             state(ctx).lru.touch(args[0]);
             done(0)
         }
-        "I_CryptGetLruEntryData" => done(state(ctx).lru.data(args[0]).unwrap_or(0)),
+        "I_CryptGetLruEntryData" => Some(ApiOutcome::wide(state(ctx).lru.data(args[0]).unwrap_or(0), count)),
         // (cache, &identifier[, &entry]): the entry, or its data with the
         // entry (held) written out.
         "I_CryptFindLruEntry" | "I_CryptFindLruEntryData" => {
-            let Some(config) = state(ctx).lru.config(args[0]) else {
-                if name == "I_CryptFindLruEntryData" {
-                    let _ = memory.write_u32(args[2], 0);
+            let with_data = name == "I_CryptFindLruEntryData";
+            let (id, out) = (whole(1), whole(2));
+            let config = state(ctx).lru.config(args[0]);
+            let Some(config) = config else {
+                if with_data {
+                    let _ = memory.write_ptr_at(out, 0);
                 }
                 return done(0);
             };
-            let identifier = blob(memory, args[1]);
-            let hash = memory.call_guest(config.hash, &[args[1]]).unwrap_or(0);
-            let with_data = name == "I_CryptFindLruEntryData";
+            let identifier = blob(memory, id);
+            let hash = memory.call_guest_at(config.hash, &[id]).unwrap_or(0) as u32;
             let found = state(ctx).lru.find(args[0], &identifier, hash, with_data);
             if !with_data {
                 return done(found.unwrap_or(0));
             }
-            let _ = memory.write_u32(args[2], found.unwrap_or(0));
-            done(found.and_then(|e| state(ctx).lru.data(e)).unwrap_or(0))
+            let _ = memory.write_ptr_at(out, found.unwrap_or(0).into());
+            let data = found.and_then(|e| state(ctx).lru.data(e)).unwrap_or(0);
+            Some(ApiOutcome::wide(data, count))
         }
         // (algorithm): the process's provider for it, kept.
         "I_CryptGetDefaultCryptProv" => {
@@ -668,3 +686,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
 #[cfg(test)]
 #[path = "crypt32_private_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "crypt32_lru_high_tests.rs"]
+mod lru_high_tests;

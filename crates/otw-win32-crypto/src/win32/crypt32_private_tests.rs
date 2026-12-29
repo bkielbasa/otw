@@ -115,15 +115,15 @@ fn oss_indexes_are_the_processes_own_and_a_bad_one_is_refused() {
 
 // ---- The LRU cache ----
 
-const FREE: u32 = 0x4000_1000;
-const HASH: u32 = 0x4000_2000;
-const REMOVED: u32 = 0x4000_3000;
+const FREE: u64 = 0x4000_1000;
+const HASH: u64 = 0x4000_2000;
+const REMOVED: u64 = 0x4000_3000;
 
 fn config(max_entries: u32) -> LruConfig {
     LruConfig { flags: 1, free: FREE, hash: HASH, removed: REMOVED, buckets: 3, max_entries }
 }
 
-fn frees(calls: &[Callback]) -> Vec<u32> {
+fn frees(calls: &[Callback]) -> Vec<u64> {
     calls.iter().filter(|c| c.function == FREE).map(|c| c.args[0]).collect()
 }
 
@@ -135,7 +135,7 @@ fn a_full_cache_lets_its_least_recently_used_entry_go() {
     // Three certificates, as WINTRUST keeps them (its cache: 3 buckets,
     // 3 entries), each released by its creator once inserted.
     for (entry, name, hash) in [(10, "a", 7), (11, "b", 8), (12, "c", 9)] {
-        assert!(lru.create_entry(entry, 1, name.as_bytes().to_vec(), hash, 0xD000 + entry));
+        assert!(lru.create_entry(entry, 1, name.as_bytes().to_vec(), hash, u64::from(0xD000 + entry)));
         assert!(lru.insert(entry, 0, &mut calls));
         lru.release(entry, &mut calls);
     }
@@ -180,7 +180,7 @@ fn entries_match_by_bucket_and_identifier_and_find_without_data_does_not_touch()
     assert_eq!(lru.in_order(1), [10, 11]);
     // No limit: nothing goes.
     for entry in 20..40 {
-        lru.create_entry(entry, 1, vec![entry as u8], u32::from(entry as u8), entry);
+        lru.create_entry(entry, 1, vec![entry as u8], u32::from(entry as u8), entry.into());
         lru.insert(entry, 0, &mut calls);
     }
     assert!(calls.is_empty());
@@ -212,7 +212,7 @@ fn flushing_and_freeing_a_cache() {
     lru.create(1, config(0));
     let mut calls = Vec::new();
     for entry in [10, 11] {
-        lru.create_entry(entry, 1, vec![entry as u8], 0, entry);
+        lru.create_entry(entry, 1, vec![entry as u8], 0, entry.into());
         lru.insert(entry, 0, &mut calls);
     }
     // WINTRUST holds 11 still.
@@ -254,9 +254,9 @@ fn the_cache_does_what_windows_did() {
     // identifier's first byte. An entry is its letter; a context too.
     let mut lru = LruCaches::default();
     let mut calls = Vec::new();
-    let make = |lru: &mut LruCaches, letter: u8| assert!(lru.create_entry(u32::from(letter), 1, vec![letter], u32::from(letter), u32::from(letter)));
-    let removed = |data: u8, context: u32| Callback { function: REMOVED, args: vec![u32::from(data), context] };
-    let free = |data: u8| Callback { function: FREE, args: vec![u32::from(data)] };
+    let make = |lru: &mut LruCaches, letter: u8| assert!(lru.create_entry(u32::from(letter), 1, vec![letter], u32::from(letter), u64::from(letter)));
+    let removed = |data: u8, context: u64| Callback { function: REMOVED, args: vec![u64::from(data), context] };
+    let free = |data: u8| Callback { function: FREE, args: vec![u64::from(data)] };
     assert!(lru.create(1, config(3)));
     for letter in [b'a', b'b', b'c'] {
         make(&mut lru, letter);
@@ -270,17 +270,17 @@ fn the_cache_does_what_windows_did() {
     assert_eq!(lru.find(1, b"x", u32::from(b'x'), true), None);
     // d in, with its context: b, the least recently used, goes.
     make(&mut lru, b'd');
-    lru.insert(u32::from(b'd'), u32::from(b'C'), &mut calls);
+    lru.insert(u32::from(b'd'), u64::from(b'C'), &mut calls);
     lru.release(u32::from(b'd'), &mut calls);
-    assert_eq!(calls, [removed(b'b', u32::from(b'C')), free(b'b')]);
+    assert_eq!(calls, [removed(b'b', u64::from(b'C')), free(b'b')]);
     assert_eq!(lru.find(1, b"b", u32::from(b'b'), false), None);
     // e, held, in (c goes) and removed with its context: freed at the
     // creator's release.
     calls.clear();
     make(&mut lru, b'e');
     lru.insert(u32::from(b'e'), 0, &mut calls);
-    lru.remove(u32::from(b'e'), 0, u32::from(b'R'), &mut calls);
-    assert_eq!(calls, [removed(b'c', 0), free(b'c'), removed(b'e', u32::from(b'R'))]);
+    lru.remove(u32::from(b'e'), 0, u64::from(b'R'), &mut calls);
+    assert_eq!(calls, [removed(b'c', 0), free(b'c'), removed(b'e', u64::from(b'R'))]);
     calls.clear();
     lru.release(u32::from(b'e'), &mut calls);
     assert_eq!(calls, [free(b'e')]);
@@ -289,13 +289,13 @@ fn the_cache_does_what_windows_did() {
     calls.clear();
     make(&mut lru, b'f');
     lru.insert(u32::from(b'f'), 0, &mut calls);
-    lru.flush(1, LRU_NO_REMOVAL_CALL, u32::from(b'F'), &mut calls);
+    lru.flush(1, LRU_NO_REMOVAL_CALL, u64::from(b'F'), &mut calls);
     assert_eq!(calls, [free(b'd'), free(b'a')]);
     // f in again, the cache freed with flags 0: told with no context;
     // freed at its creator's release.
     calls.clear();
     lru.insert(u32::from(b'f'), 0, &mut calls);
-    lru.free(1, 0, u32::from(b'X'), &mut calls);
+    lru.free(1, 0, u64::from(b'X'), &mut calls);
     assert_eq!(calls, [removed(b'f', 0)]);
     calls.clear();
     lru.release(u32::from(b'f'), &mut calls);
@@ -311,7 +311,7 @@ fn the_lru_calls_run_the_programs_callbacks() {
     let mut m = Calls::new(Sparse::new(4));
     m.result = 4; // every hash
     for (i, value) in [1, FREE, HASH, REMOVED, 3, 1].iter().enumerate() {
-        let _ = m.write_u32(0x1000 + 4 * i as u32, *value);
+        let _ = m.write_u32(0x1000 + 4 * i as u32, *value as u32);
     }
     let call = |m: &mut Calls, name: &str, args: &[u32]| super::call(&ctx, m, name, args).unwrap().value;
     assert_eq!(call(&mut m, "I_CryptCreateLruCache", &[0x1000, 0x1100]), 1);
@@ -323,7 +323,7 @@ fn the_lru_calls_run_the_programs_callbacks() {
     let _ = m.write_bytes(0x2010, b"cert");
     assert_eq!(call(&mut m, "I_CryptCreateLruEntry", &[cache, 0x2000, 0xDA7A, 0x1104]), 1);
     let entry = m.read_u32(0x1104).unwrap();
-    assert_eq!(m.calls.last().unwrap(), &(u64::from(HASH), vec![0x2000]));
+    assert_eq!(m.calls.last().unwrap(), &(HASH, vec![0x2000]));
     call(&mut m, "I_CryptInsertLruEntry", &[entry, 0]);
     call(&mut m, "I_CryptReleaseLruEntry", &[entry]);
 
@@ -343,12 +343,12 @@ fn the_lru_calls_run_the_programs_callbacks() {
     let next = m.read_u32(0x110C).unwrap();
     m.calls.clear();
     call(&mut m, "I_CryptInsertLruEntry", &[next, 0x42]);
-    assert_eq!(m.calls, [(u64::from(REMOVED), vec![0xDA7A, 0x42]), (u64::from(FREE), vec![0xDA7A])]);
+    assert_eq!(m.calls, [(REMOVED, vec![0xDA7A, 0x42]), (FREE, vec![0xDA7A])]);
     m.calls.clear();
     call(&mut m, "I_CryptFreeLruCache", &[cache, 0, 0]);
-    assert_eq!(m.calls, [(u64::from(REMOVED), vec![0xBEEF, 0])]);
+    assert_eq!(m.calls, [(REMOVED, vec![0xBEEF, 0])]);
     call(&mut m, "I_CryptReleaseLruEntry", &[next]);
-    assert_eq!(m.calls.last().unwrap(), &(u64::from(FREE), vec![0xBEEF]));
+    assert_eq!(m.calls.last().unwrap(), &(FREE, vec![0xBEEF]));
 
     // A configuration with no hash function: refused.
     let _ = m.write_u32(0x1008, 0);
