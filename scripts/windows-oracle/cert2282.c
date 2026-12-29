@@ -171,6 +171,73 @@ static void run_case(const char *name) {
         close_store("close", s);
         look("closed-old", e1);
         look("closed-new", e2);
+    } else if (!strcmp(name, "two-changes")) {
+        /* An event a change has set: does the next change set it again? */
+        s = sys_store();
+        take(s, CERT_STORE_CTRL_NOTIFY_CHANGE, e1);
+        change();
+        look("changed", e1);
+        Sleep(200);
+        change();
+        look("changed-again", e1);
+        close_store("close", s);
+        look("closed", e1);
+    } else if (!strcmp(name, "taken-again")) {
+        /* Another event taken after the change: what the next change sets. */
+        s = sys_store();
+        take(s, CERT_STORE_CTRL_NOTIFY_CHANGE, e1);
+        change();
+        look("changed", e1);
+        Sleep(200);
+        take(s, CERT_STORE_CTRL_NOTIFY_CHANGE, e2);
+        change();
+        look("changed-again-old", e1);
+        look("changed-again-new", e2);
+        close_store("close", s);
+        look("closed-old", e1);
+        look("closed-new", e2);
+    } else if (!strcmp(name, "change-cancel")) {
+        /* A set event cancelled before the closing. */
+        s = sys_store();
+        take(s, CERT_STORE_CTRL_NOTIFY_CHANGE, e1);
+        change();
+        look("changed", e1);
+        take(s, CERT_STORE_CTRL_CANCEL_NOTIFY, e1);
+        close_store("close", s);
+        look("closed", e1);
+    } else if (!strcmp(name, "removed") || !strcmp(name, "removed-open")) {
+        /* The collection's event: its store taken out of it, held by the
+         * collection alone (closed before) or by the program too. */
+        BOOL open = !strcmp(name, "removed-open");
+        s = sys_store();
+        c = collection_of(s, NULL);
+        take(c, CERT_STORE_CTRL_NOTIFY_CHANGE, e1);
+        Sleep(500);
+        if (!open) {
+            close_store("close", s);
+            look("store-closed", e1);
+        }
+        CertRemoveStoreFromCollection(c, s);
+        look("removed", e1);
+        if (open) {
+            close_store("close", s);
+            look("store-closed", e1);
+        }
+        close_store("close", c);
+        look("collection-closed", e1);
+    } else if (!strcmp(name, "collection-two")) {
+        /* One event for a collection of two stores, freed in turn. */
+        s = sys_store();
+        s2 = sys_store();
+        c = collection_of(s, s2);
+        take(c, CERT_STORE_CTRL_NOTIFY_CHANGE, e1);
+        Sleep(500);
+        close_store("close", c);
+        look("collection-closed", e1);
+        close_store("close", s);
+        look("a-closed", e1);
+        close_store("close", s2);
+        look("b-closed", e1);
     } else if (!strcmp(name, "exit-thread")) {
         /* Nothing closed: does anything set the event by itself? */
         s = sys_store();
@@ -185,6 +252,7 @@ static const char *const cases[] = {
     "system", "system-paused", "system-resync", "system-resync-paused", "registry", "registry-paused",
     "cancelled", "cancelled-paused", "collection-first", "collection-first-registry", "store-first",
     "store-first-registry", "duplicate", "two-stores", "in-turn", "after-change", "exit-thread",
+    "two-changes", "taken-again", "change-cancel", "removed", "removed-open", "collection-two",
 };
 
 /* A child of the case; its line. */
