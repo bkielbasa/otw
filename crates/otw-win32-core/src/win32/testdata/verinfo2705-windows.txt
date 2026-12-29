@@ -1,0 +1,11 @@
+RtlGetVersion size=0 ret=0x0 gle=57005 size-after=0 wrote 4-22
+RtlGetVersion size=4 ret=0x0 gle=57005 size-after=4 wrote 4-22
+RtlGetVersion size=20 ret=0x0 gle=57005 size-after=20 wrote 4-22
+RtlGetVersion size=148 ret=0x0 gle=57005 size-after=148 wrote 4-22
+RtlGetVersion size=156 ret=0x0 gle=57005 size-after=156 wrote 4-22
+RtlGetVersion size=276 ret=0x0 gle=57005 size-after=276 wrote 4-22
+RtlGetVersion size=284 ret=0x0 gle=57005 size-after=284 wrote 4-22 276-283
+GetVersionExW size=276 ret=0x1 gle=57005 size-after=276 wrote 4-22
+GetVersionExW size=284 ret=0x1 gle=57005 size-after=284 wrote 4-22 276-284
+GetVersionExA size=148 ret=0x1 gle=57005 size-after=148 wrote 4-21
+GetVersionExA size=156 ret=0x1 gle=57005 size-after=156 wrote 4-21 148-156

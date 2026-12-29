@@ -1,0 +1,24 @@
+regA-string ret=0 type=0x1 size=6 data=68656c6c6f006c006f000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+regA-string-key ret=0 type=0x1 size=6 data=68656c6c6f006c006f000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+regA-default ret=0 type=0x1 size=5 data=64666c74000074000000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+regA-other-letters ret=0 type=0x1 size=3 data=e43f00040000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+regA-dword ret=0 type=0x4 size=4 data=04030201cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+regA-dword-small ret=234 type=0x4 size=4 data=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+regA-binary ret=0 type=0x3 size=3 data=040302cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+regA-missing-key ret=2 type=0xaa size=128 data=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+fat32-query-none status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was
+fat32-query-none-named status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was
+fat32-query-none-small status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was
+fat32-query-none-nothing status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was
+fat32-query-folder status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was
+fat32-query-no-right status=0xc0000022 io=0x11111111/0x2222 buffer=as-it-was
+fat32-query-bad-handle status=0xc0000008 io=0x11111111/0x2222 buffer=as-it-was
+fat32-query-null-handle status=0xc0000008 io=0x11111111/0x2222 buffer=as-it-was
+fat32-query-event status=0xc0000024 io=0x11111111/0x2222 buffer=as-it-was
+fat32-set-nothing status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was
+fat32-set-short status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was
+fat32-set-no-right status=0xc0000022 io=0x11111111/0x2222 buffer=as-it-was
+fat32-set-bad-handle status=0xc0000008 io=0x11111111/0x2222 buffer=as-it-was
+fat32-set-event status=0xc0000024 io=0x11111111/0x2222 buffer=as-it-was
+fat32-set-one status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was
+fat32-set-folder status=0xc0000010 io=0x11111111/0x2222 buffer=as-it-was

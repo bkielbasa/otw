@@ -1,0 +1,81 @@
+# What the thread pool's I/O objects do (#2705): measured by
+# scripts/windows-oracle/tpio2705.c on GitHub Actions' Windows runners,
+# run 52461818971 (2026-12-29), Windows Server 2025 and 2022, x86 and x64
+# alike (a 32-bit process's exceptions have flags=0). CASE, what the call
+# returned (gle: the last error, 57005, 0xdead, before a make-), then the
+# callback; or whether a wait (WaitForThreadpoolIoCallbacks, cancel=
+# fCancelPendingCallbacks) is back within half a second.
+make-null raises 0xc000000d flags=80 parameters=0
+make-invalid ret=0 gle=6
+make-event ret=0 gle=6
+make-plain ret=0 gle=87
+make-ported ret=0 gle=87
+make-bound ret=0 gle=87
+make ret=1 gle=57005
+make-again ret=0 gle=87
+port-after ret=0 gle=87
+make-after-close ret=0 gle=87
+file-make ret=1 gle=57005
+file-write ret=1 gle=0 cb res=0 bytes=10 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+file-read ret=0 gle=997 cb res=0 bytes=5 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+file-read-short ret=0 gle=997 cb res=0 bytes=2 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+file-read-eof ret=0 gle=997 cb res=38 bytes=0 ov=same io=same ctx=1234 inst=1 pool=1 internal=0xc0000011
+file-read-locked ret=0 gle=997 cb res=33 bytes=0 ov=same io=same ctx=1234 inst=1 pool=1 internal=0xc0000054
+file-write-locked ret=0 gle=33 cb none
+file-write-locked-wait cancel=0 waits
+file-write-locked-cancelled back
+file-skip-mode ret=1
+file-write-skip ret=1 gle=0 cb none
+file-write-skip-wait cancel=0 waits
+file-write-skip-cancelled back
+file-read-skip ret=0 gle=997 cb res=0 bytes=10 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+file-read-eof-skip ret=0 gle=997 cb res=38 bytes=0 ov=same io=same ctx=1234 inst=1 pool=1 internal=0xc0000011
+file-idle-wait cancel=0 back
+file-idle-wait back
+file-idle-wait cancel=1 back
+file-idle-wait back
+pipe-make ret=1 gle=57005
+pipe-read-wait cancel=0 waits
+pipe-read ret=0 gle=997 cb res=0 bytes=4 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+pipe-read-done back
+pipe-read-wait cancel=1 back
+pipe-read-after-cancelling-wait ret=0 gle=997 cb none
+pipe-read-cancelling-done back
+pipe-idle-wait cancel=0 back
+pipe-idle-wait back
+pipe-read-more ret=0 gle=997 cb res=234 bytes=4 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x80000005
+pipe-read-rest ret=1 gle=0 cb res=0 bytes=6 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+pipe-cancelioex ret=1
+pipe-read-cancelled ret=0 gle=997 cb res=995 bytes=0 ov=same io=same ctx=1234 inst=1 pool=1 internal=0xc0000120
+pipe-read-blocked ret=0 gle=997 cb res=0 bytes=4 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+pipe-blocked-wait cancel=0 waits
+pipe-blocked-done back
+pipe-read-blocked ret=0 gle=997 cb res=0 bytes=4 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+pipe-blocked-wait cancel=1 waits
+pipe-blocked-done back
+pipe-read-broken ret=0 gle=997 cb res=109 bytes=0 ov=same io=same ctx=1234 inst=1 pool=1 internal=0xc000014b
+pipe-read-after-broken ret=0 gle=109 cb none
+pipe2-make ret=1 gle=57005
+pipe2-handle-closed ret=0 gle=997 cb res=109 bytes=0 ov=same io=same ctx=1234 inst=1 pool=1 internal=0xc000014b
+pipe2-wait cancel=0 back
+pipe2-wait back
+pipe3-make ret=1 gle=57005
+pipe3-event-bit ret=1 gle=0 cb none
+socket-make ret=1 gle=57005
+socket-recv ret=0 gle=997 cb res=0 bytes=3 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+socket-closed ret=0 gle=997 cb res=995 bytes=0 ov=same io=same ctx=1234 inst=1 pool=1 internal=0xc0000120
+null-callback raises 0xc000000d flags=80 parameters=0
+close-pending back
+close-pending-read ret=0 gle=997 cb res=0 bytes=4 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+close-pending-cancel ret=0 gle=997 cb res=995 bytes=0 ov=same io=same ctx=1234 inst=1 pool=1 internal=0xc0000120
+close-running ret=0 gle=997 cb res=0 bytes=4 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+close-running back calls=1
+close-running then calls=2
+no-start ret=1 gle=0 cb none
+extra-start-wait cancel=0 waits
+extra-start-cancelled back
+two-starts-read ret=0 gle=997 cb res=0 bytes=4 ov=same io=same ctx=1234 inst=1 pool=1 internal=0x0
+two-starts-wait cancel=0 waits
+two-starts-cancelled back
+wait-cancel-start cancel=1 back
+wait-cancel-start-cancelled back

@@ -1,0 +1,62 @@
+# The thread pool's I/O objects (#2705), SetVolumeLabel on the volumes of
+# virtual disks (#2694), and round ord of sa1609.c (#2695).
+name: tpio2705
+on:
+  push:
+    branches: [ci-2705]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x86, cl: x86 }
+          - { os: windows-2025, arch: x64, cl: amd64 }
+          - { os: windows-2022, arch: x86, cl: x86 }
+          - { os: windows-2022, arch: x64, cl: amd64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.cl }}
+      - name: probes
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT tpio2705.c
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT label2694.c
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT sa1609.c ole32.lib oleaut32.lib user32.lib uuid.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($round in "main","null-callback","extra-cancel","close-pending","close-pending-cancel","close-running","no-start","extra-start","two-starts","wait-cancel-start") {
+            cmd /c "tpio2705.exe $round >> out\tpio2705.txt 2>&1"
+            "exit $round 0x$('{0:x}' -f $LASTEXITCODE)" | Out-File -Append -Encoding ascii out\tpio2705.txt
+          }
+          cmd /c "sa1609.exe ord > out\sa1609-ord.txt"
+          $n = 0
+          foreach ($fs in "ntfs","fat32","exfat","fat") {
+            $letter = "TUVY"[$n]; $n++
+            $size = if ($fs -eq "fat") { 64 } else { 256 }
+            @"
+          create vdisk file="$env:RUNNER_TEMP\label-$fs.vhd" maximum=$size
+          attach vdisk
+          create partition primary
+          format fs=$fs quick label=PROBE
+          assign letter=$letter
+          "@ | Set-Content -Encoding ascii dp.txt
+            diskpart /s dp.txt
+            cmd /c "label2694.exe $letter $fs >> out\label2694.txt 2>&1"
+          }
+          cmd /c "label2694.exe T limited >> out\label2694.txt 2>&1"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tpio2705-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
