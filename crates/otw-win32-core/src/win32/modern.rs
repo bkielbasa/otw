@@ -30,7 +30,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "IsOS" => 1,
         "GetTickCount64" | "AreFileApisANSI" | "SetFileApisToOEM" | "SetFileApisToANSI" | "GetCaretBlinkTime" | "UnregisterApplicationRestart" => 0,
         "FlsAlloc" | "FlsGetValue" | "FlsGetValue2" | "FlsFree" | "InitializeSListHead" | "AcquireSRWLockExclusive" | "AcquireSRWLockShared" | "ReleaseSRWLockExclusive" | "ReleaseSRWLockShared" | "TryAcquireSRWLockExclusive" | "TryAcquireSRWLockShared" | "InitializeSRWLock" | "InitializeConditionVariable" | "WakeAllConditionVariable" | "WakeConditionVariable" | "InitOnceInitialize" | "CancelIo" | "IsCharLowerW" | "IsCharAlphaNumericW" | "IsCharAlphaW" | "IsCharUpperW" | "PathIsRelativeW" | "PathIsRootW" | "PathIsRootA" | "PathGetDriveNumberW" | "PathIsNetworkPathW" | "PathStripPathW" | "PathRemoveExtensionW" | "ImageNtHeader" | "IsNetworkAlive" | "_TrackMouseEvent" | "ImageList_DragShowNolock" | "DwmIsCompositionEnabled" | "CryptDestroyHash" | "CheckElevationEnabled" => 1,
-        "SHDeleteKeyA" | "SHDeleteKeyW" | "DwmEnableBlurBehindWindow" => 2,
+        "SHDeleteKeyA" | "SHDeleteKeyW" | "DwmEnableBlurBehindWindow" | "FindNextStreamW" => 2,
         "SHDeleteValueA" | "SHDeleteValueW" => 3,
         "SHSetValueA" | "SHSetValueW" => 6,
         "FlsSetValue" | "RegisterApplicationRestart" | "GetAncestor" | "PathMatchSpecW" | "PathCanonicalizeW" | "DragQueryPoint" | "Shell_NotifyIconW" | "Shell_NotifyIconGetRect" | "IsDestinationReachableW" | "ImmSetCompositionFontW" | "DwmGetColorizationColor" | "Process32FirstW" | "Process32NextW" | "ChangeWindowMessageFilter" | "CryptReleaseContext" => 2,
@@ -494,6 +494,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "FindFirstStreamW" => {
             set_error(ctx, 38); // ERROR_HANDLE_EOF: no alternate streams
             ok(INVALID)
+        }
+        // (search, data): of a search FindFirstStreamW began, and it
+        // begins none. The data stays as it was (#2588).
+        "FindNextStreamW" => {
+            set_error(ctx, 6); // ERROR_INVALID_HANDLE
+            ok(0)
         }
         // (from, to, progress, its data, &cancel, flags): the paths whole
         // to CopyFileW (#2019).
@@ -2333,6 +2339,9 @@ mod api1884_tests;
 #[cfg(test)]
 #[path = "modern_api1914_tests.rs"]
 mod api1914_tests;
+#[cfg(test)]
+#[path = "modern_api2588_tests.rs"]
+mod api2588_tests;
 #[cfg(test)]
 #[path = "modern_high_tests.rs"]
 mod high_tests;
