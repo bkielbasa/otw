@@ -139,7 +139,7 @@ fn a_wake_for_a_process_goes_to_a_thread_that_sleeps_before_one_that_does_not() 
     let (ready, is_ready) = channel();
     let (done, is_done) = channel();
     let thread = sleeper(pid, key, Some(lock), ready, done);
-    asleep(&is_ready.recv_timeout(LOST).unwrap());
+    asleep(&is_ready.recv_timeout(LOST).unwrap(), &is_done);
     wake_one_of_process(pid);
     assert!(ended(&is_done));
     thread.join().unwrap();
@@ -161,7 +161,7 @@ fn what_another_process_asked_is_handed_on_by_a_thread_that_leaves_its_wait() {
     let (ready, is_ready) = channel();
     let (done, is_done) = channel();
     let thread = sleeper(pid, key, Some(BigLock::new()), ready, done);
-    asleep(&is_ready.recv_timeout(LOST).unwrap());
+    asleep(&is_ready.recv_timeout(LOST).unwrap(), &is_done);
     remote::hand_on(&ctx);
     assert!(ended(&is_done), "the one that sleeps was woken for it");
     thread.join().unwrap();
