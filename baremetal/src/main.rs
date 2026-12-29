@@ -425,6 +425,7 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
         unsafe { HEAP.add_region(paging::to_virtual(region.start) as usize, region.size as usize) };
         reclaimed += region.size;
     }
+    unsafe { HEAP.start_checks() };
     log!(
         "OTW kernel: own tables loaded; {} MiB of memory ({} MiB from the firmware)",
         HEAP.total() >> 20,

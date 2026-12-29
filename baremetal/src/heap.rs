@@ -10,6 +10,23 @@ use crate::sync::{Guard, SpinLock};
 
 pub struct Heap(SpinLock<otw_vm::kernel::heap::Heap>);
 
+/// A kernel built with `OTW_HEAP_CHECK=1` looks at its free memory
+/// (`otw_vm::kernel::heap_check`, #2715).
+pub const CHECKS: bool = option_env!("OTW_HEAP_CHECK").is_some();
+
+/// Damage logged so far: the first says most, and each logs a line.
+static REPORTED: AtomicU64 = AtomicU64::new(0);
+
+/// Free memory was not as it was left: logged (the lock given back), with
+/// the task that came upon it.
+fn report(damage: Option<otw_vm::kernel::heap_check::Damage>) {
+    let Some(damage) = damage else { return };
+    if REPORTED.fetch_add(1, Ordering::Relaxed) < 40 {
+        let (_, task, _, _) = crate::sched::sample_current();
+        crate::log!("OTW kernel: BUG: [heap] {damage:x?}, found by task {task} (process {:#x})", crate::sched::charged().1);
+    }
+}
+
 /// Allocations and frees, and how many of them found the lock taken
 /// (OTW_PROFILE's report, #382).
 static CALLS: AtomicU64 = AtomicU64::new(0);
@@ -35,6 +52,17 @@ pub fn take_counts() -> (u64, u64) {
 impl Heap {
     pub const fn new() -> Self {
         Self(SpinLock::uncounted(otw_vm::kernel::heap::Heap::new()))
+    }
+
+    /// Look at the free memory from now on, in a kernel built to.
+    ///
+    /// # Safety
+    /// The firmware's stack and memory are no longer used.
+    pub unsafe fn start_checks(&self) {
+        if CHECKS {
+            self.0.lock().start_checks();
+            crate::log!("OTW kernel: [heap] OTW_HEAP_CHECK: free memory is filled and looked at when it is given out");
+        }
     }
 
     /// Hand memory to the heap.
@@ -93,11 +121,27 @@ impl Heap {
 unsafe impl GlobalAlloc for Heap {
     #[inline(never)]
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if CHECKS {
+            let (block, damage) = {
+                let mut heap = self.take(layout.size().max(1));
+                (heap.alloc(layout), heap.take_damage())
+            };
+            report(damage);
+            return block;
+        }
         self.take(layout.size().max(1)).alloc(layout)
     }
 
     #[inline(never)]
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if CHECKS {
+            let damage = {
+                let mut heap = self.take(0);
+                heap.dealloc(ptr, layout);
+                heap.take_damage()
+            };
+            return report(damage);
+        }
         self.take(0).dealloc(ptr, layout)
     }
 }

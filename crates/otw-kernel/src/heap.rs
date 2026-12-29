@@ -21,6 +21,8 @@ use core::alloc::Layout;
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use super::heap_check::{self, Damage};
+
 /// A free block's header, at its start.
 struct Free {
     size: usize,
@@ -50,6 +52,10 @@ pub struct Heap {
     /// Bytes on those lists.
     small_bytes: usize,
     total: usize,
+    /// Free memory is filled and looked at (`heap_check`, #2715), and the
+    /// first damage found that nobody asked for yet.
+    checks: bool,
+    damage: Option<Damage>,
 }
 
 unsafe impl Send for Heap {}
@@ -70,7 +76,30 @@ fn sizes(layout: Layout) -> (usize, Option<usize>) {
 
 impl Heap {
     pub const fn new() -> Self {
-        Self { head: null_mut(), small: [null_mut(); CLASSES], small_bytes: 0, total: 0 }
+        Self { head: null_mut(), small: [null_mut(); CLASSES], small_bytes: 0, total: 0, checks: false, damage: None }
+    }
+
+    /// From now on the heap finds blocks written after they were freed and
+    /// blocks freed twice (`heap_check`); slower, for looking for such a
+    /// bug. (Not from the start: the kernel begins on the firmware's
+    /// stack, which may lie in memory given to the heap.)
+    ///
+    /// # Safety
+    /// Nothing uses the free memory any more.
+    pub unsafe fn start_checks(&mut self) {
+        self.checks = true;
+        for list in self.small.iter().chain(core::iter::once(&self.head)) {
+            let mut block = *list;
+            while !block.is_null() {
+                heap_check::fill(block as *mut u8, (*block).size);
+                block = (*block).next;
+            }
+        }
+    }
+
+    /// What a heap that checks found since it was last asked (the first).
+    pub fn take_damage(&mut self) -> Option<Damage> {
+        self.damage.take()
     }
 
     /// Hand memory to the heap.
@@ -84,6 +113,9 @@ impl Heap {
             return;
         }
         self.total += size;
+        if self.checks {
+            heap_check::fill(aligned as *mut u8, size);
+        }
         insert(&mut self.head, aligned as *mut Free, size);
     }
 
@@ -118,6 +150,15 @@ impl Heap {
     /// # Safety
     /// As `GlobalAlloc::alloc`.
     pub unsafe fn alloc(&mut self, layout: Layout) -> *mut u8 {
+        let block = self.take(layout);
+        if self.checks && !block.is_null() {
+            let found = heap_check::taking(block, sizes(layout).0);
+            self.damage = self.damage.or(found);
+        }
+        block
+    }
+
+    unsafe fn take(&mut self, layout: Layout) -> *mut u8 {
         let (size, class) = sizes(layout);
         if let Some(class) = class {
             if self.small[class].is_null() {
@@ -144,6 +185,13 @@ impl Heap {
     /// As `GlobalAlloc::dealloc`.
     pub unsafe fn dealloc(&mut self, ptr: *mut u8, layout: Layout) {
         let (size, class) = sizes(layout);
+        if self.checks {
+            if let Some(twice) = heap_check::freeing(ptr, size) {
+                self.damage = self.damage.or(Some(twice));
+                return;
+            }
+            heap_check::fill(ptr, size);
+        }
         match class {
             Some(class) => {
                 let block = ptr as *mut Free;
@@ -251,6 +299,7 @@ unsafe fn merge(mut a: *mut Free, mut b: *mut Free) -> *mut Free {
         }
         if !tail.is_null() && tail as usize + (*tail).size == block as usize {
             (*tail).size += (*block).size;
+            heap_check::forget_header(block as *mut u8);
             continue;
         }
         (*block).next = null_mut();
@@ -330,12 +379,14 @@ unsafe fn insert(head: &mut *mut Free, block: *mut Free, size: usize) {
     if !current.is_null() && block as usize + size == current as usize {
         (*block).size += (*current).size;
         (*block).next = (*current).next;
+        heap_check::forget_header(current as *mut u8);
     }
     if previous.is_null() {
         *head = block;
     } else if previous as usize + (*previous).size == block as usize {
         (*previous).size += (*block).size;
         (*previous).next = (*block).next;
+        heap_check::forget_header(block as *mut u8);
     } else {
         (*previous).next = block;
     }

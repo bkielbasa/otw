@@ -69,6 +69,14 @@ The other CPUs halt at their next interrupt.
 - **Testing:** a kernel built with `OTW_TEST_PANIC=panic` (or `fault`, a
   CPU exception) stops 8 seconds after its start, unless the start found a
   report (so the start after it shows the report).
+- **Damaged memory:** a stop in the heap, or in code that cannot have been
+  wrong, is often damage done earlier by something else. A kernel built
+  with `OTW_HEAP_CHECK=1` (slower) fills its free memory and looks at it
+  when it is given out: `OTW kernel: BUG: [heap]` in the log names a block
+  that was written after it was freed, or freed twice. It also logs how much
+  of their kernel stacks tasks used, and how many callbacks deep they were.
+  Every kernel stops with "ran over the end of its kernel stack" when a task
+  did that (#2715).
 
 ## A program crashes
 

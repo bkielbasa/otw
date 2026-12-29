@@ -50,8 +50,6 @@ const TEB64_SIZE: u64 = 0x3000;
 const TIB_SIZE: u64 = 0x1000;
 /// Where callbacks return.
 pub(crate) const CALLBACK_RETURN: u64 = SENTINEL_BASE as u64;
-/// Callbacks within callbacks, at most.
-const MAX_DEPTH: usize = 48;
 
 /// What a synchronous user-mode exit asks [`Runner::execute`] to do next
 /// (once the process lock is held again).
@@ -1270,8 +1268,11 @@ impl Runner {
     /// bits): what it returned, and the registers it returned with (its
     /// floating-point result among them, `ArchProcess::float_result`).
     fn call_vector(&self, caller: &UserRegs, function: u64, args: &[u64], vectors: &[(usize, u64)], ebp: Option<u64>, ecx: Option<u64>) -> Option<(u64, Box<UserRegs>)> {
-        // (A thread on its way out runs nothing more, #2655.)
-        if self.levels.borrow().len() >= MAX_DEPTH || self.terminated_here().is_some() {
+        // (No more than the kernel stack holds, #2715; and a thread on its
+        // way out runs nothing more, #2655.)
+        let depth = self.levels.borrow().len();
+        crate::sched::note_level(depth);
+        if !otw_vm::kernel::nesting::one_more(depth, crate::sched::stack_now()) || self.terminated_here().is_some() {
             return None;
         }
         // The level is the caller's stack pointer (its return address, for

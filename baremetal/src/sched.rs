@@ -18,8 +18,7 @@ use crate::apic::{self, MAX_CPUS};
 use crate::halted_cpus::{self, Due, HaltedCpus};
 use crate::sync::SpinLock;
 use crate::thread_masks::{self, Masks};
-
-const STACK_SIZE: usize = 512 * 1024;
+use otw_vm::kernel::nesting::STACK_SIZE;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {
@@ -80,6 +79,9 @@ pub struct Task {
     /// Its file reads fill pages mapped from the file (`paging_in`,
     /// #1973): the drive reads nothing ahead of them.
     pub paging: bool,
+    /// The callback levels it was in at the deepest, and the bytes of its
+    /// stack used there (`note_level`, a kernel that checks its heap).
+    deepest: (usize, usize),
 }
 
 /// Tasks are handed between CPUs: only one CPU uses one at a time.
@@ -122,6 +124,7 @@ fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
         containing: false,
         thread: 0,
         paging: false,
+        deepest: (0, 0),
     }))
 }
 
@@ -406,6 +409,12 @@ fn finish_switch() {
     if previous.is_null() {
         return;
     }
+    // A stack used to its end wrote over the heap's blocks below it: the
+    // kernel stops here and says so, not later somewhere else (#2715).
+    if unsafe { (*previous).stack.as_ref() }.is_some_and(|stack| otw_vm::kernel::nesting::used_up(stack)) {
+        let (id, pid) = unsafe { ((*previous).id, (*previous).pid) };
+        crate::fatal(&alloc::format!("task {id} (process {pid:#x}) ran over the end of its kernel stack"));
+    }
     let state = unsafe { (*previous).state };
     match state {
         State::Ready => {
@@ -436,12 +445,55 @@ fn finish_switch() {
                 sleeping.push(TaskPtr(previous));
             }
         }
-        State::Dead => drop(unsafe { Box::from_raw(previous) }),
+        State::Dead => {
+            let task = unsafe { Box::from_raw(previous) };
+            if crate::heap::CHECKS {
+                report_stack_use(&task);
+            }
+            drop(task);
+        }
         State::Abandoned => {
             GIVEN_UP.lock().push(TaskPtr(previous));
             free_given_up();
         }
         State::Running => {}
+    }
+}
+
+/// How much of its stack a task that ended had used (a stack starts as
+/// zeros), logged by a kernel that checks its heap (#2715): one used to
+/// its end ran over into the memory below.
+fn report_stack_use(task: &Task) {
+    let Some(stack) = task.stack.as_ref() else { return };
+    let used = stack.len() - stack.iter().take_while(|&&b| b == 0).count();
+    if used >= 32 * 1024 {
+        let (levels, at) = task.deepest;
+        crate::log!(
+            "OTW kernel: [heap] task {} used {} of its stack's {} KiB; {} at its deepest callback, {levels} levels down",
+            task.id,
+            used >> 10,
+            stack.len() >> 10,
+            at >> 10
+        );
+    }
+}
+
+/// The running task's stack: where it ends, and its stack pointer (about).
+/// None for a CPU's start task, which has no stack of its own.
+pub fn stack_now() -> Option<(u64, u64)> {
+    let here = 0u8;
+    current_stack().map(|(low, _)| (low, core::ptr::addr_of!(here) as u64))
+}
+
+/// The running task is about to call its program back, `levels` callbacks
+/// deep already (for `report_stack_use`).
+pub fn note_level(levels: usize) {
+    if crate::heap::CHECKS {
+        let here = 0u8;
+        let Some((_, high)) = current_stack() else { return };
+        let used = high as usize - core::ptr::addr_of!(here) as usize;
+        let deepest = &mut current().deepest;
+        *deepest = (*deepest).max((levels, used));
     }
 }
 
