@@ -518,7 +518,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // What VirtualQuery says of it (#1378).
             {
                 use crate::win32::vmem::views;
-                let kind = if image { views::Kind::Image(views::image_pages(memory, view, length)) } else { views::Kind::Committed };
+                let kind = match (image, file) {
+                    (true, _) => views::Kind::Image(views::image_pages(memory, view, length)),
+                    (_, 0) => views::Kind::Committed,
+                    _ => views::Kind::File,
+                };
                 let name = (file != 0).then(|| views::nt_path_of_file(ctx, file)).flatten();
                 views::record(ctx, memory, view, length, protect, kind, name);
             }

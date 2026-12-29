@@ -60,6 +60,8 @@ struct View {
     protect: u32,
     /// A view of an executable (SEC_IMAGE): MEM_IMAGE.
     image: bool,
+    /// A view of a file that is not an image (its path may be unknown).
+    of_file: bool,
     /// Per page: 0 reserved (a SEC_RESERVE section's page nothing
     /// committed), otherwise the page's protection.
     pages: Vec<u32>,
@@ -88,8 +90,10 @@ type Pieces = std::sync::Mutex<BTreeMap<u64, std::sync::Arc<crate::kernel::memor
 
 /// What a view is of.
 pub enum Kind {
-    /// A committed section (SEC_COMMIT, a file).
+    /// A committed section in the paging file (SEC_COMMIT).
     Committed,
+    /// A file.
+    File,
     /// A SEC_RESERVE section (its pieces) from `offset`.
     Reserved { section: crate::win32::kobj::Pieces, offset: u64 },
     /// An executable laid out at the view (SEC_IMAGE): each page's
@@ -115,8 +119,9 @@ pub fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, length:
     let count = (length.max(1) as u64).div_ceil(u64::from(PAGE)) as usize;
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.vmem.views;
+    let of_file = matches!(kind, Kind::File);
     let (pages, image, section) = match kind {
-        Kind::Committed => (vec![protect; count], false, None),
+        Kind::Committed | Kind::File => (vec![protect; count], false, None),
         Kind::Reserved { section, offset } => {
             // (A section's id is its address: one gone leaves its pages.)
             let id = std::sync::Arc::as_ptr(&section) as usize;
@@ -139,7 +144,7 @@ pub fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, length:
     let hashes = own_hashes.then(|| {
         (0..count).map(|i| if copy_on_write(pages[i]) { page_hash(memory, base, length, i).unwrap_or(0) } else { 0 }).collect()
     });
-    let view = View { protect, image, pages, file, section, length, hashes };
+    let view = View { protect, image, of_file, pages, file, section, length, hashes };
     // (A new view's pages have every right already.)
     if view.pages.iter().any(|&p| access_of(p) != PageAccess::ReadWrite) {
         give_rights(memory, base, &view, 0, count);
@@ -152,6 +157,7 @@ pub fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, length:
 pub fn forget(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
     let removed = ctx.shared.borrow_mut().vmem.views.views.remove(&base);
     if let Some(view) = removed {
+        crate::win32::reset::forget(ctx, u64::from(base), u64::from(base) + view.pages.len() as u64 * u64::from(PAGE));
         if view.pages.iter().any(|&p| access_of(p) != PageAccess::ReadWrite) {
             memory.set_page_access(u64::from(base), view.pages.len() as u64 * u64::from(PAGE), PageAccess::ReadWrite);
         }
@@ -231,6 +237,11 @@ pub fn base_of(ctx: &ApiContext, address: u32) -> Option<u32> {
 /// Whether `address` is in a recorded view.
 pub fn contains(ctx: &ApiContext, address: u32) -> bool {
     find(&ctx.shared.borrow().vmem.views, address).is_some()
+}
+
+/// Whether `address` is in a view of a file that is not an image.
+pub fn shows_file(ctx: &ApiContext, address: u32) -> bool {
+    find(&ctx.shared.borrow().vmem.views, address).is_some_and(|(_, view)| view.of_file)
 }
 
 /// MEMORY_BASIC_INFORMATION's values (base, allocation base, allocation

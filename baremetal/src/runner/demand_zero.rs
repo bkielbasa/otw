@@ -247,6 +247,13 @@ impl Runner {
         true
     }
 
+    /// Whether the program's page at `page` has a frame
+    /// (`GuestMemory::page_made`): committed memory's in its table, seen
+    /// at either of its addresses, any other page's in the page tables.
+    pub(super) fn page_made(&self, page: u64) -> bool {
+        self.committed.table.borrow().frame(page).is_some() || self.space.is_mapped(page)
+    }
+
     /// `discard`, of pages decommitted (`GuestMemory::decommit_at`):
     /// they are charged no longer, given back or not.
     pub(super) fn decommit(&self, va: u64, len: u64) -> bool {

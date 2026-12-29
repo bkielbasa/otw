@@ -468,17 +468,29 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
 /// view takes the protections Windows lets it have (#1378: `views`); the
 /// rest of memory any.
 pub fn virtual_protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, new: u32) -> Result<u32, views::Refused> {
-    match views::protect(ctx, memory, address, size, new) {
-        Some(Err(refusal)) => Err(refusal),
+    let old = match views::protect(ctx, memory, address, size, new) {
+        Some(Err(refusal)) => return Err(refusal),
         // (The ranges too: they say whether code may run there.)
         Some(Ok(old)) => {
             let first = address & !(PAGE - 1);
             let end = (address as u64 + size.max(1) as u64).next_multiple_of(PAGE as u64).min(u32::MAX as u64) as u32;
             set_range(&mut ctx.shared.borrow_mut().vmem.ranges, first, end, Some(new));
             memory.protection_changed(first as u64, (end - first) as u64);
-            Ok(old)
+            old
         }
-        None => Ok(protect(ctx, memory, address, size, new).unwrap_or(0x40)),
+        None => protect(ctx, memory, address, size, new).unwrap_or(0x40),
+    };
+    // (Offered pages are the program's again, #2384.)
+    crate::win32::discard::protected(ctx, memory, u64::from(address), u64::from(address) + u64::from(size.max(1)), new);
+    Ok(old)
+}
+
+/// Whether the view `address` is in shows a file (not the paging file).
+pub fn shows_file(ctx: &ApiContext, address: u64) -> bool {
+    match u32::try_from(address) {
+        Ok(low) => views::shows_file(ctx, low),
+        // (Views above 4 GiB are all of files, #2525.)
+        Err(_) => high_views::base_of(ctx, address).is_some(),
     }
 }
 

@@ -171,6 +171,10 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.discard(va, len as u64)
     }
 
+    fn page_made(&mut self, va: u64) -> Option<bool> {
+        Some(self.runner.page_made(va))
+    }
+
     fn decommit_at(&mut self, va: u64, len: usize) -> bool {
         self.runner.decommit(va, len as u64)
     }

@@ -2447,6 +2447,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "VirtualProtect" if vmem::owns_high(ctx, arg(0)) => {
             high_protection_changed(memory, arg(0), arg(1));
             vmem::guard::mark(ctx, memory, arg(0), arg(0).saturating_add(arg(1)), p(2) as u32);
+            crate::win32::discard::protected(ctx, memory, arg(0), arg(0).saturating_add(arg(1).max(1)), p(2) as u32);
             let _ = memory.write_u32_at(arg(3), 4);
             ok(1)
         }

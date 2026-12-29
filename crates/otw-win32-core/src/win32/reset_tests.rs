@@ -8,7 +8,11 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Offered pages, views, writes and the protection's bits (#2384).
+#[path = "reset_more_tests.rs"]
+mod more;
 
 use crate::kernel::memory::PageAccess;
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
@@ -45,11 +49,24 @@ struct Space {
     mapped: Vec<(u64, u64)>,
     /// How many blocks above 4 GiB were made.
     high_blocks: u64,
+    /// The pages made (read or written since they were given back), where
+    /// the memory knows them, as the kernel's does.
+    made: Option<BTreeSet<u64>>,
 }
 
 impl Space {
+    /// The pages of `[va, va + len)` are read or written.
+    fn touch(&mut self, va: u64, len: usize) {
+        if let Some(made) = &mut self.made {
+            made.extend((va & !(PAGE - 1)..va + len as u64).step_by(PAGE as usize));
+        }
+    }
+
     fn give_back(&mut self, va: u64, len: usize) -> bool {
         if self.gives {
+            if let Some(made) = &mut self.made {
+                made.retain(|&page| page < va || page >= va + len as u64);
+            }
             let gone: Vec<u64> = self.bytes.range(va..va + len as u64).map(|(&at, _)| at).collect();
             for at in gone {
                 self.bytes.remove(&at);
@@ -69,10 +86,15 @@ impl GuestMemory for Space {
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
         self.write_bytes(va, &value.to_le_bytes())
     }
+    fn page_made(&mut self, va: u64) -> Option<bool> {
+        self.made.as_ref().map(|made| made.contains(&va))
+    }
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
+        self.touch(va, len);
         Some((0..len as u64).map(|i| self.bytes.get(&(va + i)).copied().unwrap_or(0)).collect())
     }
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        self.touch(va, bytes.len());
         for (i, &b) in bytes.iter().enumerate() {
             self.bytes.insert(va + i as u64, b);
         }
@@ -184,20 +206,22 @@ fn filled(ctx: &ApiContext, m: &mut Space, high: bool, seed: u8) -> u64 {
 struct Replay<'a> {
     ctx: &'a ApiContext,
     base: u64,
+    /// Windows' output.
+    lines: &'static str,
     /// How many lines of each name were checked (a name may come twice).
     seen: BTreeMap<String, usize>,
 }
 
 impl<'a> Replay<'a> {
     fn new(ctx: &'a ApiContext, base: u64) -> Self {
-        Self { ctx, base, seen: BTreeMap::new() }
+        Self { ctx, base, lines: WINDOWS, seen: BTreeMap::new() }
     }
 
     /// Windows' next line named `name` that starts with `kind`.
     fn windows(&mut self, name: &str, kind: &str) -> &'static str {
         let key = format!("{name}: {kind}");
         let nth = self.seen.entry(key.clone()).or_insert(0);
-        let line = WINDOWS.lines().filter_map(|line| line.strip_prefix(&format!("{name}: "))).filter(|rest| rest.starts_with(kind)).nth(*nth);
+        let line = self.lines.lines().filter_map(|line| line.strip_prefix(&format!("{name}: "))).filter(|rest| rest.starts_with(kind)).nth(*nth);
         *nth += 1;
         line.unwrap_or_else(|| panic!("no line {key:?} in the Windows output"))
     }
@@ -491,9 +515,8 @@ fn undo_section(x64: bool, high: bool) {
     assert_eq!(api(&ctx, &mut m, "OfferVirtualMemory", &[p, SIZE, 4]), 0);
     r.reset(&mut m, "DATA reset of offered pages", p, SIZE);
     r.undo(&mut m, "DATA undo of offered pages", p, SIZE);
-    // (Windows: "DATA reclaim after them: ret 170", the pages offered no
-    // longer after the undo. OTW keeps them offered until reclaimed.)
-    assert_eq!(api(&ctx, &mut m, "ReclaimVirtualMemory", &[p, SIZE]), 0);
+    assert_eq!(api(&ctx, &mut m, "ReclaimVirtualMemory", &[p, SIZE]), 170, "DATA reclaim after them: ret 170");
+    assert_eq!(api(&ctx, &mut m, "ReclaimVirtualMemory", &[p, SIZE]), 87, "DATA reclaim of pages not offered: ret 87");
     r.reset(&mut m, "DATA reset before a reclaim", p, SIZE);
     assert_eq!(api(&ctx, &mut m, "ReclaimVirtualMemory", &[p, SIZE]), 87, "DATA reclaim of reset pages: ret 87");
 }
@@ -626,17 +649,17 @@ fn a_reset_above_4_gib_commits_nothing_and_gives_back_the_committed_pieces() {
 }
 
 #[test]
-fn a_discard_leaves_no_reset_state_and_stays_a_discard() {
+fn a_discard_leaves_the_pages_reset_and_stays_a_discard() {
     for (x64, high) in [(false, false), (true, false), (true, true)] {
         let (ctx, mut m) = space(x64, true);
         let p = filled(&ctx, &mut m, high, 1);
+        let mut r = Replay::new(&ctx, p);
         assert_eq!(api(&ctx, &mut m, "DiscardVirtualMemory", &[p, SIZE]), 0);
         assert_eq!(m.discarded, [(p, SIZE)]);
         assert!(m.decommitted.is_empty(), "a discard keeps the commit charge");
-        // (On Windows an undo right after a discard succeeds, over zeros:
-        // OTW answers as for pages that are gone.)
-        assert_eq!(undo(&ctx, &mut m, p, SIZE), 0);
-        assert_eq!(last_error(&ctx, &mut m), 170);
+        r.undo(&mut m, "PART undo after a discard", p, SIZE);
+        r.undo(&mut m, "PART undo again after a discard", p, SIZE);
+        r.pages(&mut m, "DATA after a discard and the undo", 1);
         // A decommit is one.
         assert_eq!(api(&ctx, &mut m, "VirtualFree", &[p, SIZE, MEM_DECOMMIT]), 1);
         assert_eq!(m.decommitted, [(p, SIZE)]);

@@ -27,6 +27,23 @@
 //!   PAGE_READWRITE again; one not offered (or unaligned, reserved,
 //!   freed) is 87.
 //!
+//! And of offered pages and MEM_RESET_UNDO (`reset2384.c`, run
+//! 52467402298, #2384; replayed by `reset_more_tests` from
+//! testdata/reset2384-windows.txt):
+//!
+//! - Offered pages count as reset: an undo of them succeeds, once. The
+//!   pages stay PAGE_NOACCESS and offered, but a reclaim of a range with
+//!   one of them in it is then ERROR_BUSY (170), as if the system had
+//!   taken the pages: they are read-write and offered no longer all the
+//!   same, their contents still there. An undo that fails ends the state
+//!   too; a reset brings it back (the reclaim is 0).
+//! - VirtualProtect takes offered pages back: a reclaim is then 87, and
+//!   an undo finds them reset if no undo did before.
+//! - A discard of offered pages is 87 (their contents kept).
+//! - A writable view of a file: both answer ERROR_USER_MAPPED_FILE
+//!   (1224). The offer does nothing; the discard writes zeros all the
+//!   same, which reach the file.
+//!
 //! A discard keeps the pages' commit charge (windows-oracle
 //! `reset2340.c`, #2341: only a decommit takes it off), so it goes to
 //! the kernel as a discard (`discard_at`), not as a decommit.
@@ -37,22 +54,26 @@
 //! (`vmem::virtual_protect`), which neither VirtualAlloc nor VirtualFree
 //! sees otherwise. Memory above 4 GiB keeps no protection of its own
 //! (#522): an offered page there stays readable, and only this module's
-//! list of offered pages tells it is offered.
+//! list of offered pages tells it is offered. The heap's pages, which
+//! VirtualQuery calls PAGE_EXECUTE_READWRITE here, are refused (87, #2730).
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
-use crate::win32::{vmem, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{reset, vmem, ApiContext, ApiOutcome, GuestMemory, SharedState};
 
 const ERROR_SUCCESS: u64 = 0;
 const ERROR_INVALID_PARAMETER: u64 = 87;
 const ERROR_NOT_LOCKED: u32 = 158;
 const PAGE: u64 = 0x1000;
+const ERROR_BUSY: u64 = 170;
+const ERROR_USER_MAPPED_FILE: u64 = 1224;
 const MEM_COMMIT: u64 = 0x1000;
+const MEM_MAPPED: u64 = 0x4_0000;
 const PAGE_NOACCESS: u32 = 1;
 const PAGE_READWRITE: u64 = 4;
 /// VmOfferPriorityVeryLow to VmOfferPriorityNormal.
@@ -66,9 +87,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// The pages of this process offered and not reclaimed.
+/// The pages of this process offered and not reclaimed, and whether each
+/// still counts as reset (no undo took it back since).
 #[derive(Debug, Default)]
-pub struct Offered(BTreeSet<u64>);
+pub struct Offered(BTreeMap<u64, bool>);
 
 /// MEMORY_BASIC_INFORMATION's values at `address`, as VirtualQuery gives
 /// them: base, allocation base, allocation protection, size, state,
@@ -81,34 +103,93 @@ pub(crate) fn values(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u6
     }
 }
 
-/// Its base, size, state and protection.
-fn region(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<(u64, u64, u64, u64)> {
-    let values = values(ctx, memory, address)?;
-    Some((values[0], values[3], values[4], values[5]))
+/// The offered pages of `[start, end)`.
+fn offered_in(shared: &SharedState, start: u64, end: u64) -> Vec<u64> {
+    shared.ext.find::<Offered>().map(|offered| offered.0.range(start..end.max(start)).map(|(&page, _)| page).collect()).unwrap_or_default()
 }
 
 /// Whether a page of `[start, end)` is offered.
 pub(crate) fn any_offered(ctx: &ApiContext, start: u64, end: u64) -> bool {
-    ctx.shared.borrow().ext.find::<Offered>().is_some_and(|offered| offered.0.range(start..end).next().is_some())
+    ctx.shared.borrow().ext.find::<Offered>().is_some_and(|offered| offered.0.range(start..end.max(start)).next().is_some())
 }
 
-/// Whether `[address, address + size)` is pages Windows takes: aligned, a
-/// whole number of them, each committed and exactly PAGE_READWRITE.
-pub fn takes(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) -> bool {
-    if address == 0 || size == 0 || address % PAGE != 0 || size % PAGE != 0 {
-        return false;
-    }
-    let Some(end) = address.checked_add(size) else {
-        return false;
-    };
-    let mut at = address;
-    while at < end {
-        match region(ctx, memory, at) {
-            Some((base, length, MEM_COMMIT, PAGE_READWRITE)) if length > 0 => at = base + length,
-            _ => return false,
+/// Whether the page at `page` is offered and an undo finds it reset.
+pub(crate) fn offered_whole(shared: &SharedState, page: u64) -> bool {
+    shared.ext.find::<Offered>().is_some_and(|offered| offered.0.get(&page) == Some(&true))
+}
+
+fn mark(ctx: &ApiContext, start: u64, end: u64, reset: bool) -> Vec<u64> {
+    let mut shared = ctx.shared.borrow_mut();
+    let pages = offered_in(&shared, start, end);
+    if let Some(offered) = shared.ext.find_mut::<Offered>() {
+        for &page in &pages {
+            offered.0.insert(page, reset);
         }
     }
-    true
+    pages
+}
+
+/// An undo of `[start, end)`: its offered pages are reset no longer (and
+/// a reclaim of one is ERROR_BUSY).
+pub(crate) fn undone(ctx: &ApiContext, start: u64, end: u64) {
+    mark(ctx, start, end, false);
+}
+
+/// A reset of `[start, end)`: the offered pages of it, reset again.
+pub(crate) fn reset_offered(ctx: &ApiContext, start: u64, end: u64) -> Vec<u64> {
+    mark(ctx, start, end, true)
+}
+
+/// `[start, end)` is offered no longer (decommitted, released): each page
+/// that was, and whether an undo would have found it reset.
+pub(crate) fn forget(ctx: &ApiContext, start: u64, end: u64) -> Vec<(u64, bool)> {
+    let mut shared = ctx.shared.borrow_mut();
+    let pages = offered_in(&shared, start, end);
+    let Some(offered) = shared.ext.find_mut::<Offered>() else { return Vec::new() };
+    pages.into_iter().filter_map(|page| offered.0.remove_entry(&page)).collect()
+}
+
+/// VirtualProtect made `[start, end)` `protect`: its offered pages are the
+/// program's again, and still reset unless an undo took them back.
+pub(crate) fn protected(ctx: &ApiContext, memory: &mut dyn GuestMemory, start: u64, end: u64, protect: u32) {
+    if protect & 0xFF == PAGE_NOACCESS {
+        return;
+    }
+    for (page, whole) in forget(ctx, start & !(PAGE - 1), end) {
+        if whole {
+            reset::keep(ctx, memory, page, page + PAGE);
+        }
+    }
+}
+
+/// `[address, address + size)` as pages Windows takes: aligned, a whole
+/// number of them, each committed and exactly PAGE_READWRITE. Its regions,
+/// whether each is a view's; else the error: ERROR_INVALID_PARAMETER, or
+/// ERROR_USER_MAPPED_FILE for one that is only refused for the view of a
+/// file in it.
+fn taken(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) -> Result<Vec<(u64, u64, bool)>, u64> {
+    if address == 0 || size == 0 || address % PAGE != 0 || size % PAGE != 0 {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let end = address.checked_add(size).ok_or(ERROR_INVALID_PARAMETER)?;
+    if any_offered(ctx, address, end) {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    let mut regions = Vec::new();
+    let mut file = false;
+    let mut at = address;
+    while at < end {
+        match values(ctx, memory, at) {
+            Some([base, _, _, length, MEM_COMMIT, PAGE_READWRITE, kind]) if length > 0 => {
+                file |= kind == MEM_MAPPED && vmem::shows_file(ctx, at);
+                let next = base + length;
+                regions.push((at, next.min(end), kind == MEM_MAPPED));
+                at = next;
+            }
+            _ => return Err(ERROR_INVALID_PARAMETER),
+        }
+    }
+    if file { Err(ERROR_USER_MAPPED_FILE) } else { Ok(regions) }
 }
 
 fn pages(address: u64, size: u64) -> impl Iterator<Item = u64> {
@@ -123,27 +204,34 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     match name {
         // (address, size)
         "DiscardVirtualMemory" => {
-            if !takes(ctx, memory, address, size) {
-                return done(ERROR_INVALID_PARAMETER);
+            let regions = taken(ctx, memory, address, size);
+            if regions != Err(ERROR_INVALID_PARAMETER) {
+                let _ = memory.zero_pages_at(address, size as usize);
             }
-            let _ = memory.zero_pages_at(address, size as usize);
-            // (Their contents are gone: not pages a reset left whole.)
-            crate::win32::reset::forget(ctx, address, address + size);
-            ctx.shared.borrow_mut().last_error = ERROR_NOT_LOCKED;
-            done(ERROR_SUCCESS)
+            match regions {
+                Ok(regions) => {
+                    for (from, to, view) in regions {
+                        reset::discarded(ctx, from, to, view);
+                    }
+                    ctx.shared.borrow_mut().last_error = ERROR_NOT_LOCKED;
+                    done(ERROR_SUCCESS)
+                }
+                Err(error) => done(error),
+            }
         }
         // (address, size, priority)
         "OfferVirtualMemory" => {
-            let offered = ctx.shared.borrow_mut().ext.get_mut::<Offered>().0.range(address..address.saturating_add(size)).next().is_some();
-            if !PRIORITIES.contains(&arg(2)) || offered || !takes(ctx, memory, address, size) {
+            if !PRIORITIES.contains(&arg(2)) {
                 return done(ERROR_INVALID_PARAMETER);
+            }
+            if let Err(error) = taken(ctx, memory, address, size) {
+                return done(error);
             }
             if address + size <= u64::from(u32::MAX) {
                 let _ = vmem::virtual_protect(ctx, memory, address as u32, size as u32, PAGE_NOACCESS);
             }
-            ctx.shared.borrow_mut().ext.get_mut::<Offered>().0.extend(pages(address, size));
-            // (Offered pages are reset no longer: `reset2340.c`.)
-            crate::win32::reset::forget(ctx, address, address + size);
+            ctx.shared.borrow_mut().ext.get_mut::<Offered>().0.extend(pages(address, size).map(|page| (page, true)));
+            reset::offered(ctx, address, address + size);
             done(ERROR_SUCCESS)
         }
         // (address, size)
@@ -151,25 +239,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if address == 0 || size == 0 || address % PAGE != 0 || size % PAGE != 0 || address.checked_add(size).is_none() {
                 return done(ERROR_INVALID_PARAMETER);
             }
-            let all = {
-                let shared = ctx.shared.borrow();
-                let offered = &shared.ext.get::<Offered>().0;
-                pages(address, size).all(|page| offered.contains(&page))
-            };
-            if !all {
+            if offered_in(&ctx.shared.borrow(), address, address + size).len() as u64 != size / PAGE {
                 return done(ERROR_INVALID_PARAMETER);
             }
-            {
-                let mut shared = ctx.shared.borrow_mut();
-                let offered = &mut shared.ext.get_mut::<Offered>().0;
-                for page in pages(address, size) {
-                    offered.remove(&page);
-                }
-            }
+            let whole = forget(ctx, address, address + size).iter().all(|&(_, whole)| whole);
             if address + size <= u64::from(u32::MAX) {
                 let _ = vmem::virtual_protect(ctx, memory, address as u32, size as u32, PAGE_READWRITE as u32);
             }
-            done(ERROR_SUCCESS)
+            // (An undo took a page back: said as if the system had taken
+            // it, the pages the program's again all the same.)
+            done(if whole { ERROR_SUCCESS } else { ERROR_BUSY })
         }
         _ => None,
     }

@@ -1229,6 +1229,13 @@ pub trait GuestMemory {
         false
     }
 
+    /// Whether the page at `va` (whole) has memory behind it: one never
+    /// touched, or not since `discard_at` gave it back, has none, and
+    /// asking makes none (#2384). None where this memory does not know.
+    fn page_made(&mut self, _va: u64) -> Option<bool> {
+        None
+    }
+
     /// Zero `[va, va + len)`: given back where the memory can, else
     /// written.
     fn zero_pages_at(&mut self, va: u64, len: usize) -> Option<()> {
@@ -1756,6 +1763,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn discard_at(&mut self, va: u64, len: usize) -> bool {
         self.0.discard_at(va, len)
+    }
+    fn page_made(&mut self, va: u64) -> Option<bool> {
+        self.0.page_made(va)
     }
     fn zero_pages_at(&mut self, va: u64, len: usize) -> Option<()> {
         self.0.zero_pages_at(va, len)
