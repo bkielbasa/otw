@@ -192,7 +192,16 @@ fn fd_accept_after_each_answer() {
         let event = p.ws2("WSACreateEvent", &[]);
         assert_eq!(p.ws2("WSAEventSelect", &[p.listener, event, FD_ACCEPT]), 0);
         let events = |p: &mut Probe, label: &str| {
-            let signaled = u32::from(p.call("KERNEL32.dll", "WaitForSingleObject", &[event, 0]) == 0);
+            // (Where Windows' event is set, wait for the host's word of the
+            // connection: on a busy host it comes a moment later.)
+            let set = windows(label, x64).contains("signaled=1");
+            let started = std::time::Instant::now();
+            let mut signaled = p.call("KERNEL32.dll", "WaitForSingleObject", &[event, 0]) == 0;
+            while set && !signaled && started.elapsed() < std::time::Duration::from_secs(5) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                signaled = p.call("KERNEL32.dll", "WaitForSingleObject", &[event, 0]) == 0;
+            }
+            let signaled = u32::from(signaled);
             p.m.write_bytes(BUF, &[0; 44]);
             p.ws2("WSAEnumNetworkEvents", &[p.listener, event, BUF]);
             let line = format!("{label} signaled={signaled} events={:x}", p.m.read_u32(BUF).unwrap());

@@ -110,7 +110,14 @@ fn fd_accept_is_the_first_listeners() {
         });
         for _ in 0..8 {
             let _client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            let signaled = events.map(|event| p.call("KERNEL32.dll", "WaitForSingleObject", &[event, 0]));
+            // (The connection is there when the host's word of it has come:
+            // at once on a quiet host, a moment later on a busy one.)
+            let started = std::time::Instant::now();
+            let mut signaled = [258; 2];
+            while signaled == [258; 2] && started.elapsed() < std::time::Duration::from_secs(5) {
+                signaled = events.map(|event| p.call("KERNEL32.dll", "WaitForSingleObject", &[event, 0]));
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
             assert_eq!(signaled, [0, 258]);
             let accepted = p.ws2("accept", &[a, 0, 0]);
             assert_ne!(accepted, NONE);
