@@ -30,11 +30,14 @@ fn run(base: u64) -> (Vec<String>, High) {
         let (count, list, env) = (m.read_u32_at(argc), m.read_ptr_at(argv).unwrap_or(0), m.read_ptr_at(environment).unwrap_or(0));
         lines.push(format!("{name}: {answer} argc {count:?} argv set {} environment set {}", list != 0, env != 0));
     }
-    // MSVCRT's setlocale knows fewer names than the UCRT's (#963).
-    for locale in [b"ja-JP\0".as_slice(), b"C\0"] {
-        m.write_bytes_at(base + 0x100, locale).unwrap();
+    // MSVCRT's setlocale and _wsetlocale know fewer names than the UCRT's (#963, #2629).
+    for locale in ["ja-JP", "C"] {
+        m.write_bytes_at(base + 0x100, &[locale.as_bytes(), &[0]].concat()).unwrap();
         let answer = value(&ctx, &mut m, "setlocale", &[0, base + 0x100]);
-        lines.push(format!("setlocale {:?}: {}", String::from_utf8_lossy(locale), answer != 0));
+        let wide: Vec<u8> = locale.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        m.write_bytes_at(base + 0x140, &wide).unwrap();
+        let wide_answer = value(&ctx, &mut m, "_wsetlocale", &[0, base + 0x140]);
+        lines.push(format!("setlocale {locale:?}: {} wide {}", answer != 0, wide_answer != 0));
     }
     (lines, m)
 }
@@ -46,7 +49,7 @@ fn msvcrts_own_functions_take_a_64_bit_programs_addresses_whole() {
     assert_eq!(high, low);
     assert!(low[0].contains("argv set true environment set true"), "{low:#?}");
     assert!(!low[0].contains("Some(61166)"), "argc written: {low:#?}");
-    assert_eq!(low[2..], ["setlocale \"ja-JP\\0\": false".to_string(), "setlocale \"C\\0\": true".to_string()]);
+    assert_eq!(low[2..], ["setlocale \"ja-JP\": false wide false".to_string(), "setlocale \"C\": true wide true".to_string()]);
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }

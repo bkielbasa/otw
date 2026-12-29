@@ -904,6 +904,10 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // ── Locale: "C" until the program sets another (`locale`, #782) ──
         "setlocale" | "_wsetlocale" => {
+            if p(0) > 5 {
+                invalid::parameter(ctx, memory, EINVAL);
+                return ok(0);
+            }
             let wide = name == "_wsetlocale";
             let asked = (arg(1) != 0).then(|| if wide { String::from_utf16_lossy(&wstr(memory, arg(1))) } else { String::from_utf8_lossy(&cstr(memory, arg(1))).into_owned() });
             let thread = memory.current_thread();

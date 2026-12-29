@@ -381,17 +381,20 @@ pub fn create(category: u32, name: &str) -> Option<Ctype> {
     Some(made.ctype())
 }
 
-/// Whether MSVCRT.DLL's _create_locale takes a name the UCRT's does: it
-/// knows no UTF-8, no "pl-PL" names, and a language without its country
-/// only by itself ("Polish", not "Polish.1250", "Polish.ACP" or
-/// "Polish.OCP"; "Polish_Poland.OCP" it takes).
+/// Whether MSVCRT.DLL's `setlocale` and `_create_locale` take a name the
+/// UCRT's do: MSVCRT knows no UTF-8, no "pl-PL" names, and a language
+/// without its country only by itself ("Polish", not "Polish.1250",
+/// "Polish.ACP" or "Polish.OCP"; "Polish_Poland.OCP" it takes).
 pub fn msvcrt_takes(name: &str) -> bool {
+    if name.contains('=') {
+        return name
+            .split(';')
+            .filter(|part| !part.is_empty())
+            .all(|part| part.split_once('=').is_none_or(|(_, value)| !value.contains('=') && msvcrt_takes(value)));
+    }
     let Some((language, code_page)) = name.rsplit_once('.') else {
         return !name.contains('-');
     };
-    if name.contains('=') {
-        return true;
-    }
     let code_page = code_page.to_ascii_lowercase();
     !(language.contains('-')
         || matches!(code_page.as_str(), "utf8" | "utf-8" | "65001")
@@ -686,5 +689,8 @@ mod tests {
         l.set(0, Some("C"));
         assert_eq!(l.set(0, Some(&all)).as_deref(), Some(all.as_str()));
         assert_eq!(l.ctype(), Ctype::CodePage(1252));
+        assert!(msvcrt_takes(&all));
+        assert!(!msvcrt_takes("LC_COLLATE=C;LC_CTYPE=.UTF8;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C"));
+        assert!(!msvcrt_takes("LC_COLLATE=C;LC_CTYPE=en-US;LC_MONETARY=C;LC_NUMERIC=C;LC_TIME=C"));
     }
 }
