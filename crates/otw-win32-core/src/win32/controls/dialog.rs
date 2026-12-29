@@ -1185,7 +1185,7 @@ pub(super) fn is_dialog_message(
                     };
                     set_focus(ctx, memory, group[next]);
                     if window_style(ctx, group[next]) & 0xF == 9 {
-                        button_click(ctx, memory, group[next]);
+                        send(ctx, memory, group[next], BM_CLICK, 0, 0);
                     }
                 }
                 return true;

@@ -292,6 +292,8 @@ pub struct ButtonExtras {
     pub dont_click: bool,
     /// The same while a mouse press gives it the focus.
     pub pressing: bool,
+    /// `BM_CLICK` is sending its mouse messages (#2723).
+    pub clicking: bool,
 }
 
 /// A split button's BUTTON_SPLITINFO: the glyph's image list, its

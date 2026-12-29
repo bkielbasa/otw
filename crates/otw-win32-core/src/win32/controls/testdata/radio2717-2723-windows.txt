@@ -1,0 +1,697 @@
+# What subclassed buttons get and tell their parent on BM_CLICK, mouse
+# presses, Space, the arrows and IsDialogMessage mnemonics (#2723):
+# measured by scripts/windows-oracle/radio2717.c on GitHub Actions' Windows
+# runners, run 52462988634 (2026-12-29): Server 2025 and 2022, x64 and x86,
+# which agree on every line. 101 and 102: the radio buttons (102 checked),
+# 103 a push button (the focus), 104 an auto check box; 512 in state:
+# BST_HOT, the pointer left there.
+comctl32 6
+style 4 notify 0
+ round alt-a
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-a-again
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-c
+  get 103 KILLFOCUS
+  get 104 SETFOCUS
+  get 104 CLICK
+  get 104 LBUTTONDOWN
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=0
+ round a
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round up
+  get 102 KILLFOCUS
+  get 101 SETFOCUS
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round space
+  get 101 SETSTATE 1
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round click
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round sent-mouse
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+style 4 notify 1
+ round alt-a
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+ round alt-a-again
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+ round alt-c
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=104
+  get 104 SETFOCUS
+  tell 104 6 checks=0,1,0 focus=104
+  get 104 CLICK
+  get 104 LBUTTONDOWN
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=512
+ round a
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+ round up
+  get 102 KILLFOCUS
+  tell 102 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+ round space
+  get 101 SETSTATE 1
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+ round click
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+ round sent-mouse
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+style 9 notify 0
+ round alt-a
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round alt-a-again
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round alt-c
+  get 103 KILLFOCUS
+  get 104 SETFOCUS
+  get 104 CLICK
+  get 104 LBUTTONDOWN
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=512
+ round a
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round up
+  get 102 KILLFOCUS
+  get 101 SETFOCUS
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round space
+  get 101 SETSTATE 1
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round click
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round sent-mouse
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+style 9 notify 1
+ round alt-a
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round alt-a-again
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round alt-c
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=104
+  get 104 SETFOCUS
+  tell 104 6 checks=0,1,0 focus=104
+  get 104 CLICK
+  get 104 LBUTTONDOWN
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=512
+ round a
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round up
+  get 102 KILLFOCUS
+  tell 102 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round space
+  get 101 SETSTATE 1
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round click
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round sent-mouse
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+no manifest
+style 4 notify 0
+ round alt-a
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-a-again
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-c
+  get 103 KILLFOCUS
+  get 104 SETFOCUS
+  get 104 CLICK
+  get 104 LBUTTONDOWN
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=0
+ round a
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round up
+  get 102 KILLFOCUS
+  get 101 SETFOCUS
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round space
+  get 101 SETSTATE 1
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round click
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round sent-mouse
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+style 4 notify 1
+ round alt-a
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-a-again
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-c
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=104
+  get 104 SETFOCUS
+  tell 104 6 checks=0,1,0 focus=104
+  get 104 CLICK
+  get 104 LBUTTONDOWN
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=0
+ round a
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round up
+  get 102 KILLFOCUS
+  tell 102 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round space
+  get 101 SETSTATE 1
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round click
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round sent-mouse
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+style 9 notify 0
+ round alt-a
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round alt-a-again
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round alt-c
+  get 103 KILLFOCUS
+  get 104 SETFOCUS
+  get 104 CLICK
+  get 104 LBUTTONDOWN
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=0
+ round a
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round up
+  get 102 KILLFOCUS
+  get 101 SETFOCUS
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round space
+  get 101 SETSTATE 1
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round click
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round sent-mouse
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  get 101 SETFOCUS
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+style 9 notify 1
+ round alt-a
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round alt-a-again
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round alt-c
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=104
+  get 104 SETFOCUS
+  tell 104 6 checks=0,1,0 focus=104
+  get 104 CLICK
+  get 104 LBUTTONDOWN
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=0
+ round a
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round up
+  get 102 KILLFOCUS
+  tell 102 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round space
+  get 101 SETSTATE 1
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round click
+  get 101 CLICK
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round sent-mouse
+  get 101 LBUTTONDOWN
+  get 103 KILLFOCUS
+  tell 103 7 checks=0,1,0 focus=101
+  get 101 SETFOCUS
+  tell 101 6 checks=0,1,0 focus=101
+  get 101 SETSTATE 1
+  get 101 LBUTTONUP
+  get 101 SETSTATE 0
+  get 101 SETCHECK 1
+  get 102 SETCHECK 0
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
