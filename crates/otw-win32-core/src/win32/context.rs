@@ -888,7 +888,8 @@ impl SystemCalls for ApiContext {
         caller: u32,
     ) -> Option<ApiOutcome> {
         // A 64-bit program's C heap calls need none of what follows (#2196).
-        if let Some(outcome) = crt_heap64::call(self, memory, dll, name, args) {
+        // Nor do its maths calls (#2860).
+        if let Some(outcome) = crt_heap64::call(self, memory, dll, name, args).or_else(|| crt_math64::call(memory, dll, name, args)) {
             if console::reads::any_off_cpu() {
                 console::reads::after_call(self, memory, None);
             }

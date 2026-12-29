@@ -541,6 +541,14 @@ fn math_args(name: &str) -> Option<usize> {
     })
 }
 
+/// What the maths function `name` answers, None for any other function:
+/// it needs the floating-point registers and nothing of the process
+/// (`crt_math64`).
+pub(crate) fn maths_alone(memory: &mut dyn GuestMemory, name: &str) -> Option<ApiOutcome> {
+    let count = math_args(name)?;
+    math(memory, name).map(|result| ApiOutcome::wide(result.unwrap_or(0), count))
+}
+
 /// Whether `name` is one of the maths functions.
 pub fn is_math(name: &str) -> bool {
     math_args(name.strip_prefix("_o_").unwrap_or(name)).is_some()

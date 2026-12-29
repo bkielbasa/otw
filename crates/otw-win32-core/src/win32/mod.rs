@@ -156,6 +156,10 @@ pub mod crt;
 pub mod crt_heap64;
 #[cfg(test)]
 mod crt_heap64_tests;
+/// Its maths calls, the short way (#2860).
+mod crt_math64;
+#[cfg(test)]
+mod crt_math64_tests;
 pub mod cursor;
 pub mod cxx;
 mod dbghelp;
