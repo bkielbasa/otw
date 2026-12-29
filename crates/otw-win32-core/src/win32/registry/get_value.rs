@@ -1,9 +1,11 @@
-//! `RegGetValueW` and `RegGetValueA` (`ea2694.c reg`, #2694, #2742):
+//! `RegGetValueW` and `RegGetValueA` (`ea2694.c reg` and `rgv2742.c`, #2694,
+//! #2742):
 //!
-//! - `pvData` without `pcbData`, flags naming no type (`(flags & RRF_RT_ANY) == 0`),
-//!   unknown flag bits, both WOW64 subkey flags at once, or a WOW64 subkey
-//!   flag without a subkey: `ERROR_INVALID_PARAMETER` (87), `pdwType` and
-//!   `pcbData` untouched.
+//! - `pvData` without `pcbData`, flags naming no type (`(flags & RRF_RT_ANY) == 0`)
+//!   or both WOW64 subkey flags at once: `ERROR_INVALID_PARAMETER` (87),
+//!   `pdwType` and `pcbData` untouched. Unknown flag bits change nothing, nor
+//!   does one WOW64 subkey flag without a subkey (NULL or empty): the key's
+//!   own view is read.
 //! - Subkey open failure leaves `pdwType` and `pcbData` untouched; a failure
 //!   once the target key is queried writes `*pdwType = 0` (`missing-value`).
 //! - `REG_EXPAND_SZ` without `RRF_NOEXPAND` expands `%NAME%` from the process
@@ -18,8 +20,10 @@
 //!   `REG_SZ` / `REG_EXPAND_SZ`, two for `REG_MULTI_SZ`).
 //! - Type checks run after reading/expanding: a disallowed type writes
 //!   `*pdwType`, `*pcbData` and `pvData` and returns `ERROR_UNSUPPORTED_TYPE`
-//!   (1630). `RRF_RT_DWORD` / `RRF_RT_QWORD` also reject `REG_BINARY` values
-//!   longer than 4 / 8 bytes.
+//!   (1630), with no `pvData` and with one too small for it too (never
+//!   `ERROR_MORE_DATA`). `RRF_RT_DWORD` / `RRF_RT_QWORD` alone also reject
+//!   `REG_BINARY` values longer than 4 / 8 bytes, with
+//!   `ERROR_DATATYPE_MISMATCH` (1629); shorter ones they take.
 //! - `RRF_ZEROONFAILURE` zeroes the caller's input `*pcbData` bytes at
 //!   `pvData` on any non-zero return when `pvData` and `pcbData` are non-null.
 
@@ -30,6 +34,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 
+const DATATYPE_MISMATCH: u32 = 1629;
 const UNSUPPORTED_TYPE: u32 = 1630;
 
 const RRF_RT_REG_NONE: u32 = 0x0000_0001;
@@ -46,7 +51,6 @@ const RRF_RT_ANY: u32 = 0x0000_FFFF;
 const RRF_WOW64_MASK: u32 = 0x0003_0000;
 const RRF_NOEXPAND: u32 = 0x1000_0000;
 const RRF_ZEROONFAILURE: u32 = 0x2000_0000;
-const RRF_VALID_FLAGS: u32 = RRF_RT_ANY | RRF_WOW64_MASK | RRF_NOEXPAND | RRF_ZEROONFAILURE;
 
 /// `RegGetValueW` (`wide = true`) and `RegGetValueA` (`wide = false`), with
 /// all 7 arguments whole (`a[0..7]`).
@@ -62,10 +66,7 @@ pub fn get_value(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: 
         let first = memory.read_bytes_at(subkey, if wide { 2 } else { 1 }).unwrap_or_default();
         first.iter().any(|&b| b != 0)
     };
-    let bad_flags = flags & !RRF_VALID_FLAGS != 0
-        || flags & RRF_RT_ANY == 0
-        || flags & RRF_WOW64_MASK == RRF_WOW64_MASK
-        || (flags & RRF_WOW64_MASK != 0 && !has_subkey);
+    let bad_flags = flags & RRF_RT_ANY == 0 || flags & RRF_WOW64_MASK == RRF_WOW64_MASK;
     if bad_flags {
         return finish(memory, flags, data_out, room, INVALID_PARAMETER);
     }
@@ -204,7 +205,7 @@ fn deliver(
             return check_type(flags, out_kind, needed);
         }
         if (room as usize) < bytes.len() {
-            return MORE_DATA;
+            return too_small(flags, out_kind, needed);
         }
         let _ = memory.write_bytes_at(data_out, &bytes);
         return check_type(flags, out_kind, needed);
@@ -222,14 +223,14 @@ fn deliver(
         if (room as usize) < raw.len() {
             write_opt_u32(memory, kind_out, raw_kind);
             write_opt_u32(memory, size_out, raw.len() as u32 + extra);
-            return MORE_DATA;
+            return too_small(flags, raw_kind, raw.len() as u32);
         }
         let terminated = terminate_string(raw, raw_kind == REG_MULTI_SZ, wide);
         let needed = terminated.len() as u32;
         write_opt_u32(memory, kind_out, raw_kind);
         write_opt_u32(memory, size_out, needed);
         if (room as usize) < terminated.len() {
-            return MORE_DATA;
+            return too_small(flags, raw_kind, needed);
         }
         let _ = memory.write_bytes_at(data_out, &terminated);
         return check_type(flags, raw_kind, needed);
@@ -242,7 +243,7 @@ fn deliver(
         return check_type(flags, raw_kind, needed);
     }
     if (room as usize) < raw_data.len() {
-        return MORE_DATA;
+        return too_small(flags, raw_kind, needed);
     }
     let _ = memory.write_bytes_at(data_out, raw_data);
     check_type(flags, raw_kind, needed)
@@ -278,13 +279,22 @@ fn terminate_string(mut bytes: Vec<u8>, multi: bool, wide: bool) -> Vec<u8> {
     bytes
 }
 
+/// The answer for a buffer the value does not fit in: a type `flags` does
+/// not take is told first.
+fn too_small(flags: u32, kind: u32, size: u32) -> u32 {
+    match check_type(flags, kind, size) {
+        SUCCESS => MORE_DATA,
+        refused => refused,
+    }
+}
+
 fn check_type(flags: u32, kind: u32, size: u32) -> u32 {
     let rt = flags & RRF_RT_ANY;
     if rt == RRF_RT_ANY {
         return SUCCESS;
     }
     if kind == 3 && ((rt == RRF_RT_DWORD && size > 4) || (rt == RRF_RT_QWORD && size > 8)) {
-        return UNSUPPORTED_TYPE;
+        return DATATYPE_MISMATCH;
     }
     let bit = match kind {
         0 => RRF_RT_REG_NONE,

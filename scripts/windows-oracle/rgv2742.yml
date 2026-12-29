@@ -1,0 +1,39 @@
+# RegGetValue's flags that ea2694 did not try (#2742).
+name: rgv2742
+on:
+  push:
+    branches: [ci-2742]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x86, cl: x86 }
+          - { os: windows-2025, arch: x64, cl: amd64 }
+          - { os: windows-2022, arch: x86, cl: x86 }
+          - { os: windows-2022, arch: x64, cl: amd64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.cl }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT rgv2742.c
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "rgv2742.exe > out\rgv2742.txt 2>&1"
+          Get-Content out\rgv2742.txt | Select-Object -Last 3
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rgv2742-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

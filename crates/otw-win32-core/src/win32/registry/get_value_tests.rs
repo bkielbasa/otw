@@ -12,6 +12,7 @@ use crate::win32::{nt6::testing::{High, Sparse}, unicode, ApiContext, GuestMemor
 
 const WINDOWS: &str = include_str!("../testdata/ea2694-windows.txt");
 const WINDOWS_ALL: &str = include_str!("../testdata/ea2694-2742-windows.txt");
+const WINDOWS_FLAGS: &str = include_str!("../testdata/rgv2742-windows.txt");
 
 const PATH: u32 = 0x4000;
 const NAME: u32 = 0x4100;
@@ -278,10 +279,10 @@ fn reg_get_value_checks_remaining_types_wow64_flags_unended_strings_and_zeroing(
         assert_eq!(ask("KERNELBASE.dll", true, key, None, "qw", RRF_RT_REG_QWORD, 16, true).0, 0);
         assert_eq!(ask("KERNEL32.dll", false, key, None, "qw", RRF_RT_QWORD, 16, true).0, 0);
         assert_eq!(ask("ADVAPI32.dll", true, key, None, "qw", RRF_RT_DWORD, 16, true).0, 1630);
-        assert_eq!(ask("ADVAPI32.dll", true, key, None, "bin5", RRF_RT_DWORD, 16, true).0, 1630);
+        assert_eq!(ask("ADVAPI32.dll", true, key, None, "bin5", RRF_RT_DWORD, 16, true).0, 1629);
         assert_eq!(ask("ADVAPI32.dll", true, key, None, "bin5", RRF_RT_REG_BINARY, 16, true).0, 0);
         assert_eq!(ask("ADVAPI32.dll", true, key, None, "bin8", RRF_RT_QWORD, 16, true).0, 0);
-        assert_eq!(ask("ADVAPI32.dll", true, key, None, "bin9", RRF_RT_QWORD, 16, true).0, 1630);
+        assert_eq!(ask("ADVAPI32.dll", true, key, None, "bin9", RRF_RT_QWORD, 16, true).0, 1629);
         assert_eq!(ask("ADVAPI32.dll", true, key, None, "custom", RRF_RT_ANY, 16, true).0, 0);
         assert_eq!(ask("ADVAPI32.dll", true, key, None, "custom", 0x7FFF, 16, true).0, 1630);
         assert_eq!(ask("ADVAPI32.dll", false, key, None, "raw_m0", RRF_RT_REG_MULTI_SZ, 16, true).0, 0);
@@ -322,10 +323,6 @@ fn reg_get_value_checks_remaining_types_wow64_flags_unended_strings_and_zeroing(
         assert_eq!((ret, kind, &bytes[..6]), (6, 0, &[0, 0, 0, 0, 0, 0xCC][..]));
         let (ret, kind, _, bytes) = ask("ADVAPI32.dll", true, key, None, "none", RRF_ZEROONFAILURE, 5, true);
         assert_eq!((ret, kind, &bytes[..6]), (87, 0xAA, &[0, 0, 0, 0, 0, 0xCC][..]));
-        assert_eq!(ask("ADVAPI32.dll", true, key, None, "none", RRF_RT_ANY | 0x4000_0000, 16, true).0, 87);
-        assert_eq!(ask("ADVAPI32.dll", true, key, None, "none", RRF_RT_ANY | RRF_SUBKEY_WOW6464KEY, 16, true).0, 87);
-        assert_eq!(ask("ADVAPI32.dll", true, key, Some(""), "none", RRF_RT_ANY | RRF_SUBKEY_WOW6432KEY, 16, true).0, 87);
-        assert_eq!(ask("ADVAPI32.dll", true, key, Some("sub"), "none", RRF_RT_ANY | RRF_SUBKEY_WOW6464KEY | RRF_SUBKEY_WOW6432KEY, 16, true).0, 87);
 
         // WOW64 subkey view flags across 64-bit and 32-bit views.
         super::set_string("HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\.NETFramework\\Otw2742", "Arch", b"64");
@@ -335,6 +332,104 @@ fn reg_get_value_checks_remaining_types_wow64_flags_unended_strings_and_zeroing(
         let (ret32, _, _, b32) = ask("ADVAPI32.dll", false, u64::from(HKLM), Some(sub), "Arch", RRF_RT_REG_SZ | RRF_SUBKEY_WOW6432KEY, 16, true);
         assert_eq!((ret64, &b64[..3]), (0, b"64\0".as_slice()), "64-bit {is_64}");
         assert_eq!((ret32, &b32[..3]), (0, b"32\0".as_slice()), "64-bit {is_64}");
+    }
+}
+
+/// The kept lines of `rgv2742.c` (#2742): unknown flag bits, the WOW64
+/// subkey flags with and without a subkey and both at once, REG_BINARY
+/// values as RRF_RT_DWORD and RRF_RT_QWORD, and the type told before a
+/// buffer too small; the A call gives the W one's result and type.
+#[test]
+fn reg_get_value_replays_the_flags_and_types_windows_was_asked_for() {
+    let kept: Vec<&str> = WINDOWS_FLAGS.lines().filter(|l| !l.starts_with('#')).collect();
+    assert_eq!(kept.len(), 70);
+    // Two views, as OTW keeps them: of this key, not of any vendor's.
+    let split = "SOFTWARE\\Microsoft\\.NETFramework\\otw2742rgv";
+    let words = |text: &str| text.split('|').map(|w| match w {
+        "SZ" => RRF_RT_REG_SZ,
+        "EXPAND_SZ" => RRF_RT_REG_EXPAND_SZ,
+        "MULTI_SZ" => RRF_RT_REG_MULTI_SZ,
+        "BINARY" => RRF_RT_REG_BINARY,
+        "REG_DWORD" => RRF_RT_REG_DWORD,
+        "DWORD" => RRF_RT_DWORD,
+        "QWORD" => RRF_RT_QWORD,
+        "64" => RRF_SUBKEY_WOW6464KEY,
+        "32" => RRF_SUBKEY_WOW6432KEY,
+        "both" => RRF_SUBKEY_WOW6464KEY | RRF_SUBKEY_WOW6432KEY,
+        hex => u64::from_str_radix(hex.strip_prefix("0x").unwrap(), 16).unwrap(),
+    }).fold(0, |all, flag| all | flag);
+    for is_64 in [false, true] {
+        let (_root, mut me) = Me::new("rgv2742", is_64, true);
+        let made = |me: &mut Me, root: u64, path: &str, view: u64| {
+            let path = me.text_w(PATH, Some(path));
+            assert_eq!(me.call("RegCreateKeyExW", &[root, path, 0, 0, 0, 0xF_003F | view, 0, u64::from(OUT), 0]), 0);
+            u64::from(me.m.read_u32(OUT).unwrap())
+        };
+        let key = made(&mut me, u64::from(HKCU), "Software\\otw2742rgv", 0);
+        let sub = made(&mut me, key, "sub", 0);
+        me.set(sub, "s", 1, &wide("sub"));
+        me.set(key, "s", 1, &wide("key"));
+        me.set(key, "e", 2, &wide("%OTW2742%\\x"));
+        me.set(key, "d", 4, &0x0102_0304u32.to_le_bytes());
+        me.set(key, "m", 7, &wide("a\0bc\0"));
+        for n in [0u8, 4, 5, 8, 9] {
+            me.set(key, &format!("b{n}"), 3, &(1..=n).collect::<Vec<u8>>());
+        }
+        let (name, value) = (me.text_a(PATH, Some("OTW2742")), me.text_a(NAME, Some("expanded")));
+        assert_eq!(me.call_dll("KERNEL32.dll", "SetEnvironmentVariableA", &[name, value]), 1);
+        let views = [("64", 0x100), ("32", 0x200)].map(|(text, view)| {
+            let key = made(&mut me, u64::from(HKLM), split, view);
+            me.set(key, "v", 1, &wide(text));
+            key
+        });
+        let plain = made(&mut me, u64::from(HKLM), split, 0);
+
+        for line in &kept {
+            // (A process's own view is a line for each width.)
+            let (x86_line, line) = line.strip_prefix("x86 ").map_or((false, *line), |line| (true, line));
+            let case = line[2..].split(' ').next().unwrap();
+            if x86_line == is_64 && (x86_line || case.starts_with("view-plain-")) {
+                continue;
+            }
+            let (at, under, value, flags, room) = match case.split('-').collect::<Vec<_>>()[..] {
+                ["bit", "sub", bit] => (key, Some("sub"), "s", RRF_RT_ANY | words(bit), 64),
+                ["bit", "zero", bit] => (key, None, "s", RRF_RT_ANY | RRF_ZEROONFAILURE | words(bit), 8),
+                ["bit", "missing", bit] => (key, None, "nosuch", RRF_RT_ANY | words(bit), 64),
+                ["bit", bit] => (key, None, "s", RRF_RT_ANY | words(bit), 64),
+                ["wow", "badkey", flag] => (0x1234, (flag == "both").then_some("sub"), "s", RRF_RT_ANY | words(flag), 64),
+                ["wow", under, flag, ref how @ ..] => {
+                    let under = match under {
+                        "null" => None,
+                        "empty" => Some(""),
+                        "there" => Some("sub"),
+                        _ => Some("nosuch"),
+                    };
+                    let zero = how == ["zero"];
+                    let flags = RRF_RT_ANY | words(flag) | if zero { RRF_ZEROONFAILURE } else { 0 };
+                    (key, under, if how == ["novalue"] { "nosuch" } else { "s" }, flags, if zero { 8 } else { 64 })
+                }
+                ["view", "root", "sub", flag] => (u64::from(HKLM), Some(split), "v", RRF_RT_ANY | words(flag), 64),
+                ["view", which, "nosub", flag] => {
+                    let at = match which {
+                        "plain" => plain,
+                        "key64" => views[0],
+                        _ => views[1],
+                    };
+                    (at, None, "v", RRF_RT_ANY | words(flag), 64)
+                }
+                ["type", value, takes, ..] => (key, None, value, words(takes), 64),
+                [binary, takes, ..] => (key, None, &binary[2..], words(takes), 64),
+                _ => panic!("{line}"),
+            };
+            let value = if case.starts_with("bin") { format!("b{}", value.trim_start_matches('n')) } else { value.to_string() };
+            let room = if case.ends_with("-size") { 0 } else if case.ends_with("-small") { 2 } else { room };
+            let mut got = Vec::new();
+            me.reg_both(&mut got, case, at, under, Some(&value), flags, room, !case.ends_with("-size"));
+            let whole = line.find("data=").unwrap() + 5 + 2 * 40;
+            assert_eq!(got[1], format!("reg{line:c<whole$}"), "64-bit {is_64}");
+            let told = |line: &str| line.split_once('-').unwrap().1.split(" size=").next().unwrap().to_string();
+            assert_eq!(told(&got[0]), told(&got[1]), "64-bit {is_64}");
+        }
     }
 }
 
@@ -379,7 +474,7 @@ fn reg_get_value_takes_64_bit_pointers_above_4_gib_whole() {
     // Too-small buffer and type mismatch with RRF_ZEROONFAILURE clear `buf` above 4 GiB.
     let _ = m.write_bytes_at(buf, &[0xCC; 16]);
     let _ = m.write_u32_at(size, 8);
-    assert_eq!(call(&mut m, "RegGetValueA", &[u64::from(HKCU), HEAP + 0x300, HEAP + 0x400, RRF_RT_REG_DWORD | RRF_ZEROONFAILURE, kind, buf, size]), 234);
+    assert_eq!(call(&mut m, "RegGetValueA", &[u64::from(HKCU), HEAP + 0x300, HEAP + 0x400, RRF_RT_REG_SZ | RRF_ZEROONFAILURE, kind, buf, size]), 234);
     assert_eq!(m.read_bytes_at(buf, 10).as_deref(), Some(&[0, 0, 0, 0, 0, 0, 0, 0, 0xCC, 0xCC][..]));
     let _ = m.write_bytes_at(buf, &[0xCC; 16]);
     let _ = m.write_u32_at(size, 12);
