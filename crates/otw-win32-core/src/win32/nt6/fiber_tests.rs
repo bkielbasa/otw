@@ -17,6 +17,9 @@ use crate::win32::nt6::testing::Sparse;
 
 const WINDOWS: &str = include_str!("testdata/fib2152-windows.txt");
 
+#[path = "fiber_fpu_tests.rs"]
+mod fpu;
+
 /// The functions the programs call, each at a thunk of its own.
 const FUNCTIONS: [&str; 8] = [
     "ConvertThreadToFiber",
@@ -671,11 +674,12 @@ fn x86_fib2152_float_cases_match_windows() {
 
 /// When both the main fiber (ConvertThreadToFiberEx) and a child fiber
 /// (CreateFiberEx) are made with FIBER_FLAG_FLOAT_SWITCH on x86, each keeps
-/// its own MXCSR, x87 control word and register stack, and XMM registers
-/// across switches; and switching from that main fiber to a flags-0 fiber
-/// and back still restores main's floating-point state (#2184).
+/// its own MXCSR and x87 control word across switches, while the XMM
+/// registers are as the fiber before left them; and switching from that
+/// main fiber to a flags-0 fiber and back still restores main's words
+/// (#2184).
 #[test]
-fn an_x86_fiber_with_float_switch_keeps_its_own_x87_and_sse_state() {
+fn an_x86_fiber_with_float_switch_keeps_its_own_control_words() {
     const CHILD_FLOAT: u64 = 0x0040_2400;
     const CHILD_PLAIN: u64 = 0x0040_2800;
     let mut init = vec![0u8; 0x100];
@@ -685,8 +689,6 @@ fn an_x86_fiber_with_float_switch_keeps_its_own_x87_and_sse_state() {
     init[0x0C..0x0E].copy_from_slice(&0x067Fu16.to_le_bytes()); // main FCW
     init[0x0E..0x10].copy_from_slice(&0x0A7Fu16.to_le_bytes()); // float child FCW
     init[0x10..0x12].copy_from_slice(&0x0E7Fu16.to_le_bytes()); // plain child FCW
-    init[0x18..0x20].copy_from_slice(&2.5f64.to_bits().to_le_bytes()); // main ST0
-    init[0x20..0x28].copy_from_slice(&7.25f64.to_bits().to_le_bytes()); // child ST0
     let main_xmm: u128 = 0x1122_3344_5566_7788_99AA_BBCC_DDEE_FF00;
     let child_xmm: u128 = 0xCAFE_BABE_DEAD_BEEF_0123_4567_89AB_CDEF;
     init[0x30..0x40].copy_from_slice(&main_xmm.to_le_bytes());
@@ -707,15 +709,14 @@ fn an_x86_fiber_with_float_switch_keeps_its_own_x87_and_sse_state() {
         .b(&[0x6A, 0x00])
         .call32("CreateFiberEx")
         .store32(0x54, 0) // [0x54] = float child
-        // Set main's MXCSR, FCW, ST0 (2.5) and XMM2.
+        // Set main's MXCSR, FCW and XMM2.
         .b(&[0x0F, 0xAE, 0x57, 0x00]) // ldmxcsr [edi + 0x00]
         .b(&[0xD9, 0x6F, 0x0C]) // fldcw [edi + 0x0C]
-        .b(&[0xDD, 0x47, 0x18]) // fld qword [edi + 0x18]
         .b(&[0x0F, 0x10, 0x57, 0x30]) // movups xmm2, [edi + 0x30]
         .b(&[0xBB]).imm32(0x1111) // mov ebx, 0x1111
         .b(&[0xFF, 0x77, 0x54]) // push [edi + 0x54]
         .call32("SwitchToFiber")
-        // Back in main after first switch: check MXCSR, FCW, XMM2, EBX; keep ST0 for second round or pop after.
+        // Back in main after first switch: MXCSR, FCW, XMM2, EBX.
         .b(&[0x0F, 0xAE, 0x5F, 0x60]) // stmxcsr [edi + 0x60]
         .b(&[0xD9, 0x7F, 0x64]) // fnstcw [edi + 0x64]
         .b(&[0x0F, 0x11, 0x57, 0x70]) // movups [edi + 0x70], xmm2
@@ -723,8 +724,6 @@ fn an_x86_fiber_with_float_switch_keeps_its_own_x87_and_sse_state() {
         // Switch back to float child a second time.
         .b(&[0xFF, 0x77, 0x54]) // push [edi + 0x54]
         .call32("SwitchToFiber")
-        // Pop main's ST0 into [0xD8].
-        .b(&[0xDD, 0x9F]).imm32(0xD8) // fstp qword [edi + 0xD8]
         // Now create a plain (flags 0) fiber, switch to it (it clobbers MXCSR & FCW), and back to main.
         .b(&[0x6A, 0x00])
         .b(&[0x68]).imm32(CHILD_PLAIN as u32)
@@ -751,18 +750,16 @@ fn an_x86_fiber_with_float_switch_keeps_its_own_x87_and_sse_state() {
         .b(&[0xDF, 0xE0]) // fnstsw ax
         .b(&[0x89, 0x87]).imm32(0x88) // mov [edi + 0x88], eax
         .b(&[0x0F, 0x11, 0x97]).imm32(0x90) // movups [edi + 0x90], xmm2
-        // Modify MXCSR, FCW, push 7.25 onto ST0, set XMM2, EBX = 0x3333.
+        // Modify MXCSR, FCW, set XMM2, EBX = 0x3333.
         .b(&[0x0F, 0xAE, 0x57, 0x04]) // ldmxcsr [edi + 0x04] (0x5F80)
         .b(&[0xD9, 0x6F, 0x0E]) // fldcw [edi + 0x0E] (0x0A7F)
-        .b(&[0xDD, 0x47, 0x20]) // fld qword [edi + 0x20] (7.25)
         .b(&[0x0F, 0x10, 0x57, 0x40]) // movups xmm2, [edi + 0x40]
         .b(&[0xBB]).imm32(0x3333) // mov ebx, 0x3333
         .b(&[0xFF, 0x77, 0x50]) // push [edi + 0x50] (main)
         .call32("SwitchToFiber")
-        // Second entry: verify MXCSR, FCW, ST0, XMM2, EBX were all preserved for float child.
+        // Second entry: MXCSR, FCW, XMM2, EBX.
         .b(&[0x0F, 0xAE, 0x9F]).imm32(0xA0) // stmxcsr [edi + 0xA0]
         .b(&[0xD9, 0xBF]).imm32(0xA4) // fnstcw [edi + 0xA4]
-        .b(&[0xDD, 0x9F]).imm32(0xA8) // fstp qword [edi + 0xA8]
         .b(&[0x0F, 0x11, 0x97]).imm32(0xB0) // movups [edi + 0xB0], xmm2
         .b(&[0x89, 0x9F]).imm32(0xCC) // mov [edi + 0xCC], ebx
         .b(&[0xFF, 0x77, 0x50]) // push [edi + 0x50] (main)
@@ -786,24 +783,22 @@ fn an_x86_fiber_with_float_switch_keeps_its_own_x87_and_sse_state() {
     assert_eq!(ran.exit, None);
     let u128_at = |ran: &mut Ran, off: u64| u128::from_le_bytes(ran.run.read_bytes_at(DATA + off, 16).unwrap().try_into().unwrap());
 
-    // Float child started with clean FP state (MXCSR 0x1F80, FCW 0x027F, FSW 0, XMM2 0).
+    // Float child started with words of its own (MXCSR 0x1F80, FCW 0x027F, FSW 0), and main's XMM2.
     assert_eq!(ran.d(0x80), 0x1F80, "initial MXCSR in FIBER_FLAG_FLOAT_SWITCH child");
     assert_eq!(ran.d(0x84) as u16, 0x027F, "initial FCW in FIBER_FLAG_FLOAT_SWITCH child");
     assert_eq!(ran.d(0x88) as u16, 0, "initial FSW in FIBER_FLAG_FLOAT_SWITCH child");
-    assert_eq!(u128_at(&mut ran, 0x90), 0, "initial XMM2 in FIBER_FLAG_FLOAT_SWITCH child");
+    assert_eq!(u128_at(&mut ran, 0x90), main_xmm, "XMM2 in FIBER_FLAG_FLOAT_SWITCH child as main left it");
 
-    // Main fiber's FP and integer state restored when switching back from float child.
+    // Main fiber's words and integer registers restored when switching back from float child.
     assert_eq!(ran.d(0x60), 0x3F80, "main MXCSR restored");
     assert_eq!(ran.d(0x64) as u16, 0x067F, "main FCW restored");
     assert_eq!(ran.d(0x68), 0x1111, "main EBX restored");
-    assert_eq!(u128_at(&mut ran, 0x70), main_xmm, "main XMM2 restored");
-    assert_eq!(f64::from_bits(ran.q(0xD8)), 2.5, "main ST0 restored");
+    assert_eq!(u128_at(&mut ran, 0x70), child_xmm, "XMM2 back in main as the child left it");
 
-    // Float child's FP and integer state restored on second switch into it.
+    // Float child's words and integer registers restored on second switch into it.
     assert_eq!(ran.d(0xA0), 0x5F80, "child MXCSR restored");
     assert_eq!(ran.d(0xA4) as u16, 0x0A7F, "child FCW restored");
-    assert_eq!(f64::from_bits(ran.q(0xA8)), 7.25, "child ST0 restored");
-    assert_eq!(u128_at(&mut ran, 0xB0), child_xmm, "child XMM2 restored");
+    assert_eq!(u128_at(&mut ran, 0xB0), child_xmm, "XMM2 in the child as main left it");
     assert_eq!(ran.d(0xCC), 0x3333, "child EBX restored");
 
     // Plain (flags 0) child inherited main's MXCSR & FCW, and switching back to

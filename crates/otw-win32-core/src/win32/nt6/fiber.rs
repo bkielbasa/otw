@@ -18,9 +18,11 @@
 //!   DeleteFiber calls the FlsAlloc callbacks of the fiber's values;
 //! - an x64 or ARM64 fiber's MXCSR is its own (a new one starts at
 //!   0x1F80, whatever the flags); on x86 a fiber made or converted with
-//!   FIBER_FLAG_FLOAT_SWITCH keeps its own x87 and SSE state (a new one
-//!   starts with FCW 0x027F and MXCSR 0x1F80, #2184), while one without
-//!   the flag leaves the processor's floating-point state as it is;
+//!   FIBER_FLAG_FLOAT_SWITCH keeps its own x87 control and status words
+//!   and MXCSR (a new one starts with 0x027F, 0 and 0x1F80) and finds the
+//!   x87 stack empty and the XMM registers as the fiber before left them;
+//!   one without the flag finds the whole floating-point state as it was
+//!   left (`rev2806.c fpu`, run 52565147415, #2184);
 //! - a new fiber's stack: committed as asked (rounded to pages; what the
 //!   program's header commits for 0), reserved as asked (rounded to 64
 //!   KiB; what the header reserves for 0, #2587), and when the commit is
@@ -72,12 +74,54 @@ pub struct Fibers {
 struct Fiber {
     /// Where it goes on when switched to; None while it runs.
     context: Option<Context>,
-    /// Whether a 32-bit fiber keeps its x87 and SSE state (`FIBER_FLAG_FLOAT_SWITCH`).
-    float_switch: bool,
+    /// What a 32-bit fiber of `FIBER_FLAG_FLOAT_SWITCH` keeps of the
+    /// floating-point state while it does not run (None: no such fiber).
+    float: Option<FloatWords>,
     /// The stack CreateFiber made for it: base and size.
     stack: Option<(u64, u64)>,
     /// Its fiber-local values while it does not run (0s left out).
     fls: BTreeMap<u32, u64>,
+}
+
+/// The x87 control and status words and MXCSR: all Windows keeps of the
+/// floating-point state for a fiber (#2184).
+#[derive(Clone, Copy, Debug)]
+struct FloatWords {
+    control: u16,
+    status: u16,
+    mxcsr: u32,
+}
+
+impl FloatWords {
+    /// A new fiber's.
+    const NEW: Self = Self { control: super::ctx_state::FRESH_FCW, status: 0, mxcsr: 0x1F80 };
+
+    fn of(memory: &mut dyn GuestMemory) -> Self {
+        let Some(full) = memory.full_registers() else { return Self::NEW };
+        let image = full.x87_image();
+        Self { control: u16::from_le_bytes([image[0], image[1]]), status: u16::from_le_bytes([image[2], image[3]]), mxcsr: full.mxcsr }
+    }
+
+    /// The registers a 32-bit thread goes on with at `resume` with these
+    /// words: the x87 stack empty, all else as the processor has it.
+    fn resumed(self, memory: &mut dyn GuestMemory, resume: Resume) -> FullRegisters {
+        let mut full = memory.full_registers().unwrap_or_else(|| FullRegisters { eflags: 0x202, ..Default::default() });
+        let [eax, ebx, ecx, edx, esi, edi] = resume.regs.unwrap_or_default();
+        for (slot, value) in [eax, ecx, edx, ebx, resume.esp, resume.ebp, esi, edi].into_iter().enumerate() {
+            full.gpr[slot] = value.into();
+        }
+        full.rip = resume.eip.into();
+        full.mxcsr = self.mxcsr;
+        let mut image = full.x87_image();
+        image[0..2].copy_from_slice(&self.control.to_le_bytes());
+        image[2..4].copy_from_slice(&self.status.to_le_bytes());
+        image[4] = 0;
+        // (An all-zero image would be none given: its unused MXCSR_MASK
+        // says it is one.)
+        image[28] = 0xFF;
+        full.set_x87_image(&image);
+        full
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -236,8 +280,8 @@ fn convert(ctx: &ApiContext, memory: &mut dyn GuestMemory, parameter: u64, flags
     let at = teb(memory) + teb_fields(wide(memory)).fiber_data;
     wr(memory, at, fiber);
     set_fiber(memory, true);
-    let float_switch = !wide(memory) && flags & FIBER_FLAG_FLOAT_SWITCH != 0;
-    ctx.shared.borrow_mut().nt6.fibers.fibers.insert(fiber, Fiber { float_switch, ..Fiber::default() });
+    let float = (!wide(memory) && flags & FIBER_FLAG_FLOAT_SWITCH != 0).then_some(FloatWords::NEW);
+    ctx.shared.borrow_mut().nt6.fibers.fibers.insert(fiber, Fiber { float, ..Fiber::default() });
     trace(|| format!("ConvertThreadToFiber({parameter:#x}) = {fiber:#x}"));
     set_error(ctx, 0);
     fiber
@@ -287,7 +331,7 @@ fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, commit: u64, reserve: 
     for (index, value) in [parameter, exception_list, top, top - commit, base].into_iter().enumerate() {
         wr(memory, fiber + index as u64 * width, value);
     }
-    let float_switch = width != 8 && flags & FIBER_FLAG_FLOAT_SWITCH != 0;
+    let float = (width != 8 && flags & FIBER_FLAG_FLOAT_SWITCH != 0).then_some(FloatWords::NEW);
     let returned = crate::win32::kernel32::dynamic_thunk(ctx, "KERNEL32.dll", RETURNED).map_or(0, u64::from);
     let context = if memory.is_arm64() {
         let mut regs = FullRegisters { arm64_pc: routine, arm64_sp: top - 0x10, ..Default::default() };
@@ -308,16 +352,9 @@ fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, commit: u64, reserve: 
         let esp = top - 0x10;
         wr(memory, esp, returned);
         wr(memory, esp + 4, parameter);
-        if float_switch {
-            let mut regs = FullRegisters { rip: u64::from(routine as u32), eflags: 0x202, mxcsr: 0x1F80, ..Default::default() };
-            regs.gpr[4] = u64::from(esp as u32);
-            regs.x87[0][..2].copy_from_slice(&super::ctx_state::FRESH_FCW.to_le_bytes());
-            Context::Full(regs)
-        } else {
-            Context::X86(Resume { eip: routine as u32, esp: esp as u32, ebp: 0, regs: Some([0; 6]), eflags: None })
-        }
+        Context::X86(Resume { eip: routine as u32, esp: esp as u32, ebp: 0, regs: Some([0; 6]), eflags: None })
     };
-    let made = Fiber { context: Some(context), float_switch, stack: Some((base, reserve)), fls: BTreeMap::new() };
+    let made = Fiber { context: Some(context), float, stack: Some((base, reserve)), fls: BTreeMap::new() };
     ctx.shared.borrow_mut().nt6.fibers.fibers.insert(fiber, made);
     trace(|| format!("CreateFiber({routine:#x}, {parameter:#x}): {fiber:#x}, stack {base:#x}+{reserve:#x} commit {commit:#x}"));
     set_error(ctx, 0);
@@ -340,7 +377,7 @@ fn stack_free(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u64) {
 
 /// The registers the caller of a one-argument function goes on with once
 /// it returns.
-fn caller(memory: &mut dyn GuestMemory, float_switch: bool) -> Context {
+fn caller(memory: &mut dyn GuestMemory) -> Context {
     if wide(memory) {
         let mut regs = memory.full_registers().unwrap_or_default();
         if memory.is_arm64() {
@@ -350,31 +387,6 @@ fn caller(memory: &mut dyn GuestMemory, float_switch: bool) -> Context {
             regs.rip = memory.read_u64_at(rsp).unwrap_or(0);
             regs.gpr[4] = rsp + 8;
         }
-        Context::Full(regs)
-    } else if float_switch {
-        let mut regs = match memory.full_registers() {
-            Some(mut regs) => {
-                if !regs.has_x87() {
-                    // (Even with an all-zero x87 state, mark it present in
-                    // MXCSR_MASK's unused slot so runners restore it.)
-                    regs.x87[1][12] = 0xFF;
-                }
-                regs
-            }
-            None => {
-                let mut regs = FullRegisters { eflags: 0x202, mxcsr: 0x1F80, ..Default::default() };
-                regs.x87[0][..2].copy_from_slice(&super::ctx_state::FRESH_FCW.to_le_bytes());
-                regs
-            }
-        };
-        if let Some(r) = memory.registers() {
-            for (slot, value) in [r.eax, r.ecx, r.edx, r.ebx, r.esp, r.ebp, r.esi, r.edi].into_iter().enumerate() {
-                regs.gpr[slot] = u64::from(value);
-            }
-        }
-        let esp = regs.gpr[4] as u32;
-        regs.rip = u64::from(memory.read_u32(esp).unwrap_or(0));
-        regs.gpr[4] = u64::from(esp.wrapping_add(8));
         Context::Full(regs)
     } else {
         let r = memory.registers().unwrap_or_default();
@@ -422,14 +434,16 @@ fn switch(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u64) {
         return;
     }
     let running = current(memory);
-    let float_switch = ctx.shared.borrow().nt6.fibers.fibers.get(&running).is_some_and(|fiber| fiber.float_switch);
-    let context = caller(memory, float_switch);
+    let context = caller(memory);
+    let keeps_float = ctx.shared.borrow().nt6.fibers.fibers.get(&running).is_some_and(|fiber| fiber.float.is_some());
+    let float = keeps_float.then(|| FloatWords::of(memory));
     let values = fls_values(ctx, memory);
     let known = {
         let mut shared = ctx.shared.borrow_mut();
         match shared.nt6.fibers.fibers.get_mut(&running) {
             Some(fiber) => {
                 fiber.context = Some(context);
+                fiber.float = float;
                 fiber.fls = values;
                 true
             }
@@ -439,10 +453,10 @@ fn switch(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u64) {
     if known {
         move_stack_fields(memory, running, false);
     }
-    let (next, values) = {
+    let (next, float, values) = {
         let mut shared = ctx.shared.borrow_mut();
         let fiber = shared.nt6.fibers.fibers.get_mut(&target).expect("looked up above");
-        (fiber.context.take(), std::mem::take(&mut fiber.fls))
+        (fiber.context.take(), fiber.float, std::mem::take(&mut fiber.fls))
     };
     let at = teb(memory) + teb_fields(wide(memory)).fiber_data;
     wr(memory, at, target);
@@ -457,7 +471,13 @@ fn switch(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u64) {
             }
             memory.request_resume_full(regs);
         }
-        Some(Context::X86(resume)) => memory.request_resume(resume),
+        Some(Context::X86(resume)) => match float {
+            Some(words) => {
+                let regs = words.resumed(memory, resume);
+                memory.request_resume_full(regs);
+            }
+            None => memory.request_resume(resume),
+        },
         // The running fiber itself (no context kept: it was not ours).
         None => {}
     }

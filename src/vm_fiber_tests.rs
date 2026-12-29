@@ -1,7 +1,8 @@
 //! 32-bit fibers on the Unicorn CPU (#2184): `FIBER_FLAG_FLOAT_SWITCH`
-//! gives an x86 fiber its own MXCSR (0x1F80), x87 control word (0x027F),
-//! x87 stack and XMM registers across `SwitchToFiber`, while a fiber made
-//! without the flag leaves the processor's floating-point state as it is.
+//! gives an x86 fiber its own MXCSR (0x1F80) and x87 control word (0x027F)
+//! across `SwitchToFiber`, an empty x87 stack and the XMM registers the
+//! fiber before left (`rev2806.c fpu`), while a fiber made without the
+//! flag leaves the processor's floating-point state as it is.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -48,6 +49,19 @@ impl Asm {
         self.b(&[0x81, 0xBF]) // cmp dword [edi + offset], expected
             .imm32(offset)
             .imm32(expected)
+            .b(&[0x75, 0x06]) // jne +6
+            .b(&[0x81, 0xCB]) // or ebx, 1 << bit
+            .imm32(1 << bit)
+    }
+    /// `fnstenv [edi + at]`, and set `bit` in `ebx` later by
+    /// [`Self::check_empty`] if every x87 register was empty.
+    fn store_env(self, at: u32) -> Self {
+        self.b(&[0xD9, 0xB7]).imm32(at)
+    }
+    fn check_empty(self, at: u32, bit: u32) -> Self {
+        self.b(&[0x66, 0x81, 0xBF]) // cmp word [edi + at + 8], 0xFFFF
+            .imm32(at + 8)
+            .b(&[0xFF, 0xFF])
             .b(&[0x75, 0x06]) // jne +6
             .b(&[0x81, 0xCB]) // or ebx, 1 << bit
             .imm32(1 << bit)
@@ -105,7 +119,7 @@ fn program() -> Vec<u8> {
         .b(&[0x0F, 0x11, 0x57, 0x70]) // movups [edi + 0x70], xmm2
         .b(&[0xFF, 0x77, 0x54])
         .call_iat(slots, 4) // SwitchToFiber(child_float) second time
-        .b(&[0xDD, 0x9F]).imm32(0xD8) // fstp qword [edi + 0xD8]
+        .store_env(0x120)
         // Plain (flags 0) child.
         .b(&[0x6A, 0x00])
         .b(&[0x68]).imm32(BASE + CHILD_PLAIN)
@@ -126,15 +140,15 @@ fn program() -> Vec<u8> {
         .check(0x80, 0x1F80, 0) // float child initial MXCSR
         .check(0x84, 0x027F, 1) // float child initial FCW
         .check(0x88, 0, 2) // float child initial FSW
-        .check(0x90, 0, 3) // float child initial XMM2 low
+        .check(0x90, 0xDDEE_FF00, 3) // float child XMM2 low as main left it
         .check(0x60, 0x3F80, 4) // main MXCSR restored
         .check(0x64, 0x067F, 5) // main FCW restored
-        .check(0x70, 0xDDEE_FF00, 6) // main XMM2 low restored
-        .check(0xDC, 0x4004_0000, 7) // main ST0 (2.5) high dword restored
+        .check(0x70, 0x89AB_CDEF, 6) // main XMM2 low as the child left it
+        .check_empty(0x120, 7) // main x87 stack empty (it held 2.5)
         .check(0xA0, 0x5F80, 8) // float child MXCSR restored on second entry
         .check(0xA4, 0x0A7F, 9) // float child FCW restored on second entry
-        .check(0xAC, 0x401D_0000, 10) // float child ST0 (7.25) high dword restored
-        .check(0xB0, 0x89AB_CDEF, 11) // float child XMM2 low restored
+        .check_empty(0x140, 10) // float child x87 stack empty (it held 7.25)
+        .check(0xB0, 0x89AB_CDEF, 11) // float child XMM2 low as main left it
         .check(0xD0, 0x3F80, 12) // plain child inherited main MXCSR
         .check(0xD4, 0x067F, 13) // plain child inherited main FCW
         .check(0xC0, 0x3F80, 14) // main MXCSR restored after plain child clobbered it
@@ -159,7 +173,7 @@ fn program() -> Vec<u8> {
         .call_iat(slots, 4) // SwitchToFiber(main)
         .b(&[0x0F, 0xAE, 0x9F]).imm32(0xA0) // stmxcsr [edi + 0xA0]
         .b(&[0xD9, 0xBF]).imm32(0xA4) // fnstcw [edi + 0xA4]
-        .b(&[0xDD, 0x9F]).imm32(0xA8) // fstp qword [edi + 0xA8]
+        .store_env(0x140)
         .b(&[0x0F, 0x11, 0x97]).imm32(0xB0) // movups [edi + 0xB0], xmm2
         .b(&[0xFF, 0x77, 0x50])
         .call_iat(slots, 4) // SwitchToFiber(main)
