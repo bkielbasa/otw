@@ -1166,7 +1166,7 @@ pub(super) fn native(
         "LresultFromObject" => 0,
         "CreateStdAccessibleObject" => 0x8000_4001, // E_NOTIMPL
         // The printer (#644).
-        "OpenPrinterW" | "DocumentPropertiesW" | "GetDefaultPrinterW" | "EnumPrintersW" => crate::win32::gdi::printer::winspool(ctx, memory, name, args).unwrap_or(0),
+        "OpenPrinterW" | "DocumentPropertiesW" | "GetDefaultPrinterW" | "EnumPrintersW" | "GetPrinterW" | "DeviceCapabilitiesW" => crate::win32::gdi::printer::winspool(ctx, memory, name, args).unwrap_or(0),
         // ── COMCTL32 ──
         "InitCommonControlsEx" => 1,
         "InitCommonControls" => 0,

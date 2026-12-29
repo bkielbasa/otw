@@ -3532,6 +3532,15 @@ GUARDED |= {
 # GDI32's adapter by its LUID and what it says of itself (#2696).
 GUARDED |= {"D3DKMTOpenAdapterFromLuid", "D3DKMTQueryAdapterInfo"}
 
+# Network names (#2646), the shell item array of one item and the
+# printer's queries (#2712).
+GUARDED |= {
+    "GetPrinterA", "GetPrinterW", "DeviceCapabilitiesA", "DeviceCapabilitiesW",
+    "WNetGetUniversalName", "WNetGetUniversalNameA", "WNetGetUniversalNameW",
+    "WNetGetResourceInformation", "WNetGetResourceInformationA", "WNetGetResourceInformationW",
+    "SHCreateShellItemArrayFromShellItem",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

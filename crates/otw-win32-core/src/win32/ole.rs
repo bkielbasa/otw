@@ -635,6 +635,7 @@ pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
             "EnumPrintersA" => Some(7),
             "OpenPrinterA" => Some(3),
             "DocumentPropertiesA" => Some(6),
+            "GetPrinterA" | "DeviceCapabilitiesA" => Some(5),
             _ => None,
         },
         ("comdlg32.dll", ImportName::ByName(name)) => match name.as_str() {

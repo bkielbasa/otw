@@ -40,6 +40,10 @@ pub const DM_COLOR: u32 = 0x800;
 pub const DM_YRESOLUTION: u32 = 0x2000;
 pub const DM_FORMNAME: u32 = 0x10000;
 
+/// What the printer's DEVMODE has: its dmFields and dmSpecVersion.
+const DEVMODE_FIELDS: u32 = DM_ORIENTATION | DM_PAPERSIZE | DM_COPIES | DM_PRINTQUALITY | DM_COLOR | DM_YRESOLUTION | DM_FORMNAME;
+const SPEC_VERSION: u16 = 0x0401;
+
 /// DocumentProperties' modes.
 pub const DM_OUT_BUFFER: u32 = 2;
 pub const DM_IN_BUFFER: u32 = 8;
@@ -168,9 +172,9 @@ pub fn write_devmode(memory: &mut dyn GuestMemory, va: u64, wide: bool, page: Pa
     let put16 = |memory: &mut dyn GuestMemory, offset: u64, value: u16| {
         let _ = memory.write_bytes_at(at + offset, &value.to_le_bytes());
     };
-    put16(memory, 0, 0x0401); // dmSpecVersion
+    put16(memory, 0, SPEC_VERSION);
     put16(memory, 4, size as u16);
-    let _ = memory.write_u32_at(at + 8, DM_ORIENTATION | DM_PAPERSIZE | DM_COPIES | DM_PRINTQUALITY | DM_COLOR | DM_YRESOLUTION | DM_FORMNAME);
+    let _ = memory.write_u32_at(at + 8, DEVMODE_FIELDS);
     put16(memory, 12, if page.landscape { 2 } else { 1 });
     put16(memory, 14, page.paper);
     put16(memory, 22, 1); // dmCopies
@@ -227,29 +231,32 @@ enum Field {
 /// PRINTER_ATTRIBUTE_DEFAULT | PRINTER_ATTRIBUTE_LOCAL.
 const ATTRIBUTES: u32 = 0x4 | 0x40;
 
-/// PRINTER_INFO_1, 2, 4 or 5's fields for the printer.
+/// PRINTER_INFO_1, 2, 4 or 5's fields for the printer, as Windows fills
+/// them for its own printer to PDF (`prn2712.c`): no string is NULL but
+/// the server's, and the default priority is 0. (There is no security
+/// descriptor.)
 fn info_fields(level: u32) -> Option<Vec<Field>> {
     use Field::*;
     Some(match level {
         // Flags (PRINTER_ENUM_ICON8), pDescription, pName, pComment.
-        1 => vec![Dword(0x0001_0000), Text("OTW PDF,OTW PDF,"), Text(NAME), Text("")],
+        1 => vec![Dword(0x0080_0000), Text("OTW PDF,OTW PDF,"), Text(NAME), Text("")],
         2 => vec![
             Null,
             Text(NAME),
-            Null,
+            Text(""),
             Text(PORT),
             Text(NAME),
             Text(""),
             Text(""),
             DevMode,
-            Null,
+            Text(""),
             Text("winprint"),
             Text("RAW"),
-            Null,
+            Text(""),
             Null,
             Dword(ATTRIBUTES),
             Dword(1),
-            Dword(1),
+            Dword(0),
             Dword(0),
             Dword(0),
             Dword(0),
@@ -257,7 +264,7 @@ fn info_fields(level: u32) -> Option<Vec<Field>> {
             Dword(0),
         ],
         4 => vec![Text(NAME), Null, Dword(ATTRIBUTES)],
-        5 => vec![Text(NAME), Text(PORT), Dword(ATTRIBUTES), Dword(15000), Dword(45000)],
+        5 => vec![Text(NAME), Text(PORT), Dword(ATTRIBUTES), Dword(45000), Dword(45000)],
         _ => return None,
     })
 }
@@ -288,21 +295,37 @@ fn enum_printers(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, arg
     if flags & (0x1 | 0x2 | 0x8) == 0 || !(server.is_empty() || is_printer(&server)) {
         return 1;
     }
-    let ptr = memory.ptr_size();
-    let char_size = if wide { 2 } else { 1 };
-    let fixed: u32 = fields.iter().map(|f| if matches!(f, Field::Dword(_)) { 4 } else { ptr }).sum();
-    // PRINTER_INFO_1 starts with its DWORD, padded to a pointer's width
-    // in 64-bit code; the structure's size is a whole number of pointers.
-    let fixed = if level == 1 && ptr == 8 { fixed + 4 } else { fixed };
-    let fixed = fixed.div_ceil(ptr) * ptr;
-    let strings: u32 = fields.iter().map(|f| if let Field::Text(t) = f { (t.len() as u32 + 1) * char_size } else { 0 }).sum();
-    let devmode = if fields.iter().any(|f| matches!(f, Field::DevMode)) { if wide { DEVMODEW_SIZE } else { DEVMODEA_SIZE } } else { 0 };
-    let total = (fixed + devmode + strings + 3) & !3;
+    let (fixed, devmode, total) = info_sizes(memory.ptr_size(), level, &fields, wide);
     put(memory, needed, total);
     if buffer == 0 || size < total {
         set_error(122);
         return 0;
     }
+    put_info(memory, buffer, level, &fields, (fixed, devmode), wide);
+    put(memory, returned, 1);
+    1
+}
+
+/// The bytes a PRINTER_INFO takes: its fields, the DEVMODE after them,
+/// and all of it with the strings.
+fn info_sizes(ptr: u32, level: u32, fields: &[Field], wide: bool) -> (u32, u32, u32) {
+    let char_size = if wide { 2 } else { 1 };
+    let fixed: u32 = fields.iter().map(|f| if matches!(f, Field::Dword(_)) { 4 } else { ptr }).sum();
+    // PRINTER_INFO_1 starts with its DWORD, padded to a pointer's width
+    // in 64-bit code; the structure's size is a whole number of pointers.
+    let fixed = if level == 1 && ptr == 8 { fixed + 4 } else { fixed };
+    let fixed = if fields.iter().all(|f| matches!(f, Field::Dword(_))) { fixed } else { fixed.div_ceil(ptr) * ptr };
+    let strings: u32 = fields.iter().map(|f| if let Field::Text(t) = f { (t.len() as u32 + 1) * char_size } else { 0 }).sum();
+    let devmode = if fields.iter().any(|f| matches!(f, Field::DevMode)) { if wide { DEVMODEW_SIZE } else { DEVMODEA_SIZE } } else { 0 };
+    (fixed, devmode, (fixed + devmode + strings + 3) & !3)
+}
+
+/// Write a PRINTER_INFO to `buffer`, what its pointers lead to after it
+/// (`sizes`: of [`info_sizes`], the fields' and the DEVMODE's).
+fn put_info(memory: &mut dyn GuestMemory, buffer: u64, level: u32, fields: &[Field], sizes: (u32, u32), wide: bool) {
+    let (fixed, devmode) = sizes;
+    let ptr = memory.ptr_size();
+    let char_size = if wide { 2 } else { 1 };
     // (The buffer whole, and the pointers into it: a 64-bit program's
     // above 4 GiB was filled at its low half, #2126.)
     let mut at = buffer;
@@ -341,8 +364,112 @@ fn enum_printers(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, arg
             }
         }
     }
-    put(memory, returned, 1);
+}
+
+/// GetPrinter(handle, level, buffer, size, &needed) (LibreOffice asks it
+/// of the default printer as it opens a spreadsheet, #2712), as measured
+/// (`scripts/windows-oracle/prn2712.c`, `testdata/prn2712-windows.txt`):
+/// the size first with ERROR_INSUFFICIENT_BUFFER, a buffer too small
+/// cleared; ERROR_INVALID_USER_BUFFER and 0 for a NULL buffer of a size;
+/// ERROR_INVALID_LEVEL; ERROR_INVALID_HANDLE leaves the size alone.
+/// OTW has levels 1, 2, 4, 5, 6 (the status), 8 and 9 (the DEVMODE);
+/// Windows 0, 3 and 7 too.
+fn get_printer(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u64]) -> u32 {
+    let (handle, level, buffer, size, needed) = (a[0], a[1] as u32, a[2], a[3] as u32, a[4]);
+    let fail = |code: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        0
+    };
+    if handle != u64::from(HANDLE) {
+        return fail(6);
+    }
+    let put = |memory: &mut dyn GuestMemory, value: u32| {
+        if needed != 0 {
+            let _ = memory.write_u32_at(needed, value);
+        }
+    };
+    put(memory, 0);
+    let fields = match level {
+        6 => Some(vec![Field::Dword(0)]),
+        8 | 9 => Some(vec![Field::DevMode]),
+        _ => info_fields(level),
+    };
+    let Some(fields) = fields else {
+        return fail(124);
+    };
+    if buffer == 0 && size != 0 {
+        return fail(1784);
+    }
+    let (fixed, devmode, total) = info_sizes(memory.ptr_size(), level, &fields, wide);
+    put(memory, total);
+    if size < total {
+        let _ = memory.write_bytes_at(buffer, &vec![0; size as usize]);
+        return fail(122);
+    }
+    put_info(memory, buffer, level, &fields, (fixed, devmode), wide);
     1
+}
+
+/// The papers the printer has, in DeviceCapabilities' order.
+const PAPERS: [u16; 5] = [DMPAPER_LETTER, DMPAPER_LEGAL, DMPAPER_A3, DMPAPER_A4, DMPAPER_A5];
+
+/// DeviceCapabilities(device, port, capability, output, DEVMODE), as
+/// measured of Windows' own printer to PDF (`prn2712.c`): how many there
+/// are, the list written where there is an output, -1 for what the driver
+/// does not know (ERROR_NOT_SUPPORTED from the capabilities no driver
+/// has). The port and the DEVMODE change nothing: the papers' sizes are
+/// upright for a landscape page too. The numbers that are the printer's
+/// own (papers, resolution, their extents) are OTW's.
+fn device_capabilities(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[u64]) -> u32 {
+    let (device, output) = (a[0], a[3]);
+    let fail = |code: u32| {
+        ctx.shared.borrow_mut().last_error = code;
+        u32::MAX
+    };
+    if device == 0 {
+        return fail(6);
+    }
+    let device = read_name(memory, device, wide);
+    if !is_printer(&device) {
+        return fail(1801);
+    }
+    let size = |paper: u16| Page { paper, landscape: false }.size_mm10();
+    let name = |paper: u16| {
+        let form = Page { paper, landscape: false }.paper().1;
+        let mut bytes: Vec<u8> = if wide { form.encode_utf16().flat_map(u16::to_le_bytes).collect() } else { form.bytes().collect() };
+        bytes.resize(if wide { 128 } else { 64 }, 0);
+        bytes
+    };
+    let extent = |pick: fn(i32, i32) -> i32| {
+        let (w, h) = PAPERS.iter().map(|&paper| size(paper)).reduce(|a, b| (pick(a.0, b.0), pick(a.1, b.1))).unwrap_or((0, 0));
+        (w | h << 16) as u32
+    };
+    let long = |(x, y): (i32, i32)| [x.to_le_bytes(), y.to_le_bytes()].concat();
+    let list: Vec<Vec<u8>> = match a[2] as u16 {
+        1 => return DEVMODE_FIELDS,
+        2 => PAPERS.iter().map(|paper| paper.to_le_bytes().to_vec()).collect(),
+        3 => PAPERS.iter().map(|&paper| long(size(paper))).collect(),
+        4 => return extent(i32::min),
+        5 => return extent(i32::max),
+        8 => return if wide { DEVMODEW_SIZE } else { DEVMODEA_SIZE },
+        10 => return SPEC_VERSION.into(),
+        13 => vec![long((DPI, DPI))],
+        16 => PAPERS.iter().map(|&paper| name(paper)).collect(),
+        17 => return 90,
+        // One copy at a time, in colour.
+        18 | 32 => return 1,
+        // DC_MEDIAREADY: the paper it is set to.
+        29 => vec![name(Page::default().paper)],
+        // No bins, duplex, driver data, driver version, files, TrueType,
+        // personalities, staples, or pages on one sheet.
+        6 | 7 | 9 | 11 | 12 | 14 | 15 | 22 | 25 | 30 | 33..=35 => return 0,
+        26..=28 | 31 => return u32::MAX,
+        _ => return fail(50),
+    };
+    if output != 0 {
+        let _ = memory.write_bytes_at(output, &list.concat());
+    }
+    list.len() as u32
 }
 
 /// A string argument, W or A ("" for none).
@@ -370,6 +497,8 @@ fn read_name(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
 ///   the server's, for no name); another name ERROR_INVALID_PRINTER_NAME;
 /// - ClosePrinter(handle);
 /// - EnumPrinters: see [`enum_printers`];
+/// - GetPrinter: see [`get_printer`];
+/// - DeviceCapabilities: see [`device_capabilities`];
 /// - DocumentProperties(hwnd, handle, device, out, in, mode): see
 ///   [`document_properties`].
 ///
@@ -416,6 +545,8 @@ pub fn winspool(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "ClosePrinter" => (a[0] == u64::from(HANDLE)) as u32,
         "EnumPrintersW" | "EnumPrintersA" => enum_printers(ctx, memory, wide, a),
+        "GetPrinterW" | "GetPrinterA" => get_printer(ctx, memory, wide, a),
+        "DeviceCapabilitiesW" | "DeviceCapabilitiesA" => device_capabilities(ctx, memory, wide, a),
         "DocumentPropertiesW" | "DocumentPropertiesA" => {
             let device = read_name(memory, a[2], wide);
             if a[1] != u64::from(HANDLE) && !is_printer(&device) {
@@ -426,6 +557,10 @@ pub fn winspool(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         _ => return None,
     })
 }
+
+#[cfg(test)]
+#[path = "printer_query_tests.rs"]
+mod query_tests;
 
 #[cfg(test)]
 mod tests {

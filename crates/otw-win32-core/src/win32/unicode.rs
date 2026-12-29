@@ -419,6 +419,7 @@ fn plan(name: &str) -> Option<Plan> {
         "OpenPrinterW" | "DocumentPropertiesW" => Native(if name == "OpenPrinterW" { 3 } else { 6 }),
         "GetDefaultPrinterW" => Native(2),
         "EnumPrintersW" => Native(7),
+        "GetPrinterW" | "DeviceCapabilitiesW" => Native(5),
         // COMCTL32
         "InitCommonControlsEx" | "InitCommonControls" => Native(if name == "InitCommonControls" { 0 } else { 1 }),
         _ => return None,
