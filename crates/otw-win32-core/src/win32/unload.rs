@@ -104,7 +104,7 @@ fn unload(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, leaving: bo
         module.going = true;
     }
     for &module in &group {
-        tell(ctx, memory, module, refused && module == base);
+        crate::win32::dll_notices::telling(ctx, memory, |memory| tell(ctx, memory, module, refused && module == base));
         // (The process, or this thread, was ended in there.)
         if memory.stopping() {
             return;

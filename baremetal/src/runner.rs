@@ -1042,6 +1042,13 @@ impl Runner {
         if kernel_entry && entry.name.as_str() == Some(THREAD_RETURN) {
             // A thread returned from its start routine.
             let code = Arch::return_value(regs) as u32;
+            let ended = self.syscalls.thread_returned(&mut NativeMemory { runner: self, regs }, code);
+            if let Some(code) = ended {
+                self.end(Ended::Exited(code));
+            }
+            if self.has_ended() {
+                return Some(Stop::Ended);
+            }
             if self.running.borrow().len() > 1 || self.is_worker() {
                 return Some(Stop::ThreadExited(code));
             }

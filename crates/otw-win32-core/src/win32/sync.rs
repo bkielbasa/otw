@@ -6,8 +6,8 @@
 //! the running one waits. A thread that waits on something not yet
 //! signalled comes off the CPU (its wait is made again when it next runs);
 //! the first thread instead gives the CPU to the threads that can go on,
-//! in turn, until its wait is over. A new thread first sends
-//! `DLL_THREAD_ATTACH` to the loaded DLLs, as Windows does.
+//! in turn, until its wait is over. What the loaded DLLs are told of a
+//! thread, as Windows does: `dll_notices`.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -75,10 +75,15 @@ fn thread_stack(header: crate::kernel::stack::Header, size: u64, flags: u32) -> 
 /// space: ERROR_INVALID_ADDRESS; else ERROR_NOT_ENOUGH_MEMORY). A 64-bit
 /// one has 128 TiB for stacks on Windows and what is free below 4 GiB
 /// here: its thread is made with a smaller stack rather than not at all,
-/// and its TEB says how large.
+/// and its TEB says how large. As the process ends there are none to be
+/// had: ERROR_ACCESS_DENIED (#2620).
 fn make_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, start: u32, argument: u32, reserve: u64) -> Result<u32, u32> {
+    const ERROR_ACCESS_DENIED: u32 = 5;
     const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
     const ERROR_INVALID_ADDRESS: u32 = 487;
+    if crate::win32::dll_notices::shutting_down(ctx).is_some() {
+        return Err(ERROR_ACCESS_DENIED);
+    }
     if !ctx.shared.borrow().x64 {
         return match u32::try_from(reserve) {
             Ok(size) if size < 0x7FFF_0000 => memory.create_thread(start, argument, size).ok_or(ERROR_NOT_ENOUGH_MEMORY),

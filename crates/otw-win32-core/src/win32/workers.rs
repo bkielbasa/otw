@@ -748,7 +748,7 @@ fn create_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Block) -> 
     put(HANDLES, u64::from(stop), size);
     put(HANDLES + size as u32, u64::from(change), size);
     memory.write_bytes(block, &bytes)?;
-    let Some(id) = memory.create_thread(entry, block, callback_stacks::WAITING_STACK) else {
+    let Some(id) = crate::win32::dll_notices::own_thread(ctx, memory, entry, block, callback_stacks::WAITING_STACK) else {
         ctx.shared.borrow_mut().heap.free(block);
         return None;
     };
@@ -1070,6 +1070,11 @@ fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
 /// WaitForThreadpool*Callbacks: until none of the object's callbacks is
 /// queued or under way. (Made again if the caller comes off the CPU.)
 fn wait_idle(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
+    // (As the process ends the pool's threads are gone, and nothing is
+    // waited for: `dll_notices`.)
+    if crate::win32::dll_notices::shutting_down(ctx).is_some() {
+        return;
+    }
     let idle = ctx.shared.borrow().timer_queues.pool.objects.get(&at).map(|object| object.idle);
     if let Some(idle) = idle {
         win32(ctx, memory, "WaitForSingleObject", &[idle, INFINITE]);

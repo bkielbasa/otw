@@ -361,10 +361,8 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             ok(if name == "atexit" { 0 } else { arg(0) })
         }
         "__dllonexit" => {
-            // (function, &table begin, &table end): a DLL's own table, run
-            // when it is unloaded; the process's exit runs it here.
-            ucrt::call(ctx, memory, "_crt_atexit", &[arg(0)])?;
-            ok(arg(0))
+            // (function, &table begin, &table end)
+            ok(ucrt::dllonexit(ctx, memory, arg(0), arg(1), arg(2)))
         }
         "wcscat" | "wcsncat" => {
             // (The strings whole, #2028.)

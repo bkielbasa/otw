@@ -319,18 +319,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // DLLs, then on to the start routine with the return address the
             // kernel put on the stack.
             let (start, parameter) = ctx.shared.borrow_mut().sync.starts.remove(&args[0]).unwrap_or((0, 0));
-            let modules: Vec<(u32, u32)> = ctx
-                .modules
-                .borrow()
-                .iter()
-                .filter(|m| !m.path.is_empty() && !m.going)
-                .map(|m| (m.image_base, m.entry))
-                .collect();
-            for (base, entry) in modules {
-                if entry != 0 && !ctx.shared.borrow().sync.quiet_modules.contains(&base) {
-                    memory.call_guest(entry, &[base, 2, 0]);
-                }
-            }
+            crate::win32::dll_notices::thread_begins(ctx, memory);
             let registers = memory.registers()?;
             // As on Windows, through kernel32!BaseThreadInitThunk(FALSE,
             // start, parameter) (#115, #133), which a program may have
@@ -436,12 +425,28 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
         }
         "ExitThread" => {
+            // The DLLs hear of it first, of the process's end if it is the
+            // last thread (#2620): then some of them may end the process.
+            use crate::win32::dll_notices::{self, End, Leave};
+            match dll_notices::thread_ends(ctx, memory, args[0]) {
+                Leave::Ends => {}
+                Leave::Again => return ok(0),
+                Leave::Process(code) => return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }),
+            }
             if memory.end_thread(args[0]) {
                 return ok(0);
             }
             // The first thread: the process goes on while it has others
-            // (#594), and ends with the last one's code.
-            let code = if is_main_thread(ctx, thread) { first_thread_ends(ctx, memory, args[0]) } else { args[0] };
+            // (#594), and ends with the last one's code. (Another here is
+            // inside a callback, where the runner cannot end it alone.)
+            let code = if is_main_thread(ctx, thread) {
+                first_thread_ends(ctx, memory, args[0])
+            } else {
+                match dll_notices::process_ends(ctx, memory, args[0]) {
+                    End::Again => return ok(0),
+                    End::Told(code) | End::Cut(code) => code,
+                }
+            };
             // The last thread's ExitThread ends the process as ExitProcess
             // does: the C run-time's buffers are written (Windows: the
             // stream's and stdout's text after the worker that ended last,
@@ -709,6 +714,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // A handle another process gave this one (#1403): its exit
             // code once it has ended.
             let code = own.unwrap_or_else(|| process_id(ctx, args[0]).and_then(crate::win32::kobj::exit_code).unwrap_or(STILL_ACTIVE));
+            // (Its own, asked by a DLL told of the process's end, #2620.)
+            let asks_own = code == STILL_ACTIVE && (args[0] == u32::MAX || process_id(ctx, args[0]) == Some(ctx.shared.borrow().pid));
+            let code = crate::win32::dll_notices::shutting_down(ctx).filter(|_| asks_own).unwrap_or(code);
             let _ = memory.write_u32_at(arg(1), code);
             ok(1)
         }

@@ -750,12 +750,7 @@ pub fn dispatch(
             cdecl(0)
         }
         "?set_terminate@@YAP6AXXZP6AXXZ@Z" | "?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z" => cdecl(0),
-        "abort" => Some(ApiOutcome {
-            wide: None,
-            value: 0,
-            arg_count: 0,
-            exit_code: Some(3),
-        }),
+        "abort" => Some(crate::win32::dll_notices::exit_process(ctx, memory, 3, 0)),
         "_beginthreadex" | "_beginthread" => {
             eprintln!("[crt] {name}: threads are not supported; reporting failure");
             cdecl(0)

@@ -167,6 +167,19 @@ pub(super) fn first_thread_ends(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     calls.first_thread_ended(&mut memory, code)
 }
 
+/// The running thread returned `code` from its start routine: the
+/// subsystem tells the process's DLLs (#2620). Whether the process ended
+/// in there. With the lock.
+pub(super) fn thread_returned(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, code: u32) -> bool {
+    let calls = state.borrow().subsystem.clone();
+    let Some(calls) = calls else { return false };
+    let mut memory = Arm64GuestMemory { uc, run: Some(state) };
+    if let Some(code) = calls.thread_returned(&mut memory, code) {
+        end_process(state, code);
+    }
+    memory.stopping()
+}
+
 /// The process ends with `code`, from its first thread (a CPU of its
 /// own's: what another thread asked for first stands, #594).
 pub(super) fn end_process(state: &Rc<RefCell<RunState<'_>>>, code: u32) {

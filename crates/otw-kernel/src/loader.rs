@@ -226,6 +226,17 @@ pub fn place(images: &[Placement], limit: u32) -> Result<Vec<u32>, (usize, usize
 /// TLS callback ran and stops when it did not (#2003, GIMP 3: "TLS
 /// callback not invoked").
 pub fn attach_calls(module: &MappedModule) -> Vec<u64> {
+    let image = &module.image;
+    let mut calls = tls_callbacks(module).unwrap_or_default();
+    if image.entry_rva != 0 {
+        calls.push(image.high_base().unwrap_or(u64::from(image.image_base)) + u64::from(image.entry_rva));
+    }
+    calls
+}
+
+/// The TLS callbacks of a DLL loaded with the program; None: it has no
+/// thread-local storage (no TLS directory).
+pub fn tls_callbacks(module: &MappedModule) -> Option<Vec<u64>> {
     let memory = &module.memory;
     let image = &module.image;
     let base = image.high_base().unwrap_or(u64::from(image.image_base));
@@ -238,7 +249,10 @@ pub fn attach_calls(module: &MappedModule) -> Vec<u64> {
     let pe = read(0x3C, 4);
     let directory = pe + 24 + if image.is64 { 112 } else { 96 } + 9 * 8;
     let rva = read(directory, 4);
-    let list = if rva == 0 { 0 } else { read(rva + 3 * width as u64, width) };
+    if rva == 0 {
+        return None;
+    }
+    let list = read(rva + 3 * width as u64, width);
     if list > base {
         for slot in 0..64u64 {
             let callback = read(list - base + slot * width as u64, width);
@@ -248,10 +262,7 @@ pub fn attach_calls(module: &MappedModule) -> Vec<u64> {
             calls.push(callback);
         }
     }
-    if image.entry_rva != 0 {
-        calls.push(base + u64::from(image.entry_rva));
-    }
-    calls
+    Some(calls)
 }
 
 /// The order the DLLs of a process (modules after the first, the

@@ -96,6 +96,9 @@ pub fn srw_acquire(ctx: &ApiContext, memory: &mut dyn GuestMemory, lock: impl In
     if srw_take(memory, lock, exclusive) {
         return true;
     }
+    if crate::win32::dll_notices::lock_lost(ctx, memory) {
+        return false;
+    }
     // Set the waiters bit first, so that the holder's release (in the
     // program) comes here to wake this thread; the wait looks at the lock
     // again before it sleeps.
@@ -289,6 +292,9 @@ pub fn enter_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, section: u6
             }
             Some(Err(_)) if wait_for_it => {}
             _ => return 0,
+        }
+        if crate::win32::dll_notices::lock_lost(ctx, memory) {
+            return 0;
         }
         // Counted as waiting before looking again, so that the owner
         // giving it back (in the program) has this wake us.

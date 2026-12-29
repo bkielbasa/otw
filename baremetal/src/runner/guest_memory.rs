@@ -353,6 +353,15 @@ impl GuestMemory for NativeMemory<'_> {
         true
     }
 
+    fn end_process(&mut self, code: u32) -> bool {
+        // (Ended by another process: `execute` sees to it.)
+        if self.runner.terminated() {
+            return false;
+        }
+        self.runner.end(Ended::Exited(code));
+        true
+    }
+
     fn registers(&mut self) -> Option<Registers> {
         Some(Arch::to_registers(self.regs()))
     }

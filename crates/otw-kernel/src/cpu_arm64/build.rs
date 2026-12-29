@@ -177,11 +177,12 @@ pub(super) fn build<'a>(
     // (Changed meanwhile by another process's SetThreadContext, #1108.)
     let first_entry = syscalls.first_entry(u64::from(image.entry_va())) as u32;
 
-    // (Each DLL's TLS callbacks first, then its DllMain, #2003.)
+    // (Each DLL's TLS callbacks first, then its DllMain, #2003; then None:
+    // it is initialised.)
     for (module, call) in crate::loader::init_order(&process.modules)
         .into_iter()
         .map(|index| &process.modules[index])
-        .flat_map(|module| crate::loader::attach_calls(module).into_iter().map(move |call| (module, call)))
+        .flat_map(|module| crate::loader::attach_calls(module).into_iter().map(Some).chain([None]).map(move |call| (module, call)))
     {
         if state.borrow().exit_code.is_some() {
             continue;
@@ -198,6 +199,10 @@ pub(super) fn build<'a>(
         if SYSTEM_DLLS.iter().any(|name| module.name.eq_ignore_ascii_case(name)) && !syscalls.runs_system_dll_entry(&module.name) {
             continue;
         }
+        let Some(call) = call else {
+            syscalls.dll_initialised(module.image.image_base);
+            continue;
+        };
         let frame = (stack.top() - 0x40) & !0xF;
         uc.reg_write(Reg::SP, frame as u64)
             .and_then(|()| uc.reg_write(Reg::X0, module.image.image_base as u64))

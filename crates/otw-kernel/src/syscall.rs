@@ -169,6 +169,19 @@ pub trait SystemCalls {
     /// queued to it meanwhile (#1999).
     fn dlls_initialised(&self, _memory: &mut dyn GuestMemory) {}
 
+    /// The DLL at `base`, loaded with the program, was told
+    /// DLL_PROCESS_ATTACH: it is to be told of the process's threads and
+    /// of its end (#2620).
+    fn dll_initialised(&self, _base: u32) {}
+
+    /// The running thread returned `code` from its start routine to the
+    /// thread-end thunk: the process's DLLs are told that it ends, before
+    /// it does (#2620). The code the process ends with there and then, if
+    /// one of them ended it.
+    fn thread_returned(&self, _memory: &mut dyn GuestMemory, _code: u32) -> Option<u32> {
+        None
+    }
+
     /// A `syscall` instruction ran with service number `service` (EAX), in
     /// a 64-bit process: the thunk of the NTDLL function it stands for, if
     /// any. The CPU then goes on there with RCX = R10, as though the stub

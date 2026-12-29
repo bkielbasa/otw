@@ -296,22 +296,10 @@ pub(super) fn dispatch(
         }
         // Single-threaded guest: no per-DLL thread notification is needed.
         "DisableThreadLibraryCalls" => ApiOutcome::new(1, count),
-        "ExitProcess" | "ExitThread" => {
-            if name == "ExitProcess" {
-                // OLE's clipboard window goes with the process,
-                // rendering what it still promised (#669).
-                crate::win32::clipboard::process_exiting(ctx, memory);
-                // What views of files wrote is the files' (#1369).
-                crate::win32::mapped_file::process_exiting(ctx, memory);
-            }
+        "ExitProcess" => crate::win32::dll_notices::exit_process(ctx, memory, args[0], count),
+        "ExitThread" => {
             registry::flush();
             crate::win32::security::object_acl::flush();
-            if name == "ExitProcess" {
-                // (The C run-time's stream buffers: written as its
-                // DLL is told the process ends, #999.)
-                ucrt::flush_streams(ctx, memory);
-                ucrt::flush_stderr();
-            }
             ApiOutcome {
                 wide: None,
                 value: 0,

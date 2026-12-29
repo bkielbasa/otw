@@ -275,10 +275,26 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         // (Ended inside a callback: the stack it was lent, #2595.)
         shared.callback_stacks.ended(thread);
         shared.sync.active.remove(&thread);
+        shared.sync.apcs.forget_thread(thread);
+    }
+    crate::win32::dll_notices::thread_ended(ctx, thread);
+    seen_ended(ctx, thread, code);
+    // Its windows are destroyed, its hooks and timers go (#856).
+    crate::win32::user::thread_ended(ctx, thread);
+    // What only its wait held goes.
+    sweep(ctx);
+}
+
+/// Thread `thread` has ended with `code` for those who ask or wait for it:
+/// its handles are signalled, the mutexes it held abandoned. (All of its
+/// end that a process sees of the threads it stops as it ends itself:
+/// `dll_notices`, #2620.)
+pub fn seen_ended(ctx: &ApiContext, thread: u32, code: u32) {
+    {
+        let mut shared = ctx.shared.borrow_mut();
         if let Some(exit) = shared.sync.threads.get_mut(&thread) {
             *exit = Some(code);
         }
-        shared.sync.apcs.forget_thread(thread);
         for object in shared.sync.objects.values_mut() {
             match object {
                 Object::Thread { id, exit } if *id == thread => *exit = Some(code),
@@ -313,10 +329,6 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     // So are the ones other processes share that it held (their waiters,
     // in every process, are woken).
     crate::win32::kobj::with(|k| k.abandon(|owner, _| owner == thread));
-    // Its windows are destroyed, its hooks and timers go (#856).
-    crate::win32::user::thread_ended(ctx, thread);
-    // What only its wait held goes.
-    sweep(ctx);
 }
 
 /// How long the first thread, ended while others remain, waits at a time

@@ -48,5 +48,5 @@ calls to its own DLLs only.
   when it is first called, loading it again if it went before that, and
   holds it until UnhookWindowsHookEx.
 
-The exit and thread cases are not kept as lines: OTW does not tell DLLs of
-the process's or a thread's end yet.
+The exit and thread cases are not kept as lines here: `exit2620` measures
+them in full (#2620).

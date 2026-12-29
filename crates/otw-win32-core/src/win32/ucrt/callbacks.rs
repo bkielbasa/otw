@@ -106,6 +106,36 @@ pub(super) fn register_in_table(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     let _ = memory.write_ptr_at(table + 2 * size, end);
 }
 
+/// MSVCRT's `__dllonexit(function, &begin, &end)`: `function` added at the
+/// end of a DLL's own table, which the DLL's run-time code runs, last
+/// first, as its DllMain is told DLL_PROCESS_DETACH (#2620; the C++
+/// destructors of its static objects). The table is a block of the C heap
+/// the DLL made, moved to a larger one when full. `function`; 0 without a
+/// table.
+pub fn dllonexit(ctx: &ApiContext, memory: &mut dyn GuestMemory, function: u64, begin: u64, end: u64) -> u64 {
+    let size = u64::from(memory.ptr_size());
+    let first = memory.read_ptr_at(begin).unwrap_or(0);
+    let last = memory.read_ptr_at(end).unwrap_or(0);
+    let block = u32::try_from(first).ok().filter(|&block| block != 0 && last >= first);
+    let Some((block, room)) = block.and_then(|block| Some((block, ctx.shared.borrow().heap.size_of(block)?))) else { return 0 };
+    let used = last - first;
+    let mut at = last;
+    if used + size > u64::from(room) {
+        let larger = u64::from(alloc(ctx, (used * 2).max(32 * size)));
+        if larger == 0 {
+            return 0;
+        }
+        let old = memory.read_bytes_at(first, used as usize).unwrap_or_default();
+        let _ = memory.write_bytes_at(larger, &old);
+        let _ = memory.write_ptr_at(begin, larger);
+        ctx.shared.borrow_mut().heap.free(block);
+        at = larger + used;
+    }
+    let _ = memory.write_ptr_at(at, function);
+    let _ = memory.write_ptr_at(end, at + size);
+    function
+}
+
 /// One step of the C runtime's qsort (`qsort_steps`): compare two
 /// elements (the comparison function's result), or exchange them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

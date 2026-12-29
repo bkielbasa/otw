@@ -222,7 +222,7 @@ fn keep(ctx: &ApiContext, memory: &mut dyn GuestMemory, stack: Stack) {
 /// thread from the start, or a smaller one where there is no room.
 pub fn thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, entry: u32, param: u32) -> Option<u32> {
     let size = wanted(ctx);
-    [size, SMALLER, WAITING_STACK].into_iter().filter(|&s| s <= size).find_map(|size| memory.create_thread(entry, param, size))
+    [size, SMALLER, WAITING_STACK].into_iter().filter(|&s| s <= size).find_map(|size| crate::win32::dll_notices::own_thread(ctx, memory, entry, param, size))
 }
 
 #[cfg(test)]

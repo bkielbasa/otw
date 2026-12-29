@@ -1,0 +1,54 @@
+# What Windows printed for scripts/windows-oracle/exit2620.c (#2620), run
+# 52436741735 (GitHub Actions, 2026-12-29), Windows Server 2025 and 2022,
+# x64 and x86, all four alike (in `loading` on one of them, 2022 x86, a
+# line another thread had not finished runs into the first): what DLLs are
+# told as a process and its threads end. Numbers and codes only, measured by
+# OTW's own probe. (Notes: scripts/windows-oracle/notes/exit2620.md.)
+#
+# One case a line, written shorter than the probe prints it:
+# DLL.main or DLL.tls (DllMain or TLS callback), then PA, PD, TA or TD for
+# DLL_PROCESS_ATTACH, _DETACH, DLL_THREAD_ATTACH, _DETACH, then 1 if
+# lpReserved is not NULL, 0 if it is, then o on another thread than the
+# first. Between them what the program and the DLL told of it do and are
+# answered. A line is a part of its case: what comes before (the loads) is
+# left out, and what comes after it where no exit code ends it.
+#
+# The program imports one, then loads two, then three; one and two have
+# TLS callbacks, late is loaded later and has none.
+exitprocess: three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+worker: thread ends | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1o | two.tls:PD0o | two.main:PD1o | one.tls:PD0o | one.main:PD1o | exit code 6
+native: three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 7
+exitthread: three.main:TD0 | two.tls:TD0 | two.main:TD0 | one.tls:TD0 | one.main:TD0 | three.main:PD1 | two.main:PD1 | one.main:PD1 | exit code a
+exitthread-later: thread goes on | three.main:TD0 | two.tls:TD0 | two.main:TD0 | one.tls:TD0 | one.main:TD0 | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | the other thread returns | three.main:PD1o | two.tls:PD0o | two.main:PD1o | one.tls:PD0o | one.main:PD1o | exit code b
+callback: three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code c
+terminate: exit code 11
+ucrt-exit: atexit | three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 13
+ucrt-_exit: three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 13
+ucrt-quick_exit: three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 13
+msvcrt-_exit: three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 13
+msvcrt-abort: three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 3
+attach-exits: late.main:PA0 | does exitprocess | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code e
+free-exits: three.main:PD0 | does exitprocess | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code e
+detach-exitprocess: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does exitprocess | exit code 5
+detach-exitthread: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does exitthread | exit code 5
+detach-terminate: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does terminate | exit code f
+detach-thread: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does thread | waited 0, its code 5 | done thread | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+detach-try: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does try | section 0 | srw 0 | done try | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+detach-section: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does section | exit code 5
+detach-srw: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does srw | exit code 5
+detach-srw-shared: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does srw-shared | exit code 5
+detach-mutex: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does mutex | waited 80 | done mutex | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+detach-create: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does create | created 0, error 5 | done create | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+detach-state: thread holds | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:PD1 | does state | shutdown 1, exit code 5 | done state | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+threads: thread returns | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:TD0o | two.tls:TD0o | two.main:TD0o | one.tls:TD0o | one.main:TD0o | thread returns ended: 0, 3
+threads-quiet: thread returns | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:TD0o | two.tls:TD0o | two.main:TD0o | one.tls:TD0o | one.main:TD0o | thread returns ended: 0, 3 | late.main:PD1 | three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+threads-terminated: thread waits | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | terminated 1 | three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+in-exits: thread returns | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | does exitprocess | three.main:PD1o | two.tls:PD0o | two.main:PD1o | one.tls:PD0o | one.main:PD1o | exit code e
+in-leaves: thread returns | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | does exitthread | three.main:TD0o | two.tls:TD0o | two.main:TD0o | one.tls:TD0o | one.main:TD0o
+out-exits: thread returns | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:TD0o | does exitprocess | exit code c0000409
+out-leaves: thread returns | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:TD0o | does exitthread | exit code c0000409
+out-state: thread returns | one.tls:TA0o | one.main:TA0o | two.tls:TA0o | two.main:TA0o | three.main:TA0o | three.main:TD0o | does state | shutdown 0, exit code 259 | done state | two.tls:TD0o | two.main:TD0o | one.tls:TD0o | one.main:TD0o | thread returns ended: 0, 3
+loading: late.main:PD1 | three.main:PD1 | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+busy-item-wait: three.main:PD1 | does item-wait | done item-wait | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+stream: three.main:PD1 | does file | its size 0 | done file | two.tls:PD0 | two.main:PD1 | one.tls:PD0 | one.main:PD1 | exit code 5
+onexit-table: added 1, 1 in it, last is it 1, room for them 1 | added 1, 2 in it, last is it 1, room for them 1 | added 1, 3 in it, last is it 1, room for them 1 | added 1, 4 in it, last is it 1, room for them 1 | added 1, 5 in it, last is it 1, room for them 1 | the first is there 1

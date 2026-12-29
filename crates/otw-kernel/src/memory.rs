@@ -1525,11 +1525,13 @@ pub trait GuestMemory {
         false
     }
 
-    /// Another process ended this one (TerminateProcess) with `code`: it
-    /// ends as if the running thread called ExitProcess(code) (#770): the
-    /// call it is in gives way (`stopping`), no program code of it runs
-    /// again, and its runner unwinds. False where the runner ends such a
-    /// process itself (the bare-metal kernel) or cannot.
+    /// The process ends with `code` in the middle of the running thread's
+    /// call: another process ended it (TerminateProcess, #770), or the
+    /// thread asks, as it ends the process, for a lock one that is gone
+    /// held (#2620). The call gives way (`stopping`), no program code of
+    /// it runs again, and its runner unwinds. False where the runner ends
+    /// a process ended by another itself (the bare-metal kernel) or
+    /// cannot.
     fn end_process(&mut self, _code: u32) -> bool {
         false
     }

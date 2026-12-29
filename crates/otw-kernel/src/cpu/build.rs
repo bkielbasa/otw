@@ -329,11 +329,12 @@ pub(super) fn build<'a>(
     uc.mem_write(attach, &crate::loader::attach_context(x64, u64::from(image.start_va())))
         .map_err(|error| RunError::Unicorn("writing DllMain context", error))?;
     let frame = attach - if x64 { 0x48 } else { 0x40 };
-    // (Each DLL's TLS callbacks first, then its DllMain, #2003.)
+    // (Each DLL's TLS callbacks first, then its DllMain, #2003; then None:
+    // it is initialised.)
     for (module, call) in crate::loader::init_order(&process.modules)
         .into_iter()
         .map(|index| &process.modules[index])
-        .flat_map(|module| crate::loader::attach_calls(module).into_iter().map(move |call| (module, call)))
+        .flat_map(|module| crate::loader::attach_calls(module).into_iter().map(Some).chain([None]).map(move |call| (module, call)))
     {
         if state.borrow().exit_code.is_some() {
             continue;
@@ -359,6 +360,10 @@ pub(super) fn build<'a>(
         {
             continue;
         }
+        let Some(call) = call else {
+            syscalls.dll_initialised(module.image.image_base);
+            continue;
+        };
         let writes = if x64 {
             // x64: the arguments in RCX, RDX, R8; a 64-bit return address
             // with the callee's shadow space above it.

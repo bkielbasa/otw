@@ -189,6 +189,7 @@ pub mod msvcrt;
 pub mod msvcrt64;
 pub mod modrefs;
 pub mod unload;
+pub mod dll_notices;
 pub mod module;
 pub mod mscoree;
 pub mod dlls;

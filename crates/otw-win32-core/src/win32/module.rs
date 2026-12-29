@@ -339,27 +339,23 @@ fn load_library_from(
     // thread; then the TLS callbacks (C++ thread_local initialisation).
     let (callbacks, tls_index) = setup_tls(memory, base);
     if let Some(module) = ctx.modules.borrow_mut().iter_mut().find(|m| m.image_base == base) {
-        module.tls_callbacks = callbacks.clone();
+        module.thread_local = tls_index.is_some() || !callbacks.is_empty();
+        module.tls_callbacks = callbacks;
         module.tls_index = tls_index;
     }
     // (Never unloaded: `unload`.)
     if is_native || file.eq_ignore_ascii_case("comctl32.dll") {
         crate::win32::modrefs::pin(ctx, base);
     }
-    for callback in callbacks {
-        memory.call_guest_wide(callback, &[base as u64, 1, 0]);
+    let result = crate::win32::dll_notices::attach(ctx, memory, base);
+    if trace() {
+        eprintln!("[module] {file} DllMain -> {result:?}");
     }
-    if image.entry_rva != 0 {
-        let entry = base.wrapping_add(image.entry_rva);
-        let result = memory.call_guest(entry, &[base, 1, 0]);
-        if trace() {
-            eprintln!("[module] {file} DllMain -> {result:?}");
-        }
-        if result == Some(0) {
-            crate::win32::unload::refused(ctx, memory, base);
-            return Err(1114); // ERROR_DLL_INIT_FAILED
-        }
+    if result == Some(0) {
+        crate::win32::unload::refused(ctx, memory, base);
+        return Err(1114); // ERROR_DLL_INIT_FAILED
     }
+    crate::win32::dll_notices::initialised(ctx, base);
     crate::win32::modrefs::ready(ctx, base);
     Ok(base)
 }

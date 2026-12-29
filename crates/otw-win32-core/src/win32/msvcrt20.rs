@@ -184,7 +184,8 @@ pub(super) fn dispatch(
         }
         "_adjust_fdiv" => ApiOutcome::cdecl(0),
         "_controlfp" => ApiOutcome::cdecl(0x8001_F01F),
-        "_onexit" | "__dllonexit" => ApiOutcome::cdecl(args[0]),
+        "_onexit" => ApiOutcome::cdecl(args[0]),
+        "__dllonexit" => ApiOutcome::cdecl(ucrt::dllonexit(ctx, memory, args[0].into(), args[1].into(), args[2].into()) as u32),
         "?terminate@@YAXXZ" | "_purecall" => {
             eprintln!("[crt] {name} called; terminating");
             ApiOutcome {
@@ -195,12 +196,8 @@ pub(super) fn dispatch(
             }
         }
 
-        "exit" | "_exit" => {
-            // (MSVCRT's streams are the UCRT's: their buffers, #999.)
-            ucrt::flush_streams(ctx, memory);
-            crate::win32::mapped_file::process_exiting(ctx, memory);
-            ApiOutcome { wide: None, value: 0, arg_count: 0, exit_code: Some(args[0]) }
-        }
+        // (MSVCRT's streams are the UCRT's: their buffers, #999.)
+        "exit" | "_exit" => crate::win32::dll_notices::exit_process(ctx, memory, args[0], 0),
 
         "abs" => ApiOutcome::cdecl((args[0] as i32).unsigned_abs()),
         "rand" => {

@@ -22,10 +22,16 @@ pub struct LoadedModule {
     pub path: Vec<u8>,
     /// Its entry point (DllMain), if any.
     pub entry: u32,
-    /// Its TLS callbacks and the TLS index of its `__declspec(thread)`
-    /// data, for a DLL loaded at run time.
+    /// Its TLS callbacks, and the TLS index of its `__declspec(thread)`
+    /// data for a DLL loaded at run time.
     pub tls_callbacks: Vec<u32>,
     pub tls_index: Option<u32>,
+    /// It has such data, or TLS callbacks (a TLS directory).
+    pub thread_local: bool,
+    /// Its place, from 1, in the order the process's DLLs were told
+    /// DLL_PROCESS_ATTACH (0: it is being told). None: it is told nothing
+    /// (`dll_notices`, #2620).
+    pub attached: Option<u32>,
     /// Being unloaded, or unloaded with its memory still there (`unload`):
     /// not one of the process's modules any more, only what lies there.
     pub going: bool,
@@ -39,6 +45,22 @@ impl LoadedModule {
 
     pub fn from_image(name: String, image: &PeImage) -> Self {
         Self::at(name, image, image.image_base)
+    }
+
+    /// A DLL loaded with the program.
+    pub fn at_start(module: &crate::kernel::loader::MappedModule) -> Self {
+        let callbacks = crate::kernel::loader::tls_callbacks(module);
+        // (Where it is mapped below 4 GiB, as its exports are, and its
+        // entry point.)
+        let low = |callback: u64| match module.image.high_base() {
+            Some(high) => (callback - high) as u32 + module.image.image_base,
+            None => callback as u32,
+        };
+        Self {
+            thread_local: callbacks.is_some(),
+            tls_callbacks: callbacks.unwrap_or_default().into_iter().map(low).collect(),
+            ..Self::from_image(module.name.clone(), &module.image)
+        }
     }
 
     /// A module mapped at `base` (its preferred base unless relocated).
@@ -207,7 +229,7 @@ impl ApiContext {
                 image
                     .modules
                     .iter()
-                    .map(|module| LoadedModule::from_image(module.name.clone(), &module.image))
+                    .map(LoadedModule::at_start)
                     .collect(),
             )),
             shared,
@@ -906,6 +928,17 @@ impl SystemCalls for ApiContext {
         apc::run_due(self, memory, thread);
     }
 
+    fn dll_initialised(&self, base: u32) {
+        crate::win32::dll_notices::initialised(self, base);
+    }
+
+    fn thread_returned(&self, memory: &mut dyn GuestMemory, code: u32) -> Option<u32> {
+        match crate::win32::dll_notices::thread_returns(self, memory, code) {
+            crate::win32::dll_notices::Leave::Process(code) => Some(code),
+            _ => None,
+        }
+    }
+
     fn first_entry(&self, entry: u64) -> u64 {
         sync::first_entry(self, entry)
     }
@@ -949,6 +982,7 @@ impl SystemCalls for ApiContext {
 
     fn ended(&self) {
         stubs::ended(self);
+        crate::win32::dll_notices::process_ended(self);
         // What its views of files wrote is in the files, however it ended
         // (#1401: a crash, TerminateProcess from another process).
         crate::win32::mapped_file::process_ended(self.shared.borrow().pid);

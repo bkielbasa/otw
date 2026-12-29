@@ -230,6 +230,10 @@ pub(super) fn install_hooks<'a>(
             if kernel_entry && entry.name.as_str() == Some(THREAD_RETURN) {
                 // A thread's start routine returned: the thread ends.
                 let code = uc.reg_read(Reg::EAX).unwrap_or(0) as u32;
+                if thread_returned(uc, &thunk_state, code) {
+                    let _ = uc.emu_stop();
+                    return;
+                }
                 let mut state = thunk_state.borrow_mut();
                 if state.running.len() > 1 || state.worker {
                     state.thread_signal = Some(ThreadSignal::Exit(code));

@@ -23,8 +23,8 @@
 //!   only SE_DACL_UNTRUSTED to SE_SACL_PROTECTED (0x40-0x2000) may be,
 //!   and `bits` only within `mask`, else ERROR_INVALID_PARAMETER; the
 //!   descriptor's revision is not looked at;
-//! - RtlDllShutdownInProgress: FALSE (the process is not ending: once it
-//!   is, OTW runs no more of its code); RtlAcquirePebLock and
+//! - RtlDllShutdownInProgress: TRUE while the DLLs are told of the
+//!   process's end (`dll_notices`, #2620); RtlAcquirePebLock and
 //!   RtlReleasePebLock enter and leave the critical section the PEB's
 //!   FastPebLock points to (made, unowned, the first time);
 //! - NtTerminateProcess: another process ends with the code
@@ -101,7 +101,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             Ok(()) => 1,
             Err(error) => fail(ctx, error),
         },
-        "RtlDllShutdownInProgress" => 0,
+        "RtlDllShutdownInProgress" => crate::win32::dll_notices::shutting_down(ctx).is_some().into(),
         "RtlAcquirePebLock" | "RtlReleasePebLock" => {
             if let Some(lock) = peb_lock(ctx, memory) {
                 let section = if name == "RtlAcquirePebLock" { "EnterCriticalSection" } else { "LeaveCriticalSection" };

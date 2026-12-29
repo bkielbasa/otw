@@ -235,9 +235,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             // (The streams' buffers too, for _exit as well: on Windows
             // the run-time's DLL writes them as the process ends, #999.)
-            flush_streams(ctx, memory);
-            flush_stderr();
-            Some(ApiOutcome { value: p(0), wide: None, arg_count: count, exit_code: Some(p(0)) })
+            Some(crate::win32::dll_notices::exit_process(ctx, memory, p(0), count))
         }
         "abort" | "terminate" | "_purecall" | "_wassert" => {
             if name == "abort" {
@@ -272,6 +270,11 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 eprintln!("[ucrt] assertion failed: {message} ({file}:{})", p(2));
             } else {
                 eprintln!("[ucrt] {name}()");
+            }
+            // (MSVCRT's ends in `_exit(3)`: the DLLs are told, as the
+            // UCRT's fail-fast tells none, #2620.)
+            if name == "abort" && invalid::is_msvcrt(ctx, memory) {
+                return Some(crate::win32::dll_notices::exit_process(ctx, memory, 3, count));
             }
             Some(ApiOutcome { value: 3, wide: None, arg_count: count, exit_code: Some(3) })
         }

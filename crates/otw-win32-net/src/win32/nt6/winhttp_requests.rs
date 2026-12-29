@@ -675,7 +675,7 @@ fn queue(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, op: Op) {
         return;
     }
     let entry = ctx.builtin_proc(CALLBACK_THREAD);
-    if entry == 0 || memory.create_thread(entry, handle | lane, callback_stacks::WAITING_STACK).is_none() {
+    if entry == 0 || crate::win32::dll_notices::own_thread(ctx, memory, entry, handle | lane, callback_stacks::WAITING_STACK).is_none() {
         callback_loop(ctx, memory, handle | lane);
     }
 }

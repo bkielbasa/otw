@@ -61,6 +61,18 @@ fn a_dlls_tls_callbacks_come_before_its_entry_point() {
     }
 }
 
+/// A DLL with thread-local data and no callbacks is one that
+/// DisableThreadLibraryCalls does nothing for (#2620).
+#[test]
+fn a_dll_without_a_tls_directory_is_told_from_one_without_callbacks() {
+    for is64 in [false, true] {
+        let base = 0x6000_0000u32;
+        assert_eq!(tls_callbacks(&module(is64, base, &[0x6000_0510], 0x400, true)), Some(vec![0x6000_0510]));
+        assert_eq!(tls_callbacks(&module(is64, base, &[], 0x400, true)), Some(Vec::new()));
+        assert_eq!(tls_callbacks(&module(is64, base, &[], 0x400, false)), None);
+    }
+}
+
 #[test]
 fn a_callback_list_outside_the_module_is_none() {
     // AddressOfCallBacks below the base or past the image: nothing read.

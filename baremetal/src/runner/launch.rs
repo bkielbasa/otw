@@ -385,6 +385,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
                 log!("OTW kernel: {}'s DllMain reported failure", module.name);
             }
         }
+        runner.syscalls.dll_initialised(module.image.image_base);
     }
     // The user APCs the DllMains queued to the thread, before its entry
     // point, as Windows' loader makes them (#1999).
