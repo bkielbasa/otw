@@ -373,6 +373,7 @@
 42 BCryptOpenAlgorithmProvider
 53 BCryptSecretAgreement
 56 BCryptSetProperty
+57 BCryptSignHash
 60 BCryptVerifySignature
 [bcryptprimitives.dll]
 10 ProcessPrng
@@ -6251,6 +6252,7 @@
 42 BCryptOpenAlgorithmProvider
 53 BCryptSecretAgreement
 56 BCryptSetProperty
+57 BCryptSignHash
 60 BCryptVerifySignature
 82 NCryptFreeObject
 100 NCryptSignHash
