@@ -291,7 +291,7 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 dc.attrs.text_color = gfx::rgb_to_colorref(color);
             }
             if !paint_push_content(ctx, memory, hdc, &window, content, &units, 0) {
-                control_text(ctx, memory, hdc, content, &units, 0x1 | 0x4 | 0x20);
+                button_lines::paint_push_label(ctx, memory, hdc, &window, content.inflate(-3, -3), &units);
             }
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-3, -3)));
@@ -334,7 +334,9 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 dc.attrs.text_color = gfx::rgb_to_colorref(color);
             }
             if !paint_push_content(ctx, memory, hdc, &window, content, &units, offset) {
-                control_text(ctx, memory, hdc, content.offset(offset, offset), &units, 0x1 | 0x4 | 0x20);
+                let span = split.map_or(rect, |s| Rect::new(if s.part.left == 0 { s.content.left } else { 0 }, 0, if s.part.left == 0 { cw } else { s.content.right }, ch));
+                let area = Rect::new(span.left + 4, 3, span.right - 4, ch - 4).offset(offset, offset);
+                button_lines::paint_push_label(ctx, memory, hdc, &window, area, &units);
             }
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-4, -4)));
@@ -403,13 +405,11 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
             // Check boxes and radio buttons ask WM_CTLCOLORSTATIC, with
             // comctl32 5 and 6 (tex2219.c's sends, #2219).
             let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORSTATIC, hdc);
-            let truetype = control_truetype(ctx, hwnd);
-            let face = control_face(ctx, hwnd);
             let radio = kind == 4 || kind == 9;
             let check = window.control.check & 0x3;
             let pressed = window.control.pressed;
-            let several = button_lines::lines_of(ctx, hdc, &window, &units);
-            let box_y = several.as_ref().map_or((ch - 13) / 2, |lines| lines.box_y);
+            let lines = button_lines::lines_of(ctx, hdc, &window, &units);
+            let box_y = lines.box_y;
             // A themed program (comctl32 6): the theme's box.
             let themed_box = ctx.shared.borrow().uxtheme.window_themed(hwnd).then(|| {
                 use crate::win32::uxtheme::look::{look, Class};
@@ -495,38 +495,8 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                         }
                     }
                 }
-                if truetype || several.is_some() {
-                    return;
-                }
-                let ty = (ch - face.height) / 2;
-                if disabled {
-                    p.disabled_text_in(face, 17, ty, &text);
-                } else {
-                    p.mnemonic_text_in(face, 17, ty, &text, sys_color(18));
-                }
-                if focused {
-                    focus_rect(
-                        p,
-                        Rect::new(
-                            15,
-                            ty - 1,
-                            19 + user::text_width_in(face, &text),
-                            ty + face.height + 1,
-                        ),
-                    );
-                }
             });
-            if let Some(lines) = several {
-                lines.paint(ctx, memory, hwnd, hdc, focused, disabled);
-            } else if truetype {
-                // The label in the control's TrueType font, beside the box.
-                let (width, height) = label_extent(ctx, hdc, &without_mnemonic(&units));
-                let ty = (ch - height) / 2;
-                truetype_label(ctx, memory, hdc, Rect::new(17, 0, cw, ch), &units, 0x20 | 0x4, disabled);
-                if focused {
-                    with_client(ctx, hwnd, |p| focus_rect(p, Rect::new(15, ty - 1, 19 + width, ty + height + 1)));
-                }
-            }
+            lines.paint(ctx, memory, hwnd, hdc, focused, disabled);
         }
         0xB => {
             // Owner-draw: WM_DRAWITEM to the parent.
@@ -964,6 +934,7 @@ pub fn ideal_with_image(plain: (i32, i32), image: (i32, i32), margins: [i32; 4],
 
 pub(super) const BS_MULTILINE: u32 = 0x2000;
 /// Where a button's label stands (both of a pair: BS_CENTER, BS_VCENTER).
+pub(super) const BS_LEFT: u32 = 0x100;
 pub(super) const BS_RIGHT: u32 = 0x200;
 pub(super) const BS_CENTER: u32 = 0x300;
 pub(super) const BS_TOP: u32 = 0x400;

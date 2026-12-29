@@ -784,8 +784,8 @@ fn check_boxes_group_boxes_and_list_boxes_draw_in_their_truetype_font() {
         let right = |from: i32, top: i32, bottom: i32| {
             (from..300).rev().find(|&x| (top..bottom).any(|y| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300)))
         };
-        // The check box's label starts 17 pixels in; the group box's 9; the list's items 2.
-        for (name, left, top, bottom) in [("check box", 10 + 17, 10, 25), ("group box", 10 + 9, 40, 40 + 12), ("list box", 10 + 2, 100, 100 + 14)] {
+        // The check box's label starts 13 + width("0") / 2 + 2 = 18 pixels in; the group box's 9; the list's items 2.
+        for (name, left, top, bottom) in [("check box", 10 + 18, 10, 25), ("group box", 10 + 9, 40, 40 + 12), ("list box", 10 + 2, 100, 100 + 14)] {
             let end = right(left + 1, top, bottom).unwrap_or(0);
             assert!((left + width - 4..=left + width).contains(&end), "{face}: {name}'s text ends at {end}, {width} pixels from {left}");
         }
@@ -1014,8 +1014,8 @@ fn a_control_with_no_font_draws_in_the_system_font() {
     let surface = shared.gdi.surfaces.get(&0x20).unwrap();
     let dark = |x: i32, y: i32| surface.get(x, y).is_some_and(|c| (c >> 16 & 0xFF) + (c >> 8 & 0xFF) + (c & 0xFF) < 300);
     let right = |from: i32, top: i32, bottom: i32| (from..300).rev().find(|&x| (top..bottom).any(|y| dark(x, y)));
-    // The check box's label starts 17 pixels in, the group box's 9, the list's items 2.
-    for (name, left, top, bottom) in [("check box", 10 + 17, 10, 30), ("group box", 10 + 9, 40, 40 + 14), ("list box", 10 + 2, 100, 100 + 16)] {
+    // The check box's label starts 13 + width("0") / 2 + 2 = 19 pixels in, the group box's 9, the list's items 2.
+    for (name, left, top, bottom) in [("check box", 10 + 19, 10, 30), ("group box", 10 + 9, 40, 40 + 14), ("list box", 10 + 2, 100, 100 + 16)] {
         let end = right(left + 1, top, bottom).unwrap_or(0);
         assert!((left + width - 4..=left + width).contains(&end), "{name}'s text ends at {end}, {width} pixels from {left}");
     }

@@ -1,0 +1,338 @@
+# Push buttons of one and several lines, and check boxes of one line, on Windows Server 2025
+# (2022 alike): scripts/windows-oracle/npp2554.c, run 52387855603, DejaVu Sans -16.
+comctl32 6
+check single - text 0 150x60: box 23..36 focus 18,0..150,60
+check single - text 0 150x61: box 24..37 focus 18,0..150,61
+check single - text 0 150x30: box 8..21 focus 18,0..150,30
+check single - text 1 150x60: box 23..36 ink 23..38 x 19..82 focus 17,19..84,40
+check single - text 1 150x61: box 24..37 ink 24..39 x 19..82 focus 17,20..84,41
+check single - text 1 150x30: box 8..21 ink 8..23 x 19..82 focus 17,4..84,25
+check single - text 3 150x60: box 23..36 ink 23..38 x 19..150 focus 17,19..150,40
+check single - text 3 150x61: box 24..37 ink 24..39 x 19..150 focus 17,20..150,41
+check single - text 3 150x30: box 8..21 ink 8..23 x 19..150 focus 17,4..150,25
+check single - text 5 150x60: box 23..36 ink 23..38 x 19..150 focus 17,19..150,40
+check single - text 5 150x61: box 24..37 ink 24..39 x 19..150 focus 17,20..150,41
+check single - text 5 150x30: box 8..21 ink 8..23 x 19..150 focus 17,4..150,25
+check single - text 7 150x60: box 23..36 ink 23..38 x 19..150 focus 17,19..150,40
+check single - text 7 150x61: box 24..37 ink 24..39 x 19..150 focus 17,20..150,41
+check single - text 7 150x30: box 8..21 ink 8..23 x 19..150 focus 17,4..150,25
+check single top text 0 150x60: box 5..18 focus 18,0..150,60
+check single top text 0 150x61: box 5..18 focus 18,0..150,61
+check single top text 0 150x30: box 5..18 focus 18,0..150,30
+check single top text 1 150x60: box 5..18 ink 3..18 x 19..82 focus 17,0..84,20
+check single top text 1 150x61: box 5..18 ink 3..18 x 19..82 focus 17,0..84,20
+check single top text 1 150x30: box 5..18 ink 3..18 x 19..82 focus 17,0..84,20
+check single top text 3 150x60: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single top text 3 150x61: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single top text 3 150x30: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single top text 5 150x60: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single top text 5 150x61: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single top text 5 150x30: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single top text 7 150x60: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single top text 7 150x61: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single top text 7 150x30: box 5..18 ink 3..18 x 19..150 focus 17,0..150,20
+check single vcenter text 0 150x60: box 23..36 focus 18,0..150,60
+check single vcenter text 0 150x61: box 24..37 focus 18,0..150,61
+check single vcenter text 0 150x30: box 8..21 focus 18,0..150,30
+check single vcenter text 1 150x60: box 23..36 ink 23..38 x 19..82 focus 17,19..84,40
+check single vcenter text 1 150x61: box 24..37 ink 24..39 x 19..82 focus 17,20..84,41
+check single vcenter text 1 150x30: box 8..21 ink 8..23 x 19..82 focus 17,4..84,25
+check single vcenter text 3 150x60: box 23..36 ink 23..38 x 19..150 focus 17,19..150,40
+check single vcenter text 3 150x61: box 24..37 ink 24..39 x 19..150 focus 17,20..150,41
+check single vcenter text 3 150x30: box 8..21 ink 8..23 x 19..150 focus 17,4..150,25
+check single vcenter text 5 150x60: box 23..36 ink 23..38 x 19..150 focus 17,19..150,40
+check single vcenter text 5 150x61: box 24..37 ink 24..39 x 19..150 focus 17,20..150,41
+check single vcenter text 5 150x30: box 8..21 ink 8..23 x 19..150 focus 17,4..150,25
+check single vcenter text 7 150x60: box 23..36 ink 23..38 x 19..150 focus 17,19..150,40
+check single vcenter text 7 150x61: box 24..37 ink 24..39 x 19..150 focus 17,20..150,41
+check single vcenter text 7 150x30: box 8..21 ink 8..23 x 19..150 focus 17,4..150,25
+check single bottom text 0 150x60: box 42..55 focus 18,0..150,60
+check single bottom text 0 150x61: box 43..56 focus 18,0..150,61
+check single bottom text 0 150x30: box 12..25 focus 18,0..150,30
+check single bottom text 1 150x60: box 42..55 ink 44..59 x 19..82 focus 17,40..84,60
+check single bottom text 1 150x61: box 43..56 ink 45..60 x 19..82 focus 17,41..84,61
+check single bottom text 1 150x30: box 12..25 ink 14..29 x 19..82 focus 17,10..84,30
+check single bottom text 3 150x60: box 42..55 ink 44..59 x 19..150 focus 17,40..150,60
+check single bottom text 3 150x61: box 43..56 ink 45..60 x 19..150 focus 17,41..150,61
+check single bottom text 3 150x30: box 12..25 ink 14..29 x 19..150 focus 17,10..150,30
+check single bottom text 5 150x60: box 42..55 ink 44..59 x 19..150 focus 17,40..150,60
+check single bottom text 5 150x61: box 43..56 ink 45..60 x 19..150 focus 17,41..150,61
+check single bottom text 5 150x30: box 12..25 ink 14..29 x 19..150 focus 17,10..150,30
+check single bottom text 7 150x60: box 42..55 ink 44..59 x 19..150 focus 17,40..150,60
+check single bottom text 7 150x61: box 43..56 ink 45..60 x 19..150 focus 17,41..150,61
+check single bottom text 7 150x30: box 12..25 ink 14..29 x 19..150 focus 17,10..150,30
+check single left text 1 150x60: box 23..36 ink 23..38 x 19..82 focus 17,19..84,40
+check single center text 1 150x60: box 23..36 ink 23..38 x 52..115 focus 50,19..117,40
+check single right text 1 150x60: box 23..36 ink 23..38 x 86..149 focus 84,19..150,40
+check single center-top text 1 150x60: box 5..18 ink 3..18 x 52..115 focus 50,0..117,20
+check multi - text 0 150x60: box 23..36 focus 18,0..150,60
+check multi - text 0 150x61: box 24..37 focus 18,0..150,61
+check multi - text 0 150x30: box 8..21 focus 18,0..150,30
+check multi - text 1 150x60: box 23..36 ink 23..38 x 19..82 focus 17,19..84,40
+check multi - text 1 150x61: box 24..37 ink 24..39 x 19..82 focus 17,20..84,41
+check multi - text 1 150x30: box 8..21 ink 8..23 x 19..82 focus 17,4..84,25
+check multi top text 0 150x60: box 5..18 focus 18,0..150,60
+check multi top text 0 150x61: box 5..18 focus 18,0..150,61
+check multi top text 0 150x30: box 5..18 focus 18,0..150,30
+check multi top text 1 150x60: box 5..18 ink 3..18 x 19..82 focus 17,0..84,20
+check multi top text 1 150x61: box 5..18 ink 3..18 x 19..82 focus 17,0..84,20
+check multi top text 1 150x30: box 5..18 ink 3..18 x 19..82 focus 17,0..84,20
+check multi vcenter text 0 150x60: box 23..36 focus 18,0..150,60
+check multi vcenter text 0 150x61: box 24..37 focus 18,0..150,61
+check multi vcenter text 0 150x30: box 8..21 focus 18,0..150,30
+check multi vcenter text 1 150x60: box 23..36 ink 23..38 x 19..82 focus 17,19..84,40
+check multi vcenter text 1 150x61: box 24..37 ink 24..39 x 19..82 focus 17,20..84,41
+check multi vcenter text 1 150x30: box 8..21 ink 8..23 x 19..82 focus 17,4..84,25
+check multi bottom text 0 150x60: box 42..55 focus 18,0..150,60
+check multi bottom text 0 150x61: box 43..56 focus 18,0..150,61
+check multi bottom text 0 150x30: box 12..25 focus 18,0..150,30
+check multi bottom text 1 150x60: box 42..55 ink 44..59 x 19..82 focus 17,40..84,60
+check multi bottom text 1 150x61: box 43..56 ink 45..60 x 19..82 focus 17,41..84,61
+check multi bottom text 1 150x30: box 12..25 ink 14..29 x 19..82 focus 17,10..84,30
+check multi left text 1 150x60: box 23..36 ink 23..38 x 19..82 focus 17,19..84,40
+check multi center text 1 150x60: box 23..36 ink 23..38 x 52..115 focus 50,19..117,40
+check multi right text 1 150x60: box 23..36 ink 23..38 x 86..149 focus 84,19..150,40
+check multi center-top text 1 150x60: box 5..18 ink 3..18 x 52..115 focus 50,0..117,20
+push single - text 0 150x60: focus 3,3..147,57
+push single - text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push single - text 3 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single - text 5 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single - text 7 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single top text 0 150x60: focus 3,3..147,57
+push single top text 1 150x60: ink 6..21 x 43..106 focus 3,3..147,57
+push single top text 3 150x60: ink 6..21 x 6..144 focus 3,3..147,57
+push single top text 5 150x60: ink 6..21 x 6..144 focus 3,3..147,57
+push single top text 7 150x60: ink 6..21 x 6..144 focus 3,3..147,57
+push single vcenter text 0 150x60: focus 3,3..147,57
+push single vcenter text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push single vcenter text 3 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single vcenter text 5 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single vcenter text 7 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single bottom text 0 150x60: focus 3,3..147,57
+push single bottom text 1 150x60: ink 41..55 x 43..106 focus 3,3..147,57
+push single bottom text 3 150x60: ink 41..55 x 6..144 focus 3,3..147,57
+push single bottom text 5 150x60: ink 41..55 x 6..144 focus 3,3..147,57
+push single bottom text 7 150x60: ink 41..55 x 6..144 focus 3,3..147,57
+push single left text 1 150x60: ink 23..38 x 6..67 focus 3,3..147,57
+push single center text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push single right text 1 150x60: ink 23..38 x 83..144 focus 3,3..147,57
+push single center-top text 1 150x60: ink 6..21 x 43..106 focus 3,3..147,57
+push multi - text 0 150x60: focus 3,3..147,57
+push multi - text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push multi - text 2 150x60: ink 14..29 x 42..107 ink 33..48 x 29..120 focus 3,3..147,57
+push multi - text 3 150x60: ink 5..20 x 8..141 ink 24..39 x 19..130 ink 43..55 x 59..90 focus 3,3..147,57
+push multi - text 4 150x60: ink 5..20 x 42..107 ink 24..39 x 8..141 ink 43..55 x 37..112 focus 3,3..147,57
+push multi - text 5 150x60: ink 5..20 x 8..142 ink 24..39 x 20..130 ink 44..55 x 60..88 focus 3,3..147,57
+push multi - text 6 150x60: ink 14..29 x 43..106 ink 33..48 x 43..106 focus 3,3..147,57
+push multi - text 7 150x60: ink 5..10 x 8..140 ink 14..29 x 19..130 ink 33..48 x 7..142 ink 52..55 x 30..58 focus 3,3..147,57
+push multi top text 0 150x60: focus 3,3..147,57
+push multi top text 1 150x60: ink 6..21 x 43..106 focus 3,3..147,57
+push multi top text 2 150x60: ink 6..21 x 42..107 ink 25..40 x 29..120 focus 3,3..147,57
+push multi top text 3 150x60: ink 6..21 x 8..141 ink 25..40 x 19..130 ink 44..55 x 59..90 focus 3,3..147,57
+push multi top text 4 150x60: ink 6..21 x 42..107 ink 25..40 x 8..141 ink 44..55 x 37..112 focus 3,3..147,57
+push multi top text 5 150x60: ink 6..21 x 8..142 ink 25..40 x 20..130 ink 45..55 x 60..88 focus 3,3..147,57
+push multi top text 6 150x60: ink 6..21 x 43..106 ink 25..40 x 43..106 focus 3,3..147,57
+push multi top text 7 150x60: ink 6..21 x 8..141 ink 25..40 x 19..130 ink 44..55 x 7..142 focus 3,3..147,57
+push multi vcenter text 0 150x60: focus 3,3..147,57
+push multi vcenter text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push multi vcenter text 2 150x60: ink 14..29 x 42..107 ink 33..48 x 29..120 focus 3,3..147,57
+push multi vcenter text 3 150x60: ink 5..20 x 8..141 ink 24..39 x 19..130 ink 43..55 x 59..90 focus 3,3..147,57
+push multi vcenter text 4 150x60: ink 5..20 x 42..107 ink 24..39 x 8..141 ink 43..55 x 37..112 focus 3,3..147,57
+push multi vcenter text 5 150x60: ink 5..20 x 8..142 ink 24..39 x 20..130 ink 44..55 x 60..88 focus 3,3..147,57
+push multi vcenter text 6 150x60: ink 14..29 x 43..106 ink 33..48 x 43..106 focus 3,3..147,57
+push multi vcenter text 7 150x60: ink 5..10 x 8..140 ink 14..29 x 19..130 ink 33..48 x 7..142 ink 52..55 x 30..58 focus 3,3..147,57
+push multi bottom text 0 150x60: focus 3,3..147,57
+push multi bottom text 1 150x60: ink 41..55 x 43..106 focus 3,3..147,57
+push multi bottom text 2 150x60: ink 22..37 x 42..107 ink 41..55 x 29..120 focus 3,3..147,57
+push multi bottom text 3 150x60: ink 5..18 x 8..141 ink 22..37 x 19..130 ink 41..53 x 59..90 focus 3,3..147,57
+push multi bottom text 4 150x60: ink 5..18 x 42..107 ink 22..37 x 8..141 ink 41..55 x 37..112 focus 3,3..147,57
+push multi bottom text 5 150x60: ink 5..18 x 8..142 ink 22..37 x 20..130 ink 42..53 x 60..88 focus 3,3..147,57
+push multi bottom text 6 150x60: ink 22..37 x 43..106 ink 41..55 x 43..106 focus 3,3..147,57
+push multi bottom text 7 150x60: ink 5..18 x 19..130 ink 22..37 x 7..142 ink 41..55 x 21..128 focus 3,3..147,57
+push multi left text 1 150x60: ink 23..38 x 6..67 focus 3,3..147,57
+push multi left text 2 150x60: ink 14..29 x 6..69 ink 33..48 x 6..95 focus 3,3..147,57
+push multi left text 4 150x60: ink 5..20 x 6..69 ink 24..39 x 6..137 ink 43..55 x 6..79 focus 3,3..147,57
+push multi center text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push multi center text 2 150x60: ink 14..29 x 42..107 ink 33..48 x 29..120 focus 3,3..147,57
+push multi center text 4 150x60: ink 5..20 x 42..107 ink 24..39 x 8..141 ink 43..55 x 37..112 focus 3,3..147,57
+push multi right text 1 150x60: ink 23..38 x 83..144 focus 3,3..147,57
+push multi right text 2 150x60: ink 14..29 x 81..144 ink 33..48 x 55..144 focus 3,3..147,57
+push multi right text 4 150x60: ink 5..20 x 81..144 ink 24..39 x 13..144 ink 43..55 x 71..144 focus 3,3..147,57
+push multi center-top text 1 150x60: ink 6..21 x 43..106 focus 3,3..147,57
+push multi center-top text 2 150x60: ink 6..21 x 42..107 ink 25..40 x 29..120 focus 3,3..147,57
+push multi center-top text 4 150x60: ink 6..21 x 42..107 ink 25..40 x 8..141 ink 44..55 x 37..112 focus 3,3..147,57
+room DejaVu Sans -16: line 19, text 135, zero 10, one line from 153 (check) 141 (push)
+room DejaVu Sans -24: line 28, text 204, zero 15, one line from 224 (check) 210 (push)
+room Tahoma -11: line 13, text 83, zero 6, one line from 99 (check) 89 (push)
+room Segoe UI -12: line 15, text 93, zero 6, one line from 109 (check) 99 (push)
+room Segoe UI -15: line 20, text 118, zero 8, one line from 135 (check) 124 (push)
+room MS Shell Dlg -13: line 16, text 104, zero 7, one line from 120 (check) 110 (push)
+room Tahoma -32: line 39, text 248, zero 17, one line from 269 (check) 254 (push)
+comctl32 5
+check single - text 0 150x60: box 23..36 focus 150,60..0,0
+check single - text 0 150x61: box 24..37 focus 150,61..0,0
+check single - text 0 150x30: box 8..21 focus 150,30..0,0
+check single - text 1 150x60: box 23..36 ink 23..38 x 21..84 focus 19,19..86,41
+check single - text 1 150x61: box 24..37 ink 23..38 x 21..84 focus 19,19..86,41
+check single - text 1 150x30: box 8..21 ink 8..23 x 21..84 focus 19,4..86,26
+check single - text 3 150x60: box 23..36 ink 23..38 x 21..150 focus 19,19..150,41
+check single - text 3 150x61: box 24..37 ink 23..38 x 21..150 focus 19,19..150,41
+check single - text 3 150x30: box 8..21 ink 8..23 x 21..150 focus 19,4..150,26
+check single - text 5 150x60: box 23..36 ink 23..38 x 21..150 focus 19,19..150,41
+check single - text 5 150x61: box 24..37 ink 23..38 x 21..150 focus 19,19..150,41
+check single - text 5 150x30: box 8..21 ink 8..23 x 21..150 focus 19,4..150,26
+check single - text 7 150x60: box 23..36 ink 23..38 x 21..150 focus 19,19..150,41
+check single - text 7 150x61: box 24..37 ink 23..38 x 21..150 focus 19,19..150,41
+check single - text 7 150x30: box 8..21 ink 8..23 x 21..150 focus 19,4..150,26
+check single top text 0 150x60: box 5..18 focus 150,60..0,0
+check single top text 0 150x61: box 5..18 focus 150,61..0,0
+check single top text 0 150x30: box 5..18 focus 150,30..0,0
+check single top text 1 150x60: box 5..18 ink 4..19 x 21..84 focus 19,0..86,22
+check single top text 1 150x61: box 5..18 ink 4..19 x 21..84 focus 19,0..86,22
+check single top text 1 150x30: box 5..18 ink 4..19 x 21..84 focus 19,0..86,22
+check single top text 3 150x60: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single top text 3 150x61: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single top text 3 150x30: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single top text 5 150x60: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single top text 5 150x61: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single top text 5 150x30: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single top text 7 150x60: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single top text 7 150x61: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single top text 7 150x30: box 5..18 ink 4..19 x 21..150 focus 19,0..150,22
+check single vcenter text 0 150x60: box 23..36 focus 150,60..0,0
+check single vcenter text 0 150x61: box 24..37 focus 150,61..0,0
+check single vcenter text 0 150x30: box 8..21 focus 150,30..0,0
+check single vcenter text 1 150x60: box 23..36 ink 23..38 x 21..84 focus 19,19..86,41
+check single vcenter text 1 150x61: box 24..37 ink 23..38 x 21..84 focus 19,19..86,41
+check single vcenter text 1 150x30: box 8..21 ink 8..23 x 21..84 focus 19,4..86,26
+check single vcenter text 3 150x60: box 23..36 ink 23..38 x 21..150 focus 19,19..150,41
+check single vcenter text 3 150x61: box 24..37 ink 23..38 x 21..150 focus 19,19..150,41
+check single vcenter text 3 150x30: box 8..21 ink 8..23 x 21..150 focus 19,4..150,26
+check single vcenter text 5 150x60: box 23..36 ink 23..38 x 21..150 focus 19,19..150,41
+check single vcenter text 5 150x61: box 24..37 ink 23..38 x 21..150 focus 19,19..150,41
+check single vcenter text 5 150x30: box 8..21 ink 8..23 x 21..150 focus 19,4..150,26
+check single vcenter text 7 150x60: box 23..36 ink 23..38 x 21..150 focus 19,19..150,41
+check single vcenter text 7 150x61: box 24..37 ink 23..38 x 21..150 focus 19,19..150,41
+check single vcenter text 7 150x30: box 8..21 ink 8..23 x 21..150 focus 19,4..150,26
+check single bottom text 0 150x60: box 42..55 focus 150,60..0,0
+check single bottom text 0 150x61: box 43..56 focus 150,61..0,0
+check single bottom text 0 150x30: box 12..25 focus 150,30..0,0
+check single bottom text 1 150x60: box 42..55 ink 42..57 x 21..84 focus 19,38..86,60
+check single bottom text 1 150x61: box 43..56 ink 43..58 x 21..84 focus 19,39..86,61
+check single bottom text 1 150x30: box 12..25 ink 12..27 x 21..84 focus 19,8..86,30
+check single bottom text 3 150x60: box 42..55 ink 42..57 x 21..150 focus 19,38..150,60
+check single bottom text 3 150x61: box 43..56 ink 43..58 x 21..150 focus 19,39..150,61
+check single bottom text 3 150x30: box 12..25 ink 12..27 x 21..150 focus 19,8..150,30
+check single bottom text 5 150x60: box 42..55 ink 42..57 x 21..150 focus 19,38..150,60
+check single bottom text 5 150x61: box 43..56 ink 43..58 x 21..150 focus 19,39..150,61
+check single bottom text 5 150x30: box 12..25 ink 12..27 x 21..150 focus 19,8..150,30
+check single bottom text 7 150x60: box 42..55 ink 42..57 x 21..150 focus 19,38..150,60
+check single bottom text 7 150x61: box 43..56 ink 43..58 x 21..150 focus 19,39..150,61
+check single bottom text 7 150x30: box 12..25 ink 12..27 x 21..150 focus 19,8..150,30
+check single left text 1 150x60: box 23..36 ink 23..38 x 21..84 focus 19,19..86,41
+check single center text 1 150x60: box 23..36 ink 23..38 x 52..115 focus 50,19..117,41
+check single right text 1 150x60: box 23..36 ink 23..38 x 84..147 focus 82,19..149,41
+check single center-top text 1 150x60: box 5..18 ink 4..19 x 52..115 focus 50,0..117,22
+check multi - text 0 150x60: box 23..36 focus 150,60..0,0
+check multi - text 0 150x61: box 24..37 focus 150,61..0,0
+check multi - text 0 150x30: box 8..21 focus 150,30..0,0
+check multi - text 1 150x60: box 23..36 ink 23..38 x 21..84 focus 19,19..86,41
+check multi - text 1 150x61: box 24..37 ink 23..38 x 21..84 focus 19,19..86,41
+check multi - text 1 150x30: box 8..21 ink 8..23 x 21..84 focus 19,4..86,26
+check multi top text 0 150x60: box 5..18 focus 150,60..0,0
+check multi top text 0 150x61: box 5..18 focus 150,61..0,0
+check multi top text 0 150x30: box 5..18 focus 150,30..0,0
+check multi top text 1 150x60: box 5..18 ink 4..19 x 21..84 focus 19,0..86,22
+check multi top text 1 150x61: box 5..18 ink 4..19 x 21..84 focus 19,0..86,22
+check multi top text 1 150x30: box 5..18 ink 4..19 x 21..84 focus 19,0..86,22
+check multi vcenter text 0 150x60: box 23..36 focus 150,60..0,0
+check multi vcenter text 0 150x61: box 24..37 focus 150,61..0,0
+check multi vcenter text 0 150x30: box 8..21 focus 150,30..0,0
+check multi vcenter text 1 150x60: box 23..36 ink 23..38 x 21..84 focus 19,19..86,41
+check multi vcenter text 1 150x61: box 24..37 ink 23..38 x 21..84 focus 19,19..86,41
+check multi vcenter text 1 150x30: box 8..21 ink 8..23 x 21..84 focus 19,4..86,26
+check multi bottom text 0 150x60: box 42..55 focus 150,60..0,0
+check multi bottom text 0 150x61: box 43..56 focus 150,61..0,0
+check multi bottom text 0 150x30: box 12..25 focus 150,30..0,0
+check multi bottom text 1 150x60: box 42..55 ink 42..57 x 21..84 focus 19,38..86,60
+check multi bottom text 1 150x61: box 43..56 ink 43..58 x 21..84 focus 19,39..86,61
+check multi bottom text 1 150x30: box 12..25 ink 12..27 x 21..84 focus 19,8..86,30
+check multi left text 1 150x60: box 23..36 ink 23..38 x 21..84 focus 19,19..86,41
+check multi center text 1 150x60: box 23..36 ink 23..38 x 52..115 focus 50,19..117,41
+check multi right text 1 150x60: box 23..36 ink 23..38 x 84..147 focus 82,19..149,41
+check multi center-top text 1 150x60: box 5..18 ink 4..19 x 52..115 focus 50,0..117,22
+push single - text 0 150x60: focus 150,60..0,0
+push single - text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push single - text 3 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single - text 5 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single - text 7 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single top text 0 150x60: focus 150,60..0,0
+push single top text 1 150x60: ink 6..21 x 43..106 focus 3,3..147,57
+push single top text 3 150x60: ink 6..21 x 6..144 focus 3,3..147,57
+push single top text 5 150x60: ink 6..21 x 6..144 focus 3,3..147,57
+push single top text 7 150x60: ink 6..21 x 6..144 focus 3,3..147,57
+push single vcenter text 0 150x60: focus 150,60..0,0
+push single vcenter text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push single vcenter text 3 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single vcenter text 5 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single vcenter text 7 150x60: ink 23..38 x 6..144 focus 3,3..147,57
+push single bottom text 0 150x60: focus 150,60..0,0
+push single bottom text 1 150x60: ink 40..55 x 43..106 focus 3,3..147,57
+push single bottom text 3 150x60: ink 40..55 x 6..144 focus 3,3..147,57
+push single bottom text 5 150x60: ink 40..55 x 6..144 focus 3,3..147,57
+push single bottom text 7 150x60: ink 40..55 x 6..144 focus 3,3..147,57
+push single left text 1 150x60: ink 23..38 x 6..68 focus 3,3..147,57
+push single center text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push single right text 1 150x60: ink 23..38 x 82..144 focus 3,3..147,57
+push single center-top text 1 150x60: ink 6..21 x 43..106 focus 3,3..147,57
+push multi - text 0 150x60: focus 150,60..0,0
+push multi - text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push multi - text 2 150x60: ink 13..28 x 42..107 ink 32..47 x 29..120 focus 3,3..147,57
+push multi - text 3 150x60: ink 5..19 x 8..141 ink 23..38 x 19..130 ink 42..54 x 59..90 focus 3,3..147,57
+push multi - text 4 150x60: ink 5..19 x 42..107 ink 23..38 x 8..141 ink 42..55 x 37..112 focus 3,3..147,57
+push multi - text 5 150x60: ink 5..19 x 8..142 ink 23..38 x 20..130 ink 43..54 x 60..88 focus 3,3..147,57
+push multi - text 6 150x60: ink 13..28 x 43..106 ink 32..47 x 43..106 focus 3,3..147,57
+push multi - text 7 150x60: ink 5..10 x 8..140 ink 14..29 x 19..130 ink 33..48 x 7..142 ink 52..55 x 30..58 focus 3,3..147,57
+push multi top text 0 150x60: focus 150,60..0,0
+push multi top text 1 150x60: ink 6..21 x 43..106 focus 3,3..147,57
+push multi top text 2 150x60: ink 6..21 x 42..107 ink 25..40 x 29..120 focus 3,3..147,57
+push multi top text 3 150x60: ink 6..21 x 8..141 ink 25..40 x 19..130 ink 44..55 x 59..90 focus 3,3..147,57
+push multi top text 4 150x60: ink 6..21 x 42..107 ink 25..40 x 8..141 ink 44..55 x 37..112 focus 3,3..147,57
+push multi top text 5 150x60: ink 6..21 x 8..142 ink 25..40 x 20..130 ink 45..55 x 60..88 focus 3,3..147,57
+push multi top text 6 150x60: ink 6..21 x 43..106 ink 25..40 x 43..106 focus 3,3..147,57
+push multi top text 7 150x60: ink 6..21 x 8..141 ink 25..40 x 19..130 ink 44..55 x 7..142 focus 3,3..147,57
+push multi vcenter text 0 150x60: focus 150,60..0,0
+push multi vcenter text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push multi vcenter text 2 150x60: ink 13..28 x 42..107 ink 32..47 x 29..120 focus 3,3..147,57
+push multi vcenter text 3 150x60: ink 5..19 x 8..141 ink 23..38 x 19..130 ink 42..54 x 59..90 focus 3,3..147,57
+push multi vcenter text 4 150x60: ink 5..19 x 42..107 ink 23..38 x 8..141 ink 42..55 x 37..112 focus 3,3..147,57
+push multi vcenter text 5 150x60: ink 5..19 x 8..142 ink 23..38 x 20..130 ink 43..54 x 60..88 focus 3,3..147,57
+push multi vcenter text 6 150x60: ink 13..28 x 43..106 ink 32..47 x 43..106 focus 3,3..147,57
+push multi vcenter text 7 150x60: ink 5..10 x 8..140 ink 14..29 x 19..130 ink 33..48 x 7..142 ink 52..55 x 30..58 focus 3,3..147,57
+push multi bottom text 0 150x60: focus 150,60..0,0
+push multi bottom text 1 150x60: ink 40..55 x 43..106 focus 3,3..147,57
+push multi bottom text 2 150x60: ink 21..36 x 42..107 ink 40..55 x 29..120 focus 3,3..147,57
+push multi bottom text 3 150x60: ink 5..17 x 8..141 ink 21..36 x 19..130 ink 40..52 x 59..90 focus 3,3..147,57
+push multi bottom text 4 150x60: ink 5..17 x 42..107 ink 21..36 x 8..141 ink 40..55 x 37..112 focus 3,3..147,57
+push multi bottom text 5 150x60: ink 5..17 x 8..142 ink 21..36 x 20..130 ink 41..52 x 60..88 focus 3,3..147,57
+push multi bottom text 6 150x60: ink 21..36 x 43..106 ink 40..55 x 43..106 focus 3,3..147,57
+push multi bottom text 7 150x60: ink 5..17 x 19..130 ink 21..36 x 7..142 ink 40..55 x 21..128 focus 3,3..147,57
+push multi left text 1 150x60: ink 23..38 x 6..68 focus 3,3..147,57
+push multi left text 2 150x60: ink 13..28 x 6..70 ink 32..47 x 6..96 focus 3,3..147,57
+push multi left text 4 150x60: ink 5..19 x 6..70 ink 23..38 x 6..138 ink 42..55 x 6..80 focus 3,3..147,57
+push multi center text 1 150x60: ink 23..38 x 43..106 focus 3,3..147,57
+push multi center text 2 150x60: ink 13..28 x 42..107 ink 32..47 x 29..120 focus 3,3..147,57
+push multi center text 4 150x60: ink 5..19 x 42..107 ink 23..38 x 8..141 ink 42..55 x 37..112 focus 3,3..147,57
+push multi right text 1 150x60: ink 23..38 x 82..144 focus 3,3..147,57
+push multi right text 2 150x60: ink 13..28 x 80..144 ink 32..47 x 54..144 focus 3,3..147,57
+push multi right text 4 150x60: ink 5..19 x 80..144 ink 23..38 x 12..144 ink 42..55 x 70..144 focus 3,3..147,57
+push multi center-top text 1 150x60: ink 6..21 x 43..106 focus 3,3..147,57
+push multi center-top text 2 150x60: ink 6..21 x 42..107 ink 25..40 x 29..120 focus 3,3..147,57
+push multi center-top text 4 150x60: ink 6..21 x 42..107 ink 25..40 x 8..141 ink 44..55 x 37..112 focus 3,3..147,57
+room DejaVu Sans -16: line 19, text 135, zero 10, one line from 157 (check) 143 (push)
+room DejaVu Sans -24: line 28, text 204, zero 15, one line from 228 (check) 212 (push)
+room Tahoma -11: line 13, text 83, zero 6, one line from 103 (check) 91 (push)
+room Segoe UI -12: line 15, text 93, zero 6, one line from 113 (check) 101 (push)
+room Segoe UI -15: line 20, text 118, zero 8, one line from 139 (check) 126 (push)
+room MS Shell Dlg -13: line 16, text 104, zero 7, one line from 124 (check) 112 (push)
+room Tahoma -32: line 39, text 248, zero 17, one line from 273 (check) 256 (push)
