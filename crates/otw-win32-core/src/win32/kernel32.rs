@@ -299,24 +299,9 @@ fn dispatch_call(
                 None => ok(interlocked_update(memory, va, |value| if value == comparand { exchange } else { value })),
             }
         }
-        "MulDiv" => {
-            let (a, b, c) = (
-                args[0] as i32 as i64,
-                args[1] as i32 as i64,
-                args[2] as i32 as i64,
-            );
-            if c == 0 {
-                return ok(u32::MAX);
-            }
-            let product = a * b;
-            let half = c.abs() / 2;
-            let result = if (product < 0) != (c < 0) {
-                (product - if product < 0 { half } else { -half }) / c
-            } else {
-                (product + if product < 0 { -half } else { half }) / c
-            };
-            ok(result as i32 as u32)
-        }
+        // (Answered without the process's lock where the runner can:
+        // `lockless::pure`, #2860.)
+        "MulDiv" => ok(crate::win32::lockless::mul_div(args[0], args[1], args[2])),
         // (The pointers and the SIZE_T lengths whole.)
         "RtlMoveMemory" => {
             if let Some(bytes) = memory.read_bytes_at(whole(ctx, args, 1), whole(ctx, args, 2) as usize) {

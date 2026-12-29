@@ -39,6 +39,7 @@ const OWN: &[&str] = &[
     "htons",
     "ntohl",
     "ntohs",
+    "MulDiv",
 ];
 
 /// Whether [`call`] answers `name`.
@@ -74,6 +75,7 @@ pub fn args32(name: &str) -> Option<usize> {
         | "QueryPerformanceFrequency" | "NtQuerySystemTime" | "QueryUnbiasedInterruptTime" | "QueryUnbiasedInterruptTimePrecise" | "htonl" | "htons" | "ntohl"
         | "ntohs" => 1,
         "SystemTimeToFileTime" | "NtQueryPerformanceCounter" | "__WSAFDIsSet" => 2,
+        "MulDiv" => 3,
         _ => return None,
     })
 }
@@ -114,6 +116,25 @@ fn fd_is_set(socket: u32, set: u64, x64: bool, memory: &mut dyn Memory) -> Optio
     let sockets = get(memory, set.checked_add(size as u64)?, count * size)?;
     // (A socket is a handle: its low 32 bits, as the subsystem keeps it.)
     Some(u64::from(sockets.chunks_exact(size).any(|entry| entry[..4] == socket.to_le_bytes())))
+}
+
+/// `MulDiv(a, b, c)`: `a * b / c` as 32-bit signed numbers, the product
+/// kept whole (64 bits), rounded to the nearest with a half away from
+/// zero; -1 for a divisor of 0. KERNEL32's own call (`kernel32::dispatch`)
+/// is this function too.
+pub fn mul_div(a: u32, b: u32, c: u32) -> u32 {
+    let (a, b, c) = (a as i32 as i64, b as i32 as i64, c as i32 as i64);
+    if c == 0 {
+        return u32::MAX;
+    }
+    let product = a * b;
+    let half = c.abs() / 2;
+    let result = if (product < 0) != (c < 0) {
+        (product - if product < 0 { half } else { -half }) / c
+    } else {
+        (product + if product < 0 { -half } else { half }) / c
+    };
+    result as i32 as u32
 }
 
 /// A 32-bit result in a 64-bit program's RAX, as the call with the lock
@@ -157,6 +178,7 @@ pub fn call(name: &str, x64: bool, args: &[u64], memory: &mut dyn Memory) -> Opt
         "__WSAFDIsSet" => fd_is_set(arg(0)? as u32, arg(1)?, x64, memory),
         "htonl" | "ntohl" => Some(result((arg(0)? as u32).swap_bytes(), x64)),
         "htons" | "ntohs" => Some(u64::from((arg(0)? as u16).swap_bytes())),
+        "MulDiv" => Some(result(mul_div(arg(0)? as u32, arg(1)? as u32, arg(2)? as u32), x64)),
         _ => None,
     }
 }

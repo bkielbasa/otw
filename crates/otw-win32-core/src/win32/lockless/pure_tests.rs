@@ -102,6 +102,16 @@ fn cases(at: u64) -> Vec<(&'static str, &'static str, Vec<u64>)> {
         ("KERNEL32.dll", "GetSystemTimePreciseAsFileTime", vec![at + 0x30]),
         ("KERNEL32.dll", "GetSystemTime", vec![at + 0x20]),
         ("KERNEL32.dll", "SystemTimeToFileTime", vec![at, at + 0x10]),
+        // Arithmetic alone (#2860): a half away from zero, either sign, a
+        // divisor of 0, what is above a 64-bit caller's 32 bits unread.
+        ("KERNEL32.dll", "MulDiv", vec![96, 120, 96]),
+        ("KERNEL32.dll", "MulDiv", vec![7, 1, 2]),
+        ("KERNEL32.dll", "MulDiv", vec![0xFFFF_FFF9, 1, 2]),
+        ("KERNEL32.dll", "MulDiv", vec![7, 1, 0xFFFF_FFFE]),
+        ("KERNEL32.dll", "MulDiv", vec![0xFFFF_FFF9, 0xFFFF_FFFF, 0xFFFF_FFFE]),
+        ("KERNEL32.dll", "MulDiv", vec![5, 3, 0]),
+        ("KERNEL32.dll", "MulDiv", vec![0x7FFF_FFFF, 0x7FFF_FFFF, 0x7FFF_FFFF]),
+        ("KERNEL32.dll", "MulDiv", vec![1000, 1000, 3]),
     ]
 }
 
@@ -289,11 +299,40 @@ fn the_byte_swaps_need_no_memory() {
 }
 
 #[test]
+fn mul_div_needs_no_memory_and_rounds_a_half_away_from_zero() {
+    // (Nothing of the program's memory is there: it is not asked for.)
+    let mut memory = Mapped { absent: 0..u64::MAX, ..Mapped::default() };
+    let minus = |value: i32| u64::from(value as u32);
+    for x64 in [false, true] {
+        let left = |value: i32| if x64 { widen(value as u32) } else { u64::from(value as u32) };
+        assert_eq!(call("MulDiv", x64, &[96, 120, 96], &mut memory), Some(120));
+        assert_eq!(call("MulDiv", x64, &[7, 1, 2], &mut memory), Some(4), "3.5 is 4");
+        assert_eq!(call("MulDiv", x64, &[minus(-7), 1, 2], &mut memory), Some(left(-4)), "-3.5 is -4");
+        assert_eq!(call("MulDiv", x64, &[7, 1, minus(-2)], &mut memory), Some(left(-4)));
+        assert_eq!(call("MulDiv", x64, &[minus(-7), 1, minus(-2)], &mut memory), Some(4));
+        assert_eq!(call("MulDiv", x64, &[1000, 1000, 3], &mut memory), Some(333_333));
+        assert_eq!(call("MulDiv", x64, &[5, 3, 0], &mut memory), Some(left(-1)), "a divisor of 0");
+        // The product whole, not its low 32 bits.
+        assert_eq!(call("MulDiv", x64, &[0x7FFF_FFFF, 0x7FFF_FFFF, 0x7FFF_FFFF], &mut memory), Some(0x7FFF_FFFF));
+        // (What is above the 32 bits of a 64-bit caller's registers is
+        // not the arguments.)
+        assert_eq!(call("MulDiv", x64, &[0xAAAA_0000_0000_0007, 0xBBBB_0000_0000_0001, 0xCCCC_0000_0000_0002], &mut memory), Some(4));
+        // Two arguments only: not answered (the usual way).
+        assert_eq!(call("MulDiv", x64, &[7, 1], &mut memory), None);
+    }
+    assert_eq!(memory.writes, 0);
+    assert_eq!(args32("MulDiv"), Some(3));
+    assert_eq!(name_of(code("KERNEL32.dll!MulDiv")), Some("MulDiv"));
+    assert_eq!(name_of(code("api-ms-win-core-kernel32-legacy-l1-1-0.dll!MulDiv")), Some("MulDiv"));
+    assert_eq!(code("rtl280.bpl!MulDiv"), NOT_HANDLED, "a program's own MulDiv");
+}
+
+#[test]
 fn the_calls_are_known_by_name_and_winsocks_by_ordinal_from_the_systems_dlls_only() {
     for name in OWN {
         let dll = if name.starts_with("Nt") || name.starts_with("Rtl") {
             "ntdll.dll"
-        } else if name.starts_with("Query") {
+        } else if name.starts_with("Query") || *name == "MulDiv" {
             "KERNEL32.dll"
         } else {
             "ws2_32.dll"

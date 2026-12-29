@@ -96,6 +96,12 @@ const CALLS: &[&str] = &[
     "htons",
     "ntohl",
     "ntohs",
+    // ── #2860: arithmetic on the three arguments, no memory, no state,
+    // no last error. A Delphi program scales every measure of every
+    // control with it: HeidiSQL 12.23 makes a million such calls before
+    // its session manager is up, each one a turn at the process's lock
+    // and a walk past every part of the subsystem. ──
+    "MulDiv",
 ];
 
 /// How many arguments a call takes, for those taking more than the four in
@@ -124,6 +130,7 @@ fn system_dll(dll: &str) -> bool {
 }
 
 pub mod pure;
+pub(crate) use pure::mul_div;
 pub mod shared;
 
 /// Whether `dll!name` is answered without the lock (for a 64-bit program).
