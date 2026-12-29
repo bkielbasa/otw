@@ -1,0 +1,35 @@
+# The programs of the system folders programs ask about (#2741).
+# Built x64, run on Server 2025 and 2022.
+name: bcdboot2741
+on:
+  push:
+    branches: [ci-2741]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT bcdboot2741.c /Febin/bcdboot2741.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\bcdboot2741.exe > out\bcdboot2741.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\bcdboot2741.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bcdboot2741-${{ matrix.os }}
+          path: scripts/windows-oracle/out
