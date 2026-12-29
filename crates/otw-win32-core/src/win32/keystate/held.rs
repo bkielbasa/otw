@@ -51,6 +51,16 @@
 //! foreground takes them as it reads them ([`before_reading`]). Without
 //! a desktop or a script (unit tests that do not say so) nothing is known
 //! here and a process keeps its own.
+//!
+//! A key typed to a window that took the foreground and is still busy
+//! (`bars2012.c`, run 52549077183, `testdata/bars2012-keys-windows.txt`,
+//! #2577) is up in GetKeyState as the window is activated, its toggle
+//! bit as before the press, though the keyboard has it down; its
+//! WM_KEYDOWN says that it was up. One held since before the foreground
+//! changed says in its repeat that it was down. So the keys taken from
+//! here are those of before the input that still waits
+//! ([`Held::before`]). (Windows' thread then has its own older state
+//! until it took that input; OTW's has the key held since before down.)
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -76,11 +86,46 @@ pub struct Held {
     /// How many times a key or button went down or up: a process that
     /// took the keys at this count has nothing new to take (`before_reading`).
     pub changes: u64,
+    /// How many times each key went down since it was last up: more than
+    /// once, it repeats (`before`).
+    presses: [u8; 256],
+}
+
+/// `vk`, Shift, Ctrl and Alt without a side as the left one (as
+/// `keystate::change` takes them).
+fn one_side(vk: u32) -> u32 {
+    super::sided(vk & 0xFF, false)
 }
 
 impl Held {
     const fn new() -> Self {
-        Self { keys: [0; 256], alt_with_key: false, mouse: false, recent: [false; 256], changes: 0 }
+        Self { keys: [0; 256], alt_with_key: false, mouse: false, recent: [false; 256], changes: 0, presses: [0; 256] }
+    }
+
+    /// The keyboard before `waiting` (keys and buttons that went down or
+    /// up, in order, all told of here): each of them down or up, and
+    /// every toggle bit, as it was then. A key whose first change waiting
+    /// is a press was up, unless it went down more often since it was
+    /// last up than waits: then the press is a repeat.
+    fn before(&self, waiting: &[(u32, bool)]) -> Self {
+        let mut held = *self;
+        let mut keys = self.keys.map(|state| state & 0x80);
+        for (at, &(vk, down)) in waiting.iter().enumerate() {
+            if waiting[..at].iter().any(|w| w.0 == vk) {
+                continue;
+            }
+            let own = || waiting.iter().filter(|w| w.0 == vk);
+            let was_down = !down || own().all(|w| w.1) && usize::from(self.presses[vk as usize & 0xFF]) > own().count();
+            // (The byte without a side follows its sides'.)
+            super::change(&mut keys, vk, was_down, false);
+        }
+        // Each press since toggled its key.
+        let mut after = keys;
+        for &(vk, down) in waiting {
+            super::change(&mut after, vk, down, true);
+        }
+        held.keys = core::array::from_fn(|vk| keys[vk] | (self.keys[vk] ^ after[vk]) & 0x01);
+        held
     }
 
     /// `vk` (a side's, or the one without a side) went down or up.
@@ -100,6 +145,8 @@ impl Held {
         let before = self.keys;
         self.changes += 1;
         super::change(&mut self.keys, vk, down, true);
+        let presses = &mut self.presses[one_side(vk) as usize];
+        *presses = if down { presses.saturating_add(1) } else { 0 };
         if down {
             self.recent[vk as usize & 0xFF] = true;
             for (at, (&was, &now)) in before.iter().zip(self.keys.iter()).enumerate() {
@@ -332,20 +379,28 @@ pub fn take(gui: &mut GuiState, held: &Held) {
 /// `generation` its count of changes now (`foreground::Foreground`): if
 /// the foreground was another process's (or the shell's) since this one's
 /// keys were last the keyboard's, they become the keyboard's now (`take`),
-/// as on Windows. Whether they did.
+/// as on Windows. Whether they did. The keys and buttons that still wait
+/// in its input are not down (or up) yet (#2577).
 pub fn foreground_taken(gui: &mut GuiState, generation: u64) -> bool {
     // (The first time, a new thread's: `take`.)
     if gui.keyboard_generation == generation {
         return false;
     }
     gui.keyboard_generation = generation;
-    match now() {
-        Some(held) => {
-            take(gui, &held);
-            true
-        }
-        None => false,
-    }
+    let Some((held, desktop)) = with(|k| k.held.map(|held| (held, k.desktop))) else { return false };
+    // (What a script types is told of only as it is delivered, but for
+    // what a program typed: `typed`.)
+    let waiting: Vec<(u32, bool)> = gui
+        .input
+        .iter()
+        .filter_map(|event| match *event {
+            RawInput::Key { vk, down, given, .. } if desktop || given.is_some() => Some((one_side(vk), down)),
+            RawInput::Button { button, down, .. } if desktop && held.mouse => Some(([0x01, 0x02, 0x04][button.min(2) as usize], down)),
+            _ => None,
+        })
+        .collect();
+    take(gui, &held.before(&waiting));
+    true
 }
 
 /// Key or button input waits for the process: a key or button that has

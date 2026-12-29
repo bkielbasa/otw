@@ -377,6 +377,66 @@ fn a_key_held_reads_down_throughout() {
     assert_eq!(api(&ctx, &mut memory, "GetAsyncKeyState", &[0x57]) & 0x8000, 0);
 }
 
+const BUSY: &str = include_str!("../testdata/bars2012-keys-windows.txt");
+
+/// K typed to a window that took the foreground and has not taken a
+/// message since (#2577, `bars2012.c`): the key is up for it, with the
+/// toggle bit of before the press, and its first WM_KEYDOWN says so; the
+/// repeat of a K held since before says that it was down. Every message
+/// with GetKeyState and GetAsyncKeyState as on Windows. (The state before
+/// the first message is not Windows' for a K held before that has input
+/// waiting too: Windows' thread has its own older one, OTW's the key
+/// down.)
+#[test]
+fn a_key_typed_while_the_new_foreground_window_is_busy_is_new_to_it() {
+    use crate::win32::keystate::held;
+    const K: u32 = 0x4B;
+    for ptr_size in [4, 8] {
+        let _keyboard = Keyboard::new();
+        let ctx = window();
+        let mut memory = Sparse::new(ptr_size);
+        let state = |memory: &mut Sparse| format!("K {:04x} async {:04x}", api(&ctx, memory, "GetKeyState", &[K]) & 0xFFFF, api(&ctx, memory, "GetAsyncKeyState", &[K]) & 0x8000);
+        let drain = |memory: &mut Sparse, lines: &mut Vec<String>| {
+            while api(&ctx, memory, "PeekMessageA", &[MSG, 0, 0x100, 0x109, 1]) != 0 {
+                let taken = message(memory, MSG);
+                lines.push(format!("  {} {:02x} {:08x}  : {}", name(taken.0), taken.1, taken.2, state(memory)));
+                assert!(lines.len() < 100);
+            }
+        };
+        let mut windows = BUSY.lines().filter(|l| !l.starts_with('#')).peekable();
+        let mut sections = 0;
+        while let Some(title) = windows.next() {
+            sections += 1;
+            let mut typed = title.strip_prefix("keys before ").unwrap().split(", ").map(|part| part.rsplit(' ').next().unwrap().trim_matches('-'));
+            let (before, busy, after) = (typed.next().unwrap(), typed.next().unwrap(), typed.next().unwrap());
+            let up = |key: char| if key == 'u' { UP } else { 0 };
+            for key in before.chars() {
+                held::pressed(K, key == 'd');
+            }
+            for key in busy.chars() {
+                send_key(&ctx, &mut memory, K | up(key));
+            }
+            assert!(held::foreground_taken(&mut ctx.shared.borrow_mut().gui, 1000 + sections));
+            let activated = format!("  WM_ACTIVATE: {}", state(&mut memory));
+            let mut lines = Vec::new();
+            drain(&mut memory, &mut lines);
+            for key in after.chars() {
+                send_key(&ctx, &mut memory, K | up(key));
+            }
+            drain(&mut memory, &mut lines);
+            let mut wanted = Vec::new();
+            while let Some(line) = windows.next_if(|l| l.starts_with(' ')) {
+                wanted.push(line);
+            }
+            if before.is_empty() || busy.is_empty() {
+                assert_eq!(activated, wanted[0], "{title}, {ptr_size}");
+            }
+            assert_eq!(lines, wanted[2..], "{title}, {ptr_size}");
+        }
+        assert_eq!(sections, 7);
+    }
+}
+
 /// An EDIT types and deletes as many characters as the count says; a rich
 /// edit goes once.
 #[test]
