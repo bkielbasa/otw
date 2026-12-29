@@ -1,0 +1,41 @@
+# The menu colours programs are answered in the light and the dark app
+# mode (#2654): menu2654.c, x64, for each AppsUseLightTheme and each mode
+# of SetPreferredAppMode, on Server 2025.
+name: menu2654
+on:
+  push:
+    branches: [ci-2654]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT menu2654.c uxtheme.lib user32.lib gdi32.lib advapi32.lib /Febin/menu2654.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($light in '1', '0') {
+            foreach ($mode in '-', '1', '2', '3') {
+              cmd /c "bin\menu2654.exe $light $mode >> out\menu2654.txt 2>&1"
+              "exit=$LASTEXITCODE" | Add-Content out\menu2654.txt
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: menu2654
+          path: scripts/windows-oracle/out
