@@ -156,31 +156,32 @@ impl crate::win32::dlls::Dll for Com {
 
     fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {
         use crate::win32::{catmgr, msxml, taskschd};
-        if outer != 0 {
-            return None;
-        }
         let iid = |memory: &mut dyn GuestMemory| memory.read_bytes(iid, 16).unwrap_or_default();
         if clsid == catmgr::CLSID_CATMGR {
             let iid = iid(memory);
-            return Some(catmgr::create(ctx, memory, &iid, out));
-        }
-        if msxml::is_document_class(clsid) {
-            let iid = iid(memory);
-            return Some(msxml::create(ctx, memory, &iid, out));
-        }
-        if taskschd::is_class(clsid) {
-            let iid = iid(memory);
-            return Some(taskschd::create(ctx, memory, &iid, out));
+            return Some(catmgr::create(ctx, memory, outer, &iid, out));
         }
         if crate::win32::netlistmgr::is_class(clsid) {
             let iid = iid(memory);
-            return Some(crate::win32::netlistmgr::create(ctx, memory, &iid, out));
+            return Some(crate::win32::netlistmgr::create(ctx, memory, outer, &iid, out));
         }
-        if crate::win32::devenum::is_class(clsid) {
-            let iid = iid(memory);
-            return Some(crate::win32::devenum::create(ctx, memory, &iid, out));
+        if !msxml::is_document_class(clsid) && !taskschd::is_class(clsid) && !crate::win32::devenum::is_class(clsid) {
+            return None;
         }
-        None
+        if outer != 0 {
+            if out != 0 {
+                let _ = memory.write_ptr(out, 0);
+            }
+            return Some(0x8004_0110); // CLASS_E_NOAGGREGATION
+        }
+        let iid = iid(memory);
+        if msxml::is_document_class(clsid) {
+            return Some(msxml::create(ctx, memory, &iid, out));
+        }
+        if taskschd::is_class(clsid) {
+            return Some(taskschd::create(ctx, memory, &iid, out));
+        }
+        Some(crate::win32::devenum::create(ctx, memory, &iid, out))
     }
 
     fn class_of_progid(&self, progid: &str) -> Option<[u8; 16]> {

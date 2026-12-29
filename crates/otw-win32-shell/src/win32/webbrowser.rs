@@ -210,8 +210,15 @@ const IN_PLACE_ACTIVE: &[(&str, usize)] = &[
     ("WebActive_EnableModeless", 2),
 ];
 
+/// The non-delegating inner `IUnknown` when an outer control aggregates it.
+const INNER_UNKNOWN: &[(&str, usize)] = &[
+    ("WebUnk_QueryInterface", 3),
+    ("WebUnk_AddRef", 1),
+    ("WebUnk_Release", 1),
+];
+
 /// The interfaces, in the order of their pointers in the object.
-const INTERFACES: [&[(&str, usize)]; 4] = [OLE_OBJECT, WEB_BROWSER2, IN_PLACE_OBJECT, IN_PLACE_ACTIVE];
+const INTERFACES: [&[(&str, usize)]; 5] = [OLE_OBJECT, WEB_BROWSER2, IN_PLACE_OBJECT, IN_PLACE_ACTIVE, INNER_UNKNOWN];
 
 /// Every method, for the guest-callable entry points.
 pub fn methods() -> impl Iterator<Item = &'static &'static str> {
@@ -228,6 +235,7 @@ fn interface_index(prefix: &str) -> u32 {
         "WebBrowser2" => 1,
         "WebInPlace" => 2,
         "WebActive" => 3,
+        "WebUnk" => 4,
         _ => 0,
     }
 }
@@ -240,6 +248,8 @@ pub type Browsers = std::collections::HashMap<u32, Browser>;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Browser {
     refs: u32,
+    /// The outer `IUnknown` when aggregated (#2580), or 0.
+    outer: u64,
     /// The container's `IOleClientSite`, held with a reference (whole: a
     /// 64-bit program's may be above 4 GiB, #1653).
     site: u64,
@@ -294,26 +304,28 @@ fn unknown_call(memory: &mut dyn GuestMemory, object: impl Into<u64>, slot: u32)
 }
 
 /// `CoCreateInstance` or `OleCreate` of the control: the interface `iid`
-/// names in `*out`. A client site (OleCreate's) is given to it first.
+/// names in `*out` (its non-delegating inner `IUnknown` when aggregated,
+/// #2580). A client site (OleCreate's) is given to it first.
 pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u64, iid: &[u8], site: u64, out: u32) -> u32 {
     if out == 0 {
         return E_POINTER;
     }
     let _ = memory.write_ptr(out, 0);
-    // The control cannot be aggregated.
-    if outer != 0 {
+    if outer != 0 && iid != IID_IUNKNOWN {
         return CLASS_E_NOAGGREGATION;
     }
     let Some(object) = new_object(ctx, memory) else {
         return E_OUTOFMEMORY;
     };
-    let Some(pointer) = interface(memory, object, iid) else {
+    let pointer = if outer != 0 { Some(object + 4 * memory.ptr_size()) } else { interface(memory, object, iid) };
+    let Some(pointer) = pointer else {
         ctx.shared.borrow_mut().ext.get_mut::<Browsers>().remove(&object);
         ctx.shared.borrow_mut().heap.free(object);
         return E_NOINTERFACE;
     };
     if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
         browser.refs = 1;
+        browser.outer = outer;
     }
     if site != 0 {
         set_client_site(ctx, memory, object, site);
@@ -460,20 +472,51 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         put32(memory, whole(1), value);
         S_OK
     };
+    let outer = ctx.shared.borrow().ext.get::<Browsers>().get(&object).map_or(0, |b| b.outer);
+    let inner_unknown = interface_name == "WebUnk";
+    if !inner_unknown && outer != 0 && matches!(method, "QueryInterface" | "AddRef" | "Release") {
+        let delegated = match method {
+            "QueryInterface" => match crate::win32::clipboard::com_call_wide(memory, outer, 0, &[whole(1), whole(2)]) {
+                Some(hr) => hr,
+                None => {
+                    if whole(2) != 0 {
+                        write_ptr(memory, whole(2), 0);
+                    }
+                    E_NOINTERFACE
+                }
+            },
+            "AddRef" => crate::win32::clipboard::com_call_wide(memory, outer, 1, &[]).unwrap_or(0),
+            _ => crate::win32::clipboard::com_call_wide(memory, outer, 2, &[]).unwrap_or(0),
+        };
+        return Some(ApiOutcome::new(delegated, count));
+    }
     let value = match method {
         "QueryInterface" => {
+            if whole(2) == 0 {
+                return Some(ApiOutcome::new(E_POINTER, count));
+            }
             let iid = memory.read_bytes_at(whole(1), 16).unwrap_or_default();
-            match interface(memory, object, &iid) {
-                Some(pointer) => {
-                    if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
-                        browser.refs += 1;
-                    }
-                    write_ptr(memory, whole(2), u64::from(pointer));
-                    S_OK
+            if inner_unknown && iid == IID_IUNKNOWN {
+                if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
+                    browser.refs += 1;
                 }
-                None => {
-                    write_ptr(memory, whole(2), 0);
-                    E_NOINTERFACE
+                write_ptr(memory, whole(2), u64::from(object + 4 * size));
+                S_OK
+            } else {
+                match interface(memory, object, &iid) {
+                    Some(pointer) => {
+                        write_ptr(memory, whole(2), u64::from(pointer));
+                        if outer != 0 {
+                            unknown_call(memory, outer, 1);
+                        } else if let Some(browser) = ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object) {
+                            browser.refs += 1;
+                        }
+                        S_OK
+                    }
+                    None => {
+                        write_ptr(memory, whole(2), 0);
+                        E_NOINTERFACE
+                    }
                 }
             }
         }
@@ -484,13 +527,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             browser.refs
         }
         "Release" => {
-            let (refs, site) = {
+            let (refs, site, note) = {
                 let mut shared = ctx.shared.borrow_mut();
                 let browser = shared.ext.get_mut::<Browsers>().get_mut(&object)?;
                 browser.refs = browser.refs.saturating_sub(1);
-                (browser.refs, browser.site)
+                (browser.refs, browser.site, browser.note)
             };
             if refs == 0 {
+                if note != 0 {
+                    user32(ctx, memory, "DestroyWindow", &[note]);
+                }
                 ctx.shared.borrow_mut().ext.get_mut::<Browsers>().remove(&object);
                 unknown_call(memory, site, 2);
                 ctx.shared.borrow_mut().heap.free(object);
@@ -953,11 +999,85 @@ mod tests {
         assert!(ctx.shared.borrow().ext.get::<Browsers>().is_empty());
     }
 
+    /// Controls that wrap the WebBrowser control aggregate it (#2580):
+    /// both classes hand back a non-delegating inner IUnknown whose other
+    /// interfaces delegate IUnknown to the outer control, including above
+    /// 4 GiB in a 64-bit process.
     #[test]
-    fn it_cannot_be_aggregated() {
+    fn an_outer_control_aggregates_both_web_browser_classes() {
+        use crate::win32::dlls::Dll;
+        use crate::win32::nt6::testing::{Calls, High};
+        use crate::win32::nt6::typeinfo::read_ptr;
+        for clsid in [CLSID_WEB_BROWSER, CLSID_WEB_BROWSER_V1] {
+            let ctx = ApiContext::default();
+            let mut m = Calls::new(Sparse::new(4));
+            let _ = m.write_u32(0x900, 0x910);
+            for (slot, addr) in [0x40_1000u32, 0x40_1010, 0x40_1020].into_iter().enumerate() {
+                let _ = m.write_u32(0x910 + 4 * slot as u32, addr);
+            }
+            let _ = m.write_bytes(IID, &IID_IWEB_BROWSER2);
+            let _ = m.write_u32(OUT, 0xBEEF);
+            assert_eq!(crate::win32::shelllink::DLL.create_instance(&ctx, &mut m, &clsid, 0x900, IID, OUT), Some(CLASS_E_NOAGGREGATION));
+            assert_eq!(m.read_u32(OUT), Some(0));
+
+            let _ = m.write_bytes(IID, &IID_IUNKNOWN);
+            assert_eq!(crate::win32::shelllink::DLL.create_instance(&ctx, &mut m, &clsid, 0x900, IID, OUT), Some(S_OK));
+            let inner = m.read_u32(OUT).unwrap();
+            assert!(m.calls.is_empty());
+
+            let _ = m.write_bytes(IID, &IID_IWEB_BROWSER2);
+            assert_eq!(call(&ctx, &mut m, "WebUnk_QueryInterface", &[inner, IID, OUT]), S_OK);
+            let browser2 = m.read_u32(OUT).unwrap();
+            assert_eq!(std::mem::take(&mut m.calls), [(0x40_1010, vec![0x900])]);
+            m.result = 4;
+            assert_eq!(call(&ctx, &mut m, "WebBrowser2_AddRef", &[browser2]), 4);
+            m.result = 3;
+            assert_eq!(call(&ctx, &mut m, "WebBrowser2_Release", &[browser2]), 3);
+            assert_eq!(std::mem::take(&mut m.calls), [(0x40_1010, vec![0x900]), (0x40_1020, vec![0x900])]);
+            assert_eq!(call(&ctx, &mut m, "WebBrowser2_put_Silent", &[browser2, VARIANT_TRUE]), S_OK);
+            assert_eq!(call(&ctx, &mut m, "WebUnk_Release", &[inner]), 0);
+            assert!(ctx.shared.borrow().ext.get::<Browsers>().is_empty());
+        }
+
+        // 64-bit: outer unknown, its vtable, its methods, IID and OUT all above 4 GiB.
+        const HIGH_OUTER: u64 = 0x2_0000_5000;
+        const IID_AT: u64 = 0x2_0000_6000;
+        const HIGH_OUT: u64 = 0x2_0000_7000;
         let ctx = ApiContext::default();
-        let mut m = Sparse::new(4);
-        assert_eq!(create(&ctx, &mut m, 0x999, &IID_IUNKNOWN, 0, OUT), CLASS_E_NOAGGREGATION);
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        let outer_vt = [0x3_0000_0100u64, 0x3_0000_0110, 0x3_0000_0120];
+        m.object(HIGH_OUTER, 0x2_0000_5100, &outer_vt);
+        m.answers.push((outer_vt[0], 2, HIGH_OUTER));
+        assert_eq!(create(&ctx, &mut m, HIGH_OUTER, &IID_IOLE_OBJECT, 0, OUT), CLASS_E_NOAGGREGATION);
+        assert_eq!(create(&ctx, &mut m, HIGH_OUTER, &IID_IUNKNOWN, 0, OUT), S_OK);
+        let inner = read_ptr(&mut m, OUT.into());
+        let call64 = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&v| v as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || call(&ctx, m, name, &narrow))
+        };
+        for (iid, prefix) in [
+            (IID_IOLE_OBJECT, "WebOle"),
+            (IID_IWEB_BROWSER2, "WebBrowser2"),
+            (IID_IOLE_IN_PLACE_OBJECT, "WebInPlace"),
+            (IID_IOLE_IN_PLACE_ACTIVE_OBJECT, "WebActive"),
+        ] {
+            let _ = m.write_bytes_at(IID_AT, &iid);
+            assert_eq!(call64(&mut m, "WebUnk_QueryInterface", &[inner, IID_AT, HIGH_OUT]), S_OK);
+            let face = read_ptr(&mut m, HIGH_OUT);
+            assert_eq!(m.take_calls(), [(outer_vt[1], vec![HIGH_OUTER])]);
+            let _ = m.write_bytes_at(IID_AT, &IID_IUNKNOWN);
+            assert_eq!(call64(&mut m, &format!("{prefix}_QueryInterface"), &[face, IID_AT, HIGH_OUT + 8]), S_OK);
+            assert_eq!(read_ptr(&mut m, HIGH_OUT + 8), HIGH_OUTER);
+            assert_eq!(call64(&mut m, &format!("{prefix}_AddRef"), &[face]), 0);
+            assert_eq!(call64(&mut m, &format!("{prefix}_Release"), &[face]), 0);
+            assert_eq!(
+                m.take_calls(),
+                [(outer_vt[0], vec![HIGH_OUTER, IID_AT, HIGH_OUT + 8]), (outer_vt[1], vec![HIGH_OUTER]), (outer_vt[2], vec![HIGH_OUTER])]
+            );
+        }
+        assert_eq!(call64(&mut m, "WebUnk_Release", &[inner]), 0);
+        assert!(m.take_calls().is_empty());
     }
 
     #[test]

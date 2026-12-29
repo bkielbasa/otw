@@ -30,6 +30,8 @@ use crate::{
 const S_OK: u32 = 0;
 const S_FALSE: u32 = 1;
 const E_NOINTERFACE: u32 = 0x8000_4002;
+const E_INVALIDARG: u32 = 0x8007_0057;
+const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
 const REGDB_E_CLASSNOTREG: u32 = 0x8004_0154;
 const CO_E_DLLNOTFOUND: u32 = 0x8004_01F8;
 const CO_E_ERRORINDLL: u32 = 0x8004_01F9;
@@ -282,7 +284,7 @@ pub fn create_instance(
 
 /// An object of a class OTW makes itself (`classobj::of`): what
 /// CoCreateInstance gives and the class object's CreateInstance. None: not
-/// such a class, or one that takes no outer object and was given one.
+/// such a class.
 pub fn own_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8; 16], outer: u64, iid: u64, out: u64) -> Option<u32> {
     classobj::of(ctx, clsid)?;
     if *clsid == crate::win32::dragdrop::CLSID_DRAG_DROP_HELPER {
@@ -291,6 +293,13 @@ pub fn own_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8;
     }
     if *clsid == crate::win32::nt6::git::CLSID_STD_GLOBAL_INTERFACE_TABLE {
         // The global interface table (#1622).
+        if out == 0 {
+            return Some(E_INVALIDARG);
+        }
+        if outer != 0 {
+            write_ptr(memory, out, 0);
+            return Some(CLASS_E_NOAGGREGATION);
+        }
         return Some(crate::win32::nt6::git::create(ctx, memory, iid, out) as u32);
     }
     // The system monikers' classes, for Load (#1623).
@@ -299,7 +308,12 @@ pub fn own_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8;
     }
     // The leaves' classes (the category manager, MSXML's documents, sound's
     // devices, the Task Scheduler, the shell's objects, ...).
-    crate::win32::dlls::registry::create_instance(ctx, memory, clsid, outer, iid, out)
+    Some(crate::win32::dlls::registry::create_instance(ctx, memory, clsid, outer, iid, out).unwrap_or_else(|| {
+        if out != 0 {
+            write_ptr(memory, out, 0);
+        }
+        CLASS_E_NOAGGREGATION
+    }))
 }
 
 /// OLE32's own registration (DCOM95's INF registers it): the system

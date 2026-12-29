@@ -468,27 +468,32 @@ impl crate::win32::dlls::Dll for Shell {
             let iid = iid_bytes(memory);
             return Some(webbrowser::create(ctx, memory, outer, &iid, 0, out));
         }
-        if outer != 0 {
+        let save = clsid == filedialog::CLSID_FILE_SAVE_DIALOG.as_slice();
+        let known = appassoc::is_class(clsid)
+            || crate::win32::taskbar::is_class(clsid)
+            || clsid == CLSID_SHELL_LINK.as_slice()
+            || save
+            || clsid == filedialog::CLSID_FILE_OPEN_DIALOG.as_slice();
+        if !known {
             return None;
         }
+        if outer != 0 {
+            if out != 0 {
+                let _ = memory.write_ptr(out, 0);
+            }
+            return Some(0x8004_0110); // CLASS_E_NOAGGREGATION
+        }
+        let iid = iid_bytes(memory);
         if appassoc::is_class(clsid) {
-            let iid = iid_bytes(memory);
             return Some(appassoc::create(ctx, memory, clsid, &iid, out));
         }
         if crate::win32::taskbar::is_class(clsid) {
-            let iid = iid_bytes(memory);
             return Some(crate::win32::taskbar::create(ctx, memory, &iid, out));
         }
         if clsid == CLSID_SHELL_LINK.as_slice() {
-            let iid = iid_bytes(memory);
             return Some(create(ctx, memory, &iid, out));
         }
-        let save = clsid == filedialog::CLSID_FILE_SAVE_DIALOG.as_slice();
-        if save || clsid == filedialog::CLSID_FILE_OPEN_DIALOG.as_slice() {
-            let iid = iid_bytes(memory);
-            return Some(filedialog::create(ctx, memory, save, &iid, out));
-        }
-        None
+        Some(filedialog::create(ctx, memory, save, &iid, out))
     }
 
     fn ole_create(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], iid: u32, site: u64, out: u32) -> Option<u32> {

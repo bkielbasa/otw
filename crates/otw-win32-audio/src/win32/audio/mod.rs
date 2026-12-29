@@ -338,18 +338,18 @@ impl crate::win32::dlls::Dll for Audio {
     }
 
     fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {
-        if outer != 0 {
+        let is_wasapi = clsid == crate::win32::com::guid(wasapi::CLSID_MM_DEVICE_ENUMERATOR);
+        if !is_wasapi && !dsound::is_class(clsid) {
             return None;
         }
-        if clsid == crate::win32::com::guid(wasapi::CLSID_MM_DEVICE_ENUMERATOR) {
-            let iid = memory.read_bytes(iid, 16).unwrap_or_default();
-            return Some(wasapi::create(ctx, memory, &iid, out));
+        if outer != 0 {
+            if out != 0 {
+                let _ = memory.write_ptr(out, 0);
+            }
+            return Some(0x8004_0110); // CLASS_E_NOAGGREGATION
         }
-        if dsound::is_class(clsid) {
-            let iid = memory.read_bytes(iid, 16).unwrap_or_default();
-            return Some(dsound::create(ctx, memory, &iid, out));
-        }
-        None
+        let iid = memory.read_bytes(iid, 16).unwrap_or_default();
+        Some(if is_wasapi { wasapi::create(ctx, memory, &iid, out) } else { dsound::create(ctx, memory, &iid, out) })
     }
 
     fn poll(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {

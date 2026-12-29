@@ -98,13 +98,23 @@ impl crate::win32::dlls::Dll for Wic {
         if ![CLSID_IMAGING_FACTORY, CLSID_IMAGING_FACTORY2].iter().any(|c| clsid == guid(c)) || !ctx.shared.borrow().x64 {
             return None;
         }
+        if out == 0 {
+            return Some(E_POINTER as u32);
+        }
         if outer != 0 {
-            put_ptr(memory, out.into(), 0);
-            return Some(0x8004_0110); // CLASS_E_NOAGGREGATION
+            let wanted = memory.read_bytes(iid, 16).unwrap_or_default();
+            if wanted != guid("00000000-0000-0000-c000-000000000046") {
+                put_ptr(memory, out.into(), 0);
+                return Some(0x8004_0110); // CLASS_E_NOAGGREGATION
+            }
+            let delegating = new_object(ctx, memory, Object::Factory { outer });
+            let inner = new_object(ctx, memory, Object::Inner { factory: delegating, outer });
+            put_ptr(memory, out.into(), u64::from(inner));
+            return Some(S_OK as u32);
         }
         let made = factory(ctx, memory);
-        let result = method_call(ctx, memory, made.into(), Object::Factory, "QueryInterface", &[made.into(), iid.into(), out.into()]);
-        method_call(ctx, memory, made.into(), Object::Factory, "Release", &[made.into()]);
+        let result = method_call(ctx, memory, made.into(), Object::Factory { outer: 0 }, "QueryInterface", &[made.into(), iid.into(), out.into()]);
+        method_call(ctx, memory, made.into(), Object::Factory { outer: 0 }, "Release", &[made.into()]);
         Some(result as u32)
     }
 }
@@ -248,6 +258,7 @@ const ENUMERATOR: &[&str] = &["Next", "Skip", "Reset", "Clone"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Kind {
+    Inner,
     Factory,
     Stream,
     Decoder,
@@ -265,7 +276,8 @@ enum Kind {
     Enumerator,
 }
 
-const KINDS: [Kind; 15] = [
+const KINDS: [Kind; 16] = [
+    Kind::Inner,
     Kind::Factory,
     Kind::Stream,
     Kind::Decoder,
@@ -287,6 +299,7 @@ const KINDS: [Kind; 15] = [
 fn methods(kind: Kind) -> Vec<&'static str> {
     let joined = |a: &[&'static str], b: &[&'static str]| a.iter().chain(b).copied().collect::<Vec<_>>();
     match kind {
+        Kind::Inner => Vec::new(),
         Kind::Factory => FACTORY.to_vec(),
         Kind::Stream => STREAM.to_vec(),
         Kind::Decoder => DECODER.to_vec(),
@@ -330,6 +343,7 @@ fn interface_methods(interface: &str) -> Option<Vec<&'static str>> {
 fn interfaces(kind: Kind) -> &'static [&'static str] {
     const SOURCE_IID: &str = "00000120-a8f2-4877-ba0a-fd2b6645fb94";
     match kind {
+        Kind::Inner => &[],
         Kind::Factory => &["ec5ec8a9-c395-4314-9c77-54d7a935ff70", "412d0c3a-9650-44fa-af5b-dd2a06c8e8fb"],
         Kind::Stream => &["135ff860-22b7-4ddf-b0f6-218f4f299a43", "0000000c-0000-0000-c000-000000000046", "0c733a30-2a1c-11ce-ade5-00aa0044773d"],
         Kind::Decoder => &["9edde9e7-8dee-47ea-99df-e6faf2ed44bf"],
@@ -538,7 +552,8 @@ struct Image {
 
 #[derive(Clone, Debug)]
 enum Object {
-    Factory,
+    Inner { factory: u32, outer: u64 },
+    Factory { outer: u64 },
     /// A stream's bytes and position.
     Stream { data: Rc<Vec<u8>>, position: u64 },
     Decoder { codec: usize, frames: Rc<Vec<Rc<Image>>> },
@@ -565,7 +580,8 @@ enum Object {
 impl Object {
     fn kind(&self) -> Kind {
         match self {
-            Object::Factory => Kind::Factory,
+            Object::Inner { .. } => Kind::Inner,
+            Object::Factory { .. } => Kind::Factory,
             Object::Stream { .. } => Kind::Stream,
             Object::Decoder { .. } => Kind::Decoder,
             Object::Frame(_) => Kind::Frame,
@@ -1191,7 +1207,7 @@ fn factory(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
         add_ref(ctx, factory.into());
         return factory;
     }
-    let factory = new_object(ctx, memory, Object::Factory);
+    let factory = new_object(ctx, memory, Object::Factory { outer: 0 });
     ctx.shared.borrow_mut().ext.get_mut::<State>().factory = Some(factory);
     factory
 }
@@ -1266,9 +1282,41 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let p = |i: usize| arg(i) as u32;
     let kind = here.kind();
+    if let Object::Factory { outer } = here {
+        if outer != 0 && matches!(method, "QueryInterface" | "AddRef" | "Release") {
+            return match method {
+                "QueryInterface" => match call_method(memory, outer, 0, &[arg(1), arg(2)]) {
+                    Some(hr) => hr & 0xFFFF_FFFF,
+                    None => {
+                        put_ptr(memory, arg(2), 0);
+                        E_NOINTERFACE
+                    }
+                },
+                "AddRef" => call_method(memory, outer, 1, &[]).map_or(0, |v| v & 0xFFFF_FFFF),
+                _ => call_method(memory, outer, 2, &[]).map_or(0, |v| v & 0xFFFF_FFFF),
+            };
+        }
+    }
     match method {
         "QueryInterface" => {
+            if arg(2) == 0 {
+                return E_POINTER;
+            }
             let iid = memory.read_bytes_at(arg(1), 16).unwrap_or_default();
+            if let Object::Inner { factory, outer } = here {
+                if iid == guid("00000000-0000-0000-c000-000000000046") {
+                    add_ref(ctx, this);
+                    put_ptr(memory, arg(2), this);
+                    return S_OK;
+                }
+                if interfaces(Kind::Factory).iter().any(|g| iid == guid(g)) {
+                    put_ptr(memory, arg(2), u64::from(factory));
+                    let _ = call_method(memory, outer, 1, &[]);
+                    return S_OK;
+                }
+                put_ptr(memory, arg(2), 0);
+                return E_NOINTERFACE;
+            }
             let known = iid == guid("00000000-0000-0000-c000-000000000046") || interfaces(kind).iter().any(|g| iid == guid(g));
             if known {
                 add_ref(ctx, this);
@@ -1291,11 +1339,21 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
                 entry.1 = entry.1.saturating_sub(1);
             }
             let refs = entry.1;
-            // The factory and the objects that hand out guest memory
-            // (a bitmap's pixels a lock points into) stay.
-            if refs == 0 && !matches!(entry.0, Object::Factory | Object::Bitmap { .. } | Object::Lock { .. }) {
+            // The standalone factory and the objects that hand out guest
+            // memory (a bitmap's pixels a lock points into) stay.
+            if refs == 0 && !matches!(entry.0, Object::Factory { outer: 0 } | Object::Bitmap { .. } | Object::Lock { .. }) {
+                let paired = match entry.0 {
+                    Object::Inner { factory, .. } => Some(factory),
+                    _ => None,
+                };
                 state.objects.remove(&(this as u32));
+                if let Some(factory) = paired {
+                    state.objects.remove(&factory);
+                }
                 shared.heap.free(this as u32);
+                if let Some(factory) = paired {
+                    shared.heap.free(factory);
+                }
             }
             return u64::from(refs);
         }
@@ -1303,23 +1361,23 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
     }
     match (here, method) {
         // ── Factory ──
-        (Object::Factory, "CreateDecoderFromStream") => {
+        (Object::Factory { .. }, "CreateDecoderFromStream") => {
             // (stream, &vendor, options, &decoder)
             let Some(data) = stream_bytes(ctx, memory, arg(1)) else { return E_INVALIDARG };
             new_decoder(ctx, memory, &data, arg(4))
         }
-        (Object::Factory, "CreateDecoderFromFilename") => {
+        (Object::Factory { .. }, "CreateDecoderFromFilename") => {
             // (name, &vendor, access, options, &decoder)
             let path = read_wide(memory, arg(1));
             let Some(data) = read_file(ctx, &path) else { return 0x8007_0002 };
             new_decoder(ctx, memory, &data, arg(5))
         }
-        (Object::Factory, "CreateDecoderFromFileHandle") => {
+        (Object::Factory { .. }, "CreateDecoderFromFileHandle") => {
             // (handle, &vendor, options, &decoder)
             let Some(data) = read_handle(ctx, arg(1)) else { return E_INVALIDARG };
             new_decoder(ctx, memory, &data, arg(4))
         }
-        (Object::Factory, "CreateComponentInfo") => {
+        (Object::Factory { .. }, "CreateComponentInfo") => {
             let Some(clsid) = read_guid(memory, arg(1)) else { return E_INVALIDARG };
             put_ptr(memory, arg(2), 0);
             let info = if format_info(&clsid).is_some() {
@@ -1337,48 +1395,48 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
         // for WICDecoder (1); OTW has no encoders, converters or metadata
         // handlers to list. Double Commander lists the decoders at start
         // and stops without (#1874).
-        (Object::Factory, "CreateComponentEnumerator") => {
+        (Object::Factory { .. }, "CreateComponentEnumerator") => {
             let codecs = if arg(1) & 1 != 0 { (0..CODECS.len()).collect() } else { Vec::new() };
             let list = new_object(ctx, memory, Object::Enumerator { codecs: Rc::new(codecs), at: 0 });
             put_ptr(memory, arg(3), u64::from(list));
             S_OK
         }
-        (Object::Factory, "CreatePalette") => {
+        (Object::Factory { .. }, "CreatePalette") => {
             let palette = new_object(ctx, memory, Object::Palette { colors: Vec::new(), kind: 0 });
             put_ptr(memory, arg(1), u64::from(palette));
             S_OK
         }
-        (Object::Factory, "CreateFormatConverter") => {
+        (Object::Factory { .. }, "CreateFormatConverter") => {
             let converter = new_object(ctx, memory, Object::Converter { source: 0, format: None });
             put_ptr(memory, arg(1), u64::from(converter));
             S_OK
         }
-        (Object::Factory, "CreateBitmapScaler") => {
+        (Object::Factory { .. }, "CreateBitmapScaler") => {
             let scaler = new_object(ctx, memory, Object::Scaler { source: 0, width: 0, height: 0 });
             put_ptr(memory, arg(1), u64::from(scaler));
             S_OK
         }
-        (Object::Factory, "CreateBitmapClipper") => {
+        (Object::Factory { .. }, "CreateBitmapClipper") => {
             let clipper = new_object(ctx, memory, Object::Clipper { source: 0, rect: (0, 0, 0, 0) });
             put_ptr(memory, arg(1), u64::from(clipper));
             S_OK
         }
-        (Object::Factory, "CreateBitmapFlipRotator") => {
+        (Object::Factory { .. }, "CreateBitmapFlipRotator") => {
             let rotator = new_object(ctx, memory, Object::FlipRotator { source: 0, options: 0 });
             put_ptr(memory, arg(1), u64::from(rotator));
             S_OK
         }
-        (Object::Factory, "CreateStream") => {
+        (Object::Factory { .. }, "CreateStream") => {
             let stream = new_object(ctx, memory, Object::Stream { data: Rc::new(Vec::new()), position: 0 });
             put_ptr(memory, arg(1), u64::from(stream));
             S_OK
         }
-        (Object::Factory, "CreateColorContext") => {
+        (Object::Factory { .. }, "CreateColorContext") => {
             let context = new_object(ctx, memory, Object::ColorContext);
             put_ptr(memory, arg(1), u64::from(context));
             S_OK
         }
-        (Object::Factory, "CreateBitmap") => {
+        (Object::Factory { .. }, "CreateBitmap") => {
             // (width, height, &format, option, &bitmap)
             let Some(format) = read_guid(memory, arg(3)) else { return E_INVALIDARG };
             match new_bitmap(ctx, memory, p(1), p(2), format, (96.0, 96.0)) {
@@ -1389,7 +1447,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
                 Err(hr) => hr,
             }
         }
-        (Object::Factory, "CreateBitmapFromSource" | "CreateBitmapFromSourceRect") => {
+        (Object::Factory { .. }, "CreateBitmapFromSource" | "CreateBitmapFromSourceRect") => {
             // (source, option, &bitmap) or (source, x, y, w, h, &bitmap)
             let pixels = match pixels_of(ctx, memory, arg(1), 0) {
                 Ok(pixels) => pixels,
@@ -1412,7 +1470,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
                 Err(hr) => hr,
             }
         }
-        (Object::Factory, "CreateBitmapFromMemory") => {
+        (Object::Factory { .. }, "CreateBitmapFromMemory") => {
             // (width, height, &format, stride, size, buffer, &bitmap)
             let Some(format) = read_guid(memory, arg(3)) else { return E_INVALIDARG };
             let (width, height, stride, size, buffer) = (p(1), p(2), p(4), p(5), arg(6));
@@ -1429,7 +1487,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
                 Err(hr) => hr,
             }
         }
-        (Object::Factory, _) => {
+        (Object::Factory { .. }, _) => {
             if trace() {
                 eprintln!("[wic] Factory.{method}: not there");
             }
