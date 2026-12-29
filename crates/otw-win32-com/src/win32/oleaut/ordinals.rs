@@ -127,6 +127,8 @@ pub const ORDINALS: &[(u16, &str)] = &[
     (180, "CreateTypeLib2"),
     (181, "VarDecSub"),
     (182, "VarDecAbs"),
+    (184, "SystemTimeToVariantTime"),
+    (185, "VariantTimeToSystemTime"),
     (187, "VarDecFix"),
     (188, "VarDecInt"),
     (189, "VarDecNeg"),

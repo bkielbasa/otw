@@ -48,6 +48,9 @@ mod arg_counts_tests;
 mod system_exports_tests;
 
 #[cfg(test)]
+mod oleaut_ordinals_tests;
+
+#[cfg(test)]
 mod also_exported_tests;
 
 #[cfg(test)]
