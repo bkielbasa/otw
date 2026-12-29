@@ -1031,6 +1031,9 @@ pub(super) fn native(
         }
         "PathFileExistsW" => {
             let path = crate::win32::crt::wide_path(&read_wstr_at(memory, w(0)));
+            // (A DLL OTW provides is there: MPC-HC looks for
+            // d3dcompiler_47.dll in the system folder, #2756.)
+            crate::win32::system_files::provide(ctx, &path);
             u32::from(crate::win32::crt::host_path_in(ctx, &path).is_some_and(|p| p.exists()))
         }
         "PathRemoveFileSpecW" => {

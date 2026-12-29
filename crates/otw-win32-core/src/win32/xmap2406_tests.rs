@@ -176,6 +176,28 @@ fn a_system_dll_otw_provides_is_opened_to_read_and_never_to_change() {
     p.end();
 }
 
+/// PathFileExists says what GetFileAttributes finds, so a DLL OTW
+/// provides is there before anything else named it: MPC-HC asks for
+/// d3dcompiler_47.dll so before it takes its own video renderer (#2756).
+#[test]
+fn a_system_dll_is_there_for_path_file_exists_before_it_is_named() {
+    for x64 in [true, false] {
+        for wide in [true, false] {
+            let _drive = crate::win32::crt::TestDir::drive("xmap2406-exists");
+            let mut p = Proc::new(x64);
+            for (name, there) in [("D3DCompiler_47.dll", 1), ("no_such.dll", 0)] {
+                let path = format!("{SYSTEM32}\\{name}");
+                let units: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                p.m.write_bytes(0x2_0000, &units).unwrap();
+                p.m.write_bytes(0x2_1000, format!("{path}\0").as_bytes()).unwrap();
+                let (function, text) = if wide { ("PathFileExistsW", 0x2_0000) } else { ("PathFileExistsA", 0x2_1000) };
+                assert_eq!(p.call("shlwapi.dll", function, &[text]).0, there, "{function} {name}, x64 {x64}");
+            }
+            p.end();
+        }
+    }
+}
+
 /// The file of the test's own drive (`TestDir::drive`) behind the system
 /// folder's `name`, its folder made: where a test puts what a drive had
 /// before OTW looked at it.
