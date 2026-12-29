@@ -726,7 +726,11 @@ void otw_strand_switch(uc_engine *uc, struct otw_strand *from,
 UNICORN_EXPORT
 void otw_slice_set(uc_engine *uc, uint32_t instructions)
 {
+    /* (As UC_INIT does: on Apple silicon the engine must know whether the
+     * thread may write translated code before it makes its own, #2755.) */
+    save_jit_state(uc);
     if (!uc->init_done && uc_init_engine(uc) != UC_ERR_OK) {
+        restore_jit_state(uc);
         return;
     }
     if (instructions > INT32_MAX) {
@@ -737,6 +741,7 @@ void otw_slice_set(uc_engine *uc, uint32_t instructions)
     }
     uc->otw_slice = instructions;
     OTW_BUDGET(uc->cpu) = instructions != 0 ? (int32_t)instructions : INT32_MAX;
+    restore_jit_state(uc);
 }
 
 /* OTW (#1107): whether the run that just ended was stopped by its time

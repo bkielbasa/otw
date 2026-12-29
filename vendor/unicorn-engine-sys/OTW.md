@@ -136,6 +136,8 @@ shared host memory, and so that hooks can run guest code:
   middle of a block has the whole block charged. A block hook runs
   before the check, so it runs once more for a block that left because
   the slice was over, as for one that left for a stop.
+  It may be the engine's first call, which then makes the engine, with
+  the thread's JIT write state saved and restored as `UC_INIT` does (#2755).
 
 - `qemu/accel/tcg/cputlb.c`, `qemu/accel/tcg/translate-all.c`,
   `qemu/include/exec/exec-all.h`, `uc.c`, `include/uc_priv.h` (#147): a

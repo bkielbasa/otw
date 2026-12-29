@@ -443,3 +443,25 @@ fn the_x87_state_reads_as_an_fxsave_image_and_writes_back_whole() {
     assert_eq!(back[..6], other[..6]);
     assert_eq!(back[32..58], other[32..58]);
 }
+
+/// #2755: the time slice may be the first thing an engine is asked for.
+/// On Apple silicon the thread may not write translated code then, and the
+/// engine wrote its own first (SIGBUS); each on a thread of its own, as a
+/// run's engines are.
+#[test]
+fn an_engine_may_be_given_its_time_slice_first() {
+    for _ in 0..2 {
+        std::thread::spawn(|| {
+            for _ in 0..2 {
+                let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+                super::host_stack::start_slice(&uc, 1_000);
+                uc.mem_map(0x1000, 0x1000, unicorn_engine::Prot::ALL).unwrap();
+                uc.mem_write(0x1000, &[0xFF, 0xC0]).unwrap(); // inc eax
+                uc.emu_start(0x1000, 0x1002, 0, 0).unwrap();
+                assert_eq!(uc.reg_read(unicorn_engine::RegisterX86::RAX).unwrap(), 1);
+            }
+        })
+        .join()
+        .unwrap();
+    }
+}

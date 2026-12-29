@@ -459,6 +459,12 @@ mod tests {
     fn in_own_process(name: &str) -> bool {
         let args: Vec<String> = std::env::args().collect();
         if own_process_for(name, std::env::var_os(OWN_PROCESS).as_deref(), &args) {
+            // (It ends even when the test run that waits for it is gone:
+            // a check that fails here sleeps for good at the hook, #2755.)
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(90));
+                std::process::exit(1)
+            });
             return true;
         }
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -502,7 +508,8 @@ mod tests {
     /// The test's own process passed: it ends here, before libtest would
     /// wait for the hook's lock.
     fn own_process_passed() -> ! {
-        println!("{PASSED}");
+        // (Not println!, which panics when nobody reads it any more.)
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), format!("{PASSED}\n").as_bytes());
         std::process::exit(0)
     }
 
