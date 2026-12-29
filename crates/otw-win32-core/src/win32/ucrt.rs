@@ -32,6 +32,7 @@ mod inherit_tests;
 mod stat;
 pub mod runtime;
 mod streambuf;
+mod stream_scan;
 #[cfg(test)]
 mod streambuf_tests;
 mod textmode;

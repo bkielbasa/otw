@@ -1885,10 +1885,19 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return signed(assigned as i64);
             }
+            let fmt = read_format(memory, arg(2), wide);
+            let (va, sized) = (arg(4), arg(0) & 1 != 0);
+            // A file's buffer keeps what the scan leaves (`stream_scan`).
+            if buffered(ctx, arg(1), &stream_state) && matches!(fd_of(ctx, stream_state.fd), Some(Fd::File(_))) && !is_pipe(ctx, stream_state.fd) {
+                let (assigned, full) = stream_scan::scan_buffered(ctx, memory, arg(1), |memory, input| scan(memory, input, &fmt, va, wide, sized));
+                if full {
+                    set_errno(ctx, memory, ENOMEM);
+                }
+                return signed(assigned as i64);
+            }
             let rest = stream_read(ctx, memory, arg(1), 1 << 20);
             let input: Vec<u16> = rest.iter().map(|&b| b as u16).collect();
-            let fmt = read_format(memory, arg(2), wide);
-            let (assigned, used, full) = scan(memory, &input, &fmt, arg(4), wide, arg(0) & 1 != 0);
+            let (assigned, used, full) = scan(memory, &input, &fmt, va, wide, sized);
             if full {
                 set_errno(ctx, memory, ENOMEM);
             }
