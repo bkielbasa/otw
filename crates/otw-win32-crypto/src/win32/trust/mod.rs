@@ -6,6 +6,8 @@
 //! - [`der`]: DER, as much as PKCS#7 and X.509 need;
 //! - [`pkcs7`]: SignedData, signers and their attributes, certificates'
 //!   fields, names as `CertGetNameString` shows them;
+//! - [`pkcs12`]: files of certificates with their keys, encrypted with a
+//!   password (#2634);
 //! - [`authenticode`]: the PE image digest, the signature's check (the
 //!   digest, the signer's signature, a time stamp, the chain to a trusted
 //!   root, through webpki with RustCrypto's RSA and ECDSA);
@@ -33,6 +35,7 @@ use crate::platform::prelude::*;
 pub mod authenticode;
 pub mod chain;
 pub mod der;
+pub mod pkcs12;
 pub mod pkcs7;
 pub mod public_roots;
 pub mod x509;

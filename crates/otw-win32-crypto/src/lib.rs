@@ -82,6 +82,8 @@ pub mod win32 {
         pub mod schannel;
         // VS Code's certificate calls (#2197).
         pub mod certverify;
+        // PKCS #12 files (#2634).
+        pub mod pfx;
 
         // What the core's `nt6` imports for its children (`super::...`).
         #[allow(unused_imports)]

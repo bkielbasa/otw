@@ -2973,6 +2973,9 @@ GUARDED |= {"WcsGetUsePerUserProfiles", "WcsGetDefaultColorProfile", "WcsGetDefa
 # WININET's URL canonicalizing and combining (#2642).
 GUARDED |= {"InternetCanonicalizeUrlW", "InternetCanonicalizeUrlA", "InternetCombineUrlW", "InternetCombineUrlA"}
 
+# CRYPT32's PKCS #12 files: the blob, its bytes and the password (#2634).
+GUARDED |= {"PFXIsPFXBlob", "PFXVerifyPassword", "PFXImportCertStore"}
+
 
 if __name__ == "__main__":
     sys.exit(main())

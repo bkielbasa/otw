@@ -57,6 +57,11 @@ const CRYPT_E_NOT_FOUND: u32 = 0x8009_2004;
 const CRYPT_E_NO_KEY_PROPERTY: u32 = 0x8009_200B;
 const NTE_BAD_KEYSET: u32 = 0x8009_0016;
 const NTE_BAD_PROV_TYPE: u32 = 0x8009_0014;
+const STATUS_NOT_FOUND: u32 = 0xC000_0225;
+
+/// The provider PFXImportCertStore names for a certificate whose key it
+/// left in the file (`pfx`, #2634): opening it is STATUS_NOT_FOUND.
+pub const PFX_PROVIDER: &str = "PfxProvider";
 
 pub const KEY_PROV_HANDLE: u32 = 1;
 pub const KEY_PROV_INFO: u32 = 2;
@@ -406,7 +411,9 @@ fn acquire(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
     // for one not there.
     let (code, spec) = if info.prov_type == 0 {
         if ncrypt {
-            (NTE_BAD_KEYSET, NCRYPT_KEY_SPEC)
+            // (There is no such provider as PFXImportCertStore's.)
+            let pfx = info.provider.is_some_and(|p| p.iter().copied().eq(PFX_PROVIDER.encode_utf16()));
+            (if pfx { STATUS_NOT_FOUND } else { NTE_BAD_KEYSET }, NCRYPT_KEY_SPEC)
         } else {
             (NTE_BAD_PROV_TYPE, 0)
         }

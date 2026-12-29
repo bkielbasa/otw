@@ -247,6 +247,22 @@ pub fn new_store(ctx: &ApiContext) -> u32 {
     store
 }
 
+/// A memory store of `certificates` with their properties (those of one
+/// oldest first), each added after the one before it: the last is
+/// enumerated first (PFXImportCertStore, #2634).
+pub fn store_of(ctx: &ApiContext, certificates: Vec<(Vec<u8>, Vec<(u32, Vec<u8>)>)>) -> u32 {
+    let store = new_store(ctx);
+    ctx.shared.borrow_mut().ext.get_mut::<State>().stores.insert(store, Vec::new());
+    for (der, properties) in certificates {
+        let object = new_object(ctx, der, false);
+        ctx.shared.borrow_mut().ext.get_mut::<State>().stores.entry(store).or_default().insert(0, object);
+        for (id, data) in properties {
+            super::certprops::load(ctx, object, id, data);
+        }
+    }
+    store
+}
+
 /// Open a ROOT system store (#1655): the roots OTW's chains end at
 /// (Mozilla's, the code-signing ones, the extra files'), as Windows' ROOT
 /// store holds the roots its chains end at (chain1610 round r1655).

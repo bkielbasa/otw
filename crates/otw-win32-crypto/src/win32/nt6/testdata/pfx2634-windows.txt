@@ -1,0 +1,181 @@
+# pfx2634.c on Windows Server 2025, x64 (run 52433194275); Server 2022 and x86 the same (#2634). The lines of keys are left out.
+is des: ret 1 err 00000000
+verify des pw otw flags 0: ret 1 err 00000000
+verify des pw wrong flags 0: ret 0 err 00000056
+verify des pw null flags 0: ret 0 err 00000056
+verify des pw empty flags 0: ret 0 err 00000056
+import des pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+import des pw wrong flags 0: ret null err 00000056
+import des pw null flags 0: ret null err 00000056
+import des pw empty flags 0: ret null err 00000056
+verify aes pw otw flags 0: ret 1 err 00000000
+verify aes pw wrong flags 0: ret 0 err 00000056
+import aes pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+import aes pw wrong flags 0: ret null err 00000056
+import aes pw null flags 0: ret null err 00000056
+import aes pw empty flags 0: ret null err 00000056
+import sha512 pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import rc2 pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import chain pw otw flags 0: ret store err 00000000
+  cert otw2634 ca: properties 11
+    friendly name "caname" size 14
+  cert otw2634 leaf: properties 2 11
+    friendly name "leafname" size 18
+  certs 2, then err 80092004
+import certonly pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties
+  certs 1, then err 80092004
+import keyonly pw otw flags 0: ret store err 000003f0
+  certs 0, then err 80092004
+import keyonly pw wrong flags 0: ret null err 00000056
+import plaincert pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import plaincert pw wrong flags 0: ret null err 00000056
+verify nomacplain pw wrong flags 0: ret 1 err 00000000
+import nomacplain pw wrong flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import empty pw otw flags 0: ret null err 00000056
+verify empty pw null flags 0: ret 1 err 00000000
+verify empty pw empty flags 0: ret 1 err 00000000
+import empty pw null flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import emptyaes pw null flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import emptyaes pw empty flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import unides pw otw flags 0: ret null err 00000056
+import unides pw uni flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import uniaes pw uni flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+is no bytes, null: ret 0 err 00000000
+verify no bytes, null pw otw flags 0: ret 0 err 80092002
+import no bytes, null pw otw flags 0: ret null err 80092002
+import no bytes pw otw flags 0: ret null err 80092002
+is one byte: ret 0 err 00000000
+import one byte pw otw flags 0: ret null err 80092002
+is an empty sequence: ret 0 err 00000000
+import an empty sequence pw otw flags 0: ret null err 80092002
+is text: ret 0 err 00000000
+import text pw otw flags 0: ret null err 80092002
+is half: ret 0 err 00000000
+import half pw otw flags 0: ret null err 80092002
+is one byte short: ret 0 err 00000000
+import one byte short pw otw flags 0: ret null err 80092002
+is 16 bytes after it: ret 1 err 00000000
+import 16 bytes after it pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+is version 2: ret 1 err 00000000
+verify version 2 pw otw flags 0: ret 0 err 80092002
+import version 2 pw otw flags 0: ret null err 80092002
+is version 4: ret 1 err 00000000
+import version 4 pw otw flags 0: ret null err 80092002
+is a bit of the content: ret 1 err 00000000
+import a bit of the content pw otw flags 0: ret null err 00000056
+import a bit of the MAC pw otw flags 0: ret null err 00000056
+verify a MAC of an unknown hash pw otw flags 0: ret 0 err 00000056
+import a MAC of an unknown hash pw otw flags 0: ret null err 00000056
+import another count pw otw flags 0: ret null err 00000056
+import des pw otw flags 8: ret null err 00000057
+import des pw otw flags 40: ret store err 00000000
+  cert otw2634 leaf: properties 2 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+import des pw otw flags 80: ret null err 00000057
+import des pw otw flags 400: ret store err 00000000
+  cert otw2634 leaf: properties 2 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+import des pw otw flags 800: ret null err 80092004
+import des pw otw flags c00: ret null err 80092004
+import des pw otw flags 8000: ret store err 00000000
+  cert otw2634 leaf: properties 5 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+import des pw wrong flags 400: ret null err 00000056
+import des pw wrong flags 800: ret null err 80092004
+verify des pw otw flags 80000000: ret 1 err 00000000
+verify des pw wrong flags 1: ret 0 err 00000056
+import plaincert pw otw flags 800: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import plaincert pw wrong flags 400: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+import plaincert pw null flags 800: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+verify des without its MAC pw otw flags 0: ret 1 err 00000000
+import des without its MAC pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+verify des without its MAC pw wrong flags 0: ret 0 err 80090020
+import des without its MAC pw wrong flags 0: ret null err 80090020
+import des without its MAC pw wrong flags 400: ret null err 80090020
+import des without its MAC pw null flags 0: ret null err 80090020
+import aes without its MAC pw wrong flags 0: ret null err 80090020
+import rc4 without its MAC pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties 2
+  certs 1, then err 80092004
+verify rc4 without its MAC pw wrong flags 0: ret 0 err 80092002
+import rc4 without its MAC pw wrong flags 0: ret null err 80092002
+verify des without its MAC, the certificates' cipher unknown pw otw flags 0: ret 0 err 80090020
+import des without its MAC, the certificates' cipher unknown pw otw flags 0: ret null err 80090020
+import des without its MAC, the cipher's parameters wrong pw otw flags 0: ret null err 80090020
+verify in the clear, the certificate no SEQUENCE pw otw flags 0: ret 1 err 00000000
+import in the clear, the certificate no SEQUENCE pw otw flags 0: ret null err 8009310b
+verify in the clear, a certificate of another kind pw otw flags 0: ret 1 err 00000000
+import in the clear, a certificate of another kind pw otw flags 0: ret null err 80092002
+import in the clear, the certificate no OCTET STRING pw otw flags 0: ret null err 80092002
+import in the clear, the key's bag of another kind pw otw flags 0: ret store err 00000000
+  cert otw2634 leaf: properties
+  certs 1, then err 80092004
+is in the clear, the safe no SEQUENCE: ret 1 err 00000000
+verify in the clear, the safe no SEQUENCE pw otw flags 0: ret 0 err 80092002
+import in the clear, the safe no SEQUENCE pw otw flags 0: ret null err 80092002
+import des pw otw flags 4: ret null err 00000057
+import des pw otw flags 10000: ret store err 00000000
+  cert otw2634 leaf: properties 2 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+import des pw otw flags 20000: ret null err 00000057
+import des pw otw flags 100000: ret store err 00000000
+  cert otw2634 leaf: properties 2 11
+    friendly name "OTW 2634" size 18
+  certs 1, then err 80092004
+import des pw otw flags 80000000: ret null err 00000057
+import des pw wrong flags 8: ret null err 00000057
+import one byte pw otw flags 8: ret null err 00000057
+marker des flags 400: "PfxContainer" "PfxProvider"
+import chain pw otw flags 400: ret store err 00000000
+  cert otw2634 ca: properties 11
+    friendly name "caname" size 14
+  cert otw2634 leaf: properties 2 11
+    friendly name "leafname" size 18
+  certs 2, then err 80092004
+import keyonly pw otw flags 400: ret store err 00000000
+  certs 0, then err 80092004
+import keyonly pw otw flags 800: ret null err 80092004
+import certonly pw otw flags 400: ret store err 00000000
+  cert otw2634 leaf: properties
+  certs 1, then err 80092004
