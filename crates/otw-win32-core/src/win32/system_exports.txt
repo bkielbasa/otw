@@ -8657,6 +8657,7 @@
 860 StrDupW 855
 861 StrFormatByteSize64A 856
 862 StrFormatByteSizeA 857
+863 StrFormatByteSizeEx 858
 864 StrFormatByteSizeW 859
 867 StrFromTimeIntervalA 862
 868 StrFromTimeIntervalW 863
@@ -11851,6 +11852,7 @@
 2383 SetUserObjectInformationW 2378
 2384 SetUserObjectSecurity 2379
 2385 SetWinEventHook 2380
+2387 SetWindowCompositionAttribute 2382
 2389 SetWindowContextHelpId 2384
 2390 SetWindowDisplayAffinity 2385
 2392 SetWindowLongA 2387
