@@ -233,11 +233,25 @@ pub(super) fn left(pid: u32, thread: u32) -> bool {
 /// Whether no read of `console` that began before `thread` of `pid`'s
 /// still waits (#2680).
 pub(super) fn may_take(console: u32, pid: u32, thread: u32) -> bool {
+    none_ahead(console, pid, thread, |_| true)
+}
+
+/// Whether Ctrl+C, typed while `console` was read, ends the text read of
+/// thread `thread` of `pid`: the first text read's. (A read of records or
+/// of a character before it goes on: it would never take the Ctrl+C.)
+pub(super) fn takes_ctrl_c(console: u32, pid: u32, thread: u32) -> bool {
+    with(|s| s.consoles.get(&console).is_some_and(|c| c.interrupted)) && none_ahead(console, pid, thread, |read| read.wants.is_text())
+}
+
+/// Whether none of the reads of `console` that `counts` and began before
+/// thread `thread` of `pid`'s still waits.
+fn none_ahead(console: u32, pid: u32, thread: u32, counts: fn(&Read) -> bool) -> bool {
+    let holds = |x: &Read| x.console == console && counts(x);
     let ahead: Vec<(u32, u32, bool)> = {
         let list = reads();
         list.iter()
             .take_while(|x| !x.is(pid, thread))
-            .filter(|x| x.console == console)
+            .filter(|x| holds(x))
             .map(|x| (x.pid, x.thread, x.known))
             .collect()
     };
@@ -251,7 +265,7 @@ pub(super) fn may_take(console: u32, pid: u32, thread: u32) -> bool {
             left(other_pid, other_thread);
         }
     }
-    reads().iter().take_while(|x| !x.is(pid, thread)).all(|x| x.console != console)
+    reads().iter().take_while(|x| !x.is(pid, thread)).all(|x| !holds(x))
 }
 
 /// Whether thread `thread` of `pid` has a read under way.

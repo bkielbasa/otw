@@ -99,13 +99,16 @@ pub fn over(pid: u32, thread: u32, waiting: Waiting) -> bool {
     if waiting.wants != Wants::Signal && cancel::is_cancelled(pid, thread) {
         return true;
     }
+    if waiting.wants.is_text() && cancel::takes_ctrl_c(waiting.console, pid, thread) {
+        return true;
+    }
     let turn = waiting.wants == Wants::Signal || cancel::may_take(waiting.console, pid, thread);
     with(|s| {
         let Some(c) = s.consoles.get(&waiting.console) else { return true };
         let event = |ends: fn(u32) -> bool| s.processes.get(&pid).is_some_and(|p| p.events.iter().any(|&e| !p.internal || ends(e)));
         match waiting.wants {
-            Wants::Text => (turn && (c.interrupted || !c.input.is_empty() || !c.ready.is_empty())) || event(ends_process),
-            Wants::Bytes => (turn && (c.interrupted || !c.input.is_empty() || !c.ready.is_empty() || !c.read_rest.is_empty())) || event(ends_process),
+            Wants::Text => (turn && (!c.input.is_empty() || !c.ready.is_empty())) || event(ends_process),
+            Wants::Bytes => (turn && (!c.input.is_empty() || !c.ready.is_empty() || !c.read_rest.is_empty())) || event(ends_process),
             Wants::Record => (turn && !c.input.is_empty()) || event(|_| false),
             Wants::Char => turn && (!c.input.is_empty() || !c.ready.is_empty()),
             Wants::Signal => !c.input.is_empty() || !c.ready.is_empty(),

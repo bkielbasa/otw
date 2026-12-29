@@ -617,6 +617,41 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
     }
 }
 
+/// Ctrl+C is a text read's to end by: one behind a read of records or of
+/// a character, which goes on, does not wait for it to end, and leaves no
+/// Ctrl+C for the next text read.
+#[test]
+fn ctrl_c_ends_a_text_read_behind_one_that_goes_on() {
+    let ctrl_c = Key { vk: b'C' as u16, state: input::LEFT_CTRL_PRESSED, ..Key::char(3) };
+    for ptr_size in [4, 8] {
+        for ahead in ["ReadConsoleInputW", "_getch"] {
+            for kind in ["ReadFile", "ReadConsoleA", "ReadConsoleW"] {
+                let what = format!("{kind} behind {ahead} {ptr_size}");
+                let mut first = Turn::new(ptr_size);
+                let mut second = first.sibling();
+                // (No event for the process: only the read is ended.)
+                assert_eq!(first.call(KERNEL, "SetConsoleCtrlHandler", &[0, 1]), 1);
+                first.start_kind(ahead);
+                second.start_kind(kind);
+                assert!(first.m.is_off() && second.m.is_off(), "{what}");
+
+                assert_eq!(with(|s| s.consoles.get_mut(&first.console).unwrap().type_key(ctrl_c)), Some(CTRL_C_EVENT));
+                raise(first.console, CTRL_C_EVENT);
+                assert!(!first.can_go(), "{what}");
+                assert!(second.can_go(), "{what}");
+                back_on_the_cpu(&second.ctx, &mut second.m);
+                assert_eq!(second.start_kind(kind), u32::from(kind != "ReadFile"), "{what}");
+                assert_eq!((second.m.is_off(), second.m.read_u32(OUT)), (false, Some(0)), "{what}");
+                assert_eq!(second.call(KERNEL, "GetLastError", &[]), ERROR_OPERATION_ABORTED, "{what}");
+
+                second.start_kind(kind);
+                assert!(second.m.is_off(), "{what}: the next read waits");
+                assert!(!second.can_go(), "{what}: the Ctrl+C was taken");
+            }
+        }
+    }
+}
+
 #[test]
 fn narrow_reads_of_split_utf8_bytes_preserve_order_across_threads() {
     for ptr_size in [4, 8] {

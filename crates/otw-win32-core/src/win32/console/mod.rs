@@ -1025,6 +1025,9 @@ fn read_narrow(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, len
     let (me, thread) = (pid(ctx), memory.current_thread());
     let aborted = Stop::Failed(ERROR_OPERATION_ABORTED);
     while !cancel::may_take(console, me, thread) {
+        if ended_by_ctrl_c(console, me, thread) {
+            return Err(aborted);
+        }
         if with(|s| s.processes.get(&me).is_some_and(|p| p.events.iter().any(|&e| !p.internal || ends_process(e)))) {
             return Err(aborted);
         }
@@ -1093,6 +1096,18 @@ fn read_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, max:
     read_units_with(ctx, console, thread, max, eof, &mut || reads::wait(ctx, memory, console, Wants::Text))
 }
 
+/// Whether Ctrl+C ends the text read thread `thread` of `me` makes of
+/// `console`: taken, with the line typed so far.
+fn ended_by_ctrl_c(console: u32, me: u32, thread: u32) -> bool {
+    cancel::takes_ctrl_c(console, me, thread)
+        && with(|s| {
+            s.consoles.get_mut(&console).is_some_and(|c| {
+                c.editor.cancel();
+                std::mem::take(&mut c.interrupted)
+            })
+        })
+}
+
 /// [`read_units`], waiting for keys with `wait`. When that takes the
 /// thread off the CPU, the half-typed line is the console's until the
 /// call is made again.
@@ -1100,14 +1115,12 @@ fn read_units_with(ctx: &ApiContext, console: u32, thread: u32, max: usize, eof:
     let me = pid(ctx);
     let aborted = Stop::Failed(ERROR_OPERATION_ABORTED);
     loop {
+        if ended_by_ctrl_c(console, me, thread) {
+            return Err(aborted);
+        }
         let outcome = if cancel::may_take(console, me, thread) {
             with(|s| {
                 let Some(c) = s.consoles.get_mut(&console) else { return Some(Err(Stop::Failed(ERROR_INVALID_HANDLE))) };
-                if c.interrupted {
-                    c.interrupted = false;
-                    c.editor.cancel();
-                    return Some(Err(aborted));
-                }
                 let mode = c.input_mode;
                 let line_mode = mode & input::ENABLE_LINE_INPUT != 0;
                 // A cancelled read takes what is its own first (`cancel`).
