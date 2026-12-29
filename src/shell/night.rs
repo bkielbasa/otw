@@ -590,12 +590,32 @@ mod tests {
     #[test]
     fn the_settings_are_kept_in_the_users_profile() {
         let key = "HKEY_USERS\\S-1-5-21-551-551-551-1001\\Software\\OTW\\QuickSettings";
-        assert_eq!(Settings::load(key), Settings::default());
-        let settings = Settings { on: true, strength: 70, schedule: Schedule::Hours { on: 22 * 60 + 30, off: 6 * 60 } };
-        settings.save(key);
-        assert_eq!(Settings::load(key), settings);
-        let sun = Settings { schedule: Schedule::Sun, ..settings };
-        sun.save(key);
-        assert_eq!(Settings::load(key), sun);
+        let hours = Settings { on: true, strength: 70, schedule: Schedule::Hours { on: 22 * 60 + 30, off: 6 * 60 } };
+        let sun = Settings { schedule: Schedule::Sun, ..hours };
+        // A drive C: of its own: Settings::save flushes to the drive's
+        // registry, which outlives the run on a kept OTW_DRIVE_C (#2685).
+        let saved = {
+            let drive = crate::win32::crt::TestDir::drive("night-settings");
+            assert_eq!(Settings::load(key), Settings::default());
+            sun.save(key);
+            assert_eq!(Settings::load(key), sun);
+            hours.save(key);
+            assert_eq!(Settings::load(key), hours);
+            std::fs::read(drive.join("WINDOWS/REGISTRY.REG")).expect("flushed to the drive's registry")
+        };
+        // Reloaded from the drive's registry file in a fresh session.
+        {
+            let reloaded = crate::win32::crt::TestDir::drive("night-settings-reloaded");
+            std::fs::create_dir_all(reloaded.join("WINDOWS")).unwrap();
+            std::fs::write(reloaded.join("WINDOWS/REGISTRY.REG"), &saved).unwrap();
+            assert_eq!(Settings::load(key), hours);
+            sun.save(key);
+            assert_eq!(Settings::load(key), sun);
+        }
+        // Another drive starts clean.
+        {
+            let _fresh = crate::win32::crt::TestDir::drive("night-settings-fresh");
+            assert_eq!(Settings::load(key), Settings::default());
+        }
     }
 }
