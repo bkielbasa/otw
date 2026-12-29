@@ -787,8 +787,10 @@
 4 D3D10CreateDevice1
 [d3d10core.dll]
 1 D3DKMTCloseAdapter
+7 D3DKMTQueryAdapterInfo
 [d3d11.dll]
 2 D3DKMTCloseAdapter
+8 D3DKMTQueryAdapterInfo
 22 D3D11CreateDevice
 23 D3D11CreateDeviceAndSwapChain
 [d3d12.dll]
@@ -995,7 +997,10 @@
 1104 CreateSolidBrush 1105
 1123 D3DKMTCloseAdapter 1124
 1230 D3DKMTOpenAdapterFromGdiDisplayName 1231
+1232 D3DKMTOpenAdapterFromLuid 1233
+1262 D3DKMTQueryAdapterInfo 1263
 1272 D3DKMTQueryStatistics 1273
+1300 D3DKMTSetProcessSchedulingPriorityClass 1301
 1352 DPtoLP 1353
 1414 DeleteColorSpace 1415
 1415 DeleteDC 1416
