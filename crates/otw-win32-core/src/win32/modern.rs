@@ -711,8 +711,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let layering = crate::win32::see_through::Layering::attributes(args[1], args[2] as u8, args[3]);
             // (The first for a window made layered: now it shows, erased
             // and painted anew, #2120: RDW_INVALIDATE | RDW_ERASE |
-            // RDW_ALLCHILDREN | RDW_FRAME.)
-            let first = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| w.ex_style & crate::win32::see_through::WS_EX_LAYERED != 0 && w.layering.is_none());
+            // RDW_ALLCHILDREN | RDW_FRAME. So are the first after a
+            // picture: what the window shows is its own painting again,
+            // and a program that waits for that WM_PAINT waited for ever,
+            // #2393.)
+            let first = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| w.layered_attributes.flags.is_none());
             let set = set_layering(ctx, memory, args[0], layering);
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(args[0]) {
                 window.layered_attributes.set(args[1], args[2] as u8, args[3]);
@@ -1752,9 +1755,12 @@ fn update_layered(ctx: &ApiContext, memory: &mut dyn GuestMemory, layered: &Laye
         let dc = call(ctx, memory, "USER32.dll", "GetWindowDC", &[layered.window]);
         call(ctx, memory, "GDI32.dll", "BitBlt", &[dc, 0, 0, width, height, layered.source, sx, sy, 0x00CC_0020]);
         call(ctx, memory, "USER32.dll", "ReleaseDC", &[layered.window, dc]);
-        // (The picture is the window: nothing of it is left to paint.
-        // Windows sends a window given pictures no WM_PAINT, pop2120.c;
-        // one still due from its ShowWindow painted over the picture.)
+    }
+    if layered.source != 0 || layered.size != 0 {
+        // (The picture is the window: nothing of it is left to paint, nor
+        // where it is only sized, #2393. Windows sends a window given
+        // pictures no WM_PAINT, pop2120.c; one still due from its
+        // ShowWindow painted over the picture.)
         call(ctx, memory, "USER32.dll", "ValidateRect", &[layered.window, 0]);
     }
     1

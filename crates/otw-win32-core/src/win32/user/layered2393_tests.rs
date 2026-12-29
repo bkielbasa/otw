@@ -3,7 +3,8 @@
 //! SetLayeredWindowAttributes, GetLayeredWindowAttributes,
 //! UpdateLayeredWindow and UpdateLayeredWindowIndirect answer, with which
 //! last error, of a window without WS_EX_LAYERED, with it, given
-//! attributes, given a picture and with the style cleared and set again.
+//! attributes, given a picture and with the style cleared and set again;
+//! and which of them has the window erased and painted.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -30,6 +31,8 @@ struct Probe<'a> {
     ctx: &'a ApiContext,
     memory: Sparse,
     source: u32,
+    erases: u32,
+    paints: u32,
 }
 
 impl GuestMemory for Probe<'_> {
@@ -47,6 +50,11 @@ impl GuestMemory for Probe<'_> {
     }
     fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
         assert_eq!(func, PROC);
+        match args[1] {
+            WM_ERASEBKGND => self.erases += 1,
+            WM_PAINT => self.paints += 1,
+            _ => {}
+        }
         let ctx = self.ctx;
         Some(def_window_proc(ctx, self, args[0], args[1], args[2], args[3]))
     }
@@ -138,6 +146,9 @@ impl Probe<'_> {
         if name != "hidden" {
             self.user("ShowWindow", &[WINDOW, 4]);
         }
+        // (OTW paints a window made layered as it is shown, Windows does
+        // not: pop2120's note.)
+        self.user("UpdateWindow", &[WINDOW]);
     }
 }
 
@@ -147,7 +158,7 @@ fn the_layered_window_functions_answer_as_on_windows() {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = ptr_size == 8;
         ctx.shared.borrow_mut().gui.screen = (1024, 768);
-        let mut p = Probe { ctx: &ctx, memory: Sparse::new(ptr_size), source: 0 };
+        let mut p = Probe { ctx: &ctx, memory: Sparse::new(ptr_size), source: 0, erases: 0, paints: 0 };
         p.source = p.api("GDI32.dll", "CreateCompatibleDC", &[0]);
         let source = p.source;
         let bitmap = p.api("GDI32.dll", "CreateBitmap", &[400, 400, 1, 32, 0]);
@@ -164,6 +175,7 @@ fn the_layered_window_functions_answer_as_on_windows() {
             }
             lines += 1;
             let words: Vec<&str> = said.split(' ').collect();
+            (p.erases, p.paints) = (0, 0);
             let answer = p.call(call);
             assert_eq!(answer.to_string(), words[1], "{ptr_size}-byte pointers: {head}, answer");
             if !matches!(call, "set" | "clear") {
@@ -172,6 +184,13 @@ fn the_layered_window_functions_answer_as_on_windows() {
             if call == "GLWA" {
                 let outs = [OUTS, OUTS + 4, OUTS + 8].map(|at| p.memory.read_u32(at).unwrap());
                 assert_eq!(format!("key {:08x} alpha {} flags {:08x}", outs[0], outs[1] & 0xFF, outs[2]), words[4..].join(" "), "{ptr_size}-byte pointers: {head}");
+            } else if name != "hidden" {
+                // The WM_ERASEBKGND and WM_PAINT that follow: the first
+                // attributes, and the first after a picture, bring one
+                // each, nothing else does. (A hidden window gets a
+                // WM_PAINT on Windows, none in OTW.)
+                p.user("UpdateWindow", &[WINDOW]);
+                assert_eq!(format!("erases {} paints {}", p.erases, p.paints), words[4..].join(" "), "{ptr_size}-byte pointers: {head}");
             }
         }
         assert_eq!((windows.len(), lines), (5, 75));
