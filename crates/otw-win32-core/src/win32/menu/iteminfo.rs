@@ -173,12 +173,16 @@ pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
     if text.is_none() && bitmap == 0 && flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 {
         flags |= MF_SEPARATOR; // nothing to show: a separator
     }
-    let item = MenuItem { flags, id, text: text.unwrap_or_default(), submenu, bitmap, data };
+    let mut item = MenuItem { flags, id, text: text.unwrap_or_default(), submenu, bitmap, data };
     let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
     let location = locate(ctx, args[0], args[1], by);
     let mut shared = ctx.shared.borrow_mut();
     let (target, index) = location.unwrap_or((args[0], usize::MAX));
-    let Some(record) = shared.gui.menus.get_mut(&target) else { return 0 };
+    if !shared.gui.menus.contains_key(&target) {
+        return 0;
+    }
+    item.submenu = super::popup_id::submenu_for(&mut shared.gui, target, item.submenu);
+    let record = shared.gui.menus.get_mut(&target).unwrap();
     // (At the end: before the buttons a menu bar ends in, #2261.)
     let at = if location.is_none() { super::bar_end::end_place(record, &item) } else { index.min(record.items.len()) };
     record.items.insert(at, item);
@@ -203,7 +207,15 @@ pub(super) fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
         return 0;
     }
     let mut shared = ctx.shared.borrow_mut();
-    let Some(item) = shared.gui.menus.get_mut(&menu).and_then(|m| m.items.get_mut(index)) else { return 0 };
+    if !shared.gui.menus.get(&menu).is_some_and(|m| index < m.items.len()) {
+        return 0;
+    }
+    let submenu = if mask & MIIM_SUBMENU != 0 {
+        super::popup_id::submenu_for(&mut shared.gui, menu, submenu)
+    } else {
+        0
+    };
+    let item = &mut shared.gui.menus.get_mut(&menu).unwrap().items[index];
     if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 {
         item.flags = (item.flags & !TYPE_FLAGS) | (kind & TYPE_FLAGS);
     }

@@ -324,3 +324,29 @@ WM_MENUSELECT 10 flags 81 bar
 WM_MENUSELECT 0 flags ffff none
 WM_EXITMENULOOP
 -- wait, in menu 0
+#### itself
+## itself AppendMenuW = 1 err=0 count=3
+  item: state=10 id=ffffffff sub=4f00eb info=1 type=0 fstate=0 wid=ITSELF hsub=4f00eb text=new
+  by command: state(value)=10 state(77)=0 state(55)=ffffffff
+## itself AppendMenuA = 1 err=0 count=3
+  item: state=10 id=ffffffff sub=1d00d1 info=1 type=0 fstate=0 wid=ITSELF hsub=1d00d1 text=new
+## itself InsertMenuW = 1 err=0 count=3
+  item: state=10 id=ffffffff sub=80083 info=1 type=0 fstate=0 wid=ITSELF hsub=80083 text=new
+## itself InsertMenuA = 1 err=0 count=3
+  item: state=10 id=ffffffff sub=90152 info=1 type=0 fstate=0 wid=ITSELF hsub=90152 text=new
+## itself ModifyMenuW plain = 1 err=0 count=2
+  item: state=10 id=ffffffff sub=10212 info=1 type=0 fstate=0 wid=ITSELF hsub=10212 text=new
+## itself ModifyMenuW submenu = 1 err=0 count=2
+  item: state=10 id=ffffffff sub=10218 info=1 type=0 fstate=0 wid=ITSELF hsub=10218 text=new
+## itself ModifyMenuA submenu = 1 err=0 count=2
+  item: state=10 id=ffffffff sub=1021c info=1 type=0 fstate=0 wid=ITSELF hsub=1021c text=new
+## itself InsertMenuItemW id+submenu = 1 err=0 count=3
+  item: state=10 id=ffffffff sub=1021e info=1 type=0 fstate=0 wid=55 hsub=1021e text=new
+## itself InsertMenuItemW submenu = 1 err=0 count=3
+  item: state=10 id=ffffffff sub=10222 info=1 type=0 fstate=0 wid=0 hsub=10222 text=new
+## itself SetMenuItemInfoW plain = 1 err=0 count=2
+  item: state=10 id=ffffffff sub=10226 info=1 type=0 fstate=0 wid=77 hsub=10226 text=old
+## itself SetMenuItemInfoW submenu = 1 err=0 count=2
+  item: state=10 id=ffffffff sub=1022c info=1 type=0 fstate=0 wid=1022a hsub=1022c text=old
+## itself SetMenuItemInfoA id+submenu = 1 err=0 count=2
+  item: state=10 id=ffffffff sub=1022e info=1 type=0 fstate=0 wid=55 hsub=1022e text=n

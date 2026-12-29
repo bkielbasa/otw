@@ -1,6 +1,6 @@
 ---
 program: popid2720.c
-issues: [2720]
+issues: [2720, 2726]
 prints: "menu items made by AppendMenu, InsertMenu and ModifyMenu with MF_POPUP, and by InsertMenuItem and SetMenuItemInfo with MIIM_SUBMENU, given a number, a destroyed menu, a window, NULL, the menu itself or a real menu: the answer, the last error and what GetMenuState, GetMenuItemID, GetSubMenu and GetMenuItemInfo say of them; whether such an item has an arrow, and the messages and the answer when it is chosen by the mouse, Enter and its letter in a popup and in a menu bar"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/popid2720-windows.txt
@@ -32,7 +32,7 @@ What it settled:
   answer FALSE, ERROR_INVALID_PARAMETER (87), and change nothing. NULL is
   no submenu.
 * The menu given itself as a submenu: TRUE, and the item has another, new
-  and empty menu for its submenu (not done in OTW).
+  and empty menu for its submenu (#2726).
 * Such a command has no arrow. Chosen by a click, Enter or its letter it is
   as any command: WM_MENUSELECT with its ID and no MF_POPUP, WM_COMMAND
   with the ID, or the ID answered with TPM_RETURNCMD. Right does nothing
@@ -41,8 +41,9 @@ What it settled:
   the bar's own at once; Down leaves it selected.
 * A disabled command's letter ends the popup or the bar's loop without
   selecting it; Enter on a disabled one in the bar ends the loop.
-* A separator (MF_SEPARATOR alone) is disabled: state 803 (not done in OTW).
+* A separator (MF_SEPARATOR alone) is disabled: state 803 (#2726).
 
 The kept sections are replayed by
-`crates/otw-win32-core/src/win32/menu/popup_id_tests.rs` (`state`) and
+`crates/otw-win32-core/src/win32/menu/popup_id_tests.rs` (`state` and
+`itself`) and
 `crates/otw-win32-core/src/win32/user/popid2720_tests.rs` (`choose`).

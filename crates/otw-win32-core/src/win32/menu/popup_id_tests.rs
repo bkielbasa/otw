@@ -1,8 +1,8 @@
 //! Items made with MF_POPUP or MIIM_SUBMENU and a number, a destroyed menu,
-//! a window, NULL or a menu, against Windows' answers to `popid2720.c`
-//! (testdata/popid2720-windows.txt, part `state`), called as a 32-bit and
-//! as a 64-bit program calls (#2720). What choosing one sends:
-//! `user/popid2720_tests.rs`.
+//! a window, NULL, the menu itself or another menu, and separators, against
+//! Windows' answers to `popid2720.c` (testdata/popid2720-windows.txt, parts
+//! `state` and `itself`), called as a 32-bit and as a 64-bit program calls
+//! (#2720, #2726). What choosing one sends: `user/popid2720_tests.rs`.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -25,8 +25,11 @@ struct Probe {
     memory: Sparse,
     sub: u32,
     dead: u32,
+    itself: u32,
     /// The submenu `fresh` gave its first item (0: none).
     own: u32,
+    /// Another popup menu `itself` made (0: none).
+    made: u32,
 }
 
 impl Probe {
@@ -48,7 +51,9 @@ impl Probe {
 
     fn fresh(&mut self, submenu: bool) -> u32 {
         let menu = self.call("CreatePopupMenu", &[]);
+        self.itself = menu;
         self.own = 0;
+        self.made = 0;
         if submenu {
             let own = self.call("CreatePopupMenu", &[]);
             self.append(own, 0, 0x99, "in");
@@ -67,7 +72,9 @@ impl Probe {
             0 => "0".into(),
             v if v == self.sub => "SUB".into(),
             v if v == self.dead => "DEAD".into(),
+            v if v == self.itself => "ITSELF".into(),
             v if v == self.own => "H".into(),
+            v if v == self.made => "NEW".into(),
             WND => "WND".into(),
             v => format!("{v:x}"),
         }
@@ -87,6 +94,9 @@ impl Probe {
         let state = self.call("GetMenuState", &[menu, at, BY_POSITION]);
         let id = self.call("GetMenuItemID", &[menu, at]);
         let sub = self.call("GetSubMenu", &[menu, at]);
+        if sub != 0 && ![self.sub, self.dead, self.itself, self.own, WND].contains(&sub) {
+            self.made = sub;
+        }
         self.info(0x2 | 0x4 | 0x100 | 0x1 | 0x40, 0);
         set_mii(&mut self.memory, INFO, 9, OUT);
         set_mii(&mut self.memory, INFO, 10, 32);
@@ -98,7 +108,7 @@ impl Probe {
 
     /// A section: its title without the answer, and the lines printed.
     fn section(&mut self, title: &str) -> Vec<String> {
-        let (values, value) = [("number 10 grayed+checked ", 0x10), ("number 10 ", 0x10), ("number 12345678 ", 0x1234_5678), ("destroyed ", self.dead), ("window ", WND), ("null ", 0), ("real ", self.sub)]
+        let (values, given) = [("number 10 grayed+checked ", 0x10), ("number 10 ", 0x10), ("number 12345678 ", 0x1234_5678), ("destroyed ", self.dead), ("window ", WND), ("null ", 0), ("real ", self.sub), ("itself ", 0)]
             .into_iter()
             .find(|v| title.starts_with(v.0))
             .unwrap_or_else(|| panic!("{title}"));
@@ -107,6 +117,7 @@ impl Probe {
         let (name, how) = (words.next().unwrap(), words.next().unwrap_or(""));
         let modifies = name.starts_with("ModifyMenu") || name.starts_with("SetMenuItemInfo");
         let menu = self.fresh(modifies && how == "submenu");
+        let value = if values == "itself " { menu } else { given };
         let flags = 0x10 | extra;
         let mut args = match name {
             "AppendMenuA" | "AppendMenuW" => vec![menu, flags, value],
@@ -140,7 +151,7 @@ impl Probe {
 
 fn probe((ctx, memory): (ApiContext, Sparse)) -> Probe {
     ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: WND, ..Default::default() });
-    let mut p = Probe { ctx, memory, sub: 0, dead: 0, own: 0 };
+    let mut p = Probe { ctx, memory, sub: 0, dead: 0, itself: 0, own: 0, made: 0 };
     p.sub = p.call("CreatePopupMenu", &[]);
     let sub = p.sub;
     p.append(sub, 0, 0x31, "leaf");
@@ -150,11 +161,14 @@ fn probe((ctx, memory): (ApiContext, Sparse)) -> Probe {
     p
 }
 
-/// A kept line with the handles the probe had no name for (five digits)
-/// as "H".
+/// A kept line with the handles the probe had no name for (five or six
+/// hex digits) as "NEW" for a new submenu and "H" for another handle.
 fn compared(line: &str) -> String {
+    let unnamed = |v: &str| (5..=6).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_hexdigit());
+    let made = line.split(' ').find_map(|w| w.strip_prefix("sub=")).filter(|v| unnamed(v));
     let word = |w: &str| match w.split_once('=') {
-        Some((key @ ("id" | "sub" | "wid" | "hsub"), v)) if v.len() == 5 && v.bytes().all(|b| b.is_ascii_hexdigit()) => format!("{key}=H"),
+        Some((key @ ("id" | "sub" | "wid" | "hsub"), v)) if Some(v) == made => format!("{key}=NEW"),
+        Some((key @ ("id" | "sub" | "wid" | "hsub"), v)) if unnamed(v) => format!("{key}=H"),
         _ => w.to_string(),
     };
     line.split(' ').map(word).collect::<Vec<_>>().join(" ")
@@ -178,6 +192,87 @@ fn a_number_for_a_submenu_is_a_commands_id_as_on_windows() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A menu given itself as a submenu gets another, new and empty popup
+/// menu, while its item's ID is still its own handle (#2726, `#### itself`
+/// of `popid2720.c`).
+#[test]
+fn a_menu_given_itself_as_a_submenu_gets_a_new_empty_menu_as_on_windows() {
+    let part: Vec<&str> = ORACLE.lines().skip_while(|l| *l != "#### itself").skip(1).take_while(|l| !l.starts_with("#### ")).collect();
+    let sections: Vec<&[&str]> = part.chunk_by(|_, next| !next.starts_with("## ")).collect();
+    assert_eq!(sections.len(), 12);
+    let mut wrong = Vec::new();
+    for bits in both() {
+        let mut p = probe(bits);
+        for lines in &sections {
+            let title = lines[0].strip_prefix("## ").unwrap().split(" = ").next().unwrap();
+            let windows: Vec<String> = lines.iter().map(|l| compared(l)).collect();
+            let otw = p.section(title);
+            if otw != windows {
+                wrong.push(format!("{} bytes a pointer\n  OTW:\n{}\n  Windows:\n{}", p.memory.ptr_size(), otw.join("\n"), windows.join("\n")));
+            } else {
+                assert_ne!(p.made, 0, "{title}");
+                assert_eq!((p.call("IsMenu", &[p.made]), p.call("GetMenuItemCount", &[p.made])), (1, 0), "{title}");
+                assert_eq!(p.call("DestroyMenu", &[p.itself]), 1, "{title}");
+                assert_eq!((p.call("IsMenu", &[p.itself]), p.call("IsMenu", &[p.made])), (0, 0), "{title}: dropped with its menu");
+            }
+        }
+        // By command inside a submenu: the submenu's handle, not the bar's,
+        // is itself, and a failed ModifyMenu or SetMenuItemInfo makes none.
+        let bar = p.call("CreateMenu", &[]);
+        let child = p.call("CreatePopupMenu", &[]);
+        p.append(child, 0, 0x77, "in");
+        p.append(bar, 0x10, child, "File");
+        let text = p.text("W", "self");
+        assert_eq!(p.call("ModifyMenuW", &[bar, 0x77, 0x10, child, text]), 1);
+        let made = p.call("GetSubMenu", &[child, 0]);
+        assert!(made != 0 && made != child && made != bar);
+        assert_eq!((p.call("IsMenu", &[made]), p.call("GetMenuItemCount", &[made])), (1, 0));
+        let menus_before = p.ctx.shared.borrow().gui.menus.len();
+        assert_eq!(p.call("ModifyMenuW", &[child, 99, BY_POSITION | 0x10, child, text]), 0);
+        p.info(0x4, child);
+        assert_eq!(p.call("SetMenuItemInfoW", &[child, 99, 1, INFO]), 0);
+        assert_eq!(p.ctx.shared.borrow().gui.menus.len(), menus_before, "a failed call makes no menu");
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// AppendMenu, InsertMenu and ModifyMenu with MF_SEPARATOR disable the
+/// separator (`GetMenuState` 0x803, `GetMenuItemInfo` fState 3, #2726).
+#[test]
+fn a_separator_is_disabled_in_append_insert_and_modify_menu() {
+    const SEPARATOR: u32 = 0x800;
+    for bits in both() {
+        let mut p = probe(bits);
+        let menu = p.fresh(false);
+        p.ctx.shared.borrow_mut().last_error = 0;
+        assert_eq!(p.call("AppendMenuW", &[menu, 0x10 | SEPARATOR, 0x1234, 0]), 1);
+        assert_eq!(p.ctx.shared.borrow().last_error, 1401);
+        assert_eq!(p.item(menu, 2), "  item: state=803 id=1234 sub=0 info=1 type=800 fstate=3 wid=1234 hsub=0 text=");
+
+        let menu = p.fresh(false);
+        p.ctx.shared.borrow_mut().last_error = 0;
+        assert_eq!(p.call("AppendMenuW", &[menu, SEPARATOR, 0, 0]), 1);
+        assert_eq!(p.ctx.shared.borrow().last_error, 0);
+        assert_eq!(p.item(menu, 2), "  item: state=803 id=0 sub=0 info=1 type=800 fstate=3 wid=0 hsub=0 text=");
+
+        assert_eq!(p.call("AppendMenuA", &[menu, SEPARATOR, 0, 0]), 1);
+        assert_eq!(p.item(menu, 3), "  item: state=803 id=0 sub=0 info=1 type=800 fstate=3 wid=0 hsub=0 text=");
+        assert_eq!(p.call("InsertMenuW", &[menu, 0, BY_POSITION | SEPARATOR, 0, 0]), 1);
+        assert_eq!(p.item(menu, 0), "  item: state=803 id=0 sub=0 info=1 type=800 fstate=3 wid=0 hsub=0 text=");
+        assert_eq!(p.call("InsertMenuA", &[menu, 0, BY_POSITION | SEPARATOR, 0, 0]), 1);
+        assert_eq!(p.item(menu, 0), "  item: state=803 id=0 sub=0 info=1 type=800 fstate=3 wid=0 hsub=0 text=");
+
+        let menu = p.fresh(false);
+        assert_eq!(p.call("ModifyMenuW", &[menu, 0, BY_POSITION | SEPARATOR, 0, 0]), 1);
+        assert_eq!(p.item(menu, 0), "  item: state=803 id=0 sub=0 info=1 type=800 fstate=3 wid=0 hsub=0 text=");
+        assert_eq!(p.call("ModifyMenuA", &[menu, 1, BY_POSITION | SEPARATOR, 0, 0]), 1);
+        assert_eq!(p.item(menu, 1), "  item: state=803 id=0 sub=0 info=1 type=800 fstate=3 wid=0 hsub=0 text=");
+        let text = p.text("W", "again");
+        assert_eq!(p.call("ModifyMenuW", &[menu, 0, BY_POSITION, 0x66, text]), 1);
+        assert_eq!(p.item(menu, 0), "  item: state=0 id=66 sub=0 info=1 type=0 fstate=0 wid=66 hsub=0 text=again");
+    }
 }
 
 /// ModifyMenu without MF_POPUP keeps an item's submenu and takes the ID
