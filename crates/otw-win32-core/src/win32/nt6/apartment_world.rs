@@ -403,7 +403,11 @@ impl GuestMemory for World {
                 stream.pos = (base + offset) as usize;
                 0
             }
-            (_, 0) => self.query(this, arg(1), arg(2)),
+            // (An interface the test's object has besides.)
+            (_, 0) => match self.hook.and_then(|hook| hook(self, kind, slot, args)) {
+                Some(answer) => answer,
+                None => self.query(this, arg(1), arg(2)),
+            },
             (_, 1) | (_, 2) => {
                 let (object, _) = self.base(this)?;
                 let object = self.objects.get_mut(&object)?;

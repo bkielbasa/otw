@@ -60,7 +60,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-fn guid_at(memory: &mut dyn GuestMemory, at: u64) -> [u8; 16] {
+pub(super) fn guid_at(memory: &mut dyn GuestMemory, at: u64) -> [u8; 16] {
     let mut guid = [0u8; 16];
     if let Some(bytes) = memory.read_bytes_at(at, 16) {
         guid.copy_from_slice(&bytes);
@@ -108,7 +108,7 @@ fn query(_ctx: &ApiContext, memory: &mut dyn GuestMemory, table: u64, riid: u64,
 }
 
 /// QueryInterface of a program's object on this thread.
-fn query_direct(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> (u64, u64) {
+pub(super) fn query_direct(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, iid: &[u8; 16]) -> (u64, u64) {
     let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(32) else { return (E_OUTOFMEMORY, 0) };
     let at = u64::from(scratch);
     let _ = memory.write_bytes_at(at, iid);
@@ -135,7 +135,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 }
 
 /// RegisterInterfaceInGlobal(unknown, riid, &cookie).
-fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, unknown: u64, riid: u64, out: u64) -> u64 {
+pub(super) fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, unknown: u64, riid: u64, out: u64) -> u64 {
     if unknown == 0 || riid == 0 || out == 0 {
         return E_INVALIDARG;
     }
@@ -169,7 +169,7 @@ fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, unknown: u64, riid: 
 }
 
 /// RevokeInterfaceFromGlobal(cookie).
-fn revoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, cookie: u32) -> u64 {
+pub(super) fn revoke(ctx: &ApiContext, memory: &mut dyn GuestMemory, cookie: u32) -> u64 {
     let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<Table>().entries.remove(&cookie) else { return E_INVALIDARG };
     let _ = super::typeinfo::call_method(memory, entry.unknown, 2, &[]);
     S_OK
@@ -190,7 +190,7 @@ pub fn disconnect(ctx: &ApiContext, memory: &mut dyn GuestMemory, apartment: u32
 }
 
 /// GetInterfaceFromGlobal(cookie, riid, &out).
-fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, cookie: u32, riid: u64, out: u64) -> u64 {
+pub(super) fn get(ctx: &ApiContext, memory: &mut dyn GuestMemory, cookie: u32, riid: u64, out: u64) -> u64 {
     if out == 0 || riid == 0 {
         return E_INVALIDARG;
     }

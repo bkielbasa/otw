@@ -2976,6 +2976,12 @@ GUARDED |= {"InternetCanonicalizeUrlW", "InternetCanonicalizeUrlA", "InternetCom
 # CRYPT32's PKCS #12 files: the blob, its bytes and the password (#2634).
 GUARDED |= {"PFXIsPFXBlob", "PFXVerifyPassword", "PFXImportCertStore"}
 
+# What NanaZip 7 imports (#2588).
+GUARDED |= {
+    "SetWindowThemeAttribute",
+    "RoGetAgileReference", "CoAllowSetForegroundWindow", "AgileRef_QueryInterface", "AgileRef_Resolve",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

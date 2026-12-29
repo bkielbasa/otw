@@ -36,6 +36,7 @@ mod com;
 pub mod display;
 pub mod dispconfig;
 mod geo;
+pub mod agile;
 pub mod git;
 mod guidstr;
 pub mod marshal;
@@ -189,6 +190,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| psreg::arg_count(name))
         .or_else(|| proxymgr::arg_count(name))
         .or_else(|| git::arg_count(name))
+        .or_else(|| agile::arg_count(name))
         .or_else(|| oledata::arg_count(name))
         .or_else(|| mkparse::arg_count(name))
         .or_else(|| moniker::arg_count(name))
@@ -235,7 +237,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     if name == "BaseThreadInitThunk" {
         return win10::thread_returned(ctx, memory, a[0]);
     }
-    if let Some(outcome) = fiber::exits(ctx, memory, name, &a).or_else(|| kernelbase::exits(ctx, memory, name, &a)) {
+    if let Some(outcome) = fiber::exits(ctx, memory, name, &a).or_else(|| kernelbase::exits(ctx, memory, name, &a)).or_else(|| agile::exits(name)) {
         return Some(outcome);
     }
     // A proxy's method takes its own arguments off a 32-bit caller's stack.
@@ -264,6 +266,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| psreg::call(ctx, memory, name, &a))
         .or_else(|| proxymgr::call(ctx, memory, name, &a))
         .or_else(|| git::call(ctx, memory, name, &a))
+        .or_else(|| agile::call(ctx, memory, name, &a))
         .or_else(|| oledata::call(ctx, memory, name, &a))
         .or_else(|| mkparse::call(ctx, memory, name, &a))
         .or_else(|| moniker::call(ctx, memory, name, &a))
