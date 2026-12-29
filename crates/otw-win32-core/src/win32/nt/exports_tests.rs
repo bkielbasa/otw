@@ -727,10 +727,10 @@ fn kernel32_exports_and_runs_thread_descriptions_in_32_and_64_bit_processes() {
         let (current_thread, _) = sys_call(&mut memory, "KERNEL32.dll", "GetCurrentThread", &[]);
         assert_eq!(current_thread, if x64 { 0xFFFF_FFFF_FFFF_FFFE } else { 0xFFFF_FFFE });
 
-        // 1. Before setting: GetThreadDescription returns S_OK (0) and an empty LocalAlloc'd wide string.
+        // 1. Before setting: GetThreadDescription returns HRESULT_FROM_NT(0) and an empty LocalAlloc'd wide string.
         memory.write_bytes(0x3_0000, &[0xCC; 8]).unwrap();
         let (hr, argc) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &get_slot, &[current_thread, 0x3_0000]);
-        assert_eq!((hr, argc), (0, 2), "initial GetThreadDescription (x64: {x64})");
+        assert_eq!((hr, argc), (0x1000_0000, 2), "initial GetThreadDescription (x64: {x64})");
         let ptr = if x64 { memory.read_u64(0x3_0000).unwrap() } else { u64::from(memory.read_u32(0x3_0000).unwrap()) };
         assert_ne!(ptr, 0, "allocated buffer (x64: {x64})");
         assert!(crate::win32::unicode::read_wstr(&mut memory, ptr as u32).is_empty());
@@ -741,12 +741,12 @@ fn kernel32_exports_and_runs_thread_descriptions_in_32_and_64_bit_processes() {
         let expected_units: Vec<u16> = desc.encode_utf16().collect();
         crate::win32::unicode::write_wide(&mut memory, 0x3_0100, &expected_units, true);
         let (hr, argc) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &set_slot, &[current_thread, 0x3_0100]);
-        assert_eq!((hr, argc), (0, 2), "SetThreadDescription (x64: {x64})");
+        assert_eq!((hr, argc), (0x1000_0000, 2), "SetThreadDescription (x64: {x64})");
         assert!(crate::win32::sync::thread_label(tid).contains("glib-worker \u{1F9F5}"), "{}", crate::win32::sync::thread_label(tid));
 
         memory.write_bytes(0x3_0000, &[0xCC; 8]).unwrap();
         let (hr, argc) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &get_slot, &[current_thread, 0x3_0000]);
-        assert_eq!((hr, argc), (0, 2), "GetThreadDescription after set (x64: {x64})");
+        assert_eq!((hr, argc), (0x1000_0000, 2), "GetThreadDescription after set (x64: {x64})");
         let ptr = if x64 { memory.read_u64(0x3_0000).unwrap() } else { u64::from(memory.read_u32(0x3_0000).unwrap()) };
         assert_ne!(ptr, 0);
         assert_eq!(crate::win32::unicode::read_wstr(&mut memory, ptr as u32), expected_units);
@@ -754,10 +754,10 @@ fn kernel32_exports_and_runs_thread_descriptions_in_32_and_64_bit_processes() {
 
         // 3. Clearing with NULL resets the description to empty and clears the log label.
         let (hr, _) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &set_slot, &[current_thread, 0]);
-        assert_eq!(hr, 0, "clear SetThreadDescription (x64: {x64})");
+        assert_eq!(hr, 0x1000_0000, "clear SetThreadDescription (x64: {x64})");
         assert_eq!(crate::win32::sync::thread_label(tid), format!("{tid}"));
         let (hr, _) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &get_slot, &[current_thread, 0x3_0000]);
-        assert_eq!(hr, 0);
+        assert_eq!(hr, 0x1000_0000);
         let ptr = if x64 { memory.read_u64(0x3_0000).unwrap() } else { u64::from(memory.read_u32(0x3_0000).unwrap()) };
         assert!(crate::win32::unicode::read_wstr(&mut memory, ptr as u32).is_empty());
         assert_eq!(sys_call(&mut memory, "KERNEL32.dll", "LocalFree", &[ptr]).0, 0);

@@ -49,11 +49,11 @@ fn written_low(m: &High) -> Vec<u32> {
 fn thread_descriptions_and_machine_outs_above_4_gib_are_used_whole() {
     let (ctx, mut m) = setup();
     wide(&mut m, HEAP, "otw-1963 worker");
-    assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[CURRENT_THREAD, HEAP]), 0);
+    assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[CURRENT_THREAD, HEAP]), 0x1000_0000);
     let thread = m.current_thread();
     assert!(crate::win32::sync::thread_label(thread).contains("otw-1963 worker"), "{}", crate::win32::sync::thread_label(thread));
     // GetThreadDescription(thread, &description): writes a LocalAlloc'd copy to the high out-pointer.
-    assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[CURRENT_THREAD, HEAP + 0x100]), 0);
+    assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[CURRENT_THREAD, HEAP + 0x100]), 0x1000_0000);
     let desc_ptr = m.read_u64_at(HEAP + 0x100).unwrap();
     assert_ne!(desc_ptr, 0);
     assert_eq!(m.read_bytes_at(HEAP + 0x108, 1).unwrap(), vec![0xAA]);

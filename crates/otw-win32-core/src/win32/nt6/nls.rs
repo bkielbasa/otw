@@ -181,6 +181,12 @@ fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer:
     needed as u64
 }
 
+/// What SetThreadDescription and GetThreadDescription answer when they
+/// work: HRESULT_FROM_NT(STATUS_SUCCESS), not S_OK.
+const DESCRIBED: u64 = 0x1000_0000;
+/// The longest description a thread takes, in UTF-16 units.
+const MAX_DESCRIPTION: usize = 32766;
+
 /// Resolve a thread handle for SetThreadDescription / GetThreadDescription,
 /// checking handle validity, object type and `right` (returning an NT-backed
 /// HRESULT on failure without touching GetLastError).
@@ -321,7 +327,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // Threads' descriptions are for debuggers: OTW's logs name the
         // threads with them, and GetThreadDescription hands back a
-        // LocalAlloc'd UTF-16 copy (#2122).
+        // LocalAlloc'd UTF-16 copy (#2122). Both answer an HRESULT made of
+        // the NTSTATUS, a success too (`rev2806.c threaddesc`).
         "SetThreadDescription" => {
             // THREAD_SET_LIMITED_INFORMATION (0x400).
             let thread = match thread_for_description(ctx, memory, w(0), 0x400) {
@@ -333,8 +340,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             } else {
                 crate::win32::unicode::read_wstr_at(memory, w(1))
             };
+            // (Its bytes with the NUL are counted in 16 bits.)
+            if units.len() > MAX_DESCRIPTION {
+                return Some(0xD000_0106); // HRESULT_FROM_NT(STATUS_NAME_TOO_LONG)
+            }
             crate::win32::sync::set_thread_description(thread.pid, thread.id, units);
-            0
+            DESCRIBED
         }
         "GetThreadDescription" => {
             if w(1) == 0 {
@@ -359,7 +370,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             crate::win32::unicode::write_wide_at(memory, u64::from(block), &units, true);
             let _ = memory.write_ptr_at(w(1), u64::from(block));
-            0
+            DESCRIBED
         }
         // (machine, &attributes): what the machine runs a program of
         // `machine` in, as Windows answers (testdata/arch1339-windows.txt).
@@ -423,6 +434,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     })
 }
 
+#[cfg(test)]
+mod description_tests;
 #[cfg(test)]
 mod high_tests;
 mod idn;
@@ -561,8 +574,8 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[u64::from(set_only), 0x200]), 0xD000_0022);
 
         // Tagged low bits (#1383) on valid handles work with the right access.
-        assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[u64::from(set_only | 1), 0x100]), 0);
-        assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[u64::from(query_only | 2), 0x200]), 0);
+        assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[u64::from(set_only | 1), 0x100]), DESCRIBED);
+        assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[u64::from(query_only | 2), 0x200]), DESCRIBED);
         let ptr = m.read_u64(0x200).unwrap();
         assert_eq!(read_wide(&mut m, ptr as u32), "worker-thread");
         assert_eq!(ctx.shared.borrow().last_error, 4321, "HRESULT calls leave GetLastError untouched");
