@@ -3598,6 +3598,13 @@ GUARDED |= {
     "PathCchStripPrefix",
 }
 
+# SHLWAPI's relative paths, unexpanded environment strings and indirect
+# strings (#2540).
+GUARDED |= {
+    "PathRelativePathToA", "PathRelativePathToW", "PathUnExpandEnvStringsA", "PathUnExpandEnvStringsW",
+    "SHLoadIndirectString",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

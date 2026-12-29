@@ -1,0 +1,52 @@
+# PathRelativePathTo, PathUnExpandEnvStrings and SHLoadIndirectString
+# (#2540).
+name: shl2540
+on:
+  push:
+    branches: [ci-2540]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT shl2540.c shlwapi.lib user32.lib /Febin/shl2540-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($part in 'relative', 'unexpand', 'indirect') {
+            $p = Start-Process -FilePath bin\shl2540-x86.exe -ArgumentList $part -RedirectStandardOutput out\$part-x86.txt -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill() }
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT shl2540.c shlwapi.lib user32.lib /Febin/shl2540-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($part in 'relative', 'unexpand', 'indirect') {
+            $p = Start-Process -FilePath bin\shl2540-x64.exe -ArgumentList $part -RedirectStandardOutput out\$part-x64.txt -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill() }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shl2540-${{ matrix.os }}
+          path: scripts/windows-oracle/out
