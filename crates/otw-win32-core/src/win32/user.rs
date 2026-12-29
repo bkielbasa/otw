@@ -235,6 +235,8 @@ mod nccreate2797_tests;
 #[cfg(test)]
 mod threads2392_tests;
 #[cfg(test)]
+mod timers2624_tests;
+#[cfg(test)]
 mod layered2393_tests;
 #[cfg(test)]
 mod keyboard_tests;

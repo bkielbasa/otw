@@ -920,6 +920,8 @@ pub struct GuiState {
     /// (A new timer wakes the threads that sleep for messages: the sleep
     /// of the timer's thread ends when it is due.)
     pub timers: Arriving<Vec<GuestTimer>>,
+    /// The next id to try for a `SetTimer(NULL, ...)` call (#2624).
+    pub next_timer_id: u32,
     pub menus: std::collections::HashMap<u32, GuestMenu>,
     pub next_menu: u32,
     pub atoms: Vec<String>,
@@ -1152,6 +1154,7 @@ impl Default for GuiState {
             running_hooks: Vec::new(),
             foreign_send: 0,
             timers: Arriving::waking(&sleepers),
+            next_timer_id: 0x0000_7000,
             menus: std::collections::HashMap::new(),
             next_menu: 0x0000_6000,
             atoms: Vec::new(),
@@ -1437,6 +1440,26 @@ impl GuiState {
 
     pub fn enqueue(&mut self, message: GuestMessage) {
         self.queue.push_back(message);
+    }
+
+    /// The id `SetTimer(NULL, id, ...)` uses (#2624, `msg2392.c` `timers`):
+    /// `id` itself when a window-less timer already has it, else a fresh
+    /// non-zero id no window-less timer is using (nor `id`, which no timer
+    /// had).
+    pub fn windowless_timer_id(&mut self, id: u64) -> u64 {
+        if id != 0 && self.timers.iter().any(|t| t.hwnd == 0 && t.id == id) {
+            return id;
+        }
+        loop {
+            let next = u64::from(self.next_timer_id);
+            self.next_timer_id = match self.next_timer_id.wrapping_add(1) {
+                0 => 0x0000_7000,
+                n => n,
+            };
+            if next != 0 && next != id && !self.timers.iter().any(|t| t.hwnd == 0 && t.id == next) {
+                return next;
+            }
+        }
     }
 }
 

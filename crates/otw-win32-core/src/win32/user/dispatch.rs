@@ -1511,12 +1511,14 @@ pub(super) fn dispatch_call(
         // (The MSG whole, #2062.)
         "CallMsgFilterA" => ok(u32::from(crate::win32::inputhook::call_msg_filter(ctx, memory, arg(0), args[1]))),
         "SetTimer" => {
-            // A UINT_PTR: a 64-bit program's id whole (#307).
+            // A UINT_PTR: a 64-bit program's id whole (#307). Without a
+            // window, an existing window-less timer's id sets that one
+            // again and any other gets a fresh unused id (#2624).
             let id = arg(1);
             let mut shared = ctx.shared.borrow_mut();
             let now = shared.ticks();
             let id = if args[0] == 0 {
-                0x7000 + shared.gui.timers.len() as u64
+                shared.gui.windowless_timer_id(id)
             } else {
                 id
             };
