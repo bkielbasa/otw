@@ -16,6 +16,11 @@ use std::time::Duration;
 /// Long enough that a wake lost fails the test, not hangs it.
 const LOST: Duration = Duration::from_secs(20);
 
+/// The limit of a sleeper's own sleep: longer than any test. At `LOST` a
+/// sleep could end before `asleep` had seen it, its test's thread kept off
+/// the CPU that long, and `asleep` waited for ever for a sleep that was over.
+const SLEEPS: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// The notifies this thread made since `before`.
 fn notified(before: u64) -> u64 {
     of_this_thread(Kind::NotifyOne) + of_this_thread(Kind::NotifyAll) - before
@@ -36,7 +41,7 @@ fn sleeper(pid: u32, key: u64, lock: Option<Arc<BigLock>>, ready: Sender<Arc<Par
         let keys = [key];
         let waiting = interest(pid, &keys);
         ready.send(PARKER.with(Arc::clone)).unwrap();
-        let woken = if hold.is_some() { unlocked(|| park(LOST)) } else { park(LOST) };
+        let woken = if hold.is_some() { unlocked(|| park(SLEEPS)) } else { park(SLEEPS) };
         drop(waiting);
         drop(hold);
         done.send(woken).unwrap();
@@ -44,9 +49,13 @@ fn sleeper(pid: u32, key: u64, lock: Option<Arc<BigLock>>, ready: Sender<Arc<Par
 }
 
 /// Wait until the thread of `parker` sleeps for good (it has said which
-/// lock it takes back).
-fn asleep(parker: &Parker) {
+/// lock it takes back). Nobody has woken it yet: a sleep that is over
+/// (`done`) fails the test.
+fn asleep(parker: &Parker, done: &Receiver<bool>) {
     while parker.needs().is_none() {
+        if let Ok(woken) = done.try_recv() {
+            panic!("the sleep ended before any wake, woken {woken}");
+        }
         std::thread::yield_now();
     }
 }
@@ -103,7 +112,7 @@ fn a_thread_woken_under_the_lock_it_takes_back_is_woken_when_the_lock_is_given_u
     let (ready, is_ready) = channel();
     let (done, is_done) = channel();
     let thread = sleeper(pid, key, Some(lock.clone()), ready, done);
-    asleep(&is_ready.recv_timeout(LOST).unwrap());
+    asleep(&is_ready.recv_timeout(LOST).unwrap(), &is_done);
     // Another thread of its process, in a call (it holds their lock).
     let hold = Hold::new(&lock);
     let before = now();
@@ -173,7 +182,7 @@ fn a_thread_woken_under_another_lock_or_none_is_woken_at_once() {
         let (ready, is_ready) = channel();
         let (done, is_done) = channel();
         let thread = sleeper(pid, key, Some(theirs.clone()), ready, done);
-        asleep(&is_ready.recv_timeout(LOST).unwrap());
+        asleep(&is_ready.recv_timeout(LOST).unwrap(), &is_done);
         // A thread of another process (its own lock held), or of none.
         let hold = held.then(|| Hold::new(&mine));
         let before = now();
