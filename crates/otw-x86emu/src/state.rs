@@ -112,15 +112,18 @@ pub enum Seg {
 /// Why [`Cpu::run`] or [`Cpu::step`] stopped.
 ///
 /// Faults leave the CPU as at the start of the instruction (EIP at it);
-/// traps (`Interrupt`, `Breakpoint`, `Sysenter`, `Syscall`) leave EIP
-/// after it.
+/// traps (`Interrupt`, `Debug`, `Breakpoint`, `Sysenter`, `Syscall`) leave
+/// EIP after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    /// `int n` (`CD n`), `into` with OF set (4), `int1` (`F1`, 1), and 1
-    /// after an instruction that began with the trap flag on (its single
-    /// step). EIP after the instruction. OTW's import thunks are `int 0x80`, its
-    /// callback return `int 0x81` (see the crate's documentation).
+    /// `int n` (`CD n`), `into` with OF set (4). EIP after the instruction.
+    /// OTW's import thunks are `int 0x80`, its callback return `int 0x81`
+    /// (see the crate's documentation).
     Interrupt(u8),
+    /// `#DB`: `int1` (`F1`; not `CD 01`, which goes through the gate as any
+    /// `int n`, #2437), or an instruction that began with the trap flag on
+    /// is done (its single step); EIP after it.
+    Debug,
     /// `int3` (`CC`); EIP after it (Windows reports EIP - 1).
     Breakpoint,
     /// `sysenter`; EIP after it.

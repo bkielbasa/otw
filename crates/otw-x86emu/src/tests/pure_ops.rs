@@ -200,9 +200,9 @@ fn the_trap_flag_stops_after_each_instruction_and_popf_s_after_the_next() {
     // (as `int1`'s), EIP after it (#1562).
     let (mut cpu, mut mem) = machine(&[0x90, 0xB8, 1, 0, 0, 0]);
     cpu.eflags |= TF;
-    assert_eq!(cpu.step(&mut mem), Err(Exit::Interrupt(1)));
+    assert_eq!(cpu.step(&mut mem), Err(Exit::Debug));
     assert_eq!(cpu.rip, CODE + 1);
-    assert_eq!(cpu.step(&mut mem), Err(Exit::Interrupt(1)));
+    assert_eq!(cpu.step(&mut mem), Err(Exit::Debug));
     assert_eq!((cpu.rip, cpu.r32(reg::EAX)), (CODE + 6, 1));
     // pushf; or dword [esp], 0x100; popf; nop; nop: popf's TF stops after
     // the instruction after it, not after popf (`rtl1445.c` r3_step_popf).
@@ -211,7 +211,7 @@ fn the_trap_flag_stops_after_each_instruction_and_popf_s_after_the_next() {
         cpu.step(&mut mem).unwrap();
     }
     assert_ne!(cpu.eflags & TF, 0);
-    assert_eq!(cpu.step(&mut mem), Err(Exit::Interrupt(1)));
+    assert_eq!(cpu.step(&mut mem), Err(Exit::Debug));
     assert_eq!(cpu.rip, CODE + 10);
     // A fault under TF is the fault, EIP at it.
     let (mut cpu, mut mem) = machine(&[0x0F, 0x0B]);

@@ -237,7 +237,7 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
                         cpu.rip = return_address;
                         if cpu.eflags & memory::EFLAGS_TF != 0 {
                             // The step over the call, for `step_sync` (#2301).
-                            thread.exit = Some(Exit::Interrupt(vector::DEBUG));
+                            thread.exit = Some(Exit::Debug);
                             return false;
                         }
                         continue;

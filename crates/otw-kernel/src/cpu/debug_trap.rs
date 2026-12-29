@@ -39,6 +39,20 @@ pub(super) fn raised(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>
     deliver_fault(uc, state)
 }
 
+/// Dr6's BS bit: the engine sets it with the trap flag's step, not for
+/// `int 1`, which it reports as the same interrupt (#2437).
+const DR6_BS: u64 = 0x4000;
+
+/// The engine stopped for the trap flag's step (and forgets it did).
+fn stepped(uc: &mut Unicorn<'_, ()>) -> bool {
+    let dr6 = uc.reg_read(Reg::DR6).unwrap_or(0);
+    if dr6 & DR6_BS == 0 {
+        return false;
+    }
+    let _ = uc.reg_write(Reg::DR6, dr6 & !DR6_BS);
+    true
+}
+
 /// The engine's interrupt `intno`, the program counter after the
 /// instruction for a software one: raised in the program as Windows does
 /// (`traps::software_interrupt`; #DE, and #DB for the trap flag a context
@@ -51,7 +65,7 @@ pub(super) fn interrupted(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<
     let x64 = state.borrow().x64;
     let fault = match u8::try_from(intno) {
         Ok(vector::DIVIDE) => Fault::plain(crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO, pc),
-        Ok(vector::DEBUG) => {
+        Ok(vector::DEBUG) if stepped(uc) => {
             let mut run = state.borrow_mut();
             if run.service_at == (pc, run.api_calls) {
                 // A `syscall` under the trap flag, on its way through its

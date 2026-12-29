@@ -55,7 +55,8 @@ fn traps_leave_eip_after_the_instruction() {
         (&[0xCC][..], Exit::Breakpoint, 1),
         (&[0xCD, 0x2E][..], Exit::Interrupt(0x2E), 2),
         (&[0xCD, 0x81][..], Exit::Interrupt(0x81), 2),
-        (&[0xF1][..], Exit::Interrupt(1), 1),
+        (&[0xF1][..], Exit::Debug, 1),
+        (&[0xCD, 0x01][..], Exit::Interrupt(1), 2),
         (&[0x0F, 0x34][..], Exit::Sysenter, 2),
     ] {
         let (mut cpu, mut mem) = machine(code);

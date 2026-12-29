@@ -14,10 +14,11 @@ use crate::x86emu::{reg, Access, Cpu, Exit, Fault, Memory, Mode};
 
 /// The trapping instructions by the probe's names, and the EAX each ran
 /// with.
-pub(crate) const TRAPS: [(&str, &[u8], u64); 6] = [
+pub(crate) const TRAPS: [(&str, &[u8], u64); 7] = [
     ("cc", &[0xCC], 0x10),
     ("cd03", &[0xCD, 0x03], 0x10),
     ("f1", &[0xF1], 0x10),
+    ("cd01", &[0xCD, 0x01], 0x10),
     ("cd2c", &[0xCD, 0x2C], 0x10),
     ("cd2d", &[0xCD, 0x2D], 0x10),
     ("cd2d-1", &[0xCD, 0x2D], 1),

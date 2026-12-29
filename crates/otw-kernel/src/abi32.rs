@@ -162,7 +162,7 @@ pub fn stop_for(exit: crate::x86emu::Exit) -> Stop {
         Exit::Interrupt(SYSTEM_CALL) => Stop::SystemCall,
         Exit::Interrupt(CALLBACK_RETURN) => Stop::CallbackReturn,
         Exit::Interrupt(FAST_FAIL) => Stop::FastFail,
-        Exit::Interrupt(1) => Stop::Raise(vector::DEBUG),
+        Exit::Debug => Stop::Raise(vector::DEBUG),
         // (4: `into` with OF set too.)
         Exit::Interrupt(n) => Stop::Software(n),
         Exit::Breakpoint => Stop::Software(vector::BREAKPOINT),
@@ -326,6 +326,8 @@ mod tests {
         assert_eq!(stop_for(Exit::Interrupt(0x29)), Stop::FastFail);
         assert_eq!(stop_for(Exit::Interrupt(0x2E)), Stop::Software(0x2E));
         assert_eq!(stop_for(Exit::Interrupt(4)), Stop::Software(vector::OVERFLOW));
+        assert_eq!(stop_for(Exit::Interrupt(1)), Stop::Software(1), "CD 01, not F1 (#2437)");
+        assert_eq!(stop_for(Exit::Debug), Stop::Raise(vector::DEBUG));
         assert_eq!(stop_for(Exit::Breakpoint), Stop::Software(vector::BREAKPOINT));
         assert_eq!(stop_for(Exit::Halt), Stop::Raise(vector::PROTECTION));
         assert_eq!(stop_for(Exit::Sysenter), Stop::Raise(vector::INVALID_OPCODE));

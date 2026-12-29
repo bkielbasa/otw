@@ -183,6 +183,7 @@ fn run_ours(state: &State, until_end: bool) -> After {
             Err(exit) => {
                 outcome = match exit {
                     Exit::PageFault(f) => Outcome::Fault(f.address, f.access),
+                    Exit::Debug => Outcome::Vector(1),
                     Exit::Breakpoint => Outcome::Vector(3),
                     Exit::Interrupt(n) => Outcome::Vector(n),
                     Exit::DivideError => Outcome::Vector(0),

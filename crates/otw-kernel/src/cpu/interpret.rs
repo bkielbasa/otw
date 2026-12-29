@@ -312,7 +312,8 @@ fn trap_start(uc: &Unicorn<'_, ()>, exit: Exit, eip: u64) -> Option<u64> {
             let int_n = uc.mem_read(eip.wrapping_sub(2), &mut two).is_ok() && two == [0xCD, n];
             Some(eip.wrapping_sub(if int_n { 2 } else { 1 }))
         }
-        Exit::Breakpoint => Some(eip.wrapping_sub(1)),
+        // (F1: the trap flag's steps are Unicorn's.)
+        Exit::Breakpoint | Exit::Debug => Some(eip.wrapping_sub(1)),
         Exit::Sysenter | Exit::Syscall => Some(eip.wrapping_sub(2)),
         _ => None,
     }
@@ -392,7 +393,7 @@ pub(super) fn run_guest(
         let after = uc.reg_read(if long { Reg::RIP } else { Reg::EIP }).unwrap_or(0);
         match stopped {
             None => interpreter.hooks.set(interpreter.hooks.get() + 1),
-            Some(Exit::Interrupt(_) | Exit::Breakpoint | Exit::Sysenter | Exit::Syscall) => interpreter.traps.set(interpreter.traps.get() + 1),
+            Some(Exit::Interrupt(_) | Exit::Debug | Exit::Breakpoint | Exit::Sysenter | Exit::Syscall) => interpreter.traps.set(interpreter.traps.get() + 1),
             Some(exit) => {
                 // Unicorn ran it where the interpreter stopped without a
                 // fault of the program's: the interpreter lacks it.

@@ -363,7 +363,7 @@ impl<M: Memory> Exec<'_, M> {
             }
             0xF1 => {
                 self.cpu.rip = self.next_ip();
-                Err(Exit::Interrupt(1))
+                Err(Exit::Debug)
             }
             0xF4 => Err(Exit::Halt),
             0xF5 => {

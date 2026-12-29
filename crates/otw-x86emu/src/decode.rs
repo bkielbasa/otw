@@ -101,11 +101,11 @@ impl Cpu {
                 // only from the instruction after it): the single step's
                 // #DB once it is done, as `int1`'s (#1562).
                 if saved_flags & flags::TF != 0 {
-                    return Err(Exit::Interrupt(1));
+                    return Err(Exit::Debug);
                 }
                 Ok(())
             }
-            Err(exit @ (Exit::Interrupt(_) | Exit::Breakpoint | Exit::Sysenter | Exit::Syscall)) => {
+            Err(exit @ (Exit::Interrupt(_) | Exit::Debug | Exit::Breakpoint | Exit::Sysenter | Exit::Syscall)) => {
                 self.retired += 1;
                 Err(exit)
             }
