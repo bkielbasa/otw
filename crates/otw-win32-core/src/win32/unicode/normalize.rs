@@ -17,20 +17,24 @@ use super::folding::{composed, follows, order_marks, take_apart, units};
 pub struct Form {
     pub compatibility: bool,
     pub composed: bool,
+    /// Unassigned code points have no form either.
+    pub strict: bool,
 }
+
+/// NORM_FORM's bit that refuses unassigned code points, private use among
+/// them (`idn2622.c`, #2622).
+const STRICT: u32 = 0x100;
 
 impl Form {
     pub fn from_number(form: u32) -> Option<Form> {
-        // Windows takes 0x101 as C: the bit 0x100 is its own, taken here
-        // with each form and not looked at (#2622).
-        let (compatibility, composed) = match form & !0x100 {
+        let (compatibility, composed) = match form & !STRICT {
             1 => (false, true),
             2 => (false, false),
             5 => (true, true),
             6 => (true, false),
             _ => return None,
         };
-        Some(Form { compatibility, composed })
+        Some(Form { compatibility, composed, strict: form & STRICT != 0 })
     }
 
     /// The units a text of `length` units may need, as NormalizeString says
@@ -58,14 +62,14 @@ pub enum Failure {
 
 /// The first of what has no normalization form: where the character starts,
 /// and the place Windows gives for it.
-fn bad(text: &[u16]) -> Option<(usize, usize)> {
+fn bad(text: &[u16], strict: bool) -> Option<(usize, usize)> {
     let mut at = 0;
     for code in char::decode_utf16(text.iter().copied()) {
         match code {
             Ok(code) => {
                 let code = u32::from(code);
                 let length = if code > 0xFFFF { 2 } else { 1 };
-                if matches!(code, 0xFDD0..=0xFDEF) || code & 0xFFFE == 0xFFFE {
+                if matches!(code, 0xFDD0..=0xFDEF) || code & 0xFFFE == 0xFFFE || (strict && super::idna::unassigned(code)) {
                     return Some((at, at + length - 1));
                 }
                 at += length;
@@ -169,7 +173,7 @@ fn run(form: Form, text: &[u16], room: usize) -> (Vec<u16>, Option<usize>) {
 /// `text` in `form` in at most `room` units: what was written, and why it
 /// is not all of it.
 pub fn normalize_into(form: Form, text: &[u16], room: usize) -> (Vec<u16>, Option<Failure>) {
-    let bad = bad(text);
+    let bad = bad(text, form.strict);
     let good = bad.map_or(text, |(start, _)| &text[..start]);
     let (out, short) = run(form, good, room);
     let failure = match short {
@@ -185,7 +189,7 @@ pub fn normalize_into(form: Form, text: &[u16], room: usize) -> (Vec<u16>, Optio
 /// Whether `text` is in `form` already: false at the first that is not, the
 /// place of what has no form if that comes first.
 pub fn is_normalized(form: Form, text: &[u16]) -> Result<bool, usize> {
-    let bad = bad(text);
+    let bad = bad(text, form.strict);
     let good = bad.map_or(text, |(start, _)| &text[..start]);
     if run(form, good, usize::MAX).0 != good {
         return Ok(false);

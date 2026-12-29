@@ -1,0 +1,38 @@
+# The IDN functions and the Rtl normalization functions (#2622): chosen
+# calls and every code point. Server 2025 and 2022.
+name: idn2622
+on:
+  push:
+    branches: [ci-2622]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT idn2622.c /Febin/idn2622.exe Normaliz.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'cases','rtl','map','context','decode','bit','inside','more') {
+            cmd /c "bin\idn2622.exe $s > out\$s.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content "out\$s.txt"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: idn2622-${{ matrix.os }}
+          path: scripts/windows-oracle/out

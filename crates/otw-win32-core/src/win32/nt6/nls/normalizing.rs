@@ -8,7 +8,9 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::unicode::{is_normalized, normalize_into, Failure, Form};
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
+
+use super::idn::{STATUS_BUFFER_TOO_SMALL, STATUS_INVALID_PARAMETER, STATUS_SUCCESS};
 
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
@@ -80,6 +82,67 @@ pub(super) fn is_normalized_string(ctx: &ApiContext, memory: &mut dyn GuestMemor
             last_error(ctx, ERROR_NO_UNICODE_TRANSLATION);
             0
         }
+    }
+}
+
+const STATUS_OBJECT_NAME_NOT_FOUND: u32 = 0xC000_0034;
+const STATUS_NO_UNICODE_TRANSLATION: u32 = 0xC000_0717;
+
+/// NTDLL's form argument, or the status that refuses it.
+fn native_form(number: u32) -> Result<Form, u32> {
+    Form::from_number(number).ok_or(if number == 0 { STATUS_INVALID_PARAMETER } else { STATUS_OBJECT_NAME_NOT_FOUND })
+}
+
+/// RtlNormalizeString(form, source, length, destination, LONG *room):
+/// NormalizeString's answers as an NTSTATUS, the room becoming the length,
+/// the estimate or the place (`idn2622.c`, #2622).
+pub(super) fn rtl_normalize(memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let (source, destination, size) = (a[1], a[3], a[4]);
+    let form = match native_form(a[0] as u32) {
+        Ok(form) => form,
+        Err(status) => return u64::from(status),
+    };
+    let room = if size == 0 { None } else { memory.read_u32_at(size).map(|room| room as i32) };
+    let (Some(room), Some((_, text))) = (room, arguments(memory, a)) else {
+        return u64::from(STATUS_INVALID_PARAMETER);
+    };
+    // A NULL buffer asks for the estimate whatever the room says.
+    let room = if destination == 0 { 0 } else { room };
+    let shared = room > 0 && !text.is_empty() && destination < source + text.len() as u64 * 2 && source < destination + room as u64 * 2;
+    if room < 0 || shared {
+        return u64::from(STATUS_INVALID_PARAMETER);
+    }
+    let (status, length) = if room == 0 {
+        (STATUS_SUCCESS, form.estimate(text.len()))
+    } else {
+        let (out, failure) = normalize_into(form, &text, room as usize);
+        crate::win32::unicode::write_wide_at(memory, destination, &out, false);
+        match failure {
+            None => (STATUS_SUCCESS, out.len() as u64),
+            Some(Failure::Bad(place)) => (STATUS_NO_UNICODE_TRANSLATION, place as u64),
+            Some(Failure::Short(needed)) => (STATUS_BUFFER_TOO_SMALL, needed),
+        }
+    };
+    let _ = memory.write_u32_at(size, length.min(i32::MAX as u64) as u32);
+    u64::from(status)
+}
+
+/// RtlIsNormalizedString(form, source, length, BOOLEAN *answer).
+pub(super) fn rtl_is_normalized(memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let answer = a[3];
+    let form = match native_form(a[0] as u32) {
+        Ok(form) => form,
+        Err(status) => return u64::from(status),
+    };
+    let Some((_, text)) = arguments(memory, a).filter(|_| answer != 0) else {
+        return u64::from(STATUS_INVALID_PARAMETER);
+    };
+    match is_normalized(form, &text) {
+        Ok(normalized) => {
+            let _ = memory.write_bytes_at(answer, &[u8::from(normalized)]);
+            u64::from(STATUS_SUCCESS)
+        }
+        Err(_) => u64::from(STATUS_NO_UNICODE_TRANSLATION),
     }
 }
 

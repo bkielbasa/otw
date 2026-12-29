@@ -116,6 +116,8 @@ fn system_module(name: &str) -> Option<u32> {
         "icuuc" => 0xBE2C_0000,
         // The debugger engine (DebugCreate, `dbghelp::debug`, #1875).
         "dbgeng" => 0xBE24_0000,
+        // The IDN and normalization functions KERNEL32 has too (#2622).
+        "normaliz" => 0xBE28_0000,
         // The .NET Framework's shim (`mscoree.rs`), part of Windows.
         "mscoree" => 0xBE60_0000,
         // Its functions are the subsystem's (`msvcrt.rs`); programs that
@@ -236,6 +238,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE30_0000 => "USP10.dll",
         0xBE2C_0000 => "icuuc.dll",
         0xBE24_0000 => "dbgeng.dll",
+        0xBE28_0000 => "Normaliz.dll",
         0xBE60_0000 => "MSCOREE.DLL",
         0xBE6C_0000 => "MSVCRT.dll",
         0xBE64_0000 => "AUTHZ.dll",

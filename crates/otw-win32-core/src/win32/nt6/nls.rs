@@ -46,6 +46,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "IsNLSDefinedString" | "NormalizeString" => 5,
         "FindStringOrdinal" => 6,
         "IsNormalizedString" => 3,
+        "IdnToAscii" | "IdnToUnicode" | "IdnToNameprepUnicode" => 5,
+        "RtlIdnToAscii" | "RtlIdnToUnicode" | "RtlIdnToNameprepUnicode" | "RtlNormalizeString" => 5,
+        "RtlIsNormalizedString" => 4,
         "ResolveLocaleName" | "GetNLSVersionEx" => 3,
         "FindNLSStringEx" => 10,
         "FindNLSString" => 7,
@@ -226,6 +229,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "IsNLSDefinedString" => 1,
         "NormalizeString" => normalizing::normalize_string(ctx, memory, a),
         "IsNormalizedString" => normalizing::is_normalized_string(ctx, memory, a),
+        "IdnToAscii" | "IdnToUnicode" | "IdnToNameprepUnicode" => idn::win32(ctx, memory, name, a),
+        "RtlIdnToAscii" | "RtlIdnToUnicode" | "RtlIdnToNameprepUnicode" => idn::native(memory, name, a),
+        "RtlNormalizeString" => normalizing::rtl_normalize(memory, a),
+        "RtlIsNormalizedString" => normalizing::rtl_is_normalized(memory, a),
         "ResolveLocaleName" => {
             // (name, buffer, length): the specific locale of the longest
             // start of the name Windows knows (`locales`, #2298).
@@ -361,6 +368,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 #[cfg(test)]
 mod high_tests;
+mod idn;
 mod normalizing;
 
 #[cfg(test)]
