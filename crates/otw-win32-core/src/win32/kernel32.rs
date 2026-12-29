@@ -497,9 +497,12 @@ fn dispatch_call(
             // A side-by-side assembly's DLL is another module than one of
             // the same name found the usual way (`sxs`).
             let private = crate::win32::sxs::dll(ctx, memory.current_thread(), &requested);
-            if private.is_some() || requested.contains('\\') {
-                let path = private.as_deref().unwrap_or(&requested).as_bytes();
-                let found = ctx.modules.borrow().iter().find(|m| m.path.eq_ignore_ascii_case(path) && (private.is_some() || m.private)).map(|m| m.image_base);
+            if private.is_some() || crate::win32::module::has_root(&requested) {
+                let path = match &private {
+                    Some(path) => path.as_bytes().to_vec(),
+                    None => crate::win32::module::clean_path(ctx, &crate::win32::module::with_dll_ext(&requested)),
+                };
+                let found = ctx.modules.borrow().iter().find(|m| m.path.eq_ignore_ascii_case(&path) && (private.is_some() || m.private)).map(|m| m.image_base);
                 if found.is_none() && private.is_some() {
                     set_error(ctx, 126);
                 }
@@ -509,30 +512,22 @@ fn dispatch_call(
             }
             // A full path names the module by its file name (hostfxr pins
             // itself by its path).
-            let requested = requested.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
-            let requested_base = requested
-                .trim_end_matches(".dll")
-                .trim_end_matches(".exe")
-                .to_string();
+            let file = crate::win32::module::file_name(&requested);
+            let has_ext = file.contains('.');
             // (One without a name is what an unloaded DLL left: `unload`.)
             let found = ctx.modules.borrow().iter().filter(|m| !m.name.is_empty() && !m.private).find(|m| {
-                let n = m.name.to_lowercase();
-                let n = std::path::Path::new(&n)
-                    .file_name()
-                    .map(|f| f.to_string_lossy().into_owned())
-                    .unwrap_or(n);
-                n == requested
-                    || n.trim_end_matches(".dll").trim_end_matches(".exe") == requested_base
+                let n = m.name.rsplit(['\\', '/']).next().unwrap_or(&m.name);
+                otw_fs::filesystem::same_name(n, &file)
             }).map(|m| m.image_base);
             // An API set (api-ms-win-core-synch-l1-2-0.dll, which Rust's
             // parking_lot asks for) is always there: it is its host DLL.
             let api_set = || {
-                let set = requested.starts_with("api-ms-win-") || requested_base == "kernelbase";
-                set.then(|| api_set_module(&requested)).flatten().and_then(|host| process_module_handle(ctx, host))
+                let set = file.starts_with("api-ms-win-") || file.eq_ignore_ascii_case("kernelbase.dll");
+                set.then(|| api_set_module(&file)).flatten().and_then(|host| process_module_handle(ctx, host))
             };
             match found {
                 Some(base) => ok(base),
-                None => match process_module_handle(ctx, &requested).or_else(api_set) {
+                None => match has_ext.then(|| process_module_handle(ctx, &file).or_else(api_set)).flatten() {
                     Some(handle) => {
                         if matches!(crate::kernel::memory::system_handle32_of(handle, ctx.shared.borrow().large_address_aware), crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64 | crate::kernel::memory::KERNEL32_HANDLE32) {
                             crate::win32::nt::ntdll_exports(ctx, memory);

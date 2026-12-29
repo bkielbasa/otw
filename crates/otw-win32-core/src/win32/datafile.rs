@@ -228,8 +228,8 @@ fn in_use(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &str, handle: u3
 fn native(ctx: &ApiContext, memory: &dyn GuestMemory, requested: &str, file: &str) -> Option<(std::path::PathBuf, Vec<u8>)> {
     use crate::win32::native_dlls;
     let natives = native_dlls::active()?;
-    if requested.contains(['\\', '/', ':']) {
-        crate::win32::system_files::system_dll(&crt::absolute(ctx, requested.as_bytes()))?;
+    if module::has_root(requested) {
+        crate::win32::system_files::system_dll(&module::clean_path(ctx, requested.as_bytes()))?;
     }
     let host = natives.file(file, memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx))?;
     let guest = native_dlls::guest_path_of(&host)?;
@@ -237,13 +237,13 @@ fn native(ctx: &ApiContext, memory: &dyn GuestMemory, requested: &str, file: &st
 }
 
 /// The module that is loaded and `requested` names: by its path (or, of
-/// a module whose path OTW has not, its name) when it has a folder, by
+/// a module whose path OTW has not, its name) when it has a root, by
 /// its name otherwise.
 fn loaded(ctx: &ApiContext, requested: &str, file: &str) -> Option<u32> {
-    if !requested.contains(['\\', '/', ':']) {
-        return module::find_loaded(ctx, file);
+    if !module::has_root(requested) {
+        return module::find_loaded(ctx, requested);
     }
-    let path = crt::absolute(ctx, requested.as_bytes());
+    let path = module::clean_path(ctx, requested.as_bytes());
     if path.eq_ignore_ascii_case(&ctx.shared.borrow().program_path) {
         return Some(ctx.image_base);
     }
@@ -265,10 +265,10 @@ fn locate(ctx: &ApiContext, memory: &dyn GuestMemory, requested: &str) -> Option
         let mut head = [0u8; 0x50];
         std::fs::File::open(host).ok().is_some_and(|mut file| file.read(&mut head).is_ok_and(|read| crate::win32::system_files::is_own(&head[..read])))
     };
-    if requested.contains(['\\', '/', ':']) {
+    if module::has_root(requested) {
         // (As the program names it, no extension added: opening it says
         // what is wrong with it.)
-        let guest = crt::absolute(ctx, requested.as_bytes());
+        let guest = module::clean_path(ctx, requested.as_bytes());
         return match crt::resolve(ctx, &guest, FileOp::Read) {
             Ok(host) if !host.exists() => None,
             Ok(host) => Some((guest, own(&host))),
@@ -349,13 +349,14 @@ pub fn load(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &str, fla
     if let Some(handle) = loaded(ctx, requested, &file) {
         return Ok(handle);
     }
-    let native = native(ctx, memory, requested, &file).filter(|_| !requested.ends_with('.'));
-    // (A name that ends with a dot is a file's of no extension, no DLL's;
-    // an API set's has no DLL of its own.)
+    let has_ext = file.contains('.');
+    let native = native(ctx, memory, requested, &file).filter(|_| has_ext);
+    // (A name that ends with a dot and has no extension is a file's of no
+    // extension, no DLL's; an API set's has no DLL of its own.)
     let own = kernel32::process_module_handle(ctx, &file)
-        .filter(|_| !requested.ends_with('.') && !crate::win32::native_dlls::overridden(&file) && kernel32::api_set_module(&file).is_none());
-    let has_dir = requested.contains(['\\', '/', ':']);
-    let whole = crt::absolute(ctx, requested.as_bytes());
+        .filter(|_| has_ext && !crate::win32::native_dlls::overridden(&file) && kernel32::api_set_module(&file).is_none());
+    let has_dir = module::has_root(requested);
+    let whole = module::clean_path(ctx, requested.as_bytes());
     let found = if native.is_some() { None } else { locate(ctx, memory, requested) };
     // The DLL is OTW's to provide where there is no file of it of the
     // program's or the system's own: named with no folder, or in a

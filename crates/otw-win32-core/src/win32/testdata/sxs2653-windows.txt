@@ -210,6 +210,8 @@ leaf	app\asm.x\data.txt
 run	dyn	load leaf.dll	~\app\asm.x\leaf.dll
 run	dyn	load leaf	~\app\asm.x\leaf.DLL
 run	dyn	load LEAF.DLL	~\app\asm.x\LEAF.DLL
+run	dyn	load leaf.dll.	~\app\leaf.dll
+run	dyn	load .\leaf.dll	~\app\leaf.dll
 run	dyn	loadat app\leaf.dll 0	~\app\leaf.dll
 run	dyn	loadx leaf.dll 8	~\app\asm.x\leaf.dll
 run	dyn	loadx leaf.dll 1000	~\app\asm.x\leaf.dll
