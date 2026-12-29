@@ -154,6 +154,7 @@ pub(crate) struct Facts {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PipeFacts {
     pub message: bool,
+    pub reject_remote: bool,
     pub read_message: bool,
     pub nowait: bool,
     pub max_instances: u32,
@@ -304,6 +305,7 @@ fn pipe_facts(pipe: u64, side: usize, named: bool) -> (PipeFacts, String) {
         let short = p.name.rsplit('\\').next().unwrap_or(&p.name).to_string();
         let facts = PipeFacts {
             message: p.message,
+            reject_remote: p.reject_remote,
             read_message: p.mode[side] & 2 != 0,
             nowait: p.mode[side] & 1 != 0,
             max_instances: if named { p.max_instances } else { 1 },
@@ -561,7 +563,7 @@ pub(crate) fn answer(class: u32, kind: Kind, facts: &Facts, ptr: u32) -> Result<
             let p = facts.pipe.unwrap_or_default();
             // (Every pipe is FILE_PIPE_FULL_DUPLEX, an anonymous one too.)
             let values = [
-                u32::from(p.message),
+                u32::from(p.message) | (u32::from(p.reject_remote) << 1),
                 2,
                 p.max_instances,
                 p.instances,

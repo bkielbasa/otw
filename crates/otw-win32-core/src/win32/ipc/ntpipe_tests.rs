@@ -46,22 +46,28 @@ const NON_DIRECTORY: u64 = 0x40;
 struct Probe {
     ctx: ApiContext,
     m: Sparse,
+    x64: bool,
 }
 
 impl Probe {
-    fn new() -> Self {
+    fn new(x64: bool) -> Self {
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().x64 = true;
-        let mut m = Sparse::new(8);
+        ctx.shared.borrow_mut().x64 = x64;
+        let mut m = Sparse::new(if x64 { 8 } else { 4 });
+        let oa_len = if x64 { 0x30 } else { 0x18 };
         m.write_bytes(OA as u32, &[0; 0x30]).unwrap();
-        m.write_u32(OA as u32, 0x30).unwrap();
+        m.write_u32(OA as u32, oa_len).unwrap();
         m.write_u64_at(TIMEOUT, (-500_000i64) as u64).unwrap();
-        Self { ctx, m }
+        Self { ctx, m, x64 }
+    }
+
+    fn ptr(&self) -> u64 {
+        if self.x64 { 8 } else { 4 }
     }
 
     fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> u64 {
         let import = crate::win32::ImportName::ByName(name.into());
-        let args = Args::new(args.to_vec(), true);
+        let args = Args::new(args.to_vec(), self.x64);
         let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &import, &args, 0).unwrap_or_else(|| panic!("{name}"));
         outcome.wide.unwrap_or(u64::from(outcome.value))
     }
@@ -76,30 +82,31 @@ impl Probe {
 
     /// OBJECT_ATTRIBUTES' root and name (None: no UNICODE_STRING).
     fn attributes(&mut self, root: u64, name: Option<&str>) {
-        self.m.write_u64_at(OA + 8, root).unwrap();
+        let ptr = self.ptr();
+        self.m.write_ptr_at(OA + ptr, root).unwrap();
         match name {
             Some(text) => {
                 let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
                 self.m.write_bytes(TEXT as u32, &bytes).unwrap();
                 self.m.write_bytes(NAME as u32, &(bytes.len() as u16).to_le_bytes()).unwrap();
                 self.m.write_bytes(NAME as u32 + 2, &(bytes.len() as u16).to_le_bytes()).unwrap();
-                self.m.write_u64_at(NAME + 8, if bytes.is_empty() { 0 } else { TEXT }).unwrap();
-                self.m.write_u64_at(OA + 0x10, NAME).unwrap();
+                self.m.write_ptr_at(NAME + ptr, if bytes.is_empty() { 0 } else { TEXT }).unwrap();
+                self.m.write_ptr_at(OA + 2 * ptr, NAME).unwrap();
             }
-            None => self.m.write_u64_at(OA + 0x10, 0).unwrap(),
+            None => self.m.write_ptr_at(OA + 2 * ptr, 0).unwrap(),
         }
     }
 
     fn fresh_io(&mut self) {
         self.m.write_bytes(IOSB as u32, &[0x5A; 16]).unwrap();
-        self.m.write_u64_at(HANDLE, 0).unwrap();
+        self.m.write_ptr_at(HANDLE, 0).unwrap();
     }
 
     /// NtOpenFile: (status, handle).
     fn open(&mut self, access: u64, share: u64, options: u64) -> (u32, u64) {
         self.fresh_io();
         let status = self.call("ntdll.dll", "NtOpenFile", &[HANDLE, access, OA, IOSB, share, options]) as u32;
-        (status, self.m.read_u64_at(HANDLE).unwrap())
+        (status, self.m.read_ptr_at(HANDLE).unwrap())
     }
 
     /// NtCreateNamedPipeFile: (status, handle).
@@ -109,7 +116,7 @@ impl Probe {
         let timeout = if timeout { TIMEOUT } else { 0 };
         let args = [HANDLE, access, OA, IOSB, share, disposition, options, kind, read_mode, completion, max, quotas.0, quotas.1, timeout];
         let status = self.call("ntdll.dll", "NtCreateNamedPipeFile", &args) as u32;
-        (status, self.m.read_u64_at(HANDLE).unwrap())
+        (status, self.m.read_ptr_at(HANDLE).unwrap())
     }
 
     /// One of the probe's bad-parameter pipes, named `name`.
@@ -119,7 +126,8 @@ impl Probe {
 
     /// The probe's `pipe_line`.
     fn line(&mut self, status: u32, handle: u64) -> String {
-        let information = self.m.read_u64_at(IOSB + 8).unwrap();
+        let ptr = self.ptr();
+        let information = self.m.read_ptr_at(IOSB + ptr).unwrap();
         let mut line = format!("status 0x{status:08x} info {information:#x}");
         if status as i32 >= 0 && handle != 0 {
             self.m.write_bytes(OUTS as u32, &[0; 24]).unwrap();
@@ -151,112 +159,150 @@ impl Probe {
     }
 }
 
-fn windows(label: &str) -> &'static str {
-    let prefix = format!("x64 ntpipe {label}: ");
+fn windows(x64: bool, label: &str) -> &'static str {
+    let arch = if x64 { "x64" } else { "x86" };
+    let prefix = format!("{arch} ntpipe {label}: ");
     WINDOWS.lines().find_map(|line| line.strip_prefix(prefix.as_str())).unwrap_or_else(|| panic!("no {prefix}"))
 }
 
 #[test]
 fn rusts_unnamed_pipe_is_made_in_the_pipe_file_system_as_on_windows() {
-    let mut p = Probe::new();
-    p.attributes(0, Some("\\Device\\NamedPipe\\"));
-    let (status, fs) = p.open(SYNCHRONIZE | GENERIC_READ, SHARE_READ | SHARE_WRITE, SYNC_NONALERT);
-    assert_eq!(format!("{} type {}", p.line(status, 0), p.kernel("GetFileType", &[fs])), windows("open-fs"), "open-fs");
-    p.attributes(0, Some("\\Device\\NamedPipe"));
-    let (status, fs2) = p.open(SYNCHRONIZE | GENERIC_READ, SHARE_READ | SHARE_WRITE, SYNC_NONALERT);
-    assert_eq!(p.line(status, 0), windows("open-fs-no-slash"));
-    p.close(fs2);
+    for x64 in [true, false] {
+        let mut p = Probe::new(x64);
+        p.attributes(0, Some("\\Device\\NamedPipe\\"));
+        let (status, fs) = p.open(SYNCHRONIZE | GENERIC_READ, SHARE_READ | SHARE_WRITE, SYNC_NONALERT);
+        assert_eq!(format!("{} type {}", p.line(status, 0), p.kernel("GetFileType", &[fs])), windows(x64, "open-fs"), "open-fs");
+        p.attributes(0, Some("\\Device\\NamedPipe"));
+        let (status, fs2) = p.open(SYNCHRONIZE | GENERIC_READ, SHARE_READ | SHARE_WRITE, SYNC_NONALERT);
+        assert_eq!(p.line(status, 0), windows(x64, "open-fs-no-slash"));
+        p.close(fs2);
 
-    // Rust's std (child_pipe): an unnamed pipe relative to it, then its
-    // client end relative to the server's.
-    p.attributes(fs, Some(""));
-    let (status, ours) = p.create(SYNCHRONIZE | GENERIC_READ, SHARE_WRITE, FILE_CREATE, 0, 0, 0, 0, 1, (65536, 65536), true);
-    assert_eq!(p.line(status, ours), windows("rust-ours"));
-    p.attributes(ours, Some(""));
-    let (status, theirs) = p.open(SYNCHRONIZE | GENERIC_WRITE | FILE_READ_ATTRIBUTES, 0, NON_DIRECTORY | SYNC_NONALERT);
-    assert_eq!(p.line(status, theirs), windows("rust-theirs"));
+        // Rust's std (child_pipe): an unnamed pipe relative to it, then its
+        // client end relative to the server's.
+        p.attributes(fs, Some(""));
+        let (status, ours) = p.create(SYNCHRONIZE | GENERIC_READ, SHARE_WRITE, FILE_CREATE, 0, 0, 0, 0, 1, (65536, 65536), true);
+        assert_eq!(p.line(status, ours), windows(x64, "rust-ours"));
+        p.attributes(ours, Some(""));
+        let (status, theirs) = p.open(SYNCHRONIZE | GENERIC_WRITE | FILE_READ_ATTRIBUTES, 0, NON_DIRECTORY | SYNC_NONALERT);
+        assert_eq!(p.line(status, theirs), windows(x64, "rust-theirs"));
 
-    p.m.write_bytes(BUF as u32 + 0x40, b"abc").unwrap();
-    let wrote = p.kernel("WriteFile", &[theirs, BUF + 0x40, 3, OUTS + 0x40, 0]);
-    let (read, error, got) = p.read(ours);
-    let text = String::from_utf8(p.m.read_bytes(BUF as u32, 3).unwrap()).unwrap();
-    assert_eq!(format!("write {wrote} read {read} err {error} got {got} text {text}"), windows("rust-io"));
+        p.m.write_bytes(BUF as u32 + 0x40, b"abc").unwrap();
+        let wrote = p.kernel("WriteFile", &[theirs, BUF + 0x40, 3, OUTS + 0x40, 0]);
+        let (read, error, got) = p.read(ours);
+        let text = String::from_utf8(p.m.read_bytes(BUF as u32, 3).unwrap()).unwrap();
+        assert_eq!(format!("write {wrote} read {read} err {error} got {got} text {text}"), windows(x64, "rust-io"));
 
-    let (status, _) = p.open(SYNCHRONIZE | GENERIC_WRITE, 0, NON_DIRECTORY | SYNC_NONALERT);
-    assert_eq!(p.line(status, 0), windows("rust-third-open"));
-    p.close(theirs);
-    let (read, error, _) = p.read(ours);
-    assert_eq!(format!("read {read} err {error}"), windows("rust-after-close"));
-    p.close(ours);
-    p.close(fs);
+        let (status, _) = p.open(SYNCHRONIZE | GENERIC_WRITE, 0, NON_DIRECTORY | SYNC_NONALERT);
+        assert_eq!(p.line(status, 0), windows(x64, "rust-third-open"));
+        p.close(theirs);
+        let (read, error, _) = p.read(ours);
+        assert_eq!(format!("read {read} err {error}"), windows(x64, "rust-after-close"));
+        p.close(ours);
+        p.close(fs);
+    }
 }
 
 #[test]
 fn a_named_pipes_instances_are_made_and_opened_as_on_windows() {
-    let mut p = Probe::new();
-    p.attributes(0, Some("\\??\\pipe\\otw2152-named-test"));
-    let access = SYNCHRONIZE | GENERIC_READ | GENERIC_WRITE;
-    let both = SHARE_READ | SHARE_WRITE;
-    let (status, named) = p.create(access, both, FILE_CREATE, SYNC_NONALERT, 1, 1, 0, 2, (1024, 2048), true);
-    assert_eq!(p.line(status, named), windows("named-message"));
-    let (status, second) = p.create(access, both, FILE_CREATE, SYNC_NONALERT, 1, 1, 0, 2, (1024, 2048), true);
-    assert_eq!(p.line(status, second), windows("named-second-create"));
-    for label in ["named-second-open-if", "named-third-over-max"] {
-        let (status, second) = p.create(access, both, FILE_OPEN_IF, SYNC_NONALERT, 1, 1, 0, 2, (1024, 2048), true);
-        assert_eq!(p.line(status, second), windows(label), "{label}");
-        p.close(second);
+    for x64 in [true, false] {
+        let mut p = Probe::new(x64);
+        let tail = if x64 { "otw2152-named-test-64" } else { "otw2152-named-test-32" };
+        p.attributes(0, Some(&format!("\\??\\pipe\\{tail}")));
+        let access = SYNCHRONIZE | GENERIC_READ | GENERIC_WRITE;
+        let both = SHARE_READ | SHARE_WRITE;
+        let (status, named) = p.create(access, both, FILE_CREATE, SYNC_NONALERT, 1, 1, 0, 2, (1024, 2048), true);
+        assert_eq!(p.line(status, named), windows(x64, "named-message"));
+        let (status, second) = p.create(access, both, FILE_CREATE, SYNC_NONALERT, 1, 1, 0, 2, (1024, 2048), true);
+        assert_eq!(p.line(status, second), windows(x64, "named-second-create"));
+        for label in ["named-second-open-if", "named-third-over-max"] {
+            let (status, second) = p.create(access, both, FILE_OPEN_IF, SYNC_NONALERT, 1, 1, 0, 2, (1024, 2048), true);
+            assert_eq!(p.line(status, second), windows(x64, label), "{label}");
+            p.close(second);
+        }
+        // A client of it, by its Win32 name.
+        let units: Vec<u8> = format!("\\\\.\\pipe\\{tail}\0").encode_utf16().flat_map(u16::to_le_bytes).collect();
+        p.m.write_bytes(CLIENT_NAME as u32, &units).unwrap();
+        let client = p.kernel("CreateFileW", &[CLIENT_NAME, GENERIC_READ | GENERIC_WRITE, 0, 0, 3, 0, 0]);
+        assert_eq!(format!("{} err {}", if client as u32 == u32::MAX { "invalid" } else { "handle" }, p.error()), windows(x64, "named-client"));
+        p.close(client);
+        p.close(named);
+        let (status, gone) = p.create(SYNCHRONIZE | GENERIC_READ, both, FILE_OPEN, 0, 0, 0, 0, 1, (0, 0), true);
+        assert_eq!(p.line(status, gone), windows(x64, "named-open-gone"));
     }
-    // A client of it, by its Win32 name.
-    let units: Vec<u8> = "\\\\.\\pipe\\otw2152-named-test\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
-    p.m.write_bytes(CLIENT_NAME as u32, &units).unwrap();
-    let client = p.kernel("CreateFileW", &[CLIENT_NAME, GENERIC_READ | GENERIC_WRITE, 0, 0, 3, 0, 0]);
-    assert_eq!(format!("{} err {}", if client as u32 == u32::MAX { "invalid" } else { "handle" }, p.error()), windows("named-client"));
-    p.close(client);
-    p.close(named);
-    let (status, gone) = p.create(SYNCHRONIZE | GENERIC_READ, both, FILE_OPEN, 0, 0, 0, 0, 1, (0, 0), true);
-    assert_eq!(p.line(status, gone), windows("named-open-gone"));
 }
 
 #[test]
 fn nt_create_named_pipe_file_refuses_what_windows_refuses() {
-    let mut p = Probe::new();
-    p.attributes(0, Some("\\??\\pipe\\otw2152-bad-test"));
-    let w = SHARE_WRITE;
-    let cases: &[(&str, u64, u64, u64, u64, u64, u64, u64)] = &[
-        ("bad-readmode-message-of-bytes", w, FILE_CREATE, 0, 0, 1, 0, 1),
-        ("bad-readmode-2", w, FILE_CREATE, 0, 1, 2, 0, 1),
-        ("bad-completion-2", w, FILE_CREATE, 0, 0, 0, 2, 1),
-        ("max-0", w, FILE_CREATE, 0, 0, 0, 0, 0),
-        ("max-unlimited", w, FILE_CREATE, 0, 0, 0, 0, 0xFFFF_FFFF),
-        ("disposition-supersede", w, FILE_SUPERSEDE, 0, 0, 0, 0, 1),
-        ("disposition-overwrite", w, FILE_OVERWRITE_IF, 0, 0, 0, 0, 1),
-        ("disposition-open-missing", w, FILE_OPEN, 0, 0, 0, 0, 1),
-        ("share-0", 0, FILE_CREATE, 0, 0, 0, 0, 1),
-        ("share-delete", SHARE_DELETE, FILE_CREATE, 0, 0, 0, 0, 1),
-        ("share-read-write", SHARE_READ | SHARE_WRITE, FILE_CREATE, 0, 0, 0, 0, 1),
-        ("options-directory", w, FILE_CREATE, FILE_DIRECTORY_FILE, 0, 0, 0, 1),
-        ("nonblocking", w, FILE_CREATE, 0, 0, 0, 1, 1),
-    ];
-    for &(label, share, disposition, options, kind, read_mode, completion, max) in cases {
-        let (status, handle) = p.bad(share, disposition, options, kind, read_mode, completion, max);
-        assert_eq!(p.line(status, handle), windows(label), "{label}");
-        if status == 0 {
-            p.close(handle);
+    for x64 in [true, false] {
+        let mut p = Probe::new(x64);
+        let tail = if x64 { "otw2152-bad-test-64" } else { "otw2152-bad-test-32" };
+        p.attributes(0, Some(&format!("\\??\\pipe\\{tail}")));
+        let w = SHARE_WRITE;
+        let cases: &[(&str, u64, u64, u64, u64, u64, u64, u64)] = &[
+            ("bad-type-2", w, FILE_CREATE, 0, 2, 0, 0, 1),
+            ("bad-readmode-message-of-bytes", w, FILE_CREATE, 0, 0, 1, 0, 1),
+            ("bad-readmode-2", w, FILE_CREATE, 0, 1, 2, 0, 1),
+            ("bad-completion-2", w, FILE_CREATE, 0, 0, 0, 2, 1),
+            ("max-0", w, FILE_CREATE, 0, 0, 0, 0, 0),
+            ("max-unlimited", w, FILE_CREATE, 0, 0, 0, 0, 0xFFFF_FFFF),
+            ("disposition-supersede", w, FILE_SUPERSEDE, 0, 0, 0, 0, 1),
+            ("disposition-overwrite", w, FILE_OVERWRITE_IF, 0, 0, 0, 0, 1),
+            ("disposition-open-missing", w, FILE_OPEN, 0, 0, 0, 0, 1),
+            ("share-0", 0, FILE_CREATE, 0, 0, 0, 0, 1),
+            ("share-delete", SHARE_DELETE, FILE_CREATE, 0, 0, 0, 0, 1),
+            ("share-read-write", SHARE_READ | SHARE_WRITE, FILE_CREATE, 0, 0, 0, 0, 1),
+            ("options-directory", w, FILE_CREATE, FILE_DIRECTORY_FILE, 0, 0, 0, 1),
+            ("nonblocking", w, FILE_CREATE, 0, 0, 0, 1, 1),
+        ];
+        for &(label, share, disposition, options, kind, read_mode, completion, max) in cases {
+            let (status, handle) = p.bad(share, disposition, options, kind, read_mode, completion, max);
+            assert_eq!(p.line(status, handle), windows(x64, label), "{label} (x64 {x64})");
+            if status == 0 {
+                p.close(handle);
+            }
+        }
+        let (status, handle) = p.create(SYNCHRONIZE | GENERIC_READ, w, FILE_CREATE, 0, 0, 0, 0, 1, (0, 0), false);
+        assert_eq!(p.line(status, handle), windows(x64, "timeout-null"));
+        p.attributes(0, Some("\\??\\C:\\otw2152pipe"));
+        let (status, handle) = p.bad(w, FILE_CREATE, 0, 0, 0, 0, 1);
+        assert_eq!(p.line(status, handle), windows(x64, "not-pipe-fs"));
+        p.attributes(0, None);
+        let (status, handle) = p.bad(w, FILE_CREATE, 0, 0, 0, 0, 1);
+        assert_eq!(p.line(status, handle), windows(x64, "no-name-no-root"));
+    }
+}
+
+#[test]
+fn file_pipe_reject_remote_clients_shows_in_pipe_info_and_local_info() {
+    for x64 in [true, false] {
+        let mut p = Probe::new(x64);
+        for (idx, kind, expected_server, expected_client) in [(1, 2u64, 0x9u32, 0x8u32), (2, 3u64, 0xDu32, 0xCu32)] {
+            let tail = format!("otw2186-nt-{}-{idx}", if x64 { 64 } else { 32 });
+            p.attributes(0, Some(&format!("\\??\\pipe\\{tail}")));
+            let access = SYNCHRONIZE | GENERIC_READ | GENERIC_WRITE;
+            let (status, server) = p.create(access, SHARE_READ | SHARE_WRITE, FILE_CREATE, SYNC_NONALERT, kind, kind & 1, 0, 2, (512, 1024), true);
+            assert_eq!(status, 0);
+            let units: Vec<u8> = format!("\\\\.\\pipe\\{tail}\0").encode_utf16().flat_map(u16::to_le_bytes).collect();
+            p.m.write_bytes(CLIENT_NAME as u32, &units).unwrap();
+            let client = p.kernel("CreateFileW", &[CLIENT_NAME, GENERIC_READ | GENERIC_WRITE, 0, 0, 3, 0, 0]);
+            assert_ne!(client as u32, u32::MAX);
+
+            for (end, expected_flags, expected_end) in [(server, expected_server, 1u32), (client, expected_client, 0u32)] {
+                p.m.write_u32_at(OUTS, 0xAAAA_AAAA).unwrap();
+                assert_eq!(p.kernel("GetNamedPipeInfo", &[end, OUTS, 0, 0, 0]), 1);
+                assert_eq!(p.m.read_u32_at(OUTS).unwrap(), expected_flags, "kind {kind} end {expected_end} x64 {x64}");
+
+                p.fresh_io();
+                p.m.write_bytes(BUF as u32, &[0xCC; 40]).unwrap();
+                let q = p.call("ntdll.dll", "NtQueryInformationFile", &[end, IOSB, BUF, 40, 24]) as u32;
+                assert_eq!(q, 0);
+                assert_eq!(p.m.read_u32_at(BUF).unwrap(), kind as u32, "FilePipeLocalInformation.NamedPipeType");
+                assert_eq!(p.m.read_u32_at(BUF + 36).unwrap(), expected_end, "FilePipeLocalInformation.NamedPipeEnd");
+            }
+            p.close(client);
+            p.close(server);
         }
     }
-    // PIPE_REJECT_REMOTE_CLIENTS is taken (OTW has no remote clients, and
-    // does not show it in GetNamedPipeInfo's flags).
-    let (status, handle) = p.bad(w, FILE_CREATE, 0, 2, 0, 0, 1);
-    assert!(windows("bad-type-2").starts_with(&format!("status 0x{status:08x} info 0x2")), "bad-type-2");
-    p.close(handle);
-    let (status, handle) = p.create(SYNCHRONIZE | GENERIC_READ, w, FILE_CREATE, 0, 0, 0, 0, 1, (0, 0), false);
-    assert_eq!(p.line(status, handle), windows("timeout-null"));
-    p.attributes(0, Some("\\??\\C:\\otw2152pipe"));
-    let (status, handle) = p.bad(w, FILE_CREATE, 0, 0, 0, 0, 1);
-    assert_eq!(p.line(status, handle), windows("not-pipe-fs"));
-    p.attributes(0, None);
-    let (status, handle) = p.bad(w, FILE_CREATE, 0, 0, 0, 0, 1);
-    assert_eq!(p.line(status, handle), windows("no-name-no-root"));
 }
 
 #[test]

@@ -24,6 +24,7 @@ const F: u64 = 0xE_0000_0000;
 
 const PIPE_ACCESS_DUPLEX: u64 = 3;
 const PIPE_MESSAGE: u64 = 4 | 2;
+const PIPE_REJECT_REMOTE_CLIENTS: u64 = 8;
 const GENERIC_RW: u64 = 0xC000_0000;
 const OPEN_EXISTING: u64 = 3;
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -149,6 +150,18 @@ fn the_pipe_state_and_info_calls_read_and_write_their_pointers_whole() {
     assert_eq!(error(&ctx), ERROR_INVALID_PARAMETER);
     assert_eq!(call(&ctx, &mut m, "SetNamedPipeHandleState", &[client, 0, 0, F]), 0);
     assert_eq!(error(&ctx), ERROR_INVALID_PARAMETER);
+    // PIPE_REJECT_REMOTE_CLIENTS shows at whole out pointers on both ends (#2186).
+    let local: Vec<u16> = "\\\\.\\pipe\\otw2186high".encode_utf16().collect();
+    unicode::write_wide_at(&mut m, NAME + 0x80, &local, true);
+    let local_srv = call(&ctx, &mut m, "CreateNamedPipeW", &[NAME + 0x80, PIPE_ACCESS_DUPLEX, PIPE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS, 1, 2048, 1024, 0, 0]);
+    let local_cli = call(&ctx, &mut m, "CreateFileW", &[NAME + 0x80, GENERIC_RW, 0, 0, OPEN_EXISTING, 0, 0]);
+    assert_ne!(local_cli, u64::MAX);
+    fill(&mut m, A);
+    assert_eq!(call(&ctx, &mut m, "GetNamedPipeInfo", &[local_srv, A, 0, 0, 0]), 1);
+    assert_eq!(m.read_u32_at(A), Some(1 | 4 | 8));
+    fill(&mut m, B);
+    assert_eq!(call(&ctx, &mut m, "GetNamedPipeInfo", &[local_cli, B, 0, 0, 0]), 1);
+    assert_eq!(m.read_u32_at(B), Some(4 | 8));
     low_half_untouched(&m);
 }
 

@@ -281,6 +281,67 @@ fn a_second_instance_has_the_pipe_s_type_count_and_access_and_its_own_sizes() {
 }
 
 #[test]
+fn pipe_reject_remote_clients_is_kept_by_create_named_pipe_for_both_ends_and_widths() {
+    for x64 in [true, false] {
+        let pid = kobj::with(|k| k.new_pid(0, false));
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = x64;
+        ctx.shared.borrow_mut().pid = pid;
+        let mut m = Memory { memory: Sparse::new(if x64 { 8 } else { 4 }), thread: 1, stop: std::cell::Cell::new(false) };
+        let invalid = if x64 { u64::MAX } else { u64::from(u32::MAX) };
+        let call = |m: &mut Memory, name: &str, args: &[u64]| -> u64 {
+            let import = ImportName::ByName(name.into());
+            let outcome = SystemCalls::call(&ctx, m, "KERNEL32.dll", &import, &Args::new(args.to_vec(), x64), 0).unwrap();
+            outcome.wide.unwrap_or(u64::from(outcome.value))
+        };
+        let flags_of = |m: &mut Memory, h: u64| -> u32 {
+            m.write_u32(INFO as u32, 0xAAAA_AAAA).unwrap();
+            assert_eq!(call(m, "GetNamedPipeInfo", &[h, INFO, 0, 0, 0]), 1);
+            m.read_u32(INFO as u32).unwrap()
+        };
+
+        for (wide, idx_base) in [(false, 0u32), (true, 10u32)] {
+            for (idx, mode, server_flags, client_flags) in [
+                (1u32, 0u64, 0x1u32, 0x0u32),
+                (2, MESSAGE, 0x5, 0x4),
+                (3, REJECT_REMOTE, 0x9, 0x8),
+                (4, MESSAGE | READMODE_MESSAGE | REJECT_REMOTE, 0xD, 0xC),
+            ] {
+                let raw = format!("\\\\.\\pipe\\otw-2186-{pid}-{}", idx_base + idx);
+                if wide {
+                    let bytes: Vec<u8> = format!("{raw}\0").encode_utf16().flat_map(u16::to_le_bytes).collect();
+                    m.write_bytes(NAME as u32, &bytes).unwrap();
+                } else {
+                    m.write_bytes(NAME as u32, format!("{raw}\0").as_bytes()).unwrap();
+                }
+                let create_fn = if wide { "CreateNamedPipeW" } else { "CreateNamedPipeA" };
+                let open_fn = if wide { "CreateFileW" } else { "CreateFileA" };
+                let server = call(&mut m, create_fn, &[NAME, DUPLEX, mode, 2, 1024, 2048, 0, 0]);
+                assert_ne!(server, invalid);
+                assert_eq!(flags_of(&mut m, server), server_flags, "server wide={wide} x64={x64} mode={mode:#x}");
+
+                // A second instance keeps the first instance's remote-client
+                // setting even when opened without PIPE_REJECT_REMOTE_CLIENTS.
+                let second = call(&mut m, create_fn, &[NAME, DUPLEX, mode & !REJECT_REMOTE, 2, 512, 512, 0, 0]);
+                assert_ne!(second, invalid);
+                assert_eq!(flags_of(&mut m, second), server_flags, "second server wide={wide} x64={x64} mode={mode:#x}");
+                assert_eq!(call(&mut m, "CloseHandle", &[second]), 1);
+
+                let client = call(&mut m, open_fn, &[NAME, 0xC000_0000, 0, 0, 3, 0, 0]);
+                assert_ne!(client, invalid);
+                assert_eq!(flags_of(&mut m, client), client_flags, "client wide={wide} x64={x64} mode={mode:#x}");
+
+                // Still kept across DisconnectNamedPipe.
+                assert_eq!(call(&mut m, "DisconnectNamedPipe", &[server]), 1);
+                assert_eq!(flags_of(&mut m, server), server_flags, "after disconnect wide={wide} x64={x64} mode={mode:#x}");
+                assert_eq!(call(&mut m, "CloseHandle", &[client]), 1);
+                assert_eq!(call(&mut m, "CloseHandle", &[server]), 1);
+            }
+        }
+    }
+}
+
+#[test]
 fn an_instance_a_program_did_not_get_takes_no_client() {
     // What hung a program: it asked for a second instance of a pipe of
     // one, to see it refused; the handle it got instead stayed open and

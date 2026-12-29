@@ -1180,15 +1180,19 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         "GetNamedPipeInfo" => {
             // (pipe, &flags, &out size, &in size, &max instances): the
             // server's end PIPE_SERVER_END (1), a message pipe's
-            // PIPE_TYPE_MESSAGE (4); an anonymous pipe's read end is its
-            // "server" end (`pipe1518.c *-info`). No pipe: as
-            // SetNamedPipeHandleState's (round n1838).
+            // PIPE_TYPE_MESSAGE (4), PIPE_REJECT_REMOTE_CLIENTS (8, #2186);
+            // an anonymous pipe's read end is its "server" end
+            // (`pipe1518.c *-info`). No pipe: as SetNamedPipeHandleState's
+            // (round n1838).
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
             if let Some(code) = disconnect::query_error(pipe, side) {
                 return fail(code, 0);
             }
-            let (message, sizes, max) = kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.message, p.sizes, p.max_instances))).unwrap_or((false, [4096; 2], 1));
-            let flags = u32::from(side == 0) | if message { message::PIPE_TYPE_MESSAGE } else { 0 };
+            let (message, reject_remote, sizes, max) =
+                kobj::with(|k| k.pipes.get(&pipe).map(|p| (p.message, p.reject_remote, p.sizes, p.max_instances))).unwrap_or((false, false, [4096; 2], 1));
+            let flags = u32::from(side == 0)
+                | if message { message::PIPE_TYPE_MESSAGE } else { 0 }
+                | if reject_remote { message::PIPE_REJECT_REMOTE_CLIENTS } else { 0 };
             for (i, value) in [(1, flags), (2, sizes[0]), (3, sizes[1]), (4, max)] {
                 if arg(i) != 0 {
                     let _ = memory.write_u32_at(arg(i), value);
