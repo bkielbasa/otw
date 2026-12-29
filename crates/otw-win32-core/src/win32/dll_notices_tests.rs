@@ -244,6 +244,8 @@ impl Process {
         match what {
             "exitprocess" => drop(self.kernel("ExitProcess", &[14])),
             "exitthread" => drop(self.kernel("ExitThread", &[16])),
+            // (As `unload` leaves a DLL whose memory it gave back.)
+            "two-goes" => self.ctx.modules.borrow_mut().iter_mut().find(|m| m.image_base == TWO).unwrap().going = true,
             "terminate" => drop(self.kernel("TerminateProcess", &[SELF, 15])),
             "thread" => {
                 let worker = self.worker;
@@ -430,6 +432,7 @@ impl Process {
                     attached: Some(0),
                     ..Default::default()
                 });
+                begins(&ctx, LATE);
                 telling(&ctx, self, |memory| {
                     // (`memory` is this process: the first thread runs
                     // while `late` is in its DllMain.)
@@ -636,6 +639,19 @@ fn a_thread_that_returns_to_the_kernel_is_told_of_and_otws_own_is_not() {
     assert_eq!(ctx.thread_returned(&mut process, 9), None);
     assert_eq!(process.lines.len(), 8, "{:?}", process.lines);
     assert_eq!(process.lines[7], "one.main:PD1");
+}
+
+/// A DLL that went while the others were being told of the process's end
+/// is not called: its memory may be gone (#2879).
+#[test]
+fn a_dll_that_went_while_the_others_were_told_is_not_called() {
+    for wide in [true, false] {
+        let mut process = Process::new(wide, Some((THREE, 0, "two-goes")));
+        process.kernel("ExitProcess", &[5]);
+        assert_eq!(process.ended, Some(5));
+        assert_eq!(process.lines, ["three.main:PD1", "does two-goes", "done two-goes", "one.tls:PD0", "one.main:PD1"], "{wide}");
+        process_ended(&process.ctx);
+    }
 }
 
 /// The DLLs the program was started with that the loader did not

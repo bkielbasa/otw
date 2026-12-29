@@ -34,7 +34,7 @@ const STACK_BASE: u32 = 0x21_1000;
 /// Where each test DLL has its value, its DllMain and its TLS callback:
 /// offsets into what [`dll`] adds.
 const VALUE: u32 = 0x70;
-const MAIN: u32 = 0x80;
+pub(super) const MAIN: u32 = 0x80;
 const TLS: u32 = 0x90;
 
 /// What the program's DLLs do and what they were told.
@@ -66,7 +66,7 @@ fn get32(file: &[u8], at: usize) -> u32 {
 
 /// A DLL with a DllMain, `value` at [`VALUE`], and if `tls` a TLS
 /// directory with one callback; and where all that is in its image.
-fn dll(wide: bool, imports: &[(&str, &[&str])], exports: &[&str], tls: bool, value: u8) -> (Vec<u8>, u32) {
+pub(super) fn dll(wide: bool, imports: &[(&str, &[&str])], exports: &[&str], tls: bool, value: u8) -> (Vec<u8>, u32) {
     let mut file = pe(wide, true, imports, exports);
     let optional = 0x58;
     let directories = optional + if wide { 112 } else { 96 };

@@ -589,6 +589,9 @@ mod image_files;
 // The last FreeLibrary of a DLL (#2599), with this file's processes.
 #[path = "unload2599_tests.rs"]
 mod unloaded;
+// FreeLibrary as the process ends (#2879), with that file's DLLs.
+#[path = "detach2879_tests.rs"]
+mod ending2879;
 // The other extended parameters, NtUnmapViewOfSectionEx and the system
 // DLLs' files per machine (#2421).
 #[path = "xviewex2421_tests.rs"]

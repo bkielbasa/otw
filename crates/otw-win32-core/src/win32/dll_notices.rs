@@ -11,7 +11,9 @@
 //!   they were doing, then every DLL gets DLL_PROCESS_DETACH, lpReserved
 //!   set, in the reverse of the order they were initialised, on the thread
 //!   that ends the process. Not a DLL still in its attach or being
-//!   unloaded, nor one loaded meanwhile. The first thread, ending last, is
+//!   unloaded, nor one loaded meanwhile. A DLL loaded in another's attach
+//!   counts as initialised after it (#2879, `detach2879.c`). The first
+//!   thread, ending last, is
 //!   told of as a thread before that, and the TLS callbacks hear nothing
 //!   of the process's end then; another thread is not.
 //! - A DLL's TLS callbacks come before its DllMain, their Reserved NULL.
@@ -58,8 +60,14 @@ const LOADER_ROUNDS: u32 = 500;
 /// Who is being told what in a process.
 #[derive(Clone, Debug, Default)]
 pub struct Notices {
-    /// How many DLLs were initialised.
+    /// How many DLLs were initialised, or began to be.
     initialised: u32,
+    /// The DLLs being told of their attach, each with the place in that
+    /// order it had as its attach began.
+    begun: Vec<(u32, u32)>,
+    /// How many there were when the last DLL the process started with was
+    /// initialised: those after it were loaded in the next one's attach.
+    settled: u32,
     /// The threads in a DllMain or a TLS callback, once for each.
     telling: Vec<u32>,
     /// The threads that were told of as they began.
@@ -152,14 +160,36 @@ pub fn process_ended(ctx: &ApiContext) {
     }
 }
 
-/// The DLL at `base` was told DLL_PROCESS_ATTACH and is there to stay.
+/// The DLL at `base` was told DLL_PROCESS_ATTACH and is there to stay. Its
+/// place among the others is the one it had as its attach began: a DLL
+/// loaded in there comes after it, and is told of the process's end before
+/// it (#2879, `detach2879-windows.txt`, `in-attach`).
 pub fn initialised(ctx: &ApiContext, base: u32) {
-    let order = {
+    let (order, moved) = {
         let notices = &mut ctx.shared.borrow_mut().dll_notices;
-        notices.initialised += 1;
-        notices.initialised
+        match notices.begun.iter().position(|&(dll, _)| dll == base) {
+            Some(at) => (notices.begun.remove(at).1, None),
+            // One the process started with, whose attach nobody saw begin:
+            // what was initialised since the one before it was loaded in
+            // its attach.
+            None => {
+                let after = notices.settled;
+                notices.initialised += 1;
+                notices.settled = notices.initialised;
+                for (_, order) in notices.begun.iter_mut().filter(|(_, order)| *order > after) {
+                    *order += 1;
+                }
+                (after + 1, Some(after))
+            }
+        }
     };
-    if let Some(module) = ctx.modules.borrow_mut().iter_mut().find(|m| m.image_base == base) {
+    let mut modules = ctx.modules.borrow_mut();
+    if let Some(after) = moved {
+        for order in modules.iter_mut().filter_map(|m| m.attached.as_mut()).filter(|order| **order > after) {
+            *order += 1;
+        }
+    }
+    if let Some(module) = modules.iter_mut().find(|m| m.image_base == base) {
         module.attached = Some(order);
     }
 }
@@ -186,7 +216,18 @@ pub fn attach(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) -> Opti
         module.attached = Some(0);
         Dll { base, entry: module.entry, callbacks: module.tls_callbacks.clone() }
     };
+    begins(ctx, base);
     tell(ctx, memory, &dll, DLL_PROCESS_ATTACH, 0, true)
+}
+
+/// The attach of the DLL at `base` begins: its place among the
+/// initialised is taken now ([`initialised`]).
+fn begins(ctx: &ApiContext, base: u32) {
+    let notices = &mut ctx.shared.borrow_mut().dll_notices;
+    notices.initialised += 1;
+    let order = notices.initialised;
+    notices.begun.retain(|&(other, _)| other != base);
+    notices.begun.push((base, order));
 }
 
 /// Whether the running thread goes on elsewhere, or not at all.
@@ -398,6 +439,11 @@ fn process_ends_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, tl
     }
     stop_others(ctx, memory, code);
     for dll in leaving(ctx, false) {
+        // (One that went since the list was made is not called: its
+        // memory may be gone, #2879.)
+        if !ctx.modules.borrow().iter().any(|m| m.image_base == dll.base && !m.going) {
+            continue;
+        }
         tell(ctx, memory, &dll, DLL_PROCESS_DETACH, 1, tls);
         if gone(memory) {
             return End::Cut(code);

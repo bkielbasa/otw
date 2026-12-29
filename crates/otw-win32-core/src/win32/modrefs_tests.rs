@@ -90,6 +90,10 @@ fn a_thread_that_exits_with_a_value_above_4_gib_frees_no_dll() {
     };
     exit(0x8_0000_0000 + u64::from(TOP));
     assert_eq!(count(&ctx, TOP), Some(1), "it stays");
+    // (That was the one thread here, and the process ended with it: the
+    // next call is another thread's of a process that goes on, where a
+    // FreeLibrary still unloads, #2879.)
+    ctx.shared.borrow_mut().dll_notices = Default::default();
     exit(TOP.into());
     assert!(!listed(&ctx, TOP));
 }

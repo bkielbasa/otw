@@ -31,6 +31,10 @@
 //! way, and its memory follows with a later LoadLibrary or FreeLibrary
 //! ([`settle`]).
 //!
+//! Once the DLLs are being told of the process's end, FreeLibrary is TRUE
+//! and unloads nothing, and no memory of a DLL is given back (#2879,
+//! `scripts/windows-oracle/detach2879.c`, `testdata/detach2879-windows.txt`).
+//!
 //! Never unloaded: what the process started with and what those need,
 //! pinned DLLs, COMCTL32 from a file (OTW's own controls gave way to it)
 //! and native DLL overrides (`native_dlls`), which stand in for OTW's own
@@ -81,6 +85,14 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, leaving
     settle(ctx, memory);
     if !is_module(ctx, handle) {
         return false;
+    }
+    // As the process ends nothing is unloaded any more: TRUE, and the DLL
+    // stays as it is, to be told of the end in its turn if it was not yet
+    // (#2879, `detach2879-windows.txt`). A destructor that frees a plug-in
+    // there took the plug-in's memory away, and the DLLs it was loaded
+    // for, before they were told.
+    if crate::win32::dll_notices::shutting_down(ctx).is_some() {
+        return true;
     }
     if modrefs::less(ctx, handle) && ctx.modules.borrow().iter().any(|m| m.image_base == handle) {
         unload(ctx, memory, handle, leaving, false);
@@ -190,7 +202,8 @@ fn give_back(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
 pub fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     modrefs::hooks_gone(ctx, memory);
     let waiting = ctx.shared.borrow().unloaded.waiting.clone();
-    if waiting.is_empty() {
+    // (Nor as the process ends: no memory of a DLL goes then, #2879.)
+    if waiting.is_empty() || crate::win32::dll_notices::shutting_down(ctx).is_some() {
         return;
     }
     let running = Running::now(ctx, memory, false);
