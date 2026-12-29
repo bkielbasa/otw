@@ -1,0 +1,57 @@
+# Whether Firefox on Windows opens its File menu each time Alt+F is typed in one burst (#2288).
+name: ff2288
+on:
+  push:
+    branches: [ci-2288]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out, prof | Out-Null
+          cl /nologo /W3 /MT ff2288.c user32.lib gdi32.lib /Febin/ff2288.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $ff = "C:\Program Files\Mozilla Firefox\firefox.exe"
+          if (-not (Test-Path $ff)) {
+            Invoke-WebRequest "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US" -OutFile ffsetup.exe
+            Start-Process .\ffsetup.exe -ArgumentList "/S" -Wait
+          }
+          @(
+            'user_pref("app.update.auto", false);',
+            'user_pref("browser.shell.checkDefaultBrowser", false);',
+            'user_pref("browser.aboutwelcome.enabled", false);',
+            'user_pref("datareporting.policy.dataSubmissionEnabled", false);',
+            'user_pref("termsofuse.bypassNotification", true);',
+            'user_pref("network.proxy.type", 1);',
+            'user_pref("network.proxy.http", "127.0.0.1");',
+            'user_pref("network.proxy.http_port", 9);',
+            'user_pref("network.proxy.ssl", "127.0.0.1");',
+            'user_pref("network.proxy.ssl_port", 9);'
+          ) | Set-Content -Encoding ascii prof\user.js
+          '<title>one</title><p>First page</p>' | Set-Content -Encoding ascii C:\one.html
+          '<title>two</title><p>Second page</p>' | Set-Content -Encoding ascii C:\two.html
+          (Get-Item $ff).VersionInfo.ProductVersion | Out-File -Encoding ascii out\ff2288.txt
+          $prof = Join-Path (Get-Location) "prof"
+          cmd /c "bin\ff2288.exe `"$ff`" `"$prof`" out file:///C:/one.html file:///C:/two.html >> out\ff2288.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\ff2288.txt
+          Get-Content out\ff2288.txt | Select-String -NotMatch "^try"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ff2288-${{ matrix.os }}
+          path: scripts/windows-oracle/out
