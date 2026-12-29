@@ -105,7 +105,7 @@ const MISSING: &[&str] = &[
     "wldap32.dll!ldap_set_option", "wldap32.dll!ldap_sslinitW", "wldap32.dll!ldap_unbind", "wldap32.dll!ldap_value_freeW",
     "wldap32.dll!ldap_value_free_len", "wldap32.dll!LdapGetLastError", "wldap32.dll!LdapMapErrorToWin32",
     "mpr.dll!WNetGetNetworkInformationW", "mpr.dll!WNetGetProviderNameW",
-    "netapi32.dll!NetGroupEnum", "netapi32.dll!NetLocalGroupEnum", "netapi32.dll!NetUseGetInfo", "netapi32.dll!NetUserEnum",
+    "netapi32.dll!NetLocalGroupEnum", "netapi32.dll!NetUseGetInfo",
     "secur32.dll!LsaConnectUntrusted", "secur32.dll!LsaDeregisterLogonProcess", "secur32.dll!LsaFreeReturnBuffer",
     "secur32.dll!LsaLogonUser", "secur32.dll!LsaLookupAuthenticationPackage", "secur32.dll!LsaRegisterLogonProcess",
     "secur32.dll!TranslateNameW",
