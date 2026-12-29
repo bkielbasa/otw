@@ -436,6 +436,14 @@ fn a_check_box_does_not_ask_itself_bm_getcheck() {
     }
 }
 
+/// A disabled button: comctl32 6's is clicked, user32's own is not.
+#[test]
+fn bm_click_on_a_disabled_button_as_windows_measured() {
+    for themed in [false, true] {
+        replay(themed, &["disabled"]);
+    }
+}
+
 /// The capture gone while the focus moves, or later: the button is not
 /// left pushed or holding the mouse (a message box shown by the parent
 /// would get no click), and says no BN_CLICKED.

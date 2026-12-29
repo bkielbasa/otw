@@ -1462,6 +1462,12 @@ pub(super) fn button_proc(
         BM_CLICK => {
             // BM_CLICK presses and releases the button with the mouse
             // messages, taking the focus on the way (`radio2717.c`, #2723).
+            // (user32's own button does nothing while disabled, comctl32
+            // 6's does: `bmclick2723.c`.)
+            let disabled = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.disabled);
+            if disabled && !crate::win32::uxtheme::themed(ctx) {
+                return 0;
+            }
             let already = ctx
                 .shared
                 .borrow_mut()
