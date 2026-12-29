@@ -96,3 +96,30 @@ fn the_system_image_lists_of_a_32_bit_program_are_as_on_windows() {
 fn the_system_image_lists_of_a_64_bit_program_are_as_on_windows() {
     as_on_windows(x64());
 }
+
+/// An empty path asked by attributes alone (#2057) grows both the small and
+/// large system image lists by one (from 50 to 51) and reuses that slot on
+/// repeat W and A asks.
+#[test]
+fn an_empty_path_by_attributes_grows_the_system_image_lists_once() {
+    for (ctx, mut m) in [x86(), x64()] {
+        let ptr = m.1;
+        let _ = m.write_bytes(0x180, &[0, 0]);
+        let small = api(&ctx, &mut m, "SHELL32.dll", "SHGetFileInfoW", &[0x180, 0, FILEINFO, 700, 0x4001]);
+        let large = api(&ctx, &mut m, "SHELL32.dll", "SHGetFileInfoW", &[0x180, 0, FILEINFO, 700, 0x4000]);
+        assert_eq!(api(&ctx, &mut m, "COMCTL32.dll", "ImageList_GetImageCount", &[small]), 50);
+        assert_eq!(api(&ctx, &mut m, "COMCTL32.dll", "ImageList_GetImageCount", &[large]), 50);
+
+        let _ = m.write_bytes(FILEINFO, &[0xCC; 700]);
+        assert_eq!(api(&ctx, &mut m, "SHELL32.dll", "SHGetFileInfoW", &[0x180, 0x80, FILEINFO, 700, 0x0110]), 1);
+        assert_eq!((m.read_u32(FILEINFO + ptr), m.read_u32(FILEINFO + ptr + 4)), (Some(50), Some(0)));
+        assert_eq!(api(&ctx, &mut m, "COMCTL32.dll", "ImageList_GetImageCount", &[small]), 51);
+        assert_eq!(api(&ctx, &mut m, "COMCTL32.dll", "ImageList_GetImageCount", &[large]), 51);
+
+        let _ = m.write_bytes(FILEINFO, &[0xCC; 400]);
+        assert_eq!(api(&ctx, &mut m, "SHELL32.dll", "SHGetFileInfoA", &[0x180, 0x80, FILEINFO, 352, 0x4011]), small);
+        assert_eq!((m.read_u32(FILEINFO + ptr), m.read_u32(FILEINFO + ptr + 4)), (Some(50), Some(0)));
+        assert_eq!(api(&ctx, &mut m, "COMCTL32.dll", "ImageList_GetImageCount", &[small]), 51);
+        assert_eq!(api(&ctx, &mut m, "COMCTL32.dll", "ImageList_GetImageCount", &[large]), 51);
+    }
+}

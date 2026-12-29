@@ -77,12 +77,6 @@ fn exe_types_icon_locations_missing_files_and_the_empty_path_as_on_windows() {
         let mut replayed = 0;
         for line in WINDOWS_2037.lines().filter(|l| l.contains(" attrs=")) {
             let label = line.split(" attrs=").next().unwrap();
-            // (A nameless file asked by attributes alone is an image of
-            // its own on Windows, a new one with no icon of its own: not
-            // answered, #2057.)
-            if label.starts_with("empty ") && label.ends_with("by name") {
-                continue;
-            }
             let (attributes, flags) = (u32::from_str_radix(field(line, "attrs"), 16).unwrap(), u32::from_str_radix(field(line, "flags"), 16).unwrap());
             let name = match label.split(' ').collect::<Vec<_>>().as_slice() {
                 ["empty", ..] => "",
@@ -118,7 +112,131 @@ fn exe_types_icon_locations_missing_files_and_the_empty_path_as_on_windows() {
             }
             replayed += 1;
         }
-        assert_eq!(replayed, 106, "x64 {x64}: the lines replayed");
+        assert_eq!(replayed, 108, "x64 {x64}: the lines replayed");
+    }
+}
+
+/// An empty path asked by attributes alone (`SHGFI_USEFILEATTRIBUTES`,
+/// #2057) gets an image of its own in the system image lists, distinct
+/// from a plain file's (`0`), a folder's (`3`) and `.txt`'s own image,
+/// added once on first ask and reused across W and A calls, large and
+/// small lists, `SHGFI_ICON` and `SHGFI_SYSICONINDEX`, with `dwAttributes`
+/// 0 and a live icon handle when `SHGFI_ICON` asks it; without
+/// `SHGFI_USEFILEATTRIBUTES` the empty path stays the current folder, and
+/// an empty path above 4 GiB whose low half is 0 is not taken for NULL.
+#[test]
+fn an_empty_path_asked_by_attributes_has_an_image_of_its_own() {
+    use crate::kernel::syscall::{Args, SystemCalls};
+    use crate::win32::{nt6::testing::High, GuestMemory, GuestMemoryAt};
+
+    const PATH_AT: u32 = 0x1000;
+    const INFO_AT: u32 = 0x2000;
+    const LARGE_LIST: u32 = 0x5110;
+    const SMALL_LIST: u32 = 0x5220;
+
+    let call = |ctx: &ApiContext, memory: &mut Sparse, wide: bool, path: Option<&str>, attributes: u32, flags: u32| {
+        let ptr = memory.ptr_size();
+        let given = match path {
+            Some(text) if wide => {
+                unicode::write_wide(memory, PATH_AT, &unicode::ansi_to_wide(text.as_bytes()), true);
+                PATH_AT
+            }
+            Some(text) => {
+                memory.write_bytes(PATH_AT, &[text.as_bytes(), b"\0"].concat()).unwrap();
+                PATH_AT
+            }
+            None => 0,
+        };
+        let size = ptr + 8 + 340 * if wide { 2 } else { 1 };
+        memory.write_bytes(INFO_AT, &vec![0xCC; size as usize]).unwrap();
+        let lists = |_: &ApiContext, _: &mut dyn GuestMemory, which: u32| if which == 1 { SMALL_LIST } else { LARGE_LIST };
+        let ret = get_file_info(ctx, memory, wide, &[given, attributes, INFO_AT, size, flags], lists);
+        let names = INFO_AT + ptr + 8;
+        let read_name = |memory: &mut Sparse, at: u32| {
+            if wide {
+                String::from_utf16_lossy(&unicode::read_wstr(memory, at))
+            } else {
+                String::from_utf8_lossy(&crate::win32::read_cstr(memory, at)).into_owned()
+            }
+        };
+        let display = read_name(memory, names);
+        let kind = read_name(memory, names + 260 * if wide { 2 } else { 1 });
+        (ret, memory.read_ptr(INFO_AT).unwrap(), memory.read_u32(INFO_AT + ptr).unwrap(), memory.read_u32(INFO_AT + ptr + 4).unwrap(), display, kind)
+    };
+
+    for ptr in [4u32, 8] {
+        for first_wide in [true, false] {
+            let drive = crate::win32::crt::TestDir::drive(&format!("shfi2057-{ptr}-{first_wide}"));
+            std::fs::create_dir_all(drive.join("cur2057")).unwrap();
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().current_dir = b"C:\\cur2057".to_vec();
+            let mut memory = Sparse::new(ptr);
+
+            // Plain no-extension file is 0; `.txt` adds its own image (50).
+            let (_, _, plain_img, ..) = call(&ctx, &mut memory, first_wide, Some("plain"), 0x80, SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES);
+            assert_eq!((plain_img, added_icons(&ctx).len()), (DOCUMENT, 0));
+            let (_, _, txt_img, ..) = call(&ctx, &mut memory, first_wide, Some("notes.txt"), 0x80, SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES);
+            assert_eq!((txt_img, added_icons(&ctx).len()), (FIRST_ADDED, 1));
+
+            // First lookup on "" with SHGFI_ICON | SHGFI_USEFILEATTRIBUTES:
+            // returns 1, adds one new slot (51), valid hIcon, dwAttributes 0,
+            // both names empty.
+            let (ret, icon, empty_img, attrs, display, kind) = call(&ctx, &mut memory, first_wide, Some(""), 0x80, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES);
+            assert_eq!((ret, empty_img, attrs, display.as_str(), kind.as_str()), (1, FIRST_ADDED + 1, 0, "", ""), "{ptr} {first_wide}");
+            assert_ne!(icon, 0);
+            assert!(ctx.shared.borrow().gui.icons.contains_key(&(icon as u32)), "live icon handle");
+            assert_ne!(empty_img, plain_img);
+            assert_ne!(empty_img, txt_img);
+            assert_ne!(empty_img, FOLDER);
+            assert_eq!(added_icons(&ctx).len(), 2, "grew by 1 on first lookup");
+
+            // Repeat calls across W and A, large and small lists, and
+            // directory attributes reuse the same image without growing.
+            for (wide, file_attrs, flags, want_ret, want_icon) in [
+                (first_wide, 0x80, SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES, LARGE_LIST, false),
+                (!first_wide, 0x80, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES, SMALL_LIST, false),
+                (!first_wide, 0x80, SHGFI_ICON | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES, 1, true),
+                (first_wide, 0, SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES, LARGE_LIST, false),
+                (!first_wide, 0x10, SHGFI_ICON | SHGFI_USEFILEATTRIBUTES, 1, true),
+            ] {
+                let (ret, icon, img, got_attrs, display, kind) = call(&ctx, &mut memory, wide, Some(""), file_attrs, flags);
+                assert_eq!((ret, img, got_attrs, display.as_str(), kind.as_str()), (want_ret, empty_img, 0, "", ""), "{ptr} {wide} {file_attrs:#x} {flags:#x}");
+                assert_eq!(icon != 0, want_icon);
+                assert_eq!(added_icons(&ctx).len(), 2, "reused without growing");
+            }
+
+            // Empty path WITHOUT SHGFI_USEFILEATTRIBUTES stays the current folder
+            // for both W and A.
+            for wide in [true, false] {
+                let (ret, icon, img, got_attrs, display, kind) = call(&ctx, &mut memory, wide, Some(""), 0, SHGFI_ICON | SHGFI_DISPLAYNAME | SHGFI_TYPENAME);
+                assert_eq!((ret, img, got_attrs, display.as_str(), kind.as_str()), (1, FOLDER, 0x7080_014D, "cur2057", "File folder"), "{ptr} {wide}");
+                assert_ne!(icon, 0);
+            }
+
+            // NULL path still writes nothing.
+            let untouched_ptr = if ptr == 8 { 0xCCCC_CCCC_CCCC_CCCC } else { 0xCCCC_CCCC };
+            let (ret, icon, img, got_attrs, ..) = call(&ctx, &mut memory, first_wide, None, 0x80, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES);
+            assert_eq!((ret, icon, img, got_attrs), (SMALL_LIST, untouched_ptr, 0xCCCC_CCCC, 0xCCCC_CCCC));
+        }
+    }
+
+    // 64-bit high pointers above 4 GiB (low 32-bit half == 0) for W, A and plain SHGetFileInfo.
+    const HEAP: u64 = 0x8_0000_0000;
+    for (name, is_wide) in [("SHGetFileInfoW", true), ("SHGetFileInfoA", false), ("SHGetFileInfo", false)] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        let (path, info) = (HEAP, HEAP + 0x1000);
+        m.write_bytes_at(path, if is_wide { &[0, 0][..] } else { &[0][..] }).unwrap();
+        m.write_bytes_at(info, &[0xAA; 700]).unwrap();
+        let args = Args::new(vec![path, 0x80, info, 700, u64::from(SHGFI_ICON | SHGFI_USEFILEATTRIBUTES)], true);
+        let ret = SystemCalls::call(&ctx, &mut m, "SHELL32.dll", &ImportName::ByName(name.into()), &args, 0).unwrap().value;
+        assert_eq!(ret, 1, "{name}");
+        assert_ne!(m.read_u64_at(info).unwrap(), 0, "{name}: hIcon");
+        assert_eq!(m.read_u32_at(info + 8), Some(FIRST_ADDED), "{name}: iIcon");
+        assert_eq!(m.read_u32_at(info + 12), Some(0), "{name}: dwAttributes");
+        let written_low: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+        assert!(written_low.is_empty(), "{name}: low halves untouched: {written_low:x?}");
     }
 }
 
