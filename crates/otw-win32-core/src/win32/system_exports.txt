@@ -2267,6 +2267,7 @@
 73 ImmGetCompositionStringW
 75 ImmGetContext
 78 ImmGetConversionStatus
+79 ImmGetDefaultIMEWnd
 80 ImmGetDescriptionA
 81 ImmGetDescriptionW
 88 ImmGetIMEFileNameA
