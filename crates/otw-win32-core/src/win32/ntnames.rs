@@ -65,7 +65,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::ntnative::{kernel, object};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt, Rc};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const STATUS_SUCCESS: u32 = 0;
 const STATUS_OBJECT_NAME_EXISTS: u32 = 0x4000_0000;
@@ -102,11 +102,26 @@ const SYSTEM: &[&str] = &[
     "\\driver",
 ];
 
+/// What a process's handles are kept by: a number of its state's own,
+/// never given out twice (`nt::State::owner`). The state's address was
+/// given to a later process once the state was freed, and a process given
+/// up in the middle of a call (#349) left its holders for that one to
+/// read as its own inherited handles (#2760).
+#[derive(Debug)]
+pub struct Owner(u64);
+
+impl Default for Owner {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
 /// A handle to a directory or a link.
 struct Holder {
     /// The process it is a handle of ([`owner`]); 0: one of process
     /// `pid` that it inherited or was given and has not asked about yet.
-    owner: usize,
+    owner: u64,
     pid: u32,
     handle: u32,
     /// The access it has (a directory's).
@@ -137,10 +152,9 @@ fn names() -> std::sync::MutexGuard<'static, Vec<Named>> {
     NAMES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// What a process's handles are kept by: the process itself (its state's
-/// address; a process id is not one process's alone in the unit tests).
-fn owner(ctx: &ApiContext) -> usize {
-    Rc::as_ptr(&ctx.shared) as *const () as usize
+/// The process's [`Owner`].
+fn owner(ctx: &ApiContext) -> u64 {
+    ctx.shared.borrow().nt.owner.0
 }
 
 /// A directory that went, to be let go of once the registry's lock is
@@ -185,6 +199,14 @@ fn let_go(went: Vec<Went>) {
 pub fn process_ended(ctx: &ApiContext) {
     let (owner, pid) = (owner(ctx), ctx.shared.borrow().pid);
     let went = release(&mut names(), |holder| holder.owner == owner || (holder.owner == 0 && holder.pid == pid));
+    let_go(went);
+}
+
+/// The process `pid` ended and its state may be no one's to look at
+/// (`spawn::ended_pid`; one given up, #349): what only its handles held
+/// is gone.
+pub fn pid_ended(pid: u32) {
+    let went = release(&mut names(), |holder| holder.pid == pid);
     let_go(went);
 }
 
@@ -252,8 +274,8 @@ pub fn link_of(ctx: &ApiContext, handle: u32) -> Option<String> {
 }
 
 /// The process's `handle` is a new one: what is kept as held by it was
-/// held by a process that went without saying so (a unit test's), whose
-/// place in memory and whose handle's value were given out again.
+/// held by a handle of this value that went unseen (not by CloseHandle,
+/// NtClose or DuplicateHandle).
 fn new_handle(ctx: &ApiContext, handle: u32) {
     let owner = owner(ctx);
     let went = release(&mut names(), |holder| holder.owner == owner && holder.handle == handle);

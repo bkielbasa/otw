@@ -932,6 +932,8 @@ pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
 pub fn ended_pid(pid: u32, code: u32, script: Option<Script>) {
     // What its views of files wrote is in the files (#1401).
     crate::win32::mapped_file::process_ended(pid);
+    // The object directories and links only its handles held (#2760).
+    crate::win32::ntnames::pid_ended(pid);
     crate::win32::security::handles::process_ended(pid);
     crate::win32::remote::close(pid);
     kobj::with(|k| {

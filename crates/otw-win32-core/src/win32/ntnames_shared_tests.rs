@@ -316,12 +316,55 @@ fn a_handle_given_to_another_process_keeps_the_name() {
     assert_eq!(me.open_dir(1, a).0, STATUS_OBJECT_NAME_NOT_FOUND);
 }
 
-/// #2469: a process that went without saying so (a unit test's) leaves its
-/// holders, and a new process's state may be at its place in memory, its
-/// first handle of the same value: a thread's handle there read as the old
+/// #2760: processes that went without saying so (a unit test's, one given
+/// up in the middle of a call) left holders kept by their states' places in
+/// memory, and a child whose state was put at such a place read one as its
+/// inherited handle: another process's directory or link.
+#[test]
+fn an_inherited_handle_is_the_parents_after_processes_went_without_a_word() {
+    let mut pids = Vec::new();
+    for round in 0..32 {
+        let mut parent = Process::new(8);
+        let path = format!("\\BaseNamedObjects\\otw-2760-{round}");
+        let a = parent.attr_flags(0, Some(&path), INHERIT);
+        let (status, handle) = parent.make_dir(a);
+        assert_eq!(status, 0);
+        let child = parent.start();
+        assert_eq!(directory_of(&child.ctx, handle as u32), Some(path), "round {round}");
+        pids.extend([&parent, &child].map(|p| p.ctx.shared.borrow().pid));
+    }
+    for pid in pids {
+        crate::win32::spawn::ended_pid(pid, 0, None);
+    }
+}
+
+/// #2760: a process ended by its id alone (given up, #349) holds nothing
+/// more: not by the handles it made, nor by one it was given.
+#[test]
+fn a_process_ended_by_its_id_holds_nothing_more() {
+    let mut me = Process::new(8);
+    let other = Process::new(8);
+    let (dir, link) = ("\\BaseNamedObjects\\otw-2760-given-up", "\\BaseNamedObjects\\otw-2760-given-up.link");
+    let a = me.attr(0, dir);
+    let (status, handle) = me.make_dir(a);
+    assert_eq!(status, 0);
+    let a = me.attr(0, link);
+    assert_eq!(me.make_link(a, "target-2760").0, 0);
+    let to_other = me.process(&other);
+    assert_eq!(me.duplicate(ME, handle, to_other, 2).0, 1);
+    crate::win32::spawn::ended_pid(me.ctx.shared.borrow().pid, 0, None);
+    assert_eq!(made(dir).as_deref(), Some(dir), "held by the other process's handle");
+    let key = crate::win32::ntobject::win32_name(link).to_ascii_lowercase();
+    assert_eq!(link_target(&key), None, "the link only it held");
+    crate::win32::spawn::ended_pid(other.ctx.shared.borrow().pid, 0, None);
+    assert_eq!(made(dir), None);
+}
+
+/// #2469: what is kept by a handle's value that went unseen is not the
+/// next handle's of that value: a thread's handle read as the old
 /// directory's, granted 0x000F000F.
 #[test]
-fn what_a_process_gone_at_the_same_place_held_is_not_the_new_ones() {
+fn what_a_handle_gone_unseen_held_is_not_the_next_ones() {
     let new = Process::new(8);
     let handle = 0x7FFC;
     let holder = Holder { owner: owner(&new.ctx), pid: crate::win32::tid::next_id(), handle, granted: DIRECTORY_ALL_ACCESS };

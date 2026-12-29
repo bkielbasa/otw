@@ -120,6 +120,8 @@ pub struct State {
     /// Symbolic link handles (NtCreateSymbolicLinkObject,
     /// NtOpenSymbolicLinkObject) and the links' names (`ntobject`, #1999).
     pub links: HashMap<u32, String>,
+    /// What `ntnames` keeps this process's holds by.
+    pub owner: crate::win32::ntnames::Owner,
 }
 
 /// The delay-load imports a mapped module declares.
