@@ -1,0 +1,40 @@
+# The file of a running exe or a loaded DLL: opened, deleted, renamed,
+# replaced, while it is loaded and after; API set names and system DLLs
+# loaded later as data files (#2451). x64 and x86, Server 2025 and 2022.
+name: image2451
+on:
+  push:
+    branches: [ci-2451]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT image2451.c /Febin/image2451.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /LD image2451dll.c /Febin/image2451dll.dll
+          if ($LASTEXITCODE) { exit 1 }
+          $dll = (Resolve-Path bin\image2451dll.dll).Path
+          cmd /c "bin\image2451.exe $dll > out\image2451-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\image2451-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image2451-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

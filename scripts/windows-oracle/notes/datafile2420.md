@@ -122,7 +122,8 @@ Files that are no PE, names:
   folder); `version.` is ERROR_FILE_NOT_FOUND; an empty name
   ERROR_INVALID_PARAMETER.
 - An API set's name (`api-ms-win-core-synch-l1-2-0.dll`) is a view of
-  the API set's own file, bit set. (OTW answers its host's module.)
+  the API set's own file, bit set. (Found on the runner's PATH, not in
+  the system folder: `image2451.md`.)
 - The other width's system DLL by its path (SysWOW64, Sysnative): a
   view as any file; a plain load ERROR_BAD_EXE_FORMAT.
 
