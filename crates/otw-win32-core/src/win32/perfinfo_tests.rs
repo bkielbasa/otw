@@ -109,6 +109,7 @@ fn get_performance_info_agrees_with_global_memory_status_as_on_windows() {
             ("perf commit total <= peak", commit <= peak),
             ("perf peak <= limit", peak <= limit),
             ("perf available < physical", available < physical),
+            ("perf cache < physical", cache < physical),
             ("perf kernel = paged + nonpaged", kernel == paged + nonpaged),
             ("perf kernel < physical", kernel < physical),
             ("perf physical pages = GlobalMemoryStatusEx total phys / page", physical == total_phys / page),
@@ -119,10 +120,12 @@ fn get_performance_info_agrees_with_global_memory_status_as_on_windows() {
         ] {
             assert_eq!(format!("{prefix}: {}", yes(ours)), line(WINDOWS, prefix), "{} bit", ptr * 8);
         }
-        // OTW's kernel has no paged pool and no file cache of its own (the
-        // runners' have both): what is in use and in no working set is
-        // non-paged.
-        assert_eq!((cache, paged), (0, 0));
+        assert_eq!(
+            format!("perf system cache > 0: {}; kernel paged > 0: {}; nonpaged > 0: {}", yes(cache > 0), yes(paged > 0), yes(nonpaged > 0)),
+            line(WINDOWS, "perf system cache > 0:"),
+            "{} bit",
+            ptr * 8,
+        );
         let list = crate::win32::procs::api::all(&ctx, &mut m);
         assert_eq!(processes as usize, list.len());
         assert_eq!(threads as usize, list.iter().map(|i| i.threads.len()).sum::<usize>());
@@ -138,13 +141,22 @@ fn the_pages_follow_the_memory_and_the_peak_stays() {
     assert_eq!(first.physical_available, 6 * gib / 4096);
     assert_eq!(first.commit_total, 2 * gib / 4096);
     assert_eq!(first.commit_limit, 10 * gib / 4096);
-    assert_eq!(first.kernel_nonpaged, (2 * gib - gib / 2) / 4096);
+    assert!(first.system_cache > 0 && first.kernel_paged > 0 && first.kernel_nonpaged > 0);
+    assert_eq!(first.system_cache + first.kernel_paged + first.kernel_nonpaged, (2 * gib - gib / 2) / 4096);
     // Less in use later: the peak is what was.
     let later = crate::win32::perfinfo::pages(8 * gib, 7 * gib, gib / 2);
     assert_eq!(later.commit_total, gib / 4096);
     assert!(later.commit_peak >= first.commit_total);
+    // Even when working sets cover all used memory, the cache and both pools stay nonzero and below physical.
+    let covered = crate::win32::perfinfo::pages(8 * gib, 7 * gib, 2 * gib);
+    assert!(covered.system_cache > 0 && covered.kernel_paged > 0 && covered.kernel_nonpaged > 0);
+    assert!(covered.system_cache < covered.physical_total);
+    assert!(covered.kernel_paged + covered.kernel_nonpaged < covered.physical_total);
     // More free than there is: none in use.
-    assert_eq!(crate::win32::perfinfo::pages(gib, 2 * gib, 0).commit_total, 0);
+    let idle = crate::win32::perfinfo::pages(gib, 2 * gib, 0);
+    assert_eq!(idle.commit_total, 0);
+    assert!(idle.system_cache > 0 && idle.kernel_paged > 0 && idle.kernel_nonpaged > 0);
+    assert_eq!(crate::win32::perfinfo::pages(0, 0, 0).system_cache, 0);
 }
 
 /// CallNtPowerInformation(level, input, input size, output, size): the
@@ -290,6 +302,10 @@ fn the_structures_are_written_above_4_gib_whole() {
     assert_eq!(call(&mut m, "KERNEL32.dll", "K32GetPerformanceInfo", &[h, 104]), 1);
     assert_eq!(m.read_u32_at(h), Some(104));
     assert_ne!(m.read_u64_at(h + 32), Some(0), "the physical pages");
+    assert_ne!(m.read_u64_at(h + 48), Some(0), "the system cache");
+    assert_ne!(m.read_u64_at(h + 64), Some(0), "the paged pool");
+    assert_ne!(m.read_u64_at(h + 72), Some(0), "the non-paged pool");
+    assert_eq!(m.read_u64_at(h + 56), Some(m.read_u64_at(h + 64).unwrap() + m.read_u64_at(h + 72).unwrap()));
     assert_eq!(call(&mut m, "POWRPROF.dll", "CallNtPowerInformation", &[11, 0, 0, h + 0x100, 48]), 0);
     assert_eq!((m.read_u32_at(h + 0x100), m.read_u32_at(h + 0x118)), (Some(0), Some(1)), "an entry per processor");
     let written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();

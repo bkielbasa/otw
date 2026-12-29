@@ -123,17 +123,14 @@ fn suspend_resume_notifications_register_and_unregister_as_on_windows() {
         let (r, e) = c.call("UnregisterPowerSettingNotification", &[power]);
         ours.push(format!("suspend b then the power setting one itself: ret {r} err {e}"));
         let h = c.handle(u64::from(top), 0);
-        let (r, _) = c.call("UnregisterPowerSettingNotification", &[h]);
-        // (Windows: ERROR_INVALID_PARAMETER; OTW's power setting
-        // notifications say ERROR_INVALID_HANDLE of a handle not theirs.)
-        assert_eq!(r, 0);
+        let (r, e) = c.call("UnregisterPowerSettingNotification", &[h]);
+        ours.push(format!("suspend b power setting unregister of a suspend one: ret {r} err {e}"));
         ours.push(format!("suspend b then the suspend one itself: {}", c.unregister(h)));
         let gone = make(&ctx, &mut c.m, class, WS_OVERLAPPEDWINDOW, 0);
         let h = c.handle(u64::from(gone), 0);
         c.call("DestroyWindow", &[u64::from(gone)]);
         ours.push(format!("suspend b unregister after its window was destroyed: {}", c.unregister(h)));
         check(&ours, ORACLE_B);
-        assert!(ORACLE_B.lines().any(|l| l == "suspend b power setting unregister of a suspend one: ret 0 err 87"));
         end_process(&ctx);
     }
 }

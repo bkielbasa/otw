@@ -277,8 +277,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             handle as u64
         }
         "UnregisterPowerSettingNotification" => {
-            if !ctx.shared.borrow_mut().nt6.notifications.remove(&p(0)) {
-                return Some(fail(ctx, ERROR_INVALID_HANDLE));
+            if !u32::try_from(a[0]).is_ok_and(|h| ctx.shared.borrow_mut().nt6.notifications.remove(&h)) {
+                return Some(fail(ctx, ERROR_INVALID_PARAMETER));
             }
             1
         }
@@ -981,8 +981,14 @@ mod tests {
         // A callback subscription needs no window.
         let handle = call(&ctx, &mut memory, "RegisterPowerSettingNotification", &[0x100, 0x200, 2]);
         assert_ne!(handle, 0);
+        // A 64-bit value above 4 GiB with the handle's low half is not the handle.
+        assert_eq!(call(&ctx, &mut memory, "UnregisterPowerSettingNotification", &[(1u64 << 35) | handle]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
         assert_eq!(call(&ctx, &mut memory, "UnregisterPowerSettingNotification", &[handle]), 1);
         assert_eq!(call(&ctx, &mut memory, "UnregisterPowerSettingNotification", &[handle]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
+        assert_eq!(call(&ctx, &mut memory, "UnregisterPowerSettingNotification", &[0]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
         // No such window; services OTW has none of.
         assert_eq!(call(&ctx, &mut memory, "RegisterPowerSettingNotification", &[0x77, 0x200, 0]), 0);
         assert_eq!(call(&ctx, &mut memory, "RegisterPowerSettingNotification", &[0x77, 0x200, 1]), 0);

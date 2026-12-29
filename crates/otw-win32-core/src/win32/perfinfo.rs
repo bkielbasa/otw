@@ -16,8 +16,9 @@
 //!   GlobalMemoryStatusEx's total over the page size, the available ones
 //!   its available memory's, the commit limit its page file total's and
 //!   the commit charge what of that is used; the peak is never below the
-//!   charge; the kernel's total is its paged and non-paged pools'. The
-//!   counts are the processes, threads and handles the system has.
+//!   charge; the kernel's total is its paged and non-paged pools', and the
+//!   system cache and both pools are nonzero (#2156). The counts are the
+//!   processes, threads and handles the system has.
 //! - CallNtPowerInformation's ProcessorInformation (11) is a
 //!   PROCESSOR_POWER_INFORMATION (24 bytes) per processor, in order, each
 //!   clock (the maximum, the current, the limit) the CentralProcessor
@@ -83,10 +84,10 @@ static PEAK: AtomicU64 = AtomicU64::new(0);
 
 /// The pages of a machine with `total` bytes of memory, `free` of them
 /// free, whose processes' working sets take `working` bytes; the page
-/// file is GlobalMemoryStatusEx's (2 GiB over the memory). OTW's kernel
-/// keeps its memory resident (no paged pool) and has no file cache of
-/// pages a process could get back: what is in use and in no process's
-/// working set is its non-paged pool.
+/// file is GlobalMemoryStatusEx's (2 GiB over the memory). What is in
+/// use outside processes' working sets is divided between the system
+/// cache and the kernel's paged and non-paged pools (at least a page
+/// each when the machine has room, as on Windows, #2156).
 pub fn pages(total: u64, free: u64, working: u64) -> Pages {
     let free = free.min(total);
     let used = total - free;
@@ -95,15 +96,21 @@ pub fn pages(total: u64, free: u64, working: u64) -> Pages {
     let (limit, charge) = crate::win32::commitcharge::now(total, free);
     let commit_total = charge / PAGE;
     let peak = PEAK.fetch_max(commit_total, Ordering::Relaxed).max(commit_total);
+    let physical_total = total / PAGE;
+    let outside = (used.saturating_sub(working) / PAGE).max(if physical_total >= 3 { 3 } else { 0 });
+    let system_cache = outside / 2;
+    let kernel = outside - system_cache;
+    let kernel_paged = kernel / 2;
+    let kernel_nonpaged = kernel - kernel_paged;
     Pages {
         commit_total,
         commit_limit: limit / PAGE,
         commit_peak: peak,
-        physical_total: total / PAGE,
+        physical_total,
         physical_available: free / PAGE,
-        system_cache: 0,
-        kernel_paged: 0,
-        kernel_nonpaged: used.saturating_sub(working) / PAGE,
+        system_cache,
+        kernel_paged,
+        kernel_nonpaged,
     }
 }
 
