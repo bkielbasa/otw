@@ -274,7 +274,7 @@ fn replay(title: &str, ptr_size: u32) -> Vec<String> {
 
 #[test]
 fn a_command_made_with_mf_popup_is_chosen_as_on_windows() {
-    let part: Vec<&str> = ORACLE.lines().skip_while(|l| *l != "#### choose").skip(1).collect();
+    let part: Vec<&str> = ORACLE.lines().skip_while(|l| *l != "#### choose").skip(1).take_while(|l| !l.starts_with("#### ")).collect();
     let sections: Vec<&[&str]> = part.chunk_by(|_, next| !next.starts_with("## ")).collect();
     assert_eq!(sections.len(), 25);
     let mut wrong = Vec::new();

@@ -55,11 +55,10 @@ const WM_UNINITMENUPOPUP: u32 = 0x0125;
 const ITEM_HEIGHT: i32 = 18;
 const SEPARATOR_HEIGHT: i32 = 9;
 
-fn new_menu(ctx: &ApiContext, popup: bool) -> u32 {
-    let mut shared = ctx.shared.borrow_mut();
-    let handle = shared.gui.next_menu;
-    shared.gui.next_menu += 4;
-    shared.gui.menus.insert(
+pub(super) fn alloc_menu(gui: &mut crate::win32::GuiState, popup: bool) -> u32 {
+    let handle = gui.next_menu;
+    gui.next_menu += 4;
+    gui.menus.insert(
         handle,
         GuestMenu {
             items: Vec::new(),
@@ -67,6 +66,10 @@ fn new_menu(ctx: &ApiContext, popup: bool) -> u32 {
         },
     );
     handle
+}
+
+fn new_menu(ctx: &ApiContext, popup: bool) -> u32 {
+    alloc_menu(&mut ctx.shared.borrow_mut().gui, popup)
 }
 
 /// Parse a standard MENUITEMTEMPLATE resource into menu objects.
@@ -349,7 +352,7 @@ fn search_command(gui: &crate::win32::GuiState, menu: u32, id: u32, depth: usize
             if let Some(found) = search_command(gui, item.submenu, id, depth + 1) {
                 return Some(found);
             }
-            if item.submenu == id && id != 0 && fallback.is_none() {
+            if (item.submenu == id || item.id == id) && id != 0 && fallback.is_none() {
                 fallback = Some((menu, index));
             }
         } else if item.flags & MF_POPUP == 0 && item.id == id && item.flags & MF_SEPARATOR == 0 {
@@ -727,10 +730,13 @@ pub fn dispatch(
             } else {
                 Vec::new()
             };
-            // (MF_POPUP and no menu: a command, #2720.)
+            // (MF_POPUP and no menu: a command, #2720; MF_SEPARATOR is
+            // disabled, and a menu given itself gets a new empty popup,
+            // #2726.)
             let (kept, submenu) = popup_id::popup_or_command(&mut ctx.shared.borrow_mut(), flags, id);
-            let item = MenuItem {
-                flags: kept & !(MF_BYPOSITION) & 0xFFFF,
+            let disabled = if flags & MF_SEPARATOR != 0 { MF_GRAYED | MF_DISABLED } else { 0 };
+            let mut item = MenuItem {
+                flags: (kept | disabled) & !(MF_BYPOSITION) & 0xFFFF,
                 id,
                 text,
                 submenu,
@@ -742,10 +748,10 @@ pub fn dispatch(
                     return ok(0);
                 };
                 let mut shared = ctx.shared.borrow_mut();
+                item.submenu = popup_id::submenu_for(&mut shared.gui, target, item.submenu);
                 let slot = &mut shared.gui.menus.get_mut(&target).unwrap().items[index];
                 // (An owner-drawn item keeps its bitmap and text, the
                 // others their data: mdi1557 round m.)
-                let mut item = item;
                 if flags & MF_OWNERDRAW != 0 {
                     item.bitmap = slot.bitmap;
                     item.text = slot.text.clone();
@@ -768,9 +774,11 @@ pub fn dispatch(
                 Some(found) => found,
                 None => (menu, shared.gui.menus.get(&menu).map(|m| bar_end::end_place(m, &item)).unwrap_or(0)),
             };
-            let Some(record) = shared.gui.menus.get_mut(&target) else {
+            if !shared.gui.menus.contains_key(&target) {
                 return ok(0);
-            };
+            }
+            item.submenu = popup_id::submenu_for(&mut shared.gui, target, item.submenu);
+            let record = shared.gui.menus.get_mut(&target).unwrap();
             record.items.insert(index.min(record.items.len()), item);
             ok(1)
         }

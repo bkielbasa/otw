@@ -213,5 +213,18 @@ fn menu_item_infos_above_4_gib_are_read_and_written_there() {
     assert_eq!(m.read_u64_at(out + 48), Some(0x1234_5678_9ABC));
     assert_eq!(read_w(&mut m, buffer), "P&review");
     assert_eq!(m.read_u32_at(out + 64), Some(8));
+    // #2726: a separator ignores lpNewItem above 4 GiB and is disabled;
+    // a menu given itself as a submenu through pointers above 4 GiB gets
+    // another empty popup menu while keeping its handle as wID.
+    assert_eq!(user32(&ctx, &mut m, "AppendMenuW", &[menu, 0x800, 0, HEAP]), 1);
+    assert_eq!(user32(&ctx, &mut m, "GetMenuState", &[menu, 1, 0x400]), 0x803);
+    let self_label = put(&mut m, HEAP + 0x6_0000_0000, &wide("&Self"));
+    assert_eq!(user32(&ctx, &mut m, "AppendMenuW", &[menu, 0x10, menu, self_label]), 1);
+    let made = user32(&ctx, &mut m, "GetSubMenu", &[menu, 2]);
+    assert!(made != 0 && made != menu);
+    let sub_out = item_info(&mut m, HEAP + 0x7_0000_0000, MIIM_ID | 0x4 | 0x1, 0, 0, 0, 0);
+    assert_eq!(user32(&ctx, &mut m, "GetMenuItemInfoW", &[menu, 2, 1, sub_out]), 1);
+    assert_eq!(m.read_u32_at(sub_out + 16), Some(menu as u32));
+    assert_eq!(m.read_u64_at(sub_out + 24), Some(made));
     low_half_untouched(&m);
 }
