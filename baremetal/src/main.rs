@@ -15,6 +15,7 @@ extern crate alloc;
 mod acpi;
 mod acpi_tables;
 mod ahci;
+mod ahci_port;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/apic.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/irq.rs")]
 mod apic;
