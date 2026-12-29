@@ -333,6 +333,20 @@ impl Program {
         self.ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height)).unwrap()
     }
 
+    /// A LOGBRUSH at BUFFER, made into a brush.
+    fn brush(&mut self, style: u32, color: u32, hatch: u32) -> u32 {
+        let mut bytes = [style, color, hatch].map(u32::to_le_bytes).concat();
+        bytes.resize(16, 0);
+        self.memory.write_bytes(BUFFER, &bytes).unwrap();
+        self.gdi("CreateBrushIndirect", &[u64::from(BUFFER)])
+    }
+
+    /// GetObject's lbStyle, lbColor and lbHatch.
+    fn described(&mut self, brush: u32) -> [u32; 3] {
+        let size = if self.ptr_size() == 8 { 16 } else { 12 };
+        self.gdi("GetObjectA", &[u64::from(brush), size, u64::from(BUFFER)]);
+        [0, 4, 8].map(|at| self.memory.read_u32(BUFFER + at).unwrap())
+    }
 }
 
 /// A static given an image has its size, unless its style keeps its own.
@@ -375,6 +389,63 @@ fn a_combo_boxs_list_drops_as_wide_as_asked() {
             assert_eq!(p.send(hwnd, 0x014F, 1, 0), 1);
             let list = p.ctx.shared.borrow().gui.window(hwnd).unwrap().control.combo_list;
             assert_eq!(p.size(list).0, 200);
+        }
+    });
+}
+
+/// Hatches past HS_DIAGCROSS are solid colours up to HS_API_MAX, 12, and
+/// none from there; so of CreateBrushIndirect, whose BS_INDEXED and 8x8
+/// DIB patterns are none either.
+#[test]
+fn brushes_are_made_and_refused_as_on_windows() {
+    in_both_widths(|p| {
+        for hatch in [0xFFFF_FFFF, 0, 5, 6, 11, 12, 15] {
+            let brush = p.gdi("CreateHatchBrush", &[u64::from(hatch), 0x123456]);
+            match hatch {
+                0..=5 => assert_eq!(p.described(brush), [2, 0x123456, hatch]),
+                6..=11 => assert_eq!(p.described(brush), [0, 0x123456, 0]),
+                _ => assert_eq!(brush, 0, "{hatch}"),
+            }
+        }
+        let bitmap = p.gdi("CreateBitmap", &[8, 8, 1, 1, 0]);
+        let brush = p.brush(2, 0x123456, 7);
+        assert_eq!(p.described(brush), [0, 0x123456, 0]);
+        let brush = p.brush(1, 0, 0);
+        assert_eq!(p.described(brush)[0], 1);
+        for style in [3, 7] {
+            let brush = p.brush(style, 0, bitmap);
+            assert_eq!(p.described(brush)[0], 3);
+        }
+        for style in [4, 5, 6, 8, 9] {
+            assert_eq!(p.brush(style, 0, 0), 0, "{style}");
+        }
+    });
+}
+
+/// A brush of a packed DIB, at a pointer or in a moveable global, paints
+/// the DIB's pixels.
+#[test]
+fn an_indirect_brush_paints_its_packed_dib() {
+    in_both_widths(|p| {
+        let mut dib = [40u32, 16, 16, 1 | 32 << 16, 0, 0, 0, 0, 0, 0].map(u32::to_le_bytes).concat();
+        dib.extend((0..256u32).flat_map(|i| (0x010203 * (i % 80 + 1)).to_le_bytes()));
+        p.memory.write_bytes(BUFFER + 0x1000, &dib).unwrap();
+        let ctx = p.ctx.clone();
+        let kernel = |p: &mut Program, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, p, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).unwrap().value;
+        let global = kernel(p, "GlobalAlloc", &[2, dib.len() as u32]);
+        let data = kernel(p, "GlobalLock", &[global]);
+        p.memory.write_bytes(data, &dib).unwrap();
+        kernel(p, "GlobalUnlock", &[global]);
+        for (style, hatch) in [(6, BUFFER + 0x1000), (5, global)] {
+            let brush = p.brush(style, 0, hatch);
+            let dc = p.gdi("CreateCompatibleDC", &[0]);
+            let page = p.ctx.shared.borrow_mut().gdi.insert(GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(16, 16, 32), dib: None }));
+            p.gdi("SelectObject", &[u64::from(dc), u64::from(page)]);
+            p.gdi("SelectObject", &[u64::from(dc), u64::from(brush)]);
+            p.gdi("PatBlt", &[u64::from(dc), 0, 0, 16, 16, 0x00F0_0021]);
+            let shared = p.ctx.shared.borrow();
+            let page = shared.gdi.bitmap_surface(page).unwrap();
+            assert_eq!([(0, 0), (1, 0), (0, 1), (15, 15)].map(|(x, y)| page.get(x, y).map(|c| c & 0xFF_FFFF)), [0x010203, 0x020406, 0x4182C3, 0x102030].map(Some), "style {style}");
         }
     });
 }

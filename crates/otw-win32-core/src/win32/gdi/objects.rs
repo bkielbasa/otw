@@ -19,6 +19,31 @@ pub(super) fn packed_dib_surface(memory: &mut dyn GuestMemory, va: u64, usage: u
     Some(surface)
 }
 
+/// The brush a LOGBRUSH describes (its style, colour and lbHatch whole),
+/// with the style and colour GetObject gives of a pen made with it. None:
+/// Windows makes none (BS_NULL is the caller's; BS_INDEXED, the 8x8 DIB
+/// patterns, a hatch from HS_API_MAX on, a bitmap or DIB that is not
+/// there; ctl2261.c `brush`, #2261).
+pub(super) fn log_brush(ctx: &ApiContext, memory: &mut dyn GuestMemory, style: u32, color: u32, hatch: u64) -> Option<(u32, u32, Brush)> {
+    let handle = hatch as u32;
+    Some(match style {
+        0 => (0, color, Brush::Solid(color)),
+        // A hatch past HS_DIAGCROSS (up to HS_API_MAX) is solid.
+        2 if handle <= 5 => (2, color, Brush::Hatch(handle, color)),
+        2 if handle < 12 => (0, color, Brush::Solid(color)),
+        // BS_PATTERN, BS_PATTERN8X8: the bitmap's copy.
+        3 | 7 => (3, 0, Brush::Pattern(ctx.shared.borrow().gdi.bitmap_surface(handle)?.clone())),
+        // BS_DIBPATTERN (a global handle) and BS_DIBPATTERNPT: a packed
+        // DIB, lbColor saying what its colours are; GetObject says
+        // BS_DIBPATTERNPT of a pen's.
+        5 | 6 => {
+            let moveable = if style == 5 { ctx.shared.borrow().heap.global_data(handle).map(|(data, _)| u64::from(data)) } else { None };
+            (6, 0, Brush::Pattern(packed_dib_surface(memory, moveable.unwrap_or(hatch), color)?))
+        }
+        _ => return None,
+    })
+}
+
 /// CreatePen and CreatePenIndirect. PS_NULL is the stock NULL_PEN; a
 /// style past PS_INSIDEFRAME is a solid pen (Wine's pen.c,
 /// test_logpen, from Windows); the width is its size.
@@ -87,29 +112,9 @@ pub(super) fn ext_create_pen(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
     } else if width != 1 || brush_style != 0 {
         return invalid();
     }
-    let (brush_style, color, brush) = match brush_style {
-        0 => (0, color, Brush::Solid(color)),
-        // A hatch past HS_DIAGCROSS (up to HS_API_MAX) is solid.
-        2 if hatch <= 5 => (2, color, Brush::Hatch(hatch, color)),
-        2 if hatch < 12 => (0, color, Brush::Solid(color)),
-        // BS_PATTERN, BS_PATTERN8X8: the bitmap's copy.
-        // (The state is let go before the failure's error is set: a
-        // pattern that is no bitmap stopped OTW itself, #2229.)
-        3 | 7 => {
-            let surface = ctx.shared.borrow().gdi.bitmap_surface(hatch).cloned();
-            match surface {
-                Some(surface) => (3, 0, Brush::Pattern(surface)),
-                None => return invalid(),
-            }
-        }
-        // BS_DIBPATTERN (a global handle: in OTW its address), and
-        // BS_DIBPATTERNPT: a packed DIB; GetObject says BS_DIBPATTERNPT.
-        5 | 6 => match packed_dib_surface(memory, pattern, color) {
-            Some(surface) => (6, 0, Brush::Pattern(surface)),
-            None => return invalid(),
-        },
-        _ => return invalid(),
-    };
+    // (The state is let go before the failure's error is set: a pattern
+    // that is no bitmap stopped OTW itself, #2229.)
+    let Some((brush_style, color, brush)) = log_brush(ctx, memory, brush_style, color, pattern) else { return invalid() };
     let pen = Pen { style, width: (width as i32).saturating_abs(), color, ext: Some(Box::new(ExtPen { brush_style, hatch, brush, entries })) };
     ctx.shared.borrow_mut().gdi.insert(GdiObject::Pen(pen))
 }

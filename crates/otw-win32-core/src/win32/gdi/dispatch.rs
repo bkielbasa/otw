@@ -155,30 +155,15 @@ pub fn dispatch(
             ok(handle)
         }
         "CreateHatchBrush" => {
-            let handle = ctx
-                .shared
-                .borrow_mut()
-                .gdi
-                .insert(GdiObject::Brush(Brush::Hatch(args[0], args[1])));
-            ok(handle)
+            let brush = log_brush(ctx, memory, 2, args[1], u64::from(args[0]));
+            ok(brush.map_or(0, |(_, _, brush)| ctx.shared.borrow_mut().gdi.insert(GdiObject::Brush(brush))))
         }
         "CreateBrushIndirect" => {
             let style = memory.read_u32_at(arg(0)).unwrap_or(0);
             let color = memory.read_u32_at(arg(0) + 4).unwrap_or(0);
-            let hatch = memory.read_u32_at(arg(0) + 8).unwrap_or(0);
-            let mut shared = ctx.shared.borrow_mut();
-            let brush = match style {
-                0 => Brush::Solid(color),
-                1 => Brush::Null,
-                2 => Brush::Hatch(hatch, color),
-                3 => match shared.gdi.bitmap_surface(hatch) {
-                    Some(surface) => Brush::Pattern(surface.clone()),
-                    None => Brush::Null,
-                },
-                _ => Brush::Solid(color),
-            };
-            let handle = shared.gdi.insert(GdiObject::Brush(brush));
-            ok(handle)
+            let hatch = memory.read_ptr_at(arg(0) + 8).unwrap_or(0);
+            let brush = if style == 1 { Some(Brush::Null) } else { log_brush(ctx, memory, style, color, hatch).map(|(_, _, brush)| brush) };
+            ok(brush.map_or(0, |brush| ctx.shared.borrow_mut().gdi.insert(GdiObject::Brush(brush))))
         }
         "CreatePatternBrush" => {
             let mut shared = ctx.shared.borrow_mut();
