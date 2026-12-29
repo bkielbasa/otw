@@ -1138,8 +1138,8 @@ mod window_tests {
             let loaded = start(is64, [a.clone(), b.clone()]);
             let (first, second) = (&loaded.modules[1], &loaded.modules[2]);
             assert_eq!((first.image.image_base, second.image.image_base), (0x7068_0000, 0x1000_0000), "64-bit {is64}");
-            assert_eq!(first.memory, whole(&a, 0x7068_0000));
-            assert_eq!(second.memory[0x1000..], whole(&b, 0x1000_0000)[0x1000..]);
+            assert_eq!(bytes(&first.memory), whole(&a, 0x7068_0000));
+            assert_eq!(bytes(&second.memory)[0x1000..], whole(&b, 0x1000_0000)[0x1000..]);
             assert_eq!(header_base(&second.memory, is64), 0x1000_0000);
         }
     }
