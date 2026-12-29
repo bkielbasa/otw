@@ -98,11 +98,14 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return ok(0);
             }
             let Some(units) = line(ctx, memory, wide) else {
-                if count == 2 {
+                if count == 2 && !console_read::is_off(ctx, memory) {
                     write_units(memory, arg(0), &[], wide, true);
                 }
                 return ok(0);
             };
+            if console_read::is_off(ctx, memory) {
+                return ok(0);
+            }
             if units.len() as u64 >= size {
                 write_units(memory, arg(0), &units[..size as usize], wide, false);
                 write_units(memory, arg(0), &[], wide, true);

@@ -116,14 +116,14 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                         break;
                     }
                 }
-                if units.is_empty() {
+                if units.is_empty() || console_read::is_off(ctx, memory) {
                     return ok(0);
                 }
                 put_w(memory, buffer, &units);
                 return ok(buffer);
             }
             let line = read_line(ctx, memory, file, capacity.saturating_sub(1) as usize);
-            if line.is_empty() || capacity == 0 {
+            if line.is_empty() || capacity == 0 || console_read::is_off(ctx, memory) {
                 return ok(0);
             }
             // In the C locale (#785): a line with bytes that are no

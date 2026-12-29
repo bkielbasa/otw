@@ -267,6 +267,11 @@ fn pipe_end(ctx: &ApiContext, handle: u32) -> Option<(u64, usize)> {
     })
 }
 
+/// Whether `handle` is an end of a pipe (`CreatePipe` or a named pipe).
+pub fn is_pipe_end(ctx: &ApiContext, handle: u32) -> bool {
+    pipe_end(ctx, handle).is_some()
+}
+
 /// Whether `handle` is the read end of an anonymous pipe (CreatePipe),
 /// which cannot be written or flushed: ERROR_ACCESS_DENIED on Windows
 /// (`std1231.c`, #1231).
@@ -2442,6 +2447,9 @@ pub fn pipe_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, le
         let generation = kobj::generation();
         if let Some(result) = take(pipe, side, len, false) {
             return Some(result.map(|taken| taken.bytes));
+        }
+        if sync::ending(ctx, memory) {
+            return Some(Err(ERROR_OPERATION_ABORTED));
         }
         crate::win32::remote::wait_change(ctx, memory, generation, std::time::Duration::from_millis(50));
     }

@@ -253,6 +253,10 @@ pub(super) fn fd_read_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i
 
 /// Read up to `length` bytes from descriptor `fd` as they are.
 pub(super) fn fd_read_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, length: usize) -> Option<Vec<u8>> {
+    fd_read_raw_in(ctx, memory, fd, length, false)
+}
+
+fn fd_read_raw_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, length: usize, no_wait: bool) -> Option<Vec<u8>> {
     if std_lost(ctx, fd) {
         return None;
     }
@@ -260,7 +264,7 @@ pub(super) fn fd_read_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i3
     if let Some(byte) = ahead {
         let mut out = vec![byte];
         if length > 1 {
-            out.extend(fd_read_raw(ctx, memory, fd, length - 1).unwrap_or_default());
+            out.extend(fd_read_raw_in(ctx, memory, fd, length - 1, true).unwrap_or_default());
         }
         return Some(out);
     }
@@ -273,6 +277,7 @@ pub(super) fn fd_read_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i3
             read
         }
         Fd::Std(_) => Some(Vec::new()),
+        Fd::File(handle) if crate::win32::ipc::is_pipe_end(ctx, handle) => console_read::read_pipe(ctx, memory, handle, length, no_wait),
         Fd::File(handle) if lock_refuses(ctx, handle, length, false) => None,
         Fd::File(handle) => crt::read_file(ctx, memory, handle, length),
     }

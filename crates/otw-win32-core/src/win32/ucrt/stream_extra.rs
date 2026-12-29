@@ -73,7 +73,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 // is an error, one byte past the buffer shows it.)
                 let most = unit.saturating_mul(items).min(size.saturating_add(1)).min(1 << 26) as usize;
                 let data = stream_read(ctx, memory, file, most);
-                if data.len() as u64 > size {
+                if console_read::is_off(ctx, memory) {
+                    0
+                } else if data.len() as u64 > size {
                     let _ = memory.fill_bytes_at(buffer, 0, size.min(1 << 20) as usize);
                     invalid::parameter(ctx, memory, ERANGE);
                     0
@@ -190,7 +192,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     Some(&byte) => line.push(byte),
                 }
             }
-            if line.len() as u64 >= size {
+            if console_read::is_off(ctx, memory) {
+                0
+            } else if line.len() as u64 >= size {
                 // (What fitted stays behind the emptied first byte.)
                 let _ = memory.write_bytes_at(buffer, &line[..size as usize]);
                 let _ = memory.write_bytes_at(buffer, &[0]);

@@ -1,9 +1,9 @@
-//! The C library's reads of a standard input that is the console (#2633).
+//! The C library's reads of the console (#2633) and of pipes (#2678).
 //!
-//! `fgets`, `scanf` or `fread` reads the console several times, and its
+//! `fgets`, `scanf` or `fread` reads its source several times, and its
 //! thread may come off the CPU in any of the reads: the call is then made
-//! again from its beginning. What its reads gave so far the console keeps
-//! for it (`console::calls`); here the stream is put back to where the
+//! again from its beginning. What its reads gave so far is kept for it
+//! (`console::calls`); here the stream is put back to where the
 //! call found it, and its lock stays the thread's meanwhile, as it is a
 //! thread's that waits in `fgets` on Windows.
 
@@ -24,7 +24,7 @@ pub(super) enum Source {
     Keys,
 }
 
-/// What the C library's `name(a)` reads, when that is the console.
+/// What the C library's `name(a)` reads, when that is the console or a pipe.
 pub(super) fn source(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<Source> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let source = match name {
@@ -34,7 +34,7 @@ pub(super) fn source(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         "fread" => Source::Stream(arg(3)),
         "fread_s" => Source::Stream(arg(4)),
         "getchar" | "_fgetchar" | "getwchar" | "_fgetwchar" | "gets" | "gets_s" | "_getws" | "_getws_s" => {
-            if !console::reads_console(ctx) {
+            if !is_console(ctx, 0) && !is_pipe_fd(ctx, 0) {
                 return None;
             }
             Source::Stream(answer(ctx, memory, "__acrt_iob_func", &[0]))
@@ -48,12 +48,43 @@ pub(super) fn source(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         Source::Descriptor(fd) => fd,
         Source::Keys => return Some(source),
     };
-    (is_console(ctx, fd)).then_some(source)
+    (is_console(ctx, fd) || is_pipe_fd(ctx, fd)).then_some(source)
 }
 
 /// Whether descriptor `fd` reads the console.
 fn is_console(ctx: &ApiContext, fd: i32) -> bool {
     fd_of(ctx, fd) == Some(Fd::Std(0)) && console::reads_console(ctx)
+}
+
+/// Whether descriptor `fd` reads an end of a pipe.
+fn is_pipe_fd(ctx: &ApiContext, fd: i32) -> bool {
+    matches!(fd_of(ctx, fd), Some(Fd::File(handle)) if crate::win32::ipc::is_pipe_end(ctx, handle))
+}
+
+/// Read up to `length` raw bytes of pipe end `handle`, coming off the CPU
+/// when nothing is in it yet (`no_wait`: take nothing when empty, as after
+/// a byte already in `FdText::ahead`), and keeping what each read gave so
+/// a call made again replays it (`calls`, #1913, #2231, #2678).
+pub(super) fn read_pipe(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, length: usize, no_wait: bool) -> Option<Vec<u8>> {
+    if length == 0 || is_off(ctx, memory) {
+        return Some(Vec::new());
+    }
+    let thread = memory.current_thread();
+    if let Some(calls::Got::Bytes(bytes)) = calls::again(ctx, thread) {
+        return bytes;
+    }
+    if crate::win32::ipc::pipe_read_waits(ctx, handle) {
+        if no_wait {
+            calls::took(ctx, thread, calls::Got::Bytes(Some(Vec::new())));
+            return Some(Vec::new());
+        }
+        if crate::win32::ipc::off_cpu_for_read(ctx, memory, handle) {
+            return Some(Vec::new());
+        }
+    }
+    let bytes = crt::read_file(ctx, memory, handle, length);
+    calls::took(ctx, thread, calls::Got::Bytes(bytes.clone()));
+    bytes
 }
 
 /// Whether the calling thread is off the CPU: the call it is in ends at
@@ -103,11 +134,12 @@ pub(super) fn whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
     outcome
 }
 
-/// `scanf` of the console through stream `file`: the fields assigned, and
-/// whether a buffer was too small. It reads on, a line at a time, for as
-/// long as the format asks for more, and what it does not use is the next
+/// `scanf` of the console or a pipe through stream `file`: the fields
+/// assigned, and whether a buffer was too small. It reads on for as long
+/// as the format asks for more, and what it does not use is the next
 /// read's. None: the thread came off the CPU.
 pub(super) fn scanned(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, fmt: &[u16], list: u64, wide: bool, sized: bool) -> Option<(i32, bool)> {
+    let on_console = stream(ctx, file).is_some_and(|s| is_console(ctx, s.fd));
     let mut input: Vec<u16> = Vec::new();
     update_stream(ctx, file, |s| input.extend(core::mem::take(&mut s.pushed).iter().rev().map(|&b| u16::from(b))));
     let mut ended = false;
@@ -132,7 +164,7 @@ pub(super) fn scanned(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64,
                 break;
             };
             input.push(byte.into());
-            if byte == b'\n' || !console::has_ready(ctx) {
+            if !on_console || byte == b'\n' || !console::has_ready(ctx) {
                 break;
             }
         }
