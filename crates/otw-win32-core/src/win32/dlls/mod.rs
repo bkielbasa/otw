@@ -81,7 +81,7 @@ const WINDOWS_DLLS: &[&str] = &[
     "gdi32full", "glu32", "hlink", "httpapi", "icm32", "icmp", "ieframe", "iertutil", "imagehlp", "inetmib1", "ksuser",
     "mapi32", "mfplay", "mlang", "mmdevapi", "msacm32", "msasn1", "mscms", "msdelta", "msdmo", "msftedit", "mshtml", "msls31", "msvfw32",
     "netutils", "newdev", "ninput", "normaliz", "ntdsapi", "odbc32", "olecli32", "oledlg", "olepro32", "olesvr32",
-    "olethk32", "opengl32", "pdh", "prntvpt", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "samlib",
+    "olethk32", "opengl32", "pdh", "prntvpt", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "rstrtmgr", "samlib",
     "schannel", "sechost", "sfc", "sfc_os", "shdocvw", "slc", "srvcli", "sxs", "tapi32", "tbs", "tdh",
     "twinapi", "url", "vssapi", "wbemprox", "wimgapi", "windows.data.pdf", "windowscodecs", "winnsi", "winscard", "winsta",
     "wintypes", "winusb", "wkscli", "wlanapi", "wldap32", "ws2help", "wsnmp32", "xaudio2_8", "xaudio2_9",
@@ -364,6 +364,19 @@ mod tests {
         for dll in ["tdh.dll", "TDH.DLL"] {
             assert!(builtin_dll(dll), "{dll}");
         }
+    }
+
+    /// #2771: calibre's winutil.pyd imports four functions of the Restart
+    /// Manager, which it calls only to name who holds a file of a book it
+    /// cannot change; without the DLL calibre did not start. The functions
+    /// themselves are #1866's.
+    #[test]
+    fn the_restart_manager_is_the_systems() {
+        for dll in ["RstrtMgr.DLL", "C:\\WINDOWS\\SYSTEM32\\Rstrtmgr.dll"] {
+            assert!(builtin_dll(dll), "{dll}");
+        }
+        let program = image(&[("RstrtMgr.DLL", &["RmStartSession", "RmRegisterResources", "RmGetList", "RmEndSession"])], &[]);
+        assert_eq!(missing_import(&[("winutil.pyd", &program)]), None);
     }
 
     /// #2010: WordCraft, VectorCraft and DesignCraft import seven
