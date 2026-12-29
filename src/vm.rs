@@ -699,6 +699,10 @@ mod loaded_tests;
 #[path = "vm_fonts_tests.rs"]
 mod fonts_tests;
 
+#[cfg(all(test, feature = "emulator"))]
+#[path = "vm_fiber_tests.rs"]
+mod fiber_tests;
+
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
