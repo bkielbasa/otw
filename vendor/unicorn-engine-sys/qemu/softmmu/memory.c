@@ -493,8 +493,9 @@ static FlatView *flatview_new(MemoryRegion *mr_root)
 /* Insert a range into a given position.  Caller is responsible for maintaining
  * sorting order.
  */
-static void flatview_insert(FlatView *view, unsigned pos, FlatRange *range)
+static void flatview_insert(struct uc_struct *uc, FlatView *view, unsigned pos, FlatRange *range)
 {
+    uc->mem_range_moves += view->nr - pos; /* OTW (#2905) */
     if (view->nr == view->nr_allocated) {
         view->nr_allocated = MAX(2 * view->nr, 10);
         view->ranges = g_realloc(view->ranges,
@@ -539,23 +540,31 @@ static bool can_merge(FlatRange *r1, FlatRange *r2)
 }
 
 /* Attempt to simplify a view by merging adjacent ranges */
-static void flatview_simplify(FlatView *view)
+static void flatview_simplify(struct uc_struct *uc, FlatView *view)
 {
-    unsigned i, j;
+    unsigned from, to;
 
-    i = 0;
-    while (i < view->nr) {
-        j = i + 1;
-        while (j < view->nr
-               && can_merge(&view->ranges[j-1], &view->ranges[j])) {
-            int128_addto(&view->ranges[i].addr.size, view->ranges[j].addr.size);
-            ++j;
-        }
-        ++i;
-        memmove(&view->ranges[i], &view->ranges[j],
-                (view->nr - j) * sizeof(view->ranges[j]));
-        view->nr -= j - i;
+    if (!view->nr) {
+        return;
     }
+    /* OTW (#2905): one pass, each range moved at most once, and only when
+     * one before it was merged. QEMU moved the whole rest of the view
+     * after every range, merged or not. (`last` is the range before
+     * `from` as it was, which is what can_merge asks for.) */
+    FlatRange last = view->ranges[0];
+    to = 0;
+    for (from = 1; from < view->nr; from++) {
+        FlatRange range = view->ranges[from];
+
+        if (can_merge(&last, &range)) {
+            int128_addto(&view->ranges[to].addr.size, range.addr.size);
+        } else if (++to != from) {
+            view->ranges[to] = range;
+            uc->mem_range_moves++;
+        }
+        last = range;
+    }
+    view->nr = to + 1;
 }
 
 static bool memory_region_big_endian(MemoryRegion *mr)
@@ -734,6 +743,52 @@ static AddressSpace *memory_region_to_address_space(MemoryRegion *mr)
     return NULL;
 }
 
+/* OTW (#2905): two subregions by address, for qsort. */
+static int subregion_order(const void *a, const void *b)
+{
+    hwaddr first = (*(MemoryRegion *const *)a)->addr;
+    hwaddr second = (*(MemoryRegion *const *)b)->addr;
+
+    return first < second ? -1 : first > second;
+}
+
+/* OTW (#2905): the enabled subregions of @mr by address (@count of them,
+ * to be freed), or NULL where two of them overlap (their priority says
+ * which one is seen) or there are too few to matter.
+ *
+ * The list has the newest first, so regions mapped at rising addresses
+ * were rendered from the last to the first, each put before all the
+ * others: with n regions a rendering moved n * n / 2 ranges. */
+static MemoryRegion **subregions_in_order(MemoryRegion *mr, unsigned *count)
+{
+    MemoryRegion *subregion;
+    MemoryRegion **order;
+    unsigned n = 0, i = 0;
+
+    QTAILQ_FOREACH(subregion, &mr->subregions, subregions_link) {
+        n += subregion->enabled;
+    }
+    if (n < 2) {
+        return NULL;
+    }
+    order = g_new(MemoryRegion *, n);
+    QTAILQ_FOREACH(subregion, &mr->subregions, subregions_link) {
+        if (subregion->enabled) {
+            order[i++] = subregion;
+        }
+    }
+    qsort(order, n, sizeof(*order), subregion_order);
+    for (i = 1; i < n; i++) {
+        if (int128_gt(int128_add(int128_make64(order[i - 1]->addr), order[i - 1]->size),
+                      int128_make64(order[i]->addr))) {
+            g_free(order);
+            return NULL;
+        }
+    }
+    *count = n;
+    return order;
+}
+
 /* Render a memory region into the global view.  Ranges in @view obscure
  * ranges in @mr.
  */
@@ -744,7 +799,8 @@ static void render_memory_region(FlatView *view,
                                  bool readonly)
 {
     MemoryRegion *subregion;
-    unsigned i;
+    MemoryRegion **in_order;
+    unsigned i, count;
     hwaddr offset_in_region;
     Int128 remain;
     Int128 now;
@@ -766,9 +822,19 @@ static void render_memory_region(FlatView *view,
 
     clip = addrrange_intersection(tmp, clip);
 
-    /* Render subregions in priority order. */
-    QTAILQ_FOREACH(subregion, &mr->subregions, subregions_link) {
-        render_memory_region(view, subregion, base, clip, readonly);
+    /* OTW (#2905): subregions that do not overlap, by address: each goes
+     * after the last range of the view. */
+    in_order = subregions_in_order(mr, &count);
+    if (in_order) {
+        for (i = 0; i < count; i++) {
+            render_memory_region(view, in_order[i], base, clip, readonly);
+        }
+        g_free(in_order);
+    } else {
+        /* Render subregions in priority order. */
+        QTAILQ_FOREACH(subregion, &mr->subregions, subregions_link) {
+            render_memory_region(view, subregion, base, clip, readonly);
+        }
     }
 
     if (!mr->terminates) {
@@ -811,7 +877,7 @@ static void render_memory_region(FlatView *view,
                              int128_sub(view->ranges[i].addr.start, base));
             fr.offset_in_region = offset_in_region;
             fr.addr = addrrange_make(base, now);
-            flatview_insert(view, i, &fr);
+            flatview_insert(mr->uc, view, i, &fr);
             ++i;
             int128_addto(&base, now);
             offset_in_region += int128_get64(now);
@@ -827,7 +893,7 @@ static void render_memory_region(FlatView *view,
     if (int128_nz(remain)) {
         fr.offset_in_region = offset_in_region;
         fr.addr = addrrange_make(base, remain);
-        flatview_insert(view, i, &fr);
+        flatview_insert(mr->uc, view, i, &fr);
     }
 }
 
@@ -880,7 +946,7 @@ static FlatView *generate_memory_topology(struct uc_struct *uc, MemoryRegion *mr
                              addrrange_make(int128_zero(), int128_2_64()),
                              false);
     }
-    flatview_simplify(view);
+    flatview_simplify(uc, view);
 
     view->dispatch = address_space_dispatch_new(uc, view);
     for (i = 0; i < view->nr; i++) {

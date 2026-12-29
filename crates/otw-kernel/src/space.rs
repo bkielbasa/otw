@@ -1310,6 +1310,10 @@ pub fn remove_translations(uc: &mut Unicorn<'_, ()>, start: u64, end: u64) {
 }
 
 #[cfg(test)]
+#[path = "space/render_tests.rs"]
+mod render_tests;
+
+#[cfg(test)]
 #[path = "space/other_mapping_tests.rs"]
 mod other_mapping_tests;
 

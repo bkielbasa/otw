@@ -865,6 +865,14 @@ void otw_mem_counts(uc_engine *uc, uint64_t *rebuilds, uint64_t *offset_steps)
     }
 }
 
+/* OTW (#2905), for tests: how many ranges of the flat view were moved to
+ * make room for others, or to close up, while it was rendered. */
+UNICORN_EXPORT
+uint64_t otw_mem_moves(uc_engine *uc)
+{
+    return uc->mem_range_moves;
+}
+
 /* OTW (#1068), for tests: the most physical sections a rendering of the
  * flat view has held, and how many it may hold (phys_section_add). */
 UNICORN_EXPORT

@@ -482,6 +482,9 @@ struct uc_struct {
     // (otw_mem_counts; for tests).
     uint64_t mem_rebuilds;
     uint64_t mem_offset_steps;
+    // OTW (#2905): how many ranges of the flat view were moved to make
+    // room for others while it was rendered (otw_mem_moves; for tests).
+    uint64_t mem_range_moves;
     // OTW (#1068): the most physical sections one rendering of the flat
     // view held, and the limit (phys_section_add: TARGET_PAGE_SIZE); for
     // tests (otw_mem_sections).

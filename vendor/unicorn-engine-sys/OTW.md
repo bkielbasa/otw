@@ -233,6 +233,17 @@ shared host memory, and so that hooks can run guest code:
   - `otw_mem_counts(uc, &rebuilds, &offset_steps)` counts the full
     rebuilds and the RAM blocks the offset searches looked at (for tests).
 
+- `qemu/softmmu/memory.c`, `uc.c`, `include/uc_priv.h` (#2905): a
+  rendering of the flat view moved, for n regions, up to n * n ranges, so
+  one more mapping cost milliseconds in a process with thousands.
+  - `render_memory_region` renders subregions that do not overlap in the
+    order of their addresses (`subregions_in_order`), each after the last
+    range of the view. QEMU's list has the newest first: regions mapped at
+    rising addresses were put before all the others one by one.
+  - `flatview_simplify` is one pass; it moved the rest of the view after
+    every range, also onto itself where nothing had been merged.
+  - `otw_mem_moves(uc)` counts the ranges moved (for tests).
+
 - `qemu/exec-vary.c` (#1068): an AArch64 engine's target pages are 4 KiB
   (AArch64's smallest granule, and Windows'), not the 1 KiB QEMU keeps for
   ARMv5's tiny pages when no CPU asks for more (`finalize_target_page_bits`;
