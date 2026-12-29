@@ -1,0 +1,213 @@
+# What Windows printed for scripts/windows-oracle/detach2879.c (#2879), run
+# 52601529845 (GitHub Actions, 2026-12-29), Windows Server 2025 and 2022,
+# x64 and x86, all four alike: what DLLs are told, and what is left of
+# them, when one is freed or loaded while the process ends. Numbers and
+# codes only, measured by OTW's own probe. (Notes:
+# scripts/windows-oracle/notes/detach2879.md.)
+#
+# A case's name is at the margin; what the program does follows with two
+# spaces, what its DLLs are told and say with four. `a` imports `b`; in
+# `in-attach-s` and `in-attach-t` the program imports `s` and `t`. `mapped`
+# is VirtualQuery's (committed, an image), `found` GetModuleHandle's,
+# `ending` RtlDllShutdownInProgress. Left out: the probe's last line.
+late
+  load a
+    b: attach, reserved 0
+    a: attach, reserved 0
+  a keeps c
+    c: attach, reserved 0
+  a keeps c: 1
+  return
+    program: its atexit function, ending 0
+    c: detach, reserved 1
+    c: its atexit function, ending 1
+    a: detach, reserved 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: its atexit function, ending 1
+    b: detach, reserved 1
+    b: its atexit function, ending 1
+  exit code 5
+early
+  load c
+    c: attach, reserved 0
+  load a
+    b: attach, reserved 0
+    a: attach, reserved 0
+  a keeps c
+  a keeps c: 1
+  program frees c: 1
+  return
+    program: its atexit function, ending 0
+    a: detach, reserved 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: its atexit function, ending 1
+    b: detach, reserved 1
+    b: its atexit function, ending 1
+    c: detach, reserved 1
+    c: its atexit function, ending 1
+  exit code 5
+early-exitprocess
+  load c
+    c: attach, reserved 0
+  load a
+    b: attach, reserved 0
+    a: attach, reserved 0
+  a keeps c
+  a keeps c: 1
+  program frees c: 1
+  ExitProcess
+    a: detach, reserved 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: its atexit function, ending 1
+    b: detach, reserved 1
+    b: its atexit function, ending 1
+    c: detach, reserved 1
+    c: its atexit function, ending 1
+  exit code 7
+thread
+  load c
+    c: attach, reserved 0
+  load a
+    b: attach, reserved 0
+    a: attach, reserved 0
+  a keeps c
+  a keeps c: 1
+  program frees c: 1
+  a thread is in c: 1
+  return
+    program: its atexit function, ending 0
+    a: detach, reserved 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: its atexit function, ending 1
+    b: detach, reserved 1
+    b: its atexit function, ending 1
+    c: detach, reserved 1
+    c: its atexit function, ending 1
+  exit code 5
+atexit
+  load c
+    c: attach, reserved 0
+  load a
+    b: attach, reserved 0
+    a: attach, reserved 0
+  a keeps c
+  a keeps c: 1
+  program frees c: 1
+  return
+    program: its second atexit function
+    a: detach, reserved 0
+    c: detach, reserved 0
+    c: its atexit function, ending 0
+    a: frees c: 1, error 1234
+    a: c mapped 0, found 0, ending 0
+    a: frees c: 0, error 126
+    a: c mapped 0, found 0, ending 0
+    a: its atexit function, ending 0
+    b: detach, reserved 0
+    b: its atexit function, ending 0
+    program: frees a: 1, error 126
+    program: a mapped 0, found 0, ending 0
+    program: c mapped 0, found 0, ending 0
+    program: b mapped 0, found 0, ending 0
+    program: its atexit function, ending 0
+  exit code 5
+self
+  load a
+    b: attach, reserved 0
+    a: attach, reserved 0
+  return
+    program: its atexit function, ending 0
+    a: detach, reserved 1
+    a: frees a: 1, error 1234
+    a: a mapped 1, found 1, ending 1
+    a: frees b: 1, error 1234
+    a: b mapped 1, found 1, ending 1
+    a: frees b: 1, error 1234
+    a: b mapped 1, found 1, ending 1
+    a: its atexit function, ending 1
+    b: detach, reserved 1
+    b: its atexit function, ending 1
+  exit code 5
+load
+  load a
+    b: attach, reserved 0
+    a: attach, reserved 0
+  return
+    program: its atexit function, ending 0
+    a: detach, reserved 1
+    d: attach, reserved 0
+    a: loads d: 1, error 1234
+    a: d mapped 1, found 1, ending 1
+    a: frees d: 1, error 1234
+    a: d mapped 1, found 1, ending 1
+    a: its atexit function, ending 1
+    b: detach, reserved 1
+    b: its atexit function, ending 1
+  exit code 5
+in-attach-a
+  load a
+    b: attach, reserved 0
+    a: attach, reserved 0
+    c: attach, reserved 0
+    a: loaded c in its attach: 1
+  return
+    program: its atexit function, ending 0
+    c: detach, reserved 1
+    c: its atexit function, ending 1
+    a: detach, reserved 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: frees c: 1, error 1234
+    a: c mapped 1, found 1, ending 1
+    a: its atexit function, ending 1
+    b: detach, reserved 1
+    b: its atexit function, ending 1
+  exit code 5
+in-attach-s
+    s: attach, reserved 1
+    c: attach, reserved 0
+    s: loaded c in its attach: 1
+    t: attach, reserved 1
+  return
+    program: its atexit function, ending 0
+    t: detach, reserved 1
+    t: its atexit function, ending 1
+    c: detach, reserved 1
+    c: its atexit function, ending 1
+    s: detach, reserved 1
+    s: frees c: 1, error 1234
+    s: c mapped 1, found 1, ending 1
+    s: frees c: 1, error 1234
+    s: c mapped 1, found 1, ending 1
+    s: its atexit function, ending 1
+  exit code 5
+in-attach-t
+    s: attach, reserved 1
+    t: attach, reserved 1
+    c: attach, reserved 0
+    t: loaded c in its attach: 1
+  return
+    program: its atexit function, ending 0
+    c: detach, reserved 1
+    c: its atexit function, ending 1
+    t: detach, reserved 1
+    t: frees c: 1, error 1234
+    t: c mapped 1, found 1, ending 1
+    t: frees c: 1, error 1234
+    t: c mapped 1, found 1, ending 1
+    t: its atexit function, ending 1
+    s: detach, reserved 1
+    s: its atexit function, ending 1
+  exit code 5

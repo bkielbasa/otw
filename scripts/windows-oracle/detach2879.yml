@@ -1,0 +1,46 @@
+# FreeLibrary and LoadLibrary while a process ends, and when atexit
+# functions of a DLL and of the program run (#2879). x64 and x86, Server
+# 2025 and 2022.
+name: detach2879
+on:
+  push:
+    branches: [ci-2879]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cd bin
+          set DLL=cl /nologo /W3 /MD /LD ..\detach2879.c
+          %DLL% /DNAME=b /Feb.dll || exit /b 1
+          %DLL% /DNAME=c /Fec.dll || exit /b 1
+          %DLL% /DNAME=d /Fed.dll || exit /b 1
+          %DLL% /DNAME=a /DIMPORTS_B /Fea.dll b.lib || exit /b 1
+          %DLL% /DNAME=s /Fes.dll || exit /b 1
+          %DLL% /DNAME=t /Fet.dll || exit /b 1
+          cl /nologo /W3 /MD ..\detach2879.c /Fedetach2879.exe || exit /b 1
+          cl /nologo /W3 /MD /DSTATIC ..\detach2879.c /Fedetach2879s.exe s.lib t.lib || exit /b 1
+          detach2879.exe > ..\out\detach2879-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> ..\out\detach2879-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: detach2879-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
