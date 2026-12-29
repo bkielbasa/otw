@@ -21,6 +21,8 @@ pub mod caret;
 pub mod assoc;
 #[cfg(test)]
 mod assoc_run2400_tests;
+#[cfg(test)]
+mod helpers_high_tests;
 pub mod userchoice;
 pub mod assoc_defaults;
 pub mod apc;
@@ -1561,36 +1563,36 @@ fn xmsg_dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         // (A timeout of 0 is no limit, as measured on Windows: #846.)
         _ => match xmsg::send_with(ctx, memory, target, wide, message, args[4], Some(args[5]).filter(|&ms| ms != 0), None) {
             Sent::Answered(whole) => {
-                user::write_send_result(memory, args[6], whole);
+                user::write_send_result_at(memory, x64::whole_arg(ctx, args, 6), whole);
                 Some(ApiOutcome::new(1, count))
             }
             Sent::Again => Some(ApiOutcome::new(0, count)),
             // A pointer that could not be read: FALSE, the last error as
             // it was (#1537).
             Sent::Refused => {
-                user::write_send_result(memory, args[6], 0);
+                user::write_send_result_at(memory, x64::whole_arg(ctx, args, 6), 0);
                 Some(ApiOutcome::new(0, count))
             }
             // The window, its thread or its process went meanwhile: 1
             // with a result of 0; with SMTO_ERRORONEXIT 0 and
             // ERROR_INVALID_WINDOW_HANDLE.
             Sent::Gone if args[4] & user::SMTO_ERRORONEXIT == 0 => {
-                user::write_send_result(memory, args[6], 0);
+                user::write_send_result_at(memory, x64::whole_arg(ctx, args, 6), 0);
                 Some(ApiOutcome::new(1, count))
             }
             // SMTO_ABORTIFHUNG and a thread that is not responding: 0, the
             // last error as it was (#871).
             Sent::Hung => {
-                user::write_send_result(memory, args[6], 0);
+                user::write_send_result_at(memory, x64::whole_arg(ctx, args, 6), 0);
                 Some(ApiOutcome::new(0, count))
             }
             // (The result is 0 when the call fails, as on Windows.)
             Sent::TimedOut => {
-                user::write_send_result(memory, args[6], 0);
+                user::write_send_result_at(memory, x64::whole_arg(ctx, args, 6), 0);
                 fail(xmsg::ERROR_TIMEOUT, 0)
             }
             Sent::NoWindow | Sent::Gone => {
-                user::write_send_result(memory, args[6], 0);
+                user::write_send_result_at(memory, x64::whole_arg(ctx, args, 6), 0);
                 fail(xmsg::ERROR_INVALID_WINDOW_HANDLE, 0)
             }
         },

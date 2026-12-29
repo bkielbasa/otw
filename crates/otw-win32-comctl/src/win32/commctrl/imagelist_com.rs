@@ -206,8 +206,11 @@ fn put(memory: &mut dyn GuestMemory, out: u64, value: u32) -> bool {
     out != 0 && memory.write_bytes_at(out, &value.to_le_bytes()).is_some()
 }
 
-fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
-    super::dispatch(ctx, memory, name, args).map_or(0, |outcome| outcome.value)
+/// The ImageList_* function a method is the work of, with the method's own
+/// arguments whole: a 64-bit program's pointers may be above 4 GiB (#2246).
+fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> u32 {
+    let narrow: Vec<u32> = args.iter().map(|&value| value as u32).collect();
+    crate::win32::x64::as_call(ctx, args, || super::dispatch(ctx, memory, name, &narrow)).map_or(0, |outcome| outcome.value)
 }
 
 fn image_count(ctx: &ApiContext, list: u32) -> Option<usize> {
@@ -286,18 +289,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // Add(bitmap, mask, &index), AddMasked(bitmap, key, &index)
         "OTW_IL_Add" | "OTW_IL_AddMasked" => {
             let function = if name == "OTW_IL_Add" { "ImageList_Add" } else { "ImageList_AddMasked" };
-            let index = api(ctx, memory, function, &[this, a(1), a(2)]);
+            let index = api(ctx, memory, function, &w[..3]);
             index_result(memory, index, w[3])
         }
         // ReplaceIcon(index or -1, icon, &index)
         "OTW_IL_ReplaceIcon" => {
-            let index = api(ctx, memory, "ImageList_ReplaceIcon", &[this, a(1), a(2)]);
+            let index = api(ctx, memory, "ImageList_ReplaceIcon", &w[..3]);
             index_result(memory, index, w[3])
         }
         "OTW_IL_Replace" => {
             if !has_image(ctx, this, a(1)) {
                 E_INVALIDARG
-            } else if api(ctx, memory, "ImageList_Replace", &[this, a(1), a(2), a(3)]) != 0 {
+            } else if api(ctx, memory, "ImageList_Replace", &w[..4]) != 0 {
                 S_OK
             } else {
                 E_FAIL
@@ -329,7 +332,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // Draw(&IMAGELISTDRAWPARAMS)
         "OTW_IL_Draw" => {
-            if api(ctx, memory, "ImageList_DrawIndirect", &[a(1)]) != 0 {
+            if api(ctx, memory, "ImageList_DrawIndirect", &w[1..2]) != 0 {
                 S_OK
             } else {
                 E_INVALIDARG
@@ -340,13 +343,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if a(1) != u32::MAX && !has_image(ctx, this, a(1)) {
                 E_INVALIDARG
             } else {
-                api(ctx, memory, "ImageList_Remove", &[this, a(1)]);
+                api(ctx, memory, "ImageList_Remove", &w[..2]);
                 S_OK
             }
         }
         // GetIcon(index, flags, &icon)
         "OTW_IL_GetIcon" => {
-            let icon = if has_image(ctx, this, a(1)) { api(ctx, memory, "ImageList_GetIcon", &[this, a(1), a(2)]) } else { 0 };
+            let icon = if has_image(ctx, this, a(1)) { api(ctx, memory, "ImageList_GetIcon", &w[..3]) } else { 0 };
             if icon == 0 {
                 E_INVALIDARG
             } else {
@@ -356,7 +359,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // GetImageInfo(index, &IMAGEINFO)
         "OTW_IL_GetImageInfo" => {
-            if w[2] != 0 && has_image(ctx, this, a(1)) && api(ctx, memory, "ImageList_GetImageInfo", &[this, a(1), a(2)]) != 0 {
+            if w[2] != 0 && has_image(ctx, this, a(1)) && api(ctx, memory, "ImageList_GetImageInfo", &w[..3]) != 0 {
                 S_OK
             } else {
                 E_POINTER
@@ -414,7 +417,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
         }
         "OTW_IL_SetIconSize" => {
-            api(ctx, memory, "ImageList_SetIconSize", &[this, a(1), a(2)]);
+            api(ctx, memory, "ImageList_SetIconSize", &w[..3]);
             S_OK
         }
         "OTW_IL_GetImageCount" => {
@@ -422,7 +425,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if put(memory, w[1], count) { S_OK } else { E_POINTER }
         }
         "OTW_IL_SetImageCount" => {
-            if api(ctx, memory, "ImageList_SetImageCount", &[this, a(1)]) != 0 {
+            if api(ctx, memory, "ImageList_SetImageCount", &w[..2]) != 0 {
                 S_OK
             } else {
                 E_FAIL
@@ -430,12 +433,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // SetBkColor(colour, &previous)
         "OTW_IL_SetBkColor" => {
-            let previous = api(ctx, memory, "ImageList_SetBkColor", &[this, a(1)]);
+            let previous = api(ctx, memory, "ImageList_SetBkColor", &w[..2]);
             put(memory, w[2], previous);
             S_OK
         }
         "OTW_IL_GetBkColor" => {
-            let colour = api(ctx, memory, "ImageList_GetBkColor", &[this]);
+            let colour = api(ctx, memory, "ImageList_GetBkColor", &w[..1]);
             if put(memory, w[1], colour) { S_OK } else { E_POINTER }
         }
         // GetItemFlags(index, &flags): ILIF_ALPHA for a 32-bit list's

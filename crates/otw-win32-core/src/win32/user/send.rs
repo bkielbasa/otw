@@ -470,18 +470,13 @@ pub fn send_timeout_across_threads(ctx: &ApiContext, memory: &mut dyn GuestMemor
         }
         Crossed::Again => return Some(0),
     };
-    write_send_result(memory, args[6], result);
+    write_send_result_at(memory, crate::win32::x64::whole_arg(ctx, args, 6), result);
     Some(value)
 }
 
 /// SendMessageTimeout's `*lpdwResult`, a DWORD_PTR: all eight bytes of a
-/// 64-bit program's (#839).
-pub fn write_send_result(memory: &mut dyn GuestMemory, at: u32, result: u64) {
-    write_send_result_at(memory, u64::from(at), result);
-}
-
-/// `write_send_result` at a whole address: a 64-bit program's may be
-/// above 4 GiB (#2028).
+/// 64-bit program's (#839), at its whole address, which may be above
+/// 4 GiB (#2028).
 pub fn write_send_result_at(memory: &mut dyn GuestMemory, at: u64, result: u64) {
     use crate::win32::GuestMemoryAt;
     if at == 0 {
@@ -1029,7 +1024,7 @@ pub fn broadcast(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, arg
         0 => broadcast_waited(ctx, memory, wide, &args[..4], None).is_some(),
         1 => match broadcast_waited(ctx, memory, wide, &args[..4], Some((args[4], args[5]))) {
             Some(result) => {
-                write_send_result(memory, args[6], result);
+                write_send_result_at(memory, crate::win32::x64::whole_arg(ctx, args, 6), result);
                 true
             }
             None => false,

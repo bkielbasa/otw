@@ -428,6 +428,25 @@ fn the_extension_functions_take_their_buffers_and_overlappeds_above_4_gib_whole(
     assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
 }
 
+/// WSAConnect (#2246): its name and its callee data's WSABUF.
+#[test]
+fn wsa_connect_takes_its_name_and_callee_data_above_4_gib_whole() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let mut p = P::new();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let std::net::SocketAddr::V4(address) = listener.local_addr().unwrap() else { panic!("IPv4") };
+    p.sockaddr(NAME, address);
+    p.wsabuf(WSABUF, 16, TEXT);
+    let s = p.socket(1);
+    assert_eq!(p.ws2("WSAConnect", &[s, NAME, 16, 0, WSABUF, 0, 0]), 0);
+    let _ = listener.accept().unwrap();
+    assert_eq!(p.u32_at(WSABUF), 0, "no callee data on TCP");
+    p.ws2("closesocket", &[s]);
+    assert_eq!(p.written_low(), Vec::<u32>::new(), "nothing of the calls in the low 64 KiB");
+}
+
 /// bind, getsockname, getsockopt, setsockopt, accept, getpeername, send,
 /// recv and select of a stream socket, every name, value, length, buffer
 /// and fd_set above 4 GiB (#2021).

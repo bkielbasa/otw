@@ -36,7 +36,7 @@ pub mod task;
 use std::collections::HashMap;
 
 use self::task::{find, number, text_of, Action, Prop, Props, TaskDef, Trigger, Ty};
-use crate::win32::{unicode, winrt::guid_bytes, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{unicode, winrt::guid_bytes, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const S_OK: u64 = 0;
 const S_FALSE: u64 = 1;
@@ -404,13 +404,20 @@ fn object(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: Face, target: Ta
     va
 }
 
-/// Hand a new object out through `out`.
-fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, face: Face, target: Target) -> u64 {
+/// The object `at` is, if it is one of OTW's (all below 4 GiB: another
+/// value with the low half of one is none, #2246).
+fn object_at(ctx: &ApiContext, at: u64) -> Option<Target> {
+    ctx.shared.borrow().ext.get::<State>().objects.get(&u32::try_from(at).ok()?).cloned()
+}
+
+/// Hand a new object out through `out` (whole, as every pointer of the
+/// program's here: a 64-bit one's may be above 4 GiB, #2246).
+fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, face: Face, target: Target) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
     let va = object(ctx, memory, face, target);
-    let _ = memory.write_ptr(out, u64::from(va));
+    let _ = memory.write_ptr_at(out, u64::from(va));
     if va == 0 {
         E_OUTOFMEMORY
     } else {
@@ -420,20 +427,21 @@ fn give(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, face: Face, ta
 
 /// `CoCreateInstance(CLSID_TaskScheduler, NULL, ..., iid, &out)`.
 pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
+    let out = u64::from(out);
     if out == 0 {
         return E_POINTER as u32;
     }
     let known = [IUNKNOWN, IDISPATCH].iter().chain(iids(Face::Service).iter()).any(|g| iid == guid_bytes(g));
     if !known {
-        let _ = memory.write_ptr(out, 0);
+        let _ = memory.write_ptr_at(out, 0);
         return E_NOINTERFACE as u32;
     }
     give(ctx, memory, out, Face::Service, Target::Service) as u32
 }
 
 /// A string from the program (a BSTR or a plain wide string).
-fn text(memory: &mut dyn GuestMemory, va: u32) -> Option<String> {
-    (va != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr(memory, va)))
+fn text(memory: &mut dyn GuestMemory, va: u64) -> Option<String> {
+    (va != 0).then(|| String::from_utf16_lossy(&unicode::read_wstr_at(memory, va)))
 }
 
 /// A BSTR for the program to free (SysFreeString).
@@ -446,12 +454,12 @@ fn bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) -> u32 {
     block + 4
 }
 
-fn put_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u32, value: Option<&str>) -> u64 {
+fn put_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, value: Option<&str>) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
     let va = value.map_or(0, |v| bstr(ctx, memory, v));
-    let _ = memory.write_ptr(out, u64::from(va));
+    let _ = memory.write_ptr_at(out, u64::from(va));
     S_OK
 }
 
@@ -465,7 +473,7 @@ struct Variant {
 impl Variant {
     /// A string in it (VT_BSTR), if any.
     fn text(self, memory: &mut dyn GuestMemory) -> Option<String> {
-        (self.vt == 8).then(|| text(memory, self.value as u32)).flatten().filter(|t| !t.is_empty())
+        (self.vt == 8).then(|| text(memory, self.value)).flatten().filter(|t| !t.is_empty())
     }
 
     /// A number in it (VT_I2, I4, INT, UI4...), if any.
@@ -499,13 +507,13 @@ fn arguments(memory: &mut dyn GuestMemory, spec: &str, a: &[u64]) -> Args {
     for c in spec.chars() {
         if c == 'V' {
             let variant = if x64 {
-                let pointer = arg(at) as u32;
+                let pointer = arg(at);
                 at += 1;
                 if pointer == 0 {
                     Variant::default()
                 } else {
-                    let vt = memory.read_bytes(pointer, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
-                    Variant { vt, value: memory.read_u64(pointer + 8).unwrap_or(0) }
+                    let vt = memory.read_bytes_at(pointer, 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+                    Variant { vt, value: memory.read_u64_at(pointer + 8).unwrap_or(0) }
                 }
             } else {
                 let variant = Variant { vt: arg(at) as u16, value: (arg(at + 2) & 0xFFFF_FFFF) | (arg(at + 3) << 32) };
@@ -548,7 +556,7 @@ fn part_props(part: Part, def: &mut TaskDef) -> Option<(&mut Props, Vec<Prop>, &
 }
 
 /// get_X of a property: its value written to `out` as its type asks.
-fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, props: &Props, spec: &Prop, out: u32) -> u64 {
+fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, props: &Props, spec: &Prop, out: u64) -> u64 {
     if out == 0 {
         return E_POINTER;
     }
@@ -557,15 +565,15 @@ fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, props: &Props, s
         Ty::Text => return put_bstr(ctx, memory, out, value.as_deref()),
         Ty::Bool => {
             let on = value.as_deref().is_some_and(|v| v == "true" || v == "1");
-            let _ = memory.write_bytes(out, &(if on { 0xFFFFu16 } else { 0 }).to_le_bytes());
+            let _ = memory.write_bytes_at(out, &(if on { 0xFFFFu16 } else { 0 }).to_le_bytes());
         }
         Ty::Short => {
             let n = value.map_or(0, |v| number(spec, &v));
-            let _ = memory.write_bytes(out, &(n as i16).to_le_bytes());
+            let _ = memory.write_bytes_at(out, &(n as i16).to_le_bytes());
         }
         Ty::Long | Ty::Enum(_) => {
             let n = value.map_or(0, |v| number(spec, &v));
-            let _ = memory.write_u32(out, n as i32 as u32);
+            let _ = memory.write_u32_at(out, n as i32 as u32);
         }
     }
     S_OK
@@ -574,7 +582,7 @@ fn get_property(ctx: &ApiContext, memory: &mut dyn GuestMemory, props: &Props, s
 /// put_X of a property.
 fn put_property(memory: &mut dyn GuestMemory, props: &mut Props, spec: &Prop, value: u64) {
     let text = match spec.ty {
-        Ty::Text => text(memory, value as u32).filter(|t| !t.is_empty()),
+        Ty::Text => text(memory, value).filter(|t| !t.is_empty()),
         Ty::Bool => Some(text_of(spec, i64::from(value as u16 != 0))),
         Ty::Short => Some(text_of(spec, i64::from(value as u16 as i16))),
         Ty::Long | Ty::Enum(_) => Some(text_of(spec, i64::from(value as u32 as i32))),
@@ -601,7 +609,7 @@ fn new_name() -> String {
 
 /// Register `def` as `name` in `folder` (RegisterTask[Definition]).
 #[allow(clippy::too_many_arguments)]
-fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, folder: &str, name: Option<String>, mut def: TaskDef, flags: u64, user: Option<String>, logon: u64, out: u32) -> u64 {
+fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, folder: &str, name: Option<String>, mut def: TaskDef, flags: u64, user: Option<String>, logon: u64, out: u64) -> u64 {
     let name = name.unwrap_or_else(new_name);
     let Some(path) = store::join(folder, &name) else { return E_INVALIDARG };
     let parent = store::parts(&path).map(|p| store::normal(&p[..p.len().saturating_sub(1)])).unwrap_or_default();
@@ -676,11 +684,11 @@ fn ole_date(unix: i64) -> f64 {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let (face, method, spec) = parse(name)?;
     let count = if memory.ptr_size() == 8 { 1 + spec.len() } else { arg_count32(name)? };
-    let this = a.first().copied().unwrap_or(0) as u32;
+    let this = a.first().copied().unwrap_or(0);
     let args = arguments(memory, spec, a);
     let p = |i: usize| args.slots.get(i).copied().unwrap_or(0);
-    let q = |i: usize| p(i) as u32;
-    let target = ctx.shared.borrow().ext.get::<State>().objects.get(&this).cloned();
+    let q = p;
+    let target = object_at(ctx, this);
     if std::env::var_os("OTW_TRACE_COM").is_some() {
         eprintln!("[taskschd] {face:?}.{method}");
     }
@@ -689,21 +697,21 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     };
     let value = match method.as_str() {
         "QueryInterface" => {
-            let wanted = memory.read_bytes(q(0), 16).unwrap_or_default();
+            let wanted = memory.read_bytes_at(q(0), 16).unwrap_or_default();
             if q(1) == 0 {
                 E_POINTER
             } else if [IUNKNOWN, IDISPATCH].iter().chain(iids(face).iter()).any(|g| wanted == guid_bytes(g)) {
-                let _ = memory.write_ptr(q(1), u64::from(this));
+                let _ = memory.write_ptr_at(q(1), this);
                 S_OK
             } else {
-                let _ = memory.write_ptr(q(1), 0);
+                let _ = memory.write_ptr_at(q(1), 0);
                 E_NOINTERFACE
             }
         }
         "AddRef" | "Release" => 1,
         "GetTypeInfoCount" => {
             if q(0) != 0 {
-                let _ = memory.write_u32(q(0), 0);
+                let _ = memory.write_u32_at(q(0), 0);
             }
             S_OK
         }
@@ -721,7 +729,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 }
 
 fn service(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &Args) -> u64 {
-    let q = |i: usize| args.slots.get(i).copied().unwrap_or(0) as u32;
+    let q = |i: usize| args.slots.get(i).copied().unwrap_or(0);
     let connected = ctx.shared.borrow().ext.get::<State>().connected;
     match method {
         // (server, user, domain, password): this machine only.
@@ -730,7 +738,7 @@ fn service(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &
             S_OK
         }
         "get_Connected" => {
-            let _ = memory.write_bytes(q(0), &(if connected { 0xFFFFu16 } else { 0 }).to_le_bytes());
+            let _ = memory.write_bytes_at(q(0), &(if connected { 0xFFFFu16 } else { 0 }).to_le_bytes());
             S_OK
         }
         "get_TargetServer" | "get_ConnectedDomain" => put_bstr(ctx, memory, q(0), Some(crate::win32::security::token::COMPUTER)),
@@ -740,7 +748,7 @@ fn service(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, args: &
         }
         // Task Scheduler 1.6 (Windows 10).
         "get_HighestVersion" => {
-            let _ = memory.write_u32(q(0), 0x0001_0006);
+            let _ = memory.write_u32_at(q(0), 0x0001_0006);
             S_OK
         }
         _ if !connected => ONLY_IF_CONNECTED,
@@ -766,7 +774,7 @@ const SECURITY: &str = "D:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FRFX;;;AU)";
 
 fn folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method: &str, args: &Args) -> u64 {
     let p = |i: usize| args.slots.get(i).copied().unwrap_or(0);
-    let q = |i: usize| p(i) as u32;
+    let q = p;
     let named = |memory: &mut dyn GuestMemory, i: usize| text(memory, q(i)).and_then(|t| store::join(path, &t));
     match method {
         "get_Name" => {
@@ -839,7 +847,7 @@ fn folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method: &s
                     None => return MALFORMED_XML,
                 }
             } else {
-                let source = ctx.shared.borrow().ext.get::<State>().objects.get(&q(1)).cloned();
+                let source = object_at(ctx, q(1));
                 let Some(Target::Definition(index)) = source else { return E_INVALIDARG };
                 ctx.shared.borrow().ext.get::<State>().definitions[index].clone()
             };
@@ -854,10 +862,10 @@ fn folder(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method: &s
 }
 
 fn list(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: Face, items: &[String], method: &str, args: &Args) -> u64 {
-    let q = |i: usize| args.slots.get(i).copied().unwrap_or(0) as u32;
+    let q = |i: usize| args.slots.get(i).copied().unwrap_or(0);
     match method {
         "get_Count" => {
-            let _ = memory.write_u32(q(0), items.len() as u32);
+            let _ = memory.write_u32_at(q(0), items.len() as u32);
             S_OK
         }
         "get_Item" => match item(memory, items, args.variants[0]) {
@@ -870,7 +878,7 @@ fn list(ctx: &ApiContext, memory: &mut dyn GuestMemory, face: Face, items: &[Str
 }
 
 fn definition_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, method: &str, args: &Args) -> u64 {
-    let q = |i: usize| args.slots.get(i).copied().unwrap_or(0) as u32;
+    let q = |i: usize| args.slots.get(i).copied().unwrap_or(0);
     let parts = [
         ("RegistrationInfo", Face::RegInfo, Part::RegInfo),
         ("Triggers", Face::Triggers, Part::Triggers),
@@ -886,7 +894,7 @@ fn definition_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize,
     if let Some(name) = method.strip_prefix("put_") {
         if let Some(&(_, _, part)) = parts.iter().find(|(n, ..)| *n == name) {
             // Another definition's part: copied in.
-            let source = ctx.shared.borrow().ext.get::<State>().objects.get(&q(0)).cloned();
+            let source = object_at(ctx, q(0));
             let Some(Target::Part(from, from_part)) = source else { return E_INVALIDARG };
             if from_part != part {
                 return E_INVALIDARG;
@@ -934,7 +942,7 @@ fn definition_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize,
 
 fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part: Part, method: &str, args: &Args) -> u64 {
     let p = |i: usize| args.slots.get(i).copied().unwrap_or(0);
-    let q = |i: usize| p(i) as u32;
+    let q = p;
     // The collections.
     match (part, method) {
         (Part::Triggers | Part::Actions, "get_Count") => {
@@ -942,7 +950,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
             let def = &shared.ext.get::<State>().definitions[index];
             let n = if part == Part::Triggers { def.triggers.len() } else { def.actions.len() };
             drop(shared);
-            let _ = memory.write_u32(q(0), n as u32);
+            let _ = memory.write_u32_at(q(0), n as u32);
             return S_OK;
         }
         // (1-based index, &item)
@@ -1029,11 +1037,11 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
         }
         (Part::Trigger(i), "get_Type") => {
             let kind = ctx.shared.borrow().ext.get::<State>().definitions[index].triggers.get(i).map_or(0, |t| t.kind);
-            let _ = memory.write_u32(q(0), kind);
+            let _ = memory.write_u32_at(q(0), kind);
             return S_OK;
         }
         (Part::Action(_), "get_Type") => {
-            let _ = memory.write_u32(q(0), 0); // TASK_ACTION_EXEC
+            let _ = memory.write_u32_at(q(0), 0); // TASK_ACTION_EXEC
             return S_OK;
         }
         (Part::Trigger(i), "get_Repetition") => return give(ctx, memory, q(0), Face::Repetition, Target::Part(index, Part::Repetition(i))),
@@ -1046,7 +1054,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
                 "put_IdleSettings" => "IdleSettings.",
                 _ => "NetworkSettings.",
             };
-            let source = ctx.shared.borrow().ext.get::<State>().objects.get(&q(0)).cloned();
+            let source = object_at(ctx, q(0));
             let Some(Target::Part(from, from_part)) = source else { return E_INVALIDARG };
             let mut shared = ctx.shared.borrow_mut();
             let mut copy = shared.ext.get_mut::<State>().definitions[from].clone();
@@ -1061,7 +1069,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
         }
         (Part::RegInfo, "get_SecurityDescriptor") => {
             // An empty VARIANT.
-            let _ = memory.write_bytes(q(0), &[0u8; 16]);
+            let _ = memory.write_bytes_at(q(0), &[0u8; 16]);
             return S_OK;
         }
         (Part::RegInfo, "put_SecurityDescriptor") => return S_OK,
@@ -1096,7 +1104,7 @@ fn part_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: usize, part:
 
 fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method: &str, args: &Args) -> u64 {
     let p = |i: usize| args.slots.get(i).copied().unwrap_or(0);
-    let q = |i: usize| p(i) as u32;
+    let q = p;
     let Some(def) = store::read(path) else { return NOT_FOUND };
     match method {
         "get_Name" => {
@@ -1106,11 +1114,11 @@ fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method
         "get_Path" => put_bstr(ctx, memory, q(0), Some(path)),
         // TASK_STATE_READY 3, TASK_STATE_DISABLED 1.
         "get_State" => {
-            let _ = memory.write_u32(q(0), if def.enabled() { 3 } else { 1 });
+            let _ = memory.write_u32_at(q(0), if def.enabled() { 3 } else { 1 });
             S_OK
         }
         "get_Enabled" => {
-            let _ = memory.write_bytes(q(0), &(if def.enabled() { 0xFFFFu16 } else { 0 }).to_le_bytes());
+            let _ = memory.write_bytes_at(q(0), &(if def.enabled() { 0xFFFFu16 } else { 0 }).to_le_bytes());
             S_OK
         }
         "put_Enabled" => {
@@ -1127,31 +1135,31 @@ fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method
             runner::request(path);
             let out = if method == "Run" { q(1) } else { q(4) };
             if out != 0 {
-                let _ = memory.write_ptr(out, 0);
+                let _ = memory.write_ptr_at(out, 0);
             }
             S_OK
         }
         "GetInstances" => give(ctx, memory, q(1), Face::Tasks, Target::List(Vec::new())),
         "get_LastRunTime" => match store::last_run(path) {
             Some(at) => {
-                let _ = memory.write_u64(q(0), ole_date(at).to_bits());
+                let _ = memory.write_u64_at(q(0), ole_date(at).to_bits());
                 S_OK
             }
             None => {
-                let _ = memory.write_u64(q(0), 0);
+                let _ = memory.write_u64_at(q(0), 0);
                 HAS_NOT_RUN
             }
         },
         "get_LastTaskResult" => {
-            let _ = memory.write_u32(q(0), if store::last_run(path).is_some() { 0 } else { HAS_NOT_RUN as u32 });
+            let _ = memory.write_u32_at(q(0), if store::last_run(path).is_some() { 0 } else { HAS_NOT_RUN as u32 });
             S_OK
         }
         "get_NumberOfMissedRuns" => {
-            let _ = memory.write_u32(q(0), 0);
+            let _ = memory.write_u32_at(q(0), 0);
             S_OK
         }
         "get_NextRunTime" => {
-            let _ = memory.write_u64(q(0), 0);
+            let _ = memory.write_u64_at(q(0), 0);
             S_OK
         }
         "get_Definition" => {
@@ -1167,10 +1175,10 @@ fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method
         // (start, end, &count, &times): none listed.
         "GetRunTimes" => {
             if q(2) != 0 {
-                let _ = memory.write_u32(q(2), 0);
+                let _ = memory.write_u32_at(q(2), 0);
             }
             if q(3) != 0 {
-                let _ = memory.write_ptr(q(3), 0);
+                let _ = memory.write_ptr_at(q(3), 0);
             }
             S_FALSE
         }
@@ -1178,5 +1186,7 @@ fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, method
     }
 }
 
+#[cfg(test)]
+mod high_tests;
 #[cfg(test)]
 mod tests;

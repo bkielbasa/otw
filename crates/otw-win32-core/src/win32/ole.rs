@@ -12,7 +12,7 @@ use crate::platform::prelude::*;
 
 use crate::{
     kernel::pe::ImportName,
-    win32::{ApiContext, ApiOutcome, GuestMemory},
+    win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
 const S_OK: u32 = 0;
@@ -114,15 +114,16 @@ fn ole32_args(name: &str) -> Option<usize> {
 }
 
 /// A BSTR of `bytes` bytes, copied from `source` unless it is NULL: the
-/// length before it, two zero bytes after.
-fn alloc_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u32, bytes: u32) -> u32 {
+/// length before it, two zero bytes after. (`source` whole: a 64-bit
+/// program's text may be above 4 GiB, #2246.)
+fn alloc_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, bytes: u32) -> u32 {
     let block = ctx.shared.borrow_mut().heap.alloc(bytes.saturating_add(6)).unwrap_or(0);
     if block == 0 {
         return 0;
     }
     let _ = memory.write_u32(block, bytes);
     if source != 0 {
-        let data = memory.read_bytes(source, bytes as usize).unwrap_or_default();
+        let data = memory.read_bytes_at(source, bytes as usize).unwrap_or_default();
         let _ = memory.write_bytes(block + 4, &data);
     } else {
         // (Zeroed in place: no copy of the program's size, #348.)
@@ -185,11 +186,11 @@ pub fn free_bstr(ctx: &ApiContext, bstr: u64) {
 }
 
 /// The length in characters of a NUL-terminated UTF-16 string.
-fn wide_length(memory: &mut dyn GuestMemory, va: u32) -> usize {
+fn wide_length(memory: &mut dyn GuestMemory, va: u64) -> usize {
     if va == 0 {
         return 0;
     }
-    (0..1 << 20).take_while(|i| memory.read_bytes(va + 2 * i, 2).is_some_and(|b| b != [0, 0])).count()
+    (0..1 << 20).take_while(|i| memory.read_bytes_at(va + 2 * i, 2).is_some_and(|b| b != [0, 0])).count()
 }
 
 /// The ordinals of OLEAUT32's string functions, for programs that import
@@ -703,55 +704,26 @@ pub fn dispatch(
             286 => ok(0),
             2 | 4 => {
                 // SysAllocString(Len): length-prefixed wide string.
-                let length = if *ordinal == 4 {
-                    args[1] as usize
-                } else {
-                    let mut n = 0usize;
-                    while let Some(b) = memory.read_bytes(args[0] + n as u32 * 2, 2) {
-                        if b == [0, 0] || n > 1 << 16 {
-                            break;
-                        }
-                        n += 1;
-                    }
-                    n
-                };
-                let block = ctx
-                    .shared
-                    .borrow_mut()
-                    .heap
-                    .alloc(length as u32 * 2 + 6)
-                    .unwrap_or(0);
-                if block == 0 {
-                    return ok(0);
-                }
-                let _ = memory.write_u32(block, length as u32 * 2);
-                if args[0] != 0 {
-                    if let Some(bytes) = memory.read_bytes(args[0], length * 2) {
-                        let _ = memory.write_bytes(block + 4, &bytes);
-                    }
-                }
-                let _ = memory.write_bytes(block + 4 + length as u32 * 2, &[0, 0]);
-                ok(block + 4)
+                let length = if *ordinal == 4 { args[1] } else { wide_length(memory, w[0]) as u32 };
+                ok(alloc_bstr(ctx, memory, w[0], length.saturating_mul(2)))
             }
             // SysFreeString: one reference let go (#1683).
             6 => {
                 free_bstr(ctx, w[0]);
                 ok(0)
             }
-            7 => ok(if args[0] == 0 {
-                0
-            } else {
-                memory.read_u32(args[0] - 4).unwrap_or(0) / 2
-            }),
-            // SysStringByteLen
-            149 => ok(if args[0] == 0 { 0 } else { memory.read_u32(args[0] - 4).unwrap_or(0) }),
+            // SysStringLen, SysStringByteLen
+            7 | 149 => {
+                let bytes = if w[0] == 0 { 0 } else { memory.read_u32_at(w[0].wrapping_sub(4)).unwrap_or(0) };
+                ok(if *ordinal == 7 { bytes / 2 } else { bytes })
+            }
             // SysAllocStringByteLen(bytes or NULL, length in bytes)
-            150 => ok(alloc_bstr(ctx, memory, args[0], args[1])),
+            150 => ok(alloc_bstr(ctx, memory, w[0], args[1])),
             // SysReAllocString(&bstr, text), SysReAllocStringLen(&bstr,
             // text, length): a new string in place of the old.
             3 | 5 => {
-                let length = if *ordinal == 5 { args[2] as usize } else { wide_length(memory, args[1]) };
-                let new = alloc_bstr(ctx, memory, args[1], length as u32 * 2);
+                let length = if *ordinal == 5 { args[2] } else { wide_length(memory, w[1]) as u32 };
+                let new = alloc_bstr(ctx, memory, w[1], length.saturating_mul(2));
                 if new == 0 {
                     return ok(0);
                 }

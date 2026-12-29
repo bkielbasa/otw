@@ -250,7 +250,10 @@ fn dispatch_call(
         }
         // FreeLibraryAndExitThread(module, exit code) never returns.
         "FreeLibraryAndExitThread" => {
-            crate::win32::unload::free(ctx, memory, args[0], true);
+            // (A value above 4 GiB frees none, as FreeLibrary's, #2246.)
+            if crate::win32::x64::whole_arg(ctx, args, 0) <= u64::from(u32::MAX) {
+                crate::win32::unload::free(ctx, memory, args[0], true); // guard: values (below 4 GiB, checked)
+            }
             crate::win32::dispatch_with_memory(
                 ctx,
                 memory,

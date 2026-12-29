@@ -409,7 +409,9 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
     if args.len() < if ext { 8 } else { 5 } {
         return None;
     }
-    let (options, text_va, length, dx_va) = if ext { (args[3], args[5], args[6], args[7]) } else { (0, args[3], args[4], 0) };
+    // (Whole: a 64-bit program's text may be above 4 GiB, #2246.)
+    let at = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+    let (options, text_va, length, dx_va) = if ext { (args[3], at(5), args[6], at(7)) } else { (0, at(3), args[4], 0) };
     let (mirrored, align, font, charset, pos) = {
         let shared = ctx.shared.borrow();
         let dc = shared.gdi.dcs.get(&args[0])?;
@@ -422,12 +424,12 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
     let length = length as usize;
     // The characters, and how many code units (bytes of an A call) each.
     let (units, counts): (Vec<u16>, Vec<usize>) = if wide {
-        let units: Vec<u16> = memory.read_bytes(text_va, length * 2)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = memory.read_bytes_at(text_va, length * 2)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         (units, vec![1; length])
     } else {
-        narrow_characters(font_code_page(charset), &memory.read_bytes(text_va, length)?)
+        narrow_characters(font_code_page(charset), &memory.read_bytes_at(text_va, length)?)
     };
-    let source = memory.read_bytes(text_va, length * if wide { 2 } else { 1 })?;
+    let source = memory.read_bytes_at(text_va, length * if wide { 2 } else { 1 })?;
     let unit_size = if wide { 2 } else { 1 };
     let starts: Vec<usize> = counts.iter().scan(0, |at, &n| {
         let start = *at;
@@ -458,7 +460,7 @@ pub fn rewrite<'a>(ctx: &'a ApiContext, memory: &mut dyn GuestMemory, name: &str
     let mut moved = 0;
     let (mut total, mut rise) = (0, 0);
     let dx = if dx_va != 0 {
-        let given = memory.read_bytes(dx_va, length * per)?;
+        let given = memory.read_bytes_at(dx_va, length * per)?;
         total = given.chunks_exact(per).map(|c| i32::from_le_bytes(c[..4].try_into().unwrap())).sum();
         rise = given.chunks_exact(per).filter(|c| c.len() == 8).map(|c| i32::from_le_bytes(c[4..].try_into().unwrap())).sum();
         let mut cells: Vec<u8> = order.iter().flat_map(|&(at, _)| given[starts[at] * per..(starts[at] + counts[at]) * per].to_vec()).collect();

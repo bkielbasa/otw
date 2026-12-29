@@ -899,7 +899,7 @@ pub fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) ->
 }
 
 fn wide_arg(memory: &mut dyn GuestMemory, va: u64) -> String {
-    super::read_text(memory, va as u32, true)
+    super::read_text_at(memory, va, true)
 }
 
 /// Whether `path` is a full path (`C:\...`, `\\server\...`), which

@@ -24,6 +24,26 @@ fn call(ctx: &ApiContext, m: &mut High, name: &str, args: &[u64]) -> u32 {
     crate::win32::x64::with_whole(ctx, args, || super::dispatch(ctx, m, name, &cut).unwrap().value)
 }
 
+/// IImageList's methods hand the function that does their work the
+/// program's own pointers (#2246): GetImageInfo's IMAGEINFO, Draw's
+/// IMAGELISTDRAWPARAMS (one of no list: E_INVALIDARG).
+#[test]
+fn image_list_methods_take_their_structures_above_4_gib_whole() {
+    let answers = low_and_high("Static", 0x5000_0000, (10, 10), |ctx, m, _, base| {
+        let list = u64::from(call(ctx, m, "ImageList_Create", &[16, 16, 0x20, 1, 1]));
+        let mut out = vec![i64::from(call(ctx, m, "OTW_IL_SetImageCount", &[list, 2]))];
+        let info = structure(m, base, 40, &[(0, u64::MAX, 8)]);
+        out.push(i64::from(call(ctx, m, "OTW_IL_GetImageInfo", &[list, 1, info])));
+        out.push(i64::from(m.read_u64_at(info).unwrap() == u64::MAX));
+        out.extend(ints(m, info + 24, 4).into_iter().map(i64::from));
+        let params = structure(m, base + 0x100, 88, &[(0, 88, 4), (8, 0x1234, 8), (16, 0, 4)]);
+        out.push(i64::from(call(ctx, m, "OTW_IL_Draw", &[list, params])));
+        out
+    });
+    assert_eq!(answers[..3], [0, 0, 0], "S_OK twice, the bitmap written");
+    assert_eq!((answers[5] - answers[3], answers[6] - answers[4]), (16, 16), "rcImage: {answers:?}");
+}
+
 #[test]
 fn image_list_outs_and_draw_parameters_above_4_gib_are_whole() {
     let answers = low_and_high("Static", 0x5000_0000, (10, 10), |ctx, m, _, base| {

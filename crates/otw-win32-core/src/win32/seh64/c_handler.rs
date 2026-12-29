@@ -117,16 +117,16 @@ fn c_scopes(memory: &mut dyn GuestMemory, table: u64) -> Vec<CScope> {
 /// catchable types, x64: RVAs from the throwing module's `base`), for
 /// OTW_TRACE_EH: ".?AVbad_alloc@std@@" and its bases.
 pub(super) fn thrown_types(memory: &mut dyn GuestMemory, throw_info: u64, base: u64) -> Vec<String> {
-    let at = |rva: u32| (base + rva as u64) as u32;
-    let Some(array) = memory.read_u32(throw_info as u32 + 12).filter(|&rva| rva != 0) else {
+    let at = |rva: u32| base.wrapping_add(u64::from(rva));
+    let Some(array) = memory.read_u32_at(throw_info + 12).filter(|&rva| rva != 0) else {
         return vec!["?".into()];
     };
-    let count = memory.read_u32(at(array)).unwrap_or(0).min(16);
+    let count = memory.read_u32_at(at(array)).unwrap_or(0).min(16);
     (0..count)
         .filter_map(|i| {
-            let catchable = memory.read_u32(at(array) + 4 + i * 4)?;
-            let descriptor = memory.read_u32(at(catchable) + 4)?;
-            let name = crate::kernel::memory::read_cstr(memory, at(descriptor) + 16);
+            let catchable = memory.read_u32_at(at(array) + 4 + u64::from(i * 4))?;
+            let descriptor = memory.read_u32_at(at(catchable) + 4)?;
+            let name = crate::win32::read_cstr_at(memory, at(descriptor) + 16);
             Some(String::from_utf8_lossy(&name).into_owned())
         })
         .collect()

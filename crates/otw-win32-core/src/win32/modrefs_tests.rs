@@ -73,6 +73,27 @@ fn a_64_bit_value_above_4_gib_frees_no_dll_at_its_low_half() {
     assert!(!listed(&ctx, TOP));
 }
 
+/// FreeLibraryAndExitThread the same (#2246): a value above 4 GiB frees
+/// nothing, the DLL's own handle does.
+#[test]
+fn a_thread_that_exits_with_a_value_above_4_gib_frees_no_dll() {
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    let (ctx, _, files) = process("modrefs-exit-high", &["top.dll"]);
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = Sparse::new(8);
+    map(&ctx, TOP, &files[0]);
+    ready(&ctx, TOP);
+    add(&ctx, TOP);
+    let mut exit = |handle: u64| {
+        let args = Args::new(vec![handle, 0], true);
+        SystemCalls::call(&ctx, &mut m, "KERNEL32.dll", &ImportName::ByName("FreeLibraryAndExitThread".into()), &args, 0);
+    };
+    exit(0x8_0000_0000 + u64::from(TOP));
+    assert_eq!(count(&ctx, TOP), Some(1), "it stays");
+    exit(TOP.into());
+    assert!(!listed(&ctx, TOP));
+}
+
 #[test]
 fn a_dll_that_does_not_start_goes_with_what_it_needed() {
     let (ctx, mut m, files) = process("modrefs-failed", &["top.dll", "low.dll"]);

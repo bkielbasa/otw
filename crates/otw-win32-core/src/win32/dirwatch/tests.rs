@@ -181,6 +181,21 @@ fn a_change_notification_is_set_once_per_batch_and_unset_by_find_next() {
     }
 }
 
+/// A 64-bit program's folder name above 4 GiB (#2246).
+#[test]
+fn a_folder_named_above_4_gib_is_watched() {
+    let (_drive, mut a, mut b) = two("dw-find-high", true);
+    a.mkdir("C:\\w");
+    let name = 0x8_0000_0000;
+    a.m.write_bytes_at(name, b"C:\\w\0").unwrap();
+    let args = Args::new(vec![name, 0, u64::from(FILE_NAME)], true);
+    let import = crate::win32::ImportName::ByName("FindFirstChangeNotificationA".into());
+    let h = SystemCalls::call(&a.ctx, &mut a.m, "KERNEL32.dll", &import, &args, 0).unwrap().value;
+    assert_ne!(h, u32::MAX, "error {}", a.error());
+    b.file("C:\\w\\one");
+    assert_eq!(a.call("WaitForSingleObject", &[h, 0]), 0);
+}
+
 #[test]
 fn find_first_change_notification_refuses_no_filter_and_no_folder() {
     let (_drive, mut a, _b) = two("dw-refuse", false);

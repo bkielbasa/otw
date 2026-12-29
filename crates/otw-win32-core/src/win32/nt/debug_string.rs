@@ -45,12 +45,14 @@ pub(super) fn output_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory
         return;
     }
     let call = if wide { "OutputDebugStringW" } else { "OutputDebugStringA" };
+    // (The string at its whole address, above 4 GiB as well, #2246; its
+    // low half only tells this call from another when it is made again.)
     let text = pointer as u32;
-    let units = wide.then(|| unicode::read_wstr(memory, text));
+    let units = wide.then(|| unicode::read_wstr_at(memory, pointer));
     let ansi = match &units {
         Some(units) => unicode::wide_to_ansi(units),
-        None if text == 0 => Vec::new(),
-        None => crate::kernel::memory::read_cstr(memory, text),
+        None if pointer == 0 => Vec::new(),
+        None => crate::win32::read_cstr_at(memory, pointer),
     };
     if crate::win32::kobj::debug_monitor_maybe() && crate::win32::sync::made_again(ctx, memory.current_thread(), call, &[text]) == Some(MONITOR_STEP) {
         // Made again after waiting for the monitor off the CPU: the rest
@@ -115,13 +117,12 @@ fn debug_monitor(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &'static 
 /// ended, with the ANSI copy and the last error it carried).
 fn raise_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, units: Option<&[u16]>, pointer: u64, ansi: &[u8], before: Option<(u32, bool, [u64; 2])>) -> bool {
     use crate::win32::seh64::{raise_to_vectored, Raise};
-    let text = pointer as u32;
     // The ANSI string the exception points at: the program's own for A,
     // the conversion for W.
     let (copy, last_error) = match before {
         Some((_, _, [copy, last_error])) => (copy as u32, last_error as u32),
         None => {
-            let copy = if units.is_some() || text == 0 {
+            let copy = if units.is_some() || pointer == 0 {
                 let at = alloc(ctx, ansi.len() as u32 + 1);
                 let _ = memory.write_bytes(at, &[ansi, &[0u8][..]].concat());
                 at

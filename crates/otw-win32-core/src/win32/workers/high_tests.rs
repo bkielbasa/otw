@@ -74,6 +74,20 @@ fn a_timer_queue_timer_is_handed_out_above_4_gib_and_calls_back_whole() {
     assert!(written_low(&memory).is_empty(), "written at the low halves: {:x?}", written_low(&memory));
 }
 
+/// BindIoCompletionCallback's callback has the status of an OVERLAPPED
+/// above 4 GiB (#2246), not what is at its low half.
+#[test]
+fn a_bound_files_callback_gets_the_status_of_an_overlapped_above_4_gib() {
+    let (ctx, mut memory) = setup();
+    let port = event(&ctx, &mut memory, 0) as u32;
+    ctx.shared.borrow_mut().timer_queues.io_port = port;
+    memory.write_u64_at(HEAP, 0xC000_0011).unwrap(); // STATUS_END_OF_FILE
+    assert!(io_completion(&ctx, &mut memory, port, 5, FUNCTION, HEAP));
+    let shared = ctx.shared.borrow();
+    let calls: Vec<_> = shared.timer_queues.pool.calls.values().map(|call| (call.callback, call.args)).collect();
+    assert_eq!(calls, [(FUNCTION, [0xC000_0011, 5, HEAP])]);
+}
+
 #[test]
 fn a_threadpool_timers_due_time_above_4_gib_sets_it() {
     let (ctx, mut memory) = setup();

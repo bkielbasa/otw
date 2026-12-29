@@ -252,7 +252,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if !filter_ok(arg(2)) {
                 return fail(ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE);
             }
-            let guest = crate::win32::crt::read_path(ctx, memory, arg(0));
+            let guest = crate::win32::crt::read_path_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0));
             let folder = match folder(ctx, &guest) {
                 Ok(folder) => folder,
                 Err(code) => return fail(code, INVALID_HANDLE_VALUE),

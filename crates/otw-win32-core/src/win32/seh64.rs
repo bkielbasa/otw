@@ -222,7 +222,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 fn rd_bytes(memory: &mut dyn GuestMemory, va: u64, len: usize) -> Option<Vec<u8>> {
-    memory.read_bytes_at(va, len).or_else(|| memory.read_bytes(va as u32, len))
+    // (A program mapped high and low, #129, where only its low view, at
+    // the low half, can be read.)
+    memory.read_bytes_at(va, len).or_else(|| memory.read_bytes(va as u32, len)) // guard: values (an image's low view)
 }
 
 fn rd32(memory: &mut dyn GuestMemory, va: u64) -> u32 {

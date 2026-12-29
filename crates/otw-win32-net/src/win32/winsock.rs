@@ -769,13 +769,15 @@ pub fn dispatch(
     // empty), as Windows answers (`api1884.c` `wsac-*`); a name shorter
     // than an IPv4 address's or none WSAEFAULT.
     if name == "WSAConnect" {
-        if args[1] == 0 || args[2] < 16 {
+        // (Whole, and connect's as its own: pointers above 4 GiB, #2246.)
+        let whole = crate::win32::x64::whole_args(ctx, args);
+        if whole[1] == 0 || args[2] < 16 {
             return Some(fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEFAULT, count));
         }
-        if args[4] != 0 {
-            let _ = memory.write_u32(args[4], 0);
+        if whole[4] != 0 {
+            let _ = memory.write_u32_at(whole[4], 0);
         }
-        let outcome = dispatch(ctx, memory, &ImportName::ByName("connect".into()), &args[..3])?;
+        let outcome = crate::win32::x64::as_call(ctx, &whole[..3], || dispatch(ctx, memory, &ImportName::ByName("connect".into()), &args[..3]))?;
         return Some(ApiOutcome { arg_count: count, ..outcome });
     }
     // AF_UNIX sockets (#2175).

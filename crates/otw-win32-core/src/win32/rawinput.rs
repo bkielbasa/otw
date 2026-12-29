@@ -23,7 +23,7 @@ use crate::platform::prelude::*;
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMessage};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt, GuestMessage};
 
 pub mod devices;
 pub mod gesture;
@@ -31,6 +31,8 @@ pub mod pointer;
 pub mod record;
 pub mod registry;
 
+#[cfg(test)]
+mod high_tests;
 #[cfg(test)]
 mod tests;
 
@@ -138,16 +140,12 @@ fn header_size(memory: &dyn GuestMemory) -> u32 {
     if memory.ptr_size() == 8 { 24 } else { 16 }
 }
 
-fn read_ptr(memory: &mut dyn GuestMemory, va: u32) -> u32 {
-    if memory.ptr_size() == 8 { memory.read_ptr(va).unwrap_or(0) as u32 } else { memory.read_u32(va).unwrap_or(0) }
+fn read_ptr(memory: &mut dyn GuestMemory, va: u64) -> u32 {
+    memory.read_ptr_at(va).unwrap_or(0) as u32
 }
 
-fn write_ptr(memory: &mut dyn GuestMemory, va: u32, value: u32) {
-    if memory.ptr_size() == 8 {
-        let _ = memory.write_u64(va, u64::from(value));
-    } else {
-        let _ = memory.write_u32(va, value);
-    }
+fn write_ptr(memory: &mut dyn GuestMemory, va: u64, value: u32) {
+    let _ = memory.write_ptr_at(va, u64::from(value));
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<ApiOutcome> {
@@ -158,13 +156,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         return gesture::dispatch(ctx, memory, name, args, count);
     }
     let a = |i: usize| args.get(i).copied().unwrap_or(0);
+    // (Pointers whole: a 64-bit program's may be above 4 GiB, #2246.)
+    let at = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let value = match name {
-        "RegisterRawInputDevices" => register(ctx, memory, a(0), a(1), a(2)),
-        "GetRegisteredRawInputDevices" => registered(ctx, memory, a(0), a(1), a(2)),
-        "GetRawInputDeviceList" => device_list(ctx, memory, a(0), a(1), a(2)),
-        "GetRawInputDeviceInfoA" | "GetRawInputDeviceInfoW" => device_info(ctx, memory, a(0), a(1), a(2), a(3), name.ends_with('W')),
-        "GetRawInputData" => data(ctx, memory, a(0), a(1), a(2), a(3), a(4)),
-        "GetRawInputBuffer" => buffer(ctx, memory, a(0), a(1), a(2)),
+        "RegisterRawInputDevices" => register(ctx, memory, at(0), a(1), a(2)),
+        "GetRegisteredRawInputDevices" => registered(ctx, memory, at(0), at(1), a(2)),
+        "GetRawInputDeviceList" => device_list(ctx, memory, at(0), at(1), a(2)),
+        "GetRawInputDeviceInfoA" | "GetRawInputDeviceInfoW" => device_info(ctx, memory, a(0), a(1), at(2), at(3), name.ends_with('W')),
+        "GetRawInputData" => data(ctx, memory, a(0), a(1), at(2), at(3), a(4)),
+        "GetRawInputBuffer" => buffer(ctx, memory, at(0), at(1), a(2)),
         // (inputs, count, header size): nothing to do with what the
         // window procedure left; -1 for a header size not the process's
         // RAWINPUTHEADER's, with no error set.
@@ -181,7 +181,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 /// RIDEV_DEVNOTIFY: the window gets WM_INPUT_DEVICE_CHANGE (GIDC_ARRIVAL)
 /// for each device of the usage there is, and the flag is not kept
 /// (GetRegisteredRawInputDevices does not give it back).
-fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, count: u32, size: u32) -> u32 {
+fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, count: u32, size: u32) -> u32 {
     let x64 = memory.ptr_size() == 8;
     // (No devices: FALSE with the error left as it was.)
     if at == 0 || count == 0 {
@@ -193,10 +193,10 @@ fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, count: u32,
     let pid = ctx.shared.borrow().pid;
     let mut taken = Vec::new();
     for i in 0..count.min(64) {
-        let va = at + i * size;
-        let pair = memory.read_u32(va).unwrap_or(0);
+        let va = at + u64::from(i * size);
+        let pair = memory.read_u32_at(va).unwrap_or(0);
         let (page, usage) = (pair as u16, (pair >> 16) as u16);
-        let flags = memory.read_u32(va + 4).unwrap_or(0);
+        let flags = memory.read_u32_at(va + 4).unwrap_or(0);
         let hwnd = read_ptr(memory, va + 8);
         let mode = flags & RIDEV_EXCLUDE_MASK;
         let mouse = page == 1 && usage == 2;
@@ -235,7 +235,7 @@ fn register(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, count: u32,
 /// GetRegisteredRawInputDevices(devices, &count, size): the process's
 /// registrations; with no buffer 0 and their number; a buffer too small
 /// -1, ERROR_INSUFFICIENT_BUFFER and their number.
-fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, count_at: u32, size: u32) -> u32 {
+fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, count_at: u64, size: u32) -> u32 {
     let x64 = memory.ptr_size() == 8;
     if size != if x64 { 16 } else { 12 } {
         return minus_one(ctx, ERROR_INVALID_PARAMETER);
@@ -246,17 +246,17 @@ fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, count_at:
     let regs = registry::registered(ctx.shared.borrow().pid);
     let n = regs.len() as u32;
     if at == 0 {
-        let _ = memory.write_u32(count_at, n);
+        let _ = memory.write_u32_at(count_at, n);
         return 0;
     }
-    if memory.read_u32(count_at).unwrap_or(0) < n {
-        let _ = memory.write_u32(count_at, n);
+    if memory.read_u32_at(count_at).unwrap_or(0) < n {
+        let _ = memory.write_u32_at(count_at, n);
         return minus_one(ctx, ERROR_INSUFFICIENT_BUFFER);
     }
     for (i, g) in regs.iter().enumerate() {
-        let va = at + i as u32 * size;
-        let _ = memory.write_u32(va, u32::from(g.page) | u32::from(g.usage) << 16);
-        let _ = memory.write_u32(va + 4, g.flags);
+        let va = at + i as u64 * u64::from(size);
+        let _ = memory.write_u32_at(va, u32::from(g.page) | u32::from(g.usage) << 16);
+        let _ = memory.write_u32_at(va + 4, g.flags);
         write_ptr(memory, va + 8, g.hwnd);
     }
     n
@@ -264,7 +264,7 @@ fn registered(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, count_at:
 
 /// GetRawInputDeviceList(list, &count, size): the mouse and the keyboard
 /// (RAWINPUTDEVICELIST: hDevice, dwType).
-fn device_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, count_at: u32, size: u32) -> u32 {
+fn device_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, count_at: u64, size: u32) -> u32 {
     let x64 = memory.ptr_size() == 8;
     if size != if x64 { 16 } else { 8 } {
         return minus_one(ctx, ERROR_INVALID_PARAMETER);
@@ -274,72 +274,72 @@ fn device_list(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, count_at
     }
     let n = devices::DEVICES.len() as u32;
     if at == 0 {
-        let _ = memory.write_u32(count_at, n);
+        let _ = memory.write_u32_at(count_at, n);
         return 0;
     }
-    if memory.read_u32(count_at).unwrap_or(0) < n {
-        let _ = memory.write_u32(count_at, n);
+    if memory.read_u32_at(count_at).unwrap_or(0) < n {
+        let _ = memory.write_u32_at(count_at, n);
         return minus_one(ctx, ERROR_INSUFFICIENT_BUFFER);
     }
     for (i, (handle, kind)) in devices::DEVICES.iter().enumerate() {
-        let va = at + i as u32 * size;
+        let va = at + i as u64 * u64::from(size);
         write_ptr(memory, va, *handle);
-        let _ = memory.write_u32(va + if x64 { 8 } else { 4 }, *kind);
+        let _ = memory.write_u32_at(va + if x64 { 8 } else { 4 }, *kind);
         if x64 {
-            let _ = memory.write_u32(va + 12, 0);
+            let _ = memory.write_u32_at(va + 12, 0);
         }
     }
     n
 }
 
 /// GetRawInputDeviceInfoA/W(device, command, data, &size).
-fn device_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, command: u32, at: u32, size_at: u32, wide: bool) -> u32 {
+fn device_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, command: u32, at: u64, size_at: u64, wide: bool) -> u32 {
     if devices::type_of(device).is_none() {
         return minus_one(ctx, ERROR_INVALID_HANDLE);
     }
     if size_at == 0 {
         return minus_one(ctx, ERROR_NOACCESS);
     }
-    let size = memory.read_u32(size_at).unwrap_or(0);
+    let size = memory.read_u32_at(size_at).unwrap_or(0);
     match command {
         devices::RIDI_DEVICENAME => {
             let units = devices::name_units(device);
             if at == 0 {
-                let _ = memory.write_u32(size_at, if wide { units } else { units * 2 });
+                let _ = memory.write_u32_at(size_at, if wide { units } else { units * 2 });
                 return 0;
             }
             if size < units {
-                let _ = memory.write_u32(size_at, if wide { units } else { units * 2 });
+                let _ = memory.write_u32_at(size_at, if wide { units } else { units * 2 });
                 return minus_one(ctx, ERROR_INSUFFICIENT_BUFFER);
             }
             let name = devices::name(device);
             if wide {
                 let mut bytes: Vec<u8> = name.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
                 bytes.extend_from_slice(&[0; 4]);
-                let _ = memory.write_bytes(at, &bytes);
+                let _ = memory.write_bytes_at(at, &bytes);
             } else {
                 let mut bytes = name.as_bytes().to_vec();
                 bytes.extend_from_slice(&[0; 2]);
-                let _ = memory.write_bytes(at, &bytes);
+                let _ = memory.write_bytes_at(at, &bytes);
             }
             units
         }
         devices::RIDI_DEVICEINFO => {
             // (cbSize is not looked at: 0 is answered as 32 is.)
             if at == 0 {
-                let _ = memory.write_u32(size_at, 32);
+                let _ = memory.write_u32_at(size_at, 32);
                 return 0;
             }
             if size < 32 {
-                let _ = memory.write_u32(size_at, 32);
+                let _ = memory.write_u32_at(size_at, 32);
                 return minus_one(ctx, ERROR_INSUFFICIENT_BUFFER);
             }
-            let _ = memory.write_bytes(at, &devices::info(device));
+            let _ = memory.write_bytes_at(at, &devices::info(device));
             32
         }
         // A mouse and a keyboard have no HID preparsed data.
         devices::RIDI_PREPARSEDDATA => {
-            let _ = memory.write_u32(size_at, 0);
+            let _ = memory.write_u32_at(size_at, 0);
             0
         }
         _ => minus_one(ctx, ERROR_INVALID_PARAMETER),
@@ -351,7 +351,7 @@ fn device_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, device: u32, comm
 /// buffer too small: -1, ERROR_INSUFFICIENT_BUFFER and the size, in a
 /// WOW64 process the record's 64-bit size (48 for the mouse's 40, 40 for
 /// the keyboard's 32), as Windows answers it.
-fn data(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, command: u32, at: u32, size_at: u32, header: u32) -> u32 {
+fn data(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, command: u32, at: u64, size_at: u64, header: u32) -> u32 {
     let x64 = memory.ptr_size() == 8;
     if header != header_size(memory) {
         return minus_one(ctx, ERROR_INVALID_PARAMETER);
@@ -369,15 +369,15 @@ fn data(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, command: u3
     }
     let len = bytes.len() as u32;
     if at == 0 {
-        let _ = memory.write_u32(size_at, len);
+        let _ = memory.write_u32_at(size_at, len);
         return 0;
     }
-    if memory.read_u32(size_at).unwrap_or(0) < len {
+    if memory.read_u32_at(size_at).unwrap_or(0) < len {
         let needed = if command == RID_INPUT && wow64(ctx) { record.size(24) } else { len };
-        let _ = memory.write_u32(size_at, needed);
+        let _ = memory.write_u32_at(size_at, needed);
         return minus_one(ctx, ERROR_INSUFFICIENT_BUFFER);
     }
-    let _ = memory.write_bytes(at, &bytes);
+    let _ = memory.write_bytes_at(at, &bytes);
     len
 }
 
@@ -402,7 +402,7 @@ fn queued_inputs(ctx: &ApiContext, thread: u32) -> Vec<(usize, u32)> {
 /// only a 32-bit Windows' 32-bit ones. With no buffer: 0 and the first
 /// record's size; one too small for it: -1, ERROR_INSUFFICIENT_BUFFER and
 /// that size; none waiting: 0 and a size of 0.
-fn buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, size_at: u32, header: u32) -> u32 {
+fn buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, size_at: u64, header: u32) -> u32 {
     let x64 = memory.ptr_size() == 8;
     if header != header_size(memory) {
         return minus_one(ctx, ERROR_INVALID_PARAMETER);
@@ -419,16 +419,16 @@ fn buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, size_at: u32,
         waiting.into_iter().filter_map(|(i, h)| shared.rawinput.record(h).map(|r| (i, h, r))).collect()
     };
     let Some(first) = queued.first().map(|q| q.2.size(if wide { 24 } else { 16 })) else {
-        let _ = memory.write_u32(size_at, 0);
+        let _ = memory.write_u32_at(size_at, 0);
         return 0;
     };
     if at == 0 {
-        let _ = memory.write_u32(size_at, first);
+        let _ = memory.write_u32_at(size_at, first);
         return 0;
     }
-    let room = memory.read_u32(size_at).unwrap_or(0);
+    let room = memory.read_u32_at(size_at).unwrap_or(0);
     if room < first {
-        let _ = memory.write_u32(size_at, first);
+        let _ = memory.write_u32_at(size_at, first);
         return minus_one(ctx, ERROR_INSUFFICIENT_BUFFER);
     }
     let mut offset = 0u32;
@@ -438,7 +438,7 @@ fn buffer(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, size_at: u32,
         if offset + bytes.len() as u32 > room {
             break;
         }
-        let _ = memory.write_bytes(at + offset, &bytes);
+        let _ = memory.write_bytes_at(at + u64::from(offset), &bytes);
         offset = (offset + bytes.len() as u32).div_ceil(align) * align;
         written.push((index, handle));
     }

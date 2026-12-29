@@ -99,3 +99,16 @@ fn contexts_and_tables_handed_out_above_4_gib_are_whole() {
     assert_ne!(m.read_u64_at(STACK + 0x710), Some(0xAAAA_AAAA_AAAA_AAAA), "the handle handed out");
     assert!(written_low(&m).is_empty(), "written at the low halves: {:x?}", written_low(&m));
 }
+
+/// OTW_TRACE_EH's names of what a DLL above 4 GiB throws (#2246): its
+/// ThrowInfo, the array of types, the type and its descriptor.
+#[test]
+fn the_types_a_module_above_4_gib_throws_are_named() {
+    let mut m = High::new();
+    let module = 0x7FF6_0000_0000u64;
+    for (rva, value) in [(0x100 + 12, 0x200u32), (0x200, 1), (0x204, 0x300), (0x304, 0x400)] {
+        m.write_u32_at(module + rva, value).unwrap();
+    }
+    m.write_bytes_at(module + 0x410, b".?AVbad_alloc@std@@\0").unwrap();
+    assert_eq!(c_handler::thrown_types(&mut m, module + 0x100, module), [".?AVbad_alloc@std@@"]);
+}

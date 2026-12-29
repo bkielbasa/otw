@@ -258,7 +258,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let api = name.strip_prefix("Start:")?;
             let &Api { args: arg_count, .. } = apis().find(|a| a.name == api)?;
             let block = ctx.shared.borrow_mut().heap.alloc(BLOCK_SIZE).unwrap_or(0);
-            let api_args: Vec<u32> = (0..arg_count).map(|i| memory.read_u32(args[0] + i * 4).unwrap_or(0)).collect();
+            // (Only a 32-bit program's stub calls this: `native_address`.)
+            let api_args: Vec<u32> = (0..arg_count).map(|i| memory.read_u32(args[0] + i * 4).unwrap_or(0)).collect(); // guard: values (a 32-bit program's stack)
             let (job, action) = start(ctx, memory, api, &api_args);
             post(ctx, memory, block, job, action);
             block

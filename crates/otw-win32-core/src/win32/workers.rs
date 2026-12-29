@@ -624,7 +624,7 @@ pub(crate) fn io_completion(ctx: &ApiContext, memory: &mut dyn GuestMemory, port
     }
     // A file's read waiting for its packet gets its status now (#1238).
     let status = crate::win32::kernel32::packet_taken(ctx, memory, overlapped)
-        .unwrap_or_else(|| if overlapped == 0 { 0 } else { memory.read_ptr(overlapped as u32).unwrap_or(0) });
+        .unwrap_or_else(|| if overlapped == 0 { 0 } else { memory.read_ptr_at(overlapped).unwrap_or(0) });
     // (A NULL function binds, as on Windows, where a completion then
     // calls address 0; here none is made.)
     if key != 0 {

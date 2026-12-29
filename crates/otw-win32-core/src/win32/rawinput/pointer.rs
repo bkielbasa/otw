@@ -16,7 +16,7 @@ use crate::platform::prelude::*;
 
 use std::collections::{HashMap, VecDeque};
 
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMessage, SharedState};
+use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt, GuestMessage, SharedState};
 
 #[cfg(test)]
 #[path = "pointer_tests.rs"]
@@ -154,14 +154,16 @@ pub fn info_bytes(frame: &Frame, x64: bool) -> Vec<u8> {
     out
 }
 
-fn write_info(memory: &mut dyn GuestMemory, at: u32, frame: &Frame, size: usize) {
+fn write_info(memory: &mut dyn GuestMemory, at: u64, frame: &Frame, size: usize) {
     let mut bytes = info_bytes(frame, memory.ptr_size() == 8);
     bytes.resize(size.max(bytes.len()), 0);
-    let _ = memory.write_bytes(at, &bytes);
+    let _ = memory.write_bytes_at(at, &bytes);
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize) -> Option<ApiOutcome> {
     let a = |i: usize| args.get(i).copied().unwrap_or(0);
+    // (Pointers whole: a 64-bit program's may be above 4 GiB, #2246.)
+    let at = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let x64 = memory.ptr_size() == 8;
     let info = if x64 { 96 } else { 88 };
     // POINTER_TOUCH_INFO and POINTER_PEN_INFO: POINTER_INFO and more.
@@ -184,17 +186,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "IsMouseInPointerEnabled" => u32::from(ctx.shared.borrow().rawinput.pointer.mouse_in_pointer == Some(true)),
         // (id, &type): the mouse is pointer 1, even outside a frame.
         "GetPointerType" => {
-            if a(0) != MOUSE_ID || a(1) == 0 {
+            if a(0) != MOUSE_ID || at(1) == 0 {
                 return Some(ApiOutcome::new(fail(ctx, ERROR_INVALID_PARAMETER), count));
             }
-            let _ = memory.write_u32(a(1), PT_MOUSE);
+            let _ = memory.write_u32_at(at(1), PT_MOUSE);
             1
         }
         // (id, &info): the frame's (a pen's or touch's for the mouse too:
         // Windows answers TRUE, the rest of the structure 0).
         "GetPointerInfo" | "GetPointerPenInfo" | "GetPointerTouchInfo" => match frame(ctx, memory, a(0)) {
-            Some(f) if a(1) != 0 => {
-                write_info(memory, a(1), &f, if name == "GetPointerInfo" { info } else if name == "GetPointerPenInfo" { pen } else { touch });
+            Some(f) if at(1) != 0 => {
+                write_info(memory, at(1), &f, if name == "GetPointerInfo" { info } else if name == "GetPointerPenInfo" { pen } else { touch });
                 1
             }
             _ => fail(ctx, ERROR_INVALID_PARAMETER),
@@ -205,30 +207,30 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         | "GetPointerPenInfoHistory" => {
             let size = if name.contains("Touch") { touch } else if name.contains("Pen") { pen } else { info };
             let Some(f) = frame(ctx, memory, a(0)) else { return Some(ApiOutcome::new(fail(ctx, ERROR_INVALID_PARAMETER), count)) };
-            if a(1) == 0 {
+            if at(1) == 0 {
                 return Some(ApiOutcome::new(fail(ctx, ERROR_INVALID_PARAMETER), count));
             }
-            if a(2) != 0 {
-                if memory.read_u32(a(1)).unwrap_or(0) == 0 {
+            if at(2) != 0 {
+                if memory.read_u32_at(at(1)).unwrap_or(0) == 0 {
                     return Some(ApiOutcome::new(fail(ctx, ERROR_INVALID_PARAMETER), count));
                 }
-                write_info(memory, a(2), &f, size);
+                write_info(memory, at(2), &f, size);
             }
-            let _ = memory.write_u32(a(1), 1);
+            let _ = memory.write_u32_at(at(1), 1);
             1
         }
         // (id, &entries, &pointers, infos).
         "GetPointerFrameInfoHistory" | "GetPointerFrameTouchInfoHistory" | "GetPointerFramePenInfoHistory" => {
             let size = if name.contains("Touch") { touch } else if name.contains("Pen") { pen } else { info };
             let Some(f) = frame(ctx, memory, a(0)) else { return Some(ApiOutcome::new(fail(ctx, ERROR_INVALID_PARAMETER), count)) };
-            if a(1) == 0 || a(2) == 0 {
+            if at(1) == 0 || at(2) == 0 {
                 return Some(ApiOutcome::new(fail(ctx, ERROR_INVALID_PARAMETER), count));
             }
-            if a(3) != 0 {
-                write_info(memory, a(3), &f, size);
+            if at(3) != 0 {
+                write_info(memory, at(3), &f, size);
             }
-            let _ = memory.write_u32(a(1), 1);
-            let _ = memory.write_u32(a(2), 1);
+            let _ = memory.write_u32_at(at(1), 1);
+            let _ = memory.write_u32_at(at(2), 1);
             1
         }
         // (id, history, &transform): a mouse's frame has none.
@@ -239,12 +241,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         },
         // (&count, devices): no pointer device.
         "GetPointerDevices" => {
-            if a(0) == 0 {
+            if at(0) == 0 {
                 fail(ctx, ERROR_INVALID_PARAMETER)
-            } else if a(1) != 0 {
+            } else if at(1) != 0 {
                 fail(ctx, ERROR_NO_POINTER_DEVICES)
             } else {
-                let _ = memory.write_u32(a(0), 0);
+                let _ = memory.write_u32_at(at(0), 0);
                 1
             }
         }
@@ -252,12 +254,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // (device, &device rect, &display rect): the mouse's frames' device
         // is the screen, in HIMETRIC and in pixels.
         "GetPointerDeviceRects" => {
-            if a(0) != MOUSE_SOURCE || a(1) == 0 || a(2) == 0 {
+            if a(0) != MOUSE_SOURCE || at(1) == 0 || at(2) == 0 {
                 return Some(ApiOutcome::new(fail(ctx, ERROR_INVALID_PARAMETER), count));
             }
             let (w, h) = ctx.shared.borrow().gui.screen;
-            let _ = crate::win32::gdi::write_rect(memory, a(1), crate::win32::gfx::Rect { left: 0, top: 0, right: himetric(w), bottom: himetric(h) });
-            let _ = crate::win32::gdi::write_rect(memory, a(2), crate::win32::gfx::Rect { left: 0, top: 0, right: w, bottom: h });
+            let _ = crate::win32::gdi::write_rect_at(memory, at(1), crate::win32::gfx::Rect { left: 0, top: 0, right: himetric(w), bottom: himetric(h) });
+            let _ = crate::win32::gdi::write_rect_at(memory, at(2), crate::win32::gfx::Rect { left: 0, top: 0, right: w, bottom: h });
             1
         }
         _ => return None,

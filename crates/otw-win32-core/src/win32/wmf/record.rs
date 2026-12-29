@@ -330,8 +330,8 @@ fn region_record(ctx: &ApiContext, hdc: u32, function: u16, region: u32, brush: 
     1
 }
 
-fn read_points(memory: &mut dyn GuestMemory, va: u32, count: u32) -> Option<Vec<u16>> {
-    let bytes = memory.read_bytes(va, 8 * count as usize)?;
+fn read_points(memory: &mut dyn GuestMemory, va: u64, count: u32) -> Option<Vec<u16>> {
+    let bytes = memory.read_bytes_at(va, 8 * count as usize)?;
     Some(bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as u16).collect())
 }
 
@@ -427,6 +427,8 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
     }
     let ok = |v: u32| Some(ApiOutcome::new(v, n));
     let a = |i: usize| args[i];
+    // A pointer, whole: a 64-bit program's may be above 4 GiB (#2246).
+    let at = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let s = |i: usize| args[i] as u16;
     let one = |function: u16, params: &[u16]| {
         record(ctx, hdc, function, params);
@@ -483,7 +485,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         "ExtFloodFill" => one(meta::EXTFLOODFILL, &[s(4), w(a(3)), hi(a(3)), s(2), s(1)]),
         "PatBlt" => one(meta::PATBLT, &[w(a(5)), hi(a(5)), s(4), s(3), s(2), s(1)]),
         "Polyline" | "Polygon" => {
-            let Some(points) = read_points(memory, a(1), a(2).min(0x4000)) else { return ok(0) };
+            let Some(points) = read_points(memory, at(1), a(2).min(0x4000)) else { return ok(0) };
             let mut params = vec![a(2) as u16];
             params.extend(points);
             one(if name == "Polygon" { meta::POLYGON } else { meta::POLYLINE }, &params)
@@ -491,10 +493,10 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         // (points, counts, polygons)
         "PolyPolygon" => {
             let polygons = a(3).min(0x4000);
-            let Some(counts) = memory.read_bytes(a(2), 4 * polygons as usize) else { return ok(0) };
+            let Some(counts) = memory.read_bytes_at(at(2), 4 * polygons as usize) else { return ok(0) };
             let counts: Vec<u32> = counts.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
             let total: u32 = counts.iter().sum::<u32>().min(0x4000);
-            let Some(points) = read_points(memory, a(1), total) else { return ok(0) };
+            let Some(points) = read_points(memory, at(1), total) else { return ok(0) };
             let mut params = vec![polygons as u16];
             params.extend(counts.iter().map(|&c| c as u16));
             params.extend(points);
@@ -503,17 +505,17 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         "TextOutA" | "TextOutW" | "ExtTextOutA" | "ExtTextOutW" => {
             let ext = name.starts_with("Ext");
             let (x, y) = (a(1) as i32, a(2) as i32);
-            let (options, rect_va, text_va, count, dx_va) = if ext { (a(3), a(4), a(5), a(6), a(7)) } else { (0, 0, a(3), a(4), 0) };
+            let (options, rect_va, text_va, count, dx_va) = if ext { (a(3), at(4), at(5), a(6), at(7)) } else { (0, 0, at(3), a(4), 0) };
             let count = count.min(0x4000) as usize;
             let string = if name.ends_with('W') {
-                let units = memory.read_bytes(text_va, 2 * count).unwrap_or_default();
+                let units = memory.read_bytes_at(text_va, 2 * count).unwrap_or_default();
                 let units: Vec<u16> = units.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                 unicode::wide_to_ansi(&units)
             } else {
-                memory.read_bytes(text_va, count).unwrap_or_default()
+                memory.read_bytes_at(text_va, count).unwrap_or_default()
             };
-            let rect = (rect_va != 0).then(|| memory.read_bytes(rect_va, 16)).flatten().map(|b| core::array::from_fn(|i| i32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])));
-            let dx = (dx_va != 0).then(|| memory.read_bytes(dx_va, 4 * count)).flatten().map(|b| {
+            let rect = (rect_va != 0).then(|| memory.read_bytes_at(rect_va, 16)).flatten().map(|b| core::array::from_fn(|i| i32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]])));
+            let dx = (dx_va != 0).then(|| memory.read_bytes_at(dx_va, 4 * count)).flatten().map(|b| {
                 let mut dx: Vec<i32> = b.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
                 dx.resize(string.len(), 0);
                 dx
@@ -542,7 +544,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         // (x, y, w, h, xSrc, ySrc, wSrc, hSrc, bits, info, usage, rop):
         // the source's height returned.
         "StretchDIBits" => {
-            let Some(dib) = crate::win32::emfdc::user_dib(memory, a(10), a(9), a(11), None) else { return ok(0) };
+            let Some(dib) = crate::win32::emfdc::user_dib(memory, at(10), at(9), a(11), None) else { return ok(0) };
             let rop = a(12);
             let mut bytes: Vec<u8> = [w(rop), hi(rop), s(11), s(8), s(7), s(6), s(5), s(4), s(3), s(2), s(1)].iter().flat_map(|v| v.to_le_bytes()).collect();
             bytes.extend(dib.bmi);
@@ -553,7 +555,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         // (x, y, w, h, xSrc, ySrc, startScan, lines, bits, info, usage):
         // the lines returned.
         "SetDIBitsToDevice" => {
-            let Some(dib) = crate::win32::emfdc::user_dib(memory, a(10), a(9), a(11), Some(a(8))) else { return ok(0) };
+            let Some(dib) = crate::win32::emfdc::user_dib(memory, at(10), at(9), a(11), Some(a(8))) else { return ok(0) };
             let mut bytes: Vec<u8> = [s(11), s(8), s(7), s(6), s(5), s(4), s(3), s(2), s(1)].iter().flat_map(|v| v.to_le_bytes()).collect();
             bytes.extend(dib.bmi);
             bytes.extend(dib.bits);
@@ -564,11 +566,11 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         // size, the bytes); none that answers.
         "Escape" | "ExtEscape" => {
             // (Escape asks for no output size: it is recorded.)
-            let (input, size, output_size) = if name == "Escape" { (a(3), a(2), 0) } else { (a(3), a(2), a(4)) };
+            let (input, size, output_size) = if name == "Escape" { (at(3), a(2), 0) } else { (at(3), a(2), a(4)) };
             if output_size != 0 {
                 return ok(0);
             }
-            let bytes = if input != 0 { memory.read_bytes(input, (size as usize).min(0xFFFF)).unwrap_or_default() } else { Vec::new() };
+            let bytes = if input != 0 { memory.read_bytes_at(input, (size as usize).min(0xFFFF)).unwrap_or_default() } else { Vec::new() };
             let mut params = [s(1), bytes.len() as u16].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
             params.extend(bytes);
             with_rec(ctx, hdc, |r| r.push_bytes(meta::ESCAPE, &params));
@@ -578,7 +580,7 @@ pub fn intercept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
         // one before selected back. A colour index + 1 is its system
         // brush.
         "FillRect" => {
-            let Some(r) = memory.read_bytes(a(1), 16) else { return ok(0) };
+            let Some(r) = memory.read_bytes_at(at(1), 16) else { return ok(0) };
             let v = |i: usize| i32::from_le_bytes([r[4 * i], r[4 * i + 1], r[4 * i + 2], r[4 * i + 3]]);
             let brush = if (1..=31).contains(&a(2)) { crate::win32::dispatch_with_memory(ctx, memory, "USER32.dll", &crate::kernel::pe::ImportName::ByName("GetSysColorBrush".into()), &[a(2) - 1], 0).map_or(0, |o| o.value) } else { a(2) };
             let previous = select(ctx, hdc, brush);
