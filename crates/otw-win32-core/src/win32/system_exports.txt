@@ -7949,6 +7949,10 @@
 8 DllGetClassObject
 9 DllRegisterServer
 10 DllUnregisterServer
+137 PropVariantToGUID
+151 PropVariantToString
+152 PropVariantToStringAlloc
+160 PropVariantToUInt32
 [psapi.dll]
 1 EmptyWorkingSet
 2 EnumDeviceDrivers
