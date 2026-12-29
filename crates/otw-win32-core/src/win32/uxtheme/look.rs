@@ -667,6 +667,13 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         (Class::ComboBox, 5) => button_face(index).radius(0),
         // CP_CUEBANNER.
         (Class::ComboBox, 8) => Look::new().text(INK_DISABLED),
+        // An item: 1 plain, 2 selected (white on the accent), the others
+        // an outline alone (theme488).
+        (Class::ComboBox, 9) => match state {
+            1 => Look::new().fill(FIELD).border(LINE),
+            2 => Look::new().fill(theme::accent_strong()).border(LINE).text(FIELD),
+            _ => Look::new().border(LINE),
+        },
 
         // ── STATUS ──
         (Class::Status, 0) => Look::new().fill(FACE_DISABLED).border(0xD8D8DD).sides([false, true, false, false]),

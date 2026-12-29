@@ -94,6 +94,20 @@ fn a_tooltips_text_is_readable_on_its_ground() {
     assert_ne!(palette.surface, theme::DARK.surface);
 }
 
+/// COMBOBOX's part 9 has white text in state 2 (selected), on Windows'
+/// accent: the fill it answers and draws is the accent, not a light face.
+#[test]
+fn a_selected_combo_box_item_has_its_white_text_on_the_accent() {
+    for name in ["COMBOBOX", "CFD::COMBOBOX"] {
+        let accent = gfx::rgb_to_colorref(crate::win32::theme::accent_strong());
+        assert_eq!(colour(named(name), 9, 2, tmt::TEXTCOLOR), (S_OK, 0xFF_FFFF), "{name}");
+        assert_eq!(colour(named(name), 9, 2, tmt::FILLCOLOR), (S_OK, accent), "{name}");
+        let drawn = part_look(named(name), 9, 2).unwrap();
+        assert_eq!((drawn.fill, drawn.text), (Some(crate::win32::theme::accent_strong()), look::FIELD), "{name}");
+        assert_eq!(part_look(named(name), 9, 1).unwrap().fill, Some(look::FIELD), "{name}: not selected");
+    }
+}
+
 /// wxWidgets 3.2's notebook asks the TAB body (part 10) for its fill hint
 /// and, refused, colours its pages as the grey dialog, not as the light
 /// pane around them.
