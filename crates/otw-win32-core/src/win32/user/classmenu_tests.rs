@@ -26,6 +26,8 @@ const GCLP_MENUNAME: u32 = -8i32 as u32;
 struct Program {
     ctx: ApiContext,
     memory: Calls,
+    /// The module that registers and asks.
+    module: u32,
 }
 
 impl Program {
@@ -41,7 +43,7 @@ impl Program {
         let mut menu = vec![0, 0, 0, 0, 0x80, 0, 1, 0];
         menu.extend(guest_string("W", "one"));
         resource_module(&mut memory, MODULE.into(), 4, "NAMED2709", &menu);
-        Self { ctx, memory }
+        Self { ctx, memory, module: MODULE }
     }
 
     fn call(&mut self, name: &str, args: &[u32]) -> u32 {
@@ -71,7 +73,7 @@ impl Program {
         if first == 1 {
             view.set(&mut self.memory, 0, size.unwrap_or(layout.size(x64)));
         }
-        for (index, value) in [(1, 0x40_1000), (2, 8), (3, 12), (4, MODULE), (8, menu), (9, name)] {
+        for (index, value) in [(1, 0x40_1000), (2, 8), (3, 12), (4, self.module), (8, menu), (9, name)] {
             view.set(&mut self.memory, first + index, value);
         }
         self.ctx.shared.borrow_mut().last_error = 0;
@@ -96,7 +98,7 @@ impl Program {
     fn info(&mut self, way: &str, class: &str) -> (u32, [u32; 4]) {
         let function = format!("GetClassInfo{way}");
         let asked = self.put(ASKED, &function, class);
-        assert_ne!(self.call(&function, &[MODULE, asked, INFO]), 0);
+        assert_ne!(self.call(&function, &[self.module, asked, INFO]), 0);
         let (layout, first) = window_class(way.starts_with("Ex"));
         let view = View::new(&mut self.memory, &layout, INFO);
         let mut field = |index: usize| view.get32(&mut self.memory, first + index);
@@ -207,6 +209,34 @@ fn a_wndclassex_of_another_size_or_with_no_name_is_refused() {
                 let name = p.put(NAME, "A", "sizes");
                 p.call("UnregisterClassA", &[name, MODULE]);
             }
+        }
+    }
+}
+
+#[test]
+fn two_modules_classes_of_one_name_have_a_menu_name_each() {
+    // (#2709 with #2716: the class of the module that asks.)
+    const DLL: u32 = 0x1000_0000;
+    for x64 in [false, true] {
+        for way in ["A", "W", "ExA", "ExW"] {
+            let mut p = Program::new(x64);
+            for (module, menu) in [(MODULE, "NAMED2709"), (DLL, "OTHER")] {
+                p.module = module;
+                assert_ne!(p.register(way, "Window", menu, None).0, 0, "{way} {menu}");
+            }
+            assert_eq!(p.register(way, "Window", "THIRD", None), (0, 1410), "{way}: the DLL has one");
+            let told = |p: &mut Program, module: u32| {
+                p.module = module;
+                ["A", "W"].map(|asked| {
+                    let menu = p.info(asked, "Window").0;
+                    p.shown(menu, asked == "W")
+                })
+            };
+            assert_eq!(told(&mut p, MODULE), ["\"NAMED2709\""; 2], "{way} (x64 {x64})");
+            assert_eq!(told(&mut p, DLL), ["\"OTHER\""; 2], "{way} (x64 {x64})");
+            let name = p.put(ASKED, "A", "Window");
+            assert_eq!(p.call("UnregisterClassA", &[name, DLL]), 1);
+            assert_eq!(told(&mut p, MODULE), ["\"NAMED2709\""; 2], "{way}: the program's stays");
         }
     }
 }
