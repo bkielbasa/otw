@@ -254,20 +254,6 @@ struct Placed {
     private: bool,
 }
 
-/// Address space for an x64 DLL linked above 4 GiB where such DLLs go
-/// (`kernel::dll_base`, #2739). None for any other image, and when there
-/// is no room.
-fn map_at_the_top(memory: &mut dyn GuestMemory, image: &PeImage) -> Option<u32> {
-    use crate::kernel::dll_base;
-    if !dll_base::wanted(image) {
-        return None;
-    }
-    // (`mapped` has the last address of each range.)
-    let taken: Vec<(u64, u64)> = memory.mapped().into_iter().map(|(first, last)| (first, last.saturating_add(1))).collect();
-    let base = dll_base::place(image.size_of_image, &taken)?;
-    memory.map_exact(base, image.size_of_image).then_some(base)
-}
-
 /// Maps the DLL found, with what it needs, and runs its DllMain.
 fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: String, found: FoundDll, image: PeImage, kind: Placed) -> Result<u32, u32> {
     let Placed { nothing_runs, is_native, private } = kind;
@@ -283,15 +269,9 @@ fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: String, found: Fo
     if image.size_of_image < image.size_of_headers {
         return Err(193);
     }
-    let mut image = image;
-    let base = match map_at_the_top(memory, &image) {
-        Some(base) => {
-            // (What its header says once it is laid out.)
-            image.image_base = base;
-            base
-        }
-        None => memory.map_region(image.image_base, image.size_of_image).ok_or(8u32)?, // ERROR_NOT_ENOUGH_MEMORY
-    };
+    let base = memory
+        .map_region(image.image_base, image.size_of_image)
+        .ok_or(8u32)?; // ERROR_NOT_ENOUGH_MEMORY
     // A big DLL's image is laid out once and its pages shared by the
     // processes that load it at this base (copy-on-write); others are laid
     // out and relocated a part at a time, straight into the process.
@@ -954,9 +934,6 @@ pub fn module_path(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
 #[cfg(all(test, feature = "std"))]
 #[path = "module_search_tests.rs"]
 mod search_tests;
-#[cfg(all(test, feature = "std"))]
-#[path = "module_place_tests.rs"]
-mod place_tests;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {

@@ -96,22 +96,10 @@ pub fn load(
         return Err(LoadError::ConflictingAddresses(name.clone(), image.preferred_base, image.size_of_image));
     }
     // 64-bit DLLs linked above 4 GiB were all given the same low base when
-    // parsed: lay them out one after another instead, x64 ones with code
-    // from the DLLs' window on (`dll_base`, #2739), clear of the others.
-    let goes_up = |index: usize, image: &PeImage| index != 0 && crate::dll_base::wanted(image);
-    let range = |image: &PeImage| (u64::from(image.image_base), u64::from(image.image_base) + u64::from(image.size_of_image));
-    let mut taken: Vec<(u64, u64)> = inputs.iter().enumerate().filter(|(index, (_, image))| !goes_up(*index, image)).map(|(_, (_, image))| range(image)).collect();
+    // parsed: lay them out one after another instead.
     let mut next_base = 0x1000_0000u32;
     let mut wanted = Vec::with_capacity(inputs.len());
     for (index, (_, image)) in inputs.iter_mut().enumerate() {
-        if goes_up(index, image) {
-            if let Some(base) = crate::dll_base::place(image.size_of_image, &taken) {
-                image.image_base = base;
-                taken.push(range(image));
-                wanted.push(Placement { base, size: image.size_of_image, movable: false });
-                continue;
-            }
-        }
         let relaid = image.is64 && image.preferred_base > u32::MAX as u64 && image.image_base != 0x0040_0000 && image.high_base().is_none();
         if relaid {
             image.image_base = next_base;
@@ -1047,8 +1035,6 @@ mod window_tests {
         let dll = relocated(true, 0x1_8000_0000, 0x1000_0000);
         let loaded = start(true, [dll.clone(), dll.clone()]);
         let (a, b) = (&loaded.modules[1], &loaded.modules[2]);
-        // (Their headers do not say they are DLLs: a DLL goes to the DLLs'
-        // window, `dll_base_tests.rs`.)
         assert_eq!((a.image.image_base, b.image.image_base), (0x1000_0000, 0x1001_0000));
         assert_eq!((header_base(&a.memory, true), header_base(&b.memory, true)), (0x1000_0000, 0x1001_0000));
     }

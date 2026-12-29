@@ -1,33 +1,5 @@
-//! Where things are in a process's address space (shared by the CPU
-//! backend and the subsystem). The constants here are a 32-bit process's;
-//! a 64-bit one has the sentinel and the thread block at the same places.
-//!
-//! A 64-bit process, whose modules OTW knows by 32-bit bases:
-//!
-//! | from | what |
-//! |---|---|
-//! | `0x0010_0000` | the first thread's stack ([`STACK_BASE`]) |
-//! | `0x0040_0000` | the program, unless linked elsewhere without relocations (`link_base`) |
-//! | `0x0080_0000` | the heap, to `0x0800_0000` (`memory::HEAP_BASE`) |
-//! | `0x1000_0000` | DLLs linked below 4 GiB without a better place, ARM64 DLLs, DLLs of resources only |
-//! | `0x2000_0000` | views of sections, the low view of a program linked above 4 GiB, the low windows of reservations above 4 GiB (`memory::SEPARATE_BASE`) |
-//! | `0x4000_0000` | allocations and thread stacks (`memory::POOL_BASE`) |
-//! | `0x5000_0000` | the larger heap, to `0x6000_0000`; allocations go on behind it |
-//! | `0x6FFF_0000` | the sentinel, then the import thunks (`iat::THUNK_BASE`) |
-//! | `0x7FFE_0000` | KUSER_SHARED_DATA, then the first thread's TEB and the PEB |
-//! | `0x8000_0000` | reservations of 256 MiB and more, and allocations the pool below has no room for |
-//! | `0xBE00_0000` | the handles of system DLLs without an image, to `0xC000_0000`: numbers, no memory (`memory::SYSTEM_SPAN32`) |
-//! | `0xC000_0000` | x64 DLLs the window above has no room for |
-//! | `0xF000_0000` | x64 DLLs linked above 4 GiB, from here up (`dll_base::DLL_WINDOW`, #2739); a runtime's code next to its DLL |
-//! | `0xFFF0_0000` | the images of NTDLL, KERNEL32, KERNELBASE, win32u and USER32 |
-//! | above 4 GiB | a program linked there without relocations, reservations of 4 GiB and more or asked for there |
-//!
-//! A DLL in the window is more than 2 GiB from everything below the
-//! import thunks, and its address does not fit a signed 32-bit number:
-//! what a JIT works out from the distance to its runtime's DLL comes out
-//! as on Windows (`dll_base` says why). An address there is a `u32` with
-//! its top bit set: never to be compared or widened as an `i32`
-//! (`syscall::widen` keeps it as it is).
+//! Where things are in a 32-bit process's address space (shared by the
+//! CPU backend and the subsystem).
 
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
