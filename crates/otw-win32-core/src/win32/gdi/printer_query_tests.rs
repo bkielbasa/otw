@@ -23,7 +23,8 @@ const FILL: u32 = 0xCCCC_CCCC;
 
 /// The function's answer as an int, and the last error.
 fn ask(ctx: &ApiContext, m: &mut dyn GuestMemory, name: &str, args: &[u64], x64: bool) -> (i32, u32) {
-    ctx.shared.borrow_mut().last_error = BEFORE;
+    // (Where the thread has it: a 64-bit one's TEB is read at the call.)
+    ctx.set_thread_error(m, x64, BEFORE);
     let args = if x64 { Args::from_wide(args, true) } else { Args::narrow(&args.iter().map(|&a| a as u32).collect::<Vec<_>>()) };
     let outcome = SystemCalls::call(ctx, m, "WINSPOOL.DRV", &ImportName::ByName(name.into()), &args, 0);
     let value = outcome.unwrap_or_else(|| panic!("{name} not handled")).value as i32;
