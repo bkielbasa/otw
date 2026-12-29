@@ -123,7 +123,7 @@ pub fn fixed_codes() -> (Codes, Codes) {
 /// Code lengths for symbol frequencies, none longer than `limit`: a
 /// Huffman tree, with the frequencies flattened until it is shallow
 /// enough. A lone symbol gets a partner so the code is complete.
-fn code_lengths(frequencies: &[u32], limit: u8) -> Vec<u8> {
+pub(super) fn code_lengths(frequencies: &[u32], limit: u8) -> Vec<u8> {
     let mut lengths = vec![0u8; frequencies.len()];
     let used: Vec<usize> = (0..frequencies.len()).filter(|&s| frequencies[s] > 0).collect();
     match used.len() {

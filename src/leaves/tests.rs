@@ -52,6 +52,7 @@ fn no_two_leaves_claim_the_same_call() {
         ("avrt.dll", "AvSetMmThreadCharacteristicsW"),
         ("msi.dll", "MsiCreateRecord"),
         ("cabinet.dll", "FDICreate"),
+        ("msdelta.dll", "GetDeltaInfoB"),
         ("advpack.dll", "RegInstall"),
         ("KERNEL32.dll", "OTW_MsiExec"),
         ("wsock32.dll", "socket"),

@@ -7,4 +7,5 @@
 pub mod crc32;
 pub mod deflate;
 pub mod inflate;
+pub mod xpress;
 pub mod zip;

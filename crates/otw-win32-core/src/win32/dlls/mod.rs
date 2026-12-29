@@ -79,7 +79,7 @@ const WINDOWS_DLLS: &[&str] = &[
     "cryptnet", "cryptui", "ctl3d32", "d3d10", "d3d10_1", "d3d10core", "d3d12", "d3d8", "dciman32", "ddraw",
     "dinput", "dinput8", "dpapi", "dxcore", "dxva2", "esent", "evr", "faultrep", "fontsub", "fwpuclnt",
     "gdi32full", "glu32", "hlink", "httpapi", "icm32", "icmp", "ieframe", "iertutil", "imagehlp", "inetmib1", "ksuser",
-    "mapi32", "mfplay", "mlang", "mmdevapi", "msacm32", "msasn1", "mscms", "msdmo", "msftedit", "mshtml", "msls31", "msvfw32",
+    "mapi32", "mfplay", "mlang", "mmdevapi", "msacm32", "msasn1", "mscms", "msdelta", "msdmo", "msftedit", "mshtml", "msls31", "msvfw32",
     "netutils", "newdev", "ninput", "normaliz", "ntdsapi", "odbc32", "olecli32", "oledlg", "olepro32", "olesvr32",
     "olethk32", "opengl32", "pdh", "prntvpt", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "samlib",
     "schannel", "sechost", "sfc", "sfc_os", "shdocvw", "slc", "srvcli", "sxs", "tapi32", "tbs", "tdh",

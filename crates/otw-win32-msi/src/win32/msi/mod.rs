@@ -34,9 +34,9 @@ pub fn exit_is_failure(code: u32) -> bool {
 use crate::{
     kernel::pe::ImportName,
     win32::{
-        advpack, dlls::Answer, fdi,
+        advpack, compression, dlls::Answer, fdi,
         jobs::{self, Action},
-        ApiContext, ApiOutcome, GuestMemory,
+        msdelta, ApiContext, ApiOutcome, GuestMemory,
     },
 };
 
@@ -81,7 +81,10 @@ impl crate::win32::dlls::Dll for Installer {
             return Some(advpack::arg_count(name));
         }
         if dll.eq_ignore_ascii_case("cabinet.dll") {
-            return Some(fdi::arg_count(name));
+            return Some(fdi::arg_count(name).or_else(|| compression::arg_count(name)));
+        }
+        if let Some(count) = msdelta::arg_count(dll, name, false) {
+            return Some(Some(count));
         }
         dll.eq_ignore_ascii_case("msi.dll").then(|| api::arg_count(name))
     }
@@ -94,16 +97,36 @@ impl crate::win32::dlls::Dll for Installer {
             return Some(advpack::dispatch(ctx, memory, name, args));
         }
         if dll.eq_ignore_ascii_case("cabinet.dll") {
+            if compression::arg_count(name).is_some() {
+                let wide: Vec<u64> = args.iter().map(|&arg| arg.into()).collect();
+                return Some(compression::call(ctx, memory, name, &wide));
+            }
             return Some(fdi::dispatch(ctx, memory, name, args));
+        }
+        if let Some(count) = msdelta::arg_count(dll, name, false) {
+            return Some(Some(msdelta::call(ctx, count)));
         }
         dll.eq_ignore_ascii_case("msi.dll").then(|| api::dispatch(ctx, memory, name, args))
     }
 
-    fn arg_count64(&self, _dll: &str, name: &ImportName) -> Answer<usize> {
+    fn arg_count64(&self, dll: &str, name: &ImportName) -> Answer<usize> {
+        // (CABINET's compression, #2588, with whole addresses.)
+        if let Some(count) = compression::named(dll, name).and_then(compression::arg_count) {
+            return Some(Some(count));
+        }
+        if let Some(count) = msdelta::arg_count(dll, name.as_str()?, true) {
+            return Some(Some(count));
+        }
         (name.as_str()? == MSIEXEC).then_some(Some(0))
     }
 
-    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, _args: &[u64]) -> Answer<ApiOutcome> {
+    fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> Answer<ApiOutcome> {
+        if let Some(text) = compression::named(dll, name) {
+            return Some(compression::call(ctx, memory, text, args));
+        }
+        if let Some(count) = msdelta::arg_count(dll, name.as_str()?, true) {
+            return Some(Some(msdelta::call(ctx, count)));
+        }
         (name.as_str()? == MSIEXEC).then(|| Some(msiexec(ctx, memory)))
     }
 
@@ -111,12 +134,18 @@ impl crate::win32::dlls::Dll for Installer {
         if let Some(named) = fdi::ordinal_name(dll, ordinal) {
             return Some(fdi::arg_count(named));
         }
+        if let Some(named) = compression::ordinal_name(dll, ordinal) {
+            return Some(compression::arg_count(named));
+        }
         api::ordinal_name(dll, ordinal).map(api::arg_count)
     }
 
     fn ordinal_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, ordinal: u16, args: &[u32]) -> Answer<ApiOutcome> {
         if let Some(named) = fdi::ordinal_name(dll, ordinal) {
             return Some(fdi::dispatch(ctx, memory, named, args));
+        }
+        if let Some(named) = compression::ordinal_name(dll, ordinal) {
+            return self.call32(ctx, memory, dll, named, args, 0);
         }
         api::ordinal_name(dll, ordinal).map(|named| api::dispatch(ctx, memory, named, args))
     }

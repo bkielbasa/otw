@@ -40,6 +40,8 @@ pub mod win32 {
 
     pub mod msi;
     pub mod cab;
+    pub mod compression;
+    pub mod msdelta;
     pub mod quantum;
     pub mod fdi;
     pub mod advpack;
