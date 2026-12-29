@@ -56,6 +56,7 @@ mod gdi32_font;
 mod gdi32_icm;
 mod gdi32_kmt;
 mod mscms;
+mod mfplat;
 mod user32_state;
 mod user32_more;
 mod user32_monitor;
@@ -138,6 +139,8 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| mscms::arg_count(name))
         // The adapter by its LUID, as OBS Studio asks (#2696).
         .or_else(|| gdi32_kmt::arg_count(name))
+        // Media Foundation's start and stop (#2799).
+        .or_else(|| mfplat::arg_count(name))
 }
 
 /// [`dispatch`] of the functions #2229 added.
@@ -168,6 +171,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| user32_lookup::call(ctx, memory, name, args))
         .or_else(|| mscms::call(ctx, memory, name, args))
         .or_else(|| gdi32_kmt::call(ctx, memory, name, args))
+        .or_else(|| mfplat::call(name, args))
 }
 
 /// SHLWAPI's exports by ordinal only, or imported so, that are here.
