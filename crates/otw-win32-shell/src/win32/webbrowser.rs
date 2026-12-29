@@ -527,17 +527,21 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             browser.refs
         }
         "Release" => {
-            let (refs, site, note) = {
+            // (Out of the map before the program's code runs: the note's
+            // DestroyWindow tells its window procedure, which may call the
+            // control again, and a Release there ended it a second time.)
+            let (refs, gone) = {
                 let mut shared = ctx.shared.borrow_mut();
-                let browser = shared.ext.get_mut::<Browsers>().get_mut(&object)?;
+                let browsers = shared.ext.get_mut::<Browsers>();
+                let browser = browsers.get_mut(&object)?;
                 browser.refs = browser.refs.saturating_sub(1);
-                (browser.refs, browser.site, browser.note)
+                let refs = browser.refs;
+                (refs, if refs == 0 { browsers.remove(&object) } else { None })
             };
-            if refs == 0 {
+            if let Some(Browser { site, note, .. }) = gone {
                 if note != 0 {
                     user32(ctx, memory, "DestroyWindow", &[note]);
                 }
-                ctx.shared.borrow_mut().ext.get_mut::<Browsers>().remove(&object);
                 unknown_call(memory, site, 2);
                 ctx.shared.borrow_mut().heap.free(object);
             }
@@ -1078,6 +1082,77 @@ mod tests {
         }
         assert_eq!(call64(&mut m, "WebUnk_Release", &[inner]), 0);
         assert!(m.take_calls().is_empty());
+    }
+
+    /// A program whose window procedure for the note calls the control
+    /// again (AddRef, Release) as the note's window goes.
+    struct Again {
+        memory: Sparse,
+        ctx: ApiContext,
+        object: u32,
+        /// Of each call as the window went: whether the control was there
+        /// still, and what its AddRef and Release answered.
+        seen: Vec<(bool, u32, u32)>,
+    }
+    impl GuestMemory for Again {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+            let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
+            self.call_guest_at(func.into(), &wide).map(|value| value as u32)
+        }
+        fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _ecx: Option<u32>) -> Option<u32> {
+            self.call_guest(func, args)
+        }
+        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+            self.call_guest_at(func.into(), args)
+        }
+        fn call_guest_at(&mut self, _func: u64, args: &[u64]) -> Option<u64> {
+            const WM_DESTROY: u64 = 2;
+            // (A bound: a control that ended again and again would not stop.)
+            if args.get(1) == Some(&WM_DESTROY) && self.seen.len() < 4 {
+                let (ctx, object) = (self.ctx.clone(), self.object);
+                let there = ctx.shared.borrow().ext.get::<Browsers>().contains_key(&object);
+                self.seen.push((there, 0, 0));
+                let at = self.seen.len() - 1;
+                let answers = (call(&ctx, self, "WebOle_AddRef", &[object]), call(&ctx, self, "WebOle_Release", &[object]));
+                (self.seen[at].1, self.seen[at].2) = answers;
+            }
+            Some(0)
+        }
+    }
+
+    /// The last Release takes the control away before its note's window
+    /// goes, whose messages run the program's code (#2580): a Release there
+    /// finds no control, and does not end it a second time.
+    #[test]
+    fn a_control_called_again_as_its_window_goes_ends_once() {
+        for size in [4, 8] {
+            let ctx = ApiContext::default();
+            ctx.shared.borrow_mut().x64 = size == 8;
+            let mut m = Again { memory: Sparse::new(size), ctx: ctx.clone(), object: 0, seen: Vec::new() };
+            assert_eq!(create(&ctx, &mut m, 0, &IID_IOLE_OBJECT, 0, OUT), S_OK);
+            let object = m.read_u32(OUT).unwrap();
+            m.object = object;
+            // The note, its window procedure the program's.
+            let note = 0x7000;
+            let window = crate::win32::GuestWindow { hwnd: note, class: "Static".into(), wndproc: 0x40_1000, ..Default::default() };
+            ctx.shared.borrow_mut().gui.windows.push(window);
+            ctx.shared.borrow_mut().ext.get_mut::<Browsers>().get_mut(&object).unwrap().note = note;
+            assert_eq!(call(&ctx, &mut m, "WebOle_Release", &[object]), 0);
+            assert_eq!(m.seen, [(false, E_NOINTERFACE, E_NOINTERFACE)], "{size}");
+            assert!(ctx.shared.borrow().ext.get::<Browsers>().is_empty());
+        }
     }
 
     #[test]
