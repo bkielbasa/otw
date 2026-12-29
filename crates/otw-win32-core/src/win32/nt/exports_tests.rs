@@ -607,3 +607,159 @@ fn ntdlls_rtl_vectored_names_are_exported_for_both_widths() {
         assert_eq!(crate::win32::x86::arg_count("ntdll.dll", name), Some(count), "{name}");
     }
 }
+
+#[test]
+fn kernel32_exports_and_runs_thread_descriptions_in_32_and_64_bit_processes() {
+    // #2122: GLib's thread init (GIMP 3.2, Inkscape 1.4) looks up
+    // SetThreadDescription with GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+    // "SetThreadDescription"). Windows 10 1607+ exports both
+    // SetThreadDescription and GetThreadDescription from KERNEL32.dll,
+    // KERNELBASE.dll and api-ms-win-core-processthreads-l1-1-3.dll.
+    use crate::kernel::iat::THUNK_STRIDE;
+    use crate::kernel::memory::{
+        system_images32, system_images64, KERNEL32_HANDLE32, KERNEL32_HANDLE64, KERNELBASE_HANDLE32, KERNELBASE_HANDLE64,
+    };
+    use crate::kernel::pe::ImportName;
+    use crate::kernel::syscall::{Args, SystemCalls};
+    use crate::kernel::thunk::Width;
+
+    struct OnThread<'a>(&'a mut crate::win32::nt6::testing::Sparse, u32);
+    impl GuestMemory for OnThread<'_> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.0.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.0.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.0.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.0.ptr_size()
+        }
+        fn current_thread(&self) -> u32 {
+            self.1
+        }
+    }
+
+    for (x64, expected_k32, expected_kbase, tid) in [
+        (false, KERNEL32_HANDLE32, KERNELBASE_HANDLE32, 0x7_2122u32),
+        (true, KERNEL32_HANDLE64, KERNELBASE_HANDLE64, 0x7_2123u32),
+    ] {
+        let (ctx, mut sparse) = with_thunks(x64);
+        for (base, _, headers) in if x64 { system_images64() } else { system_images32() } {
+            sparse.write_bytes(base, &headers).unwrap();
+        }
+        super::ntdll_exports(&ctx, &mut sparse);
+        let mut memory = OnThread(&mut sparse, tid);
+
+        let sys_call = |memory: &mut OnThread<'_>, dll: &str, name: &str, args: &[u64]| -> (u64, usize) {
+            let call_args = if x64 {
+                Args::new(args.to_vec(), true)
+            } else {
+                let narrow: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+                Args::narrow(&narrow)
+            };
+            let outcome = SystemCalls::call(&ctx, memory, dll, &ImportName::ByName(name.into()), &call_args, 0)
+                .unwrap_or_else(|| panic!("{dll}!{name} not handled (x64: {x64})"));
+            let value = if x64 { outcome.wide.unwrap_or(u64::from(outcome.value)) } else { u64::from(outcome.value) };
+            (value, outcome.arg_count)
+        };
+
+        let get_module_w = |memory: &mut OnThread<'_>, dll_name: &str| -> u32 {
+            let wide: Vec<u16> = dll_name.encode_utf16().collect();
+            crate::win32::unicode::write_wide(memory, 0x2_0000, &wide, true);
+            sys_call(memory, "KERNEL32.dll", "GetModuleHandleW", &[0x2_0000]).0 as u32
+        };
+
+        let get_proc = |memory: &mut OnThread<'_>, module: u32, proc_name: &str| -> u32 {
+            memory.write_bytes(0x2_0200, &[proc_name.as_bytes(), b"\0"].concat()).unwrap();
+            sys_call(memory, "KERNEL32.dll", "GetProcAddress", &[u64::from(module), 0x2_0200]).0 as u32
+        };
+
+        let kernel32 = get_module_w(&mut memory, "kernel32.dll");
+        let kernelbase = get_module_w(&mut memory, "KernelBase.dll");
+        let apiset = get_module_w(&mut memory, "api-ms-win-core-processthreads-l1-1-3.dll");
+        assert_eq!(kernel32, expected_k32, "x64: {x64}");
+        assert_eq!(kernelbase, expected_kbase, "x64: {x64}");
+        assert_eq!(apiset, expected_kbase, "x64: {x64}");
+
+        let mut slots = [0u32; 2];
+        for (idx, name) in ["GetThreadDescription", "SetThreadDescription"].into_iter().enumerate() {
+            ctx.shared.borrow_mut().last_error = 0;
+            let k32_fn = get_proc(&mut memory, kernel32, name);
+            assert_ne!(k32_fn, 0, "{name} (x64: {x64})");
+            assert_eq!(ctx.shared.borrow().last_error, 0, "{name} (x64: {x64})");
+
+            // Exported in KERNEL32.dll's in-memory PE export table.
+            let rva = export_rva(memory.0, kernel32, name).unwrap_or_else(|| panic!("{name} missing from KERNEL32 export table (x64: {x64})"));
+            assert_eq!(k32_fn, kernel32 + rva, "{name} (x64: {x64})");
+
+            // Canonical stub identity across KERNEL32, KERNELBASE, API set and imports.
+            assert_eq!(get_proc(&mut memory, kernelbase, name), k32_fn, "{name} via KernelBase (x64: {x64})");
+            assert_eq!(get_proc(&mut memory, apiset, name), k32_fn, "{name} via API set (x64: {x64})");
+            for dll in ["KERNEL32.dll", "KERNELBASE.dll", "api-ms-win-core-processthreads-l1-1-3.dll"] {
+                let imported = crate::win32::sysaddr::of_import(&ctx, &mut memory, dll, &ImportName::ByName(name.into()));
+                assert_eq!(imported, Some(k32_fn), "{dll}!{name} import (x64: {x64})");
+            }
+
+            // Decode the stub at `k32_fn` to verify it jumps to a valid dynamic thunk slot.
+            let slot = if x64 {
+                let stub = memory.read_bytes(k32_fn, 30).unwrap();
+                assert_eq!(&stub[..16], Width::X64.prologue(), "{name}");
+                assert_eq!(&stub[16..22], &[0xFF, 0x25, 0, 0, 0, 0], "{name}");
+                let target = u64::from_le_bytes(stub[22..30].try_into().unwrap());
+                assert_eq!((target - 0x7000_0000) % u64::from(THUNK_STRIDE), u64::from(Width::X64.call()), "{name}");
+                ((target - 0x7000_0000) / u64::from(THUNK_STRIDE)) as u32
+            } else {
+                let stub = memory.read_bytes(k32_fn, 11).unwrap();
+                assert_eq!(&stub[..6], Width::X86.prologue(), "{name}");
+                assert_eq!(stub[6], 0xE9, "{name}");
+                let rel = u32::from_le_bytes(stub[7..11].try_into().unwrap());
+                let target = (k32_fn + 11).wrapping_add(rel);
+                assert_eq!((target - 0x7000_0000) % THUNK_STRIDE, Width::X86.call(), "{name}");
+                (target - 0x7000_0000) / THUNK_STRIDE
+            };
+            slots[idx] = slot;
+        }
+
+        let (get_slot, set_slot) = (format!("slot{}", slots[0]), format!("slot{}", slots[1]));
+        let (current_thread, _) = sys_call(&mut memory, "KERNEL32.dll", "GetCurrentThread", &[]);
+        assert_eq!(current_thread, if x64 { 0xFFFF_FFFF_FFFF_FFFE } else { 0xFFFF_FFFE });
+
+        // 1. Before setting: GetThreadDescription returns S_OK (0) and an empty LocalAlloc'd wide string.
+        memory.write_bytes(0x3_0000, &[0xCC; 8]).unwrap();
+        let (hr, argc) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &get_slot, &[current_thread, 0x3_0000]);
+        assert_eq!((hr, argc), (0, 2), "initial GetThreadDescription (x64: {x64})");
+        let ptr = if x64 { memory.read_u64(0x3_0000).unwrap() } else { u64::from(memory.read_u32(0x3_0000).unwrap()) };
+        assert_ne!(ptr, 0, "allocated buffer (x64: {x64})");
+        assert!(crate::win32::unicode::read_wstr(&mut memory, ptr as u32).is_empty());
+        assert_eq!(sys_call(&mut memory, "KERNEL32.dll", "LocalFree", &[ptr]).0, 0);
+
+        // 2. Invoke SetThreadDescription through the resolved thunk and read it back.
+        let desc = "glib-worker \u{1F9F5}";
+        let expected_units: Vec<u16> = desc.encode_utf16().collect();
+        crate::win32::unicode::write_wide(&mut memory, 0x3_0100, &expected_units, true);
+        let (hr, argc) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &set_slot, &[current_thread, 0x3_0100]);
+        assert_eq!((hr, argc), (0, 2), "SetThreadDescription (x64: {x64})");
+        assert!(crate::win32::sync::thread_label(tid).contains("glib-worker \u{1F9F5}"), "{}", crate::win32::sync::thread_label(tid));
+
+        memory.write_bytes(0x3_0000, &[0xCC; 8]).unwrap();
+        let (hr, argc) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &get_slot, &[current_thread, 0x3_0000]);
+        assert_eq!((hr, argc), (0, 2), "GetThreadDescription after set (x64: {x64})");
+        let ptr = if x64 { memory.read_u64(0x3_0000).unwrap() } else { u64::from(memory.read_u32(0x3_0000).unwrap()) };
+        assert_ne!(ptr, 0);
+        assert_eq!(crate::win32::unicode::read_wstr(&mut memory, ptr as u32), expected_units);
+        assert_eq!(sys_call(&mut memory, "KERNEL32.dll", "LocalFree", &[ptr]).0, 0);
+
+        // 3. Clearing with NULL resets the description to empty and clears the log label.
+        let (hr, _) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &set_slot, &[current_thread, 0]);
+        assert_eq!(hr, 0, "clear SetThreadDescription (x64: {x64})");
+        assert_eq!(crate::win32::sync::thread_label(tid), format!("{tid}"));
+        let (hr, _) = sys_call(&mut memory, crate::win32::DYNAMIC_DLL, &get_slot, &[current_thread, 0x3_0000]);
+        assert_eq!(hr, 0);
+        let ptr = if x64 { memory.read_u64(0x3_0000).unwrap() } else { u64::from(memory.read_u32(0x3_0000).unwrap()) };
+        assert!(crate::win32::unicode::read_wstr(&mut memory, ptr as u32).is_empty());
+        assert_eq!(sys_call(&mut memory, "KERNEL32.dll", "LocalFree", &[ptr]).0, 0);
+    }
+}

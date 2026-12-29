@@ -314,9 +314,10 @@ const KERNEL32_EXPORTS: &[&str] = &[
     "CloseHandle", "CreateEventW", "CreateFileW", "CreateThread", "DuplicateHandle", "ExitProcess",
     "FlushInstructionCache", "FreeLibrary", "GetCurrentProcess", "GetCurrentProcessId", "GetCurrentThread",
     "GetCurrentThreadId", "GetLastError", "GetModuleFileNameW", "GetModuleHandleA", "GetModuleHandleExW",
-    "GetModuleHandleW", "GetProcAddress", "GetProcessHeap", "GetSystemInfo", "GetTickCount", "HeapAlloc",
-    "HeapFree", "IsWow64Process", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryW", "OutputDebugStringW",
-    "SetLastError", "Sleep", "TerminateProcess", "VirtualAlloc", "VirtualFree", "VirtualProtect", "VirtualQuery",
+    "GetModuleHandleW", "GetProcAddress", "GetProcessHeap", "GetSystemInfo", "GetThreadDescription",
+    "GetTickCount", "HeapAlloc", "HeapFree", "IsWow64Process", "LoadLibraryA", "LoadLibraryExW",
+    "LoadLibraryW", "OutputDebugStringW", "SetLastError", "SetThreadDescription", "Sleep",
+    "TerminateProcess", "VirtualAlloc", "VirtualFree", "VirtualProtect", "VirtualQuery",
     "WaitForSingleObject",
 ];
 

@@ -52,9 +52,13 @@ fn thread_descriptions_and_machine_outs_above_4_gib_are_used_whole() {
     assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[CURRENT_THREAD, HEAP]), 0);
     let thread = m.current_thread();
     assert!(crate::win32::sync::thread_label(thread).contains("otw-1963 worker"), "{}", crate::win32::sync::thread_label(thread));
-    // GetThreadDescription(thread, &description): NULL (E_NOTIMPL).
-    call(&ctx, &mut m, "GetThreadDescription", &[CURRENT_THREAD, HEAP + 0x100]);
-    assert_eq!((m.read_u64_at(HEAP + 0x100), m.read_bytes_at(HEAP + 0x108, 1).unwrap()), (Some(0), vec![0xAA]));
+    // GetThreadDescription(thread, &description): writes a LocalAlloc'd copy to the high out-pointer.
+    assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[CURRENT_THREAD, HEAP + 0x100]), 0);
+    let desc_ptr = m.read_u64_at(HEAP + 0x100).unwrap();
+    assert_ne!(desc_ptr, 0);
+    assert_eq!(m.read_bytes_at(HEAP + 0x108, 1).unwrap(), vec![0xAA]);
+    assert_eq!(text(&mut m, desc_ptr), "otw-1963 worker");
+    assert_eq!(call(&ctx, &mut m, "LocalFree", &[desc_ptr]), 0);
     // IsWow64Process2(process, &process machine, &native machine).
     assert_eq!(call(&ctx, &mut m, "IsWow64Process2", &[CURRENT_PROCESS, HEAP + 0x200, HEAP + 0x208]), 1);
     let native = ctx.shared.borrow().native_machine();
@@ -99,5 +103,37 @@ fn locale_names_and_strings_above_4_gib_are_read_and_written_whole() {
     // GetCalendarInfoEx(locale, calendar, reserved, CAL_SCALNAME, buffer, length, &number).
     assert_eq!(call(&ctx, &mut m, "GetCalendarInfoEx", &[HEAP, 1, 0, 2, HEAP + 0x500, 64, 0]), 19);
     assert_eq!(text(&mut m, HEAP + 0x500), "Gregorian Calendar");
+    assert!(written_low(&m).is_empty(), "written at the low halves: {:x?}", written_low(&m));
+}
+
+#[test]
+fn glib_looks_up_thread_descriptions_in_kernel32_with_names_above_4_gib() {
+    // #2122: GLib's thread init calls GetProcAddress(GetModuleHandleW(L"kernel32.dll"),
+    // "SetThreadDescription"); in MSYS2 / 64-bit builds those string literals
+    // may sit above 4 GiB with low 32 bits under 0x10000.
+    let (mut ctx, mut m) = setup();
+    ctx.builtin = std::rc::Rc::new([("__dynamic_base".to_owned(), 0x7000_0000)].into_iter().collect());
+    for (base, _, headers) in crate::kernel::memory::system_images64() {
+        m.write_bytes(base, &headers).unwrap();
+    }
+    crate::win32::nt::ntdll_exports(&ctx, &mut m);
+
+    wide(&mut m, HEAP, "kernel32.dll");
+    let kernel32 = call(&ctx, &mut m, "GetModuleHandleW", &[HEAP]);
+    assert_eq!(kernel32, u64::from(crate::kernel::memory::KERNEL32_HANDLE64));
+
+    m.write_bytes_at(HEAP + 0x80, b"SetThreadDescription\0").unwrap();
+    m.write_bytes_at(HEAP + 0xC0, b"GetThreadDescription\0").unwrap();
+    let set_fn = call(&ctx, &mut m, "GetProcAddress", &[kernel32, HEAP + 0x80]);
+    let get_fn = call(&ctx, &mut m, "GetProcAddress", &[kernel32, HEAP + 0xC0]);
+    assert!(
+        (kernel32..kernel32 + u64::from(crate::kernel::memory::KERNEL32_SIZE64)).contains(&set_fn),
+        "SetThreadDescription stub in KERNEL32's image: {set_fn:#x}"
+    );
+    assert!(
+        (kernel32..kernel32 + u64::from(crate::kernel::memory::KERNEL32_SIZE64)).contains(&get_fn),
+        "GetThreadDescription stub in KERNEL32's image: {get_fn:#x}"
+    );
+    assert_ne!(set_fn, get_fn);
     assert!(written_low(&m).is_empty(), "written at the low halves: {:x?}", written_low(&m));
 }

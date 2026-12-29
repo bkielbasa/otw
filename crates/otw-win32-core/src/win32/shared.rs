@@ -445,6 +445,7 @@ impl Drop for SharedState {
         // Its views' files' caches go with it (#1401: kept, one named a
         // file by an inode the host gives another test's file next).
         if self.pid != 0 {
+            crate::win32::sync::forget_thread_descriptions(self.pid);
             crate::win32::mapped_file::process_ended(self.pid);
             // What it published for other processes to duplicate out of
             // it (#1429) names the handles of this state, which go with
