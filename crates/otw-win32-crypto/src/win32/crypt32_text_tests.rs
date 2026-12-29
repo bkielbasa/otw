@@ -127,7 +127,7 @@ fn a_64_bit_program_gets_pem_text() {
     let mut m = High::new();
     let at = 0x8_0000_0000u64;
     m.write_bytes_at(at, &data(17)).unwrap();
-    let mut call = |m: &mut High, out: u64| {
+    let call = |m: &mut High, out: u64| {
         let args = Args::new(vec![at, 17, u64::from(NOCR), out, at + 0x100], true);
         SystemCalls::call(&ctx, m, "CRYPT32.dll", &ImportName::ByName("CryptBinaryToStringA".into()), &args, 0).unwrap().value
     };
