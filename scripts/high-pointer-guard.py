@@ -3519,7 +3519,6 @@ GUARDED |= {
     "RegisterTask", "RegisterTaskDefinition", "GetRunningTasks", "GetRunTimes", "get_HighestVersion", "get_XmlText", "put_XmlText",
 }
 
-# The thread pool's I/O objects (#2705).
 # The thread pool's I/O objects (#2705); what Rufus asks for (#2694).
 GUARDED |= {
     "CreateThreadpoolIo", "StartThreadpoolIo", "CancelThreadpoolIo", "WaitForThreadpoolIoCallbacks", "CloseThreadpoolIo",
