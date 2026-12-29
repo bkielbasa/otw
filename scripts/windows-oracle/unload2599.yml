@@ -1,0 +1,51 @@
+# The last FreeLibrary of a DLL, and the DLLs of a process that ends
+# (#2599). x64 and x86, Server 2025 and 2022.
+name: unload2599
+on:
+  push:
+    branches: [ci-2599]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cd bin
+          set DLL=cl /nologo /W3 /LD ..\unload2599dll.c
+          echo LIBRARY cyca> cyca.def
+          echo EXPORTS cyca_value>> cyca.def
+          lib /nologo /def:cyca.def /out:cyca-first.lib /machine:${{ matrix.arch }} || exit /b 1
+          %DLL% /DNAME=low /Felow.dll || exit /b 1
+          %DLL% /DNAME=low2 /Felow2.dll || exit /b 1
+          %DLL% /DNAME=low2 /DVERSION_=2 /Fev2.dll || exit /b 1
+          %DLL% /DNAME=low2 /Felow2.dll || exit /b 1
+          %DLL% /DNAME=stat /Festat.dll || exit /b 1
+          %DLL% /DNAME=inner /Feinner.dll || exit /b 1
+          %DLL% /DNAME=top /DNEEDS=low /DNEEDS2=low2 /DWITH_TLS /Fetop.dll low.lib low2.lib || exit /b 1
+          %DLL% /DNAME=cycb /DNEEDS=cyca /Fecycb.dll cyca-first.lib || exit /b 1
+          %DLL% /DNAME=cyca /DNEEDS=cycb /Fecyca.dll cycb.lib || exit /b 1
+          %DLL% /DNAME=fwd /Fefwd.dll low.lib /link /export:fwd_low=low.low_value || exit /b 1
+          cl /nologo /W3 /MT ..\unload2599.c /Feunload2599.exe stat.lib || exit /b 1
+          unload2599.exe > ..\out\unload2599-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> ..\out\unload2599-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unload2599-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

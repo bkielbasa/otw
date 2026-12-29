@@ -1,0 +1,212 @@
+# What Windows printed for scripts/windows-oracle/unload2599.c (#2599), run
+# 52417100317 (GitHub Actions, 2026-12-29), Windows Server 2025 and 2022,
+# x64 and x86, all four alike: what a DLL is told as the last FreeLibrary
+# frees it, and what is left of it. Numbers and codes only, measured by
+# OTW's own probe. (Notes: scripts/windows-oracle/notes/unload2599.md.)
+#
+# A case's name is at the margin; what the program does and is answered
+# follows with two spaces, what its DLLs are told with four, what one of
+# them sees while it is told with six. Left out are the lines of `stat`,
+# which the program imports, the end of each case, and the second round of
+# `plain`. `state` is VirtualQuery's: 1000 committed, 10000 free. The errors
+# of calls that succeeded (203) are the C run-time library's in the DLLs.
+#
+# top imports low, then low2, and has a TLS callback; cyca and cycb import
+# each other; inner loads low in its attach and frees it in its detach.
+plain
+  load top
+    low main attach, reserved 0, first thread
+    low2 main attach, reserved 0, first thread
+    top tls attach, reserved 0, first thread
+    top main attach, reserved 0, first thread
+  load top: ok, error 203
+  free top
+    top tls detach, reserved 0, first thread
+    top main detach, reserved 0, first thread
+      top: named 1, path 1, function 1, address 1, listed 0, mapped 1
+      low: named 1, path 1, function 1, address 1, listed 1, mapped 1
+      low2: named 1, path 1, function 1, address 1, listed 1, mapped 1
+    low main detach, reserved 0, first thread
+      top: named 1, path 1, function 1, address 1, listed 0, mapped 1
+      low: named 1, path 1, function 1, address 1, listed 0, mapped 1
+      low2: named 1, path 1, function 1, address 1, listed 1, mapped 1
+    low2 main detach, reserved 0, first thread
+      top: named 1, path 1, function 1, address 1, listed 0, mapped 1
+      low: named 0, path 0, function 0, address 0, listed 0, mapped 0
+      low2: named 1, path 1, function 1, address 1, listed 0, mapped 1
+  free top: 1, error 203
+  top seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+  low seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+  low2 seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+  free top
+  free top: 0, error 126
+counts
+  load top
+    low main attach, reserved 0, first thread
+    low2 main attach, reserved 0, first thread
+    top tls attach, reserved 0, first thread
+    top main attach, reserved 0, first thread
+  load top: ok, error 203
+  load top
+  load top: ok, error 1234
+  free top
+  free top: 1, error 1234
+  top seen: named 1, path 1 (0), function 1 (0), address 1 (0), listed 1, state 1000
+  free top
+    top tls detach, reserved 0, first thread
+    top main detach, reserved 0, first thread
+    low main detach, reserved 0, first thread
+    low2 main detach, reserved 0, first thread
+  free top: 1, error 203
+  free top
+  free top: 0, error 126
+shared
+  load low
+    low main attach, reserved 0, first thread
+  load low: ok, error 203
+  load top
+    low2 main attach, reserved 0, first thread
+    top tls attach, reserved 0, first thread
+    top main attach, reserved 0, first thread
+  load top: ok, error 203
+  free top
+    top tls detach, reserved 0, first thread
+    top main detach, reserved 0, first thread
+    low2 main detach, reserved 0, first thread
+  free top: 1, error 203
+  low seen: named 1, path 1 (0), function 1 (0), address 1 (0), listed 1, state 1000
+  free low
+    low main detach, reserved 0, first thread
+  free low: 1, error 203
+  load top
+    low main attach, reserved 0, first thread
+    low2 main attach, reserved 0, first thread
+    top tls attach, reserved 0, first thread
+    top main attach, reserved 0, first thread
+  load top: ok, error 203
+  load low
+  load low: ok, error 1234
+  free low
+  free low: 1, error 1234
+  low seen: named 1, path 1 (0), function 1 (0), address 1 (0), listed 1, state 1000
+  free top
+    top tls detach, reserved 0, first thread
+    top main detach, reserved 0, first thread
+    low main detach, reserved 0, first thread
+    low2 main detach, reserved 0, first thread
+  free top: 1, error 203
+  low seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+cycle
+  load cyca
+    cycb main attach, reserved 0, first thread
+    cyca main attach, reserved 0, first thread
+  load cyca: ok, error 203
+  free cyca
+    cyca main detach, reserved 0, first thread
+    cycb main detach, reserved 0, first thread
+  free cyca: 1, error 203
+  cycb seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+  load cyca
+    cycb main attach, reserved 0, first thread
+    cyca main attach, reserved 0, first thread
+  load cyca: ok, error 203
+  load cycb
+  load cycb: ok, error 1234
+  free cyca
+  free cyca: 1, error 1234
+  cyca seen: named 1, path 1 (0), function 1 (0), address 1 (0), listed 1, state 1000
+  free cycb
+    cyca main detach, reserved 0, first thread
+    cycb main detach, reserved 0, first thread
+  free cycb: 1, error 203
+  cyca seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+  cycb seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+inner
+  load inner
+    inner main attach, reserved 0, first thread
+    low main attach, reserved 0, first thread
+    inner loaded low in its attach: 1
+  load inner: ok, error 203
+  free inner
+    inner main detach, reserved 0, first thread
+    low main detach, reserved 0, first thread
+    inner freed low in its detach: 1
+  free inner: 1, error 203
+  low seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+refuses
+  load top
+    low main attach, reserved 0, first thread
+    low2 main attach, reserved 0, first thread
+    top tls attach, reserved 0, first thread
+    top main attach, reserved 0, first thread
+    top main detach, reserved 0, first thread
+    top tls detach, reserved 0, first thread
+    low main detach, reserved 0, first thread
+    low2 main detach, reserved 0, first thread
+  load top: failed, error 1114
+  low named 0
+refuses-inner
+  load inner
+    inner main attach, reserved 0, first thread
+    low main attach, reserved 0, first thread
+    inner loaded low in its attach: 1
+    inner main detach, reserved 0, first thread
+    low main detach, reserved 0, first thread
+    inner freed low in its detach: 1
+  load inner: failed, error 1114
+  low named 0
+detach-loads
+  load low
+    low main attach, reserved 0, first thread
+  load low: ok, error 0
+  free low
+    low main detach, reserved 0, first thread
+    low loaded itself in its detach: none, error 8
+  free low: 1, error 8
+  low seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+  free low
+  free low: 0, error 126
+detach-frees
+  load low
+    low main attach, reserved 0, first thread
+  load low: ok, error 0
+  free low
+    low main detach, reserved 0, first thread
+    low freed itself in its detach: 1, error 1234
+  free low: 1, error 1234
+  low seen: named 0, path 0 (126), function 0 (126), address 0 (126), listed 0, state 10000
+pinned
+  load top
+    low main attach, reserved 0, first thread
+    low2 main attach, reserved 0, first thread
+    top tls attach, reserved 0, first thread
+    top main attach, reserved 0, first thread
+  load top: ok, error 203
+  free top
+  free top: 1, error 1234
+  free top
+  free top: 1, error 1234
+  top seen: named 1, path 1 (0), function 1 (0), address 1 (0), listed 1, state 1000
+  low seen: named 1, path 1 (0), function 1 (0), address 1 (0), listed 1, state 1000
+handles
+  free null
+  free null: 0, error 126
+  free nonsense
+  free nonsense: 0, error 126
+  free program
+  free program: 1, error 1234
+  LdrUnloadDll nonsense: c0000135
+  LdrUnloadDll freed: c0000135
+forward
+  load fwd
+    fwd main attach, reserved 0, first thread
+  load fwd: ok, error 203
+  low named 0
+    low main attach, reserved 0, first thread
+  function 1
+  low named 1
+  free fwd
+    fwd main detach, reserved 0, first thread
+    low main detach, reserved 0, first thread
+  free fwd: 1, error 203
+  low named 0
