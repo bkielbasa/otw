@@ -218,8 +218,7 @@ fn in_use(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &str, handle: u3
     if ctx.image_base != 0 && imports(memory, ctx.image_base, file) {
         return true;
     }
-    // (Not those it freed, whose code stays mapped.)
-    let bases: Vec<u32> = ctx.modules.borrow().iter().map(|m| m.image_base).filter(|&base| modrefs::count(ctx, base) != Some(0)).collect();
+    let bases: Vec<u32> = ctx.modules.borrow().iter().filter(|m| !m.going).map(|m| m.image_base).collect();
     bases.into_iter().any(|base| imports(memory, base, file))
 }
 
@@ -251,6 +250,7 @@ fn loaded(ctx: &ApiContext, requested: &str, file: &str) -> Option<u32> {
     let modules = ctx.modules.borrow();
     modules
         .iter()
+        .filter(|m| !m.going)
         .find(|m| if m.path.is_empty() { m.name.eq_ignore_ascii_case(file) } else { m.path.eq_ignore_ascii_case(&path) })
         .map(|m| m.image_base)
 }

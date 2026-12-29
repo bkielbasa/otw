@@ -209,6 +209,8 @@ pub struct SharedState {
     pub data_files: crate::win32::datafile::Loaded,
     /// How many times each DLL is loaded (#2451).
     pub module_refs: crate::win32::modrefs::Refs,
+    /// The DLLs that were unloaded (#2599).
+    pub unloaded: crate::win32::unload::Unloaded,
     /// Open FindFirstFileA searches: (directory, pattern, next index).
     pub finds: HashMap<u32, FindSearch>,
     /// Guest address of the IMalloc object returned by CoGetMalloc.
@@ -519,6 +521,7 @@ impl Default for SharedState {
             resource_sizes: HashMap::new(),
             data_files: Default::default(),
             module_refs: Default::default(),
+            unloaded: Default::default(),
             finds: HashMap::new(),
             imalloc: 0,
             uia_reserved: [0; 2],
@@ -653,6 +656,7 @@ impl SharedState {
         self.resource_sizes.clear();
         self.data_files = Default::default();
         self.module_refs = Default::default();
+        self.unloaded = Default::default();
         crate::win32::shares::with(|s| s.let_go_all(self.pid));
         self.finds.clear();
         self.imalloc = 0;

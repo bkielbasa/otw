@@ -573,6 +573,12 @@ pub(super) fn native(
             // GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: the module holding an address.
             let module = if args[0] & 4 != 0 {
                 let address = args[1];
+                // (In a DLL that was unloaded: `unload2599.c`.)
+                if crate::win32::unload::was_unloaded(ctx, address) {
+                    let _ = memory.write_ptr_at(w(2), 0); // guard: values (no module)
+                    ctx.shared.borrow_mut().last_error = 126; // ERROR_MOD_NOT_FOUND
+                    return Some(ApiOutcome::new(0, args.len()));
+                }
                 std::iter::once((ctx.image_base, u32::MAX))
                     .chain(ctx.modules.borrow().iter().map(|m| (m.image_base, m.size)))
                     .filter(|(base, _)| address >= *base)

@@ -286,7 +286,7 @@ pub(super) fn hook_refused(ctx: &ApiContext, kind: i32, proc: u32, module: u32, 
     let low_level = matches!(kind, crate::win32::llhook::WH_KEYBOARD_LL | crate::win32::llhook::WH_MOUSE_LL);
     let own_exe = module != 0 && module == ctx.image_base;
     let loaded = own_exe
-        || ctx.modules.borrow().iter().any(|m| m.image_base == module)
+        || ctx.modules.borrow().iter().any(|m| m.image_base == module && !m.going)
         || crate::win32::kernel32::process_module_name(ctx, module).is_some();
     if module != 0 && !loaded {
         return Some(ERROR_MOD_NOT_FOUND);

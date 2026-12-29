@@ -649,7 +649,7 @@ pub fn describe(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
         base: crate::win32::vmem::images::public_base(memory, ctx.image_base),
         size: image_size(memory, ctx.image_base),
     }];
-    for module in ctx.modules.borrow().iter().filter(|m| m.image_base != ctx.image_base) {
+    for module in ctx.modules.borrow().iter().filter(|m| m.image_base != ctx.image_base && !m.going) {
         let path = if module.path.is_empty() {
             format!("C:\\WINDOWS\\SYSTEM\\{}", module.name.rsplit(['\\', '/']).next().unwrap_or(&module.name).to_ascii_uppercase())
         } else {

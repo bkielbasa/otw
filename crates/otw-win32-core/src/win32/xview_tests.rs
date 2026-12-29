@@ -586,6 +586,9 @@ mod datafile;
 // A loaded image's file (#2451), with this file's processes.
 #[path = "image2451_tests.rs"]
 mod image_files;
+// The last FreeLibrary of a DLL (#2599), with this file's processes.
+#[path = "unload2599_tests.rs"]
+mod unloaded;
 // The other extended parameters, NtUnmapViewOfSectionEx and the system
 // DLLs' files per machine (#2421).
 #[path = "xviewex2421_tests.rs"]

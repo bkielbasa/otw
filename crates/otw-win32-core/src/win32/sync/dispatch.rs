@@ -338,7 +338,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 .modules
                 .borrow()
                 .iter()
-                .filter(|m| !m.path.is_empty())
+                .filter(|m| !m.path.is_empty() && !m.going)
                 .map(|m| (m.image_base, m.entry))
                 .collect();
             for (base, entry) in modules {

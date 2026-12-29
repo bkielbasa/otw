@@ -1468,6 +1468,10 @@ pub(super) fn dispatch_call(
                 thread: args[3],
                 owner: memory.current_thread(),
             });
+            drop(shared);
+            // (The DLL its procedure is in stays while the hook does.)
+            crate::win32::modrefs::hooked(ctx, handle, args[1]);
+            let shared = ctx.shared.borrow_mut();
             // A low-level hook sees the whole desktop's input (#803).
             if matches!(a(0), crate::win32::llhook::WH_KEYBOARD_LL | crate::win32::llhook::WH_MOUSE_LL) && args[1] != 0 {
                 let pid = shared.pid;
@@ -1501,6 +1505,8 @@ pub(super) fn dispatch_call(
             } else {
                 gui.hooks.retain(|h| h.handle != args[0]);
             }
+            drop(shared);
+            crate::win32::modrefs::hooks_gone(ctx, memory);
             ok(1)
         }
         "CallNextHookEx" => ok(call_next_hook(ctx, memory, args).unwrap_or(0)),

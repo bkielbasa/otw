@@ -99,7 +99,25 @@ fn timeout_ms(memory: &mut dyn GuestMemory, at: u64) -> u32 {
 
 /// The loaded module (base, size) that `address` is in.
 pub(super) fn module_at(ctx: &ApiContext, address: u32) -> Option<(u32, u32)> {
-    ctx.modules.borrow().iter().find(|m| address >= m.image_base && address - m.image_base < m.size).map(|m| (m.image_base, m.size))
+    ctx.modules.borrow().iter().find(|m| m.contains(address) && !m.going).map(|m| (m.image_base, m.size))
+}
+
+/// The module at `base` was unloaded: its LDR_DATA_TABLE_ENTRY and the
+/// names in it go with it.
+pub fn forget_module(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
+    let entry = {
+        let mut shared = ctx.shared.borrow_mut();
+        let entries = &mut shared.ext.get_mut::<Entries>().0;
+        entries.iter().position(|&(of, _)| of == base).map(|at| entries.remove(at).1)
+    };
+    let Some(entry) = entry else { return };
+    let ptr = u64::from(memory.ptr_size());
+    // (Each name's Buffer, after its two lengths.)
+    for name in [9, 11] {
+        let buffer = memory.read_ptr_at(u64::from(entry) + (name + 1) * ptr).unwrap_or(0);
+        free(ctx, buffer as u32);
+    }
+    free(ctx, entry);
 }
 
 /// The loaded module named `name` (with or without ".dll", any case; a

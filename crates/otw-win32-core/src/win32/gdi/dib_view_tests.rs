@@ -33,11 +33,27 @@ pub(crate) struct Views {
     pub(crate) guest: Option<fn(&mut Views, u64, &[u64]) -> u64>,
     /// A test's notes of the calls `guest` got.
     pub(crate) seen: Vec<String>,
+    /// The process's other threads: their TEBs, and the registers they
+    /// stopped with (None: on a CPU of its own, #2599).
+    pub(crate) others: BTreeMap<u32, (u64, Option<crate::kernel::memory::FullRegisters>)>,
+    /// The running thread's registers, for a test that needs them.
+    pub(crate) here: Option<crate::kernel::memory::Registers>,
 }
 
 impl Views {
     pub(crate) fn new(ptr_size: u32) -> Views {
-        Views { plain: crate::win32::nt6::testing::Sparse::new(ptr_size), views: BTreeMap::new(), regions: 0x6000_0000, mapped: BTreeMap::new(), rights: BTreeMap::new(), thread: 1, guest: None, seen: Vec::new() }
+        Views {
+            plain: crate::win32::nt6::testing::Sparse::new(ptr_size),
+            views: BTreeMap::new(),
+            regions: 0x6000_0000,
+            mapped: BTreeMap::new(),
+            rights: BTreeMap::new(),
+            thread: 1,
+            guest: None,
+            seen: Vec::new(),
+            others: BTreeMap::new(),
+            here: None,
+        }
     }
 
     /// What the program may do with the page at `va`.
@@ -190,8 +206,24 @@ impl GuestMemory for Views {
         let guest = self.guest?;
         Some(guest(self, func, args))
     }
+    fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+        self.call_guest_at(u64::from(func), args)
+    }
+    fn call_guest_ex(&mut self, func: u32, args: &[u32], _ebp: Option<u32>, _esp: Option<u32>) -> Option<u32> {
+        let wide: Vec<u64> = args.iter().map(|&arg| u64::from(arg)).collect();
+        self.call_guest_at(u64::from(func), &wide).map(|value| value as u32)
+    }
     fn current_thread(&self) -> u32 {
         self.thread
+    }
+    fn registers(&mut self) -> Option<crate::kernel::memory::Registers> {
+        self.here
+    }
+    fn thread_registers(&mut self, id: u32) -> Option<crate::kernel::memory::FullRegisters> {
+        self.others.get(&id).and_then(|(_, registers)| registers.clone())
+    }
+    fn thread_teb(&self, id: u32) -> Option<u64> {
+        self.others.get(&id).map(|&(teb, _)| teb)
     }
 }
 

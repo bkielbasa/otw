@@ -236,14 +236,17 @@ fn dispatch_call(
         "SetThreadPriority" => ok(1),
         // Every thread runs at normal priority.
         "GetThreadPriority" => ok(0),
-        // (Its code stays mapped; its file is let go with the last, #2451.)
+        // (The last one unloads it: `unload`, #2599.)
         "FreeLibrary" => {
-            crate::win32::modrefs::release(ctx, args[0]);
-            ok(1)
+            if crate::win32::modrefs::release(ctx, memory, args[0]) {
+                return ok(1);
+            }
+            set_error(ctx, 126); // ERROR_MOD_NOT_FOUND
+            ok(0)
         }
         // FreeLibraryAndExitThread(module, exit code) never returns.
         "FreeLibraryAndExitThread" => {
-            crate::win32::modrefs::release(ctx, args[0]);
+            crate::win32::unload::free(ctx, memory, args[0], true);
             crate::win32::dispatch_with_memory(
                 ctx,
                 memory,
@@ -491,7 +494,8 @@ fn dispatch_call(
                 .trim_end_matches(".dll")
                 .trim_end_matches(".exe")
                 .to_string();
-            let found = ctx.modules.borrow().iter().find(|m| {
+            // (One without a name is what an unloaded DLL left: `unload`.)
+            let found = ctx.modules.borrow().iter().filter(|m| !m.name.is_empty()).find(|m| {
                 let n = m.name.to_lowercase();
                 let n = std::path::Path::new(&n)
                     .file_name()
@@ -542,6 +546,10 @@ fn dispatch_call(
             }
         }
         "GetModuleFileNameA" => {
+            if crate::win32::unload::was_unloaded(ctx, args[0]) {
+                set_error(ctx, 126); // ERROR_MOD_NOT_FOUND
+                return ok(0);
+            }
             let path = crt::path_out(ctx, memory, &module_path(ctx, args[0]));
             let (bytes, length, truncated) = module_file_name(&path, args[2]);
             if !bytes.is_empty() {

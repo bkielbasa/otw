@@ -263,6 +263,18 @@ pub fn note_loaded(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
     shared.vmem.image_hashes.extend(hashes);
 }
 
+/// The image of `size` bytes at `base` was unloaded: nothing is known of
+/// pages there.
+pub fn note_unloaded(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, size: u32) {
+    let end = base.saturating_add(size.next_multiple_of(PAGE));
+    super::guard::forget(ctx, memory, u64::from(base), u64::from(end));
+    let mut shared = ctx.shared.borrow_mut();
+    let state = &mut shared.vmem;
+    state.image_pages.retain(|&page, _| page < base || page >= end);
+    state.image_hashes.retain(|&page, _| page < base || page >= end);
+    state.image_written.retain(|&page| page < base || page >= end);
+}
+
 /// What the program may do with a page of protection `protect`: a
 /// copy-on-write page is its own to write.
 pub fn access_of(protect: u32) -> PageAccess {

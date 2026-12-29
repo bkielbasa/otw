@@ -67,14 +67,14 @@ pub fn subsystem_only(dll: &str) -> bool {
 }
 
 /// Give a just-mapped module's `__declspec(thread)` data a TLS index and
-/// a copy in every thread. Returns its TLS callbacks.
-fn setup_tls(memory: &mut dyn GuestMemory, base: u32) -> Vec<u32> {
-    let Some(pe) = memory.read_u32(base + 0x3C) else { return Vec::new() };
+/// a copy in every thread. Returns its TLS callbacks and the index.
+fn setup_tls(memory: &mut dyn GuestMemory, base: u32) -> (Vec<u32>, Option<u32>) {
+    let Some(pe) = memory.read_u32(base + 0x3C) else { return Default::default() };
     let x64 = memory.read_bytes(base + pe + 24, 2).is_some_and(|m| m == [0x0B, 0x02]);
     let directory = base + pe + 24 + if x64 { 112 } else { 96 } + 9 * 8;
     let rva = memory.read_u32(directory).unwrap_or(0);
     if rva == 0 {
-        return Vec::new();
+        return Default::default();
     }
     let width = if x64 { 8 } else { 4 };
     let field = |memory: &mut dyn GuestMemory, index: u32| memory.read_u32(base + rva + index * width).unwrap_or(0);
@@ -83,7 +83,8 @@ fn setup_tls(memory: &mut dyn GuestMemory, base: u32) -> Vec<u32> {
     let data = if end > start { memory.read_bytes(start, (end - start) as usize).unwrap_or_default() } else { Vec::new() };
     // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
     let template = crate::kernel::sized::tls_template(&data, zero_fill);
-    if let Some(index) = memory.add_tls(&template) {
+    let index = memory.add_tls(&template);
+    if let Some(index) = index {
         let _ = memory.write_u32(index_va, index);
     }
     let mut list = Vec::new();
@@ -96,7 +97,7 @@ fn setup_tls(memory: &mut dyn GuestMemory, base: u32) -> Vec<u32> {
             list.push(callback);
         }
     }
-    list
+    (list, index)
 }
 
 /// `LOAD_LIBRARY_AS_DATAFILE`: mapped for its resources only
@@ -125,6 +126,8 @@ fn altered_folders() -> std::sync::MutexGuard<'static, std::collections::HashMap
 /// Load (or find) a DLL: once more loaded (`modrefs`), until FreeLibrary.
 /// Returns its module handle, or the Win32 error.
 pub fn load_library(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &str, flags: u32) -> Result<u32, u32> {
+    // (What an unloaded DLL left goes first: its room may be wanted.)
+    crate::win32::unload::settle(ctx, memory);
     let handle = load(ctx, memory, requested, flags)?;
     // (A data file's view counts no module.)
     if handle & 3 == 0 {
@@ -183,6 +186,15 @@ fn load_library_from(
     let file = file_name(requested);
     if let Some(base) = find_loaded(ctx, &file) {
         return Ok(base);
+    }
+    // Asked for by a DLL that is being told it goes, itself or one that
+    // goes with it: ERROR_NOT_ENOUGH_MEMORY (`unload2599.c`). (Another
+    // thread, which on Windows waits for the unload, gets the file's DLL
+    // mapped anew at once.)
+    let thread = memory.current_thread();
+    let going = ctx.modules.borrow().iter().find(|m| m.going && same_name(&m.name, &file)).map(|m| m.image_base);
+    if going.is_some_and(|base| crate::win32::modrefs::unloaded_by(ctx, base) == Some(thread)) {
+        return Err(8);
     }
     // A native DLL override (#2124): the developer's file, named or not.
     let native = native_file(ctx, memory, &file);
@@ -325,7 +337,16 @@ fn load_library_from(
     }
     // Static thread-local storage: an index of its own and a copy in every
     // thread; then the TLS callbacks (C++ thread_local initialisation).
-    for callback in setup_tls(memory, base) {
+    let (callbacks, tls_index) = setup_tls(memory, base);
+    if let Some(module) = ctx.modules.borrow_mut().iter_mut().find(|m| m.image_base == base) {
+        module.tls_callbacks = callbacks.clone();
+        module.tls_index = tls_index;
+    }
+    // (Never unloaded: `unload`.)
+    if is_native || file.eq_ignore_ascii_case("comctl32.dll") {
+        crate::win32::modrefs::pin(ctx, base);
+    }
+    for callback in callbacks {
         memory.call_guest_wide(callback, &[base as u64, 1, 0]);
     }
     if image.entry_rva != 0 {
@@ -335,7 +356,7 @@ fn load_library_from(
             eprintln!("[module] {file} DllMain -> {result:?}");
         }
         if result == Some(0) {
-            crate::win32::modrefs::failed(ctx, base);
+            crate::win32::unload::refused(ctx, memory, base);
             return Err(1114); // ERROR_DLL_INIT_FAILED
         }
     }
@@ -424,16 +445,18 @@ pub(crate) fn file_name(requested: &str) -> String {
 }
 
 pub(crate) fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
+    // (Not one being unloaded.)
+    ctx.modules.borrow().iter().find(|m| !m.going && same_name(&m.name, file)).map(|m| m.image_base)
+}
+
+/// Whether two file names or paths name the same module: by their last
+/// parts, with or without `.dll`, in any case.
+fn same_name(one: &str, other: &str) -> bool {
     let stem = |name: &str| {
         let name = name.rsplit(['\\', '/']).next().unwrap_or(name).to_ascii_lowercase();
         name.strip_suffix(".dll").map(str::to_owned).unwrap_or(name)
     };
-    let wanted = stem(file);
-    ctx.modules
-        .borrow()
-        .iter()
-        .find(|m| stem(&m.name) == wanted)
-        .map(|m| m.image_base)
+    stem(one) == stem(other)
 }
 
 /// The folders Windows looks for DLLs in after the program's own: the

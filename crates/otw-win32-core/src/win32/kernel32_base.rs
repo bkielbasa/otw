@@ -337,7 +337,10 @@ pub(super) fn dispatch(
                     if std::env::var_os("OTW_TRACE_MODULES").is_some() {
                         eprintln!("[module] GetProcAddress({:#x}, {}) not found", args[0], import.display());
                     }
-                    ctx.shared.borrow_mut().last_error = 127; // ERROR_PROC_NOT_FOUND
+                    // ERROR_PROC_NOT_FOUND; ERROR_MOD_NOT_FOUND of a DLL
+                    // that was unloaded (#2599).
+                    let error = if crate::win32::unload::was_unloaded(ctx, args[0]) { 126 } else { 127 };
+                    ctx.shared.borrow_mut().last_error = error;
                     ApiOutcome::new(0, count)
                 }
             }

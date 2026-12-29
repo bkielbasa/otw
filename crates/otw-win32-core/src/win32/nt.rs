@@ -1727,7 +1727,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "K32EnumProcessModules" | "EnumProcessModules" => {
             // (process, modules, bytes, &needed)
             let mut bases: Vec<u32> = vec![ctx.image_base];
-            bases.extend(ctx.modules.borrow().iter().map(|m| m.image_base).filter(|&b| b != ctx.image_base));
+            bases.extend(ctx.modules.borrow().iter().filter(|m| !m.going).map(|m| m.image_base).filter(|&b| b != ctx.image_base));
             let needed = bases.len() as u32 * size;
             for (index, base) in bases.iter().enumerate() {
                 if (index as u32 + 1) * size <= p(2) {
@@ -2141,8 +2141,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "LdrUnloadDll" => {
             let base = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
-            crate::win32::modrefs::release(ctx, base);
-            ok(STATUS_SUCCESS)
+            // (STATUS_DLL_NOT_FOUND: `unload2599.c`.)
+            ok(if crate::win32::modrefs::release(ctx, memory, base) { STATUS_SUCCESS } else { 0xC000_0135 })
         }
         // No Direct3D or DXGI: programs draw in software.
         "CreateDXGIFactory" | "CreateDXGIFactory1" | "CreateDXGIFactory2" => {

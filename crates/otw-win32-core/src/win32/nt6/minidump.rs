@@ -830,6 +830,7 @@ fn own_modules(ctx: &ApiContext) -> Vec<Module> {
     ctx.modules
         .borrow()
         .iter()
+        .filter(|m| !m.going)
         .map(|m| {
             let path = if !m.path.is_empty() {
                 String::from_utf8_lossy(&m.path).into_owned()

@@ -187,6 +187,7 @@ pub mod pending_moves;
 pub mod msvcrt;
 pub mod msvcrt64;
 pub mod modrefs;
+pub mod unload;
 pub mod module;
 pub mod mscoree;
 pub mod dlls;

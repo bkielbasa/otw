@@ -96,7 +96,7 @@ pub struct Image {
 /// The process's modules, the program first, then in the order loaded.
 pub fn process_images(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<Image> {
     let program = String::from_utf8_lossy(&ctx.shared.borrow().program_path).into_owned();
-    let modules = ctx.modules.borrow().clone();
+    let modules: Vec<_> = ctx.modules.borrow().iter().filter(|m| !m.going).cloned().collect();
     let mut images = Vec::new();
     let mut add = |memory: &mut dyn GuestMemory, m: &crate::win32::LoadedModule, main: bool| {
         let path = if !m.path.is_empty() {

@@ -167,6 +167,19 @@ pub struct Queues {
     last_mm_id: u32,
 }
 
+/// The program's functions the timers, waits and work not yet closed or
+/// done call (a DLL one is in keeps its memory: `unload`).
+pub(crate) fn callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u64> {
+    let (blocks, mut found) = {
+        let shared = ctx.shared.borrow();
+        let queues = &shared.timer_queues;
+        let blocks: Vec<u32> = queues.timers.keys().chain(queues.mm_timers.values()).chain(queues.pins.keys()).copied().collect();
+        (blocks, queues.pool.objects.values().map(|object| object.callback).chain(queues.pool.calls.values().map(|call| call.callback)).collect::<Vec<u64>>())
+    };
+    found.extend(blocks.into_iter().filter_map(|block| memory.read_u64(block + CALLBACK))); // guard: values (OTW's own block, under 4 GiB)
+    found
+}
+
 /// The wait `block` waits on `value` from now on (0: none): its value is
 /// pinned, the one it waited on before let go (#1480).
 pub(crate) fn pin_wait(ctx: &ApiContext, block: u32, value: u32) {

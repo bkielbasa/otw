@@ -31,6 +31,7 @@ mod codepages;
 mod env;
 mod keys;
 mod native;
+pub use native::forget_module;
 mod numbers;
 mod objects;
 mod path;

@@ -1,29 +1,27 @@
-//! How many times each DLL of a process is loaded (#2451).
-//!
-//! OTW never takes a loaded DLL out of a process: its code stays mapped
-//! after the last FreeLibrary. What the rest of the system sees of it goes
-//! then all the same, as on Windows (`scripts/windows-oracle/image2451.c`):
-//! its file may be written and deleted again (`shares::loaded`: NSIS
-//! deletes the plug-ins it unpacked and freed), and LoadLibraryEx as a
-//! data file of a DLL OTW provides itself gives a view of its file again.
+//! What keeps each DLL of a process loaded (#2451, #2599).
 //!
 //! Counted are LoadLibrary, LdrLoadDll, LdrAddRefDll and
 //! GetModuleHandleEx against FreeLibrary, FreeLibraryAndExitThread and
-//! LdrUnloadDll. A DLL a loaded one imports is held by it, once however
-//! often it is loaded, until it goes itself. A DLL mapped as the process
-//! started has no count here: it stays until the process ends, as on
-//! Windows.
+//! LdrUnloadDll. A DLL is loaded while it has a count, while it is pinned,
+//! and while a loaded DLL imports it or forwards to it: DLLs that import
+//! each other stay while any of them is held from outside and go together
+//! (`scripts/windows-oracle/unload2599.c`, `shared` and `cycle`). A DLL
+//! mapped as the process started is not in here: it stays until the process
+//! ends, as on Windows.
+//!
+//! What becomes of one that nothing holds any more is `unload`'s. While
+//! any holds it, its file refuses a writer and a delete (`shares::loaded`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::win32::shares::{self, loaded::Kind};
-use crate::win32::ApiContext;
+use crate::win32::{ApiContext, GuestMemory};
 
 /// GetModuleHandleEx's flags.
 const PIN: u32 = 1;
@@ -35,133 +33,239 @@ struct Loads {
     count: u32,
     /// Mapped, what it imports being loaded.
     loading: bool,
+    /// Being unloaded by this thread: told so, or what it needed is.
+    going: Option<u32>,
     /// Never let go (GET_MODULE_HANDLE_EX_FLAG_PIN).
     pinned: bool,
-    /// Its host file, when it came from a file of the drive.
-    file: Option<PathBuf>,
-    /// The DLLs it imports or forwards to, which it holds.
+    /// Which of the process's DLLs it was to finish loading.
+    order: u32,
+    /// The DLLs it imports or forwards to, which it holds, in the order it
+    /// first needed them.
     needs: Vec<u32>,
+}
+
+impl Loads {
+    /// Whether it stays whoever needs it.
+    fn stays(&self) -> bool {
+        self.count > 0 || self.pinned || self.loading || self.going.is_some()
+    }
 }
 
 /// A process's DLLs loaded while it runs, by their handles.
 #[derive(Clone, Debug, Default)]
-pub struct Refs(BTreeMap<u32, Loads>);
+pub struct Refs {
+    loads: BTreeMap<u32, Loads>,
+    loaded: u32,
+    /// The hooks whose procedure is in a DLL, and the DLL each holds.
+    hooks: Vec<(u32, u32)>,
+}
+
+impl Refs {
+    /// The DLLs `from` need, they too.
+    fn needed_by(&self, from: Vec<u32>) -> BTreeSet<u32> {
+        let mut found = BTreeSet::new();
+        let mut left = from;
+        while let Some(handle) = left.pop() {
+            if found.insert(handle) {
+                left.extend(self.loads.get(&handle).into_iter().flat_map(|loads| &loads.needs));
+            }
+        }
+        found
+    }
+
+    /// Whether anything keeps `handle` loaded.
+    fn held(&self, handle: u32) -> bool {
+        let staying = self.loads.iter().filter(|(_, loads)| loads.stays()).map(|(&handle, _)| handle).collect();
+        self.needed_by(staying).contains(&handle)
+    }
+}
 
 /// The DLL at `base` was mapped from `file` (None: not a file of the
-/// drive), and is being loaded: [`ready`] or [`failed`] ends that. Its
+/// drive), and is being loaded: [`ready`] or [`refused`] ends that. Its
 /// file is held from now on.
 pub fn mapped(ctx: &ApiContext, base: u32, file: Option<PathBuf>) {
-    ctx.shared.borrow_mut().module_refs.0.insert(base, Loads { file, loading: true, ..Loads::default() });
-    hold(ctx, base);
+    let pid = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.module_refs.loads.insert(base, Loads { loading: true, ..Loads::default() });
+        shared.pid
+    };
+    if let Some(file) = file {
+        shares::with(|s| s.hold(&file.to_string_lossy(), (pid, base), Kind::Image));
+    }
 }
 
 /// The DLL at `base` is loaded: [`add`] counts it.
 pub fn ready(ctx: &ApiContext, base: u32) {
-    if let Some(loads) = ctx.shared.borrow_mut().module_refs.0.get_mut(&base) {
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    refs.loaded += 1;
+    if let Some(loads) = refs.loads.get_mut(&base) {
         loads.loading = false;
+        loads.order = refs.loaded;
     }
 }
 
-/// The DLL at `base` was mapped and did not start: not loaded.
-pub fn failed(ctx: &ApiContext, base: u32) {
+/// The DLL at `base` refused to be loaded: whatever counted it meanwhile
+/// holds it no longer. True when it is to be unloaded (nothing else needs
+/// it).
+pub(super) fn refused(ctx: &ApiContext, base: u32) -> bool {
     ready(ctx, base);
-    for needed in let_go(ctx, base) {
-        release(ctx, needed);
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    if let Some(loads) = refs.loads.get_mut(&base) {
+        loads.count = 0;
+        loads.pinned = false;
+    }
+    !refs.held(base)
+}
+
+/// The DLL at `base` stays until the process ends.
+pub fn pin(ctx: &ApiContext, base: u32) {
+    if let Some(loads) = ctx.shared.borrow_mut().module_refs.loads.get_mut(&base) {
+        loads.pinned = true;
     }
 }
 
-/// How many times `handle` is loaded; None for a DLL not counted (one the
-/// process started with, or never loaded).
+/// How many hold `handle`: each time it was loaded, each loaded DLL that
+/// needs it; None for a DLL not counted (one the process started with, or
+/// never loaded).
 pub fn count(ctx: &ApiContext, handle: u32) -> Option<u32> {
-    ctx.shared.borrow().module_refs.0.get(&handle).map(|loads| if loads.pinned { u32::MAX } else { loads.count })
+    let refs = &ctx.shared.borrow().module_refs;
+    let loads = refs.loads.get(&handle)?;
+    let needing = refs.loads.values().filter(|loads| loads.needs.contains(&handle)).count() as u32;
+    Some(if loads.pinned { u32::MAX } else { loads.count.saturating_add(needing) })
 }
 
 /// `handle` was loaded: once more, or (a DLL OTW provides) for the first
 /// time.
 pub fn add(ctx: &ApiContext, handle: u32) {
     // (One the process started with stays as it is.)
-    let counted = ctx.shared.borrow().module_refs.0.contains_key(&handle);
+    let counted = ctx.shared.borrow().module_refs.loads.contains_key(&handle);
     if handle == 0 || handle == ctx.image_base || (!counted && ctx.modules.borrow().iter().any(|m| m.image_base == handle)) {
         return;
     }
-    let first = {
-        let mut shared = ctx.shared.borrow_mut();
-        let loads = shared.module_refs.0.entry(handle).or_default();
-        loads.count = loads.count.saturating_add(1);
-        loads.count == 1 && !loads.pinned
-    };
-    // (Loaded again after its last FreeLibrary.)
-    if first {
-        hold(ctx, handle);
-    }
+    let mut shared = ctx.shared.borrow_mut();
+    let loads = shared.module_refs.loads.entry(handle).or_default();
+    loads.count = loads.count.saturating_add(1);
 }
 
 /// The DLL at `base` needs `target`, which was loaded for it: held until
-/// `base` goes. (Not one that is being loaded itself: two DLLs that
-/// import each other would hold each other for good.)
+/// `base` goes.
 pub fn needs(ctx: &ApiContext, base: u32, target: u32) {
-    let new = {
-        let shared = ctx.shared.borrow();
-        let refs = &shared.module_refs.0;
-        base != target
-            && refs.get(&target).is_none_or(|loads| !loads.loading)
-            && refs.get(&base).is_some_and(|loads| !loads.needs.contains(&target))
-    };
-    if new {
-        add(ctx, target);
-        if let Some(loads) = ctx.shared.borrow_mut().module_refs.0.get_mut(&base) {
-            loads.needs.push(target);
-        }
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    if base == target || !refs.loads.contains_key(&target) {
+        return;
+    }
+    match refs.loads.get_mut(&base) {
+        Some(loads) if loads.needs.contains(&target) => {}
+        Some(loads) => loads.needs.push(target),
+        // One the process started with, which never goes.
+        None => pin_in(refs, target),
+    }
+}
+
+fn pin_in(refs: &mut Refs, target: u32) {
+    if let Some(loads) = refs.loads.get_mut(&target) {
+        loads.pinned = true;
     }
 }
 
 /// GetModuleHandleEx with `flags` gave `handle`.
 pub fn handle_given(ctx: &ApiContext, handle: u32, flags: u32) {
     if flags & PIN != 0 {
-        if let Some(loads) = ctx.shared.borrow_mut().module_refs.0.get_mut(&handle) {
-            loads.pinned = true;
-        }
+        pin(ctx, handle);
     } else if flags & UNCHANGED_REFCOUNT == 0 && count(ctx, handle).is_some() {
         add(ctx, handle);
     }
 }
 
-/// FreeLibrary of `handle`: once less, and gone with the last.
-pub fn release(ctx: &ApiContext, handle: u32) {
-    let mut going = vec![handle];
-    while let Some(handle) = going.pop() {
-        let last = {
-            let mut shared = ctx.shared.borrow_mut();
-            let Some(loads) = shared.module_refs.0.get_mut(&handle).filter(|loads| loads.count > 0 && !loads.pinned) else { continue };
-            loads.count -= 1;
-            loads.count == 0
-        };
-        if last {
-            going.append(&mut let_go(ctx, handle));
+/// Hook `hook` calls the function at `procedure`: the DLL it is in stays
+/// until the hook is gone ([`hooks_gone`]). On Windows a hook takes its
+/// module when it is first called, and loads it again if it went before
+/// that (`unload2599.c`, `hook` and `hook-used`): here it never goes.
+pub fn hooked(ctx: &ApiContext, hook: u32, procedure: u32) {
+    let module = ctx.modules.borrow().iter().find(|m| m.contains(procedure)).map(|m| m.image_base);
+    let Some(module) = module.filter(|&module| count(ctx, module).is_some()) else { return };
+    add(ctx, module);
+    ctx.shared.borrow_mut().module_refs.hooks.push((hook, module));
+}
+
+/// The DLLs of hooks that are gone (UnhookWindowsHookEx, the end of their
+/// thread) are held for them no longer.
+pub fn hooks_gone(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let gone: Vec<u32> = {
+        let shared = &mut *ctx.shared.borrow_mut();
+        let hooks = &shared.gui.hooks;
+        let mut gone = Vec::new();
+        shared.module_refs.hooks.retain(|&(hook, module)| {
+            let there = hooks.iter().any(|h| h.handle == hook);
+            if !there {
+                gone.push(module);
+            }
+            there
+        });
+        gone
+    };
+    for module in gone {
+        release(ctx, memory, module);
+    }
+}
+
+/// FreeLibrary of `handle`: once less, and gone with the last. False when
+/// it is no loaded module's.
+pub fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> bool {
+    crate::win32::unload::free(ctx, memory, handle, false)
+}
+
+/// `handle` is loaded once less. True when nothing holds it any more.
+pub(super) fn less(ctx: &ApiContext, handle: u32) -> bool {
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    match refs.loads.get_mut(&handle) {
+        Some(loads) if loads.count > 0 => loads.count -= 1,
+        _ => return false,
+    }
+    !refs.held(handle)
+}
+
+/// The DLLs to be unloaded with `handle`, which nothing holds: those that
+/// need it and that it needs, the last loaded first. `thread` unloads
+/// them from now on; what they need stays until they no longer do
+/// ([`take_need`]).
+pub(super) fn going(ctx: &ApiContext, handle: u32, thread: u32) -> Vec<u32> {
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    let needed = refs.needed_by(vec![handle]);
+    let mut group: Vec<u32> = needed.into_iter().filter(|&other| refs.needed_by(vec![other]).contains(&handle)).collect();
+    group.retain(|other| refs.loads.contains_key(other));
+    group.sort_by_key(|other| std::cmp::Reverse(refs.loads.get(other).map_or(0, |loads| loads.order)));
+    for other in &group {
+        if let Some(loads) = refs.loads.get_mut(other) {
+            loads.going = Some(thread);
         }
     }
+    group
 }
 
-/// The file of `handle` is held, by this process.
-fn hold(ctx: &ApiContext, handle: u32) {
-    let (pid, file) = {
-        let shared = ctx.shared.borrow();
-        (shared.pid, shared.module_refs.0.get(&handle).and_then(|loads| loads.file.clone()))
-    };
-    if let Some(file) = file {
-        shares::with(|s| s.hold(&file.to_string_lossy(), (pid, handle), Kind::Image));
-    }
+/// The thread unloading the DLL at `base`, if one is.
+pub(super) fn unloaded_by(ctx: &ApiContext, base: u32) -> Option<u32> {
+    ctx.shared.borrow().module_refs.loads.get(&base).and_then(|loads| loads.going)
 }
 
-/// The file of `handle` is let go, and what it needed is given back.
-fn let_go(ctx: &ApiContext, handle: u32) -> Vec<u32> {
-    let (pid, needs) = {
+/// `handle`, which was told that it goes, needs the next of its DLLs no
+/// more: that DLL, and whether nothing holds it now. None: it needs none.
+pub(super) fn take_need(ctx: &ApiContext, handle: u32) -> Option<(u32, bool)> {
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    let loads = refs.loads.get_mut(&handle).filter(|loads| !loads.needs.is_empty())?;
+    let needed = loads.needs.remove(0);
+    let gone = refs.loads.contains_key(&needed) && !refs.held(needed);
+    Some((needed, gone))
+}
+
+/// The DLL at `base` is unloaded: its file is let go.
+pub(super) fn gone(ctx: &ApiContext, base: u32) {
+    let pid = {
         let mut shared = ctx.shared.borrow_mut();
-        let pid = shared.pid;
-        (pid, shared.module_refs.0.get_mut(&handle).map(|loads| std::mem::take(&mut loads.needs)).unwrap_or_default())
+        shared.module_refs.loads.remove(&base);
+        shared.pid
     };
-    shares::with(|s| s.let_go((pid, handle)));
-    needs
+    shares::with(|s| s.let_go((pid, base)));
 }
 
 #[cfg(test)]

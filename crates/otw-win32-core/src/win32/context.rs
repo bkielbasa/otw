@@ -22,9 +22,21 @@ pub struct LoadedModule {
     pub path: Vec<u8>,
     /// Its entry point (DllMain), if any.
     pub entry: u32,
+    /// Its TLS callbacks and the TLS index of its `__declspec(thread)`
+    /// data, for a DLL loaded at run time.
+    pub tls_callbacks: Vec<u32>,
+    pub tls_index: Option<u32>,
+    /// Being unloaded, or unloaded with its memory still there (`unload`):
+    /// not one of the process's modules any more, only what lies there.
+    pub going: bool,
 }
 
 impl LoadedModule {
+    /// Whether `address` is in its image.
+    pub fn contains(&self, address: u32) -> bool {
+        address >= self.image_base && address - self.image_base < self.size
+    }
+
     pub fn from_image(name: String, image: &PeImage) -> Self {
         Self::at(name, image, image.image_base)
     }

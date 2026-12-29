@@ -135,6 +135,14 @@ pub struct State {
     cxx: cxx_frame::Cxx,
 }
 
+impl State {
+    /// The module at `base` was unloaded: another there has a function
+    /// table of its own.
+    pub fn forget_module(&mut self, base: u32) {
+        self.tables.remove(&base);
+    }
+}
+
 /// A raise to the vectored handlers alone that is done (see `State::raised`).
 #[derive(Clone, Debug)]
 struct Raised {

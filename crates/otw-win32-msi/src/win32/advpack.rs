@@ -269,7 +269,7 @@ pub fn register_dll(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, 
         None => E_FAIL,
     };
     // (Its file may be replaced and deleted again, #2451.)
-    crate::win32::modrefs::release(ctx, handle);
+    crate::win32::modrefs::release(ctx, memory, handle);
     if trace() {
         eprintln!("[setup] {path} {entry} -> {result:#010x}");
     }
@@ -282,7 +282,7 @@ pub fn dll_install(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, a
         return E_FAIL;
     };
     let Some(function) = module::proc_address(ctx, memory, handle, &ImportName::ByName("DllInstall".into()), 0) else {
-        crate::win32::modrefs::release(ctx, handle);
+        crate::win32::modrefs::release(ctx, memory, handle);
         return E_FAIL;
     };
     let wide: Vec<u8> = argument.bytes().flat_map(|b| [b, 0]).chain([0, 0]).collect();
@@ -290,7 +290,7 @@ pub fn dll_install(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, a
     let _ = memory.write_bytes(text, &wide);
     let result = memory.call_guest(function, &[1, text]).unwrap_or(E_FAIL);
     ctx.shared.borrow_mut().heap.free(text);
-    crate::win32::modrefs::release(ctx, handle);
+    crate::win32::modrefs::release(ctx, memory, handle);
     if trace() {
         eprintln!("[setup] {path} DllInstall({argument:?}) -> {result:#010x}");
     }

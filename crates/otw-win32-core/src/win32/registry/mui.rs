@@ -114,7 +114,7 @@ fn module_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &str, id:
         let found = crate::win32::user::resource_string_entry(memory, module, id).map(|(_, units)| units).filter(|units| !units.is_empty());
         // (A module loaded already was loaded once more.)
         if loaded.is_none() && crate::win32::datafile::free(ctx, memory, module).is_none() {
-            crate::win32::modrefs::release(ctx, module);
+            crate::win32::modrefs::release(ctx, memory, module);
         }
         found
     });

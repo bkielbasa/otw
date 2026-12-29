@@ -718,7 +718,7 @@ impl Job {
             Waiting::Custom => {
                 // Its DLL's file may be replaced and deleted again.
                 if let Some(module) = self.module.take() {
-                    crate::win32::modrefs::release(ctx, module);
+                    crate::win32::modrefs::release(ctx, memory, module);
                 }
                 // A program's action: its exit code, not the wait's.
                 let result = match self.program.take() {
@@ -831,7 +831,7 @@ impl Job {
                 }
                 let module = crate::win32::module::load_library(ctx, memory, &path, 0).map_err(|_| None)?;
                 let Some(entry) = crate::win32::module::proc_address(ctx, memory, module, &ImportName::ByName(target.into()), 0) else {
-                    crate::win32::modrefs::release(ctx, module);
+                    crate::win32::modrefs::release(ctx, memory, module);
                     return Err(None);
                 };
                 self.module = Some(module);
