@@ -255,8 +255,8 @@ const FEATURE_BITS: [(u32, usize, u32); 9] = [
 /// Windows on ARM's x86 emulation reports CX8, MMX, SSE, RDTSC, SSE2,
 /// NX, SSE3, RDTSCP, SSSE3, SSE4.1 and SSE4.2 to an x86 program, each as
 /// its CPUID says. OTW's interpreter runs SSE4.2 and below (#1330): it
-/// reports those (no NX, as on x64, no RDTSCP), and its CPUID says the
-/// same.
+/// reports those (no RDTSCP), and its CPUID says the same. NX is no leaf 1
+/// bit: IsProcessorFeaturePresent adds it.
 #[test]
 fn processor_features_follow_the_interpreters_cpuid() {
     let section = "windows-11-arm x86";
@@ -452,9 +452,11 @@ fn system_info_tells_x64_and_arm64_programs_of_their_processors() {
 
 /// IsProcessorFeaturePresent: an ARM64 program is told of the features
 /// its processor's ID registers name, as Windows on ARM tells them (not
-/// SVE's, which OTW does not enable, nor NX); an x64 one on ARM64 of what
+/// SVE's, which OTW does not enable); an x64 one on ARM64 of what
 /// its CPUID says (with CMPXCHG16B), all of them Windows' too; an x86
-/// one and an x64 one on an x64 machine of the same as before.
+/// one and an x64 one on an x64 machine of the same as before. Each is
+/// told of NX (12), as Windows tells all five: ATL puts a window's
+/// procedure in the plain heap, where DEP stops it, when it is not (#2658).
 #[test]
 fn processor_features_are_each_programs_processors() {
     let _machine = Machine::arm(cobalt_200());
@@ -463,14 +465,17 @@ fn processor_features_are_each_programs_processors() {
         (0..96).filter(|&f| call_as(section, &ctx, &mut m, "KERNEL32.dll", "IsProcessorFeaturePresent", &[f]) != 0).collect()
     };
     let arm64 = "windows-11-arm arm64";
-    let theirs: Vec<u32> = windows_features(arm64).into_iter().filter(|f| *f != 12 && !(46..=59).contains(f)).collect();
+    let theirs: Vec<u32> = windows_features(arm64).into_iter().filter(|f| !(46..=59).contains(f)).collect();
     assert_eq!(present(arm64), theirs);
     let x64 = present("windows-11-arm x64");
-    assert_eq!(x64, [2, 3, 6, 8, 10, 13, 14, 36, 37, 38]);
+    assert_eq!(x64, [2, 3, 6, 8, 10, 12, 13, 14, 36, 37, 38]);
     assert!(x64.iter().all(|f| windows_features("windows-11-arm x64").contains(f)));
-    assert_eq!(present("windows-11-arm x86"), [2, 3, 6, 8, 10, 13, 36, 37, 38]);
-    assert_eq!(present("windows-2025 x64"), [2, 3, 6, 8, 10]);
-    assert_eq!(present("windows-2025 x86"), [2, 3, 6, 8, 10]);
+    assert_eq!(present("windows-11-arm x86"), [2, 3, 6, 8, 10, 12, 13, 36, 37, 38]);
+    assert_eq!(present("windows-2025 x64"), [2, 3, 6, 8, 10, 12]);
+    assert_eq!(present("windows-2025 x86"), [2, 3, 6, 8, 10, 12]);
+    for section in [arm64, "windows-11-arm x64", "windows-11-arm x86", "windows-2025 x64", "windows-2025 x86"] {
+        assert!(windows_features(section).contains(&12), "{section}: Windows says NX");
+    }
 }
 
 /// An x64 program's CPUID on ARM64 is Windows on ARM's emulated x64
@@ -782,7 +787,7 @@ fn the_central_processor_key_is_windows_on_arms() {
 /// KUSER_SHARED_DATA: NativeProcessorArchitecture and ProcessorFeatures
 /// are the machine's. On ARM64 12 and the ARM64 processor's features with
 /// the x86 ones the interpreter offers, all of them Windows on ARM's
-/// (which adds its emulation's SSE3 and later, NX and SVE); on x64 9 and
+/// (which adds its emulation's SSE3 and later, and SVE); on x64 9 and
 /// what IsProcessorFeaturePresent says, as on x64 Windows, whose page and
 /// answers agree. ImageNumberLow and High: the machine's for every
 /// program.
@@ -797,7 +802,7 @@ fn kuser_shared_data_holds_the_machines_processor() {
     let section = "windows-11-arm arm64";
     assert_eq!(architecture(&page).to_string(), windows(section, "KUSER.NativeProcessorArchitecture"));
     let theirs: Vec<char> = windows(section, "KUSER.ProcessorFeatures").chars().collect();
-    let emulation_and_sve = |f: usize| [12, 13, 14, 32, 36, 37, 38].contains(&f) || (46..=59).contains(&f);
+    let emulation_and_sve = |f: usize| [13, 14, 32, 36, 37, 38].contains(&f) || (46..=59).contains(&f);
     for (feature, ours) in shown(&page).chars().enumerate() {
         match (ours, theirs[feature]) {
             ('1', theirs) => assert_eq!(theirs, '1', "feature {feature}: Windows on ARM's too"),

@@ -80,6 +80,7 @@ impl ArmRegisters {
         };
         // What every ARMv8-A processor has, and `__fastfail`'s brk #0xF003.
         add(PF_COMPARE_EXCHANGE_DOUBLE, true);
+        add(PF_NX_ENABLED, true);
         add(23, true); // PF_FASTFAIL_AVAILABLE
         add(24, true); // PF_ARM_DIVIDE_INSTRUCTION_AVAILABLE
         add(25, true); // PF_ARM_64BIT_LOADSTORE_ATOMIC
@@ -106,6 +107,14 @@ impl ArmRegisters {
 
 /// `PF_COMPARE_EXCHANGE_DOUBLE`.
 const PF_COMPARE_EXCHANGE_DOUBLE: u32 = 2;
+
+/// `PF_NX_ENABLED`: data does not run as code (DEP) in the programs that
+/// ask for it. Every machine OTW runs on has it, and every Windows
+/// measured says so to every kind of program. A program told otherwise may
+/// put code in its plain heap, where DEP stops it: ATL does with its
+/// windows' procedures (32-bit foobar2000, #2658). No CPUID leaf 1 bit
+/// says it, so [`x86_features`] does not.
+pub const PF_NX_ENABLED: u32 = 12;
 
 /// The processor features an x86 or x64 program is told of, as a mask of
 /// `PF_*` numbers: each as CPUID leaf 1 says it (`leaf1`), so what

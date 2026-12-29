@@ -5,7 +5,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::kernel::processor::{x86_features, x86_identity, ArmRegisters, FirmwareProcessor, X86Processor};
+use crate::kernel::processor::{x86_features, x86_identity, ArmRegisters, FirmwareProcessor, X86Processor, PF_NX_ENABLED};
 use crate::kernel::x86emu::{default_cpuid, x64_cpuid};
 use crate::win32::SharedState;
 
@@ -170,13 +170,14 @@ pub fn system_info(shared: &SharedState, native: bool) -> Option<[u32; 4]> {
 /// programs (the interpreter's; an x64 program's on an ARM64 machine adds
 /// CMPXCHG16B), the processor's for an ARM64 one. On an x64 machine the
 /// five of [`X64_MACHINE_FEATURES`](crate::kernel::memory::X64_MACHINE_FEATURES).
+/// Every program is told of NX ([`PF_NX_ENABLED`]).
 pub fn features(shared: &SharedState) -> u128 {
     if !on_arm64(shared) {
-        return x86_features(default_cpuid(1, 0)) & crate::kernel::memory::X64_MACHINE_FEATURES;
+        return crate::kernel::memory::machine_features(None);
     }
     match program(shared) {
-        Program::X86 => x86_features(default_cpuid(1, 0)),
-        Program::X64 => x86_features(x64_cpuid(1, 0)),
+        Program::X86 => x86_features(default_cpuid(1, 0)) | 1 << PF_NX_ENABLED,
+        Program::X64 => x86_features(x64_cpuid(1, 0)) | 1 << PF_NX_ENABLED,
         Program::Arm64 => arm().registers.features(),
     }
 }

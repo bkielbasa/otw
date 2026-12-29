@@ -106,14 +106,14 @@ pub fn shared_user_data_for(machine: u16, major: u32, minor: u32, build: u32) ->
 
 /// KUSER_SHARED_DATA's ProcessorFeatures: on x64 Windows what
 /// IsProcessorFeaturePresent says (the x86 features OTW tells of there,
-/// [`X64_MACHINE_FEATURES`]); on Windows on ARM the ARM64
+/// [`X64_MACHINE_FEATURES`], and NX); on Windows on ARM the ARM64
 /// processor's (`arm`) with the x86 ones its emulation offers, whatever
 /// the program (testdata/arch1339-windows.txt).
 pub fn machine_features(arm: Option<&super::processor::ArmRegisters>) -> u128 {
     let x86 = super::processor::x86_features(crate::x86emu::default_cpuid(1, 0));
     match arm {
         Some(arm) => x86 | arm.features(),
-        None => x86 & X64_MACHINE_FEATURES,
+        None => x86 & X64_MACHINE_FEATURES | 1 << super::processor::PF_NX_ENABLED,
     }
 }
 
