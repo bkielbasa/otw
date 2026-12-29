@@ -73,11 +73,15 @@ pub(super) fn dispatch_call(
             let wndproc = view.get_code(ctx, memory, first + 1);
             let cls_extra = field(memory, 2);
             let wnd_extra = field(memory, 3);
-            let instance = field(memory, 4);
+            let instance = view.get(memory, first + 4);
+            let instance = crate::win32::vmem::images::internal_address(ctx, memory, instance);
             let icon = field(memory, 5);
             let cursor = field(memory, 6);
             let background = field(memory, 7);
-            let menu_name = field(memory, 8);
+            // (An ordinal, or a string kept by its address: one in the
+            // program's image at its low view, #2652.)
+            let menu_name = view.get(memory, first + 8);
+            let menu_name = crate::win32::vmem::images::internal_address(ctx, memory, menu_name);
             let class_va = view.get(memory, first + 9);
             // WNDCLASSEX's hIconSm (#875).
             let icon_small = if name == "RegisterClassExA" { field(memory, 10) } else { 0 };
@@ -167,8 +171,13 @@ pub(super) fn dispatch_call(
                     for (index, value) in values.iter().enumerate() {
                         view.set(memory, first + index, *value);
                     }
-                    // lpszClassName as the program gave it, whole.
+                    // lpszClassName as the program gave it, whole, and
+                    // hInstance as it knows it (#2652).
                     view.set_wide(memory, first + 9, arg(1));
+                    let instance = if class.instance == 0 { arg(0) } else { crate::win32::vmem::images::public_address(ctx, memory, class.instance) };
+                    view.set_wide(memory, first + 4, instance);
+                    let menu_name = crate::win32::vmem::images::public_address(ctx, memory, class.menu_name);
+                    view.set_wide(memory, first + 8, menu_name);
                     if name == "GetClassInfoExA" {
                         view.set(memory, first + 10, class.small_icon());
                     }
@@ -219,7 +228,7 @@ pub(super) fn dispatch_call(
                 height: a(7),
                 parent: args[8],
                 menu: args[9],
-                instance: args[10],
+                instance: crate::win32::vmem::images::internal_address(ctx, memory, arg(10)),
                 param: args[11],
                 wide,
                 title_wide: None,

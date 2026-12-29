@@ -28,6 +28,7 @@ use crate::{
 };
 
 mod derived;
+mod image_args;
 
 /// One structure field.
 #[derive(Clone, Copy, Debug)]
@@ -487,18 +488,6 @@ fn returns_code(name: &str, args: &[u64]) -> bool {
         "GetClassLongPtrA" | "GetClassLongPtrW" | "SetClassLongPtrA" | "SetClassLongPtrW" => index == -24,
         _ => false,
     }
-}
-
-/// Whether a function's result is a module's base or an address in a
-/// module's image, given where the program runs: the high view of a
-/// program mapped twice (#1470, `vmem::images::public_address`).
-fn returns_image_address(name: &str) -> bool {
-    matches!(
-        name,
-        "GetModuleHandleA" | "GetModuleHandleW" | "LoadLibraryA" | "LoadLibraryW" | "LoadLibraryExA" | "LoadLibraryExW"
-            | "GetProcAddress" | "FindResourceA" | "FindResourceW" | "FindResourceExA" | "FindResourceExW" | "LoadResource"
-            | "LockResource" | "ImageNtHeader"
-    )
 }
 
 // ── Data above 4 GiB ─────────────────────────────────────────────────────
@@ -1130,6 +1119,10 @@ fn dispatch(
     // The call's own scope: no whole arguments of a call it is made in
     // (a guest callback inside OTW's call, #2066) until its own are given.
     let _scope = scope::program_call(ctx);
+    // The program's own module and what is in it, where the subsystem
+    // knows them (#2652).
+    let lowered = by_name(name).and_then(|text| image_args::in_low_view(ctx, memory, text, args));
+    let args = lowered.as_deref().unwrap_or(args);
     // What confines the process (`sandbox`): checked before anything runs.
     if let Some(outcome) = by_name(name).and_then(|text| crate::win32::sandbox::call(ctx, memory, dll, text, &args[..count.min(args.len())])) {
         return Some(outcome);
@@ -1241,7 +1234,7 @@ fn dispatch(
         // A value the subsystem gave back whole.
         None => match given {
             Some((low, whole)) if low == outcome.value => whole,
-            _ if returns_image_address(x64_name) => {
+            _ if image_args::returns_image_address(x64_name, args) => {
                 let public = crate::win32::vmem::images::public_address(ctx, memory, outcome.value);
                 if public == u64::from(outcome.value) { widen(outcome.value) } else { public }
             }
@@ -1297,7 +1290,7 @@ fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 0 => 0,
                 base => crate::win32::vmem::images::public_base(memory, base),
             };
-            let _ = memory.write_bytes(args[1] as u32, &base.to_le_bytes());
+            let _ = memory.write_bytes_at(args[1], &base.to_le_bytes());
             base
         }
         "InitOnceExecuteOnce" => {

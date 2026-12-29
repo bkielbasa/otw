@@ -90,13 +90,13 @@ pub(crate) fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     if crate::win32::controls::sends_wide(ctx, hwnd) {
         return user::send(ctx, memory, parent, WM_NOTIFY, id as u32, block);
     }
-    let (from, hinst, flags, lparam) = (view.get32(memory, 0), view.get32(memory, DI_HINST), view.get32(memory, DI_FLAGS), view.get(memory, DI_LPARAM));
+    let (from, hinst, flags, lparam) = (view.get32(memory, 0), view.get(memory, DI_HINST), view.get32(memory, DI_FLAGS), view.get(memory, DI_LPARAM));
     let a = new_dispinfo(ctx, memory, from, id, TTN_GETDISPINFOA, flags, lparam, false);
     if a == 0 {
         return 0;
     }
     let av = View::new(memory, &DISPINFO_A, a);
-    av.set(memory, DI_HINST, hinst);
+    av.set_wide(memory, DI_HINST, hinst);
     // (The text the control put in szText, a trackbar's position.)
     let own = view.at(DI_SZTEXT);
     if view.get32(memory, DI_TEXT) == own {
@@ -106,8 +106,8 @@ pub(crate) fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         let _ = memory.write_bytes(av.at(DI_SZTEXT), &text);
     }
     let answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, a);
-    let (hinst, flags, lparam) = (av.get32(memory, DI_HINST), av.get32(memory, DI_FLAGS), av.get(memory, DI_LPARAM));
-    view.set(memory, DI_HINST, hinst);
+    let (hinst, flags, lparam) = (av.get(memory, DI_HINST), av.get32(memory, DI_FLAGS), av.get(memory, DI_LPARAM));
+    view.set_wide(memory, DI_HINST, hinst);
     view.set(memory, DI_FLAGS, flags);
     view.set_wide(memory, DI_LPARAM, lparam);
     let raw = av.get(memory, DI_TEXT);

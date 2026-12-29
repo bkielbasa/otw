@@ -98,6 +98,18 @@ fn a_stack_of_the_linkers_size_stays_where_it_was() {
     assert_eq!(FirstStack::place(reserving(0x1F_0000), true, false, &[]), Some(FirstStack { low: 0x1_0000, end: 0x20_0000 }));
 }
 
+/// A program linked without relocations where the stack usually is has
+/// that place (#2652).
+#[test]
+fn a_stack_makes_way_for_a_program_linked_in_its_place() {
+    for x64 in [false, true] {
+        let program = (0x10_0000, 0x13_0000);
+        let stack = FirstStack::place(Header::default(), x64, false, &[program, HEAP]).unwrap();
+        assert_eq!(stack.size(), 0x10_0000);
+        assert!(u64::from(stack.low) >= HEAP.1, "{stack:x?}");
+    }
+}
+
 #[test]
 fn a_larger_stack_goes_where_nothing_is() {
     for (x64, large) in [(false, false), (false, true), (true, false)] {

@@ -890,14 +890,13 @@ fn read_stack(memory: &mut dyn GuestMemory, sp: u64, limit: usize) -> Vec<u8> {
 /// Time stamps, checksums and CodeView records from the modules' headers.
 fn stamp_modules(memory: &mut dyn GuestMemory, modules: &mut [Module]) {
     for module in modules {
-        let base = module.base as u32;
         // A program mapped twice is at its high base, where it runs, read
         // at its low one (#1470).
-        let high = crate::win32::vmem::images::high_base(memory, base);
-        if (module.base >> 32 != 0 && high != Some(module.base)) || memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
+        let Some(base) = crate::win32::vmem::images::low_base(memory, module.base) else { continue };
+        if memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
             continue;
         }
-        module.base = high.unwrap_or(module.base);
+        module.base = crate::win32::vmem::images::public_base(memory, base);
         let pe = base.wrapping_add(memory.read_u32(base + 0x3C).unwrap_or(0));
         module.stamp = memory.read_u32(pe.wrapping_add(8)).unwrap_or(0);
         module.checksum = memory.read_u32(pe.wrapping_add(0x58)).unwrap_or(0);

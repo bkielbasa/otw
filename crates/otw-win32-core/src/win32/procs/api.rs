@@ -81,6 +81,12 @@ pub struct Snapshot {
     made: u64,
 }
 
+/// A module's handle as the program is told it, whichever base of a
+/// program mapped twice it is (#1470).
+fn public_module(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u64) -> u64 {
+    u32::try_from(handle).map_or(handle, |base| crate::win32::vmem::images::public_address(ctx, memory, base))
+}
+
 fn set_error(ctx: &ApiContext, code: u32) {
     ctx.shared.borrow_mut().last_error = code;
 }
@@ -429,7 +435,8 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
             // (A program mapped twice by either of its bases, #1470.)
-            let named = |m: &&super::Module| m.base == a[1] || (m.base >> 32 != 0 && m.base as u32 == a[1] as u32);
+            let public = public_module(ctx, memory, a[1]);
+            let named = |m: &&super::Module| m.base == a[1] || m.base == public;
             let module = if a[1] == 0 { info.modules.first() } else { info.modules.iter().find(named) };
             let Some(module) = module.cloned().or_else(|| system_dll(ctx, &info, a[1])) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
@@ -512,7 +519,8 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             let Some(info) = info_of(ctx, memory, pid) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
-            let named = |m: &&super::Module| m.base == a[1] || (m.base >> 32 != 0 && m.base as u32 == a[1] as u32);
+            let public = public_module(ctx, memory, a[1]);
+            let named = |m: &&super::Module| m.base == a[1] || m.base == public;
             let module = if a[1] == 0 { info.modules.first() } else { info.modules.iter().find(named) };
             let Some(module) = module.cloned() else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
@@ -524,7 +532,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             // process can read them.
             let mut entry = 0;
             if pid == ctx.shared.borrow().pid {
-                let base = module.base as u32;
+                let base = crate::win32::vmem::images::internal_address(ctx, memory, module.base);
                 let headers = base.wrapping_add(memory.read_u32(base + 0x3C).unwrap_or(0));
                 let at = memory.read_u32(headers + 0x28).unwrap_or(0);
                 if memory.read_u32(headers) == Some(0x4550) && at != 0 {

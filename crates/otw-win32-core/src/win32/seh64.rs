@@ -380,24 +380,7 @@ pub fn image_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> u6
     if pc <= u32::MAX as u64 {
         return pc;
     }
-    let low = pc as u32;
-    let mut bases = vec![ctx.image_base];
-    bases.extend(ctx.modules.borrow().iter().map(|m| m.image_base));
-    for base in bases {
-        if base == 0 || low < base {
-            continue;
-        }
-        let pe = rd32(memory, base as u64 + 0x3C);
-        if rd32(memory, (base + pe) as u64) != 0x4550 || memory.read_bytes(base + pe + 24, 2) != Some(vec![0x0B, 0x02]) {
-            continue;
-        }
-        let size = rd32(memory, (base + pe + 24 + 56) as u64);
-        let linked = rd64(memory, (base + pe + 24 + 24) as u64);
-        if (low as u64) < base as u64 + size as u64 && linked > u32::MAX as u64 && linked as u32 == base && pc - linked < size as u64 {
-            return low as u64;
-        }
-    }
-    pc
+    crate::win32::vmem::images::image_at(ctx, memory, pc).map_or(pc, |at| u64::from(at.low))
 }
 
 fn module_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option<(u32, u32)> {

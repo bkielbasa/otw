@@ -335,16 +335,24 @@ pub enum StartError {
     /// A DLL it needs is missing, or lacks a function it needs: Windows
     /// shows the message and the process ends (`Missing::status`).
     Missing(win32::dlls::Missing),
+    /// It has no relocations and cannot have the address it was linked at
+    /// (what is wrong, said): the process ends with
+    /// STATUS_CONFLICTING_ADDRESSES (#2652).
+    Conflicting(String),
     /// Not a program, not readable, not there.
     Other(String),
 }
 
 impl StartError {
     /// The message box Windows shows for a program that cannot start
-    /// because of a DLL: (title, text).
+    /// because of a DLL or of its address: (title, text).
     pub fn message(&self, program: &str) -> Option<(String, String)> {
         match self {
             Self::Missing(missing) => Some((missing.caption(program), missing.text())),
+            Self::Conflicting(why) => {
+                let name = program.rsplit('\\').next().unwrap_or(program);
+                Some((format!("{name} - Application Error"), format!("{name} cannot start: {why}.")))
+            }
             Self::Other(_) => None,
         }
     }
@@ -360,7 +368,7 @@ impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Missing(missing) => write!(f, "{missing}"),
-            Self::Other(error) => f.write_str(error),
+            Self::Conflicting(error) | Self::Other(error) => f.write_str(error),
         }
     }
 }
@@ -400,7 +408,13 @@ impl Vm {
         };
         // A .NET program for any CPU runs as a 64-bit one, as on Windows.
         let bytes = crate::kernel::clrimage::as_x64_program(&bytes).unwrap_or(bytes);
-        let image = PeImage::parse(bytes).map_err(|error| error.to_string())?;
+        let image = PeImage::parse(bytes).map_err(|error| match error {
+            crate::kernel::pe::PeError::NoPlaceAtBase(_) => StartError::Conflicting(error.to_string()),
+            error => StartError::Other(error.to_string()),
+        })?;
+        if crate::kernel::link_base::conflicts(&image) {
+            return Err(StartError::Conflicting(crate::kernel::pe::PeError::NoPlaceAtBase(image.preferred_base).to_string()));
+        }
         let name = host
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -572,6 +586,10 @@ impl Launcher for NestedLauncher {
                         eprintln!("[process] {}: {}", missing.caption(&name), missing.text());
                         missing.status()
                     }
+                    Err(StartError::Conflicting(why)) => {
+                        eprintln!("[process] {name} (process {pid:#x}) did not start: {why}");
+                        crate::kernel::link_base::STATUS_CONFLICTING_ADDRESSES
+                    }
                     Err(error) => {
                         eprintln!("[process] {name} (process {pid:#x}) did not load: {error}");
                         win32::dlls::STATUS_DLL_NOT_FOUND
@@ -602,6 +620,10 @@ mod memory_tests;
 #[cfg(all(test, feature = "emulator"))]
 #[path = "vm_openwith_tests.rs"]
 mod openwith_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_link_base_tests.rs"]
+mod link_base_tests;
 
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_dll_directory_tests.rs"]

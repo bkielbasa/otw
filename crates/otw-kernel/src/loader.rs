@@ -46,6 +46,9 @@ pub enum LoadError {
     /// An image whose SizeOfImage is more than OTW can lay it out in
     /// (#348): Windows fails to map it, the program does not start.
     TooLarge(String, u32),
+    /// A program that can only run where it was linked, and cannot have
+    /// that place (#2652).
+    ConflictingAddresses(String, u64, u32),
 }
 
 impl fmt::Display for LoadError {
@@ -65,6 +68,9 @@ impl fmt::Display for LoadError {
             Self::MissingExport(dll, name) => write!(f, "{dll} has no export {name}"),
             Self::BadForwarder(text) => write!(f, "malformed export forwarder {text:?}"),
             Self::TooLarge(module, size) => write!(f, "{module} is {size:#x} bytes in memory, more than there is room for"),
+            Self::ConflictingAddresses(module, base, size) => {
+                write!(f, "{module} has no relocations and cannot be mapped at {base:#x} ({size:#x} bytes), where it was linked (STATUS_CONFLICTING_ADDRESSES)")
+            }
         }
     }
 }
@@ -86,6 +92,9 @@ pub fn load(
     policy: &dyn ImportPolicy,
 ) -> Result<LoadResult, LoadError> {
     let mut inputs = inputs;
+    if let Some((name, image)) = inputs.first().filter(|(_, image)| crate::link_base::conflicts(image)) {
+        return Err(LoadError::ConflictingAddresses(name.clone(), image.preferred_base, image.size_of_image));
+    }
     // 64-bit DLLs linked above 4 GiB were all given the same low base when
     // parsed: lay them out one after another instead.
     let mut next_base = 0x1000_0000u32;

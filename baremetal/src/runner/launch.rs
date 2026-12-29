@@ -93,6 +93,13 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     let vm = match Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()) {
         Ok(vm) => vm,
         Err(otw_vm::vm::StartError::Missing(missing)) => return (Ended::Missing(missing), shared),
+        Err(error @ otw_vm::vm::StartError::Conflicting(_)) => {
+            log!("OTW kernel: {path}: {error}");
+            if let Some((title, text)) = error.message(path) {
+                crate::desktop::notify(title, text);
+            }
+            return (Ended::Crashed(otw_vm::kernel::link_base::STATUS_CONFLICTING_ADDRESSES), shared);
+        }
         Err(error) => return (Ended::Failed(format!("cannot load {path}: {error}")), shared),
     };
     if !directory.is_empty() {
@@ -185,9 +192,9 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         let base = module.image.image_base as u64;
         if let Some(high) = module.image.high_base() {
             // Linked without relocations above 4 GiB (#129): the same
-            // frames at its preferred base, where it runs, and at that base
-            // cut to 32 bits, where the subsystem (32-bit addresses) finds
-            // it.
+            // frames at its preferred base, where it runs, and at a low
+            // one (`link_base::low_view`), where the subsystem (32-bit
+            // addresses) finds it.
             let size = (module.memory.len() as u64 + PAGE - 1) & !(PAGE - 1);
             let Some(section) = memory::SharedMemory::new(size as usize) else {
                 return (Ended::Failed(format!("no memory for {path}")), runner.state.clone());

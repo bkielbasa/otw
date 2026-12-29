@@ -325,7 +325,8 @@ pub struct Probe {
     pub is64: Result<bool, String>,
     pub elevation: Option<crate::win32::security::elevation::Program>,
     /// The error CreateProcess fails with: the stack its header asks for
-    /// fits no address space (#2587).
+    /// fits no address space (#2587), or it can only run at an address no
+    /// image can be at (#2652).
     pub refused: Option<u32>,
 }
 
@@ -349,10 +350,10 @@ pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8]
         Err(error) => return Probe { is64: Err(error.to_string()), elevation: None, refused: None },
     };
     let is64 = headers_are_64bit(&bytes).ok_or_else(|| "invalid PE image: no PE header".to_string());
-    let refused = is64.as_ref().ok().and_then(|&is64| crate::kernel::stack::Header::of(&bytes)?.refused(is64));
-    let elevation = elevation
-        .then(|| crate::kernel::pe::PeImage::parse(bytes).ok().map(|image| crate::win32::security::elevation::Program::of(&name, &image)))
-        .flatten();
+    let stack = is64.as_ref().ok().and_then(|&is64| crate::kernel::stack::Header::of(&bytes)?.refused(is64));
+    let image = crate::kernel::pe::PeImage::parse(bytes);
+    let refused = stack.or_else(|| crate::kernel::link_base::refused(&image));
+    let elevation = image.ok().filter(|_| elevation).map(|image| crate::win32::security::elevation::Program::of(&name, &image));
     Probe { is64, elevation, refused }
 }
 

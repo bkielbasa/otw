@@ -298,7 +298,8 @@ pub struct Tool {
     pub hwnd: u32,
     pub id: u64,
     pub rect: Rect,
-    pub hinst: u32,
+    /// The module, as the program names it.
+    pub hinst: u64,
     pub text: TipText,
     pub lparam: u64,
     /// lpReserved as a W TTTOOLINFO's bytes gave it: version 6's
@@ -620,7 +621,7 @@ fn read_tool(memory: &mut dyn GuestMemory, va: u64, wide: bool, base: Option<&To
             hwnd: view.get32(memory, TI_HWND),
             id: view.get(memory, TI_ID),
             rect,
-            hinst: view.get32(memory, TI_HINST),
+            hinst: view.get(memory, TI_HINST),
             text,
             lparam: view.get(memory, TI_LPARAM),
             reserved: view.get(memory, TI_RESERVED),
@@ -634,7 +635,7 @@ fn read_tool(memory: &mut dyn GuestMemory, va: u64, wide: bool, base: Option<&To
     let flags = field(memory, TI_FLAGS, 4, u64::from(base.flags)) as u32;
     let hwnd = field(memory, TI_HWND, ptr, u64::from(base.hwnd)) as u32;
     let id = field(memory, TI_ID, ptr, base.id);
-    let hinst = field(memory, TI_HINST, ptr, u64::from(base.hinst)) as u32;
+    let hinst = field(memory, TI_HINST, ptr, base.hinst);
     let lparam = if wide {
         field(memory, TI_LPARAM, ptr, base.lparam)
     } else if size > v1_size(x64) {
@@ -673,7 +674,7 @@ fn write_tool(memory: &mut dyn GuestMemory, va: u64, tool: &Tool, wide: bool, id
         view.set_wide(memory, TI_ID, tool.id);
     }
     let _ = crate::win32::gdi::write_rect_at(memory, view.at_whole(TI_RECT), tool.rect);
-    view.set(memory, TI_HINST, tool.hinst);
+    view.set_wide(memory, TI_HINST, tool.hinst);
     let buffer = view.get(memory, TI_TEXT);
     match &tool.text {
         TipText::None => view.set(memory, TI_TEXT, 0),
@@ -776,7 +777,8 @@ fn write_text(memory: &mut dyn GuestMemory, va: u64, units: &[u16], wide: bool) 
 }
 
 /// A string resource (LoadStringW), empty if there is none.
-fn load_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hinst: u32, id: u32) -> Vec<u16> {
+fn load_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hinst: u64, id: u32) -> Vec<u16> {
+    let hinst = crate::win32::vmem::images::internal_address(ctx, memory, hinst);
     let capacity = INFOTIPSIZE as u32;
     let buffer = user::scratch(ctx, capacity * 2);
     if buffer == 0 {
@@ -795,7 +797,7 @@ fn load_string(ctx: &ApiContext, memory: &mut dyn GuestMemory, hinst: u32, id: u
 fn dispinfo_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, wide: bool) -> (TipText, Vec<u16>) {
     let view = View::new(memory, if wide { &DISPINFO_W } else { &DISPINFO_A }, block);
     let raw = view.get(memory, DI_TEXT);
-    let hinst = view.get32(memory, DI_HINST);
+    let hinst = view.get(memory, DI_HINST);
     match text_of(memory, raw, wide) {
         TipText::Resource(id) => {
             let text = load_string(ctx, memory, hinst, id);
@@ -845,7 +847,7 @@ fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
     let layout = if wide { &DISPINFO_W } else { &DISPINFO_A };
     let view = View::new(memory, layout, block);
     if view.get32(memory, DI_FLAGS) & TTF_DI_SETITEM != 0 && matches!(kept, TipText::Resource(_) | TipText::Units(_)) {
-        let hinst = view.get32(memory, DI_HINST);
+        let hinst = view.get(memory, DI_HINST);
         with_tip(ctx, hwnd, |t| {
             t.drop_copy(index);
             if let Some(tool) = t.tools.get_mut(index) {

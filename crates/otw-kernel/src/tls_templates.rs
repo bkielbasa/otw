@@ -70,6 +70,43 @@ impl From<Vec<Vec<u8>>> for Templates {
     }
 }
 
+/// The template of each module of a starting process that has a TLS
+/// directory (its data and zero fill), in order; `write_index(address,
+/// index)` puts the module's index in its variable. The directory's
+/// addresses are where the image runs: for one mapped above 4 GiB
+/// (`PeImage::high_base`) at its high view, whose low half need not be
+/// its low view's (#2652).
+pub fn of_modules(modules: &[crate::loader::MappedModule], mut write_index: impl FnMut(u64, u32)) -> Vec<Vec<u8>> {
+    let mut templates: Vec<Vec<u8>> = Vec::new();
+    for module in modules {
+        let memory = &module.memory;
+        let read = |at: usize, width: usize| {
+            let bytes = memory.get(at..at.checked_add(width)?)?;
+            Some(bytes.iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte)))
+        };
+        let Some(pe) = read(0x3C, 4).map(|v| v as usize) else { continue };
+        let width = if module.image.is64 { 8 } else { 4 };
+        let directory = pe + 24 + if module.image.is64 { 112 } else { 96 } + 9 * 8;
+        let (Some(rva), Some(size)) = (read(directory, 4), read(directory + 4, 4)) else { continue };
+        if rva == 0 || size == 0 {
+            continue;
+        }
+        // IMAGE_TLS_DIRECTORY: start, end, index address, callbacks (VAs,
+        // pointer-sized), zero fill.
+        let at = rva as usize;
+        let field = |index: usize| read(at + index * width, width).unwrap_or(0);
+        let (start, end, index_at) = (field(0), field(1), field(2));
+        let zero_fill = read(at + 4 * width, 4).unwrap_or(0) as u32;
+        let base = module.image.high_base().unwrap_or(u64::from(module.image.image_base));
+        let data = memory.get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize).unwrap_or_default();
+        // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
+        let template = crate::sized::tls_template(data, zero_fill);
+        write_index(index_at, templates.len() as u32);
+        templates.push(template);
+    }
+    templates
+}
+
 #[cfg(test)]
 #[path = "tls_templates_tests.rs"]
 mod tests;

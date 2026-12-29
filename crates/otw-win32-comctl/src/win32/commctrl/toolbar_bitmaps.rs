@@ -54,7 +54,7 @@ pub(super) fn add_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     // (a 64-bit program's may be above 4 GiB, #2028).
     let size = u64::from(memory.ptr_size());
     let instance = memory.read_ptr_at(info).unwrap_or(0);
-    let instance = if instance == u64::MAX { u32::MAX } else { instance as u32 };
+    let instance = if instance == u64::MAX { u32::MAX } else { crate::win32::vmem::images::internal_address(ctx, memory, instance) };
     let id = memory.read_ptr_at(info + size).unwrap_or(0) as u32;
     // HINST_COMMCTRL's standard images make the images 16 x 16 (the
     // small ones: IDB_STD_SMALL_COLOR, IDB_VIEW_SMALL_COLOR,

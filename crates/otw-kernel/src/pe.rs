@@ -11,6 +11,8 @@ use crate::platform::prelude::*;
 
 use std::{collections::HashMap, fmt};
 
+use super::link_base::low_view;
+
 const DOS_HEADER_MIN: usize = 0x40;
 const PE_SIGNATURE: &[u8; 4] = b"PE\0\0";
 const COFF_HEADER_SIZE: usize = 20;
@@ -222,28 +224,6 @@ pub fn dep_violation(program: &str, address: u64) -> String {
     format!("DEP: {program} tried to run data at {address:#x} (access violation)")
 }
 
-/// The low address a 64-bit program linked without relocations at
-/// `preferred` (above 4 GiB) is mapped at too, besides `preferred`: that
-/// base cut to 32 bits. OTW reads guest memory through 32-bit addresses,
-/// so a pointer into the image handed to the system arrives cut to its
-/// low half and still finds the image's bytes there (as the low windows
-/// of reservations above 4 GiB do, `win32::vmem`). It must lie in the
-/// 64-bit layout's free window, between the separate views' start and
-/// the DllMain sentinel, clear of the larger heap. None when it cannot
-/// (the program does not load), and for DLLs and other machines (x64
-/// programs only).
-pub fn high_alias(machine: u16, is_dll: bool, preferred: u64, size_of_image: u32) -> Option<u32> {
-    use super::{layout::SENTINEL_BASE, memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, SEPARATE_BASE}};
-    if machine != IMAGE_FILE_MACHINE_AMD64 || is_dll || preferred <= u32::MAX as u64 || preferred & 0xFFFF != 0 {
-        return None;
-    }
-    let low = preferred as u32;
-    let end = low as u64 + ((size_of_image as u64 + 0xFFFF) & !0xFFFF);
-    let heap = (HEAP64_EXTRA_BASE as u64, HEAP64_EXTRA_BASE as u64 + HEAP64_EXTRA_SIZE as u64);
-    let fits = low >= SEPARATE_BASE && end <= SENTINEL_BASE as u64 && (end <= heap.0 || low as u64 >= heap.1);
-    (fits && size_of_image != 0).then_some(low)
-}
-
 /// Parsed PE32 image. The original bytes are retained so the caller can map
 /// sections into emulator memory without re-reading the file. They are
 /// shared, not copied: every Firefox process loads its 180 MB xul.dll
@@ -372,12 +352,12 @@ impl PeImage {
                 if is_dll { 0x1000_0000 } else { 0x0040_0000 }
             }
             // A program linked without relocations (MinGW's, such as VLC's
-            // vlc-cache-gen.exe at 0x1_4000_0000) can only run where it was
-            // linked: it is mapped there and at the low address that base
-            // cut to 32 bits gives (#129; see `high_alias`).
-            Err(_) => match high_alias(machine, is_dll, preferred_base, size_of_image) {
+            // vlc-cache-gen.exe at 0x1_4000_0000, or Free Pascal's at
+            // 0x1_0000_0000) can only run where it was linked: it is
+            // mapped there and at a low address (#129, #2652).
+            Err(_) => match low_view(machine, is_dll, preferred_base, size_of_image) {
                 Some(low) => low,
-                None => return Err(PeError::UnsupportedOptionalHeader(magic)),
+                None => return Err(PeError::NoPlaceAtBase(preferred_base)),
             },
         };
 
@@ -514,15 +494,15 @@ impl PeImage {
 
     /// Where a program linked without relocations above 4 GiB runs: its
     /// preferred base, where it is mapped as well as at `image_base` (the
-    /// same memory; see [`high_alias`]). None for every other image, which
+    /// same memory; see [`low_view`]). None for every other image, which
     /// is mapped once, at `image_base`.
     pub fn high_base(&self) -> Option<u64> {
+        // (A DLL without relocations up there does not parse.)
         (self.is64
             && self.relocations.is_none()
             && self.entry_rva != 0
-            && self.preferred_base > u32::MAX as u64
-            && self.image_base as u64 == self.preferred_base & 0xFFFF_FFFF)
-            .then_some(self.preferred_base)
+            && low_view(self.machine, false, self.preferred_base, self.size_of_image) == Some(self.image_base))
+        .then_some(self.preferred_base)
     }
 
     /// Where the image's entry point is: at its preferred base above 4 GiB
@@ -921,6 +901,9 @@ pub enum PeError {
     TooShort(usize),
     BadPeSignature,
     UnsupportedOptionalHeader(u16),
+    /// Linked at this base without relocations, and OTW has no place for
+    /// it there (`link_base`).
+    NoPlaceAtBase(u64),
     TruncatedHeader(&'static str),
     MissingSectionForRva(u32),
     TruncatedImportTable,
@@ -938,8 +921,11 @@ impl fmt::Display for PeError {
             PeError::UnsupportedOptionalHeader(magic) => {
                 write!(
                     f,
-                    "unsupported optional-header magic 0x{magic:04x} (need PE32 or a relocatable PE32+)"
+                    "unsupported optional-header magic 0x{magic:04x} (need PE32 or PE32+)"
                 )
+            }
+            PeError::NoPlaceAtBase(base) => {
+                write!(f, "it has no relocations and cannot be mapped at {base:#x}, where it was linked (STATUS_CONFLICTING_ADDRESSES)")
             }
             PeError::TruncatedHeader(part) => write!(f, "truncated {part} header"),
             PeError::MissingSectionForRva(rva) => write!(f, "RVA 0x{rva:08x} is not mapped"),
@@ -1165,27 +1151,6 @@ mod tests {
 
         // A DLL without relocations still does not load (none is known).
         assert!(PeImage::parse(unrelocatable(true, 0x1_8000_0000)).is_err());
-    }
-
-    #[test]
-    fn the_low_view_of_a_program_mapped_above_4_gib_must_fit_the_64_bit_layout() {
-        const X64: u16 = IMAGE_FILE_MACHINE_AMD64;
-        assert_eq!(high_alias(X64, false, 0x1_4000_0000, 0x5_C000), Some(0x4000_0000));
-        assert_eq!(high_alias(X64, false, 0x1_2000_0000, 0x1000), Some(0x2000_0000));
-        // On the larger heap (0x5000_0000), or reaching it.
-        assert_eq!(high_alias(X64, false, 0x1_5000_0000, 0x1000), None);
-        assert_eq!(high_alias(X64, false, 0x1_4000_0000, 0x1000_0001), None);
-        // Low (stack, heap, the DLLs' window), at 0, or up at the
-        // sentinel, the thread blocks and NTDLL.
-        assert_eq!(high_alias(X64, false, 0x4_0000_0000, 0x1000), None);
-        assert_eq!(high_alias(X64, false, 0x1_0040_0000, 0x1000), None);
-        assert_eq!(high_alias(X64, false, 0x1_6FFF_0000, 0x1000), None);
-        assert_eq!(high_alias(X64, false, 0x1_FFF0_0000, 0x1000), None);
-        // Not on a 64 KiB boundary; a DLL; ARM64; below 4 GiB.
-        assert_eq!(high_alias(X64, false, 0x1_4000_1000, 0x1000), None);
-        assert_eq!(high_alias(X64, true, 0x1_4000_0000, 0x1000), None);
-        assert_eq!(high_alias(IMAGE_FILE_MACHINE_ARM64, false, 0x1_4000_0000, 0x1000), None);
-        assert_eq!(high_alias(X64, false, 0x4000_0000, 0x1000), None);
     }
 
     #[test]

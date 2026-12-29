@@ -61,9 +61,9 @@ pub(super) fn build<'a>(
     for module in &process.modules {
         if let Some(high) = module.image.high_base() {
             // Linked without relocations above 4 GiB (#129): the same
-            // memory at its preferred base, where it runs, and at the low
-            // address that base cut to 32 bits gives, where OTW (which
-            // reads guest memory through 32-bit addresses) finds it.
+            // memory at its preferred base, where it runs, and at a low
+            // address (`link_base::low_view`), where OTW (which reads
+            // guest memory through 32-bit addresses) finds it.
             let low = module.image.image_base as u64;
             let size = align_up(module.memory.len() as u32, PAGE_SIZE) as u64;
             let memory = memory::SharedMemory::new(size as usize).ok_or(RunError::Unicorn("mapping guest image", uc_error::NOMEM))?;

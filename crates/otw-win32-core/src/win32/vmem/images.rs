@@ -289,18 +289,35 @@ const IMAGE_FILE_DLL: u32 = 0x2000;
 
 /// The base above 4 GiB the image laid out at `base` runs at as well: a
 /// 64-bit program linked there without relocations, mapped at its
-/// preferred base and at that base cut to 32 bits, where the subsystem
-/// knows it (#129, `PeImage::high_base`): the same pages at both
-/// addresses. Told by its header, which keeps the base it was linked for.
-/// None for every other image.
+/// preferred base and at a low one, where the subsystem knows it (#129,
+/// `PeImage::high_base`): the same pages at both addresses, whose low
+/// halves may differ (#2652, `link_base::low_view`). Told by its header,
+/// which keeps the base it was linked for. None for every other image.
 pub fn high_base(memory: &mut dyn GuestMemory, base: u32) -> Option<u64> {
-    let pe = base.checked_add(memory.read_u32(base + 0x3C)?)?;
+    let pe = base.checked_add(memory.read_u32(base.checked_add(0x3C)?)?)?;
+    let field = |offset: u32| pe.checked_add(offset);
     // (Characteristics: the high half of the word at +20.)
-    if memory.read_u32(pe + 20)? >> 16 & IMAGE_FILE_DLL != 0 || memory.read_u32(pe + 24)? & 0xFFFF != 0x20B {
+    if memory.read_u32(field(20)?)? >> 16 & IMAGE_FILE_DLL != 0 || memory.read_u32(field(24)?)? & 0xFFFF != 0x20B {
         return None;
     }
-    let linked = memory.read_u64(pe + 24 + 24)?;
-    (linked > u64::from(u32::MAX) && linked as u32 == base).then_some(linked)
+    let linked = memory.read_u64(field(24 + 24)?)?;
+    if linked <= u64::from(u32::MAX) {
+        return None;
+    }
+    let machine = (memory.read_u32(field(4)?)? & 0xFFFF) as u16;
+    let size = memory.read_u32(field(24 + 56)?)?;
+    (crate::kernel::link_base::low_view(machine, false, linked, size) == Some(base)).then_some(linked)
+}
+
+/// The other way: the low view's base of the program that runs at `high`,
+/// for who has its public base alone; one below 4 GiB as it is. None: no
+/// program is there.
+pub fn low_base(memory: &mut dyn GuestMemory, high: u64) -> Option<u32> {
+    if let Ok(base) = u32::try_from(high) {
+        return Some(base);
+    }
+    let views = crate::kernel::link_base::low_views(high);
+    views.into_iter().find(|&base| high_base(memory, base) == Some(high))
 }
 
 // ── The base the program sees (#1470) ────────────────────────────────────
@@ -313,7 +330,8 @@ pub fn high_base(memory: &mut dyn GuestMemory, base: u32) -> Option<u64> {
 // as on Windows: `public_base` and `public_address` on the way out. What
 // it gives back (an HMODULE, an address in its image) may be either view:
 // `internal_address` on the way in (the 64-bit calls' narrowing to 32 bits
-// gives the same for the high view).
+// gives the same only where the two views' low halves are the same;
+// `x64::image_args` has the calls).
 
 /// The base the program is told for the module the subsystem knows at
 /// `base`: its high base for a program mapped twice (`high_base`), `base`
@@ -376,13 +394,16 @@ pub struct ImageAt {
 /// as the same place in the low one. None for any other address (or while
 /// the module list is in use: asked from a page fault).
 pub fn image_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Option<ImageAt> {
-    let low = address as u32;
+    let Ok(low) = u32::try_from(address) else {
+        // Up there is no image but the program's.
+        let base = ctx.image_base;
+        let size = ctx.modules.try_borrow().ok()?.iter().find(|m| m.image_base == base).map(|m| m.size)?;
+        let high = high_base(memory, base)?;
+        let offset = address.checked_sub(high).filter(|&offset| offset < u64::from(size))?;
+        return Some(ImageAt { base, size, high: Some(high), low: base + offset as u32 });
+    };
     let (base, size) = ctx.modules.try_borrow().ok()?.iter().find(|m| low >= m.image_base && low < m.image_base.saturating_add(m.size)).map(|m| (m.image_base, m.size))?;
-    let high = high_base(memory, base);
-    if address > u64::from(u32::MAX) && !high.is_some_and(|high| address >= high && address - high < u64::from(size)) {
-        return None;
-    }
-    Some(ImageAt { base, size, high, low })
+    Some(ImageAt { base, size, high: high_base(memory, base), low })
 }
 
 /// Give [va, va + size) of the image at `base` the program's `access` at

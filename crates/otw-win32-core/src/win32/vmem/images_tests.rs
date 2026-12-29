@@ -196,7 +196,8 @@ const MEM_IMAGE: u32 = 0x100_0000;
 /// Such a program laid out at LOW (headers, code at 0x1000, read-only data
 /// at 0x2000, data at 0x3000..0x5000) and loaded: rights given.
 fn high_program() -> (ApiContext, Memory) {
-    let ctx = ApiContext::default();
+    let mut ctx = ApiContext::default();
+    ctx.image_base = LOW;
     ctx.shared.borrow_mut().x64 = true;
     let mut memory = Memory::new(8);
     let sections = [(0x1000, 0x1000, CODE), (0x2000, 0x1000, RDATA), (0x3000, 0x2000, DATA)];
@@ -210,6 +211,8 @@ fn high_program() -> (ApiContext, Memory) {
     memory.write_bytes(pe + 20, &[0xF0, 0, 0x2F, 0]).unwrap();
     memory.write_bytes(pe + 24, &0x20Bu16.to_le_bytes()).unwrap();
     memory.write_bytes(pe + 24 + 24, &HIGH.to_le_bytes()).unwrap();
+    memory.write_bytes(pe + 4, &0x8664u16.to_le_bytes()).unwrap();
+    memory.write_u32(pe + 24 + 56, 0x5000).unwrap();
     for (index, &(rva, virtual_size, flags)) in sections.iter().enumerate() {
         let header = pe + 24 + 0xF0 + index as u32 * 40;
         memory.write_u32(header + 8, virtual_size).unwrap();

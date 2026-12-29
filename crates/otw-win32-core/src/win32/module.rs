@@ -258,6 +258,12 @@ fn load_library_from(
             return Err(8);
         }
     }
+    if image.high_base().is_some() {
+        // Another program loaded as a module, linked above 4 GiB: it is
+        // here alone, so its header must not say it is mapped up there as
+        // well, as the process's own program is (`images::high_base`).
+        let _ = memory.read_u32(base + 0x3C).and_then(|pe| memory.write_u64(base + pe + 24 + 24, u64::from(base)));
+    }
     let mut module = LoadedModule::at(file.clone(), &image, base);
     module.path = found.guest;
     let native_host = is_native.then(|| found.host.clone());

@@ -97,6 +97,10 @@ mod spans_tests;
 #[path = "vmem/charge_tests.rs"]
 mod charge_tests;
 
+#[cfg(test)]
+#[path = "vmem/slot_tests.rs"]
+mod slot_tests;
+
 /// PAGE_EXECUTE, _READ, _READWRITE, _WRITECOPY.
 pub fn runs(protect: u32) -> bool {
     protect & 0xF0 != 0
@@ -709,6 +713,15 @@ fn find_high(state: &State, address: u64) -> Option<u64> {
     (address < base + region.size).then_some(base)
 }
 
+/// The first of the 4 GiB slots from `slot` on where `size` bytes, placed
+/// anywhere in it, stay clear of `taken` ([start, end), under 4 GiB of it).
+fn slot_past(slot: u64, size: u64, taken: Option<(u64, u64)>) -> u64 {
+    match taken {
+        Some((start, end)) if slot << 32 < end && start < ((slot + 1) << 32) + size => (end >> 32) + 1,
+        _ => slot,
+    }
+}
+
 /// Reserve (and maybe commit) `size` bytes above 4 GiB, at `address` when
 /// one is asked for (rounded down to 64 KiB, the region then covering the
 /// pages asked for, as on Windows: `va1995-windows-x64.txt`).
@@ -740,8 +753,11 @@ pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64
             let aligned = at.checked_add(GRANULARITY - 1)? & !(GRANULARITY - 1);
             memory.map_exact(aligned, ALIAS_SIZE).then_some(aligned)
         });
+        // Never on the program, which has the address it was linked at up
+        // there from the start (#2652).
+        let program = images::high_base(memory, ctx.image_base).map(|high| (high, high + (1 << 32)));
         let mut shared = ctx.shared.borrow_mut();
-        let slot = shared.vmem.next_slot.max(1);
+        let slot = slot_past(shared.vmem.next_slot.max(1), size, program);
         shared.vmem.next_slot = slot + (size >> 32) + 2;
         ((slot << 32) | alias.unwrap_or(0) as u64, alias)
     };

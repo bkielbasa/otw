@@ -116,10 +116,11 @@ fn image_size(memory: &mut dyn GuestMemory, base: u64) -> u32 {
 }
 
 /// Whether `address` is in the image at `base` of `size` bytes: at that
-/// address, or at the other view of a program mapped twice (its high
-/// base's low half is its low base, `vmem::images::high_base`).
-fn in_image(base: u64, size: u32, address: u64) -> bool {
-    address.wrapping_sub(base) < u64::from(size) || (address as u32).wrapping_sub(base as u32) < size
+/// address, or at the other view of a program mapped twice
+/// (`vmem::images::high_base`).
+fn in_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u64, size: u32, address: u64) -> bool {
+    let mut low = |address: u64| crate::win32::vmem::images::internal_address(ctx, memory, address);
+    address.wrapping_sub(base) < u64::from(size) || low(address).wrapping_sub(low(base)) < size
 }
 
 /// Bind the delay-loaded import whose slot is `call.thunk`; its address,
@@ -132,7 +133,8 @@ pub fn resolve(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Resolve) -
     }
     let (name_rva, handle_rva, iat_rva, int_rva) = (field(memory, 1), field(memory, 2), field(memory, 3), field(memory, 4));
     let Some(current) = memory.read_ptr_at(thunk) else { return 0 };
-    if !in_image(base, image_size(memory, base), current) {
+    let size = image_size(memory, base);
+    if !in_image(ctx, memory, base, size, current) {
         return current;
     }
     let width = u64::from(memory.ptr_size());

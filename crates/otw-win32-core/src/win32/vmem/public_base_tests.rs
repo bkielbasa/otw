@@ -174,6 +174,9 @@ fn told(base: u32, linked: u64, told: u64) {
     // ImageNtHeader of either view: its headers in the view it runs at.
     for view in views {
         assert_eq!(call(&ctx, &mut memory, "DBGHELP.dll", "ImageNtHeader", &[view]), told + 0x80, "ImageNtHeader({view:#x})");
+        // MODULEINFO: base, size, entry point.
+        assert_eq!(call(&ctx, &mut memory, k32, "K32GetModuleInformation", &[me, view, u64::from(BUFFER), 24]), 1);
+        assert_eq!((memory.read_u64(BUFFER), memory.read_u64(BUFFER + 16)), (Some(told), Some(told + 0x1000)), "GetModuleInformation({view:#x})");
     }
 }
 
@@ -181,6 +184,27 @@ fn told(base: u32, linked: u64, told: u64) {
 fn a_program_mapped_twice_is_told_its_high_base_and_gives_either_back() {
     assert_eq!(high_base(&mut process(LOW, HIGH).1, LOW), Some(HIGH));
     told(LOW, HIGH, HIGH);
+}
+
+/// Where the high base's low half is no place for a view (Free Pascal's
+/// 0x1_0000_0000 is 0 there), the low view is elsewhere: the program is
+/// told the same (#2652).
+#[test]
+fn a_program_whose_views_differ_in_their_low_halves_is_told_its_high_base() {
+    const VIEW: u32 = crate::kernel::memory::SEPARATE_BASE;
+    for high in [0x1_0000_0000, 0x1_0040_0000, 0x1_5000_0000, 0x7FF6_0000_0000] {
+        assert_eq!(high_base(&mut process(VIEW, high).1, VIEW), Some(high));
+        told(VIEW, high, high);
+        let (ctx, mut memory) = process(VIEW, high);
+        assert_eq!(low_base(&mut memory, high), Some(VIEW));
+        assert_eq!(internal_address(&ctx, &mut memory, high + 0x5FFF), VIEW + 0x5FFF);
+        // Past the image: no address of it.
+        assert_eq!(image_at(&ctx, &mut memory, high + 0x6000), None);
+        assert_eq!(image_at(&ctx, &mut memory, high - 1), None);
+    }
+    // A header that says so at another address: mapped once.
+    assert_eq!(high_base(&mut process(LOW, 0x1_0000_0000).1, LOW), None);
+    assert_eq!(low_base(&mut process(LOW, 0x1_0000_0000).1, 0x1_0000_0000), None);
 }
 
 #[test]

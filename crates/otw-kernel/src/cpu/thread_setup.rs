@@ -118,32 +118,9 @@ pub(super) fn init_teb64(uc: &mut Unicorn<'_, ()>, teb: u32, top: u32, bottom: u
 /// The static TLS template of each module with a TLS directory, and its
 /// index written to the module's index variable.
 pub(super) fn tls_templates(process: &Image, uc: &mut Unicorn<'_, ()>) -> Vec<Vec<u8>> {
-    let mut templates = Vec::new();
-    for module in &process.modules {
-        let memory = &module.memory;
-        let read32 = |at: usize| memory.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        let Some(pe) = read32(0x3C).map(|v| v as usize) else { continue };
-        let x64 = module.image.is64;
-        let directories = pe + 24 + if x64 { 112 } else { 96 };
-        let (Some(rva), Some(size)) = (read32(directories + 9 * 8), read32(directories + 9 * 8 + 4)) else { continue };
-        if rva == 0 || size == 0 {
-            continue;
-        }
-        let at = rva as usize;
-        // IMAGE_TLS_DIRECTORY: start, end, index address, callbacks (VAs,
-        // pointer-sized), zero fill.
-        let width = if x64 { 8 } else { 4 };
-        let field = |index: usize| read32(at + index * width).unwrap_or(0);
-        let (start, end, index_va) = (field(0), field(1), field(2));
-        let zero_fill = read32(at + 4 * width).unwrap_or(0);
-        let base = module.image.image_base;
-        let data = memory.get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize).unwrap_or_default();
-        // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
-        let template = crate::sized::tls_template(data, zero_fill);
-        let _ = uc.mem_write(index_va as u64, &(templates.len() as u32).to_le_bytes());
-        templates.push(template);
-    }
-    templates
+    crate::tls_templates::of_modules(&process.modules, |at, index| {
+        let _ = uc.mem_write(at, &index.to_le_bytes());
+    })
 }
 
 /// Give a thread its copies of the TLS templates: the TEB's

@@ -645,7 +645,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             if let Some(error) = probe.refused {
-                eprintln!("[process] CreateProcess {}: no address space holds the stack its header asks for", String::from_utf8_lossy(&path));
+                eprintln!("[process] CreateProcess {}: no address space holds its image or stack as its header asks (error {error})", String::from_utf8_lossy(&path));
                 ctx.shared.borrow_mut().last_error = error;
                 return ok(0);
             }

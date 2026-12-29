@@ -139,7 +139,8 @@ impl FirstStack {
     /// The first stack of a process whose memory has `taken` ([start,
     /// end) ranges: its images, its heap, its system images). One that
     /// fits ends at `STACK_END`, below the images, where a stack of 1 MiB
-    /// always was; a larger one goes to the first place free from 256 MiB
+    /// always was; a larger one, or one whose place a program linked that
+    /// low has (#2652), goes to the first place free from 256 MiB
     /// up (1 GiB, then 256 MiB in a 64-bit process), where other threads'
     /// stacks are. None: a 32-bit process has no
     /// room for it. (A 64-bit one gets [`MOST_64`] at most, and the
@@ -148,7 +149,8 @@ impl FirstStack {
         let size = if x64 { header.first().min(MOST_64) } else { header.first() };
         let home = if x64 { HOME_LOW_64 } else { STACK_BASE };
         let at_home = |size: u64| FirstStack { low: STACK_END - size as u32, end: STACK_END };
-        if size <= u64::from(STACK_END - home) {
+        let end = u64::from(STACK_END);
+        if size <= end - u64::from(home) && !taken.iter().any(|&(start, stop)| start < end && end - size < stop) {
             return Some(at_home(size));
         }
         let elsewhere = |from: u64, limit: u64| first_free(taken, from, size, limit).map(|low| FirstStack { low: low as u32, end: (low + size) as u32 });

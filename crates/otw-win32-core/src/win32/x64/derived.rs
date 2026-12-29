@@ -2,7 +2,7 @@
 //!
 //! The subsystem reads a 64-bit program's pointer through its low half: a
 //! program linked without relocations above 4 GiB is mapped at its low
-//! alias too (`pe::high_alias`), and a reservation above 4 GiB has a low
+//! view too (`link_base::low_view`), and a reservation above 4 GiB has a low
 //! window (`win32::vmem`). A string function that returns a pointer it
 //! worked out from an argument (CharNextW's next character, StrChrW's
 //! match, lstrcpyW's destination) therefore returns the address in the
