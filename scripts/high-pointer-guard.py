@@ -2970,6 +2970,9 @@ GUARDED |= {
 GUARDED |= {"WcsGetUsePerUserProfiles", "WcsGetDefaultColorProfile", "WcsGetDefaultColorProfileSize", "GetStandardColorSpaceProfileA",
             "GetStandardColorSpaceProfileW", "GetColorDirectoryA", "GetColorDirectoryW"}
 
+# WININET's URL canonicalizing and combining (#2642).
+GUARDED |= {"InternetCanonicalizeUrlW", "InternetCanonicalizeUrlA", "InternetCombineUrlW", "InternetCombineUrlA"}
+
 
 if __name__ == "__main__":
     sys.exit(main())

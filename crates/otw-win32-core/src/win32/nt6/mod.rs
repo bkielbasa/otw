@@ -77,7 +77,7 @@ pub mod psmidl;
 pub mod psreg;
 mod strtoint;
 mod url;
-mod url_calls;
+pub mod url_calls;
 mod url_fixup;
 mod url_more;
 mod url_text;

@@ -31,6 +31,9 @@ use crate::win32::inet::errors;
 use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 pub mod alert;
+mod canon;
+#[cfg(test)]
+mod canon_tests;
 mod credentials;
 pub mod dialog;
 mod remember;
@@ -137,6 +140,10 @@ pub const FUNCTIONS: &[&str] = &[
     "InternetOpenUrlA",
     "InternetCrackUrlW",
     "InternetCrackUrlA",
+    "InternetCanonicalizeUrlW",
+    "InternetCanonicalizeUrlA",
+    "InternetCombineUrlW",
+    "InternetCombineUrlA",
     "InternetSetStatusCallback",
     "InternetSetStatusCallbackW",
     "InternetSetStatusCallbackA",
@@ -159,9 +166,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "InternetQueryOptionW" | "InternetQueryOptionA" | "InternetGetConnectedStateExW" | "InternetGetConnectedStateExA" | "HttpAddRequestHeadersW"
         | "HttpAddRequestHeadersA" | "InternetReadFile" | "InternetQueryDataAvailable" | "InternetSetOptionW" | "InternetSetOptionA"
         | "InternetWriteFile" | "HttpEndRequestW" | "HttpEndRequestA" | "InternetReadFileExW" | "InternetReadFileExA" | "InternetCrackUrlW"
-        | "InternetCrackUrlA" => 4,
+        | "InternetCrackUrlA" | "InternetCanonicalizeUrlW" | "InternetCanonicalizeUrlA" => 4,
         "InternetOpenW" | "InternetOpenA" | "HttpSendRequestW" | "HttpSendRequestA" | "HttpQueryInfoW" | "HttpQueryInfoA" | "HttpSendRequestExW"
-        | "HttpSendRequestExA" | "InternetErrorDlg" => 5,
+        | "HttpSendRequestExA" | "InternetErrorDlg" | "InternetCombineUrlW" | "InternetCombineUrlA" => 5,
         "InternetOpenUrlW" | "InternetOpenUrlA" => 6,
         "InternetConnectW" | "InternetConnectA" | "HttpOpenRequestW" | "HttpOpenRequestA" => 8,
         _ => return None,
@@ -984,7 +991,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 _ => fail(ctx, ERROR_INTERNET_INCORRECT_HANDLE_TYPE),
             }
         }
-        _ => return None,
+        _ => return canon::call(ctx, memory, name, a),
     })
 }
 
