@@ -30,12 +30,14 @@
 //!   (round `icons2037`, run 51695739334; #2037).
 //! - A file that is not there, asked from the disk, is no answer (0, the
 //!   icon and the names cleared, iIcon and dwAttributes left); an empty
-//!   path (not none) is the current folder; SHGFI_EXETYPE alone answers
-//!   the program's type word ([`exe_type_of`]); SHGFI_ICONLOCATION the
-//!   icon's place in its file, or its image's index ([`Location`]) (round
+//!   path (not none) is the current folder, or an image of its own when
+//!   asked by attributes alone (#2057); SHGFI_EXETYPE alone answers the
+//!   program's type word ([`exe_type_of`]); SHGFI_ICONLOCATION the icon's
+//!   place in its file, or its image's index ([`Location`]) (round
 //!   `icons2037`, #2037).
-//! - SHGFI_ICON without SHGFI_ATTRIBUTES (or with SHGFI_LINKOVERLAY: none)
-//!   fills dwAttributes with 0x40000145 for a file, 0x7080014D for a folder.
+//! - SHGFI_ICON without SHGFI_ATTRIBUTES (or with SHGFI_LINKOVERLAY, or an
+//!   empty path by attributes: none) fills dwAttributes with 0x40000145 for
+//!   a file, 0x7080014D for a folder.
 //! - SHGFI_USEFILEATTRIBUTES takes the kind from the name and the
 //!   attributes given (FILE_ATTRIBUTE_DIRECTORY: a folder), whatever is
 //!   on disk; without it, from the file.
@@ -486,15 +488,17 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
         crt::read_path_at(ctx, memory, given)
     };
     let by_name = flags & SHGFI_USEFILEATTRIBUTES != 0;
+    let empty_path = path.is_empty() && given != 0 && flags & SHGFI_PIDL == 0;
     // An empty path (a path, not none) is the current folder, as on
     // Windows (`icons2037`, run 51695739334: its name, its folder icon);
-    // asked by name alone it names nothing.
-    let path = if path.is_empty() && given != 0 && flags & SHGFI_PIDL == 0 && !by_name { ctx.shared.borrow().current_dir.clone() } else { path };
-    if info == 0 || path.is_empty() {
+    // asked by attributes alone it is an image of its own (#2057).
+    let path = if empty_path && !by_name { ctx.shared.borrow().current_dir.clone() } else { path };
+    let nameless = empty_path && by_name;
+    if info == 0 || (path.is_empty() && !nameless) {
         return answer(memory);
     }
     let text = String::from_utf8_lossy(&path).into_owned();
-    let host = crt::host_path_in(ctx, &crt::full_path_name_for(ctx, &path));
+    let host = (!by_name).then(|| crt::host_path_in(ctx, &crt::full_path_name_for(ctx, &path))).flatten();
     // SHGFI_EXETYPE alone answers the program's type word and writes
     // nothing; by name alone it is no ask at all (1, what it would
     // write cleared but iIcon and dwAttributes); with any other flag it is
@@ -520,9 +524,17 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
         return 0;
     }
     let mut kind = kind_of(&text, is_dir, &hkcu);
-    // (A program's own icon, a class's DefaultIcon, #1991.)
-    if flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) != 0 && !is_dir && !is_drive_root(&text) {
-        if let Some(image) = file_image(ctx, memory, &path, &text, flags & SHGFI_USEFILEATTRIBUTES != 0, &hkcu, &system_list) {
+    // (A program's own icon, a class's DefaultIcon, #1991; an empty path
+    // asked by attributes alone, #2057.)
+    if flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) != 0 {
+        let added = if nameless {
+            image_from(ctx, memory, "empty".into(), |ctx, memory| Some(icon_handle(ctx, memory, SystemImage::Shell(ShellIcon::Document))), &system_list)
+        } else if !is_dir && !is_drive_root(&text) {
+            file_image(ctx, memory, &path, &text, by_name, &hkcu, &system_list)
+        } else {
+            None
+        };
+        if let Some(image) = added {
             kind.image = image;
         }
     }
@@ -550,8 +562,9 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     // (SHGFI_ATTRIBUTES: the SFGAO_ flags Windows gave a folder and a
     // file of the probe's.)
     // (SHGFI_ICON alone gave a part of them, a folder's 0x7080014D and a
-    // file's 0x40000145, and none with SHGFI_LINKOVERLAY, #2016.)
-    let sfgao = match (flags & SHGFI_ATTRIBUTES != 0, flags & SHGFI_ICON != 0 && flags & SHGFI_LINKOVERLAY == 0, is_dir) {
+    // file's 0x40000145, and none with SHGFI_LINKOVERLAY or an empty path
+    // by attributes, #2016, #2057.)
+    let sfgao = match (flags & SHGFI_ATTRIBUTES != 0, flags & SHGFI_ICON != 0 && flags & SHGFI_LINKOVERLAY == 0 && !nameless, is_dir) {
         // (A folder with a folder in it has one more flag, SFGAO_HASSUBFOLDER:
         // the probe's folder with `sub` in it 0xF080017F, `sub` 0x7080017F.)
         (true, _, true) if !by_name && host.as_ref().is_some_and(|p| std::fs::read_dir(p).is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(|e| e.path().is_dir())))) => 0xF080_017F,
