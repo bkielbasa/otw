@@ -614,6 +614,7 @@ impl Shell {
             Some(resolution) => self.conflict_answered(*ask, Some(resolution)),
             None => self.show_conflict(*ask),
         }
+        self.dialog_closed();
     }
 
     /// A key in "Replace or Skip Files": the arrows and Tab move between

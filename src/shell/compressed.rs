@@ -297,9 +297,12 @@ impl Shell {
     pub(super) fn cancel_job(&mut self) {
         if let Some(mut window) = self.job.take() {
             window.job.cancel();
-            self.dialog = None;
+            let had_dialog = self.dialog.take().is_some();
             self.drop_job_question_under();
             self.refresh();
+            if had_dialog {
+                self.dialog_closed();
+            }
         }
     }
 

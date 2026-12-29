@@ -926,6 +926,54 @@ fn a_shell_window_closing_hands_the_foreground_back_to_the_program_under_it() {
     assert!(!crate::win32::foreground::shell_window_gone());
 }
 
+/// #2718, #1846: if `Foreground::recent` no longer holds the open window
+/// (e.g. evicted by later temporary windows that closed), `shell_window_gone`
+/// still hands the foreground to the top previously-activated window in Z
+/// order, while passing over never-activated or minimized windows.
+#[test]
+fn shell_window_gone_falls_back_to_the_top_activated_window_in_z_order() {
+    let _ctx = ApiContext::default();
+    let other = super::screen_tests::another_process();
+    let (setup_win, never_active) = (0x50, 0x60);
+    {
+        let mut shared = other.shared.borrow_mut();
+        shared.gui.windows.push(GuestWindow {
+            hwnd: setup_win,
+            class: "TForm".into(),
+            style: WS_POPUP | WS_CAPTION,
+            visible: true,
+            width: 300,
+            height: 200,
+            props: vec![(crate::win32::user::ACTIVATED_PROP.into(), 1)],
+            ..Default::default()
+        });
+        shared.gui.windows.push(GuestWindow {
+            hwnd: never_active,
+            class: "TForm".into(),
+            style: WS_POPUP | WS_CAPTION,
+            visible: true,
+            width: 300,
+            height: 200,
+            ..Default::default()
+        });
+        crate::win32::zorder::publish_state(&mut shared);
+    }
+    crate::win32::kobj::with(|k| k.foreground.recent = [(0, 0); crate::win32::foreground::RECENT]);
+    crate::win32::foreground::set_by_user(0, 0);
+    assert!(crate::win32::foreground::shell_window_gone());
+    assert!(crate::win32::xmsg::take(&other));
+    assert_eq!(other.shared.borrow().gui.pending_activate, Some(setup_win), "activated window, not the never-activated one above it");
+    // Minimized: nothing is brought back (#698).
+    {
+        let mut shared = other.shared.borrow_mut();
+        shared.gui.pending_activate = None;
+        shared.gui.window_mut(setup_win).unwrap().minimized = true;
+        crate::win32::zorder::publish_state(&mut shared);
+    }
+    assert!(!crate::win32::foreground::shell_window_gone());
+    super::screen_tests::end_process(&other);
+}
+
 /// The Z order of this program's windows set to `top_first` (the first
 /// on top), as the probe's `arrange` does.
 fn stack(ctx: &ApiContext, top_first: &[u32]) {
