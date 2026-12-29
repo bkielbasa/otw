@@ -8643,6 +8643,9 @@
 858 StrCpyW 853
 859 StrDupA 854
 860 StrDupW 855
+861 StrFormatByteSize64A 856
+862 StrFormatByteSizeA 857
+864 StrFormatByteSizeW 859
 867 StrFromTimeIntervalA 862
 868 StrFromTimeIntervalW 863
 869 StrIsIntlEqualA 864
