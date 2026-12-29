@@ -22,10 +22,6 @@ const WIDTHS: [(bool, bool); 4] = [(false, false), (false, true), (true, false),
 /// What the user (the test's hook) does to a dialog that is up.
 type Act = fn(&ApiContext, &mut Memory, u32);
 
-fn press(ctx: &ApiContext, m: &mut Memory, dialog: u32, id: u32) {
-    user::send(ctx, m, dialog, 0x111, id, item(ctx, dialog, id));
-}
-
 fn type_in(ctx: &ApiContext, m: &mut Memory, dialog: u32, id: u32, text: &str) {
     set_text(ctx, dialog, id, text);
     user::send(ctx, m, dialog, 0x111, 0x300 << 16 | id, item(ctx, dialog, id));
