@@ -1,0 +1,44 @@
+# What a program with no package gets from Windows.Storage.ApplicationData
+# and the classes and functions beside it (#2738), on Server 2025 and 2022,
+# x64 and x86.
+name: appdata2738
+on:
+  push:
+    branches: [ci-2738]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /O2 /EHsc /MT appdata2738.cpp /link ole32.lib oleaut32.lib advapi32.lib runtimeobject.lib uuid.lib 2>&1 | Tee-Object out\build.txt
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c ">>out\appdata2738.txt 2>&1 appdata2738.exe flat"
+          foreach ($mode in 'mta', 'sta', 'none') {
+            for ($n = 0; $n -lt 50; $n++) {
+              cmd /c ">>out\appdata2738.txt 2>&1 appdata2738.exe class $n $mode"
+              if ($LASTEXITCODE -eq 99) { break }
+              if ($LASTEXITCODE) { ('exit {0:x}' -f $LASTEXITCODE) | Add-Content out\appdata2738.txt }
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: appdata2738-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

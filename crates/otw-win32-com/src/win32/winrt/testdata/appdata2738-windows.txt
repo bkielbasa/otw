@@ -1,0 +1,75 @@
+# What a program with no package gets on Windows Server 2025 and 2022, x64
+# and x86, in either apartment (all the same): appdata2738.cpp class, run
+# 52483015853, OTW's own probe. HRESULTs and shapes only.
+# Windows.Storage.ApplicationData
+factory = 00000000 some
+factory IPersist = 80004002 null
+factory query IUnknown = 00000000 some
+factory query IInspectable = 00000000 some
+factory query IActivationFactory = 00000000 some
+factory query IAgileObject = 00000000 some
+factory query IWeakReferenceSource = 80004002 null
+factory query IPersist = 80004002 null
+factory name = 8000000e null
+factory trust = 00000000 0
+ActivateInstance = 80004001 null
+factory IApplicationDataStatics = 00000000 some
+IApplicationDataStatics again same identity same
+IApplicationDataStatics query IUnknown = 00000000 some
+IApplicationDataStatics query IInspectable = 00000000 some
+IApplicationDataStatics query IActivationFactory = 00000000 some
+IApplicationDataStatics query IAgileObject = 00000000 some
+IApplicationDataStatics query IWeakReferenceSource = 80004002 null
+IApplicationDataStatics query IPersist = 80004002 null
+IApplicationDataStatics name = 8000000e null
+IApplicationDataStatics trust = 00000000 0
+get_Current = 80073d54 null
+get_Current(NULL) = 80070057
+# Windows.ApplicationModel.Package
+factory = 00000000 some
+factory IPersist = 80004002 null
+factory query IUnknown = 00000000 some
+factory query IInspectable = 00000000 some
+factory query IActivationFactory = 00000000 some
+factory query IAgileObject = 00000000 some
+factory query IWeakReferenceSource = 80004002 null
+factory query IPersist = 80004002 null
+factory name = 8000000e null
+factory trust = 00000000 0
+ActivateInstance = 80004001 null
+factory IPackageStatics = 00000000 some
+IPackageStatics again same identity same
+IPackageStatics query IUnknown = 00000000 some
+IPackageStatics query IInspectable = 00000000 some
+IPackageStatics query IActivationFactory = 00000000 some
+IPackageStatics query IAgileObject = 00000000 some
+IPackageStatics query IWeakReferenceSource = 80004002 null
+IPackageStatics query IPersist = 80004002 null
+IPackageStatics name = 8000000e null
+IPackageStatics trust = 00000000 0
+get_Current = 80073d54 null
+get_Current(NULL) = 80070057
+# Windows.ApplicationModel.AppInfo
+factory = 00000000 some
+factory IPersist = 80004002 null
+factory query IUnknown = 00000000 some
+factory query IInspectable = 00000000 some
+factory query IActivationFactory = 00000000 some
+factory query IAgileObject = 00000000 some
+factory query IWeakReferenceSource = 80004002 null
+factory query IPersist = 80004002 null
+factory name = 8000000e null
+factory trust = 00000000 0
+ActivateInstance = 80004001 null
+factory IAppInfoStatics = 00000000 some
+IAppInfoStatics again same identity same
+IAppInfoStatics query IUnknown = 00000000 some
+IAppInfoStatics query IInspectable = 00000000 some
+IAppInfoStatics query IActivationFactory = 00000000 some
+IAppInfoStatics query IAgileObject = 00000000 some
+IAppInfoStatics query IWeakReferenceSource = 80004002 null
+IAppInfoStatics query IPersist = 80004002 null
+IAppInfoStatics name = 8000000e null
+IAppInfoStatics trust = 00000000 0
+get_Current = 80073d57 unwritten
+get_Current(NULL) = 80004003
