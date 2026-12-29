@@ -1,0 +1,46 @@
+# What setjmp stores and longjmp restores and runs in an ARM64-native
+# process, for each C runtime DLL (#2733).
+name: jump2733
+on:
+  push:
+    branches: [ci-2733]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: arm64
+      - name: Jumps
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir out
+          cl /nologo /W3 /MD /Od /GS- /TP /EHsc jump2733.c /link user32.lib > out\build.txt 2>&1
+          if errorlevel 1 (type out\build.txt & exit /b 1)
+          ver > out\jump2733.txt
+          for %%D in (msvcrt.dll ucrtbase.dll vcruntime140.dll ntdll.dll) do jump2733.exe exports %%D - >> out\jump2733.txt 2>&1
+          jump2733.exe compiler vcruntime140.dll - >> out\jump2733.txt 2>&1
+          echo exit %errorlevel% >> out\jump2733.txt
+          for %%S in (regs value flow callback zero) do call :section %%S
+          type out\jump2733.txt
+          exit /b 0
+          :section
+          call :one %1 msvcrt.dll _setjmpex
+          call :one %1 ntdll.dll _setjmpex
+          call :one %1 ucrtbase.dll __intrinsic_setjmpex
+          call :one %1 vcruntime140.dll __intrinsic_setjmpex
+          exit /b 0
+          :one
+          jump2733.exe %1 %2 %3 >> out\jump2733.txt 2>&1
+          echo exit %1 %2 %3 %errorlevel% >> out\jump2733.txt
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: jump2733-windows-11-arm
+          path: scripts/windows-oracle/out

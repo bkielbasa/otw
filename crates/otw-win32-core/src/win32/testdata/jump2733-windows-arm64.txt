@@ -1,0 +1,40 @@
+# Windows 11 on ARM64 (10.0.26200, native ARM64 build), scripts/windows-oracle/jump2733.c, GitHub Actions run 52491023821: a selection of its lines (NTDLL's, UCRTBASE's and VCRUNTIME140's sections are MSVCRT's line for line).
+exports msvcrt.dll - exports: _setjmpex longjmp
+exports ucrtbase.dll - exports: __intrinsic_setjmpex longjmp
+exports vcruntime140.dll - exports: __intrinsic_setjmpex longjmp
+exports ntdll.dll - exports: _setjmpex longjmp
+compiler vcruntime140.dll - import: VCRUNTIME140.dll longjmp
+compiler vcruntime140.dll - import: VCRUNTIME140.dll __intrinsic_setjmpex
+compiler vcruntime140.dll - plain: sizeof 192 Frame-entry +0 Sp-entry -32 setjmp 7 local 2 order leap destructor finally:abnormal finally:abnormal
+compiler vcruntime140.dll - large frame: sizeof 192 Frame-entry +0 Sp-entry -20032 setjmp 7 local 2 order leap destructor finally:abnormal finally:abnormal
+compiler vcruntime140.dll - alloca: sizeof 192 Frame-entry +0 Sp-entry -160 setjmp 7 local 2 order leap destructor finally:abnormal finally:abnormal
+compiler vcruntime140.dll - same function: sizeof 192 Frame-entry +0 Sp-entry -32 setjmp 7 local 0 order leap own-finally:abnormal
+regs msvcrt.dll _setjmpex frame 0x1234: 00=0x1234
+regs msvcrt.dll _setjmpex handler: round code 0x80000026 flags 0x2 params 1 info0 buffer addr 0 chain 0 targetpc Lr frame-Frame -336 context sp-Frame -592 fpcr 0x1800000
+regs msvcrt.dll _setjmpex handler: mid code 0x80000026 flags 0x2 params 1 info0 buffer addr 0 chain 0 targetpc Lr frame-Frame -288 context sp-Frame -304 fpcr 0x1800000
+regs msvcrt.dll _setjmpex handler: round code 0x80000026 flags 0x22 params 1 info0 buffer addr 0 chain 0 targetpc Lr frame-Frame +0 context sp-Frame -256 fpcr 0x1800000
+regs msvcrt.dll _setjmpex store: 00=entry 08=untouched 10=x19 18=x20 20=x21 28=x22 30=x23 38=x24 40=x25 48=x26 50=x27 58=x28 60=x29 68=return 70=sp 78=0x1000400000 80=d8 88=d9 90=d10 98=d11 A0=d12 A8=d13 B0=d14 B8=d15 C0=untouched C8=untouched D0=untouched D8=untouched E0=untouched E8=untouched F0=untouched F8=untouched
+regs msvcrt.dll _setjmpex set: returned 0x0 sp +0 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 d8/h8 d9/h9 d10/h10 d11/h11 d12/h12 d13/h13 d14/h14 d15/h15 fpcr 0x400000 fpsr 0x10
+regs msvcrt.dll _setjmpex unwind: returned 0x5 sp +0 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 d8/0x0 d9/0x0 d10/0x0 d11/0x0 d12/0x0 d13/0x0 d14/0x0 d15/0x0 fpcr 0x400000 fpsr 0x10
+regs msvcrt.dll _setjmpex edited: returned 0x5 sp +0 x19 e:x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 d8/0x0 e:d9/0x0 d10/0x0 d11/0x0 d12/0x0 d13/0x0 d14/0x0 d15/0x0 fpcr 0x1000000 fpsr 0x8
+value msvcrt.dll _setjmpex value: longjmp 0x0: setjmp 0x1
+value msvcrt.dll _setjmpex value: longjmp 0x2: setjmp 0x2
+value msvcrt.dll _setjmpex value: longjmp 0xFFFFFFFF: setjmp 0xFFFFFFFFFFFFFFFF
+value msvcrt.dll _setjmpex value: longjmp 0x100000000: setjmp 0x1
+value msvcrt.dll _setjmpex value: longjmp 0x700000003: setjmp 0x3
+flow msvcrt.dll _setjmpex nested: setjmp 7 local 2 order leap destructor finally:abnormal finally:abnormal
+flow msvcrt.dll _setjmpex same function: setjmp 7 local 0 order leap own-finally:abnormal
+flow msvcrt.dll _setjmpex again: setjmp 7 local 3 order leap finally:abnormal leap finally:abnormal leap finally:abnormal
+callback msvcrt.dll _setjmpex qsort: setjmp 7 local 2 order leap finally:abnormal
+callback msvcrt.dll _setjmpex EnumThreadWindows: setjmp 7 local 2 order leap finally:abnormal
+callback msvcrt.dll _setjmpex SendMessageA: setjmp 7 local 2 order leap finally:abnormal
+zero msvcrt.dll _setjmpex exception: code 0xC00000FF flags 0x81 params 0 addr ntdll.dll, before it leap destructor finally:abnormal finally:abnormal
+zero msvcrt.dll _setjmpex nested, frame 0: setjmp 0 local 3 order leap destructor finally:abnormal finally:abnormal filter? finally:abnormal except? after-finally? finally
+# Run 52490481308, the buffer's frame 0 and no __except anywhere (its frames' distances from 0 left out here by "..."): the process ends.
+regs msvcrt.dll _setjmpex handler: round code 0x80000026 flags 0x6 params 1 info0 buffer addr 0 chain 0 targetpc ...
+regs msvcrt.dll _setjmpex handler: round code 0x80000026 flags 0x6 params 1 info0 buffer addr 0 chain 0 targetpc ...
+regs msvcrt.dll _setjmpex handler: round code 0xC00000FF flags 0x81 params 0 info0 other addr ntdll.dll chain 0 targetpc ...
+regs msvcrt.dll _setjmpex handler: round code 0xC00000FF flags 0x81 params 0 info0 other addr ntdll.dll chain 0 targetpc ...
+regs msvcrt.dll _setjmpex handler: round code 0xC00000FF flags 0x2 params 0 info0 other addr ntdll.dll chain 0 targetpc ...
+regs msvcrt.dll _setjmpex handler: round code 0xC00000FF flags 0x2 params 0 info0 other addr ntdll.dll chain 0 targetpc ...
+exit regs msvcrt.dll _setjmpex -1073741569
