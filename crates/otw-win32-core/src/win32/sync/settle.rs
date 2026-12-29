@@ -70,6 +70,14 @@ pub(super) struct Active {
     shared: Option<Arc<SharedWait>>,
 }
 
+#[cfg(test)]
+impl Active {
+    /// Whether a call ended the wait, and its thread is still in it.
+    pub(super) fn over(&self) -> bool {
+        self.ended.is_some()
+    }
+}
+
 /// How many waits are on handles, by the handles' low bits.
 #[derive(Debug)]
 struct Counts([u32; Counts::LISTS]);
@@ -313,17 +321,19 @@ pub(super) fn settle(ctx: &ApiContext, thread: u32, wait: &Wait) -> bool {
 
 /// The process's own object `handle` may be signalled now: the waits it
 /// ends are over. Their threads are to be woken by whoever calls this.
-pub(super) fn signalled(ctx: &ApiContext, handle: u32) {
+/// The first thread released, if any was.
+pub(super) fn signalled(ctx: &ApiContext, handle: u32) -> Option<u32> {
     {
         let shared = ctx.shared.borrow();
         if !waited_for(&shared.sync, handle) || shared.sync.shared.contains_key(&handle) || shared.nt.ports.contains_key(&handle) {
-            return;
+            return None;
         }
     }
     let waits = under_way(ctx, handle);
     if waits.is_empty() {
-        return;
+        return None;
     }
+    let mut released = None;
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.sync.now = shared.ticks();
@@ -334,10 +344,11 @@ pub(super) fn signalled(ctx: &ApiContext, handle: u32) {
         if !local_signaled(&ctx.shared.borrow().sync, handle, 0) {
             break;
         }
-        if !passed_over(ctx, thread, &wait) {
-            settle(ctx, thread, &wait);
+        if !passed_over(ctx, thread, &wait) && settle(ctx, thread, &wait) {
+            released.get_or_insert(thread);
         }
     }
+    released
 }
 
 /// A call was queued to `thread` (`called`), or its wait went on without

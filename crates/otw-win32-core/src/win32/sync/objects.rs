@@ -39,6 +39,7 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
         // through any handle (#330: `forget_closed_timers`).
         sync.apcs.cancel(crate::win32::apc::TimerKey::Own(handle));
         sync.zombies.insert(handle);
+        sync.turns.closed(handle);
         crate::kernel::terminate::forget_handle(shared.pid, handle);
         // (No longer another process's to duplicate out, #1429.)
         crate::win32::kobj::exported::withdraw(shared.pid, handle);

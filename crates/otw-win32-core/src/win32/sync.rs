@@ -31,6 +31,7 @@ pub mod blank;
 mod pulse;
 pub mod limits;
 mod settle;
+mod turn;
 mod trace;
 mod dispatch;
 pub mod access;
@@ -323,6 +324,8 @@ pub struct SyncState {
     active: settle::Waits,
     /// How many waits on handles have begun (`Wait::began`).
     waits_begun: u64,
+    /// The locks programs make of events, and whose turn it is (#2762).
+    turns: turn::Turns,
     /// Whether a pulse (`pulse`, #2536), or a call that signalled an
     /// object (`settle`, #2632), ever ended a wait here: until then no
     /// wait looks whether one did.

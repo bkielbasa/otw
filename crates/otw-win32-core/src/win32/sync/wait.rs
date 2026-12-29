@@ -243,7 +243,18 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: Wait, t
     if let Some(waiters) = &waiters {
         waiters.enter(key);
     }
+    // (Whether it is a lock the thread was beaten to, #2762.)
+    let event = {
+        let mut shared = ctx.shared.borrow_mut();
+        let event = super::turn::lone_event(&shared.sync, &wait).filter(|_| timeout != 0);
+        shared.sync.turns.begins(memory.current_thread(), event, crate::win32::clock::uptime_us());
+        event
+    };
     let outcome = wait_logged(ctx, memory, wait, timeout);
+    if !matches!(outcome, Outcome::Suspended) {
+        let event = event.filter(|_| matches!(outcome, Outcome::Signaled(_)));
+        ctx.shared.borrow_mut().sync.turns.ends(memory.current_thread(), event, crate::win32::clock::uptime_us());
+    }
     if matches!(outcome, Outcome::Suspended) && crate::kernel::lock::long_wait_threshold().is_some() {
         let stack = crate::win32::seh64::stack_places(ctx, memory, 12);
         OFF_CPU_STACKS.lock().unwrap().insert(memory.current_thread(), stack);

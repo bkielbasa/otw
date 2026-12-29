@@ -92,7 +92,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     *signaled = name == "SetEvent";
                     drop(shared);
                     if name != "ResetEvent" {
-                        wake_handle(ctx, args[0]);
+                        super::turn::set(ctx, memory, args[0]);
                     }
                     ok(1)
                 }

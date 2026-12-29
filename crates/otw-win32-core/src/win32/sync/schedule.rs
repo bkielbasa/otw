@@ -304,6 +304,7 @@ pub fn seen_ended(ctx: &ApiContext, thread: u32, code: u32) {
         let mut shared = ctx.shared.borrow_mut();
         // (Its own wait, if it was ended in one, takes nothing more.)
         shared.sync.active.remove(thread);
+        shared.sync.turns.ended(thread);
         if let Some(exit) = shared.sync.threads.get_mut(&thread) {
             *exit = Some(code);
         }
