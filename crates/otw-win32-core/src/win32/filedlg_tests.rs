@@ -175,6 +175,11 @@ pub(super) fn context() -> (ApiContext, crate::win32::crt::TestDir) {
     ctx.shared.borrow_mut().gui.screen = (1024, 768);
     ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
     std::fs::create_dir_all(drive.join("Dokumenty/Żółw")).unwrap();
+    // Every drive has its Windows folder. Without it here, the registry's
+    // save made one when tests beside this one used enough drives for this
+    // one's to be let go (`registry::take_registry`), and the root's listing
+    // had it or not by the run (#2381).
+    std::fs::create_dir_all(drive.join("WINDOWS")).unwrap();
     for name in ["Zażółć gęślą.txt", "notatki.TXT", "obraz.bmp", "Żaba.txt"] {
         std::fs::write(drive.join("Dokumenty").join(name), b"x").unwrap();
     }
@@ -388,10 +393,7 @@ fn the_dialog_lists_a_folders_unicode_names_and_shows_its_types() {
     let root = with_state(&ctx, dialog, |s| s.look_in.iter().position(|p| p == "C:\\")).flatten().unwrap();
     user::send(&ctx, &mut memory, combo, CB_SETCURSEL, root as u32, 0);
     command(&ctx, &mut memory, dialog, LOOK_IN_ID, CBN_SELCHANGE);
-    // (WINDOWS, the registry's folder, may be there by now: the dialog,
-    // an item dialog without a hook (#2346), keeps things in it.)
-    let folders: Vec<String> = items(FILE_LIST_ID).into_iter().filter(|name| name != "[WINDOWS]").collect();
-    assert_eq!(folders, ["[Dokumenty]"]);
+    assert_eq!(items(FILE_LIST_ID), ["[Dokumenty]", "[WINDOWS]"]);
     set_file_name(&ctx, dialog, "Dokumenty");
     accept(&ctx, &mut memory, dialog);
 
