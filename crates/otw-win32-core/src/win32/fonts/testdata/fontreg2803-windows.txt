@@ -1,0 +1,93 @@
+# Where Windows' own fonts are in the registry's Fonts key (#2803): lines of
+# scripts/windows-oracle/fontreg2803.c's output, GitHub Actions run
+# 52577170807 (2026-12-29), Windows Server 2025, the 64-bit build; the
+# 32-bit build printed the same, and so did Server 2022 but for Segoe Fluent
+# Icons, which it does not have. Each is a TrueType style by its family and
+# full name (elfFullName), how its value is found, the value's name and
+# which of the names in it the face is. Kept: the families of
+# gdi/enum_fonts.rs. Replayed by fonts/own_values_tests.rs.
+face "Arial" "Arial": by full "Arial (TrueType)" part 0
+face "Arial" "Arial Bold": by full "Arial Bold (TrueType)" part 0
+face "Arial" "Arial Bold Italic": by full "Arial Bold Italic (TrueType)" part 0
+face "Arial" "Arial Italic": by full "Arial Italic (TrueType)" part 0
+face "Calibri" "Calibri": by full "Calibri (TrueType)" part 0
+face "Calibri" "Calibri Bold": by full "Calibri Bold (TrueType)" part 0
+face "Calibri" "Calibri Bold Italic": by full "Calibri Bold Italic (TrueType)" part 0
+face "Calibri" "Calibri Italic": by full "Calibri Italic (TrueType)" part 0
+face "Calibri Light" "Calibri Light": by full "Calibri Light (TrueType)" part 0
+face "Calibri Light" "Calibri Light Italic": by full "Calibri Light Italic (TrueType)" part 0
+face "Cambria" "Cambria": by full "Cambria & Cambria Math (TrueType)" part 0
+face "Cambria" "Cambria Bold": by full "Cambria Bold (TrueType)" part 0
+face "Cambria" "Cambria Bold Italic": by full "Cambria Bold Italic (TrueType)" part 0
+face "Cambria" "Cambria Italic": by full "Cambria Italic (TrueType)" part 0
+face "Cambria Math" "Cambria Math": by full "Cambria & Cambria Math (TrueType)" part 1
+face "Courier New" "Courier New": by full "Courier New (TrueType)" part 0
+face "Courier New" "Courier New Bold": by full "Courier New Bold (TrueType)" part 0
+face "Courier New" "Courier New Bold Italic": by full "Courier New Bold Italic (TrueType)" part 0
+face "Courier New" "Courier New Italic": by full "Courier New Italic (TrueType)" part 0
+face "Georgia" "Georgia": by full "Georgia (TrueType)" part 0
+face "Georgia" "Georgia Bold": by full "Georgia Bold (TrueType)" part 0
+face "Georgia" "Georgia Bold Italic": by full "Georgia Bold Italic (TrueType)" part 0
+face "Georgia" "Georgia Italic": by full "Georgia Italic (TrueType)" part 0
+face "Lucida Console" "Lucida Console": by full "Lucida Console (TrueType)" part 0
+face "Malgun Gothic" "Malgun Gothic": by full "Malgun Gothic (TrueType)" part 0
+face "Malgun Gothic" "Malgun Gothic Bold": by full "Malgun Gothic Bold (TrueType)" part 0
+face "Microsoft JhengHei" "Microsoft JhengHei": by full "Microsoft JhengHei & Microsoft JhengHei UI (TrueType)" part 0
+face "Microsoft JhengHei" "Microsoft JhengHei Bold": by full "Microsoft JhengHei Bold & Microsoft JhengHei UI Bold (TrueType)" part 0
+face "Microsoft JhengHei UI" "Microsoft JhengHei UI": by full "Microsoft JhengHei & Microsoft JhengHei UI (TrueType)" part 1
+face "Microsoft JhengHei UI" "Microsoft JhengHei UI Bold": by full "Microsoft JhengHei Bold & Microsoft JhengHei UI Bold (TrueType)" part 1
+face "Microsoft YaHei" "Microsoft YaHei": by full "Microsoft YaHei & Microsoft YaHei UI (TrueType)" part 0
+face "Microsoft YaHei" "Microsoft YaHei Bold": by full "Microsoft YaHei Bold & Microsoft YaHei UI Bold (TrueType)" part 0
+face "Microsoft YaHei UI" "Microsoft YaHei UI": by full "Microsoft YaHei & Microsoft YaHei UI (TrueType)" part 1
+face "Microsoft YaHei UI" "Microsoft YaHei UI Bold": by full "Microsoft YaHei Bold & Microsoft YaHei UI Bold (TrueType)" part 1
+face "Segoe Fluent Icons" "Segoe Fluent Icons": by full "Segoe Fluent Icons (TrueType)" part 0
+face "Segoe MDL2 Assets" "Segoe MDL2 Assets": by full "Segoe MDL2 Assets (TrueType)" part 0
+face "Segoe UI" "Segoe UI": by full "Segoe UI (TrueType)" part 0
+face "Segoe UI" "Segoe UI Bold": by full "Segoe UI Bold (TrueType)" part 0
+face "Segoe UI" "Segoe UI Bold Italic": by full "Segoe UI Bold Italic (TrueType)" part 0
+face "Segoe UI" "Segoe UI Italic": by full "Segoe UI Italic (TrueType)" part 0
+face "Segoe UI Black" "Segoe UI Black": by full "Segoe UI Black (TrueType)" part 0
+face "Segoe UI Black" "Segoe UI Black Italic": by full "Segoe UI Black Italic (TrueType)" part 0
+face "Segoe UI Emoji" "Segoe UI Emoji": by full "Segoe UI Emoji (TrueType)" part 0
+face "Segoe UI Light" "Segoe UI Light": by full "Segoe UI Light (TrueType)" part 0
+face "Segoe UI Light" "Segoe UI Light Italic": by full "Segoe UI Light Italic (TrueType)" part 0
+face "Segoe UI Semibold" "Segoe UI Semibold": by full "Segoe UI Semibold (TrueType)" part 0
+face "Segoe UI Semibold" "Segoe UI Semibold Italic": by full "Segoe UI Semibold Italic (TrueType)" part 0
+face "Segoe UI Semilight" "Segoe UI Semilight": by full "Segoe UI Semilight (TrueType)" part 0
+face "Segoe UI Semilight" "Segoe UI Semilight Italic": by full "Segoe UI Semilight Italic (TrueType)" part 0
+face "Segoe UI Symbol" "Segoe UI Symbol": by full "Segoe UI Symbol (TrueType)" part 0
+face "SimSun" "SimSun": by full "SimSun & NSimSun (TrueType)" part 0
+face "NSimSun" "NSimSun": by full "SimSun & NSimSun (TrueType)" part 1
+face "Times New Roman" "Times New Roman": by full "Times New Roman (TrueType)" part 0
+face "Times New Roman" "Times New Roman Bold": by full "Times New Roman Bold (TrueType)" part 0
+face "Times New Roman" "Times New Roman Bold Italic": by full "Times New Roman Bold Italic (TrueType)" part 0
+face "Times New Roman" "Times New Roman Italic": by full "Times New Roman Italic (TrueType)" part 0
+face "Trebuchet MS" "Trebuchet MS": by full "Trebuchet MS (TrueType)" part 0
+face "Trebuchet MS" "Trebuchet MS Bold": by full "Trebuchet MS Bold (TrueType)" part 0
+face "Trebuchet MS" "Trebuchet MS Bold Italic": by full "Trebuchet MS Bold Italic (TrueType)" part 0
+face "Trebuchet MS" "Trebuchet MS Italic": by full "Trebuchet MS Italic (TrueType)" part 0
+face "Verdana" "Verdana": by full "Verdana (TrueType)" part 0
+face "Verdana" "Verdana Bold": by full "Verdana Bold (TrueType)" part 0
+face "Verdana" "Verdana Bold Italic": by full "Verdana Bold Italic (TrueType)" part 0
+face "Verdana" "Verdana Italic": by full "Verdana Italic (TrueType)" part 0
+face "Wingdings" "Wingdings": by full "Wingdings (TrueType)" part 0
+face "Yu Gothic UI" "Yu Gothic UI Regular": by full "Yu Gothic Medium & Yu Gothic UI Regular (TrueType)" part 1
+face "Yu Gothic UI" "Yu Gothic UI Bold": by full "Yu Gothic Bold & Yu Gothic UI Semibold & Yu Gothic UI Bold (TrueType)" part 2
+face "Consolas" "Consolas": by full "Consolas (TrueType)" part 0
+face "Consolas" "Consolas Bold": by full "Consolas Bold (TrueType)" part 0
+face "Consolas" "Consolas Bold Italic": by full "Consolas Bold Italic (TrueType)" part 0
+face "Consolas" "Consolas Italic": by full "Consolas Italic (TrueType)" part 0
+face "Gulim" "Gulim": by full "Gulim & GulimChe & Dotum & DotumChe (TrueType)" part 0
+face "Dotum" "Dotum": by full "Gulim & GulimChe & Dotum & DotumChe (TrueType)" part 2
+face "Lucida Sans Unicode" "Lucida Sans Unicode": by full "Lucida Sans Unicode (TrueType)" part 0
+face "Microsoft Sans Serif" "Microsoft Sans Serif": by full "Microsoft Sans Serif (TrueType)" part 0
+face "MingLiU" "MingLiU": by full "MingLiU & PMingLiU & MingLiU_HKSCS (TrueType)" part 0
+face "PMingLiU" "PMingLiU": by full "MingLiU & PMingLiU & MingLiU_HKSCS (TrueType)" part 1
+face "MS Gothic" "MS Gothic": by full "MS Gothic & MS UI Gothic & MS PGothic (TrueType)" part 0
+face "MS UI Gothic" "MS UI Gothic": by full "MS Gothic & MS UI Gothic & MS PGothic (TrueType)" part 1
+face "MS PGothic" "MS PGothic": by full "MS Gothic & MS UI Gothic & MS PGothic (TrueType)" part 2
+face "Symbol" "Symbol": by full "Symbol (TrueType)" part 0
+face "Tahoma" "Tahoma": by full "Tahoma (TrueType)" part 0
+face "Tahoma" "Tahoma Bold": by full "Tahoma Bold (TrueType)" part 0
+face "Yu Gothic" "Yu Gothic Regular": by full "Yu Gothic Regular & Yu Gothic UI Semilight (TrueType)" part 0
+face "Yu Gothic" "Yu Gothic Bold": by full "Yu Gothic Bold & Yu Gothic UI Semibold & Yu Gothic UI Bold (TrueType)" part 0

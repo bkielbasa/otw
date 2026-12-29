@@ -1,0 +1,35 @@
+name: fontreg2803
+on:
+  push:
+    branches: [ci-2803]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: The Fonts key's values (#2803)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 3
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 fontreg2803.c user32.lib gdi32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "fontreg2803.exe > out\fontreg2803.txt 2>&1"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fontreg2803-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
