@@ -128,6 +128,8 @@ fn system_module(name: &str) -> Option<u32> {
         "kernelbase" => KERNELBASE_HANDLE,
         // AUTHZ's access checks (`security::api::authz`, #2210).
         "authz" => 0xBE64_0000,
+        // The Restart Manager (`rstrtmgr`, #1866).
+        "rstrtmgr" => 0xBE68_0000,
         // The keyboard layout DLLs (`kbddll`, #2164).
         _ => return crate::win32::kbddll::module_handle(base),
     })
@@ -242,6 +244,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE60_0000 => "MSCOREE.DLL",
         0xBE6C_0000 => "MSVCRT.dll",
         0xBE64_0000 => "AUTHZ.dll",
+        0xBE68_0000 => "RstrtMgr.DLL",
         _ => return crate::win32::kbddll::module_name(handle),
     })
 }

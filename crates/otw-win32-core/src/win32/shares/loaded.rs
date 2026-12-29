@@ -131,6 +131,11 @@ impl Shares {
         self.loaded.retain(|held| held.loader.0 != pid);
     }
 
+    /// The processes that have the file `key` loaded as an image.
+    pub(super) fn image_loaders<'a>(&'a self, key: &'a str) -> impl Iterator<Item = u32> + 'a {
+        self.loaded.iter().filter(move |held| held.kind == Kind::Image && held.is(key)).map(|held| held.loader.0)
+    }
+
     /// How the file at `path` is loaded, by anyone: as an image, if both
     /// ways.
     pub fn loaded_as(&self, path: &str) -> Option<Kind> {

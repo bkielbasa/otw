@@ -1,0 +1,116 @@
+# Measured by scripts/windows-oracle/rm1866.c (rm1866.exe rm, more, self) on
+# Windows Server 2022 and 2025, x86 and x64 alike, GitHub Actions runs
+# 52582944408 and 52584006432: numbers and codes; the names are the probe's own.
+== sessions
+RmStartSession 0 handle=0 key: 0 not lower hex, [32]=0x0 [33]=0xcccc
+RmStartSession again 0 handle=1 same key=0
+RmEndSession first 0
+RmStartSession third 0 handle=2
+RmStartSession flags=1 0
+RmStartSession no handle 160
+RmStartSession no key 160
+RmJoinSession own key 0 handle=3
+RmJoinSession unknown key 1219
+RmJoinSession short key 1219
+RmJoinSession no key 160
+joined RmRegisterResources 0
+joined RmGetList 1219
+joined RmShutdown 1219
+joined RmEndSession 0
+RmStartSession fails after 62 more: 353
+RmRegisterResources nothing 0
+RmRegisterResources 1 file at NULL 160
+RmRegisterResources 1 process at NULL 160
+RmRegisterResources 1 service at NULL 160
+RmRegisterResources a NULL name 0
+RmGetList nothing registered: 0 needed=0 n=0 why=0x0
+RmRegisterResources an empty name 0
+RmGetList an empty name: 0 needed=0 n=0 why=0x0
+RmRegisterResources a file not there 0
+RmGetList a file not there: 0 needed=0 n=0 why=0x0
+RmRegisterResources a bad name 0
+RmGetList a bad name: 6 needed=57005 n=64 why=0xdead
+RmRestart before a shutdown 776
+RmShutdown nothing held 0
+  told: 8 16 25 33 41 50 58 66 75 83 91 100
+RmRestart after it 0
+  told: 25 50 75 100
+RmRestart flags=1 0
+RmShutdown flags=0x80 776
+RmCancelCurrentTask 0
+RmRegisterResources itself 776
+RmGetList itself: 0 needed=0 n=0 why=0x0
+RmGetList n=0 0 needed=0 n=0 why=0x0
+RmGetList no needed 160
+RmGetList no n 160
+RmGetList n=1 no array 160
+RmGetList no reasons 160
+RmEndSession 0 twice 6
+ended: RmRegisterResources 6
+ended: RmGetList 6
+ended: RmShutdown 6
+ended: RmRestart 6
+ended: RmCancelCurrentTask 6
+no session: RmEndSession 0xFFFFFFFF 6
+== lists
+RmGetList a folder: 5 needed=57005 n=64 why=0xdead
+RmGetList a folder again: 0 needed=0 n=0 why=0x0
+RmGetList nobody yet: 0 needed=0 n=0 why=0x0
+RmGetList one holds it later: 0 needed=1 n=1 why=0x0
+  later time=1 app="rm1866" service="" type=5 status=0x1 session=own restartable=0
+RmGetList it has ended: 0 needed=1 n=1 why=0x0
+  later time=1 app="rm1866" service="" type=5 status=0x4 session=own restartable=0
+RmGetList this process has it: 0 needed=1 n=1 why=0x10
+  itself time=1 app="rm1866" service="" type=1000 status=0x1 session=own restartable=0
+RmGetList and no more: 0 needed=1 n=1 why=0x10
+  itself time=1 app="rm1866" service="" type=1000 status=0x1 session=own restartable=0
+RmGetList room for one 234 needed=2 n=1 why=0x0
+RmGetList windowed, shows a window: 0 needed=1 n=1 why=0x0
+  windowed, shows a window time=1 app="rm1866w" service="" type=1 status=0x1 session=own restartable=0
+RmGetList windowed, hidden window: 0 needed=1 n=1 why=0x0
+  windowed, hidden window time=1 app="rm1866w" service="" type=2 status=0x1 session=own restartable=0
+RmGetList windowed, no window: 0 needed=1 n=1 why=0x0
+  windowed, no window time=1 app="rm1866w" service="" type=0 status=0x1 session=own restartable=0
+== shutdowns
+-- shutdown windowed, shows a window flags=0x0
+RmShutdown 0 after about 0 s
+  told: 8 16 25 33 41 50 58 66 75 83 91 100
+  main WM_QUERYENDSESSION wp=0 lp=0x1 sent=0x1
+  main WM_ENDSESSION wp=1 lp=0x1 sent=0x1
+  main WM_CLOSE wp=0 lp=0x0 sent=0x1
+RmGetList after: 0 needed=1 n=1 why=0x0
+  windowed, shows a window time=1 app="rm1866w" service="" type=1 status=0x2 session=own restartable=0
+-- shutdown window that refuses flags=0x0
+RmShutdown 351 after about 0 s
+  told: 8 16 25 33 41 50
+  main WM_QUERYENDSESSION wp=0 lp=0x1 sent=0x1
+  main WM_ENDSESSION wp=0 lp=0x1 sent=0x1
+RmGetList after: 0 needed=1 n=1 why=0x0
+  window that refuses time=1 app="rm1866" service="" type=5 status=0x1 session=own restartable=0
+-- shutdown window that agrees, only those registered flags=0x10
+RmShutdown 350 after about 0 s
+  told: 8 16 25 33
+RmGetList after: 0 needed=1 n=1 why=0x0
+  window that agrees, only those registered time=1 app="rm1866" service="" type=5 status=0x1 session=own restartable=0
+-- shutdown neither window nor console flags=0x0
+RmShutdown 351 after about 0 s
+  told: 8 16 25 33 41 50 58 66 75 83 91 100
+RmGetList after: 0 needed=1 n=1 why=0x0
+  neither window nor console time=1 app="rm1866" service="" type=5 status=0x11 session=own restartable=0
+-- shutdown neither window nor console flags=0x1
+RmShutdown 0 after about 0 s
+  told: 8 16 25 33 41 50 58 66 75 83 91 100
+RmGetList after: 0 needed=1 n=1 why=0x0
+  neither window nor console time=1 app="rm1866" service="" type=5 status=0x2 session=own restartable=0
+-- shutdown windowed, no window flags=0x0
+RmShutdown 351 after about 0 s
+  told: 8 16 25
+RmGetList after: 0 needed=1 n=1 why=0x0
+  windowed, no window time=1 app="rm1866w" service="" type=0 status=0x1 session=own restartable=0
+== itself
+RmGetList itself before: 0 needed=1 n=1 why=0x10
+  itself time=1 app="rm1866" service="" type=1000 status=0x1 session=own restartable=0
+RmShutdown itself 350
+  told: 8 16 25
+RmGetList itself after: 0 needed=1 n=1 why=0x10
+  itself time=1 app="rm1866" service="" type=1000 status=0x1 session=own restartable=0

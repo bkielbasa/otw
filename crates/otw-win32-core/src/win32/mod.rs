@@ -97,6 +97,7 @@ pub mod own_code;
 pub mod callback_stacks;
 pub mod keyed;
 pub mod ktm;
+pub mod rstrtmgr;
 pub mod waits;
 pub mod workers;
 pub mod io_routines;
@@ -843,6 +844,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if dll.eq_ignore_ascii_case(ktm::DLL) {
         return ktm::arg_count(name);
     }
+    if dll.eq_ignore_ascii_case(rstrtmgr::DLL) {
+        return rstrtmgr::arg_count(name);
+    }
     // The keyboard layout DLLs (#2164).
     if kbddll::is_layout_dll(dll) {
         return kbddll::arg_count(dll, name);
@@ -1325,6 +1329,9 @@ pub(crate) fn dispatch_program(
         }
         if dll.eq_ignore_ascii_case(ktm::DLL) {
             return ktm::dispatch(ctx, memory, text, args);
+        }
+        if dll.eq_ignore_ascii_case(rstrtmgr::DLL) {
+            return rstrtmgr::dispatch(ctx, memory, text, args);
         }
         if kbddll::is_layout_dll(dll) {
             return kbddll::dispatch(ctx, memory, dll, text);

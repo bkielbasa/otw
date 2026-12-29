@@ -112,7 +112,7 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
 }
 
 /// What process `pid` last told of itself (this one: as it is now).
-fn info_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32) -> Option<Info> {
+pub(in crate::win32) fn info_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32) -> Option<Info> {
     if pid == ctx.shared.borrow().pid {
         return Some(own(ctx, memory));
     }

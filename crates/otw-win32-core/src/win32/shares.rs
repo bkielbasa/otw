@@ -32,6 +32,7 @@ use crate::platform::prelude::*;
 
 use std::collections::BTreeMap;
 
+mod holders;
 pub mod loaded;
 
 /// ERROR_SHARING_VIOLATION.

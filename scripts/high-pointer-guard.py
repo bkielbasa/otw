@@ -3575,6 +3575,12 @@ GUARDED |= {
     "CoGetCallContext",
 }
 
+# The Restart Manager (#1866); the lists of shares, users and groups (#2646).
+GUARDED |= {
+    "RmStartSession", "RmJoinSession", "RmRegisterResources", "RmGetList", "RmShutdown", "RmRestart",
+    "NetShareEnum", "NetUserEnum", "NetGroupEnum", "NetGroupGetInfo",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

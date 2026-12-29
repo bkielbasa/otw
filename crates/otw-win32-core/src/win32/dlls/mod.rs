@@ -81,7 +81,7 @@ const WINDOWS_DLLS: &[&str] = &[
     "gdi32full", "glu32", "hlink", "httpapi", "icm32", "icmp", "ieframe", "iertutil", "imagehlp", "inetmib1", "ksuser",
     "mapi32", "mfplay", "mlang", "mmdevapi", "msacm32", "msasn1", "mscms", "msdelta", "msdmo", "msftedit", "mshtml", "msls31", "msvfw32",
     "netutils", "newdev", "ninput", "normaliz", "ntdsapi", "odbc32", "olecli32", "oledlg", "olepro32", "olesvr32",
-    "olethk32", "opengl32", "pdh", "prntvpt", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "rstrtmgr", "samlib",
+    "olethk32", "opengl32", "pdh", "prntvpt", "rasapi32", "rasman", "resutils", "riched20", "rometadata", "rsaenh", "samlib",
     "schannel", "sechost", "sfc", "sfc_os", "shdocvw", "slc", "srvcli", "sxs", "tapi32", "tbs", "tdh",
     "twinapi", "url", "vssapi", "wbemprox", "wimgapi", "windows.data.pdf", "windowscodecs", "winnsi", "winscard", "winsta",
     "wintypes", "winusb", "wkscli", "wlanapi", "wldap32", "ws2help", "wsnmp32", "xaudio2_8", "xaudio2_9",
@@ -368,8 +368,8 @@ mod tests {
 
     /// #2771: calibre's winutil.pyd imports four functions of the Restart
     /// Manager, which it calls only to name who holds a file of a book it
-    /// cannot change; without the DLL calibre did not start. The functions
-    /// themselves are #1866's.
+    /// cannot change; without the DLL calibre did not start. Inno Setup's
+    /// installers load it by name (#1866, `rstrtmgr`).
     #[test]
     fn the_restart_manager_is_the_systems() {
         for dll in ["RstrtMgr.DLL", "C:\\WINDOWS\\SYSTEM32\\Rstrtmgr.dll"] {
