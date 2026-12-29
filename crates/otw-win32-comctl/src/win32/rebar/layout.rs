@@ -498,7 +498,7 @@ pub(super) fn move_children(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
             if let Some((_, Some(changed))) = send_notify_reading(ctx, memory, hwnd, RBN_CHILDSIZE, size, fill, read) {
                 c = changed;
             }
-            let combo = ctx.shared.borrow().gui.window(band.child).map(|w| (w.class.eq_ignore_ascii_case("ComboBox") || w.class.eq_ignore_ascii_case("ComboBoxEx32"), w.height));
+            let combo = ctx.shared.borrow().gui.window(band.child).map(|w| (w.is_control("ComboBox") || w.is_control("ComboBoxEx32"), w.height));
             match combo {
                 Some((true, height)) => {
                     let top = (c.top + c.bottom - height) / 2;

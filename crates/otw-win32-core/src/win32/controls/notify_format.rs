@@ -146,7 +146,7 @@ pub fn sends_wide(ctx: &ApiContext, hwnd: u32) -> bool {
         if !(if parent == format.parent { format.wide } else { made_wide(ctx, parent) }) {
             return false;
         }
-        let passes_on = ctx.shared.borrow().gui.window(parent).is_some_and(|w| PASS_ON.iter().any(|class| w.class.eq_ignore_ascii_case(class)));
+        let passes_on = ctx.shared.borrow().gui.window(parent).is_some_and(|w| PASS_ON.iter().any(|class| w.is_control(class)));
         if !passes_on || kept(ctx, parent).is_none() {
             return true;
         }

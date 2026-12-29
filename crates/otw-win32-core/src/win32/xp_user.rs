@@ -1021,7 +1021,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // (Its list window, there from its first message: #861.)
                 // (A ComboBoxEx32 answers none, its ComboBox does; nor does
                 // a window that is no combo box, #2362.)
-                shared.gui.window(args[0]).filter(|w| crate::win32::controls::is_combo_window(w) && !w.class.eq_ignore_ascii_case("ComboBoxEx32")).map(|w| (w.width, w.height, w.style, w.control.combo_edit, w.control.combo_list))
+                shared.gui.window(args[0]).filter(|w| crate::win32::controls::is_combo_window(w) && !w.is_control("ComboBoxEx32")).map(|w| (w.width, w.height, w.style, w.control.combo_edit, w.control.combo_list))
             };
             let Some((w, h, style, edit, list)) = combo else { return ok(0) };
             let closed = crate::win32::controls::combo_closed_height(ctx, args[0]);
@@ -1030,7 +1030,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let in_ex = {
                 let shared = ctx.shared.borrow();
                 let parent = shared.gui.window(args[0]).map_or(0, |w| w.parent);
-                shared.gui.window(parent).is_some_and(|p| p.class.eq_ignore_ascii_case("ComboBoxEx32"))
+                shared.gui.window(parent).is_some_and(|p| p.is_control("ComboBoxEx32"))
             };
             let info = if in_ex && crate::win32::uxtheme::themed(ctx) { combo_box_info_v6(info, style, w, h, args[0]) } else { info };
             // (The COMBOBOXINFO whole.)

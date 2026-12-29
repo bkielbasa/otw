@@ -101,7 +101,7 @@ pub struct BarInfo {
 /// `window`'s bar `object` (an OBJID), the window's corner at `origin`
 /// on the screen; none where GetScrollBarInfo fails.
 pub fn bar_info(window: &GuestWindow, origin: (i32, i32), object: u32) -> Option<BarInfo> {
-    let control = window.class.eq_ignore_ascii_case("ScrollBar");
+    let control = window.is_control("ScrollBar");
     let absent = BarInfo { states: [STATE_SYSTEM_INVISIBLE, 0, 0, 0, 0, 0], ..BarInfo::default() };
     let (rect, vertical, scroll, disabled) = match object {
         OBJID_CLIENT if control => ((0, 0, window.width, window.height), window.style & 1 != 0, window.scroll[0], window.scroll_disabled[0]),

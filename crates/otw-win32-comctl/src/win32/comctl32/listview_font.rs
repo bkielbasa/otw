@@ -36,8 +36,8 @@ impl ListFont {
         let (handle, lines) = {
             let shared = ctx.shared.borrow();
             let window = shared.gui.window(hwnd);
-            let class = window.map_or("", |w| w.class.as_str());
-            let lines = shared.uxtheme.themed && (class.eq_ignore_ascii_case("SysListView32") || class.eq_ignore_ascii_case("SysHeader32"));
+            // (Of a program's class over them too, #2798.)
+            let lines = shared.uxtheme.themed && window.is_some_and(|w| w.is_control("SysListView32") || w.is_control("SysHeader32"));
             (window.map_or(0, |w| w.font), lines)
         };
         Self { lines, ..Self::of_handle(ctx, handle) }

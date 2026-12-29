@@ -66,7 +66,8 @@ pub(super) const CBES_EX_NOEDITIMAGEINDENT: u32 = 0x2;
 pub(super) const CBES_EX_CASESENSITIVE: u32 = 0x10;
 
 fn is_ex(w: &crate::win32::GuestWindow) -> bool {
-    w.class.eq_ignore_ascii_case("ComboBoxEx32")
+    // (Of a program's class over it too: the VCL's `TComboBoxEx`, #2798.)
+    w.is_control("ComboBoxEx32")
 }
 
 /// The ComboBoxEx32 `hwnd` is the inner ComboBox of (None: `hwnd` is a
@@ -194,9 +195,17 @@ pub(super) fn ensure(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32, ms
         // (The list's room is what the ComboBox made of the control's
         // height when it was made, 246 x 241 gives a list 216 high.)
         let room = shared.gui.window(inner).map_or(0, |w| w.control.drop_height);
+        // (Its ComboBox has the control's CBS_HASSTRINGS; how that one's
+        // list keeps the items, each the control's record, is the same.)
+        if let Some(w) = shared.gui.window_mut(inner) {
+            w.style |= style & super::combo::CBS_HASSTRINGS;
+        }
         if let Some(w) = shared.gui.window_mut(ex) {
             w.control.combo_list = if list != inner { list } else { 0 };
             w.control.drop_height = room;
+            // (Made with WS_VSCROLL it has none itself: 50000003 for
+            // 50200003, heidi2804.c, #2798.)
+            w.style &= !user::WS_VSCROLL;
         }
     }
     // (A CBS_SIMPLE control's list is what the control was made with

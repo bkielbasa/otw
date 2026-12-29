@@ -319,6 +319,12 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         0x0404 | 0x040D => {
             let wide = msg == 0x040D;
             let index = field(memory, 1) as i32;
+            // (No such item: 0 and nothing written, heidi2804.c's `items`.
+            // The VCL's `TComboBoxEx` puts an item in when that is the
+            // answer, and else sets it, #2798.)
+            if index != -1 && super::combo_ex_images::record(ctx, hwnd, index as usize).is_none() {
+                return 0;
+            }
             // (CBEIF_LPARAM: the item's lParam, whole, #2082.)
             if field(memory, 0) & CBEIF_LPARAM != 0 && index >= 0 {
                 if let Some(record) = super::combo_ex_images::record(ctx, hwnd, index as usize) {
@@ -576,7 +582,7 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 }
 
 pub fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
-    w.combo || is_combo_class(&w.class)
+    w.combo || w.is_control("ComboBox") || w.is_control("ComboBoxEx32")
 }
 
 #[cfg(test)]

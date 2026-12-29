@@ -142,6 +142,43 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
     }
 }
 
+/// The built-in class the control procedure `name` is of (None: of none,
+/// or of one no code asks for).
+fn class_of_proc(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "OTW_ButtonProc" => "Button",
+        "OTW_EditProc" => "Edit",
+        "OTW_ListBoxProc" => "ListBox",
+        "OTW_ComboBoxProc" => "ComboBox",
+        "OTW_ComboBoxExProc" => "ComboBoxEx32",
+        "OTW_ScrollBarProc" => "ScrollBar",
+        "OTW_ToolbarProc" => "ToolbarWindow32",
+        "OTW_RebarProc" => "ReBarWindow32",
+        "OTW_StatusProc" => "msctls_statusbar32",
+        "OTW_TabProc" => "SysTabControl32",
+        "OTW_ListViewProc" => "SysListView32",
+        "OTW_HeaderProc" => "SysHeader32",
+        _ => return None,
+    })
+}
+
+/// The control procedure `name` has a message of `hwnd`: with the
+/// WM_NCCREATE or WM_CREATE of a window of a program's class, which that
+/// class hands on, the window is a control of the built-in class
+/// (`GuestWindow::control_class`). The class's own procedure says nothing:
+/// the Delphi VCL registers its classes with one of its own and keeps the
+/// built-in one to call (#2798).
+pub fn note_control(ctx: &ApiContext, name: &str, hwnd: u32, msg: u32) {
+    if !matches!(msg, WM_NCCREATE | WM_CREATE) {
+        return;
+    }
+    let Some(class) = class_of_proc(name) else { return };
+    // (A window of a built-in class is known by its class: `class_id` 0.)
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd).filter(|w| w.class_id != 0 && w.control_class.is_empty()) {
+        window.control_class = class;
+    }
+}
+
 pub(super) const SPI_SETDESKWALLPAPER: u32 = 0x14;
 pub(super) const SPI_GETDESKWALLPAPER: u32 = 0x73;
 

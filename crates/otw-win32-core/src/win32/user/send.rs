@@ -218,6 +218,7 @@ pub(super) fn builtin_proc(
     args: &[u32],
 ) -> u32 {
     let (hwnd, msg, wparam, lparam) = (args[0], args[1], args[2], args[3]);
+    note_control(ctx, name, hwnd, msg);
     // WM_PRINT / WM_PRINTCLIENT to a built-in control: paint it, then copy
     // its client area into the caller's DC (double-buffered painting).
     if matches!(msg, 0x0317 | 0x0318)

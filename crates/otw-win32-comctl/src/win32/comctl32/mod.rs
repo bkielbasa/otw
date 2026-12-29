@@ -252,6 +252,10 @@ impl crate::win32::dlls::Dll for CommonControls {
     }
 
     fn named32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
+        // (A control's procedure the program calls itself, #2798.)
+        if name.starts_with("OTW_") && args.len() >= 2 {
+            crate::win32::user::note_control(ctx, name, args[0], args[1]);
+        }
         if arg_count(name).is_some() {
             return Some(dispatch(ctx, memory, name, args));
         }

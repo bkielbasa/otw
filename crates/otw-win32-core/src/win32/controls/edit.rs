@@ -347,7 +347,7 @@ pub(super) fn edit_proc(
         combo => combo,
     };
     if combo != 0 {
-        let extended = ctx.shared.borrow().gui.window(combo).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32"));
+        let extended = ctx.shared.borrow().gui.window(combo).is_some_and(|w| w.is_control("ComboBoxEx32"));
         match (msg, wparam) {
             (WM_KEYDOWN, 0x73 | 0x26 | 0x28) => return combo_own_proc(ctx, memory, combo, msg, wparam, lparam),
             (WM_KEYDOWN, 0x0D | 0x1B) if extended => return combo_ex_proc(ctx, memory, combo, msg, wparam, lparam),

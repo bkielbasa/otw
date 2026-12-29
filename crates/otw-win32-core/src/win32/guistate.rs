@@ -28,6 +28,11 @@ pub struct GuestWindow {
     /// it (WinForms' `WindowsForms10.COMBOBOX.app...` superclass, whose
     /// window procedure is the built-in combo's, #557, #558).
     pub combo: bool,
+    /// The built-in class whose procedure made it, for a window of a class
+    /// a program registered over that one ("" otherwise): the VCL's
+    /// `TComboBoxEx` is a `ComboBoxEx32` ([`GuestWindow::is_control`],
+    /// #2798).
+    pub control_class: &'static str,
     pub title: String,
     pub parent: u32,
     /// A child in its WM_NCCREATE: its parent's walks do not find it yet
@@ -533,6 +538,13 @@ impl GuiState {
 }
 
 impl GuestWindow {
+    /// Whether it is a control of the built-in class `class`: a window of
+    /// that class, or of one a program registered over it, whatever its
+    /// name (#2798).
+    pub fn is_control(&self, class: &str) -> bool {
+        self.class.eq_ignore_ascii_case(class) || self.control_class.eq_ignore_ascii_case(class)
+    }
+
     /// Give the window scroll bar information (`pSBInfo`) if it has
     /// none yet: both bars start at 0..100, page 0, position 0 (#2012).
     pub fn ensure_scroll_info(&mut self) {

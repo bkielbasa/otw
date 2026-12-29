@@ -118,7 +118,7 @@ pub(super) fn combo_dropped(ctx: &ApiContext, hwnd: u32) -> bool {
 /// The combo box's own procedure for `hwnd`: what its edit calls with
 /// the combo's keys.
 pub(super) fn combo_own_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
-    if ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32")) {
+    if ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.is_control("ComboBoxEx32")) {
         combo_ex_proc(ctx, memory, hwnd, msg, wparam, lparam)
     } else {
         combo_proc(ctx, memory, hwnd, msg, wparam, lparam)
@@ -802,7 +802,7 @@ fn combo_min_visible(ctx: &ApiContext, hwnd: u32) -> Option<i32> {
 /// and the combo the keys.
 fn combo_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, pressed: bool) {
     let list = list_of(ctx, hwnd);
-    let Some((style, width, room, dropped)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, dropped_width(w), w.control.drop_height, w.control.dropped)) else {
+    let Some((style, dropped)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.style, w.control.dropped)) else {
         return;
     };
     // (A CBS_SIMPLE combo's list is always there.)
@@ -826,6 +826,9 @@ fn combo_drop(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, pressed
         _ => combo_list_item_height(ctx, hwnd),
     };
     let count = part_send(ctx, memory, list, 0x018B, 0, 0) as i32;
+    // (Its size now: the VCL gives its combo boxes the height of the rows
+    // to drop as it hears CBN_DROPDOWN, #2798.)
+    let (width, room) = ctx.shared.borrow().gui.window(hwnd).map_or((0, 0), |w| (dropped_width(w), w.control.drop_height));
     let height = combo_drop_height(room, count, item_height, style & CBS_NOINTEGRALHEIGHT == 0, combo_min_visible(ctx, hwnd));
     let closed = combo_closed_height(ctx, hwnd);
     let (sx, sy) = user::window_screen_origin(&ctx.shared.borrow().gui, hwnd);

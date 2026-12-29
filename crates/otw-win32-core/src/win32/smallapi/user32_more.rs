@@ -145,7 +145,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let style = {
                 let shared = ctx.shared.borrow();
                 let Some(window) = shared.gui.window(args[0]) else { return Some(0) };
-                if !window.class.eq_ignore_ascii_case("LISTBOX") && !window.class.eq_ignore_ascii_case("ComboLBox") {
+                if !window.is_control("ListBox") && !window.class.eq_ignore_ascii_case("ComboLBox") {
                     return Some(0);
                 }
                 window.style

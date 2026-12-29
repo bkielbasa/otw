@@ -871,7 +871,7 @@ fn get_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, index
     // to its parent; version 6 nothing more (#1211, tip1211.c, run
     // 50837291482; #1296, tb1296.c: not a plain window).
     // (A themed program is a version 6 one.)
-    let toolbar = ctx.shared.borrow().gui.window(tool.hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ToolbarWindow32"));
+    let toolbar = ctx.shared.borrow().gui.window(tool.hwnd).is_some_and(|w| w.is_control("ToolbarWindow32"));
     if text.is_empty() && toolbar && wide && !ctx.shared.borrow().uxtheme.themed {
         user::free_scratch(ctx, block);
         let a = new_dispinfo(ctx, memory, hwnd, tool.id, TTN_GETDISPINFOA, tool.flags, tool.lparam, false);

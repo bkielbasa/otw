@@ -92,7 +92,7 @@ pub(super) fn scroll_api(
             .borrow()
             .gui
             .window(args[0])
-            .map(|w| w.class.eq_ignore_ascii_case("ScrollBar"))
+            .map(|w| w.is_control("ScrollBar"))
             .unwrap_or(false);
     bar_state(ctx, memory, name, args, &whole, is_ctl).map(|value| ApiOutcome::new(value, count))
 }

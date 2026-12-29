@@ -734,6 +734,10 @@ mod combo_field;
 #[cfg(test)]
 mod combo_field_tests;
 
+// Controls of a program's class over a built-in one (#2798).
+#[cfg(test)]
+mod superclass_tests;
+
 // A dialog's tab-page texture (EnableThemeDialogTexture, #2219).
 #[cfg(test)]
 mod dialog_texture_tests;

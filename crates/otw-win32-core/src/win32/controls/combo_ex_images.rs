@@ -427,5 +427,5 @@ pub(super) fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32, im
 
 /// Whether `hwnd` is a ComboBoxEx32.
 pub fn is_combo_ex(ctx: &ApiContext, hwnd: u32) -> bool {
-    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.class.eq_ignore_ascii_case("ComboBoxEx32"))
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.is_control("ComboBoxEx32"))
 }
