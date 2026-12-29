@@ -3688,6 +3688,7 @@
 466 GetAppContainerNamedObjectPath 471
 470 GetApplicationRestartSettings 475
 471 GetApplicationUserModelId 476
+472 GetApplicationUserModelIdFromToken 477
 477 GetCPInfo 481
 478 GetCPInfoExW 482
 481 GetCalendarInfoEx 485
@@ -3730,7 +3731,10 @@
 540 GetCurrentPackageFullName 544
 542 GetCurrentPackageId 546
 543 GetCurrentPackageInfo 549
+544 GetCurrentPackageInfo2 547
+545 GetCurrentPackageInfo3 548
 547 GetCurrentPackagePath 552
+548 GetCurrentPackagePath2 551
 551 GetCurrentProcess 555
 552 GetCurrentProcessId 556
 553 GetCurrentProcessorNumber 557
@@ -3831,7 +3835,9 @@
 693 GetOverlappedResult 696
 694 GetOverlappedResultEx 697
 702 GetPackageFamilyName 705
+705 GetPackageFamilyNameFromToken 708
 706 GetPackageFullName 709
+707 GetPackageFullNameFromToken 710
 718 GetPackagePathByFullName 722
 733 GetPackagesByPackageFamily 736
 734 GetPerformanceInfo 737
