@@ -673,6 +673,22 @@ fn explicit_gradients_pick_the_mip_level_without_screen_derivatives() {
     assert_eq!(run_mip(StageKind::Fragment, shadow, &[]), [0.0, 1.0, 1.0, 1.0]);
 }
 
+/// The fast path mixes texels alone: a shadow sampler's explicit level
+/// compares the depth it reads, so it is not one of its programs.
+#[test]
+fn an_explicit_level_of_a_shadow_sampler_is_not_drawn_as_a_plain_texel() {
+    let affine = |fs: &str| {
+        let unit = compile(StageKind::Fragment, fs).unwrap();
+        let linked = link(None, Some(&unit), &HashMap::new()).unwrap();
+        let bindings = MipBindings { constants: vec![[0; 4]; linked.layout.registers as usize] };
+        crate::dxbc::affine::Affine::analyse(&linked.fragment.unwrap().shader.program, &bindings).map(|a| a.samples())
+    };
+    let plain = "#version 330\nuniform sampler2D s; in vec4 a; out vec4 o; void main() { o = textureLod(s, a.xy, 0.0); }";
+    assert_eq!(affine(plain), Some(1));
+    let shadow = "#version 330\nuniform sampler2DShadow s; in vec4 a; out vec4 o; void main() { o = vec4(textureLod(s, a.xyz, 0.0)); }";
+    assert_eq!(affine(shadow), None);
+}
+
 #[test]
 fn lod_grad_and_proj_offsets_move_by_whole_texels_of_the_sampled_level() {
     // At level 1 the 8x8 texture is 4x4: an offset of (1, -2) moves by (1/4, -2/4).

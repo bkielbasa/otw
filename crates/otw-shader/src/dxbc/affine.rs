@@ -180,7 +180,9 @@ impl Affine {
                     core::array::from_fn(|_| sum.clone())
                 }
                 op::SAMPLE | op::SAMPLE_L => {
-                    if ins.offset != [0; 3] {
+                    // (A sixth operand is what a shadow sampler compares
+                    // the depth with: the texel is not the answer, #2158.)
+                    if ins.offset != [0; 3] || ops.len() > 5 {
                         return None;
                     }
                     let coord = source(&ops[1], &temps, bindings, program)?;
