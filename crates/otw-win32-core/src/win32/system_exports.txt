@@ -4214,6 +4214,8 @@
 1264 PathMatchSpecW 1270
 1267 PathQuoteSpacesA 1273
 1268 PathQuoteSpacesW 1274
+1269 PathRelativePathToA 1275
+1270 PathRelativePathToW 1276
 1271 PathRemoveBackslashA 1277
 1272 PathRemoveBackslashW 1278
 1273 PathRemoveBlanksA 1279
@@ -4232,6 +4234,8 @@
 1286 PathStripPathW 1292
 1287 PathStripToRootA 1293
 1288 PathStripToRootW 1294
+1289 PathUnExpandEnvStringsA 1295
+1290 PathUnExpandEnvStringsW 1296
 1291 PathUnquoteSpacesA 1297
 1292 PathUnquoteSpacesW 1298
 1310 PeekConsoleInputA 1316
@@ -4356,6 +4360,7 @@
 1542 ResumeThread 1548
 1543 RevertToSelf 1549
 1545 SHCoCreateInstance 1551
+1548 SHLoadIndirectString 1554
 1561 SHRegGetBoolUSValueA 1567
 1578 ScrollConsoleScreenBufferA 1584
 1579 ScrollConsoleScreenBufferW 1585
@@ -8498,6 +8503,7 @@
 346 SHUnicodeToUnicode
 437 IsOS
 462 UrlFixupW
+487 SHLoadIndirectString
 569 DelayLoadFailureHook
 588 AssocQueryStringA 579
 591 AssocQueryStringW 586
@@ -8572,6 +8578,8 @@
 723 PathMatchSpecW 718
 726 PathQuoteSpacesA 721
 727 PathQuoteSpacesW 722
+728 PathRelativePathToA 723
+729 PathRelativePathToW 724
 730 PathRemoveArgsA 725
 731 PathRemoveArgsW 726
 732 PathRemoveBackslashA 727
@@ -8592,6 +8600,8 @@
 749 PathStripPathW 744
 750 PathStripToRootA 745
 751 PathStripToRootW 746
+752 PathUnExpandEnvStringsA 747
+753 PathUnExpandEnvStringsW 748
 754 PathUndecorateA 749
 755 PathUndecorateW 750
 758 PathUnquoteSpacesA 753
