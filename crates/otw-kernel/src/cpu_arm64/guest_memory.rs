@@ -301,6 +301,9 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         self.uc.reg_write(Reg::SP, sp as u64).ok()?;
         self.uc.reg_write(Reg::PC, entry as u64).ok()?;
         self.uc.reg_write(Reg::NZCV, 0).ok()?;
+        // Not its maker's rounding and flags (#2426).
+        self.uc.reg_write(Reg::FPCR, 0).ok()?;
+        self.uc.reg_write(Reg::FPSR, 0).ok()?;
         let mut context = self.uc.context_alloc().ok()?;
         self.uc.context_save(&mut context).ok()?;
         self.uc.context_restore(&current).ok()?;

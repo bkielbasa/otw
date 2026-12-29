@@ -92,6 +92,16 @@ pub fn inherit_nonvolatile_arm64(callback: &mut crate::memory::FullRegisters, ca
     }
 }
 
+/// ARM64: what a callback that returned leaves its caller of the
+/// registers the runners put back: FPCR and FPSR as the callback had them,
+/// for they are the thread's, not the call's. On Windows a comparison
+/// function of qsort's or a window procedure that sets the rounding has
+/// set it for the code after the call, and what its arithmetic raised is
+/// raised there (#2426, `fp2426.c`'s `callback` lines).
+pub fn callback_left_arm64(caller: &mut crate::memory::FullRegisters, fpcr: u32, fpsr: u32) {
+    (caller.fpcr, caller.fpsr) = (fpcr, fpsr);
+}
+
 /// ARM64: where the runner leaves the frame record of the call that made
 /// a callback, under the level's boundary `level` (the caller's stack
 /// pointer at the system call), as AAPCS64's {FP, LR} pair: the caller's

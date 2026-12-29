@@ -285,8 +285,8 @@ fn a_32_bit_program_s_control_and_status_functions_answer_as_windows_does() {
     assert_eq!(replay(X86, false), lines(X86).len() - 8 - 1);
 }
 
-/// A call that does not come through the import's machine code (an ARM64
-/// program's) keeps the words here: each thread its own, gone with it.
+/// A call that does not come through the import's machine code keeps the
+/// words here: each thread its own, gone with it.
 #[test]
 fn a_call_without_the_processor_s_words_keeps_them_per_thread() {
     for wide in [true, false] {

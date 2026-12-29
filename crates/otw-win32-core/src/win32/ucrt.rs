@@ -139,6 +139,12 @@ mod ioinfo;
 pub(crate) use ioinfo::{adopt_pioinfo, msvcrt_badioinfo, msvcrt_pioinfo, sync as sync_pioinfo};
 // The floating-point control and status functions (#2385).
 pub(crate) mod fpenv;
+// An ARM64 program's: FPCR and FPSR (#2426).
+mod fpenv_arm64;
+#[cfg(test)]
+mod fp2426_tests;
+#[cfg(all(test, feature = "emulator"))]
+mod fp2426_cpu_tests;
 #[cfg(test)]
 mod fp2385_tests;
 #[cfg(test)]

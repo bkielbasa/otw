@@ -15,8 +15,8 @@
 //! on every processor OTW runs programs on (the runner's, the bare-metal
 //! kernel's and the x86 interpreter of the ARM64 kernel), and it is the
 //! thread's, kept as its other registers are. A call that does not come
-//! through that code (an ARM64 program's, which has no x87 or MXCSR)
-//! keeps the words here, a thread's own.
+//! through that code keeps the words here, a thread's own. An ARM64
+//! program's functions are `fpenv_arm64`'s: they set its FPCR and FPSR.
 //!
 //! What Windows does:
 //!
@@ -45,15 +45,15 @@ use super::*;
 use crate::kernel::syscall::Native;
 
 /// The exception masks (and status flags) of the functions' words.
-const EXCEPTIONS: u32 = 0x1F;
-const DENORMAL: u32 = 0x8_0000;
-const ROUNDING: u32 = 0x300;
+pub(super) const EXCEPTIONS: u32 = 0x1F;
+pub(super) const DENORMAL: u32 = 0x8_0000;
+pub(super) const ROUNDING: u32 = 0x300;
 const PRECISION: u32 = 0x3_0000;
 const INFINITY: u32 = 0x4_0000;
-const DENORMALS: u32 = 0x0300_0000;
+pub(super) const DENORMALS: u32 = 0x0300_0000;
 /// What of a control word is the x87's, and what is MXCSR's.
-const X87_BITS: u32 = EXCEPTIONS | DENORMAL | ROUNDING | PRECISION | INFINITY;
-const SSE_BITS: u32 = EXCEPTIONS | DENORMAL | ROUNDING | DENORMALS;
+pub(super) const X87_BITS: u32 = EXCEPTIONS | DENORMAL | ROUNDING | PRECISION | INFINITY;
+pub(super) const SSE_BITS: u32 = EXCEPTIONS | DENORMAL | ROUNDING | DENORMALS;
 /// The x87 and MXCSR words differ in what both have.
 const AMBIGUOUS: u32 = 0x8000_0000;
 
@@ -279,11 +279,11 @@ impl Words {
 }
 
 /// The functions' exception bits in six: the denormal one at 0x20.
-fn six(word: u32) -> u32 {
+pub(super) fn six(word: u32) -> u32 {
     word & EXCEPTIONS | if word & DENORMAL != 0 { 0x20 } else { 0 }
 }
 
-fn from_six(bits: u32) -> u32 {
+pub(super) fn from_six(bits: u32) -> u32 {
     bits & EXCEPTIONS | if bits & 0x20 != 0 { DENORMAL } else { 0 }
 }
 
@@ -326,6 +326,12 @@ pub(crate) fn msvcrt_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: 
 
 fn call_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], msvcrt: bool) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    if memory.is_arm64() {
+        // The thread's own FPCR and FPSR (#2426).
+        if let Some(outcome) = super::fpenv_arm64::call(ctx, memory, name, a) {
+            return Some(outcome);
+        }
+    }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let wide = memory.ptr_size() == 8;
     let thread = memory.current_thread();

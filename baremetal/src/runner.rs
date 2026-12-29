@@ -138,6 +138,10 @@ pub(crate) trait ArchProcess {
     /// rounded to a double (the callee pushed it on the x87 stack; the
     /// caller's registers, its x87 stack among them, are put back after).
     fn float_result(regs: &UserRegs, x64: bool) -> u64;
+    /// A callback `caller`'s call made returned with `callback`: what of
+    /// its registers is the thread's and stays (ARM64's FPCR and FPSR,
+    /// #2426).
+    fn callback_left(_caller: &mut UserRegs, _callback: &UserRegs) {}
     fn to_registers(regs: &UserRegs) -> Registers;
     fn to_full_registers(regs: &UserRegs) -> FullRegisters;
     fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb: u64, with_pc: bool);
@@ -1263,9 +1267,9 @@ impl Runner {
     }
 
     /// A call with floating-point arguments besides (vector register,
-    /// bits): what it returned, and its floating-point result
-    /// (`ArchProcess::float_result`: XMM0, V0, or a 32-bit call's ST0).
-    fn call_vector(&self, caller: &UserRegs, function: u64, args: &[u64], vectors: &[(usize, u64)], ebp: Option<u64>, ecx: Option<u64>) -> Option<(u64, u64)> {
+    /// bits): what it returned, and the registers it returned with (its
+    /// floating-point result among them, `ArchProcess::float_result`).
+    fn call_vector(&self, caller: &UserRegs, function: u64, args: &[u64], vectors: &[(usize, u64)], ebp: Option<u64>, ecx: Option<u64>) -> Option<(u64, Box<UserRegs>)> {
         // (A thread on its way out runs nothing more, #2655.)
         if self.levels.borrow().len() >= MAX_DEPTH || self.terminated_here().is_some() {
             return None;
@@ -1299,7 +1303,7 @@ impl Runner {
                 }
                 None
             }
-            Stop::Returned(value) => Some((value, Arch::float_result(&regs, self.x64))),
+            Stop::Returned(value) => Some((value, regs)),
             _ => None,
         }
     }

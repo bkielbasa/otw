@@ -118,7 +118,7 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
                 return None;
             }
         }
-        let saved = read_full(self.uc);
+        let mut saved = read_full(self.uc);
         // SP whole: the stack may be above 4 GiB (#2059).
         let sp = saved.arm64_sp;
         let stack_slots = args.len().saturating_sub(8);
@@ -172,6 +172,10 @@ impl Arm64GuestMemory<'_, '_, '_, '_> {
         // an outer one: that one returns, with these registers.
         let left = (result.is_ok() && run.borrow().resume.is_none()).then(|| read_full(self.uc)).filter(|now| now.arm64_sp > sp);
         let teb = current_tib(&run.borrow());
+        if result.is_ok() && left.is_none() && run.borrow().resume.is_none() {
+            let word = |register| self.uc.reg_read(register).unwrap_or(0) as u32;
+            super::levels::callback_left_arm64(&mut saved, word(Reg::FPCR), word(Reg::FPSR));
+        }
         let _ = write_full(self.uc, &saved, teb);
         if let Some(mut full) = left {
             full.arm64_pc = SENTINEL_BASE as u64;

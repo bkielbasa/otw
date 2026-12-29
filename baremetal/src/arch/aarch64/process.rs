@@ -395,6 +395,12 @@ impl ArchProcess for Arch {
         Self::xmm(regs, 0)
     }
 
+    fn callback_left(caller: &mut UserRegs, callback: &UserRegs) {
+        if caller.x86.is_none() {
+            (caller.fpcr, caller.fpsr) = (callback.fpcr, callback.fpsr);
+        }
+    }
+
     fn to_registers(r: &UserRegs) -> Registers {
         if r.x86.is_some() {
             return x86::to_registers(r);

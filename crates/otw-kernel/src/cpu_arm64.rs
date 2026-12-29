@@ -65,6 +65,8 @@ mod detour_tests;
 mod stack_tests;
 #[cfg(test)]
 mod leave_tests;
+#[cfg(test)]
+mod float_tests;
 pub use self::process::*;
 use self::{build::*, emulate::*, fault::*, guest_calls::*, hooks::*, registers::*, state::*, thread_setup::*, workers::*};
 

@@ -7,6 +7,16 @@ impl NativeMemory<'_> {
         unsafe { &*self.regs }
     }
 
+    /// The program's code called back from this system call: what it
+    /// returned, and its floating-point result.
+    fn call_back(&mut self, function: u64, args: &[u64], vectors: &[(usize, u64)], ebp: Option<u64>, ecx: Option<u64>) -> Option<(u64, u64)> {
+        let (value, left) = self.runner.call_vector(self.regs(), function, args, vectors, ebp, ecx)?;
+        // SAFETY: the registers of this system call, which outlive it;
+        // the callback, which had its own, is over.
+        Arch::callback_left(unsafe { &mut *self.regs }, &left);
+        Some((value, Arch::float_result(&left, self.runner.x64)))
+    }
+
     /// Unmap [va, va + size): no longer the program's.
     fn unmap_range(&mut self, va: u64, size: u64) -> bool {
         let (start, end) = (va & !(PAGE - 1), (va + size + PAGE - 1) & !(PAGE - 1));
@@ -280,25 +290,25 @@ impl GuestMemory for NativeMemory<'_> {
 
     fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
         let args: Vec<u64> = args.iter().map(|&a| a as u64).collect();
-        self.runner.call(self.regs(), func as u64, &args, None, None).map(|v| v as u32)
+        self.call_back(func as u64, &args, &[], None, None).map(|(v, _)| v as u32)
     }
 
     fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
-        self.runner.call(self.regs(), func as u64, args, None, None)
+        self.call_back(func as u64, args, &[], None, None).map(|(v, _)| v)
     }
 
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
-        self.runner.call(self.regs(), func, args, None, None)
+        self.call_back(func, args, &[], None, None).map(|(v, _)| v)
     }
 
     fn call_guest_float(&mut self, func: u64, args: &[u64], floats: &[bool]) -> Option<(u64, u64)> {
         let (args, vectors) = Arch::float_args(self.runner, args, floats);
-        self.runner.call_vector(self.regs(), func, &args, &vectors, None, None)
+        self.call_back(func, &args, &vectors, None, None)
     }
 
     fn call_guest_ex(&mut self, func: u32, args: &[u32], ebp: Option<u32>, ecx: Option<u32>) -> Option<u32> {
         let args: Vec<u64> = args.iter().map(|&a| a as u64).collect();
-        self.runner.call(self.regs(), func as u64, &args, ebp.map(u64::from), ecx.map(u64::from)).map(|v| v as u32)
+        self.call_back(func as u64, &args, &[], ebp.map(u64::from), ecx.map(u64::from)).map(|(v, _)| v as u32)
     }
 
     fn create_thread(&mut self, entry: u32, param: u32, stack_size: u32) -> Option<u32> {
