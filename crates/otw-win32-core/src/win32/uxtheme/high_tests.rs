@@ -133,6 +133,20 @@ fn theme_queries_of_a_64_bit_program_above_4_gib_are_whole() {
     let (property, out) = (put(&mut m, HEAP + 0x4000, "DisplayName"), HEAP + 0x5000);
     assert_eq!(ux(&ctx, &mut m, "GetThemeDocumentationProperty", &[file, property, out, 64]), S_OK);
     assert_eq!(text(&mut m, out), DISPLAY_NAME);
+    // GetThemeColor above 4 GiB: parts with a fill or border write there,
+    // and light parts without a text colour, fill or border leave the high
+    // COLORREF untouched (#2768).
+    let edit = u64::from(handle(Class::Edit));
+    for (theme, part, state, prop) in [(edit, 1, 1, tmt::FILLCOLOR), (edit, 1, 3, tmt::BORDERCOLOR)] {
+        m.write_bytes_at(out, &[0xEE; 4]).unwrap();
+        assert_eq!(ux(&ctx, &mut m, "GetThemeColor", &[theme, part, state, u64::from(prop), out]), S_OK);
+        assert_ne!(bytes(&mut m, out, 4), vec![0xEE; 4]);
+    }
+    for (theme, part, state, prop) in [(u64::from(button), 3, 1, tmt::TEXTCOLOR), (u64::from(button), 1, 1, tmt::FILLCOLOR), (u64::from(button), 1, 2, tmt::BORDERCOLOR), (edit, 1, 1, tmt::TEXTCOLOR)] {
+        m.write_bytes_at(out, &[0xEE; 4]).unwrap();
+        assert_eq!(ux(&ctx, &mut m, "GetThemeColor", &[theme, part, state, u64::from(prop), out]), E_PROP_ID_UNSUPPORTED);
+        assert_eq!(bytes(&mut m, out, 4), vec![0xEE; 4]);
+    }
     low_half_untouched(&m);
 }
 

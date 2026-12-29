@@ -445,7 +445,7 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         (Class::Button, 5) | (Class::Button, 6) => {
             let look = flat_button(state.min(4));
             if part == 6 {
-                look.text(if state == 4 { INK_DISABLED } else { theme::accent_strong() })
+                look.text(if state == 4 || state >= 7 { INK_DISABLED } else { theme::accent_strong() })
             } else {
                 look
             }
@@ -568,10 +568,12 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             flat_button(state).glyph(Glyph::Chevron(1), color)
         }
         // TP_SEPARATOR, TP_SEPARATORVERT.
-        (Class::Toolbar, 5) => Look::new().glyph(Glyph::Separator(true), LINE),
-        (Class::Toolbar, 6) => Look::new().glyph(Glyph::Separator(false), LINE),
+        (Class::Toolbar, 5) => Look::new().glyph(Glyph::Separator(true), LINE).text(if state == 4 { INK_DISABLED } else { INK }),
+        (Class::Toolbar, 6) => Look::new().glyph(Glyph::Separator(false), LINE).text(if state == 4 { INK_DISABLED } else { INK }),
         // TP_DROPDOWNBUTTONGLYPH.
-        (Class::Toolbar, 7) => Look::new().glyph(Glyph::Chevron(1), if state == 4 { GLYPH_DISABLED } else { GLYPH }),
+        (Class::Toolbar, 7) => Look::new().glyph(Glyph::Chevron(1), if state == 4 { GLYPH_DISABLED } else { GLYPH }).text(if state == 4 { INK_DISABLED } else { INK }),
+        // The rest of Windows' toolbar parts (8..=40).
+        (Class::Toolbar, 8..=40) => flat_button(state),
 
         // ── REBAR ──
         (Class::Rebar, 0) | (Class::Rebar, 6) => Look::new().fill(FACE_DISABLED),
@@ -729,13 +731,8 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         // WP_DIALOG: a dialog's face.
         (Class::Window, 29) => Look::new().fill(FACE_DISABLED),
 
-        // ── TOOLTIP (as OTW's own tooltips: dark) ──
-        // TTP_STANDARD, STANDARDTITLE, BALLOON, BALLOONTITLE.
-        (Class::Tooltip, 1..=4) => Look::new().fill(theme::surface()).border(theme::border()).text(theme::text()),
-        // TTP_CLOSE: normal, hot, pressed.
-        (Class::Tooltip, 5) => Look::new().glyph(Glyph::Caption(theme::GLYPH_CLOSE), theme::text()),
-        // TTP_BALLOONSTEM, TTP_WRENCH.
-        (Class::Tooltip, 6) | (Class::Tooltip, 7) => Look::new(),
+        // ── TOOLTIP (as OTW's own tooltips: `theme::mode()`) ──
+        (Class::Tooltip, 1..=7) => tooltip_look(if theme::mode() == theme::Mode::Light { &theme::LIGHT } else { &theme::DARK }, part)?,
 
         // ── LISTBOX ──
         // LBCP_BORDER_*: normal, focused, hot, disabled.
@@ -756,7 +753,20 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         // ── MENU (a program's own: light, #2654) ──
         (Class::Menu, 7..=20) => menu_look(theme::menus(false), part, state)?,
         // The other classes new to the style: as Windows' parts' roles.
-        (class, _) if !class.own_look() => role_look(class, part, state)?,
+        (class, _) if !class.own_look() => role_look(class.name(), part, state)?,
+        _ => return None,
+    })
+}
+
+/// A TOOLTIP part (1 to 7) in `palette`'s colours.
+pub fn tooltip_look(palette: &theme::Palette, part: i32) -> Option<Look> {
+    Some(match part {
+        // TTP_STANDARD, STANDARDTITLE, BALLOON, BALLOONTITLE.
+        1..=4 => Look::new().fill(palette.surface).border(palette.border).text(palette.text),
+        // TTP_CLOSE: normal, hot, pressed.
+        5 => Look::new().glyph(Glyph::Caption(theme::GLYPH_CLOSE), palette.text),
+        // TTP_BALLOONSTEM, TTP_WRENCH.
+        6 | 7 => Look::new().text(palette.text),
         _ => return None,
     })
 }
@@ -794,24 +804,33 @@ pub fn menu_look(palette: &theme::Palette, part: i32, state: i32) -> Option<Look
     })
 }
 
+/// OTW's text colour for a Windows [`super::parts::Ink`] role.
+pub fn ink_of(ink: super::parts::Ink, on_dark: bool) -> Rgb {
+    use super::parts::Ink;
+    match ink {
+        Ink::Dim if on_dark => dark(Look::new().text(INK_DISABLED)).text,
+        Ink::Dim => INK_DISABLED,
+        Ink::Accent => theme::accent_strong(),
+        Ink::OnDark => FIELD,
+        Ink::None | Ink::Text if on_dark => theme::DARK.text,
+        Ink::None | Ink::Text => INK,
+    }
+}
+
 /// A part of a class new to the style (#488), from the roles of
 /// Windows' colours for it: its text in OTW's ink, dimmed ink or accent;
 /// a field's or a face's fill where Windows fills it; nothing else drawn
 /// (Windows draws images there).
-fn role_look(class: Class, part: i32, state: i32) -> Option<Look> {
-    use super::parts::{self, Fill, Ink};
-    let row = parts::find(class.name(), part, state)?;
-    let text = match row.ink {
-        Ink::Dim => INK_DISABLED,
-        Ink::Accent => theme::accent_strong(),
-        Ink::OnDark => FIELD,
-        Ink::None | Ink::Text => INK,
-    };
-    let look = Look::new().text(text);
+pub fn role_look(name: &str, part: i32, state: i32) -> Option<Look> {
+    use super::parts::{self, Fill};
+    let row = parts::find(name, part, state)?;
+    let look = Look::new().text(ink_of(row.ink, row.dark));
+    let look = if row.border { look.border(if row.dark { theme::DARK.border } else { LINE }) } else { look };
     Some(match row.fill {
         Fill::Field => look.fill(FIELD),
         Fill::Face => look.fill(FACE_DISABLED),
         Fill::Dark => look.fill(theme::DARK.surface),
+        Fill::None if row.dark => look.fill(theme::DARK.surface),
         Fill::None => look,
     })
 }
