@@ -161,7 +161,7 @@ fn rusts_unnamed_pipe_is_made_in_the_pipe_file_system_as_on_windows() {
     let mut p = Probe::new();
     p.attributes(0, Some("\\Device\\NamedPipe\\"));
     let (status, fs) = p.open(SYNCHRONIZE | GENERIC_READ, SHARE_READ | SHARE_WRITE, SYNC_NONALERT);
-    assert!(windows("open-fs").starts_with(&p.line(status, 0)), "open-fs");
+    assert_eq!(format!("{} type {}", p.line(status, 0), p.kernel("GetFileType", &[fs])), windows("open-fs"), "open-fs");
     p.attributes(0, Some("\\Device\\NamedPipe"));
     let (status, fs2) = p.open(SYNCHRONIZE | GENERIC_READ, SHARE_READ | SHARE_WRITE, SYNC_NONALERT);
     assert_eq!(p.line(status, 0), windows("open-fs-no-slash"));

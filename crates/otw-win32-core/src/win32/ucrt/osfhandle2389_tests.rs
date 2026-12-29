@@ -1,6 +1,7 @@
-//! `_open_osfhandle` takes the handles Windows' takes and refuses the
-//! rest (#2389, testdata/crt2388-windows.txt): the handles are made by the
-//! calls a program makes them with.
+//! `GetFileType` and `_open_osfhandle` answer and take the handles
+//! Windows' do and refuse the rest (#2389, #2594,
+//! testdata/crt2388-windows.txt): the handles are made by the calls a
+//! program makes them with.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -38,6 +39,12 @@ impl Program {
 
     fn kernel(&mut self, name: &str, args: &[u64]) -> u64 {
         self.call("KERNEL32.dll", name, args)
+    }
+
+    fn set_last_error(&mut self, error: u32) {
+        self.ctx.shared.borrow_mut().last_error = error;
+        let teb = self.m.current_tib();
+        self.m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, error).unwrap();
     }
 
     fn text(&mut self, function: &str, text: &str) -> u64 {
@@ -78,7 +85,12 @@ impl Program {
                 self.kernel("AllocConsole", &[]);
                 self.open(what, BOTH, 0)
             }
-            "standard output" => self.kernel("GetStdHandle", &[all_ones - 10]),
+            // (On the runner standard output was redirected to a file.)
+            "standard output" => {
+                let file = self.open(r"C:\a.txt", BOTH, 0);
+                assert_ne!(self.kernel("SetStdHandle", &[all_ones - 10, file]), 0);
+                self.kernel("GetStdHandle", &[all_ones - 10])
+            }
             // (A socket is a stand-in of the sockets' crate, noted so.)
             "socket" => {
                 self.ctx.shared.borrow_mut().stand_ins.insert(0x5550, "socket");
@@ -117,12 +129,16 @@ impl Program {
     }
 }
 
-/// The probe's cases: the handle's name, and whether it was taken.
-fn cases() -> Vec<(&'static str, bool)> {
+/// The probe's cases: the handle's name, and Windows' whole answer after
+/// `msvcrt.dll <what>: `.
+fn cases() -> Vec<(&'static str, &'static str)> {
     let cases: Vec<_> = WINDOWS
         .lines()
-        .filter_map(|line| line.strip_prefix("msvcrt.dll ")?.split_once(": GetFileType "))
-        .map(|(what, answer)| (what, answer.ends_with("_open_osfhandle fd errno 0 doserrno 0 last 0")))
+        .filter_map(|line| {
+            let rest = line.strip_prefix("msvcrt.dll ")?;
+            let (what, answer) = rest.split_once(": ")?;
+            answer.starts_with("GetFileType ").then_some((what, answer))
+        })
         .collect();
     assert_eq!(cases.len(), 25);
     cases
@@ -136,24 +152,35 @@ fn open_osfhandle_takes_and_refuses_the_handles_windows_does() {
     let mut wrong = Vec::new();
     for x64 in [false, true] {
         for dll in ["msvcrt.dll", "ucrtbase.dll"] {
-            for (what, taken) in cases() {
+            for (what, want) in cases() {
+                let taken = want.ends_with("_open_osfhandle fd errno 0 doserrno 0 last 0");
                 let mut p = Program::new(x64);
                 let handle = p.handle(what);
                 if taken {
                     assert!(handle != 0 && handle as u32 != u32::MAX, "no {what} to give (x64 {x64})");
                 }
-                let errno = p.call(dll, "_errno", &[]);
-                p.m.write_u32_at(errno, 0).unwrap();
+                p.set_last_error(0);
+                let kind = p.kernel("GetFileType", &[handle]);
+                let kind_err = p.kernel("GetLastError", &[]);
+
+                let errno_at = p.call(dll, "_errno", &[]);
+                let dos_at = p.call(dll, "__doserrno", &[]);
+                p.m.write_u32_at(errno_at, 0).unwrap();
+                p.m.write_u32_at(dos_at, 0).unwrap();
+                p.set_last_error(0);
                 let fd = p.call(dll, "_open_osfhandle", &[handle, 0]) as u32 as i32;
-                let errno = p.m.read_u32_at(errno).unwrap();
-                let got = if fd >= 0 { (true, 0, 0, 0) } else {
-                    let at = p.call(dll, "__doserrno", &[]);
-                    let doserrno = p.m.read_u32_at(at).unwrap();
-                    (false, errno, doserrno, p.kernel("GetLastError", &[]))
-                };
-                let want = if taken { (true, 0, 0, 0) } else { (false, 9, 6, 6) };
+                let errno = p.m.read_u32_at(errno_at).unwrap();
+                let dos = p.m.read_u32_at(dos_at).unwrap();
+                let last = p.kernel("GetLastError", &[]);
+                let got = format!(
+                    "GetFileType {kind} error {kind_err}; _open_osfhandle {} errno {} doserrno {} last {}",
+                    if fd < 0 { "-1" } else { "fd" },
+                    if fd < 0 { errno } else { 0 },
+                    if fd < 0 { dos } else { 0 },
+                    if fd < 0 { last } else { 0 },
+                );
                 if got != want {
-                    wrong.push(format!("x64 {x64} {dll} {what} ({handle:#x}): {got:?}, Windows {want:?}"));
+                    wrong.push(format!("x64 {x64} {dll} {what} ({handle:#x}): {got}, Windows {want}"));
                 }
             }
         }

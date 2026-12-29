@@ -10,10 +10,12 @@
 //! and that is no stand-in OTW noted handing out is no handle ([`known`],
 //! #1383), as are NULL and a handle the program closed (`sync`). The low
 //! two bits of a handle are the program's ([`untag`]). Beside them the
-//! measurement decided what is no file: the pseudo handles (-1 the
-//! process, -2 the thread) and an event, mutex, semaphore, timer, process
-//! or thread are FILE_TYPE_UNKNOWN with ERROR_INVALID_HANDLE and cannot
-//! be flushed; SetHandleInformation of a pseudo handle is
+//! measurement decided what is no file (#2594): the pseudo handles (-1
+//! the process, -2 the thread) and an event, mutex, semaphore, timer,
+//! keyed event, completion port, process, thread, token, job, file
+//! mapping, registry key, transaction, snapshot, power request, window
+//! station or desktop are FILE_TYPE_UNKNOWN with ERROR_INVALID_HANDLE
+//! and cannot be flushed; SetHandleInformation of a pseudo handle is
 //! ERROR_ACCESS_DENIED.
 //!
 //! The standard values (-10, -11, -12) stand for the standard handles,
@@ -42,7 +44,7 @@ pub fn is_no_handle(ctx: &ApiContext, handle: u32) -> bool {
         return true;
     }
     if handle >= 0xFFFF_FFF0 {
-        return matches!(handle as i32, -9..=-3 | -13);
+        return !matches!(handle as i32, -1 | -2 | -12..=-10);
     }
     !known(ctx, handle)
 }
@@ -151,31 +153,62 @@ pub fn untagged(ctx: &ApiContext, name: &str, args: &crate::kernel::syscall::Arg
     changed.then(|| crate::kernel::syscall::Args::from_wide(&wide, args.x64()))
 }
 
-/// Whether `handle` is an object that is no file: a pseudo handle, or an
-/// event, mutex, semaphore, timer, process or thread.
+/// Whether `handle` is an object that is no file (#1223, #2594): a
+/// pseudo handle, or an event, mutex, semaphore, timer, keyed event,
+/// completion port, process, thread, token, job, file mapping, registry
+/// key, transaction, snapshot, power request, window station or desktop.
 pub(crate) fn is_no_file(ctx: &ApiContext, handle: u32) -> bool {
     if handle >= 0xFFFF_FFFE {
         return true;
     }
-    let pid = ctx.shared.borrow().pid;
-    ctx.shared.borrow().sync.objects.contains_key(&handle) || kobj::with(|k| k.sync_kind(pid, handle).is_some())
+    let pid = {
+        let shared = ctx.shared.borrow();
+        if shared.sync.has(handle)
+            || shared.file_mappings.contains_key(&handle)
+            || shared.procs.snapshots.contains_key(&handle)
+            || crate::win32::keyed::is_event(&shared.keyed, handle)
+            || crate::win32::nt6::powerreq::is_request(&shared, handle)
+            || matches!(shared.stand_ins.get(&handle).copied(), Some("event" | "mutex" | "semaphore"))
+        {
+            return true;
+        }
+        shared.pid
+    };
+    kobj::with(|k| {
+        matches!(
+            k.get(pid, handle),
+            Some(
+                kobj::Object::Section { .. }
+                    | kobj::Object::ReservedSection { .. }
+                    | kobj::Object::FileMapping { .. }
+                    | kobj::Object::Process { .. }
+                    | kobj::Object::Thread { .. }
+                    | kobj::Object::Job { .. }
+                    | kobj::Object::Event { .. }
+                    | kobj::Object::Mutex { .. }
+                    | kobj::Object::Semaphore { .. }
+                    | kobj::Object::Timer { .. }
+                    | kobj::Object::Token { .. }
+                    | kobj::Object::ProcessToken { .. }
+            )
+        )
+    }) || (handle < 0x8000_0000 && crate::win32::registry::handle_path(handle).is_some())
+        || crate::win32::registry::is_transaction(pid, handle)
+        || crate::win32::sandbox::desktop::is_object(pid, handle)
 }
 
 /// The handle `value` is when `_open_osfhandle` takes it (#2389): a
 /// file's, folder's, pipe's, socket's, console's or device's, what
-/// GetFileType knows (`crt2388.c`). None: no handle of the process's, or
-/// an object's that is no file.
+/// GetFileType answers a type for (`crt2388.c`). None: no handle of the
+/// process's, a mailslot's (`FILE_TYPE_UNKNOWN`), or an object's that is
+/// no file.
 pub(crate) fn file_like(ctx: &ApiContext, value: u64) -> Option<u32> {
     let handle = narrow(value)?;
     if is_no_handle(ctx, handle) || is_closed_std(ctx, handle) || is_no_file(ctx, handle) {
         return None;
     }
-    if crate::win32::sync::access::kind_of(ctx, handle).is_some() {
-        return None;
-    }
-    let key = handle < 0x8000_0000 && crate::win32::registry::handle_path(handle).is_some();
-    let shared = ctx.shared.borrow();
-    (!key && !shared.file_mappings.contains_key(&handle) && !shared.procs.snapshots.contains_key(&handle)).then_some(handle)
+    let pid = ctx.shared.borrow().pid;
+    (!kobj::with(|k| matches!(k.get(pid, handle), Some(kobj::Object::Mailslot { .. } | kobj::Object::MailslotFile { .. })))).then_some(handle)
 }
 
 /// A handle argument as OTW numbers handles: a 64-bit program's -1 is
@@ -364,3 +397,7 @@ pub fn refused(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize
         _ => None,
     }
 }
+
+#[cfg(all(test, feature = "std"))]
+#[path = "no_handle_tests.rs"]
+mod tests;

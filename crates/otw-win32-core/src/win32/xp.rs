@@ -261,10 +261,37 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "InitializeCriticalSectionAndSpinCount" => ok(1),
         "HeapQueryInformation" => ok(0),
         "GetFileType" => {
-            // FILE_TYPE_CHAR for the standard handles and NUL
-            // (`std1209.c`), FILE_TYPE_DISK otherwise.
-            let standard = matches!(args[0] as i32, -10 | -11 | -12) || crate::win32::crt::is_null_handle(ctx, args[0]);
-            ok(if standard { 2 } else { 1 })
+            let Some(raw) = crate::win32::no_handle::narrow(w(0)) else {
+                ctx.shared.borrow_mut().last_error = 6;
+                return ok(0);
+            };
+            let redirected = crate::win32::no_handle::std_index(raw)
+                .filter(|_| !crate::win32::no_handle::is_closed_std(ctx, raw))
+                .map(|i| ctx.shared.borrow().std_handles[i])
+                .unwrap_or(0);
+            let handle = crate::win32::no_handle::untag(ctx, if redirected != 0 { redirected } else { raw });
+            if crate::win32::no_handle::is_closed_std(ctx, handle)
+                || crate::win32::no_handle::is_no_handle(ctx, handle)
+                || crate::win32::no_handle::is_no_file(ctx, handle)
+            {
+                ctx.shared.borrow_mut().last_error = 6;
+                return ok(0);
+            }
+            let pid = ctx.shared.borrow().pid;
+            // FILE_TYPE_CHAR for the standard handles, consoles and NUL
+            // (`std1209.c`), FILE_TYPE_PIPE for the pipe file system and
+            // socket stand-ins, FILE_TYPE_DISK otherwise.
+            let character = matches!(handle as i32, -10 | -11 | -12)
+                || crate::win32::crt::is_null_handle(ctx, handle)
+                || crate::win32::console::input_of(pid, handle).is_some()
+                || crate::win32::console::is_screen(pid, handle)
+                || crate::win32::console::std_handle_index(handle).is_some();
+            let pipe = {
+                let shared = ctx.shared.borrow();
+                shared.nt6.pipe_fs.contains(&handle)
+                    || matches!(shared.stand_ins.get(&handle).copied(), Some("socket" | "afd" | "provider changes"))
+            };
+            ok(if character { 2 } else if pipe { 3 } else { 1 })
         }
         "SetFilePointerEx" => {
             // SetFilePointerEx(file, distance low, distance high, new position*, method)
