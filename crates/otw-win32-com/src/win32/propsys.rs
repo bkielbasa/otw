@@ -2,7 +2,7 @@
 //! `PropVariantToStringAlloc`, `PropVariantToGUID` and
 //! `PropVariantToUInt32` (#2773). Telegram Desktop reads a property of the
 //! default audio device with the first as it starts; Shotcut and Wireshark
-//! import the others.
+//! import the others. A property key as text (`key`, #2885).
 //!
 //! As measured (`scripts/windows-oracle/propv2773.cpp`, Server 2025 and
 //! 2022, x64 and x86; `propsys/testdata/propv2773-windows.txt`):
@@ -60,7 +60,8 @@ const MOST: u32 = 1 << 20;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "PropVariantToString" => 3,
-        "PropVariantToStringAlloc" | "PropVariantToGUID" | "PropVariantToUInt32" => 2,
+        "PropVariantToStringAlloc" | "PropVariantToGUID" | "PropVariantToUInt32" | "PSPropertyKeyFromString" => 2,
+        "PSStringFromPropertyKey" => 3,
         _ => return None,
     })
 }
@@ -343,6 +344,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     debug_assert!(count <= 3);
     let mut mem = Mem::new(ctx, memory);
     let (from, out) = (arg(0), arg(1));
+    match name {
+        "PSPropertyKeyFromString" => return Some(key::from_string(&mut mem, from, out)),
+        "PSStringFromPropertyKey" => return Some(key::to_string(&mut mem, from, out, arg(2) as u32)),
+        _ => {}
+    }
     if out == 0 {
         return Some(E_INVALIDARG);
     }
@@ -457,6 +463,8 @@ impl crate::win32::dlls::Dll for PropSys {
         Some(call(ctx, memory, name, args).map(|value| ApiOutcome::wide(u64::from(value), count)))
     }
 }
+
+mod key;
 
 #[cfg(test)]
 mod tests;

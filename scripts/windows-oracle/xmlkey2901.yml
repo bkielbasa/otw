@@ -1,0 +1,39 @@
+# What XmlLite's reader gives (#2901) and what PSPropertyKeyFromString and
+# PSStringFromPropertyKey take and give (#2885), on Server 2025 and 2022,
+# x64 and x86.
+name: xmlkey2901
+on:
+  push:
+    branches: [ci-2901]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /EHa /MT xmlkey2901.cpp /link xmllite.lib propsys.lib shlwapi.lib ole32.lib 2>&1 | Tee-Object out\build.txt
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c ">out\xmlkey2901.txt 2>&1 xmlkey2901.exe"
+          "exit $LASTEXITCODE" | Add-Content out\build.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xmlkey2901-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
