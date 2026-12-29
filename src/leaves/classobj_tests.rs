@@ -223,6 +223,17 @@ fn each_dll_has_the_entry_points_of_windows_and_its_answers() {
     assert!(asked > 2000, "{asked} classes of other DLLs asked for");
 }
 
+/// What the classes of `server` answer for an outer object and another
+/// interface than IUnknown: QUARTZ has a code of its own (measured by
+/// `scripts/windows-oracle/graph2756.cpp`, #2756).
+fn outer_nobody(server: &str) -> &'static str {
+    if server == "quartz.dll" {
+        "80004002:null"
+    } else {
+        "80040110:null"
+    }
+}
+
 /// Every class OTW makes: the DLL Windows has it in, the class object
 /// CoGetClassObject and that DLL give (one and the same), what it answers.
 #[test]
@@ -275,7 +286,7 @@ fn each_class_comes_from_the_dll_windows_has_it_in() {
             if inner != 0 {
                 p.method(inner, 2, &[]);
             }
-            assert_eq!(p.create(object, OUTER, NOBODY).0, "80040110:null", "{name}'s object with an outer one as nobody ({bits}-bit)");
+            assert_eq!(p.create(object, OUTER, NOBODY).0, outer_nobody(server), "{name}'s object with an outer one as nobody ({bits}-bit)");
         }
     }
     // The record has no class the measurement has not.
@@ -285,9 +296,10 @@ fn each_class_comes_from_the_dll_windows_has_it_in() {
 }
 
 /// CoCreateInstance answers as Windows' `cocreate` lines do (#2580):
-/// S_OK for the four families that take an outer object (when asked for
-/// IUnknown), CLASS_E_NOAGGREGATION for every other class OTW makes (and
-/// whenever another interface is asked for with an outer object), and
+/// S_OK for the four families and QUARTZ' classes, which take an outer
+/// object (when asked for IUnknown), CLASS_E_NOAGGREGATION for every other
+/// class OTW makes (and whenever another interface is asked for with an
+/// outer object; not QUARTZ, see [`outer_nobody`]), and
 /// REGDB_E_CLASSNOTREG for a class nobody has.
 #[test]
 fn co_create_instance_keeps_its_answers() {
@@ -308,7 +320,7 @@ fn co_create_instance_keeps_its_answers() {
                 (0, IUNKNOWN, "00000000:set"),
                 (0, NOBODY, "80004002:null"),
                 (OUTER, IUNKNOWN, outer_unknown),
-                (OUTER, NOBODY, "80040110:null"),
+                (OUTER, NOBODY, outer_nobody(server)),
             ] {
                 p.asks(clsid, iid);
                 let hr = p.call("OLE32.dll", "CoCreateInstance", &[CLSID, outer, 1, IID, OUT]) as u32;
@@ -464,7 +476,7 @@ fn a_dll_can_be_unloaded_when_its_objects_are_gone() {
             measured += 1;
         }
     }
-    assert_eq!(measured, 11 + 13, "classes of DLLs OTW has, 32-bit and 64-bit");
+    assert_eq!(measured, 12 + 14, "classes of DLLs OTW has, 32-bit and 64-bit");
 }
 
 /// DllRegisterServer's answers, those measured.
