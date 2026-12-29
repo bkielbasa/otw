@@ -251,6 +251,15 @@ impl Bindings for Bound<'_> {
         let Some(t) = self.texture(texture) else { return [0.0; 4] };
         t.size_of(mip as usize)
     }
+
+    fn gather(&self, texture: u32, _sampler: u32, coord: [f32; 4], channel: u32, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        let Some(t) = self.texture(texture) else {
+            let v = if compare.is_some() { 0.0 } else { [0.0, 0.0, 0.0, 1.0][channel as usize & 3] };
+            return [v; 4];
+        };
+        let compare = compare.filter(|_| t.depth.is_some() || t.params().compare_mode != 0);
+        t.gather(coord, channel, compare, offset)
+    }
 }
 
 impl Texture {

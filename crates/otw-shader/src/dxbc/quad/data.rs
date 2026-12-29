@@ -165,6 +165,7 @@ impl Machine<'_> {
                     op::SAMPLE_D => (ops.get(4).map(|o| m.srcf(o)).unwrap_or_default(), ops.get(5).map(|o| m.srcf(o)).unwrap_or_default()),
                     _ => ([[0.0; 4]; 4], [[0.0; 4]; 4]),
                 };
+                let compare_extra = ops.get(if opcode == op::SAMPLE_D { 6 } else { 5 }).map(|o| m.srcf(o).map(|r| r[0]));
                 let offset = ins.offset.map(i32::from);
                 if matches!(opcode, op::SAMPLE | op::SAMPLE_B | op::SAMPLE_C) {
                     m.note_derivative();
@@ -178,12 +179,13 @@ impl Machine<'_> {
                         let (ddx, ddy) = if m.derivatives { gradient(&coord, l, false, m.q.y_up) } else { ([0.0; 4], [0.0; 4]) };
                         Lod::Gradient { ddx, ddy, bias }
                     };
+                    let cmp = compare_extra.map(|c| c[l]);
                     let (lod, compare) = match opcode {
-                        op::SAMPLE_L => (Lod::Level(extra[l]), None),
-                        op::SAMPLE_B => (implicit(extra[l]), None),
+                        op::SAMPLE_L => (Lod::Level(extra[l]), cmp),
+                        op::SAMPLE_B => (implicit(extra[l]), cmp),
                         op::SAMPLE_C => (implicit(0.0), Some(extra[l])),
                         op::SAMPLE_C_LZ => (Lod::Level(0.0), Some(extra[l])),
-                        op::SAMPLE_D => (Lod::Gradient { ddx: ddx_in[l], ddy: ddy_in[l], bias: 0.0 }, None),
+                        op::SAMPLE_D => (Lod::Gradient { ddx: ddx_in[l], ddy: ddy_in[l], bias: 0.0 }, cmp),
                         _ => (implicit(0.0), None),
                     };
                     let texel = m.bindings.sample(m.relative_index(resource, 0, l), m.relative_index(sampler, 0, l), coord[l], lod, compare, offset);

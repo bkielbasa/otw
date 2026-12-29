@@ -2274,62 +2274,172 @@ impl<'a> Gen<'a> {
         let mut sampler = operand(file::SAMPLER, 1, [s.sampler, 0, 0]);
         sampler.mask = 0;
         let vec4 = Type::Vec(Base::Float, 4);
-        let result_ty = if kind == SamplerKind::Shadow { FLOAT } else { vec4.clone() };
-        // textureSize of a multisample sampler has no level.
+        // textureSize of a multisample or rectangle sampler has no level.
         let coord = match args.get(1) {
             Some(c) => c.clone(),
-            None if name == "textureSize" && kind.multisample() => Val::int(0),
+            None if name == "textureSize" && (kind.multisample() || kind == SamplerKind::Rect) => Val::int(0),
             None => return Err(format!("'{name}': no coordinates")),
         };
         match name {
-            "texture" | "texture1D" | "texture2D" | "texture3D" | "textureCube" | "texture2DRect" | "shadow2D" | "shadow1D"
-            | "textureProj" | "texture2DProj" | "texture1DProj" | "texture3DProj" | "shadow2DProj" | "textureLod"
-            | "texture2DLod" | "textureCubeLod" | "texture1DLod" | "texture3DLod" | "texture2DProjLod" | "textureProjLod" | "textureGrad"
-            | "texture2DGradARB" | "textureOffset" => {
+            "texture" | "texture1D" | "texture2D" | "texture3D" | "textureCube" | "texture2DRect" | "shadow2D" | "shadow1D" | "shadow2DRect"
+            | "textureOffset"
+            | "textureProj" | "texture2DProj" | "texture1DProj" | "texture3DProj" | "texture2DRectProj" | "shadow2DProj" | "shadow1DProj"
+            | "shadow2DRectProj" | "textureProjOffset"
+            | "textureLod" | "texture2DLod" | "textureCubeLod" | "texture1DLod" | "texture3DLod" | "shadow2DLod" | "shadow1DLod"
+            | "texture2DLodEXT" | "textureCubeLodEXT" | "textureLodOffset"
+            | "textureProjLod" | "texture2DProjLod" | "texture1DProjLod" | "texture3DProjLod" | "shadow2DProjLod" | "shadow1DProjLod"
+            | "texture2DProjLodEXT" | "textureProjLodOffset"
+            | "textureGrad" | "texture2DGradARB" | "texture1DGradARB" | "texture3DGradARB" | "textureCubeGradARB" | "texture2DRectGradARB"
+            | "shadow2DGradARB" | "shadow1DGradARB" | "shadow2DRectGradARB" | "texture2DGradEXT" | "textureCubeGradEXT" | "textureGradOffset"
+            | "textureProjGrad" | "texture2DProjGradARB" | "texture1DProjGradARB" | "texture3DProjGradARB" | "texture2DRectProjGradARB"
+            | "shadow2DProjGradARB" | "shadow1DProjGradARB" | "shadow2DRectProjGradARB" | "texture2DProjGradEXT" | "textureProjGradOffset" => {
+                let lod = name.contains("Lod");
+                let grad = name.contains("Grad");
+                let has_offset = name.ends_with("Offset");
+                let needed = match (grad, lod) {
+                    (true, _) => 4 + usize::from(has_offset),
+                    (_, true) => 3 + usize::from(has_offset),
+                    _ => 2 + usize::from(has_offset),
+                };
+                if args.len() < needed {
+                    return Err(format!("'{name}': takes at least {needed} arguments"));
+                }
                 let mut coord = self.convert(&coord, Base::Float);
                 if name.contains("Proj") {
                     let n = coord.ty.size();
+                    if n < 2 {
+                        return Err(format!("'{name}': bad coordinate {}", coord.ty.name()));
+                    }
                     let q = coord.component(n - 1);
                     let d = self.op(op::DIV, coord.ty.clone(), &[&coord, &q.widen(n)]);
                     coord = d.swizzle(&(0..n - 1).collect::<Vec<u8>>());
                 }
-                let lod = name.contains("Lod");
-                // textureOffset(s, P, offset [, bias]).
-                let bias_at = if name == "textureOffset" { 3 } else { 2 };
-                let bias = !lod && args.len() > bias_at && !name.contains("Grad");
+                // textureOffset / textureProjOffset(s, P, offset [, bias]).
+                let bias_at = if has_offset { 3 } else { 2 };
+                let bias = !lod && !grad && args.len() > bias_at;
+                let offset_at = if grad { 4 } else if lod { 3 } else { 2 };
                 let t = self.tmp(vec4.clone());
                 let c_op = self.src(&coord);
+                let reference = (kind == SamplerKind::Shadow).then(|| coord.component(coord.ty.size().max(1) - 1));
                 let code;
                 let mut ops = vec![self.dst(&t, 0xF), c_op, resource, sampler];
-                if kind == SamplerKind::Shadow {
-                    // The reference is the coordinate's last component.
-                    let n = coord.ty.size();
-                    let reference = coord.component(n.max(1) - 1);
-                    ops.push(self.src(&reference));
-                    code = if lod { op::SAMPLE_C_LZ } else { op::SAMPLE_C };
+                if grad {
+                    let dx = self.convert(&args[2], Base::Float);
+                    let dy = self.convert(&args[3], Base::Float);
+                    if !dx.ty.is_vector() || !dy.ty.is_vector() {
+                        return Err(format!("'{name}': bad gradients"));
+                    }
+                    let dx = dx.swizzle(&(0..dx.ty.size().clamp(1, 4)).collect::<Vec<u8>>());
+                    let dy = dy.swizzle(&(0..dy.ty.size().clamp(1, 4)).collect::<Vec<u8>>());
+                    ops.push(self.src(&dx));
+                    ops.push(self.src(&dy));
+                    if let Some(r) = &reference {
+                        ops.push(self.src(r));
+                    }
+                    code = op::SAMPLE_D;
                 } else if lod {
                     let l = self.convert(&args[2], Base::Float);
                     ops.push(self.src(&l));
+                    if let Some(r) = &reference {
+                        ops.push(self.src(r));
+                    }
                     code = op::SAMPLE_L;
                 } else if bias {
                     let b = self.convert(&args[bias_at], Base::Float);
                     ops.push(self.src(&b));
+                    if let Some(r) = &reference {
+                        ops.push(self.src(r));
+                    }
                     code = op::SAMPLE_B;
+                } else if let Some(r) = &reference {
+                    ops.push(self.src(r));
+                    code = op::SAMPLE_C;
                 } else {
                     code = op::SAMPLE;
                 }
                 let at = self.emit_full(code, false, 0, &ops);
-                if name == "textureOffset" {
-                    self.program.instructions[at].offset = texel_offset(args.get(2));
+                if has_offset {
+                    self.program.instructions[at].offset = texel_offset(args.get(offset_at));
                 }
-                if kind == SamplerKind::Shadow {
+                if kind == SamplerKind::Shadow && !name.starts_with("shadow") {
                     return Ok(t.component(0));
                 }
-                let _ = result_ty;
                 if kind.integer() {
                     let mut v = t;
                     v.ty = Type::Vec(Base::Int, 4);
                     return Ok(v);
+                }
+                Ok(t)
+            }
+            "textureGather" | "textureGatherOffset" => {
+                let with_offset = name == "textureGatherOffset";
+                let shadow = kind == SamplerKind::Shadow;
+                let min_args = 2 + usize::from(with_offset) + usize::from(shadow);
+                let max_args = if shadow { min_args } else { min_args + 1 };
+                if !(min_args..=max_args).contains(&args.len()) {
+                    return Err(format!("'{name}': bad argument count"));
+                }
+                let coord = self.convert(&coord, Base::Float);
+                let offset_arg = match (with_offset, shadow) {
+                    (true, false) => Some(&args[2]),
+                    (true, true) => Some(&args[3]),
+                    _ => None,
+                };
+                let comp_arg = if shadow { None } else { args.get(2 + usize::from(with_offset)) };
+                if let Some(c) = comp_arg {
+                    if !matches!(c.ty, Type::Vec(Base::Int | Base::Uint, 1)) {
+                        return Err(format!("'{name}': component must be an integer"));
+                    }
+                    if c.is_imm() && c.modifier == 0 && !(0..=3).contains(&(c.imm[c.swz[0] as usize & 3] as i32)) {
+                        return Err(format!("'{name}': component out of range"));
+                    }
+                }
+                let imm_offset = offset_arg.is_none_or(|o| o.is_imm() && o.modifier == 0 && matches!(o.ty, Type::Vec(Base::Int, 1..=3)));
+                let offset_val = match (imm_offset, offset_arg) {
+                    (false, Some(o)) => Some(self.convert(o, Base::Int)),
+                    _ => None,
+                };
+                let ref_val = shadow.then(|| self.convert(&args[2], Base::Float));
+                let emit_channel = |g: &mut Self, ch: u8| -> Val {
+                    let t = g.tmp(vec4.clone());
+                    let mut s_op = sampler;
+                    s_op.swizzle = [ch; 4];
+                    let mut ops = vec![g.dst(&t, 0xF), g.src(&coord)];
+                    if let Some(o) = &offset_val {
+                        ops.push(g.src(o));
+                    }
+                    ops.extend([resource, s_op]);
+                    if let Some(r) = &ref_val {
+                        ops.push(g.src(r));
+                    }
+                    let code = match (imm_offset, shadow) {
+                        (true, false) => op::GATHER4,
+                        (true, true) => op::GATHER4_C,
+                        (false, false) => op::GATHER4_PO,
+                        (false, true) => op::GATHER4_PO_C,
+                    };
+                    let at = g.emit_full(code, false, 0, &ops);
+                    if imm_offset {
+                        g.program.instructions[at].offset = texel_offset(offset_arg);
+                    }
+                    t
+                };
+                let mut t = match comp_arg {
+                    None => emit_channel(self, 0),
+                    Some(c) if c.is_imm() && c.modifier == 0 => emit_channel(self, (c.imm[c.swz[0] as usize & 3] & 3) as u8),
+                    Some(c) => {
+                        let c = self.convert(c, Base::Int);
+                        let mut out = emit_channel(self, 0);
+                        for ch in 1..4u8 {
+                            let next = emit_channel(self, ch);
+                            let hit = self.op(op::IEQ, BOOL, &[&c, &Val::int(i32::from(ch))]);
+                            out = self.op(op::MOVC, vec4.clone(), &[&hit.widen(4), &next, &out]);
+                        }
+                        out
+                    }
+                };
+                if kind.integer() {
+                    t.ty = Type::Vec(Base::Int, 4);
                 }
                 Ok(t)
             }

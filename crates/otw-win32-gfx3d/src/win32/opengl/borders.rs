@@ -293,6 +293,22 @@ impl Texture {
         out
     }
 
+    /// The four texels of a bordered level `gather` reads.
+    pub(super) fn gather_bordered(&self, p: &SamplerParams, level: usize, coord: [f32; 4], offset: [i32; 3]) -> [[f32; 4]; 4] {
+        let (w, h, _) = self.level(level);
+        let layers = self.layers_of(level);
+        let (layer, s, t) = match self.kind() {
+            Kind::Cube => {
+                let (face, u, v) = cube_face(coord[0], coord[1], coord[2]);
+                (face.min(layers - 1), u, v)
+            }
+            _ => (0, coord[0], coord[1]),
+        };
+        let [(x0, _), (x1, _)] = axis(s, w, p.wrap[0], offset[0], true);
+        let [(y0, _), (y1, _)] = axis(t, h, p.wrap[1], offset[1], true);
+        [(x0, y1), (x1, y1), (x1, y0), (x0, y0)].map(|(x, y)| self.texel_with_border(level, layer, x, y, 0).unwrap_or(p.border))
+    }
+
     /// Level `level` as glGetTexImage returns it: its whole image, border
     /// in (width, height, layers), of all its layers or one (a cube
     /// map's face).

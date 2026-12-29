@@ -738,3 +738,167 @@ fn generated_mipmaps_start_at_the_base_level() {
 fn tight(size: [u32; 3], format: u32, kind: u32) -> super::packing::Layout {
     super::packing::layout(&super::packing::PixelStore::default(), size, format, kind, false)
 }
+
+#[test]
+fn texture_grad_picks_mip_levels_by_its_gradients_not_the_screens() {
+    // 4x4 red, 2x2 green, 1x1 blue, GL_NEAREST_MIPMAP_NEAREST.
+    // Drawn 4x4 (screen derivatives pick level 0, red), explicit gradients
+    // of (0.5, 0) span 2 texels -> level 1 (green); (0, 1.0) -> level 2 (blue).
+    for by_fragment in [false, true] {
+        super::shading::FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
+        let mut c = context(4, 4);
+        mipmapped(&mut c, 1, 0x2700);
+        use_program(&mut c, "", "#version 130\nuniform sampler2D s; void main() { gl_FragColor = textureGrad(s, gl_TexCoord[0].xy, vec2(0.5, 0.0), vec2(0.0, 0.25)); }");
+        quad(&mut c, 0.0, 0.0, 4.0, 4.0);
+        assert_eq!(rgb(&c, 1, 1), [0, 255, 0], "by_fragment={by_fragment}: textureGrad level 1");
+        use_program(&mut c, "", "uniform sampler2D s; void main() { gl_FragColor = texture2DGradARB(s, gl_TexCoord[0].xy, vec2(0.0, 0.0), vec2(0.0, 1.0)); }");
+        quad(&mut c, 0.0, 0.0, 4.0, 4.0);
+        assert_eq!(rgb(&c, 1, 1), [0, 0, 255], "by_fragment={by_fragment}: texture2DGradARB level 2");
+        // Drawn 1x1 (screen derivatives would pick level 2, blue), zero
+        // explicit gradients pick level 0 (red).
+        use_program(&mut c, "", "#version 130\nuniform sampler2D s; void main() { gl_FragColor = textureGrad(s, gl_TexCoord[0].xy, vec2(0.0), vec2(0.0)); }");
+        quad(&mut c, 0.0, 0.0, 1.0, 1.0);
+        assert_eq!(rgb(&c, 0, 0), [255, 0, 0], "by_fragment={by_fragment}: zero gradients level 0");
+        // And in a vertex shader (four vertices at a time and one by one),
+        // where screen derivatives are 0.
+        use_program(
+            &mut c,
+            "#version 130\nuniform sampler2D s; out vec4 v; void main() { v = textureGrad(s, vec2(0.5), vec2(0.5, 0.0), vec2(0.0)); gl_Position = ftransform(); }",
+            "#version 130\nin vec4 v; void main() { gl_FragColor = v; }",
+        );
+        quad(&mut c, 0.0, 0.0, 4.0, 4.0);
+        assert_eq!(rgb(&c, 2, 2), [0, 255, 0], "by_fragment={by_fragment}: vertex shader textureGrad");
+        super::shading::FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+    }
+
+    // 3D, cube, 2D array and shadow textures with explicit gradients.
+    let mut c = context(2, 2);
+    c.command(Cmd::BindTextureTo(0x806F, 2));
+    c.command(Cmd::TexUpload(Box::new(TexUpload { target: 0x806F, level: 0, internal: 0x8058, size: [2, 2, 2], offset: None, texels: vec![RED; 8], floats: None, border: 0, stencil: None })));
+    c.command(Cmd::TexUpload(Box::new(TexUpload { target: 0x806F, level: 1, internal: 0x8058, size: [1, 1, 1], offset: None, texels: vec![GREEN], floats: None, border: 0, stencil: None })));
+    c.command(Cmd::TexParameterOf(0x806F, 0x2801, [0x2700 as f32, 0.0, 0.0, 0.0]));
+    c.command(Cmd::TexParameterOf(0x806F, 0x2800, [0x2600 as f32, 0.0, 0.0, 0.0]));
+    use_program(&mut c, "", "uniform sampler3D s; void main() { gl_FragColor = texture3DGradARB(s, vec3(0.5), vec3(0.0, 0.0, 1.0), vec3(0.0)); }");
+    quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+    assert_eq!(rgb(&c, 0, 0), [0, 255, 0], "3D gradient along r");
+
+    c.command(Cmd::BindTextureTo(0x8513, 3));
+    for face in 0..6 {
+        c.command(Cmd::TexUpload(Box::new(TexUpload { target: 0x8515 + face, level: 0, internal: 0x8058, size: [2, 2, 1], offset: None, texels: vec![RED; 4], floats: None, border: 0, stencil: None })));
+        c.command(Cmd::TexUpload(Box::new(TexUpload { target: 0x8515 + face, level: 1, internal: 0x8058, size: [1, 1, 1], offset: None, texels: vec![BLUE], floats: None, border: 0, stencil: None })));
+    }
+    c.command(Cmd::TexParameterOf(0x8513, 0x2801, [0x2700 as f32, 0.0, 0.0, 0.0]));
+    c.command(Cmd::TexParameterOf(0x8513, 0x2800, [0x2600 as f32, 0.0, 0.0, 0.0]));
+    use_program(&mut c, "", "uniform samplerCube s; void main() { gl_FragColor = textureCubeGradARB(s, vec3(1.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0), vec3(0.0)); }");
+    quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+    assert_eq!(rgb(&c, 0, 0), [0, 0, 255], "cube map gradient");
+
+    c.command(Cmd::BindTextureTo(0x8C1A, 4));
+    c.command(Cmd::TexUpload(Box::new(TexUpload { target: 0x8C1A, level: 0, internal: 0x8058, size: [2, 2, 2], offset: None, texels: [vec![RED; 4], vec![RED; 4]].concat(), floats: None, border: 0, stencil: None })));
+    c.command(Cmd::TexUpload(Box::new(TexUpload { target: 0x8C1A, level: 1, internal: 0x8058, size: [1, 1, 2], offset: None, texels: vec![GREEN, BLUE], floats: None, border: 0, stencil: None })));
+    c.command(Cmd::TexParameterOf(0x8C1A, 0x2801, [0x2700 as f32, 0.0, 0.0, 0.0]));
+    c.command(Cmd::TexParameterOf(0x8C1A, 0x2800, [0x2600 as f32, 0.0, 0.0, 0.0]));
+    use_program(&mut c, "", "#version 330\nuniform sampler2DArray s; out vec4 o; void main() { o = textureGrad(s, vec3(0.5, 0.5, 1.0), vec2(1.0, 0.0), vec2(0.0)); }");
+    quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+    assert_eq!(rgb(&c, 0, 0), [0, 0, 255], "2D array layer 1 mip 1");
+}
+
+#[test]
+fn lod_grad_and_proj_offsets_match_the_same_texels_picked_by_hand() {
+    // 8x8 base and 4x4 level 1, each texel holding a distinct colour.
+    let level0: Vec<u32> = (0..64).map(|i| 0xFF00_0000 | ((i * 37) & 0xFF) << 16 | ((i * 73) & 0xFF) << 8 | ((i * 19) & 0xFF)).collect();
+    let level1: Vec<u32> = (0..16).map(|i| 0xFF00_0000 | ((i * 53 + 11) & 0xFF) << 16 | ((i * 97 + 29) & 0xFF) << 8 | ((i * 41 + 7) & 0xFF)).collect();
+    let render = |fs: &str, by_fragment: bool| -> Vec<u32> {
+        super::shading::FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
+        let mut c = context(16, 16);
+        c.command(Cmd::BindTexture(1));
+        c.command(Cmd::TexParameter(0x2801, [0x2700 as f32, 0.0, 0.0, 0.0])); // NEAREST_MIPMAP_NEAREST
+        c.command(Cmd::TexParameter(0x2800, [0x2600 as f32, 0.0, 0.0, 0.0])); // NEAREST
+        c.command(Cmd::TexImage(0, 8, 8, level0.clone()));
+        c.command(Cmd::TexImage(1, 4, 4, level1.clone()));
+        use_program(&mut c, "", fs);
+        quad(&mut c, 0.0, 0.0, 16.0, 16.0);
+        super::shading::FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+        c.color
+    };
+    let pairs = [
+        (
+            "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureLodOffset(s, gl_TexCoord[0].st, 1.0, ivec2(1, -2)); }",
+            "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureLod(s, gl_TexCoord[0].st + vec2(1.0 / 4.0, -2.0 / 4.0), 1.0); }",
+        ),
+        (
+            "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureGradOffset(s, gl_TexCoord[0].st, vec2(0.25, 0.0), vec2(0.0, 0.25), ivec2(-1, 2)); }",
+            "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureLod(s, gl_TexCoord[0].st + vec2(-1.0 / 4.0, 2.0 / 4.0), 1.0); }",
+        ),
+        (
+            "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureProjOffset(s, vec3(gl_TexCoord[0].st * 2.0, 2.0), ivec2(3, -1)); }",
+            "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureLod(s, gl_TexCoord[0].st + vec2(3.0 / 8.0, -1.0 / 8.0), 0.0); }",
+        ),
+        (
+            // On 16x16 pixels an 8x8 base has implicit lod -1; bias 2 lands on level 1 (4x4).
+            "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureProjOffset(s, vec4(gl_TexCoord[0].st * 2.0, 0.0, 2.0), ivec2(2, 1), 2.0); }",
+            "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureLod(s, gl_TexCoord[0].st + vec2(2.0 / 4.0, 1.0 / 4.0), 1.0); }",
+        ),
+    ];
+    for (offset_fs, hand_fs) in pairs {
+        let want = render(hand_fs, true);
+        assert_eq!(render(offset_fs, true), want, "{offset_fs}");
+        assert_eq!(render(offset_fs, false), want, "{offset_fs}: a quad at a time");
+    }
+}
+
+#[test]
+fn texture_gather_returns_the_four_texels_in_opengl_order() {
+    // 2x2 texture, bottom row first: (0,0) = 10, (1,0) = 20, (0,1) = 30, (1,1) = 40 in R,
+    // plus distinct G (+100) and A (+200). At (0.5, 0.5): (x0,y1)=(0,1), (x1,y1)=(1,1), (x1,y0)=(1,0), (x0,y0)=(0,0).
+    let pack = |r: u32, g: u32, b: u32, a: u32| a << 24 | r << 16 | g << 8 | b;
+    let texels = vec![pack(10, 110, 0, 210), pack(20, 120, 0, 220), pack(30, 130, 0, 230), pack(40, 140, 0, 240)];
+    for by_fragment in [false, true] {
+        super::shading::FRAGMENT_AT_A_TIME.with(|f| f.set(by_fragment));
+        let mut c = context(2, 2);
+        c.command(Cmd::BindTexture(1));
+        c.command(Cmd::TexImage(0, 2, 2, texels.clone()));
+        use_program(&mut c, "", "#version 400\nuniform sampler2D s; out vec4 o; void main() { o = textureGather(s, vec2(0.5, 0.5)); }");
+        quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+        assert_eq!(c.color[0], pack(30, 40, 20, 10), "by_fragment={by_fragment}: default red");
+
+        use_program(&mut c, "", "#version 400\nuniform sampler2D s; out vec4 o; void main() { const int K = 1; o = textureGather(s, vec2(0.5, 0.5), K); }");
+        quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+        assert_eq!(c.color[0], pack(130, 140, 120, 110), "by_fragment={by_fragment}: green via const int");
+
+        use_program(&mut c, "", "#version 400\nuniform sampler2D s; out vec4 o; void main() { o = textureGatherOffset(s, vec2(0.5, 0.5), ivec2(1, 1), 3); }");
+        quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+        // Repeating 2x2 shifted by (1, 1) swaps both axes: (1,0)=220, (0,0)=210, (0,1)=230, (1,1)=240.
+        assert_eq!(c.color[0], pack(220, 210, 230, 240), "by_fragment={by_fragment}: offset alpha");
+
+        // Shadow comparison on the same 2x2 texture (R = 10/255, 20/255, 30/255, 40/255) with GL_LEQUAL against 25/255:
+        // (0,1)=30 >= 25 (1), (1,1)=40 >= 25 (1), (1,0)=20 < 25 (0), (0,0)=10 < 25 (0).
+        c.command(Cmd::TexParameter(0x884C, [0x884E as f32, 0.0, 0.0, 0.0])); // GL_COMPARE_REF_TO_TEXTURE
+        c.command(Cmd::TexParameter(0x884D, [0x0203 as f32, 0.0, 0.0, 0.0])); // GL_LEQUAL
+        use_program(&mut c, "", "#version 400\nuniform sampler2DShadow s; out vec4 o; void main() { o = textureGather(s, vec2(0.5, 0.5), 25.0 / 255.0); }");
+        quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+        assert_eq!(c.color[0], pack(255, 255, 0, 0), "by_fragment={by_fragment}: shadow gather");
+
+        // 2D array and integer textures too.
+        c.command(Cmd::BindTextureTo(0x8C1A, 2));
+        upload(
+            &mut c,
+            0x8C1A,
+            0x8058,
+            [2, 2, 2],
+            [vec![0; 4], texels.clone()].concat(),
+            None,
+        );
+        use_program(&mut c, "", "#version 400\nuniform sampler2DArray s; out vec4 o; void main() { o = textureGather(s, vec3(0.5, 0.5, 1.0), 0); }");
+        quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+        assert_eq!(c.color[0], pack(30, 40, 20, 10), "by_fragment={by_fragment}: 2D array gather");
+
+        c.command(Cmd::BindTexture(3));
+        let ints: Vec<[f32; 4]> = [3u32, 5, 7, 11].iter().map(|&v| [f32::from_bits(v), 0.0, 0.0, f32::from_bits(1)]).collect();
+        upload(&mut c, GL_TEXTURE_2D, 0x8235, [2, 2, 1], vec![0; 4], Some(ints)); // R32I
+        use_program(&mut c, "", "#version 400\nuniform isampler2D s; out vec4 o; void main() { ivec4 g = textureGather(s, vec2(0.5, 0.5)); o = vec4(g) / 255.0; }");
+        quad(&mut c, 0.0, 0.0, 2.0, 2.0);
+        assert_eq!(c.color[0], pack(7, 11, 5, 3), "by_fragment={by_fragment}: isampler2D gather");
+        super::shading::FRAGMENT_AT_A_TIME.with(|f| f.set(false));
+    }
+}
