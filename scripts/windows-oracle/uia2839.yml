@@ -1,0 +1,39 @@
+# UiaLookupId (#2839) and GetAnycastIpAddressTable (#2840).
+name: uia2839
+on:
+  push:
+    branches: [ci-2839]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $header = $env:INCLUDE -split ';' | ForEach-Object { Join-Path $_ 'UIAutomationCoreApi.h' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $names = Get-ChildItem (Join-Path (Split-Path $header) 'UIAutomation*.h') | Select-String -Pattern '\b\w+_GUID\b' -AllMatches | ForEach-Object { $_.Matches.Value } | Where-Object { $_ -ne 'DEFINE_GUID' } | Sort-Object -Unique
+          "names: $($names.Count)"
+          $names | ForEach-Object { "G($_)" } | Set-Content -Encoding ascii uia2839.inc
+          cl /nologo /W3 /MT uia2839.c uiautomationcore.lib iphlpapi.lib ws2_32.lib ole32.lib uuid.lib
+          if ($LASTEXITCODE) { Select-String -Path $header -Pattern '_GUID' | Select-Object -First 5; exit 1 }
+          cmd /c "uia2839.exe > out\uia2839.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\uia2839.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uia2839-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -254,6 +254,7 @@ pub mod shellfolder;
 pub mod shfileinfo;
 pub mod spawn;
 pub mod mapped_file;
+pub mod uia_ids;
 pub mod xp;
 pub mod xp_user;
 pub mod xmsg;
