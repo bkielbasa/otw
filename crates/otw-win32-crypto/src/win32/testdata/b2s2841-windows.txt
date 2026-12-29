@@ -1,0 +1,189 @@
+# b2s2841.c on Windows Server 2025 and 2022, x64 and x86 alike (run
+# 52580298972, #2841): CryptBinaryToString of 0x15 * i + 0x07. Some of the
+# lengths, formats 0 to 0x10; the bytes percent escaped (0x08000000) or
+# hashed first (0x10000000) and most refused flags left out.
+text bytes=0 flags=00000000 ask=0 error=87 need=0
+text bytes=1 flags=00000000 ask=1 need=63 ok=1 size=62 end=0 wide=1 hash=710819e9 -----BEGIN CERTIFICATE-----\r\nBw==\r\n-----END CERTIFICATE-----\r\n
+text bytes=9 flags=00000000 ask=1 need=71 ok=1 size=70 end=0 wide=1 hash=fd188cd3 -----BEGIN CERTIFICATE-----\r\nBxwxRltwhZqv\r\n-----END CERTIFICATE-----\r\n
+text bytes=16 flags=00000000 ask=1 need=83 ok=1 size=82 end=0 wide=1 hash=77050aa2 -----BEGIN CERTIFICATE-----\r\nBxwxRltwhZqvxNnuAxgtQg==\r\n-----END CERTIFICATE-----\r\n
+text bytes=17 flags=00000000 ask=1 need=83 ok=1 size=82 end=0 wide=1 hash=72de01d7 -----BEGIN CERTIFICATE-----\r\nBxwxRltwhZqvxNnuAxgtQlc=\r\n-----END CERTIFICATE-----\r\n
+text bytes=49 flags=00000000 ask=1 need=129 ok=1 size=128 end=0 wide=1 hash=13e2735a -----BEGIN CERTIFICATE-----\r\nBxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\r\n9w==\r\n-----END CERTIFICATE-----\r\n
+text bytes=1 flags=00000001 ask=1 need=7 ok=1 size=6 end=0 wide=1 hash=56d1acb3 Bw==\r\n
+text bytes=9 flags=00000001 ask=1 need=15 ok=1 size=14 end=0 wide=1 hash=55273cf5 BxwxRltwhZqv\r\n
+text bytes=16 flags=00000001 ask=1 need=27 ok=1 size=26 end=0 wide=1 hash=8fcb4a4a BxwxRltwhZqvxNnuAxgtQg==\r\n
+text bytes=17 flags=00000001 ask=1 need=27 ok=1 size=26 end=0 wide=1 hash=a29554f5 BxwxRltwhZqvxNnuAxgtQlc=\r\n
+text bytes=49 flags=00000001 ask=1 need=73 ok=1 size=72 end=0 wide=1 hash=9be135ba BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\r\n9w==\r\n
+text bytes=1 flags=00000002 ask=1 need=1 ok=1 size=1 end=90 wide=0 hash=020c5866 \x07
+text bytes=9 flags=00000002 ask=1 need=9 ok=1 size=9 end=90 wide=0 hash=171f37be \x07\x1c1F[p\x85\x9a\xaf
+text bytes=16 flags=00000002 ask=1 need=16 ok=1 size=16 end=90 wide=0 hash=7976e9f5 \x07\x1c1F[p\x85\x9a\xaf\xc4\xd9\xee\x03\x18-B
+text bytes=17 flags=00000002 ask=1 need=17 ok=1 size=17 end=90 wide=0 hash=d831ca06 \x07\x1c1F[p\x85\x9a\xaf\xc4\xd9\xee\x03\x18-BW
+text bytes=49 flags=00000002 ask=1 need=49 ok=1 size=49 end=90 wide=0 hash=de2d6586 \x07\x1c1F[p\x85\x9a\xaf\xc4\xd9\xee\x03\x18-BWl\x81\x96\xab\xc0\xd5\xea\xff\x14)>Sh}\x92\xa7\xbc\xd1\xe6\xfb\x10%:Ody\x8e\xa3\xb8\xcd\xe2\xf7
+text bytes=1 flags=00000003 ask=1 need=87 ok=1 size=86 end=0 wide=1 hash=5428a6db -----BEGIN NEW CERTIFICATE REQUEST-----\r\nBw==\r\n-----END NEW CERTIFICATE REQUEST-----\r\n
+text bytes=9 flags=00000003 ask=1 need=95 ok=1 size=94 end=0 wide=1 hash=00155259 -----BEGIN NEW CERTIFICATE REQUEST-----\r\nBxwxRltwhZqv\r\n-----END NEW CERTIFICATE REQUEST-----\r\n
+text bytes=16 flags=00000003 ask=1 need=107 ok=1 size=106 end=0 wide=1 hash=84dad074 -----BEGIN NEW CERTIFICATE REQUEST-----\r\nBxwxRltwhZqvxNnuAxgtQg==\r\n-----END NEW CERTIFICATE REQUEST-----\r\n
+text bytes=17 flags=00000003 ask=1 need=107 ok=1 size=106 end=0 wide=1 hash=502afc69 -----BEGIN NEW CERTIFICATE REQUEST-----\r\nBxwxRltwhZqvxNnuAxgtQlc=\r\n-----END NEW CERTIFICATE REQUEST-----\r\n
+text bytes=49 flags=00000003 ask=1 need=153 ok=1 size=152 end=0 wide=1 hash=2bf2dbd0 -----BEGIN NEW CERTIFICATE REQUEST-----\r\nBxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\r\n9w==\r\n-----END NEW CERTIFICATE REQUEST-----\r\n
+text bytes=1 flags=00000004 ask=1 need=5 ok=1 size=4 end=0 wide=1 hash=31202d8f 07\r\n
+text bytes=9 flags=00000004 ask=1 need=30 ok=1 size=29 end=0 wide=1 hash=498409cb 07 1c 31 46 5b 70 85 9a  af\r\n
+text bytes=16 flags=00000004 ask=1 need=51 ok=1 size=50 end=0 wide=1 hash=6fb5c669 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n
+text bytes=17 flags=00000004 ask=1 need=55 ok=1 size=54 end=0 wide=1 hash=ea2ae402 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n57\r\n
+text bytes=49 flags=00000004 ask=1 need=155 ok=1 size=154 end=0 wide=1 hash=2b22de49 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92\r\na7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2\r\nf7\r\n
+text bytes=1 flags=00000005 ask=1 need=55 ok=1 size=54 end=0 wide=1 hash=85afd3d5 07                                                 .\r\n
+text bytes=9 flags=00000005 ask=1 need=63 ok=1 size=62 end=0 wide=1 hash=5f887615 07 1c 31 46 5b 70 85 9a  af                        ..1F[p...\r\n
+text bytes=16 flags=00000005 ask=1 need=70 ok=1 size=69 end=0 wide=1 hash=02de26ee 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\r\n
+text bytes=17 flags=00000005 ask=1 need=124 ok=1 size=123 end=0 wide=1 hash=b9c7f740 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\r\n57                                                 W\r\n
+text bytes=49 flags=00000005 ask=1 need=262 ok=1 size=261 end=0 wide=1 hash=b789e33d 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\r\n57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92   Wl........)>Sh}.\r\na7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2   ......%:Ody.....\r\nf7                                                 .\r\n
+text bytes=1 flags=00000006 ask=1 need=7 ok=1 size=6 end=0 wide=1 hash=56d1acb3 Bw==\r\n
+text bytes=9 flags=00000006 ask=1 need=15 ok=1 size=14 end=0 wide=1 hash=55273cf5 BxwxRltwhZqv\r\n
+text bytes=16 flags=00000006 ask=1 need=27 ok=1 size=26 end=0 wide=1 hash=8fcb4a4a BxwxRltwhZqvxNnuAxgtQg==\r\n
+text bytes=17 flags=00000006 ask=1 need=27 ok=1 size=26 end=0 wide=1 hash=a29554f5 BxwxRltwhZqvxNnuAxgtQlc=\r\n
+text bytes=49 flags=00000006 ask=1 need=73 ok=1 size=72 end=0 wide=1 hash=9be135ba BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\r\n9w==\r\n
+text bytes=1 flags=00000007 ask=1 need=7 ok=1 size=6 end=0 wide=1 hash=56d1acb3 Bw==\r\n
+text bytes=9 flags=00000007 ask=1 need=15 ok=1 size=14 end=0 wide=1 hash=55273cf5 BxwxRltwhZqv\r\n
+text bytes=16 flags=00000007 ask=1 need=27 ok=1 size=26 end=0 wide=1 hash=8fcb4a4a BxwxRltwhZqvxNnuAxgtQg==\r\n
+text bytes=17 flags=00000007 ask=1 need=27 ok=1 size=26 end=0 wide=1 hash=a29554f5 BxwxRltwhZqvxNnuAxgtQlc=\r\n
+text bytes=49 flags=00000007 ask=1 need=73 ok=1 size=72 end=0 wide=1 hash=9be135ba BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\r\n9w==\r\n
+text bytes=1 flags=00000008 ask=1 need=5 ok=1 size=4 end=0 wide=1 hash=31202d8f 07\r\n
+text bytes=9 flags=00000008 ask=1 need=30 ok=1 size=29 end=0 wide=1 hash=498409cb 07 1c 31 46 5b 70 85 9a  af\r\n
+text bytes=16 flags=00000008 ask=1 need=51 ok=1 size=50 end=0 wide=1 hash=6fb5c669 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n
+text bytes=17 flags=00000008 ask=1 need=55 ok=1 size=54 end=0 wide=1 hash=ea2ae402 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n57\r\n
+text bytes=49 flags=00000008 ask=1 need=155 ok=1 size=154 end=0 wide=1 hash=2b22de49 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92\r\na7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2\r\nf7\r\n
+text bytes=1 flags=00000009 ask=1 need=57 ok=1 size=56 end=0 wide=1 hash=23c4a8f3 -----BEGIN X509 CRL-----\r\nBw==\r\n-----END X509 CRL-----\r\n
+text bytes=9 flags=00000009 ask=1 need=65 ok=1 size=64 end=0 wide=1 hash=11cb45b9 -----BEGIN X509 CRL-----\r\nBxwxRltwhZqv\r\n-----END X509 CRL-----\r\n
+text bytes=16 flags=00000009 ask=1 need=77 ok=1 size=76 end=0 wide=1 hash=4dd0da9a -----BEGIN X509 CRL-----\r\nBxwxRltwhZqvxNnuAxgtQg==\r\n-----END X509 CRL-----\r\n
+text bytes=17 flags=00000009 ask=1 need=77 ok=1 size=76 end=0 wide=1 hash=f6ae110d -----BEGIN X509 CRL-----\r\nBxwxRltwhZqvxNnuAxgtQlc=\r\n-----END X509 CRL-----\r\n
+text bytes=49 flags=00000009 ask=1 need=123 ok=1 size=122 end=0 wide=1 hash=ecbb5ba6 -----BEGIN X509 CRL-----\r\nBxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\r\n9w==\r\n-----END X509 CRL-----\r\n
+text bytes=1 flags=0000000a ask=1 need=10 ok=1 size=9 end=0 wide=1 hash=c0b3fcea 0000\t07\r\n
+text bytes=9 flags=0000000a ask=1 need=35 ok=1 size=34 end=0 wide=1 hash=f4b5ad04 0000\t07 1c 31 46 5b 70 85 9a  af\r\n
+text bytes=16 flags=0000000a ask=1 need=56 ok=1 size=55 end=0 wide=1 hash=0bba8700 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n
+text bytes=17 flags=0000000a ask=1 need=65 ok=1 size=64 end=0 wide=1 hash=4cac3e8f 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n0010\t57\r\n
+text bytes=49 flags=0000000a ask=1 need=175 ok=1 size=174 end=0 wide=1 hash=dbe4fea3 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\r\n0010\t57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92\r\n0020\ta7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2\r\n0030\tf7\r\n
+text bytes=1 flags=0000000b ask=1 need=60 ok=1 size=59 end=0 wide=1 hash=369fed3c 0000\t07                                                 .\r\n
+text bytes=9 flags=0000000b ask=1 need=68 ok=1 size=67 end=0 wide=1 hash=8b7810b8 0000\t07 1c 31 46 5b 70 85 9a  af                        ..1F[p...\r\n
+text bytes=16 flags=0000000b ask=1 need=75 ok=1 size=74 end=0 wide=1 hash=5a2a969d 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\r\n
+text bytes=17 flags=0000000b ask=1 need=134 ok=1 size=133 end=0 wide=1 hash=af957c3d 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\r\n0010\t57                                                 W\r\n
+text bytes=49 flags=0000000b ask=1 need=282 ok=1 size=281 end=0 wide=1 hash=20a7c40b 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\r\n0010\t57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92   Wl........)>Sh}.\r\n0020\ta7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2   ......%:Ody.....\r\n0030\tf7                                                 .\r\n
+text bytes=1 flags=0000000c ask=1 need=5 ok=1 size=4 end=0 wide=1 hash=31202d8f 07\r\n
+text bytes=9 flags=0000000c ask=1 need=21 ok=1 size=20 end=0 wide=1 hash=2f5e8943 071c31465b70859aaf\r\n
+text bytes=16 flags=0000000c ask=1 need=35 ok=1 size=34 end=0 wide=1 hash=974dd8b5 071c31465b70859aafc4d9ee03182d42\r\n
+text bytes=17 flags=0000000c ask=1 need=37 ok=1 size=36 end=0 wide=1 hash=b1b3c141 071c31465b70859aafc4d9ee03182d4257\r\n
+text bytes=49 flags=0000000c ask=1 need=101 ok=1 size=100 end=0 wide=1 hash=2bd0c1c8 071c31465b70859aafc4d9ee03182d42576c8196abc0d5eaff14293e53687d92a7bcd1e6fb10253a4f64798ea3b8cde2f7\r\n
+text bytes=1 flags=0000000d ask=1 need=5 ok=1 size=4 end=0 wide=1 hash=712579b1 Bw\r\n
+text bytes=9 flags=0000000d ask=1 need=15 ok=1 size=14 end=0 wide=1 hash=55273cf5 BxwxRltwhZqv\r\n
+text bytes=16 flags=0000000d ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=52f9ac14 BxwxRltwhZqvxNnuAxgtQg\r\n
+text bytes=17 flags=0000000d ask=1 need=26 ok=1 size=25 end=0 wide=1 hash=71d085a8 BxwxRltwhZqvxNnuAxgtQlc\r\n
+text bytes=49 flags=0000000d ask=1 need=71 ok=1 size=70 end=0 wide=1 hash=0cfe025a BxwxRltwhZqvxNnuAxgtQldsgZarwNXq_xQpPlNofZKnvNHm-xAlOk9keY6juM3i\r\n9w\r\n
+text bytes=1 flags=0000000e ask=0 error=87 need=0
+text bytes=9 flags=0000000e ask=0 error=87 need=0
+text bytes=16 flags=0000000e ask=0 error=87 need=0
+text bytes=17 flags=0000000e ask=0 error=87 need=0
+text bytes=49 flags=0000000e ask=0 error=87 need=0
+text bytes=1 flags=0000000f ask=0 error=87 need=0
+text bytes=9 flags=0000000f ask=0 error=87 need=0
+text bytes=16 flags=0000000f ask=0 error=87 need=0
+text bytes=17 flags=0000000f ask=0 error=87 need=0
+text bytes=49 flags=0000000f ask=0 error=87 need=0
+text bytes=1 flags=00000010 ask=0 error=87 need=0
+text bytes=9 flags=00000010 ask=0 error=87 need=0
+text bytes=16 flags=00000010 ask=0 error=87 need=0
+text bytes=17 flags=00000010 ask=0 error=87 need=0
+text bytes=49 flags=00000010 ask=0 error=87 need=0
+text bytes=17 flags=40000000 ask=1 need=77 ok=1 size=76 end=0 wide=1 hash=9d8b2868 -----BEGIN CERTIFICATE-----BxwxRltwhZqvxNnuAxgtQlc=-----END CERTIFICATE-----
+text bytes=49 flags=40000000 ask=1 need=121 ok=1 size=120 end=0 wide=1 hash=711c44b8 -----BEGIN CERTIFICATE-----BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i9w==-----END CERTIFICATE-----
+text bytes=17 flags=40000001 ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=b721d842 BxwxRltwhZqvxNnuAxgtQlc=
+text bytes=49 flags=40000001 ask=1 need=69 ok=1 size=68 end=0 wide=1 hash=f9af394a BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i9w==
+text bytes=17 flags=40000002 ask=1 need=17 ok=1 size=17 end=90 wide=0 hash=d831ca06 \x07\x1c1F[p\x85\x9a\xaf\xc4\xd9\xee\x03\x18-BW
+text bytes=49 flags=40000002 ask=1 need=49 ok=1 size=49 end=90 wide=0 hash=de2d6586 \x07\x1c1F[p\x85\x9a\xaf\xc4\xd9\xee\x03\x18-BWl\x81\x96\xab\xc0\xd5\xea\xff\x14)>Sh}\x92\xa7\xbc\xd1\xe6\xfb\x10%:Ody\x8e\xa3\xb8\xcd\xe2\xf7
+text bytes=17 flags=40000003 ask=1 need=101 ok=1 size=100 end=0 wide=1 hash=75f7ff66 -----BEGIN NEW CERTIFICATE REQUEST-----BxwxRltwhZqvxNnuAxgtQlc=-----END NEW CERTIFICATE REQUEST-----
+text bytes=49 flags=40000003 ask=1 need=145 ok=1 size=144 end=0 wide=1 hash=a9a43aae -----BEGIN NEW CERTIFICATE REQUEST-----BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i9w==-----END NEW CERTIFICATE REQUEST-----
+text bytes=17 flags=40000004 ask=1 need=51 ok=1 size=50 end=0 wide=1 hash=bf6cb6c4 07 1c 31 46 5b 70 85 9a af c4 d9 ee 03 18 2d 42 57
+text bytes=49 flags=40000004 ask=1 need=147 ok=1 size=146 end=0 wide=1 hash=154b879d 07 1c 31 46 5b 70 85 9a af c4 d9 ee 03 18 2d 42 57 6c 81 96 ab c0 d5 ea ff 14 29 3e 53 68 7d 92 a7 bc d1 e6 fb 10 25 3a 4f 64 79 8e a3 b8 cd e2 f7
+text bytes=17 flags=40000005 ask=1 need=120 ok=1 size=119 end=0 wide=1 hash=00153b50 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B57                                                 W
+text bytes=49 flags=40000005 ask=1 need=254 ok=1 size=253 end=0 wide=1 hash=e316a20f 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92   Wl........)>Sh}.a7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2   ......%:Ody.....f7                                                 .
+text bytes=17 flags=40000006 ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=b721d842 BxwxRltwhZqvxNnuAxgtQlc=
+text bytes=49 flags=40000006 ask=1 need=69 ok=1 size=68 end=0 wide=1 hash=f9af394a BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i9w==
+text bytes=17 flags=40000007 ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=b721d842 BxwxRltwhZqvxNnuAxgtQlc=
+text bytes=49 flags=40000007 ask=1 need=69 ok=1 size=68 end=0 wide=1 hash=f9af394a BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i9w==
+text bytes=17 flags=40000008 ask=1 need=51 ok=1 size=50 end=0 wide=1 hash=bf6cb6c4 07 1c 31 46 5b 70 85 9a af c4 d9 ee 03 18 2d 42 57
+text bytes=49 flags=40000008 ask=1 need=147 ok=1 size=146 end=0 wide=1 hash=154b879d 07 1c 31 46 5b 70 85 9a af c4 d9 ee 03 18 2d 42 57 6c 81 96 ab c0 d5 ea ff 14 29 3e 53 68 7d 92 a7 bc d1 e6 fb 10 25 3a 4f 64 79 8e a3 b8 cd e2 f7
+text bytes=17 flags=40000009 ask=1 need=71 ok=1 size=70 end=0 wide=1 hash=20d1bee2 -----BEGIN X509 CRL-----BxwxRltwhZqvxNnuAxgtQlc=-----END X509 CRL-----
+text bytes=49 flags=40000009 ask=1 need=115 ok=1 size=114 end=0 wide=1 hash=d618ad0a -----BEGIN X509 CRL-----BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i9w==-----END X509 CRL-----
+text bytes=17 flags=4000000a ask=1 need=61 ok=1 size=60 end=0 wide=1 hash=71475de9 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 420010\t57
+text bytes=49 flags=4000000a ask=1 need=167 ok=1 size=166 end=0 wide=1 hash=1df4aaeb 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 420010\t57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 920020\ta7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e20030\tf7
+text bytes=17 flags=4000000b ask=1 need=130 ok=1 size=129 end=0 wide=1 hash=8009c083 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B0010\t57                                                 W
+text bytes=49 flags=4000000b ask=1 need=274 ok=1 size=273 end=0 wide=1 hash=355171f9 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B0010\t57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92   Wl........)>Sh}.0020\ta7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2   ......%:Ody.....0030\tf7                                                 .
+text bytes=17 flags=4000000c ask=1 need=35 ok=1 size=34 end=0 wide=1 hash=9ab11706 071c31465b70859aafc4d9ee03182d4257
+text bytes=49 flags=4000000c ask=1 need=99 ok=1 size=98 end=0 wide=1 hash=271d0eeb 071c31465b70859aafc4d9ee03182d42576c8196abc0d5eaff14293e53687d92a7bcd1e6fb10253a4f64798ea3b8cde2f7
+text bytes=17 flags=4000000d ask=1 need=24 ok=1 size=23 end=0 wide=1 hash=512777cb BxwxRltwhZqvxNnuAxgtQlc
+text bytes=49 flags=4000000d ask=1 need=67 ok=1 size=66 end=0 wide=1 hash=2c2d7c8a BxwxRltwhZqvxNnuAxgtQldsgZarwNXq_xQpPlNofZKnvNHm-xAlOk9keY6juM3i9w
+text bytes=17 flags=80000000 ask=1 need=80 ok=1 size=79 end=0 wide=1 hash=ad616d7c -----BEGIN CERTIFICATE-----\nBxwxRltwhZqvxNnuAxgtQlc=\n-----END CERTIFICATE-----\n
+text bytes=49 flags=80000000 ask=1 need=125 ok=1 size=124 end=0 wide=1 hash=6db3d96e -----BEGIN CERTIFICATE-----\nBxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\n9w==\n-----END CERTIFICATE-----\n
+text bytes=17 flags=80000001 ask=1 need=26 ok=1 size=25 end=0 wide=1 hash=92477958 BxwxRltwhZqvxNnuAxgtQlc=\n
+text bytes=49 flags=80000001 ask=1 need=71 ok=1 size=70 end=0 wide=1 hash=6776c742 BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\n9w==\n
+text bytes=17 flags=80000002 ask=1 need=17 ok=1 size=17 end=90 wide=0 hash=d831ca06 \x07\x1c1F[p\x85\x9a\xaf\xc4\xd9\xee\x03\x18-BW
+text bytes=49 flags=80000002 ask=1 need=49 ok=1 size=49 end=90 wide=0 hash=de2d6586 \x07\x1c1F[p\x85\x9a\xaf\xc4\xd9\xee\x03\x18-BWl\x81\x96\xab\xc0\xd5\xea\xff\x14)>Sh}\x92\xa7\xbc\xd1\xe6\xfb\x10%:Ody\x8e\xa3\xb8\xcd\xe2\xf7
+text bytes=17 flags=80000003 ask=1 need=104 ok=1 size=103 end=0 wide=1 hash=d2fdbcd2 -----BEGIN NEW CERTIFICATE REQUEST-----\nBxwxRltwhZqvxNnuAxgtQlc=\n-----END NEW CERTIFICATE REQUEST-----\n
+text bytes=49 flags=80000003 ask=1 need=149 ok=1 size=148 end=0 wide=1 hash=8ff58412 -----BEGIN NEW CERTIFICATE REQUEST-----\nBxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\n9w==\n-----END NEW CERTIFICATE REQUEST-----\n
+text bytes=17 flags=80000004 ask=1 need=53 ok=1 size=52 end=0 wide=1 hash=438dc00a 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\n57\n
+text bytes=49 flags=80000004 ask=1 need=151 ok=1 size=150 end=0 wide=1 hash=2e77183b 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\n57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92\na7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2\nf7\n
+text bytes=17 flags=80000005 ask=1 need=122 ok=1 size=121 end=0 wide=1 hash=17d44426 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\n57                                                 W\n
+text bytes=49 flags=80000005 ask=1 need=258 ok=1 size=257 end=0 wide=1 hash=f69c27f1 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\n57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92   Wl........)>Sh}.\na7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2   ......%:Ody.....\nf7                                                 .\n
+text bytes=17 flags=80000006 ask=1 need=26 ok=1 size=25 end=0 wide=1 hash=92477958 BxwxRltwhZqvxNnuAxgtQlc=\n
+text bytes=49 flags=80000006 ask=1 need=71 ok=1 size=70 end=0 wide=1 hash=6776c742 BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\n9w==\n
+text bytes=17 flags=80000007 ask=1 need=26 ok=1 size=25 end=0 wide=1 hash=92477958 BxwxRltwhZqvxNnuAxgtQlc=\n
+text bytes=49 flags=80000007 ask=1 need=71 ok=1 size=70 end=0 wide=1 hash=6776c742 BxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\n9w==\n
+text bytes=17 flags=80000008 ask=1 need=53 ok=1 size=52 end=0 wide=1 hash=438dc00a 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\n57\n
+text bytes=49 flags=80000008 ask=1 need=151 ok=1 size=150 end=0 wide=1 hash=2e77183b 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\n57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92\na7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2\nf7\n
+text bytes=17 flags=80000009 ask=1 need=74 ok=1 size=73 end=0 wide=1 hash=5bf5966a -----BEGIN X509 CRL-----\nBxwxRltwhZqvxNnuAxgtQlc=\n-----END X509 CRL-----\n
+text bytes=49 flags=80000009 ask=1 need=119 ok=1 size=118 end=0 wide=1 hash=d9afc930 -----BEGIN X509 CRL-----\nBxwxRltwhZqvxNnuAxgtQldsgZarwNXq/xQpPlNofZKnvNHm+xAlOk9keY6juM3i\n9w==\n-----END X509 CRL-----\n
+text bytes=17 flags=8000000a ask=1 need=63 ok=1 size=62 end=0 wide=1 hash=9b1bfca1 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\n0010\t57\n
+text bytes=49 flags=8000000a ask=1 need=171 ok=1 size=170 end=0 wide=1 hash=ab61f821 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42\n0010\t57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92\n0020\ta7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2\n0030\tf7\n
+text bytes=17 flags=8000000b ask=1 need=132 ok=1 size=131 end=0 wide=1 hash=afd9f495 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\n0010\t57                                                 W\n
+text bytes=49 flags=8000000b ask=1 need=278 ok=1 size=277 end=0 wide=1 hash=d0486b67 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B\n0010\t57 6c 81 96 ab c0 d5 ea  ff 14 29 3e 53 68 7d 92   Wl........)>Sh}.\n0020\ta7 bc d1 e6 fb 10 25 3a  4f 64 79 8e a3 b8 cd e2   ......%:Ody.....\n0030\tf7                                                 .\n
+text bytes=17 flags=8000000c ask=1 need=36 ok=1 size=35 end=0 wide=1 hash=90c747e4 071c31465b70859aafc4d9ee03182d4257\n
+text bytes=49 flags=8000000c ask=1 need=100 ok=1 size=99 end=0 wide=1 hash=73be6c33 071c31465b70859aafc4d9ee03182d42576c8196abc0d5eaff14293e53687d92a7bcd1e6fb10253a4f64798ea3b8cde2f7\n
+text bytes=17 flags=8000000d ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=822184d3 BxwxRltwhZqvxNnuAxgtQlc\n
+text bytes=49 flags=8000000d ask=1 need=69 ok=1 size=68 end=0 wide=1 hash=97ac44da BxwxRltwhZqvxNnuAxgtQldsgZarwNXq_xQpPlNofZKnvNHm-xAlOk9keY6juM3i\n9w\n
+text bytes=17 flags=c0000000 ask=1 need=77 ok=1 size=76 end=0 wide=1 hash=9d8b2868 -----BEGIN CERTIFICATE-----BxwxRltwhZqvxNnuAxgtQlc=-----END CERTIFICATE-----
+text bytes=17 flags=c0000001 ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=b721d842 BxwxRltwhZqvxNnuAxgtQlc=
+text bytes=17 flags=c0000002 ask=1 need=17 ok=1 size=17 end=90 wide=0 hash=d831ca06 \x07\x1c1F[p\x85\x9a\xaf\xc4\xd9\xee\x03\x18-BW
+text bytes=17 flags=c0000003 ask=1 need=101 ok=1 size=100 end=0 wide=1 hash=75f7ff66 -----BEGIN NEW CERTIFICATE REQUEST-----BxwxRltwhZqvxNnuAxgtQlc=-----END NEW CERTIFICATE REQUEST-----
+text bytes=17 flags=c0000004 ask=1 need=51 ok=1 size=50 end=0 wide=1 hash=bf6cb6c4 07 1c 31 46 5b 70 85 9a af c4 d9 ee 03 18 2d 42 57
+text bytes=17 flags=c0000005 ask=1 need=120 ok=1 size=119 end=0 wide=1 hash=00153b50 07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B57                                                 W
+text bytes=17 flags=c0000006 ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=b721d842 BxwxRltwhZqvxNnuAxgtQlc=
+text bytes=17 flags=c0000007 ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=b721d842 BxwxRltwhZqvxNnuAxgtQlc=
+text bytes=17 flags=c0000008 ask=1 need=51 ok=1 size=50 end=0 wide=1 hash=bf6cb6c4 07 1c 31 46 5b 70 85 9a af c4 d9 ee 03 18 2d 42 57
+text bytes=17 flags=c0000009 ask=1 need=71 ok=1 size=70 end=0 wide=1 hash=20d1bee2 -----BEGIN X509 CRL-----BxwxRltwhZqvxNnuAxgtQlc=-----END X509 CRL-----
+text bytes=17 flags=c000000a ask=1 need=61 ok=1 size=60 end=0 wide=1 hash=71475de9 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 420010\t57
+text bytes=17 flags=c000000b ask=1 need=130 ok=1 size=129 end=0 wide=1 hash=8009c083 0000\t07 1c 31 46 5b 70 85 9a  af c4 d9 ee 03 18 2d 42   ..1F[p........-B0010\t57                                                 W
+text bytes=17 flags=c000000c ask=1 need=35 ok=1 size=34 end=0 wide=1 hash=9ab11706 071c31465b70859aafc4d9ee03182d4257
+text bytes=17 flags=c000000d ask=1 need=24 ok=1 size=23 end=0 wide=1 hash=512777cb BxwxRltwhZqvxNnuAxgtQlc
+text bytes=4096 flags=00000001 ask=1 need=5637 ok=1 size=5636 end=0 wide=1 hash=08686ef8 ...
+text bytes=4096 flags=00000002 ask=1 need=4096 ok=1 size=4096 end=90 wide=0 hash=18673dc5 ...
+text bytes=4096 flags=00000003 ask=1 need=5717 ok=1 size=5716 end=0 wide=1 hash=9d3ba26e ...
+text bytes=4096 flags=00000004 ask=1 need=12801 ok=1 size=12800 end=0 wide=1 hash=3f964a85 ...
+text bytes=4096 flags=00000005 ask=1 need=17665 ok=1 size=17664 end=0 wide=1 hash=00202b25 ...
+text bytes=4096 flags=00000006 ask=1 need=5637 ok=1 size=5636 end=0 wide=1 hash=08686ef8 ...
+text bytes=4096 flags=00000007 ask=1 need=5637 ok=1 size=5636 end=0 wide=1 hash=08686ef8 ...
+text bytes=4096 flags=00000008 ask=1 need=12801 ok=1 size=12800 end=0 wide=1 hash=3f964a85 ...
+text bytes=4096 flags=00000009 ask=1 need=5687 ok=1 size=5686 end=0 wide=1 hash=8da2d830 ...
+text bytes=4096 flags=0000000a ask=1 need=14081 ok=1 size=14080 end=0 wide=1 hash=5e08d3d1 ...
+text bytes=4096 flags=0000000b ask=1 need=18945 ok=1 size=18944 end=0 wide=1 hash=85f85969 ...
+text bytes=4096 flags=0000000c ask=1 need=8195 ok=1 size=8194 end=0 wide=1 hash=6fa5d5d6 ...
+text bytes=17 flags=00000101 ask=0 error=87 need=0
+text bytes=17 flags=20000001 ask=0 error=87 need=0
+text bytes=17 flags=40000001 ask=1 need=25 ok=1 size=24 end=0 wide=1 hash=b721d842 BxwxRltwhZqvxNnuAxgtQlc=
+text bytes=17 flags=01000004 ask=0 error=87 need=0
+edge fits size=7 ok=1 error=12345 n=6 touched=7 fault=0
+edge one short size=6 ok=0 error=234 n=7 touched=6 fault=0
+edge no room size=0 ok=0 error=234 n=0 touched=0 fault=0
+edge header short size=10 ok=0 error=234 n=10 touched=0 fault=0
+edge binary fits size=3 ok=1 error=12345 n=3 touched=3 fault=0
+edge binary short size=2 ok=0 error=234 n=2 touched=0 fault=0
+edge no length size=7 ok=0 error=87 n=7 touched=0 fault=0
+edge no bytes size=7 ok=0 error=87 n=7 touched=0 fault=0
+edge no bytes none size=7 ok=0 error=87 n=7 touched=0 fault=0
+edge none size=7 ok=0 error=87 n=7 touched=0 fault=0
+edge bad format size=7 ok=0 error=87 n=7 touched=0 fault=0
+edge bad format ask size=7 ok=0 error=87 n=0 touched=0 fault=0
+edge any size=100 ok=1 error=12345 n=6 touched=7 fault=0

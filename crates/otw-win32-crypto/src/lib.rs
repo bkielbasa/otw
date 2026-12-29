@@ -51,6 +51,7 @@ pub mod win32 {
     pub mod crypt32_oidfunc;
     pub mod crypt32_private;
     pub mod crypt32_string;
+    pub mod crypt32_text;
     pub mod cryptkey;
     pub mod register;
     pub mod trust;

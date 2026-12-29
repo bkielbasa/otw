@@ -19,7 +19,7 @@ use std::collections::HashMap;
 
 use crate::win32::{
     cryptkey::{self, Key, CALG_MD5, CALG_SHA1, CALG_SHA_256, CALG_SHA_384, CALG_SHA_512},
-    hash::{base64, Md5},
+    hash::Md5,
     security::sha256::Sha256,
     ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
 };
@@ -387,84 +387,6 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
     }
 }
 
-const CRYPT_STRING_BASE64: u32 = 0x1;
-const CRYPT_STRING_HEX: u32 = 0x4;
-const CRYPT_STRING_HEXRAW: u32 = 0xC;
-const CRYPT_STRING_NOCR: u32 = 0x8000_0000;
-const CRYPT_STRING_NOCRLF: u32 = 0x4000_0000;
-
-/// What `CryptBinaryToString` makes of `bytes` with `flags`, or None for
-/// a format not served.
-pub fn binary_to_string(bytes: &[u8], flags: u32) -> Option<String> {
-    let eol = if flags & CRYPT_STRING_NOCRLF != 0 {
-        ""
-    } else if flags & CRYPT_STRING_NOCR != 0 {
-        "\n"
-    } else {
-        "\r\n"
-    };
-    let mut out = String::new();
-    match flags & 0xFFFF {
-        // In lines of 64 characters, each ended.
-        CRYPT_STRING_BASE64 => {
-            for line in base64(bytes).as_bytes().chunks(64) {
-                out.push_str(core::str::from_utf8(line).unwrap_or_default());
-                out.push_str(eol);
-            }
-        }
-        CRYPT_STRING_HEXRAW => {
-            out.extend(bytes.iter().map(|b| format!("{b:02x}")));
-            out.push_str(eol);
-        }
-        // Bytes separated by spaces, 16 to a line.
-        CRYPT_STRING_HEX => {
-            for line in bytes.chunks(16) {
-                out.push_str(&line.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" "));
-                out.push_str(eol);
-            }
-        }
-        _ => return None,
-    }
-    Some(out)
-}
-
-/// CryptBinaryToString(bytes, size, flags, out, &length): without `out`,
-/// the length needed with the terminator; with it, the length written
-/// without.
-fn binary_to_string_api(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, args: &[u32]) -> u32 {
-    let fail = |code: u32| {
-        ctx.shared.borrow_mut().last_error = code;
-        0
-    };
-    // A 64-bit program's buffers whole (#2065).
-    let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
-    let (out, length) = (arg(3), arg(4));
-    if length == 0 {
-        return fail(87); // ERROR_INVALID_PARAMETER
-    }
-    let bytes = memory.read_bytes_at(arg(0), args[1] as usize).unwrap_or_default();
-    let Some(text) = binary_to_string(&bytes, args[2]) else {
-        return fail(87);
-    };
-    let needed = text.len() as u32 + 1;
-    if out == 0 {
-        let _ = memory.write_u32_at(length, needed);
-        return 1;
-    }
-    if memory.read_u32_at(length).unwrap_or(0) < needed {
-        let _ = memory.write_u32_at(length, needed);
-        return fail(234); // ERROR_MORE_DATA
-    }
-    if wide {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        crate::win32::unicode::write_wide_at(memory, out, &units, true);
-    } else {
-        let _ = memory.write_bytes_at(out, &[text.as_bytes(), b"\0"].concat());
-    }
-    let _ = memory.write_u32_at(length, needed - 1);
-    1
-}
-
 /// CRYPT32's CryptImportPublicKeyInfo(provider, encoding, &info, &key)
 /// and CryptImportPublicKeyInfoEx(provider, encoding, &info, algorithm,
 /// flags, aux, &key): a key of a CERT_PUBLIC_KEY_INFO (an algorithm
@@ -548,8 +470,9 @@ pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, n
         return crate::win32::crypt32_oidfunc::call(ctx, memory, name, args);
     }
     match name {
-        "CryptBinaryToStringA" => Some(ApiOutcome::new(binary_to_string_api(ctx, memory, false, args), count)),
-        "CryptBinaryToStringW" => Some(ApiOutcome::new(binary_to_string_api(ctx, memory, true, args), count)),
+        "CryptBinaryToStringA" | "CryptBinaryToStringW" => {
+            Some(ApiOutcome::new(crate::win32::crypt32_text::call(ctx, memory, name.ends_with('W'), args), count))
+        }
         "CryptImportPublicKeyInfo" => Some(ApiOutcome::new(import_public_key_info(ctx, memory, args, false), count)),
         "CryptImportPublicKeyInfoEx" => Some(ApiOutcome::new(import_public_key_info(ctx, memory, args, true), count)),
         "I_CryptAllocTls" | "I_CryptGetTls" | "I_CryptDetachTls" | "I_CryptSetTls" | "I_CryptFreeTls" => {
@@ -1170,18 +1093,12 @@ mod tests {
 
     #[test]
     fn binary_to_string_writes_base64_as_crypt32_does() {
-        // Lines end in CR LF, unless told otherwise.
-        assert_eq!(binary_to_string(b"foo", CRYPT_STRING_BASE64).unwrap(), "Zm9v\r\n");
-        assert_eq!(binary_to_string(b"foo", CRYPT_STRING_BASE64 | CRYPT_STRING_NOCR).unwrap(), "Zm9v\n");
-        assert_eq!(binary_to_string(&[0xAB; 8], CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF).unwrap(), "q6urq6urq6s=");
-        assert_eq!(binary_to_string(&[1, 0xFE], CRYPT_STRING_HEXRAW | CRYPT_STRING_NOCRLF).unwrap(), "01fe");
-        assert!(binary_to_string(b"x", 0x7).is_none());
-
+        // (The formats: `crypt32_text`'s own tests.)
         let ctx = ApiContext::default();
         let mut memory = Sparse::new(4);
         let call = |memory: &mut Sparse, name: &str, args: &[u32]| dispatch_for(&ctx, memory, "crypt32.dll", name, args).unwrap().value;
         let _ = memory.write_bytes(0x200, &[0xAB; 8]);
-        let flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+        let flags = 0x4000_0001; // BASE64 | NOCRLF
         // Asked for the length: with the terminator.
         let _ = memory.write_u32(0x100, 0);
         assert_eq!(call(&mut memory, "CryptBinaryToStringW", &[0x200, 8, flags, 0, 0x100]), 1);
