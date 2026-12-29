@@ -335,7 +335,8 @@ pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<Path
         // A native DLL override (#2124): the developer's file, whatever
         // OTW's own is.
         let native = win32::native_dlls::companion(&dll, image);
-        if native.is_none() && win32::is_rust_backed_dll(&dll) {
+        // Nor a file named as a KnownDLL, wherever it lies (#1130).
+        if native.is_none() && (win32::is_rust_backed_dll(&dll) || win32::module::known_dll(&dll)) {
             continue;
         }
         // The program's folder, then the system's (where the subsystem's
@@ -724,6 +725,10 @@ mod openwith_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_link_base_tests.rs"]
 mod link_base_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_known_dll_tests.rs"]
+mod known_dll_tests;
 
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_dll_directory_tests.rs"]

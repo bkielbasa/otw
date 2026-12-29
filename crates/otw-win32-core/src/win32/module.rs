@@ -66,6 +66,20 @@ pub fn subsystem_only(dll: &str) -> bool {
     )
 }
 
+/// Those of the [`subsystem_only`] DLLs that Windows takes from itself
+/// even when the program's folder has a file of the name (KnownDLLs and
+/// the like; `knowndll1130.c`, #1130): such a file is not loaded with the
+/// program. (The others, VERSION or UXTHEME, Windows does load from
+/// there.)
+pub fn known_dll(dll: &str) -> bool {
+    let name = dll.to_ascii_lowercase();
+    let name = name.rsplit(['\\', '/']).next().unwrap_or(&name);
+    matches!(
+        name.strip_suffix(".dll").unwrap_or(name),
+        "kernel32" | "user32" | "gdi32" | "advapi32" | "shell32" | "comdlg32" | "ole32" | "rpcrt4" | "imm32" | "crypt32" | "wintrust" | "ntdll"
+    )
+}
+
 /// Give a just-mapped module's `__declspec(thread)` data a TLS index and
 /// a copy in every thread. Returns its TLS callbacks and the index.
 fn setup_tls(memory: &mut dyn GuestMemory, base: u32) -> (Vec<u32>, Option<u32>) {
@@ -1040,6 +1054,9 @@ pub fn module_path(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
         .map(|m| m.path.clone())
 }
 
+#[cfg(all(test, feature = "std"))]
+#[path = "module_known_dll_tests.rs"]
+mod known_dll_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "module_search_tests.rs"]
 mod search_tests;

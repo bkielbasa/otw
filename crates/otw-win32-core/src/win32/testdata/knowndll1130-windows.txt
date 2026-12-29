@@ -1,0 +1,30 @@
+# scripts/windows-oracle/knowndll1130.c, run 52591653860, Windows Server 2025, x86
+# (x64 the same for these names). NAME, then what a file NAME.dll beside the
+# program is to an import of it, to LoadLibrary("NAME.dll") and to LoadLibrary
+# of its full path.
+kernel32 import=system bare=system path=local
+user32 import=system bare=system path=local
+gdi32 import=system bare=system path=local
+advapi32 import=system bare=system path=local
+shell32 import=system bare=system path=local
+comdlg32 import=system bare=system path=local
+ole32 import=system bare=system path=local
+winspool import=local bare=local path=local
+wsock32 import=local bare=local path=local
+rpcrt4 import=system bare=system path=local
+advpack import=local bare=local path=local
+version import=local bare=local path=local
+mpr import=local bare=local path=local
+riched32 import=local bare=local path=local
+lz32 import=local bare=local path=local
+imm32 import=system bare=system path=local
+uxtheme import=local bare=local path=local
+dwmapi import=local bare=local path=local
+bcrypt import=local bare=local path=local
+crypt32 import=system bare=system path=local
+wintrust import=system bare=system path=local
+sensapi import=local bare=local path=local
+msimg32 import=local bare=local path=local
+dbghelp import=local bare=local path=local
+ntdll import=system bare=system path=local
+mscoree import=local bare=local path=local

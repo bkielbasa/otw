@@ -1,0 +1,53 @@
+# Whether a file beside a program replaces a DLL of Windows (#1130).
+name: knowndll1130
+on:
+  push:
+    branches: [ci-1130]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: KnownDLLs
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 10
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $source = (Resolve-Path knowndll1130.c).Path
+          $out = (Resolve-Path out).Path + "\knowndll1130.txt"
+          $key = Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs'
+          $known = $key.GetValueNames() | ForEach-Object { [string]$key.GetValue($_) } | Where-Object { $_ -like '*.dll' } | ForEach-Object { ($_ -replace '\.dll$','').ToLower() }
+          $known | Sort-Object | ForEach-Object { "registry $_" } | Set-Content $out
+          $others = 'kernel32 user32 gdi32 advapi32 shell32 comdlg32 ole32 winspool wsock32 rpcrt4 advpack version mpr riched32 lz32 imm32 uxtheme dwmapi bcrypt crypt32 wintrust sensapi msimg32 dbghelp ntdll mscoree oleaut32 shlwapi comctl32 msvcrt setupapi ws2_32 psapi winmm wininet gdiplus shfolder urlmon riched20 msi userenv netapi32 iphlpapi secur32 sechost ucrtbase kernelbase combase' -split ' '
+          foreach ($name in (@($known) + $others | Sort-Object -Unique)) {
+            $dir = "C:\t1130\$name"
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Push-Location $dir
+            cl /nologo /MT /LD /DFAKE $source /Fe:"$name.dll" /link /IMPLIB:fake.lib | Out-Null
+            cl /nologo /MT /DIMPORTER $source fake.lib /Fe:importer.exe | Out-Null
+            cl /nologo /MT $source /Fe:loader.exe | Out-Null
+            if (Test-Path loader.exe) {
+              .\loader.exe $name $dir | Add-Content $out
+            } else {
+              "$name not built" | Add-Content $out
+            }
+            Pop-Location
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: knowndll1130-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
