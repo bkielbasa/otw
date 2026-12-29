@@ -1852,6 +1852,9 @@ fn dispatch_call(
             }
             // On a host, the fonts folder lists OTW's fonts (#2146).
             crt::add_shown_fonts(dir, &host_dir, &pattern, &mut entries);
+            // System32 (and Sysnative) lists OTW's 64-bit SYSTEM files too (#2548).
+            let paths = crt::Paths::of(ctx);
+            crt::add_shown_system_files(&paths, dir, &host_dir, &pattern, &mut entries);
             // In NTFS's order (#1587).
             crt::in_listing_order(&mut entries);
             // "." and ".." first, as Windows lists them in any folder but a

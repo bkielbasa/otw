@@ -219,6 +219,7 @@ search	NULL	<drivers\etc\hosts>	NULL	260	-> 37 57005 32 <C:\Windows\SYSTEM32\dri
 search	NULL	<hosts>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
 search	NULL	<t2538own.tst>	NULL	260	-> 32 57005 20 <C:\Windows\SYSTEM32\t2538own.tst>
 search	<C:\Windows\System32>	<t2538own.tst>	NULL	260	-> 32 57005 20 <C:\Windows\System32\t2538own.tst>
+search	<C:\Windows\Sysnative>	<t2538own.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
 search	NULL	<C:\Windows\System32\t2538own.tst>	NULL	260	-> 32 57005 20 <C:\Windows\System32\t2538own.tst>
 [64-bit]
 search	<C:\Windows\SysWOW64>	<t2538own.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
@@ -229,9 +230,11 @@ search	<C:\Windows\SysWOW64>	<t2538own.tst>	NULL	260	-> 32 57005 20 <C:\Windows\
 search	<C:\Windows\Sysnative>	<kernel32.dll>	NULL	260	-> 33 57005 21 <C:\Windows\Sysnative\kernel32.dll>
 search	NULL	<C:\Windows\Sysnative\kernel32.dll>	NULL	260	-> 33 57005 21 <C:\Windows\Sysnative\kernel32.dll>
 redirect	off
+search	NULL	<t2538own.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
 file	<C:\Windows\System32\t2538native.tst>
 search	NULL	<t2538native.tst>	NULL	260	-> 35 57005 20 <C:\Windows\SYSTEM32\t2538native.tst>
 search	<C:\Windows\System32>	<t2538native.tst>	NULL	260	-> 35 57005 20 <C:\Windows\System32\t2538native.tst>
 redirect	on
 search	NULL	<t2538native.tst>	NULL	260	-> 0 2 NULL <>	A: 0 2 kept kept
 search	<C:\Windows\System32>	<t2538native.tst>	NULL	260	-> 0 2 NULL kept	A: 0 2 kept kept
+search	<C:\Windows\Sysnative>	<t2538native.tst>	NULL	260	-> 36 57005 21 <C:\Windows\Sysnative\t2538native.tst>

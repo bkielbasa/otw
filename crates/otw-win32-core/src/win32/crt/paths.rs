@@ -314,6 +314,12 @@ fn translate_for(guest: &[u8], changing: bool) -> Option<(PathBuf, String)> {
             make_fonts_folder(&root, upper.as_bytes());
         }
     }
+    // (And System32 where drive C: has OTW's SYSTEM or SysWOW64, #2548.)
+    if upper == "C:\\WINDOWS\\SYSTEM32" || upper.starts_with("C:\\WINDOWS\\SYSTEM32\\") {
+        if let Some(root) = root_of(b'C') {
+            make_system32_folder(&root);
+        }
+    }
     let found = on_drive(&text);
     // On a drive that only shows a host folder, what a caller may change
     // is in folders of the drive's own (#894): never a file reached
@@ -390,13 +396,15 @@ pub fn resolve_unredirected(ctx: &ApiContext, guest: &[u8], op: FileOp) -> Resul
 pub struct Paths {
     token: Token,
     dirs: CurrentDirs,
-    /// A 32-bit process: it reads a system file from the other of its
-    /// system folders when its own lacks it ([`other_system_folder`]).
+    /// A 32-bit process: it reads a 32-bit system file from the other of
+    /// its system folders when its own lacks it ([`other_system_folder`]).
     x86: bool,
-    /// A thread of a 32-bit process under WOW64 (one told it runs on
-    /// 64-bit Windows) with the file system redirector on
-    /// ([`wow64_path`]). A Windows 95 program has none: it is told its
-    /// system folder is `SYSTEM`, and knows nothing of `System32`.
+    /// A 32-bit process under WOW64 (one told it runs on 64-bit Windows).
+    /// A Windows 95 program (`x86 && !wow64`) is told its system folder is
+    /// `SYSTEM`, and knows nothing of `System32`.
+    wow64: bool,
+    /// A thread of a WOW64 process with the file system redirector on
+    /// ([`wow64_path`]).
     redirect: bool,
 }
 
@@ -405,8 +413,9 @@ impl Paths {
         let token = crate::win32::security::handles::effective(ctx);
         let shared = ctx.shared.borrow();
         let x86 = !shared.x64;
-        let redirect = x86 && shared.needs_nt && !shared.fs_redirection_off.contains(&shared.current_thread);
-        Self { token, dirs: CurrentDirs::of_shared(&shared), x86, redirect }
+        let wow64 = x86 && shared.needs_nt;
+        let redirect = wow64 && !shared.fs_redirection_off.contains(&shared.current_thread);
+        Self { token, dirs: CurrentDirs::of_shared(&shared), x86, wow64, redirect }
     }
 
     /// The token the paths are checked for.
@@ -418,6 +427,7 @@ impl Paths {
     /// Installer's, which is a 64-bit service on Windows).
     pub fn unredirected(mut self) -> Self {
         self.x86 = false;
+        self.wow64 = false;
         self.redirect = false;
         self
     }
@@ -427,6 +437,23 @@ impl Paths {
     pub fn absolute(&self, guest: &[u8]) -> Vec<u8> {
         let path = self.dirs.absolute(guest);
         if self.redirect { wow64_path(&path).unwrap_or(path) } else { path }
+    }
+
+    /// The fallback in OTW's other system folder for `path` (after
+    /// [`Self::absolute`]): `SYSTEM` for a file in the 64-bit `System32`
+    /// (`Sysnative` or unredirected `System32`, #2230, #2548) or in
+    /// `SysWOW64`; `SysWOW64` for a Windows 95 program's `SYSTEM`. Never
+    /// `SysWOW64` for a WOW64 process's `Sysnative` or `SYSTEM`.
+    pub fn other_system_file(&self, path: &[u8]) -> Option<Vec<u8>> {
+        system32_in_system(path).or_else(|| {
+            if !self.x86 {
+                None
+            } else if self.wow64 {
+                syswow64_in_system(path)
+            } else {
+                other_system_folder(path)
+            }
+        })
     }
 
     /// [`resolve`].
@@ -445,8 +472,9 @@ impl Paths {
 
     /// A 32-bit process reading a file in one of its system folders that
     /// is only in the other: a drive's 32-bit system files from before
-    /// SysWOW64 are in `SYSTEM` ([`other_system_folder`]). A 64-bit one's
-    /// `System32` file that is only in `SYSTEM` ([`system32_in_system`]).
+    /// SysWOW64 are in `SYSTEM` ([`other_system_folder`]). Any process's
+    /// 64-bit `System32` file (`Sysnative` included, #2548) that is only
+    /// in `SYSTEM` ([`system32_in_system`], #2230).
     fn or_other_system_folder(
         &self,
         path: &[u8],
@@ -454,13 +482,17 @@ impl Paths {
         host: Result<PathBuf, u32>,
         again: impl FnOnce(&[u8]) -> Result<PathBuf, u32>,
     ) -> Result<PathBuf, u32> {
-        if op != FileOp::Read {
-            return host;
-        }
-        // A 64-bit one names OTW's built-in programs' files where Windows
-        // has them, in System32 (node-pty asks GetFileAttributes for
-        // `C:\WINDOWS\system32\cmd.exe` before it starts it, #2230).
-        let other = if self.x86 { other_system_folder(path) } else { system32_in_system(path) };
+        let (other, only_32_bit) = if matches!(op, FileOp::Read | FileOp::Delete) {
+            match system32_in_system(path) {
+                Some(other) => (Some(other), false),
+                None if op == FileOp::Read && self.x86 => {
+                    (if self.wow64 { syswow64_in_system(path) } else { other_system_folder(path) }, true)
+                }
+                None => (None, false),
+            }
+        } else {
+            (None, false)
+        };
         let Some(other) = other else {
             return host;
         };
@@ -472,7 +504,7 @@ impl Paths {
             return host;
         }
         match again(&other) {
-            Ok(other) if other.is_file() && !(self.x86 && is_64_bit_image(&other)) => Ok(other),
+            Ok(other) if other.is_file() && !(only_32_bit && is_64_bit_image(&other)) => Ok(other),
             _ => host,
         }
     }
@@ -488,8 +520,8 @@ const NOT_REDIRECTED: [&str; 5] = ["catroot", "catroot2", "drivers\\etc", "logfi
 /// What a 32-bit program's path names under 64-bit Windows' file system
 /// redirector, when it is not the path itself: `C:\WINDOWS\System32\...`
 /// is `C:\WINDOWS\SysWOW64\...` (but for a few folders, [`NOT_REDIRECTED`]),
-/// and `C:\WINDOWS\Sysnative\...` the 64-bit system folder, OTW's
-/// `C:\WINDOWS\SYSTEM`. `path` is absolute.
+/// and `C:\WINDOWS\Sysnative\...` the 64-bit `C:\WINDOWS\SYSTEM32` (#2548).
+/// `path` is absolute.
 pub fn wow64_path(path: &[u8]) -> Option<Vec<u8>> {
     let under = |folder: &[u8]| -> Option<&[u8]> {
         let head = path.get(..folder.len())?;
@@ -509,7 +541,19 @@ pub fn wow64_path(path: &[u8]) -> Option<Vec<u8>> {
         });
         return (!exempt).then(|| [SYSWOW64.as_bytes(), rest].concat());
     }
-    under(b"C:\\WINDOWS\\Sysnative").map(|rest| [b"C:\\WINDOWS\\SYSTEM".as_slice(), rest].concat())
+    under(b"C:\\WINDOWS\\Sysnative").map(|rest| [b"C:\\WINDOWS\\SYSTEM32".as_slice(), rest].concat())
+}
+
+/// A file in `SysWOW64` as it may be in `SYSTEM` (a drive's 32-bit system
+/// files from before OTW had `SysWOW64`).
+fn syswow64_in_system(path: &[u8]) -> Option<Vec<u8>> {
+    const WOW64: &[u8] = b"C:\\WINDOWS\\SysWOW64";
+    let rest = path.get(..WOW64.len()).filter(|head| head.eq_ignore_ascii_case(WOW64)).and_then(|_| path.get(WOW64.len()..))?;
+    let name = rest.strip_prefix(b"\\").or_else(|| rest.strip_prefix(b"/"))?;
+    if name.is_empty() || name.iter().any(|&b| b == b'\\' || b == b'/') {
+        return None;
+    }
+    Some([b"C:\\WINDOWS\\SYSTEM\\".as_slice(), name].concat())
 }
 
 /// The same file in the other of a 32-bit program's system folders:
@@ -536,15 +580,65 @@ pub fn other_system_folder(path: &[u8]) -> Option<Vec<u8>> {
 /// A file in the 64-bit `System32` as it may be in `SYSTEM`, OTW's
 /// 64-bit system folder, where its built-in programs' files are.
 pub fn system32_in_system(path: &[u8]) -> Option<Vec<u8>> {
-    const SYSTEM32: &[u8] = b"C:\\WINDOWS\\SYSTEM32\\";
-    if !path.get(..SYSTEM32.len()).is_some_and(|head| head.eq_ignore_ascii_case(SYSTEM32)) {
-        return None;
-    }
-    let name = &path[SYSTEM32.len()..];
+    const SYSTEM32: &[u8] = b"C:\\WINDOWS\\SYSTEM32";
+    let rest = path.get(..SYSTEM32.len()).filter(|head| head.eq_ignore_ascii_case(SYSTEM32)).and_then(|_| path.get(SYSTEM32.len()..))?;
+    let name = rest.strip_prefix(b"\\").or_else(|| rest.strip_prefix(b"/"))?;
     if name.is_empty() || name.iter().any(|&b| b == b'\\' || b == b'/') {
         return None;
     }
     Some([b"C:\\WINDOWS\\SYSTEM\\".as_slice(), name].concat())
+}
+
+/// Make drive C:'s `SYSTEM32` folder when a path names it (or something in
+/// it) and the drive already has `WINDOWS\SYSTEM` or `WINDOWS\SysWOW64` (#2548).
+fn make_system32_folder(root: &std::path::Path) {
+    let folder = super::drive_file(root, "WINDOWS/SYSTEM32");
+    if folder.exists() {
+        return;
+    }
+    if super::drive_file(root, "WINDOWS/SYSTEM").is_dir() || super::drive_file(root, "WINDOWS/SysWOW64").is_dir() {
+        let _ = std::fs::create_dir_all(&folder);
+    }
+}
+
+/// OTW's 64-bit `SYSTEM` files as entries of `SYSTEM32` (`Sysnative` or
+/// unredirected `System32`, #2548) that a search of `pattern` finds: files
+/// `SYSTEM32` (`host_dir`) has no entry of its own for, added to `entries`.
+pub fn add_shown_system_files(
+    paths: &Paths,
+    dir: &[u8],
+    host_dir: &std::path::Path,
+    pattern: &[u8],
+    entries: &mut Vec<(Vec<u8>, std::fs::Metadata)>,
+) {
+    let resolved = paths.absolute(dir);
+    let text = String::from_utf8_lossy(&resolved).replace('/', "\\");
+    let text = text.strip_prefix("\\\\?\\").unwrap_or(&text);
+    let text = String::from_utf8_lossy(without_device_prefix(text.as_bytes())).into_owned();
+    if !text.trim_end_matches('\\').eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM32") {
+        return;
+    }
+    let Some(root) = root_of(b'C') else { return };
+    let system_dir = super::drive_file(&root, "WINDOWS/SYSTEM");
+    if !system_dir.is_dir() || system_dir.as_path() == host_dir {
+        return;
+    }
+    let mut shown: Vec<(Vec<u8>, std::fs::Metadata)> = std::fs::read_dir(&system_dir)
+        .map(|it| {
+            it.filter_map(Result::ok)
+                .filter_map(|e| {
+                    let meta = super::entry_metadata(&e).ok()?;
+                    meta.is_file().then(|| (e.file_name().to_string_lossy().as_bytes().to_vec(), meta))
+                })
+                .filter(|(name, _)| {
+                    let text = String::from_utf8_lossy(name);
+                    !entries.iter().any(|(existing, _)| otw_fs::filesystem::same_name(&String::from_utf8_lossy(existing), &text))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::win32::fileattr::retain_found(&system_dir, pattern, &mut shown);
+    entries.append(&mut shown);
 }
 
 /// Whether a file is a 64-bit (PE32+) image: not one a 32-bit program
