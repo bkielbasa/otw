@@ -228,7 +228,7 @@ fn with_two_surfaces_drawing(
         read_screen(shared, src_dc, src, 2);
     }
     let before = draw_on_screen(shared, hdc);
-    let Some(dst) = resolve(shared, hdc) else {
+    let Some(dst) = resolve_to_draw(shared, hdc) else {
         return false;
     };
     let source_info = if uses_source { resolve(shared, src_dc) } else { None };

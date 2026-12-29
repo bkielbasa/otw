@@ -72,6 +72,12 @@ pub struct GuestWindow {
     /// in WM_NCCALCSIZE, when not the standard frame: a program that draws
     /// its own title bar (Firefox) makes its client area cover the caption.
     pub nc_override: Option<(i32, i32, i32, i32)>,
+    /// DefWindowProc had its last WM_NCACTIVATE or WM_NCPAINT: the frame
+    /// is the DWM's, and what the program draws on it through a DC of the
+    /// whole window does not show (`user::dwm_drawn`, #2602).
+    pub frame_by_dwm: bool,
+    /// DWMWA_NCRENDERING_POLICY took the frame from the DWM.
+    pub dwm_frame_off: bool,
     /// Rows a control's own WM_NCCALCSIZE takes from the top of its
     /// client area inside the standard frame: a toolbar's divider, 2
     /// without CCS_NODIVIDER (#1027).

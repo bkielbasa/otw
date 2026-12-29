@@ -1137,7 +1137,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(hls_to_rgb(h as u16, l as u16, s as u16))
         }
         // ── The DWM (buffered painting and visual styles: uxtheme.rs) ──
-        "DwmSetWindowAttribute" => ok(E_FAIL),
+        // (window, attribute, value, size): only DWMWA_NCRENDERING_POLICY,
+        // which gives the program its frame to draw (nc2602.c, #2602).
+        "DwmSetWindowAttribute" => {
+            use crate::win32::user::dwm_drawn::{set_nc_rendering, DWMWA_NCRENDERING_POLICY};
+            let policy = (args[1] == DWMWA_NCRENDERING_POLICY && args[3] == 4).then(|| memory.read_u32_at(whole(2))).flatten();
+            match policy.filter(|&policy| policy <= 2) {
+                Some(policy) if set_nc_rendering(&mut ctx.shared.borrow_mut(), args[0], policy) => ok(S_OK),
+                _ => ok(E_FAIL),
+            }
+        }
         // (window, &DWM_BLURBEHIND): S_OK for a top-level window, shown or
         // not, with flags of DWM_BB_ENABLE, DWM_BB_BLURREGION and
         // DWM_BB_TRANSITIONONMAXIMIZED; E_INVALIDARG for no flags or others,

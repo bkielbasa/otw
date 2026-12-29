@@ -1,0 +1,48 @@
+# What scripts/windows-oracle/nc2602.c printed on Windows Server 2025
+# (x64), GitHub Actions run 52420557410 (2026-12-29, branch ci-2602,
+# workflow nc2602.yml). The 32-bit build printed the same, and Windows
+# Server 2022 the same but for `nccalcsize no caption` (client 89088) and
+# `maximized` (its work area is 8 higher).
+# Measured output of OTW's own probe; the lines starting with # are not
+# the probe's.
+overlappedwindow: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+audacity popup: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+popup caption sysmenu: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+popup caption: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+popup thickframe: client 7 7 393 233 | screen outside 0 (0 0 0 0) client 87236 | own dc outside 8764 (0 0 400 240) client 87236
+popup border: client 1 1 399 239 | screen outside 1276 (0 0 400 240) client 94724 | own dc outside 1276 (0 0 400 240) client 94724
+popup dlgframe: client 3 3 397 237 | screen outside 3804 (0 0 400 240) client 92196 | own dc outside 3804 (0 0 400 240) client 92196
+popup dlgmodalframe: client 3 3 397 237 | screen outside 3804 (0 0 400 240) client 92196 | own dc outside 3804 (0 0 400 240) client 92196
+popup: client 0 0 400 240 | screen outside 0 (0 0 0 0) client 96000 | own dc outside 0 (0 0 0 0) client 96000
+toolwindow: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+scroll bars: client 8 31 375 215 | screen outside 9656 (8 31 392 232) client 67528 | own dc outside 28472 (0 0 400 240) client 67528
+client edge: client 10 33 390 230 | screen outside 0 (0 0 0 0) client 74860 | own dc outside 21140 (0 0 400 240) client 74860
+static edge: client 8 31 392 232 | screen outside 1174 (7 30 393 233) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+popup client edge: client 2 2 398 238 | screen outside 2544 (0 0 400 240) client 93456 | own dc outside 2544 (0 0 400 240) client 93456
+popup border scroll bars: client 1 1 382 222 | screen outside 11799 (0 0 400 240) client 84201 | own dc outside 11799 (0 0 400 240) client 84201
+menu: client 8 51 392 232 | screen outside 7680 (8 31 392 51) client 69504 | own dc outside 26496 (0 0 400 240) client 69504
+nccalcsize all client: client 0 0 400 240 | screen outside 0 (0 0 0 0) client 96000 | own dc outside 0 (0 0 0 0) client 96000
+nccalcsize no caption: client 8 0 392 232 | screen outside 0 (0 0 0 0) client 88704 | own dc outside 6912 (0 0 400 240) client 89088
+maximized: client 8 31 1032 728 | screen outside 0 (0 0 0 0) client 713728 | own dc outside 31744 (8 8 1032 736) client 713728
+(0) extended 10: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 65884 | own dc outside 18816 (0 0 400 240) client 77184
+(0) extended sheet: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 0 | own dc outside 18816 (0 0 400 240) client 77184
+region: client 8 31 392 232 | screen outside 18816 (0 0 400 240) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+region taken off: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+(0) ncrendering disabled: client 8 31 392 232 | screen outside 18800 (0 0 400 240) client 77184 | own dc outside 18800 (0 0 400 240) client 77184
+(0) ncrendering enabled: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+theme taken off: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+layered: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+child overlappedwindow: client 8 31 292 172 | screen outside 13940 (0 0 300 180) client 40044 | own dc outside 13940 (0 0 300 180) client 40044
+own erase, the client's size: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 63920 | own dc outside 13264 (0 0 384 201) client 63920
+own ncpaint, no DefWindowProc: client 8 31 392 232 | screen outside 18800 (0 0 400 240) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+own ncpaint after DefWindowProc: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 0 | own dc outside 18816 (0 0 400 240) client 0
+own ncpaint, popup caption: client 8 31 392 232 | screen outside 18800 (0 0 400 240) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+own ncpaint, popup border: client 1 1 399 239 | screen outside 1276 (0 0 400 240) client 0 | own dc outside 1276 (0 0 400 240) client 0
+kept both: client 8 31 392 232 | screen outside 18800 (0 0 400 240) client 77184 | own dc outside 18800 (0 0 400 240) client 77184
+kept both, then none: client 8 31 392 232 | screen outside 18800 (0 0 400 240) client 77184 | own dc outside 18800 (0 0 400 240) client 77184
+kept ncpaint: client 8 31 392 232 | screen outside 18800 (0 0 400 240) client 77184 | own dc outside 18800 (0 0 400 240) client 77184
+kept ncpaint, then none: client 8 31 392 232 | screen outside 18800 (0 0 400 240) client 77184 | own dc outside 18800 (0 0 400 240) client 77184
+kept ncactivate: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+kept ncactivate, then none: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+kept none: client 8 31 392 232 | screen outside 0 (0 0 0 0) client 77184 | own dc outside 18816 (0 0 400 240) client 77184
+kept none, then both: client 8 31 392 232 | screen outside 18800 (0 0 400 240) client 77184 | own dc outside 18816 (0 0 400 240) client 77184

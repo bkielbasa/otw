@@ -1825,6 +1825,18 @@ fn resolve(shared: &SharedState, hdc: u32) -> Option<Resolved> {
     })
 }
 
+/// [`resolve`] to draw on the DC: not on a frame the DWM draws, which
+/// shows nothing of it (`user::dwm_drawn`, #2602).
+fn resolve_to_draw(shared: &SharedState, hdc: u32) -> Option<Resolved> {
+    let mut resolved = resolve(shared, hdc)?;
+    if let DcTarget::Window { hwnd, client: false, .. } = shared.gdi.dcs.get(&hdc)?.target {
+        if let Some(inside) = shared.gui.window(hwnd).and_then(crate::win32::user::dwm_drawn::drawable) {
+            resolved.clip = resolved.clip.intersect_rect(&inside);
+        }
+    }
+    Some(resolved)
+}
+
 fn take_surface(shared: &mut SharedState, key: SurfaceKey) -> Option<Surface> {
     match key {
         SurfaceKey::Window(hwnd) => shared.gdi.surfaces.remove(&hwnd),
@@ -1896,7 +1908,7 @@ fn with_dc_drawing<R>(
     // goes into the surface first.)
     flatten_for_dc(shared, hdc, false);
     let before = draw_on_screen(shared, hdc);
-    let resolved = resolve(shared, hdc)?;
+    let resolved = resolve_to_draw(shared, hdc)?;
     if let Some(handle) = resolved.dib {
         sync_in(memory, shared, handle);
         track_drawing(shared, handle);

@@ -1,0 +1,35 @@
+name: nc2602
+on:
+  push:
+    branches: [ci-2602]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: What shows of a program's drawing on its window's frame (#2602)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 nc2602.c user32.lib gdi32.lib dwmapi.lib uxtheme.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "nc2602.exe > out\nc2602.txt 2>&1"
+          Write-Host "nc2602.exe exited with $LASTEXITCODE"
+          Get-Content out\nc2602.txt | Select-Object -First 60
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nc2602-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

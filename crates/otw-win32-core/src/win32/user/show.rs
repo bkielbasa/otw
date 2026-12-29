@@ -639,7 +639,7 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         return;
     }
     if previous != 0 && is_window(ctx, previous) {
-        send(ctx, memory, previous, WM_NCACTIVATE, 0, 0);
+        dwm_drawn::send_nc_activate(ctx, memory, previous, false);
         send(ctx, memory, previous, WM_ACTIVATE, 0, top);
     }
     if told != PosTold::Nothing {
@@ -675,7 +675,7 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     if previous == 0 {
         send(ctx, memory, top, WM_ACTIVATEAPP, 1, 0);
     }
-    send(ctx, memory, top, WM_NCACTIVATE, 1, 0);
+    dwm_drawn::send_nc_activate(ctx, memory, top, true);
     let minimized = ctx
         .shared
         .borrow()
@@ -712,7 +712,7 @@ pub fn deactivate_program(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if previous == 0 || !is_window(ctx, previous) {
         return;
     }
-    send(ctx, memory, previous, WM_NCACTIVATE, 0, 0);
+    dwm_drawn::send_nc_activate(ctx, memory, previous, false);
     send(ctx, memory, previous, WM_ACTIVATE, 0, 0);
     send(ctx, memory, previous, WM_ACTIVATEAPP, 0, 0);
     let focus = ctx.shared.borrow().gui.focus_hwnd;

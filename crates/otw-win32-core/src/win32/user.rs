@@ -109,6 +109,9 @@ pub(in crate::win32) mod scrollctl;
 mod scrollctl_tests;
 pub mod bar_colours;
 mod keptbits;
+pub mod dwm_drawn;
+#[cfg(test)]
+mod dwm_drawn_tests;
 pub mod mdi;
 pub mod mdi_scroll;
 #[cfg(test)]

@@ -104,12 +104,17 @@ pub fn def_window_proc(
             nc_hit_test(window, lo(lparam) - wx, hi(lparam) - wy) as u32
         }
         WM_NCPAINT => {
-            paint_nc(&mut ctx.shared.borrow_mut(), hwnd);
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(window) = shared.gui.window_mut(hwnd) {
+                window.frame_by_dwm = true;
+            }
+            paint_nc(&mut shared, hwnd);
             0
         }
         WM_NCACTIVATE => {
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 window.nc_dirty = true;
+                window.frame_by_dwm = true;
             }
             let mut shared = ctx.shared.borrow_mut();
             if shared.gui.window(hwnd).is_some() {
