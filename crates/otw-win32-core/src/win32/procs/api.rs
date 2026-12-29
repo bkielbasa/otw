@@ -111,10 +111,20 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
     info
 }
 
-/// What process `pid` last told of itself (this one: as it is now).
-pub(in crate::win32) fn info_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32) -> Option<Info> {
+/// What process `pid` last told of itself, its memory's figures with it
+/// (this one: as it is now).
+fn info_with_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32) -> Option<Info> {
     if pid == ctx.shared.borrow().pid {
         return Some(own(ctx, memory));
+    }
+    info_of(ctx, memory, pid)
+}
+
+/// What process `pid` last told of itself (this one: as it is now, but its
+/// memory's figures, which are 0: `describe_but_memory`).
+pub(in crate::win32) fn info_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pid: u32) -> Option<Info> {
+    if pid == ctx.shared.borrow().pid {
+        return Some(super::describe_but_memory(ctx, memory));
     }
     match pid {
         IDLE_PID | SYSTEM_PID => Some(system_process(pid)),
@@ -590,7 +600,7 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) ->
             let Some(pid) = target(ctx, a[0]) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
-            let Some(info) = info_of(ctx, memory, pid) else {
+            let Some(info) = info_with_memory(ctx, memory, pid) else {
                 return Some(fail(ctx, ERROR_INVALID_HANDLE));
             };
             if !super::may_end(&ctx.shared.borrow().token, &info.token) {

@@ -613,7 +613,20 @@ pub fn publish(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 
 /// This process as it is now.
 pub fn describe(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
-    let (working_set, private) = crate::win32::vmem::working_set_size(ctx, memory);
+    let counted = crate::win32::vmem::working_set_size(ctx, memory);
+    described(ctx, memory, counted)
+}
+
+/// This process as it is now but for its memory, whose four figures are 0:
+/// they are counted from every heap block, commitment and mapping it has,
+/// far more work than all the rest (Shotcut asks for its modules 676
+/// times as it starts, two for each plugin it loads, with 300,000 heap
+/// blocks at the end: #2860). Not for the table (`put`).
+pub fn describe_but_memory(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
+    Info { peak_working_set: 0, peak_private: 0, ..described(ctx, memory, (0, 0)) }
+}
+
+fn described(ctx: &ApiContext, memory: &mut dyn GuestMemory, (working_set, private): (u64, u64)) -> Info {
     let main = String::from_utf8_lossy(&crate::win32::kernel32::module_path(ctx, 0)).into_owned();
     let command_line = crate::win32::command_line_text(ctx, memory);
     let mut shared = ctx.shared.borrow_mut();
@@ -700,6 +713,9 @@ mod open_tests;
 
 #[cfg(test)]
 mod times_tests;
+
+#[cfg(test)]
+mod uncounted_tests;
 
 #[cfg(test)]
 mod high_tests;
