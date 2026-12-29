@@ -431,8 +431,10 @@ pub fn continue_at(memory: &mut dyn GuestMemory, context: u32) -> ApiOutcome {
 /// Where the CONTEXT at `context` goes on: with CONTEXT_CONTROL in its
 /// ContextFlags its EFlags too, the bits a program may set
 /// ([`crate::memory::USER_EFLAGS_32`]; the trap flag among them: one
-/// instruction, then EXCEPTION_SINGLE_STEP, #1562).
+/// instruction, then EXCEPTION_SINGLE_STEP, #1562). The thread takes the
+/// context's debug registers (`debugregs::from_context`, #2348).
 pub fn resume_from_context(memory: &mut dyn GuestMemory, context: u32) -> Resume {
+    crate::debugregs::from_context(memory, context.into(), false);
     let control = rd(memory, context) & CONTEXT_CONTROL != 0;
     Resume {
         eip: rd(memory, context + CTX_EIP),
@@ -577,6 +579,7 @@ pub fn dispatcher_reporting(
 ) -> ApiOutcome {
     let code = rd(memory, record);
     let flags = rd(memory, record + 4);
+    crate::debugregs::into_context(memory, context.into(), false, code);
     // An exception NTDLL raised about this one was continued: the
     // dispatch goes on with the frame after the one that answered, or
     // (raised elsewhere) the exception's context goes on.

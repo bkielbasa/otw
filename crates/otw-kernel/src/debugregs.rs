@@ -34,6 +34,8 @@ use crate::platform::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use crate::memory::{GuestMemory, GuestMemoryAt};
+
 /// Dr0-Dr3, Dr6 and Dr7, as a CONTEXT holds them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DebugRegisters {
@@ -71,10 +73,16 @@ impl DebugRegisters {
             DebugRegisters { dr: self.dr.map(|a| if a > HIGHEST_USER { 0 } else { a }), dr6: 0, dr7 }
         } else {
             let mut dr7 = self.dr7 & 0xFFFF_0155;
+            let dr = self.dr.map(|a| a & 0xFFFF_FFFF);
+            // (All cleared: nothing kept, Dr7 reads 0; trap2301.c,
+            // "step onto it after".)
+            if dr7 == 0 && dr == [0; 4] {
+                return DebugRegisters::default();
+            }
             if dr7 & 0x55 == 0 {
                 dr7 |= 0x100;
             }
-            DebugRegisters { dr: self.dr.map(|a| a & 0xFFFF_FFFF), dr6: 0, dr7 }
+            DebugRegisters { dr, dr6: 0, dr7 }
         }
     }
 
@@ -174,9 +182,15 @@ pub fn set(thread: u32, registers: DebugRegisters, ran: bool) {
     let mut list = list();
     match list.iter_mut().find(|e| e.thread == thread) {
         Some(entry) => {
-            entry.registers = registers;
             entry.ran = ran;
+            // (As they were: no change for the runners to follow; every
+            // exception a thread goes on from sets them, #2348.)
+            if entry.registers == registers {
+                return;
+            }
+            entry.registers = registers;
         }
+        None if registers == DebugRegisters::default() => return,
         None => list.push(Entry { thread, registers, ran, resume_at: None }),
     }
     recount(&mut list);
@@ -232,8 +246,86 @@ pub fn resume_with_rf(thread: u32, pc: u64) {
     if !any() {
         return;
     }
-    if let Some(entry) = list().iter_mut().find(|e| e.thread == thread && e.registers.armed()) {
+    if let Some(entry) = list().iter_mut().find(|e| e.thread == thread && e.registers.execute_hits(pc) != 0) {
         entry.resume_at = Some(pc);
+    }
+}
+
+/// CONTEXT_DEBUG_REGISTERS' bit of ContextFlags (x64's and x86's).
+const CONTEXT_DEBUG_REGISTERS: u32 = 0x10;
+/// Dr6's BS bit: the trap flag's step.
+const DR6_STEP: u64 = 0x4000;
+/// The debug trap instruction (INT1): the other single step.
+const INT1: u8 = 0xF1;
+
+/// Where a CONTEXT (`x64`'s or x86's) has Dr0 (Dr1-Dr3, Dr6 and Dr7 after
+/// it), a debug register's size, EFlags and the program counter.
+fn places(x64: bool) -> (u64, u64, u64, u64) {
+    if x64 {
+        (0x48, 8, 0x44, 0xF8)
+    } else {
+        (4, 4, 0xC0, 0xB8)
+    }
+}
+
+fn read(memory: &mut dyn GuestMemory, at: u64, x64: bool) -> u64 {
+    if x64 {
+        memory.read_ptr_at(at).unwrap_or(0)
+    } else {
+        memory.read_u32_at(at).unwrap_or(0).into()
+    }
+}
+
+/// An exception `code`'s CONTEXT at `context` gets the running thread's
+/// debug registers, with CONTEXT_DEBUG_REGISTERS in its flags, as Windows
+/// gives a CPU's exceptions theirs (and WOW64 every one; trap2301.c,
+/// section `debug`, #2348): all 0 while none is in use, else Dr6
+/// 0xFFFF0FF0, 0xFFFF4FF0 for the trap flag's step. One that has them (a
+/// breakpoint's, `cpu::hwbreak`) stays.
+pub fn into_context(memory: &mut dyn GuestMemory, context: u64, x64: bool, code: u32) {
+    let flags_at = if x64 { context + 0x30 } else { context };
+    let Some(flags) = memory.read_u32_at(flags_at) else { return };
+    if flags & CONTEXT_DEBUG_REGISTERS != 0 {
+        return;
+    }
+    let mut loaded = get(memory.current_thread()).0.as_loaded(x64);
+    let (at, size, _, pc) = places(x64);
+    if loaded != DebugRegisters::default() && code == crate::traps::STATUS_SINGLE_STEP {
+        // (F1's leaves BS off. The kernels' CPUs do not say which it was:
+        // the byte before the program counter does.)
+        let before = read(memory, context + pc, x64).wrapping_sub(1);
+        if memory.read_bytes_at(before, 1).is_none_or(|byte| byte != [INT1]) {
+            loaded.dr6 |= DR6_STEP;
+        }
+    }
+    let values = [loaded.dr[0], loaded.dr[1], loaded.dr[2], loaded.dr[3], loaded.dr6, loaded.dr7];
+    for (i, value) in values.into_iter().enumerate() {
+        let _ = memory.write_bytes_at(context + at + size * i as u64, &value.to_le_bytes()[..size as usize]);
+    }
+    let _ = memory.write_u32_at(flags_at, flags | CONTEXT_DEBUG_REGISTERS);
+}
+
+/// The running thread goes on at the CONTEXT at `context` (a handler
+/// continued its exception, NtContinue): with CONTEXT_DEBUG_REGISTERS in
+/// its flags the thread has the context's debug registers, kept as
+/// SetThreadContext keeps them, whatever the handler set otherwise; with
+/// RF in its EFlags the execute breakpoint there is not hit once
+/// (trap2301.c, #2348, #1721).
+pub fn from_context(memory: &mut dyn GuestMemory, context: u64, x64: bool) {
+    let Some(flags) = memory.read_u32_at(if x64 { context + 0x30 } else { context }) else { return };
+    let thread = memory.current_thread();
+    let (at, size, eflags, pc) = places(x64);
+    if flags & CONTEXT_DEBUG_REGISTERS != 0 {
+        let mut value = |i: u64| read(memory, context + at + size * i, x64);
+        let given = DebugRegisters { dr: [value(0), value(1), value(2), value(3)], dr6: 0, dr7: value(5) };
+        set(thread, given.kept(x64), true);
+    }
+    if flags & crate::eh::CONTEXT_CONTROL != 0 && any() {
+        let eflags = memory.read_u32_at(context + eflags).unwrap_or(0);
+        if u64::from(eflags) & EFLAGS_RF != 0 {
+            let pc = read(memory, context + pc, x64);
+            resume_with_rf(thread, pc);
+        }
     }
 }
 

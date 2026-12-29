@@ -51,6 +51,8 @@ mod target_context_tests;
 #[cfg(test)]
 mod cxx_frame_tests;
 #[cfg(test)]
+mod debug_context_tests;
+#[cfg(test)]
 mod dispatch_high_tests;
 #[cfg(test)]
 mod exit_unwind_tests;
@@ -618,7 +620,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let ok = |value: u64| Some(ApiOutcome::wide(value, count));
     match name {
         // (The record and the context whole: on a stack above 4 GiB, #2006.)
-        "OTW_DispatchException64" => Some(dispatch_and_finish(ctx, memory, arg(0), arg(1), count)),
+        "OTW_DispatchException64" => {
+            // A CPU's exception: an x64 thread's debug registers in its
+            // context (RaiseException's has none, #2348).
+            if !memory.is_arm64() {
+                let code = rd32(memory, arg(0));
+                crate::kernel::debugregs::into_context(memory, arg(1), true, code);
+            }
+            Some(dispatch_and_finish(ctx, memory, arg(0), arg(1), count))
+        }
         HANDLER_RETURN => Some(handler_returned(ctx, memory, count)),
         // The whole address: a filter above 4 GiB is called there (#271).
         "SetUnhandledExceptionFilter" => ok(std::mem::replace(&mut ctx.shared.borrow_mut().unhandled_filter, arg(0))),

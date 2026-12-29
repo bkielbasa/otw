@@ -808,6 +808,10 @@ fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, n
                 return ApiOutcome::new(0, count);
             }
             let regs = ctx_read_at(memory, dispatch.context);
+            // (An x64 thread's debug registers, #2348.)
+            if !memory.is_arm64() {
+                crate::kernel::debugregs::from_context(memory, dispatch.context, true);
+            }
             memory.request_resume_full(regs);
             ApiOutcome::new(0, count)
         }
