@@ -60,6 +60,17 @@ fn tab_stop_of(ctx: &ApiContext, dialog: u32, control: u32) -> u32 {
     radio_group(ctx, dialog, control).into_iter().find(|&other| radio(other) == Some((true, true))).unwrap_or(control)
 }
 
+/// The dialog's keyboard moves the focus to `hwnd`: a control whose
+/// WM_GETDLGCODE says it has text to select (DLGC_HASSETSEL, an edit) has
+/// all of it selected. SetFocus alone, and a click, leave its selection
+/// (ctl2261.c, "the focus", #2261).
+fn dialog_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    if send(ctx, memory, hwnd, WM_GETDLGCODE, 0, 0) & DLGC_HASSETSEL != 0 {
+        send(ctx, memory, hwnd, 0x00B1, 0, u32::MAX);
+    }
+    set_focus(ctx, memory, hwnd);
+}
+
 /// The controls Tab goes through, in order.
 pub(super) fn tab_controls(ctx: &ApiContext, dialog: u32) -> Vec<u32> {
     let stops: Vec<u32> = {
@@ -192,7 +203,7 @@ pub fn def_dlg_proc(
         WM_SETFOCUS => {
             let first = tab_controls(ctx, hwnd).first().copied();
             if let Some(first) = first {
-                set_focus(ctx, memory, first);
+                dialog_focus(ctx, memory, first);
             }
             0
         }
@@ -265,7 +276,7 @@ pub fn def_dlg_proc(
                 }
             };
             if target != 0 {
-                set_focus(ctx, memory, target);
+                dialog_focus(ctx, memory, target);
             }
             0
         }
@@ -919,7 +930,7 @@ pub fn create_dialog_from_whole(
         // WM_WINDOWPOSCHANGING 0x0003 right after WM_INITDIALOG. #882.)
         // (WM_INITDIALOG may have checked another radio button.)
         let first = tab_stop_of(ctx, hwnd, first);
-        set_focus(ctx, memory, first);
+        dialog_focus(ctx, memory, first);
     } else if focus_default != 0 && style & WS_CHILD == 0 {
         // No control takes the focus: the dialog itself does.
         set_focus(ctx, memory, hwnd);
@@ -1230,6 +1241,7 @@ fn msg_destination(ctx: &ApiContext, mut dialog: u32) -> u32 {
 
 pub(super) const DS_CONTROL: u32 = 0x0400;
 const DLGC_WANTMESSAGE: u32 = 0x0004;
+const DLGC_HASSETSEL: u32 = 0x0008;
 const DLGC_WANTCHARS: u32 = 0x0080;
 const DLGC_STATIC: u32 = 0x0100;
 const DLGC_BUTTON: u32 = 0x2000;
@@ -1306,7 +1318,7 @@ fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
                 .find(|h| window_style(ctx, *h) & WS_TABSTOP != 0);
             if let Some(next) = next {
                 let next = tab_stop_of(ctx, dialog, next);
-                set_focus(ctx, memory, next);
+                dialog_focus(ctx, memory, next);
             }
         } else {
             // (A radio button does not say it was clicked for the focus as

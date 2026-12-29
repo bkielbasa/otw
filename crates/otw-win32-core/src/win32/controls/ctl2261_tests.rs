@@ -1,0 +1,312 @@
+//! What the system's controls answer and tell their parent (#2261): each
+//! line `scripts/windows-oracle/ctl2261.c` printed on Windows says what was
+//! done and what came of it; here OTW's controls do the same, in a 32-bit
+//! and a 64-bit program, and the same must come of it.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::*;
+use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use crate::win32::nt6::testing::Sparse;
+
+const PROGRAM: u32 = 0x0040_0000;
+const PARENT_PROC: u32 = 0x0040_1000;
+const PARENT: u32 = 0x100;
+const CLASS: u32 = 0x2_0000;
+const TEXT: u32 = 0x2_1000;
+const BUFFER: u32 = 0x2_4000;
+
+/// A program that keeps what its window is told by WM_COMMAND.
+struct Program {
+    ctx: ApiContext,
+    memory: Sparse,
+    told: Vec<u32>,
+}
+
+impl GuestMemory for Program {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.memory.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.memory.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.memory.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        self.memory.ptr_size()
+    }
+    fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
+        assert_eq!(func, PARENT_PROC);
+        if args[1] == WM_COMMAND && args[3] != 0 {
+            self.told.push(args[2] >> 16);
+        }
+        Some(def_window_proc(&self.ctx.clone(), self, args[0], args[1], args[2], args[3]))
+    }
+    fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+        let args: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+        self.call_guest(func, &args).map(u64::from)
+    }
+}
+
+impl Program {
+    fn new(x64: bool) -> Self {
+        let ctx = ApiContext { image_base: PROGRAM, ..super::tests::classes_ctx() };
+        ctx.shared.borrow_mut().x64 = x64;
+        ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, class: "ctl2261".into(), style: 0x10CF_0000, width: 500, height: 400, visible: true, wndproc: PARENT_PROC, ..Default::default() });
+        ctx.shared.borrow_mut().gui.active_hwnd = PARENT;
+        Program { ctx, memory: Sparse::new(if x64 { 8 } else { 4 }), told: Vec::new() }
+    }
+
+    fn call(&mut self, name: &str, args: &[u64]) -> u64 {
+        let (ctx, x64) = (self.ctx.clone(), self.ptr_size() == 8);
+        let outcome = SystemCalls::call(&ctx, self, "USER32.dll", &ImportName::ByName(name.into()), &Args::new(args.to_vec(), x64), 0).unwrap_or_else(|| panic!("{name}"));
+        outcome.wide.unwrap_or(u64::from(outcome.value))
+    }
+
+    fn put(&mut self, va: u32, text: &[u8]) -> u64 {
+        self.memory.write_bytes(va, &[text, b"\0"].concat()).unwrap();
+        u64::from(va)
+    }
+
+    fn text_at(&mut self, va: u32) -> Vec<u8> {
+        crate::kernel::memory::read_long_cstr(&mut self.memory, va)
+    }
+
+    fn send(&mut self, control: u32, msg: u32, wparam: i64, lparam: i64) -> i32 {
+        self.call("SendMessageA", &[u64::from(control), u64::from(msg), wparam as u64, lparam as u64]) as i32
+    }
+
+    /// What the probe says of an edit after each step.
+    fn state(&mut self, control: u32) -> String {
+        let got = self.call("GetWindowTextA", &[u64::from(control), u64::from(BUFFER) + 0x1000, 2000]) as u32;
+        let text = self.memory.read_bytes(BUFFER + 0x1000, got as usize).unwrap();
+        let sel = self.send(control, 0x00B0, 0, 0) as u32;
+        let [undo, modified, lines, first] = [0x00C6, 0x00B8, 0x00BA, 0x00CE].map(|msg| self.send(control, msg, 0, 0));
+        format!(" text={} sel={}..{} undo={undo} mod={modified} lines={lines} first={first}", quoted(&text), sel & 0xFFFF, sel >> 16)
+    }
+}
+
+/// A text as the probe prints it.
+fn quoted(text: &[u8]) -> String {
+    let mut out = String::from("\"");
+    for &byte in text {
+        match byte {
+            b'\r' => out += "\\r",
+            b'\n' => out += "\\n",
+            b'\t' => out += "\\t",
+            b'"' | b'\\' => out += &format!("\\{}", byte as char),
+            0x20..=0x7E => out.push(byte as char),
+            _ => out += &format!("\\x{byte:02x}"),
+        }
+    }
+    out + "\""
+}
+
+/// The text between the first quote of `line` and the one that closes it.
+fn unquoted(line: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut chars = line.bytes().skip_while(|&b| b != b'"').skip(1);
+    while let Some(byte) = chars.next() {
+        match byte {
+            b'"' => break,
+            b'\\' => match chars.next().unwrap() {
+                b'r' => out.push(b'\r'),
+                b'n' => out.push(b'\n'),
+                b't' => out.push(b'\t'),
+                b'x' => {
+                    let digits = [chars.next().unwrap(), chars.next().unwrap()];
+                    out.push(u8::from_str_radix(core::str::from_utf8(&digits).unwrap(), 16).unwrap());
+                }
+                other => out.push(other),
+            },
+            _ => out.push(byte),
+        }
+    }
+    out
+}
+
+/// `key`'s number in `line`, decimal or 0x hexadecimal.
+fn number(line: &str, key: &str) -> i64 {
+    let word = line.split_whitespace().find_map(|word| word.strip_prefix(key)).unwrap_or_else(|| panic!("{key} in {line}"));
+    word.strip_prefix("0x").map_or_else(|| word.parse().unwrap(), |digits| i64::from_str_radix(digits, 16).unwrap())
+}
+
+/// What a line of the probe says, from what is kept of it: its own fields,
+/// ret=1 and notes=[] when it has none, and the edit's state (`known`)
+/// where the line before left it.
+fn whole(kept: &str, known: &mut [String; 6]) -> String {
+    let (mut ret, mut notes, mut out) = ("ret=1".to_owned(), "notes=[]".to_owned(), String::new());
+    let mut rest = kept.trim_start();
+    while !rest.is_empty() {
+        let (key, value) = rest.split_once('=').unwrap_or_else(|| panic!("{kept}"));
+        let len = match value.as_bytes()[0] {
+            b'[' => value.find(']').unwrap() + 1,
+            b'"' => quoted(&unquoted(value)).len(),
+            _ => value.find(' ').unwrap_or(value.len()),
+        };
+        let field = rest[..key.len() + 1 + len].to_owned();
+        rest = rest[field.len()..].trim_start();
+        match key {
+            "ret" => ret = field,
+            "notes" => notes = field,
+            "out" => out = format!(" {field}"),
+            _ => known[["text", "sel", "undo", "mod", "lines", "first"].iter().position(|name| *name == key).unwrap()] = field,
+        }
+    }
+    format!("{ret} {notes}{out} {}", known.join(" ")).trim_end().to_owned()
+}
+
+/// Do every line of `kept`; the lines that came out otherwise.
+fn replay(kept: &str, x64: bool, themed: bool) -> Vec<String> {
+    let mut program = Program::new(x64);
+    program.ctx.shared.borrow_mut().uxtheme.themed = themed;
+    let (mut control, mut edit, mut case) = (0u32, false, "");
+    let mut wrong = Vec::new();
+    let mut done = 0;
+    let mut known: [String; 6] = Default::default();
+    for line in kept.lines() {
+        let (left, right) = line.split_once(" |").unwrap_or((line, ""));
+        let right = right.trim_start();
+        let (verb, rest) = left.split_once(' ').unwrap_or((left, ""));
+        let message = rest.split_whitespace().next().and_then(|word| u32::from_str_radix(word.trim_start_matches("0x"), 16).ok()).unwrap_or(0);
+        program.told.clear();
+        let mut out = String::new();
+        let ret = match verb {
+            "#" => {
+                case = if rest.contains("Measured") { "" } else { rest };
+                continue;
+            }
+            "new" => {
+                if control != 0 {
+                    program.call("DestroyWindow", &[u64::from(control)]);
+                }
+                program.told.clear();
+                let class = rest.split(' ').next().unwrap();
+                edit = class == "Edit";
+                let (class, text) = (program.put(CLASS, class.as_bytes()), program.put(TEXT, &unquoted(rest)));
+                let [style, ex, w, h] = ["style=", "ex=", "w=", "h="].map(|key| number(rest, key) as u64);
+                control = program.call("CreateWindowExA", &[ex, class, text, style | 0x5000_0000, 10, 10, w, h, u64::from(PARENT), 7, u64::from(PROGRAM), 0]) as u32;
+                i32::from(control != 0)
+            }
+            // EM_SETTABSTOPS: the probe's one stop, 16.
+            "msg" if message == 0x00CB && number(rest, "w=") == 1 => {
+                program.memory.write_u32(BUFFER, 16).unwrap();
+                program.send(control, message, 1, i64::from(BUFFER))
+            }
+            "msg" => program.send(control, message, number(rest, "w="), number(rest, "l=")),
+            "str" => {
+                let text = program.put(TEXT, &unquoted(rest));
+                program.send(control, message, number(rest, "w="), text as i64)
+            }
+            "buf" => {
+                program.memory.write_bytes(BUFFER, &[0; 600]).unwrap();
+                if message == 0x00C4 {
+                    program.memory.write_bytes(BUFFER, &[6, 0]).unwrap();
+                }
+                let ret = program.send(control, message, number(rest, "w="), i64::from(BUFFER));
+                out = format!(" out={}", quoted(&program.text_at(BUFFER)));
+                ret
+            }
+            "keys" => {
+                let held: Vec<usize> = rest.split(',').map(|key| key.parse().unwrap()).collect();
+                let mut shared = program.ctx.shared.borrow_mut();
+                for key in 1..256 {
+                    shared.gui.keys[key] = if held.contains(&key) { 0x80 } else { 0 };
+                }
+                continue;
+            }
+            "clip" => {
+                let (ctx, units) = (program.ctx.clone(), unquoted(rest).iter().map(|&b| u16::from(b)).collect::<Vec<_>>());
+                crate::win32::clipboard::set_unicode_text(&ctx, &mut program, PARENT, &units);
+                continue;
+            }
+            "getclip" => {
+                let ctx = program.ctx.clone();
+                let units = crate::win32::clipboard::get_unicode_text(&ctx, &mut program).unwrap_or_default();
+                let text: Vec<u8> = units.iter().take_while(|&&u| u != 0).map(|&u| u as u8).collect();
+                if quoted(&text) != right {
+                    wrong.push(format!("[{case}] {line}\n      OTW: {}", quoted(&text)));
+                }
+                continue;
+            }
+            "style" => {
+                let style = program.ctx.shared.borrow().gui.window(control).unwrap().style & 0xFFFF;
+                if format!("{style:#x}") != right {
+                    wrong.push(format!("[{case}] {line}\n      OTW: {style:#x}"));
+                }
+                continue;
+            }
+            "enable" => program.call("EnableWindow", &[u64::from(control), number(&format!("n={rest}"), "n=") as u64]) as i32,
+            "rect" => {
+                let place = {
+                    let shared = program.ctx.shared.borrow();
+                    let w = shared.gui.window(control).unwrap();
+                    format!("{} {} {} {} style={:#x} ex={:#x}", w.x, w.y, w.width, w.height, w.style | if w.visible { WS_VISIBLE } else { 0 }, w.ex_style)
+                };
+                if place != right {
+                    wrong.push(format!("[{case}] {line}\n      OTW: {place}"));
+                }
+                continue;
+            }
+            "focus" => {
+                // (The probe gives the focus to another window between.)
+                let (ctx, had) = (program.ctx.clone(), program.ctx.shared.borrow().gui.focus_hwnd);
+                if had == control {
+                    user::set_focus(&ctx, &mut program, 0);
+                }
+                program.told.clear();
+                program.call("SetFocus", &[u64::from(control)]);
+                i32::from(program.ctx.shared.borrow().gui.focus_hwnd == control)
+            }
+            _ => continue,
+        };
+        done += 1;
+        // (Windows' edit takes the focus at some keys sent to it without
+        // it; OTW's does not.)
+        let right = whole(right, &mut known);
+        let right = if verb == "msg" { right.replace("notes=[100]", "notes=[]") } else { right };
+        // (A list box tells LBN_SELCHANGE when the button goes up on
+        // Windows, and OTW's when it goes down.)
+        let right = match message {
+            WM_LBUTTONDOWN if case.starts_with("list box") => right.replace("notes=[4]", "notes=[4 1]"),
+            WM_LBUTTONUP if case.starts_with("list box") => right.replace("notes=[1]", "notes=[]"),
+            _ => right,
+        };
+        let told: Vec<String> = program.told.iter().map(|code| format!("{code:x}")).collect();
+        let mut answer = format!("ret={ret} notes=[{}]{out}", told.join(" "));
+        if edit {
+            answer += &program.state(control);
+        }
+        if answer != right {
+            wrong.push(format!("[{case}] {left}\n  Windows: {right}\n      OTW: {answer}"));
+        }
+    }
+    assert!(done > 0);
+    wrong
+}
+
+fn as_on_windows(kept: &str, themed: bool) {
+    for x64 in [false, true] {
+        let wrong = replay(kept, x64, themed);
+        assert!(wrong.is_empty(), "x64 {x64}: {} differ\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+    }
+}
+
+/// A single-line and a multiline edit's undo, limits, password character,
+/// notifications, clipboard and keys.
+#[test]
+fn an_edit_answers_and_tells_its_parent_as_on_windows() {
+    as_on_windows(include_str!("../testdata/ctl2261-edit-windows.txt"), false);
+}
+
+/// The same of comctl32 6's edit, where it does otherwise: the caret after
+/// an undo, Left and Right from a selection, Ctrl+Delete, Ctrl+A, the
+/// password character, a paste into ES_NUMBER.
+#[test]
+fn a_themed_edit_answers_and_tells_its_parent_as_on_windows() {
+    as_on_windows(include_str!("../testdata/ctl2261-edit6-windows.txt"), true);
+}

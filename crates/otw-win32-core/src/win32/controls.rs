@@ -30,6 +30,8 @@ mod split_button;
 mod statics;
 mod edit_layout;
 mod edit;
+mod edit_change;
+mod edit_keys;
 mod list_box;
 mod dir_list;
 mod dlg_dir;
@@ -57,6 +59,8 @@ pub use button::*;
 use statics::*;
 pub use edit_layout::*;
 pub(crate) use edit::*;
+pub use edit_change::EditExtras;
+use edit_change::*;
 pub use list_box::*;
 pub use combo_ex::*;
 pub use progress::*;
@@ -76,6 +80,7 @@ const EN_SETFOCUS: u32 = 0x100;
 const EN_KILLFOCUS: u32 = 0x200;
 const EN_CHANGE: u32 = 0x300;
 const EN_UPDATE: u32 = 0x400;
+const EN_MAXTEXT: u32 = 0x501;
 const LBN_SELCHANGE: u32 = 1;
 const LBN_DBLCLK: u32 = 2;
 const CBN_SELCHANGE: u32 = 1;
@@ -690,6 +695,9 @@ mod range_high_tests;
 
 #[cfg(test)]
 mod edit2717_tests;
+
+#[cfg(test)]
+mod ctl2261_tests;
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's
 /// layout: CtlType, CtlID, itemID, itemAction, itemState, hwndItem, hDC,

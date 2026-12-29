@@ -1,0 +1,476 @@
+# Measured by scripts/windows-oracle/ctl2261.c on GitHub's windows-2025 runner, run 52499234189 (#2261); windows-2022 and the 32-bit program printed the same. User32's edit (no manifest). A line holds what changed since the line before; ret=1 and notes=[] are left out.
+# undo
+new Edit style=0x80 ex=0 w=200 h=60 text="one two" | notes=[400 300] text="one two" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xc7 w=0 l=0 |
+msg 0xb1 w=3 l=3 | sel=3..3
+msg 0x102 w=97 l=1 | notes=[400 300] text="onea two" sel=4..4 undo=1 mod=1
+msg 0x102 w=98 l=1 | notes=[400 300] text="oneab two" sel=5..5
+msg 0xc7 w=0 l=0 | notes=[400 300] text="one two" sel=0..0
+msg 0xc7 w=0 l=0 | notes=[400 300] text="oneab two" sel=3..5
+msg 0x304 w=0 l=0 | notes=[400 300] text="one two" sel=3..3
+msg 0x102 w=26 l=1 | notes=[400 300] text="oneab two" sel=3..5
+msg 0x102 w=120 l=1 | notes=[400 300] text="onex two" sel=4..4
+msg 0xb1 w=0 l=0 | sel=0..0
+msg 0x102 w=121 l=1 | notes=[400 300] text="yonex two" sel=1..1
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onex two" sel=0..0
+msg 0xcd w=0 l=0 | undo=0
+msg 0xc7 w=0 l=0 |
+msg 0x102 w=8 l=1 |
+msg 0xb1 w=4 l=4 | sel=4..4
+msg 0x102 w=8 l=1 | notes=[400 300] text="one two" sel=3..3 undo=1
+msg 0x102 w=8 l=1 | notes=[400 300] text="on two" sel=2..2
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onex two" sel=2..4
+msg 0xc7 w=0 l=0 | notes=[400 300] text="on two" sel=2..2
+msg 0xb1 w=1 l=1 | sel=1..1
+msg 0x100 w=46 l=1 | notes=[400 300] text="o two"
+msg 0x100 w=46 l=1 | notes=[400 300] text="otwo"
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onex two" sel=1..5
+msg 0xb1 w=1 l=3 | sel=1..3
+msg 0x102 w=113 l=1 | notes=[400 300] text="oqx two" sel=2..2
+msg 0x102 w=114 l=1 | notes=[400 300] text="oqrx two" sel=3..3
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onex two" sel=1..3
+msg 0xc7 w=0 l=0 | notes=[400 300] text="oqrx two"
+# limits
+new Edit style=0x80 ex=0 w=200 h=60 text="" | text="" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xd5 w=0 l=0 | ret=30000
+msg 0xc5 w=0 l=0 |
+msg 0xd5 w=0 l=0 | ret=2147483646
+msg 0xc5 w=2147483647 l=0 |
+msg 0xd5 w=0 l=0 | ret=2147483646
+msg 0xc5 w=-1 l=0 |
+msg 0xd5 w=0 l=0 | ret=2147483646
+msg 0xc5 w=100000 l=0 |
+msg 0xd5 w=0 l=0 | ret=100000
+msg 0xc5 w=4 l=0 |
+msg 0xd5 w=0 l=0 | ret=4
+msg 0x102 w=97 l=1 | notes=[400 300] text="a" sel=1..1 undo=1 mod=1
+msg 0x102 w=98 l=1 | notes=[400 300] text="ab" sel=2..2
+msg 0x102 w=99 l=1 | notes=[400 300] text="abc" sel=3..3
+msg 0x102 w=100 l=1 | notes=[400 300] text="abcd" sel=4..4
+msg 0x102 w=101 l=1 | notes=[501]
+msg 0x102 w=102 l=1 | notes=[501]
+msg 0xb1 w=1 l=3 | sel=1..3
+msg 0x102 w=120 l=1 | notes=[400 300] text="axd" sel=2..2
+str 0xc2 w=0 "0123456" | notes=[501 400 300] text="ax0d" sel=3..3 undo=0
+msg 0xb1 w=0 l=-1 | sel=0..4
+str 0xc2 w=0 "0123456" | notes=[501 400 300] text="0123" sel=4..4
+msg 0xb1 w=0 l=0 | sel=0..0
+str 0xc2 w=0 "" | notes=[400 300]
+str 0xc w=0 "longer than four" | notes=[400 300] text="longer than four" mod=0
+msg 0x102 w=120 l=1 | notes=[501]
+msg 0xb1 w=0 l=-1 | sel=0..16
+clip "uvwxyz"
+msg 0x302 w=0 l=0 | notes=[501 400 300] text="uvwx" sel=4..4 undo=1 mod=1
+msg 0x302 w=0 l=0 | notes=[501 400 300]
+msg 0xc5 w=6 l=0 |
+clip "a\r\nb\r\nc"
+msg 0xb1 w=0 l=-1 | sel=0..4
+msg 0x302 w=0 l=0 | notes=[400 300] text="a" sel=1..1
+msg 0xb1 w=0 l=-1 | sel=0..1
+str 0xc2 w=1 "p\r\nq" | notes=[400 300] text="p\r\nq" sel=4..4
+msg 0xc1 w=0 l=0 | ret=4
+msg 0xc1 w=-1 l=0 | ret=4
+# no ES_AUTOHSCROLL: what the width takes
+new Edit style=0 ex=0 w=60 h=20 text="" | text="" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0x102 w=87 l=1 | notes=[400 300] text="W" sel=1..1 undo=1 mod=1
+msg 0x102 w=87 l=1 | notes=[400 300] text="WW" sel=2..2
+msg 0x102 w=87 l=1 | notes=[400 300] text="WWW" sel=3..3
+msg 0x102 w=87 l=1 | notes=[400 300] text="WWWW" sel=4..4
+msg 0x102 w=87 l=1 | notes=[501]
+msg 0x102 w=87 l=1 | notes=[501]
+msg 0x102 w=87 l=1 | notes=[501]
+msg 0x102 w=87 l=1 | notes=[501]
+str 0xc2 w=0 "WW" | notes=[501] undo=0
+str 0xc w=0 "WWWWWWWWWWWW" | notes=[400 300] text="WWWWWWWWWWWW" sel=0..0 mod=0
+msg 0x102 w=105 l=1 | notes=[501]
+# no ES_AUTOVSCROLL: what the height takes
+new Edit style=0x1004 ex=0 w=60 h=34 text="" | text="" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0x102 w=97 l=1 | notes=[400 300] text="a" sel=1..1 undo=1 mod=1
+msg 0x102 w=13 l=1 | notes=[400 300] text="a\r\n" sel=3..3 lines=2
+msg 0x102 w=98 l=1 | notes=[400 300] text="a\r\nb" sel=4..4
+msg 0x102 w=13 l=1 | notes=[400 300 501]
+msg 0x102 w=99 l=1 | notes=[400 300] text="a\r\nbc" sel=5..5
+str 0xc2 w=0 "\r\nc\r\nd" | notes=[400 300 501] undo=0
+str 0xc w=0 "a\r\nb\r\nc\r\nd" | text="a\r\nb\r\nc\r\nd" sel=0..0 mod=0 lines=4
+msg 0xb1 w=0 l=0 |
+msg 0x102 w=105 l=1 | notes=[400 300 501] mod=1
+msg 0x102 w=13 l=1 | notes=[400 300 501]
+# WM_SETTEXT
+new Edit style=0x80 ex=0 w=200 h=60 text="made" | notes=[400 300] text="made" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xb1 w=1 l=3 | sel=1..3
+str 0xc w=0 "given" | notes=[400 300] text="given" sel=0..0
+msg 0xb1 w=1 l=3 | sel=1..3
+str 0xc w=0 "given" | notes=[400 300] sel=0..0
+msg 0x102 w=107 l=1 | notes=[400 300] text="kgiven" sel=1..1 undo=1 mod=1
+str 0xc w=0 "a\r\nb" | notes=[400 300] text="a\r\nb" sel=0..0 undo=0 mod=0
+str 0xc w=0 "a\nb" | notes=[400 300] text="a\nb"
+msg 0xc w=0 l=0 | notes=[400 300] text=""
+msg 0x102 w=107 l=1 | notes=[400 300] text="k" sel=1..1 undo=1 mod=1
+msg 0xb1 w=0 l=0 | sel=0..0
+msg 0x102 w=8 l=1 |
+msg 0x100 w=13 l=1 |
+msg 0x102 w=13 l=1 |
+msg 0x102 w=10 l=1 |
+msg 0x102 w=9 l=1 |
+msg 0x102 w=27 l=1 |
+msg 0x102 w=127 l=1 | notes=[400 300] text="\x7fk" sel=1..1
+msg 0x102 w=1 l=1 |
+msg 0x303 w=0 l=0 | ret=0
+msg 0xe w=0 l=0 | ret=2
+msg 0x301 w=0 l=0 | ret=0
+msg 0x300 w=0 l=0 | ret=0
+# keys
+new Edit style=0x80 ex=0 w=200 h=50 text="one  two, three-four" | notes=[400 300] text="one  two, three-four" sel=0..0 undo=0 mod=0 lines=1 first=0
+focus | notes=[100]
+keys 0,0
+msg 0xb1 w=6 l=6 | sel=6..6
+msg 0x100 w=36 l=1 | sel=0..0
+msg 0x100 w=39 l=1 | sel=1..1
+msg 0x100 w=39 l=1 | sel=2..2
+msg 0x100 w=37 l=1 | sel=1..1
+msg 0x100 w=40 l=1 | sel=2..2
+msg 0x100 w=40 l=1 | sel=3..3
+msg 0x100 w=38 l=1 | sel=2..2
+msg 0x100 w=35 l=1 | sel=20..20
+msg 0x100 w=39 l=1 |
+msg 0x100 w=38 l=1 | sel=19..19
+msg 0x100 w=34 l=1 |
+msg 0x100 w=34 l=1 |
+msg 0x100 w=33 l=1 |
+msg 0x100 w=33 l=1 |
+msg 0x100 w=40 l=1 | sel=20..20
+msg 0x100 w=37 l=1 | sel=19..19
+# keys with Ctrl
+new Edit style=0x80 ex=0 w=200 h=50 text="one  two, three-four" | notes=[400 300] text="one  two, three-four" sel=0..0 undo=0 mod=0 lines=1 first=0
+focus | notes=[100]
+keys 0,17
+msg 0xb1 w=6 l=6 | sel=6..6
+msg 0x100 w=36 l=1 | sel=0..0
+msg 0x100 w=39 l=1 | sel=5..5
+msg 0x100 w=39 l=1 | sel=10..10
+msg 0x100 w=37 l=1 | sel=5..5
+msg 0x100 w=40 l=1 | sel=10..10
+msg 0x100 w=40 l=1 | sel=16..16
+msg 0x100 w=38 l=1 | sel=10..10
+msg 0x100 w=35 l=1 | sel=20..20
+msg 0x100 w=39 l=1 |
+msg 0x100 w=38 l=1 | sel=16..16
+msg 0x100 w=34 l=1 |
+msg 0x100 w=34 l=1 |
+msg 0x100 w=33 l=1 |
+msg 0x100 w=33 l=1 |
+msg 0x100 w=40 l=1 | sel=20..20
+msg 0x100 w=37 l=1 | sel=16..16
+# words
+new Edit style=0x80 ex=0 w=400 h=50 text="C:\\dir\\file.txt a/b (x) it's e-mail 3-4 a,b  tab\tx [q]r end.  " | notes=[400 300] text="C:\\dir\\file.txt a/b (x) it's e-mail 3-4 a,b  tab\tx [q]r end.  " sel=0..0 undo=0 mod=0 lines=1 first=0
+keys 17,0
+msg 0x100 w=39 l=1 | sel=2..2
+msg 0x100 w=39 l=1 | sel=6..6
+msg 0x100 w=39 l=1 | sel=16..16
+msg 0x100 w=39 l=1 | sel=20..20
+msg 0x100 w=39 l=1 | sel=24..24
+msg 0x100 w=39 l=1 | sel=29..29
+msg 0x100 w=39 l=1 | sel=31..31
+msg 0x100 w=39 l=1 | sel=36..36
+msg 0x100 w=39 l=1 | sel=37..37
+msg 0x100 w=39 l=1 | sel=38..38
+msg 0x100 w=39 l=1 | sel=40..40
+msg 0x100 w=39 l=1 | sel=45..45
+msg 0x100 w=39 l=1 | sel=49..49
+msg 0x100 w=39 l=1 | sel=51..51
+msg 0x100 w=39 l=1 | sel=56..56
+msg 0x100 w=39 l=1 | sel=62..62
+msg 0x100 w=39 l=1 |
+msg 0x100 w=39 l=1 |
+msg 0x100 w=39 l=1 |
+msg 0x100 w=39 l=1 |
+msg 0x100 w=39 l=1 |
+msg 0x100 w=39 l=1 |
+msg 0x100 w=39 l=1 |
+msg 0x100 w=39 l=1 |
+msg 0x100 w=37 l=1 | sel=56..56
+msg 0x100 w=37 l=1 | sel=51..51
+msg 0x100 w=37 l=1 | sel=49..49
+msg 0x100 w=37 l=1 | sel=45..45
+msg 0x100 w=37 l=1 | sel=40..40
+msg 0x100 w=37 l=1 | sel=38..38
+msg 0x100 w=37 l=1 | sel=37..37
+msg 0x100 w=37 l=1 | sel=36..36
+msg 0x100 w=37 l=1 | sel=31..31
+msg 0x100 w=37 l=1 | sel=29..29
+msg 0x100 w=37 l=1 | sel=24..24
+msg 0x100 w=37 l=1 | sel=20..20
+msg 0x100 w=37 l=1 | sel=16..16
+msg 0x100 w=37 l=1 | sel=6..6
+msg 0x100 w=37 l=1 | sel=2..2
+msg 0x100 w=37 l=1 | sel=0..0
+msg 0x100 w=37 l=1 |
+msg 0x100 w=37 l=1 |
+msg 0x100 w=37 l=1 |
+msg 0x100 w=37 l=1 |
+msg 0x100 w=37 l=1 |
+msg 0x100 w=37 l=1 |
+msg 0x100 w=37 l=1 |
+msg 0x100 w=37 l=1 |
+keys 0,0
+# keys from a selection
+new Edit style=0x80 ex=0 w=200 h=50 text="one  two, three-four" | notes=[400 300] text="one  two, three-four" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xb1 w=5 l=8 | sel=5..8
+msg 0x100 w=37 l=1 | sel=7..7
+msg 0xb1 w=5 l=8 | sel=5..8
+msg 0x100 w=38 l=1 | sel=7..7
+msg 0xb1 w=5 l=8 | sel=5..8
+msg 0x100 w=39 l=1 | sel=9..9
+msg 0xb1 w=5 l=8 | sel=5..8
+msg 0x100 w=40 l=1 | sel=9..9
+# clipboard keys
+clip "CC"
+keys 16,0
+msg 0xb1 w=0 l=3 | text="one  two, three-four" sel=0..3 undo=0 mod=0 lines=1 first=0
+msg 0x100 w=45 l=1 | notes=[400 300] text="CC  two, three-four" sel=2..2 undo=1 mod=1
+msg 0xb1 w=0 l=3 | sel=0..3
+msg 0x100 w=46 l=1 | notes=[400 300] text=" two, three-four" sel=0..0
+getclip | "CC "
+msg 0x100 w=46 l=1 |
+keys 17,0
+msg 0xb1 w=1 l=3 | sel=1..3
+msg 0x100 w=45 l=1 |
+getclip | "tw"
+msg 0xb1 w=1 l=1 | sel=1..1
+msg 0x100 w=46 l=1 | notes=[400 300] text=" "
+msg 0x100 w=8 l=1 |
+msg 0x102 w=127 l=1 | notes=[400 300] text=" \x7f" sel=2..2
+keys 0,0
+msg 0x100 w=45 l=1 |
+# password
+new Edit style=0x80 ex=0 w=200 h=20 text="secret" | notes=[400 300] text="secret" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xd2 w=0 l=0 | ret=0
+msg 0xcc w=35 l=0 |
+msg 0xd2 w=0 l=0 | ret=35
+style | 0xa0
+clip "before"
+msg 0xb1 w=0 l=-1 | sel=0..6
+msg 0x301 w=0 l=0 | ret=0
+getclip | "before"
+msg 0x300 w=0 l=0 | ret=0
+msg 0xcc w=0 l=0 |
+msg 0xd2 w=0 l=0 | ret=0
+style | 0x80
+new Edit style=0xa0 ex=0 w=200 h=20 text="secret" | notes=[400 300] sel=0..0
+msg 0xd2 w=0 l=0 | ret=42
+msg 0xcc w=0 l=0 |
+style | 0x80
+new Edit style=0xe4 ex=0 w=200 h=40 text="secret" |
+msg 0xd2 w=0 l=0 | ret=0
+msg 0xcc w=120 l=0 |
+msg 0xd2 w=0 l=0 | ret=120
+style | 0xe4
+# numbers
+new Edit style=0x2080 ex=0 w=200 h=20 text="ab1" | notes=[400 300] text="ab1" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0x102 w=49 l=1 | notes=[400 300] text="1ab1" sel=1..1 undo=1 mod=1
+msg 0x102 w=97 l=1 |
+msg 0x102 w=50 l=1 | notes=[400 300] text="12ab1" sel=2..2
+msg 0x102 w=32 l=1 |
+msg 0x102 w=45 l=1 |
+clip "3x4"
+msg 0x302 w=0 l=0 | notes=[400 300] text="123x4ab1" sel=5..5
+str 0xc2 w=0 "y5" | notes=[400 300] text="123x4y5ab1" sel=7..7 undo=0
+str 0xc w=0 "z6" | notes=[400 300] text="z6" sel=0..0 mod=0
+# case
+new Edit style=0x90 ex=0 w=200 h=20 text="AbC" | notes=[400 300] text="abc" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0x102 w=68 l=1 | notes=[400 300] text="dabc" sel=1..1 undo=1 mod=1
+msg 0x102 w=101 l=1 | notes=[400 300] text="deabc" sel=2..2
+msg 0x102 w=70 l=1 | notes=[400 300] text="defabc" sel=3..3
+str 0xc2 w=0 "GhI" | notes=[400 300] text="defghiabc" sel=6..6 undo=0
+str 0xc w=0 "JkL" | notes=[400 300] text="jkl" sel=0..0 mod=0
+# typed, then taken back
+new Edit style=0x80 ex=0 w=300 h=60 text="one two" | notes=[400 300] text="one two" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xb1 w=3 l=3 | sel=3..3
+msg 0x102 w=97 l=1 | notes=[400 300] text="onea two" sel=4..4 undo=1 mod=1
+msg 0x102 w=98 l=1 | notes=[400 300] text="oneab two" sel=5..5
+msg 0x102 w=99 l=1 | notes=[400 300] text="oneabc two" sel=6..6
+msg 0x102 w=8 l=1 | notes=[400 300] text="oneab two" sel=5..5
+msg 0xc7 w=0 l=0 | notes=[400 300] text="oneabc two" sel=5..6
+msg 0xc7 w=0 l=0 | notes=[400 300] text="oneab two" sel=5..5
+msg 0xb1 w=3 l=3 | sel=3..3
+msg 0x102 w=100 l=1 | notes=[400 300] text="onedab two" sel=4..4
+msg 0x102 w=101 l=1 | notes=[400 300] text="onedeab two" sel=5..5
+msg 0x102 w=8 l=1 | notes=[400 300] text="onedab two" sel=4..4
+msg 0x102 w=8 l=1 | notes=[400 300] text="oneab two" sel=3..3
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onedeab two" sel=3..5
+msg 0xb1 w=3 l=3 | sel=3..3
+msg 0x102 w=102 l=1 | notes=[400 300] text="onefdeab two" sel=4..4
+msg 0x102 w=103 l=1 | notes=[400 300] text="onefgdeab two" sel=5..5
+msg 0x102 w=8 l=1 | notes=[400 300] text="onefdeab two" sel=4..4
+msg 0x102 w=8 l=1 | notes=[400 300] text="onedeab two" sel=3..3
+msg 0x102 w=8 l=1 | notes=[400 300] text="ondeab two" sel=2..2
+msg 0x102 w=8 l=1 | notes=[400 300] text="odeab two" sel=1..1
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onefgdeab two" sel=1..5
+# deleted, then typed
+str 0xc w=0 "one two" | notes=[400 300] text="one two" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xb1 w=5 l=5 | sel=5..5
+msg 0x102 w=8 l=1 | notes=[400 300] text="one wo" sel=4..4 undo=1 mod=1
+msg 0x102 w=8 l=1 | notes=[400 300] text="onewo" sel=3..3
+msg 0x102 w=120 l=1 | notes=[400 300] text="onexwo" sel=4..4
+msg 0x102 w=121 l=1 | notes=[400 300] text="onexywo" sel=5..5
+msg 0xc7 w=0 l=0 | notes=[400 300] text="one two" sel=3..5
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onexywo"
+str 0xc w=0 "one two" | notes=[400 300] text="one two" sel=0..0 undo=0 mod=0
+msg 0xb1 w=2 l=5 | sel=2..5
+msg 0x303 w=0 l=0 | ret=0 notes=[400 300] text="onwo" sel=2..2 undo=1 mod=1
+msg 0xb1 w=0 l=1 | sel=0..1
+msg 0x303 w=0 l=0 | ret=0 notes=[400 300] text="nwo" sel=0..0
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onwo" sel=0..1
+# pasted first of all
+str 0xc w=0 "one two" | notes=[400 300] text="one two" sel=0..0 undo=0 mod=0 lines=1 first=0
+clip "PP"
+msg 0xb1 w=4 l=4 | sel=4..4
+msg 0x302 w=0 l=0 | notes=[400 300] text="one PPtwo" sel=6..6 undo=1 mod=1
+msg 0x102 w=113 l=1 | notes=[400 300] text="one PPqtwo" sel=7..7
+msg 0xc7 w=0 l=0 | notes=[400 300] text="one two" sel=0..0
+msg 0xb1 w=7 l=7 | sel=7..7
+str 0xc2 w=1 "end" | notes=[400 300] text="one twoend" sel=10..10
+msg 0xc7 w=0 l=0 | notes=[400 300] text="one two" sel=0..0
+msg 0x104 w=8 l=536870913 | notes=[400 300] text="one twoend" sel=7..10
+msg 0x106 w=8 l=536870913 | ret=0
+# typed on both sides of a line break
+str 0xc w=0 "ab" | notes=[400 300] text="ab" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xb1 w=1 l=1 | sel=1..1
+msg 0x102 w=120 l=1 | notes=[400 300] text="axb" sel=2..2 undo=1 mod=1
+msg 0x102 w=13 l=1 |
+msg 0x102 w=121 l=1 | notes=[400 300] text="axyb" sel=3..3
+msg 0xc7 w=0 l=0 | notes=[400 300] text="ab" sel=0..0
+# undo
+new Edit style=0xc4 ex=0 w=200 h=60 text="one two" | text="one two" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xc7 w=0 l=0 | ret=0
+msg 0xb1 w=3 l=3 | sel=3..3
+msg 0x102 w=97 l=1 | notes=[400 300] text="onea two" sel=4..4 undo=1 mod=1
+msg 0x102 w=98 l=1 | notes=[400 300] text="oneab two" sel=5..5
+msg 0xc7 w=0 l=0 | notes=[400 300] text="one two" sel=3..3
+msg 0xc7 w=0 l=0 | notes=[400 300] text="oneab two" sel=3..5
+msg 0x304 w=0 l=0 | notes=[400 300] text="one two" sel=3..3
+msg 0x102 w=26 l=1 | notes=[400 300] text="oneab two" sel=3..5
+msg 0x102 w=120 l=1 | notes=[400 300 400 300] text="onex two" sel=4..4
+msg 0xb1 w=0 l=0 | sel=0..0
+msg 0x102 w=121 l=1 | notes=[400 300] text="yonex two" sel=1..1
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onex two" sel=0..0
+msg 0xcd w=0 l=0 | undo=0
+msg 0xc7 w=0 l=0 | ret=0
+msg 0x102 w=8 l=1 |
+msg 0xb1 w=4 l=4 | sel=4..4
+msg 0x102 w=8 l=1 | notes=[400 300] text="one two" sel=3..3 undo=1
+msg 0x102 w=8 l=1 | notes=[400 300] text="on two" sel=2..2
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onex two" sel=2..4
+msg 0xc7 w=0 l=0 | notes=[400 300] text="on two" sel=2..2
+msg 0xb1 w=1 l=1 | sel=1..1
+msg 0x100 w=46 l=1 | notes=[400 300] text="o two"
+msg 0x100 w=46 l=1 | notes=[400 300] text="otwo"
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onex two" sel=1..5
+msg 0xb1 w=1 l=3 | sel=1..3
+msg 0x102 w=113 l=1 | notes=[400 300 400 300] text="oqx two" sel=2..2
+msg 0x102 w=114 l=1 | notes=[400 300] text="oqrx two" sel=3..3
+msg 0xc7 w=0 l=0 | notes=[400 300 400 300] text="onex two" sel=1..3
+msg 0xc7 w=0 l=0 | notes=[400 300 400 300] text="oqrx two"
+# deleted, then typed
+str 0xc w=0 "one two" | text="one two" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xb1 w=5 l=5 | sel=5..5
+msg 0x102 w=8 l=1 | notes=[400 300] text="one wo" sel=4..4 undo=1 mod=1
+msg 0x102 w=8 l=1 | notes=[400 300] text="onewo" sel=3..3
+msg 0x102 w=120 l=1 | notes=[400 300] text="onexwo" sel=4..4
+msg 0x102 w=121 l=1 | notes=[400 300] text="onexywo" sel=5..5
+msg 0xc7 w=0 l=0 | notes=[400 300 400 300] text="one two" sel=3..5
+msg 0xc7 w=0 l=0 | notes=[400 300 400 300] text="onexywo"
+str 0xc w=0 "one two" | text="one two" sel=0..0 undo=0 mod=0
+msg 0xb1 w=2 l=5 | sel=2..5
+msg 0x303 w=0 l=0 | ret=0 notes=[400 300] text="onwo" sel=2..2 undo=1 mod=1
+msg 0xb1 w=0 l=1 | sel=0..1
+msg 0x303 w=0 l=0 | ret=0 notes=[400 300] text="nwo" sel=0..0
+msg 0xc7 w=0 l=0 | notes=[400 300] text="onwo" sel=0..1
+# WM_SETTEXT
+new Edit style=0x10c4 ex=0 w=200 h=60 text="made" | text="made" sel=0..0 undo=0 mod=0 lines=1 first=0
+msg 0xb1 w=1 l=3 | sel=1..3
+str 0xc w=0 "given" | text="given" sel=0..0
+msg 0xb1 w=1 l=3 | sel=1..3
+str 0xc w=0 "given" | sel=0..0
+msg 0x102 w=107 l=1 | notes=[400 300] text="kgiven" sel=1..1 undo=1 mod=1
+str 0xc w=0 "a\r\nb" | text="a\r\nb" sel=0..0 undo=0 mod=0 lines=2
+str 0xc w=0 "a\nb" | text="a\nb" lines=1
+msg 0xc w=0 l=0 | text=""
+msg 0x102 w=107 l=1 | notes=[400 300] text="k" sel=1..1 undo=1 mod=1
+msg 0xb1 w=0 l=0 | sel=0..0
+msg 0x102 w=8 l=1 |
+msg 0x100 w=13 l=1 |
+msg 0x102 w=13 l=1 | notes=[400 300] text="\r\nk" sel=2..2 lines=2
+msg 0x102 w=10 l=1 | notes=[400 300] text="\r\n\r\nk" sel=4..4 lines=3
+msg 0x102 w=9 l=1 | notes=[400 300] text="\r\n\r\n\tk" sel=5..5
+msg 0x102 w=27 l=1 |
+msg 0x102 w=127 l=1 | notes=[400 300] text="\r\n\r\n\t\x7fk" sel=6..6
+msg 0x102 w=1 l=1 |
+msg 0x303 w=0 l=0 | ret=0
+msg 0xe w=0 l=0 | ret=7
+msg 0x301 w=0 l=0 | ret=0
+msg 0x300 w=0 l=0 | ret=0
+# keys in wrapped lines
+new Edit style=0x44 ex=0 w=100 h=50 text="aaaa bbbb cccc dddd eeee\r\nffff" | text="aaaa bbbb cccc dddd eeee\r\nffff" sel=0..0 undo=0 mod=0 lines=3 first=0
+msg 0x100 w=35 l=1 | sel=15..15
+msg 0x100 w=35 l=1 |
+msg 0x100 w=39 l=1 | sel=16..16
+msg 0x100 w=37 l=1 | sel=15..15
+msg 0xb1 w=15 l=15 |
+msg 0xc9 w=15 l=0 |
+msg 0xc9 w=-1 l=0 |
+msg 0xc1 w=15 l=0 | ret=9
+msg 0x100 w=36 l=1 |
+msg 0x100 w=35 l=1 | sel=24..24
+msg 0x100 w=38 l=1 | notes=[100] sel=9..9
+msg 0x100 w=40 l=1 | sel=24..24
+msg 0x100 w=40 l=1 | sel=30..30
+new Edit style=0x44 ex=0 w=40 h=50 text="aaaaaaaaaaaaaaaa b" | text="aaaaaaaaaaaaaaaa b" sel=0..0 lines=4
+msg 0xbb w=1 l=0 | ret=5
+msg 0xc1 w=0 l=0 | ret=5
+# the place along the line Up and Down keep
+new Edit style=0xc4 ex=0 w=200 h=100 text="iiiiiiii\r\nWWWW\r\niiiiiiiiiiiiiiiii\r\nWW\r\niiiiiiiiiiiiiiiii" | text="iiiiiiii\r\nWWWW\r\niiiiiiiiiiiiiiiii\r\nWW\r\niiiiiiiiiiiiiiiii" sel=0..0 undo=0 mod=0 lines=5 first=0
+msg 0x100 w=35 l=1 | sel=8..8
+msg 0x100 w=40 l=1 | notes=[100] sel=12..12
+msg 0x100 w=40 l=1 | sel=23..23
+msg 0x100 w=40 l=1 | sel=37..37
+msg 0x100 w=40 l=1 | sel=46..46
+msg 0x100 w=38 l=1 | sel=37..37
+msg 0x100 w=38 l=1 | sel=23..23
+msg 0x100 w=38 l=1 | sel=12..12
+msg 0x100 w=38 l=1 | sel=7..7
+# scrolling to the ends
+new Edit style=0x2000c4 ex=0 w=200 h=50 text="0\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6" | text="0\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6" sel=0..0 undo=0 mod=0 lines=7 first=0
+msg 0xb5 w=0 l=0 | ret=0
+msg 0xb5 w=2 l=0 | ret=0
+msg 0xb6 w=0 l=3 | notes=[602] first=3
+msg 0xb5 w=3 l=0 | ret=65537 notes=[602] first=4
+msg 0xb5 w=3 l=0 | ret=0
+msg 0xb5 w=1 l=0 | ret=0
+msg 0xb6 w=0 l=-3 | notes=[602] first=1
+msg 0xb5 w=2 l=0 | ret=131071 notes=[602] first=0
+msg 0x115 w=3 l=0 | ret=65538 notes=[602] first=2
+msg 0x115 w=1 l=0 | ret=65537 notes=[602] first=3
+msg 0x115 w=7 l=0 | ret=65537 notes=[602] first=4
+msg 0x115 w=6 l=0 | ret=131068 notes=[602] first=0
+msg 0x115 w=8 l=0 | ret=0
+msg 0xb1 w=0 l=0 |
+msg 0x100 w=33 l=1 | notes=[100]
+msg 0xb1 w=3 l=3 | sel=3..3
+msg 0x100 w=33 l=1 |
+msg 0xb1 w=15 l=15 | sel=15..15
+msg 0x100 w=34 l=1 | notes=[602 602] first=3
+msg 0x100 w=34 l=1 | notes=[602] sel=18..18 first=4
+# tab stops
+new Edit style=0xc4 ex=0 w=300 h=50 text="a\tb\tc\r\nabcdefghijk\tx" | text="a\tb\tc\r\nabcdefghijk\tx" sel=0..0 undo=0 mod=0 lines=2 first=0
+msg 0xd6 w=0 l=0 | ret=0
+msg 0xd6 w=1 l=0 | ret=8
+msg 0xd6 w=2 l=0 | ret=64
+msg 0xd6 w=3 l=0 | ret=72
+msg 0xd6 w=18 l=0 | ret=1048650
+msg 0xcb w=1 l=1385691056 |
+msg 0xd6 w=0 l=0 | ret=0
+msg 0xd6 w=1 l=0 | ret=8
+msg 0xd6 w=2 l=0 | ret=32
+msg 0xd6 w=3 l=0 | ret=40
+msg 0xd6 w=18 l=0 | ret=1048650

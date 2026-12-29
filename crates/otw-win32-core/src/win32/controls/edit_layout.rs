@@ -9,15 +9,20 @@ use super::*;
 
 // ── Edit ─────────────────────────────────────────────────────────────────
 
-fn edit_lines(text: &[u8]) -> Vec<(usize, usize)> {
+/// The lines of a multiline edit's text, broken at each "\r\n"; a "\n"
+/// alone breaks none, as in Windows' edit ("a\nb" is one line, #2261), but
+/// in a rich edit (`bare`).
+fn edit_lines(text: &[u8], bare: bool) -> Vec<(usize, usize)> {
     let mut lines = Vec::new();
     let mut start = 0;
     for (index, byte) in text.iter().enumerate() {
         if *byte == b'\n' {
             let end = if index > start && text[index - 1] == b'\r' {
                 index - 1
-            } else {
+            } else if bare {
                 index
+            } else {
+                continue;
             };
             lines.push((start, end));
             start = index + 1;
@@ -27,11 +32,19 @@ fn edit_lines(text: &[u8]) -> Vec<(usize, usize)> {
     lines
 }
 
+/// Whether an edit control is a rich edit (`rich_edit_proc`'s).
+pub(super) fn is_rich(w: &crate::win32::GuestWindow) -> bool {
+    w.class.get(..8).is_some_and(|name| name.eq_ignore_ascii_case("richedit"))
+}
+
 /// `edit_lines` broken further to fit `width` pixels, when given: after
-/// the last space that fits, or inside a word longer than the line. A
-/// line ends before the space it breaks at.
-fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(usize) -> i32) -> Vec<(usize, usize)> {
-    let hard = edit_lines(text);
+/// the last space that fits, or inside a word longer than the line. The
+/// space a line breaks at is its last character (Windows' EM_LINELENGTH of
+/// "aaaa bbbb cccc" broken before "dddd" is 15, and EM_LINEINDEX of the
+/// next line, #2261).
+/// (`advance` is of a character so far from its line's left.)
+fn wrap_lines(text: &[u8], bare: bool, width: Option<i32>, advance: impl Fn(usize, i32) -> i32) -> Vec<(usize, usize)> {
+    let hard = edit_lines(text, bare);
     let Some(width) = width.filter(|w| *w > 0) else {
         return hard;
     };
@@ -41,7 +54,7 @@ fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(usize) -> i32) -
         loop {
             let (mut x, mut space, mut over) = (0, None, None);
             for (i, &byte) in text.iter().enumerate().take(end).skip(pos) {
-                x += advance(i);
+                x += advance(i, x);
                 if byte == b' ' {
                     // Spaces may hang past the edge.
                     space = Some(i);
@@ -54,11 +67,8 @@ fn wrap_lines(text: &[u8], width: Option<i32>, advance: impl Fn(usize) -> i32) -
                 lines.push((pos, end));
                 break;
             };
-            let (line_end, next) = match space {
-                Some(space) => (space, space + 1),
-                None => (over.max(pos + 1), over.max(pos + 1)),
-            };
-            lines.push((pos, line_end));
+            let next = space.map_or(over.max(pos + 1), |space| space + 1);
+            lines.push((pos, next));
             pos = next;
         }
     }
@@ -85,6 +95,9 @@ pub(crate) struct EditFont {
     pub(super) face: &'static gfx::FontFace,
     /// The TrueType font, for the characters the code page lacks (#668).
     pub(super) font: Option<crate::win32::ttfont::Font>,
+    /// The edit's tab stops in pixels (EM_SETTABSTOPS): none, one for all
+    /// (every so many), or each.
+    pub(super) tabs: Vec<i32>,
 }
 
 impl EditFont {
@@ -132,10 +145,10 @@ impl EditFont {
         let is_truetype = truetype.is_some();
         let bearings = truetype.as_ref().map_or((0, 0), |font| font.min_side_bearings());
         let font = truetype.or_else(|| crate::win32::ttfont::Font::realize(&shared.ttfont, &crate::win32::gdi::mixed::fallback_logfont(face, &shared.gdi.font(handle))));
-        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: is_truetype, bearings, face, font }
+        Self { advances, height: height.max(1), average: (letters + 26) / 52, truetype: is_truetype, bearings, face, font, tabs: Vec::new() }
     }
 
-    /// Where the pen goes after a byte: a tab to eight spaces.
+    /// Where the pen goes after a byte (a tab's stop: `advance_at`).
     pub(crate) fn advance(&self, byte: u8) -> i32 {
         if byte == b'\t' {
             self.advances[b' ' as usize] * 8
@@ -182,9 +195,25 @@ impl EditFont {
         !self.truetype && self.font.is_some() && unit != u16::from(b'?') && crate::win32::unicode::ansi_byte(unit) == b'?'
     }
 
-    /// The width of units `from..to` of `units`.
+    /// The width of units `from..to` of `units`, `from` at a line's left.
     pub(crate) fn units_width(&self, units: &[u16], from: usize, to: usize) -> i32 {
-        (from..to.min(units.len())).map(|index| self.unit_advance(units, index)).sum()
+        (from..to.min(units.len())).fold(0, |x, index| x + self.advance_at(units, index, x))
+    }
+
+    /// `unit_advance` of a character `x` from its line's left: a tab goes
+    /// to its next stop. The stops are every eight average characters, or
+    /// where EM_SETTABSTOPS put them: "a\tb" in the System font has its b
+    /// at 64, and at 32 with stops every 16 dialog units (Windows, #2261).
+    pub(crate) fn advance_at(&self, units: &[u16], index: usize, x: i32) -> i32 {
+        if units[index] != u16::from(b'\t') {
+            return self.unit_advance(units, index);
+        }
+        let every = |interval: i32| interval - x.rem_euclid(interval);
+        match self.tabs.as_slice() {
+            [] => every((self.average * 8).max(1)),
+            [one] => every((*one).max(1)),
+            stops => stops.iter().find(|stop| **stop > x).map_or_else(|| self.advances[b' ' as usize], |stop| stop - x),
+        }
     }
 }
 
@@ -371,9 +400,13 @@ pub(super) fn char_unit(ctx: &ApiContext, hwnd: u32, wparam: u32) -> u16 {
     crate::win32::unicode::window_char(ctx, hwnd, wparam)
 }
 
-/// The font an edit control draws its text with.
+/// The font an edit control draws its text with, and its tab stops
+/// (EM_SETTABSTOPS's are in dialog units, a quarter of the average
+/// character).
 pub(super) fn edit_font(shared: &crate::win32::SharedState, w: &crate::win32::GuestWindow) -> EditFont {
-    EditFont::of(shared, w.font)
+    let mut font = EditFont::of(shared, w.font);
+    font.tabs = w.control.edit.tabs.iter().map(|stop| stop.saturating_mul(font.average) / 4).collect();
+    font
 }
 
 /// How far an edit control's border keeps its formatting rectangle from
@@ -542,8 +575,9 @@ pub(super) fn edit_lines_in(font: &EditFont, w: &crate::win32::GuestWindow) -> V
     let wraps = w.style & 0x80 == 0 && w.style & 0x0010_0000 == 0;
     let width = wraps.then(|| client_size(w).0 - left - right);
     let units = edit_units(w);
+    let bare = is_rich(w);
     if width.is_none() {
-        return wrap_lines(&w.text, width, |index| font.unit_advance(&units, index));
+        return edit_lines(&w.text, bare);
     }
     // Each paragraph as Uniscribe places it, kerned (#965: Windows wraps
     // "To To To" in DejaVu Sans at 16, 58 wide kerned and 67 not, in a
@@ -551,13 +585,16 @@ pub(super) fn edit_lines_in(font: &EditFont, w: &crate::win32::GuestWindow) -> V
     // text964.c's `wrap` lines): a unit's advance is how far it moves
     // the caret.
     let mut advances: Vec<i32> = (0..units.len()).map(|index| font.unit_advance(&units, index)).collect();
-    for (start, end) in edit_lines(&w.text) {
+    for (start, end) in edit_lines(&w.text, bare) {
         let Some(placed) = units.get(start..end).and_then(|line| font.placed(line)) else { continue };
         for index in start..end {
             advances[index] = placed.x(index + 1 - start) - placed.x(index - start);
         }
     }
-    wrap_lines(&w.text, width, |index| advances.get(index).copied().unwrap_or(0))
+    wrap_lines(&w.text, bare, width, |index, x| match units.get(index) {
+        Some(0x09) => font.advance_at(&units, index, x),
+        _ => advances.get(index).copied().unwrap_or(0),
+    })
 }
 
 /// Where an edit control's text lies: its lines, the font, the shown
@@ -617,6 +654,11 @@ impl EditLayout {
     /// Line `row`'s width.
     fn row_width(&self, row: usize) -> i32 {
         let Some(&(start, end)) = self.lines.get(row) else { return 0 };
+        if self.lines.get(row + 1).is_some_and(|next| next.0 == end) {
+            // (Not the spaces a line is broken after.)
+            let spaces = self.units[start..end].iter().rev().take_while(|unit| **unit == 0x20).count();
+            return self.reach(row, start, end - spaces);
+        }
         self.row(row).map_or_else(|| self.font.units_width(&self.units, start, end), |placed| placed.width)
     }
 
@@ -624,8 +666,9 @@ impl EditLayout {
         let font = edit_font(shared, w);
         let lines = edit_lines_in(&font, w);
         let multiline = w.style & 0x4 != 0;
-        let display = if w.style & 0x20 != 0 { vec![b'*'; w.text.len()] } else { w.text.clone() };
-        let units = if w.style & 0x20 != 0 { vec![u16::from(b'*'); w.text.len()] } else { edit_units(w) };
+        let password = edit_password(shared, w);
+        let display = if password.is_some() { vec![b'*'; w.text.len()] } else { w.text.clone() };
+        let units = password.map_or_else(|| edit_units(w), |unit| vec![unit; w.text.len()]);
         let (cw, ch) = client_size(w);
         let (left, right) = edit_margins(w);
         let y = edit_text_top(w, ch, font.height);
@@ -682,6 +725,20 @@ impl EditLayout {
             2 => spare,
             1 => spare / 2,
             _ => 0,
+        }
+    }
+
+    /// Where the caret of `w` shows: before its character, but where End
+    /// put it after the last one of a line broken to the edit's width, at
+    /// that line's end.
+    pub(super) fn caret_position(&self, w: &crate::win32::GuestWindow) -> (i32, i32) {
+        let caret = w.control.caret;
+        let (x, y) = self.position(caret);
+        match line_of(&self.lines, caret) {
+            row if row > 0 && w.control.edit.line_end == Some(caret) && self.lines[row].0 == caret => {
+                (self.line_x(row - 1) + self.row_width(row - 1), y - self.font.height)
+            }
+            _ => (x, y),
         }
     }
 
@@ -789,10 +846,13 @@ impl EditLayout {
             return (before.map_or(end, |c| c.0 + 1), row);
         }
         if let Some(placed) = self.row(row) {
-            return (start + placed.hit(x - pen), row);
+            let hit = start + placed.hit(x - pen);
+            let broken = hit == end && self.lines.get(row + 1).is_some_and(|next| next.0 == end);
+            return (if broken { (end - 1).max(start) } else { hit }, row);
         }
+        let left = pen;
         for index in start..end {
-            let advance = self.font.unit_advance(&self.units, index);
+            let advance = self.font.advance_at(&self.units, index, pen - left);
             // (A character 7 wide at 17 is hit to 20 and the next from
             // 21, as Windows' edit: #843, run 50324295889.)
             if x < pen + (advance + 1) / 2 {
@@ -800,7 +860,10 @@ impl EditLayout {
             }
             pen += advance;
         }
-        (end, row)
+        // (Past a line broken to the edit's width: before the character
+        // it is broken after, for its end is the next line's start.)
+        let broken = self.lines.get(row + 1).is_some_and(|next| next.0 == end);
+        (if broken { (end - 1).max(start) } else { end }, row)
     }
 }
 

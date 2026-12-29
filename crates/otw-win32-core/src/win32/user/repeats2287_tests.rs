@@ -447,7 +447,7 @@ fn an_edit_takes_a_character_as_often_as_its_count() {
         {
             let mut shared = ctx.shared.borrow_mut();
             let w = shared.gui.window_mut(EDIT).unwrap();
-            w.style |= 0x4; // ES_MULTILINE
+            w.style |= 0x44; // ES_MULTILINE | ES_AUTOVSCROLL, as the probe's
             w.text = text.to_vec();
             let at = if message == WM_KEYDOWN { 0 } else { text.len() };
             (w.control.caret, w.control.anchor) = (at, at);

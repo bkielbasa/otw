@@ -245,7 +245,9 @@ fn an_edit_in_a_truetype_font_wraps_by_its_advances() {
     let width = 2 * margin + 2 * word + font.char_advance(' ' as u32) + 4;
     let hwnd = edit_with_font(&ctx, &mut memory, 0x4, width, 200, handle, text);
     let lines = |ctx: &ApiContext| window_edit_lines(&ctx.shared.borrow(), ctx.shared.borrow().gui.window(hwnd).unwrap());
-    assert_eq!(lines(&ctx), [(0, 7), (8, 15)]);
+    // (The space it breaks at is the first line's, as on Windows: #2261,
+    // run 52499234189.)
+    assert_eq!(lines(&ctx), [(0, 8), (8, 15)]);
     assert_eq!(edit_proc(&ctx, &mut memory, hwnd, 0x00BA, 0, 0), 2, "EM_GETLINECOUNT");
     // Scrolling: the lines a page shows are as many cells as fit.
     let tall = edit_with_font(&ctx, &mut memory, 0x4, 300, 3 * font.text_metrics().height + 5, handle, b"1\r\n2\r\n3\r\n4\r\n5\r\n6");

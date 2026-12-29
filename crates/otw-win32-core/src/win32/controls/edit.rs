@@ -6,18 +6,17 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use super::edit_keys::scrolled_told;
 use crate::win32::GuestMemoryAt;
 
 /// The row of `lines` holding byte `index`.
 pub(super) fn line_of(lines: &[(usize, usize)], index: usize) -> usize {
     // (An index between two lines, a line break's second character, is
     // of the line it ends: Windows' edit says the place of the "\n" of
-    // "ab.\r\ncd!" is the first line's end, #862, run 50366315121.)
-    lines
-        .iter()
-        .position(|(s, e)| index >= *s && index <= *e)
-        .or_else(|| lines.iter().rposition(|(s, _)| index >= *s))
-        .unwrap_or(lines.len().saturating_sub(1))
+    // "ab.\r\ncd!" is the first line's end, #862, run 50366315121. One
+    // where a line is broken to the edit's width is the next line's
+    // first, #2261.)
+    lines.partition_point(|(s, _)| *s <= index).saturating_sub(1)
 }
 
 /// Keeps a multiline edit's first shown line in range and its vertical
@@ -25,7 +24,7 @@ pub(super) fn line_of(lines: &[(usize, usize)], index: usize) -> usize {
 /// (WS_HSCROLL) is 0..0 with a page of 1, unavailable, as Windows' is
 /// while the widest line fits (#2012, `bars2012.c`): OTW's edit follows
 /// the caret and has nothing for that bar to scroll.
-fn edit_sync_scroll(ctx: &ApiContext, hwnd: u32) {
+pub(super) fn edit_sync_scroll(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
     let Some(w) = shared.gui.window(hwnd) else {
         return;
@@ -78,9 +77,11 @@ pub(super) fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     };
     let text_rgb = if window.disabled { sys_color(17) } else { gfx::colorref_to_rgb(text_color) };
     // The shown lines as runs of one colour: (x, y, UTF-16 units, rgb,
-    // selected).
+    // selected, width). A tab, whose width is the way to its stop, is one
+    // of its own.
     let units = &layout.units;
-    let mut runs: Vec<(i32, i32, Vec<u16>, gfx::Rgb, bool)> = Vec::new();
+    #[allow(clippy::type_complexity)]
+    let mut runs: Vec<(i32, i32, Vec<u16>, gfx::Rgb, bool, i32)> = Vec::new();
     // Lines drawn as Uniscribe's: (x, y, the line, rgb, the columns the
     // piece is cut to, the selection's background columns).
     #[allow(clippy::type_complexity)]
@@ -118,16 +119,23 @@ pub(super) fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
             }
             continue;
         }
-        let mut index = 0;
+        let (mut index, left) = (0, x);
         while index < cells.len() {
             let selected = is_selected(cells[index].0);
             let (mut stop, mut width, mut text) = (index, 0, Vec::new());
             while stop < cells.len() && is_selected(cells[stop].0) == selected {
-                width += font.unit_advance(units, cells[stop].0);
+                let tab = cells[stop].1 == u16::from(b'\t');
+                if tab && stop > index {
+                    break;
+                }
+                width += font.advance_at(units, cells[stop].0, x - left + width);
                 text.push(cells[stop].1);
                 stop += 1;
+                if tab {
+                    break;
+                }
             }
-            runs.push((x, y, text, if selected { sys_color(14) } else { text_rgb }, selected));
+            runs.push((x, y, text, if selected { sys_color(14) } else { text_rgb }, selected, width));
             x += width;
             index = stop;
         }
@@ -149,15 +157,15 @@ pub(super) fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
                 target.fill_rect(dctx.rect(*left, *y, *right, *y + font.height), &gfx::Fill::Solid(sys_color(13)), gfx::R2_COPYPEN, (0, 0), dctx.mono);
             }
         }
-        for (x, y, run, rgb, selected) in &runs {
+        for (x, y, run, rgb, selected, width) in &runs {
             // (In a mirrored window a line ends at the mirrored point, its
             // characters left to right, as ExtTextOut draws it, its
             // selected and unselected pieces in their order: from that
             // point it ran off the edit's right edge, #811.)
-            let width = font.units_width(run, 0, run.len());
+            let width = *width;
             let line = runs.iter().filter(|r| r.1 == *y);
             let line_x = line.clone().map(|r| r.0).min().unwrap_or(*x);
-            let line_end = line.map(|r| r.0 + font.units_width(&r.2, 0, r.2.len())).max().unwrap_or(*x + width);
+            let line_end = line.map(|r| r.0 + r.5).max().unwrap_or(*x + width);
             let (line_left, sy) = dctx.text_left(line_x, *y, 0, line_end - line_x);
             let sx = line_left + (*x - line_x);
             if *selected {
@@ -194,14 +202,8 @@ pub(super) fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     if font.truetype {
         // The TrueType face as ExtTextOut draws it, each piece of text
         // between tabs where it was measured.
-        for (x, y, run, rgb, _) in &runs {
-            let mut pen = *x;
-            for piece in run.split(|&u| u == u16::from(b'\t')) {
-                if !piece.is_empty() {
-                    crate::win32::ttfont::draw_text_at(ctx, memory, hdc, pen, *y, piece, gfx::rgb_to_colorref(*rgb));
-                }
-                pen += font.units_width(piece, 0, piece.len()) + font.advance(b'\t');
-            }
+        for (x, y, run, rgb, _, _) in runs.iter().filter(|run| run.2 != [u16::from(b'\t')]) {
+            crate::win32::ttfont::draw_text_at(ctx, memory, hdc, *x, *y, run, gfx::rgb_to_colorref(*rgb));
         }
     }
     // (Its caret is the system caret, which the desktop draws and
@@ -215,66 +217,15 @@ pub(crate) fn edit_set_text(ctx: &ApiContext, hwnd: u32, units: Vec<u16>) {
         w.control.anchor = 0;
         w.control.scroll_line = 0;
         w.control.scroll_x = 0;
+        // (In its style's case, as new text: nothing to undo, not
+        // modified, #2261.)
+        w.control.edit.undo = None;
+        w.control.modified = false;
+        let units = edit_cased(w.style, units);
         set_edit_units(w, units);
     }
     drop(shared);
     edit_sync_scroll(ctx, hwnd);
-}
-
-fn edit_replace(
-    ctx: &ApiContext,
-    memory: &mut dyn GuestMemory,
-    hwnd: u32,
-    insert: &[u16],
-    notify: bool,
-) {
-    let changed = {
-        let mut shared = ctx.shared.borrow_mut();
-        let Some(w) = shared.gui.window_mut(hwnd) else {
-            return;
-        };
-        let mut units = edit_units(w);
-        let len = units.len();
-        let (a, b) = (w.control.anchor.min(len), w.control.caret.min(len));
-        let (start, end) = (a.min(b), a.max(b));
-        let limit = if w.control.limit == 0 {
-            30000
-        } else {
-            w.control.limit as usize
-        };
-        let mut insert = insert.to_vec();
-        // ES_UPPERCASE, ES_LOWERCASE, ES_NUMBER.
-        if w.style & 0x18 != 0 {
-            for unit in insert.iter_mut() {
-                *unit = crate::win32::unicode::case_map(*unit, w.style & 0x8 != 0);
-            }
-        }
-        if w.style & 0x2000 != 0 {
-            insert.retain(|&u| u < 0x80 && (u as u8).is_ascii_digit());
-        }
-        let room = limit.saturating_sub(len - (end - start));
-        insert.truncate(room);
-        // (Not half a surrogate pair.)
-        if insert.last().is_some_and(|u| (0xD800..0xDC00).contains(u)) && insert.len() == room {
-            insert.pop();
-        }
-        if start == end && insert.is_empty() {
-            false
-        } else {
-            units.splice(start..end, insert.iter().copied());
-            set_edit_units(w, units);
-            w.control.caret = start + insert.len();
-            w.control.anchor = w.control.caret;
-            w.control.modified = true;
-            true
-        }
-    };
-    edit_scroll_to_caret(ctx, hwnd);
-    redraw(ctx, hwnd);
-    if changed && notify {
-        notify_parent(ctx, memory, hwnd, EN_UPDATE);
-        notify_parent(ctx, memory, hwnd, EN_CHANGE);
-    }
 }
 
 /// Scrolls an edit to show its caret: a multiline edit by lines, a
@@ -315,97 +266,6 @@ pub(super) fn edit_hit(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> usize {
         return 0;
     };
     EditLayout::of(&shared, w).hit(x, y).0
-}
-
-fn edit_move(ctx: &ApiContext, hwnd: u32, vk: u32, shift: bool, control: bool) {
-    let mut shared = ctx.shared.borrow_mut();
-    let Some(w) = shared.gui.window(hwnd) else {
-        return;
-    };
-    let text = w.text.clone();
-    let units = edit_units(w);
-    let caret = w.control.caret.min(text.len());
-    let lines = window_edit_lines(&shared, w);
-    let Some(w) = shared.gui.window_mut(hwnd) else {
-        return;
-    };
-    let row = line_of(&lines, caret);
-    let new = match vk {
-        0x25 => {
-            if control {
-                let mut i = caret;
-                while i > 0 && text[i - 1] == b' ' {
-                    i -= 1;
-                }
-                while i > 0 && text[i - 1] != b' ' && text[i - 1] != b'\n' {
-                    i -= 1;
-                }
-                i
-            } else if caret > 0
-                && text[caret - 1] == b'\n'
-                && caret >= 2
-                && text[caret - 2] == b'\r'
-            {
-                caret - 2
-            } else if caret >= 2 && pair_at(&units, caret - 2) {
-                caret - 2
-            } else {
-                caret.saturating_sub(1)
-            }
-        }
-        0x27 => {
-            if control {
-                let mut i = caret;
-                while i < text.len() && text[i] != b' ' && text[i] != b'\n' {
-                    i += 1;
-                }
-                while i < text.len() && text[i] == b' ' {
-                    i += 1;
-                }
-                i
-            } else if (caret < text.len() && text[caret] == b'\r') || pair_at(&units, caret) {
-                (caret + 2).min(text.len())
-            } else {
-                (caret + 1).min(text.len())
-            }
-        }
-        0x24 => {
-            if control {
-                0
-            } else {
-                lines[row].0
-            }
-        }
-        0x23 => {
-            if control {
-                text.len()
-            } else {
-                lines[row].1
-            }
-        }
-        0x26 | 0x28 => {
-            let target = if vk == 0x26 {
-                row.checked_sub(1)
-            } else {
-                (row + 1 < lines.len()).then_some(row + 1)
-            };
-            match target {
-                Some(target) => {
-                    let column = caret - lines[row].0;
-                    (lines[target].0 + column).min(lines[target].1)
-                }
-                None => caret,
-            }
-        }
-        _ => caret,
-    };
-    w.control.caret = new;
-    if !shift {
-        w.control.anchor = new;
-    }
-    drop(shared);
-    edit_scroll_to_caret(ctx, hwnd);
-    redraw(ctx, hwnd);
 }
 
 fn edit_handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> u32 {
@@ -519,7 +379,7 @@ pub(super) fn edit_place_caret(ctx: &ApiContext, hwnd: u32) {
         }
         let Some(w) = shared.gui.window(hwnd) else { return };
         let layout = EditLayout::of(&shared, w);
-        let (mut x, y) = layout.position(w.control.caret);
+        let (mut x, y) = layout.caret_position(w);
         if !layout.multiline && layout.row(0).is_some() {
             // (A single-line edit keeps its caret 3 inside its
             // formatting rectangle's right edge: Windows, #884, run
@@ -594,20 +454,33 @@ fn edit_window_proc(
             edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
             // (A combo box's edit set so tells nobody: the combo's parent
-            // gets no CBN_EDITCHANGE, Windows, #861.)
-            if combo_of(ctx, hwnd) == 0 {
+            // gets no CBN_EDITCHANGE, Windows, #861; nor does a multiline
+            // edit, #2261.)
+            if combo_of(ctx, hwnd) == 0 && !multiline {
+                notify_parent(ctx, memory, hwnd, EN_UPDATE);
                 notify_parent(ctx, memory, hwnd, EN_CHANGE);
             }
             1
         }
+        // (A single-line edit made with text tells its parent of it, as
+        // Windows' does, #2261, #2242.)
+        user::WM_CREATE => {
+            let result = def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            let given = ctx.shared.borrow().gui.window(hwnd).filter(|w| !w.text.is_empty()).map(edit_units);
+            if let Some(units) = given {
+                edit_set_text(ctx, hwnd, units);
+                if !multiline && combo_of(ctx, hwnd) == 0 {
+                    notify_parent(ctx, memory, hwnd, EN_UPDATE);
+                    notify_parent(ctx, memory, hwnd, EN_CHANGE);
+                }
+            }
+            result
+        }
         WM_GETTEXT => {
-            let (text, units) = ctx
-                .shared
-                .borrow()
-                .gui
-                .window(hwnd)
-                .map(|w| (w.text.clone(), edit_units(w)))
-                .unwrap_or_default();
+            let (text, units) = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).map(|w| edit_given(&shared, w)).unwrap_or_default()
+            };
             if wparam == 0 {
                 return 0;
             }
@@ -619,28 +492,32 @@ fn edit_window_proc(
             crate::win32::unicode::wide_reply(ctx, &text, &units);
             text.len() as u32
         }
-        WM_GETTEXTLENGTH => ctx
-            .shared
-            .borrow()
-            .gui
-            .window(hwnd)
-            .map(|w| w.text.len() as u32)
-            .unwrap_or(0),
+        WM_GETTEXTLENGTH => {
+            let shared = ctx.shared.borrow();
+            shared.gui.window(hwnd).map_or(0, |w| edit_given(&shared, w).0.len() as u32)
+        }
+        // (The focus leaves the selection as it was: what selects an
+        // edit's whole text is the dialog whose focus moves to it,
+        // `dialog_focus`, #2261.)
         WM_SETFOCUS => {
             redraw(ctx, hwnd);
-            if !multiline {
-                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                    w.control.anchor = 0;
-                    w.control.caret = w.text.len();
-                }
-            }
             notify_parent(ctx, memory, hwnd, EN_SETFOCUS);
-            0
+            1
         }
         WM_KILLFOCUS => {
             redraw(ctx, hwnd);
             notify_parent(ctx, memory, hwnd, EN_KILLFOCUS);
-            0
+            1
+        }
+        // A double click selects the word it is on, the spaces after it
+        // too (#2261).
+        WM_LBUTTONDBLCLK if style & 0x20 == 0 => {
+            let index = edit_hit(ctx, hwnd, lo(lparam), hi(lparam));
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                (w.control.anchor, w.control.caret) = edit_keys::word_around(&edit_units(w), index);
+            }
+            redraw(ctx, hwnd);
+            1
         }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             set_focus(ctx, memory, hwnd);
@@ -648,13 +525,14 @@ fn edit_window_proc(
             let shift = ctx.shared.borrow().gui.keys[0x10] & 0x80 != 0;
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.caret = index;
+                w.control.edit.line_end = None;
                 if !shift {
                     w.control.anchor = index;
                 }
             }
             ctx.shared.borrow_mut().gui.capture = hwnd;
             redraw(ctx, hwnd);
-            0
+            1
         }
         WM_MOUSEMOVE => {
             if ctx.shared.borrow().gui.capture == hwnd && wparam & 1 != 0 {
@@ -670,7 +548,7 @@ fn edit_window_proc(
             if ctx.shared.borrow().gui.capture == hwnd {
                 ctx.shared.borrow_mut().gui.capture = 0;
             }
-            0
+            1
         }
         // A key held while the program was busy: the character typed (or
         // Backspace deleting) as many times as the count says, each telling
@@ -682,11 +560,11 @@ fn edit_window_proc(
                 }
                 edit_proc(ctx, memory, hwnd, msg, wparam, lparam & 0xFFFF_0000 | 1);
             }
-            0
+            1
         }
         WM_CHAR => {
             if readonly && wparam != 0x03 && wparam != 0x01 {
-                return 0;
+                return 1;
             }
             let ch = char_unit(ctx, hwnd, wparam);
             // (An ANSI control's text in the code page typed in, #696.)
@@ -711,11 +589,13 @@ fn edit_window_proc(
                             w.control.anchor = caret.saturating_sub(back);
                         }
                     }
-                    edit_replace(ctx, memory, hwnd, &[], true);
+                    edit_change(ctx, memory, hwnd, &[], Change::Deleted);
                 }
-                0x0D => {
+                // (Ctrl+Enter's 0x0A too, which a dialog does not keep.)
+                0x0D | 0x0A => {
                     if multiline
                         && (style & 0x1000 != 0
+                            || ch == 0x0A
                             || ctx
                                 .shared
                                 .borrow()
@@ -725,13 +605,17 @@ fn edit_window_proc(
                                 .map(|p| !is_dialog(ctx, p))
                                 .unwrap_or(true))
                     {
-                        edit_replace(ctx, memory, hwnd, &[0x0D, 0x0A], true);
+                        edit_change(ctx, memory, hwnd, &[0x0D, 0x0A], Change::Typed);
                     }
                 }
                 0x09 => {
                     if multiline {
-                        edit_replace(ctx, memory, hwnd, &[0x09], true);
+                        edit_change(ctx, memory, hwnd, &[0x09], Change::Typed);
                     }
+                }
+                // Ctrl+Z.
+                0x1A => {
+                    edit_undo(ctx, memory, hwnd);
                 }
                 0x03 => {
                     edit_proc(ctx, memory, hwnd, 0x0301, 0, 0);
@@ -755,10 +639,17 @@ fn edit_window_proc(
                     }
                     redraw(ctx, hwnd);
                 }
-                c if c >= 0x20 => edit_replace(ctx, memory, hwnd, &[c], true),
+                // (ES_NUMBER takes digits alone from the keyboard; what is
+                // pasted or put there by the program it takes whole.)
+                c if c >= 0x20 && (style & 0x2000 == 0 || (0x30..0x3A).contains(&c)) => edit_change(ctx, memory, hwnd, &[c], Change::Typed),
                 _ => {}
             }
-            0
+            1
+        }
+        // Alt+Backspace.
+        user::WM_SYSKEYDOWN if wparam == 0x08 && !multiline => {
+            edit_undo(ctx, memory, hwnd);
+            1
         }
         WM_KEYDOWN => {
             let (shift, control) = {
@@ -769,37 +660,22 @@ fn edit_window_proc(
                 )
             };
             match wparam {
-                0x25..=0x28 | 0x24 | 0x23 => edit_move(ctx, hwnd, wparam, shift, control),
-                0x2E => {
-                    if !readonly {
-                        let empty = ctx
-                            .shared
-                            .borrow()
-                            .gui
-                            .window(hwnd)
-                            .map(|w| w.control.caret == w.control.anchor)
-                            .unwrap_or(true);
-                        if empty {
-                            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                                let caret = w.control.caret.min(w.text.len());
-                                let forward = if w.text[caret..].starts_with(b"\r\n") || pair_at(&edit_units(w), caret) {
-                                    2
-                                } else {
-                                    1
-                                };
-                                w.control.anchor = (caret + forward).min(w.text.len());
-                            }
-                        }
-                        edit_replace(ctx, memory, hwnd, &[], true);
-                    }
+                0x21..=0x28 => edit_keys::edit_move(ctx, memory, hwnd, wparam, shift, control),
+                // Shift+Insert pastes, Ctrl+Insert copies.
+                0x2D if shift && !control => {
+                    edit_proc(ctx, memory, hwnd, 0x0302, 0, 0);
                 }
+                0x2D if control && !shift => {
+                    edit_proc(ctx, memory, hwnd, 0x0301, 0, 0);
+                }
+                0x2E if !readonly => edit_keys::edit_delete(ctx, memory, hwnd, shift, control),
                 _ => {}
             }
-            0
+            1
         }
         WM_GETDLGCODE => {
-            let mut code = 0x1 | 0x2 | 0x80 | 0x8000; // WANTARROWS | WANTTAB? | HASSETSEL | WANTCHARS
-            code &= !0x2;
+            // DLGC_WANTARROWS | DLGC_HASSETSEL | DLGC_WANTCHARS.
+            let mut code = 0x1 | 0x8 | 0x80;
             // DLGC_WANTALLKEYS, but for Enter only with ES_WANTRETURN:
             // without it Enter in a dialog presses the default button
             // (Windows' edit hands it on to the dialog). Escape is the
@@ -853,6 +729,7 @@ fn edit_window_proc(
             // Answers 1 either way.
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 let len = w.text.len();
+                w.control.edit.line_end = None;
                 if wparam as i32 == -1 {
                     w.control.anchor = w.control.caret.min(len);
                     w.control.caret = w.control.anchor;
@@ -876,10 +753,10 @@ fn edit_window_proc(
             // EM_SCROLLCARET (a multiline edit without ES_AUTOVSCROLL
             // keeps its lines where they are, Windows, #1606).
             if !multiline || style & 0x40 != 0 {
-                edit_scroll_to_caret(ctx, hwnd);
+                scrolled_told(ctx, memory, hwnd, || edit_scroll_to_caret(ctx, hwnd));
             }
             redraw(ctx, hwnd);
-            1
+            u32::from(multiline)
         }
         0x00B8 => ctx
             .shared
@@ -892,7 +769,7 @@ fn edit_window_proc(
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.modified = wparam != 0;
             }
-            0
+            1
         }
         0x00BA => ctx
             .shared
@@ -901,6 +778,8 @@ fn edit_window_proc(
             .window(hwnd)
             .map(|w| window_edit_lines(&ctx.shared.borrow(), w).len() as u32)
             .unwrap_or(1),
+        // (EM_LINEINDEX: a single-line edit's is 0, whatever the line.)
+        0x00BB if !multiline => 0,
         0x00BB => {
             let shared = ctx.shared.borrow();
             let Some(w) = shared.gui.window(hwnd) else {
@@ -916,6 +795,14 @@ fn edit_window_proc(
         }
         // EM_SETHANDLE: the whole text in the buffer (a document, often
         // far longer than a page).
+        // (Only a multiline edit's text is in a buffer; with none it is
+        // empty.)
+        0x00BC if !multiline => 0,
+        0x00BC if wparam == 0 => {
+            edit_set_text(ctx, hwnd, Vec::new());
+            redraw(ctx, hwnd);
+            1
+        }
         0x00BC => {
             // (The buffer is an HLOCAL, often LMEM_MOVEABLE: its text is
             // where the handle says, #661.) A Unicode edit's buffer holds
@@ -929,31 +816,32 @@ fn edit_window_proc(
             };
             edit_set_text(ctx, hwnd, units);
             redraw(ctx, hwnd);
-            0
+            1
         }
         0x00BD => edit_handle(ctx, memory, hwnd),
+        // EM_LINELENGTH: the line's a character is in (past the text the
+        // last one's); of -1, how much of the selection's lines is not
+        // selected. A single line's is the whole text's (#2261).
         0x00C1 => {
             let shared = ctx.shared.borrow();
             let Some(w) = shared.gui.window(hwnd) else {
                 return 0;
             };
-            let index = if wparam as i32 == -1 {
-                w.control.caret
-            } else {
-                wparam as usize
-            };
-            window_edit_lines(&shared, w)
-                .iter()
-                .find(|(s, e)| index >= *s && index <= *e)
-                .map(|(s, e)| (e - s) as u32)
-                .unwrap_or(0)
+            let lines = window_edit_lines(&shared, w);
+            if multiline && wparam as i32 == -1 {
+                let (start, end) = edit_selection(w);
+                let (first, last) = (lines[line_of(&lines, start)], lines[line_of(&lines, end)]);
+                return (start - first.0 + last.1.saturating_sub(end)) as u32;
+            }
+            let (start, end) = lines[line_of(&lines, wparam as usize)];
+            (end - start) as u32
         }
         0x00C2 => {
             // (Whole, #2076.)
             let text = crate::kernel::memory::read_long_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam));
             let units = edit_text_units(ctx, hwnd, &text);
-            edit_replace(ctx, memory, hwnd, &units, true);
-            0
+            edit_change(ctx, memory, hwnd, &units, if wparam != 0 { Change::Replaced } else { Change::ReplacedForGood });
+            1
         }
         0x00C4 => {
             let (start, end) = {
@@ -961,8 +849,9 @@ fn edit_window_proc(
                 let Some(w) = shared.gui.window(hwnd) else {
                     return 0;
                 };
+                // (Any line of a single-line edit's is its text.)
                 window_edit_lines(&shared, w)
-                    .get(wparam as usize)
+                    .get(if multiline { wparam as usize } else { 0 })
                     .copied()
                     .unwrap_or((0, 0))
             };
@@ -985,26 +874,67 @@ fn edit_window_proc(
             length as u32
         }
         0x00C5 => {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.limit = wparam;
-            }
-            0
+            edit_set_limit(ctx, hwnd, wparam);
+            1
         }
-        0x00C6 | 0x00C7 | 0x00CD | 0x0304 => 0,
-        0x00C8 => 1,
+        // EM_CANUNDO, EM_UNDO and WM_UNDO, EM_EMPTYUNDOBUFFER.
+        0x00C6 => ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| u32::from(w.control.edit.undo.is_some())),
+        0x00C7 | 0x0304 => edit_undo(ctx, memory, hwnd),
+        0x00CD => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.edit.undo = None;
+            }
+            1
+        }
+        // EM_FMTLINES: a multiline edit's soft line breaks in the text it
+        // gives, or not; answers which.
+        0x00C8 if multiline => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.edit.soft_breaks = wparam != 0;
+            }
+            u32::from(wparam != 0)
+        }
+        0x00C8 => 0,
+        // EM_SCROLL: MAKELONG(the lines it went, TRUE), or 0.
+        0x00B5 => edit_keys::edit_scroll(ctx, memory, hwnd, wparam),
         0x00C9 => {
             let shared = ctx.shared.borrow();
             let Some(w) = shared.gui.window(hwnd) else {
                 return 0;
             };
-            let index = if wparam as i32 == -1 {
+            // (EM_LINEFROMCHAR of -1: the line the selection starts in;
+            // comctl32 6's edit, the caret's.)
+            let index = if wparam as i32 == -1 && shared.uxtheme.themed {
                 w.control.caret
+            } else if wparam as i32 == -1 {
+                edit_selection(w).0
             } else {
                 wparam as usize
             };
             line_of(&window_edit_lines(&shared, w), index.min(w.text.len())) as u32
         }
-        0x00CB | 0x00CC => 1,
+        // EM_SETTABSTOPS: the stops in dialog units, one for all of them
+        // or each; none, the usual ones.
+        0x00CB if multiline => {
+            let at = crate::win32::x64::message_lparam(ctx, msg, wparam, lparam);
+            let bytes = if wparam == 0 { Some(Vec::new()) } else { memory.read_bytes_at(at, (wparam as usize).min(1024) * 4) };
+            let Some(bytes) = bytes else { return 0 };
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.edit.tabs = bytes.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+            }
+            1
+        }
+        0x00CB => 0,
+        0x00CC => {
+            // (The character of the sender's form, as a WM_CHAR's.)
+            let unit = if wparam == 0 { 0 } else { char_unit(ctx, hwnd, wparam) };
+            edit_set_password(ctx, hwnd, unit);
+            1
+        }
+        0x00D2 => {
+            let shared = ctx.shared.borrow();
+            shared.gui.window(hwnd).and_then(|w| edit_password(&shared, w)).map_or(0, u32::from)
+        }
         // EM_SETMARGINS: EC_LEFTMARGIN, EC_RIGHTMARGIN, the widths in
         // lParam; EC_USEFONTINFO (as a width, or as wParam) the font's.
         0x00D3 => {
@@ -1156,25 +1086,16 @@ fn edit_window_proc(
             .borrow()
             .gui
             .window(hwnd)
-            .map(|w| {
-                if w.control.limit == 0 {
-                    30000
-                } else {
-                    w.control.limit
-                }
-            })
-            .unwrap_or(30000),
+            .map_or(0, edit_limit),
+        // EM_LINESCROLL.
+        0x00B6 if !multiline => 0,
         0x00B6 => {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.scroll_line = (w.control.scroll_line + lparam as i32).max(0);
-            }
-            edit_sync_scroll(ctx, hwnd);
-            redraw(ctx, hwnd);
+            edit_keys::edit_scroll_lines(ctx, memory, hwnd, lparam as i32);
             1
         }
         // WM_VSCROLL from the control's scroll bar, WM_MOUSEWHEEL.
         user::WM_VSCROLL | 0x020A if multiline => {
-            let (line, page) = {
+            let (line, visible) = {
                 let shared = ctx.shared.borrow();
                 let Some(w) = shared.gui.window(hwnd) else {
                     return 0;
@@ -1182,26 +1103,14 @@ fn edit_window_proc(
                 let visible = (client_size(w).1 / edit_font(&shared, w).height).max(1);
                 (w.control.scroll_line, visible)
             };
-            let target = if msg == 0x020A {
-                line - user::wheel_lines(ctx, hwnd, (wparam >> 16) as i16 as i32, page)
-            } else {
-                match wparam & 0xFFFF {
-                    0 => line - 1,
-                    1 => line + 1,
-                    2 => line - page,
-                    3 => line + page,
-                    4 | 5 => (wparam >> 16) as i32,
-                    6 => 0,
-                    7 => i32::MAX / 2,
-                    _ => line,
-                }
+            let by = match wparam & 0xFFFF {
+                _ if msg == 0x020A => -user::wheel_lines(ctx, hwnd, (wparam >> 16) as i16 as i32, visible),
+                4 | 5 => (wparam >> 16) as i32 - line,
+                6 => -line,
+                7 => i32::MAX / 2 - line,
+                code => edit_keys::scroll_step(code, visible).unwrap_or(0),
             };
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.scroll_line = target.max(0);
-            }
-            edit_sync_scroll(ctx, hwnd);
-            redraw(ctx, hwnd);
-            0
+            edit_keys::edit_scroll_lines(ctx, memory, hwnd, by)
         }
         0x0300 | 0x0301 => {
             // WM_CUT / WM_COPY (never from password fields).
@@ -1213,13 +1122,18 @@ fn edit_window_proc(
                     edit_units(w)[a.min(b)..a.max(b)].to_vec()
                 })
             };
-            if let Some(selected) = selected.filter(|s| !s.is_empty()) {
-                if style & 0x20 == 0 {
-                    // CF_UNICODETEXT and its ANSI form (#668).
-                    crate::win32::clipboard::set_unicode_text(ctx, memory, hwnd, &selected);
-                    if msg == 0x0300 && !readonly {
-                        edit_replace(ctx, memory, hwnd, &[], true);
-                    }
+            let password = {
+                let shared = ctx.shared.borrow();
+                shared.gui.window(hwnd).is_some_and(|w| edit_password(&shared, w).is_some())
+            };
+            // (A read-only edit's text is not cut, nor copied by WM_CUT:
+            // #2261.)
+            let refused = password || (msg == 0x0300 && readonly);
+            if let Some(selected) = selected.filter(|s| !s.is_empty() && !refused) {
+                // CF_UNICODETEXT and its ANSI form (#668).
+                crate::win32::clipboard::set_unicode_text(ctx, memory, hwnd, &selected);
+                if msg == 0x0300 {
+                    edit_change(ctx, memory, hwnd, &[], Change::Deleted);
                 }
             }
             0
@@ -1227,7 +1141,7 @@ fn edit_window_proc(
         0x0302 => {
             // WM_PASTE: single-line fields take only the first line.
             if readonly {
-                return 0;
+                return 1;
             }
             // CF_UNICODETEXT: what the code page lacks too (#668).
             if let Some(mut text) = crate::win32::clipboard::get_unicode_text(ctx, memory) {
@@ -1241,12 +1155,19 @@ fn edit_window_proc(
                         text.truncate(end);
                     }
                 }
-                edit_replace(ctx, memory, hwnd, &text, true);
+                // (comctl32 6's edit with ES_NUMBER does not take a text
+                // with other characters from the clipboard.)
+                if style & 0x2000 != 0 && crate::win32::uxtheme::themed(ctx) && !text.iter().all(|u| (0x30..0x3A).contains(u)) {
+                    return 1;
+                }
+                edit_change(ctx, memory, hwnd, &text, Change::Pasted);
             }
-            0
+            1
         }
         0x0303 => {
-            edit_replace(ctx, memory, hwnd, &[], true);
+            if !readonly {
+                edit_change(ctx, memory, hwnd, &[], Change::Deleted);
+            }
             0
         }
         // WM_SETFONT: a TrueType font's margins (`font_margins`), as
