@@ -270,10 +270,15 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let _ = memory.write_bytes_at(arg(0), &[0]);
             STATUS_SUCCESS
         }
-        // (&algorithm, id, implementation, flags): the hashes; HMAC and
-        // the ciphers are `cng_keys`'.
+        // (&algorithm, id, implementation, flags): the hashes and the
+        // random number generators; HMAC and the ciphers are `cng_keys`'.
+        // A generator's provider has no hash (algorithm 0):
+        // BCryptGenRandom takes any handle. Boost.UUID opens "RNG"
+        // before it makes an identifier (PrusaSlicer, #2890).
         "BCryptOpenAlgorithmProvider" => {
-            let Some(algorithm) = cng_algorithm(&wide_text(memory, arg(1))) else {
+            let id = wide_text(memory, arg(1));
+            let rng = crate::win32::cng_context::RNG.contains(&id.as_str()).then_some(0);
+            let Some(algorithm) = cng_algorithm(&id).or(rng) else {
                 return STATUS_NOT_FOUND;
             };
             let handle = new_handle(ctx);
@@ -851,6 +856,10 @@ impl crate::win32::dlls::Dll for Crypto {
 #[cfg(test)]
 #[path = "cryptapi_high_tests.rs"]
 mod high_tests;
+
+#[cfg(test)]
+#[path = "cng_rng_tests.rs"]
+mod rng_tests;
 
 #[cfg(test)]
 mod tests {
