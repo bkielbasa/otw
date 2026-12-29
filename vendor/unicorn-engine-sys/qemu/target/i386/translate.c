@@ -745,9 +745,7 @@ static void gen_helper_out_func(TCGContext *tcg_ctx, MemOp ot, TCGv_i32 v, TCGv_
 static void gen_check_io(DisasContext *s, MemOp ot, target_ulong cur_eip,
                          uint32_t svm_flags)
 {
-    // Unicorn: allow all I/O instructions
-    return;
-
+    // OTW: checked as on a CPU (Unicorn allowed all I/O instructions).
     TCGContext *tcg_ctx = s->uc->tcg_ctx;
     target_ulong next_eip;
 
@@ -9276,6 +9274,21 @@ void tcg_x86_init(struct uc_struct *uc)
     }
 }
 
+// OTW: whether the embedder answers `in` or `out`: the engine is then a
+// whole machine, whose code is in the ring its selectors say.
+static bool otw_has_ports(struct uc_struct *uc)
+{
+    struct hook *hook;
+    HOOK_FOREACH_VAR_DECLARE;
+    HOOK_FOREACH(uc, hook, UC_HOOK_INSN) {
+        if (!hook->to_delete &&
+            (hook->insn == UC_X86_INS_IN || hook->insn == UC_X86_INS_OUT)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void i386_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cpu)
 {
     DisasContext *dc = container_of(dcbase, DisasContext, base);
@@ -9292,7 +9305,9 @@ static void i386_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cpu)
     dc->addseg = (flags >> HF_ADDSEG_SHIFT) & 1;
     dc->f_st = 0;
     dc->vm86 = (flags >> VM_SHIFT) & 1;
-    dc->cpl = (flags >> HF_CPL_SHIFT) & 3;
+    // OTW: what an engine runs is a program, so its privileged instructions
+    // are general protection faults, whatever ring its selectors say.
+    dc->cpl = dc->pe && !otw_has_ports(dc->uc) ? 3 : (flags >> HF_CPL_SHIFT) & 3;
     dc->iopl = (flags >> IOPL_SHIFT) & 3;
     dc->tf = (flags >> TF_SHIFT) & 1;
     dc->cc_op = CC_OP_DYNAMIC;

@@ -79,12 +79,21 @@ pub(super) fn interrupted(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<
         Ok(n) => {
             let mut bytes = [0u8; 2];
             let int_n = uc.mem_read(pc.wrapping_sub(2), &mut bytes).is_ok() && bytes == [0xCD, n];
-            // (CC and CE have no byte for their number.)
-            if !int_n && !matches!(n, vector::BREAKPOINT | vector::OVERFLOW) {
-                return false;
-            }
             let ax = uc.reg_read(if x64 { Reg::RAX } else { Reg::EAX }).unwrap_or(0);
-            match crate::traps::software_interrupt(n, pc, ax, x64) {
+            let trap = if n == vector::PROTECTION && !int_n {
+                // The CPU's own fault, at the instruction (`cli`, a bad
+                // selector, #2348).
+                match crate::traps::cpu_exception(n, 0, 0, pc, ax, x64) {
+                    Trap::Raise(raised) => Trap::Raise(crate::traps::as_privileged(raised, n, 0, x64, |at, len| uc.mem_read_as_vec(at, len).ok())),
+                    go_on => go_on,
+                }
+            } else if int_n || matches!(n, vector::BREAKPOINT | vector::OVERFLOW) {
+                // (CC and CE have no byte for their number.)
+                crate::traps::software_interrupt(n, pc, ax, x64)
+            } else {
+                return false;
+            };
+            match trap {
                 Trap::GoOn(at) => return uc.reg_write(if x64 { Reg::RIP } else { Reg::EIP }, at).is_ok(),
                 Trap::Raise(raised) => {
                     let mut params = [0; 2];

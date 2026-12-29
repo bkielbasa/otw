@@ -80,6 +80,13 @@ fn faults_leave_the_state_at_the_instruction_start() {
         (&[0xFA], Exit::GeneralProtection),
         (&[0xE4, 0x60], Exit::GeneralProtection),
         (&[0x0F, 0x20, 0xC0], Exit::GeneralProtection),
+        // lgdt [eax], invlpg [eax], lmsw ax, ltr ax; and sgdt [eax], which
+        // a program may run
+        (&[0x0F, 0x01, 0x10], Exit::GeneralProtection),
+        (&[0x0F, 0x01, 0x38], Exit::GeneralProtection),
+        (&[0x0F, 0x01, 0xF0], Exit::GeneralProtection),
+        (&[0x0F, 0x00, 0xD8], Exit::GeneralProtection),
+        (&[0x0F, 0x01, 0x00], Exit::Unsupported),
         (&[0x0F, 0x05], Exit::InvalidOpcode),
         // div ecx with ECX = 0
         (&[0xF7, 0xF1], Exit::DivideError),

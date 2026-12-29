@@ -14,7 +14,7 @@ use crate::eh::Vectored;
 use crate::memory::{ApiOutcome, GuestMemoryAt};
 use crate::pe::ImportName;
 use crate::syscall::Args;
-use crate::traps::tests::{kept, line, SET_TF, TRAPS};
+use crate::traps::tests::{kept, line, protection_faults, SET_TF, TRAPS};
 use crate::traps::Raised;
 
 const CODE: u64 = 0x0040_0000;
@@ -26,6 +26,7 @@ const HANDLER: u32 = THUNK_BASE + crate::iat::THUNK_STRIDE;
 const FUNCTION: u32 = THUNK_BASE + 2 * crate::iat::THUNK_STRIDE;
 const SERVICE: u32 = THUNK_BASE + 3 * crate::iat::THUNK_STRIDE;
 const TF: u64 = memory::EFLAGS_TF as u64;
+const DF: u64 = memory::EFLAGS_DF as u64;
 /// What the function answers.
 const PROCESS_ID: u32 = 0x1234;
 /// The service `SERVICE` is.
@@ -101,6 +102,13 @@ impl SystemCalls for Calls {
     }
 
     fn call(&self, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &Args, _caller: u32) -> Option<ApiOutcome> {
+        if matches!(name.as_str()?, "OTW_DispatchException64" | "Handler") {
+            // The registers a handler runs with, whole in both widths, the
+            // direction and trap flags clear (#2348).
+            let now = memory.full_registers()?;
+            assert!((STACK..STACK + 0x1_0000).contains(&now.gpr[4]) && now.rip != 0, "x64 {}: {:#x} {:#x}", self.x64, now.gpr[4], now.rip);
+            assert_eq!(now.eflags & (TF | DF), 0, "x64 {}", self.x64);
+        }
         match name.as_str()? {
             "OTW_DispatchException64" => {
                 let (record, context) = (args.wide(0), args.wide(1));
@@ -300,6 +308,34 @@ fn a_step_over_a_syscall_is_after_it() {
         let at = |line: &String| line.split(" pc ").nth(1).and_then(|rest| rest.split(' ').next()).map(String::from);
         assert_eq!(seen.iter().filter_map(at).collect::<Vec<_>>(), ["+8", "+13", "+5", "+6"], "interpreter {interpret}");
         assert_eq!((result, outside), (Some(PROCESS_ID.into()), 0));
+    }
+}
+
+#[test]
+fn a_program_may_not_run_the_kernels_instructions() {
+    // `cli` ran, and nothing told the program (#2348).
+    for (x64, interpret) in CPUS {
+        // (Unicorn's CPU has no `xsetbv` and takes a null SS in 64-bit
+        // code; the interpreter takes any selector for SS.)
+        let known = |name: &str| name != "xsetbv" && !((interpret || x64) && name == "mov-ss-0");
+        for (name, code, windows) in protection_faults(x64).into_iter().filter(|(name, ..)| known(name)) {
+            let (result, seen, _) = run(&[], code, 0, 0x200, GoOn::AtTheEnd, x64, interpret);
+            assert_eq!(seen, [windows], "{name}, x64 {x64}, interpreter {interpret}");
+            assert_eq!(result, Some(0x77), "{name}");
+        }
+    }
+}
+
+#[test]
+fn the_direction_flag_is_back_after_the_handler() {
+    // std or cld; int3; pushf; pop eax. (That the handler ran without the
+    // flag is `Calls::call`'s to see.)
+    for (x64, interpret) in CPUS {
+        for (before, df) in [(0xFD, DF), (0xFC, 0)] {
+            let (result, seen, _) = run(&[before], &[0xCC, 0x9C, 0x58], 0, 0x200, GoOn::After(1, 0), x64, interpret);
+            assert_eq!(seen.len(), 1);
+            assert_eq!(result.map(|flags| flags & DF), Some(df), "x64 {x64}, interpreter {interpret}");
+        }
     }
 }
 

@@ -387,16 +387,19 @@ fn raise_as(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_
     let (code, params) = abi32::exception_for(vector, error, fault_address);
     let pc = thread(regs).cpu.rip;
     let raised = Raised { code: code_as.unwrap_or(code), address: pc, pc, params };
+    let raised = traps::as_privileged(raised, vector, error, thread(regs).long(), |at, len| runner.read(at, len));
+    let raised = traps::as_floating_point(raised, vector, thread(regs).long(), || x86guest::cpu_registers(&thread(regs).cpu));
     deliver(runner, regs, raised, abi32::exception_name(vector), fault_address)
 }
 
 /// The exception `raised` (`name` in the log) given to the program.
 fn deliver(runner: &Runner, regs: &mut UserRegs, raised: Raised, name: &str, fault_address: u64) -> UserStep {
     let Raised { code, address, pc: at, params } = raised;
-    // The dispatcher runs without the trap flag; whether the context says
-    // it was on is `traps::context_eflags`' (#1562, #2301).
+    // The dispatcher runs with `traps::handler_eflags`; whether the
+    // context says the trap flag was on is `traps::context_eflags`'
+    // (#1562, #2301).
     let stopped_with = u64::from(thread(regs).cpu.eflags);
-    thread_mut(regs).cpu.eflags &= !memory::EFLAGS_TF;
+    thread_mut(regs).cpu.eflags = traps::handler_eflags(stopped_with) as u32;
     let cpu = &thread(regs).cpu;
     let long = long(cpu);
     let eflags = traps::context_eflags(code, stopped_with, long);

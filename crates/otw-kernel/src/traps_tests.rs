@@ -98,6 +98,211 @@ fn the_kernels_cpu_exceptions_are_what_windows_raises() {
 }
 
 #[test]
+fn handlers_run_with_the_direction_flag_clear_and_the_context_has_it() {
+    // cont2348.c, "cc 602 unchanged veh: code 80000003 ... handler-flags
+    // 246 context-flags 602".
+    let (mut x64, mut lines) = (false, 0);
+    for text in include_str!("testdata/cont2348-windows.txt").lines() {
+        x64 = (x64 || text == "[x64]") && text != "[x86]";
+        let word = |name: &str| text.split(&format!("{name} ")).nth(1).map(|rest| rest.split(' ').next().unwrap()).map(|hex| u64::from_str_radix(hex, 16).unwrap());
+        let (Some(code), Some(handlers), Some(context)) = (word("code"), word("handler-flags"), word("context-flags")) else { continue };
+        let before = u64::from_str_radix(text.split(' ').nth(1).unwrap(), 16).unwrap();
+        let both = u64::from(EFLAGS_TF | EFLAGS_DF);
+        assert_eq!(handler_eflags(before) & both, handlers & both, "{text}");
+        assert_eq!(context_eflags(code as u32, before, x64), context, "{text}");
+        lines += 1;
+    }
+    assert_eq!(lines, 10);
+    assert_eq!(handler_eflags(0x702), 0x202);
+}
+
+/// The general protection faults by the probe's names; EAX is 0.
+const FAULTS: [(&str, &[u8]); 25] = [
+    ("cli-1", &[0x66, 0xFA]),
+    ("cli-2", &[0x66, 0x66, 0xFA]),
+    ("wbinvd-2", &[0x66, 0x66, 0x0F, 0x09]),
+    ("cli", &[0xFA]),
+    ("sti", &[0xFB]),
+    ("hlt", &[0xF4]),
+    ("in-al-imm", &[0xE4, 0x60]),
+    ("in-eax-dx", &[0xED]),
+    ("out-dx-al", &[0xEE]),
+    ("insb", &[0x6C]),
+    ("outsd", &[0x6F]),
+    ("four-prefixes-cli", &[0x66, 0x2E, 0xF3, 0x67, 0xFA]),
+    ("14-prefixes-cli", &[0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0x66, 0xFA]),
+    ("rex-cli", &[0x48, 0xFA]),
+    ("wbinvd", &[0x0F, 0x09]),
+    ("rdmsr", &[0x0F, 0x32]),
+    ("mov-eax-cr0", &[0x0F, 0x20, 0xC0]),
+    ("mov-dr7-eax", &[0x0F, 0x23, 0xF8]),
+    ("lgdt", &[0x0F, 0x01, 0x10]),
+    ("lmsw", &[0x0F, 0x01, 0xF0]),
+    ("invlpg", &[0x0F, 0x01, 0x38]),
+    ("swapgs", &[0x0F, 0x01, 0xF8]),
+    ("xsetbv", &[0x0F, 0x01, 0xD1]),
+    ("ltr", &[0x0F, 0x00, 0xD8]),
+    ("mov-ss-0", &[0x8E, 0xD0]),
+];
+
+/// [`FAULTS`] of a program of that width, each with what Windows' handler
+/// saw, as [`line`] has it for a clear trap flag.
+pub(crate) fn protection_faults(x64: bool) -> Vec<(&'static str, &'static [u8], String)> {
+    let kept = include_str!("testdata/cont2348-privileged-windows.txt").split(if x64 { "[x64]\n" } else { "[x86]\n" }).nth(1).unwrap();
+    let kept: Vec<&str> = kept.split("\n[").next().unwrap().lines().collect();
+    let faults: Vec<_> = kept
+        .iter()
+        .map(|text| {
+            let (name, rest) = text.split_once(" veh: ").unwrap();
+            let (_, code) = FAULTS.into_iter().find(|(known, _)| *known == name).unwrap();
+            (name, code, format!("{} tf 0", rest.split(" handler-flags").next().unwrap()))
+        })
+        .collect();
+    assert_eq!(faults.len(), if x64 { 25 } else { 23 });
+    faults
+}
+
+#[test]
+fn an_instruction_only_a_kernel_may_run_is_a_privileged_instruction() {
+    for x64 in [false, true] {
+        for (name, code, windows) in protection_faults(x64) {
+            let raised = |error, there: usize| {
+                let Trap::Raise(raised) = cpu_exception(vector::PROTECTION, error, 0, AT, 0, x64) else { panic!() };
+                as_privileged(raised, vector::PROTECTION, error, x64, |at, len| {
+                    assert_eq!(at, AT);
+                    (len <= there).then(|| [code, &[0x90; 15]].concat()[..len].to_vec())
+                })
+            };
+            assert_eq!(line(&raised(0, 15), AT, false, x64), windows, "{name}, x64 {x64}");
+            // Code that cannot be read, or a selector's fault.
+            assert_eq!(raised(0, 0).code, 0xC000_0005, "{name}");
+            assert_eq!(raised(0x18, 15).code, 0xC000_0005, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_privileged_instruction_at_the_end_of_the_last_page_is_one_too() {
+    let raised = Raised { code: 0xC000_0005, address: 0x1FFE, pc: 0x1FFE, params: vec![0, u64::MAX] };
+    let privileged = as_privileged(raised.clone(), vector::PROTECTION, 0, false, |_, len| (len <= 2).then(|| vec![0x0F, 0x09]));
+    assert_eq!(privileged, Raised { code: STATUS_PRIVILEGED_INSTRUCTION, params: Vec::new(), ..raised.clone() });
+    // Another vector's exception is not looked at.
+    assert_eq!(as_privileged(raised.clone(), vector::PAGE, 0, false, |_, _| panic!()), raised);
+}
+
+#[test]
+fn the_interpreters_privileged_instructions_are_too() {
+    for x64 in [false, true] {
+        // (The interpreter takes any selector for SS, and the CPU it is has
+        // no `xsetbv`.)
+        for (name, code, windows) in protection_faults(x64).into_iter().filter(|(name, ..)| !matches!(*name, "mov-ss-0" | "xsetbv")) {
+            let (trap, _) = interpreted(code, 0, x64);
+            let Trap::Raise(raised) = trap else { panic!("{name}") };
+            let raised = as_privileged(raised, vector::PROTECTION, 0, x64, |_, len| Some([code, &[0x90; 15]].concat()[..len].to_vec()));
+            assert_eq!(line(&raised, AT, false, x64), windows, "{name}, x64 {x64}");
+        }
+    }
+}
+
+/// The probe's floating point faults: the control word (MXCSR for `sse-`),
+/// what prepares the fault, and the code from the faulting instruction on.
+fn floating(name: &str) -> (u32, Vec<u8>, Vec<u8>) {
+    // mov dword [esp - 0x20], n; fild dword [esp - 0x20]; fld1
+    let scale = |n: i32| [&[0xC7, 0x44, 0x24, 0xE0][..], &n.to_le_bytes(), &[0xDB, 0x44, 0x24, 0xE0, 0xD9, 0xE8]].concat();
+    // The same for a and b into xmm0 and xmm1.
+    let operands = |a: u32, b: u32| {
+        let (store_a, store_b) = ([0xC7, 0x44, 0x24, 0xE0], [0xC7, 0x44, 0x24, 0xE4]);
+        let load = [0xF3, 0x0F, 0x10, 0x44, 0x24, 0xE0, 0xF3, 0x0F, 0x10, 0x4C, 0x24, 0xE4];
+        [&store_a[..], &a.to_le_bytes(), &store_b, &b.to_le_bytes(), &load].concat()
+    };
+    let (divide, multiply) = (vec![0xF3, 0x0F, 0x5E, 0xC1], vec![0xF3, 0x0F, 0x59, 0xC1]);
+    let one = 1f32.to_bits();
+    match name {
+        // fld1, fldz: fdivp; fwait
+        "x87-zero" => (0x37B, vec![0xD9, 0xE8, 0xD9, 0xEE], vec![0xDE, 0xF9, 0x9B]),
+        "x87-invalid" => (0x37E, vec![0xD9, 0xEE, 0xD9, 0xEE], vec![0xDE, 0xF9, 0x9B]),
+        // fchs of nothing; a ninth fld1
+        "x87-stack-under" => (0x37E, Vec::new(), vec![0xD9, 0xE0, 0x9B]),
+        "x87-stack-over" => (0x37E, [0xD9, 0xE8].repeat(8), vec![0xD9, 0xE8, 0x9B]),
+        // fld dword; fscale; fidiv dword
+        "x87-denormal" => (0x37D, vec![0xC7, 0x44, 0x24, 0xE0, 1, 0, 0, 0], vec![0xD9, 0x44, 0x24, 0xE0, 0x9B]),
+        "x87-over" => (0x377, scale(20000), vec![0xD9, 0xFD, 0x9B]),
+        "x87-under" => (0x36F, scale(-20000), vec![0xD9, 0xFD, 0x9B]),
+        "x87-inexact" => (0x35F, vec![0xC7, 0x44, 0x24, 0xE0, 3, 0, 0, 0, 0xD9, 0xE8], vec![0xDA, 0x74, 0x24, 0xE0, 0x9B]),
+        "sse-zero" => (0x1D80, operands(one, 0), divide),
+        "sse-invalid" => (0x1F00, operands(0, 0), divide),
+        "sse-denormal" => (0x1E80, operands(1, one), multiply),
+        "sse-over" => (0x1B80, operands(0x7F00_0000, 0x7F00_0000), multiply),
+        "sse-under" => (0x1780, operands(0x0080_0000, 0x0080_0000), multiply),
+        "sse-inexact" => (0x0F80, operands(one, 3f32.to_bits()), divide),
+        _ => panic!("{name}"),
+    }
+}
+
+#[test]
+fn each_unmasked_floating_point_fault_has_its_own_code() {
+    for x64 in [false, true] {
+        let kept = include_str!("testdata/cont2348-floating-windows.txt").split(if x64 { "[x64]\n" } else { "[x86]\n" }).nth(1).unwrap();
+        let kept: Vec<&str> = kept.split("\n[").next().unwrap().lines().collect();
+        assert_eq!(kept.len(), 14);
+        for text in kept {
+            let (before, windows) = text.split_once(" veh: ").unwrap();
+            let windows = format!("{} tf 0", windows.split(" handler-flags").next().unwrap());
+            let words: Vec<&str> = before.split(' ').collect();
+            let (fsw, mxcsr, name) = (words[1], words[3], words[4]);
+            let (fsw, mxcsr) = (u16::from_str_radix(fsw, 16).unwrap(), u32::from_str_radix(mxcsr, 16).unwrap());
+            let (control, setup, code) = floating(name);
+            let x87 = name.starts_with("x87");
+            let from = |vector: u8, pc: u64, full: FullRegisters| {
+                let Trap::Raise(raised) = cpu_exception(vector, 0, 0, pc, 0, x64) else { panic!() };
+                as_floating_point(raised, vector, x64, || full)
+            };
+
+            // The kernel's CPU: from the words Windows' context has.
+            let mut full = FullRegisters { mxcsr, ..FullRegisters::default() };
+            full.x87[0][..2].copy_from_slice(&(if x87 { control as u16 } else { 0x37F }).to_le_bytes());
+            full.x87[0][2..4].copy_from_slice(&fsw.to_le_bytes());
+            let (vector, waits) = if x87 { (vector::FLOATING_POINT, code.len() as u64 - 1) } else { (vector::SIMD, 0) };
+            assert_eq!(line(&from(vector, AT + waits, full), AT, false, x64), windows, "{name}, x64 {x64}");
+
+            // The interpreter: from the code itself.
+            // mov dword [esp - 0x10], control; fninit; fldcw or ldmxcsr
+            let load: &[u8] = if x87 { &[0xDB, 0xE3, 0xD9, 0x6C, 0x24, 0xF0] } else { &[0x0F, 0xAE, 0x54, 0x24, 0xF0] };
+            let setup = [&[0xC7, 0x44, 0x24, 0xF0][..], &control.to_le_bytes(), load, &setup].concat();
+            let mut memory = Flat(vec![0x90; 0x2000]);
+            let whole = [&setup[..], &code].concat();
+            memory.0[..whole.len()].copy_from_slice(&whole);
+            let mut cpu = Cpu::new();
+            if x64 {
+                cpu.mode = Mode::Long64;
+            }
+            cpu.rip = AT;
+            cpu.gpr[reg::ESP] = AT + 0x1800;
+            let exit = (0..20).find_map(|_| cpu.step(&mut memory).err()).expect("it stops");
+            assert_eq!(crate::abi32::stop_for(exit), Stop::Raise(vector), "{name}, x64 {x64}");
+            let raised = from(vector, cpu.rip, crate::x86guest::cpu_registers(&cpu));
+            // (It sets SSE's inexact flag too with an overflow or underflow
+            // that is not masked, #2706.)
+            let seen = line(&raised, AT + setup.len() as u64, false, x64).replace(" 1BA8 ", " 1B88 ").replace(" 17B0 ", " 1790 ");
+            assert_eq!(seen, windows, "{name}, x64 {x64}, interpreter");
+        }
+    }
+}
+
+#[test]
+fn a_masked_floating_point_flag_is_not_the_fault() {
+    // Inexact and invalid before, both masked; then overflow.
+    let mut full = FullRegisters { mxcsr: 0x1B80 | 0x29, ..FullRegisters::default() };
+    full.x87[0][..4].copy_from_slice(&[0x77, 0x03, 0xA9, 0xB8]);
+    let raised = Raised { code: 0xC000_0090, address: AT, pc: AT, params: Vec::new() };
+    for (vector, params) in [(vector::FLOATING_POINT, vec![0]), (vector::SIMD, vec![0, 0x1BA9])] {
+        let seen = as_floating_point(raised.clone(), vector, true, || full.clone());
+        assert_eq!(seen, Raised { code: 0xC000_0091, params, ..raised.clone() });
+    }
+    assert_eq!(as_floating_point(raised.clone(), vector::PAGE, true, || panic!()), raised);
+}
+
+#[test]
 fn the_debuggers_services_are_no_exception_to_an_x64_program_only() {
     for service in 0..8 {
         // (The service is EAX, whatever RAX's upper half.)
@@ -166,7 +371,7 @@ fn interpreted(code: &[u8], ax: u64, x64: bool) -> (Trap, u64) {
     let trap = match stop {
         Stop::Software(n) => software_interrupt(n, cpu.rip, cpu.gpr[reg::EAX], x64),
         Stop::Raise(vector) => cpu_exception(vector, 0, 0, cpu.rip, 0, x64),
-        other => panic!("{other:?}"),
+        other => panic!("{code:02x?}: {other:?}"),
     };
     (trap, cpu.eflags.into())
 }

@@ -129,13 +129,14 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
         // The stack grew: the access again.
         return true;
     };
-    // The dispatcher runs without the trap flag; whether the context says
-    // it was on is `traps::context_eflags`' (`rtl1445.c` round 3, #1562,
-    // `trap2301.c`, #2301). (Unicorn leaves it on where a CPU's delivery
-    // clears it.)
+    // The dispatcher runs with `traps::handler_eflags`; whether the
+    // context says the trap flag was on is `traps::context_eflags`'
+    // (`rtl1445.c` round 3, #1562, `trap2301.c`, #2301). (Unicorn leaves
+    // it on where a CPU's delivery clears it.)
     let stopped_with = uc.reg_read(Reg::EFLAGS).unwrap_or(0x202);
-    if stopped_with & u64::from(memory::EFLAGS_TF) != 0 {
-        let _ = uc.reg_write(Reg::EFLAGS, stopped_with & !u64::from(memory::EFLAGS_TF));
+    let handlers = crate::traps::handler_eflags(stopped_with);
+    if handlers != stopped_with {
+        let _ = uc.reg_write(Reg::EFLAGS, handlers);
     }
     {
         let rsp = stack_pointer(uc);
@@ -222,11 +223,11 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
         (CTX_ECX, Reg::ECX),
         (CTX_EAX, Reg::EAX),
         (CTX_EBP, Reg::EBP),
-        (CTX_EFLAGS, Reg::EFLAGS),
         (CTX_ESP, Reg::ESP),
     ] {
         put(c + offset, read(uc, register));
     }
+    put(c + CTX_EFLAGS, crate::traps::context_eflags(fault.code, stopped_with, false) as u32);
     put(c + CTX_EIP, fault.pc as u32);
     put(c + 0xBC, CODE_SELECTOR);
     put(c + 0xC8, DATA_SELECTOR);

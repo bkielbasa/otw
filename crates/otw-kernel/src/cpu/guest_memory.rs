@@ -641,7 +641,9 @@ impl GuestMemory for UnicornGuestMemory<'_, '_, '_, '_> {
     }
 
     fn full_registers(&mut self) -> Option<memory::FullRegisters> {
-        Some(read_full(self.uc))
+        // (Unicorn's x86 mode has no 64-bit registers: they read 0, each
+        // with a warning, #2348.)
+        Some(if engine_x64(self.uc) { read_full(self.uc) } else { read_full32(self.uc) })
     }
 
     fn callback_levels(&self) -> Vec<u64> {

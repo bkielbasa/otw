@@ -261,6 +261,15 @@ shared host memory, and so that hooks can run guest code:
   `tcg_out_mb`, `FlushInstructionCache` for `flush_icache_range`, no GDB
   JIT image with MSVC. `atomic128.h` and `cacheinfo.c` skip their inline
   assembly with MSVC; `host_cpuid` aborts on a non-x86 MSVC host.
+- `qemu/target/i386/translate.c` (#2348): protected and long mode code is
+  translated as ring 3's. An engine starts at ring 0 and its selectors keep
+  it there, so a program's `cli`, `hlt` or `mov eax, cr0` ran; now each is
+  the general protection fault (interrupt 13, the program counter at it) a
+  CPU raises in a program. So are `in`, `out`, `ins` and `outs`, whose
+  check (`gen_check_io`) Unicorn had taken out. An engine with a hook on
+  `in` or `out` is a machine, not a program (`otw_vm::machine`), and runs in
+  the ring its selectors say. Memory accesses and the
+  registers the embedder writes are as before.
 
 Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
 - `uc.c`, `include/uc_priv.h`, `qemu/softmmu/cpus.c` (#368):

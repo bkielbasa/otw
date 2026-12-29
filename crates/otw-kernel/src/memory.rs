@@ -2059,6 +2059,9 @@ pub const USER_EFLAGS_64: u32 = 0x0020_0DD5;
 /// The trap flag: one instruction runs, then EXCEPTION_SINGLE_STEP.
 pub const EFLAGS_TF: u32 = 0x100;
 
+/// The direction flag: the string instructions go down in memory.
+pub const EFLAGS_DF: u32 = 0x400;
+
 /// `current` with a context's `eflags` for the bits of `mask`
 /// ([`USER_EFLAGS_32`], [`USER_EFLAGS_64`]); IF and the rest as they are.
 pub fn merge_eflags(current: u32, eflags: u32, mask: u32) -> u32 {

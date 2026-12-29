@@ -516,17 +516,21 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
         return UserStep::Resume;
     }
     let Raised { code, address, pc: at, params } = match traps::cpu_exception(vector, regs.error, regs.fault_address, regs.rip, regs.rax, runner.x64) {
-        Trap::Raise(raised) => raised,
+        Trap::Raise(raised) => {
+            let raised = traps::as_privileged(raised, vector, regs.error, runner.x64, |at, len| runner.read(at, len));
+            traps::as_floating_point(raised, vector, runner.x64, || full_registers(regs))
+        }
         Trap::GoOn(pc) => {
             regs.rip = pc;
             return UserStep::Resume;
         }
     };
     let code = guard.unwrap_or(code);
-    // The dispatcher runs without the trap flag; whether the context says
-    // it was on is `traps::context_eflags`' (#1562, #2301).
+    // The dispatcher runs with `traps::handler_eflags`; whether the
+    // context says the trap flag was on is `traps::context_eflags`'
+    // (#1562, #2301).
     let stopped_with = regs.rflags;
-    regs.rflags &= !u64::from(memory::EFLAGS_TF);
+    regs.rflags = traps::handler_eflags(stopped_with);
     log!("OTW kernel: {} at {at:#x} ({:#x})", exception_name(vector), regs.fault_address);
     runner.log_fault_context(
         at,

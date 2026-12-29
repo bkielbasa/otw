@@ -14,6 +14,9 @@ impl<M: Memory> Exec<'_, M> {
         match op {
             // swapgs: privileged.
             0x01 if self.i.long && self.peek(0)? == 0xF8 => Err(Exit::GeneralProtection),
+            // lldt, ltr; lgdt, lidt, invlpg, lmsw: privileged (#2348).
+            0x00 if matches!(self.peek(0)? >> 3 & 7, 2 | 3) => Err(Exit::GeneralProtection),
+            0x01 if matches!((self.peek(0)?, self.peek(0)? >> 3 & 7), (0..=0xBF, 2 | 3 | 7) | (_, 6)) => Err(Exit::GeneralProtection),
             // sldt, str, ..., sgdt, sidt, smsw, xgetbv, rdtscp, ...
             0x00 | 0x01 | 0x02 | 0x03 => Err(Exit::Unsupported),
             0x05 if self.i.long => self.syscall(),
