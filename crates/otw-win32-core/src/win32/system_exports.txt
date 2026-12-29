@@ -223,6 +223,7 @@
 1632 RegEnumValueW
 1633 RegFlushKey
 1634 RegGetKeySecurity
+1635 RegGetValueA
 1636 RegGetValueW
 1639 RegLoadKeyA
 1640 RegLoadKeyW
@@ -2368,6 +2369,7 @@
 137 CancelIo 139
 138 CancelIoEx 140
 139 CancelSynchronousIo 141
+140 CancelThreadpoolIo 142
 141 CancelTimerQueueTimer 143
 142 CancelWaitableTimer 144
 144 ChangeTimerQueueTimer 146
@@ -2378,6 +2380,7 @@
 157 CloseConsoleHandle 159
 158 CloseHandle 160
 163 ClosePseudoConsole 165
+168 CloseThreadpoolIo 170
 169 CloseThreadpoolTimer 171
 170 CloseThreadpoolWait 172
 171 CloseThreadpoolWork 173
@@ -2446,6 +2449,7 @@
 267 CreateSymbolicLinkA 270
 270 CreateSymbolicLinkW 273
 272 CreateThread 275
+275 CreateThreadpoolIo 278
 276 CreateThreadpoolTimer 279
 277 CreateThreadpoolWait 280
 278 CreateThreadpoolWork 281
@@ -3101,6 +3105,7 @@
 1214 RegEnumValueW 1211
 1215 RegFlushKey 1212
 1216 RegGetKeySecurity 1213
+1217 RegGetValueA 1214
 1218 RegGetValueW 1215
 1219 RegLoadKeyA 1216
 1220 RegLoadKeyW 1217
@@ -3249,6 +3254,8 @@
 1462 SetTimeZoneInformation 1448
 1465 SetUnhandledExceptionFilter 1450
 1466 SetUserGeoID 1451
+1469 SetVolumeLabelA 1454
+1470 SetVolumeLabelW 1455
 1471 SetVolumeMountPointA 1456
 1472 SetVolumeMountPointW 1457
 1474 SetWaitableTimer 1459
@@ -3261,6 +3268,7 @@
 1482 SleepConditionVariableCS 1467
 1483 SleepConditionVariableSRW 1468
 1484 SleepEx 1469
+1487 StartThreadpoolIo 1472
 1489 SubmitThreadpoolWork 1474
 1490 SuspendThread 1475
 1491 SwitchToFiber 1476
@@ -3321,6 +3329,7 @@
 1573 WaitForMultipleObjectsEx 1557
 1574 WaitForSingleObject 1558
 1575 WaitForSingleObjectEx 1559
+1576 WaitForThreadpoolIoCallbacks 1560
 1577 WaitForThreadpoolTimerCallbacks 1561
 1578 WaitForThreadpoolWaitCallbacks 1562
 1579 WaitForThreadpoolWorkCallbacks 1563
@@ -3448,6 +3457,7 @@
 121 CancelIo 127
 122 CancelIoEx 128
 123 CancelSynchronousIo 129
+124 CancelThreadpoolIo 130
 125 CancelWaitableTimer 131
 127 ChangeTimerQueueTimer 133
 128 CharLowerA 134
@@ -3472,6 +3482,7 @@
 153 ClearCommError 159
 154 CloseHandle 160
 158 ClosePseudoConsole 164
+167 CloseThreadpoolIo 173
 168 CloseThreadpoolTimer 174
 169 CloseThreadpoolWait 175
 170 CloseThreadpoolWork 176
@@ -3537,6 +3548,7 @@
 251 CreateSemaphoreW 256
 257 CreateSymbolicLinkW 262
 258 CreateThread 263
+261 CreateThreadpoolIo 266
 262 CreateThreadpoolTimer 267
 263 CreateThreadpoolWait 268
 264 CreateThreadpoolWork 269
@@ -4246,6 +4258,7 @@
 1457 RegEnumValueW 1463
 1458 RegFlushKey 1464
 1459 RegGetKeySecurity 1465
+1460 RegGetValueA 1466
 1461 RegGetValueW 1467
 1472 RegLoadKeyA 1478
 1473 RegLoadKeyW 1479
@@ -4389,6 +4402,7 @@
 1729 SleepConditionVariableCS 1735
 1730 SleepConditionVariableSRW 1736
 1731 SleepEx 1737
+1733 StartThreadpoolIo 1739
 1734 StrCSpnA 1740
 1735 StrCSpnIA 1741
 1736 StrCSpnIW 1742
@@ -4529,6 +4543,7 @@
 1929 WaitForMultipleObjectsEx 1935
 1930 WaitForSingleObject 1936
 1931 WaitForSingleObjectEx 1937
+1932 WaitForThreadpoolIoCallbacks 1938
 1933 WaitForThreadpoolTimerCallbacks 1939
 1934 WaitForThreadpoolWaitCallbacks 1940
 1935 WaitForThreadpoolWorkCallbacks 1941
@@ -6322,6 +6337,7 @@
 486 NtQueryDefaultUILanguage 497
 487 NtQueryDirectoryFile 498
 489 NtQueryDirectoryObject 500
+491 NtQueryEaFile 502
 492 NtQueryEvent 503
 493 NtQueryFullAttributesFile 504
 498 NtQueryInformationFile 509
@@ -6358,6 +6374,7 @@
 576 NtResumeProcess 587
 577 NtResumeThread 588
 593 NtSetContextThread 604
+599 NtSetEaFile 610
 600 NtSetEvent 611
 609 NtSetInformationFile 620
 611 NtSetInformationJobObject 622
@@ -6784,6 +6801,7 @@
 2156 ZwQueryDefaultUILanguage 2116
 2157 ZwQueryDirectoryFile 2117
 2159 ZwQueryDirectoryObject 2119
+2161 ZwQueryEaFile 2121
 2162 ZwQueryEvent 2122
 2163 ZwQueryFullAttributesFile 2123
 2168 ZwQueryInformationFile 2128
@@ -6820,6 +6838,7 @@
 2246 ZwResumeProcess 2206
 2247 ZwResumeThread 2207
 2263 ZwSetContextThread 2223
+2269 ZwSetEaFile 2229
 2270 ZwSetEvent 2230
 2279 ZwSetInformationFile 2239
 2281 ZwSetInformationJobObject 2241
