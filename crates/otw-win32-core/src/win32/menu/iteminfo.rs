@@ -173,6 +173,9 @@ pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
     if text.is_none() && bitmap == 0 && flags & (MF_BITMAP | MF_OWNERDRAW | MF_SEPARATOR) == 0 {
         flags |= MF_SEPARATOR; // nothing to show: a separator
     }
+    if flags & MF_SEPARATOR != 0 {
+        flags |= MF_GRAYED | MF_DISABLED; // (`rev2806.c menus`, #2726)
+    }
     let mut item = MenuItem { flags, id, text: text.unwrap_or_default(), submenu, bitmap, data };
     let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
     let location = locate(ctx, args[0], args[1], by);
@@ -216,6 +219,8 @@ pub(super) fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
         0
     };
     let item = &mut shared.gui.menus.get_mut(&menu).unwrap().items[index];
+    let separator = item.flags & MF_SEPARATOR != 0;
+    let textless = text.is_none() && item.text.is_empty();
     if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 {
         item.flags = (item.flags & !TYPE_FLAGS) | (kind & TYPE_FLAGS);
     }
@@ -224,6 +229,14 @@ pub(super) fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     }
     if let Some(bitmap) = bitmap {
         item.bitmap = bitmap;
+    }
+    // A separator stays one until it has something to show, and is
+    // disabled, also as a string later (`rev2806.c separators`, #2726).
+    if separator && textless && item.bitmap == 0 && item.flags & (MF_BITMAP | MF_OWNERDRAW) == 0 {
+        item.flags |= MF_SEPARATOR;
+    }
+    if item.flags & MF_SEPARATOR != 0 {
+        item.flags |= MF_GRAYED | MF_DISABLED;
     }
     if mask & MIIM_DATA != 0 {
         item.data = data;

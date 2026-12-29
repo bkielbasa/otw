@@ -299,6 +299,79 @@ fn a_command_made_with_mf_popup_is_a_command_from_then_on() {
     }
 }
 
+/// A separator is disabled however it was made, stays one until it is
+/// given something to show, and stays disabled then (`rev2806.c
+/// separators`: each way to make an item, each change by
+/// SetMenuItemInfo, and a text after that).
+#[test]
+fn a_separators_state_follows_its_type_as_on_windows() {
+    let measured: Vec<&str> = include_str!("../testdata/rev2806-windows.txt").lines().filter(|l| l.starts_with("separators ")).collect();
+    for bits in both() {
+        let mut p = probe(bits);
+        let mut ours = Vec::new();
+        for made in ["appended", "inserted", "nothing to show", "a string", "a string checked"] {
+            for (name, mask, kind) in [("STRING", 0x40, 0), ("FTYPE and STRING", 0x140, 0), ("TYPE string", 0x10, 0), ("FTYPE string", 0x100, 0), ("FTYPE separator", 0x100, 0x800), ("TYPE separator", 0x10, 0x800)] {
+                let menu = p.call("CreatePopupMenu", &[]);
+                match made {
+                    "appended" => assert_eq!(p.call("AppendMenuW", &[menu, 0x800, 0, 0]), 1),
+                    "inserted" | "nothing to show" => {
+                        p.info(if made == "inserted" { 0x100 } else { 0x2 }, 0);
+                        set_mii(&mut p.memory, INFO, 2, if made == "inserted" { 0x800 } else { 0 });
+                        assert_eq!(p.call("InsertMenuItemW", &[menu, 99, 1, INFO]), 1);
+                    }
+                    _ => p.append(menu, if made == "a string" { 0 } else { 8 }, 5, "was"),
+                }
+                let before = p.call("GetMenuState", &[menu, 0, BY_POSITION]);
+                p.info(mask, 0);
+                set_mii(&mut p.memory, INFO, 2, kind);
+                let ret = p.call("SetMenuItemInfoW", &[menu, 0, 1, INFO]);
+                let after = p.call("GetMenuState", &[menu, 0, BY_POSITION]);
+                p.info(0x140, 0);
+                assert_eq!(p.call("SetMenuItemInfoW", &[menu, 0, 1, INFO]), 1);
+                let again = p.call("GetMenuState", &[menu, 0, BY_POSITION]);
+                ours.push(format!("separators {made}, {name}: {before:x} ret {ret} {after:x} text again {again:x}"));
+            }
+        }
+        assert_eq!(ours, measured);
+    }
+}
+
+/// A popup is found by the ID it was given, not by its submenu's handle,
+/// and only when no command has the ID; an item found by command from the
+/// bar and given the menu it is in gets a new one (`rev2806.c menus`).
+#[test]
+fn a_popup_is_found_by_the_id_it_was_given_as_on_windows() {
+    let measured: Vec<&str> = include_str!("../testdata/rev2806-windows.txt").lines().filter(|l| l.starts_with("menus ")).collect();
+    for bits in both() {
+        let mut p = probe(bits);
+        let sub = p.call("CreatePopupMenu", &[]);
+        p.append(sub, 0, 0x31, "leaf");
+        let menu = p.call("CreatePopupMenu", &[]);
+        p.info(0x2 | 0x4 | 0x40, sub);
+        assert_eq!(p.call("InsertMenuItemW", &[menu, 99, 1, INFO]), 1);
+        let (by_id, by_menu) = (p.call("GetMenuState", &[menu, 0x55, 0]), p.call("GetMenuState", &[menu, sub, 0]));
+        p.append(menu, 0x8, 0x55, "after");
+        let after = p.call("GetMenuState", &[menu, 0x55, 0]);
+
+        let (bar, child) = (p.call("CreateMenu", &[]), p.call("CreatePopupMenu", &[]));
+        p.append(child, 0, 0x77, "in");
+        p.append(bar, 0x10, child, "File");
+        p.ctx.shared.borrow_mut().last_error = 0;
+        let text = p.text("W", "self");
+        let ret = p.call("ModifyMenuW", &[bar, 0x77, 0x10, child, text]);
+        let error = p.ctx.shared.borrow().last_error;
+        let got = p.call("GetSubMenu", &[child, 0]);
+        let named = if got == 0 { "none" } else if got == child { "itself" } else if got == bar { "bar" } else { "new" };
+        for ours in [
+            format!("menus popup with an ID: by the ID {by_id:x}, by its menu {by_menu:x}"),
+            format!("menus and a command of the ID after it: {after:x}"),
+            format!("menus the item's own menu by command from the bar: ret {ret} err {error} sub {named}"),
+        ] {
+            assert!(measured.contains(&ours.as_str()), "not as on Windows: {ours}");
+        }
+    }
+}
+
 /// A popup's ID is its menu's handle now: the window menu's preparation
 /// (which goes by the IDs) leaves its flags, CheckMenuRadioItem passes it
 /// by.

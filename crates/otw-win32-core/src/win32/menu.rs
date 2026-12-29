@@ -328,10 +328,10 @@ fn load_menu_named(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32
 ///
 /// By command, Windows' order (Wine's find_menu_item): the items in
 /// turn, a popup's submenu searched where the popup is, before the items
-/// after it; a popup whose submenu handle is the id only when no item has
-/// it. Notepad++ has File > New and a "＋" on its menu bar with the same
-/// command and names a toolbar button's tip by GetMenuString: File's New
-/// comes first (#729).
+/// after it; a popup whose own ID (its submenu's handle, mostly) it is
+/// only when no item has it. Notepad++ has File > New and a "＋" on its
+/// menu bar with the same command and names a toolbar button's tip by
+/// GetMenuString: File's New comes first (#729).
 fn locate(ctx: &ApiContext, menu: u32, item: u32, flags: u32) -> Option<(u32, usize)> {
     let shared = ctx.shared.borrow();
     if flags & MF_BYPOSITION != 0 {
@@ -352,7 +352,9 @@ fn search_command(gui: &crate::win32::GuiState, menu: u32, id: u32, depth: usize
             if let Some(found) = search_command(gui, item.submenu, id, depth + 1) {
                 return Some(found);
             }
-            if (item.submenu == id || item.id == id) && id != 0 && fallback.is_none() {
+            // (By its ID, its menu's handle unless it was given another,
+            // `rev2806.c menus`; one of a template has none here.)
+            if (item.id == id || item.id == 0 && item.submenu == id) && id != 0 && fallback.is_none() {
                 fallback = Some((menu, index));
             }
         } else if item.flags & MF_POPUP == 0 && item.id == id && item.flags & MF_SEPARATOR == 0 {
