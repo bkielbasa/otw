@@ -1,0 +1,36 @@
+# A key (K) typed to a window that took the foreground and is still busy, on Windows Server 2025
+# (2022 alike): scripts/windows-oracle/bars2012.c, run 52549077183. d: pressed, u: let go.
+keys before -, while busy d, after u
+  WM_ACTIVATE: K 0000 async 8000
+  WM_SETFOCUS: K 0000 async 8000
+  WM_KEYDOWN 4b 00250001  : K ff81 async 8000
+  WM_KEYUP 4b c0250001  : K 0001 async 0000
+keys before -, while busy du, after -
+  WM_ACTIVATE: K 0001 async 0000
+  WM_SETFOCUS: K 0001 async 0000
+  WM_KEYDOWN 4b 00250001  : K ff80 async 0000
+  WM_KEYUP 4b c0250001  : K 0000 async 0000
+keys before d, while busy -, after u
+  WM_ACTIVATE: K ff81 async 8000
+  WM_SETFOCUS: K ff81 async 8000
+  WM_KEYUP 4b c0250001  : K 0001 async 0000
+keys before d, while busy d, after u
+  WM_ACTIVATE: K 0001 async 8000
+  WM_SETFOCUS: K 0001 async 8000
+  WM_KEYDOWN 4b 40250001  : K ff80 async 8000
+  WM_KEYUP 4b c0250001  : K 0000 async 0000
+keys before d, while busy u, after -
+  WM_ACTIVATE: K 0000 async 0000
+  WM_SETFOCUS: K 0000 async 0000
+  WM_KEYUP 4b c0250001  : K 0001 async 0000
+keys before d, while busy ud, after u
+  WM_ACTIVATE: K 0001 async 8000
+  WM_SETFOCUS: K 0001 async 8000
+  WM_KEYUP 4b c0250001  : K 0000 async 8000
+  WM_KEYDOWN 4b 00250001  : K ff81 async 8000
+  WM_KEYUP 4b c0250001  : K 0001 async 0000
+keys before -, while busy dd, after u
+  WM_ACTIVATE: K 0001 async 8000
+  WM_SETFOCUS: K 0001 async 8000
+  WM_KEYDOWN 4b 00250002  : K ff80 async 8000
+  WM_KEYUP 4b c0250001  : K 0000 async 0000
