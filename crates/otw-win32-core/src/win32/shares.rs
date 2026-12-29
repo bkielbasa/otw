@@ -146,6 +146,28 @@ pub fn identity(metadata: &std::fs::Metadata) -> Option<(u64, u64)> {
     }
 }
 
+/// The number a folder's listing gives the entry `name` of `folder` (a
+/// guest path, absolute): the file's own on its volume, which
+/// GetFileInformationByHandle gives too, so only hard links share it
+/// ([MS-FSCC] 2.4). Where files are not told apart (FAT, whose files have
+/// one name) it is made of the entry's path: another for each file of the
+/// drive. WinDirStat counts files of one number once (#2843).
+pub fn listed_id(metadata: &std::fs::Metadata, folder: &[u8], name: &[u8]) -> u64 {
+    identity(metadata).map_or_else(|| path_id(folder, name), |(_, file)| file)
+}
+
+/// [`listed_id`] by the path alone: FNV-1a of it in lower case.
+pub(super) fn path_id(folder: &[u8], name: &[u8]) -> u64 {
+    let folder = String::from_utf8_lossy(folder).replace('/', "\\").to_lowercase();
+    let folder = folder.trim_end_matches('\\');
+    let path = match name {
+        b"." => folder.to_owned(),
+        b".." => folder.rsplit_once('\\').map_or(folder, |(parent, _)| parent).to_owned(),
+        _ => format!("{folder}\\{}", String::from_utf8_lossy(name).to_lowercase()),
+    };
+    path.bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3))
+}
+
 /// How many names (hard links) a file has; 1 where the host does not say.
 pub fn links(metadata: &std::fs::Metadata) -> u32 {
     #[cfg(all(feature = "std", unix))]

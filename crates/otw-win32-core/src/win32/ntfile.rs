@@ -33,6 +33,8 @@ pub mod volume;
 #[cfg(test)]
 mod ea_tests;
 #[cfg(test)]
+mod file_id_tests;
+#[cfg(test)]
 mod high_tests;
 #[cfg(test)]
 mod query_tests;
@@ -363,8 +365,9 @@ fn directory_class(class: u32) -> Option<DirectoryClass> {
 }
 
 /// One entry of a directory listing in `class`'s layout, NextEntryOffset
-/// 0, its length a multiple of 8 when another follows.
-fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &std::fs::Metadata, (attributes, short, tag): (u32, String, u32)) -> Vec<u8> {
+/// 0, its length a multiple of 8 when another follows; `index` its place
+/// in the listing and `id` the file's number (`shares::listed_id`).
+fn directory_entry(class: &DirectoryClass, (index, id): (u32, u64), name: &[u8], metadata: &std::fs::Metadata, (attributes, short, tag): (u32, String, u32)) -> Vec<u8> {
     let units: Vec<u16> = String::from_utf8_lossy(name).encode_utf16().collect();
     let mut bytes = vec![0u8; class.name_at + units.len() * 2];
     bytes[4..8].copy_from_slice(&index.to_le_bytes());
@@ -398,7 +401,7 @@ fn directory_entry(class: &DirectoryClass, index: u32, name: &[u8], metadata: &s
         }
     }
     if let Some(at) = class.id_at {
-        put64(&mut bytes, at, u64::from(index) + 1);
+        put64(&mut bytes, at, id);
     }
     for (i, unit) in units.iter().enumerate() {
         bytes[class.name_at + 2 * i..class.name_at + 2 * i + 2].copy_from_slice(&unit.to_le_bytes());
@@ -478,11 +481,13 @@ pub(crate) fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
     // by NextEntryOffset.
     let mut out: Vec<u8> = Vec::new();
     let mut last = None;
+    let folder = if layout.id_at.is_some() { crate::win32::crt::absolute(ctx, &path) } else { Vec::new() };
     let mut shared = ctx.shared.borrow_mut();
     let search = shared.finds.get_mut(&handle).expect("made above");
     while let Some((name, metadata)) = search.entries.get(search.next) {
         let details = search.details.get(search.next).cloned().unwrap_or_default();
-        let entry = directory_entry(&layout, search.next as u32, name, metadata, details);
+        let id = if layout.id_at.is_some() { crate::win32::shares::listed_id(metadata, &folder, name) } else { 0 };
+        let entry = directory_entry(&layout, (search.next as u32, id), name, metadata, details);
         let start = (out.len() + 7) & !7;
         if start + entry.len() > length {
             break;
