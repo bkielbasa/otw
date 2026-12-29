@@ -753,41 +753,43 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
             _ => item(5),
         },
 
-        // ── MENU (as OTW's own menus: the palette's) ──
-        // MENU_BARBACKGROUND, MENU_POPUPBACKGROUND.
-        (Class::Menu, 7) | (Class::Menu, 9) => Look::new().fill(theme::surface()).text(theme::text()),
-        // MENU_BARITEM: normal, hot, pushed, disabled, disabled hot,
-        // disabled pushed.
-        (Class::Menu, 8) => {
-            let look = if matches!(state, 2 | 3) { Look::new().fill(theme::menu_hot()).radius(2) } else { Look::new() };
-            look.text(if state >= 4 { theme::text_disabled() } else { theme::text() })
-        }
-        // MENU_POPUPBORDERS.
-        (Class::Menu, 10) => Look::new().border(theme::border()).text(theme::text()),
-        // MENU_POPUPCHECK: a check mark or a bullet, normal or disabled.
-        (Class::Menu, 11) => {
-            let color = if state % 2 == 0 { theme::text_disabled() } else { theme::text() };
-            Look::new().glyph(if state >= 3 { Glyph::Dot } else { Glyph::Check }, color)
-        }
-        // MENU_POPUPCHECKBACKGROUND, MENU_POPUPGUTTER: none (OTW's
-        // menus have no gutter).
-        (Class::Menu, 12) | (Class::Menu, 13) => Look::new(),
-        // MENU_POPUPITEM: normal, hot, disabled, disabled hot.
-        (Class::Menu, 14) => {
-            let look = if matches!(state, 2 | 4) { Look::new().fill(theme::menu_hot()).radius(2) } else { Look::new() };
-            look.text(if state >= 3 { theme::text_disabled() } else { theme::text() })
-        }
-        // MENU_POPUPSEPARATOR.
-        (Class::Menu, 15) => Look::new().glyph(Glyph::Separator(false), theme::border()),
-        // MENU_POPUPSUBMENU: normal, disabled.
-        (Class::Menu, 16) => Look::new().glyph(Glyph::Chevron(3), if state == 2 { theme::text_disabled() } else { theme::text() }),
-        // MENU_SYSTEMCLOSE, MAXIMIZE, MINIMIZE, RESTORE: normal, disabled.
-        (Class::Menu, 17..=20) => {
-            let glyph = [theme::GLYPH_CLOSE, theme::GLYPH_MAXIMIZE, theme::GLYPH_MINIMIZE, theme::GLYPH_RESTORE][(part - 17) as usize];
-            Look::new().glyph(Glyph::Caption(glyph), if state == 2 { theme::text_disabled() } else { theme::text() })
-        }
+        // ── MENU (a program's own: light, #2654) ──
+        (Class::Menu, 7..=20) => menu_look(theme::menus(false), part, state)?,
         // The other classes new to the style: as Windows' parts' roles.
         (class, _) if !class.own_look() => role_look(class, part, state)?,
+        _ => return None,
+    })
+}
+
+/// A MENU part (7 to 20) in `palette`'s colours: its grounds, texts and
+/// glyphs together (#2654).
+pub fn menu_look(palette: &theme::Palette, part: i32, state: i32) -> Option<Look> {
+    let ink = |disabled: bool| if disabled { palette.text_disabled } else { palette.text };
+    let item = |hot: bool| if hot { Look::new().fill(palette.menu_hot).radius(2) } else { Look::new() };
+    Some(match part {
+        // MENU_BARBACKGROUND, MENU_POPUPBACKGROUND.
+        7 | 9 => Look::new().fill(palette.surface).text(palette.text),
+        // MENU_BARITEM: normal, hot, pushed, disabled, disabled hot,
+        // disabled pushed.
+        8 => item(matches!(state, 2 | 3)).text(ink(state >= 4)),
+        // MENU_POPUPBORDERS.
+        10 => Look::new().border(palette.border).text(palette.text),
+        // MENU_POPUPCHECK: a check mark or a bullet, normal or disabled.
+        11 => Look::new().glyph(if state >= 3 { Glyph::Dot } else { Glyph::Check }, ink(state % 2 == 0)),
+        // MENU_POPUPCHECKBACKGROUND, MENU_POPUPGUTTER: none (OTW's
+        // menus have no gutter).
+        12 | 13 => Look::new(),
+        // MENU_POPUPITEM: normal, hot, disabled, disabled hot.
+        14 => item(matches!(state, 2 | 4)).text(ink(state >= 3)),
+        // MENU_POPUPSEPARATOR.
+        15 => Look::new().glyph(Glyph::Separator(false), palette.border),
+        // MENU_POPUPSUBMENU: normal, disabled.
+        16 => Look::new().glyph(Glyph::Chevron(3), ink(state == 2)),
+        // MENU_SYSTEMCLOSE, MAXIMIZE, MINIMIZE, RESTORE: normal, disabled.
+        17..=20 => {
+            let glyph = [theme::GLYPH_CLOSE, theme::GLYPH_MAXIMIZE, theme::GLYPH_MINIMIZE, theme::GLYPH_RESTORE][(part - 17) as usize];
+            Look::new().glyph(Glyph::Caption(glyph), ink(state == 2))
+        }
         _ => return None,
     })
 }

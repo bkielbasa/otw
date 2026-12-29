@@ -36,7 +36,13 @@ static unsigned long rgb(COLORREF c) {
 static int level(COLORREF c) { return GetRValue(c) * 299 + GetGValue(c) * 587 + GetBValue(c) * 114; }
 
 /* The colour most of the rectangle's pixels have, the darkest, the lightest. */
-static void colours(HDC dc, RECT r) {
+static void colours(HDC from, RECT r) {
+    /* (Copied first: GetPixel of the screen itself takes a frame each.) */
+    HDC dc = CreateCompatibleDC(from);
+    HBITMAP bmp = CreateCompatibleBitmap(from, r.right - r.left, r.bottom - r.top);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    BitBlt(dc, 0, 0, r.right - r.left, r.bottom - r.top, from, r.left, r.top, SRCCOPY);
+    OffsetRect(&r, -r.left, -r.top);
     static struct { COLORREF c; int n; } seen[4096];
     int count = 0, best = 0;
     COLORREF dark = 0, light = 0;
@@ -53,6 +59,9 @@ static void colours(HDC dc, RECT r) {
             seen[i].n++;
         }
     }
+    SelectObject(dc, old);
+    DeleteObject(bmp);
+    DeleteDC(dc);
     if (!count) {
         printf(" none");
         return;

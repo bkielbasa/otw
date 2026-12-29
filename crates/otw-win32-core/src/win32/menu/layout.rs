@@ -239,7 +239,8 @@ pub(super) fn popup_layout(shared: &crate::win32::SharedState, menu: &GuestMenu)
 pub(super) fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, lines: &PopupLines, layout: &PopupLayout, hot: i32) {
     use crate::win32::theme;
     let full = Rect::new(0, 0, layout.width, layout.height);
-    p.fill(full, sys_color(4));
+    let (ground, text_color) = theme::own_menu();
+    p.fill(full, ground);
     p.outline(full, theme::border());
     let face = menu_face();
     for (index, ((item, row), (label, accel))) in menu.items.iter().zip(&layout.rows).zip(lines).enumerate() {
@@ -250,7 +251,6 @@ pub(super) fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, lines: &PopupLin
         }
         let disabled = item.flags & (MF_GRAYED | MF_DISABLED) != 0;
         let highlighted = index as i32 == hot;
-        let text_color = sys_color(7);
         if highlighted {
             theme::rounded(p, *row, 2, theme::menu_hot());
         }

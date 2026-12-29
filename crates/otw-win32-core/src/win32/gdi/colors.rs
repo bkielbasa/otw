@@ -11,11 +11,15 @@ use super::*;
 pub fn sys_color(index: u32) -> Rgb {
     use crate::win32::theme;
     // OTW's look (`theme`: dark or light, the user's choice) for what the
-    // system draws (captions, frames, menus); window and
+    // system draws (captions, frames); window and
     // button faces stay light, as programs draw
     // on them in black by default, and so does COLOR_SCROLLBAR, Windows'
     // own (c8c8c8, scroll2252 run 51857731710): a program's scroll bars
-    // are light (#2252). The tooltip colours stay Windows' own
+    // are light (#2252). So are the menu colours, Windows' own in the
+    // light and the dark app mode, whatever the program asked for
+    // (menu2654 run 52440826436): Qt 5 draws its menus' text in
+    // COLOR_MENUTEXT on a ground of COLOR_BTNFACE (VLC, #2654); the menus
+    // OTW draws take `theme::own_menu`. The tooltip colours stay Windows' own
     // (black on pale yellow): programs draw content on them, e.g. ILSpy's
     // Light theme gives its whole text view WPF's SystemColors.InfoColor
     // with its syntax colours on top, unreadable on a dark one (#469).
@@ -33,10 +37,10 @@ pub fn sys_color(index: u32) -> Rgb {
         1 => theme::desktop(),                // COLOR_BACKGROUND
         2 => theme::caption_active(),         // COLOR_ACTIVECAPTION
         3 => theme::caption_inactive(),       // COLOR_INACTIVECAPTION
-        4 => theme::surface(),                // COLOR_MENU
+        4 => 0xF0F0F0,                      // COLOR_MENU
         5 => 0xFFFFFF,                      // COLOR_WINDOW
         6 => 0x646464,                      // COLOR_WINDOWFRAME
-        7 => theme::text(),                   // COLOR_MENUTEXT
+        7 => 0x000000,                      // COLOR_MENUTEXT
         8 => 0x000000,                      // COLOR_WINDOWTEXT
         9 => theme::caption_text_active(),    // COLOR_CAPTIONTEXT
         10 => theme::caption_active(),        // COLOR_ACTIVEBORDER
@@ -59,8 +63,8 @@ pub fn sys_color(index: u32) -> Rgb {
         26 => 0x0066CC,                     // COLOR_HOTLIGHT
         27 => theme::caption_active(),        // COLOR_GRADIENTACTIVECAPTION
         28 => theme::caption_inactive(),      // COLOR_GRADIENTINACTIVECAPTION
-        29 => theme::menu_hot(),              // COLOR_MENUHILIGHT
-        30 => theme::surface(),               // COLOR_MENUBAR
+        29 => 0x0078D4,                     // COLOR_MENUHILIGHT
+        30 => 0xF0F0F0,                     // COLOR_MENUBAR
         _ => 0xF0F0F0,
     }
 }

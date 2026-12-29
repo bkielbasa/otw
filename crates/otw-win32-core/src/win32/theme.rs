@@ -375,6 +375,23 @@ pub fn bars(dark: bool) -> &'static Palette {
     }
 }
 
+/// The palette a program that draws its menus itself is answered with
+/// (#2654; the MENU theme): the light one, as COLOR_MENU, COLOR_MENUTEXT
+/// and the window and button faces are light whatever the shell's look
+/// is; the dark one for a MENU theme of a dark-mode application; high
+/// contrast's when it is on.
+pub fn menus(dark: bool) -> &'static Palette {
+    bars(dark)
+}
+
+/// The ground and the text of the menus OTW itself draws (menu bars and
+/// popups): the look in use's, and not what GetSysColor tells programs
+/// (#2654), unless a program set COLOR_MENU or COLOR_MENUTEXT (#2261).
+pub fn own_menu() -> (Rgb, Rgb) {
+    let set = crate::win32::user::session_small::colour;
+    (set(4).unwrap_or_else(surface), set(7).unwrap_or_else(text))
+}
+
 macro_rules! colours {
     ($($name:ident),* $(,)?) => {
         $(
@@ -881,7 +898,10 @@ mod tests {
         use crate::win32::gdi::sys_color;
         assert_eq!(sys_color(2), caption_active());
         assert_eq!(sys_color(3), caption_inactive());
-        assert_eq!(sys_color(4), surface());
+        // (The menu colours are Windows' own, light: menu2654, #2654. OTW's
+        // own menus have the look's.)
+        assert_eq!((sys_color(4), sys_color(7)), (0xF0F0F0, 0x000000));
+        assert_eq!(own_menu(), (surface(), text()));
         // (COLOR_SCROLLBAR is Windows' own, light as a program's bars
         // are: scroll2252, run 51857731710.)
         assert_eq!(sys_color(0), 0xC8C8C8);
@@ -893,6 +913,9 @@ mod tests {
             (5, 8),   // window
             (15, 18), // buttons
             (4, 7),   // menus
+            (15, 7),  // Qt 5's menus: COLOR_MENUTEXT on a button face
+            (30, 7),  // menu bars
+            (29, 14), // a highlighted item
             (2, 9),   // active caption
             (3, 19),  // inactive caption
             (13, 14), // selection
@@ -951,8 +974,8 @@ mod tests {
         assert!(set_mode(Mode::Light));
         assert!(!set_mode(Mode::Light), "no change");
         assert_eq!((text(), surface(), accent()), (LIGHT.text, LIGHT.surface, LIGHT.accent));
-        assert_eq!(sys_color(4), LIGHT.surface, "COLOR_MENU");
-        assert_eq!(sys_color(7), LIGHT.text, "COLOR_MENUTEXT");
+        assert_eq!(own_menu(), (LIGHT.surface, LIGHT.text));
+        assert_eq!((sys_color(4), sys_color(7)), (0xF0F0F0, 0x000000), "COLOR_MENU, COLOR_MENUTEXT");
         assert_eq!(sys_color(2), LIGHT.caption_active);
         assert_eq!(desktop_shade(700, 700), LIGHT.desktop);
         // A caption drawn now is light.
@@ -963,7 +986,8 @@ mod tests {
         caption_button(&mut painter(&mut s), Rect::new(0, 0, 26, 17), GLYPH_CLOSE, true, true);
         assert_eq!(s.get(13, 8), Some(0xFFFFFF));
         assert!(set_mode(Mode::Dark));
-        assert_eq!(sys_color(4), DARK.surface);
+        assert_eq!(own_menu(), (DARK.surface, DARK.text));
+        assert_eq!((sys_color(4), sys_color(7)), (0xF0F0F0, 0x000000), "the same in the dark look (#2654)");
     }
 
     #[test]

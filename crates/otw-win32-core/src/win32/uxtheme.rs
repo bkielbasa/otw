@@ -239,6 +239,13 @@ impl Theme {
         if self.class == Class::ScrollBar && self.variant.is_some() && self.name().starts_with("DarkMode") {
             return true;
         }
+        // (A dark-mode menu's popup parts whole, its separators, arrows
+        // and check marks with the ground they are on; its bar's parts
+        // are light on Windows, theme488b. No other variant is dark,
+        // #2654.)
+        if self.class == Class::Menu {
+            return part >= 9 && self.variant.is_some() && self.name().starts_with("DarkMode");
+        }
         self.variant.is_some()
             && parts::find(self.name(), part, state).is_some_and(|row| row.fill == parts::Fill::Dark || (row.ink == parts::Ink::OnDark && self.name().starts_with("DarkMode")))
     }
@@ -460,6 +467,21 @@ pub fn dark_mode_allowed_for_app(app_mode: u32) -> bool {
     matches!(app_mode, APP_MODE_ALLOW_DARK | APP_MODE_FORCE_DARK)
 }
 
+/// Whether OpenThemeData gives `DarkMode::MENU` for the plain MENU theme
+/// (menu2654, Server 2025, run 52440826436): the program allowed or
+/// forced dark mode (SetPreferredAppMode), programs are to use it, and
+/// the theme is opened for no window or for one AllowDarkModeForWindow
+/// allowed. Not for another window, and not in the dark app mode alone:
+/// a program that asked for nothing has light menus. (A window with a
+/// SetWindowTheme name of its own keeps that name's.)
+fn dark_menus(shared: &crate::win32::SharedState, hwnd: u32, theme: Theme) -> bool {
+    let state = &shared.uxtheme;
+    theme == Theme::from(Class::Menu)
+        && dark_mode_allowed_for_app(state.app_mode)
+        && (hwnd == 0 || state.dark_windows.contains(&hwnd) && !matches!(state.window_names.get(&hwnd), Some((Some(_), _))))
+        && should_apps_use_dark_mode(state.app_mode, user_wants_dark_in(shared, "AppsUseLightTheme"))
+}
+
 /// Call an [`ordinal_name`] function.
 pub fn dispatch_ordinal(ctx: &ApiContext, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = ordinal_arg_count(name)?;
@@ -578,6 +600,9 @@ fn part_look(theme: impl Into<Theme>, part: i32, state: i32) -> Option<Look> {
     let look = look::look(theme.class, part, state.max(1));
     if !theme.dark(part, state) {
         return look;
+    }
+    if theme.class == Class::Menu {
+        return look::menu_look(crate::win32::theme::menus(true), part, state.max(1)).or(look);
     }
     Some(look::dark(look.unwrap_or_default()))
 }
@@ -1029,8 +1054,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let list = state.class_list(hwnd, &list);
                 let allowed = state.app_properties() & STAP_ALLOW_CONTROLS != 0 && !state.unthemed_windows.contains(&hwnd);
                 let app = state.window_names.get(&hwnd).and_then(|(app, _)| app.as_deref());
-                if allowed { theme_in_list(&list, app).map(Theme::handle) } else { None }
+                if allowed { theme_in_list(&list, app) } else { None }
             };
+            // The menus of a program that asked for dark ones (#2654).
+            let opened = opened.map(|theme| if dark_menus(&ctx.shared.borrow(), hwnd, theme) { Theme::variant("DarkMode", Class::Menu).unwrap_or(theme) } else { theme }.handle());
             // High contrast: no theme opens, and no error says why (Windows,
             // theme488b's hc, #1051).
             if crate::win32::access::high_contrast() {
@@ -1416,3 +1443,6 @@ mod ordinal_tests;
 
 #[cfg(test)]
 mod high_tests;
+
+#[cfg(test)]
+mod menu_tests;

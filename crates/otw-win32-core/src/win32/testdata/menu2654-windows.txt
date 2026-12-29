@@ -1,0 +1,55 @@
+# scripts/windows-oracle/menu2654.c, run 52440826436 (Windows Server 2025, x64): lines of its menu2654.txt. The menu's system colours (the same in all eight rounds; kept of the first), then in each round part 14 state 1 of the MENU theme as opened with no window, a plain one, one AllowDarkModeForWindow allowed, and two with a SetWindowTheme name; the ground under it was ff00ff.
+== apps light 1 mode -: ShouldAppsUseDarkMode 0
+sys 4 f0f0f0 theme f0f0f0
+sys 7 000000 theme 000000
+sys 15 f0f0f0 theme f0f0f0
+sys 17 6d6d6d theme 6d6d6d
+sys 29 0078d4 theme 0078d4
+sys 30 f0f0f0 theme f0f0f0
+  no-window part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  plain part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  allowed part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode_Explorer part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+== apps light 1 mode 1: ShouldAppsUseDarkMode 0
+  no-window part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  plain part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  allowed part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode_Explorer part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+== apps light 1 mode 2: ShouldAppsUseDarkMode 1
+  no-window part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+  plain part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  allowed part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+  set-DarkMode_Explorer part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+== apps light 1 mode 3: ShouldAppsUseDarkMode 0
+  no-window part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  plain part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  allowed part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode_Explorer part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+== apps light 0 mode -: ShouldAppsUseDarkMode 0
+  no-window part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  plain part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  allowed part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode_Explorer part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+== apps light 0 mode 1: ShouldAppsUseDarkMode 1
+  no-window part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+  plain part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  allowed part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+  set-DarkMode_Explorer part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+== apps light 0 mode 2: ShouldAppsUseDarkMode 1
+  no-window part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+  plain part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  allowed part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+  set-DarkMode_Explorer part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b
+== apps light 0 mode 3: ShouldAppsUseDarkMode 0
+  no-window part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  plain part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  allowed part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode_Explorer part 14.1 text 000000 most ff00ff dark ff00ff light ff00ff
+  set-DarkMode part 14.1 text ffffff most 2b2b2b dark 2b2b2b light 2b2b2b

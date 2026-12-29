@@ -7,7 +7,6 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::{
-    win32::gdi::sys_color,
     win32::gfx::Rect,
     win32::user::{
         self, ensure_surface, has_menu_bar, make_long, send, with_painter,
@@ -861,6 +860,8 @@ pub fn dispatch(
     }
 }
 
+#[cfg(test)]
+mod own_colours_tests;
 #[cfg(test)]
 mod placing_tests;
 #[cfg(test)]

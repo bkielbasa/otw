@@ -840,12 +840,12 @@ fn new_classes_draw_in_otws_colours() {
     assert_eq!(look::look(Class::TaskDialog, 1, 1).unwrap().fill, Some(look::FIELD));
     assert_eq!(look::look(Class::TaskDialog, 9, 1).unwrap().fill, Some(look::FACE_DISABLED));
     assert_eq!(look::look(Class::TaskDialog, 2, 1).unwrap().fill, None, "the main instruction: text only");
-    // Menus: a hot item in the palette's highlight, a disabled one's
-    // text dimmed.
-    assert_eq!(look::look(Class::Menu, 14, 2).unwrap().fill, Some(theme::menu_hot()));
+    // Menus: a hot item in the light palette's highlight, a disabled
+    // one's text dimmed (`menu_tests.rs`, #2654).
+    assert_eq!(look::look(Class::Menu, 14, 2).unwrap().fill, Some(theme::LIGHT.menu_hot));
     assert_eq!(look::look(Class::Menu, 14, 1).unwrap().fill, None);
-    assert_eq!(look::look(Class::Menu, 14, 3).unwrap().text, theme::text_disabled());
-    assert_eq!(look::look(Class::Menu, 9, 1).unwrap().fill, Some(theme::surface()));
+    assert_eq!(look::look(Class::Menu, 14, 3).unwrap().text, theme::LIGHT.text_disabled);
+    assert_eq!(look::look(Class::Menu, 9, 1).unwrap().fill, Some(theme::LIGHT.surface));
     // Headings take Windows' fonts: TEXT_MAININSTRUCTION is 16 high,
     // TEXT_BODYTITLE bold.
     let text = handle(Class::TextStyle);

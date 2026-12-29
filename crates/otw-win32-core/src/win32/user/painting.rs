@@ -562,7 +562,8 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let height = window.metrics.menu() + window.menu_rows * window.metrics.menu_row();
             // (A window too low for them: as far as its bottom frame.)
             let bar = Rect::new(frame, y, w - frame, (y + height).min(h - frame));
-            p.fill(bar, sys_color(4));
+            let (ground, menu_text) = crate::win32::theme::own_menu();
+            p.fill(bar, ground);
             let face = bar_face;
             for (index, ((item, label), item_rect)) in menu_items.iter().zip(&menu_lines).zip(&menu_rects).enumerate() {
                 // (Items changed since the bar was laid out, in a row it
@@ -590,11 +591,11 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 let disabled = item.flags & 0x3 != 0;
                 let color = if hot == Some(index as i32) {
                     crate::win32::theme::rounded(p, *item_rect, 2, crate::win32::theme::menu_hot());
-                    sys_color(7)
+                    menu_text
                 } else if disabled {
                     crate::win32::theme::text_disabled()
                 } else {
-                    sys_color(7)
+                    menu_text
                 };
                 crate::win32::menu::draw_menu_line(p, face, x, item_rect.top + (item_rect.height() - face.height) / 2, label, color);
             }
