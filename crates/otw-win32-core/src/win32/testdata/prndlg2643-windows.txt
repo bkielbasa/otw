@@ -1,0 +1,316 @@
+# What Windows' print, page setup, find and replace dialogs answer
+# (#2643): lines of scripts/windows-oracle/prndlg2643.c, run 52548880574,
+# Windows Server 2025 and 2022, x64 and x86, the same on all four (a
+# control's line without its state and text, a dialog's without the focus,
+# a DEVNAMES' without the printer's own names; the DEVMODE's fields are
+# Server 2025's). Measured by OTW's own probe; numbers and codes only.
+case ex-size-less
+  answer 80070057 error=0
+case ex-default
+  answer 80070057 error=0
+case ex-default-noowner
+  answer 80070006 error=0
+case ex-default-badowner
+  answer 80070006 error=0
+case ex-default-a
+  answer 00000000 error=0
+  out: action=0 flags=400 flags2=0 excl=0 copies=1 ranges=1 2-3 0-0
+  out devmode: flags=0 whole=1 spec=401 size=156 fields=12d03 orient=1 paper=1 copies=1 collate=1
+  out devnames: flags=0 size=71 driver@8 device@18 output@42 default=1
+case ex-flagsnone-a
+  answer 00000000 error=0
+  out: action=0 flags=0 flags2=0 excl=0 copies=1 ranges=1 2-3 0-0
+case pd-null
+  answer 0 error=2
+case pd-size-less
+  answer 0 error=1
+case pd-size-more
+  answer 0 error=1
+case pd-default
+  answer 1 error=0
+  out: flags=400 from=2 to=3 min=1 max=9 copies=1
+  out devmode: flags=0 whole=1 spec=401 size=220 fields=12d03 orient=1 paper=1 copies=1 collate=1
+  out devnames: flags=0 size=128 driver@4 device@13 output@36 default=1
+case pd-default-a
+  answer 1 error=0
+  out: flags=400 from=2 to=3 min=1 max=9 copies=1
+  out devmode: flags=0 whole=1 spec=401 size=156 fields=12d03 orient=1 paper=1 copies=1 collate=1
+  out devnames: flags=0 size=71 driver@8 device@18 output@42 default=1
+case pd-default-dc
+  answer 1 error=0
+  out: flags=500 from=2 to=3 min=1 max=9 copies=1
+  dc: technology=2 type=3
+case pd-default-ic
+  answer 1 error=0
+  out: flags=600 from=2 to=3 min=1 max=9 copies=1
+  dc: technology=2 type=3
+case pd-default-noowner
+  answer 1 error=0
+  out: flags=400 from=2 to=3 min=1 max=9 copies=1
+case pd-default-badowner
+  answer 0 error=ffff
+  out: flags=400 from=2 to=3 min=1 max=9 copies=1
+case pd-default-devmode
+  answer 0 error=1003
+  out: flags=400 from=2 to=3 min=1 max=9 copies=1
+case pd-nohook
+  answer 0 error=b
+  out: flags=1000 from=2 to=3 min=1 max=9 copies=1
+case pd-outofrange
+  answer 0 error=1006
+case pd-minmax
+  answer 0 error=1006
+case old-cancel
+  hook: initdialog w=473 custdata=42
+  dialog: client=432x302 style=94c800c4 ex=00010101 owned=1 ownerenabled=0
+  control 433: class=Button style=50020007 at=12,7 size=408x137
+  control 445: class=Static style=50020000 at=24,33 size=54x13
+  control 473: class=ComboBox style=50030303 at=78,29 size=228x21
+  control 401: class=Button style=50030000 at=318,28 size=90x23
+  control 447: class=Static style=50020080 at=24,59 size=54x16
+  control 44b: class=Static style=5002008c at=78,59 size=336x16
+  control 446: class=Static style=50020080 at=24,78 size=54x16
+  control 44a: class=Static style=5002008c at=78,78 size=336x16
+  control 449: class=Static style=50020080 at=24,98 size=54x16
+  control 44d: class=Static style=5002008c at=78,98 size=336x16
+  control 448: class=Static style=50020080 at=24,117 size=54x16
+  control 44c: class=Static style=5802008c at=78,117 size=234x16
+  control 410: class=Button style=50030003 at=318,117 size=96x20
+  control 430: class=Button style=50020007 at=12,150 size=216x104
+  control 420: class=Button style=50030004 at=24,172 size=96x20
+  control 422: class=Button style=50000004 at=24,198 size=54x20
+  control 421: class=Button style=50000004 at=24,224 size=96x20
+  control 441: class=Static style=50020002 at=78,202 size=30x13
+  control 480: class=Edit style=50032000 at=111,198 size=39x20
+  control 442: class=Static style=50020002 at=153,202 size=24x13
+  control 481: class=Edit style=50032000 at=180,198 size=39x20
+  control 431: class=Button style=50020007 at=240,150 size=180x104
+  control 444: class=Static style=50020000 at=252,176 size=102x13
+  control 482: class=Edit style=50032000 at=360,172 size=32x20
+  control 43e: class=Static style=50020203 at=243,202 size=114x46
+  control 411: class=Button style=58030003 at=360,211 size=54x20
+  control 1: class=Button style=50030001 at=270,267 size=72x23
+  control 2: class=Button style=50010000 at=348,267 size=72x23
+  control 40e: class=Button style=48010000 at=-8000,-8000 size=20x20
+  control 270f: class=msctls_updown32 style=500000a6 at=390,172 size=18x20
+  answer 0 error=0
+case old-pages
+  answer 1 error=0
+  out: flags=1002 from=4 to=6 min=1 max=9 copies=2
+  out devmode: flags=0 whole=1 spec=401 size=220 fields=12d03 orient=1 paper=1 copies=1 collate=0
+case old-range
+  answer 1 error=0
+  out: flags=1016 from=2 to=3 min=1 max=9 copies=3
+  out devmode: flags=0 whole=1 spec=401 size=220 fields=12d03 orient=1 paper=1 copies=1 collate=0
+case old-flags
+  answer 1 error=0
+  out: flags=10180c from=2 to=3 min=1 max=9 copies=1
+  out devmode: flags=0 whole=1 spec=401 size=220 fields=12d03 orient=1 paper=1 copies=1 collate=0
+case old-selection
+  answer 1 error=0
+  out: flags=1021 from=1 to=1 min=1 max=1 copies=1
+  out devmode: flags=0 whole=1 spec=401 size=220 fields=12d03 orient=1 paper=1 copies=1 collate=0
+case old-devmodecopies
+  answer 1 error=0
+  out: flags=41000 from=2 to=3 min=1 max=9 copies=1
+  out devmode: flags=0 whole=1 spec=401 size=220 fields=12d03 orient=1 paper=1 copies=1 collate=0
+case old-dc
+  answer 1 error=0
+  out: flags=1100 from=2 to=3 min=1 max=9 copies=1
+  out devmode: flags=0 whole=1 spec=401 size=220 fields=12d03 orient=1 paper=1 copies=1 collate=0
+  dc: technology=2 type=3
+case old-devmode
+  answer 1 error=0
+  out: flags=1000 from=2 to=3 min=1 max=9 copies=3
+  out devmode: flags=0 whole=1 spec=401 size=220 fields=12d03 orient=2 paper=1 copies=1 collate=0
+case old-a
+  answer 1 error=0
+  out: flags=1002 from=4 to=6 min=1 max=9 copies=2
+case ps-null
+  answer 0 error=2
+case ps-size-less
+  answer 0 error=1
+case ps-size-more
+  answer 0 error=1
+case ps-default
+  answer 1 error=0
+  out: flags=404 paper=8500x11000 min=0,0,0,0 margin=1000,1000,1000,1000
+case ps-default-mm
+  answer 1 error=0
+  out: flags=408 paper=21590x27940 min=0,0,0,0 margin=2500,2500,2500,2500
+case ps-default-in
+  answer 1 error=0
+  out: flags=404 paper=8500x11000 min=0,0,0,0 margin=1000,1000,1000,1000
+case ps-default-margins
+  answer 1 error=0
+  out: flags=406 paper=8500x11000 min=0,0,0,0 margin=1000,1100,1200,1300
+case ps-default-noowner
+  answer 1 error=0
+  out: flags=404 paper=8500x11000 min=0,0,0,0 margin=1000,1000,1000,1000
+case ps-default-devmode
+  answer 0 error=1003
+case ps-nohook
+  answer 0 error=b
+case ps-nopainthook
+  answer 0 error=b
+case ps-belowmin
+  answer 0 error=1006
+case ps-widemargins
+  answer 1 error=0
+  out: flags=6 paper=8500x11000 min=0,0,0,0 margin=4123,1100,4123,1300
+case psdlg-cancel
+  dialog: client=360x390 style=94c800c4 ex=00010101 owned=1 ownerenabled=0
+  control 438: class=Static style=50020006 at=130,13 size=100x130
+  control 439: class=Static style=50020005 at=230,21 size=8x130
+  control 43a: class=Static style=50020005 at=138,143 size=100x8
+  control 431: class=Button style=50020007 at=12,156 size=336x91
+  control 441: class=Static style=50020000 at=24,182 size=54x13
+  control 471: class=ComboBox style=50030303 at=96,179 size=240x21
+  control 442: class=Static style=58020000 at=24,215 size=54x13
+  control 472: class=ComboBox style=58030303 at=96,211 size=240x21
+  control 430: class=Button style=50020007 at=12,254 size=96x91
+  control 420: class=Button style=50030004 at=24,276 size=78x20
+  control 421: class=Button style=50000004 at=24,309 size=78x20
+  control 433: class=Button style=50020007 at=120,254 size=228x91
+  control 44e: class=Static style=50020000 at=132,280 size=48x13
+  control 483: class=Edit style=50030000 at=177,276 size=48x20
+  control 44f: class=Static style=50020000 at=246,280 size=48x13
+  control 485: class=Edit style=50030000 at=291,276 size=48x20
+  control 450: class=Static style=50020000 at=132,312 size=48x13
+  control 484: class=Edit style=50030000 at=177,309 size=48x20
+  control 451: class=Static style=50020000 at=246,312 size=48x13
+  control 486: class=Edit style=50030000 at=291,309 size=48x20
+  control 1: class=Button style=50030000 at=198,358 size=72x23
+  control 2: class=Button style=50010000 at=276,358 size=72x23
+  control 40e: class=Button style=48010000 at=-8000,-8000 size=20x20
+  answer 0 error=0
+case psdlg-ok
+  answer 1 error=0
+  out: flags=4 paper=8500x11000 min=0,0,0,0 margin=1000,1000,1000,1000
+case psdlg-turn
+  answer 1 error=0
+  out: flags=6 paper=11000x8500 min=0,0,0,0 margin=1300,1000,1100,1200
+case psdlg-edit
+  answer 1 error=0
+  out: flags=6 paper=8500x11000 min=0,0,0,0 margin=2000,1100,500,1300
+case psdlg-bad
+  answer 1 error=0
+  out: flags=6 paper=8500x11000 min=0,0,0,0 margin=0,1100,1200,1300
+case psdlg-mm
+  answer 1 error=0
+  out: flags=a paper=21590x27940 min=0,0,0,0 margin=2500,2500,2500,1050
+case psdlg-devmode
+  answer 1 error=0
+  out: flags=4 paper=11000x8500 min=0,0,0,0 margin=1000,1000,1000,1000
+case psdlg-min
+  answer 1 error=0
+  out: flags=7 paper=8500x11000 min=500,600,700,800 margin=1000,1100,1200,1300
+case fr-null
+  answer null error=2
+case fr-size-less
+  answer null error=1
+case fr-size-more
+  answer null error=1
+case fr-noowner
+  answer null error=ffff
+case fr-badowner
+  answer null error=ffff
+case fr-nowhat
+  answer null error=4001
+case fr-whatlen
+  answer null error=4001
+case fr-nowith-find
+  answer window error=0
+case fr-nowith-replace
+  answer null error=4001
+case fr-withlen-replace
+  answer window error=0
+case fr-nohook
+  answer null error=b
+case find-cancel
+  dialog: client=354x120 style=94c800c4 ex=00010101 owned=1 ownerenabled=1
+  control ffff: class=Static style=50020000 at=6,13 size=63x13
+  control 480: class=Edit style=50030080 at=71,11 size=192x20
+  control 410: class=Button style=50030003 at=6,42 size=150x20
+  control 411: class=Button style=50010003 at=6,68 size=96x20
+  control 412: class=Button style=48010003 at=6,94 size=96x20
+  control 430: class=Button style=50020007 at=161,42 size=102x46
+  control 420: class=Button style=50020009 at=167,62 size=38x20
+  control 421: class=Button style=50010009 at=207,62 size=53x20
+  control 1: class=Button style=58030000 at=273,8 size=75x23
+  control 2: class=Button style=50010000 at=273,37 size=75x23
+  control 40e: class=Button style=48010000 at=273,73 size=75x23
+  control 440: class=Static style=40020000 at=6,91 size=2x2
+  told: findmsgstring w=0 flags=41 find=[] with=[]
+  after: window=0 flags=41
+case replace-cancel
+  dialog: client=345x153 style=94c800c4 ex=00010101 owned=1 ownerenabled=1
+  control ffff: class=Static style=50020000 at=6,15 size=72x13
+  control 480: class=Edit style=50030080 at=81,11 size=171x20
+  control ffff: class=Static style=50020000 at=6,42 size=72x13
+  control 481: class=Edit style=50030080 at=81,39 size=171x20
+  control 410: class=Button style=50030003 at=6,75 size=156x20
+  control 411: class=Button style=50010003 at=6,101 size=89x20
+  control 412: class=Button style=48010003 at=6,127 size=96x20
+  control 1: class=Button style=58030001 at=261,7 size=75x23
+  control 400: class=Button style=58010000 at=261,34 size=75x23
+  control 401: class=Button style=58010000 at=261,62 size=75x23
+  control 2: class=Button style=50010000 at=261,89 size=75x23
+  control 40e: class=Button style=48010000 at=261,122 size=75x23
+  control 440: class=Static style=40020000 at=6,124 size=2x2
+  told: findmsgstring w=0 flags=41 find=[] with=[]
+  after: window=0 flags=41
+case find-next
+  answer window error=0 visible=1 flags=1
+  told: findmsgstring w=0 flags=9 find=[needle] with=[xyz]
+  told: findmsgstring w=0 flags=e find=[needle] with=[xyz]
+  told: findmsgstring w=0 flags=46 find=[needle] with=[xyz]
+  after: window=0 flags=46
+case find-flags
+  answer window error=0 visible=1 flags=1c86
+  told: findmsgstring w=0 flags=1cc6 find=[abc] with=[xyz]
+  after: window=0 flags=1cc6
+case find-hidden
+  answer window error=0 visible=1 flags=1c000
+  told: findmsgstring w=0 flags=1c040 find=[abc] with=[xyz]
+  after: window=0 flags=1c040
+case find-hook
+  hook: initdialog w=480 custdata=42
+  answer window error=0 visible=1 flags=101
+case find-terms
+  answer window error=0 visible=1 flags=79
+  told: findmsgstring w=0 flags=41 find=[abc] with=[xyz]
+  after: window=0 flags=41
+case find-typed-cancel
+  answer window error=0 visible=1 flags=1
+  told: findmsgstring w=0 flags=41 find=[abc] with=[xyz]
+  after: window=0 flags=41
+case find-hook-quiet
+  answer window error=0 visible=0 flags=101
+case replace-all
+  answer window error=0 visible=1 flags=1
+  told: findmsgstring w=0 flags=9 find=[needle] with=[thread]
+  told: findmsgstring w=0 flags=11 find=[needle] with=[thread]
+  told: findmsgstring w=0 flags=21 find=[needle] with=[thread]
+  told: findmsgstring w=0 flags=15 find=[needle] with=[thread]
+  told: findmsgstring w=0 flags=45 find=[needle] with=[thread]
+  after: window=0 flags=45
+case replace-help
+  answer window error=0 visible=1 flags=81
+  told: helpmsgstring
+  told: findmsgstring w=0 flags=c1 find=[abc] with=[xyz]
+  after: window=0 flags=c1
+# GetJobW and GetJobA of a job that is not there (119: the size as it was).
+job level 0 a: 0 error=124 needed=119
+job level 1 w: 0 error=87 needed=0
+job level 1 a: 0 error=87 needed=0
+job level 2 w: 0 error=87 needed=0
+job level 2 a: 0 error=87 needed=0
+job level 3 w: 0 error=87 needed=0
+job level 3 a: 0 error=87 needed=0
+job level 4 w: 0 error=87 needed=0
+job level 4 a: 0 error=87 needed=0
+job level 5 a: 0 error=124 needed=119
+job null handle: 0 error=6 needed=119
+job zero: 0 error=87 needed=0
+job null buffer: 0 error=1784 needed=0

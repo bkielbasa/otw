@@ -1,0 +1,52 @@
+# The print, page setup, find and replace dialogs (#2643).
+name: prndlg2643
+on:
+  push:
+    branches: [ci-2643]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: The common dialogs (#2643)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 35
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          # A runner whose spooler is off, or that has no printer to PDF.
+          Set-Service Spooler -StartupType Manual -ErrorAction Continue
+          Start-Service Spooler -ErrorAction Continue
+          if (-not (Get-Printer -ErrorAction SilentlyContinue | Where-Object Name -like '*Print to PDF*')) {
+            Enable-WindowsOptionalFeature -Online -NoRestart -All -FeatureName Printing-PrintToPDFServices-Features -ErrorAction Continue | Out-Null
+          }
+          cl /nologo /W3 /MT prndlg2643.c user32.lib gdi32.lib comdlg32.lib winspool.lib ole32.lib uuid.lib
+          if ($LASTEXITCODE) { exit 1 }
+          # A process a case: one that never ends costs only itself.
+          $runs = @('sizes', 'jobs', 'quiet-ex', 'quiet-pd', 'quiet-ps', 'quiet-fr', 'find')
+          $runs += 0..26 | ForEach-Object { "printex $_" }
+          $runs += 0..27 | ForEach-Object { "print $_" }
+          $runs += 0..13 | ForEach-Object { "setup $_" }
+          foreach ($run in $runs) {
+            $file = 'out\' + $run.Replace(' ', '-') + '.txt'
+            $limit = if ($run -eq 'find') { 150000 } else { 40000 }
+            $p = Start-Process -FilePath .\prndlg2643.exe -ArgumentList $run -RedirectStandardOutput $file -PassThru
+            if (-not $p.WaitForExit($limit)) { $p.Kill(); $p.WaitForExit(5000); Add-Content $file 'KILLED' }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prndlg2643-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
