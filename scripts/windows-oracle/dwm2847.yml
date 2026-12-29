@@ -1,0 +1,36 @@
+# DwmInvalidateIconicBitmaps' answers (#2847).
+name: dwm2847
+on:
+  push:
+    branches: [ci-2847]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT dwm2847.c user32.lib dwmapi.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "dwm2847.exe > out\dwm2847.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\dwm2847.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dwm2847-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

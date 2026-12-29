@@ -39,7 +39,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GdiFlush" | "GetMessageExtraInfo" => 0,
         "GetLastInputInfo" | "SetMessageExtraInfo" | "InSendMessageEx" | "UnregisterTouchWindow" | "UnregisterPowerSettingNotification"
-        | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" | "ImmGetDefaultIMEWnd" | "IsGUIThread" => 1,
+        | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" | "ImmGetDefaultIMEWnd" | "IsGUIThread" | "DwmInvalidateIconicBitmaps" => 1,
         "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "GetGUIThreadInfo" | "WTSUnRegisterSessionNotificationEx"
         | "DwmExtendFrameIntoClientArea" => 2,
         "RegisterPowerSettingNotification"
@@ -414,6 +414,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // OTW draws at once: nothing is batched.
         "GdiFlush" => 1,
         // ── DWMAPI ──
+        // The window's own thumbnail and preview are out of date: OTW asks
+        // no window for them. Any window of the process is taken (a child
+        // or a hidden one too), another process's, none, the desktop and
+        // no window are E_INVALIDARG, the last with the error 1400
+        // (Windows, `dwm2847.c`, run 52584478658; #2847).
+        "DwmInvalidateIconicBitmaps" => {
+            if ctx.shared.borrow().gui.window(p(0)).is_some() {
+                return Some(S_OK);
+            }
+            if p(0) != 0 && !is_window(ctx, memory, p(0)) {
+                set_error(ctx, ERROR_INVALID_WINDOW_HANDLE);
+            }
+            E_INVALIDARG
+        }
         // (window, MARGINS): the DWM composes 64-bit programs' windows
         // (DwmIsCompositionEnabled). Negative margins make the client
         // area a sheet of glass: composed with its pixels' alpha, so
@@ -993,6 +1007,24 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "RegisterPowerSettingNotification", &[0x77, 0x200, 0]), 0);
         assert_eq!(call(&ctx, &mut memory, "RegisterPowerSettingNotification", &[0x77, 0x200, 1]), 0);
         assert_eq!(last_error(&ctx), ERROR_INVALID_HANDLE);
+    }
+
+    /// #2847, as Windows (`dwm2847.c`).
+    #[test]
+    fn dwm_takes_the_thumbnails_of_the_programs_own_windows() {
+        for ptr in [8, 4] {
+            let (ctx, mut memory) = if ptr == 8 { x64() } else { crate::win32::nt6::testing::x86() };
+            ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x1_0010, ..Default::default() });
+            for (hwnd, answer, error) in [(0x1_0010, S_OK, 12345), (0, E_INVALIDARG, 12345), (0x1234_5678, E_INVALIDARG, 1400)] {
+                set_error(&ctx, 12345);
+                let got = if ptr == 8 {
+                    call(&ctx, &mut memory, "DwmInvalidateIconicBitmaps", &[hwnd])
+                } else {
+                    crate::win32::nt6::testing::call32(&ctx, &mut memory, "dwmapi.dll", "DwmInvalidateIconicBitmaps", &[hwnd as u32])
+                };
+                assert_eq!((got, last_error(&ctx)), (answer, error), "{ptr} {hwnd:#x}");
+            }
+        }
     }
 
     #[test]
