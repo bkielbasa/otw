@@ -670,6 +670,7 @@ pub fn testing_destroy_window_record(ctx: &ApiContext, hwnd: u32) {
 }
 
 pub(super) fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
+    super::ime::window_gone(ctx, hwnd);
     crate::win32::kobj::remove_window(hwnd);
     crate::win32::sandbox::shellwindow::window_destroyed(hwnd);
     let mut shared = ctx.shared.borrow_mut();

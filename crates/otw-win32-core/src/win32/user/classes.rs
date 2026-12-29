@@ -75,7 +75,7 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         return;
     }
     let builtin = |name: &str| ctx.builtin_proc(name);
-    let classes: [(&str, &str, u32, u32); 30] = [
+    let classes: [(&str, &str, u32, u32); 31] = [
         ("msctls_progress32", "OTW_ProgressProc", 0x08, 16),
         ("ComboBoxEx32", "OTW_ComboBoxExProc", 0x08, 6),
         ("SysTreeView32", "OTW_TreeViewProc", 0x08, 0),
@@ -112,6 +112,8 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         // The trackbar (#916), last: the classes before it keep their
         // atoms.
         ("msctls_trackbar32", "OTW_TrackbarProc", 0x08, 0),
+        // The default IME windows' (user/ime.rs, #2647).
+        ("IME", "DefWindowProcA", 0, 0),
     ];
     let genuine_comctl32 = has_genuine_comctl32(ctx);
     for (name, proc_name, style, extra) in classes {

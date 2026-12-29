@@ -88,6 +88,11 @@ pub mod classmenu;
 #[cfg(test)]
 mod classmenu_tests;
 mod create;
+/// The default IME windows (#2647).
+mod ime;
+pub use ime::default_window as default_ime_window;
+#[cfg(test)]
+mod ime_tests;
 pub mod create_names;
 pub mod long_index;
 mod destroy;

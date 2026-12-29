@@ -39,7 +39,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GdiFlush" | "GetMessageExtraInfo" => 0,
         "GetLastInputInfo" | "SetMessageExtraInfo" | "InSendMessageEx" | "UnregisterTouchWindow" | "UnregisterPowerSettingNotification"
-        | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" | "IsGUIThread" => 1,
+        | "WTSUnRegisterSessionNotification" | "GetGraphicsMode" | "ImmIsIME" | "ImmGetDefaultIMEWnd" | "IsGUIThread" => 1,
         "RegisterTouchWindow" | "IsTouchWindow" | "WTSRegisterSessionNotification" | "GetGUIThreadInfo" | "WTSUnRegisterSessionNotificationEx"
         | "DwmExtendFrameIntoClientArea" => 2,
         "RegisterPowerSettingNotification"
@@ -450,6 +450,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // ── IMM32: keyboard layouts, no input-method editors ──
         "ImmIsIME" => 0,
+        "ImmGetDefaultIMEWnd" => u64::from(crate::win32::user::default_ime_window(ctx, memory, p(0))),
         "ImmGetDescriptionW" | "ImmGetDescriptionA" | "ImmGetIMEFileNameW" | "ImmGetIMEFileNameA" => 0,
         _ => return None,
     })

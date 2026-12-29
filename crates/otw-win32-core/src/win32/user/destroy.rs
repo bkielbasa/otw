@@ -405,7 +405,7 @@ fn destroy_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             .gui
             .windows
             .iter()
-            .filter(|w| w.owner == hwnd && w.style & WS_CHILD == 0)
+            .filter(|w| w.owner == hwnd && w.style & WS_CHILD == 0 && !super::ime::is_default(w))
             .map(|w| w.hwnd)
             .collect()
     };
@@ -456,7 +456,7 @@ fn send_destroy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let kids = children_front_to_back(&ctx.shared.borrow().gui, hwnd);
     for kid in kids {
         // (A popup a child owns goes before the child, whole.)
-        let owned: Vec<u32> = ctx.shared.borrow().gui.windows.iter().filter(|w| w.owner == kid && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
+        let owned: Vec<u32> = ctx.shared.borrow().gui.windows.iter().filter(|w| w.owner == kid && w.style & WS_CHILD == 0 && !super::ime::is_default(w)).map(|w| w.hwnd).collect();
         for popup in owned {
             destroy_window_as(ctx, memory, popup, true);
         }
