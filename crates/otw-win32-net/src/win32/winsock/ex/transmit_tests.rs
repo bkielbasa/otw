@@ -500,6 +500,40 @@ fn a_synchronous_reuse_of_a_shared_socket_returns_once_the_peer_closed() {
     }
 }
 
+/// After a TransmitFile with TF_REUSE_SOCKET the next connection starts
+/// anew: the end the socket had asked for the old one goes, its SO_LINGER
+/// stays (#2639).
+#[test]
+fn a_reuse_forgets_how_the_old_connection_was_shut() {
+    use super::super::{stream_end::End, WinSockState};
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    for x64 in [false, true] {
+        let mut t = T::new(x64);
+        let (s, mut c) = t.pair();
+        assert_eq!(t.p.ws2("shutdown", &[u64::from(s), 0]), 0);
+        {
+            let mut shared = t.p.ctx.shared.borrow_mut();
+            let entry = shared.ext.get_mut::<WinSockState>().entry(s).unwrap();
+            assert!(entry.end.shut_receiving);
+            entry.end.linger = 7;
+        }
+        let f = t.open("tf1547.bin", GENERIC_READ, 0);
+        let peer = std::thread::spawn(move || {
+            c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let _ = c.read_to_end(&mut Vec::new());
+        });
+        assert_eq!(t.tf(s, f, 4, 0, 0, 0, TF_DISCONNECT | TF_REUSE_SOCKET), 1);
+        peer.join().unwrap();
+        let end = t.p.ctx.shared.borrow().ext.get::<WinSockState>().sockets[&s].end;
+        let End { linger_on, linger, shut_sending, shut_receiving, aborted } = end;
+        assert_eq!((linger_on, linger), (false, 7));
+        assert!(!shut_sending && !shut_receiving && !aborted, "64-bit {x64}");
+        t.close(s);
+    }
+}
+
 /// `s` handed out as to another process: the object that holds its host
 /// socket meanwhile.
 fn share(t: &T, s: u32) -> crate::win32::kobj::LeafObject {

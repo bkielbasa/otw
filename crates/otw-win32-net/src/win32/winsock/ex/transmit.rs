@@ -501,5 +501,6 @@ fn disconnect(ctx: &ApiContext, socket: u32, transmit: &mut Transmit) {
         unreachable!()
     };
     entry.connecting = false;
+    super::super::stream_end::reused(entry);
     transmit.closing = Some((stream, entry.local_addr.take()));
 }

@@ -119,6 +119,15 @@ pub(super) fn abort(entry: &mut SocketEntry) {
     entry.end.aborted = true;
 }
 
+/// `entry`'s connection is gone and the socket may connect again
+/// (TF_REUSE_SOCKET): how that connection ended goes with it, or the next
+/// one's sends fail with WSAESHUTDOWN (#2639). Its SO_LINGER stays.
+pub(super) fn reused(entry: &mut SocketEntry) {
+    let End { linger_on, linger, .. } = entry.end;
+    entry.end = End { linger_on, linger, ..End::default() };
+    entry.reset = false;
+}
+
 /// The error a send or receive of `entry` fails with at once: its
 /// connection reset under it (WSAECONNABORTED) or by the peer
 /// (WSAECONNRESET, its own reads too: `rd-linger0-peer-send`).

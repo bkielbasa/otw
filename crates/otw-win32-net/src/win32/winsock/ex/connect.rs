@@ -268,6 +268,7 @@ pub(super) fn disconnected(ctx: &ApiContext, socket: u32, reuse: bool) -> Step {
             entry.kind = GuestSocket::Unbound { af: AF_INET as i32, kind: SOCK_STREAM, protocol: 6 };
             entry.remote_addr = None;
             entry.connecting = false;
+            super::super::stream_end::reused(entry);
             // (Its connection no longer holds the pair: #1575.)
             if let Some(claim) = &entry.claim {
                 claim.connected(None);

@@ -216,6 +216,45 @@ fn connects(x64: bool) {
     close(&mut p, u);
 }
 
+/// A socket shut for sending and receiving, then used again
+/// (DisconnectEx with TF_REUSE_SOCKET), sends and receives on its next
+/// connection: that end was the old one's (#2639).
+#[test]
+fn a_reused_socket_sends_and_receives_though_it_was_shut_before() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    for x64 in [false, true] {
+        let mut p = P::new(x64);
+        let (l, lsa) = host_listener();
+        let s = p.socket(1, 0x53);
+        p.bind(s, ANY);
+        let ov = p.fresh(0);
+        connect_ex(&mut p, s, lsa, b"", ov);
+        p.pkt(ov, 1000, false);
+        // (The peer closes first, so that the port is free at once.)
+        drop(accepted(&l));
+        assert_eq!(p.ws2("recv", &[u64::from(s), u64::from(VALUE), 1, 0]), 0, "the peer's end");
+        assert_eq!(p.ws2("shutdown", &[u64::from(s), 2]), 0);
+        let ov = p.fresh(0);
+        disconnect_ex(&mut p, s, 2, ov);
+        p.pkt(ov, 3000, false);
+        let ov = p.fresh(0);
+        connect_ex(&mut p, s, lsa, b"", ov);
+        p.pkt(ov, 3000, false);
+        let mut c = accepted(&l);
+        p.m.write_bytes(VALUE, b"y").unwrap();
+        assert_eq!(p.ws2("send", &[u64::from(s), u64::from(VALUE), 1, 0]), 1, "64-bit {x64}");
+        let mut got = [0; 1];
+        c.read_exact(&mut got).unwrap();
+        assert_eq!(&got, b"y");
+        std::io::Write::write_all(&mut c, b"z").unwrap();
+        assert_eq!(p.ws2("recv", &[u64::from(s), u64::from(VALUE), 1, 0]), 1);
+        assert_eq!(p.m.read_bytes(VALUE, 1).unwrap(), b"z");
+        close(&mut p, s);
+    }
+}
+
 /// A reused socket's connect the host found in use is tried again for a
 /// while (its old connection to the same peer still closing, #1677); any
 /// other failure, or a socket not reused, ends the ConnectEx at once.
