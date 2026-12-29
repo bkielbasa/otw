@@ -776,6 +776,11 @@ pub(crate) fn crt_ctype(ctx: &ApiContext, memory: &dyn GuestMemory) -> locale::C
     state(ctx, |s| s.locales.of(thread).ctype())
 }
 
+/// `tolower(c)` and `toupper(c)` in the locale setlocale chose.
+pub(crate) fn changed_case(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, lower: bool) -> u32 {
+    chartypes::changed_case(ctx, memory, c, lower)
+}
+
 /// The entry of `c` in the type table of the locale setlocale chose.
 pub(crate) fn character_type(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32) -> u32 {
     chartypes::types(ctx, memory, c, 0).into()

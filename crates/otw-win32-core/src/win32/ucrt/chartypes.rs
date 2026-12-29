@@ -90,6 +90,17 @@ fn blank_tab(name: &str, c: u32) -> u32 {
     if name == "isblank" && c == 9 { wctype::BLANK.into() } else { 0 }
 }
 
+/// `tolower(c)` and `toupper(c)` in the locale setlocale chose (#2603):
+/// the characters 0 to 255 as `_tolower_l` changes them, any other as it
+/// is. MSVCRT.DLL alone gives -1 the other case of byte 0xFF, where a
+/// single-byte code page has a character there (not 1253).
+pub(crate) fn changed_case(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, lower: bool) -> u32 {
+    if c == u32::MAX && invalid::is_msvcrt(ctx, memory) && locinfo::has_top_character(page_of(ctx, memory, 0)) {
+        return cased(ctx, memory, 0xFF, 0, lower);
+    }
+    cased(ctx, memory, c, 0, lower)
+}
+
 /// `_tolower_l(c, locale)` and `_toupper_l`.
 pub(super) fn cased(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, at: u64, lower: bool) -> u32 {
     let Ok(byte) = u8::try_from(c) else { return c };
@@ -98,8 +109,8 @@ pub(super) fn cased(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, at: u64,
     if mbcs::lead(page, byte) {
         return c;
     }
-    let (small, large) = locinfo::case_maps(page);
-    u32::from(if lower { small } else { large }[usize::from(byte)])
+    let (small, large) = locinfo::case_of(page, byte);
+    u32::from(if lower { small } else { large })
 }
 
 /// The class a function's name asks for: `_isalpha_l`, `iswpunct`.

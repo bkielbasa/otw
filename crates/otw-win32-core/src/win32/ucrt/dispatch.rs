@@ -669,14 +669,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(n as u64)
         }
         // ── Characters ──
-        "tolower" | "toupper" => {
-            let c = p(0) as i32;
-            if !(0..256).contains(&c) {
-                return signed(c as i64);
-            }
-            let b = c as u8;
-            ok(if name == "tolower" { b.to_ascii_lowercase() } else { b.to_ascii_uppercase() } as u64)
-        }
+        "tolower" | "toupper" => signed(i64::from(chartypes::changed_case(ctx, memory, p(0), name == "tolower") as i32)),
         "towlower" | "_towlower_l" => ok(lower_unit(p(0) as u16) as u64),
         "towupper" | "_towupper_l" => ok(upper_unit(p(0) as u16) as u64),
         "isalnum" | "isalpha" | "iscntrl" | "isdigit" | "isgraph" | "islower" | "isprint" | "ispunct" | "isspace" | "isupper"

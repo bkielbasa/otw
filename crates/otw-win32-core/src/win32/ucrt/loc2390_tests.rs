@@ -479,6 +479,85 @@ fn gettnames_follows_setlocale() {
     }
 }
 
+/// What `tolower` (`toupper`) makes of the characters -1 to 255 in locale
+/// `name`, by Windows' kept lines.
+fn windows_case(dll: &str, name: &str, lower: bool) -> Vec<u32> {
+    let function = if lower { "tolower" } else { "toupper" };
+    let ascii = |c: i32| match u8::try_from(c) {
+        Ok(b) if lower => u32::from(b.to_ascii_lowercase()),
+        Ok(b) => u32::from(b.to_ascii_uppercase()),
+        Err(_) => c as u32,
+    };
+    let mut wanted: Vec<u32> = (-1..256).map(ascii).collect();
+    let page = match name {
+        "en-US" => ".1252",
+        "pl-PL" => ".1250",
+        other => other,
+    };
+    let prefix = format!("[{page}] {function} changes from 80:");
+    let Some(changes) = WINDOWS.lines().find_map(|line| line.strip_prefix(prefix.as_str())) else { return wanted };
+    for pair in changes.split_whitespace() {
+        let (from, to) = pair.split_once('>').unwrap();
+        wanted[usize::from_str_radix(from, 16).unwrap() + 1] = u32::from_str_radix(to, 16).unwrap();
+    }
+    if dll != UCRT {
+        let top = answer(&format!("msvcrt.dll [{page}] -1"));
+        let value = top.split(&format!("{function} ")).nth(1).unwrap().split(' ').next().unwrap();
+        wanted[0] = u32::from_str_radix(value, 16).unwrap();
+    }
+    wanted
+}
+
+#[test]
+fn tolower_and_toupper_change_the_letters_of_the_chosen_locale() {
+    let names = [
+        "en-US", ".1250", "pl-PL", ".1251", ".1252", ".1253", ".437", ".850", ".852", ".866", "ja-JP", ".932", ".936", ".949", ".950",
+        ".UTF8", "pl-PL.UTF-8", "C",
+    ];
+    for mut p in programs() {
+        for dll in [UCRT, "msvcrt.dll"] {
+            for name in names {
+                // MSVCRT has its own names and no UTF-8 (the probe's `known`).
+                if dll != UCRT && name.ends_with("UTF8") || dll != UCRT && name.ends_with("UTF-8") {
+                    continue;
+                }
+                let known = match name {
+                    "en-US" if dll != UCRT => "English_United States.1252",
+                    "pl-PL" if dll != UCRT => "Polish_Poland.1250",
+                    "ja-JP" if dll != UCRT => "Japanese_Japan.932",
+                    other => other,
+                };
+                p.choose(dll, 0, known);
+                for (function, lower) in [("tolower", true), ("toupper", false)] {
+                    let got: Vec<u32> = (-1..256i64).map(|c| p.call(dll, function, &[c as u64]) as u32).collect();
+                    assert_eq!(got, windows_case(dll, name, lower), "{dll} [{name}] {function}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn tolower_follows_the_ctype_category_and_the_threads_own_locale() {
+    for mut p in programs() {
+        assert_eq!(p.call(UCRT, "toupper", &[0xE0]), 0xE0);
+        // LC_COLLATE alone changes nothing, LC_CTYPE alone does.
+        p.choose(UCRT, 1, "en-US");
+        assert_eq!(p.call(UCRT, "toupper", &[0xE0]), 0xE0);
+        p.choose(UCRT, 2, "en-US");
+        assert_eq!(p.call(UCRT, "toupper", &[0xE0]), 0xC0);
+        // A thread with a locale of its own.
+        p.call(UCRT, "_configthreadlocale", &[1]);
+        p.choose(UCRT, 2, "C");
+        assert_eq!(p.call(UCRT, "toupper", &[0xE0]), 0xE0);
+        p.m.thread = 2;
+        assert_eq!(p.call(UCRT, "toupper", &[0xE0]), 0xC0);
+        // What is no character of one byte stays as it is.
+        assert_eq!(p.call(UCRT, "tolower", &[0x141]), 0x141);
+        assert_eq!(p.call("msvcrt.dll", "tolower", &[-64i64 as u64]) as u32, -64i32 as u32);
+    }
+}
+
 /// The case maps above ASCII: a letter whose other case the code page has
 /// not is its best fit, or '?', and a lead byte a space.
 #[test]

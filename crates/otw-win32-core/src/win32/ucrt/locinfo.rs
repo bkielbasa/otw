@@ -153,33 +153,32 @@ fn put(ctx: &ApiContext, memory: &mut dyn GuestMemory, own: &mut Vec<u32>, bytes
 /// that one's best fit, or '?' ("ù" is 'U' in 437, "Γ" '?'), and a lead
 /// byte a space (`loc2390.c`).
 pub(super) fn case_maps(page: u32) -> (Vec<u8>, Vec<u8>) {
-    let mut lower: Vec<u8> = (0..=255u8).collect();
-    let mut upper = lower.clone();
+    (0..=255u8).map(|b| case_of(page, b)).unzip()
+}
+
+/// Byte `b`'s entries of [`case_maps`].
+pub(super) fn case_of(page: u32, b: u8) -> (u8, u8) {
     // Letters Windows' C runtimes know no uppercase of: ƒ, µ, ı and ς.
     const NO_UPPER: [u16; 4] = [0x192, 0xB5, 0x131, 0x3C2];
-    for b in 0..=255u8 {
-        let index = usize::from(b);
-        if b < 0x80 || page == 0 {
-            lower[index] = b.to_ascii_lowercase();
-            upper[index] = b.to_ascii_uppercase();
-            continue;
-        }
-        if mbcs::lead(page, b) {
-            (lower[index], upper[index]) = (b' ', b' ');
-            continue;
-        }
-        // (No other byte above ASCII has a case in a multibyte page.)
-        if page == 65001 || unicode::dbcs(page).is_some() {
-            continue;
-        }
-        let [unit] = unicode::cp_to_wide(page, &[b])[..] else { continue };
-        let other = |mapped: u16| if mapped == unit { b } else { unicode::wide_to_cp(page, &[mapped]).first().copied().unwrap_or(b) };
-        lower[index] = other(lower_unit(unit));
-        if !NO_UPPER.contains(&unit) {
-            upper[index] = other(upper_unit(unit));
-        }
+    if b < 0x80 || page == 0 {
+        return (b.to_ascii_lowercase(), b.to_ascii_uppercase());
     }
-    (lower, upper)
+    if mbcs::lead(page, b) {
+        return (b' ', b' ');
+    }
+    // (No other byte above ASCII has a case in a multibyte page.)
+    if page == 65001 || unicode::dbcs(page).is_some() {
+        return (b, b);
+    }
+    let [unit] = unicode::cp_to_wide(page, &[b])[..] else { return (b, b) };
+    let other = |mapped: u16| if mapped == unit { b } else { unicode::wide_to_cp(page, &[mapped]).first().copied().unwrap_or(b) };
+    (other(lower_unit(unit)), if NO_UPPER.contains(&unit) { b } else { other(upper_unit(unit)) })
+}
+
+/// Whether byte 0xFF is a character of single-byte code page `page` (1253
+/// has none there).
+pub(super) fn has_top_character(page: u32) -> bool {
+    page != 0 && page != 65001 && unicode::dbcs(page).is_none() && !unicode::cp_refuses(page, 0xFF)
 }
 
 /// Entry 0 of the "C" locale's character-type table, made once.

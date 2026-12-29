@@ -525,8 +525,7 @@ pub fn dispatch(
         "_setmbcp" => cdecl(0),
         // (In the locale setlocale chose, #2593.)
         "_isctype" => cdecl(crate::win32::ucrt::character_type(ctx, memory, args[0]) & args[1]),
-        "toupper" => cdecl((args[0] as u8).to_ascii_uppercase() as u32),
-        "tolower" => cdecl((args[0] as u8).to_ascii_lowercase() as u32),
+        "toupper" | "tolower" => cdecl(crate::win32::ucrt::changed_case(ctx, memory, args[0], name == "tolower")),
         "isalpha" | "isdigit" | "isspace" | "isalnum" | "isupper" | "islower" | "isxdigit" => {
             cdecl(crate::win32::ucrt::chartypes::narrow(ctx, memory, name, args[0]).unwrap_or(0))
         }

@@ -135,5 +135,27 @@ msvcrt.dll [pl-PL] current again: the same locinfo, refcount 4
 msvcrt.dll [pl-PL] after _free_locale: refcount 3
 msvcrt.dll [ja-JP] current lower map from 128: 129-159:20 224-252:20
 msvcrt.dll [ja-JP] current upper map from 128: 129-159:20 224-252:20
+[.1250] tolower changes from 80: 8a>9a 8c>9c 8d>9d 8e>9e 8f>9f a3>b3 a5>b9 aa>ba af>bf bc>be c0>e0 c1>e1 c2>e2 c3>e3 c4>e4 c5>e5 c6>e6 c7>e7 c8>e8 c9>e9 ca>ea cb>eb cc>ec cd>ed ce>ee cf>ef d0>f0 d1>f1 d2>f2 d3>f3 d4>f4 d5>f5 d6>f6 d8>f8 d9>f9 da>fa db>fb dc>fc dd>fd de>fe
+[.1250] toupper changes from 80: 9a>8a 9c>8c 9d>8d 9e>8e 9f>8f b3>a3 b9>a5 ba>aa be>bc bf>af e0>c0 e1>c1 e2>c2 e3>c3 e4>c4 e5>c5 e6>c6 e7>c7 e8>c8 e9>c9 ea>ca eb>cb ec>cc ed>cd ee>ce ef>cf f0>d0 f1>d1 f2>d2 f3>d3 f4>d4 f5>d5 f6>d6 f8>d8 f9>d9 fa>da fb>db fc>dc fd>dd fe>de
+[.1251] tolower changes from 80: 80>90 81>83 8a>9a 8c>9c 8d>9d 8e>9e 8f>9f a1>a2 a3>bc a5>b4 a8>b8 aa>ba af>bf b2>b3 bd>be c0>e0 c1>e1 c2>e2 c3>e3 c4>e4 c5>e5 c6>e6 c7>e7 c8>e8 c9>e9 ca>ea cb>eb cc>ec cd>ed ce>ee cf>ef d0>f0 d1>f1 d2>f2 d3>f3 d4>f4 d5>f5 d6>f6 d7>f7 d8>f8 d9>f9 da>fa db>fb dc>fc dd>fd de>fe df>ff
+[.1251] toupper changes from 80: 83>81 90>80 9a>8a 9c>8c 9d>8d 9e>8e 9f>8f a2>a1 b3>b2 b4>a5 b8>a8 ba>aa bc>a3 be>bd bf>af e0>c0 e1>c1 e2>c2 e3>c3 e4>c4 e5>c5 e6>c6 e7>c7 e8>c8 e9>c9 ea>ca eb>cb ec>cc ed>cd ee>ce ef>cf f0>d0 f1>d1 f2>d2 f3>d3 f4>d4 f5>d5 f6>d6 f7>d7 f8>d8 f9>d9 fa>da fb>db fc>dc fd>dd fe>de ff>df
+[.1252] tolower changes from 80: 8a>9a 8c>9c 8e>9e 9f>ff c0>e0 c1>e1 c2>e2 c3>e3 c4>e4 c5>e5 c6>e6 c7>e7 c8>e8 c9>e9 ca>ea cb>eb cc>ec cd>ed ce>ee cf>ef d0>f0 d1>f1 d2>f2 d3>f3 d4>f4 d5>f5 d6>f6 d8>f8 d9>f9 da>fa db>fb dc>fc dd>fd de>fe
+[.1252] toupper changes from 80: 9a>8a 9c>8c 9e>8e e0>c0 e1>c1 e2>c2 e3>c3 e4>c4 e5>c5 e6>c6 e7>c7 e8>c8 e9>c9 ea>ca eb>cb ec>cc ed>cd ee>ce ef>cf f0>d0 f1>d1 f2>d2 f3>d3 f4>d4 f5>d5 f6>d6 f8>d8 f9>d9 fa>da fb>db fc>dc fd>dd fe>de ff>9f
+[.1253] tolower changes from 80: a2>dc b8>dd b9>de ba>df bc>fc be>fd bf>fe c1>e1 c2>e2 c3>e3 c4>e4 c5>e5 c6>e6 c7>e7 c8>e8 c9>e9 ca>ea cb>eb cc>ec cd>ed ce>ee cf>ef d0>f0 d1>f1 d3>f3 d4>f4 d5>f5 d6>f6 d7>f7 d8>f8 d9>f9 da>fa db>fb
+[.1253] toupper changes from 80: dc>a2 dd>b8 de>b9 df>ba e1>c1 e2>c2 e3>c3 e4>c4 e5>c5 e6>c6 e7>c7 e8>c8 e9>c9 ea>ca eb>cb ec>cc ed>cd ee>ce ef>cf f0>d0 f1>d1 f3>d3 f4>d4 f5>d5 f6>d6 f7>d7 f8>d8 f9>d9 fa>da fb>db fc>bc fd>be fe>bf
+[.850] tolower changes from 80: 80>87 8e>84 8f>86 90>82 92>91 99>94 9a>81 9d>9b a5>a4 b5>a0 b6>83 b7>85 c7>c6 d1>d0 d2>88 d3>89 d4>8a d6>a1 d7>8c d8>8b de>8d e0>a2 e2>93 e3>95 e5>e4 e8>e7 e9>a3 ea>96 eb>97 ed>ec
+[.850] toupper changes from 80: 81>9a 82>90 83>b6 84>8e 85>b7 86>8f 87>80 88>d2 89>d3 8a>d4 8b>d8 8c>d7 8d>de 91>92 93>e2 94>99 95>e3 96>ea 97>eb 98>59 9b>9d a0>b5 a1>d6 a2>e0 a3>e9 a4>a5 c6>c7 d0>d1 e4>e5 e7>e8 ec>ed
+[.852] tolower changes from 80: 80>87 8a>8b 8d>ab 8e>84 8f>86 90>82 91>92 95>96 97>98 99>94 9a>81 9b>9c 9d>88 a4>a5 a6>a7 a8>a9 ac>9f b5>a0 b6>83 b7>d8 b8>ad bd>be c6>c7 d1>d0 d2>d4 d3>89 d5>e5 d6>a1 d7>8c dd>ee de>85 e0>a2 e2>93 e3>e4 e6>e7 e8>ea e9>a3 eb>fb ed>ec fc>fd
+[.852] toupper changes from 80: 81>9a 82>90 83>b6 84>8e 85>de 86>8f 87>80 88>9d 89>d3 8b>8a 8c>d7 92>91 93>e2 94>99 96>95 98>97 9c>9b 9f>ac a0>b5 a1>d6 a2>e0 a3>e9 a5>a4 a7>a6 a9>a8 ab>8d ad>b8 be>bd c7>c6 d0>d1 d4>d2 d8>b7 e4>e3 e5>d5 e7>e6 ea>e8 ec>ed ee>dd fb>eb fd>fc
+[.866] tolower changes from 80: 80>a0 81>a1 82>a2 83>a3 84>a4 85>a5 86>a6 87>a7 88>a8 89>a9 8a>aa 8b>ab 8c>ac 8d>ad 8e>ae 8f>af 90>e0 91>e1 92>e2 93>e3 94>e4 95>e5 96>e6 97>e7 98>e8 99>e9 9a>ea 9b>eb 9c>ec 9d>ed 9e>ee 9f>ef f0>f1 f2>f3 f4>f5 f6>f7
+[.866] toupper changes from 80: a0>80 a1>81 a2>82 a3>83 a4>84 a5>85 a6>86 a7>87 a8>88 a9>89 aa>8a ab>8b ac>8c ad>8d ae>8e af>8f e0>90 e1>91 e2>92 e3>93 e4>94 e5>95 e6>96 e7>97 e8>98 e9>99 ea>9a eb>9b ec>9c ed>9d ee>9e ef>9f f1>f0 f3>f2 f5>f4 f7>f6
+msvcrt.dll [.1250] -1: tolower ff toupper ff
+msvcrt.dll [.1251] -1: tolower ff toupper df
+msvcrt.dll [.1252] -1: tolower ff toupper 9f
+msvcrt.dll [.1253] -1: tolower ffffffff toupper ffffffff
+msvcrt.dll [.437] -1: tolower ff toupper ff
+msvcrt.dll [.850] -1: tolower ff toupper ff
+msvcrt.dll [.852] -1: tolower ff toupper ff
+msvcrt.dll [.866] -1: tolower ff toupper ff
 [.437] tolower changes from 80: 80>87 8e>84 8f>86 90>82 92>91 99>94 9a>81 a5>a4 e2>3f e4>e5 e8>ed e9>3f ea>3f
 [.437] toupper changes from 80: 81>9a 82>90 83>41 84>8e 85>41 86>8f 87>80 88>45 89>45 8a>45 8b>49 8c>49 8d>49 91>92 93>4f 94>99 95>4f 96>55 97>55 98>59 a0>41 a1>49 a2>4f a3>55 a4>a5 e5>e4 ed>e8
