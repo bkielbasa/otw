@@ -291,7 +291,7 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
                 dc.attrs.text_color = gfx::rgb_to_colorref(color);
             }
             if !paint_push_content(ctx, memory, hdc, &window, content, &units, 0) {
-                button_lines::paint_push_label(ctx, memory, hdc, &window, content.inflate(-3, -3), &units);
+                button_lines::paint_push_label(ctx, memory, hdc, &window, content.inflate(-3, -3), &units, true);
             }
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-3, -3)));
@@ -336,7 +336,7 @@ pub(super) fn paint_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
             if !paint_push_content(ctx, memory, hdc, &window, content, &units, offset) {
                 let span = split.map_or(rect, |s| Rect::new(if s.part.left == 0 { s.content.left } else { 0 }, 0, if s.part.left == 0 { cw } else { s.content.right }, ch));
                 let area = Rect::new(span.left + 4, 3, span.right - 4, ch - 4).offset(offset, offset);
-                button_lines::paint_push_label(ctx, memory, hdc, &window, area, &units);
+                button_lines::paint_push_label(ctx, memory, hdc, &window, area, &units, false);
             }
             if focused {
                 with_client(ctx, hwnd, |p| focus_rect(p, rect.inflate(-4, -4)));

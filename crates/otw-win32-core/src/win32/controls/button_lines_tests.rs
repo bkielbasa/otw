@@ -265,6 +265,33 @@ fn a_push_button_breaks_and_places_its_label_as_windows() {
     assert_eq!(checked, 272, "every push line replayed");
 }
 
+/// The labels of push buttons of 20x13 and 24x16, larger than their room:
+/// every pixel they change is one Windows' change, cut where Windows cuts
+/// them ("..." in 16 pixels on 20x13 is blank in version 6 only).
+#[test]
+fn a_very_small_push_buttons_label_is_cut_where_windows_cuts_it() {
+    let (mut themed, mut checked) = (true, 0);
+    for line in include_str!("../testdata/bars2012-buttons-windows.txt").lines() {
+        if let Some(version) = line.strip_prefix("comctl32 ") {
+            themed = version == "6";
+        }
+        let Some((head, want)) = line.strip_prefix("button ").and_then(|l| l.split_once(": ")) else { continue };
+        let words: Vec<&str> = head.split(' ').collect();
+        let [multi, _, face, size, text] = words[..] else { panic!("{line}") };
+        let style = if multi == "multi" { BS_MULTILINE } else { 0 };
+        let size = size.split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap())).unwrap();
+        let rows = |text: &str| {
+            let (ctx, mut memory, hdc) = button(style, text, size, face.parse().unwrap(), themed)?;
+            Some(painted(&ctx, &mut memory, hdc))
+        };
+        let (Some(empty), Some(labelled)) = (rows(""), rows(text)) else { return };
+        let changed: Vec<String> = empty.iter().zip(&labelled).map(|(a, b)| a.iter().zip(b).map(|(a, b)| if a == b { '.' } else { '#' }).collect()).collect();
+        assert_eq!(changed.join(" "), want.split_once(" = ").unwrap().0, "{head}, version 6: {themed}");
+        checked += 1;
+    }
+    assert_eq!(checked, 16, "every line replayed");
+}
+
 /// The box beside the first or last line in every font measured, and how
 /// wide a check box or push button is for its label to be one line in
 /// comctl32 6 and 5.

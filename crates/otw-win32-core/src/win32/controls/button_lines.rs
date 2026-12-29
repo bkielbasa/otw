@@ -22,7 +22,12 @@
 //! - a check box's or radio button's box stays in the middle, or with
 //!   BS_TOP and BS_BOTTOM beside the first or last line (`box_gaps`), and
 //!   its focus rectangle is 1 pixel round all the lines (`left,0..cw,ch`
-//!   when empty in version 6, none in version 5).
+//!   when empty in version 6, none in version 5);
+//! - a push button's label too large for its room is placed the same and
+//!   cut 2 pixels inside the button in version 5; in version 6 a label of
+//!   one line is cut at the room, one with BS_MULTILINE only at the
+//!   button's edges (`bars2012.c`, run 52549077183: buttons of 20x13 and
+//!   24x16).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -105,11 +110,17 @@ pub(super) fn lines_of(ctx: &ApiContext, hdc: u32, window: &crate::win32::GuestW
 }
 
 /// Draw the label `units` of a push or split button inside `area` (already
-/// inset by the button's margins and shifted when pressed), clipped to it.
-/// `hdc` has the button's font and text colour.
-pub(super) fn paint_push_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, window: &crate::win32::GuestWindow, area: Rect, units: &[u16]) {
+/// inset by the button's margins, 3 on each side when `themed` and
+/// `(4, 3, 4, 4)` when not, and shifted when pressed), cut where Windows
+/// cuts it. `hdc` has the button's font and text colour.
+pub(super) fn paint_push_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, window: &crate::win32::GuestWindow, area: Rect, units: &[u16], themed: bool) {
     let shown = without_mnemonic(units);
-    if shown.is_empty() || area.left >= area.right || area.top >= area.bottom {
+    let clip = match (themed, window.style & BS_MULTILINE != 0) {
+        (false, _) => Rect::new(area.left - 2, area.top - 1, area.right + 2, area.bottom + 2),
+        (true, true) => area.inflate(3, 3),
+        (true, false) => area,
+    };
+    if shown.is_empty() || clip.left >= clip.right || clip.top >= clip.bottom {
         return;
     }
     let (_, height) = label_extent(ctx, hdc, &[u16::from(b'0')]);
@@ -124,7 +135,9 @@ pub(super) fn paint_push_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     let place = |w: i32| match align {
         BS_LEFT => area.left,
         BS_RIGHT => area.right - w,
-        _ => area.left + (area.width() - w) / 2,
+        // (Half a pixel goes to the left, for a label wider than its room
+        // too: "..." 15 wide in 12 starts 2 left of it, `bars2012.c`.)
+        _ => area.left + (area.width() - w).div_euclid(2),
     };
     let all = height * broken.len() as i32;
     let top = match window.style & 0xC00 {
@@ -133,11 +146,11 @@ pub(super) fn paint_push_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
         _ => area.top + (area.height() - all) / 2,
     };
     let saved = ctx.shared.borrow().gdi.dcs.get(&hdc).and_then(|dc| dc.attrs.clip.clone());
-    let _ = gdi::dispatch(ctx, memory, &crate::kernel::pe::ImportName::ByName("IntersectClipRect".into()), &[hdc, area.left as u32, area.top as u32, area.right as u32, area.bottom as u32]);
+    let _ = gdi::dispatch(ctx, memory, &crate::kernel::pe::ImportName::ByName("IntersectClipRect".into()), &[hdc, clip.left as u32, clip.top as u32, clip.right as u32, clip.bottom as u32]);
     let marked = marked_units(units);
     for (at, (line, _)) in broken.into_iter().enumerate() {
         let y = top + at as i32 * height;
-        if y + height > area.top && y < area.bottom {
+        if y + height > clip.top && y < clip.bottom {
             let x = place(width(&shown[line.clone()]));
             let line = marked[line].concat();
             control_text(ctx, memory, hdc, Rect::new(x, y, x + 0x4000, y + height), &line, 0x20 | 0x100);
