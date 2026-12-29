@@ -23,6 +23,7 @@ use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory};
 mod dos_devices;
 mod dos_defined;
 mod drives;
+mod labels;
 mod shown;
 mod paths;
 mod files;
@@ -38,6 +39,7 @@ pub use self::fonts_folder::add_shown_fonts;
 use self::fonts_folder::make_fonts_folder;
 
 pub use self::dos_defined::{define_device, defined_folder_is_there, defined_path, undefine_device};
+pub use self::labels::set_drive_label;
 pub use self::{dos_devices::*, drives::*, shown::*, paths::*, files::*, windows_folder::*};
 
 // ── C runtime ────────────────────────────────────────────────────────────

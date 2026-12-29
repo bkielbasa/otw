@@ -482,8 +482,10 @@ fn wrap(
     let whole = |index: usize| crate::win32::x64::whole_arg(ctx, args, index);
     // Functions with a window's text: its UTF-16 form passes (#668).
     let keeps_wide = matches!(a_name, "SetWindowTextA" | "SetDlgItemTextA" | "GetWindowTextA" | "GetDlgItemTextA" | "CreateWindowExA");
+    // (A volume's label comes back in its UTF-16 form too, #2694.)
+    let answers_wide = keeps_wide || a_name == "GetVolumeInformationA";
     let mut offered = None;
-    if keeps_wide {
+    if answers_wide {
         ctx.shared.borrow_mut().gui.wide_reply = None;
     }
     for param in params {
@@ -573,7 +575,7 @@ fn wrap(
     let mut outcome = outcome?;
     for (original, temp, capacity) in outputs {
         let ansi = read_cstr(memory, temp);
-        if keeps_wide && original != 0 && capacity != 0 {
+        if answers_wide && original != 0 && capacity != 0 {
             let mut units = reply_units(ctx, &ansi);
             units.truncate(capacity as usize - 1);
             write_wide_at(memory, original, &units, true);

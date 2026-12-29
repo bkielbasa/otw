@@ -31,6 +31,8 @@ pub mod symlink;
 pub mod set;
 pub mod volume;
 #[cfg(test)]
+mod ea_tests;
+#[cfg(test)]
 mod high_tests;
 #[cfg(test)]
 mod query_tests;

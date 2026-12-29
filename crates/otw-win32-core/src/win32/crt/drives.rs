@@ -321,11 +321,12 @@ pub fn drive_strings() -> Vec<u8> {
     list
 }
 
-/// What a drive's file system is called and its label (FAT32 for C:).
+/// What a drive's file system is called and its label (FAT32 for C:), the
+/// one a program gave it (#2694) before its volume's own.
 pub fn drive_file_system(letter: u8) -> (String, String) {
     let letter = dos_defined::drive_behind(letter).to_ascii_uppercase() as char;
     let kind = std::env::var(format!("OTW_DRIVE_{letter}_FS")).unwrap_or_else(|_| "FAT32".into());
-    let label = std::env::var(format!("OTW_DRIVE_{letter}_LABEL")).unwrap_or_else(|_| "OTW".into());
+    let label = labels::label_set(letter as u8).unwrap_or_else(|| std::env::var(format!("OTW_DRIVE_{letter}_LABEL")).unwrap_or_else(|_| "OTW".into()));
     (kind, label)
 }
 

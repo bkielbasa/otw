@@ -73,6 +73,8 @@ mod subkeys_tests;
 mod transactions_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod get_value_tests;
 mod mui;
 #[cfg(test)]
 mod mui_tests;

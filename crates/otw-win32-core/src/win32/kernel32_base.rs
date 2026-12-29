@@ -184,7 +184,14 @@ pub(super) fn dispatch(
             }
             let (system, label) = crate::win32::crt::drive_file_system(letter);
             if arg(1) != 0 && args[2] > 0 {
-                let _ = write_cstr_at(memory, arg(1), label.as_bytes());
+                // (Within the buffer; GetVolumeInformationW gives it whole,
+                // the code page's characters or not, #2694.)
+                let room = args[2] as usize - 1;
+                let mut ansi = crate::win32::crt::path_out(ctx, memory, label.as_bytes());
+                ansi.truncate(room);
+                let units: Vec<u16> = label.encode_utf16().take(room).collect();
+                crate::win32::unicode::wide_reply(ctx, &ansi, &units);
+                let _ = write_cstr_at(memory, arg(1), &ansi);
             }
             if arg(3) != 0 {
                 let _ = memory.write_u32_at(arg(3), 0x1234_5678);

@@ -47,6 +47,7 @@ mod kernel32_apc;
 mod kernel32_compare;
 mod kernel32_watch;
 mod kernel32_dosdev;
+mod kernel32_label;
 mod kernel32_mui;
 mod peresources;
 mod gdi32_shapes;
@@ -120,6 +121,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| kernel32_compare::arg_count(name))
         .or_else(|| kernel32_watch::arg_count(name))
         .or_else(|| kernel32_dosdev::arg_count(name))
+        .or_else(|| kernel32_label::arg_count(name))
         .or_else(|| kernel32_mui::arg_count(name))
         // And of user32's and gdi32's tests (#2261).
         .or_else(|| gdi32_shapes::arg_count(name))
@@ -150,6 +152,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| kernel32_compare::call(ctx, memory, name, args))
         .or_else(|| kernel32_watch::call(ctx, memory, name, args))
         .or_else(|| kernel32_dosdev::call(ctx, memory, name, args))
+        .or_else(|| kernel32_label::call(ctx, memory, name, args))
         .or_else(|| kernel32_mui::call(ctx, memory, name, args))
         .or_else(|| gdi32_shapes::call(ctx, memory, name, args))
         .or_else(|| gdi32_dc::call(ctx, memory, name, args))

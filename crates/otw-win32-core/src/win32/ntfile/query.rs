@@ -55,6 +55,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NtQueryInformationFile" | "ZwQueryInformationFile" | "NtQueryVolumeInformationFile" | "ZwQueryVolumeInformationFile" | "ZwSetInformationFile" => 5,
         "NtFlushBuffersFile" | "ZwFlushBuffersFile" => 2,
+        "NtQueryEaFile" | "ZwQueryEaFile" => 9,
+        "NtSetEaFile" | "ZwSetEaFile" => 4,
         _ => return None,
     })
 }
@@ -186,6 +188,8 @@ pub(crate) fn name_without_drive(absolute: &str) -> String {
 const FILE_READ_DATA: u32 = 0x1;
 const FILE_WRITE_DATA: u32 = 0x2;
 const FILE_APPEND_DATA: u32 = 0x4;
+const FILE_READ_EA: u32 = 0x8;
+const FILE_WRITE_EA: u32 = 0x10;
 const DELETE: u32 = 0x1_0000;
 /// Every right a file has (FileStatInformation's EffectiveAccess: the
 /// file's, not the handle's).
@@ -781,6 +785,23 @@ pub(crate) fn flush(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -
     status
 }
 
+/// NtQueryEaFile(handle, &io status, buffer, length, single, names, names'
+/// length, &index, restart) and NtSetEaFile(handle, &io status, buffer,
+/// length), which need `right`: OTW's volumes hold no extended attributes,
+/// so what Windows answers on a FAT32 or exFAT one (`ea2694.c`, #2694):
+/// the handle and its right first, then STATUS_INVALID_DEVICE_REQUEST
+/// whatever the buffer, with nothing written.
+fn extended_attributes(ctx: &ApiContext, handle: u64, right: u32) -> u32 {
+    let Some(handle) = handle_arg(ctx, handle) else {
+        return STATUS_INVALID_HANDLE;
+    };
+    match kind_of(ctx, handle) {
+        Ok(kind) if access_of(ctx, handle, kind) & right == 0 => STATUS_ACCESS_DENIED,
+        Ok(_) => STATUS_INVALID_DEVICE_REQUEST,
+        Err(status) => status,
+    }
+}
+
 /// A leaf's stand-in (a socket) is the leaf's to answer: NTDLL's `nt`
 /// (NtQueryInformationFile, NtQueryVolumeInformationFile,
 /// NtFlushBuffersFile, NtSetInformationFile) of `a`'s handle when it is
@@ -803,6 +824,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "NtQueryInformationFile" => query_information(ctx, memory, a),
         "NtQueryVolumeInformationFile" => super::volume::query(ctx, memory, a),
         "NtFlushBuffersFile" => flush(ctx, memory, a),
+        "NtQueryEaFile" => extended_attributes(ctx, a.first().copied().unwrap_or(0), FILE_READ_EA),
+        "NtSetEaFile" => extended_attributes(ctx, a.first().copied().unwrap_or(0), FILE_WRITE_EA),
         "NtSetInformationFile" => return crate::win32::ntnative::call(ctx, memory, "NtSetInformationFile", a),
         _ => return None,
     };

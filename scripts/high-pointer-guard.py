@@ -3520,8 +3520,10 @@ GUARDED |= {
 }
 
 # The thread pool's I/O objects (#2705).
+# The thread pool's I/O objects (#2705); what Rufus asks for (#2694).
 GUARDED |= {
     "CreateThreadpoolIo", "StartThreadpoolIo", "CancelThreadpoolIo", "WaitForThreadpoolIoCallbacks", "CloseThreadpoolIo",
+    "SetVolumeLabelA", "SetVolumeLabelW", "RegGetValueA", "NtQueryEaFile", "NtSetEaFile",
 }
 
 
