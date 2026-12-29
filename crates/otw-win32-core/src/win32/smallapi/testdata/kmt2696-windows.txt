@@ -1,0 +1,72 @@
+# kmt2696.c (scripts/windows-oracle), run 52461617768: Windows Server 2025, the 64-bit build; the types and cases OTW's tests replay (#2696).
+# The 32-bit build and Server 2022 answered these the same but for the render driver's model (type 13 of adapter 1, type 56): notes/kmt2696.md.
+open adapters: 2
+open adapter0: 00000000 handle=set same-luid=1
+open adapter0 again: 00000000 same-handle=0
+open adapter0 close second: 00000000
+open adapter0 close: 00000000
+open adapter0 close twice: c000000d
+open adapter1: 00000000 handle=set same-luid=1
+open adapter1 again: 00000000 same-handle=0
+open adapter1 close second: 00000000
+open adapter1 close: 00000000
+open adapter1 close twice: c000000d
+open nobody: c000000d handle=untouched
+open zero: c000000d handle=untouched
+open other high part: c000000d handle=untouched
+open null: c000000d
+open unreadable: c000000d
+open by name: 00000000 adapter=0
+type adapter0 3: size4=c000000d first=24 last=24 taken=1 zeroed: words=00000000,00000000,00000000,00000000,ffd5f800,00000001 nonzero=4 filled: 00000000 end=24 words=00000000,00000000,00000000,00000000,ffd5f800,00000001
+type adapter0 13: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000514 nonzero=2 filled: 00000000 end=4 words=00000514
+type adapter0 14: size4=c000000d none lastfail=c000000d
+type adapter0 15: size4=00000000 first=4 last=4 taken=1 zeroed: words=0000010a nonzero=2 filled: 00000000 end=4 words=0000010a
+type adapter0 30: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000001 nonzero=1 filled: 00000000 end=4 words=00000001
+type adapter0 31: size4=c000000d first=28 last=28 taken=1 zeroed: words=00000000,00001414,0000008c,00000000,00000000,00000000,00000003 nonzero=4 filled: c000000d end=0 words=55555555,55555555,55555555,55555555,55555555,55555555,55555555
+type adapter0 56: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000c80 nonzero=2 filled: 00000000 end=4 words=00000c80
+type adapter0 57: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000105 nonzero=2 filled: 00000000 end=4 words=00000105
+type adapter0 70: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000000 nonzero=0 filled: 00000000 end=4 words=00000000
+type adapter0 75: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000000 nonzero=0 filled: 00000000 end=4 words=00000000
+type adapter1 3: size4=c000000d first=24 last=24 taken=1 zeroed: words=00000000,00000000,00000000,00000000,ffd5f800,00000001 nonzero=4 filled: 00000000 end=24 words=00000000,00000000,00000000,00000000,ffd5f800,00000001
+type adapter1 13: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000c80 nonzero=2 filled: 00000000 end=4 words=00000c80
+type adapter1 14: size4=c000000d none lastfail=c000000d
+type adapter1 15: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000105 nonzero=2 filled: 00000000 end=4 words=00000105
+type adapter1 30: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000001 nonzero=1 filled: 00000000 end=4 words=00000001
+type adapter1 31: size4=c000000d first=28 last=28 taken=1 zeroed: words=00000000,00001414,0000008c,00000000,00000000,00000000,00000003 nonzero=4 filled: c000000d end=0 words=55555555,55555555,55555555,55555555,55555555,55555555,55555555
+type adapter1 56: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000c80 nonzero=2 filled: 00000000 end=4 words=00000c80
+type adapter1 57: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000105 nonzero=2 filled: 00000000 end=4 words=00000105
+type adapter1 70: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000000 nonzero=0 filled: 00000000 end=4 words=00000000
+type adapter1 75: size4=00000000 first=4 last=4 taken=1 zeroed: words=00000000 nonzero=0 filled: 00000000 end=4 words=00000000
+query adapter0 type70 size0: c000000d word=55555555
+query adapter0 type70 size1: c000000d word=55555555
+query adapter0 type70 size3: c000000d word=55555555
+query adapter0 type70 size4: 00000000 word=00000000
+query adapter0 type70 size5: c000000d word=55555555
+query adapter0 type70 size8: c000000d word=55555555
+query adapter0 type70 size64: c000000d word=55555555
+query adapter0 type70 no data: c000000d
+query adapter0 type70 no data no size: c000000d
+query adapter0 type70 unwritable: c000000d
+query adapter0 type65535: c000000d
+query adapter0 type-1: c000000d
+query adapter0 closed: c000000d
+query no adapter: c000000d
+query unknown adapter: c000000d
+query no adapter type65535: c000000d
+query no adapter no data: c000000d
+query null: c000000d
+query unreadable: c000000d
+class as started set0: 00000000 now=00000000,0
+class as started set1: 00000000 now=00000000,1
+class as started set2: 00000000 now=00000000,2
+class as started set3: 00000000 now=00000000,3
+class as started set4: 00000000 now=00000000,4
+class as started set5: 00000000 now=00000000,5
+class as started set6: c000000d now=00000000,2
+class as started set-1: c000000d now=00000000,2
+class no process: c0000008
+class unknown process: c0000008
+class no process set6: c0000008
+class a thread: c0000024
+class limited handle: c0000022
+class set-information handle: 00000000

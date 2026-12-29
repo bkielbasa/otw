@@ -1,0 +1,41 @@
+# What GDI32's D3DKMT adapter functions answer (#2696). x64 and x86,
+# Server 2025 and 2022.
+name: kmt2696
+on:
+  push:
+    branches: [ci-2696]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cd bin
+          cl /nologo /W3 /MT ..\kmt2696.c /Fekmt2696.exe || exit /b 1
+          for %%s in (open enum types query class) do (
+            kmt2696.exe %%s >> ..\out\kmt2696-${{ matrix.arch }}.txt 2>&1
+            call echo exit %%s=%%ERRORLEVEL%%>> ..\out\kmt2696-${{ matrix.arch }}.txt
+          )
+          type ..\out\kmt2696-${{ matrix.arch }}.txt
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kmt2696-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
