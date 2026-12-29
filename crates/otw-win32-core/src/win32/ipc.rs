@@ -1049,12 +1049,12 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
         "ConnectNamedPipe" => {
             // (No pipe: `not_pipe`'s error, #1851.)
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error_of(ctx, p(0), not_pipe::Ask::Control), 0) };
+            // (The OVERLAPPED whole, #1961.)
+            start(ctx, memory, arg(1));
             if side != 0 {
                 return fail(not_pipe::ERROR_INVALID_FUNCTION, 0); // (#2495)
             }
             disconnect::listen(pipe); // (#1571)
-            // (The OVERLAPPED whole, #1961.)
-            start(ctx, memory, arg(1));
             // (A blocking one made again after it came off the CPU is done
             // once a client came, whether or not it has closed since.)
             let key = (memory.current_thread(), p(0));
@@ -1135,8 +1135,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // SetNamedPipeHandleState's, its outputs untouched (round
             // n1838).
             let Some((pipe, side)) = pipe_end(ctx, p(0)) else { return fail(not_pipe::error(ctx, p(0)), 0) };
-            // (Asked only when either is, #2495.)
-            if let Some(code) = disconnect::query_error(pipe, side).filter(|_| arg(1) != 0 || arg(2) != 0) {
+            // (Not for the user name alone, #2495.)
+            if let Some(code) = disconnect::query_error(pipe, side).filter(|_| arg(5) == 0 || (1..=4).any(|i| arg(i) != 0)) {
                 return fail(code, 0);
             }
             let (state, instances) = kobj::with(|k| {

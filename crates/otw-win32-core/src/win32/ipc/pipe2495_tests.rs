@@ -262,12 +262,12 @@ fn a_32_bit_programs_pipe_handles_may_do_what_they_may_on_windows() {
 /// Error codes, last errors and counts.
 #[test]
 fn a_64_bit_programs_pipe_calls_fail_as_on_windows() {
-    assert_eq!(replay(ERROR_LINES, true), 13);
+    assert_eq!(replay(ERROR_LINES, true), 14);
 }
 
 #[test]
 fn a_32_bit_programs_pipe_calls_fail_as_on_windows() {
-    assert_eq!(replay(ERROR_LINES, false), 13);
+    assert_eq!(replay(ERROR_LINES, false), 14);
 }
 
 /// Once something of the client was read, GetNamedPipeHandleState gives
