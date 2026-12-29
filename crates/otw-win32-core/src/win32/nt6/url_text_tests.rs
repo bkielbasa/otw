@@ -460,6 +460,90 @@ fn spaces_alone_are_not_escaped_in_the_extra_info_when_asked() {
     }
 }
 
+/// Every `shlcanon` and `shlcombine` line of `inet2642.c` (run 52439701907,
+/// #2664), A and W, and the `URL_WININET_COMPATIBILITY | URL_ESCAPE_UNSAFE`
+/// combinations that `InternetCanonicalizeUrl` turns `0x2000`, `0x80000`
+/// and `0x40000000` into.
+#[test]
+fn every_inet2642_shlwapi_line_and_flag_answers_as_windows() {
+    const SHLWAPI_LINES: &str = include_str!("../testdata/url2664-windows.txt");
+    for program in &mut programs() {
+        let mut flags = Vec::new();
+        let mut counts = [0, 0];
+        for line in SHLWAPI_LINES.lines().filter(|l| !l.starts_with('#')) {
+            let (kind, rest) = line.split_once(' ').unwrap();
+            let (function, inputs) = match kind {
+                "flags" => {
+                    flags = rest.split(',').map(hex).collect();
+                    continue;
+                }
+                "shlcanon" => ("canon", 1),
+                "shlcombine" => ("combine", 2),
+                _ => panic!("{line}"),
+            };
+            counts[inputs - 1] += 1;
+            let (first, rest) = quoted(rest);
+            let url = units(first[0]);
+            let (relative, results) = if inputs == 2 {
+                let (second, rest) = quoted(rest.trim_start());
+                (Some(units(second[0])), rest)
+            } else {
+                (None, rest)
+            };
+            for (flag, result) in by_flag(results, &flags) {
+                // Without a scheme Windows' 0x40000000 varies by build
+                // ("//a/./b c" on 32-bit 2022, "/a/./b c" on 64-bit).
+                if function == "canon" && flag == 0x4000_0000 && scheme(&url).0 == Kind::None {
+                    continue;
+                }
+                let result = match result.strip_prefix('!') {
+                    Some(code) => {
+                        let (hr, size) = code.split_once('#').unwrap();
+                        format!("{:08x}#{size}", hr.parse::<u32>().unwrap())
+                    }
+                    None if result == "\"\"" || (result == "=" && relative.as_deref().unwrap_or(&url).is_empty()) => {
+                        format!("{result} A:00000001#0")
+                    }
+                    None => result.to_string(),
+                };
+                program.check(line, function, &url, &[flag.into()], relative.as_deref(), &result);
+            }
+        }
+        assert_eq!(counts, [37, 60]);
+        for (url, flags, expected) in [
+            // URL_ESCAPE_SEGMENT_ONLY (0x2000) on WinINet file URLs and paths.
+            ("file:///C:/a b#c?d", 0xA000_2000u32, "\"file:%2F%2FC:%2Fa%20b%23c%3Fd\""),
+            ("file://server/share/a b", 0xA000_2000, "\"file:%2F%2F%2F%2Fserver%2Fshare%2Fa%20b\""),
+            ("C:\\dir\\a b.txt", 0xA000_2000, "\"file:%2F%2FC:%2Fdir%2Fa%20b.txt\""),
+            ("\\\\server\\share\\a b", 0xA000_2000, "\"file:%2F%2F%2F%2Fserver%2Fshare%2Fa%20b\""),
+            // URL_ESCAPE_ASCII_URI_COMPONENT (0x80000) on the same.
+            ("file:///C:/a b#c?d", 0xA008_0000, "\"file://\\C%3A\\a%20b%23c?d\""),
+            ("file://server/share/a b", 0xA008_0000, "\"file://\\\\server\\share\\a%20b\""),
+            ("C:\\dir\\a b.txt", 0xA008_0000, "\"file://\\C%3A\\dir\\a%20b.txt\""),
+            ("\\\\server\\share\\a b", 0xA008_0000, "\"file://\\\\server\\share\\a%20b\""),
+            // URL_PLUGGABLE_PROTOCOL (0x40000000): unknown schemes keep their
+            // `/` and `#...?...` in place; known schemes and bare paths do not.
+            ("foo://H/a b/../c#d?e", 0x4000_0000, "="),
+            ("foo://H/a b/../c#d?e", 0x6000_0000, "\"foo://H/a%20b/../c#d?e\""),
+            ("foo://H/a b/../c#d?e", 0xE000_0000, "\"foo://H/a%20b/../c#d?e\""),
+            ("FOO://H/a b/../c#d?e", 0x6000_0000, "\"foo://H/a%20b/../c#d?e\""),
+            ("data:text/plain,a b", 0x4000_0000, "="),
+            ("data:text/plain,a b", 0x6000_0000, "\"data:text/plain,a%20b\""),
+            ("data:text/plain,a b", 0xE000_0000, "\"data:text/plain,a%20b\""),
+            ("url:http://h/a b", 0x4000_0000, "="),
+            ("url:http://h/a b", 0x6000_0000, "\"url:http://h/a%20b\""),
+            ("url:http://h/a b", 0xE000_0000, "\"url:http://h/a%20b\""),
+            ("ws://h/a b", 0x6000_0000, "\"ws://h/a%20b\""),
+            ("HTTP://H.Com/A/./b/../c%41%20d", 0x6000_0000, "\"http://h.com/A/c%41%20d\""),
+            ("mailto:a b@h?subject=x y", 0x6000_0000, "\"mailto:a%20b@h%3Fsubject=x%20y\""),
+        ] {
+            let quoted = format!("\"{url}\"");
+            program.check(&quoted, "canon", &units(&quoted), &[flags.into()], None, expected);
+        }
+        program.all_as_windows();
+    }
+}
+
 /// What clr.dll's assembly loader makes of an application's base and turns
 /// back into the path, for a folder of any name.
 #[test]

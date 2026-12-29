@@ -155,15 +155,17 @@ fn every_measured_url_canonicalizes_and_combines_as_on_windows() {
         }
     }
     assert!(wrong.is_empty(), "{} answers are not Windows':\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
-    assert!(lines[0] >= 2 * 37 && lines[1] >= 2 * 29, "{lines:?}");
+    assert_eq!(lines, [2 * 37, 2 * 60]);
 }
 
 /// Which characters come out escaped, left out or changed.
 #[test]
 fn the_characters_of_a_url_are_escaped_as_on_windows() {
     let mut wrong = Vec::new();
+    let mut count = 0;
     for program in &mut programs() {
         for line in MEASURED.lines().filter(|line| line.starts_with("chars")) {
+            count += 1;
             let mut words = line.splitn(3, ' ');
             let wide = words.next() == Some("chars");
             let flags = hex(words.next().unwrap());
@@ -195,6 +197,7 @@ fn the_characters_of_a_url_are_escaped_as_on_windows() {
             }
         }
     }
+    assert_eq!(count, 2 * 68);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -252,6 +255,6 @@ fn buffers_and_missing_arguments_answer_as_on_windows() {
             }
         }
     }
-    assert!(count >= 2 * 40, "{count}");
+    assert_eq!(count, 2 * 74);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
