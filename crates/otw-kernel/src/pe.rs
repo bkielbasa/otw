@@ -246,6 +246,9 @@ pub struct PeImage {
     /// The base the image was linked for. A 64-bit image linked above 4 GiB
     /// is moved below it (`image_base`) and relocated when mapped.
     pub preferred_base: u64,
+    /// The file of an image read in parts (#2853): `bytes` are its headers
+    /// alone, and it is laid out from the file (`crate::image_file`).
+    pub parts: Option<crate::image_file::InParts>,
 }
 
 impl PeImage {
@@ -398,6 +401,7 @@ impl PeImage {
             relocations,
             is64,
             preferred_base,
+            parts: None,
         };
         if export_rva != 0 {
             image.export_directory = Some(image.parse_exports(bytes, export_rva, export_size)?);
@@ -994,6 +998,7 @@ mod tests {
             relocations: None,
             is64,
             preferred_base: 0x40_0000,
+            parts: None,
         }
     }
 

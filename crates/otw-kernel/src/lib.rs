@@ -56,6 +56,7 @@ pub mod layout;
 pub mod lazy_pages;
 pub mod levels;
 pub mod image;
+pub mod image_file;
 pub mod link_base;
 pub mod loader;
 pub mod lock;

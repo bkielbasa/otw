@@ -270,8 +270,7 @@ pub fn asks_common_controls_6(program: &PeImage) -> bool {
 pub fn companion(dll: &str, program: &PeImage) -> Option<(PathBuf, PeImage)> {
     let natives = active()?;
     let path = natives.file(dll, program.is64, asks_common_controls_6(program))?;
-    let bytes = std::fs::read(&path).ok()?;
-    match PeImage::parse(bytes) {
+    match crate::win32::program_file::image(&path) {
         Ok(image) if image.is64 == program.is64 && image.machine == program.machine => Some((path, image)),
         Ok(_) => {
             eprintln!("[native] {} is not of the program's kind: passed over", path.display());

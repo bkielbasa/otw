@@ -76,12 +76,18 @@ impl ImageViewSource {
     /// at `base`. None where `map_image` would lay it out otherwise (a
     /// 64-bit image left at a base above 4 GiB, `PeImage::high_base`).
     pub fn new(name: &str, image: &PeImage, base: u32, file: Box<dyn ReadAt>) -> Option<Self> {
+        Self::laid_out(name, image, base, file).ok().flatten()
+    }
+
+    /// [`Self::new`], with what is wrong with an image that cannot be laid
+    /// out (its file cannot be read, no memory).
+    pub fn laid_out(name: &str, image: &PeImage, base: u32, file: Box<dyn ReadAt>) -> Result<Option<Self>, LoadError> {
         let mut at = image.clone();
         if at.is64 {
             // (Its layout names the base it is moved to: `image_base`.)
             at.image_base = base;
             if at.high_base().is_some() {
-                return None;
+                return Ok(None);
             }
         }
         let moved = !image.is64 && image.preferred_base != u64::from(base);
@@ -91,7 +97,7 @@ impl ImageViewSource {
                 Some((pe + 24 + 28, base.to_le_bytes()))
             })
             .flatten();
-        Some(Self { image: ImageSource::new(name, &at, base, file).ok()?, base_field })
+        Ok(Some(Self { image: ImageSource::new(name, &at, base, file)?, base_field }))
     }
 }
 

@@ -18,7 +18,7 @@ fn program_files(folder: &Folder, name: &str) -> Option<Files> {
     let host = folder.host(&format!("app\\{name}"));
     let image = PeImage::parse(std::fs::read(&host).unwrap()).unwrap();
     let files = of_program(&image, &host);
-    let refused = refused(&std::fs::read(&host).unwrap(), image.is64, &host);
+    let refused = refused(&image, image.is64, &host);
     assert_eq!(refused, files.is_none().then_some(14001), "CreateProcess says the same");
     files
 }

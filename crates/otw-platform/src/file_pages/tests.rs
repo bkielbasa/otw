@@ -182,6 +182,26 @@ fn a_file_detached_from_its_drive_keeps_its_bytes() {
 }
 
 #[test]
+fn a_file_there_is_no_memory_to_hold_stays_on_its_drive() {
+    // A running program's file, deleted: its pages are read from it still,
+    // so it is not let go before all of it is held (#2853).
+    use crate::sized::TestHeap;
+    let drive = Drive::with(pattern(10_000, 9));
+    let mut contents = Contents::on_drive("/C/app.exe", None, 10_000);
+    contents.write_at(&drive, 4096, b"new", false).unwrap();
+    let expected = contents.read_all(&drive).unwrap();
+    // (Its other two pages are read: the first is given, or neither.)
+    for given in 0..2 {
+        assert_eq!(TestHeap::refusing(PAGE, given, || contents.detach(&drive)), (false, true));
+        assert_eq!(contents.held(), PAGE, "what it held before, no more");
+        assert_eq!(contents.read_all(&drive).unwrap(), expected);
+    }
+    assert!(contents.detach(&drive));
+    drive.gone();
+    assert_eq!(contents.read_all(&drive).unwrap(), expected);
+}
+
+#[test]
 fn a_file_not_changed_is_not_written_back() {
     let drive = Drive::with(pattern(5000, 2));
     let mut contents = Contents::on_drive("/C/read.only", None, 5000);

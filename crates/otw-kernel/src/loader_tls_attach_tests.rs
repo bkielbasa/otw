@@ -40,6 +40,7 @@ fn module(is64: bool, base: u32, callbacks: &[u64], entry_rva: u32, tls: bool) -
         relocations: Some((0, 0)),
         is64,
         preferred_base: u64::from(base),
+        parts: None,
     };
     MappedModule { name: "libglib-2.0-0.dll".into(), image, memory }
 }
@@ -96,4 +97,9 @@ fn the_dlls_calls_follow_the_init_order() {
     let modules = [program, second, first];
     let calls: Vec<u64> = init_order(&modules).into_iter().flat_map(|index| attach_calls(&modules[index])).collect();
     assert_eq!(calls, [0x6000_0510, 0x6000_0400, 0x6100_0510, 0x6100_0520, 0x6100_0400]);
+    // The same, as the kernel takes them before it lets the images go.
+    let attach = |name: &str, base, calls: &[u64]| Attach { name: name.into(), base, calls: calls.to_vec(), dll_main: true };
+    let first = attach("libglib-2.0-0.dll", 0x6000_0000, &calls[..2]);
+    let second = attach("libgobject-2.0-0.dll", 0x6100_0000, &calls[2..]);
+    assert_eq!(attaches(&modules), [first, second]);
 }

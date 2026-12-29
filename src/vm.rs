@@ -231,6 +231,12 @@ impl Vm {
         result
     }
 
+    /// The images go: a process has been made of them, and nothing asks
+    /// about them any more ([`Image::let_go`]).
+    pub fn let_go_images(&mut self) {
+        self.image.let_go();
+    }
+
     #[cfg(feature = "emulator")]
     /// The program loaded into a process of its own, its images let go.
     fn into_process(self) -> Result<cpu::Process<'static>, RunError> {
@@ -278,7 +284,11 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
 pub fn companion_modules_with(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>) -> Vec<(String, PathBuf, Vec<u8>)> {
     let modules = start_modules(program, image, dll_directory).unwrap_or_default();
     // (A file that is no DLL has none.)
-    modules.into_iter().filter_map(|module| Some((module.name, module.host, module.image.ok()?.bytes.to_vec()))).collect()
+    let bytes = |module: &StartModule| match module.image.as_ref().ok()? {
+        image if image.parts.is_some() => fs::read(&module.host).ok(),
+        image => Some(image.bytes.to_vec()),
+    };
+    modules.into_iter().filter_map(|module| Some((module.name.clone(), module.host.clone(), bytes(&module)?))).collect()
 }
 
 /// A DLL a program starts with.
@@ -296,7 +306,7 @@ pub struct StartModule {
 /// A file of the DLL's assemblies, or of the program's, is taken before
 /// any other and looked for nowhere else.
 pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>) -> Result<Vec<StartModule>, StartError> {
-    use win32::sxs;
+    use win32::{program_file::{self, Unread}, sxs};
     let side_by_side = || StartError::Missing(win32::dlls::Missing::SideBySide);
     let Some(directory) = program.parent() else {
         return Ok(Vec::new());
@@ -350,14 +360,7 @@ pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<Path
         let mut short = false;
         let native = native.map(|(path, image)| (path, Ok(image)));
         let found = native.or_else(|| files.find_map(|path| {
-            let bytes = match fs::read(&path) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    short |= error.kind() == std::io::ErrorKind::OutOfMemory;
-                    return None;
-                }
-            };
-            match PeImage::parse(bytes) {
+            match program_file::image(&path) {
                 Ok(parsed) if parsed.is64 != image.is64 || parsed.machine != image.machine => None,
                 Ok(parsed) => {
                     match sxs::of_dll(&parsed, &path, false) {
@@ -367,7 +370,11 @@ pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<Path
                     }
                     Some((path, Ok(parsed)))
                 }
-                Err(error) => Some((path, Err(error))),
+                Err(Unread::Image(error)) => Some((path, Err(error))),
+                Err(error) => {
+                    short |= error == Unread::NoMemory;
+                    None
+                }
             }
         }));
         drop(files);
@@ -484,18 +491,14 @@ impl Vm {
             let shared = shared.borrow();
             (shared.current_dir.clone(), shared.started_by_nt)
         };
-        let bytes = match builtin_program_for(path, command_line, &directory, by_nt) {
-            Some(bytes) => bytes,
-            None => fs::read(&host).map_err(|error| match error.kind() {
-                std::io::ErrorKind::OutOfMemory => StartError::NoMemory("no room for the program's file".into()),
-                _ => StartError::Other(error.to_string()),
-            })?,
+        use win32::program_file::{self, Unread};
+        let image = match builtin_program_for(path, command_line, &directory, by_nt) {
+            Some(bytes) => program_file::from_bytes(bytes),
+            None => program_file::program(&host),
         };
-        // A .NET program for any CPU runs as a 64-bit one, as on Windows.
-        let made = crate::kernel::clrimage::x64_program(&bytes).map_err(|_| StartError::NoMemory("no room for the program's 64-bit image".into()))?;
-        let bytes = made.unwrap_or(bytes);
-        let image = PeImage::parse(bytes).map_err(|error| match error {
-            crate::kernel::pe::PeError::NoPlaceAtBase(_) => StartError::Conflicting(error.to_string()),
+        let image = image.map_err(|error| match error {
+            Unread::NoMemory => StartError::NoMemory(error.to_string()),
+            Unread::Image(crate::kernel::pe::PeError::NoPlaceAtBase(_)) => StartError::Conflicting(error.to_string()),
             error => StartError::Other(error.to_string()),
         })?;
         if crate::kernel::link_base::conflicts(&image) {

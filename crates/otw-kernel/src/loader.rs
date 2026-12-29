@@ -329,6 +329,30 @@ pub fn init_order(modules: &[MappedModule]) -> Vec<usize> {
     order
 }
 
+/// A DLL loaded with the program, as its process attaches it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attach {
+    pub name: String,
+    pub base: u32,
+    /// [`attach_calls`]' addresses.
+    pub calls: Vec<u64>,
+    /// The last of them is its entry point (a DllMain).
+    pub dll_main: bool,
+}
+
+/// The DLLs of a process in their [`init_order`], with what each is called
+/// at: all the images are still asked for once the program is mapped, so
+/// they need not be kept while it runs ([`crate::image::Image::let_go`]).
+pub fn attaches(modules: &[MappedModule]) -> Vec<Attach> {
+    let attach = |module: &MappedModule| Attach {
+        name: module.name.clone(),
+        base: module.image.image_base,
+        calls: attach_calls(module),
+        dll_main: module.image.entry_rva != 0,
+    };
+    init_order(modules).into_iter().map(|index| attach(&modules[index])).collect()
+}
+
 /// Room at the top of the first thread's stack for [`attach_context`]
 /// (an x64 CONTEXT, 0x4D0 bytes, rounded up): the DllMains' frames go
 /// below it.
@@ -437,6 +461,9 @@ mod tests {
 
 /// Lay out a PE image's headers and sections as they appear in memory.
 pub fn map_image(name: &str, image: &PeImage) -> Result<Vec<u8>, LoadError> {
+    if image.parts.is_some() {
+        return crate::image_file::lay_out(name, image);
+    }
     let size = image.size_of_image as usize;
     if size < image.size_of_headers as usize {
         return Err(LoadError::SectionOutsideImage(
@@ -958,6 +985,7 @@ mod window_tests {
             relocations: Some((0x1000 + 0x1800 - 0x20, 16)),
             is64,
             preferred_base,
+            parts: None,
         }
     }
 

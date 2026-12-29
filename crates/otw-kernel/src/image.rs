@@ -364,6 +364,21 @@ impl Image {
         &self.modules[0].image
     }
 
+    /// Let go of what was needed to make the process: its modules as laid
+    /// out, their files, and their import and export tables. What is left
+    /// of each is its name and its header's numbers. The process has its
+    /// pages (#2853: 720 MiB for each of an Electron program's processes).
+    pub fn let_go(&mut self) {
+        for module in &mut self.modules {
+            module.memory = Default::default();
+            module.image.bytes = Default::default();
+            module.image.parts = None;
+            module.image.sections = Vec::new();
+            module.image.imports = Vec::new();
+            module.image.export_directory = None;
+        }
+    }
+
     /// Thunk address of an entry point.
     pub fn entry_point(&self, dll: &str, name: &str) -> Option<u32> {
         self.iat

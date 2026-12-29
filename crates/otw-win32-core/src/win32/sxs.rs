@@ -281,20 +281,12 @@ fn of_program_as(image: &PeImage, host: &Path, architecture: &str) -> Option<Fil
     assemblies(&text, folder, &format!("{}.config", name.to_string_lossy()), architecture)
 }
 
-/// What CreateProcess fails with for the program `bytes` of the file
+/// What CreateProcess fails with for the program `image` of the file
 /// `host`, when an assembly of its manifest cannot be had. `is64`: how it
 /// runs (a .NET program for any CPU as a 64-bit one).
-pub fn refused(bytes: &[u8], is64: bool, host: &Path) -> Option<u32> {
-    // (Its headers and resources alone: a program may be 200 MB.)
-    let small = resources::resources_only(bytes.len() as u64, &mut |offset, buffer| {
-        let from = bytes.get(offset as usize..).unwrap_or_default();
-        let length = from.len().min(buffer.len());
-        buffer[..length].copy_from_slice(&from[..length]);
-        length
-    })?;
-    let image = PeImage::parse(small).ok()?;
-    let architecture = if is64 && !image.is64 { "amd64" } else { architecture(&image) };
-    of_program_as(&image, host, architecture).is_none().then_some(ERROR_SXS_CANT_GEN_ACTCTX)
+pub fn refused(image: &PeImage, is64: bool, host: &Path) -> Option<u32> {
+    let architecture = if is64 && !image.is64 { "amd64" } else { architecture(image) };
+    of_program_as(image, host, architecture).is_none().then_some(ERROR_SXS_CANT_GEN_ACTCTX)
 }
 
 /// The files of the assemblies the DLL `image`, read from `host`, depends

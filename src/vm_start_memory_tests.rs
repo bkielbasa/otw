@@ -61,6 +61,38 @@ fn a_start_that_runs_out_of_memory_anywhere_fails_and_gives_all_back() {
     }
 }
 
+/// How many times a process holds its program and DLL: while it is loaded,
+/// once (the images laid out; a .NET program's file too, read whole), and
+/// not at all once the kernel has made its pages of them. (They were held
+/// three times over: the files' bytes, and the images in lists grown to
+/// twice their size, for as long as the process ran.)
+#[test]
+fn a_started_programs_images_are_held_once_and_let_go() {
+    let drive = TestDir::drive("start-copies");
+    // What any program's state takes: a small one's of each kind, without
+    // its image.
+    let native = |is64: bool| pe(is64, false, &[("KERNEL32.dll", &["ExitProcess"])], &[]);
+    let small = [native(true), native(false), with_clr_header(pe(false, false, &[], &[]), 1)].map(|file| {
+        fs::write(drive.join("SMALL.EXE"), file).unwrap();
+        drop(start("C:\\SMALL.EXE").unwrap());
+        let (vm, held) = TestHeap::net(|| start("C:\\SMALL.EXE").unwrap());
+        // (Up to its command line, 1 MiB above its base.)
+        held - vm.modules()[0].memory.len() as i64
+    });
+    for (path, small) in programs(&drive).into_iter().zip(small) {
+        drop(start(&path).unwrap());
+        let (mut vm, held) = TestHeap::net(|| start(&path).unwrap());
+        let held = held - small;
+        let images: i64 = vm.modules().iter().map(|module| i64::from(module.image.size_of_image)).sum();
+        let copies = if vm.image().parts.is_some() { 1 } else { 2 };
+        let rest = images / 8;
+        assert!((images * copies - rest..images * copies + rest).contains(&held), "{path}: {held} bytes for images of {images}");
+        let ((), let_go) = TestHeap::net(|| vm.let_go_images());
+        assert!(held + let_go < rest, "{path}: {} bytes left", held + let_go);
+        assert!(vm.modules().iter().all(|module| module.image.size_of_image != 0), "its numbers stay");
+    }
+}
+
 #[test]
 fn create_process_fails_for_a_program_there_is_no_memory_for() {
     let drive = TestDir::drive("start-memory-probe");
@@ -70,7 +102,8 @@ fn create_process_fails_for_a_program_there_is_no_memory_for() {
         for given in 0.. {
             let (error, refused) = TestHeap::refusing(LARGE, given, probe);
             if !refused {
-                assert!(given >= 2, "{path}: its file and room for its image are asked for");
+                // (Its file, where it is read whole.)
+                assert!(given >= 1, "{path}: room for its image is asked for");
                 break;
             }
             assert_eq!(error, Some(win32::spawn::NO_MEMORY), "{path}: block {given}");

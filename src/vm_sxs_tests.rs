@@ -15,9 +15,8 @@ use crate::win32::sxs::{self, testing::{cases, Folder}};
 /// What the program at `host` starts with as leaf.dll, or the error, as
 /// the probe says it.
 fn started(root: &Path, host: &Path) -> String {
-    let bytes = fs::read(host).unwrap();
-    let image = PeImage::parse(bytes.clone()).unwrap();
-    if let Some(error) = sxs::refused(&bytes, image.is64, host) {
+    let image = PeImage::parse(fs::read(host).unwrap()).unwrap();
+    if let Some(error) = sxs::refused(&image,image.is64, host) {
         assert!(start_modules(host, &image, None).is_err());
         return format!("CreateProcess {error}");
     }

@@ -19,7 +19,7 @@ use crate::platform::prelude::*;
 
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
-use crate::win32::{kobj, security::Token, ApiContext, LaunchOptions, SharedState};
+use crate::win32::{kobj, program_file, security::Token, ApiContext, LaunchOptions, SharedState};
 
 #[path = "spawn_std.rs"]
 mod standard;
@@ -329,8 +329,8 @@ pub fn image_is64(path: &[u8]) -> Result<bool, String> {
         return Ok(false);
     }
     let host = crate::win32::crt::host_path(path).ok_or_else(|| "not on a drive".to_string())?;
-    let bytes = std::fs::read(&host).map_err(|error| error.to_string())?;
-    headers_are_64bit(&bytes).ok_or_else(|| "invalid PE image: no PE header".to_string())
+    let head = program_file::head(&host).map_err(|error| error.to_string())?;
+    headers_are_64bit(&head).ok_or_else(|| "invalid PE image: no PE header".to_string())
 }
 
 /// Whether the program CreateProcess starts is a 64-bit one: what
@@ -377,17 +377,23 @@ pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8]
     let Some(host) = host else {
         return Probe { is64: Err("not on a drive".to_string()), elevation: None, refused: None };
     };
-    let bytes = match std::fs::read(&host) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            let refused = (error.kind() == std::io::ErrorKind::OutOfMemory).then_some(NO_MEMORY);
-            return Probe { is64: Err(error.to_string()), elevation: None, refused };
-        }
+    let unread = |error: program_file::Unread| {
+        let refused = (error == program_file::Unread::NoMemory).then_some(NO_MEMORY);
+        Probe { is64: Err(error.to_string()), elevation: None, refused }
     };
-    let is64 = headers_are_64bit(&bytes).ok_or_else(|| "invalid PE image: no PE header".to_string());
-    let refused = is64.as_ref().ok().and_then(|&is64| crate::kernel::stack::Header::of(&bytes)?.refused(is64));
-    let refused = refused.or_else(|| crate::win32::sxs::refused(&bytes, *is64.as_ref().ok()?, &host));
-    let image = crate::kernel::pe::PeImage::parse(bytes);
+    let head = match program_file::head(&host) {
+        Ok(head) => head,
+        Err(error) => return unread(error),
+    };
+    // (Not its bytes: 240 MiB of an Electron program, #2853.)
+    let image = match program_file::image(&host) {
+        Ok(image) => Ok(image),
+        Err(program_file::Unread::Image(error)) => Err(error),
+        Err(error) => return unread(error),
+    };
+    let is64 = headers_are_64bit(&head).ok_or_else(|| "invalid PE image: no PE header".to_string());
+    let refused = is64.as_ref().ok().and_then(|&is64| crate::kernel::stack::Header::of(&head)?.refused(is64));
+    let refused = refused.or_else(|| crate::win32::sxs::refused(image.as_ref().ok()?, *is64.as_ref().ok()?, &host));
     let refused = refused.or_else(|| crate::kernel::link_base::refused(&image));
     // (Its process reads the file as this did, and lays the image out: known
     // here, the call fails instead of the process ending as it starts.)

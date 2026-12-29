@@ -119,12 +119,12 @@ impl super::super::open_files::Store for Drives {
 
 /// The file at `path` is about to go from its drive (deleted, or
 /// replaced by a rename) with no other name left: its handles keep what
-/// it held, read into memory first.
-fn detach(path: &str, linked: Option<(u64, u64)>) {
-    if linked.is_none() {
-        if let Some(shared) = OPEN.get(path) {
-            lock(&shared).detach(&Drives);
-        }
+/// it held, read into memory first. If it cannot be held there, the file
+/// stays: a program runs from its open file (#2853).
+fn detach(path: &str, linked: Option<(u64, u64)>) -> io::Result<()> {
+    match OPEN.get(path).filter(|_| linked.is_none()) {
+        Some(shared) if !lock(&shared).detach(&Drives) => Err(Error::from(ErrorKind::OutOfMemory)),
+        _ => Ok(()),
     }
 }
 
@@ -146,7 +146,7 @@ pub fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
     let path = text(&path);
     let _told = super::fs_told::Told::remove(path);
     let linked = linked(path);
-    detach(path, linked);
+    detach(path, linked)?;
     if !OPEN.writing(&[path], || system().remove(path)) {
         return Err(not_found());
     }
@@ -187,7 +187,7 @@ pub fn rename(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     // another spelling or name).
     let linked = linked(to);
     if !OPEN.get(to).is_some_and(|there| moving.as_ref().is_some_and(|moving| super::sync::Arc::ptr_eq(moving, &there))) {
-        detach(to, linked);
+        detach(to, linked)?;
     }
     if !OPEN.writing(&[from, to], || system().rename(from, to)) {
         return Err(failed());

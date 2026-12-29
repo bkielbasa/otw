@@ -267,7 +267,7 @@ impl Contents {
     /// there now.
     fn page(&mut self, store: &dyn Store, index: u64) -> Option<&mut Box<[u8]>> {
         if !self.pages.contains_key(&index) {
-            let mut bytes = vec![0u8; PAGE].into_boxed_slice();
+            let mut bytes = crate::sized::zeroed(PAGE)?.into_boxed_slice();
             let start = index * PAGE as u64;
             if start < self.valid.min(self.size) {
                 self.read_at(store, start, &mut bytes)?;
@@ -358,13 +358,23 @@ impl Contents {
 
     /// Hold everything here, nothing on the drive: the file is about to
     /// go from it (deleted, or replaced by a rename) while its handles
-    /// still read it (as on Windows). Whether it could be read.
+    /// still read it (as on Windows). Whether it could be read, and there
+    /// was memory for it (a running program's file is open, 240 MiB of an
+    /// Electron one, #2853); if not, it is as it was.
     pub fn detach(&mut self, store: &dyn Store) -> bool {
         let pages = self.size.div_ceil(PAGE as u64);
+        let Some(mut read) = crate::sized::with_capacity(pages as usize) else { return false };
         for index in 0..pages {
+            if self.pages.contains_key(&index) {
+                continue;
+            }
             if self.page(store, index).is_none() {
+                for index in read {
+                    self.pages.remove(&index);
+                }
                 return false;
             }
+            read.push(index);
         }
         self.valid = 0;
         true

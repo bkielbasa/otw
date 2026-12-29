@@ -152,7 +152,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         (state.sync.address_waiters.clone(), state.nt.vectored_count.clone(), state.heap.same())
     };
     let pid = shared.borrow().pid;
-    let runner = Runner {
+    let mut runner = Runner {
         state: shared,
         space: AddressSpace::new(),
         x64,
@@ -327,6 +327,10 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         runner.entries.len(),
         (apic::now_us() - started) / 1000
     );
+    // The process has its pages: the images go before it runs, all but
+    // what its DLLs are called at (#2853).
+    let attaches = otw_vm::kernel::loader::attaches(&image.modules);
+    runner.vm.let_go_images();
 
     fn state_in_use(state: usize) -> bool {
         unsafe { &*(state as *const RefCell<SharedState>) }.try_borrow_mut().is_err()
@@ -411,25 +415,23 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     }
     let caller = Arch::dll_init_caller(&runner, tib, (attach - 0x100) & !0xF);
     // (Each DLL's TLS callbacks first, then its DllMain, #2003.)
-    'modules: for module in otw_vm::kernel::loader::init_order(&image.modules).into_iter().map(|index| &image.modules[index]) {
+    'modules: for module in &attaches {
         if runner.has_ended() || SYSTEM_DLLS.iter().any(|n| module.name.eq_ignore_ascii_case(n)) {
             continue;
         }
-        let base = module.image.image_base as u64;
-        let calls = otw_vm::kernel::loader::attach_calls(module);
-        for (index, &call) in calls.iter().enumerate() {
-            let result = runner.call(&caller, call, &[base, 1, attach], None, None);
+        for (index, &call) in module.calls.iter().enumerate() {
+            let result = runner.call(&caller, call, &[module.base.into(), 1, attach], None, None);
             // (Or the thread ended in there, #2655: `execute` ends it.)
             if runner.has_ended() || runner.terminated_here().is_some() {
                 break 'modules;
             }
             // (The entry point is the last, if it has one.)
-            let dll_main = module.image.entry_rva != 0 && index + 1 == calls.len();
+            let dll_main = module.dll_main && index + 1 == module.calls.len();
             if dll_main && result.is_some_and(|r| r as u32 == 0) {
                 log!("OTW kernel: {}'s DllMain reported failure", module.name);
             }
         }
-        runner.syscalls.dll_initialised(module.image.image_base);
+        runner.syscalls.dll_initialised(module.base);
     }
     // The user APCs the DllMains queued to the thread, before its entry
     // point, as Windows' loader makes them (#1999).

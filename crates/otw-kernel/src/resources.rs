@@ -35,6 +35,12 @@ fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(offset..offset.checked_add(4)?)?.try_into().ok()?))
 }
 
+/// The image whose `bytes` have `image`'s resources: its own, but for one
+/// read in parts (`crate::image_file`).
+fn with_resources(image: &PeImage) -> &PeImage {
+    image.parts.as_ref().map_or(image, |parts| parts.resources())
+}
+
 /// The file offset of the resource directory, from the optional header's
 /// data directory 2 (PE32 and PE32+ alike).
 fn resource_root(image: &PeImage) -> Option<usize> {
@@ -158,6 +164,7 @@ pub fn find(image: &PeImage, kind: u32, name: Option<u32>) -> Option<&[u8]> {
 /// order: its LANGID and its data (#2483: the version a file has in
 /// several languages).
 pub fn languages(image: &PeImage, kind: u32, name: u32) -> Vec<(u16, &[u8])> {
+    let image = with_resources(image);
     let bytes = &image.bytes;
     let Some(root) = resource_root(image) else { return Vec::new() };
     let Some((_, types, _)) = entries(bytes, root, 0).into_iter().find(|&(id, _, dir)| id == kind && dir) else { return Vec::new() };
@@ -191,10 +198,12 @@ fn entry_name(bytes: &[u8], root: usize, id: u32) -> Option<String> {
 /// finds it (a name that is not there: None); with `name` `None`, the
 /// type's first resource.
 pub fn find_named<'a>(image: &'a PeImage, kind: &str, name: Option<u32>) -> Option<&'a [u8]> {
+    let image = with_resources(image);
     find_of_type(image, |root, id| entry_name(&image.bytes, root, id).is_some_and(|n| n.eq_ignore_ascii_case(kind)), name, true)
 }
 
 fn find_of_type<'a>(image: &'a PeImage, is_kind: impl Fn(usize, u32) -> bool, name: Option<u32>, exact: bool) -> Option<&'a [u8]> {
+    let image = with_resources(image);
     let bytes = &image.bytes;
     let root = resource_root(image)?;
     let (_, types, _) = entries(bytes, root, 0).into_iter().find(|&(id, _, dir)| is_kind(root, id) && dir)?;
@@ -218,6 +227,7 @@ fn find_of_type<'a>(image: &'a PeImage, is_kind: impl Fn(usize, u32) -> bool, na
 /// resources of type `kind`, in the directory's order: how Windows numbers
 /// a file's icons (`ExtractIcon`'s index, a shortcut's icon index).
 pub fn names(image: &PeImage, kind: u32) -> Vec<u32> {
+    let image = with_resources(image);
     let bytes = &image.bytes;
     let Some(root) = resource_root(image) else {
         return Vec::new();

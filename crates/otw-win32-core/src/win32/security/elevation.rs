@@ -65,8 +65,7 @@ impl Program {
 
     /// Read the program at host path `host` (`None` if it is not one).
     pub fn read(path: &str, host: &std::path::Path) -> Option<Self> {
-        let bytes = std::fs::read(host).ok()?;
-        PeImage::parse(bytes).ok().map(|image| Self::of(path, &image))
+        crate::win32::program_file::image(host).ok().map(|image| Self::of(path, &image))
     }
 
     /// The program with its signer: the verified publisher, from the

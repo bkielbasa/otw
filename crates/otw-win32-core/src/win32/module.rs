@@ -819,7 +819,8 @@ pub struct FileInParts {
 }
 
 impl FileInParts {
-    fn open(host: &std::path::Path, len: u64) -> Option<Self> {
+    /// The file at `host`, `len` bytes long, opened.
+    pub(crate) fn open(host: &std::path::Path, len: u64) -> Option<Self> {
         Some(Self { file: std::sync::Arc::new(std::sync::Mutex::new(std::fs::File::open(host).ok()?)), len })
     }
 
@@ -870,8 +871,9 @@ struct CachedFile {
     bytes: std::sync::Arc<Vec<u8>>,
 }
 
-/// Files from this size up are kept once read; at most this much in all.
-const CACHE_FROM: u64 = 1 << 20;
+/// Files from this size up are kept once read, or read in parts; at most
+/// this much in all.
+pub(crate) const CACHE_FROM: u64 = 1 << 20;
 const CACHE_LIMIT: u64 = 1 << 30;
 
 fn file_cache() -> std::sync::MutexGuard<'static, std::collections::HashMap<std::path::PathBuf, CachedFile>> {

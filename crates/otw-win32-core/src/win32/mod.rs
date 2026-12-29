@@ -237,6 +237,7 @@ pub mod commitcharge;
 mod commitcharge_tests;
 pub mod powernotify;
 pub mod procs;
+pub mod program_file;
 pub mod prompt;
 pub mod security;
 pub mod profile;
