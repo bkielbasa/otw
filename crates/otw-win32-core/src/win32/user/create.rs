@@ -376,6 +376,7 @@ pub fn create_window(
         // Its DPI awareness: its thread's now (#23).
         let context = crate::win32::dpi::thread_context(&shared, memory.current_thread());
         shared.gui.ext.get_mut::<crate::win32::dpi::WindowContexts>().0.insert(hwnd, context);
+        let has_scroll = style & (WS_HSCROLL | WS_VSCROLL) != 0;
         let window = GuestWindow {
             hwnd,
             metrics: frame_metrics(&shared.gui),
@@ -404,6 +405,8 @@ pub fn create_window(
             extra: vec![0; class_record.wnd_extra.min(4096) as usize],
             disabled: style & WS_DISABLED != 0,
             nc_dirty: true,
+            scroll: if has_scroll { [(0, 100, 0, 0); 2] } else { [(0, 0, 0, 0); 2] },
+            scroll_info: has_scroll,
             text: match (&title_units, is_edit) {
                 (Some(units), true) => crate::win32::unicode::wide_to_cp(if params.wide { crate::win32::unicode::ACP } else { input_code_page }, units),
                 (None, true) => params.title.clone(),

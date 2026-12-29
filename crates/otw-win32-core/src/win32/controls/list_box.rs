@@ -237,6 +237,7 @@ pub(super) fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory
         (!rowless && (count > visible || w.style & LBS_DISABLENOSCROLL != 0), (0, (count - 1).max(0), w.control.top, visible as u32))
     };
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.ensure_scroll_info();
         w.scroll[1] = range;
     }
     user::show_scroll_bar(ctx, memory, hwnd, 1, show);

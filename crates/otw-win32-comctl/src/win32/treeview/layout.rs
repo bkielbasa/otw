@@ -361,6 +361,7 @@ fn sync_bars(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, full: bo
         (tree.top as i32, tree.left)
     });
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.ensure_scroll_info();
         w.scroll[1] = (0, (total - 1).max(0), top, visible as u32);
         if horizontal {
             w.scroll[0] = (0, widest - 1, left, client.max(0) as u32);

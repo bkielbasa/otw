@@ -86,18 +86,22 @@ pub(super) fn scroll_api(
             return Some(ApiOutcome::new(answer, count));
         }
     }
-    let is_ctl = ctx
-        .shared
-        .borrow()
-        .gui
-        .window(args[0])
-        .map(|w| w.class.eq_ignore_ascii_case("ScrollBar"))
-        .unwrap_or(false);
+    let is_ctl = args[1] == SB_CTL
+        && ctx
+            .shared
+            .borrow()
+            .gui
+            .window(args[0])
+            .map(|w| w.class.eq_ignore_ascii_case("ScrollBar"))
+            .unwrap_or(false);
     bar_state(ctx, memory, name, args, &whole, is_ctl).map(|value| ApiOutcome::new(value, count))
 }
 
 /// The bar that is the window itself.
 const SB_CTL: u32 = 2;
+const ERROR_INVALID_PARAMETER: u32 = 87;
+const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
+pub const ERROR_NO_SCROLLBARS: u32 = 1447;
 
 /// SBM_SETSCROLLINFO and SBM_GETSCROLLINFO of the SCROLLBAR control
 /// (`info`: the SCROLLINFO's address, whole; `redraw`: wParam). Setting
@@ -142,11 +146,23 @@ fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
     };
     match name {
         "SetScrollRange" => {
+            if !is_ctl && bar > 1 {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return ok(0);
+            }
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                if !is_ctl {
+                    w.ensure_scroll_info();
+                }
                 let entry = &mut w.scroll[index];
                 entry.0 = args[2] as i32;
                 entry.1 = args[3] as i32;
                 entry.2 = entry.2.clamp(entry.0, entry.1.max(entry.0));
+            } else {
+                if window_owner(ctx, hwnd).0 == 0 {
+                    ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                }
+                return ok(0);
             }
             if args[4] != 0 {
                 redraw(ctx);
@@ -159,11 +175,22 @@ fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
             ok(1)
         }
         "SetScrollPos" => {
+            if !is_ctl && bar > 1 {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return ok(0);
+            }
             let previous = {
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(w) = shared.gui.window_mut(hwnd) else {
+                    drop(shared);
+                    if window_owner(ctx, hwnd).0 == 0 {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                    }
                     return ok(0);
                 };
+                if !is_ctl {
+                    w.ensure_scroll_info();
+                }
                 let entry = &mut w.scroll[index];
                 let previous = entry.2;
                 entry.2 = (args[2] as i32).clamp(entry.0, entry.1.max(entry.0));
@@ -174,33 +201,86 @@ fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
             }
             ok(previous as u32)
         }
-        "GetScrollPos" => ok(ctx
-            .shared
-            .borrow()
-            .gui
-            .window(hwnd)
-            .map(|w| w.scroll[index].2 as u32)
-            .unwrap_or(0)),
+        "GetScrollPos" => {
+            if !is_ctl && bar > 1 {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return ok(0);
+            }
+            let found = {
+                let shared = ctx.shared.borrow();
+                match shared.gui.window(hwnd) {
+                    Some(w) if is_ctl || w.scroll_info => Ok(w.scroll[index].2 as u32),
+                    Some(_) => Err(Some(ERROR_NO_SCROLLBARS)),
+                    None => Err(None),
+                }
+            };
+            match found {
+                Ok(pos) => ok(pos),
+                Err(Some(err)) => {
+                    ctx.shared.borrow_mut().last_error = err;
+                    ok(0)
+                }
+                Err(None) => {
+                    if window_owner(ctx, hwnd).0 == 0 {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                    }
+                    ok(0)
+                }
+            }
+        }
         "GetScrollRange" => {
-            let (min, max) = ctx
+            if !is_ctl && bar > 1 {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return ok(0);
+            }
+            let Some((min, max)) = ctx
                 .shared
                 .borrow()
                 .gui
                 .window(hwnd)
-                .map(|w| (w.scroll[index].0, w.scroll[index].1))
-                .unwrap_or((0, 0));
-            let _ = memory.write_u32_at(arg(2), min as u32);
-            let _ = memory.write_u32_at(arg(3), max as u32);
+                .map(|w| if is_ctl || w.scroll_info { (w.scroll[index].0, w.scroll[index].1) } else { (0, 0) })
+            else {
+                if window_owner(ctx, hwnd).0 == 0 {
+                    ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                }
+                return ok(0);
+            };
+            if arg(2) != 0 {
+                let _ = memory.write_u32_at(arg(2), min as u32);
+            }
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), max as u32);
+            }
             ok(1)
         }
         "ShowScrollBar" => {
+            let show = args[2] != 0;
+            if bar > 3 {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return ok(0);
+            }
+            if bar != 2 {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window_mut(hwnd) else {
+                    drop(shared);
+                    if window_owner(ctx, hwnd).0 == 0 {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                    }
+                    return ok(0);
+                };
+                if bar == 3 && !show {
+                    w.clear_scroll_info();
+                } else if show {
+                    w.ensure_scroll_info();
+                }
+            }
             if bar == 3 {
-                show_scroll_bar(ctx, memory, hwnd, 0, args[2] != 0);
-                show_scroll_bar(ctx, memory, hwnd, 1, args[2] != 0);
+                show_scroll_bar(ctx, memory, hwnd, 0, show);
+                show_scroll_bar(ctx, memory, hwnd, 1, show);
             } else if bar == 2 {
-                show_window(ctx, memory, hwnd, if args[2] != 0 { 5 } else { 0 });
+                show_window(ctx, memory, hwnd, if show { 5 } else { 0 });
             } else {
-                show_scroll_bar(ctx, memory, hwnd, bar, args[2] != 0);
+                show_scroll_bar(ctx, memory, hwnd, bar, show);
             }
             ok(1)
         }
@@ -215,14 +295,23 @@ fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
             let (changed, enable) = {
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(w) = shared.gui.window_mut(hwnd) else {
+                    drop(shared);
+                    if window_owner(ctx, hwnd).0 == 0 {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                    }
                     return ok(0);
                 };
+                if !is_ctl && arrows != 0 {
+                    w.ensure_scroll_info();
+                }
                 let bars: &[usize] = if bar == 3 && !is_ctl { &[0, 1] } else { core::slice::from_ref(&index) };
                 let mut changed = false;
-                for &i in bars {
-                    let now = enable_scroll_bar_arrows(w.scroll_disabled[i], arrows);
-                    changed |= w.scroll_disabled[i] != now;
-                    w.scroll_disabled[i] = now;
+                if is_ctl || w.scroll_info {
+                    for &i in bars {
+                        let now = enable_scroll_bar_arrows(w.scroll_disabled[i], arrows);
+                        changed |= w.scroll_disabled[i] != now;
+                        w.scroll_disabled[i] = now;
+                    }
                 }
                 let disable = w.scroll_disabled[0] == ESB_DISABLE_BOTH;
                 (changed, (is_ctl && changed && w.disabled != disable).then_some(!disable))
@@ -237,6 +326,10 @@ fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
         }
         "SetScrollInfo" => {
             let info = arg(2);
+            if info == 0 || (!is_ctl && bar > 1) {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return ok(0);
+            }
             let mask = memory.read_u32_at(info + 4).unwrap_or(0);
             let min = memory.read_u32_at(info + 8).unwrap_or(0) as i32;
             let max = memory.read_u32_at(info + 12).unwrap_or(0) as i32;
@@ -245,8 +338,15 @@ fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
             let position = {
                 let mut shared = ctx.shared.borrow_mut();
                 let Some(w) = shared.gui.window_mut(hwnd) else {
+                    drop(shared);
+                    if window_owner(ctx, hwnd).0 == 0 {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                    }
                     return ok(0);
                 };
+                if !is_ctl {
+                    w.ensure_scroll_info();
+                }
                 let entry = &mut w.scroll[index];
                 if mask & 0x1 != 0 {
                     entry.0 = min;
@@ -294,16 +394,35 @@ fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
             ok(position as u32)
         }
         "GetScrollInfo" => {
-            let ((min, max, pos, page), track) = ctx
-                .shared
-                .borrow()
-                .gui
-                .window(hwnd)
-                .map(|w| (w.scroll[index], if is_ctl { None } else { w.scroll_track[index] }))
-                .unwrap_or(((0, 0, 0, 0), None));
+            let info = arg(2);
+            if info == 0 || (!is_ctl && bar > 1) {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return ok(0);
+            }
+            let found = {
+                let shared = ctx.shared.borrow();
+                match shared.gui.window(hwnd) {
+                    Some(w) if is_ctl || w.scroll_info => Ok((w.scroll[index], if is_ctl { None } else { w.scroll_track[index] })),
+                    Some(_) => Err(Some(ERROR_NO_SCROLLBARS)),
+                    None => Err(None),
+                }
+            };
+            let ((min, max, pos, page), track) = match found {
+                Ok(v) => v,
+                Err(Some(err)) => {
+                    ctx.shared.borrow_mut().last_error = err;
+                    return ok(0);
+                }
+                Err(None) => {
+                    if window_owner(ctx, hwnd).0 == 0 {
+                        ctx.shared.borrow_mut().last_error = ERROR_INVALID_WINDOW_HANDLE;
+                    }
+                    return ok(0);
+                }
+            };
             let values = [min as u32, max as u32, page, pos as u32, track.unwrap_or(pos) as u32];
             for (offset, value) in values.iter().enumerate() {
-                let _ = memory.write_u32_at(arg(2) + 8 + offset as u64 * 4, *value);
+                let _ = memory.write_u32_at(info + 8 + offset as u64 * 4, *value);
             }
             ok(1)
         }

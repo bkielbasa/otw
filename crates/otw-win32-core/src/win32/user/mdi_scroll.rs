@@ -89,6 +89,7 @@ pub(super) fn created(ctx: &ApiContext, client: u32) {
     let made = shared.gui.window(client).map_or(0, |w| w.style & (WS_HSCROLL | WS_VSCROLL));
     if let Some(w) = shared.gui.window_mut(client) {
         w.style &= !(WS_HSCROLL | WS_VSCROLL);
+        w.clear_scroll_info();
     }
     let state = shared.ext.get_mut::<MdiScroll>();
     state.clients.retain(|b| b.hwnd != client);
@@ -229,10 +230,11 @@ pub fn calc(ctx: &ApiContext, memory: &mut dyn GuestMemory, client: u32) {
     update(ctx, client, |b| b.quiet += 1);
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(client) {
         if !need_h && !need_v {
-            w.scroll = Default::default();
+            w.clear_scroll_info();
         } else {
             w.scroll[0] = (h.min, h.max, 0, h.page as u32);
             w.scroll[1] = (v.min, v.max, 0, v.page as u32);
+            w.scroll_info = true;
         }
         w.nc_dirty = true;
     }
@@ -261,7 +263,7 @@ pub fn scrolled(range: Range, pos: i32, wparam: u32) -> Option<i32> {
 /// ScrollChildren: the bar's position moved, the children with it.
 pub fn scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, client: u32, vertical: bool, wparam: u32) -> u32 {
     let index = vertical as usize;
-    let Some((min, max, pos, page)) = ctx.shared.borrow().gui.window(client).map(|w| w.scroll[index]) else { return 0 };
+    let Some((min, max, pos, page)) = ctx.shared.borrow().gui.window(client).filter(|w| w.scroll_info).map(|w| w.scroll[index]) else { return 0 };
     // (No scroll information: nothing. Server 2022 moves the children
     // then by values it never set, 360726492 pixels for SB_TOP, and 2025
     // otherwise: mdi1557 round s "no bars".)

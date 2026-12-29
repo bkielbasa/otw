@@ -1228,6 +1228,7 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
                                 let extent = if vertical { items.3 - items.1 } else { items.2 - items.0 }.max(0);
                                 with_list(ctx, hwnd, |list| list.bars_set[vertical as usize] = Some(((extent - 1).max(0), extent as u32)));
                                 if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                                    w.ensure_scroll_info();
                                     w.scroll[vertical as usize] = (0, (extent - 1).max(0), 0, extent as u32);
                                 }
                             }
