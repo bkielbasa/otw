@@ -432,7 +432,8 @@ impl Page {
                     let names: Vec<String> = lines.iter().map(|line| line.split(": ").nth(1).unwrap_or(line).to_string()).collect();
                     format!("{} partition{}: {}", lines.len(), if lines.len() == 1 { "" } else { "s" }, names.join("; "))
                 }
-                (_, lines) => lines.join(" "),
+                (Layout::HalfInstall(half), lines) if half.beside => format!("{} partitions beside an install of OTW that was cut off: they are as they were", lines.len()),
+                (_, lines) => lines.join("; "),
             }
         };
         let holds = if disk.drives.is_empty() || disk.runs_otw { holds } else { format!("{holds}  -  open here as {}", drives_text(&disk.drives)) };

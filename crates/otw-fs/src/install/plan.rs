@@ -21,6 +21,7 @@ use crate::platform::prelude::*;
 use alloc::{string::String, vec::Vec};
 
 use super::gpt::{guid_text, Backup, Damage, Entry, Guid, Image, Layout, Table, BASIC_DATA_TYPE, ESP_TYPE};
+use crate::filesystem::MbrEntry;
 
 pub const MIB: u64 = 1 << 20;
 /// OTW's EFI system partition, as `scripts/build-os-image.sh` makes it.
@@ -101,6 +102,9 @@ pub enum Refusal {
     NoTable,
     /// The table's backup copy is not sound at the disk's end.
     BackupUnsound,
+    /// Free space was asked for on a disk OTW was taking whole when it
+    /// was cut off.
+    HalfInstall,
     /// No unallocated run is large enough: bytes needed, and the largest.
     NoRoom { needed: u64, largest: u64 },
     /// The table has no two entries left.
@@ -124,6 +128,7 @@ impl Refusal {
             Self::TooSmall { needed, size } => format!("The disk is too small: OTW needs {}, the disk has {}.", size_text(*needed), size_text(*size)),
             Self::NoTable => "This disk has no GUID partition table, so there is no free space to add partitions to. OTW can use the whole disk.".into(),
             Self::BackupUnsound => "The backup copy of this disk's partition table is missing, differs, or is not at the disk's end (as after a smaller disk's image was copied onto it). OTW adds no partitions to such a table; it can use the whole disk.".into(),
+            Self::HalfInstall => "An install of OTW onto the whole of this disk was cut off, so there is no free space to add partitions to. OTW can use the whole disk again.".into(),
             Self::NoRoom { needed, largest } => format!(
                 "There is not enough unallocated space: OTW needs {} in one piece, the largest piece is {}. OTW does not make another system's partition smaller: free the space with that system's own tools first.",
                 size_text(*needed),
@@ -249,19 +254,29 @@ fn mbr_kind_text(kind: u8) -> String {
 /// for what an install erases or keeps.
 pub fn contents(disk: &Disk) -> Vec<String> {
     let bytes = |sectors: u64| size_text(sectors * disk.sector_size as u64);
-    match &disk.layout {
-        Layout::Empty => Vec::new(),
-        Layout::Unknown => vec!["No partition table, but the disk is not empty: a file system over the whole disk, or something OTW does not recognise".into()],
-        Layout::Damaged(damage) => vec![format!("Cannot be said: {}", damage.text())],
-        Layout::Mbr(entries) => entries.iter().enumerate().map(|(i, e)| format!("Partition {}: {}, {}", i + 1, mbr_kind_text(e.kind), bytes(e.count))).collect(),
-        Layout::Gpt(table, _) => table
+    let of_mbr = |entries: &[MbrEntry]| -> Vec<String> { entries.iter().enumerate().map(|(i, e)| format!("Partition {}: {}, {}", i + 1, mbr_kind_text(e.kind), bytes(e.count))).collect() };
+    let of_table = |table: &Table| -> Vec<String> {
+        table
             .partitions()
             .iter()
             .map(|(slot, e)| {
                 let name = if e.name.is_empty() { String::new() } else { format!(" \"{}\"", e.name) };
                 format!("Partition {}{name}: {}, {}", slot + 1, kind_text(&e.type_guid), bytes(e.sectors()))
             })
-            .collect(),
+            .collect()
+    };
+    match &disk.layout {
+        Layout::Empty => Vec::new(),
+        Layout::Unknown => vec!["No partition table, but the disk is not empty: a file system over the whole disk, or something OTW does not recognise".into()],
+        Layout::Damaged(damage) => vec![format!("Cannot be said: {}", damage.text())],
+        Layout::Mbr(entries) => of_mbr(entries),
+        Layout::Gpt(table, _) => of_table(table),
+        Layout::HalfInstall(half) if half.beside => of_table(&half.table),
+        Layout::HalfInstall(half) => {
+            let mut lines = vec!["An install of OTW onto the whole of this disk that was cut off, and whatever else is on it".to_string()];
+            lines.extend(of_mbr(&half.mbr));
+            lines
+        }
     }
 }
 
@@ -282,6 +297,19 @@ fn free_runs(table: &Table, align: u64) -> Vec<Span> {
     }
     runs.sort_by_key(|run| core::cmp::Reverse(run.sectors()));
     runs
+}
+
+/// The table of a disk that partitions can be added to beside those that
+/// are there; or why there is none.
+pub(super) fn added_to(layout: &Layout) -> Result<&Table, Refusal> {
+    match layout {
+        Layout::Gpt(table, Backup::Sound | Backup::HalfInstall) => Ok(table),
+        Layout::Gpt(_, Backup::Unsound) => Err(Refusal::BackupUnsound),
+        Layout::HalfInstall(half) if half.beside => Ok(&half.table),
+        Layout::HalfInstall(_) => Err(Refusal::HalfInstall),
+        Layout::Damaged(damage) => Err(Refusal::Damaged(*damage)),
+        Layout::Empty | Layout::Unknown | Layout::Mbr(_) => Err(Refusal::NoTable),
+    }
 }
 
 /// Plan an install of `mode` to `disks[index]` for a system that needs
@@ -315,12 +343,7 @@ pub fn plan(disks: &[Disk], index: usize, mode: Mode, needs: &Needs, guids: &mut
             (table, run.ok_or(Refusal::TooSmall { needed: needed + 2 * MIB, size: disk.bytes() })?)
         }
         Mode::FreeSpace => {
-            let Layout::Gpt(table, backup) = &disk.layout else {
-                return Err(Refusal::NoTable);
-            };
-            if *backup != Backup::Sound {
-                return Err(Refusal::BackupUnsound);
-            }
+            let table = added_to(&disk.layout)?;
             let largest = free_runs(table, align).first().copied();
             let run = largest.filter(|run| run.sectors() * sector >= needed).ok_or(Refusal::NoRoom { needed, largest: largest.map_or(0, |run| run.sectors() * sector) })?;
             (table.clone(), run)

@@ -3,7 +3,8 @@
 //! do to it ([`plan`]), decided before anything is written; then the
 //! install itself ([`run`]): the new partitions formatted ([`mkfs`]), the
 //! running system copied and read back ([`copy`]), the partition table
-//! last — every write through the guards of [`volume`]. Drives of the
+//! last — every write through the guards of [`volume`]. What a power cut
+//! leaves of that table is known again in [`half`]. Drives of the
 //! running system on a disk to be erased whole are closed first
 //! ([`release`]). How the installed system is started is in [`boot`];
 //! the firmware's boot entry for it, written by the next kernel to
@@ -18,6 +19,7 @@ pub mod boot_entry;
 pub mod copy;
 pub mod device;
 pub mod gpt;
+pub mod half;
 pub mod mkfs;
 pub mod plan;
 pub mod release;
@@ -32,6 +34,8 @@ mod boot_entry_tests;
 mod boot_tests;
 #[cfg(test)]
 mod gpt_tests;
+#[cfg(test)]
+mod half_tests;
 #[cfg(test)]
 mod plan_tests;
 #[cfg(test)]

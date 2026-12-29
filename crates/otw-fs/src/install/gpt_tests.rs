@@ -253,9 +253,16 @@ fn a_protective_mbr_alone_and_an_mbr_with_its_own_partitions_are_damage() {
     assert_eq!(inspect(&disk), Layout::Damaged(Damage::MbrDisagrees));
 
     // A table under an MBR that is not protective at all.
-    let disk = disk_with(&table, SECTORS_64_MIB);
+    let mut other = table.clone();
+    other.set(1, &Entry { name: "Data".into(), ..table.partitions()[1].1.clone() });
+    let disk = disk_with(&other, SECTORS_64_MIB);
     disk.put(0, &[0u8; 512]);
     assert_eq!(inspect(&disk), Layout::Damaged(Damage::MbrDisagrees));
+    // With OTW's two partitions alone: what an install of the whole disk
+    // is before its last write (`half_tests`).
+    let disk = disk_with(&table, SECTORS_64_MIB);
+    disk.put(0, &[0u8; 512]);
+    assert!(matches!(inspect(&disk), Layout::HalfInstall(half) if half.table == table && !half.beside));
 }
 
 #[test]

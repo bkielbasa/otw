@@ -39,13 +39,13 @@ const DRIVE_C_FILES: [(&str, u8, usize); 6] = [
     ("otw.log", 9, 5_000),
 ];
 
-struct Running {
+pub(super) struct Running {
     esp: Fat32FileSystem,
     drive_c: Fat32FileSystem,
 }
 
 impl Running {
-    fn source(&self) -> Source<'_> {
+    pub(super) fn source(&self) -> Source<'_> {
         Source { esp: &self.esp, drive_c: &self.drive_c }
     }
 }
@@ -58,7 +58,7 @@ fn put(fs: &Fat32FileSystem, path: &str, data: &[u8]) {
     fs.write_file(path, data).unwrap();
 }
 
-fn running() -> Running {
+pub(super) fn running() -> Running {
     let (esp, drive_c) = (volume(40, "OTW"), volume(48, "OTW-C"));
     for (path, seed, len) in BOOT_FILES {
         put(&esp, path, &bytes(seed, len));
@@ -75,7 +75,7 @@ fn disks(disk: &MemDisk) -> [Disk; 1] {
     [Disk { model: "Test disk".into(), sectors: disk.sectors(), sector_size: disk.sector_size(), removable: false, runs_otw: false, drives: Vec::new(), layout: inspect(disk) }]
 }
 
-fn planned(disk: &MemDisk, mode: Mode, running: &Running) -> Plan {
+pub(super) fn planned(disk: &MemDisk, mode: Mode, running: &Running) -> Plan {
     plan(&disks(disk), 0, mode, &running.source().needs().unwrap(), &mut counting()).unwrap()
 }
 
@@ -83,7 +83,7 @@ fn uncached(volume: SpanVolume) -> Arc<dyn Volume> {
     Arc::new(volume)
 }
 
-fn run(disk: &Arc<MemDisk>, plan: &Plan, running: &Running) -> Result<Done, Failure> {
+pub(super) fn run(disk: &Arc<MemDisk>, plan: &Plan, running: &Running) -> Result<Done, Failure> {
     install(disk.clone(), plan, &running.source(), (0x1111_2222, 0x3333_4444), &uncached, &mut |_| true)
 }
 
@@ -94,7 +94,7 @@ fn mounted(disk: &Arc<MemDisk>, span: Span) -> Fat32FileSystem {
 
 /// A 64 GiB disk with Windows on it to 20 GiB, and marks in each of its
 /// partitions and in the megabyte before the first.
-fn windows_disk() -> Arc<MemDisk> {
+pub(super) fn windows_disk() -> Arc<MemDisk> {
     let disk = Arc::new(MemDisk::new(64 * GIB, 512));
     let table = windows_table(64 * GIB, 20 * GIB - 1);
     disk.put_table(&table);
@@ -117,7 +117,7 @@ fn written(log: &[Op]) -> Vec<u64> {
         .collect()
 }
 
-fn table_sectors(plan: &Plan) -> Vec<u64> {
+pub(super) fn table_sectors(plan: &Plan) -> Vec<u64> {
     let image = &plan.image;
     let mut sectors = vec![0, 1, image.backup_header_lba];
     sectors.extend(image.primary_entries_lba..image.primary_entries_lba + 32);

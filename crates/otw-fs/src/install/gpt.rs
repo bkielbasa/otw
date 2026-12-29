@@ -18,6 +18,7 @@ use crate::platform::prelude::*;
 use alloc::{string::String, vec, vec::Vec};
 
 use super::device::{within, BlockDevice};
+use super::half::{backup_is_ours, primary_is_ours, HalfInstall};
 use crate::archive::crc32::crc32;
 use crate::filesystem::{mbr_entries, MbrEntry, MBR_GPT_PROTECTIVE};
 
@@ -269,6 +270,10 @@ pub enum Backup {
     /// Not at the disk's end (a smaller disk's image was copied onto
     /// this one), missing, or not the primary copy's.
     Unsound,
+    /// At the disk's end, with OTW's own partitions added in slots the
+    /// primary copy has free: an install into the free space was cut
+    /// off there ([`super::half`]). The primary copy is whole and counts.
+    HalfInstall,
 }
 
 /// What a disk holds, as far as its first and last sectors say.
@@ -282,10 +287,12 @@ pub enum Layout {
     /// An MBR's partitions (the primary ones).
     Mbr(Vec<MbrEntry>),
     Gpt(Table, Backup),
+    /// An install of OTW was cut off as it wrote the primary copy.
+    HalfInstall(HalfInstall),
     Damaged(Damage),
 }
 
-fn read(device: &dyn BlockDevice, lba: u64, sectors: u64) -> Result<Vec<u8>, Damage> {
+pub(super) fn read(device: &dyn BlockDevice, lba: u64, sectors: u64) -> Result<Vec<u8>, Damage> {
     if !within(lba, sectors, device.sectors()) {
         return Err(Damage::Unusual("its partition table points outside the disk"));
     }
@@ -295,18 +302,18 @@ fn read(device: &dyn BlockDevice, lba: u64, sectors: u64) -> Result<Vec<u8>, Dam
 }
 
 /// A header's fields, once its signature, size and checksum are right.
-struct Header {
-    current: u64,
+pub(super) struct Header {
+    pub(super) current: u64,
     other: u64,
-    first_usable: u64,
-    last_usable: u64,
-    disk_guid: Guid,
-    entries_lba: u64,
-    count: usize,
-    entries_crc: u32,
+    pub(super) first_usable: u64,
+    pub(super) last_usable: u64,
+    pub(super) disk_guid: Guid,
+    pub(super) entries_lba: u64,
+    pub(super) count: usize,
+    pub(super) entries_crc: u32,
 }
 
-fn parse_header(sector: &[u8]) -> Result<Header, Damage> {
+pub(super) fn parse_header(sector: &[u8]) -> Result<Header, Damage> {
     if u32_at(sector, 8) != REVISION || u32_at(sector, 12) as usize != HEADER_SIZE {
         return Err(Damage::Unusual("its partition table's header is not the 92-byte one of revision 1.0"));
     }
@@ -331,6 +338,29 @@ fn parse_header(sector: &[u8]) -> Result<Header, Damage> {
     })
 }
 
+/// Whether the usable sectors lie between the table's two copies.
+fn usable_sound(first_usable: u64, last_usable: u64, entry_sectors: u64, sectors: u64) -> Result<(), Damage> {
+    if first_usable < ENTRIES_LBA + entry_sectors || last_usable < first_usable || last_usable >= sectors.saturating_sub(1 + entry_sectors) {
+        return Err(Damage::Unusual("its partition table's usable sectors reach into the table itself or past the disk's end"));
+    }
+    Ok(())
+}
+
+/// Whether `table` can be `device`'s: its usable sectors between its two
+/// copies, its partitions among them and none over another.
+pub(super) fn sane(table: &Table, device: &dyn BlockDevice) -> Result<(), Damage> {
+    usable_sound(table.first_usable, table.last_usable, table.entry_sectors(device.sector_size()), device.sectors())?;
+    let mut spans: Vec<(u64, u64)> = table.partitions().iter().map(|(_, e)| (e.first, e.last)).collect();
+    spans.sort_unstable();
+    if spans.iter().any(|&(first, last)| first > last || first < table.first_usable || last > table.last_usable) {
+        return Err(Damage::Unusual("a partition lies outside the sectors its partition table says partitions may use"));
+    }
+    if spans.windows(2).any(|pair| pair[1].0 <= pair[0].1) {
+        return Err(Damage::Unusual("two of its partitions overlap"));
+    }
+    Ok(())
+}
+
 fn read_gpt(device: &dyn BlockDevice, sector1: &[u8], protective: bool) -> Result<(Table, Backup), Damage> {
     let (sectors, sector_size) = (device.sectors(), device.sector_size());
     let header = parse_header(sector1)?;
@@ -338,9 +368,7 @@ fn read_gpt(device: &dyn BlockDevice, sector1: &[u8], protective: bool) -> Resul
     if header.current != 1 || header.entries_lba != ENTRIES_LBA {
         return Err(Damage::Unusual("its partition table is not where a GUID partition table starts (sectors 1 and 2)"));
     }
-    if header.first_usable < ENTRIES_LBA + entry_sectors || header.last_usable < header.first_usable || header.last_usable >= sectors.saturating_sub(1 + entry_sectors) {
-        return Err(Damage::Unusual("its partition table's usable sectors reach into the table itself or past the disk's end"));
-    }
+    usable_sound(header.first_usable, header.last_usable, entry_sectors, sectors)?;
     let bytes = header.count * ENTRY_SIZE;
     let entries = read(device, header.entries_lba, entry_sectors)?[..bytes].to_vec();
     if crc32(&entries) != header.entries_crc {
@@ -350,20 +378,20 @@ fn read_gpt(device: &dyn BlockDevice, sector1: &[u8], protective: bool) -> Resul
         return Err(Damage::MbrDisagrees);
     }
     let table = Table { disk_guid: header.disk_guid, first_usable: header.first_usable, last_usable: header.last_usable, entries };
-    let mut spans: Vec<(u64, u64)> = table.partitions().iter().map(|(_, e)| (e.first, e.last)).collect();
-    spans.sort_unstable();
-    if spans.iter().any(|&(first, last)| first > last || first < table.first_usable || last > table.last_usable) {
-        return Err(Damage::Unusual("a partition lies outside the sectors its partition table says partitions may use"));
-    }
-    if spans.windows(2).any(|pair| pair[1].0 <= pair[0].1) {
-        return Err(Damage::Unusual("two of its partitions overlap"));
-    }
+    sane(&table, device)?;
     // The backup: sound only as the very copy `image` would write.
     let image = table.image(sectors, sector_size);
     let sound = header.other == sectors - 1
         && read(device, image.backup_header_lba, 1).is_ok_and(|sector| sector == image.backup_header)
         && read(device, image.backup_entries_lba, entry_sectors).is_ok_and(|bytes| bytes == image.entries);
-    Ok((table, if sound { Backup::Sound } else { Backup::Unsound }))
+    let backup = if sound {
+        Backup::Sound
+    } else if header.other == sectors - 1 && backup_is_ours(device, &table) {
+        Backup::HalfInstall
+    } else {
+        Backup::Unsound
+    };
+    Ok((table, backup))
 }
 
 /// What `device` holds.
@@ -385,6 +413,10 @@ pub fn inspect(device: &dyn BlockDevice) -> Layout {
         let protective_only = protective && mbr.len() == 1;
         return match read_gpt(device, &sector1, protective_only) {
             Ok((table, backup)) => Layout::Gpt(table, backup),
+            Err(damage @ (Damage::EntriesChecksum | Damage::MbrDisagrees)) if protective == protective_only => match primary_is_ours(device, &sector1, &mbr, protective) {
+                Some(half) => Layout::HalfInstall(half),
+                None => Layout::Damaged(damage),
+            },
             Err(damage) => Layout::Damaged(damage),
         };
     }
@@ -399,7 +431,10 @@ pub fn inspect(device: &dyn BlockDevice) -> Layout {
         Err(damage) => return Layout::Damaged(damage),
     };
     if backup || protective {
-        return Layout::Damaged(Damage::PrimaryMissing);
+        return match primary_is_ours(device, &sector1, &mbr, protective) {
+            Some(half) => Layout::HalfInstall(half),
+            None => Layout::Damaged(Damage::PrimaryMissing),
+        };
     }
     // A volume over the whole disk: its boot code read as an MBR's
     // entries gives partitions that are not there.

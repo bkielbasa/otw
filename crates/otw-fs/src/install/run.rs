@@ -11,7 +11,8 @@
 //!    then the primary copy's entries, its header, and the protective
 //!    MBR last, the disk flushed between each. Cut off anywhere, the
 //!    disk has its old table or the new one whole (`run_tests.rs` cuts
-//!    after every sector);
+//!    after every sector), and the install can be done again (`half`):
+//!    it then starts by making the primary copy whole;
 //! 5. a request for the firmware's boot entry (`boot_entry`) is left on
 //!    the new boot partition (with the files, before the table) and,
 //!    once the table stands, on the one the running system was started
@@ -33,8 +34,9 @@ use super::boot_entry::{self, kernel_place, Request, REQUEST_FILE};
 use super::copy::{copy_tree, tree_bytes, verify, CopyError};
 use super::device::BlockDevice;
 use super::gpt::{inspect, Backup, Layout, BASIC_DATA_TYPE, ENTRY_SIZE, ESP_TYPE};
+use super::half::HalfInstall;
 use super::mkfs;
-use super::plan::{Mode, Needs, Plan, Span, DRIVE_C_NAME, ESP_NAME, MIB};
+use super::plan::{added_to, Mode, Needs, Plan, Span, DRIVE_C_NAME, ESP_NAME, MIB};
 use super::volume::{Fence, SpanVolume};
 use crate::fat32::{Fat32Error, Fat32FileSystem, Volume};
 use crate::update::{boot, failed};
@@ -209,7 +211,8 @@ pub fn check_plan(plan: &Plan) -> Result<(), &'static str> {
     let kept = match (plan.mode, &plan.before) {
         (Mode::WholeDisk, Layout::Damaged(_)) => return Err("the disk's table is damaged"),
         (Mode::WholeDisk, _) => 0,
-        (Mode::FreeSpace, Layout::Gpt(before, Backup::Sound)) => {
+        (Mode::FreeSpace, before) => {
+            let before = added_to(before).map_err(|_| "free space of a disk without a sound partition table")?;
             if (before.disk_guid, before.first_usable, before.last_usable, before.entries.len()) != (plan.table.disk_guid, plan.table.first_usable, plan.table.last_usable, plan.table.entries.len()) {
                 return Err("the table is not the disk's own with two partitions more");
             }
@@ -224,7 +227,6 @@ pub fn check_plan(plan: &Plan) -> Result<(), &'static str> {
             }
             before.partitions().len()
         }
-        (Mode::FreeSpace, _) => return Err("free space of a disk without a sound partition table"),
     };
     if now.len() != kept + 2 {
         return Err("the table has other partitions than the disk's and the two new ones");
@@ -241,14 +243,38 @@ fn write_changed(device: &dyn BlockDevice, lba: u64, bytes: &[u8]) -> Result<(),
     for (i, (new, old)) in bytes.chunks(size).zip(there.chunks(size)).enumerate() {
         if new != old {
             device.write(lba + i as u64, new)?;
+            // On the medium before the next: a disk's cache may write
+            // them in any order.
+            device.flush()?;
         }
     }
     Ok(())
 }
 
-/// Write `plan`'s partition table: the backup copy, the disk flushed,
+/// Make the primary copy whole on a disk an install was cut off on
+/// (`half`): the disk's own old table where other partitions are kept,
+/// else the one with OTW's two partitions. Until it is, the backup copy,
+/// which stays as it is, is the only whole one: nothing else may be
+/// written first. Cut off in here, the disk is what it was: half
+/// installed.
+fn settle(device: &Arc<dyn BlockDevice>, half: &HalfInstall) -> Result<Layout, &'static str> {
+    let image = half.table.image(device.sectors(), device.sector_size());
+    let entry_sectors = image.entries.len() as u64 / device.sector_size() as u64;
+    let primary = Fence::new(device.clone(), vec![Span { first: 0, last: 1 }, Span { first: image.primary_entries_lba, last: image.primary_entries_lba + entry_sectors - 1 }]);
+    write_changed(&primary, image.primary_entries_lba, &image.entries)?;
+    // (Beside other partitions the old header was never touched.)
+    if half.beside {
+        return Ok(Layout::Gpt(half.table.clone(), Backup::HalfInstall));
+    }
+    write_changed(&primary, 1, &image.primary_header)?;
+    write_changed(&primary, 0, &image.mbr)?;
+    Ok(Layout::Gpt(half.table.clone(), Backup::Sound))
+}
+
+/// Write `plan`'s partition table: the backup copy's entries, its header,
 /// the primary copy's entries, its header, the protective MBR (the whole
-/// disk only) — each on the medium before the next.
+/// disk only) — each sector on the medium before the next (`half` knows
+/// what is left by where this order was cut).
 pub fn write_table(device: &Arc<dyn BlockDevice>, plan: &Plan) -> Result<(), &'static str> {
     let image = &plan.image;
     let size = plan.sector_size as u64;
@@ -262,18 +288,15 @@ pub fn write_table(device: &Arc<dyn BlockDevice>, plan: &Plan) -> Result<(), &'s
     table.flush()?;
     write_changed(&table, image.backup_entries_lba, &image.entries)?;
     write_changed(&table, image.backup_header_lba, &image.backup_header)?;
-    table.flush()?;
     write_changed(&table, image.primary_entries_lba, &image.entries)?;
-    table.flush()?;
     write_changed(&table, 1, &image.primary_header)?;
-    table.flush()?;
     // Beside other systems sector 0 is protective already (`inspect`),
     // and what else is in it is theirs: a boot loader's code, a length
     // written another way.
     if plan.mode == Mode::WholeDisk {
         write_changed(&table, 0, &image.mbr)?;
     }
-    table.flush()
+    Ok(())
 }
 
 /// Install as `plan` says to `device`, copying `source`. `serials` are
@@ -307,6 +330,13 @@ pub fn install(
     let boot_bytes = tree_bytes(source.esp, &not_copied).map_err(Failure::Copy)?;
     let drive_c_bytes = tree_bytes(source.drive_c, &|_| false).map_err(Failure::Copy)?;
 
+    // An install that was cut off here is put right first.
+    if let Layout::HalfInstall(half) = &plan.before {
+        let whole = settle(&device, half).map_err(Failure::Disk)?;
+        if inspect(&*device) != whole {
+            return Err(Failure::TableDiffers);
+        }
+    }
     // From here on the disk is written: the two new partitions only.
     let fence: Arc<dyn BlockDevice> = Arc::new(Fence::new(device.clone(), vec![plan.esp, plan.drive_c]));
     let volume = |span: Span| SpanVolume::new(fence.clone(), span).ok_or(Failure::Plan("a new partition is not on the disk"));
