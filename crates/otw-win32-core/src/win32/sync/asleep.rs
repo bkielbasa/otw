@@ -280,7 +280,9 @@ pub fn landing(set: &FullRegisters, reported: &FullRegisters, result: u64, x64: 
 
 /// As a call returns (`SystemCalls::call`): the calling thread goes on
 /// from the registers SetThreadContext moved it to while it waited in
-/// this call, if it did ([`landing`]).
+/// this call, if it did ([`landing`]). (Not inlined: the register sets
+/// would be on the kernel stack in every callback level, #2748.)
+#[inline(never)]
 pub fn land(ctx: &ApiContext, memory: &mut dyn GuestMemory, outcome: &ApiOutcome) {
     if !crate::kernel::suspend::any_parked() {
         return;

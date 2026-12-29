@@ -647,7 +647,7 @@ pub(crate) fn resume_from_full(full: &FullRegisters) -> Resume {
     Resume { eip: full.rip as u32, esp: full.gpr[reg::ESP] as u32, ebp: full.gpr[reg::EBP] as u32, regs: None, eflags: None }
 }
 
-pub(crate) fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<FullRegisters>) {
+pub(crate) fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<Box<FullRegisters>>) {
     if let Some(full) = full {
         return from_full_registers(regs, &full, teb, true);
     }

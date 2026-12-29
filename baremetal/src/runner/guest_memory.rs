@@ -405,7 +405,7 @@ impl GuestMemory for NativeMemory<'_> {
 
     fn request_resume_full(&mut self, registers: FullRegisters) {
         *self.runner.resume.borrow_mut() = Some(Arch::resume_from_full(self.regs(), &registers));
-        *self.runner.resume_full.borrow_mut() = Some(registers);
+        *self.runner.resume_full.borrow_mut() = Some(Box::new(registers));
     }
 
     fn set_full_registers(&mut self, registers: &FullRegisters) {

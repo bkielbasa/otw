@@ -38,6 +38,7 @@ mod c_handler;
 mod cxx_frame;
 mod dispatch;
 mod guard;
+mod registers;
 mod rtl_unwind;
 mod unwind;
 #[cfg(test)]
@@ -72,6 +73,8 @@ mod guest_run_tests;
 mod high_base_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod kernel_stack_tests;
 #[cfg(test)]
 mod noncontinuable_tests;
 #[cfg(test)]
@@ -132,7 +135,7 @@ pub struct State {
     /// and the `(context, unwound_to_call)` beyond it — the exception's for
     /// handlers called while dispatching, the target frame's for a
     /// consolidation callback running a catch block (as a machine frame would).
-    boundaries: Vec<(u64, (FullRegisters, bool))>,
+    boundaries: Vec<(u64, (Box<FullRegisters>, bool))>,
     /// The unwinds whose language handler is running, by the stack
     /// pointer at its call: where an exception raised in a termination
     /// handler collides with the unwind (#437).
@@ -294,16 +297,17 @@ fn dc_alloc_size(arm64: bool) -> u32 {
 
 #[cfg(test)]
 fn ctx_read(memory: &mut dyn GuestMemory, va: u32) -> FullRegisters {
-    ctx_read_at(memory, u64::from(va))
+    *ctx_read_at(memory, u64::from(va))
 }
 
 /// A program's CONTEXT at its whole address: a 64-bit program's may be on
 /// a stack or heap above 4 GiB (#1963).
-fn ctx_read_at(memory: &mut dyn GuestMemory, va: u64) -> FullRegisters {
+#[inline(never)]
+fn ctx_read_at(memory: &mut dyn GuestMemory, va: u64) -> Box<FullRegisters> {
     let arm64 = memory.is_arm64();
     let size = ctx_size(arm64) as usize;
     let bytes = rd_bytes(memory, va, size).unwrap_or_else(|| vec![0; size]);
-    if arm64 { context_arm64::decode(&bytes) } else { context64::decode(&bytes) }
+    Box::new(if arm64 { context_arm64::decode(&bytes) } else { context64::decode(&bytes) })
 }
 
 #[cfg(test)]
@@ -630,6 +634,41 @@ pub fn raise_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, fla
     dispatch_and_finish(ctx, memory, record, context, count)
 }
 
+/// RtlVirtualUnwind(type, base, pc, entry, context, &data, &frame,
+/// pointers), each pointer whole (#1963): the handler. (Not inlined: what
+/// it saves would be in `call`'s frame, which a handler's call stays
+/// under, #2748.)
+#[inline(never)]
+fn rtl_virtual_unwind(memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
+    let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    let arm64 = memory.is_arm64();
+    let mut regs = ctx_read_at(memory, arg(4));
+    set_reg_pc(arm64, &mut regs, arg(2));
+    let mut saved = Saved::default();
+    let (handler, data, frame) = virtual_unwind_saved(memory, arg(0) as u32, arg(1), arg(3), &mut regs, &mut saved);
+    if arm64 {
+        ctx_write_at(memory, arg(4), &regs, true);
+    } else {
+        write_unwound(memory, arg(4), &regs);
+    }
+    // Where the frame kept the registers it restored: CoreCLR reads them
+    // back from there to resume after a catch.
+    if arg(7) != 0 {
+        saved.write_pointers(memory, arg(7), arm64);
+        if trace() {
+            let caller = reg_pc(arm64, &caller(memory));
+            eprintln!("[eh64] RtlVirtualUnwind at {:#x} from {caller:#x}: saved {:x?}", arg(2), saved.gpr);
+        }
+    }
+    if arg(5) != 0 {
+        let _ = memory.write_u64_at(arg(5), data);
+    }
+    if arg(6) != 0 {
+        let _ = memory.write_u64_at(arg(6), frame);
+    }
+    handler
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -723,36 +762,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 ok(0)
             }
         },
-        "RtlVirtualUnwind" => {
-            // (type, base, pc, entry, context, &data, &frame, pointers),
-            // each pointer whole (#1963).
-            let arm64 = memory.is_arm64();
-            let mut regs = ctx_read_at(memory, arg(4));
-            set_reg_pc(arm64, &mut regs, arg(2));
-            let mut saved = Saved::default();
-            let (handler, data, frame) = virtual_unwind_saved(memory, arg(0) as u32, arg(1), arg(3), &mut regs, &mut saved);
-            if arm64 {
-                ctx_write_at(memory, arg(4), &regs, true);
-            } else {
-                write_unwound(memory, arg(4), &regs);
-            }
-            // Where the frame kept the registers it restored: CoreCLR
-            // reads them back from there to resume after a catch.
-            if arg(7) != 0 {
-                saved.write_pointers(memory, arg(7), arm64);
-                if trace() {
-                    let caller = reg_pc(arm64, &caller(memory));
-                    eprintln!("[eh64] RtlVirtualUnwind at {:#x} from {caller:#x}: saved {:x?}", arg(2), saved.gpr);
-                }
-            }
-            if arg(5) != 0 {
-                let _ = memory.write_u64_at(arg(5), data);
-            }
-            if arg(6) != 0 {
-                let _ = memory.write_u64_at(arg(6), frame);
-            }
-            ok(handler)
-        }
+        "RtlVirtualUnwind" => ok(rtl_virtual_unwind(memory, a)),
         "RtlUnwindEx" | "RtlUnwind" => {
             if let Some(outcome) = long_jump_to_no_frame(ctx, memory, arg(0), arg(1), arg(2), count) {
                 return Some(outcome);
@@ -776,7 +786,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 if !arm64 {
                     crate::kernel::debugregs::from_context(memory, arg(0), true);
                 }
-                memory.request_resume_full(regs);
+                registers::resume_at(memory, regs);
             }
             ok(0)
         }

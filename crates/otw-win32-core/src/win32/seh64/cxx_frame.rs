@@ -528,7 +528,7 @@ impl Guarded {
 
 /// Call one, known while it runs ([`escaped`]).
 fn guarded(ctx: &ApiContext, memory: &mut dyn GuestMemory, what: Guarded, function: u64, args: &[u64]) {
-    let own = (memory.current_thread(), memory.full_registers().unwrap_or_default().gpr[4]);
+    let own = (memory.current_thread(), registers::stack_pointer(memory).unwrap_or(0));
     what.list(&mut ctx.shared.borrow_mut().seh.cxx).push(own);
     memory.call_guest_at(function, args);
     // (Other threads' may have come and gone since.)

@@ -291,7 +291,8 @@ pub(super) struct Step {
     pub(super) frame: u64,
     pub(super) base: u64,
     pub(super) entry: u64,
-    pub(super) next: FullRegisters,
+    /// (In a box: a walk that calls the frame's handler holds it, #2748.)
+    pub(super) next: Box<FullRegisters>,
     pub(super) next_unwound: bool,
 }
 
@@ -304,7 +305,7 @@ pub(super) fn step(
     levels: &mut Vec<u64>,
 ) -> Option<Step> {
     let arm64 = memory.is_arm64();
-    let mut regs = regs.clone();
+    let mut regs = registers::copy(regs);
     let mut unwound = unwound_to_call;
     // Through a callback from the subsystem: on from its caller.
     // (Callers settle first: a collided unwind is theirs to see.)
@@ -322,7 +323,7 @@ pub(super) fn step(
     }
     if raw_pc == 0 {
         let frame = reg_sp(arm64, &regs);
-        let mut next = regs.clone();
+        let mut next = registers::copy(&regs);
         if arm64 {
             let lr = regs.arm64_x[30];
             if lr == 0 {
@@ -336,7 +337,7 @@ pub(super) fn step(
         return Some(Step { control_pc: 0, unwound, handler: 0, data: 0, frame, base: 0, entry: 0, next, next_unwound: true });
     }
     let control_pc = if arm64 && unwound { raw_pc.saturating_sub(2) } else { raw_pc };
-    let mut next = regs.clone();
+    let mut next = registers::copy(&regs);
     match lookup(ctx, memory, control_pc) {
         Some((base, entry)) => {
             if arm64 {
@@ -455,6 +456,7 @@ pub(super) enum Settled {
 
 /// [`settle`], stopping at the callback of the system's that takes every
 /// exception when `guards`.
+#[inline(never)]
 pub(super) fn settle_to(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -472,7 +474,7 @@ pub(super) fn settle_to(
                 if trace() {
                     eprintln!("[eh64] past a handler's call: on at {:#x} sp {:#x}", beyond.rip, beyond.gpr[4]);
                 }
-                *regs = beyond;
+                *regs = *beyond;
                 *unwound_to_call = unwound;
                 continue;
             }
@@ -486,7 +488,7 @@ pub(super) fn settle_to(
         }
         let unwinding = ctx.shared.borrow().seh.collided.iter().rev().find(|(at, _)| *at == level).map(|(_, c)| c.clone());
         if let Some(unwinding) = unwinding {
-            *regs = ctx_read_at(memory, unwinding.context);
+            *regs = *ctx_read_at(memory, unwinding.context);
             if trace() {
                 eprintln!("[eh64] collided unwind: on at {:#x} sp {:#x}", reg_pc(arm64, regs), reg_sp(arm64, regs));
             }
@@ -499,7 +501,7 @@ pub(super) fn settle_to(
             ctx.shared.borrow().seh.boundaries.iter().rev().find(|(at, _)| *at == level).map(|(_, target)| target.clone());
         match consolidation {
             Some((target, unwound)) => {
-                *regs = target;
+                *regs = *target;
                 *unwound_to_call = unwound;
             }
             None => {

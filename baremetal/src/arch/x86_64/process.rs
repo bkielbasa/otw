@@ -227,6 +227,9 @@ impl ArchProcess for Arch {
         raise_fault(runner, regs, abi32::vector::DEBUG)
     }
 
+    // (Not inlined: the register sets it copies would stay on the kernel
+    // stack while the callback runs, #2748.)
+    #[inline(never)]
     fn setup_callback(
         runner: &Runner,
         caller: &UserRegs,
@@ -335,7 +338,7 @@ impl ArchProcess for Arch {
         }
     }
 
-    fn apply_resume(regs: &mut UserRegs, _teb: u64, resume: Resume, full: Option<FullRegisters>) {
+    fn apply_resume(regs: &mut UserRegs, _teb: u64, resume: Resume, full: Option<Box<FullRegisters>>) {
         match full {
             Some(full) => set_full_registers(regs, &full, true),
             None => {

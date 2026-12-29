@@ -18,7 +18,7 @@ use crate::apic::{self, MAX_CPUS};
 use crate::halted_cpus::{self, Due, HaltedCpus};
 use crate::sync::SpinLock;
 use crate::thread_masks::{self, Masks};
-use otw_vm::kernel::nesting::STACK_SIZE;
+use otw_vm::kernel::nesting::{Stack, STACK_SIZE};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {
@@ -37,8 +37,7 @@ pub struct Task {
     /// The kernel stack pointer while switched out.
     rsp: u64,
     /// Its kernel stack (none for a CPU's own start), freed with it.
-    #[allow(dead_code)]
-    stack: Option<Box<[u8]>>,
+    stack: Option<Stack>,
     state: State,
     /// When a sleeping task is due (0: at once; set by other CPUs too).
     wake_at: AtomicU64,
@@ -102,7 +101,7 @@ fn cpu() -> usize {
     apic::cpu_index().min(MAX_CPUS - 1)
 }
 
-fn new_task(stack: Option<Box<[u8]>>) -> *mut Task {
+fn new_task(stack: Option<Stack>) -> *mut Task {
     Box::into_raw(Box::new(Task {
         id: NEXT_ID.fetch_add(1, Ordering::SeqCst),
         rsp: 0,
@@ -164,7 +163,7 @@ pub fn describe(id: u64) -> Option<Described> {
         // stack from its saved pointer up is not changing.
         let t = unsafe { &*task };
         let Some(stack) = t.stack.as_ref() else { return Vec::new() };
-        let (low, high) = (stack.as_ptr() as u64, stack.as_ptr() as u64 + stack.len() as u64);
+        let (low, high) = (stack.low(), stack.high());
         let (base, size) = crate::profile::image_range();
         let mut found = Vec::new();
         let mut at = t.rsp.max(low) & !7;
@@ -211,7 +210,7 @@ pub fn current() -> &'static mut Task {
 /// CPU's start task has not).
 pub fn current_stack() -> Option<(u64, u64)> {
     let stack = current().stack.as_ref()?;
-    Some((stack.as_ptr() as u64, stack.as_ptr() as u64 + stack.len() as u64))
+    Some((stack.low(), stack.high()))
 }
 
 #[cfg_attr(target_arch = "x86_64", allow(dead_code))]
@@ -322,9 +321,8 @@ pub fn interrupted(sp: u64) -> Option<(u32, u32, bool, bool)> {
     // SAFETY: the running task, which this CPU alone uses.
     let task = unsafe { &*task };
     let on_own_stack = task.stack.as_ref().is_some_and(|stack| {
-        let low = stack.as_ptr() as u64;
         // (With room left for the way to the stop.)
-        sp > low + 32 * 1024 && sp <= low + stack.len() as u64
+        sp > stack.low() + 32 * 1024 && sp <= stack.high()
     });
     Some((task.pid, task.locks, task.containing, on_own_stack))
 }
@@ -362,8 +360,9 @@ pub fn init_this_cpu(idle_loop_here: bool) {
 
 /// A task that runs `start` (queued if `ready`).
 fn spawn_task(start: Box<dyn FnOnce()>, ready: bool) -> *mut Task {
-    let stack = alloc::vec![0u8; STACK_SIZE].into_boxed_slice();
-    let top = (stack.as_ptr() as u64 + STACK_SIZE as u64) & !15;
+    // (Cleared for `report_stack_use` alone.)
+    let stack = Stack::new(crate::heap::CHECKS);
+    let top = stack.high();
     let task = new_task(Some(stack));
     unsafe {
         (*task).rsp = crate::arch::init_task_stack(top, task as u64);
@@ -411,7 +410,7 @@ fn finish_switch() {
     }
     // A stack used to its end wrote over the heap's blocks below it: the
     // kernel stops here and says so, not later somewhere else (#2715).
-    if unsafe { (*previous).stack.as_ref() }.is_some_and(|stack| otw_vm::kernel::nesting::used_up(stack)) {
+    if unsafe { (*previous).stack.as_ref() }.is_some_and(Stack::used_up) {
         let (id, pid) = unsafe { ((*previous).id, (*previous).pid) };
         crate::fatal(&alloc::format!("task {id} (process {pid:#x}) ran over the end of its kernel stack"));
     }
@@ -460,19 +459,19 @@ fn finish_switch() {
     }
 }
 
-/// How much of its stack a task that ended had used (a stack starts as
-/// zeros), logged by a kernel that checks its heap (#2715): one used to
+/// How much of its stack a task that ended had used, logged by a kernel
+/// that checks its heap (#2715), whose stacks start as zeros: one used to
 /// its end ran over into the memory below.
 fn report_stack_use(task: &Task) {
     let Some(stack) = task.stack.as_ref() else { return };
-    let used = stack.len() - stack.iter().take_while(|&&b| b == 0).count();
+    let used = stack.used();
     if used >= 32 * 1024 {
         let (levels, at) = task.deepest;
         crate::log!(
             "OTW kernel: [heap] task {} used {} of its stack's {} KiB; {} at its deepest callback, {levels} levels down",
             task.id,
             used >> 10,
-            stack.len() >> 10,
+            STACK_SIZE >> 10,
             at >> 10
         );
     }
@@ -528,7 +527,7 @@ fn free_given_up() {
         // (A task without a stack of its own is a CPU's start: kept.)
         let stacks: Vec<(u64, core::ops::Range<usize>)> = ready
             .iter()
-            .filter_map(|t| unsafe { (*t.0).stack.as_ref().map(|s| ((*t.0).id, s.as_ptr() as usize..s.as_ptr() as usize + s.len())) })
+            .filter_map(|t| unsafe { (*t.0).stack.as_ref().map(|s| ((*t.0).id, s.low() as usize..s.high() as usize)) })
             .collect();
         let waits: Vec<(usize, u64)> = WAITERS.lock().iter().map(|&(word, t)| (word, unsafe { (*t.0).id })).collect();
         let (free, kept) = otw_vm::kernel::contain::stacks_to_free(&stacks, &waits);

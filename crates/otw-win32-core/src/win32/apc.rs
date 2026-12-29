@@ -391,6 +391,10 @@ pub fn make_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, routine: u64, ar
 /// The running thread's call is done, with `outcome`: if it was an
 /// alertable wait that ended for calls, the thread goes on in the first of
 /// them, on the way out of the wait; in its special call, if it made one.
+/// (Not inlined, as `sync::asleep::land`: every call a program makes ends
+/// here, and the register sets of the few that have something to do would
+/// be on the kernel stack in every callback level, #2748.)
+#[inline(never)]
 pub fn deliver(ctx: &ApiContext, memory: &mut dyn GuestMemory, outcome: &ApiOutcome) {
     let thread = memory.current_thread();
     let special = ctx.shared.borrow_mut().sync.apcs.specials.remove(&thread);

@@ -300,6 +300,9 @@ impl ArchProcess for Arch {
         x86::raise_step(runner, regs)
     }
 
+    // (Not inlined: the register sets it copies would stay on the kernel
+    // stack while the callback runs, #2748.)
+    #[inline(never)]
     fn setup_callback(
         runner: &Runner,
         caller: &UserRegs,
@@ -462,7 +465,7 @@ impl ArchProcess for Arch {
         }
     }
 
-    fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<FullRegisters>) {
+    fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<Box<FullRegisters>>) {
         if regs.x86.is_some() {
             return x86::apply_resume(regs, teb, resume, full);
         }

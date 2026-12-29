@@ -11,7 +11,7 @@ use super::*;
 /// jump record changes where.
 /// (The record, and a long jump's buffer, at their whole addresses: a
 /// 64-bit program's may be on a stack above 4 GiB, #2006.)
-pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: FullRegisters, unwound: bool, record: u64) {
+pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: Box<FullRegisters>, unwound: bool, record: u64) {
     let arm64 = memory.is_arm64();
     let code = rd32(memory, record);
     let count = rd32(memory, record + 0x18);
@@ -21,8 +21,8 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
         // runs with the target frame's nonvolatile registers and returns
         // where to continue; a walk from inside it continues at the target.
         let callback = info(memory, 0);
-        let saved = memory.full_registers().unwrap_or_default();
-        let mut entry = saved.clone();
+        let saved = registers::current(memory);
+        let mut entry = registers::copy(&saved);
         if arm64 {
             entry.arm64_x[19..=29].copy_from_slice(&regs.arm64_x[19..=29]);
             entry.v[8..16].copy_from_slice(&regs.v[8..16]);
@@ -33,8 +33,9 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
             entry.xmm[6..].copy_from_slice(&regs.xmm[6..]);
         }
         memory.set_full_registers(&entry);
+        drop(entry);
         let at = reg_sp(arm64, &saved);
-        ctx.shared.borrow_mut().seh.boundaries.push((at, (regs.clone(), unwound)));
+        ctx.shared.borrow_mut().seh.boundaries.push((at, (registers::copy(&regs), unwound)));
         if trace() {
             eprintln!("[eh64] consolidate: callback {callback:#x}");
         }
@@ -73,7 +74,7 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
         eprintln!("[eh64] resume at {:#x} sp {:#x}", reg_pc(arm64, &regs), reg_sp(arm64, &regs));
     }
     forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs));
-    memory.request_resume_full(regs);
+    registers::resume_at(memory, regs);
 }
 
 /// RtlUnwindEx: call the termination handlers of every frame up to the
@@ -144,7 +145,7 @@ pub(super) enum Walked {
     /// Past the last frame it unwound (the target's, or the stack's end):
     /// its registers, whether unwound to a call, whether it reached the
     /// target.
-    Done(FullRegisters, bool, bool),
+    Done(Box<FullRegisters>, bool, bool),
     /// A handler took over (went on elsewhere, or the process ends).
     TookOver,
     /// A handler answered this instead of ExceptionContinueSearch (looked
@@ -172,7 +173,7 @@ pub(super) enum Target {
 pub(super) fn walk_unwinding(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
-    mut regs: FullRegisters,
+    mut regs: Box<FullRegisters>,
     mut unwound: bool,
     target: Target,
     target_ip: u64,
@@ -229,7 +230,7 @@ pub(super) fn walk_unwinding(
             }
             // A walk that reaches this call (an exception raised in a
             // termination handler) collides with this unwind.
-            let at = memory.full_registers().map(|r| reg_sp(arm64, &r)).unwrap_or(0);
+            let at = registers::stack_pointer(memory).unwrap_or(0);
             let unwinding = Collided { context: work, unwound, levels: levels_here, dc };
             ctx.shared.borrow_mut().seh.collided.push((at, unwinding));
             let answer = memory.call_guest_at(step.handler, &[record, step.frame, work, dc]);

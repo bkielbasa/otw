@@ -144,7 +144,7 @@ pub(crate) trait ArchProcess {
     fn to_full_registers(regs: &UserRegs) -> FullRegisters;
     fn from_full_registers(regs: &mut UserRegs, full: &FullRegisters, teb: u64, with_pc: bool);
     fn resume_from_full(regs: &UserRegs, full: &FullRegisters) -> Resume;
-    fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<FullRegisters>);
+    fn apply_resume(regs: &mut UserRegs, teb: u64, resume: Resume, full: Option<Box<FullRegisters>>);
 }
 
 /// The programs running (for the status report): their runners.
@@ -304,7 +304,9 @@ pub(crate) struct Runner {
     times: RefCell<alloc::collections::BTreeMap<String, (u64, u64, u64)>>,
     /// Exception handling's request to continue elsewhere.
     resume: PerTask<Option<Resume>>,
-    resume_full: PerTask<Option<FullRegisters>>,
+    /// (In a box: `system_call`, which takes it, is on the kernel stack
+    /// once for every callback level, #2748.)
+    resume_full: PerTask<Option<Box<FullRegisters>>>,
     /// The stack pointers below which each running callback's frames lie
     /// (outermost first).
     levels: PerTask<Vec<u64>>,
@@ -629,9 +631,17 @@ impl Runner {
     /// the subsystem does not run them while suspended. With the lock.
     fn hold_if_suspended(&self, regs: &mut UserRegs) {
         use otw_vm::kernel::suspend;
-        if !self.parallel || (!suspend::any() && !suspend::any_parked()) {
-            return;
+        if self.parallel && (suspend::any() || suspend::any_parked()) {
+            self.hold_suspended(regs);
         }
+    }
+
+    /// [`Self::hold_if_suspended`] when threads are suspended. (Not
+    /// inlined: `execute` is on the kernel stack once for every callback
+    /// level, and the register sets here would be too, #2748.)
+    #[inline(never)]
+    fn hold_suspended(&self, regs: &mut UserRegs) {
+        use otw_vm::kernel::suspend;
         let Some((id, _)) = self.running_thread() else { return };
         let ending = || self.has_ended() || self.terminated();
         if !suspend::holds(id, ending()) {
@@ -1245,17 +1255,26 @@ impl Runner {
             return false;
         }
         if self.x64 {
-            let mut full = Arch::to_full_registers(regs);
-            full.rip = at;
-            full.arm64_pc = at;
-            *self.resume.borrow_mut() = Some(Arch::resume_from_full(regs, &full));
-            *self.resume_full.borrow_mut() = Some(full);
+            self.resume_from(regs, at);
         } else {
             let mut resume = Arch::longjmp_resume(regs);
             resume.eip = at as u32;
             *self.resume.borrow_mut() = Some(resume);
         }
         true
+    }
+
+    /// Exception handling's request to go on, for a 64-bit thread: with
+    /// `regs`, at `at`. (Not inlined: the register sets would be in the
+    /// frame of every callback, #2748.)
+    #[cold]
+    #[inline(never)]
+    fn resume_from(&self, regs: &UserRegs, at: u64) {
+        let mut full = Box::new(Arch::to_full_registers(regs));
+        full.rip = at;
+        full.arm64_pc = at;
+        *self.resume.borrow_mut() = Some(Arch::resume_from_full(regs, &full));
+        *self.resume_full.borrow_mut() = Some(full);
     }
 
     /// Call program code at `function` with `args` (from a system call
@@ -1293,12 +1312,8 @@ impl Runner {
             // of them in a 64-bit process).
             Stop::Returned(_) if Arch::stack_pointer(&regs) > boundary && self.resume.borrow().is_none() => {
                 if self.x64 {
-                    let mut full = Arch::to_full_registers(&regs);
                     // (On at the sentinel, which ends the outer level.)
-                    full.rip = CALLBACK_RETURN;
-                    full.arm64_pc = CALLBACK_RETURN;
-                    *self.resume.borrow_mut() = Some(Arch::resume_from_full(&regs, &full));
-                    *self.resume_full.borrow_mut() = Some(full);
+                    self.resume_from(&regs, CALLBACK_RETURN);
                 } else {
                     *self.resume.borrow_mut() = Some(Arch::longjmp_resume(&regs));
                 }

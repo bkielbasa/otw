@@ -76,7 +76,8 @@ The other CPUs halt at their next interrupt.
   that was written after it was freed, or freed twice. It also logs how much
   of their kernel stacks tasks used, and how many callbacks deep they were.
   Every kernel stops with "ran over the end of its kernel stack" when a task
-  did that (#2715).
+  did that (#2715). `scripts/kernel-frames.py` says how much each function
+  of a built x86_64 kernel takes, and a chain of calls (#2748).
 
 ## A program crashes
 

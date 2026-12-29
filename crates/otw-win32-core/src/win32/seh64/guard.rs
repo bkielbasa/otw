@@ -19,10 +19,10 @@ use super::*;
 /// Call `func(args...)`; an exception it does not handle itself ends it
 /// with 0. (On a memory with no registers, a plain call.)
 pub fn call_guarded(ctx: &ApiContext, memory: &mut dyn GuestMemory, func: u32, args: &[u64]) -> Option<u64> {
-    let Some(regs) = memory.full_registers() else {
+    let Some(sp) = registers::stack_pointer(memory) else {
         return memory.call_guest_wide(func, args);
     };
-    let guard = (memory.current_thread(), reg_sp(memory.is_arm64(), &regs));
+    let guard = (memory.current_thread(), sp);
     {
         let guards = &mut ctx.shared.borrow_mut().seh.guards;
         // (Levels of the thread at or under this one are over.)
@@ -44,7 +44,7 @@ pub(super) fn guarded(ctx: &ApiContext, memory: &dyn GuestMemory, level: u64) ->
 /// frame's language handler with the exception's own record, as after the
 /// top-level filter) and the callback returns 0. False when the unwind
 /// did not come to that callback again (a stack changed meanwhile).
-pub(super) fn leave(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64, from: (FullRegisters, bool)) -> bool {
+pub(super) fn leave(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64, from: (Box<FullRegisters>, bool)) -> bool {
     if trace() {
         eprintln!("[eh64] {:#010x} taken by the system: its callback returns 0", rd32(memory, record));
     }
@@ -61,7 +61,7 @@ pub(super) fn leave(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64,
         set_reg_ret(arm64, &mut regs, 0);
         regs.eflags &= !u64::from(crate::kernel::memory::EFLAGS_TF);
         forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs));
-        memory.request_resume_full(regs);
+        registers::resume_at(memory, regs);
     }
     reached
 }
