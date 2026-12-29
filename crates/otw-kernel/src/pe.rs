@@ -606,6 +606,13 @@ impl PeImage {
         self.bytes.get(at..at + 2).is_some_and(|b| u16::from_le_bytes([b[0], b[1]]) & 0x20 != 0)
     }
 
+    /// Whether the file header says IMAGE_FILE_DLL.
+    pub fn is_dll(&self) -> bool {
+        let Ok(pe) = read_u32(&self.bytes, 0x3c) else { return false };
+        let at = pe as usize + 4 + 18;
+        self.bytes.get(at..at + 2).is_some_and(|b| u16::from_le_bytes([b[0], b[1]]) & 0x2000 != 0)
+    }
+
     /// Whether data must not run as code in a process started from this
     /// image (DEP), as on Windows with its default policy: always for
     /// 64-bit programs; for 32-bit ones, when the image says it is
