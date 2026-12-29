@@ -330,7 +330,7 @@ pub fn install(
     let mut meter = Meter { progress: &mut *progress, stage: Stage::CopyingDriveC, done: 0, total: drive_c_bytes };
     files.extend(copy_tree(source.drive_c, drive_c, &|_| false, &mut |path, bytes| meter.step(path, bytes)).map_err(Failure::Copy)?);
     for fs in [esp, drive_c] {
-        fs.sync().map_err(|e| Failure::Format(format!("the new file system could not be finished: {e}")))?;
+        fs.record_free_clusters().and_then(|()| fs.sync()).map_err(|e| Failure::Format(format!("the new file system could not be finished: {e}")))?;
     }
     fence.flush().map_err(Failure::Disk)?;
 

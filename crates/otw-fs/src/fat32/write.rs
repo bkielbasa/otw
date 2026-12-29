@@ -1349,6 +1349,37 @@ impl Fat32FileSystem {
         self.volume.sync()
     }
 
+    /// Put the free clusters' count and the next free one into FSInfo and
+    /// its backup (unknown since the first write), for a volume that was
+    /// filled and is let go of. The next write marks them unknown again.
+    pub fn record_free_clusters(&self) -> Result<(), Fat32Error> {
+        let mut state = self.lock_writer()?;
+        let entries = self.fat_entries()?;
+        let free = entries[2..].iter().filter(|&&entry| entry == 0).count() as u32;
+        let next = entries[2..].iter().position(|&entry| entry == 0).map_or(u32::MAX, |at| at as u32 + 2);
+        let mut words = [0u8; 8];
+        words[..4].copy_from_slice(&free.to_le_bytes());
+        words[4..].copy_from_slice(&next.to_le_bytes());
+        let sector = self.bytes_per_sector as u64;
+        let mut boot = vec![0u8; 512];
+        self.volume.read_at(0, &mut boot)?;
+        let backup = u16::from_le_bytes([boot[50], boot[51]]) as u32;
+        let backup_info = if backup == 0 { 0 } else { backup + self.fsinfo_sector };
+        for info in [self.fsinfo_sector, backup_info] {
+            if self.fsinfo_sector == 0 || info == 0 || info >= self.reserved_sectors {
+                continue;
+            }
+            let at = info as u64 * sector;
+            let mut there = vec![0u8; 512];
+            self.volume.read_at(at, &mut there)?;
+            if there[0..4] == 0x41615252u32.to_le_bytes() {
+                self.volume.write_at(at + 488, &words)?;
+            }
+        }
+        state.fsinfo_cleared = false;
+        Ok(())
+    }
+
     /// Whether the volume was shut down cleanly (FAT[1]'s bit).
     pub fn cleanly_shut_down(&self) -> Result<bool, Fat32Error> {
         let mut entry = [0u8; 4];

@@ -207,6 +207,35 @@ fn free_space_beside_windows_leaves_every_other_sector_as_it_was() {
 }
 
 #[test]
+fn both_new_volumes_say_how_many_clusters_are_free() {
+    // `fsck.fat -n` said "Free cluster summary uninitialized".
+    let running = running();
+    let disk = Arc::new(MemDisk::new(2 * GIB, 512));
+    let plan = planned(&disk, Mode::WholeDisk, &running);
+    run(&disk, &plan, &running).unwrap();
+    for span in [plan.esp, plan.drive_c] {
+        let fs = mounted(&disk, span);
+        let words = |sector: u64| {
+            let info = disk.bytes(span.first + sector, 1);
+            [488, 492].map(|at| u32::from_le_bytes(info[at..at + 4].try_into().unwrap()))
+        };
+        let [free, next] = words(1);
+        assert_eq!(free, fs.free_cluster_count().unwrap());
+        // The next free one: no cluster before it is.
+        let fat = disk.bytes(span.first + 32 + next as u64 / 128, 1);
+        assert_eq!(fat[next as usize % 128 * 4..][..4], [0; 4]);
+        assert!(next > 2);
+        assert_eq!(words(7), [free, next], "the backup's");
+        // A write after it makes them unknown, not wrong.
+        fs.write_file("more.txt", &[1; 10_000]).unwrap();
+        assert_eq!(words(1), [u32::MAX; 2]);
+        fs.record_free_clusters().unwrap();
+        fs.write_file("and more.txt", &[1; 10_000]).unwrap();
+        assert_eq!(words(1), [u32::MAX; 2], "the same volume, still open");
+    }
+}
+
+#[test]
 fn free_space_leaves_a_boot_loader_in_the_mbr_sector_alone_and_the_whole_disk_does_not() {
     // GRUB's code for a BIOS and a disk signature in sector 0, and the
     // length as Windows writes it.
