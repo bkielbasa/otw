@@ -941,8 +941,8 @@ pub fn dispatch(
         // CopyImage(image, type, cx, cy, flags): an icon's or cursor's
         // copy is another handle that draws alike, cx x cy when given
         // (icon2106.c); LR_COPYRETURNORG the same one when its size is
-        // already so, LR_COPYDELETEORG destroys the first. A bitmap: the
-        // same image.
+        // already so, LR_COPYDELETEORG destroys the first. A bitmap:
+        // another one (`user/load_bitmap.rs`, #2882).
         "CopyImage" if args[1] == 1 || args[1] == 2 => {
             const LR_COPYRETURNORG: u32 = 0x4;
             const LR_COPYDELETEORG: u32 = 0x8;
@@ -959,7 +959,7 @@ pub fn dispatch(
                 copy
             }
         }
-        "CopyImage" => args[0],
+        "CopyImage" => crate::win32::user::copy_bitmap(ctx, memory, args),
 
         // ── GDI32 ──
         "CreateBitmapIndirect" => {

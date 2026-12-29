@@ -577,7 +577,7 @@ fn dib_section_info(section: &DibSection) -> DibInfo {
 }
 
 /// Refresh a DIB section's host surface from its guest bits.
-pub(super) fn sync_in(memory: &mut dyn GuestMemory, shared: &mut SharedState, handle: u32) {
+pub(crate) fn sync_in(memory: &mut dyn GuestMemory, shared: &mut SharedState, handle: u32) {
     if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) {
         if let Some(section) = &bitmap.dib {
             let info = dib_section_info(section);
@@ -902,6 +902,6 @@ pub(super) fn section_of(shared: &SharedState, handle: u32) -> Option<DibSection
 
 /// Whether a DIB section's pixels have an alpha byte: 32 bits, BI_RGB or
 /// the standard BI_BITFIELDS masks.
-pub(super) fn has_alpha_byte(section: &DibSection) -> bool {
+pub(crate) fn has_alpha_byte(section: &DibSection) -> bool {
     section.bpp == 32 && section.masks.is_none_or(|masks| masks == STANDARD_MASKS)
 }

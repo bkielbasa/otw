@@ -123,6 +123,9 @@ mod resources;
 mod load_bitmap;
 #[cfg(test)]
 mod load_bitmap_tests;
+#[cfg(test)]
+mod dib_section_load_tests;
+pub(crate) use load_bitmap::copy_bitmap;
 // The system's own bitmaps, OBM_... (#2717).
 mod system_bitmaps;
 #[cfg(test)]
