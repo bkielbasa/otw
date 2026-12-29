@@ -1505,6 +1505,7 @@ fn named_locale_value(name: Option<&str>, lctype: u32) -> Option<Option<String>>
                 0x6D => Some(locales::parent_of_other(name).into()),
                 0x01 | 0x09 => Some(format!("{:04x}", locales::CUSTOM_UNSPECIFIED)),
                 0x71 => Some("0".into()),
+                0x7D => Some("1".into()),
                 _ => resolved.and_then(|row| locales::value(row, lctype).or_else(|| lcid_value("", row.lcid, lctype))),
             });
         }
@@ -1542,6 +1543,9 @@ pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
     }
     let language = row.map_or_else(|| language_of(lcid), |row| row.lcid & 0xFFFF);
     match lctype {
+        // LOCALE_ICONSTRUCTEDLOCALE: of the identifiers only 0x1000, a
+        // locale without one, is (#2890).
+        0x7D => return Some(if lcid & 0xFFFF == 0x1000 { "1" } else { "0" }.into()),
         0x1004 => return Some(crate::win32::unicode::code_page_of_language(language).to_string()),
         0x0B => return Some(crate::win32::unicode::oem_code_page_of_language(language).to_string()),
         _ => {}

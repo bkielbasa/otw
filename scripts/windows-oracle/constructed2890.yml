@@ -1,0 +1,34 @@
+# GetLocaleInfo's LOCALE_ICONSTRUCTEDLOCALE (#2890).
+name: constructed2890
+on:
+  push:
+    branches: [ci-2890]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT constructed2890.c /Febin/constructed2890.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\constructed2890.exe > out\constructed2890.txt 2>&1"
+          Get-Content out\constructed2890.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: constructed2890-${{ matrix.os }}
+          path: scripts/windows-oracle/out

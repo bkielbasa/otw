@@ -1,0 +1,36 @@
+# What Windows Server 2025 answered scripts/windows-oracle/constructed2890.c, GitHub Actions run 52625052857
+# (2026-12-29); Server 2022 the same. OTW's own measurement; every line of its output
+# (scripts/windows-oracle/notes/constructed2890.md). Each line: how GetLocaleInfoEx was asked for
+# LOCALE_ICONSTRUCTEDLOCALE (number: with LOCALE_RETURN_NUMBER; lcid: GetLocaleInfoW by identifier), of which
+# locale, what it returned, the value and the last error (57005: no value given).
+number null ret=2 value=0 error=0
+text null ret=2 value=0 error=0
+number empty ret=2 value=0 error=0
+text empty ret=2 value=0 error=0
+number en ret=2 value=0 error=0
+text en ret=2 value=0 error=0
+number en-US ret=2 value=0 error=0
+text en-US ret=2 value=0 error=0
+number pl ret=2 value=0 error=0
+text pl ret=2 value=0 error=0
+number pl-PL ret=2 value=0 error=0
+text pl-PL ret=2 value=0 error=0
+number xx-YY ret=2 value=1 error=0
+text xx-YY ret=2 value=1 error=0
+number en-PL ret=2 value=1 error=0
+text en-PL ret=2 value=1 error=0
+number pl-XX ret=2 value=1 error=0
+text pl-XX ret=2 value=1 error=0
+number x-foo ret=2 value=1 error=0
+text x-foo ret=2 value=1 error=0
+number qps-ploc ret=2 value=0 error=0
+text qps-ploc ret=2 value=0 error=0
+number root ret=0 value=57005 error=87
+text root ret=0 value=57005 error=87
+lcid 0409 ret=2 value=0 error=0
+lcid 0415 ret=2 value=0 error=0
+lcid 0009 ret=2 value=0 error=0
+lcid 007f ret=2 value=0 error=0
+lcid 0400 ret=2 value=0 error=0
+lcid 1000 ret=2 value=1 error=0
+lcid 1234 ret=0 value=57005 error=87

@@ -221,6 +221,8 @@ pub fn value(row: &LocaleRow, lctype: u32) -> Option<String> {
         0x01 | 0x09 => return Some(format!("{:04x}", row.lcid & 0xFFFF)),
         0x5C => return Some(row.name.into()),
         0x71 => return Some(if row.neutral { "1" } else { "0" }.into()),
+        // LOCALE_ICONSTRUCTEDLOCALE: not one Windows has data for (#2890).
+        0x7D => return Some("0".into()),
         0x1004 => return Some(row.ansi.to_string()),
         0x0B => return Some(row.oem.to_string()),
         0x02 | 0x72 => return Some(row.display(Field::EnglishDisplay, Field::EnglishLanguage, Field::EnglishCountry)),
@@ -302,3 +304,6 @@ pub fn resolve_locale_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, name:
 #[cfg(test)]
 #[path = "locales_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "constructed_tests.rs"]
+mod constructed_tests;
