@@ -1795,6 +1795,7 @@
 159 GdipDrawCurve3 158
 160 GdipDrawCurve3I 159
 161 GdipDrawCurveI
+162 GdipDrawDriverString
 163 GdipDrawEllipse
 164 GdipDrawEllipseI
 165 GdipDrawImage
@@ -2032,6 +2033,7 @@
 421 GdipLoadImageFromStream
 422 GdipLoadImageFromStreamICM
 423 GdipMeasureCharacterRanges
+424 GdipMeasureDriverString
 425 GdipMeasureString
 426 GdipMultiplyLineTransform
 427 GdipMultiplyMatrix
