@@ -230,9 +230,13 @@ fn twelve(hour: i32) -> (i32, &'static str) {
 
 /// A value the user changed in their region settings, for GetLocaleInfo:
 /// LOCALE_STIMEFORMAT, LOCALE_SSHORTTIME, LOCALE_ITIME, LOCALE_SSHORTDATE,
-/// LOCALE_IDATE, LOCALE_IFIRSTDAYOFWEEK, LOCALE_IFIRSTWEEKOFYEAR.
+/// LOCALE_IDATE, LOCALE_IFIRSTDAYOFWEEK, LOCALE_IFIRSTWEEKOFYEAR, and the
+/// numbers' LOCALE_SDECIMAL, LOCALE_STHOUSAND and LOCALE_SGROUPING.
 pub fn user_locale_value(hkcu: &str, lctype: u32) -> Option<String> {
     let name = match lctype {
+        0x0E => "sDecimal",
+        0x0F => "sThousand",
+        0x10 => "sGrouping",
         0x1003 => "sTimeFormat",
         0x79 => "sShortTime",
         0x23 => "iTime",

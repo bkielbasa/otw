@@ -96,7 +96,7 @@ pub mod win10;
 pub mod xcall;
 pub mod appmodel;
 // What VS Code's Code.exe imported and OTW lacked (#2197).
-mod currency;
+pub(in crate::win32) mod currency;
 mod heapwalk;
 pub mod iocount;
 mod loaderlock;

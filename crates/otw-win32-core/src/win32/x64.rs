@@ -275,6 +275,8 @@ pub const CBTACTIVATESTRUCT: Layout = Layout::new(&[D, P]);
 fn split_args(name: &str) -> &'static [usize] {
     match name {
         "SetFilePointerEx" => &[1],
+        // A size in bytes, a LONGLONG (#2909).
+        "StrFormatByteSizeW" | "StrFormatByteSize64A" => &[0],
         // cIterations, a ULONGLONG (#1611).
         "BCryptDeriveKeyPBKDF2" => &[5],
         // A POINT by value: one 64-bit argument, two 32-bit ones.

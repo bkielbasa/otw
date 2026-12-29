@@ -1,0 +1,43 @@
+# Run 52626448107 (2026-12-29) of scripts/windows-oracle/strbyte2909.c, on
+# Windows Server 2025 and 2022 alike: a selection of its lines.
+n 0 W "0 bytes" A64 "0 bytes" ret 1 1 A "0 bytes" 1
+n 1 W "1 bytes" A64 "1 bytes" ret 1 1 A "1 bytes" 1
+n 532 W "532 bytes" A64 "532 bytes" ret 1 1 A "532 bytes" 1
+n 1023 W "1023 bytes" A64 "1023 bytes" ret 1 1 A "1023 bytes" 1
+n 1024 W "1.00 KB" A64 "1.00 KB" ret 1 1 A "1.00 KB" 1
+n 1035 W "1.01 KB" A64 "1.01 KB" ret 1 1 A "1.01 KB" 1
+n 2047 W "1.99 KB" A64 "1.99 KB" ret 1 1 A "1.99 KB" 1
+n 10239 W "9.99 KB" A64 "9.99 KB" ret 1 1 A "9.99 KB" 1
+n 10240 W "10.0 KB" A64 "10.0 KB" ret 1 1 A "10.0 KB" 1
+n 23506 W "22.9 KB" A64 "22.9 KB" ret 1 1 A "22.9 KB" 1
+n 102399 W "99.9 KB" A64 "99.9 KB" ret 1 1 A "99.9 KB" 1
+n 102400 W "100 KB" A64 "100 KB" ret 1 1 A "100 KB" 1
+n 1023999 W "999 KB" A64 "999 KB" ret 1 1 A "999 KB" 1
+n 1024000 W "0.97 MB" A64 "0.97 MB" ret 1 1 A "0.97 MB" 1
+n 1048575 W "0.99 MB" A64 "0.99 MB" ret 1 1 A "0.99 MB" 1
+n 1048576 W "1.00 MB" A64 "1.00 MB" ret 1 1 A "1.00 MB" 1
+n 2400000000 W "2.23 GB" A64 "2.23 GB" ret 1 1 A "2.23 GB" 1
+n 4294967295 W "3.99 GB" A64 "3.99 GB" ret 1 1 A "3.99 GB" 1
+n 4294967296 W "4.00 GB" A64 "4.00 GB" ret 1 1
+n 1099511627775 W "0.99 TB" A64 "0.99 TB" ret 1 1
+n 1125899906842624 W "1.00 PB" A64 "1.00 PB" ret 1 1
+n 1152921504606846975 W "0.99 EB" A64 "0.99 EB" ret 1 1
+n 9223372036854775807 W "7.99 EB" A64 "7.99 EB" ret 1 1
+n -1 W "-1 bytes" A64 "-1 bytes" ret 1 1
+n -1048576 W "-1048576 bytes" A64 "-1048576 bytes" ret 1 1
+n -9223372036854775808 W "0 bytes" A64 "0 bytes" ret 1 1
+size 1340 0 W "~~~~~~~~~~~~~~~~~~~~" A64 "~~~~~~~~~~~~~~~~~~~~" ret 1 1 error 1234 1234
+size 1340 1 W "" A64 "" ret 1 1 error 1234 122
+size 1340 4 W "1.3" A64 "1.3" ret 1 1 error 1234 122
+size 1340 7 W "1.30 K" A64 "1.30 K" ret 1 1 error 1234 122
+size 1340 8 W "1.30 KB" A64 "1.30 KB" ret 1 1 error 1234 1234
+size 532 9 W "532 byte" A64 "532 byte" ret 1 1 error 1234 122
+size 532 10 W "532 bytes" A64 "532 bytes" ret 1 1 error 1234 1234
+locale comma-dot , . 3;0
+n 1023 W "1023 bytes" A64 "1023 bytes" ret 1 1 A "1023 bytes" 1
+n 1536 W "1,50 KB" A64 "1,50 KB" ret 1 1 A "1,50 KB" 1
+n 1688849860263936000 W "1,46 EB" A64 "1,46 EB" ret 1 1
+locale long-separators <> ## 2;0
+n 1000 W "1000 bytes" A64 "1000 bytes" ret 1 1 A "1000 bytes" 1
+n 23506 W "22<>9 KB" A64 "22<>9 KB" ret 1 1 A "22<>9 KB" 1
+n 1040187392 W "9##92 MB" A64 "9##92 MB" ret 1 1 A "9##92 MB" 1

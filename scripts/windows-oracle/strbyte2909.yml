@@ -1,0 +1,35 @@
+name: strbyte2909
+on:
+  push:
+    branches: [ci-2909]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: What StrFormatByteSize writes (#2909)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 strbyte2909.c shlwapi.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          $p = Start-Process -FilePath .\strbyte2909.exe -RedirectStandardOutput "out\strbyte2909.txt" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host "did not end" }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: strbyte2909-${{ matrix.os }}
+          path: scripts/windows-oracle/out
