@@ -489,6 +489,9 @@ fn the_devices_are_a_mouse_and_a_keyboard() {
 fn nolegacy_leaves_only_raw_input() {
     let mut p = Process::new(true);
     p.ctx.shared.borrow_mut().gui.focus_hwnd = WIN;
+    // (Its procedure here answers HTNOWHERE, which gets no mouse message,
+    // #2710: the window has the capture.)
+    p.ctx.shared.borrow_mut().gui.capture = WIN;
     let routed = |p: &mut Process, event: crate::win32::RawInput| {
         p.ctx.shared.borrow_mut().gui.queue.clear();
         crate::win32::user::route_input(&p.ctx, &mut p.m, event);

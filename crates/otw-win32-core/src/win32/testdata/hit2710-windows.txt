@@ -1,0 +1,130 @@
+# What Windows Server 2025 answered scripts/windows-oracle/hit2710.c
+# (#2710), run 52463733731: lines of its output, the same for x86 and x64,
+# comctl32 5 and 6. See scripts/windows-oracle/notes/hit2710.md.
+case group over button
+  wfp under: group:hit=-1 under:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real under  :
+  move: group:hit=-1 under:hit=1 under:cursor=1 P:cursor=1 under:move
+  down: group:hit=-1 under:hit=1 P:parentnotify under:activate=1 P:activate=1 under:cursor=1 P:cursor=1 under:down
+  wheel: group:hit=-1 under:hit=1 under:wheel P:wheel
+case button over group
+  wfp push: push:hit=1
+  cwfp push 0=push 1=push 2=push 3=push 4=push 5=push 6=push 7=push real push  :
+  down: push:hit=1 P:parentnotify push:activate=1 P:activate=1 push:cursor=1 P:cursor=1 push:down
+case group alone
+  wfp P: group:hit=-1 P:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real group  :
+  down: group:hit=-1 P:hit=1 P:cursor=1 P:down
+case disabled group over button
+  wfp under: under:hit=1
+  cwfp group 0=group 1=group 2=under 3=under 4=group 5=group 6=under 7=under real under  :
+  down: under:hit=1 P:parentnotify under:activate=1 P:activate=1 under:cursor=1 P:cursor=1 under:down
+case hidden group over button
+  wfp under: under:hit=1
+  cwfp group 0=group 1=under 2=group 3=under 4=group 5=under 6=group 7=under real under  :
+case static over button
+  wfp under: static:hit=-1 under:hit=1
+  cwfp static 0=static 1=static 2=static 3=static 4=static 5=static 6=static 7=static real static  :
+  down: static:hit=-1 under:hit=1 P:parentnotify under:activate=1 P:activate=1 under:cursor=1 P:cursor=1 under:down
+case notify static over button
+  wfp static: static:hit=1
+  cwfp static 0=static 1=static 2=static 3=static 4=static 5=static 6=static 7=static real static  :
+case own transparent over button
+  wfp under: own:hit=-1 under:hit=1
+  cwfp own 0=own 1=own 2=own 3=own 4=own 5=own 6=own 7=own real own  :
+  down: own:hit=-1 under:hit=1 P:parentnotify under:activate=1 P:activate=1 under:cursor=1 P:cursor=1 under:down
+case two transparent over button
+  wfp under: own:hit=-1 group:hit=-1 under:hit=1
+  cwfp own 0=own 1=own 2=own 3=own 4=own 5=own 6=own 7=own real own  :
+case own nowhere over button
+  wfp own: own:hit=0
+  move: own:hit=0 own:cursor=0 P:cursor=0
+  down: own:hit=0 own:cursor=0 P:cursor=0
+  wheel: own:hit=0 own:wheel P:wheel
+case own error over button
+  wfp own: own:hit=-2
+  down: own:hit=-2 own:cursor=-2 P:cursor=-2
+  wheel: own:hit=-2 own:wheel P:wheel
+case ws_ex_transparent over button
+  wfp own: own:hit=1
+  cwfp own 0=own 1=own 2=own 3=own 4=under 5=under 6=under 7=under real own  :
+  down: own:hit=1 P:parentnotify own:activate=1 P:activate=1 own:cursor=1 P:cursor=1 own:down
+case ws_ex_transparent group over button
+  wfp under: group:hit=-1 under:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=under 5=under 6=under 7=under real under  :
+case disabled own over button
+  wfp under: under:hit=1
+  cwfp own 0=own 1=own 2=under 3=under 4=own 5=own 6=under 7=under real own  :
+  down: under:hit=1 P:parentnotify under:activate=1 P:activate=1 under:cursor=1 P:cursor=1 under:down
+case disabled own alone
+  wfp P: P:hit=1
+  cwfp own 0=own 1=own 2=P 3=P 4=own 5=own 6=P 7=P real own  :
+  down: P:hit=1 P:cursor=1 P:down
+  wheel: P:hit=1 P:wheel
+case disabled hidden own over button
+  wfp under: under:hit=1
+  cwfp own 0=own 1=under 2=under 3=under 4=own 5=under 6=under 7=under real under  :
+case region without the point over button
+  wfp under: under:hit=1
+  cwfp under 0=under 1=under 2=under 3=under 4=under 5=under 6=under 7=under real under  :
+case group over disabled button
+  wfp P: group:hit=-1 P:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real under  :
+  down: group:hit=-1 P:hit=1 P:cursor=1 P:down
+case group over disabled button over own
+  wfp own: group:hit=-1 own:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real under  :
+case group over hidden button
+  wfp P: group:hit=-1 P:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real group  :
+case group over panel with button
+  wfp under: group:hit=-1 under:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real panel  :
+  down: group:hit=-1 under:hit=1 panel:parentnotify P:parentnotify under:activate=1 panel:activate=1 P:activate=1 under:cursor=1 panel:cursor=1 P:cursor=1 under:down
+case group over disabled panel with button
+  wfp P: group:hit=-1 P:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real panel  :
+case group in panel over button
+  wfp panel: group:hit=-1 panel:hit=1
+  down: group:hit=-1 panel:hit=1 P:parentnotify panel:activate=1 P:activate=1 panel:cursor=1 P:cursor=1 panel:down
+case group in transparent panel over button
+  wfp under: group:hit=-1 panel:hit=-1 under:hit=1
+case button in transparent panel over own
+  wfp inside: inside:hit=1
+case button in disabled panel over own
+  wfp own: own:hit=1
+  cwfp panel 0=panel 1=panel 2=own 3=own 4=panel 5=panel 6=own 7=own real panel  :
+case disabled button in panel over own
+  wfp panel: panel:hit=1
+case group with button inside
+  wfp inside: inside:hit=1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real own  :
+case another thread's transparent over button
+  wfp other:
+  down: other:hit=-1
+  wheel: other:hit=-1
+case group over another thread's own
+  wfp other: group:hit=-1
+  cwfp group 0=group 1=group 2=group 3=group 4=group 5=group 6=group 7=group real other  :
+  down: group:hit=-1
+case transparent popup over button
+  wfp under: popup:hit=-1 under:hit=1
+  down: popup:hit=-1 under:hit=1 P:parentnotify under:activate=1 P:activate=1 under:cursor=1 P:cursor=1 under:down
+case disabled popup over button
+  wfp popup:
+  wheel: popup:wheel
+case group in a transparent popup over button
+  wfp under: group:hit=-1 popup:hit=-1 under:hit=1
+hits button push: -1:0 0:1 90:0
+hits button check: -1:0 0:1 90:0
+hits button radio: -1:0 0:1 90:0
+hits button group: -1:-1
+hits button group notify: -1:-1
+hits button user: -1:0 0:1 90:0
+hits button pushbox: -1:0 0:1 90:0
+hits button ownerdraw: -1:0 0:1 90:0
+hits button disabled group: -1:-1
+hits static left: -1:-1
+hits static icon: -1:-1
+hits static etched: -1:-1
+hits static left notify: -1:1

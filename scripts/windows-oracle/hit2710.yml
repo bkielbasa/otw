@@ -1,0 +1,44 @@
+# Which window is under the pointer when child windows overlap (#2710):
+# hit2710.c, x86 and x64, comctl32 5 and 6, on Server 2025.
+name: hit2710
+on:
+  push:
+    branches: [ci-2710]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, amd64_x86]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT hit2710.c user32.lib gdi32.lib /Febin/hit5.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DV6 hit2710.c user32.lib gdi32.lib comctl32.lib /Febin/hit6.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($v in '5', '6') {
+            cmd /c "bin\hit$v.exe > out\hit$v.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content out\hit$v.txt
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hit2710-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

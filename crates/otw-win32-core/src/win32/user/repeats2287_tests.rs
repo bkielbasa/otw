@@ -194,6 +194,9 @@ fn a_repeat_is_counted_until_the_key_down_is_taken() {
     assert_eq!(api(&ctx, &mut memory, "PeekMessageA", &[SEEN, 0, 0, 0, 0]), 1);
     assert_eq!(message(&mut memory, SEEN), (WM_KEYDOWN, A, 0x001E_0001));
     push(typed(A, 'a'));
+    // (The window has the capture: its procedure here answers HTNOWHERE to
+    // WM_NCHITTEST, which gets no mouse message, #2710.)
+    ctx.shared.borrow_mut().gui.capture = WINDOW;
     push(RawInput::Move { x: 150, y: 200 });
     api(&ctx, &mut memory, "PostMessageA", &[WINDOW, 0x8000, 0, 0]);
     push(typed(A, 'a'));

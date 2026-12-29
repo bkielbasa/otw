@@ -834,20 +834,10 @@ pub(super) fn dispatch_call(
             if other != 0 {
                 return ok(other);
             }
-            let shared = ctx.shared.borrow();
-            ok(match top_level_at(&shared.gui, x, y) {
-                Some(top) => child_at(&shared.gui, top, x, y),
-                None => DESKTOP_HWND,
-            })
+            ok(window_from_point(ctx, memory, x, y).unwrap_or(DESKTOP_HWND))
         }
-        // RealChildWindowFromPoint skips hidden children and
-        // WS_EX_TRANSPARENT ones, as ChildWindowFromPointEx(CWP_SKIPINVISIBLE
-        // | CWP_SKIPTRANSPARENT) (Wine's; #729: Notepad++ asks it whether
-        // the pointer is on its rebar for a toolbar tip's text).
-        "ChildWindowFromPoint" | "RealChildWindowFromPoint" => {
-            let flags = if name == "RealChildWindowFromPoint" { CWP_SKIPINVISIBLE | CWP_SKIPTRANSPARENT } else { 0 };
-            ok(child_window_from_point(&ctx.shared.borrow().gui, args[0], a(1), a(2), flags))
-        }
+        "ChildWindowFromPoint" => ok(child_window_from_point(&ctx.shared.borrow().gui, args[0], a(1), a(2), 0)),
+        "RealChildWindowFromPoint" => ok(real_child_window_from_point(&ctx.shared.borrow().gui, args[0], a(1), a(2))),
         "MoveWindow" => {
             let flags = 0x4 | 0x10 | if args[5] == 0 { 0x8 } else { 0 };
             ok(set_window_pos(ctx, memory, args[0], 0, a(1), a(2), a(3), a(4), flags) as u32)

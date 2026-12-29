@@ -53,11 +53,13 @@ fn the_wheel_goes_to_the_window_under_the_pointer() {
     assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: 2 * WHEEL_DELTA, horizontal: true }));
     let message = ctx.shared.borrow_mut().gui.queue.pop_back().unwrap();
     assert_eq!((message.message, message.wparam >> 16), (WM_MOUSEHWHEEL, 240));
-    // Over no window, or a disabled one: nobody's.
+    // Over no window: nobody's. A disabled top-level window has it
+    // (hit2710.c, #2710).
     assert!(!route_input(&ctx, &mut memory, RawInput::Wheel { x: 10, y: 10, delta: WHEEL_DELTA, horizontal: false }));
-    ctx.shared.borrow_mut().gui.windows[0].disabled = true;
-    assert!(!route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: WHEEL_DELTA, horizontal: false }));
     assert!(ctx.shared.borrow().gui.queue.is_empty());
+    ctx.shared.borrow_mut().gui.windows[0].disabled = true;
+    assert!(route_input(&ctx, &mut memory, RawInput::Wheel { x: 150, y: 160, delta: WHEEL_DELTA, horizontal: false }));
+    assert_eq!(ctx.shared.borrow().gui.queue.back().map(|m| (m.hwnd, m.message)), Some((0x10, WM_MOUSEWHEEL)));
 }
 
 /// #2097: the lock keys' toggle bits are as of the key messages taken,

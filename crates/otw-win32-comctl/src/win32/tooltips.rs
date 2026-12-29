@@ -1046,20 +1046,17 @@ fn trace(what: core::fmt::Arguments) {
     }
 }
 
-/// The window under a screen point (WindowFromPoint).
-fn window_from_point(ctx: &ApiContext, x: i32, y: i32) -> u32 {
-    let shared = ctx.shared.borrow();
-    match user::top_level_at(&shared.gui, x, y) {
-        Some(top) => user::child_at(&shared.gui, top, x, y),
-        None => 0,
-    }
+/// The window under a screen point (WindowFromPoint: past a group box
+/// over the tool, #2710).
+fn window_from_point(ctx: &ApiContext, memory: &mut dyn GuestMemory, x: i32, y: i32) -> u32 {
+    user::window_from_point(ctx, memory, x, y).unwrap_or(0)
 }
 
 /// The tool under the pointer now (Wine's TOOLTIPS_CheckTool); with
 /// `show_test` and without TTS_ALWAYSTIP, only one in the active window.
-fn check_tool(ctx: &ApiContext, hwnd: u32, show_test: bool) -> Option<usize> {
+fn check_tool(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, show_test: bool) -> Option<usize> {
     let (x, y) = ctx.shared.borrow().gui.cursor;
-    let under = window_from_point(ctx, x, y);
+    let under = window_from_point(ctx, memory, x, y);
     if under == 0 {
         return None;
     }
@@ -1152,7 +1149,7 @@ fn forget(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 /// one's shown after the reshow delay.
 fn leave_check(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let old = with_tip(ctx, hwnd, |t| t.tool);
-    let now = check_tool(ctx, hwnd, false);
+    let now = check_tool(ctx, memory, hwnd, false);
     let (active, reshow) = with_tip(ctx, hwnd, |t| {
         t.tool = now;
         if now != old {
@@ -1181,7 +1178,7 @@ fn timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, id: u64) {
         TIMER_SHOW => {
             kill_timer(ctx, hwnd, TIMER_SHOW);
             let old = with_tip(ctx, hwnd, |t| t.tool);
-            let now = check_tool(ctx, hwnd, true);
+            let now = check_tool(ctx, memory, hwnd, true);
             with_tip(ctx, hwnd, |t| t.tool = now);
             trace(format_args!("{hwnd:#x} show timer: tool {old:?} -> {now:?}"));
             if now == old {
@@ -1637,7 +1634,7 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
                 return 0;
             }
             let (x, y) = (memory.read_u32_at(at).unwrap_or(0) as i32, memory.read_u32_at(at + 4).unwrap_or(0) as i32);
-            window_from_point(ctx, x, y)
+            window_from_point(ctx, memory, x, y)
         }
         // TTM_TRACKACTIVATE: 1 whatever it did; a TTTOOLINFO past the
         // largest size shows nothing (tip1292.c, #1292). TRUE turns
@@ -1719,7 +1716,7 @@ fn message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, 
         }
         // TTM_POPUP: the tip of the tool under the pointer, at once.
         TTM_POPUP => {
-            let now = check_tool(ctx, hwnd, false);
+            let now = check_tool(ctx, memory, hwnd, false);
             if now.is_some() {
                 with_tip(ctx, hwnd, |t| t.tool = now);
                 show(ctx, memory, hwnd, false);

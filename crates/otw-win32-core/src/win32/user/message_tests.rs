@@ -170,9 +170,11 @@ fn the_mouse_over_a_window_is_routed_by_the_windows_thread() {
     assert!(messages_for(&ctx.shared.borrow().gui, 0, qt));
 
     let mut gui = HookedThread { thread: qt, ..Default::default() };
-    assert_eq!(peek(&ctx, &mut gui), 1);
-    // (The test's window procedure answers HTNOWHERE: a non-client move.)
-    assert_eq!((gui.read_u32(MSG), gui.read_u32(MSG + 4)), (Some(0x10), Some(WM_NCMOUSEMOVE)));
+    // (The test's window procedure answers HTNOWHERE: the pointer's shape
+    // is asked for, and there is no mouse message, #2710.)
+    assert_eq!(peek(&ctx, &mut gui), 0);
+    assert!(ctx.shared.borrow().gui.input.is_empty(), "the event is taken");
+    assert!(gui.calls.iter().any(|(func, args)| *func == PROC && args[1] == WM_SETCURSOR));
     assert!(gui.calls.iter().any(|(func, args)| *func == PROC && args[1] == WM_NCHITTEST), "hit-tested on the window's thread");
 
     // Keys go to the focus's queue: any thread may.

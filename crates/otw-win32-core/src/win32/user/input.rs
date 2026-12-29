@@ -112,64 +112,28 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             let (target, hit) = if captured {
                 (capture, HTCLIENT)
             } else {
-                let top = top_level_at(&ctx.shared.borrow().gui, x, y);
-                let Some(top) = top else {
+                if top_level_at(&ctx.shared.borrow().gui, x, y).is_none() {
                     // Over none of its windows (#699).
                     pointer_gone(&mut ctx.shared.borrow_mut().gui);
                     crate::win32::rawinput::pointer::left(&mut ctx.shared.borrow_mut());
                     return false;
-                };
-                let disabled = ctx
-                    .shared
-                    .borrow()
-                    .gui
-                    .window(top)
-                    .map(|w| w.disabled)
-                    .unwrap_or(false);
-                if disabled {
-                    // Over a window a modal dialog disabled: the arrow (as
-                    // DefWindowProc gives for HTERROR).
-                    ctx.shared.borrow_mut().gui.shown.set_cursor_handle(crate::win32::cursor::Shape::Arrow.handle());
-                    if button.is_some() && down {
-                        let popup = modal_popup_for(&ctx.shared.borrow().gui, top);
-                        if let Some(popup) = popup {
-                            activate(ctx, memory, popup, 2);
-                        }
-                    }
-                    return false;
                 }
-                let mut target = child_at(&ctx.shared.borrow().gui, top, x, y);
-                let mut hit;
-                loop {
-                    let disabled = ctx
-                        .shared
-                        .borrow()
-                        .gui
-                        .window(target)
-                        .map(|w| w.disabled)
-                        .unwrap_or(false);
-                    if disabled {
+                match under_point(ctx, memory, x, y, None) {
+                    Under::Window(target, hit) => (target, hit),
+                    Under::Nothing | Under::Foreign(_) => return false,
+                    Under::Disabled(top) => {
+                        // Over a window a modal dialog disabled: the arrow
+                        // (as DefWindowProc gives for HTERROR).
+                        ctx.shared.borrow_mut().gui.shown.set_cursor_handle(crate::win32::cursor::Shape::Arrow.handle());
+                        if button.is_some() && down {
+                            let popup = modal_popup_for(&ctx.shared.borrow().gui, top);
+                            if let Some(popup) = popup {
+                                activate(ctx, memory, popup, 2);
+                            }
+                        }
                         return false;
                     }
-                    hit = send(ctx, memory, target, WM_NCHITTEST, 0, make_long(x, y)) as i32;
-                    if hit == HTTRANSPARENT {
-                        let parent = ctx
-                            .shared
-                            .borrow()
-                            .gui
-                            .window(target)
-                            .filter(|w| w.style & WS_CHILD != 0)
-                            .map(|w| w.parent)
-                            .unwrap_or(0);
-                        if parent == 0 {
-                            return false;
-                        }
-                        target = parent;
-                        continue;
-                    }
-                    break;
                 }
-                (target, hit)
             };
             let msg_base = match (button, down) {
                 (None, _) => 0,
@@ -180,6 +144,18 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                 (Some(_), true) => 7,
                 (Some(_), false) => 8,
             };
+            // A window that has the point but says HTNOWHERE or HTERROR is
+            // asked for the cursor and gets no mouse message (#2710).
+            if !captured && matches!(hit, HTNOWHERE | HTERROR) {
+                let _ = send(ctx, memory, target, WM_SETCURSOR, target, make_long(hit, (WM_MOUSEMOVE + msg_base) as i32));
+                let mut shared = ctx.shared.borrow_mut();
+                let now = shared.ticks();
+                pointer_moved(&mut shared.gui, target, hit, x, y, now);
+                if let Some(vk) = vk {
+                    crate::win32::keystate::no_message(&mut shared.gui, vk, down);
+                }
+                return false;
+            }
             if down && button.is_some() {
                 // Mouse activation.
                 let top = ctx
@@ -324,16 +300,14 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             // over B is B's; a dropped combo list's capture, over the
             // field the combo's, over the dialog the dialog's); over no
             // window of the program, none. DefWindowProc passes it up to
-            // the parents.
+            // the parents. The windows there are asked as for a move, a
+            // disabled top-level window has it too (#2710).
+            let target = match under_point(ctx, memory, x, y, None) {
+                Under::Window(target, _) | Under::Disabled(target) => target,
+                Under::Nothing | Under::Foreign(_) => return false,
+            };
             let mut shared = ctx.shared.borrow_mut();
             let capture = shared.gui.capture;
-            let Some(top) = top_level_at(&shared.gui, x, y) else {
-                return false;
-            };
-            let target = child_at(&shared.gui, top, x, y);
-            if shared.gui.window(target).is_none_or(|w| w.disabled) {
-                return false;
-            }
             let flags = key_flags(&shared.gui);
             if std::env::var_os("OTW_TRACE_INPUT").is_some() {
                 let class = shared.gui.window(target).map(|w| w.class.clone()).unwrap_or_default();

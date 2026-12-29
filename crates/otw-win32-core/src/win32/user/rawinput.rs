@@ -17,13 +17,15 @@ use super::*;
 /// WM_MOUSEACTIVATE), and a window procedure runs on its window's thread,
 /// as Windows sends these. Taken by whichever thread looked for messages
 /// first, they ran Qt's window procedure on a thread of VLC's that was not
-/// Qt's (#137). Keys and the wheel are only queued: any thread may.
+/// Qt's (#137). The wheel is the window's under the pointer whoever has
+/// the capture, and asks it for WM_NCHITTEST too (#2710). Keys are only
+/// queued: any thread may.
 pub fn input_thread(gui: &GuiState, event: &RawInput) -> Option<u32> {
-    let (x, y) = match *event {
-        RawInput::Move { x, y } | RawInput::Button { x, y, .. } => (x, y),
+    let (x, y, capture) = match *event {
+        RawInput::Move { x, y } | RawInput::Button { x, y, .. } => (x, y, gui.capture),
+        RawInput::Wheel { x, y, .. } => (x, y, 0),
         _ => return None,
     };
-    let capture = gui.capture;
     let target = if capture != 0 && gui.window(capture).is_some() {
         capture
     } else {

@@ -65,8 +65,8 @@ fn a_themed_programs_client_edges_are_the_themes_field_border_and_show_the_focus
     }
 }
 
-/// #729: RealChildWindowFromPoint skips hidden children (and
-/// WS_EX_TRANSPARENT ones), ChildWindowFromPoint does not, and
+/// #729: RealChildWindowFromPoint skips hidden children (not disabled or
+/// WS_EX_TRANSPARENT ones, #2710), ChildWindowFromPoint does not, and
 /// ChildWindowFromPointEx does what its flags say. Notepad++ keeps
 /// hidden dialogs and editors at (0, 0) of its main window and gives a
 /// toolbar tip's text only when RealChildWindowFromPoint finds its
@@ -84,7 +84,8 @@ fn real_child_window_from_point_skips_hidden_children() {
     }
     let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| crate::win32::dispatch_with_memory(&ctx, memory, "USER32.dll", &crate::kernel::pe::ImportName::ByName(name.into()), args, 0).map(|o| o.value);
     assert_eq!(call(&mut memory, "ChildWindowFromPoint", &[0x40, 10, 10]), Some(0x43), "the topmost, whatever it is");
-    assert_eq!(call(&mut memory, "RealChildWindowFromPoint", &[0x40, 10, 10]), Some(0x41), "the hidden and the transparent skipped");
+    assert_eq!(call(&mut memory, "RealChildWindowFromPoint", &[0x40, 10, 10]), Some(0x43), "neither disabled nor transparent matters");
+    assert_eq!(call(&mut memory, "RealChildWindowFromPoint", &[0x40, 150, 10]), Some(0x41), "the hidden one skipped");
     assert_eq!(call(&mut memory, "RealChildWindowFromPoint", &[0x40, 10, 100]), Some(0x40), "no child there: the parent");
     assert_eq!(call(&mut memory, "RealChildWindowFromPoint", &[0x40, 10, 400]), Some(0), "outside it");
     assert_eq!(call(&mut memory, "ChildWindowFromPointEx", &[0x40, 150, 10, CWP_SKIPDISABLED]), Some(0x42));

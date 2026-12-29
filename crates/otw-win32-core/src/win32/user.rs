@@ -95,6 +95,9 @@ mod focus;
 mod windowpos;
 mod defwndproc;
 mod input;
+pub mod hittest;
+#[cfg(test)]
+mod hittest_tests;
 mod fetch;
 /// A timer's procedure and the exceptions in it (#2625).
 pub mod timerproc;
@@ -146,7 +149,7 @@ mod affinity;
 mod arrange_tests;
 #[cfg(test)]
 mod mdi_tests;
-pub use self::{geometry::*, painting::*, zoom::Zoom, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, class_lookup::{class_of_window, class_of_window_mut}, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
+pub use self::{geometry::*, painting::*, zoom::Zoom, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, class_lookup::{class_of_window, class_of_window_mut}, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, hittest::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
 use self::dispatch::*;
 #[cfg(test)]
 mod message_tests;

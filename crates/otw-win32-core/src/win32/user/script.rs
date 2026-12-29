@@ -558,40 +558,6 @@ fn debug_windows(ctx: &ApiContext) {
     }
 }
 
-/// ChildWindowFromPointEx's CWP_SKIPINVISIBLE, CWP_SKIPDISABLED and
-/// CWP_SKIPTRANSPARENT.
-pub const CWP_SKIPINVISIBLE: u32 = 1;
-pub const CWP_SKIPDISABLED: u32 = 2;
-pub const CWP_SKIPTRANSPARENT: u32 = 4;
-
-/// ChildWindowFromPointEx(parent, (x, y) in its client area, flags): the
-/// child of `parent` (its own children only) at the point, the first in
-/// Z order the flags do not skip; `parent` when none is there; 0 when the
-/// point is outside its client area.
-pub fn child_window_from_point(gui: &GuiState, parent: u32, x: i32, y: i32, flags: u32) -> u32 {
-    let Some(window) = gui.window(parent) else {
-        return 0;
-    };
-    let (cw, ch) = client_size(window);
-    if !Rect::new(0, 0, cw, ch).contains(x, y) {
-        return 0;
-    }
-    for child in children(gui, parent).into_iter().rev() {
-        let Some(w) = gui.window(child) else {
-            continue;
-        };
-        if (flags & CWP_SKIPINVISIBLE != 0 && !w.visible) || (flags & CWP_SKIPDISABLED != 0 && w.disabled) || (flags & CWP_SKIPTRANSPARENT != 0 && w.ex_style & crate::win32::see_through::WS_EX_TRANSPARENT != 0) {
-            continue;
-        }
-        // (A mirrored parent's client x and its children's from its right
-        // edge, #811.)
-        if Rect::sized(w.x, w.y, w.width, w.height).contains(x, y) {
-            return child;
-        }
-    }
-    parent
-}
-
 /// Composite all visible top-level windows into a PPM file.
 pub fn write_screenshot(ctx: &ApiContext, path: &str) {
     write_screenshot_of(&ctx.shared.borrow(), path);

@@ -524,41 +524,6 @@ fn without_siblings_above(gui: &GuiState, window: &GuestWindow, mut clip: Region
     Some(clip)
 }
 
-/// Deepest visible child of `hwnd` under the screen point, or `hwnd`.
-pub fn child_at(gui: &GuiState, hwnd: u32, sx: i32, sy: i32) -> u32 {
-    let mut current = hwnd;
-    'outer: for _ in 0..32 {
-        let (cx, cy) = client_screen_origin(gui, current);
-        let Some(window) = gui.window(current) else {
-            return current;
-        };
-        let (cw, ch) = client_size(window);
-        if !Rect::sized(cx, cy, cw, ch).contains(sx, sy) {
-            return current;
-        }
-        for child in children(gui, current).into_iter().rev() {
-            let Some(child_window) = gui.window(child) else {
-                continue;
-            };
-            if !child_window.visible {
-                continue;
-            }
-            let rect = Rect::sized(
-                cx + rtl::child_left(window, child_window),
-                cy + child_window.y,
-                child_window.width,
-                child_window.height,
-            );
-            if rect.contains(sx, sy) && in_window_region(child_window, sx - rect.left, sy - rect.top) {
-                current = child;
-                continue 'outer;
-            }
-        }
-        return current;
-    }
-    current
-}
-
 /// The windows a program shows on the taskbar, in its order: visible
 /// top-level windows with a title (minimized ones too), by Windows' rule:
 /// not owned by another window and not a tool window, unless
@@ -602,11 +567,21 @@ pub fn activate_again(gui: &mut GuiState, hwnd: u32) -> bool {
 /// window region, if it has one; not where a layered window lets the
 /// mouse through, #337).
 pub fn top_level_at(gui: &GuiState, sx: i32, sy: i32) -> Option<u32> {
+    tops_at(gui, sx, sy).next()
+}
+
+/// Every top-level window [`top_level_at`] would find there, the topmost
+/// first.
+pub fn top_levels_at(gui: &GuiState, sx: i32, sy: i32) -> Vec<u32> {
+    tops_at(gui, sx, sy).collect()
+}
+
+fn tops_at(gui: &GuiState, sx: i32, sy: i32) -> impl Iterator<Item = u32> + '_ {
     gui.windows
         .iter()
         .rev()
         .filter(|w| (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.minimized)
-        .find(|w| Rect::sized(w.x, w.y, w.width, w.height).contains(sx, sy) && in_window_region(w, sx - w.x, sy - w.y) && !crate::win32::see_through::lets_mouse_through(w, sx - w.x, sy - w.y))
+        .filter(move |w| Rect::sized(w.x, w.y, w.width, w.height).contains(sx, sy) && in_window_region(w, sx - w.x, sy - w.y) && !crate::win32::see_through::lets_mouse_through(w, sx - w.x, sy - w.y))
         .map(|w| w.hwnd)
 }
 

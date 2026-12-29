@@ -1276,6 +1276,9 @@ pub(super) fn button_proc(
             0
         }
         WM_ERASEBKGND => 1,
+        // A group box passes the mouse on to what is under it, wherever it
+        // is asked (#2710, `hit2710.c`).
+        WM_NCHITTEST if kind == 7 => user::HTTRANSPARENT as u32,
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             if kind == 7 {
                 return 0;
