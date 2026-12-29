@@ -22,6 +22,48 @@ fn importing(dll: &str, name: &str) -> crate::kernel::pe::PeImage {
     image
 }
 
+/// `rtlver2707.c`'s line for one call: its result, the last error and the
+/// ranges it writes past the size.
+fn written(x64: bool, name: &str, size: u32) -> String {
+    use crate::win32::nt6::testing::Sparse;
+    const AT: u32 = 0x1000;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = x64;
+    let dll = if name == "RtlGetVersion" { "ntdll.dll" } else { "KERNEL32.dll" };
+    let mut result = 0;
+    let after = [0xCCu8, 0x33].map(|fill| {
+        let mut memory = Sparse::new(if x64 { 8 } else { 4 });
+        memory.write_bytes(AT, &[fill; 0x400]).unwrap();
+        memory.write_u32(AT, size).unwrap();
+        result = crate::win32::dispatch_with_memory(&ctx, &mut memory, dll, &crate::kernel::pe::ImportName::ByName(name.into()), &[AT], 0).unwrap().value;
+        memory.read_bytes(AT, 0x400).unwrap()
+    });
+    let mut line = format!("{name} {size}: result={result:x} error={} written", ctx.shared.borrow().last_error);
+    let mut start = None;
+    for i in 4..=0x400 {
+        let touched = i < 0x400 && (after[0][i], after[1][i]) != (0xCC, 0x33);
+        match start {
+            None if touched => start = Some(i),
+            Some(first) if !touched => {
+                line += &format!(" {first}-{i}");
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    line
+}
+
+#[test]
+fn the_version_calls_write_what_windows_writes_and_no_more() {
+    for x64 in [false, true] {
+        for line in include_str!("../testdata/rtlver2707-windows.txt").lines().filter(|l| !l.starts_with('#')) {
+            let (name, size) = line.split_once(':').unwrap().0.split_once(' ').unwrap();
+            assert_eq!(written(x64, name, size.parse().unwrap()), line, "x64 {x64}");
+        }
+    }
+}
+
 #[test]
 fn unicode_programs_need_nt() {
     assert!(!needs_nt(&hello()));

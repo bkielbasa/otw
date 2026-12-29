@@ -636,7 +636,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // the .NET runtime (Environment.OSVersion), IrfanView's installer
         // (which leaves its uninstall shortcut out on Windows 8 only).
         "RtlGetVersion" => {
-            unicode::write_version_info(memory, whole(0), &unicode::os_version(ctx), true, false);
+            unicode::write_version_info(memory, whole(0), &unicode::os_version(ctx), true);
             ok(0)
         }
         // NTDLL's RtlVerifyVersionInfo(info, type mask, condition mask):
@@ -2211,8 +2211,7 @@ mod tests {
         assert_eq!(status, 0, "STATUS_SUCCESS");
         assert_eq!(&info[..4], &276u32.to_le_bytes(), "the size is the caller's");
         assert_eq!(version_of(&info), [10, 0, 19045, 2], "10.0.19045, VER_PLATFORM_WIN32_NT");
-        assert_eq!(info[20..22], [0, 0], "an empty szCSDVersion");
-        assert!(info[22..].iter().all(|&b| b == 0xCC), "of which only the end is written (#2705)");
+        assert_eq!(info[20..24], [0, 0, 0xCC, 0xCC], "an empty szCSDVersion: its end alone (#2707)");
         assert_eq!(after, 0xCC, "nothing written past RTL_OSVERSIONINFOW");
         // The same bytes as GetVersionExW's OSVERSIONINFOW.
         let (ok, by_kernel32, _) = version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 276);
@@ -2224,7 +2223,6 @@ mod tests {
         let (status, ex, _) = version_struct(&ctx, "ntdll.dll", "RtlGetVersion", 284);
         assert_eq!(status, 0);
         assert_eq!(version_of(&ex), [10, 0, 19045, 2]);
-        // (The reserved byte is GetVersionEx's to write, #2705.)
         assert_eq!(&ex[276..], &[0, 0, 0, 0, 0, 0, 1, 0xCC]);
         assert_eq!(ex[..283], version_struct(&ctx, "KERNEL32.dll", "GetVersionExW", 284).1[..283]);
 

@@ -339,8 +339,7 @@ pub(super) fn native(
             // OSVERSIONINFO: Windows 95 (4.0.950), or for programs that
             // need NT and 64-bit ones Windows 10 if their manifest says
             // they support it, else 8.1 or 8 (`compat_version`).
-            write_version_info(memory, w(0), &compat_version(ctx), name == "GetVersionExW", true);
-            1
+            get_version_ex(ctx, memory, w(0), name == "GetVersionExW")
         }
         // (locale, flags, string, count, string, count): Windows'
         // linguistic order (win32::collate::nls), CSTR_LESS_THAN (1),

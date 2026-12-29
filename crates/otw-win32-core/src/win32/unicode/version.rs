@@ -106,28 +106,48 @@ pub fn lowered_version(real: OsVersion, supported: Option<crate::kernel::resourc
 /// caller) with `version`: major, minor, build, platform, an empty CSD
 /// string, and, when the size says it is the Ex form (OSVERSIONINFOEX,
 /// RTL_OSVERSIONINFOEXW), the service pack, an empty suite mask and
-/// VER_NT_WORKSTATION, with `reserved` the byte after it too (GetVersionEx,
-/// not RtlGetVersion).
-/// Of the string (128 bytes for the A form, 256 for W) only the terminator
-/// is written (`verinfo2705.c`, #2705): RtlGetVersion does not look at the
-/// size before it, and Avalonia hands it a structure of 148 bytes, whose
-/// stack the 256 bytes went over.
-/// GetVersionEx and ntdll's RtlGetVersion share it (the layout; the
-/// version GetVersionEx tells may be lowered: `compat_version`, #43, #131).
+/// VER_NT_WORKSTATION. As ntdll's RtlGetVersion does it: any other size is
+/// taken for the short form, and of the string only its terminator is
+/// written, not its 128 characters. Avalonia's structure has ANSI ones and
+/// ends at byte 148; what follows it is the caller's stack (#2707,
+/// `scripts/windows-oracle/rtlver2707.c`).
 /// (`info` whole: a 64-bit program's may be above 4 GiB, #2080.)
-pub fn write_version_info(memory: &mut dyn GuestMemory, info: u64, version: &OsVersion, wide: bool, reserved: bool) {
+pub fn write_version_info(memory: &mut dyn GuestMemory, info: u64, version: &OsVersion, wide: bool) {
     let size = memory.read_u32_at(info).unwrap_or(0);
     for (offset, value) in [(4, version.major), (8, version.minor), (12, version.build), (16, version.platform)] {
         let _ = memory.write_u32_at(info + offset, value);
     }
-    let csd_size: u32 = if wide { 256 } else { 128 };
-    let _ = memory.write_bytes_at(info + 20, if wide { &[0, 0] } else { &[0] });
-    if size >= 20 + csd_size + 8 {
+    let (short, terminator) = if wide { (SHORT_W, 2) } else { (SHORT_A, 1) };
+    let _ = memory.write_bytes_at(info + 20, &[0u8; 2][..terminator]);
+    if size == short + EX {
         // wServicePackMajor, wServicePackMinor, wSuiteMask, wProductType
-        // (VER_NT_WORKSTATION), wReserved.
-        let more = [version.service_pack as u8, 0, 0, 0, 0, 0, 1, 0];
-        let _ = memory.write_bytes_at(info + 20 + u64::from(csd_size), &more[..if reserved { 8 } else { 7 }]);
+        // (VER_NT_WORKSTATION).
+        let _ = memory.write_bytes_at(info + u64::from(short), &[version.service_pack as u8, 0, 0, 0, 0, 0, 1]);
     }
+}
+
+/// The sizes of OSVERSIONINFOW and OSVERSIONINFOA, and what their Ex forms
+/// have more.
+const SHORT_W: u32 = 276;
+const SHORT_A: u32 = 148;
+const EX: u32 = 8;
+
+/// GetVersionExW/A: `write_version_info` for the two sizes the structure
+/// may have (the Ex form's reserved byte written too); any other fails
+/// with ERROR_INSUFFICIENT_BUFFER and nothing written. The version it tells
+/// may be a lowered one (`compat_version`, #43, #131).
+pub fn get_version_ex(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u64, wide: bool) -> u32 {
+    let short = if wide { SHORT_W } else { SHORT_A };
+    let size = memory.read_u32_at(info).unwrap_or(0);
+    if size != short && size != short + EX {
+        ctx.shared.borrow_mut().last_error = 122;
+        return 0;
+    }
+    write_version_info(memory, info, &compat_version(ctx), wide);
+    if size == short + EX {
+        let _ = memory.write_bytes_at(info + u64::from(short + EX) - 1, &[0]);
+    }
+    1
 }
 
 /// `VerifyVersionInfo(info, type mask, condition mask low, high)`, against
