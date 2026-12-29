@@ -916,6 +916,7 @@
 123 DwmGetColorizationColor
 125 DwmGetCompositionTimingInfo
 134 DwmGetWindowAttribute
+146 DwmInvalidateIconicBitmaps
 149 DwmIsCompositionEnabled
 206 DwmSetWindowAttribute
 [dwrite.dll]
@@ -2307,9 +2308,12 @@
 21 ConvertInterfaceLuidToNameW
 22 ConvertInterfaceNameToLuidA
 23 ConvertInterfaceNameToLuidW
+25 ConvertIpv4MaskToLength
+26 ConvertLengthToIpv4Mask
 67 FreeMibTable
 70 GetAdaptersAddresses
 71 GetAdaptersInfo
+73 GetAnycastIpAddressTable
 74 GetBestInterface
 75 GetBestInterfaceEx
 77 GetBestRoute2 76
@@ -11199,6 +11203,7 @@
 71 UiaGetReservedMixedAttributeValue
 72 UiaGetReservedNotSupportedValue
 80 UiaHostProviderFromHwnd
+82 UiaLookupId
 94 UiaRaiseAutomationEvent
 95 UiaRaiseAutomationPropertyChangedEvent
 98 UiaRaiseStructureChangedEvent
