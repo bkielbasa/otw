@@ -38,6 +38,13 @@ pub fn x87_of(full: &FullRegisters) -> [u8; 160] {
     image
 }
 
+/// `full`'s MXCSR, or a fresh thread's where its runner gave no
+/// floating-point state. (0 with one is the program's own: every SSE
+/// exception unmasked, `_controlfp(0, _MCW_EM)`.)
+pub fn mxcsr_of(full: &FullRegisters) -> u32 {
+    if full.mxcsr == 0 && !full.has_x87() { 0x1F80 } else { full.mxcsr }
+}
+
 /// The full tag word of an x87 image: for each physical register (bits
 /// 2i, 2i+1) empty (3) where the abridged tags say so, else classified
 /// from its contents: zero (1), special (2: NaN, infinity, denormal,
@@ -105,7 +112,7 @@ pub fn put_fp(bytes: &mut [u8], full: &FullRegisters) {
     bytes[FLOATSAVE..FLOATSAVE + 112].copy_from_slice(&float_save(&image));
     let extended = &mut bytes[EXTENDED..EXTENDED + 512];
     extended[..160].copy_from_slice(&image);
-    let mxcsr = if full.mxcsr == 0 { 0x1F80 } else { full.mxcsr };
+    let mxcsr = mxcsr_of(full);
     extended[24..28].copy_from_slice(&mxcsr.to_le_bytes());
     extended[28..32].copy_from_slice(&MXCSR_MASK.to_le_bytes());
     for (i, xmm) in full.xmm.iter().take(8).enumerate() {
@@ -163,10 +170,7 @@ pub fn apply_fp_to_full(full: &mut FullRegisters, bytes: &[u8], flags: u32) {
         let area = &bytes[EXTENDED..EXTENDED + 512];
         image.copy_from_slice(&area[..160]);
         image[24..32].fill(0);
-        let mxcsr = u32::from_le_bytes(area[24..28].try_into().unwrap()) & 0xFFFF;
-        if mxcsr != 0 {
-            full.mxcsr = mxcsr;
-        }
+        full.mxcsr = u32::from_le_bytes(area[24..28].try_into().unwrap()) & 0xFFFF;
         for (i, xmm) in full.xmm.iter_mut().take(8).enumerate() {
             xmm.copy_from_slice(&area[160 + 16 * i..176 + 16 * i]);
         }
@@ -176,3 +180,7 @@ pub fn apply_fp_to_full(full: &mut FullRegisters, bytes: &[u8], flags: u32) {
     }
     full.set_x87_image(&image);
 }
+
+#[cfg(test)]
+#[path = "context32_tests.rs"]
+mod tests;

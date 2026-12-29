@@ -32,7 +32,7 @@ pub fn encode_exception(full: &FullRegisters) -> Vec<u8> {
 fn encode_with(full: &FullRegisters, flags: u32) -> Vec<u8> {
     let mut bytes = vec![0u8; CONTEXT_SIZE as usize];
     let put = |bytes: &mut Vec<u8>, at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
-    let mxcsr = if full.mxcsr == 0 { 0x1F80 } else { full.mxcsr };
+    let mxcsr = crate::context32::mxcsr_of(full);
     put(&mut bytes, 0x30, &flags.to_le_bytes());
     put(&mut bytes, 0x34, &mxcsr.to_le_bytes());
     for (at, selector) in [(0x38, 0x33u16), (0x3A, 0x2B), (0x3C, 0x2B), (0x3E, 0x53), (0x40, 0x2B), (0x42, 0x2B)] {
@@ -64,9 +64,6 @@ pub fn decode(bytes: &[u8]) -> FullRegisters {
     full.rip = u64_at(RIP as usize);
     full.eflags = u32::from_le_bytes(bytes[0x44..0x48].try_into().unwrap_or([0; 4])) as u64;
     full.mxcsr = u32::from_le_bytes(bytes[0x34..0x38].try_into().unwrap_or([0; 4]));
-    if full.mxcsr == 0 {
-        full.mxcsr = 0x1F80;
-    }
     for (index, xmm) in full.xmm.iter_mut().enumerate() {
         xmm.copy_from_slice(&bytes[0x1A0 + index * 16..0x1B0 + index * 16]);
     }
@@ -76,6 +73,7 @@ pub fn decode(bytes: &[u8]) -> FullRegisters {
         x87[32..].copy_from_slice(&bytes[0x120..0x1A0]);
         full.set_x87_image(&x87);
     }
+    full.mxcsr = crate::context32::mxcsr_of(&full);
     full
 }
 
