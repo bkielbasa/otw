@@ -297,7 +297,8 @@ fn write(ctx: &ApiContext, path: &[u8], wow64: bool, name: &str) {
 /// in its system folder. Windows refuses to open such a file for
 /// writing, to delete, rename or replace it, with ERROR_ACCESS_DENIED
 /// (`xmap2406.c`, version.dll); a DLL the program brought there itself
-/// (none of OTW's own) is the program's.
+/// (none of OTW's own) is the program's. A file `System32` lacks is
+/// `SYSTEM`'s of that name (#2548).
 pub fn protected(path: &[u8]) -> bool {
     let dll = system_dll(path).is_some_and(|(_, name)| system_exports::in_windows(&name));
     let program = || {
@@ -309,7 +310,9 @@ pub fn protected(path: &[u8]) -> bool {
     }
     use std::io::Read;
     let mut head = [0u8; 0x50];
-    crt::host_path(path).and_then(|host| std::fs::File::open(host).ok()).is_some_and(|mut file| file.read(&mut head).is_ok_and(|read| is_own(&head[..read])))
+    let there = |path: &[u8]| crt::host_path(path).filter(|host| host.is_file());
+    let host = there(path).or_else(|| there(&crt::system32_in_system(path)?));
+    host.and_then(|host| std::fs::File::open(host).ok()).is_some_and(|mut file| file.read(&mut head).is_ok_and(|read| is_own(&head[..read])))
 }
 
 /// CreateFile's operation on the file at `path` (absolute), `op` as its

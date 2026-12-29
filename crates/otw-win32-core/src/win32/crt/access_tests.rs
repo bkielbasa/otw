@@ -550,12 +550,15 @@ fn a_64_bit_program_finds_a_built_in_program_in_system32() {
     let read = |p: &str| resolve(&ctx, p.as_bytes(), FileOp::Read).ok().and_then(|h| std::fs::read(h).ok());
     assert_eq!(read("C:\\WINDOWS\\system32\\cmd.exe").as_deref(), Some(b"MZ built in".as_slice()));
     assert_eq!(read("C:\\WINDOWS\\system32\\both.exe").as_deref(), Some(b"MZ system32".as_slice()), "System32's own file comes first");
-    // A folder is not a file there, and a file nobody has stays missing.
-    assert!(!resolve(&ctx, b"C:\\WINDOWS\\system32\\sub", FileOp::Read).is_ok_and(|h| h.exists()));
+    // A folder there is found too (#2548), and a file nobody has stays missing.
+    assert!(resolve(&ctx, b"C:\\WINDOWS\\system32\\sub", FileOp::Read).is_ok_and(|h| h.is_dir()));
     assert_eq!(read("C:\\WINDOWS\\system32\\absent.exe"), None);
-    // What is written to System32 goes to System32.
-    let written = resolve(&ctx, b"C:\\WINDOWS\\system32\\cmd.exe", FileOp::Write).unwrap();
-    assert!(written.to_string_lossy().to_lowercase().contains("system32"), "{written:?}");
+    // What is written to System32 goes to System32, but for a file only
+    // SYSTEM has: a second copy would never be loaded (#2548).
+    let written = |p: &str| resolve(&ctx, p.as_bytes(), FileOp::Write).unwrap().to_string_lossy().to_lowercase().contains("system32");
+    assert!(written("C:\\WINDOWS\\system32\\new.exe") && written("C:\\WINDOWS\\system32\\both.exe"));
+    let host = resolve(&ctx, b"C:\\WINDOWS\\system32\\cmd.exe", FileOp::Write).unwrap();
+    assert_eq!(std::fs::read(host).unwrap(), b"MZ built in");
 }
 
 #[test]

@@ -239,6 +239,101 @@ fn creating_through_sysnative_writes_to_system32() {
     p.revert_redirection(old);
 }
 
+/// What only `SYSTEM` has is written there, by a 32-bit program's
+/// `Sysnative` and a 64-bit one's `System32`: opened to write, emptied,
+/// its attributes set, moved over; never a second copy in `SYSTEM32`.
+#[test]
+fn a_file_only_in_system_is_written_there() {
+    for (x64, folder) in [(false, "C:\\Windows\\Sysnative"), (true, "C:\\Windows\\System32")] {
+        // (Made here: the drive is the last one made.)
+        let mut p = if x64 { Program::x64("write64") } else { Program::wow64("write32") };
+        let path = format!("{folder}\\updated.dll");
+        let (in_system, in_system32) = (p.root.join("WINDOWS/SYSTEM/updated.dll"), p.root.join("WINDOWS/SYSTEM32/updated.dll"));
+        std::fs::write(&in_system, b"old contents").unwrap();
+        // OPEN_EXISTING to write.
+        let at = p.wide(ARG1, &path);
+        let handle = p.call("KERNEL32.dll", "CreateFileW", &[at, GENERIC_WRITE, 0, 0, OPEN_EXISTING, 0, 0]);
+        assert_ne!(handle, INVALID, "{path}: {}", p.error());
+        p.memory.write_bytes(OUT, b"new").unwrap();
+        assert_eq!(p.call("KERNEL32.dll", "WriteFile", &[handle, OUT, 3, COUNT, 0]), 1);
+        assert_eq!(p.call("KERNEL32.dll", "CloseHandle", &[handle]), 1);
+        assert_eq!(std::fs::read(&in_system).unwrap(), b"new contents", "{path}");
+        // CREATE_ALWAYS.
+        p.write_guest(&path, b"replaced");
+        assert_eq!(std::fs::read(&in_system).unwrap(), b"replaced", "{path}");
+        assert_eq!(p.read_guest(&path).as_deref(), Ok(b"replaced".as_slice()));
+        // CREATE_NEW: it is there.
+        let at = p.wide(ARG1, &path);
+        assert_eq!(p.call("KERNEL32.dll", "CreateFileW", &[at, GENERIC_WRITE, 0, 0, 1, 0, 0]), INVALID);
+        assert_eq!(p.error(), 80, "{path}");
+        // MoveFileEx(MOVEFILE_REPLACE_EXISTING) over it.
+        std::fs::write(p.root.join("TEMP/next.dll"), b"moved").unwrap();
+        let (from, to) = (p.wide(ARG1, "C:\\TEMP\\next.dll"), p.wide(ARG2, &path));
+        assert_eq!(p.call("KERNEL32.dll", "MoveFileExW", &[from, to, 1]), 1, "{path}: {}", p.error());
+        assert_eq!(std::fs::read(&in_system).unwrap(), b"moved", "{path}");
+        assert!(!in_system32.exists(), "{path}: no second copy");
+        // One in both is SYSTEM32's.
+        std::fs::write(&in_system32, b"first").unwrap();
+        p.write_guest(&path, b"mine");
+        assert_eq!((std::fs::read(&in_system).unwrap(), std::fs::read(&in_system32).unwrap()), (b"moved".to_vec(), b"mine".to_vec()), "{path}");
+    }
+}
+
+/// A file of `SYSTEM` that is protected there (bcdboot.exe) is refused to
+/// a write through `Sysnative` and `System32` too, and OPEN_ALWAYS to read
+/// opens it.
+#[test]
+fn a_protected_file_of_system_is_not_written_through_system32() {
+    for (x64, path) in [(false, "C:\\Windows\\Sysnative\\bcdboot.exe"), (true, "C:\\Windows\\System32\\bcdboot.exe")] {
+        let mut p = if x64 { Program::x64("own64") } else { Program::wow64("own32") };
+        crate::win32::system_programs::install(&p.root);
+        let at = p.wide(ARG1, path);
+        for disposition in [CREATE_ALWAYS, OPEN_EXISTING] {
+            assert_eq!(p.call("KERNEL32.dll", "CreateFileW", &[at, GENERIC_WRITE, 0, 0, disposition, 0, 0]), INVALID);
+            assert_eq!(p.error(), 5, "{path}, {disposition}");
+        }
+        assert_eq!(p.call("KERNEL32.dll", "DeleteFileW", &[at]), 0);
+        assert_eq!(p.error(), 5, "{path}");
+        let handle = p.call("KERNEL32.dll", "CreateFileW", &[at, GENERIC_READ, 1, 0, 4, 0, 0]);
+        assert_ne!(handle, INVALID, "{path}: {}", p.error());
+        assert_eq!(p.call("KERNEL32.dll", "CloseHandle", &[handle]), 1);
+        assert!(!p.root.join("WINDOWS/SYSTEM32/bcdboot.exe").exists(), "{path}: no second copy");
+    }
+}
+
+/// Folders of `SYSTEM` and what is in them, further down too: found,
+/// read, listed, written, made into and deleted.
+#[test]
+fn what_is_in_a_subfolder_of_system_is_found() {
+    for (x64, folder) in [(false, "C:\\Windows\\Sysnative"), (true, "C:\\Windows\\System32")] {
+        let mut p = if x64 { Program::x64("sub64") } else { Program::wow64("sub32") };
+        let sub = p.root.join("WINDOWS/SYSTEM/Vendor/x64");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("driver.dat"), b"data").unwrap();
+        let file = format!("{folder}\\vendor\\x64\\driver.dat");
+        assert_eq!(p.read_guest(&file).as_deref(), Ok(b"data".as_slice()), "{file}");
+        assert!(p.attributes(&format!("{folder}\\Vendor")).unwrap() & DIRECTORY != 0);
+        assert_eq!(p.find_all(&file).unwrap(), [("driver.dat".into(), 4)]);
+        assert!(p.find_all(&format!("{folder}\\*")).unwrap().iter().any(|(name, _)| name == "Vendor"), "{folder}");
+        let names = |p: &mut Program| -> Vec<String> { p.find_all(&format!("{folder}\\Vendor\\x64\\*.dat")).unwrap().into_iter().map(|(name, _)| name).collect() };
+        assert_eq!(names(&mut p), ["driver.dat"]);
+        p.write_guest(&file, b"changed");
+        assert_eq!(std::fs::read(sub.join("driver.dat")).unwrap(), b"changed");
+        // A new file in a folder only SYSTEM has.
+        p.write_guest(&format!("{folder}\\Vendor\\x64\\new.dat"), b"new");
+        assert_eq!(std::fs::read(sub.join("new.dat")).unwrap(), b"new");
+        // The folder in both: each file from where it is.
+        std::fs::create_dir_all(p.root.join("WINDOWS/SYSTEM32/Vendor/x64")).unwrap();
+        std::fs::write(p.root.join("WINDOWS/SYSTEM32/Vendor/x64/own.dat"), b"own").unwrap();
+        assert_eq!(names(&mut p), ["driver.dat", "new.dat", "own.dat"]);
+        let at = p.wide(ARG1, &file);
+        assert_eq!(p.call("KERNEL32.dll", "DeleteFileW", &[at]), 1);
+        assert!(!sub.join("driver.dat").exists());
+        assert_eq!(p.read_guest(&file), Err(2));
+        assert_eq!(p.attributes(&format!("{folder}\\Nobody\\x.dat")), Err(3));
+    }
+}
+
 #[test]
 fn sysnative_is_not_redirected_in_64_bit_or_windows_95_or_when_disabled() {
     for mut p in [Program::x64("64bit"), Program::win95("win95")] {

@@ -460,53 +460,49 @@ impl Paths {
     pub fn resolve(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
         let path = self.absolute(guest);
         let host = resolve_as(&self.token, &path, op);
-        self.or_other_system_folder(&path, op, host, |path| resolve_as(&self.token, path, op))
+        self.or_other_system_folder(&path, op, host, false)
     }
 
     /// [`resolve_existing`].
     pub fn resolve_existing(&self, guest: &[u8], op: FileOp) -> Result<PathBuf, u32> {
         let path = self.absolute(guest);
         let host = resolve_checked(&self.token, &path, op, true);
-        self.or_other_system_folder(&path, op, host, |path| resolve_checked(&self.token, path, op, true))
+        self.or_other_system_folder(&path, op, host, true)
     }
 
-    /// A 32-bit process reading a file in one of its system folders that
-    /// is only in the other: a drive's 32-bit system files from before
-    /// SysWOW64 are in `SYSTEM` ([`other_system_folder`]). Any process's
-    /// 64-bit `System32` file (`Sysnative` included, #2548) that is only
-    /// in `SYSTEM` ([`system32_in_system`], #2230).
-    fn or_other_system_folder(
-        &self,
-        path: &[u8],
-        op: FileOp,
-        host: Result<PathBuf, u32>,
-        again: impl FnOnce(&[u8]) -> Result<PathBuf, u32>,
-    ) -> Result<PathBuf, u32> {
-        let (other, only_32_bit) = if matches!(op, FileOp::Read | FileOp::Delete) {
-            match system32_in_system(path) {
-                Some(other) => (Some(other), false),
-                None if op == FileOp::Read && self.x86 => {
-                    (if self.wow64 { syswow64_in_system(path) } else { other_system_folder(path) }, true)
-                }
-                None => (None, false),
-            }
-        } else {
-            (None, false)
-        };
-        let Some(other) = other else {
-            return host;
-        };
-        let missing = match &host {
+    /// Any process's 64-bit `System32` file or folder (`Sysnative`
+    /// included, #2548) that is only in `SYSTEM` ([`system32_in_system`],
+    /// #2230): there, whatever is done with it. Written in `System32` it
+    /// would be a second copy, never loaded. A 32-bit process reading a
+    /// file in one of its system folders that is only in the other: a
+    /// drive's 32-bit system files from before SysWOW64 are in `SYSTEM`
+    /// ([`other_system_folder`]).
+    fn or_other_system_folder(&self, path: &[u8], op: FileOp, host: Result<PathBuf, u32>, existing: bool) -> Result<PathBuf, u32> {
+        let missing = |host: &Result<PathBuf, u32>| match host {
             Ok(found) => !found.exists(),
             Err(code) => *code == 2 || *code == 3,
         };
-        if !missing {
+        if let Some(other) = system32_in_system(path) {
+            return if missing(&host) && self.is_in_system(path, &other, op) { resolve_checked(&self.token, &other, op, existing) } else { host };
+        }
+        if op != FileOp::Read || !self.x86 {
             return host;
         }
-        match again(&other) {
-            Ok(other) if other.is_file() && !(only_32_bit && is_64_bit_image(&other)) => Ok(other),
+        let other = if self.wow64 { syswow64_in_system(path) } else { other_system_folder(path) };
+        let Some(other) = other.filter(|_| missing(&host)) else { return host };
+        match resolve_checked(&self.token, &other, op, existing) {
+            Ok(other) if other.is_file() && !is_64_bit_image(&other) => Ok(other),
             _ => host,
         }
+    }
+
+    /// Whether `path`, which `System32` lacks, is `other` in `SYSTEM` for
+    /// `op`: it is there, or it is to be made in a folder that is only
+    /// there.
+    fn is_in_system(&self, path: &[u8], other: &[u8], op: FileOp) -> bool {
+        let there = |path: &[u8]| resolve_as(&self.token, path, FileOp::Read).is_ok_and(|host| host.exists());
+        let folder = |path: &[u8]| path.iter().rposition(|&b| b == b'\\' || b == b'/').is_some_and(|cut| there(&path[..cut]));
+        there(other) || matches!(op, FileOp::Write | FileOp::CreateFolder) && !folder(path) && folder(other)
     }
 }
 
@@ -577,13 +573,14 @@ pub fn other_system_folder(path: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-/// A file in the 64-bit `System32` as it may be in `SYSTEM`, OTW's
-/// 64-bit system folder, where its built-in programs' files are.
+/// A file or folder in the 64-bit `System32`, or further down, as it may
+/// be in `SYSTEM`, OTW's 64-bit system folder, where its built-in
+/// programs' files are and Windows Installer puts a 64-bit program's.
 pub fn system32_in_system(path: &[u8]) -> Option<Vec<u8>> {
     const SYSTEM32: &[u8] = b"C:\\WINDOWS\\SYSTEM32";
     let rest = path.get(..SYSTEM32.len()).filter(|head| head.eq_ignore_ascii_case(SYSTEM32)).and_then(|_| path.get(SYSTEM32.len()..))?;
     let name = rest.strip_prefix(b"\\").or_else(|| rest.strip_prefix(b"/"))?;
-    if name.is_empty() || name.iter().any(|&b| b == b'\\' || b == b'/') {
+    if name.iter().all(|&b| b == b'\\' || b == b'/') {
         return None;
     }
     Some([b"C:\\WINDOWS\\SYSTEM\\".as_slice(), name].concat())
@@ -601,9 +598,11 @@ fn make_system32_folder(root: &std::path::Path) {
     }
 }
 
-/// OTW's 64-bit `SYSTEM` files as entries of `SYSTEM32` (`Sysnative` or
-/// unredirected `System32`, #2548) that a search of `pattern` finds: files
-/// `SYSTEM32` (`host_dir`) has no entry of its own for, added to `entries`.
+/// What is in OTW's 64-bit `SYSTEM` as entries of `SYSTEM32` (`Sysnative`
+/// or unredirected `System32`, #2548), or of a folder below it, that a
+/// search of `pattern` finds: what `dir` (`host_dir`) has no entry of its
+/// own for, added to `entries`. Disk work (`slow`); the folder is read
+/// whole only for a pattern that may name several.
 pub fn add_shown_system_files(
     paths: &Paths,
     dir: &[u8],
@@ -615,28 +614,35 @@ pub fn add_shown_system_files(
     let text = String::from_utf8_lossy(&resolved).replace('/', "\\");
     let text = text.strip_prefix("\\\\?\\").unwrap_or(&text);
     let text = String::from_utf8_lossy(without_device_prefix(text.as_bytes())).into_owned();
-    if !text.trim_end_matches('\\').eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM32") {
+    let text = text.trim_end_matches('\\');
+    let below = if text.eq_ignore_ascii_case("C:\\WINDOWS\\SYSTEM32") {
+        String::new()
+    } else if system32_in_system(text.as_bytes()).is_some() {
+        text["C:\\WINDOWS\\SYSTEM32".len()..].replace('\\', "/")
+    } else {
         return;
-    }
+    };
     let Some(root) = root_of(b'C') else { return };
-    let system_dir = super::drive_file(&root, "WINDOWS/SYSTEM");
+    let system_dir = super::drive_file(&root, &format!("WINDOWS/SYSTEM{below}"));
     if !system_dir.is_dir() || system_dir.as_path() == host_dir {
         return;
     }
-    let mut shown: Vec<(Vec<u8>, std::fs::Metadata)> = std::fs::read_dir(&system_dir)
-        .map(|it| {
-            it.filter_map(Result::ok)
-                .filter_map(|e| {
-                    let meta = super::entry_metadata(&e).ok()?;
-                    meta.is_file().then(|| (e.file_name().to_string_lossy().as_bytes().to_vec(), meta))
-                })
-                .filter(|(name, _)| {
-                    let text = String::from_utf8_lossy(name);
-                    !entries.iter().any(|(existing, _)| otw_fs::filesystem::same_name(&String::from_utf8_lossy(existing), &text))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let listed = |name: &str| entries.iter().any(|(existing, _)| otw_fs::filesystem::same_name(&String::from_utf8_lossy(existing), name));
+    let exact = std::str::from_utf8(pattern).ok().filter(|name| !name.is_empty() && !name.contains(['*', '?', '~', '<', '>', '"', '\\', '/']));
+    let mut shown: Vec<(Vec<u8>, std::fs::Metadata)> = if let Some(name) = exact {
+        // (Spelled as the folder has it.)
+        let file = if listed(name) { None } else { Some(super::drive_file(&root, &format!("WINDOWS/SYSTEM{below}/{name}"))) };
+        file.and_then(|file| Some((file.file_name()?.to_string_lossy().as_bytes().to_vec(), std::fs::metadata(&file).ok()?))).into_iter().collect()
+    } else {
+        std::fs::read_dir(&system_dir)
+            .map(|it| {
+                it.filter_map(Result::ok)
+                    .filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), super::entry_metadata(&e).ok()?)))
+                    .filter(|(name, _)| !listed(&String::from_utf8_lossy(name)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
     crate::win32::fileattr::retain_found(&system_dir, pattern, &mut shown);
     entries.append(&mut shown);
 }
