@@ -731,8 +731,9 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         // WP_DIALOG: a dialog's face.
         (Class::Window, 29) => Look::new().fill(FACE_DISABLED),
 
-        // ── TOOLTIP (as OTW's own tooltips: `theme::mode()`) ──
-        (Class::Tooltip, 1..=7) => tooltip_look(if theme::mode() == theme::Mode::Light { &theme::LIGHT } else { &theme::DARK }, part)?,
+        // ── TOOLTIP (as OTW's own tooltips: the palette in use, high
+        // contrast's too) ──
+        (Class::Tooltip, 1..=7) => tooltip_look(theme::palette(), part)?,
 
         // ── LISTBOX ──
         // LBCP_BORDER_*: normal, focused, hot, disabled.
@@ -764,7 +765,7 @@ pub fn tooltip_look(palette: &theme::Palette, part: i32) -> Option<Look> {
         // TTP_STANDARD, STANDARDTITLE, BALLOON, BALLOONTITLE.
         1..=4 => Look::new().fill(palette.surface).border(palette.border).text(palette.text),
         // TTP_CLOSE: normal, hot, pressed.
-        5 => Look::new().glyph(Glyph::Caption(theme::GLYPH_CLOSE), palette.text),
+        5 => Look::new().glyph(Glyph::Caption(theme::GLYPH_CLOSE), palette.text).text(palette.text),
         // TTP_BALLOONSTEM, TTP_WRENCH.
         6 | 7 => Look::new().text(palette.text),
         _ => return None,

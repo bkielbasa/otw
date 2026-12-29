@@ -72,6 +72,28 @@ fn a_part_has_the_hint_colours_windows_gives_it() {
     }
 }
 
+/// Each text colour of a dark-mode tooltip is light, its close button's
+/// (part 5) too, whichever look OTW is in; a plain tooltip is in the
+/// palette in use, also for a theme opened before high contrast came on.
+#[test]
+fn a_tooltips_text_is_readable_on_its_ground() {
+    use crate::win32::{access, theme};
+    let dark = named("DarkMode_Explorer::TOOLTIP");
+    for mode in [theme::Mode::Light, theme::Mode::Dark] {
+        theme::set_mode(mode);
+        for part in 1..=7 {
+            let (hr, colour) = colour(dark, part, 1, tmt::TEXTCOLOR);
+            assert!(hr == S_OK && colour >> 8 & 0xFF > 0xC0, "part {part}: {hr:#x} {colour:06x}");
+        }
+    }
+    access::set(access::current().with_high_contrast(true));
+    let look = part_look(Class::Tooltip, 1, 1).unwrap();
+    let palette = theme::palette();
+    access::set(access::current().with_high_contrast(false));
+    assert_eq!((look.fill, look.border, look.text), (Some(palette.surface), Some(palette.border), palette.text));
+    assert_ne!(palette.surface, theme::DARK.surface);
+}
+
 /// wxWidgets 3.2's notebook asks the TAB body (part 10) for its fill hint
 /// and, refused, colours its pages as the grey dialog, not as the light
 /// pane around them.
