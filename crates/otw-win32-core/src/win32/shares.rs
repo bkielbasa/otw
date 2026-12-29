@@ -21,6 +21,9 @@
 //! FILE_FLAG_DELETE_ON_CLOSE, or whose deletion FileDispositionInfo made
 //! pending (#1241). Until its last handle closes, a pending file keeps
 //! its name but refuses every open, delete and move.
+//!
+//! And it knows the files of running programs and loaded DLLs, which
+//! refuse a writer and a delete ([`loaded`], #2451).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -28,6 +31,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use std::collections::BTreeMap;
+
+pub mod loaded;
 
 /// ERROR_SHARING_VIOLATION.
 pub const ERROR_SHARING_VIOLATION: u32 = 32;
@@ -105,6 +110,8 @@ pub struct Shares {
     posix: BTreeMap<String, u64>,
     /// The last [`Open::object`] given.
     objects: u64,
+    /// The files loaded as images and data files (#2451).
+    loaded: Vec<loaded::Held>,
 }
 
 /// What a close leaves to do: files to remove from the host, by their
@@ -244,7 +251,7 @@ fn conflict(open: &Open, name: &str, uses: u32, share: u32) -> bool {
 
 impl Shares {
     pub const fn new() -> Self {
-        Self { files: BTreeMap::new(), pending: BTreeMap::new(), posix: BTreeMap::new(), objects: 0 }
+        Self { files: BTreeMap::new(), pending: BTreeMap::new(), posix: BTreeMap::new(), objects: 0, loaded: Vec::new() }
     }
 
     /// Whether an open that `uses` the file and lets others do `share`
@@ -366,6 +373,7 @@ impl Shares {
     /// `path`'s name was removed (DeleteFile, the POSIX way): the handles
     /// open on the file (`file`, taken before) read it on, as deleted.
     pub fn unlinked(&mut self, file: &File) {
+        self.loaded_name_gone(file);
         for open in self.files.get_mut(&file.key).into_iter().flatten().filter(|open| open.name == file.name) {
             open.unlinked = true;
         }
@@ -397,12 +405,15 @@ impl Shares {
     /// when given): `from`'s handles must allow deleting
     /// (ERROR_SHARING_VIOLATION), and the file it replaces must have no
     /// handle open at all, whatever it shares and even for its
-    /// attributes only (ERROR_ACCESS_DENIED: `move1199.c`, #1199).
+    /// attributes only (ERROR_ACCESS_DENIED: `move1199.c`, #1199), nor be
+    /// a loaded image's (#2451).
     pub fn may_move(&self, from: &str, to: Option<&str>) -> Result<(), u32> {
         self.may_delete(from, None)?;
         match to {
-            Some(to) if key(to) != key(from) && self.files.get(&key(to)).is_some_and(|opens| !opens.is_empty()) => Err(ERROR_ACCESS_DENIED),
-            _ => Ok(()),
+            Some(to) if key(to) == key(from) => Ok(()),
+            Some(to) if self.files.get(&key(to)).is_some_and(|opens| !opens.is_empty()) => Err(ERROR_ACCESS_DENIED),
+            Some(to) => self.may_take_place(to),
+            None => Ok(()),
         }
     }
 
@@ -410,8 +421,10 @@ impl Shares {
     /// handle open on it (ERROR_ACCESS_DENIED, whatever they share), or,
     /// with POSIX semantics, handles that all share delete (else
     /// ERROR_SHARING_VIOLATION); a file being deleted is
-    /// ERROR_ACCESS_DENIED (`rename1887.c`, #1887).
+    /// ERROR_ACCESS_DENIED (`rename1887.c`, #1887), and so is a loaded
+    /// image's (#2451).
     pub fn may_replace(&self, to: &str, posix: bool) -> Result<(), u32> {
+        self.may_take_place(to)?;
         let file = File::of(to);
         if self.pending.contains_key(&file.key) {
             return Err(ERROR_ACCESS_DENIED);
@@ -431,6 +444,7 @@ impl Shares {
     /// are now on `to`. (A file kept as itself, not by its name, stays
     /// where it is: only the name changes.)
     pub fn rename(&mut self, from: &File, to: &str) {
+        self.loaded_moved(from, to);
         let path = to;
         let to = File::of(to);
         if from.key != to.key {
@@ -444,9 +458,13 @@ impl Shares {
         }
     }
 
-    /// The handle of `process` closed (or all of its handles, when it
-    /// ended): what is left to remove from the host ([`release`]).
+    /// The handle of `process` closed (or all of its handles, and the
+    /// files it had loaded, when it ended): what is left to remove from
+    /// the host ([`release`]).
     pub fn release(&mut self, process: u32, handle: Option<u32>) -> Doomed {
+        if handle.is_none() {
+            self.let_go_all(process);
+        }
         let mut doomed = Doomed::new();
         for (key, opens) in &mut self.files {
             let gone = |o: &Open| o.owner.0 == process && handle.is_none_or(|h| o.owner.1 == h);
@@ -481,6 +499,7 @@ impl Shares {
             }
         }
         self.files.retain(|_, opens| !opens.is_empty());
+        self.loaded_doomed(&doomed);
         doomed
     }
 

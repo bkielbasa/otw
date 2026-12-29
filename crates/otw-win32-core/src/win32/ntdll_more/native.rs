@@ -344,7 +344,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return status(STATUS_INVALID_PARAMETER);
             }
             let base = crate::win32::vmem::images::internal_address(ctx, memory, arg(1));
-            status(if module_at(ctx, base).is_some_and(|(found, _)| found == base) { STATUS_SUCCESS } else { STATUS_DLL_NOT_FOUND })
+            if !module_at(ctx, base).is_some_and(|(found, _)| found == base) {
+                return status(STATUS_DLL_NOT_FOUND);
+            }
+            // (LDR_ADDREF_DLL_PIN is GetModuleHandleEx's pin, #2451.)
+            crate::win32::modrefs::handle_given(ctx, base, arg(0) as u32);
+            status(STATUS_SUCCESS)
         }
         "LdrFindEntryForAddress" => {
             let address = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));

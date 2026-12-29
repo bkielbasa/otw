@@ -2170,7 +2170,7 @@ pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u64, to: 
     }
     let result = crate::win32::slow::io(ctx, || match (paths.resolve(&from, FileOp::Delete), to.is_empty()) {
         (Ok(from), true) if crate::win32::fileattr::read_only(&from) => Err(5),
-        (Ok(from), true) => shares::with(|s| s.may_delete(&from.to_string_lossy(), None))
+        (Ok(from), true) => shares::with(|s| s.may_delete_file(&from.to_string_lossy()))
             .and_then(|()| std::fs::remove_file(&from).map_err(|_| 5))
             .map(|()| crate::win32::crt::note_deleted(&from)),
         // (The target is replaced whole: no copy first of a file a drive

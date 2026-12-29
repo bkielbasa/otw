@@ -77,6 +77,8 @@ impl Vm {
     pub fn set_program_path(&self, path: &[u8]) {
         let mut shared = self.api_ctx.shared.borrow_mut();
         shared.program_path = path.to_vec();
+        // Its file refuses a writer and a delete while it runs (#2451).
+        win32::shares::loaded::runs(shared.pid, &shared.token, path);
         if let Some(end) = path.iter().rposition(|&b| b == b'\\') {
             let dir = &path[..end.max(3).min(path.len())];
             shared.current_dir = if dir.len() < 3 { b"C:\\".to_vec() } else { dir.to_vec() };
@@ -89,6 +91,10 @@ impl Vm {
         for module in self.api_ctx.modules.borrow_mut().iter_mut() {
             if module.name.eq_ignore_ascii_case(name) {
                 module.path = path.to_vec();
+                // (A native DLL override is no file of the drive.)
+                if !win32::native_dlls::overridden(name) {
+                    win32::shares::loaded::started_with(self.api_ctx.shared.borrow().pid, module.image_base, path);
+                }
             }
         }
     }
@@ -591,6 +597,10 @@ mod openwith_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_dll_directory_tests.rs"]
 mod dll_directory_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_loaded_tests.rs"]
+mod loaded_tests;
 
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_fonts_tests.rs"]

@@ -620,6 +620,8 @@ pub struct Job {
     deferred: Option<Action>,
     /// The program a custom action started, waited for.
     program: Option<u32>,
+    /// The DLL a custom action called, let go once it returned (#2451).
+    module: Option<u32>,
     /// msiexec's progress window, if it shows one.
     ui: Option<Shown>,
     /// msiexec's own install, in a process of its own: the desktop may
@@ -677,6 +679,7 @@ impl Job {
             finished: None,
             deferred: None,
             program: None,
+            module: None,
             ui: None,
             own: false,
             breathed: None,
@@ -713,6 +716,10 @@ impl Job {
                 }
             }
             Waiting::Custom => {
+                // Its DLL's file may be replaced and deleted again.
+                if let Some(module) = self.module.take() {
+                    crate::win32::modrefs::release(ctx, module);
+                }
                 // A program's action: its exit code, not the wait's.
                 let result = match self.program.take() {
                     Some(pid) => crate::win32::kobj::exit_code(pid).unwrap_or(0),
@@ -823,7 +830,11 @@ impl Job {
                     return Err(Some(self.in_server(ctx, action, &path, target, dll64)?));
                 }
                 let module = crate::win32::module::load_library(ctx, memory, &path, 0).map_err(|_| None)?;
-                let entry = crate::win32::module::proc_address(ctx, memory, module, &ImportName::ByName(target.into()), 0).ok_or(None)?;
+                let Some(entry) = crate::win32::module::proc_address(ctx, memory, module, &ImportName::ByName(target.into()), 0) else {
+                    crate::win32::modrefs::release(ctx, module);
+                    return Err(None);
+                };
+                self.module = Some(module);
                 if std::env::var_os("OTW_TRACE_MSI").is_some() {
                     eprintln!("[msi] custom action {action}: {path}!{target}");
                 }

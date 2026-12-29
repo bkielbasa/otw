@@ -122,8 +122,19 @@ fn altered_folders() -> std::sync::MutexGuard<'static, std::collections::HashMap
     FOLDERS.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Load (or find) a DLL. Returns its module handle, or the Win32 error.
-pub fn load_library(
+/// Load (or find) a DLL: once more loaded (`modrefs`), until FreeLibrary.
+/// Returns its module handle, or the Win32 error.
+pub fn load_library(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &str, flags: u32) -> Result<u32, u32> {
+    let handle = load(ctx, memory, requested, flags)?;
+    // (A data file's view counts no module.)
+    if handle & 3 == 0 {
+        crate::win32::modrefs::add(ctx, handle);
+    }
+    Ok(handle)
+}
+
+/// [`load_library`], not counted.
+fn load(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     requested: &str,
@@ -189,6 +200,11 @@ fn load_library_from(
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     };
+    // Not while a handle writes the file, or does not share reading it
+    // (`image2451.c`, #2451): ERROR_SHARING_VIOLATION.
+    if !is_native {
+        crate::win32::shares::with(|s| s.may_load(&found.host.to_string_lossy()))?;
+    }
     let image = found.parse().map_err(|_| 193u32)?; // ERROR_BAD_EXE_FORMAT
     // A .NET assembly of IL only, built for any CPU (PE32), loads in a
     // 64-bit process as well: mapped, with nothing of it to run or bind
@@ -239,10 +255,13 @@ fn load_library_from(
         module.entry = 0;
     }
     ctx.modules.borrow_mut().push(module);
+    // Its file refuses a writer and a delete while it is loaded (#2451).
+    crate::win32::modrefs::mapped(ctx, base, (!is_native).then(|| found.host.clone()));
     if trace() {
         eprintln!("[module] {file} at {base:#010x}");
     }
     if nothing_runs {
+        crate::win32::modrefs::ready(ctx, base);
         return Ok(base);
     }
 
@@ -252,8 +271,11 @@ fn load_library_from(
         let target = if subsystem_only(&dll.dll) && !crate::win32::native_dlls::overridden(&dll.dll) {
             None
         } else {
-            match load_library(ctx, memory, &dll.dll, 0) {
-                Ok(handle) if is_genuine(ctx, handle) => Some(handle),
+            match load(ctx, memory, &dll.dll, 0) {
+                Ok(handle) if is_genuine(ctx, handle) => {
+                    crate::win32::modrefs::needs(ctx, base, handle);
+                    Some(handle)
+                }
                 _ => None,
             }
         };
@@ -313,9 +335,11 @@ fn load_library_from(
             eprintln!("[module] {file} DllMain -> {result:?}");
         }
         if result == Some(0) {
+            crate::win32::modrefs::failed(ctx, base);
             return Err(1114); // ERROR_DLL_INIT_FAILED
         }
     }
+    crate::win32::modrefs::ready(ctx, base);
     Ok(base)
 }
 
@@ -830,8 +854,10 @@ pub fn proc_address(
     if subsystem_only(&dll) && !crate::win32::native_dlls::overridden(&dll) {
         return Some(import_thunk(ctx, &dll, &symbol));
     }
-    let target = load_library(ctx, memory, &dll, 0).ok()?;
+    let target = load(ctx, memory, &dll, 0).ok()?;
     if is_genuine(ctx, target) {
+        // (Loaded as long as the DLL that forwards to it.)
+        crate::win32::modrefs::needs(ctx, handle, target);
         proc_address(ctx, memory, target, &symbol, depth + 1)
     } else {
         Some(import_thunk(ctx, &dll, &symbol))

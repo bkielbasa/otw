@@ -727,6 +727,9 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         None => token,
     };
     crate::win32::security::handles::register_process(pid, &token);
+    // Its file is loaded from now on, until it ends: CreateProcess's
+    // caller finds it in use at once (#2451).
+    crate::win32::shares::loaded::runs(pid, &token, path);
     let script = lent.then(|| {
         state.gui.script_lent = true;
         Script {

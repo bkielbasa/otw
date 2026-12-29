@@ -58,6 +58,7 @@ pub mod ucrt;
 pub mod theme;
 pub mod access;
 pub mod remote;
+pub mod replacefile;
 pub mod resenum;
 pub mod resfind;
 // Views in another process and the system DLLs as files (#2349).
@@ -185,6 +186,7 @@ pub mod misc;
 pub mod pending_moves;
 pub mod msvcrt;
 pub mod msvcrt64;
+pub mod modrefs;
 pub mod module;
 pub mod mscoree;
 pub mod dlls;

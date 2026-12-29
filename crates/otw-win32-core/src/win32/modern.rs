@@ -503,8 +503,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // ReplaceFile(replaced, replacement, backup, ...): the replacement
         // takes the replaced file's place.
-        // (The two paths whole, #2019.)
+        // (The paths whole, #2019.)
         "ReplaceFileW" => {
+            let path = |memory: &mut dyn GuestMemory, index: usize| {
+                let va = crate::win32::x64::whole_arg(ctx, args, index);
+                (va != 0).then(|| crate::win32::crt::wide_path(&unicode::read_wstr_at(memory, va)))
+            };
+            let (replaced, replacement, backup) = (path(memory, 0), path(memory, 1), path(memory, 2));
+            // (A plain rename over a file nobody has open is MoveFileEx's.)
+            if let (Some(replaced), Some(replacement)) = (replaced, replacement) {
+                match crate::win32::replacefile::replace(ctx, &replaced, &replacement, backup.as_deref()) {
+                    Some(Ok(())) => return ok(1),
+                    Some(Err(code)) => {
+                        set_error(ctx, code);
+                        return ok(0);
+                    }
+                    None => {}
+                }
+            }
             let whole = [crate::win32::x64::whole_arg(ctx, args, 1), crate::win32::x64::whole_arg(ctx, args, 0), 1];
             ok(crate::win32::x64::with_whole(ctx, &whole, || call(ctx, memory, "KERNEL32.dll", "MoveFileExW", &[args[1], args[0], 1])))
         }

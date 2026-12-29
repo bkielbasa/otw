@@ -733,6 +733,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                             return ok(0);
                         }
                     }
+                    // A running program's or a loaded DLL's file (#2451).
+                    use crate::win32::shares::loaded::Removal;
+                    let how = if p(1) == 4 { Removal::Disposition } else { Removal::DispositionEx(memory.read_u32_at(arg(2)).unwrap_or(0)) };
+                    if let Err(code) = crate::win32::shares::with(|s| s.may_dispose((pid, p(0)), how)) {
+                        set_error(ctx, code);
+                        return ok(0);
+                    }
                 }
                 return match crate::win32::shares::with(|s| s.set_disposition_ex((pid, p(0)), delete, posix)) {
                     Some(Err(code)) => {
@@ -2130,7 +2137,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_ptr_at(arg(3), handle as u64);
             ok(if handle != 0 { STATUS_SUCCESS } else { 0xC000_0135 })
         }
-        "LdrUnloadDll" => ok(STATUS_SUCCESS),
+        "LdrUnloadDll" => {
+            let base = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            crate::win32::modrefs::release(ctx, base);
+            ok(STATUS_SUCCESS)
+        }
         // No Direct3D or DXGI: programs draw in software.
         "CreateDXGIFactory" | "CreateDXGIFactory1" | "CreateDXGIFactory2" => {
             let out = if name == "CreateDXGIFactory2" { arg(2) } else { arg(1) };

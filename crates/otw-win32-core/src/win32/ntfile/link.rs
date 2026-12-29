@@ -110,7 +110,8 @@ pub(crate) fn link(ctx: &ApiContext, from: &[u8], to: &[u8], replace: bool) -> R
                 // One of the file's own names: it stays as it is.
                 return Ok(());
             }
-            let open = crate::win32::shares::with(|s| s.is_open(&target.to_string_lossy()));
+            // (A loaded image's keeps its place as from a rename, #2451.)
+            let open = crate::win32::shares::with(|s| s.is_open(&target.to_string_lossy()) || s.may_take_place(&target.to_string_lossy()).is_err());
             if there.is_dir() || open || !crate::win32::crt::replace_shown(&target) {
                 return Err(STATUS_ACCESS_DENIED);
             }

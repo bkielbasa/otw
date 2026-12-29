@@ -1248,11 +1248,22 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let path = path_arg(ctx, memory, arg(0), name.starts_with("_w"));
             let op = if name == "_mkdir" { FileOp::CreateFolder } else { FileOp::Delete };
             // A read-only file is not removed (EACCES, #773).
-            let result = crt::resolve(ctx, &path, op).and_then(|host| if op == FileOp::Delete && crate::win32::fileattr::read_only(&host) { Err(5) } else { Ok(host) }).map(|host| {
+            // (Nor one in use, as DeleteFile says it, which removes it on
+            // Windows: `image2451.c`, #2451.)
+            let removes_file = matches!(name, "remove" | "_wremove");
+            let allowed = |host: &std::path::Path| match op {
+                FileOp::Delete if crate::win32::fileattr::read_only(host) => Err(5),
+                _ if removes_file => crate::win32::shares::with(|s| s.may_delete_file(&host.to_string_lossy())),
+                _ => Ok(()),
+            };
+            let result = crt::resolve(ctx, &path, op).and_then(|host| allowed(&host).map(|()| host)).map(|host| {
                 let result = match name {
                     "_mkdir" => std::fs::create_dir(&host),
                     "_wrmdir" => std::fs::remove_dir(&host),
-                    _ => std::fs::remove_file(&host),
+                    _ => {
+                        let file = crate::win32::shares::File::of(&host.to_string_lossy());
+                        std::fs::remove_file(&host).inspect(|()| crate::win32::shares::with(|s| s.unlinked(&file)))
+                    }
                 };
                 if result.is_ok() && name != "_mkdir" {
                     crt::note_deleted(&host);

@@ -236,17 +236,24 @@ fn dispatch_call(
         "SetThreadPriority" => ok(1),
         // Every thread runs at normal priority.
         "GetThreadPriority" => ok(0),
-        "FreeLibrary" => ok(1),
+        // (Its code stays mapped; its file is let go with the last, #2451.)
+        "FreeLibrary" => {
+            crate::win32::modrefs::release(ctx, args[0]);
+            ok(1)
+        }
         // FreeLibraryAndExitThread(module, exit code) never returns.
-        "FreeLibraryAndExitThread" => crate::win32::dispatch_with_memory(
-            ctx,
-            memory,
-            "KERNEL32.dll",
-            &crate::kernel::pe::ImportName::ByName("ExitThread".into()),
-            &[args[1]],
-            0,
-        )
-        .map(|o| ApiOutcome { arg_count: count, ..o }),
+        "FreeLibraryAndExitThread" => {
+            crate::win32::modrefs::release(ctx, args[0]);
+            crate::win32::dispatch_with_memory(
+                ctx,
+                memory,
+                "KERNEL32.dll",
+                &crate::kernel::pe::ImportName::ByName("ExitThread".into()),
+                &[args[1]],
+                0,
+            )
+            .map(|o| ApiOutcome { arg_count: count, ..o })
+        }
         "SetLastError" => {
             set_error(ctx, args[0]);
             ok(0)
@@ -703,7 +710,22 @@ fn dispatch_call(
                 }
                 let share_key = ((!host.is_dir() || deleting) && !null_device).then(|| host.to_string_lossy().into_owned());
                 if let Some(key) = &share_key {
-                    crate::win32::shares::with(|s| s.check(key, uses, share)).map_err(Failed::Sharing)?;
+                    // (CREATE_NEW: taken, however its file is in use; but
+                    // one being deleted refuses every open.)
+                    if must_not_exist && host.exists() && !crate::win32::shares::with(|s| s.is_pending(key)) {
+                        return Err(Failed::Open(80));
+                    }
+                    crate::win32::shares::with(|s| {
+                        // (Emptying it writes it, whatever the access.)
+                        s.check(key, uses | if truncate { crate::win32::shares::FILE_SHARE_WRITE } else { 0 }, share)?;
+                        // A running program's or a loaded DLL's file
+                        // (#2451).
+                        s.may_write(key, crate::win32::shares::loaded::writes_data(access), truncate)
+                    })
+                    .map_err(Failed::Sharing)?;
+                    if delete_on_close {
+                        crate::win32::shares::with(|s| s.may_remove(key, crate::win32::shares::loaded::Removal::OnClose)).map_err(Failed::Open)?;
+                    }
                 }
                 // A read-only file cannot be deleted on close, nor made
                 // read-only so, nor a folder opened without
@@ -1502,8 +1524,10 @@ fn dispatch_call(
                 if link.is_none() && crate::win32::fileattr::read_only(&host) {
                     return Err((5, false));
                 }
-                // Not while a handle that does not share delete has it.
-                crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).map_err(|code| (code, true))?;
+                // Not while a handle that does not share delete has it, nor
+                // while it is a running program's or a loaded DLL's
+                // (#2451).
+                crate::win32::shares::with(|s| s.may_delete_file(&host.to_string_lossy())).map_err(|code| (code, true))?;
                 // (Its handles, by the file as it was: they read it on,
                 // its deletion pending, #1241.)
                 let file = crate::win32::shares::File::of(&host.to_string_lossy());
@@ -1531,7 +1555,7 @@ fn dispatch_call(
                 }
                 Err((code, sharing)) => {
                     if sharing {
-                        trace_io_path(&path, format_args!("not deleted: sharing violation"));
+                        trace_io_path(&path, format_args!("not deleted: in use"));
                     }
                     set_error(ctx, code);
                     ok(0)
@@ -1567,6 +1591,8 @@ fn dispatch_call(
                 if let Some(code) = crate::win32::file_errors::copy_file(&from, &to, fail_if_exists) {
                     return Err(code);
                 }
+                // Nor a running program's file, a loaded DLL's (#2451).
+                crate::win32::shares::with(|s| s.may_copy_over(&to.to_string_lossy()))?;
                 // A copy is a new file: it inherits what its folder hands
                 // down, not the source's DACL (#536).
                 let new = !to.exists();

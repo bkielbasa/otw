@@ -65,6 +65,11 @@ pub fn open_file_with(
         let resolve = || if create { paths.resolve(path, op) } else { paths.resolve_existing(path, op) };
         // (Emptied as it is opened: no copy of what a drive shows, #933.)
         let host = if truncate { replacing_whole(resolve)? } else { resolve()? };
+        // Not a running program's file, nor a loaded DLL's (#2451). (The C
+        // library appends with the right to write.)
+        if !must_not_exist {
+            crate::win32::shares::with(|s| s.may_write(&host.to_string_lossy(), write || append, truncate))?;
+        }
         if truncate && !(must_not_exist && host.exists()) {
             replace_shown(&host);
         }
