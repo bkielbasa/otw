@@ -647,6 +647,31 @@ fn ctrl_c_ends_a_text_read_behind_one_that_goes_on() {
     }
 }
 
+/// A suspended thread's read takes nothing: the next one's goes on, not
+/// held up until a ResumeThread that may never come.
+#[test]
+fn a_suspended_reader_does_not_hold_up_the_next_one() {
+    for ptr_size in [4, 8] {
+        let mut first = Turn::new(ptr_size);
+        let mut second = first.sibling();
+        first.start_kind("ReadFile");
+        second.start_kind("ReadFile");
+        crate::kernel::suspend::suspend(first.thread);
+        first.types("one\r");
+        assert!(!first.can_go() && second.can_go(), "{ptr_size}");
+        back_on_the_cpu(&second.ctx, &mut second.m);
+        let answer = second.start_kind("ReadFile");
+        assert_eq!(second.text_of("ReadFile", answer), "one\r\n");
+
+        // Resumed, it is the first again.
+        second.start_kind("ReadFile");
+        crate::kernel::suspend::resume(first.thread);
+        first.types("two\r");
+        assert!(first.can_go() && !second.can_go(), "{ptr_size}");
+        crate::kernel::suspend::forget(first.thread);
+    }
+}
+
 #[test]
 fn narrow_reads_of_split_utf8_bytes_preserve_order_across_threads() {
     for ptr_size in [4, 8] {

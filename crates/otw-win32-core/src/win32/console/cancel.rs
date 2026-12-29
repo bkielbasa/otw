@@ -244,9 +244,11 @@ pub(super) fn takes_ctrl_c(console: u32, pid: u32, thread: u32) -> bool {
 }
 
 /// Whether none of the reads of `console` that `counts` and began before
-/// thread `thread` of `pid`'s still waits.
+/// thread `thread` of `pid`'s still waits. (One whose thread is suspended
+/// takes nothing until it is resumed, perhaps never: it holds up nobody,
+/// and has its place again then.)
 fn none_ahead(console: u32, pid: u32, thread: u32, counts: fn(&Read) -> bool) -> bool {
-    let holds = |x: &Read| x.console == console && counts(x);
+    let holds = |x: &Read| x.console == console && counts(x) && !crate::kernel::suspend::asked(x.thread);
     let ahead: Vec<(u32, u32, bool)> = {
         let list = reads();
         list.iter()
