@@ -818,6 +818,8 @@ impl SystemCalls for ApiContext {
         // Its ProcessParameters and FastPebLock, as Windows fills them
         // (#1999).
         crate::win32::procparams::install(self, memory);
+        // What a program reads there itself: its default heap (#2908).
+        crate::win32::pebfields::install(self, memory);
         // NTDLL's exports and their stubs, before anything runs (they are
         // at the same places in every process, as Windows' are: a broker
         // reads its target's stubs at its own NTDLL's addresses).

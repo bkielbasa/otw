@@ -120,6 +120,7 @@ pub mod collate;
 pub mod netcfg;
 pub mod netfs;
 pub mod procparams;
+pub mod pebfields;
 pub mod comm;
 pub mod notifyicon;
 pub mod toasts;
