@@ -324,6 +324,9 @@ pub fn child_is64(path: &[u8], options: &LaunchOptions) -> Result<bool, String> 
 pub struct Probe {
     pub is64: Result<bool, String>,
     pub elevation: Option<crate::win32::security::elevation::Program>,
+    /// The error CreateProcess fails with: the stack its header asks for
+    /// fits no address space (#2587).
+    pub refused: Option<u32>,
 }
 
 /// `by_nt`: the caller is a program for Windows NT (`SharedState::started_by_nt`).
@@ -336,20 +339,21 @@ pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8]
         // OTW's own, built in (`vm::Vm::from_drive`), as wide as it is
         // for this command line.
         let elevation = elevation.then(|| host.and_then(|host| crate::win32::security::elevation::Program::read(&name, &host))).flatten();
-        return Probe { is64: Ok(builtin_is64(path, command_line, directory, by_nt)), elevation };
+        return Probe { is64: Ok(builtin_is64(path, command_line, directory, by_nt)), elevation, refused: None };
     }
     let Some(host) = host else {
-        return Probe { is64: Err("not on a drive".to_string()), elevation: None };
+        return Probe { is64: Err("not on a drive".to_string()), elevation: None, refused: None };
     };
     let bytes = match std::fs::read(&host) {
         Ok(bytes) => bytes,
-        Err(error) => return Probe { is64: Err(error.to_string()), elevation: None },
+        Err(error) => return Probe { is64: Err(error.to_string()), elevation: None, refused: None },
     };
     let is64 = headers_are_64bit(&bytes).ok_or_else(|| "invalid PE image: no PE header".to_string());
+    let refused = is64.as_ref().ok().and_then(|&is64| crate::kernel::stack::Header::of(&bytes)?.refused(is64));
     let elevation = elevation
         .then(|| crate::kernel::pe::PeImage::parse(bytes).ok().map(|image| crate::win32::security::elevation::Program::of(&name, &image)))
         .flatten();
-    Probe { is64, elevation }
+    Probe { is64, elevation, refused }
 }
 
 /// Whether a program file's headers say it is a 64-bit (PE32+) program;

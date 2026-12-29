@@ -32,11 +32,12 @@ use super::{
     cpu::{insn_slice, start_slice, EngineLevels, HostStack, RunError, RunResult, StrandLink, TEB64_SIZE},
     iat::THUNK_BASE,
     image::{Image, EXCEPTION_DISPATCHER, KERNEL_DLL, THREAD_RETURN},
-    layout::{SENTINEL_BASE, STACK_BASE, STACK_SIZE, STACK_TOP, TIB_BASE},
+    layout::{SENTINEL_BASE, TIB_BASE},
     lock::BigLock,
     memory::{self, GuestMemory, ThreadRun, HEAP_BASE, HEAP_SIZE},
     pe::IMAGE_FILE_MACHINE_ARM64,
     space::{AddressSpace, Cursor},
+    stack::FirstStack,
     syscall::SystemCalls,
 };
 
@@ -58,12 +59,13 @@ mod workers;
 mod tests;
 #[cfg(test)]
 mod high_stack_tests;
+#[cfg(test)]
+mod stack_tests;
 pub use self::process::*;
 use self::{build::*, emulate::*, fault::*, guest_calls::*, hooks::*, registers::*, state::*, thread_setup::*, workers::*};
 
 const POOL_START: u64 = memory::POOL_BASE as u64;
 const POOL_END: u64 = memory::NTDLL_HANDLE as u64;
-const ARM64_STACK_LOW: u32 = 0x0001_0000;
 const PAGE_SIZE: u32 = 0x1000;
 const YIELD_ADDRESS: u32 = SENTINEL_BASE + 0x100;
 const THREAD_STOP: u32 = SENTINEL_BASE + 0x200;

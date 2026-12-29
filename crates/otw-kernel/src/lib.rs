@@ -71,6 +71,7 @@ pub use crate::platform::sized;
 pub mod scheduler;
 #[cfg(feature = "emulator")]
 pub mod space;
+pub mod stack;
 #[cfg(feature = "emulator")]
 pub mod strand;
 pub mod symbols;

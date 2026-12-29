@@ -567,13 +567,37 @@ fn fibers_refuse_what_windows_refuses() {
     assert_eq!(error(&ctx).to_string(), field(&line("convert-back-not-fiber"), "err"));
 }
 
+/// CreateFiberEx(commit, reserve) in programs whose headers ask for other
+/// stacks than the linkers' (#2587): the reserve, in the fiber's own
+/// fields (its stack's base less its allocation's).
+#[test]
+fn a_new_fibers_stack_is_what_the_programs_header_reserves() {
+    const KEPT: &str = include_str!("../../../../otw-kernel/src/testdata/stack2587-windows.txt");
+    let hex = |text: &str| u64::from_str_radix(text, 16).unwrap();
+    let mut seen = 0;
+    for line in KEPT.lines().filter_map(|line| line.strip_prefix("CreateFiberEx ")) {
+        let words: Vec<&str> = line.split(' ').collect();
+        let [commit, reserve, "in", most, first, "->", size] = words[..] else { panic!("{line}") };
+        let header = Header { reserve: hex(most), commit: hex(first) };
+        assert_eq!(stack_sizes(header, hex(commit), hex(reserve)).1, hex(size), "{line}");
+        seen += 1;
+    }
+    assert_eq!(seen, 13);
+    let (ctx, low) = crate::win32::nt6::testing::x64();
+    let mut m = crate::win32::nt6::testing::Calls::new(low);
+    ctx.shared.borrow_mut().stack = Header { reserve: 0x80_0000, commit: 0x1000 };
+    let fiber = super::super::call(&ctx, &mut m, "CreateFiber", &[0, MAIN, 5]).unwrap().wide.unwrap();
+    let [base, limit, bottom] = [16, 24, 32].map(|at| m.read_u64_at(fiber + at).unwrap());
+    assert_eq!((base - bottom, base - limit), (0x80_0000, 0x1000));
+}
+
 #[test]
 fn a_new_fibers_stack_is_committed_and_reserved_as_on_windows() {
     // (commit, reserve) asked, the probe's case: base-limit and
     // base-dealloc as Windows answered.
     for (commit, reserve, case) in [(0, 0, "stack-default"), (0x10000, 0, "stack-10000"), (0x3000, 0x40000, "stack-ex-3000-40000"), (0x50000, 0x20000, "stack-ex-50000-20000"), (0x1234, 0x12345, "stack-ex-1234-12345")] {
         let line = windows(case);
-        let (committed, reserved) = stack_sizes(commit, reserve);
+        let (committed, reserved) = stack_sizes(Header::default(), commit, reserve);
         assert_eq!(format!("{reserved:#x}"), field(&line, "base-dealloc"), "{case}");
         assert_eq!(format!("{committed:#x}"), field(&line, "base-limit"), "{case}");
     }

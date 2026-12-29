@@ -15,10 +15,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{
-    layout::{STACK_BASE, STACK_TOP, TIB_BASE},
-    memory::{ApiOutcome, GuestMemory, Resume},
-};
+use super::memory::{ApiOutcome, GuestMemory, Resume};
 
 pub const EH_NONCONTINUABLE: u32 = 0x1;
 pub const EH_UNWINDING: u32 = 0x2;
@@ -136,12 +133,8 @@ pub fn trace() -> bool {
 /// stack (bounds from its TIB).
 fn on_stack(memory: &mut dyn GuestMemory, address: u32) -> bool {
     let tib = memory.current_tib();
-    let (top, bottom) = if tib == TIB_BASE {
-        (STACK_TOP, STACK_BASE)
-    } else {
-        (rd(memory, tib + 4), rd(memory, tib + 8))
-    };
-    (bottom..top.saturating_add(0x100)).contains(&address) && address & 3 == 0
+    let (top, bottom) = (rd(memory, tib + 4), rd(memory, tib + 8));
+    (bottom..top).contains(&address) && address & 3 == 0
 }
 
 /// EXCEPTION_STACK_INVALID: the dispatch met a registration record it
@@ -843,7 +836,7 @@ pub fn raise_status_after(memory: &mut dyn GuestMemory, code: u32, record: u32, 
     };
     let base = registers.esp.wrapping_sub(NONCONTINUABLE_ROUND_32) & !3;
     let tib = memory.current_tib();
-    let bottom = if tib == TIB_BASE { STACK_BASE } else { rd(memory, tib + 8) };
+    let bottom = rd(memory, tib + 8);
     if base > registers.esp || base < bottom.saturating_add(STACK_RESERVE_32).max(0x1_0000) {
         eprintln!(
             "[eh] {code:#010x} raised again and again about {:#010x}: the stack is used up; terminating",
@@ -1101,6 +1094,7 @@ mod tests {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
     use super::*;
+    use crate::layout::{STACK_BASE, STACK_END, TIB_BASE};
     use crate::memory::Registers;
 
     /// #436: a fast fail's log line names its code (a /GS cookie
@@ -1172,6 +1166,8 @@ mod tests {
                 wr(&mut thread, frame + 4, handler);
             }
             wr(&mut thread, TIB_BASE, chain[0].0);
+            wr(&mut thread, TIB_BASE + 4, STACK_END);
+            wr(&mut thread, TIB_BASE + 8, STACK_BASE);
             thread
         }
 

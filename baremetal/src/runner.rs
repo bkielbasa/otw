@@ -19,9 +19,10 @@ use core::cell::{Cell, RefCell};
 use otw_vm::kernel::eh;
 use otw_vm::kernel::iat::{IatEntry, THUNK_BASE, THUNK_STRIDE};
 use otw_vm::kernel::image::{Image, EXCEPTION_DISPATCHER, KERNEL_DLL, THREAD_RETURN};
-use otw_vm::kernel::layout::{self, SENTINEL_BASE, STACK_BASE, STACK_SIZE, STACK_TOP, TIB_BASE};
+use otw_vm::kernel::layout::{self, SENTINEL_BASE, TIB_BASE};
 use otw_vm::kernel::memory::{self, ApiOutcome, FullRegisters, GuestMemory, Registers, Resume, ThreadRun};
 use otw_vm::kernel::pe::{ImportName, PeImage};
+use otw_vm::kernel::stack::FirstStack;
 use otw_vm::kernel::syscall::{Args, SystemCalls};
 use otw_vm::vm::Vm;
 use otw_vm::win32::{kobj, SharedState};
@@ -44,8 +45,6 @@ pub use self::{diagnostics::*, ending::*};
 use self::launch::*;
 
 pub(crate) const PAGE: u64 = 4096;
-/// A 64-bit program's first thread gets nearly 2 MiB of stack.
-const X64_STACK_LOW: u64 = 0x0001_0000;
 const TEB64_SIZE: u64 = 0x3000;
 const TIB_SIZE: u64 = 0x1000;
 /// Where callbacks return.

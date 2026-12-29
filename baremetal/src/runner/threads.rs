@@ -154,11 +154,16 @@ impl Runner {
     }
 
     pub(super) fn create_thread(&self, entry: u64, param: u64, stack_size: u64) -> Option<u32> {
-        let stack_size = (stack_size.clamp(0x1_0000, 0x100_0000) + PAGE - 1) & !(PAGE - 1);
+        // (Addresses only: its pages are made when touched, `fault_in`,
+        // however much the program's header reserves, #2587.)
+        let stack_size = stack_size.max(0x1_0000).next_multiple_of(PAGE);
         let stack = self.find_free(0x1000_0000, stack_size)?;
         self.reserve(stack, stack_size);
         let tib_size = if self.x64 { TEB64_SIZE } else { PAGE };
-        let tib = self.find_free(0x1000_0000, tib_size)?;
+        let Some(tib) = self.find_free(0x1000_0000, tib_size) else {
+            self.reserved.borrow_mut().retain(|&r| r != (stack, stack + stack_size));
+            return None;
+        };
         self.reserve(tib, tib_size);
         {
             let mut data = self.data.borrow_mut();

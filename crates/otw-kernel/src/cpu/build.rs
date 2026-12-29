@@ -102,13 +102,6 @@ pub(super) fn build<'a>(
     uc.mem_write(THREAD_STOP as u64, &[0xC3])
         .map_err(|error| RunError::Unicorn("writing thread stop address", error))?;
 
-    // A 64-bit program's first thread gets nearly 2 MiB of stack (current
-    // programs check for at least 1 MiB), from 64 KiB up.
-    let stack_low = if x64 { X64_STACK_LOW } else { STACK_BASE };
-    map_in(&mut uc, &state, stack_low as u64, (STACK_BASE + STACK_SIZE - stack_low) as u64)
-        .map_err(|error| RunError::Unicorn("mapping guest stack", error))?;
-    process_shared.data.lock().unwrap_or_else(|p| p.into_inner()).push((stack_low as u64, (STACK_BASE + STACK_SIZE) as u64));
-
     // The heap's range, except where a program image already lies in it.
     let mut images: Vec<(u32, u32)> = process
         .modules
@@ -148,6 +141,13 @@ pub(super) fn build<'a>(
                 .map_err(|error| RunError::Unicorn("mapping NTDLL's and KERNEL32's headers", error))?;
         }
     }
+    // The first thread's stack, as large as the program's header asks
+    // (#2587), where everything above leaves room for it.
+    let taken: Vec<(u64, u64)> = process_shared.space.ranges().into_iter().map(|(start, last)| (start, last + 1)).collect();
+    let stack = FirstStack::place(image.stack_header(), x64, image.large_address_aware(), &taken)
+        .ok_or(RunError::Unicorn("finding room in memory for the stack its header asks for", uc_error::NOMEM))?;
+    map_in(&mut uc, &state, stack.low.into(), stack.size().into()).map_err(|error| RunError::Unicorn("mapping guest stack", error))?;
+    process_shared.data.lock().unwrap_or_else(|p| p.into_inner()).push((stack.low.into(), stack.end.into()));
     // KUSER_SHARED_DATA, as the bare-metal kernel maps it, with the
     // Windows version the program is told.
     {
@@ -160,7 +160,7 @@ pub(super) fn build<'a>(
     map_in(&mut uc, &state, TIB_BASE as u64, if x64 { TEB64_SIZE } else { TIB_SIZE } as u64)
         .map_err(|error| RunError::Unicorn("mapping guest TIB", error))?;
     if x64 {
-        init_teb64(&mut uc, TIB_BASE, STACK_TOP, X64_STACK_LOW, syscalls.process_id(), first_thread)?;
+        init_teb64(&mut uc, TIB_BASE, stack.end, stack.low, syscalls.process_id(), first_thread)?;
     } else {
         // Win95 TIB: a terminated SEH chain, stack bounds and a pointer to the TIB
         // itself. MFC's CRT and SEH prologues consult all four during startup.
@@ -168,8 +168,8 @@ pub(super) fn build<'a>(
         // registration-record walk only when the chain head is the real terminator.
         let tib_init = [
             (0u32, u32::MAX),
-            (4, super::layout::STACK_END),
-            (8, STACK_BASE),
+            (4, stack.end),
+            (8, stack.low),
             // Win95 KERNEL32's private 16-bit thunk allocator pops blocks from
             // FS:[0x10]. It expects a linked list of mapped free blocks, not zero.
             (0x10, LOCAL_HANDLE_LIST_BASE),
@@ -182,7 +182,7 @@ pub(super) fn build<'a>(
             // zero so the simple (non-thunking) allocation path is used.
             (0x0c, GS_SELECTOR),
             // DeallocationStack: the stack's bottom (#2073).
-            (super::layout::TIB32_DEALLOCATION_STACK as u32, STACK_BASE),
+            (super::layout::TIB32_DEALLOCATION_STACK as u32, stack.low),
         ];
         // NT's ClientId at 0x20/0x24 for a program told it runs on NT (#112).
         let nt = syscalls.windows_version().0 >= 5;
@@ -266,12 +266,12 @@ pub(super) fn build<'a>(
     let initial_sp = if x64 {
         // As if called: the entry point returns to the thread-end thunk,
         // with the stack 16-byte aligned before the call.
-        let sp = (STACK_TOP & !0xF) - 8;
+        let sp = (stack.top() & !0xF) - 8;
         uc.mem_write(sp as u64, &(thread_return as u64).to_le_bytes())
             .map_err(|error| RunError::Unicorn("initialising the stack", error))?;
         sp
     } else {
-        STACK_TOP
+        stack.top()
     };
     uc.reg_write(Reg::ESP, initial_sp as u64)
         .map_err(|error| RunError::Unicorn("initialising ESP", error))?;
@@ -325,7 +325,7 @@ pub(super) fn build<'a>(
     // DLL_PROCESS_ATTACH before handing control to the executable. DllMain is
     // stdcall(HMODULE, DWORD, LPVOID); returning lands on the sentinel `ret`.
     // The LPVOID: the first thread's CONTEXT, at the stack's top (#1999).
-    let attach = u64::from(STACK_TOP) - crate::loader::ATTACH_CONTEXT_SPACE;
+    let attach = u64::from(stack.top()) - crate::loader::ATTACH_CONTEXT_SPACE;
     uc.mem_write(attach, &crate::loader::attach_context(x64, u64::from(image.start_va())))
         .map_err(|error| RunError::Unicorn("writing DllMain context", error))?;
     let frame = attach - if x64 { 0x48 } else { 0x40 };
@@ -401,7 +401,7 @@ pub(super) fn build<'a>(
         syscalls.dlls_initialised(&mut memory);
     }
 
-    let _ = uc.reg_write(Reg::ESP, STACK_TOP as u64);
+    let _ = uc.reg_write(Reg::ESP, stack.top().into());
     let _ = uc.reg_write(Reg::EBP, 0);
     // As on Windows, the first thread starts in
     // kernel32!BaseThreadInitThunk(TRUE, entry point, PEB) when the
@@ -420,7 +420,7 @@ pub(super) fn build<'a>(
         } else {
             uc.mem_read_as_vec(TIB_BASE as u64 + 0x30, 4).ok().map(|b| u32::from_le_bytes(b[..4].try_into().unwrap_or_default()) as u64)
         };
-        let first = super::syscall::first_thread(x64, STACK_TOP as u64, thread_return as u64, entry, peb.unwrap_or(0));
+        let first = super::syscall::first_thread(x64, stack.top().into(), thread_return as u64, entry, peb.unwrap_or(0));
         for (va, bytes) in &first.stack {
             uc.mem_write(*va, bytes).map_err(|error| RunError::Unicorn("initialising the stack", error))?;
         }

@@ -302,10 +302,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 token
             };
             let start = ctx.builtin_proc("OTW_ThreadStart");
-            let stack = thread_stack(args[1], args[4]);
-            let Some(id) = memory.create_thread(start, token, stack) else {
-                ctx.shared.borrow_mut().last_error = 8;
-                return ok(0);
+            let header = ctx.shared.borrow().stack;
+            let id = match make_thread(ctx, memory, start, token, thread_stack(header, arg(1), args[4])) {
+                Ok(id) => id,
+                Err(error) => {
+                    let mut shared = ctx.shared.borrow_mut();
+                    shared.sync.starts.remove(&token);
+                    shared.last_error = error;
+                    return ok(0);
+                }
             };
             let handle = create(ctx, None, Object::Thread { id, exit: None });
             ctx.shared.borrow_mut().sync.start_routines.insert(id, args[2]);
@@ -647,6 +652,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if probe.elevation.as_ref().is_some_and(|program| crate::win32::security::elevation::needs_elevation(program, &token)) {
                 eprintln!("[uac] CreateProcess {}: elevation required", String::from_utf8_lossy(&path));
                 ctx.shared.borrow_mut().last_error = crate::win32::security::elevation::ERROR_ELEVATION_REQUIRED;
+                return ok(0);
+            }
+            if let Some(error) = probe.refused {
+                eprintln!("[process] CreateProcess {}: no address space holds the stack its header asks for", String::from_utf8_lossy(&path));
+                ctx.shared.borrow_mut().last_error = error;
                 return ok(0);
             }
             let mut options = launch_options(ctx, memory, args, wide);

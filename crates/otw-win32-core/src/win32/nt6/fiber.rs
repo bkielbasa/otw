@@ -21,10 +21,11 @@
 //!   floating-point state (FIBER_FLAG_FLOAT_SWITCH, which Windows honours
 //!   there, is not kept: OTW's 32-bit resumes carry the integer registers
 //!   only);
-//! - a new fiber's stack: committed as asked (rounded to pages; a page
-//!   for 0), reserved as asked (rounded to 64 KiB; 1 MiB for 0), and when
-//!   the commit is not less than the reserve, the commit rounded up to
-//!   1 MiB. OTW maps it whole; StackLimit is where Windows commits to;
+//! - a new fiber's stack: committed as asked (rounded to pages; what the
+//!   program's header commits for 0), reserved as asked (rounded to 64
+//!   KiB; what the header reserves for 0, #2587), and when the commit is
+//!   not less than the reserve, the commit rounded up to 1 MiB. OTW maps
+//!   it whole; StackLimit is where Windows commits to;
 //! - its routine starts with its parameter and a return address at
 //!   `[rsp]` (rsp % 16 == 8); when it returns, the thread ends with code 0
 //!   (whatever the routine left in RAX); DeleteFiber of the running fiber
@@ -42,6 +43,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::{fail, set_error};
 use crate::kernel::memory::{FullRegisters, Resume};
+use crate::kernel::stack::Header;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
@@ -54,8 +56,6 @@ const FIBER_FLAG_FLOAT_SWITCH: u32 = 1;
 const HAS_FIBER_DATA: u16 = 0x4;
 
 const PAGE: u64 = 0x1000;
-const GRANULARITY: u64 = 0x1_0000;
-const MEGABYTE: u64 = 0x10_0000;
 
 /// Where a fiber's routine returns to: the thread ends (code 0).
 pub const RETURNED: &str = "OTW_FiberReturned";
@@ -259,19 +259,18 @@ fn convert_back(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
     1
 }
 
-/// A new fiber's stack: (commit, reserve) as Windows makes them.
-pub fn stack_sizes(commit: u64, reserve: u64) -> (u64, u64) {
-    let commit = if commit == 0 { PAGE } else { commit.div_ceil(PAGE) * PAGE };
-    let reserve = if reserve == 0 { MEGABYTE } else { reserve.div_ceil(GRANULARITY) * GRANULARITY };
-    let reserve = if commit >= reserve { commit.div_ceil(MEGABYTE) * MEGABYTE } else { reserve };
-    (commit, reserve)
+/// A new fiber's stack: (commit, reserve) as Windows makes them, in a
+/// program whose header says `header`.
+pub fn stack_sizes(header: Header, commit: u64, reserve: u64) -> (u64, u64) {
+    (header.commit_for(commit).next_multiple_of(PAGE), header.reserve_for(commit, reserve))
 }
 
 fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, commit: u64, reserve: u64, flags: u32, routine: u64, parameter: u64) -> u64 {
     if flags & !FIBER_FLAG_FLOAT_SWITCH != 0 {
         return fail(ctx, ERROR_INVALID_PARAMETER);
     }
-    let (commit, reserve) = stack_sizes(commit, reserve);
+    let header = ctx.shared.borrow().stack;
+    let (commit, reserve) = stack_sizes(header, commit, reserve);
     let Some(base) = stack_alloc(ctx, memory, reserve) else { return fail(ctx, ERROR_NOT_ENOUGH_MEMORY) };
     let Some(fiber) = new_block(ctx, memory) else {
         stack_free(ctx, memory, base);

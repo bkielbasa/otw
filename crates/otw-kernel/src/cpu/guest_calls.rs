@@ -334,6 +334,7 @@ impl UnicornGuestMemory<'_, '_, '_, '_> {
         let process = run.borrow().process.clone();
         let subsystem = run.borrow().subsystem.clone();
         let id = process.new_thread_id(subsystem.as_ref());
+        process.has_stack(id, stack, top - stack);
         let pid = subsystem.as_ref().map_or(1, |calls| calls.process_id());
         let thread_return = run.borrow().thread_return;
         let mut current = self.uc.context_alloc().ok()?;

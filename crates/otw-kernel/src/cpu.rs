@@ -25,13 +25,14 @@ use std::sync::{
     Arc, Mutex,
 };
 
-pub use super::layout::{SENTINEL_BASE, STACK_BASE, STACK_SIZE, STACK_TOP, TIB_BASE};
+pub use super::layout::{SENTINEL_BASE, TIB_BASE};
 use super::{
     iat::THUNK_BASE,
     lock::BigLock,
     space::{AddressSpace, Cursor},
     image::{Image, EXCEPTION_DISPATCHER, KERNEL_DLL, THREAD_RETURN},
     memory::{self, GuestMemory, ThreadRun, HEAP_BASE, HEAP_SIZE},
+    stack::FirstStack,
     syscall::SystemCalls,
 };
 
@@ -83,6 +84,8 @@ mod discard_tests;
 mod guard_page_tests;
 #[cfg(test)]
 mod fp_tests;
+#[cfg(test)]
+pub(crate) mod stack_tests;
 pub use self::{process::*};
 pub(crate) use self::{guest_calls::*, host_stack::*, state::*};
 use self::{build::*, diagnostics::*, emulate::*, fault::*, hooks::*, registers::*, thread_setup::*, win95::*, workers::*};
@@ -96,8 +99,6 @@ pub(crate) use self::workers::ParallelCpus;
 /// The range of a 64-bit process's memory pool (see `AddressSpace`).
 const POOL_START: u64 = memory::POOL_BASE as u64;
 const POOL_END: u64 = memory::NTDLL_HANDLE as u64;
-/// The bottom of a 64-bit program's first stack.
-const X64_STACK_LOW: u32 = 0x0001_0000;
 pub const TIB_SIZE: u32 = 0x1000;
 /// A 64-bit thread's TEB (0x1838 bytes) and its process's PEB after it.
 pub const TEB64_SIZE: u32 = 0x3000;

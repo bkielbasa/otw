@@ -144,6 +144,7 @@ impl ApiContext {
         shared.borrow_mut().arm64 = image.main().is_arm64();
         shared.borrow_mut().native_arm64 = crate::win32::SharedState::KERNEL_ARM64 || image.main().is_arm64();
         shared.borrow_mut().large_address_aware = !image.main().is64 && image.main().large_address_aware();
+        shared.borrow_mut().stack = image.main().stack_header();
         // (Or a DLL it brings calls the native API: msys-2.0.dll, #1894.)
         shared.borrow_mut().needs_nt = !image.main().is64
             && (unicode::needs_nt(image.main()) || image.modules.iter().any(|module| unicode::imports_native_calls(&module.image)));

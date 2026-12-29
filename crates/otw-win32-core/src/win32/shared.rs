@@ -114,6 +114,9 @@ pub struct SharedState {
     /// A 32-bit process whose image is large address aware: 4 GiB, as
     /// under WOW64, with its system DLLs' handles below 2 GiB (#250).
     pub large_address_aware: bool,
+    /// The stack sizes its header asks for (SizeOfStackReserve and
+    /// SizeOfStackCommit): the defaults of its threads and fibers (#2587).
+    pub stack: crate::kernel::stack::Header,
     /// A 32-bit program that needs Windows NT: told Windows 10
     /// (`unicode::needs_nt`).
     pub needs_nt: bool,
@@ -472,6 +475,7 @@ impl Default for SharedState {
             arm64: false,
             native_arm64: Self::KERNEL_ARM64,
             large_address_aware: false,
+            stack: Default::default(),
             needs_nt: false,
             started_by_nt: false,
             processors: machine_processors(),
