@@ -188,6 +188,56 @@ pub fn builtin_program(file: &str) -> Option<(&'static str, &'static [&'static s
     })
 }
 
+/// [`builtin_program`] of the file at `path`, when it is one: in a folder
+/// OTW's own programs are in. Another program's `calc.exe`
+/// (`C:\Tools\calc.exe`) goes by its own name.
+pub fn builtin_at(path: &[String]) -> Option<(&'static str, &'static [&'static str])> {
+    let (file, folder) = path.split_last()?;
+    let own = match folder {
+        [windows] => windows.eq_ignore_ascii_case("WINDOWS"),
+        [windows, system] if windows.eq_ignore_ascii_case("WINDOWS") => ["SYSTEM", "SYSTEM32", "SYSWOW64"].iter().any(|s| system.eq_ignore_ascii_case(s)),
+        _ => path_text(folder).eq_ignore_ascii_case(&path_text(&parse_path(super::updates::APP_CENTER_DIR))),
+    };
+    builtin_program(file).filter(|_| own)
+}
+
+/// The entry of the program or shortcut at `path`, `name` in the search;
+/// `link`: what the shortcut starts, and with what arguments.
+fn program_entry(volume: &Volume, installed: &[String], path: &VolPath, name: &str, link: Option<&(VolPath, String)>) -> Entry {
+    let is_exe = |path: &&VolPath| path.last().is_some_and(|file| extension(file) == "EXE");
+    let (title, exe) = if path.last().is_some_and(|file| extension(file) == "LNK") {
+        let exe = link
+            .filter(|(_, args)| args.trim().is_empty())
+            .map(|(target, _)| target)
+            .filter(is_exe)
+            .filter(|target| builtin_at(target).is_none_or(|(n, _)| name.eq_ignore_ascii_case(n)));
+        (name.to_string(), exe)
+    } else {
+        (builtin_at(path).map_or(name, |(n, _)| n).to_string(), Some(path).filter(is_exe))
+    };
+    let mut keywords: Vec<String> = Vec::new();
+    let mut add_keyword = |word: &str| {
+        let lower = word.to_ascii_lowercase();
+        if !lower.is_empty() && !lower.eq_ignore_ascii_case(&title) && !keywords.contains(&lower) {
+            keywords.push(lower);
+        }
+    };
+    if let Some(exe) = exe {
+        add_keyword(exe.last().map_or("", |file| stem(file)));
+        for word in builtin_at(exe).map_or(&[][..], |(_, extra)| extra) {
+            add_keyword(word);
+        }
+    }
+    let shown = volume.guest_path(path);
+    // Uninstall: when a program installed goes by this name.
+    let uninstall = installed.iter().find(|n| n.to_ascii_lowercase().contains(&title.to_ascii_lowercase())).map(String::as_str);
+    let mut entry = Entry::new(format!("program:{}", path_text(path).to_ascii_lowercase()), Kind::Program, title.clone(), Icon::Path { path: path.clone(), dir: false })
+        .subtitle(shown.clone());
+    entry.keywords = keywords;
+    entry.actions = model::file_actions(path, &shown, Kind::Program, uninstall.or(Some(title.as_str())));
+    entry
+}
+
 fn now_secs() -> i64 {
     crate::win32::clock::now_us() / 1_000_000
 }
@@ -415,7 +465,7 @@ impl Shell {
                 if candidate.source == Source::Shell {
                     continue;
                 }
-                out.push(self.program_entry(volume, &installed, path, &candidate.name));
+                out.push(program_entry(volume, &installed, path, &candidate.name, candidate.link.as_ref()));
             }
             // OTW's own programs in `C:\WINDOWS` when no shortcut in the
             // Start Menu already named them (`search` leaves their copies
@@ -428,7 +478,7 @@ impl Shell {
                     .find(|p| volume.exists(p));
                 if let Some(path) = found {
                     let path = volume.canonical(&path);
-                    out.push(self.program_entry(volume, &installed, &path, program.name));
+                    out.push(program_entry(volume, &installed, &path, program.name, None));
                 }
             }
         }
@@ -443,46 +493,6 @@ impl Shell {
         let hidden = self.hidden_parts();
         out.retain(|e| e.id == "settings:launcher" || prefs::Part::of(e.kind).is_none_or(|part| !hidden.contains(&part)));
         out
-    }
-
-    fn program_entry(&self, volume: &Volume, installed: &[String], path: &VolPath, name: &str) -> Entry {
-        let file = path.last().map(String::as_str).unwrap_or("");
-        let (title, target_exe) = if extension(file) == "LNK" {
-            let exe = self
-                .resolve_link(path)
-                .filter(|(_, args)| args.trim().is_empty())
-                .and_then(|(t, _)| t.last().cloned())
-                .filter(|f| extension(f) == "EXE")
-                .filter(|f| builtin_program(f).is_none_or(|(n, _)| name.eq_ignore_ascii_case(n)));
-            (name.to_string(), exe)
-        } else {
-            let title = builtin_program(file).map_or_else(|| name.to_string(), |(n, _)| n.to_string());
-            let exe = (extension(file) == "EXE").then(|| file.to_string());
-            (title, exe)
-        };
-        let mut keywords: Vec<String> = Vec::new();
-        let mut add_keyword = |word: &str| {
-            let lower = word.to_ascii_lowercase();
-            if !lower.is_empty() && !lower.eq_ignore_ascii_case(&title) && !keywords.contains(&lower) {
-                keywords.push(lower);
-            }
-        };
-        if let Some(exe) = target_exe.as_deref() {
-            add_keyword(stem(exe));
-            if let Some((_, extra)) = builtin_program(exe) {
-                for word in extra {
-                    add_keyword(word);
-                }
-            }
-        }
-        let shown = volume.guest_path(path);
-        // Uninstall: when a program installed goes by this name.
-        let uninstall = installed.iter().find(|n| n.to_ascii_lowercase().contains(&title.to_ascii_lowercase())).map(String::as_str);
-        let mut entry = Entry::new(format!("program:{}", path_text(path).to_ascii_lowercase()), Kind::Program, title.clone(), Icon::Path { path: path.clone(), dir: false })
-            .subtitle(shown.clone());
-        entry.keywords = keywords;
-        entry.actions = model::file_actions(path, &shown, Kind::Program, uninstall.or(Some(title.as_str())));
-        entry
     }
 
     /// The running programs' windows (those with a title, shown).

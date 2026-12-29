@@ -55,6 +55,9 @@ pub struct Candidate {
     pub command: Command,
     /// The file it opens, for its icon.
     pub path: Option<VolPath>,
+    /// What it starts and with what arguments, when it is a shortcut that
+    /// says (read once: the launcher asks each time it opens).
+    pub link: Option<(VolPath, String)>,
     pub icon: Option<Art>,
     pub source: Source,
 }
@@ -189,14 +192,10 @@ impl Shell {
         // What a file starts: a shortcut's target, else the file itself.
         let mut add = |shell: &Shell, out: &mut Vec<Candidate>, path: VolPath, source: Source| {
             let name = path.last().cloned().unwrap_or_default();
-            let key = match extension(&name).as_str() {
-                "LNK" => shell
-                    .resolve_link(&path)
-                    .map(|(target, arguments)| {
-                        format!("{} {arguments}", path_text(&target)).trim_end().to_string()
-                    })
-                    .unwrap_or_else(|| path_text(&path)),
-                _ => path_text(&path),
+            let link = if extension(&name) == "LNK" { shell.resolve_link(&path) } else { None };
+            let key = match &link {
+                Some((target, arguments)) => format!("{} {arguments}", path_text(target)).trim_end().to_string(),
+                None => path_text(&path),
             }
             .to_ascii_lowercase();
             if !seen.insert(key) {
@@ -206,6 +205,7 @@ impl Shell {
                 name: display_name(&name),
                 command: Command::Open(path.clone()),
                 path: Some(path),
+                link,
                 icon: None,
                 source,
             });
@@ -305,6 +305,7 @@ impl Shell {
                 name: name.into(),
                 command,
                 path: None,
+                link: None,
                 icon: Some(icon),
                 source: Source::Shell,
             });
@@ -395,6 +396,7 @@ mod tests {
             name: name.into(),
             command: Command::Refresh,
             path: None,
+            link: None,
             icon: None,
             source,
         }

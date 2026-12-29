@@ -693,6 +693,61 @@ fn builtin_programs_are_found_by_window_name_and_by_file_name() {
     }
 }
 
+/// #2566: another program's file of a built-in one's name keeps its own
+/// name, so both are listed; a shortcut to it is found by its file name.
+#[test]
+fn another_programs_calc_exe_is_not_called_calculator() {
+    let mut f = fixture("other-calc");
+    crate::win32::crt::prepare_drive();
+    let tools = f.root.join("C/Tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    for file in ["calc.exe", "cmd.exe"] {
+        std::fs::write(tools.join(file), b"MZ").unwrap();
+    }
+    let link = crate::win32::lnk::write(&crate::win32::lnk::ShellLink { target: "C:\\Tools\\cmd.exe".into(), ..Default::default() });
+    std::fs::write(f.root.join("C/WINDOWS/Start Menu/Programs/Old Shell.lnk"), link).unwrap();
+    f.shell.refresh();
+    search(&mut f.shell, "calc");
+    let programs: Vec<(String, String)> = {
+        let shown = &f.shell.launcher().unwrap().listing.shown;
+        shown.iter().filter(|s| s.entry.kind == Kind::Program).map(|s| (s.entry.title.clone(), s.entry.subtitle.clone())).collect()
+    };
+    assert!(programs.contains(&("calc".into(), "C:\\Tools\\calc.exe".into())), "{programs:?}");
+    assert!(programs.iter().any(|(title, at)| title == "Calculator" && !at.contains("Tools")), "{programs:?}");
+    search(&mut f.shell, "cmd");
+    let shown = titles(&f.shell);
+    assert!(shown.contains(&"Old Shell".to_string()) && shown.contains(&"Command Prompt".to_string()), "{shown:?}");
+    let named = |path: &str| super::builtin_at(&super::parse_path(path)).map(|(name, _)| name);
+    for path in ["C:\\WINDOWS\\calc.exe", "C:\\windows\\system32\\CALC.EXE", "C:\\WINDOWS\\SysWOW64\\calc.exe"] {
+        assert_eq!(named(path), Some("Calculator"), "{path}");
+    }
+    assert_eq!(named("C:\\Program Files\\App Center\\app-center-gui.exe"), Some("App Center"));
+    for path in ["C:\\calc.exe", "C:\\Tools\\calc.exe", "C:\\WINDOWS\\TEMP\\calc.exe", "C:\\Tools\\WINDOWS\\calc.exe"] {
+        assert_eq!(named(path), None, "{path}");
+    }
+}
+
+/// Opening the launcher again reads no shortcut again: what each starts is
+/// kept with what the search found.
+#[test]
+fn opening_the_launcher_again_does_not_read_the_shortcuts_again() {
+    let mut f = fixture("links-once");
+    let seven = f.root.join("C/Program Files/7-Zip");
+    std::fs::create_dir_all(&seven).unwrap();
+    std::fs::write(seven.join("7zFM.exe"), b"MZ").unwrap();
+    let link = f.root.join("C/WINDOWS/Start Menu/Programs/File Manager.lnk");
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::fs::write(&link, crate::win32::lnk::write(&crate::win32::lnk::ShellLink { target: "C:\\Program Files\\7-Zip\\7zFM.exe".into(), ..Default::default() })).unwrap();
+    f.shell.refresh();
+    search(&mut f.shell, "7zfm");
+    assert_eq!(first(&f.shell), (Kind::Program, "File Manager".to_string()));
+    press(&mut f.shell, Key::Escape);
+    // (The same length: the look at the Start Menu's folders finds them as they were.)
+    std::fs::write(&link, vec![0; std::fs::metadata(&link).unwrap().len() as usize]).unwrap();
+    search(&mut f.shell, "7zfm");
+    assert_eq!(first(&f.shell), (Kind::Program, "File Manager".to_string()));
+}
+
 #[test]
 fn a_shortcuts_target_file_name_is_searchable_unless_it_has_arguments() {
     let mut f = fixture("shortcut-target-stem");
