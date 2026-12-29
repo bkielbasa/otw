@@ -1,0 +1,36 @@
+# Who gets a lock that its holder gives back and takes again at once (#2762).
+name: relock2762
+on:
+  push:
+    branches: [ci-2762]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /O2 /W3 /MT relock2762.c /Febin/relock2762.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\relock2762.exe > out\relock2762.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\relock2762.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relock2762-${{ matrix.os }}
+          path: scripts/windows-oracle/out
