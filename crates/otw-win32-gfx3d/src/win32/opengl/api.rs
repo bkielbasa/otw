@@ -632,25 +632,16 @@ pub(super) fn string(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str)
 
 pub const VENDOR: &str = "OTW";
 pub const RENDERER: &str = "OTW software rasterizer";
-/// A compatibility context's version: OpenGL 2.1 with GLSL 1.20.
-pub const VERSION: &str = "2.1.0 OTW";
-/// A context made with wglCreateContextAttribsARB for 3.x.
-pub const CORE_VERSION: &str = "3.3.0 OTW";
+/// Every context's version, core or compatibility: a driver on Windows
+/// gives a context of wglCreateContext, or one asked for at 3.0 or below,
+/// its newest compatibility profile (#2890).
+pub const VERSION: &str = "3.3.0 OTW";
+pub const GLSL_VERSION: &str = "3.30 OTW";
 pub const WGL_EXTENSIONS: &str = "WGL_EXT_swap_control WGL_ARB_extensions_string WGL_EXT_extensions_string WGL_ARB_create_context WGL_ARB_create_context_profile WGL_ARB_pixel_format WGL_ARB_multisample";
 
 /// The extensions, one string.
 pub fn extensions() -> String {
     super::modern::EXTENSIONS.join(" ")
-}
-
-/// A version string a context reports, and its GLSL version's.
-fn version_strings(version: (u32, u32)) -> (&'static str, &'static str) {
-    match version {
-        (3, _) | (4, _) => (CORE_VERSION, "3.30 OTW"),
-        (2, 0) => ("2.0.0 OTW", "1.10 OTW"),
-        (1, _) => ("1.5.0 OTW", "1.10 OTW"),
-        _ => (VERSION, "1.20 OTW"),
-    }
 }
 
 /// Functions handed out by wglGetProcAddress (the extensions above).
@@ -731,18 +722,16 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
     let value = match name {
         "glGetError" => with_current(ctx, thread, |c, _| c.take_error()).unwrap_or(0) as u64,
         "glGetString" => {
-            let version = with_current(ctx, thread, |c, _| c.version).unwrap_or((2, 1));
-            let (gl_version, glsl) = version_strings(version);
             let extension_list: String;
             let text = match a.u(0) {
                 0x1F00 => VENDOR,
                 0x1F01 => RENDERER,
-                0x1F02 => gl_version,
+                0x1F02 => VERSION,
                 0x1F03 => {
                     extension_list = extensions();
                     &extension_list
                 }
-                0x8B8C => glsl, // GL_SHADING_LANGUAGE_VERSION
+                0x8B8C => GLSL_VERSION, // GL_SHADING_LANGUAGE_VERSION
                 _ => {
                     with_current(ctx, thread, |c, _| c.error_enum());
                     return 0;

@@ -2125,8 +2125,7 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
 pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
     let one = |v: u32| Some(vec![f64::from(v)]);
     match pname {
-        0x821B => one(c.version.0),               // GL_MAJOR_VERSION
-        0x821C => one(c.version.1),               // GL_MINOR_VERSION
+        0x821B | 0x821C => one(3),                 // GL_MAJOR_VERSION, GL_MINOR_VERSION (`api::VERSION`)
         0x821D => one(EXTENSIONS.len() as u32),   // GL_NUM_EXTENSIONS
         0x821E => one(if c.core { 0 } else { 0 }), // GL_CONTEXT_FLAGS
         0x9126 => one(if c.core { 1 } else { 2 }), // GL_CONTEXT_PROFILE_MASK

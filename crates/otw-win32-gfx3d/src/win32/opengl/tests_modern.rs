@@ -79,10 +79,12 @@ fn texture(c: &mut Context, name: u32, w: u32, h: u32, texels: Vec<u32>) {
 }
 
 #[test]
-fn contexts_report_opengl_2_1_until_asked_for_3_3() {
+fn a_context_of_wglcreatecontext_is_a_3_3_compatibility_one() {
     let c = Context::new(4, 4);
-    assert_eq!(c.version, (2, 1));
     assert!(!c.core);
+    assert!(super::api::VERSION.starts_with("3.3"));
+    let major_minor = [0x821B, 0x821C].map(|name| super::modern::get_values(&c, name).unwrap()[0]);
+    assert_eq!(major_minor, [3.0, 3.0]);
 }
 
 #[test]

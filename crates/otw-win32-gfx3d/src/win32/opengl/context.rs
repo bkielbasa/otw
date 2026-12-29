@@ -684,8 +684,7 @@ pub struct Context {
     pub units: [u32; 16],
     /// Generic attributes' current values (glVertexAttrib), raw bits.
     pub generic: [[u32; 4]; MAX_ATTRIBS],
-    /// The version a context reports, and whether it is a core profile.
-    pub version: (u32, u32),
+    /// Whether the context is a core profile.
     pub core: bool,
     pub polygon_offset: (f32, f32),
     /// Every program through the interpreter (no affine path): tests
@@ -851,7 +850,6 @@ impl Context {
             active_texture: 0,
             units: [0; 16],
             generic: [[0, 0, 0, 1.0f32.to_bits()]; MAX_ATTRIBS],
-            version: (2, 1),
             core: false,
             polygon_offset: (0.0, 0.0),
             interpret: false,
