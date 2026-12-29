@@ -22,6 +22,8 @@ use crate::kernel::memory::SharedMemory;
 
 pub mod directory;
 pub mod exported;
+#[path = "kobj_script.rs"]
+mod given_script;
 mod pipe;
 pub mod waiting;
 pub use pipe::{FileEvent, Flush, Pipe, Reader, Stalled};
@@ -334,6 +336,8 @@ pub struct Kernel {
     /// `spawn::script_held`): the headless runner waits for them after
     /// its first program ends (#87).
     pub script_holders: std::collections::BTreeSet<u32>,
+    /// Who handed the scripted input to each process (`spawn::hand_over`).
+    pub script_givers: std::collections::BTreeMap<u32, u32>,
     /// The tokens threads impersonate (SetThreadToken), by (process,
     /// thread): a parent sets its suspended child's first.
     pub thread_tokens: HashMap<(u32, u32), crate::win32::security::Token>,
@@ -1288,40 +1292,6 @@ impl Kernel {
         if let Some(entry) = self.windows.get_mut(&hwnd) {
             entry.1 = thread;
         }
-    }
-
-    /// Process `pid` ended with what is left of the scripted input it was
-    /// lent: it goes to its parent, or the nearest ancestor still running
-    /// when the parent has ended too (none: it is dropped).
-    pub fn give_back_script(&mut self, pid: u32, script: crate::win32::spawn::Script) {
-        let mut to = self.processes.get(&pid).map_or(0, |p| p.parent);
-        for _ in 0..64 {
-            match self.processes.get(&to) {
-                Some(process) if process.exit.is_some() => to = process.parent,
-                Some(_) => break,
-                // The headless runner's first program (`tid::first_program`,
-                // no longer 1 since #1931) is not among the processes
-                // started; 0 is no process. (#2034: with `1` here, the
-                // input an elevated or helper child gave back to it was
-                // dropped, and msiexec's last message box waited for an
-                // Enter that never came.)
-                None => {
-                    if to != crate::win32::tid::first_program() {
-                        return;
-                    }
-                    break;
-                }
-            }
-        }
-        let slot = self.scripts.entry(to).or_default();
-        // (An empty one, from a process that had handed its script on,
-        // leaves what waits there as it is.)
-        if !script.commands.is_empty() || script.wait != 0 || script.until.is_some() {
-            slot.commands.extend(script.commands);
-            slot.wait = script.wait;
-            slot.until = script.until;
-        }
-        self.woken.push((to, KEY_MESSAGES));
     }
 
     /// Wake `pid`'s threads that wait for messages (or scripted input).

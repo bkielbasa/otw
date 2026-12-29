@@ -80,7 +80,8 @@ pub fn new_run() {
 fn new_run_in(k: &mut kobj::Kernel) {
     let first = crate::win32::tid::first_program();
     k.scripts.remove(&first);
-    for (&pid, process) in k.processes.iter_mut() {
+    k.script_givers.remove(&first);
+    for(&pid, process) in k.processes.iter_mut() {
         if pid != first && process.parent == first {
             process.parent = 0;
         }
@@ -182,6 +183,32 @@ pub fn top_program_ended(pid: u32, code: u32) {
         k.processes.entry(pid).or_default();
     });
     ended_pid(pid, code, None);
+}
+
+/// [`top_program_ended`] for a first program whose state is still at hand
+/// (`shared`, let go here): the scripted input it has, handed back to it
+/// by a program it started, goes on to one with windows (#2309).
+pub fn runner_program_ended(shared: Rc<RefCell<SharedState>>, code: u32) {
+    reclaim(&shared);
+    let pid = shared.borrow().pid;
+    let script = take_script(&mut shared.borrow_mut()).filter(Script::has_input);
+    drop(shared);
+    if let Some(script) = script {
+        kobj::with(|k| {
+            k.processes.entry(pid).or_default();
+            k.give_back_script(pid, script);
+        });
+    }
+    top_program_ended(pid, code);
+}
+
+/// What `state` has of the scripted input, taken out of it.
+fn take_script(state: &mut SharedState) -> Option<Script> {
+    Some(Script {
+        commands: state.gui.script.take()?,
+        wait: std::mem::take(&mut state.gui.script_wait),
+        until: state.gui.script_until.take(),
+    })
 }
 
 /// The process that started `pid`, as NtQueryInformationProcess's basic
@@ -876,18 +903,17 @@ pub fn suspended(pid: u32) -> bool {
 }
 
 /// Process `shared` ended with `code`: what is left of the scripted input
-/// goes back to its parent (or the nearest ancestor still running), its
-/// exit code to those who wait for it, and its handles are closed.
+/// goes back ([`kobj::Kernel::give_back_script`]), its exit code to those
+/// who wait for it, and its handles are closed.
 pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
     // What a program it started gave back goes on up with the rest.
     reclaim(shared);
     let (pid, script) = {
         let mut state = shared.borrow_mut();
-        let script = (!state.helper).then(|| Script {
-            commands: state.gui.script.take().unwrap_or_default(),
-            wait: std::mem::take(&mut state.gui.script_wait),
-            until: state.gui.script_until.take(),
-        });
+        // (A helper is lent none at its start, but may be handed it: a
+        // GIMP plug-in's dialog, #2309.)
+        let handed = kobj::with(|k| k.script_givers.contains_key(&state.pid));
+        let script = (!state.helper || handed).then(|| take_script(&mut state).unwrap_or_default());
         (state.pid, script)
     };
     if let Some(script) = script.as_ref().filter(|_| trace()) {
@@ -900,14 +926,18 @@ pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
 /// it goes (its exit code to those who wait for it, its handles closed),
 /// with `script` given back. Needs nothing of the process's own state: the
 /// bare-metal kernel ends so a process it gave up in the middle of a call,
-/// whose state is no one's to look at (#349).
+/// whose state is no one's to look at (#349). Scripted input it was handed
+/// and never took up goes back all the same; what it had taken up is lost
+/// with its state, and who waits for that looks no longer.
 pub fn ended_pid(pid: u32, code: u32, script: Option<Script>) {
     // What its views of files wrote is in the files (#1401).
     crate::win32::mapped_file::process_ended(pid);
     crate::win32::security::handles::process_ended(pid);
     crate::win32::remote::close(pid);
     kobj::with(|k| {
-        if let Some(script) = script {
+        let waiting = k.scripts.remove(&pid);
+        let lost = || k.script_givers.contains_key(&pid).then(Script::default);
+        if let Some(script) = script.or(waiting).or_else(lost) {
             k.give_back_script(pid, script);
         }
         k.end(pid, code);
@@ -1010,6 +1040,11 @@ pub fn hand_over(ctx: &ApiContext, to: u32, command: String) {
         eprintln!("[process] {me:#x} hands the input to {to:#x}, whose window is the foreground one: {:?}", script.commands);
     }
     kobj::with(|k| {
+        // Ended since it was chosen: this one takes it up again.
+        let to = if k.running(to) { to } else { me };
+        if to != me {
+            k.script_givers.insert(to, me);
+        }
         k.script_holders.insert(to);
         let slot = k.scripts.entry(to).or_default();
         // What it has meanwhile (nothing, as only one process holds it)
@@ -1489,3 +1524,7 @@ mod tests;
 #[cfg(test)]
 #[path = "spawn_top_ended_tests.rs"]
 mod top_ended_tests;
+
+#[cfg(test)]
+#[path = "spawn_script_tests.rs"]
+mod script_back_tests;
