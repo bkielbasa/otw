@@ -800,6 +800,15 @@ pub(super) fn max_size(toolbar: &Toolbar, m: &Metrics, rects: &[Rect]) -> (i32, 
     (right, rects.iter().map(|r| r.bottom).max().unwrap_or(0) - rects.iter().map(|r| r.top).min().unwrap_or(0))
 }
 
+/// TB_GETIDEALSIZE's width: the visible buttons' and separators' widths
+/// side by side, whatever the toolbar's width, its rows and its indent.
+/// Windows Server 2022 and 2025, comctl32 versions 5 and 6 (#2741;
+/// `scripts/windows-oracle/bcdboot2741.c`, run 52495572892,
+/// `testdata/tb2741-windows.txt`).
+pub(super) fn ideal_width(toolbar: &Toolbar, m: &Metrics) -> i32 {
+    toolbar.buttons.iter().filter(|b| b.state & TBSTATE_HIDDEN == 0).map(|b| button_width(toolbar, m, b)).sum()
+}
+
 /// Button rectangles in client coordinates (hidden buttons are empty),
 /// wrapping onto more rows when the toolbar is too narrow.
 pub(super) fn layout(toolbar: &Toolbar, m: &Metrics, width: i32, top: i32) -> Vec<Rect> {

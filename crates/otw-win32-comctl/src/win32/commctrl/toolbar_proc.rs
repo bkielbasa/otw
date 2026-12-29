@@ -864,6 +864,16 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             let _ = memory.write_u32_at(at + 4, bottom as u32);
             1
         }
+        // TB_GETIDEALSIZE(FALSE, SIZE*): the width alone is written
+        // (#2741; Rufus 4.16 sizes its toolbars by it). The ideal height
+        // is not answered yet.
+        0x463 if wparam == 0 => {
+            let m = metrics(ctx, hwnd);
+            let width = with_toolbar(ctx, hwnd, |t| ideal_width(t, &m));
+            use crate::win32::GuestMemoryAt;
+            let _ = memory.write_u32_at(at, width as u32);
+            1
+        }
         // TB_SETEXTENDEDSTYLE, TB_GETEXTENDEDSTYLE
         // (wParam a mask of the styles to change, 0 for all.)
         0x454 => {

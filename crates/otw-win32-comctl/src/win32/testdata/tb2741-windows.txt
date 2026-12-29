@@ -1,0 +1,15 @@
+# Measured by scripts/windows-oracle/bcdboot2741.c toolbar (run 52495572892),
+# GitHub Actions Windows Server 2025, comctl32 version 6 (version 5 and
+# Server 2022 answer the same widths). Buttons of the standard small images
+# and no text, in a 500 wide toolbar (7 or 50 where "narrow").
+none: width 1 0,-7; height 1 -7,0; max 0,22; items 0,0; button 0x160017
+four: width 1 92,-7; height 1 -7,88; max 92,22; items 23,88; button 0x160017
+four narrow: width 1 92,-7; height 1 -7,88; max 92,22; items 23,88; button 0x160017
+four wrapable narrow: width 1 92,-7; height 1 -7,88; max 92,22; items 46,44; button 0x160017
+four list: width 1 108,-7; height 1 -7,88; max 108,22; items 27,88; button 0x16001B
+separator in the middle: width 1 100,-7; height 1 -7,96; max 100,22; items 23,96; button 0x160017
+separator last: width 1 100,-7; height 1 -7,118; max 100,22; items 23,96; button 0x160017
+last hidden: width 1 69,-7; height 1 -7,66; max 69,22; items 23,66; button 0x160017
+indent 10: width 1 92,-7; height 1 -7,110; max 92,22; items 33,88; button 0x160017
+size 40x30: width 1 160,-7; height 1 -7,120; max 160,30; items 40,120; button 0x1E0028
+padding 10x8 after: width 1 92,-7; height 1 -7,88; max 92,22; items 23,88; button 0x160017

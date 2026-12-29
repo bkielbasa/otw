@@ -75,6 +75,8 @@ mod toolbar_width_tests;
 #[cfg(test)]
 mod toolbar_tests_2236;
 #[cfg(test)]
+mod toolbar_tests_2741;
+#[cfg(test)]
 mod toolbar_style_tests;
 #[cfg(test)]
 mod toolbar_filedlg_tests;
