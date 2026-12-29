@@ -8506,7 +8506,10 @@
 658 PathCombineW 653
 659 PathCommonPrefixA 654
 660 PathCommonPrefixW 655
+661 PathCompactPathA 656
+662 PathCompactPathExA 657
 663 PathCompactPathExW 658
+664 PathCompactPathW 659
 665 PathCreateFromUrlA 660
 666 PathCreateFromUrlAlloc 661
 667 PathCreateFromUrlW 662
