@@ -30,7 +30,7 @@
 //!   (round `icons2037`, run 51695739334; #2037).
 //! - A file that is not there, asked from the disk, is no answer (0, the
 //!   icon and the names cleared, iIcon and dwAttributes left); an empty
-//!   path (not none) is the current folder, or an image of its own when
+//!   path (not none) is the current folder, or the system's drive when
 //!   asked by attributes alone (#2057); SHGFI_EXETYPE alone answers the
 //!   program's type word ([`exe_type_of`]); SHGFI_ICONLOCATION the icon's
 //!   place in its file, or its image's index ([`Location`]) (round
@@ -491,10 +491,16 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     let empty_path = path.is_empty() && given != 0 && flags & SHGFI_PIDL == 0;
     // An empty path (a path, not none) is the current folder, as on
     // Windows (`icons2037`, run 51695739334: its name, its folder icon);
-    // asked by attributes alone it is an image of its own (#2057).
-    let path = if empty_path && !by_name { ctx.shared.borrow().current_dir.clone() } else { path };
+    // asked by attributes alone it is the system's drive, whatever the
+    // attributes, with an image of its own (#2057; `rev2806.c shfi`, run
+    // 52565147415, whose current folder was on drive D:).
     let nameless = empty_path && by_name;
-    if info == 0 || (path.is_empty() && !nameless) {
+    let path = match (nameless, empty_path) {
+        (true, _) => SYSTEM_DRIVE.to_vec(),
+        (_, true) => ctx.shared.borrow().current_dir.clone(),
+        _ => path,
+    };
+    if info == 0 || path.is_empty() {
         return answer(memory);
     }
     let text = String::from_utf8_lossy(&path).into_owned();
@@ -502,8 +508,10 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     // SHGFI_EXETYPE alone answers the program's type word and writes
     // nothing; by name alone it is no ask at all (1, what it would
     // write cleared but iIcon and dwAttributes); with any other flag it is
-    // ignored (`icons2037`).
-    if flags & !SHGFI_USEFILEATTRIBUTES == SHGFI_EXETYPE {
+    // ignored (`icons2037`). The empty path with no flag at all is as
+    // with SHGFI_EXETYPE (`rev2806.c shfi`).
+    let asked = flags & !SHGFI_USEFILEATTRIBUTES;
+    if asked == SHGFI_EXETYPE || nameless && asked == 0 {
         if by_name {
             let _ = memory.write_ptr_at(info, 0);
             write_names(ctx, memory, info, wide, Vec::new(), Vec::new());
@@ -517,7 +525,10 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     // icon and names cleared, iIcon and dwAttributes left (`icons2016`,
     // `icons2037`: whatever is asked).
     let missing = !by_name && flags & SHGFI_PIDL == 0 && host.as_ref().is_some_and(|p| !p.exists());
-    let location = (flags & SHGFI_ICONLOCATION != 0 && flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) == 0).then(|| icon_location(ctx, memory, &text, is_dir, &hkcu, host.as_deref(), by_name, &system_list));
+    let location = (flags & SHGFI_ICONLOCATION != 0 && flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) == 0).then(|| match nameless {
+        true => Location::SystemDrive,
+        false => icon_location(ctx, memory, &text, is_dir, &hkcu, host.as_deref(), by_name, &system_list),
+    });
     if missing || location == Some(Location::Fails) {
         let _ = memory.write_ptr_at(info, 0);
         write_names(ctx, memory, info, wide, Vec::new(), Vec::new());
@@ -528,7 +539,7 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     // asked by attributes alone, #2057.)
     if flags & (SHGFI_SYSICONINDEX | SHGFI_ICON) != 0 {
         let added = if nameless {
-            image_from(ctx, memory, "empty".into(), |ctx, memory| Some(icon_handle(ctx, memory, SystemImage::Shell(ShellIcon::Document))), &system_list)
+            image_from(ctx, memory, "system drive".into(), |ctx, memory| Some(icon_handle(ctx, memory, SystemImage::Shell(ShellIcon::Drive))), &system_list)
         } else if !is_dir && !is_drive_root(&text) {
             file_image(ctx, memory, &path, &text, by_name, &hkcu, &system_list)
         } else {
@@ -553,8 +564,9 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
         Some(Location::Index(index)) => {
             let _ = memory.write_u32_at(info + ptr, index as u32);
         }
-        Some(Location::Folder) => {
-            let _ = memory.write_u32_at(info + ptr, -3i32 as u32);
+        Some(place @ (Location::Folder | Location::SystemDrive)) => {
+            let icon = if place == Location::Folder { -3i32 } else { -36 };
+            let _ = memory.write_u32_at(info + ptr, icon as u32);
             location_file = crt::path_out(ctx, memory, FOLDER_ICON_FILE.as_bytes());
         }
         _ => {}
@@ -565,6 +577,7 @@ pub fn get_file_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool,
     // file's 0x40000145, and none with SHGFI_LINKOVERLAY or an empty path
     // by attributes, #2016, #2057.)
     let sfgao = match (flags & SHGFI_ATTRIBUTES != 0, flags & SHGFI_ICON != 0 && flags & SHGFI_LINKOVERLAY == 0 && !nameless, is_dir) {
+        (true, ..) if nameless => 0xF080_015D,
         // (A folder with a folder in it has one more flag, SFGAO_HASSUBFOLDER:
         // the probe's folder with `sub` in it 0xF080017F, `sub` 0x7080017F.)
         (true, _, true) if !by_name && host.as_ref().is_some_and(|p| std::fs::read_dir(p).is_ok_and(|mut entries| entries.any(|e| e.is_ok_and(|e| e.path().is_dir())))) => 0xF080_017F,
@@ -601,6 +614,9 @@ fn write_names(ctx: &ApiContext, memory: &mut dyn GuestMemory, info: u64, wide: 
 /// it with index -3, `icons2037`).
 const FOLDER_ICON_FILE: &str = "C:\\Windows\\system32\\imageres.dll";
 
+/// The drive Windows is on: what an empty path asked by attributes is.
+const SYSTEM_DRIVE: &[u8] = b"C:\\";
+
 /// What SHGFI_ICONLOCATION says (`shfi1920.c icons2037`, run
 /// 51695739334, x86 and x64 the same).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -612,6 +628,8 @@ enum Location {
     Index(i32),
     /// A folder: -3 and imageres.dll in the display name.
     Folder,
+    /// The system's drive, as the empty path names it: -36 there.
+    SystemDrive,
     /// 1, iIcon left as it was (`.lnk`, `.pif`).
     Untouched,
     /// 0 (a DLL that is a program image).

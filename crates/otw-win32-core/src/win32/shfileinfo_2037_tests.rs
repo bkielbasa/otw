@@ -240,6 +240,45 @@ fn an_empty_path_asked_by_attributes_has_an_image_of_its_own() {
     }
 }
 
+/// What the empty path asked by attributes alone is: the system's drive,
+/// whatever the attributes and the current folder, for each flag of
+/// `rev2806.c shfi`.
+#[test]
+fn an_empty_path_asked_by_attributes_is_the_system_drive_as_on_windows() {
+    let lines = include_str!("testdata/rev2806-windows.txt").lines().filter(|l| l.starts_with("shfi empty "));
+    for x64 in [false, true] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().current_dir = b"D:\\elsewhere".to_vec();
+        let mut memory = Sparse::new(if x64 { 8 } else { 4 });
+        let mut replayed = 0;
+        for line in lines.clone() {
+            let flags = u32::from_str_radix(field(line, "flags"), 16).unwrap();
+            for attributes in [0x80, 0x10, 0] {
+                let at = format!("x64 {x64} attributes {attributes:#x}: {line}");
+                let (ret, image, got, icon, display, kind) = shell_full(&ctx, &mut memory, "", attributes, flags);
+                assert_eq!(ret == 1, field(line, "ret") == "1", "{at}");
+                let image = match image {
+                    0xCCCC_CCCC => "left".to_string(),
+                    FIRST_ADDED => "own".to_string(),
+                    other => (other as i32).to_string(),
+                };
+                assert_eq!(image, field(line, "iIcon"), "{at}");
+                assert_eq!(format!("{got:08x}"), field(line, "dwAttributes"), "{at}");
+                assert_eq!(icon != 0, field(line, "hIcon") == "icon", "{at}");
+                // (The label of the runner's drive is "Windows"; the
+                // process's own here is not looked at.)
+                match field(line, "display") {
+                    "Windows (C:)" => assert!(display.ends_with(" (C:)"), "{display}: {at}"),
+                    windows => assert_eq!(display, windows, "{at}"),
+                }
+                assert_eq!(kind, field(line, "type"), "{at}");
+                replayed += 1;
+            }
+        }
+        assert_eq!(replayed, 36, "x64 {x64}: the asks replayed");
+    }
+}
+
 /// The type word of what a program's header says, on its own: `.com` MZ
 /// whatever is in it, `.bat` and `.cmd` a console PE, a PE of a Windows
 /// subsystem 'PE' with its subsystem version, any other subsystem 'PE'
