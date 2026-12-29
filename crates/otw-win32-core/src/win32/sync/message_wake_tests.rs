@@ -28,6 +28,10 @@ mod lost_wakes;
 #[path = "mask_wake_tests.rs"]
 mod wake_masks;
 
+/// An event pulsed (#2536).
+#[path = "asleep_pulse_tests.rs"]
+mod pulses;
+
 /// The waiting thread, another of its process, and the first's window.
 const WAITER: u32 = 5;
 const OTHER: u32 = 6;
@@ -50,6 +54,8 @@ struct Queues {
     asked: core::cell::Cell<u32>,
     /// The waiting thread's id: `WAITER`, unless a test gives another.
     thread: u32,
+    /// The program's pointer size: 8, unless a test gives another.
+    ptr: u32,
     stop: bool,
     /// How often it asked since a sleep of its ended.
     after: core::cell::Cell<u32>,
@@ -71,6 +77,7 @@ impl Queues {
             in_sleep: Default::default(),
             asked: core::cell::Cell::new(0),
             thread: WAITER,
+            ptr: 8,
             stop,
             after: core::cell::Cell::new(0),
             before: crate::win32::kobj::parks_of_this_thread(),
@@ -96,7 +103,7 @@ impl GuestMemory for Queues {
         self.write_bytes(va, &value.to_le_bytes())
     }
     fn ptr_size(&self) -> u32 {
-        8
+        self.ptr
     }
     fn current_thread(&self) -> u32 {
         self.thread

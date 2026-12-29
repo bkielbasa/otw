@@ -161,7 +161,7 @@ fn try_drain() {
         let mut closed = Vec::new();
         for &(pid, handle, object, watch) in &signal {
             if k.object_id(pid, handle) == Some(object) {
-                k.set_event(pid, handle, Some(true));
+                k.set_event(pid, handle, true);
             } else {
                 closed.push(watch);
             }

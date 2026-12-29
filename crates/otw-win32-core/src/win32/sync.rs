@@ -27,6 +27,7 @@ mod launch;
 mod wait;
 mod wakes;
 pub mod blank;
+mod pulse;
 mod trace;
 mod dispatch;
 pub mod access;
@@ -170,6 +171,14 @@ pub struct Wait {
     /// A pipe call waiting for what `ipc::wait_over` looks at: an
     /// instance that listens, a synchronous handle's turn (#1577, #1578).
     ipc: bool,
+    /// A wait on handles: its number, in the order they began.
+    began: u64,
+    /// The last pulse told to other processes when it began: later ones
+    /// are for it (`kobj::pulses`, #2536).
+    pulses_seen: u64,
+    /// PulseEvent ended it: the index, and whether that is a mutex that
+    /// was abandoned (`pulse`).
+    pulsed: Option<(u32, bool)>,
 }
 
 fn address_changed(memory: &mut dyn GuestMemory, wait: &Wait) -> bool {
@@ -288,9 +297,14 @@ pub struct SyncState {
     /// Windows a wait keeps a reference to its objects): gone once no
     /// wait has them (`sweep`).
     zombies: HashSet<u32>,
-    /// The handles of the wait each thread is in now, while it is in it
+    /// The wait on handles each thread is in now, while it is in it
     /// (a thread off the CPU has its wait in `waits` instead).
-    active: HashMap<u32, Vec<u32>>,
+    active: HashMap<u32, pulse::Active>,
+    /// How many waits on handles have begun (`Wait::began`).
+    waits_begun: u64,
+    /// Whether a pulse ever ended a wait here (`pulse`, #2536): until
+    /// then no wait looks for one.
+    pulsed: bool,
     /// The access of each process or thread handle granted less than
     /// every right (#1336: `access`); one not here has them all.
     pub(crate) access: HashMap<u32, u32>,
@@ -351,7 +365,7 @@ impl SyncState {
             || self.access.contains_key(&handle)
             || self.section_access.contains_key(&handle)
             || self.waits.values().chain(self.resumed.values()).any(|wait| wait.handles.contains(&handle))
-            || self.active.values().any(|handles| handles.contains(&handle))
+            || self.active.values().any(|active| active.handles.contains(&handle))
     }
 
     /// The value `handle` is handed out again (`handle_values`): a new

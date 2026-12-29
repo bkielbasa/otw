@@ -228,7 +228,7 @@ fn turn() -> std::sync::MutexGuard<'static, ()> {
 fn set_due(due: &[(u32, u32)]) {
     crate::win32::kobj::with(|k| {
         for &(pid, event) in due {
-            k.set_event(pid, event, Some(true));
+            k.set_event(pid, event, true);
         }
     });
     UNSET.fetch_sub(due.len(), Ordering::SeqCst);
@@ -272,7 +272,7 @@ pub(super) fn signal(events: Vec<(u32, u32)>) {
     }
     let set = crate::win32::kobj::try_with(|k| {
         for &(pid, event) in &events {
-            k.set_event(pid, event, Some(true));
+            k.set_event(pid, event, true);
         }
     });
     if set.is_none() {

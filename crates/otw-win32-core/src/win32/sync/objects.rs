@@ -123,7 +123,7 @@ pub(super) fn sweep(ctx: &ApiContext) {
             .values()
             .chain(sync.resumed.values())
             .flat_map(|wait| wait.handles.iter().copied())
-            .chain(sync.active.values().flatten().copied())
+            .chain(sync.active.values().flat_map(|active| active.handles.iter().copied()))
             .collect();
         let zombies: Vec<u32> = sync.zombies.iter().copied().filter(|h| !held.contains(h)).collect();
         let mut gone_shared = Vec::new();
@@ -543,7 +543,7 @@ pub(super) fn inheritable(ctx: &ApiContext, handle: u32, inherit: bool) -> u32 {
 /// Take in a handle to an event, mutex or semaphore another process
 /// shared with this one (when it is first used), or to a process another
 /// process gave this one (#1403: signalled when that process ends).
-pub(super) fn adopt(ctx: &ApiContext, handle: u32) {
+pub(crate) fn adopt(ctx: &ApiContext, handle: u32) {
     let pid = {
         let shared = ctx.shared.borrow();
         if shared.sync.objects.contains_key(&handle) || shared.sync.shared.contains_key(&handle) || handle < crate::win32::kobj::FIRST_HANDLE {
@@ -789,7 +789,7 @@ pub fn signal(ctx: &ApiContext, handle: u32) {
 pub fn set_event(sync: &mut SyncState, handle: u32) {
     if let Some(&pid) = sync.shared.get(&handle) {
         // (Its waiters in every process are woken.)
-        crate::win32::kobj::with(|k| k.set_event(pid, handle, Some(true)));
+        crate::win32::kobj::with(|k| k.set_event(pid, handle, true));
         return;
     }
     if let Some(Object::Event { signaled, .. }) = sync.objects.get_mut(&handle) {
@@ -801,7 +801,7 @@ pub fn set_event(sync: &mut SyncState, handle: u32) {
 /// OVERLAPPED's event first, so a wait on it is for this operation).
 pub fn reset_event(sync: &mut SyncState, handle: u32) {
     if let Some(&pid) = sync.shared.get(&handle) {
-        crate::win32::kobj::with(|k| k.set_event(pid, handle, Some(false)));
+        crate::win32::kobj::with(|k| k.set_event(pid, handle, false));
         return;
     }
     if let Some(Object::Event { signaled, .. }) = sync.objects.get_mut(&handle) {

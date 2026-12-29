@@ -285,7 +285,7 @@ pub(super) fn wait_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait:
         *handle = crate::win32::no_handle::untag(ctx, *handle);
     }
     if !wait.handles.is_empty() {
-        ctx.shared.borrow_mut().sync.active.insert(thread, wait.handles.clone());
+        super::pulse::enter(&mut ctx.shared.borrow_mut().sync, thread, &mut wait);
     }
     let outcome = {
         let _waiting = idle::waiting(ctx, &*memory);
@@ -369,9 +369,20 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if let Some(over) = before.as_ref().filter(|p| !same(p)) {
             leave(&mut shared.sync, over.wake_key, thread);
         }
-        before.filter(same)
+        let previous = before.filter(same);
+        if !wait.handles.is_empty() {
+            super::pulse::goes_on(&mut shared.sync, thread, &mut wait, previous.as_ref());
+        }
+        previous
     };
     wait.timeout = timeout;
+    // A pulse of an event ended it while it was off the CPU, before
+    // whatever came since (#2536).
+    if previous.is_some() && !wait.handles.is_empty() && !crate::kernel::suspend::asked(thread) {
+        if let Some(outcome) = pulsed(ctx, thread, &wait) {
+            return outcome;
+        }
+    }
     // The input MsgWaitForMultipleObjects asks for, there already, ends
     // it before anything else is looked at: a set handle, one that is no
     // handle, a call queued to the thread (`asked`, #2497). (Suspended or
@@ -507,7 +518,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // (Where Windows has it: in NTDLL's stub of the wait, #1570.)
             super::asleep::note_parked(ctx, memory, thread, &wait);
             if memory.suspend_thread() {
-                ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+                super::pulse::comes_off(&mut ctx.shared.borrow_mut().sync, thread, wait);
                 return Outcome::Suspended;
             }
             // (Inside a callback: off the CPU where it is, #489.)
@@ -604,6 +615,13 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             end_if_ended_by_another(ctx, memory);
             return give_way();
         }
+        // A pulse of an event it waits for ended it as it was made: before
+        // all that came since (#2536).
+        if !wait.handles.is_empty() {
+            if let Some(outcome) = pulsed(ctx, thread, &wait) {
+                return outcome;
+            }
+        }
         // NtAlertThread's alert before the calls queued (#1412): an NT
         // wait ends with STATUS_ALERTED, its calls left queued; KERNEL32's
         // use it up and go on.
@@ -682,7 +700,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // (Its frames as Windows' while it is off the CPU, #1602.)
         super::asleep::frame(ctx, memory, thread, &wait);
         if memory.suspend_thread() {
-            ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
+            super::pulse::comes_off(&mut ctx.shared.borrow_mut().sync, thread, wait);
             return Outcome::Suspended;
         }
         // Inside a callback (a window procedure, an APC, a `__finally`)
@@ -848,6 +866,13 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             slept_with = Some(interest);
         }
     }
+}
+
+/// How `thread`'s `wait` ended if a pulse of an event ended it (`pulse`).
+fn pulsed(ctx: &ApiContext, thread: u32, wait: &Wait) -> Option<Outcome> {
+    let (index, abandoned) = super::pulse::ended(ctx, thread, wait, true)?;
+    idle::found_own(ctx, thread, wait, None, "a pulse of its event");
+    Some(if abandoned { Outcome::Abandoned(index) } else { Outcome::Signaled(index) })
 }
 
 /// A round of `thread`'s wait for its messages with nothing to do: headless,

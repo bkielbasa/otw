@@ -76,19 +76,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ctx.shared.borrow_mut().last_error = 5;
                 return ok(0);
             }
+            if name == "PulseEvent" {
+                super::pulse::pulse(ctx, args[0]);
+                return ok(1);
+            }
             let shared_with = ctx.shared.borrow().sync.shared.get(&args[0]).copied();
             if let Some(pid) = shared_with {
                 // Shared with another process: its waiters there wake too.
-                let state = match name {
-                    "SetEvent" => Some(true),
-                    "ResetEvent" => Some(false),
-                    _ => None,
-                };
-                crate::win32::kobj::with(|k| k.set_event(pid, args[0], state));
-                if name == "PulseEvent" {
-                    run_ready_threads(ctx, memory);
-                    crate::win32::kobj::with(|k| k.set_event(pid, args[0], Some(false)));
-                }
+                crate::win32::kobj::with(|k| k.set_event(pid, args[0], name == "SetEvent"));
                 return ok(1);
             }
             let mut shared = ctx.shared.borrow_mut();
@@ -98,16 +93,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     drop(shared);
                     if name != "ResetEvent" {
                         wake_handle(ctx, args[0]);
-                    }
-                    if name == "PulseEvent" {
-                        // Releases the threads already waiting: let them run.
-                        if let Some(Object::Event { signaled, .. }) = ctx.shared.borrow_mut().sync.objects.get_mut(&args[0]) {
-                            *signaled = true;
-                        }
-                        run_ready_threads(ctx, memory);
-                        if let Some(Object::Event { signaled, .. }) = ctx.shared.borrow_mut().sync.objects.get_mut(&args[0]) {
-                            *signaled = false;
-                        }
                     }
                     ok(1)
                 }

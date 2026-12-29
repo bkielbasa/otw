@@ -23,6 +23,7 @@ use crate::kernel::memory::SharedMemory;
 pub mod directory;
 pub mod exported;
 mod pipe;
+pub mod pulses;
 pub use pipe::{FileEvent, Flush, Pipe, Reader, Stalled};
 
 /// Handles to shared objects start here (a process's own handles stay
@@ -250,6 +251,7 @@ pub struct Kernel {
     /// completion routine belongs to the setting that gave it (#330).
     timer_sets: HashMap<u64, u64>,
     next_timer_set: u64,
+    pulses: pulses::Pulses,
     /// Handles another process closed with DUPLICATE_CLOSE_SOURCE, kept
     /// (`revoke`) until their own process closes them too (#335).
     revoked: std::collections::HashSet<(u32, u32)>,
@@ -749,6 +751,7 @@ impl Kernel {
             return;
         };
         self.timer_sets.remove(&id);
+        self.pulses.forget(id);
         self.names.retain(|_, named| *named != id);
         // Its security, once the lock is let go (`with`).
         self.gone.push(id);
@@ -1458,9 +1461,8 @@ impl Kernel {
         }
     }
 
-    /// Share `pid`'s event, mutex or semaphore `handle` (its own handle,
-    /// kept by number) with other processes: its state (`object`) moves
-    /// here.
+    /// Share `pid`'s event, mutex or semaphore `handle` (its own, kept by
+    /// number) with other processes: its state (`object`) moves here.
     pub fn share(&mut self, pid: u32, handle: u32, object: Object) {
         if self.handles.contains_key(&(pid, handle)) {
             return;
@@ -1661,19 +1663,17 @@ impl Kernel {
         self.woken.extend(waiters);
     }
 
-    /// SetEvent (`Some(true)`), ResetEvent (`Some(false)`) or PulseEvent
-    /// (`None`: set, its waiters woken, then reset by them or here) on
-    /// `pid`'s shared event; the threads of every process with a handle
-    /// to it that wait on it are woken. Whether it is one.
-    pub fn set_event(&mut self, pid: u32, handle: u32, state: Option<bool>) -> bool {
+    /// SetEvent or ResetEvent on `pid`'s shared event; set, the threads
+    /// that wait on it in any process are woken. Whether it is one.
+    pub fn set_event(&mut self, pid: u32, handle: u32, set: bool) -> bool {
         let Some(&id) = self.handles.get(&(pid, handle)) else {
             return false;
         };
         let Some(Object::Event { signaled, .. }) = self.objects.get_mut(&id) else {
             return false;
         };
-        *signaled = state.unwrap_or(true);
-        if *signaled || state.is_none() {
+        *signaled = set;
+        if set {
             self.wake_waiters(id);
         }
         true
@@ -2432,7 +2432,7 @@ mod tests {
         let theirs = k.duplicate(1, 0x206, child, None).unwrap();
         assert!(k.is_event(child, theirs) && k.is_event(1, 0x206));
         assert_eq!(k.event_signaled(child, theirs, false), Some(false));
-        assert!(k.set_event(child, theirs, Some(true)));
+        assert!(k.set_event(child, theirs, true));
         let woken = k.take_woken();
         assert!(woken.contains(&(1, KEY_HANDLE | 0x206)) && woken.contains(&(child, KEY_HANDLE | theirs as u64)));
         // An auto-reset event is taken by the wait it ends.
@@ -2442,9 +2442,9 @@ mod tests {
         k.share_event(1, 0x300, true, true);
         assert_eq!(k.event_signaled(1, 0x300, true), Some(true));
         assert_eq!(k.event_signaled(1, 0x300, true), Some(true));
-        k.set_event(1, 0x300, Some(false));
+        k.set_event(1, 0x300, false);
         assert_eq!(k.event_signaled(1, 0x300, false), Some(false));
-        assert!(!k.set_event(1, 0x999, Some(true)));
+        assert!(!k.set_event(1, 0x999, true));
     }
 
     #[test]

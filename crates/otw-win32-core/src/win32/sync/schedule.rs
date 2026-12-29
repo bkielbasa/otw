@@ -31,7 +31,7 @@ pub(crate) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32
             Some(wait) => wait.clone(),
         }
     };
-    if wait.until_resumed {
+    if wait.until_resumed || (!wait.handles.is_empty() && super::pulse::ended(ctx, thread, &wait, false).is_some()) {
         return true;
     }
     if wait.deadline.is_some_and(|deadline| now >= deadline) {

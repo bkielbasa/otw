@@ -234,7 +234,7 @@ fn a_lone_threads_endless_wait_on_an_event_another_process_shares_waits_for_it()
     assert!(share(&a, event));
     let theirs = crate::win32::kobj::with(|k| k.duplicate(a_pid, event, b_pid, None)).unwrap();
     waits_for_what_comes_from_outside(&b, vec![theirs], move || {
-        crate::win32::kobj::with(|k| k.set_event(a_pid, event, Some(true)));
+        crate::win32::kobj::with(|k| k.set_event(a_pid, event, true));
     });
     // The wait took the auto-reset event.
     assert_eq!(crate::win32::kobj::with(|k| k.event_signaled(a_pid, event, false)), Some(false));

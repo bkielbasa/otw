@@ -287,14 +287,12 @@ fn give_link(ctx: &ApiContext, memory: &mut dyn GuestMemory, out: u64, attribute
     STATUS_SUCCESS
 }
 
-/// An event's state before a call changes it (1 signalled, 0 not), from
-/// this process's own object (0 for one another process shares).
+/// An event's state before a call changes it (1 signalled, 0 not), also
+/// one processes share (#2536).
 fn previous(ctx: &ApiContext, handle: u32) -> u32 {
-    use crate::win32::sync::Object;
-    match ctx.shared.borrow().sync.objects.get(&handle) {
-        Some(Object::Event { signaled, .. }) => u32::from(*signaled),
-        _ => 0,
-    }
+    // (One another process gave this one, not used before.)
+    crate::win32::sync::adopt(ctx, handle);
+    crate::win32::sync::event_state(&ctx.shared.borrow().sync, handle).map_or(0, |(_, signaled)| u32::from(signaled))
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
