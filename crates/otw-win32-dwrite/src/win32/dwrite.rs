@@ -249,9 +249,14 @@ pub struct State {
     singletons: HashMap<(Kind, usize), u32>,
     /// What each collection object lists.
     collections: HashMap<u32, Listing>,
-    /// Faces by set, face, simulations and axis values (the values' bits;
-    /// none for a face at its font's defaults).
-    faces: HashMap<(usize, usize, u32, Vec<u32>), u32>,
+    /// Faces by set, face, simulations, axis values (the values' bits;
+    /// none for a face at its font's defaults) and the Windows family a
+    /// stand-in was taken from (`named`).
+    faces: HashMap<(usize, usize, u32, Vec<u32>, Option<usize>), u32>,
+    /// The Windows family the font lists, fonts, faces and face references
+    /// of a stand-in were taken from ("Segoe UI" for Selawik), by object:
+    /// the family they say they are of (#2763).
+    named: HashMap<u32, usize>,
     /// The axis values (user units, one per `fvar` axis) of the faces and
     /// face references of a variable font's instance other than its
     /// default one (#374), by object.
@@ -662,8 +667,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (family name, axis values, count, &list): the family's fonts,
             // none for a name it lacks.
             let name = wide_at(memory, arg(1));
-            let faces = db.family_index(&name).map(|family| db.families[family].faces.clone()).unwrap_or_default();
+            let family = db.family_index(&name);
+            let faces = family.map(|family| db.families[family].faces.clone()).unwrap_or_default();
             let list = new_object(ctx, memory, set, Object::FontList(faces));
+            let list = note_named(ctx, list, family);
             put_ptr(memory, arg(4), list);
             ok(S_OK)
         }
@@ -687,7 +694,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Collection, "GetFontFromFontFace") => match object_in(ctx, arg(1)) {
             Some((Object::Face(face, _), of)) if of == set => {
-                let font = new_object(ctx, memory, set, Object::Font(face));
+                let font = font_of_family(ctx, memory, set, face, named(ctx, p(1)));
                 put_ptr(memory, arg(2), font);
                 ok(S_OK)
             }
@@ -706,7 +713,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::FontList(faces), "GetFontCount") => ok(faces.len() as u64),
         (Object::Family(family), "GetFont" | "GetFont1") => match db.families[family].faces.get(p(1) as usize) {
             Some(&face) => {
-                let font = new_object(ctx, memory, set, Object::Font(face));
+                let font = font_of_family(ctx, memory, set, face, Some(family));
                 put_ptr(memory, arg(2), font);
                 ok(S_OK)
             }
@@ -714,7 +721,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         },
         (Object::FontList(faces), "GetFont") => match faces.get(p(1) as usize) {
             Some(&face) => {
-                let font = new_object(ctx, memory, set, Object::Font(face));
+                let font = font_of_family(ctx, memory, set, face, named(ctx, this));
                 put_ptr(memory, arg(2), font);
                 ok(S_OK)
             }
@@ -727,7 +734,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Family(family), "GetFirstMatchingFont") => match db.best_match(family, p(1), p(2), p(3)) {
             Some(face) => {
-                let font = new_object(ctx, memory, set, Object::Font(face));
+                let font = font_of_family(ctx, memory, set, face, Some(family));
                 put_ptr(memory, arg(4), font);
                 ok(S_OK)
             }
@@ -738,6 +745,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let best = db.best_match(family, p(1), p(2), p(3));
             faces.sort_by_key(|&f| Some(f) != best);
             let list = new_object(ctx, memory, set, Object::FontList(faces));
+            let list = note_named(ctx, list, Some(family));
             put_ptr(memory, arg(4), list);
             ok(S_OK)
         }
@@ -747,6 +755,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Family(family), "GetFontFaceReference") => match db.families[family].faces.get(p(1) as usize) {
             Some(&face) => {
                 let reference = reference_object(ctx, memory, set, face, 0, Vec::new());
+                let family = Some(family).filter(|&f| db.windows_names(face).contains(&db.families[f].name));
+                let reference = note_named(ctx, reference, family);
                 put_ptr(memory, arg(2), reference);
                 ok(S_OK)
             }
@@ -765,12 +775,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Font(face), "GetFontFaceReference") => {
             let reference = reference_object(ctx, memory, set, face, 0, Vec::new());
+            let reference = note_named(ctx, reference, named(ctx, this));
             put_ptr(memory, arg(1), reference);
             ok(S_OK)
         }
         (Object::Font(face), "GetFontFamily") => {
             put_ptr(memory, arg(1), 0);
-            let Some(family) = family_of(db, face) else { return ok(DWRITE_E_NOFONT) };
+            let Some(family) = named(ctx, this).or_else(|| family_of(db, face)) else { return ok(DWRITE_E_NOFONT) };
             let family = new_object(ctx, memory, set, Object::Family(family));
             put_ptr(memory, arg(1), family);
             ok(S_OK)
@@ -799,10 +810,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Font(face) | Object::Face(face, _), "GetInformationalStrings") => {
             let info = &db.faces[face];
+            let (family, win_family) = family_names(db, face, named(ctx, this));
             let text = match p(1) {
-                11 => Some(info.win_family.clone()),
+                11 => Some(win_family),
                 12 => Some(info.win_subfamily.clone()),
-                13 => Some(info.family.clone()),
+                13 => Some(family),
                 14 => Some(info.face_name.clone()),
                 16 => Some(info.full_name.clone()),
                 17 => Some(info.postscript.clone()),
@@ -865,7 +877,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Font(face), "CreateFontFace" | "CreateFontFace3") => {
-            let object = face_object(ctx, memory, set, face, 0);
+            let object = named_instance(ctx, memory, set, face, 0, Vec::new(), named(ctx, this));
             put_ptr(memory, arg(1), object);
             ok(S_OK)
         }
@@ -1176,6 +1188,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Face(face, simulations), "GetFontFaceReference") => {
             let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
             let reference = reference_object(ctx, memory, set, face, simulations, values);
+            let reference = note_named(ctx, reference, named(ctx, this));
             put_ptr(memory, arg(1), reference);
             ok(S_OK)
         }
@@ -1185,7 +1198,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         (Object::Face(face, _), "GetFamilyNames") => {
-            let name = family_name_of(db, face);
+            let name = family_name_of(db, face, named(ctx, this));
             let strings = new_object(ctx, memory, set, Object::Strings(vec![("en-us".into(), name)]));
             put_ptr(memory, arg(1), strings);
             ok(S_OK)
@@ -1338,13 +1351,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         (Object::Reference(face, simulations), "CreateFontFace" | "CreateFontFace1") => {
             let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
-            let object = instance_object(ctx, memory, set, face, simulations, values);
+            let object = named_instance(ctx, memory, set, face, simulations, values, named(ctx, this));
             put_ptr(memory, arg(1), object);
             ok(S_OK)
         }
         (Object::Reference(face, _), "CreateFontFaceWithSimulations") => {
             let values = ctx.shared.borrow().ext.get::<State>().instances.get(&this).cloned().unwrap_or_default();
-            let object = instance_object(ctx, memory, set, face, p(1), values);
+            let object = named_instance(ctx, memory, set, face, p(1), values, named(ctx, this));
             put_ptr(memory, arg(2), object);
             ok(S_OK)
         }
@@ -1599,7 +1612,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Interop, "ConvertFontToLOGFONT") => match object_in(ctx, arg(1)) {
             Some((Object::Font(face), of)) => {
                 let db = db_of(ctx, of);
-                let family = family_name_of(&db, face);
+                let family = family_name_of(&db, face, named(ctx, p(1)));
                 logfont(memory, arg(2), &db.faces[face], &family);
                 put32(memory, arg(3), 1);
                 ok(S_OK)
@@ -1609,7 +1622,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         (Object::Interop, "ConvertFontFaceToLOGFONT") => match object_in(ctx, arg(1)) {
             Some((Object::Face(face, _), of)) => {
                 let db = db_of(ctx, of);
-                let family = family_name_of(&db, face);
+                let family = family_name_of(&db, face, named(ctx, p(1)));
                 logfont(memory, arg(2), &db.faces[face], &family);
                 ok(S_OK)
             }

@@ -336,7 +336,23 @@ pub(super) fn family_of(db: &FontDb, face: usize) -> Option<usize> {
     db.families.iter().position(|f| f.faces.contains(&face))
 }
 
-/// The name of that family, else the face's own.
-pub(super) fn family_name_of(db: &FontDb, face: usize) -> String {
-    family_of(db, face).map_or_else(|| db.faces[face].family.clone(), |family| db.families[family].name.clone())
+/// The family names of a face taken from the Windows family `named` it
+/// stands in for, else its font's own: the typographic one, and the
+/// Windows one, which for a weight Windows has as a family of its own is
+/// that ("Segoe UI Semibold").
+pub(super) fn family_names(db: &FontDb, face: usize, named: Option<usize>) -> (String, String) {
+    let info = &db.faces[face];
+    let Some(family) = named.map(|f| db.families[f].name.clone()) else {
+        return (info.family.clone(), info.win_family.clone());
+    };
+    let weight = info.win_family.strip_prefix(info.family.as_str()).unwrap_or("");
+    let own = format!("{family}{weight}");
+    let win = if db.windows_names(face).contains(&own) { own } else { family.clone() };
+    (family, win)
+}
+
+/// The name of the family `named`, if any, else of the family a face
+/// belongs to, else the face's own.
+pub(super) fn family_name_of(db: &FontDb, face: usize, named: Option<usize>) -> String {
+    named.or_else(|| family_of(db, face)).map_or_else(|| db.faces[face].family.clone(), |family| db.families[family].name.clone())
 }

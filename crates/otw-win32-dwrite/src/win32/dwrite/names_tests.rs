@@ -79,6 +79,84 @@ fn own_table(db: &FontDb, face: usize) -> Vec<u8> {
     db.table(face, b"name").unwrap().1.to_vec()
 }
 
+/// A DirectWrite method that gives an object at its last argument.
+fn made(ctx: &ApiContext, m: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u64]) -> u64 {
+    let args: Vec<u64> = args.iter().copied().chain([0x300]).collect();
+    assert_eq!(super::call(ctx, m, name, &args).and_then(|o| o.wide), Some(S_OK), "{name}");
+    m.read_ptr(0x300).unwrap()
+}
+
+/// The first string of a localized strings object.
+fn string(ctx: &ApiContext, m: &mut crate::win32::nt6::testing::Sparse, strings: u64) -> String {
+    assert_eq!(super::call(ctx, m, "DW_Strings_GetString", &[strings, 0, 0x400, 64]).and_then(|o| o.wide), Some(S_OK));
+    crate::win32::nt6::testing::read_wide(m, 0x400)
+}
+
+/// What Qt 6 asks each font of a family for: its Windows and typographic
+/// family names, and its face's.
+fn names_told(ctx: &ApiContext, m: &mut crate::win32::nt6::testing::Sparse, font: u64) -> [String; 4] {
+    let info = |m: &mut crate::win32::nt6::testing::Sparse, object: u64, kind: &str, id: u64| {
+        assert_eq!(super::call(ctx, m, &format!("DW_{kind}_GetInformationalStrings"), &[object, id, 0x300, 0x310]).and_then(|o| o.wide), Some(S_OK));
+        let strings = m.read_ptr(0x300).unwrap();
+        string(ctx, m, strings)
+    };
+    let (win, typographic) = (info(m, font, "Font", 11), info(m, font, "Font", 13));
+    let face = made(ctx, m, "DW_Font_CreateFontFace", &[font]);
+    let face_win = info(m, face, "Face", 11);
+    let strings = made(ctx, m, "DW_Face_GetFamilyNames", &[face]);
+    [win, typographic, face_win, string(ctx, m, strings)]
+}
+
+/// #2763: MuseScore's and Wireshark's Qt fills a family with the fonts
+/// it finds in it under the names the fonts tell. "Segoe UI" and
+/// "Courier New", whose fonts said Selawik and Liberation Mono, stayed
+/// empty, and the text was drawn in some other font.
+#[test]
+fn a_font_taken_from_a_windows_family_says_that_family() {
+    let db = fonts::db();
+    for (ctx, mut m) in [crate::win32::nt6::testing::x86(), crate::win32::nt6::testing::x64()] {
+        let m = &mut m;
+        let mut told = Vec::new();
+        for name in ["Segoe UI", "Courier New", "Consolas", "Arial", "Selawik", "Liberation Mono"] {
+            let index = db.family_index(name).unwrap();
+            let family = u64::from(new_object(&ctx, m, SYSTEM, Object::Family(index)));
+            let list = made(&ctx, m, "DW_Family_GetMatchingFonts", &[family, 400, 5, 0]);
+            for font in [
+                made(&ctx, m, "DW_Family_GetFirstMatchingFont", &[family, 400, 5, 0]),
+                made(&ctx, m, "DW_FontList_GetFont", &[list, 0]),
+            ] {
+                assert_eq!(names_told(&ctx, m, font), [name; 4], "{name}");
+                // The way back, and a reference's face.
+                let of = made(&ctx, m, "DW_Font_GetFontFamily", &[font]);
+                let strings = made(&ctx, m, "DW_Family_GetFamilyNames", &[of]);
+                assert_eq!(string(&ctx, m, strings), name);
+                let reference = made(&ctx, m, "DW_Font_GetFontFaceReference", &[font]);
+                let face = made(&ctx, m, "DW_Reference_CreateFontFace", &[reference]);
+                let strings = made(&ctx, m, "DW_Face_GetFamilyNames", &[face]);
+                assert_eq!(string(&ctx, m, strings), name);
+                assert_eq!(face, made(&ctx, m, "DW_Font_CreateFontFace", &[font]), "one face for the family and font");
+                told.push((name, face));
+            }
+        }
+        // Segoe UI's face is not Selawik's, though they are one file.
+        let face_of = |name: &str| told.iter().find(|(n, _)| *n == name).unwrap().1;
+        assert_ne!(face_of("Segoe UI"), face_of("Selawik"));
+        assert_ne!(face_of("Courier New"), face_of("Liberation Mono"));
+    }
+}
+
+#[test]
+fn a_weight_windows_has_as_a_family_of_its_own_says_both() {
+    let db = fonts::db();
+    let semibold = db.faces.iter().position(|f| f.full_name == "Selawik Semibold").unwrap();
+    let family = |name: &str| db.family_index(name);
+    let names = |named| family_names(db, semibold, named);
+    assert_eq!(names(family("Segoe UI")), ("Segoe UI".into(), "Segoe UI Semibold".into()));
+    assert_eq!(names(family("Segoe UI Semibold")), ("Segoe UI Semibold".into(), "Segoe UI Semibold".into()));
+    // Taken from its own family, it says its own names.
+    assert_eq!(names(None), ("Selawik".into(), db.faces[semibold].win_family.clone()));
+}
+
 #[test]
 fn a_system_font_that_is_no_stand_in_has_its_files_name_table() {
     let (ctx, _) = crate::win32::nt6::testing::x64();

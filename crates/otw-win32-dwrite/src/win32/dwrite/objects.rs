@@ -91,11 +91,40 @@ pub(super) fn face_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: u
     instance_object(ctx, memory, set, face, simulations, Vec::new())
 }
 
+/// The Windows family the object `this` (a font list, a font, a face or
+/// a face reference of a stand-in) was taken from (`State::named`).
+pub(super) fn named(ctx: &ApiContext, this: u32) -> Option<usize> {
+    ctx.shared.borrow().ext.get::<State>().named.get(&this).copied()
+}
+
+/// `object`, noted as taken from the Windows family `family`, if any.
+pub(super) fn note_named(ctx: &ApiContext, object: u32, family: Option<usize>) -> u32 {
+    if let Some(family) = family {
+        ctx.shared.borrow_mut().ext.get_mut::<State>().named.insert(object, family);
+    }
+    object
+}
+
+/// A font of family `family`: when `face` stands in for that family, the
+/// font, and what is made of it, says it is of that family (#2763).
+pub(super) fn font_of_family(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, family: Option<usize>) -> u32 {
+    let db = db_of(ctx, set);
+    let family = family.filter(|&f| db.windows_names(face).contains(&db.families[f].name));
+    let font = new_object(ctx, memory, set, Object::Font(face));
+    note_named(ctx, font, family)
+}
+
 /// The face of a variable font's instance at axis values `values` (user
 /// units, one per axis; none, or the defaults: its default instance).
 pub(super) fn instance_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, simulations: u32, values: Vec<f32>) -> u32 {
+    named_instance(ctx, memory, set, face, simulations, values, None)
+}
+
+/// [`instance_object`] of a stand-in taken from the Windows family
+/// `family`: a face of its own, as that family's font is on Windows.
+pub(super) fn named_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, set: usize, face: usize, simulations: u32, values: Vec<f32>, family: Option<usize>) -> u32 {
     let (face, values) = canonical(ctx, set, face, values);
-    let key = (set, face, simulations, values.iter().map(|v| v.to_bits()).collect::<Vec<u32>>());
+    let key = (set, face, simulations, values.iter().map(|v| v.to_bits()).collect::<Vec<u32>>(), family);
     if let Some(&va) = ctx.shared.borrow().ext.get::<State>().faces.get(&key) {
         return va;
     }
@@ -105,7 +134,8 @@ pub(super) fn instance_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, se
     if !values.is_empty() {
         shared.ext.get_mut::<State>().instances.insert(va, values);
     }
-    va
+    drop(shared);
+    note_named(ctx, va, family)
 }
 
 /// A face reference to a variable font's instance at `values`.
