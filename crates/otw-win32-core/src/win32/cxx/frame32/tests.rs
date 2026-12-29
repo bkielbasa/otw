@@ -8,7 +8,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::kernel::layout::{STACK_TOP, TIB_BASE};
+use crate::kernel::layout::{STACK_BASE, STACK_END, TIB_BASE};
 use crate::kernel::memory::Registers;
 use crate::kernel::pe::ImportName;
 use crate::kernel::syscall::SystemCalls;
@@ -19,6 +19,8 @@ const MSVCRT: &str = "MSVCRT.dll";
 
 /// The functions' handler thunks, 16 bytes each.
 const HANDLERS: u32 = 0x40_1000;
+/// The first stack pointer.
+const STACK_TOP: u32 = STACK_END - 0x100;
 const INNER: u32 = STACK_TOP - 0x7000;
 const MIDDLE: u32 = STACK_TOP - 0x5000;
 const OUTER: u32 = STACK_TOP - 0x3000;
@@ -161,7 +163,8 @@ impl Program {
             p.write_u32(frame - 4, frame - 0x100).unwrap();
             p.write_u32(frame + 8, 0).unwrap();
         }
-        p.write_u32(TIB_BASE, INNER).unwrap();
+        // (The dispatch takes registrations inside the thread's stack alone.)
+        p.words(TIB_BASE, &[INNER, STACK_END, STACK_BASE]);
         // `inner` and `outer` as they mostly are.
         p.function(0, &[(-1, LOCAL)], &[], 1);
         p.function(2, &[(-1, 0)], &[], 1);
