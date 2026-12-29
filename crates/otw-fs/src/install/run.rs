@@ -247,8 +247,8 @@ fn write_changed(device: &dyn BlockDevice, lba: u64, bytes: &[u8]) -> Result<(),
 }
 
 /// Write `plan`'s partition table: the backup copy, the disk flushed,
-/// the primary copy's entries, its header, the protective MBR — each on
-/// the medium before the next.
+/// the primary copy's entries, its header, the protective MBR (the whole
+/// disk only) — each on the medium before the next.
 pub fn write_table(device: &Arc<dyn BlockDevice>, plan: &Plan) -> Result<(), &'static str> {
     let image = &plan.image;
     let size = plan.sector_size as u64;
@@ -267,7 +267,12 @@ pub fn write_table(device: &Arc<dyn BlockDevice>, plan: &Plan) -> Result<(), &'s
     table.flush()?;
     write_changed(&table, 1, &image.primary_header)?;
     table.flush()?;
-    write_changed(&table, 0, &image.mbr)?;
+    // Beside other systems sector 0 is protective already (`inspect`),
+    // and what else is in it is theirs: a boot loader's code, a length
+    // written another way.
+    if plan.mode == Mode::WholeDisk {
+        write_changed(&table, 0, &image.mbr)?;
+    }
     table.flush()
 }
 

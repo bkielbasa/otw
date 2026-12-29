@@ -207,6 +207,31 @@ fn free_space_beside_windows_leaves_every_other_sector_as_it_was() {
 }
 
 #[test]
+fn free_space_leaves_a_boot_loader_in_the_mbr_sector_alone_and_the_whole_disk_does_not() {
+    // GRUB's code for a BIOS and a disk signature in sector 0, and the
+    // length as Windows writes it.
+    let with_loader = || {
+        let disk = windows_disk();
+        let mut mbr = disk.bytes(0, 1);
+        mbr[..440].fill(0xEB);
+        mbr[440..444].copy_from_slice(&[1, 2, 3, 4]);
+        mbr[446 + 12..446 + 16].fill(0xFF);
+        disk.put(0, &mbr);
+        (disk, mbr)
+    };
+    let running = running();
+    let (disk, mbr) = with_loader();
+    let plan = planned(&disk, Mode::FreeSpace, &running);
+    run(&disk, &plan, &running).unwrap();
+    assert_eq!(disk.bytes(0, 1), mbr);
+    assert_eq!(inspect(&*disk), Layout::Gpt(plan.table.clone(), Backup::Sound));
+    let (disk, _) = with_loader();
+    let plan = planned(&disk, Mode::WholeDisk, &running);
+    run(&disk, &plan, &running).unwrap();
+    assert_eq!(disk.bytes(0, 1), plan.image.mbr);
+}
+
+#[test]
 fn the_boot_partitions_update_state_stays_behind() {
     let running = running();
     for path in ["EFI/OTW/PREVIOUS.EFI", "EFI/OTW/PREVIOUS.SYM", "EFI/OTW/NOTICE.TXT", "EFI/OTW/REFUSED.TXT", "EFI/OTW/FAILED.TXT", "EFI/OTW/TRIAL.TXT"] {
