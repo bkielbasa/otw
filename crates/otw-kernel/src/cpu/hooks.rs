@@ -403,8 +403,13 @@ pub(super) fn install_hooks<'a>(
                         thunk_calls.unhandled_exception(memory, record as u64, context as u64)
                     }))
                 } else {
-                    let call_args = super::syscall::Args::new(wide_args.clone(), x64);
-                    thunk_calls.call(&mut memory, &entry.dll, &entry.name, &call_args, caller)
+                    // What the import's earlier calls found is kept
+                    // (`routes`, #2888).
+                    let process = thunk_state.borrow().process.clone();
+                    let call_args = super::syscall::Args::new(wide_args.clone(), x64).routed(process.routes.of(thunk_index, thunk_slots));
+                    let outcome = thunk_calls.call(&mut memory, &entry.dll, &entry.name, &call_args, caller);
+                    process.routes.keep(thunk_index, call_args.route());
+                    outcome
                 }
             };
             if let Some(started) = stats_started {

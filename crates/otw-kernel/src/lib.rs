@@ -35,6 +35,8 @@ pub use ::otw_x86emu as x86emu;
 pub mod abi32;
 /// Each import's argument count, asked once (#2860).
 pub mod arg_counts;
+/// Each import's stages that said no, kept (#2888).
+pub mod routes;
 pub mod abi64;
 pub mod contain;
 pub mod crash;

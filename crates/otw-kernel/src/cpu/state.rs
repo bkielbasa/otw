@@ -53,6 +53,9 @@ pub(crate) struct ProcessShared {
     pub(super) lockless: super::lockless::Table,
     /// How many arguments each import takes, asked once (#2860).
     pub(super) arg_counts: crate::arg_counts::ArgCounts,
+    /// The parts of the subsystem each import's calls need not ask
+    /// (#2888).
+    pub(super) routes: crate::routes::Routes,
 }
 
 impl ProcessShared {
@@ -76,6 +79,7 @@ impl ProcessShared {
             dump_due: AtomicBool::new(false),
             lockless: super::lockless::Table::default(),
             arg_counts: crate::arg_counts::ArgCounts::new(),
+            routes: crate::routes::Routes::new(),
         })
     }
 

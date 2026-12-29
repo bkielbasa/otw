@@ -284,6 +284,9 @@ pub struct Args {
     /// More than `INLINE` arguments.
     spilled: Option<(Vec<u64>, Vec<u32>)>,
     x64: bool,
+    /// What the import's earlier calls found (`routes`, #2888); none for
+    /// a call that is no import's.
+    route: crate::routes::Route,
 }
 
 impl Args {
@@ -318,6 +321,18 @@ impl Args {
             return Self::from_wide(&wide[..values.len()], false);
         }
         Self::new(values.iter().map(|&value| value as u64).collect(), false)
+    }
+
+    /// The call of an import with `route` (`routes::Routes::of`).
+    pub fn routed(mut self, route: crate::routes::Route) -> Self {
+        self.route = route;
+        self
+    }
+
+    /// The call's route: which parts of the subsystem its import's
+    /// earlier calls heard say no.
+    pub fn route(&self) -> &crate::routes::Route {
+        &self.route
     }
 
     /// Whether the caller is 64-bit code.

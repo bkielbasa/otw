@@ -248,6 +248,9 @@ pub(crate) struct Runner {
     /// the subsystem by name at its first call, under the lock, and kept
     /// (`otw_kernel::arg_counts`, #2860).
     arg_counts: otw_vm::kernel::arg_counts::ArgCounts,
+    /// The parts of the subsystem each import's calls need not ask
+    /// (`otw_kernel::routes`, #2888).
+    routes: otw_vm::kernel::routes::Routes,
     /// The threads waiting for a wake-up on an address (what a wake-up
     /// made without the lock looks at: `win32::lockless::AddressWaiters`).
     address_waiters: alloc::sync::Arc<otw_vm::win32::lockless::AddressWaiters>,
@@ -1196,7 +1199,10 @@ impl Runner {
                     syscalls.unhandled_exception(memory, record, context)
                 }))
             } else {
-                self.syscalls.call(&mut memory, &entry.dll, &entry.name, &Args::from_wide(args, x64), return_address as u32)
+                let call_args = Args::from_wide(args, x64).routed(self.routes.of(index, self.entries.len()));
+                let outcome = self.syscalls.call(&mut memory, &entry.dll, &entry.name, &call_args, return_address as u32);
+                self.routes.keep(index, call_args.route());
+                outcome
             }
         };
         if let Some(started) = started {

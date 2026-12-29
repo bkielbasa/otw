@@ -161,6 +161,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         entries: vm.iat().entries.clone(),
         lockless: vm.iat().entries.iter().map(|_| core::sync::atomic::AtomicU8::new(otw_vm::win32::lockless::UNKNOWN)).collect(),
         arg_counts: otw_vm::kernel::arg_counts::ArgCounts::new(),
+        routes: otw_vm::kernel::routes::Routes::new(),
         address_waiters,
         vectored_handlers,
         heap,
