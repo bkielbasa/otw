@@ -1,0 +1,139 @@
+# Measured by OTW's own probe scripts/windows-oracle/inet2642.c (#2642), GitHub Actions run 52439701907, Windows Server 2025 and 2022, 32-bit and 64-bit builds. A selection of its lines, the results cut to the flags on each "flags" line. \uXXXX is one UTF-16 unit.
+# canon "URL" | RESULT | FLAGS RESULT...: InternetCanonicalizeUrl; combine "BASE" "RELATIVE": InternetCombineUrl. The first result is the one of every flag (hex) no other names. RESULT: = (the URL or relative one as given) or "TEXT". The A functions answered as the W ones.
+# chars FLAGS "BEFORE*AFTER": which of U+0001 to U+0180 in place of the * come out as %XX (e:), left out (d:) or otherwise (o:).
+# room FUNCTION BASE URL size N (-1: no buffer and 0; -2: no buffer and 4000) flags F -> the BOOL, the last error, the length, the buffer (- untouched). nolength: no &length.
+flags 0,20000000,10000000,30000000,8000000,28000000,4000000,24000000,2000000,22000000,1000,20001000,80000000
+canon "http://h/a b?c d#e f" | "http://h/a%20b?c d#e f" | 20000000,30000000,28000000,22000000,20001000 = | 4000000,24000000 "http://h/a%20b?c%20d#e%20f"
+canon "HTTP://H.Com/A/./b/../c%41%20d" | "http://h.com/A/c%41%20d" | 10000000 "http://h.com/A/cA%20d" | 30000000 "http://h.com/A/cA d" | 8000000,28000000 "http://h.com/A/./b/../c%41%20d" | 1000 "http://h.com/A/c%2541%2520d"
+canon "http://h/a/../../b" | "http://h/b" | 8000000,28000000 =
+canon "http://h" | "http://h/"
+canon "http://h?x=1 2" | "http://h/?x=1 2" | 4000000,24000000 "http://h/?x=1%202"
+canon "http://u:p@h:80/a" | "http://u:p@h/a"
+canon "https://h:443/" | "https://h/"
+canon "http:\\h\a b\c" | "http://h/a%20b/c" | 20000000,30000000,28000000,22000000,20001000 "http://h/a b/c"
+canon "  http://h/a  " | "http://h/a"
+canon "http://h/a\u0009b\u000D\u000Ac" | "http://h/abc"
+canon "http://h/%2e%2e/%25%zz%4" | = | 10000000,30000000 "http://h/../%%zz" | 1000 "http://h/%252e%252e/%2525%25zz%254"
+canon "http://h/\u0022<>[]{}\u007C^`&" | "http://h/%22%3C%3E%5B%5D%7B%7D%7C%5E%60%26" | 20000000,30000000,28000000,4000000,24000000,22000000,20001000 =
+canon "http://h/\u00E9\u017C\u20AC" | "http://h/%E9\u017C\u20AC" | 20000000,30000000,28000000,4000000,24000000,22000000,20001000 =
+canon "http://h/?q=%C3%A9#%23" | = | 10000000,30000000 "http://h/?q=\u00C3\u00A9##"
+canon "ftp://h/a b;type=a" | "ftp://h/a%20b;type=a" | 20000000,30000000,28000000,22000000,20001000 =
+canon "file:///C:/a b#c?d" | "file://C:\a%20b%23c?d" | 20000000,30000000,28000000,22000000,20001000 "file://C:\a b#c?d" | 4000000,24000000 "file://C:\a%20b#c?d"
+canon "file://server/share/a b" | "file://\\server\share\a%20b" | 20000000,30000000,28000000,22000000,20001000 "file://\\server\share\a b"
+canon "C:\dir\a b.txt" | "file://C:\dir\a%20b.txt" | 20000000,30000000,28000000,22000000,20001000 "file://C:\dir\a b.txt"
+canon "\\server\share\a b" | "file://\\server\share\a%20b" | 20000000,30000000,28000000,22000000,20001000 "file://\\server\share\a b"
+canon "mailto:a b@h?subject=x y" | "mailto:a%20b@h%3Fsubject=x%20y" | 20000000,30000000,28000000,4000000,24000000,22000000,20001000 =
+canon "javascript:a ( ) b" | "javascript:a%20(%20)%20b" | 20000000,30000000,28000000,4000000,24000000,22000000,20001000 =
+canon "about:blank" | =
+canon "res://h/a b" | "res://h/a%20b" | 20000000,30000000,28000000,22000000,20001000 =
+canon "foo://H/a b/../c#d?e" | "foo://H/c?e#d" | 8000000 "foo://H/a%20b/../c?e#d" | 28000000 "foo://H/a b/../c?e#d"
+canon "data:text/plain,a b" | "data:text%2Fplain,a%20b" | 20000000,30000000,28000000,22000000,20001000 = | 4000000,24000000 "data:text/plain,a%20b"
+canon "h/a b/../c" | "h/c" | 8000000 "h/a%20b/../c" | 28000000 =
+canon "/a/./b c" | "/a/b%20c" | 20000000,30000000,22000000,20001000 "/a/b c" | 8000000 "/a/./b%20c" | 28000000 =
+canon "www.h.com/a b" | "www.h.com/a%20b" | 20000000,30000000,28000000,22000000,20001000 =
+canon "?a b" | = | 4000000,24000000 "?a%20b"
+canon "#a b" | =
+canon "" | =
+canon " " | ""
+canon "a b" | "a%20b" | 20000000,30000000,28000000,22000000,20001000 =
+canon "http://h/a b.htm#c d?e" | "http://h/a%20b.htm#c d?e" | 20000000,30000000,28000000,22000000,20001000 = | 10000000 "http://h/a%20b.htm?e#c d" | 4000000,24000000 "http://h/a%20b.htm#c%20d?e"
+canon "http://h x/a" | "http://h%20x/a" | 20000000,10000000,30000000,28000000,22000000,20001000 =
+canon "url:http://h/a b" | "url:http:%2F%2Fh%2Fa%20b" | 20000000,30000000,28000000,22000000,20001000 = | 4000000,24000000 "url:http://h/a%20b"
+canon "ws://h/a b" | "ws://h/a%20b" | 20000000,30000000,28000000,22000000,20001000 =
+flags 0,20000000,10000000,30000000,8000000,28000000,4000000,24000000,2000000,22000000,1000,20001000,80000000
+combine "http://h/d/e/f?q#g" "g" | "http://h/d/e/g"
+combine "http://h/d/e/f?q#g" "../g h" | "http://h/d/g%20h" | 20000000,30000000,22000000,20001000 "http://h/d/g h" | 8000000 "http://h/d/e/../g%20h" | 28000000 "http://h/d/e/../g h"
+combine "http://h/d/e/f?q#g" "/g" | "http://h/g"
+combine "http://h/d/e/f?q#g" "?y z" | "http://h/d/e/f?y z" | 4000000,24000000 "http://h/d/e/f?y%20z"
+combine "http://h/d/e/f?q#g" "#s t" | "http://h/d/e/f?q#s t" | 4000000,24000000 "http://h/d/e/f?q#s%20t"
+combine "http://h/d/e/f?q#g" "//o/p q" | "http://o/p%20q" | 20000000,30000000,28000000,22000000,20001000 "http://o/p q"
+combine "http://h/d/e/f?q#g" "https://X/y z" | "https://x/y%20z" | 20000000,30000000,28000000,22000000,20001000 "https://x/y z"
+combine "http://h/d/e/f?q#g" "" | "http://h/d/e/"
+combine "http://h/d/e/f?q#g" "g%20%41 h" | "http://h/d/e/g%20%41%20h" | 20000000,28000000,22000000,20001000 "http://h/d/e/g%20%41 h" | 10000000 "http://h/d/e/g%20A%20h" | 30000000 "http://h/d/e/g A h" | 1000 "http://h/d/e/g%2520%2541%20h"
+combine "http://h/d/e/f?q#g" "\g\h" | "http://h/g/h"
+combine "file:///C:/d/e" "g" | "file://C:\d\g"
+combine "file:///C:/d/e" "../g h" | "file://C:\g%20h" | 20000000,30000000,22000000,20001000 "file://C:\g h" | 8000000 "file://C:\d\..\g%20h" | 28000000 "file://C:\d\..\g h"
+combine "file:///C:/d/e" "/g" | "file://C:\g"
+combine "file:///C:/d/e" "?y z" | "file://C:\d\e?y z" | 4000000,24000000 "file://C:\d\e?y%20z"
+combine "file:///C:/d/e" "#s t" | "file://C:\d\e%23s%20t" | 20000000,30000000,28000000,22000000,20001000 "file://C:\d\e#s t" | 4000000,24000000 "file://C:\d\e#s%20t"
+combine "file:///C:/d/e" "//o/p q" | "file://\\o\p%20q" | 20000000,30000000,28000000,22000000,20001000 "file://\\o\p q"
+combine "file:///C:/d/e" "https://X/y z" | "https://x/y%20z" | 20000000,30000000,28000000,22000000,20001000 "https://x/y z"
+combine "file:///C:/d/e" "" | "file://C:\d\"
+combine "file:///C:/d/e" "g%20%41 h" | "file://C:\d\g%20%41%20h" | 20000000,28000000,22000000,20001000 "file://C:\d\g%20%41 h" | 10000000 "file://C:\d\g%20A%20h" | 30000000 "file://C:\d\g A h" | 1000 "file://C:\d\g%2520%2541%20h"
+combine "file:///C:/d/e" "\g\h" | "file://C:\g\h"
+combine "foo://h/d/e" "g" | "foo://h/d/g"
+combine "foo://h/d/e" "../g h" | "foo://h/g%20h" | 20000000,30000000,22000000,20001000 "foo://h/g h" | 8000000 "foo://h/d/../g%20h" | 28000000 "foo://h/d/../g h"
+combine "foo://h/d/e" "" | "foo://h/d/"
+combine "d/e/f" "g" | =
+combine "d/e/f" "../g h" | "../g%20h" | 20000000,30000000,28000000,22000000,20001000 =
+combine "d/e/f" "" | "d/e/f"
+combine "" "g" | =
+combine "" "../g h" | "../g%20h" | 20000000,30000000,28000000,22000000,20001000 =
+combine "" "" | =
+chars 0 "a*b" e:1,2,3,4,5,6,7,8,B,C,E,F,10,11,12,13,14,15,16,17,18,19,1A,1B,1C,1D,1E,1F,20,22,26,3C,3E,5B,5C,5D,5E,60,7B,7D,7F,80,81,82,83,84,85,86,87,88,89,8A,8B,8C,8D,8E,8F,90,91,92,93,94,95,96,97,98,99,9A,9B,9C,9D,9E,9F,A0,A1,A2,A3,A4,A5,A6,A7,A8,A9,AA,AB,AC,AD,AE,AF,B0,B1,B2,B3,B4,B5,B6,B7,B8,B9,BA,BB,BC,BD,BE,BF,C0,C1,C2,C3,C4,C5,C6,C7,C8,C9,CA,CB,CC,CD,CE,CF,D0,D1,D2,D3,D4,D5,D6,D7,D8,D9,DA,DB,DC,DD,DE,DF,E0,E1,E2,E3,E4,E5,E6,E7,E8,E9,EA,EB,EC,ED,EE,EF,F0,F1,F2,F3,F4,F5,F6,F7,F8,F9,FA,FB,FC,FD,FE,FF d:9,A,D o:3A,7C
+chars 20000000 "http://h/a*b" e: d:9,A,D o:5C
+chars 20000000 "http://h/?a*b" e: d:9,A,D o:
+chars 20000000 "http://h/#a*b" e: d:9,A,D o:
+chars 20000000 "foo://h/a*b" e: d:9,A,D o:
+chars 20000000 "a*b" e: d:9,A,D o:3A,7C
+chars 4000000 "http://h/a*b" e:20 d:9,A,D o:5C
+chars 4000000 "http://h/?a*b" e:20 d:9,A,D o:
+chars 4000000 "http://h/#a*b" e:20 d:9,A,D o:
+chars 4000000 "foo://h/a*b" e:20 d:9,A,D o:
+chars 4000000 "a*b" e:20 d:9,A,D o:3A,7C
+room canonW NULL "http://h/a b" size 0 flags 0 -> 0 error 87 length 0 -
+room canonA NULL "http://h/a b" size 0 flags 0 -> 0 error 87 length 0 -
+room combineW "http://h/" "a b" size 0 flags 0 -> 0 error 122 length 15 -
+room combineA "http://h/" "a b" size 0 flags 0 -> 0 error 122 length 15 -
+room canonW NULL "http://h/a b" size 1 flags 0 -> 0 error 122 length 15 -
+room canonA NULL "http://h/a b" size 1 flags 0 -> 0 error 122 length 15 -
+room canonW NULL "http://h/a b" size 1 flags 20000000 -> 0 error 122 length 13 -
+room canonA NULL "http://h/a b" size 1 flags 20000000 -> 0 error 122 length 13 -
+room combineW "http://h/" "a b" size 1 flags 0 -> 0 error 122 length 15 -
+room combineA "http://h/" "a b" size 1 flags 0 -> 0 error 122 length 15 -
+room canonW NULL "http://h/a b" size 13 flags 20000000 -> 1 error 0 length 12 "http://h/a b"
+room canonA NULL "http://h/a b" size 13 flags 20000000 -> 1 error 0 length 12 "http://h/a b"
+room canonW NULL "http://h/a b" size 14 flags 0 -> 0 error 122 length 15 -
+room canonA NULL "http://h/a b" size 14 flags 0 -> 0 error 122 length 15 -
+room canonW NULL "http://h/a b" size 14 flags 20000000 -> 1 error 0 length 12 "http://h/a b"
+room canonA NULL "http://h/a b" size 14 flags 20000000 -> 1 error 0 length 12 "http://h/a b"
+room combineW "http://h/" "a b" size 14 flags 0 -> 0 error 122 length 15 -
+room combineA "http://h/" "a b" size 14 flags 0 -> 0 error 122 length 15 -
+room canonW NULL "http://h/a b" size -1 flags 0 -> 0 error 87 length 0 -
+room canonA NULL "http://h/a b" size -1 flags 0 -> 0 error 87 length 0 -
+room combineW "http://h/" "a b" size -1 flags 0 -> 0 error 122 length 15 -
+room combineA "http://h/" "a b" size -1 flags 0 -> 0 error 122 length 15 -
+room canonW NULL "http://h/a b" size -2 flags 0 -> 0 error 87 length 4000 -
+room canonA NULL "http://h/a b" size -2 flags 0 -> 0 error 87 length 4000 -
+room combineW "http://h/" "a b" size -2 flags 0 -> 1 error 0 length 15 "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~...
+room combineA "http://h/" "a b" size -2 flags 0 -> 0 error 122 length 15 -
+room canonW NULL "http://h/a b" size 15 flags 0 -> 1 error 0 length 14 "http://h/a%20b"
+room canonA NULL "http://h/a b" size 15 flags 0 -> 1 error 0 length 14 "http://h/a%20b"
+room canonW NULL "" size 0 flags 0 -> 0 error 87 length 0 -
+room canonA NULL "" size 0 flags 0 -> 0 error 87 length 0 -
+room canonW NULL "" size 1 flags 0 -> 1 error 0 length 0 ""
+room canonA NULL "" size 1 flags 0 -> 1 error 0 length 0 ""
+room canonW NULL "" size -2 flags 0 -> 0 error 87 length 4000 -
+room canonA NULL "" size -2 flags 0 -> 0 error 87 length 4000 -
+room canonW NULL "" size -2 flags 4000000 -> 0 error 87 length 4000 -
+room canonA NULL "" size -2 flags 4000000 -> 0 error 87 length 4000 -
+room canonW NULL NULL size -2 flags 0 -> 0 error 87 length 4000 -
+room canonA NULL NULL size -2 flags 0 -> 0 error 87 length 4000 -
+room canonW NULL NULL size 0 flags 0 -> 0 error 87 length 0 -
+room canonA NULL NULL size 0 flags 0 -> 0 error 87 length 0 -
+room canonW NULL NULL size -1 flags 0 -> 0 error 87 length 0 -
+room canonA NULL NULL size -1 flags 0 -> 0 error 87 length 0 -
+room combineW NULL "a" size -2 flags 0 -> 0 error 87 length 4000 -
+room combineA NULL "a" size -2 flags 0 -> 0 error 87 length 4000 -
+room combineW "http://h/" NULL size -2 flags 0 -> 0 error 87 length 4000 -
+room combineA "http://h/" NULL size -2 flags 0 -> 0 error 87 length 4000 -
+room combineW NULL NULL size -2 flags 0 -> 0 error 87 length 4000 -
+room combineA NULL NULL size -2 flags 0 -> 0 error 87 length 4000 -
+room combineW "" "" size -2 flags 0 -> 0 error 122 length 1 -
+room combineA "" "" size -2 flags 0 -> 0 error 122 length 1 -
+room combineW "" "" size 0 flags 0 -> 0 error 122 length 1 -
+room combineA "" "" size 0 flags 0 -> 0 error 122 length 1 -
+nolength 0 -> 0 error 87
+nolength 1 -> 0 error 87
+nolength 2 -> 0 error 87
+nolength 3 -> 0 error 87
