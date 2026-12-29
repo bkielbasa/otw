@@ -376,18 +376,19 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             // Shift, Ctrl or Alt is VK_SHIFT, VK_CONTROL or VK_MENU in its
             // message, its side in the lParam (#830).
             let key = vk & 0xFF;
+            let vk = crate::win32::keystate::generic(key);
+            let was_down = vk != 0 && shared.gui.async_keys[vk as usize] & 0x80 != 0;
             let alt_before = shared.gui.async_keys[0x12] & 0x80 != 0;
             crate::win32::keystate::routed(&mut shared.gui, key, down);
-            crate::win32::keystate::held::alt_with_key(&mut shared.gui.alt_with_key, alt_before, crate::win32::keystate::generic(key), down);
+            crate::win32::keystate::held::alt_with_key(&mut shared.gui.alt_with_key, alt_before, vk, down);
             // (A hot key taken under Alt was a key pressed under it, #2438.)
-            if !down && crate::win32::keystate::generic(key) == 0x12 && crate::win32::hotkey::alt_had_hot_key() {
+            if !down && vk == 0x12 && crate::win32::hotkey::alt_had_hot_key() {
                 shared.gui.alt_with_key = true;
             }
             // RIDEV_NOLEGACY: the keyboard's raw input alone (#1612).
             if crate::win32::rawinput::registry::no_legacy(shared.pid, 6) {
                 return false;
             }
-            let vk = crate::win32::keystate::generic(key);
             let alt = shared.gui.async_keys[0x12] & 0x80 != 0;
             let ctrl = shared.gui.async_keys[0x11] & 0x80 != 0;
             let target = if shared.gui.focus_hwnd != 0 {
@@ -423,15 +424,18 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                 (false, true) => WM_SYSKEYUP,
             };
             // (A key a program typed: the scan code and extended flag it
-            // gave, #848.)
+            // gave, #848. Bit 30 is whether the message's virtual key was
+            // down as the key was typed, #2577; virtual key 0 has no
+            // state.)
             let mut lparam = crate::win32::kbdapi::key_lparam_given(hkl, key, given);
             if alt {
                 lparam |= 1 << 29;
             }
+            if was_down {
+                lparam |= 1 << 30;
+            }
             if !down {
-                // (Virtual key 0 has no state: its release tells of no
-                // key that was down, as Windows has it.)
-                lparam |= if vk == 0 { 0x8000_0000 } else { 0xC000_0000 };
+                lparam |= 1 << 31;
             }
             let message = GuestMessage { hwnd: target, message, wparam: vk, lparam };
             shared.gui.queue.push_back(message);

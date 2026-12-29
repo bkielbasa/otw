@@ -24,6 +24,7 @@ use super::*;
 use crate::win32::RawInput;
 
 const COUNT: u32 = 0xFFFF;
+const PREVIOUS: u32 = 1 << 30;
 
 fn pointer_move(message: &GuestMessage) -> bool {
     matches!(message.message, WM_MOUSEMOVE | WM_NCMOUSEMOVE)
@@ -62,12 +63,14 @@ pub(super) fn merge(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32)
 }
 
 /// The key-down just queued counted in the key message before it, when the
-/// two are the same but for the count and typed the same. Whether it was.
+/// two are the same but for the count and previous-state bit (the first
+/// press's stays, #2577) and typed the same. Whether it was.
 fn count(gui: &mut GuiState) -> bool {
     let Some(again) = gui.queue.back().copied() else { return false };
     let Some(at) = (0..gui.queue.len() - 1).rev().find(|&at| !pointer_move(&gui.queue[at])) else { return false };
     let first = gui.queue[at];
-    let same = (first.hwnd, first.message, first.wparam, first.lparam & !COUNT) == (again.hwnd, again.message, again.wparam, again.lparam & !COUNT);
+    let mask = !(COUNT | PREVIOUS);
+    let same = (first.hwnd, first.message, first.wparam, first.lparam & mask) == (again.hwnd, again.message, again.wparam, again.lparam & mask);
     if !same || first.lparam & COUNT == COUNT {
         return false;
     }

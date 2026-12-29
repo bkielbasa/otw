@@ -437,3 +437,21 @@ fn the_desktop_keeps_its_clicks_until_a_menu_is_open() {
     assert!(probe.waits.iter().all(|&(popup, in_menu)| in_menu == (popup != 0)), "{:x?}", probe.waits);
     assert!(!ctx.shared.borrow().gui.shown.share().in_menu(), "nor once the loop is over");
 }
+
+/// At the end of each section the probe lets Alt go though it is up
+/// already (`key(VK_LMENU | UP)`): bit 30, the previous state, is clear
+/// (`80380001`, not `c0380001`), as on Windows (#2577).
+#[test]
+fn alt_let_go_when_it_is_up_already_has_no_previous_state_bit() {
+    for ptr_size in [4, 8] {
+        let _keyboard = Keyboard::new();
+        let ctx = windows("over");
+        let mut probe = Probe::new(&ctx, ptr_size, "E");
+        probe.press(0xA4);
+        probe.run();
+        probe.lines.clear();
+        probe.key(0xA4 | UP);
+        probe.run();
+        assert_eq!(probe.lines, ["A: WM_SYSKEYUP 0012 80380001"], "{ptr_size}");
+    }
+}
