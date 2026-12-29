@@ -19,6 +19,14 @@ pub(super) fn packed_dib_surface(memory: &mut dyn GuestMemory, va: u64, usage: u
     Some(surface)
 }
 
+/// A copy of a bitmap for a pattern brush, a DIB section's with what the
+/// program wrote through its pointer (#2261). None: no bitmap.
+pub(super) fn pattern_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, bitmap: u32) -> Option<Surface> {
+    let mut shared = ctx.shared.borrow_mut();
+    sync_in(memory, &mut shared, bitmap);
+    shared.gdi.bitmap_surface(bitmap).cloned()
+}
+
 /// The brush a LOGBRUSH describes (its style, colour and lbHatch whole),
 /// with the style and colour GetObject gives of a pen made with it. None:
 /// Windows makes none (BS_NULL is the caller's; BS_INDEXED, the 8x8 DIB
@@ -32,7 +40,7 @@ pub(super) fn log_brush(ctx: &ApiContext, memory: &mut dyn GuestMemory, style: u
         2 if handle <= 5 => (2, color, Brush::Hatch(handle, color)),
         2 if handle < 12 => (0, color, Brush::Solid(color)),
         // BS_PATTERN, BS_PATTERN8X8: the bitmap's copy.
-        3 | 7 => (3, 0, Brush::Pattern(ctx.shared.borrow().gdi.bitmap_surface(handle)?.clone())),
+        3 | 7 => (3, 0, Brush::Pattern(pattern_bitmap(ctx, memory, handle)?)),
         // BS_DIBPATTERN (a global handle) and BS_DIBPATTERNPT: a packed
         // DIB, lbColor saying what its colours are; GetObject says
         // BS_DIBPATTERNPT of a pen's.

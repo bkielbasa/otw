@@ -166,14 +166,18 @@ pub fn dispatch(
             ok(brush.map_or(0, |brush| ctx.shared.borrow_mut().gdi.insert(GdiObject::Brush(brush))))
         }
         "CreatePatternBrush" => {
+            let surface = pattern_bitmap(ctx, memory, args[0]);
             let mut shared = ctx.shared.borrow_mut();
-            let surface = shared.gdi.bitmap_surface(args[0]).cloned();
             match surface {
-                Some(surface) => {
-                    let handle = shared.gdi.insert(GdiObject::Brush(Brush::Pattern(surface)));
-                    ok(handle)
+                Some(surface) => ok(shared.gdi.insert(GdiObject::Brush(Brush::Pattern(surface)))),
+                None => {
+                    // (ERROR_INVALID_HANDLE in a 64-bit program, none in a
+                    // 32-bit one; ctl2261.c `brush`, #2261.)
+                    if shared.x64 {
+                        shared.last_error = 6;
+                    }
+                    ok(0)
                 }
-                None => ok(0),
             }
         }
         "CreateDIBPatternBrushPt" => {

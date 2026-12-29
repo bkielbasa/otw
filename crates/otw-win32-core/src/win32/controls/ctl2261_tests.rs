@@ -450,6 +450,38 @@ fn an_indirect_brush_paints_its_packed_dib() {
     });
 }
 
+/// A pattern brush of a DIB section has the pixels the program wrote
+/// through the section's pointer; one of no bitmap is refused, with
+/// ERROR_INVALID_HANDLE in a 64-bit program.
+#[test]
+fn a_pattern_brush_has_what_was_written_into_its_dib_section() {
+    in_both_widths(|p| {
+        p.ctx.shared.borrow_mut().last_error = 0;
+        assert_eq!(p.gdi("CreatePatternBrush", &[0]), 0);
+        let error = if p.ptr_size() == 8 { 6 } else { 0 };
+        assert_eq!(p.ctx.shared.borrow().last_error, error);
+        let section = |p: &mut Program| {
+            let info = [40u32, 8, (-8i32) as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0, 0].map(u32::to_le_bytes).concat();
+            p.memory.write_bytes(BUFFER, &info).unwrap();
+            let bitmap = p.gdi("CreateDIBSection", &[0, u64::from(BUFFER), 0, u64::from(BUFFER) + 0x100, 0, 0]);
+            (bitmap, p.memory.read_u32(BUFFER + 0x100).unwrap())
+        };
+        let ((pattern, bits), (page, shown)) = (section(p), section(p));
+        let pixels: Vec<u8> = (1..=64u32).flat_map(|i| (i * 0x030201).to_le_bytes()).collect();
+        p.memory.write_bytes(bits, &pixels).unwrap();
+        for indirect in [false, true] {
+            let brush = if indirect { p.brush(3, 0, pattern) } else { p.gdi("CreatePatternBrush", &[u64::from(pattern)]) };
+            let dc = p.gdi("CreateCompatibleDC", &[0]);
+            p.gdi("SelectObject", &[u64::from(dc), u64::from(page)]);
+            p.gdi("SelectObject", &[u64::from(dc), u64::from(brush)]);
+            p.gdi("PatBlt", &[u64::from(dc), 0, 0, 8, 8, 0x00F0_0021]);
+            for at in [0u32, 1, 8, 63] {
+                assert_eq!(p.memory.read_u32(shown + at * 4).unwrap() & 0xFF_FFFF, (at + 1) * 0x030201, "{at}, indirect {indirect}");
+            }
+        }
+    });
+}
+
 /// The same of comctl32 6's edit, where it does otherwise: the caret after
 /// an undo, Left and Right from a selection, Ctrl+Delete, Ctrl+A, the
 /// password character, a paste into ES_NUMBER.
