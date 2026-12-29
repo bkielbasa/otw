@@ -130,7 +130,7 @@ impl Runner {
         let (mut full, in_call) = if let Some(thread) = self.waiting.borrow().iter().find(|t| t.id == id) {
             let pc = Arch::to_full_registers(&thread.regs);
             let at = if self.arm64() { pc.arm64_pc } else { pc.rip };
-            (pc, self.entries.iter().any(|e| e.thunk_va as u64 == at))
+            (pc, self.import_called_at(at).is_some())
         } else {
             // On a CPU of its own, stopped by SuspendThread in its own
             // code (#642): the registers it stopped with.

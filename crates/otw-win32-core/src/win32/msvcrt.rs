@@ -610,20 +610,7 @@ pub fn native_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str,
         return None;
     }
     let code = machine_code(name)?;
-    let key = format!("MSVCRT.dll!{name}");
-    if let Some(&at) = ctx.shared.borrow().ucrt.native.get(&key) {
-        return Some(at);
-    }
-    let (page, used) = match ctx.shared.borrow().ucrt.native_page {
-        Some((page, used)) if used as usize + code.len() <= 0x1000 => (page, used),
-        _ => (memory.map_region(crate::kernel::memory::POOL_BASE, 0x1000)?, 0),
-    };
-    let at = page + used;
-    memory.write_bytes(at, code)?;
-    let mut shared = ctx.shared.borrow_mut();
-    shared.ucrt.native_page = Some((page, (used + code.len() as u32 + 15) & !15));
-    shared.ucrt.native.insert(key, at);
-    Some(at)
+    crate::win32::native::place(ctx, memory, "MSVCRT.dll", name, crate::kernel::syscall::Native { code, slow: false }, || None)
 }
 
 /// The address of a variable MSVCRT exports (`_acmdln` and the others of
@@ -1032,7 +1019,9 @@ mod tests {
         let mut m = Sparse::default();
         let at = native_address(&ctx, &mut m, "MSVCRT.dll", "_EH_prolog").unwrap();
         let code = machine_code("_EH_prolog").unwrap();
-        assert_eq!(m.read_bytes(at, code.len()).unwrap(), code);
+        // (After the prologue a detour copies, #2530.)
+        let prologue = crate::kernel::thunk::Width::X86.call();
+        assert_eq!(m.read_bytes(at + prologue, code.len()).unwrap(), code);
         assert_eq!((code[0], code[code.len() - 1]), (0x6A, 0xC3), "push -1 ... ret");
         assert_eq!(native_address(&ctx, &mut m, "msvcrt", "_EH_prolog"), Some(at), "written once");
         assert_eq!(native_address(&ctx, &mut m, "MSVCRT.dll", "malloc"), None);

@@ -90,7 +90,7 @@ fn guarded_cpu(seen: &Rc<RefCell<Seen>>) -> (Arc<ProcessShared>, Unicorn<'static
     map_in(&mut uc, &state, CODE, 0x1000).unwrap();
     map_in(&mut uc, &state, GUARD, 0x1_1000).unwrap();
     map_in(&mut uc, &state, THUNK_BASE as u64, 0x1000).unwrap();
-    uc.mem_write(THUNK_BASE as u64, &[0xC3; 0x1000]).unwrap();
+    uc.mem_write(THUNK_BASE as u64, &crate::thunk::Width::X64.page()).unwrap();
     uc.mem_write(CODE, &READS).unwrap();
     uc.mem_write(FAULTS, &FAULTING).unwrap();
     uc.mem_write(GUARD + 0x10, &VALUE.to_le_bytes()).unwrap();

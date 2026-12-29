@@ -275,6 +275,10 @@ pub fn import_thunk(ctx: &ApiContext, dll: &str, name: &str) -> Option<u32> {
     let base = ctx.builtin.get("__dynamic_base").copied()?;
     let key = (dll.to_ascii_lowercase(), name.to_owned());
     let mut shared = ctx.shared.borrow_mut();
+    // (The program's own import of it is the function too, #2530.)
+    if let Some(thunk) = shared.sysaddr.thunk(dll, name) {
+        return Some(thunk);
+    }
     if let Some(index) = shared.dynamic_index.get(&key) {
         return Some(base + *index as u32 * crate::kernel::iat::THUNK_STRIDE);
     }

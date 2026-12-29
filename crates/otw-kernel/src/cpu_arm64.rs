@@ -60,6 +60,8 @@ mod tests;
 #[cfg(test)]
 mod high_stack_tests;
 #[cfg(test)]
+mod detour_tests;
+#[cfg(test)]
 mod stack_tests;
 #[cfg(test)]
 mod leave_tests;

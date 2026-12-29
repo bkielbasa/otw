@@ -201,59 +201,28 @@ pub(super) fn build<'a>(
         load_segments32(&mut uc, GDT_BASE).map_err(|error| RunError::Unicorn("initialising guest segment selectors", error))?;
     }
 
-    let thunk_end = align_up(
-        THUNK_BASE.wrapping_add((iat.thunk_count() as u32 + 1) * 4),
-        PAGE_SIZE,
-    );
-    let thunk_size = thunk_end - THUNK_BASE;
-    map_in(&mut uc, &state, THUNK_BASE as u64, thunk_size as u64)
+    // (A function the subsystem has machine code for is bound to that code
+    // by `SystemCalls::starting`, which knows each function's one address.)
+    let thunks = crate::thunk::region_size(iat.thunk_count() + 1);
+    let thunk_end = THUNK_BASE + thunks as u32;
+    map_in(&mut uc, &state, THUNK_BASE as u64, thunks)
         .map_err(|error| RunError::Unicorn("mapping IAT thunks", error))?;
-    uc.mem_write(THUNK_BASE as u64, &vec![0xC3; thunk_size as usize])
-        .map_err(|error| RunError::Unicorn("writing IAT thunks", error))?;
+    let page = crate::thunk::Width::of(x64, false).page();
+    for at in (THUNK_BASE..thunk_end).step_by(PAGE_SIZE as usize) {
+        uc.mem_write(at as u64, &page)
+            .map_err(|error| RunError::Unicorn("writing IAT thunks", error))?;
+    }
     {
-        // Leaf functions the subsystem has machine code for are bound to
-        // that code, after the thunks (outside the range calls are caught in).
-        let mut code = Vec::new();
-        let mut bindings = Vec::new();
-        let mut placed: std::collections::HashMap<&'static [u8], u32> = std::collections::HashMap::new();
-        for entry in iat.entries.iter().filter(|entry| entry.slot_va != 0) {
-            let Some(native) = syscalls.native(x64, &entry.dll, &entry.name) else {
-                continue;
-            };
-            // Code with a slow path is placed once for each import (it
-            // jumps to that import's thunk).
-            let place = |code: &mut Vec<u8>| {
-                let at = thunk_end + code.len() as u32;
-                code.extend_from_slice(&super::syscall::placed(native, at as u64, entry.thunk_va as u64));
-                code.resize((code.len() + 15) & !15, 0xCC);
-                at
-            };
-            let at = if native.slow { place(&mut code) } else { *placed.entry(native.code).or_insert_with(|| place(&mut code)) };
-            syscalls.native_placed(native, at as u64);
-            bindings.push((entry.slot_va, at));
-        }
-        {
-            let mut ranges = process_shared.code.lock().unwrap_or_else(|p| p.into_inner());
-            ranges.push((THUNK_BASE as u64, thunk_end as u64 + align_up(code.len() as u32, PAGE_SIZE) as u64));
-            ranges.push((SENTINEL_BASE as u64, (SENTINEL_BASE + PAGE_SIZE) as u64));
-            // OTW's own code may always run (the thunks' hook and the
-            // sentinels redirect execution, which must not stop there).
-            if process_shared.space.keeps_data_from_running() {
-                if let Some(mut cursor) = state.borrow().cursor {
-                    for &(start, end) in ranges.iter() {
-                        process_shared.space.allow_execute(&mut uc, &mut cursor, start, end);
-                    }
+        let mut ranges = process_shared.code.lock().unwrap_or_else(|p| p.into_inner());
+        ranges.push((THUNK_BASE as u64, thunk_end as u64));
+        ranges.push((SENTINEL_BASE as u64, (SENTINEL_BASE + PAGE_SIZE) as u64));
+        // OTW's own code may always run (the thunks' hook and the
+        // sentinels redirect execution, which must not stop there).
+        if process_shared.space.keeps_data_from_running() {
+            if let Some(mut cursor) = state.borrow().cursor {
+                for &(start, end) in ranges.iter() {
+                    process_shared.space.allow_execute(&mut uc, &mut cursor, start, end);
                 }
-            }
-        }
-        if !code.is_empty() {
-            map_in(&mut uc, &state, thunk_end as u64, align_up(code.len() as u32, PAGE_SIZE) as u64)
-                .and_then(|()| uc.mem_write(thunk_end as u64, &code))
-                .map_err(|error| RunError::Unicorn("writing native leaf functions", error))?;
-            let slot_size = if x64 { 8 } else { 4 };
-            for (slot, at) in bindings {
-                uc.mem_write(slot as u64, &(at as u64).to_le_bytes()[..slot_size])
-                    .map_err(|error| RunError::Unicorn("binding native leaf functions", error))?;
             }
         }
     }

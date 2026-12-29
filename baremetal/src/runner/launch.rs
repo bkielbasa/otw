@@ -215,7 +215,9 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             return (Ended::Failed(format!("cannot map {path}")), runner.state.clone());
         }
     }
-    Arch::write_thunks_and_sentinel(&runner);
+    if !Arch::write_thunks_and_sentinel(&runner) {
+        return (Ended::Failed("no memory for the import thunks".into()), runner.state.clone());
+    }
     // Heap, and (64-bit) the larger heap and NTDLL's headers.
     runner.reserve(memory::HEAP_BASE as u64, memory::HEAP_SIZE as u64);
     if x64 {

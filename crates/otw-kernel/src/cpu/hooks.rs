@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::thunk::Width;
 
 /// What a new CPU for a thread of the process needs.
 pub(super) struct Recipe {
@@ -152,14 +153,22 @@ pub(super) fn install_hooks<'a>(
     // Calls that need nothing of the process go without its lock (#2372).
     let lockless = super::lockless::enabled(&state.borrow().process, trace_api || trace_results || stack_at.is_some());
     let thunk_slots = (thunk_end.saturating_sub(THUNK_BASE) / iat::THUNK_STRIDE) as usize;
+    let call = Width::of(state.borrow().x64, false).call();
     uc.add_code_hook(
         THUNK_BASE as u64,
         (thunk_end - 1) as u64,
         move |uc, address, _size| {
-            let Some(entry) = thunk_iat.entry_for_thunk(address as u32) else {
+            // The thunk's `int 0x80` is the call (`address`, where it is
+            // made again too: a detour of the function has run by then,
+            // #2530); its prologue runs as it is.
+            let offset = (address as u32).wrapping_sub(THUNK_BASE);
+            if offset % iat::THUNK_STRIDE != call {
+                return;
+            }
+            let Some(entry) = thunk_iat.entry_for_thunk(address as u32 - call) else {
                 return;
             };
-            let thunk_index = ((address as u32).wrapping_sub(THUNK_BASE) / iat::THUNK_STRIDE) as usize;
+            let thunk_index = (offset / iat::THUNK_STRIDE) as usize;
             if lockless && super::lockless::answered(uc, &thunk_state, thunk_index, || last_pump.elapsed() >= std::time::Duration::from_millis(30)) {
                 return;
             }

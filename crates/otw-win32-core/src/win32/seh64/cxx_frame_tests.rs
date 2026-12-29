@@ -110,7 +110,7 @@ impl GuestMemory for Program {
             self.exit = self.exit.or(outcome.exit_code);
             outcome.wide.unwrap()
         } else if (u64::from(THUNKS)..u64::from(THUNKS) + 0x1000).contains(&func) {
-            let name = ctx.shared.borrow().dynamic_imports[((func - u64::from(THUNKS)) / 4) as usize].1.clone();
+            let name = ctx.shared.borrow().dynamic_imports[((func - u64::from(THUNKS)) / u64::from(crate::kernel::iat::THUNK_STRIDE)) as usize].1.clone();
             call(&ctx, self, &name, args).and_then(|o| o.wide).unwrap_or(0)
         } else {
             match self.acts.get(&func).copied() {

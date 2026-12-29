@@ -343,16 +343,7 @@ fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: String, found: Fo
                 None if crate::win32::msvcrt::is_msvcrt(&dll.dll) => name.as_str().and_then(|n| crate::win32::msvcrt::variable(ctx, memory, n)),
                 found => found,
             };
-            let address = genuine
-                .or_else(|| {
-                    // An ordinal as GetProcAddress names it (`#17`).
-                    let text = match name {
-                        ImportName::ByName(text) => text.clone(),
-                        ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
-                    };
-                    crate::win32::native::address(ctx, memory, &dll.dll, &text, || Some(import_thunk(ctx, &dll.dll, name)))
-                })
-                .unwrap_or_else(|| import_thunk(ctx, &dll.dll, name));
+            let address = genuine.or_else(|| crate::win32::sysaddr::of_import(ctx, memory, &dll.dll, name)).unwrap_or(0);
             let size = memory.ptr_size();
             let slot = base
                 .wrapping_add(dll.first_thunk_rva)
@@ -460,15 +451,6 @@ pub fn shared_image(
 
 fn trace() -> bool {
     std::env::var_os("OTW_TRACE_MODULES").is_some()
-}
-
-/// A guest address for an import the subsystem handles.
-fn import_thunk(ctx: &ApiContext, dll: &str, name: &ImportName) -> u32 {
-    let name = match name {
-        ImportName::ByName(name) => name.clone(),
-        ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
-    };
-    kernel32::import_thunk(ctx, dll, &name).unwrap_or(0)
 }
 
 fn is_genuine(ctx: &ApiContext, handle: u32) -> bool {
@@ -893,12 +875,6 @@ pub fn proc_address(
                 return Some(variable);
             }
         }
-        if let Some(stub) = crate::win32::nt::service_stub(ctx, dll, &name) {
-            return Some(stub);
-        }
-        if let Some(native) = crate::win32::native::address(ctx, memory, dll, &name, || kernel32::dynamic_thunk(ctx, dll, &name)) {
-            return Some(native);
-        }
         // MSCOREE's functions it has not got of its own are the runtime's
         // shim's (`mscoreei.dll`), as Windows' MSCOREE forwards them.
         if crate::win32::mscoree::is_mscoree(dll) {
@@ -906,7 +882,8 @@ pub fn proc_address(
                 return Some(address);
             }
         }
-        return kernel32::dynamic_thunk(ctx, dll, &name);
+        // The address the program's own import of it has (#2530).
+        return crate::win32::sysaddr::of(ctx, memory, dll, &name);
     }
     let forward = {
         let modules = ctx.modules.borrow();
@@ -933,7 +910,7 @@ pub fn proc_address(
     };
     let dll = format!("{dll}.dll");
     if subsystem_only(&dll) && !crate::win32::native_dlls::overridden(&dll) {
-        return Some(import_thunk(ctx, &dll, &symbol));
+        return crate::win32::sysaddr::of_import(ctx, memory, &dll, &symbol);
     }
     let target = load(ctx, memory, &dll, 0).ok()?;
     if is_genuine(ctx, target) {
@@ -941,7 +918,7 @@ pub fn proc_address(
         crate::win32::modrefs::needs(ctx, handle, target);
         proc_address(ctx, memory, target, &symbol, depth + 1)
     } else {
-        Some(import_thunk(ctx, &dll, &symbol))
+        crate::win32::sysaddr::of_import(ctx, memory, &dll, &symbol)
     }
 }
 

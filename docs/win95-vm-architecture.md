@@ -45,7 +45,7 @@ The loader stays backend-agnostic. The x86 backend implements this contract:
 1. Map every module's flat guest memory at its PE preferred base, plus a 1 MiB stack at `0x00100000`, a bump heap, and the synthetic thunk region. Reserved high addresses such as `TIB_BASE` and `GDT_BASE` must not overlap companion images.
 2. Install a real GDT and point `FS` at the guest TIB/TIB-compatible structure; Unicorn 2.1.5 ignores `FS_BASE` in 32-bit mode.
 3. Set `ESP` near the top of the stack. Before starting the EXE at `EIP = image.entry_va()`, call each companion DLL's `DllMain` with `DLL_PROCESS_ATTACH` and stop on a sentinel return address.
-4. Map the synthetic thunk region as executable memory. Each thunk contains `ret` as a fallback, but a code hook intercepts it before it executes.
+4. Map the synthetic thunk region as executable memory. Each thunk (`crates/otw-kernel/src/thunk.rs`) is a few instructions a detour may copy, a system call and `ret`; a code hook intercepts the system call before it executes.
 5. On a thunk call, read the return address and `stdcall` arguments from the guest stack, query the API's argument count, dispatch into the Rust layer with a guest-memory view, write EAX, pop the return address and arguments, and set EIP back to the caller. MSVC CRT imports are `cdecl`: handlers read known arguments but leave stack cleanup to the guest.
 6. Treat `ExitProcess` specially: record the guest exit code, write EAX, and stop emulation.
 7. Report invalid guest memory accesses through a memory hook instead of silently continuing.

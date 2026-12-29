@@ -330,13 +330,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 if std::env::var_os("OTW_TRACE_THREADS").is_some() {
                     // Whether a program detoured it (its first bytes now
                     // a jump somewhere else).
-                    let first = memory.read_bytes(thunk, 5).unwrap_or_default();
-                    let hooked = if memory.is_arm64() {
-                        // Not OTW's `stp x29, x30, [sp, #-16]!`.
-                        first.get(..4).is_some_and(|b| b != [0xFD, 0x7B, 0xBF, 0xA9])
-                    } else {
-                        first.first().is_some_and(|&b| b == 0xE9 || b == 0xFF || b == 0x49 || (b == 0x48 && first.get(1) == Some(&0xB8)))
-                    };
+                    let prologue = crate::win32::sysaddr::width(ctx, memory).prologue();
+                    let first = memory.read_bytes(thunk, prologue.len()).unwrap_or_default();
+                    let hooked = first != prologue;
                     eprintln!("[thread] starts {start:#x}({parameter:#x}) through BaseThreadInitThunk at {thunk:#x}{}: {first:02x?}", if hooked { " (hooked)" } else { "" });
                 }
                 if memory.is_arm64() {

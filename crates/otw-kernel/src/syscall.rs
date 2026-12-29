@@ -74,12 +74,6 @@ pub trait SystemCalls {
         None
     }
 
-    /// `native` (from [`native`](Self::native)) was placed at `at` in the
-    /// program's memory: the subsystem registers the unwind data of code
-    /// that calls the program back (x64 `bsearch`), so that an exception
-    /// or a stack walk goes through it.
-    fn native_placed(&self, _native: Native, _at: u64) {}
-
     /// Whether code may run in the page at `va`, for a process that keeps
     /// data from running (DEP): `Some` for memory the subsystem knows the
     /// protection of (images, VirtualAlloc, heaps), `None` for the rest.
@@ -98,15 +92,6 @@ pub trait SystemCalls {
         None
     }
 
-    /// The code an import of a process runs as, if any.
-    fn native(&self, x64: bool, dll: &str, name: &ImportName) -> Option<Native> {
-        if x64 {
-            self.native_x64(dll, name)
-        } else {
-            self.native_x86(dll, name)
-        }
-    }
-
     /// Whether thread `id` was created suspended and not yet resumed (a
     /// thread with a CPU of its own waits before it starts).
     fn thread_suspended(&self, _id: u32) -> bool {
@@ -123,7 +108,8 @@ pub trait SystemCalls {
 
     /// The process is loaded, its memory mapped, and its first code
     /// (DLL entry points, then the program's) is about to run: the
-    /// subsystem finishes its own part of the memory and, for a process
+    /// subsystem finishes its own part of the memory (each import slot
+    /// gets its function's one address, #2530) and, for a process
     /// created suspended, waits here to be resumed (while it waits,
     /// another process may work on its memory: a sandbox's broker).
     /// `Some(exit code)`: it was ended meanwhile, and none of its code is
@@ -183,9 +169,11 @@ pub trait SystemCalls {
     }
 
     /// A `syscall` instruction ran with service number `service` (EAX), in
-    /// a 64-bit process: the thunk of the NTDLL function it stands for, if
-    /// any. The CPU then goes on there with RCX = R10, as though the stub
-    /// had called the thunk (the thunk returns to the stub's caller).
+    /// a 64-bit process: the system call instruction of the thunk of the
+    /// NTDLL function it stands for (`thunk::Width::call_of`: past where a
+    /// detour of the function is, #2530), if any. The CPU then goes on
+    /// there with RCX = R10, as though the stub had called the thunk (the
+    /// thunk returns to the stub's caller).
     /// NTDLL's exports are system call stubs as on Windows, so that a
     /// sandbox's broker can intercept them in its target.
     fn service_thunk(&self, _service: u32) -> Option<u64> {

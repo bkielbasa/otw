@@ -120,14 +120,15 @@ impl Runner {
     /// the process, no page made or copied.
     pub(crate) fn lockless_call(
         &self,
-        thunk: u64,
+        // The thunk's system call instruction.
+        at: u64,
         teb: u64,
         args: &[u64],
         stack_ret_sp: Option<u64>,
     ) -> Option<(u64, u64)> {
         let mut out_val = 0;
         let mut ret_addr = 0;
-        let outcome = self.try_lockless_call(thunk, teb, args, stack_ret_sp, &mut out_val, &mut ret_addr);
+        let outcome = self.try_lockless_call(at, teb, args, stack_ret_sp, &mut out_val, &mut ret_addr);
         if crate::profile::on() {
             LOCKLESS[outcome as usize].fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         }
@@ -136,7 +137,7 @@ impl Runner {
 
     fn try_lockless_call(
         &self,
-        thunk: u64,
+        at: u64,
         teb: u64,
         args: &[u64],
         stack_ret_sp: Option<u64>,
@@ -146,11 +147,8 @@ impl Runner {
         if !self.x64 {
             return Lockless::NotHandled;
         }
-        let index = thunk.wrapping_sub(THUNK_BASE as u64) / THUNK_STRIDE as u64;
-        if self.entries.get(index as usize).is_none_or(|e| e.thunk_va as u64 != thunk) {
-            return Lockless::NoEntry;
-        }
-        let code = self.lockless.get(index as usize).map_or(otw_vm::win32::lockless::NOT_HANDLED, |c| c.load(core::sync::atomic::Ordering::Acquire));
+        let Some(index) = self.import_called_at(at) else { return Lockless::NoEntry };
+        let code = self.lockless.get(index).map_or(otw_vm::win32::lockless::NOT_HANDLED, |c| c.load(core::sync::atomic::Ordering::Acquire));
         let Some(name) = otw_vm::win32::lockless::name_of(code) else { return Lockless::NotHandled };
         // The thread's stack (its TEB's StackLimit..StackBase): the only
         // memory such a call reads or writes (no other thread frees it

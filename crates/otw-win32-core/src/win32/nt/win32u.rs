@@ -101,7 +101,7 @@ pub(super) fn write_win32u(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         let thunk = crate::win32::kernel32::import_thunk(ctx, "user32.dll", user).unwrap_or(0);
         let stub = if x64 {
             let stub = 0x8000 + index * STUB_SIZE;
-            let _ = memory.write_bytes(base + stub, &export_stub(name, WIN32K_SERVICES | index, thunk));
+            let _ = memory.write_bytes(base + stub, &export_stub(name, WIN32K_SERVICES | index, u64::from(thunk)));
             for (slot, value) in [stub, stub + STUB_CODE, UNWIND].into_iter().enumerate() {
                 let _ = memory.write_u32(base + PDATA + 12 * index + 4 * slot as u32, value);
             }
@@ -110,7 +110,9 @@ pub(super) fn write_win32u(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
             let stub = 0x8000 + index * STUB_SIZE32;
             let args = crate::win32::arg_count("user32.dll", &ImportName::ByName(user.into())).unwrap_or(0) as u16;
             let _ = memory.write_bytes(base + stub, &export_stub32(name, index, thunk, base, base + stub, args));
-            let _ = memory.write_u32(base + SERVICE_TABLE32 + 4 * index, thunk);
+            // (Past the start of USER32's function, where its detour is.)
+            let call = crate::kernel::thunk::Width::X86.call_of(u64::from(thunk)) as u32;
+            let _ = memory.write_u32(base + SERVICE_TABLE32 + 4 * index, call);
             stub
         };
         let _ = memory.write_u32(base + functions + 4 * index, stub);

@@ -106,7 +106,7 @@ fn run(code: &[u8], x64: bool, step: bool, interpret: bool) -> (Option<u64>, Vec
     map_in(&mut uc, &state, CODE, 0x1000).unwrap();
     map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
     map_in(&mut uc, &state, THUNK_BASE as u64, 0x1000).unwrap();
-    uc.mem_write(THUNK_BASE as u64, &[0xC3; 0x1000]).unwrap();
+    uc.mem_write(THUNK_BASE as u64, &crate::thunk::Width::of(x64, false).page()).unwrap();
     uc.mem_write(CODE, code).unwrap();
     let words = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
     if !x64 {

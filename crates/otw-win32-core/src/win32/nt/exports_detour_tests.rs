@@ -1,6 +1,6 @@
 //! NTDLL's functions can be detoured at their exports, as Firefox's
 //! launcher process detours LdrLoadDll in the browser process it has
-//! created suspended (#2522).
+//! created suspended (#2522), and so can the thunks (#2530).
 //!
 //! Its patcher (mozilla-firefox/firefox, toolkit/xre/dllservices/mozglue/
 //! interceptor: `ResolveRedirectedAddress`, then `CreateTrampoline`), step
@@ -14,12 +14,14 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::exports::{function_stub, DETOUR_SIZE, STUB_SIZE};
+use super::exports::{function_stub, STUB_SIZE};
 use super::exports_tests::{export_rva, with_thunks};
-use crate::kernel::abi32::THUNK_CODE;
-use crate::kernel::memory::NTDLL_HANDLE;
+use crate::kernel::{memory::NTDLL_HANDLE, thunk::Width};
 use crate::win32::nt6::testing::Sparse;
 use crate::win32::GuestMemory;
+
+/// `mov r11, address; jmp r11`.
+const DETOUR_SIZE: usize = 13;
 
 /// The address `stub` jumps to when it begins `jmp [rip+0]`.
 fn jump_target(code: &[u8]) -> Option<u64> {
@@ -42,15 +44,18 @@ fn length(code: &[u8]) -> Option<usize> {
     }
 }
 
-/// How many bytes at `at` a detour takes (whole instructions, 13 bytes or
-/// more), or None when it cannot be made.
-fn detoured(memory: &mut Sparse, at: u32) -> Option<usize> {
-    let code = memory.read_bytes(at, 32)?;
+/// How many bytes of `code` a detour takes (whole instructions, 13 bytes
+/// or more), or None when it cannot be made.
+fn taken(code: &[u8]) -> Option<usize> {
     let mut taken = 0;
     while taken < DETOUR_SIZE {
         taken += length(&code[taken..])?;
     }
     Some(taken)
+}
+
+fn detoured(memory: &mut Sparse, at: u32) -> Option<usize> {
+    taken(&memory.read_bytes(at, 32)?)
 }
 
 fn ntdll() -> Sparse {
@@ -70,7 +75,8 @@ fn ldr_load_dll_is_detoured_in_ntdll_and_goes_on_to_its_thunk() {
     // No forwarder (jmp [rip], jmp rel32, jmp rel8): it is patched here,
     // not at its thunk.
     assert!(before[0] != 0xFF && before[0] != 0xE9 && before[0] != 0xEB, "{before:02x?}");
-    assert_eq!(detoured(&mut memory, at), Some(DETOUR_SIZE));
+    let copied = detoured(&mut memory, at).expect("decoded");
+    assert_eq!(copied, Width::X64.prologue().len());
     // The hook written over what was copied; the trampoline (the copy, then
     // a jump past it) finds the jump to the thunk as it was.
     let next = memory.read_bytes(at + STUB_SIZE, STUB_SIZE as usize).unwrap();
@@ -79,7 +85,7 @@ fn ldr_load_dll_is_detoured_in_ntdll_and_goes_on_to_its_thunk() {
     hook.extend_from_slice(&[0x41, 0xFF, 0xE3]);
     assert_eq!(hook.len(), DETOUR_SIZE);
     memory.write_bytes(at, &hook).unwrap();
-    let rest = memory.read_bytes(at + DETOUR_SIZE as u32, 14).unwrap();
+    let rest = memory.read_bytes(at + copied as u32, 14).unwrap();
     assert!(jump_target(&rest).is_some_and(|thunk| thunk >= 0x7000_0000), "{rest:02x?}");
     assert_eq!(memory.read_bytes(at + STUB_SIZE, STUB_SIZE as usize).unwrap(), next, "the next export's stub");
 }
@@ -117,18 +123,22 @@ fn get_proc_address_gives_the_system_calls_of_the_export_table() {
         // (One function under two names.)
         assert_eq!(address(&mut memory, &name.replacen("Nt", "Zw", 1)), Some(at), "{name}");
     }
-    // Its other functions stay system calls of OTW's.
-    assert!(address(&mut memory, "RtlNtStatusToDosError").is_some_and(|at| at >= 0x7000_0000));
+    // A function the table does not have is its thunk.
+    assert!(!super::NTDLL_EXPORTS.contains(&"RtlGetVersion"));
+    assert!(address(&mut memory, "RtlGetVersion").is_some_and(|at| (0x7000_0000..0x7100_0000).contains(&at)));
 }
 
 /// KERNEL32's memory functions, and those of USER32 and UXTHEME it draws
 /// its dark mode over, all of which it detours where its imports point
-/// (#2588): code with room for that, going on to the system call.
+/// (#2588): code with room for that, as every function has (#2530).
 #[test]
 fn what_nanazip_detours_has_room_for_it() {
     use crate::kernel::pe::ImportName;
-    use crate::kernel::syscall::SystemCalls;
     let (ctx, mut memory) = with_thunks(true);
+    for (base, _, headers) in crate::kernel::memory::system_images64() {
+        memory.write_bytes(base, &headers).unwrap();
+    }
+    super::ntdll_exports(&ctx, &mut memory);
     for (dll, name) in [
         ("KERNEL32.dll", "VirtualAlloc"),
         ("KERNEL32.dll", "VirtualAllocEx"),
@@ -147,28 +157,30 @@ fn what_nanazip_detours_has_room_for_it() {
             Some(ordinal) => ImportName::Ordinal(ordinal.parse().unwrap()),
             None => ImportName::ByName(name.into()),
         };
-        let native = ctx.native_x64(dll, &import).expect("the import's code");
-        assert!(native.slow, "{name}");
-        let thunk = crate::win32::kernel32::dynamic_thunk(&ctx, dll, name).unwrap();
-        let at = 0x5000_0000u32;
-        let code = crate::win32::native::placed(native, at.into(), thunk.into());
-        memory.write_bytes(at, &code).unwrap();
-        assert_eq!(detoured(&mut memory, at), Some(DETOUR_SIZE), "{name}");
-        assert_eq!((length(&code), code[DETOUR_SIZE]), (Some(5), 0xE9), "{name}");
-        let displacement = i32::from_le_bytes(code[DETOUR_SIZE + 1..].try_into().unwrap());
-        assert_eq!((at + code.len() as u32).wrapping_add_signed(displacement), thunk, "{name}");
+        let at = crate::win32::sysaddr::of_import(&ctx, &mut memory, dll, &import).expect("the import's code");
+        if (0x7000_0000..0x7100_0000).contains(&at) {
+            // (Its thunk: the kernel writes those.)
+            memory.write_bytes(at, &Width::X64.thunk()).unwrap();
+        }
+        assert_eq!(detoured(&mut memory, at), Some(Width::X64.prologue().len()), "{name}");
+        assert_eq!(length(&memory.read_bytes(at, 32).unwrap()), Some(5), "{name}: room for a jump rel32 of whole instructions");
+        // By its name and by its ordinal, one function.
+        if name == "#47" {
+            let named = ImportName::ByName("DrawThemeBackgroundEx".into());
+            assert_eq!(crate::win32::sysaddr::of_import(&ctx, &mut memory, dll, &named), Some(at));
+        }
     }
 }
 
-/// Why a stub that is only a jump is not enough: the patcher follows it to
-/// the thunk, and the kernel's is no place for a detour.
+/// A function with no stub in an image is its thunk, and the patcher takes
+/// that as well: it was `int 0x80; ret; nop`, which it does not decode.
 #[test]
-fn a_kernel_thunk_cannot_be_detoured() {
-    assert!(THUNK_CODE.len() < DETOUR_SIZE);
-    assert_eq!(length(&THUNK_CODE), None);
+fn a_thunk_can_be_detoured_before_its_system_call() {
+    assert_eq!(taken(&Width::X64.thunk()), Some(Width::X64.call() as usize));
+    assert_eq!(taken(&[0xCD, 0x80, 0xC3, 0x90]), None);
 }
 
-/// The stub run from its start and from past a detour: at the thunk with
+/// The stub run from its start and from past a detour: at its target with
 /// the caller's registers and stack.
 #[cfg(feature = "emulator")]
 #[test]
@@ -180,12 +192,12 @@ fn the_stub_reaches_the_thunk_with_every_register_as_it_was() {
         Reg::RAX, Reg::RBX, Reg::RCX, Reg::RDX, Reg::RSI, Reg::RDI, Reg::RBP, Reg::RSP,
         Reg::R8, Reg::R9, Reg::R10, Reg::R11, Reg::R12, Reg::R13, Reg::R14, Reg::R15,
     ];
-    for start in [STUB, STUB + DETOUR_SIZE as u64] {
+    for start in [STUB, STUB + Width::X64.prologue().len() as u64] {
         let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
         for base in [STUB, THUNK] {
             uc.mem_map(base, 0x1000, Prot::ALL).unwrap();
         }
-        uc.mem_write(STUB, &function_stub(THUNK as u32)).unwrap();
+        uc.mem_write(STUB, &function_stub(Width::X64, THUNK)).unwrap();
         for (index, register) in REGISTERS.into_iter().enumerate() {
             uc.reg_write(register, 0x1234_5678_0000 + index as u64 * 16).unwrap();
         }

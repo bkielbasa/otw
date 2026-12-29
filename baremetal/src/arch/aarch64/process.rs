@@ -10,7 +10,6 @@ use core::arch::asm;
 
 use otw_vm::kernel::context_arm64;
 use otw_vm::kernel::eh;
-use otw_vm::kernel::iat::{THUNK_BASE, THUNK_STRIDE};
 use otw_vm::kernel::memory::{ApiOutcome, FullRegisters, Registers, Resume};
 use otw_vm::kernel::pe::PeImage;
 use otw_vm::kernel::syscall::widen;
@@ -24,7 +23,6 @@ pub use crate::runner::{profile_report, report, run, run_started, Ended};
 #[path = "x86.rs"]
 pub(crate) mod x86;
 
-const INSN_SVC_0: u32 = 0xD400_0001;
 const INSN_SVC_1: u32 = 0xD400_0021;
 
 const STATUS_DATATYPE_MISALIGNMENT: u32 = 0x8000_0002;
@@ -44,29 +42,22 @@ impl ArchProcess for Arch {
         Ok(())
     }
 
-    fn write_thunks_and_sentinel(runner: &Runner) {
+    fn write_thunks_and_sentinel(runner: &Runner) -> bool {
         if !runner.arm64() {
             return runner.write_x86_thunks();
         }
-        let thunks = runner.entries.len() as u64 + 1;
-        let thunk_bytes = thunks * THUNK_STRIDE as u64;
-        let thunk_end = (THUNK_BASE as u64 + thunk_bytes + PAGE - 1) & !(PAGE - 1);
-        runner.reserve(THUNK_BASE as u64, thunk_end - THUNK_BASE as u64);
-        let mut code = Vec::with_capacity(thunk_bytes as usize);
-        for _ in 0..thunks {
-            code.extend_from_slice(&INSN_SVC_0.to_le_bytes());
+        if !runner.map_thunks() {
+            return false;
         }
-        runner.write(THUNK_BASE as u64, &code);
-        runner.code.set((THUNK_BASE as u64, thunk_end));
-        let mut page = THUNK_BASE as u64;
-        while page < thunk_end {
+        let (start, end) = runner.code.get();
+        for page in (start..end).step_by(PAGE as usize) {
             runner.space.allow_execute(page);
-            page += PAGE;
         }
 
         runner.reserve(CALLBACK_RETURN, PAGE);
         runner.write(CALLBACK_RETURN, &INSN_SVC_1.to_le_bytes());
         runner.space.allow_execute(CALLBACK_RETURN);
+        true
     }
 
     fn init_peb64(_runner: &Runner, _peb: u64) {}
@@ -177,7 +168,7 @@ impl ArchProcess for Arch {
                 let imm16 = iss & 0xFFFF;
                 let (code_start, code_end) = runner.code.get();
                 if imm16 == 0 && (code_start..code_end).contains(&svc_addr) {
-                    return UserStep::SystemCall { thunk: svc_addr };
+                    return UserStep::SystemCall { at: svc_addr };
                 }
                 let service = if imm16 == 0 { regs.x[8] as u32 } else { imm16 };
                 match runner.syscalls.service_thunk(service) {

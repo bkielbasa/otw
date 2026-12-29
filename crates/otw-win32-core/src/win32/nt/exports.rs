@@ -1,4 +1,4 @@
-//! The export tables and stubs of NTDLL and KERNEL32 in a process's images, and a program's imports bound to them.
+//! The export tables and stubs of NTDLL and KERNEL32 in a process's images.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::kernel::thunk::Width;
 
 /// NTDLL functions programs look up in its export table themselves
 /// (rather than with GetProcAddress); those the subsystem implements are
@@ -49,70 +50,74 @@ pub(crate) const NTDLL_EXPORTS: &[&str] = &[
     "NtUnmapViewOfSectionEx", "ZwUnmapViewOfSectionEx",
 ];
 
-/// The size of each export's stub in NTDLL's image.
+/// The size of each export's stub in a 64-bit system DLL's image.
 pub(crate) const STUB_SIZE: u32 = 32;
 
-/// The stub of export `index`: for the native system calls (`Nt…`,
-/// `Zw…`) Windows' own system call stub, `mov r10, rcx; mov eax, index;
-/// syscall; ret`, so that a sandbox's broker recognises it and can
-/// intercept it in its target (the kernel turns the `syscall` into a call
-/// of the function's thunk, see `SystemCalls::service_thunk`); for the
-/// rest a jump to the thunk (NTDLL's own are [`function_stub`]s).
-pub fn export_stub(name: &str, index: u32, thunk: u32) -> Vec<u8> {
-    export_stub_for(crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64, name, index, thunk)
+/// Whether an export is a native system call (`Nt…`, `Zw…`).
+fn is_service(name: &str) -> bool {
+    name.starts_with("Nt") || name.starts_with("Zw")
 }
 
-/// Export stub in a synthetic 64-bit module image for `machine` (`0x8664` or
-/// `0xAA64`). On ARM64, emits a 16-byte `ldr x16, #8; br x16; .quad target`.
-pub fn export_stub_for(machine: u16, name: &str, index: u32, thunk: u32) -> Vec<u8> {
-    if machine == crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64 {
-        let mut code = Vec::with_capacity(16);
-        code.extend_from_slice(&0x5800_0050u32.to_le_bytes());
-        code.extend_from_slice(&0xD61F_0200u32.to_le_bytes());
-        code.extend_from_slice(&(thunk as u64).to_le_bytes());
-        return code;
+/// The stub of export `index` of a 64-bit (x64) system DLL: for the native
+/// system calls (`Nt…`, `Zw…`) Windows' own system call stub, `mov r10,
+/// rcx; mov eax, index; syscall; ret`, so that a sandbox's broker
+/// recognises it and can intercept it in its target (the kernel turns the
+/// `syscall` into a call of the function's thunk, see
+/// `SystemCalls::service_thunk`); for the rest a [`function_stub`] that
+/// goes on to `target`.
+pub fn export_stub(name: &str, index: u32, target: u64) -> Vec<u8> {
+    if !is_service(name) {
+        return function_stub(Width::X64, target);
     }
-    let mut code = if name.starts_with("Nt") || name.starts_with("Zw") {
-        let mut code = vec![0x4C, 0x8B, 0xD1, 0xB8];
-        code.extend_from_slice(&index.to_le_bytes());
-        code.extend_from_slice(&[0x0F, 0x05, 0xC3, 0x66, 0x66, 0x90, 0x66, 0x90]);
-        code
-    } else {
-        // jmp [rip+0]; the thunk's address.
-        let mut code = vec![0xFF, 0x25, 0, 0, 0, 0];
-        code.extend_from_slice(&(thunk as u64).to_le_bytes());
-        code
-    };
+    let mut code = vec![0x4C, 0x8B, 0xD1, 0xB8];
+    code.extend_from_slice(&index.to_le_bytes());
+    code.extend_from_slice(&[0x0F, 0x05, 0xC3, 0x66, 0x66, 0x90, 0x66, 0x90]);
     code.resize(STUB_SIZE as usize, 0xCC);
     code
 }
 
-/// The bytes of a [`function_stub`] before its jump: what a detour of an
-/// x64 function takes (`mov r11, address; jmp r11`).
-pub(crate) const DETOUR_SIZE: usize = 13;
-
-/// The stub of one of 64-bit NTDLL's exports that is no system call
-/// (`LdrLoadDll`, `Rtl…`): a function that begins in NTDLL's image and can
-/// be detoured there, as on Windows. [`DETOUR_SIZE`] bytes of `nop`s
-/// (whole instructions that run the same anywhere, and leave every
-/// register), then the jump to the thunk.
+/// The stub of a 64-bit system DLL's export that is no system call
+/// (`LdrLoadDll`, `Rtl…`, KERNEL32's; on ARM64 the `Nt` functions too): a
+/// function that begins in the DLL's image and can be detoured there, as
+/// on Windows. The prologue every system function has (`kernel::thunk`:
+/// whole instructions that run the same anywhere, and leave every
+/// register), then a jump to `target`: the function's machine code, or the
+/// system call in its thunk.
 ///
 /// A stub that begins with the jump is taken for a forwarder: who detours
-/// the function follows it to the thunk and patches that. On the kernel a
-/// thunk is 4 bytes (`abi32::THUNK_CODE`), no room for a detour and an
-/// `int 0x80` Firefox does not decode: its launcher process could not
+/// the function follows it and patches what it goes to. When that was a
+/// thunk with no room for a detour, Firefox's launcher process could not
 /// intercept LdrLoadDll in the browser process, reported
 /// ERROR_UNIDENTIFIED_ERROR, ended the browser process it had made, went on
 /// as the browser itself and turned the launcher process off (#2522).
-pub(crate) fn function_stub(thunk: u32) -> Vec<u8> {
-    // nop dword [rax + rax + 0], twice; nop for the rest.
-    let mut code = vec![0x0F, 0x1F, 0x44, 0, 0, 0x0F, 0x1F, 0x44, 0, 0];
-    code.resize(DETOUR_SIZE, 0x90);
-    // jmp [rip+0]; the thunk's address.
-    code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
-    code.extend_from_slice(&u64::from(thunk).to_le_bytes());
+pub(crate) fn function_stub(width: Width, target: u64) -> Vec<u8> {
+    let mut code = width.prologue().to_vec();
+    if width == Width::Arm64 {
+        // ldr x16, #8; br x16
+        code.extend_from_slice(&[0x50, 0, 0, 0x58, 0, 0x02, 0x1F, 0xD6]);
+    } else {
+        // jmp [rip+0]
+        code.extend_from_slice(&[0xFF, 0x25, 0, 0, 0, 0]);
+    }
+    code.extend_from_slice(&target.to_le_bytes());
     code.resize(STUB_SIZE as usize, 0xCC);
     code
+}
+
+/// Where the stub of `owner!name` goes on to: its machine code, if it runs
+/// as some in this process, else its thunk's system call (a detour of the
+/// function is at the stub: its thunk is no address of it, #2530).
+fn stub_target(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: &str, name: &str) -> Option<u64> {
+    let thunk = crate::win32::kernel32::dynamic_thunk(ctx, owner, name)?;
+    let native = crate::win32::native::address(ctx, memory, owner, name, || Some(thunk)).map(u64::from);
+    Some(native.unwrap_or_else(|| crate::win32::sysaddr::width(ctx, memory).call_of(u64::from(thunk))))
+}
+
+/// Which export's stub the table's entry of `name` is: NTDLL's `Zw` names
+/// are its `Nt` functions, at their addresses (#2255).
+fn stub_index(names: &[&'static str], index: usize) -> u32 {
+    let nt = names[index].strip_prefix("Zw").and_then(|rest| names.iter().position(|name| name.strip_prefix("Nt") == Some(rest)));
+    nt.unwrap_or(index) as u32
 }
 
 /// Where in NTDLL's image the system call stub of `name` (an `Nt…`
@@ -128,20 +133,6 @@ pub fn service_stub_return(ctx: &ApiContext, name: &str) -> Option<(u32, u32)> {
     let index = shared.nt.services.iter().position(|&n| n == name)? as u32;
     let (stride, ret) = if shared.x64 { (STUB_SIZE, 0x0A) } else { (STUB_SIZE32, 0x0C) };
     Some((crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * stride + ret, index))
-}
-
-/// Where GetProcAddress finds `name` in a 64-bit x64 process when it is
-/// one of NTDLL's system calls: its stub in the image, as the export
-/// table says, not its thunk, which is no place for a detour (4 bytes).
-/// NanaZip 7 detours NtMapViewOfSection and NtUnmapViewOfSection with
-/// Microsoft's Detours, and ends when it cannot (#2588). A `Zw…` name is
-/// its `Nt…` function. None for a function the table has not.
-pub fn service_stub(ctx: &ApiContext, dll: &str, name: &str) -> Option<u32> {
-    let service = name.strip_prefix("Nt").or_else(|| name.strip_prefix("Zw"))?;
-    if !dll.eq_ignore_ascii_case("ntdll.dll") || !ctx.shared.borrow().x64 {
-        return None;
-    }
-    service_stub_return(ctx, &format!("Nt{service}")).map(|(ret, _)| ret - 0x0A)
 }
 
 /// The thunk a `syscall` with service number `service` goes to: that
@@ -188,70 +179,11 @@ pub fn ntdll_exports(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     write_exports(ctx, memory, KERNEL32_HANDLE64, "KERNEL32.dll", KERNEL32_EXPORTS);
 }
 
-/// Point the program's own imports from NTDLL at NTDLL's exports, the
-/// stubs in its image (`ntdll_exports`, written first), as Windows'
-/// loader binds them.
-///
-/// Firefox's launcher process checks this before it sets up its child's
-/// DLL blocklist: it walks firefox.exe's import address table for
-/// ntdll.dll and fails (ERROR_INVALID_DATA, DllBlocklistInit.cpp:126)
-/// unless every entry lies inside NTDLL's image; then it copies those
-/// entries into the child's table, where the same addresses are NTDLL's
-/// there too (#208). The subsystem's thunks lie outside every image.
-/// Only the main image's table, and only names NTDLL's table exports.
-pub fn bind_ntdll_imports(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
-    use crate::kernel::memory::NTDLL_HANDLE;
-    let base = ctx.image_base;
-    if base == 0 || memory.is_arm64() || memory.read_bytes(base, 2).as_deref() != Some(b"MZ") {
-        return;
-    }
-    let Some(nt) = memory.read_u32(base + 0x3C).map(|offset| base + offset) else { return };
-    // The import data directory: at 0x80 in PE32 headers, 0x90 in PE32+.
-    let (wide, directory) = match memory.read_bytes(nt + 0x18, 2).as_deref() {
-        Some([0x0B, 0x01]) => (false, 0x80),
-        Some([0x0B, 0x02]) => (true, 0x90),
-        _ => return,
-    };
-    if wide != (memory.ptr_size() == 8) {
-        return;
-    }
-    let Some(imports) = memory.read_u32(nt + directory).filter(|&rva| rva != 0) else { return };
-    // NTDLL's function table (the export directory is at 0x1000).
-    let Some(functions) = memory.read_u32(NTDLL_HANDLE + 0x1000 + 0x1C).filter(|&rva| rva != 0) else { return };
-    let services = ctx.shared.borrow().nt.services.clone();
-    let size = memory.ptr_size();
-    for descriptor in (0..256).map(|i| base + imports + 20 * i) {
-        let (Some(names), Some(name), Some(slots)) =
-            (memory.read_u32(descriptor), memory.read_u32(descriptor + 12), memory.read_u32(descriptor + 16))
-        else {
-            return;
-        };
-        if name == 0 {
-            return;
-        }
-        if names == 0 || !crate::win32::read_cstr(memory, base + name).eq_ignore_ascii_case(b"ntdll.dll") {
-            continue;
-        }
-        for i in 0..4096 {
-            let Some(entry) = memory.read_ptr(base + names + size * i).filter(|&entry| entry != 0) else { break };
-            // By ordinal: the high bit.
-            if entry >> (8 * size - 1) != 0 {
-                continue;
-            }
-            let function = crate::win32::read_cstr(memory, base + entry as u32 + 2);
-            let Some(index) = services.iter().position(|s| s.as_bytes() == function.as_slice()) else { continue };
-            if let Some(stub) = memory.read_u32(NTDLL_HANDLE + functions + 4 * index as u32).filter(|&rva| rva != 0) {
-                let _ = memory.write_ptr(base + slots + size * i, u64::from(NTDLL_HANDLE + stub));
-            }
-        }
-    }
-}
-
 /// The size of each export's stub in a 32-bit system DLL's image.
 pub const STUB_SIZE32: u32 = 16;
 /// Where a 32-bit system DLL's image has its table of system services
-/// (the thunk of each export, by service number, up to the code of
-/// `kernel::memory::RAISE_RETURN32`)...
+/// (where each export's stub goes on to, by service number, up to the code
+/// of `kernel::memory::RAISE_RETURN32`)...
 pub(crate) const SERVICE_TABLE32: u32 = 0x7000;
 /// ... and the routine its system call stubs call (WOW64's
 /// `Wow64SystemServiceCall` in Windows).
@@ -263,10 +195,12 @@ pub const SERVICE_CALL32: u32 = 0x7FF0;
 /// `mov eax, index; mov edx, Wow64SystemServiceCall; call edx; ret 4n`,
 /// which the Chromium sandbox's broker recognises (it reads those 16
 /// bytes in its target, checks B8, BA, FF D2 and C2, and copies them to
-/// call the function past its interception); for the rest a jump to the
-/// thunk. `args` is the number of the function's 4-byte arguments.
-pub fn export_stub32(name: &str, index: u32, thunk: u32, base: u32, at: u32, args: u16) -> Vec<u8> {
-    let mut code = if name.starts_with("Nt") || name.starts_with("Zw") {
+/// call the function past its interception); for the rest the prologue
+/// every system function has (`kernel::thunk`) and a jump to `target`, as
+/// [`function_stub`]. `args` is the number of the function's 4-byte
+/// arguments.
+pub fn export_stub32(name: &str, index: u32, target: u32, base: u32, at: u32, args: u16) -> Vec<u8> {
+    let mut code = if is_service(name) {
         let mut code = vec![0xB8];
         code.extend_from_slice(&index.to_le_bytes());
         code.push(0xBA);
@@ -275,9 +209,10 @@ pub fn export_stub32(name: &str, index: u32, thunk: u32, base: u32, at: u32, arg
         code.extend_from_slice(&(args * 4).to_le_bytes());
         code
     } else {
-        // jmp rel32, to the thunk.
-        let mut code = vec![0xE9];
-        code.extend_from_slice(&thunk.wrapping_sub(at + 5).to_le_bytes());
+        // jmp rel32
+        let mut code = Width::X86.prologue().to_vec();
+        code.push(0xE9);
+        code.extend_from_slice(&target.wrapping_sub(at + code.len() as u32 + 4).to_le_bytes());
         code
     };
     code.resize(STUB_SIZE32 as usize, 0x90);
@@ -324,8 +259,8 @@ fn write_exports32(
         .into_iter()
         .filter_map(|name| {
             let (owner, args) = owner(name)?;
-            let thunk = crate::win32::kernel32::dynamic_thunk(ctx, owner, name)?;
-            Some((name, thunk, args as u16))
+            let target = stub_target(ctx, memory, owner, name)?;
+            Some((name, target as u32, args as u16))
         })
         // (The table ends where the image's exception code is.)
         .take(((crate::kernel::memory::RAISE_RETURN32 - SERVICE_TABLE32) / 4) as usize)
@@ -340,17 +275,20 @@ fn write_exports32(
     let _ = memory.write_bytes(base + dll_name, &[dll.as_bytes(), b"\0"].concat());
     strings += dll.len() as u32 + 1;
     let _ = memory.write_bytes(base + SERVICE_CALL32, &service_call32(base));
-    for (index, &(name, thunk, args)) in entries.iter().enumerate() {
+    let names: Vec<&'static str> = entries.iter().map(|&(name, _, _)| name).collect();
+    for (index, &(name, target, args)) in entries.iter().enumerate() {
+        let function = base + 0x8000 + stub_index(&names, index) * STUB_SIZE32;
+        ctx.shared.borrow_mut().sysaddr.exported(dll, name, function);
         let index = index as u32;
         let stub = 0x8000 + index * STUB_SIZE32;
-        let _ = memory.write_bytes(base + stub, &export_stub32(name, index, thunk, base, base + stub, args));
+        let _ = memory.write_bytes(base + stub, &export_stub32(name, index, target, base, base + stub, args));
         // A system call reaches the function as a system service.
-        let service = (name.starts_with("Nt") || name.starts_with("Zw"))
+        let service = is_service(name)
             .then(|| crate::win32::kernel32::import_thunk(ctx, SERVICE_DLL, name))
             .flatten()
-            .unwrap_or(thunk);
+            .map_or(target, |thunk| Width::X86.call_of(u64::from(thunk)) as u32);
         let _ = memory.write_u32(base + SERVICE_TABLE32 + 4 * index, service);
-        let _ = memory.write_u32(base + functions + 4 * index, stub);
+        let _ = memory.write_u32(base + functions + 4 * index, function - base);
         let _ = memory.write_u32(base + name_table + 4 * index, strings);
         let _ = memory.write_bytes(base + ordinals + 2 * index, &(index as u16).to_le_bytes());
         let _ = memory.write_bytes(base + strings, &[name.as_bytes(), b"\0"].concat());
@@ -364,7 +302,7 @@ fn write_exports32(
     // The export data directory of the optional header (PE32 at 0x98).
     let _ = memory.write_u32(base + 0x98 + 96, directory);
     let _ = memory.write_u32(base + 0x98 + 100, strings - directory);
-    entries.into_iter().map(|(name, _, _)| name).collect()
+    names
 }
 
 /// FlushInstructionCache, GetModuleHandleW, GetSystemInfo and
@@ -398,11 +336,9 @@ fn write_exports(
         .collect();
     names.sort_unstable();
     names.dedup();
-    let thunks: Vec<(&'static str, u32)> = names
-        .into_iter()
-        .filter_map(|name| crate::win32::kernel32::dynamic_thunk(ctx, dll, name).map(|thunk| (name, thunk)))
-        .collect();
-    let count = thunks.len() as u32;
+    let (names, targets): (Vec<&'static str>, Vec<u64>) =
+        names.into_iter().filter_map(|name| stub_target(ctx, memory, dll, name).map(|target| (name, target))).unzip();
+    let count = names.len() as u32;
     let directory = 0x1000u32;
     let functions = directory + 40;
     let name_table = functions + 4 * count;
@@ -415,22 +351,16 @@ fn write_exports(
         || ctx.shared.borrow().arm64
         || memory.read_bytes(base + 0x84, 2).as_deref()
             == Some(&crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64.to_le_bytes());
-    let machine = if arm64 {
+    if arm64 {
         let _ = memory.write_bytes(base + 0x84, &crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64.to_le_bytes());
-        crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64
-    } else {
-        crate::kernel::pe::IMAGE_FILE_MACHINE_AMD64
-    };
-    let stub_stride = if arm64 { 16 } else { STUB_SIZE };
-    // (KERNEL32's own begin with a jump on Windows too, to KERNELBASE's.)
-    let functions_here = !arm64 && dll.eq_ignore_ascii_case("ntdll.dll");
-    for (index, (name, thunk)) in thunks.iter().enumerate() {
+    }
+    for (index, (&name, &target)) in names.iter().zip(&targets).enumerate() {
+        let function = base + 0x8000 + stub_index(&names, index) * STUB_SIZE;
+        ctx.shared.borrow_mut().sysaddr.exported(dll, name, function);
         let index = index as u32;
-        let stub = 0x8000 + index * stub_stride;
-        let service = name.starts_with("Nt") || name.starts_with("Zw");
-        let code = if functions_here && !service { function_stub(*thunk) } else { export_stub_for(machine, name, index, *thunk) };
-        let _ = memory.write_bytes(base + stub, &code);
-        let _ = memory.write_u32(base + functions + 4 * index, stub);
+        let code = if arm64 { function_stub(Width::Arm64, target) } else { export_stub(name, index, target) };
+        let _ = memory.write_bytes(base + 0x8000 + index * STUB_SIZE, &code);
+        let _ = memory.write_u32(base + functions + 4 * index, function - base);
         let _ = memory.write_u32(base + name_table + 4 * index, strings);
         let _ = memory.write_bytes(base + ordinals + 2 * index, &(index as u16).to_le_bytes());
         let _ = memory.write_bytes(base + strings, &[name.as_bytes(), b"\0"].concat());
@@ -444,5 +374,5 @@ fn write_exports(
     // The export data directory of the optional header (PE32+ at 0x98).
     let _ = memory.write_u32(base + 0x98 + 112, directory);
     let _ = memory.write_u32(base + 0x98 + 116, strings - directory);
-    thunks.into_iter().map(|(name, _)| name).collect()
+    names
 }

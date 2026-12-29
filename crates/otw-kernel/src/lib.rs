@@ -80,6 +80,7 @@ pub mod symbols;
 pub mod syscall;
 pub mod suspend;
 pub mod terminate;
+pub mod thunk;
 pub mod tls_templates;
 pub mod traps;
 pub mod unwind_arm64;

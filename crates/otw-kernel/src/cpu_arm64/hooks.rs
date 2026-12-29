@@ -12,14 +12,15 @@ fn dispatch_thunk<'a>(
     thunk_state: &Rc<RefCell<RunState<'a>>>,
     thunk_iat: &super::iat::Iat,
     thunk_calls: &Rc<dyn SystemCalls>,
-    thunk_va: u32,
+    // The thunk's `svc #0`: where the call is made again, too (#2530).
+    svc_at: u32,
     last_pump: &mut std::time::Instant,
     trace_api: bool,
     trace_filter: &Option<Vec<String>>,
     trace_results: bool,
 ) {
-    let Some(entry) = thunk_iat.entry_for_thunk(thunk_va) else {
-        abort(thunk_state, uc, format!("unknown ARM64 IAT thunk {thunk_va:#010x}"));
+    let Some(entry) = thunk_iat.entry_for_thunk(crate::thunk::Width::Arm64.thunk_of(u64::from(svc_at)) as u32) else {
+        abort(thunk_state, uc, format!("unknown ARM64 IAT thunk's call {svc_at:#010x}"));
         return;
     };
     {
@@ -66,7 +67,7 @@ fn dispatch_thunk<'a>(
     // A thread that has left a callback without returning from it (#459):
     // the levels it left end first, and the call is made again where the
     // thread is.
-    if leave_left_levels(uc, thunk_state, u64::from(thunk_va), sp) {
+    if leave_left_levels(uc, thunk_state, u64::from(svc_at), sp) {
         return;
     }
     let kernel_entry = entry.dll == KERNEL_DLL;
@@ -194,7 +195,7 @@ fn dispatch_thunk<'a>(
         if let Some(signal) = state.thread_signal {
             drop(state);
             if matches!(signal, ThreadSignal::Suspend) {
-                thunk_state.borrow_mut().yield_pc = thunk_va;
+                thunk_state.borrow_mut().yield_pc = svc_at;
             }
             let _ = uc.reg_write(Reg::PC, THREAD_STOP as u64);
             return;
@@ -205,7 +206,7 @@ fn dispatch_thunk<'a>(
         if state.yielding {
             state.yielding = false;
             state.yielded = true;
-            state.yield_pc = thunk_va;
+            state.yield_pc = svc_at;
             drop(state);
             let _ = uc.reg_write(Reg::PC, YIELD_ADDRESS as u64);
             return;

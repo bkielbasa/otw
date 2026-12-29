@@ -63,7 +63,7 @@ fn program32(out: u32) -> Vec<u8> {
     code.extend([0x89, 0x25]); // mov [KEPT+4], esp
     code.extend(kept(4));
     code.extend([0x6A, 0x02, 0x6A, 0x01]); // push 2; push 1
-    code.extend([0xB8, 0x04, 0x00, 0x00, 0x70, 0xFF, 0xD0]); // mov eax, THUNK_BASE + 4; call eax
+    code.extend([0xB8, iat::THUNK_STRIDE as u8, 0x00, 0x00, 0x70, 0xFF, 0xD0]); // mov eax, the next thunk; call eax
     code.push(0xA3); // mov [KEPT+8], eax
     code.extend(kept(8));
     code.extend([0x89, 0x15]); // mov [KEPT+12], edx
@@ -187,11 +187,11 @@ impl Cpu {
         for (at, size) in [(CODE, 0x1000), (stack, 0x1_0000), (out, 0x1000), (THUNK_BASE as u64, 0x1000)] {
             map_in(&mut uc, &state, at, size).unwrap();
         }
-        uc.mem_write(THUNK_BASE as u64, &[0xC3; 0x1000]).unwrap();
+        uc.mem_write(THUNK_BASE as u64, &crate::thunk::Width::of(x64, false).page()).unwrap();
         let code = if x64 { program64(out) } else { program32(out as u32) };
         uc.mem_write(CODE, &code).unwrap();
         let entry = |name: &str, thunk_va: u32| iat::IatEntry { dll: "TEST.dll".into(), name: ImportName::ByName(name.into()), slot_va: 0, thunk_va };
-        let iat = iat::Iat::from_entries(vec![entry(import, THUNK_BASE), entry("Wide", THUNK_BASE + 4)]);
+        let iat = iat::Iat::from_entries(vec![entry(import, THUNK_BASE), entry("Wide", THUNK_BASE + iat::THUNK_STRIDE)]);
         let seen = Arc::new(Seen::default());
         let calls: Rc<dyn SystemCalls> = Rc::new(Calls { seen: seen.clone(), lock: process.lock.clone() });
         install_hooks(&mut uc, &state, &iat, calls, THUNK_BASE + 0x1000).unwrap();

@@ -20,8 +20,8 @@ const STACK: u64 = 0x0050_0000;
 /// The imports: the dispatcher, a call that calls [`CALLBACK`] guarded, and
 /// the callback's frame handler (32-bit).
 const DISPATCHER: u32 = THUNK_BASE;
-const CALL: u32 = THUNK_BASE + 0x10;
-const HANDLER: u32 = THUNK_BASE + 0x20;
+const CALL: u32 = THUNK_BASE + crate::iat::THUNK_STRIDE;
+const HANDLER: u32 = THUNK_BASE + 2 * crate::iat::THUNK_STRIDE;
 
 struct Calls {
     /// The stack pointer of the call being made.
@@ -77,7 +77,7 @@ fn run(x64: bool, interpret: bool) -> (Option<u64>, Vec<u32>) {
     map_in(&mut uc, &state, CODE, 0x2000).unwrap();
     map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
     map_in(&mut uc, &state, THUNK_BASE as u64, 0x1000).unwrap();
-    uc.mem_write(THUNK_BASE as u64, &[0xC3; 0x1000]).unwrap();
+    uc.mem_write(THUNK_BASE as u64, &crate::thunk::Width::of(x64, false).page()).unwrap();
     // mov ebx, 0x1000; mov eax, CALL; call eax; mov esi, eax;
     // mov eax, CALL; call eax; add eax, esi; add eax, ebx; add eax, 0x70; ret
     let mov_eax = [&[0xB8][..], &CALL.to_le_bytes()].concat();

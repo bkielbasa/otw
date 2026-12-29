@@ -15,16 +15,17 @@
 //!
 //! On the x86_64 kernel an x86 program calls OTW's Win32 implementation
 //! through its imports: each IAT slot points at a thunk at
-//! `THUNK_BASE + 4 * index` (`otw_kernel::iat`, `0x7000_0000`), whose code
-//! is `int 0x80; ret; nop` (`CD 80 C3 90`, baremetal
-//! `arch/x86_64/process.rs`). The kernel finds the import from the
-//! address of the `int 0x80` (EIP after it, less 2) and the arguments on
-//! the guest stack above the return address; the thunk's `ret` returns
-//! to the caller (stdcall callees pop their arguments in the kernel by
-//! moving ESP). A callback into the program returns to `int 0x81` at
-//! `CALLBACK_RETURN` (the sentinel page). Some imports are bound to
-//! small x86 functions placed after the thunks, which run as ordinary
-//! guest code and may jump to their thunk for a slow path.
+//! `THUNK_BASE + THUNK_STRIDE * index` (`otw_kernel::iat`,
+//! `0x7000_0000`), whose code is a prologue a detour may copy, then `int
+//! 0x80; ret` (`CD 80 C3`, `otw_kernel::thunk`). The kernel finds the
+//! import from the address of the `int 0x80` (EIP after it, less 2) and
+//! the arguments on the guest stack above the return address; the
+//! thunk's `ret` returns to the caller (stdcall callees pop their
+//! arguments in the kernel by moving ESP). A callback into the program
+//! returns to `int 0x81` at `CALLBACK_RETURN` (the sentinel page). Some
+//! imports are bound to small x86 functions in a page of their own,
+//! which run as ordinary guest code and may jump to their thunk's system
+//! call for a slow path.
 //!
 //! Here those are [`Exit::Interrupt`]`(0x80)` and `(0x81)` with EIP after
 //! the instruction, as the CPU leaves it: the same thunks work unchanged

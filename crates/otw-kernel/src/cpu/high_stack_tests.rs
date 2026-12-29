@@ -111,13 +111,13 @@ fn high_stack_cpu(seen: &Rc<RefCell<Seen>>) -> (Arc<ProcessShared>, Unicorn<'sta
     map_in(&mut uc, &state, CODE, 0x1000).unwrap();
     map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
     map_in(&mut uc, &state, THUNK_BASE as u64, 0x1000).unwrap();
-    uc.mem_write(THUNK_BASE as u64, &[0xC3; 0x1000]).unwrap();
+    uc.mem_write(THUNK_BASE as u64, &crate::thunk::Width::X64.page()).unwrap();
     uc.mem_write(CODE, &MAIN).unwrap();
     uc.mem_write(CALLBACK, &[0x48, 0x8B, 0x44, 0x24, 0x28, 0x48, 0x01, 0xC8, 0xC3]).unwrap();
     uc.mem_write(FAULTS, &FAULTING).unwrap();
     let entry = |dll: &str, name: &str, thunk_va: u32| iat::IatEntry { dll: dll.into(), name: ImportName::ByName(name.into()), slot_va: 0, thunk_va };
-    let iat = iat::Iat::from_entries(vec![entry("TEST.dll", "Six", THUNK_BASE), entry(KERNEL_DLL, EXCEPTION_DISPATCHER, THUNK_BASE + 4)]);
-    state.borrow_mut().dispatcher = THUNK_BASE + 4;
+    let iat = iat::Iat::from_entries(vec![entry("TEST.dll", "Six", THUNK_BASE), entry(KERNEL_DLL, EXCEPTION_DISPATCHER, THUNK_BASE + iat::THUNK_STRIDE)]);
+    state.borrow_mut().dispatcher = THUNK_BASE + iat::THUNK_STRIDE;
     let calls: Rc<dyn SystemCalls> = Rc::new(Calls(seen.clone()));
     install_hooks(&mut uc, &state, &iat, calls, THUNK_BASE + 0x1000).unwrap();
     uc.reg_write(Reg::RSP, STACK + 0x8000).unwrap();

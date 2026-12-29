@@ -253,7 +253,7 @@ fn main() -> ExitCode {
         println!("\nIAT map:");
         for dll in &image.imports {
             for (index, name) in dll.names.iter().enumerate() {
-                let slot_rva = dll.first_thunk_rva + index as u32 * iat::THUNK_STRIDE;
+                let slot_rva = dll.first_thunk_rva + index as u32 * if image.is64 { 8 } else { 4 };
                 println!(
                     "  {:#010x}  {:<14} {}",
                     image.image_base + slot_rva,

@@ -205,6 +205,15 @@ impl ApiContext {
         if image.main().is64 {
             shared.borrow_mut().heap.add_range(crate::kernel::memory::HEAP64_EXTRA_BASE, crate::kernel::memory::HEAP64_EXTRA_SIZE);
         }
+        // The import slots of functions (a variable's holds its address):
+        // `sysaddr::bind_imports` gives each its function's one address.
+        shared.borrow_mut().sysaddr.imports = image
+            .iat
+            .entries
+            .iter()
+            .filter(|entry| entry.slot_va != 0 && image.read_u32(entry.slot_va) == Some(entry.thunk_va))
+            .cloned()
+            .collect();
         // MSVCRT's program path variables, for its start-up to fill in
         // once the path is known (`msvcrt64`).
         for entry in image.iat.entries.iter().filter(|e| e.slot_va != 0 && msvcrt::is_msvcrt(&e.dll)) {
@@ -785,10 +794,11 @@ impl SystemCalls for ApiContext {
         // NTDLL's exports and their stubs, before anything runs (they are
         // at the same places in every process, as Windows' are: a broker
         // reads its target's stubs at its own NTDLL's addresses).
+        // Then the program's own import slots: each its function's one
+        // address (#2530).
+        sysaddr::note_thunks(self);
         nt::ntdll_exports(self, memory);
-        // The program's own imports from NTDLL, bound to those exports
-        // (Firefox's launcher checks they lie in NTDLL's image, #208).
-        nt::bind_ntdll_imports(self, memory);
+        sysaddr::bind_imports(self, memory);
         // The images the process started with, laid out and bound: their
         // pages get their sections' rights before any of their code runs
         // (#1433).
@@ -826,7 +836,9 @@ impl SystemCalls for ApiContext {
     }
 
     fn service_thunk(&self, service: u32) -> Option<u64> {
-        nt::service_thunk(self, service).map(u64::from)
+        // (Past the start of the function, where a detour of it is.)
+        let width = crate::kernel::thunk::Width::of(true, self.shared.borrow().arm64);
+        nt::service_thunk(self, service).map(|thunk| width.call_of(u64::from(thunk)))
     }
 
     fn thread_start(&self, memory: &mut dyn GuestMemory) -> Option<u64> {
@@ -1012,10 +1024,7 @@ impl SystemCalls for ApiContext {
         }
         let resolved = self.resolve(dll, name)?;
         let (dll, name) = (resolved.dll(), resolved.name());
-        let text = match &name {
-            ImportName::Ordinal(ordinal) => uxtheme::named_ordinal(&dll, *ordinal)?,
-            ImportName::ByName(_) => name.as_str()?,
-        };
+        let text = name.as_str()?;
         if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
             return ucrt::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
         }
@@ -1027,11 +1036,7 @@ impl SystemCalls for ApiContext {
         if native::is_kernel_dll(&dll) && x64::arg_count(self, &dll, &name).is_some() {
             return native::kernel_native(text);
         }
-        native::detoured(&dll, text)
-    }
-
-    fn native_placed(&self, native: crate::kernel::syscall::Native, at: u64) {
-        native::placed_at(self, native, at);
+        None
     }
 
     fn native_x86(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::Native> {

@@ -83,7 +83,8 @@ fn win32us_exports_are_system_call_stubs_of_user32s_functions() {
                 assert_eq!(code[13..15], (args * 4).to_le_bytes());
                 assert_eq!(back, stub + 0x0C, "past the call edx");
                 assert_eq!(m.read_bytes(base + SERVICE_CALL32, 16), Some(service_call32(base)));
-                assert_eq!(m.read_u32(base + SERVICE_TABLE32 + 4 * index), Some(thunk), "its system call is USER32's {user}");
+                let call = thunk + crate::kernel::thunk::Width::X86.call();
+                assert_eq!(m.read_u32(base + SERVICE_TABLE32 + 4 * index), Some(call),"its system call is USER32's {user}");
             }
         }
         // NTDLL's services are not win32k's.

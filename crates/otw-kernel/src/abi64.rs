@@ -4,9 +4,9 @@
 //! program sees the same thunks, stack frames and exceptions on either;
 //! what a 32-bit thread has instead is [`crate::abi32`].
 //!
-//! - An import is the same thunk as a 32-bit one (`int 0x80; ret; nop`,
-//!   [`crate::abi32::THUNK_CODE`]); the kernel finds the import from the
-//!   address of its `int 0x80`. The Microsoft x64 calling convention:
+//! - An import is a thunk as a 32-bit one is (a prologue of its own, then
+//!   `int 0x80; ret`, [`crate::thunk`]); the kernel finds the import from
+//!   the address of its `int 0x80`. The Microsoft x64 calling convention:
 //!   the first four arguments in RCX, RDX, R8, R9 (floating-point ones in
 //!   XMM0-3 by position), the rest above the return address and the
 //!   32-byte home area ([`argument`]); the result in RAX (XMM0), the

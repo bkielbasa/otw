@@ -181,6 +181,8 @@ fn an_import_by_name_has_the_code_getprocaddress_gives() {
         assert_eq!(msvcrt::arg_count(name), Some(0));
         let (ctx, mut m) = x86();
         if let Some(at) = msvcrt::native_address(&ctx, &mut m, "msvcrt.dll", name) {
+            // (After the prologue a detour copies, #2530.)
+            let at = at + crate::kernel::thunk::Width::X86.call();
             assert_eq!(m.read_bytes(at, native.code.len()).unwrap(), native.code, "{name}");
         }
     }

@@ -25,6 +25,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 pub use crate::kernel::syscall::Native;
+use crate::kernel::thunk::Width;
 
 /// TEB offsets.
 pub const TEB_THREAD_ID: u32 = 0x48;
@@ -423,35 +424,9 @@ pub fn kernel_native(name: &str) -> Option<Native> {
         "QueryPerformanceCounter" | "RtlQueryPerformanceCounter" => (QUERY_PERFORMANCE_COUNTER, true),
         "QueryPerformanceFrequency" | "RtlQueryPerformanceFrequency" => (QUERY_PERFORMANCE_FREQUENCY, false),
         "BaseThreadInitThunk" => (BASE_THREAD_INIT_THUNK, true),
-        "VirtualAlloc" | "VirtualAllocEx" | "VirtualProtect" | "VirtualProtectEx" => (DETOURED, true),
         _ => return None,
     };
     Some(Native { code, slow })
-}
-
-/// Functions programs detour where their imports point: room for it
-/// (whole instructions of 5 and 13 bytes), then the system call, whose
-/// own thunk is 4 bytes. NanaZip 7's K7Base.dll detours KERNEL32's four
-/// with Microsoft's Detours, and NanaZip ends when it cannot; its
-/// K7User.dll the six of `detoured`, and without them NanaZip shows an
-/// error each time it starts (#2588).
-const DETOURED: &[u8] = &[
-    0x0F, 0x1F, 0x44, 0x00, 0x00, // nop dword [rax + rax + 0]
-    0x0F, 0x1F, 0x44, 0x00, 0x00, // nop dword [rax + rax + 0]
-    0x90, 0x90, 0x90, // nop; nop; nop
-    0xE9, 0x00, 0x00, 0x00, 0x00, // jmp the system call
-];
-
-/// The functions of other DLLs than KERNEL32 that get this room in 64-bit
-/// programs: what a program draws its own dark mode over.
-pub fn detoured(dll: &str, name: &str) -> Option<Native> {
-    let is = |other: &str| dll.eq_ignore_ascii_case(other);
-    let there = match name {
-        "GetSysColor" | "GetSysColorBrush" => is("user32.dll"),
-        "DrawThemeBackground" | "DrawThemeBackgroundEx" | "DrawThemeText" | "GetThemeColor" => is("uxtheme.dll"),
-        _ => false,
-    };
-    there.then_some(Native { code: DETOURED, slow: true })
 }
 
 /// CharNextW(p): past the character at `p`, or `p` at the end.
@@ -502,10 +477,11 @@ pub fn is_kernel_dll(dll: &str) -> bool {
 pub use crate::kernel::syscall::placed;
 
 /// The address of the machine code for `dll!name` in this process (a C
-/// library leaf or one of the functions here), written on first use: for
-/// the imports of DLLs loaded at run time and GetProcAddress (the
-/// program's own imports are bound when it is loaded). `thunk` gives the
-/// system call its slow path goes on to.
+/// library leaf or one of the functions here), written on first use: the
+/// one copy every import and GetProcAddress has (`sysaddr::of`, #2530).
+/// It begins with the prologue a detour copies, as a thunk does
+/// (`kernel::thunk`). `thunk` gives the thunk whose system call its slow
+/// path goes on to.
 pub fn address(
     ctx: &crate::win32::ApiContext,
     memory: &mut dyn crate::win32::GuestMemory,
@@ -524,71 +500,71 @@ pub fn address(
         // result: the code that puts it on the x87 stack (#153).
         if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
             let native = crate::win32::ucrt::x86::native(name)?;
-            return place(ctx, memory, name, native, thunk);
-        }
-        // 32-bit MSVCRT's maths functions, the same way (#2256).
-        if let Some(native) = crate::win32::msvcrt::x87_native(dll, name) {
-            return place(ctx, memory, name, native, thunk);
-        }
-        // Its C++ classes' member functions: `this` from ECX (#2327).
-        if let Some(native) = crate::win32::msvcrt::thiscall_native(dll, name) {
-            return place(ctx, memory, name, native, thunk);
+            return place(ctx, memory, dll, name, native, thunk);
         }
         // A leaf's own code: DirectWrite's FLOAT getters put the result
         // on the x87 stack (#207).
         if let Some(native) = crate::win32::dlls::registry::native32(dll, name) {
-            return place(ctx, memory, name, native?, thunk);
+            return place(ctx, memory, dll, name, native?, thunk);
         }
-        // KERNEL32's own code (BaseThreadInitThunk): one copy, where the
-        // threads start and GetProcAddress points (a hook placed there
-        // sees every thread).
-        if !is_kernel_dll(dll) {
-            return None;
-        }
+        // MSVCRT's and NTDLL's maths functions the same way, MSVCRT's
+        // C++ classes' member functions (`this` from ECX, #2327),
+        // KERNEL32's and USER32's own code. (BaseThreadInitThunk: one
+        // copy, where the threads start and GetProcAddress points; a hook
+        // placed there sees every thread.)
         let native = ctx.native_x86(dll, &crate::win32::ImportName::ByName(name.into()))?;
-        return place(ctx, memory, name, native, thunk);
+        return place(ctx, memory, dll, name, native, thunk);
     }
     if memory.is_arm64() || ctx.shared.borrow().arm64 {
         // KERNEL32's ARM64 code (BaseThreadInitThunk), the one copy as
         // above; the rest are system calls.
         let native = arm64_native(dll, name)?;
-        return place(ctx, memory, name, native, thunk);
+        return place(ctx, memory, dll, name, native, thunk);
     }
     let native = ctx.native_x64(dll, &crate::win32::ImportName::ByName(name.into()))?;
-    place(ctx, memory, name, native, thunk)
+    place(ctx, memory, dll, name, native, thunk)
 }
 
-/// `native` written out in the process's page of such code, once (by
-/// `name`), its slow path jumping to the system call `thunk` gives.
-fn place(
+/// `native` written out in the process's page of such code after its
+/// prologue, once for `dll!name`, its slow path jumping to the system call
+/// of the thunk `thunk` gives. Its address: the prologue's.
+pub(crate) fn place(
     ctx: &crate::win32::ApiContext,
     memory: &mut dyn crate::win32::GuestMemory,
+    dll: &str,
     name: &str,
     native: Native,
     thunk: impl FnOnce() -> Option<u32>,
 ) -> Option<u32> {
-    if let Some(&at) = ctx.shared.borrow().ucrt.native.get(name) {
+    let key = format!("{}!{name}", dll.to_ascii_lowercase());
+    if let Some(&at) = ctx.shared.borrow().ucrt.native.get(&key) {
         return Some(at);
     }
-    let thunk = if native.slow { thunk()? } else { 0 };
+    let width = crate::win32::sysaddr::width(ctx, memory);
+    let thunk = if native.slow { width.call_of(u64::from(thunk()?)) } else { 0 };
+    let mut bytes = width.prologue().to_vec();
+    let size = (bytes.len() + native.code.len()) as u32;
     let (page, used) = match ctx.shared.borrow().ucrt.native_page {
-        Some((page, used)) if used as usize + native.code.len() <= 0x1000 => (page, used),
+        Some((page, used)) if used + size <= 0x1000 => (page, used),
         _ => (memory.map_region(crate::kernel::memory::POOL_BASE, 0x1000)?, 0),
     };
-    let at = page + used;
-    let code = if memory.is_arm64() || ctx.shared.borrow().arm64 { placed_arm64(native, thunk as u64) } else { placed(native, at as u64, thunk as u64) };
-    memory.write_bytes(at, &code)?;
+    let start = page + used;
+    let at = u64::from(start) + bytes.len() as u64;
+    bytes.extend(if width == Width::Arm64 { placed_arm64(native, thunk) } else { placed(native, at, thunk) });
+    memory.write_bytes(start, &bytes)?;
     {
         let mut shared = ctx.shared.borrow_mut();
-        shared.ucrt.native_page = Some((page, (used + native.code.len() as u32 + 15) & !15));
-        shared.ucrt.native.insert(name.into(), at);
+        shared.ucrt.native_page = Some((page, (used + size + 15) & !15));
+        shared.ucrt.native.insert(key, start);
+        // (A fault cannot happen in the prologue, but a walk may start there.)
+        shared.nt.native_leaves.push((u64::from(start), at));
     }
-    placed_at(ctx, native, at as u64);
-    Some(at)
+    placed_at(ctx, native, at);
+    Some(start)
 }
 
-/// `native` is at `at` in the program's memory (put there by the kernel
-/// as an import is bound, or by `place`): code that calls the program back
+/// `native` is at `at` in the program's memory (past its prologue, put
+/// there by `place`): code that calls the program back
 /// has its function table registered (`ucrt::native_x64_unwind`), as
 /// `RtlAddFunctionTable` would, so that exceptions and stack walks go
 /// through its frame to its caller. The rest of it, and all the other code,

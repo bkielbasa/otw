@@ -200,6 +200,7 @@ pub mod stubs;
 pub mod no_handle;
 pub mod handle_values;
 pub mod sync;
+pub mod sysaddr;
 pub mod tid;
 pub mod unicode;
 pub mod version;

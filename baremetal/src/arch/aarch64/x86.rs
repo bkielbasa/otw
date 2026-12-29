@@ -223,7 +223,7 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
                 continue;
             }
             Exit::Interrupt(abi32::SYSTEM_CALL) => {
-                let thunk = thread.cpu.rip.wrapping_sub(abi32::INT_LENGTH);
+                let at = thread.cpu.rip.wrapping_sub(abi32::INT_LENGTH);
                 let cpu = &mut thread.cpu;
                 if long {
                     // A call that needs nothing of the process (a clock):
@@ -231,7 +231,7 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
                     // kernel answers it (#102).
                     let args = [cpu.gpr[reg::ECX], cpu.gpr[reg::EDX], cpu.gpr[reg::R8], cpu.gpr[reg::R8 + 1]];
                     let rsp = cpu.gpr[reg::ESP];
-                    if let Some((value, return_address)) = runner.lockless_call(thunk, cpu.base[Seg::Gs as usize], &args, Some(rsp)) {
+                    if let Some((value, return_address)) = runner.lockless_call(at, cpu.base[Seg::Gs as usize], &args, Some(rsp)) {
                         cpu.gpr[reg::EAX] = value;
                         cpu.gpr[reg::ESP] = rsp + 8;
                         cpu.rip = return_address;
@@ -244,9 +244,9 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
                     }
                     // A call that ends the process, noted before it waits
                     // for the lock (#583).
-                    runner.note_exit_call(thunk, [args[0], args[1]], rsp);
+                    runner.note_exit_call(at, [args[0], args[1]], rsp);
                 } else {
-                    runner.note_exit_call(thunk, [0, 0], thread.sp());
+                    runner.note_exit_call(at, [0, 0], thread.sp());
                 }
             }
             _ => {}
@@ -266,10 +266,10 @@ pub(crate) fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
     let stop = if long { abi64::stop_for(exit) } else { abi32::stop_for(exit) };
     match stop {
         Stop::SystemCall => {
-            let thunk = ip.wrapping_sub(abi32::INT_LENGTH);
+            let at = ip.wrapping_sub(abi32::INT_LENGTH);
             let (start, end) = runner.code.get();
-            if (start..end).contains(&thunk) {
-                return UserStep::SystemCall { thunk };
+            if (start..end).contains(&at) {
+                return UserStep::SystemCall { at };
             }
             software(runner, regs, abi32::SYSTEM_CALL)
         }

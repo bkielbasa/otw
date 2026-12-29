@@ -80,14 +80,15 @@ fn kernel32_in_a_64_bit_process_has_headers_and_exports_at_its_handle() {
     assert_eq!(module_handle(&ctx, &mut memory, "KERNEL32"), handle);
     for name in ["FlushInstructionCache", "GetModuleHandleW", "GetSystemInfo", "VirtualProtect"] {
         let rva = export_rva(&mut memory, handle, name).unwrap_or_else(|| panic!("{name} not exported"));
-        // Its stub, in the image, jumps (jmp [rip+0]) to the function
-        // GetProcAddress gives.
-        let stub = memory.read_bytes(handle + rva, 14).unwrap();
-        assert_eq!(stub[..6], [0xFF, 0x25, 0, 0, 0, 0], "{name}");
-        let target = u64::from_le_bytes(stub[6..14].try_into().unwrap());
+        // Its stub, in the image, is the function GetProcAddress gives
+        // (#2530): a prologue, then a jump (jmp [rip+0]) to its code.
+        let stub = memory.read_bytes(handle + rva, 30).unwrap();
+        assert_eq!(&stub[..16], crate::kernel::thunk::Width::X64.prologue(), "{name}");
+        assert_eq!(stub[16..22], [0xFF, 0x25, 0, 0, 0, 0], "{name}");
+        assert_ne!(u64::from_le_bytes(stub[22..30].try_into().unwrap()), 0, "{name}");
         let import = crate::kernel::pe::ImportName::ByName(name.into());
         let address = crate::win32::module::proc_address(&ctx, &mut memory, handle, &import, 0);
-        assert_eq!(Some(target), address.map(u64::from), "{name}");
+        assert_eq!(address, Some(handle + rva), "{name}");
     }
     // GetModuleFileName and the like know the handle.
     assert_eq!(crate::win32::kernel32::system_module_name(handle), Some("KERNEL32.dll"));
@@ -395,8 +396,10 @@ fn a_32_bit_nt_function_has_wow64s_system_call_stub_reaching_its_service() {
         assert_eq!(&code[..6], &[0x83, 0xC4, 0x04, 0xFF, 0x24, 0x85], "{name}");
         let table = u32::from_le_bytes(code[6..10].try_into().unwrap());
         let thunk = memory.read_u32(table + 4 * service).unwrap();
+        assert_eq!((thunk - 0x7000_0000) % crate::kernel::iat::THUNK_STRIDE, crate::kernel::thunk::Width::X86.call(), "{name}: its system call, past a detour");
         assert_eq!(thunk_target(&ctx, thunk), Some((super::SERVICE_DLL.to_owned(), name.to_owned())));
-        assert_eq!(super::service_thunk(&ctx, service), Some(thunk), "{name}: the service number is its index");
+        let service_thunk = super::service_thunk(&ctx, service).map(|at| at + crate::kernel::thunk::Width::X86.call());
+        assert_eq!(service_thunk, Some(thunk), "{name}: the service number is its index");
     }
 }
 
@@ -460,10 +463,41 @@ fn a_32_bit_systems_other_exports_jump_to_their_thunks() {
     let (ctx, mut memory) = process32_with_exports();
     for (base, dll, name) in [(NTDLL_HANDLE, "ntdll.dll", "RtlAllocateHeap"), (NTDLL_HANDLE, "ntdll.dll", "wcslen"), (KERNEL32_HANDLE32, "KERNEL32.dll", "VirtualProtect")] {
         let at = base + export_rva(&mut memory, base, name).unwrap();
-        let stub = memory.read_bytes(at, 5).unwrap();
-        assert_eq!(stub[0], 0xE9, "{name}: jmp rel32");
-        let target = (at + 5).wrapping_add(u32::from_le_bytes(stub[1..5].try_into().unwrap()));
+        // (After the prologue a detour copies, #2530.)
+        let stub = memory.read_bytes(at, 11).unwrap();
+        assert_eq!(&stub[..6], crate::kernel::thunk::Width::X86.prologue(), "{name}");
+        assert_eq!(stub[6], 0xE9, "{name}: jmp rel32");
+        let target = (at + 11).wrapping_add(u32::from_le_bytes(stub[7..11].try_into().unwrap()));
         assert_eq!(thunk_target(&ctx, target), Some((dll.to_owned(), name.to_owned())));
+    }
+}
+
+#[test]
+fn a_walk_of_an_export_table_finds_what_get_proc_address_gives() {
+    // #2530: one address, so that a detour written there is every
+    // caller's; and it begins with whole instructions to copy (a system
+    // call's stub with Windows' own, 8 bytes of them in x64).
+    use crate::kernel::memory::{system_images32, system_images64, KERNEL32_HANDLE32, KERNEL32_HANDLE64, NTDLL_HANDLE};
+    use crate::kernel::thunk::{testing::room, Width};
+    for (x64, kernel32) in [(false, KERNEL32_HANDLE32), (true, KERNEL32_HANDLE64)] {
+        let (ctx, mut memory) = with_thunks(x64);
+        for (base, _, headers) in if x64 { system_images64() } else { system_images32() } {
+            memory.write_bytes(base, &headers).unwrap();
+        }
+        super::ntdll_exports(&ctx, &mut memory);
+        let mut found = 0;
+        for (base, names) in [(NTDLL_HANDLE, super::NTDLL_EXPORTS), (kernel32, &["VirtualProtect", "GetSystemInfo", "FlushInstructionCache"][..])] {
+            for &name in names {
+                let Some(rva) = export_rva(&mut memory, base, name) else { continue };
+                assert_eq!(proc_address(&ctx, &mut memory, base, name), base + rva, "{name} (x64: {x64})");
+                let service = name.starts_with("Nt") || name.starts_with("Zw");
+                let size = if x64 && !service { 14 } else { 5 };
+                let code = memory.read_bytes(base + rva, 16).unwrap();
+                assert!(room(Width::of(x64, false), &code, size).is_some(), "{name} (x64: {x64}): {code:02x?}");
+                found += 1;
+            }
+        }
+        assert!(found > 50, "{found}");
     }
 }
 
@@ -503,7 +537,7 @@ fn a_32_bit_process_has_headers_at_the_handles_get_module_handle_gives() {
 }
 
 #[test]
-fn arm64_processes_get_16_byte_export_stubs_and_skip_native_x64() {
+fn arm64_processes_get_arm64_export_stubs_and_skip_native_x64() {
     use crate::kernel::memory::{system_images64_for, KERNEL32_HANDLE64, NTDLL_HANDLE};
     use crate::kernel::pe::{ImportName, IMAGE_FILE_MACHINE_ARM64};
     use crate::kernel::syscall::SystemCalls;
@@ -521,11 +555,13 @@ fn arm64_processes_get_16_byte_export_stubs_and_skip_native_x64() {
 
     for (base, name) in [(KERNEL32_HANDLE64, "VirtualProtect"), (NTDLL_HANDLE, "NtAllocateVirtualMemory")] {
         let rva = export_rva(&mut memory, base, name).unwrap_or_else(|| panic!("{name} not exported"));
-        let stub = memory.read_bytes(base + rva, 16).unwrap();
-        assert_eq!(u32::from_le_bytes(stub[0..4].try_into().unwrap()), 0x5800_0050, "{name}");
-        assert_eq!(u32::from_le_bytes(stub[4..8].try_into().unwrap()), 0xD61F_0200, "{name}");
-        let target = u64::from_le_bytes(stub[8..16].try_into().unwrap());
-        assert_ne!(target, 0, "{name}");
+        // Four nops, 16 bytes a detour copies; ldr x16, #8; br x16; its target.
+        let stub = memory.read_bytes(base + rva, 32).unwrap();
+        assert_eq!(&stub[..16], crate::kernel::thunk::Width::Arm64.prologue(), "{name}");
+        assert_eq!(u32::from_le_bytes(stub[16..20].try_into().unwrap()), 0x5800_0050, "{name}");
+        assert_eq!(u32::from_le_bytes(stub[20..24].try_into().unwrap()), 0xD61F_0200, "{name}");
+        let target = u64::from_le_bytes(stub[24..32].try_into().unwrap());
+        assert_eq!((target - 0x7000_0000) % u64::from(crate::kernel::iat::THUNK_STRIDE), 16, "{name}: its thunk's system call");
     }
 }
 
@@ -535,49 +571,25 @@ fn the_programs_ntdll_imports_are_bound_to_ntdlls_exports() {
     // ntdll.dll and gives up on its child's DLL blocklist unless
     // every entry lies in NTDLL's image (#208).
     use crate::kernel::memory::NTDLL_HANDLE;
+    use crate::kernel::{iat::IatEntry, pe::ImportName};
     use crate::win32::GuestMemory;
-    let (mut ctx, mut memory) = process32_with_exports();
-    let base = 0x40_0000;
-    ctx.image_base = base;
-    memory.write_bytes(base, b"MZ").unwrap();
-    memory.write_u32(base + 0x3C, 0x80).unwrap();
-    memory.write_bytes(base + 0x80, b"PE\0\0").unwrap();
-    memory.write_bytes(base + 0x80 + 0x18, &[0x0B, 0x01]).unwrap();
-    memory.write_u32(base + 0x80 + 0x80, 0x2000).unwrap();
-    // KERNEL32's descriptor (names 0x2400, slots 0x2500), then
-    // NTDLL's (names 0x2100, slots 0x2200), then the end.
-    for (at, names, name, slots) in [(0x2000, 0x2400, 0x2320, 0x2500), (0x2014, 0x2100, 0x2300, 0x2200)] {
-        memory.write_u32(base + at, names).unwrap();
-        memory.write_u32(base + at + 12, name).unwrap();
-        memory.write_u32(base + at + 16, slots).unwrap();
-    }
-    memory.write_bytes(base + 0x2300, b"NTDLL.DLL\0").unwrap();
-    memory.write_bytes(base + 0x2320, b"KERNEL32.dll\0").unwrap();
-    let functions = ["NtClose", "RtlAllocateHeap", "memcpy", "NoSuchExport"];
+    let (ctx, mut memory) = process32_with_exports();
+    let functions = ["NtClose", "ZwClose", "RtlAllocateHeap", "memcpy", "NoSuchExport"];
+    let slots = |i: usize| 0x40_2200 + 4 * i as u32;
     for (i, function) in functions.iter().enumerate() {
-        let hint = 0x2600 + 0x20 * i as u32;
-        memory.write_bytes(base + hint + 2, &[function.as_bytes(), b"\0"].concat()).unwrap();
-        memory.write_u32(base + 0x2100 + 4 * i as u32, hint).unwrap();
-        memory.write_u32(base + 0x2200 + 4 * i as u32, 0x1111_0000 + i as u32).unwrap();
+        let thunk_va = 0x6000_0000 + 0x20 * i as u32;
+        memory.write_u32(slots(i), thunk_va).unwrap();
+        let entry = IatEntry { dll: "NTDLL.DLL".into(), name: ImportName::ByName((*function).into()), slot_va: slots(i), thunk_va };
+        ctx.shared.borrow_mut().sysaddr.imports.push(entry);
     }
-    // An import by ordinal, then the end.
-    memory.write_u32(base + 0x2110, 0x8000_0005).unwrap();
-    memory.write_u32(base + 0x2210, 0x1111_0004).unwrap();
-    memory.write_u32(base + 0x2400, 0x2600).unwrap();
-    memory.write_u32(base + 0x2500, 0x2222_0000).unwrap();
-    super::bind_ntdll_imports(&ctx, &mut memory);
-    for (i, function) in functions.iter().take(3).enumerate() {
+    crate::win32::sysaddr::bind_imports(&ctx, &mut memory);
+    // (NTDLL's table has not every `Zw` name.)
+    for (i, function) in functions.iter().enumerate().filter(|(i, _)| [0, 2, 3].contains(i)) {
         let stub = NTDLL_HANDLE + export_rva(&mut memory, NTDLL_HANDLE, function).unwrap();
-        assert_eq!(memory.read_u32(base + 0x2200 + 4 * i as u32), Some(stub), "{function}: NTDLL's own stub");
+        assert_eq!(memory.read_u32(slots(i)), Some(stub), "{function}: NTDLL's own stub");
     }
-    assert_eq!(memory.read_u32(base + 0x220C), Some(0x1111_0003), "not exported: left alone");
-    assert_eq!(memory.read_u32(base + 0x2210), Some(0x1111_0004), "by ordinal: left alone");
-    assert_eq!(memory.read_u32(base + 0x2500), Some(0x2222_0000), "another DLL's NtClose: left alone");
-    // A 64-bit process's tables are not a PE32 image's.
-    memory.write_u32(base + 0x2200, 0x1111_0000).unwrap();
-    memory.1 = 8;
-    super::bind_ntdll_imports(&ctx, &mut memory);
-    assert_eq!(memory.read_u32(base + 0x2200), Some(0x1111_0000));
+    assert_eq!(memory.read_u32(slots(0)), memory.read_u32(slots(1)), "one function, two names");
+    assert_eq!(memory.read_u32(slots(4)), Some(0x6000_0080), "not exported: left alone");
 }
 
 #[test]

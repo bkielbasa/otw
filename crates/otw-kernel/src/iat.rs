@@ -16,7 +16,9 @@ use super::pe::{ImportName, PeError, PeImage};
 /// Synthetic thunk region. Well above the guest image and below typical
 /// guest stack addresses used by Win95 programs.
 pub const THUNK_BASE: u32 = 0x7000_0000;
-pub const THUNK_STRIDE: u32 = 4;
+/// From one thunk to the next: a function's code with room for a detour
+/// ([`super::thunk`], #2530).
+pub const THUNK_STRIDE: u32 = 32;
 
 #[derive(Clone, Debug)]
 pub struct IatEntry {

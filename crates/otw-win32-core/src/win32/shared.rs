@@ -238,6 +238,8 @@ pub struct SharedState {
     pub dynamic_resolved: Vec<std::rc::Rc<(String, ImportName)>>,
     /// `dynamic_imports` by (lower-case DLL, name).
     pub dynamic_index: HashMap<(String, String), usize>,
+    /// The one address of each system function (#2530).
+    pub sysaddr: crate::win32::sysaddr::State,
     /// UTF-16 strings handed out once per process (GetCommandLineW).
     pub wide_strings: HashMap<String, u32>,
     /// The process's command line whole (GetCommandLineW's, #726); the
@@ -537,6 +539,7 @@ impl Default for SharedState {
             dynamic_imports: Vec::new(),
             dynamic_resolved: Vec::new(),
             dynamic_index: HashMap::new(),
+            sysaddr: Default::default(),
             wide_strings: HashMap::new(),
             unhandled_filter: 0,
             error_mode: 0,
@@ -675,6 +678,7 @@ impl SharedState {
         self.dynamic_imports.clear();
         self.dynamic_resolved.clear();
         self.dynamic_index.clear();
+        self.sysaddr = Default::default();
         self.sync = sync::SyncState::default();
     }
 

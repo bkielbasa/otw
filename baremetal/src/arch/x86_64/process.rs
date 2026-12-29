@@ -32,8 +32,8 @@ impl ArchProcess for Arch {
         Ok(())
     }
 
-    fn write_thunks_and_sentinel(runner: &Runner) {
-        runner.write_x86_thunks();
+    fn write_thunks_and_sentinel(runner: &Runner) -> bool {
+        runner.write_x86_thunks()
     }
 
     fn init_peb64(runner: &Runner, peb: u64) {
@@ -114,10 +114,10 @@ impl ArchProcess for Arch {
             // A call that needs nothing of the process (a clock): answered
             // without taking the lock, back to program code (#102).
             if vector == arch::SYSTEM_CALL_VECTOR {
-                let thunk = regs.rip.wrapping_sub(2);
+                let at = regs.rip.wrapping_sub(abi32::INT_LENGTH);
                 let teb = crate::sched::current().gs_base;
                 let args = [regs.rcx, regs.rdx, regs.r8, regs.r9];
-                if let Some((value, return_address)) = runner.lockless_call(thunk, teb, &args, Some(regs.rsp)) {
+                if let Some((value, return_address)) = runner.lockless_call(at, teb, &args, Some(regs.rsp)) {
                     regs.rax = value;
                     regs.rsp += 8;
                     regs.rip = return_address;
@@ -130,7 +130,7 @@ impl ArchProcess for Arch {
                 }
                 // A call that ends the process, noted before it waits for
                 // the lock (#583).
-                runner.note_exit_call(thunk, [regs.rcx, regs.rdx], regs.rsp);
+                runner.note_exit_call(at, [regs.rcx, regs.rdx], regs.rsp);
             }
             return vector == arch::TIMER_VECTOR || vector == arch::WAKE_VECTOR;
         }
@@ -140,7 +140,7 @@ impl ArchProcess for Arch {
         let _tag = (crate::profile::on() && regs.vector == 14)
             .then(|| crate::sched::tagged(crate::profile::tag("[page fault]")));
         match regs.vector as u8 {
-            arch::SYSTEM_CALL_VECTOR => UserStep::SystemCall { thunk: regs.rip.wrapping_sub(2) },
+            arch::SYSTEM_CALL_VECTOR => UserStep::SystemCall { at: regs.rip.wrapping_sub(abi32::INT_LENGTH) },
             arch::CALLBACK_RETURN_VECTOR => UserStep::CallbackReturn(regs.rax),
             // A page to make (or one another CPU made meanwhile, as this
             // one waited for the lock).

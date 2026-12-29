@@ -3,8 +3,9 @@
 //! interpreter (`otw-x86emu`, #1323). Both use these, so a 32-bit
 //! program sees the same thunks, stack frames and exceptions on either.
 //!
-//! - An import is a thunk at `THUNK_BASE + 4 * index` ([`THUNK_CODE`]:
-//!   `int 0x80; ret; nop`). The kernel finds the import from the address
+//! - An import is a thunk at `THUNK_BASE + THUNK_STRIDE * index`
+//!   ([`crate::thunk`]: a prologue a detour may copy, `int 0x80; ret`).
+//!   The kernel finds the import from the address
 //!   of its `int 0x80`, reads the arguments above the return address
 //!   ([`argument`]) and returns past them ([`call_return`]: a stdcall
 //!   callee's are popped by moving ESP; a 64-bit result in EDX:EAX).
@@ -24,8 +25,6 @@ use crate::platform::prelude::*;
 use crate::eh;
 use crate::memory::ApiOutcome;
 
-/// An import thunk: `int 0x80; ret; nop`.
-pub const THUNK_CODE: [u8; 4] = [0xCD, 0x80, 0xC3, 0x90];
 /// What callbacks return to: `int 0x81`.
 pub const CALLBACK_RETURN_CODE: [u8; 2] = [0xCD, 0x81];
 /// The interrupt of an import thunk.
@@ -34,8 +33,8 @@ pub const SYSTEM_CALL: u8 = 0x80;
 pub const CALLBACK_RETURN: u8 = 0x81;
 /// `__fastfail`'s interrupt.
 pub const FAST_FAIL: u8 = 0x29;
-/// The length of `int n`: the thunk is the instruction pointer after it,
-/// less this.
+/// The length of `int n`: a thunk's system call instruction is at the
+/// instruction pointer after it, less this.
 pub const INT_LENGTH: u64 = 2;
 
 /// The selectors a 32-bit thread has under 64-bit Windows (WOW64): code,

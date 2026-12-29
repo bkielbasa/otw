@@ -22,9 +22,9 @@ const STACK: u64 = 0x0050_0000;
 /// The imports: the dispatcher, the 32-bit program's vectored handler, a
 /// function (a system DLL's) and a service's.
 const DISPATCHER: u32 = THUNK_BASE;
-const HANDLER: u32 = THUNK_BASE + 0x10;
-const FUNCTION: u32 = THUNK_BASE + 0x20;
-const SERVICE: u32 = THUNK_BASE + 0x30;
+const HANDLER: u32 = THUNK_BASE + crate::iat::THUNK_STRIDE;
+const FUNCTION: u32 = THUNK_BASE + 2 * crate::iat::THUNK_STRIDE;
+const SERVICE: u32 = THUNK_BASE + 3 * crate::iat::THUNK_STRIDE;
 const TF: u64 = memory::EFLAGS_TF as u64;
 /// What the function answers.
 const PROCESS_ID: u32 = 0x1234;
@@ -136,7 +136,7 @@ impl SystemCalls for Calls {
     }
 
     fn service_thunk(&self, service: u32) -> Option<u64> {
-        (service == KNOWN_SERVICE).then_some(SERVICE.into())
+        (service == KNOWN_SERVICE).then(|| crate::thunk::Width::X64.call_of(SERVICE.into()))
     }
 }
 
@@ -159,7 +159,7 @@ fn run(before: &[u8], trap: &[u8], ax: u32, at: u64, go_on: GoOn, x64: bool, int
     map_in(&mut uc, &state, CODE, 0x2000).unwrap();
     map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
     map_in(&mut uc, &state, THUNK_BASE as u64, 0x1000).unwrap();
-    uc.mem_write(THUNK_BASE as u64, &[0xC3; 0x1000]).unwrap();
+    uc.mem_write(THUNK_BASE as u64, &crate::thunk::Width::of(x64, false).page()).unwrap();
     // mov eax, ax; `before`; `trap`; nop...; ret
     let mut code = vec![0xB8];
     code.extend(ax.to_le_bytes());
@@ -271,7 +271,8 @@ fn a_step_over_a_call_into_a_system_dll_is_where_it_returns() {
     for (x64, interpret) in CPUS {
         let (result, seen, outside) = run(&SET_TF, &calling(x64), 0, 0x200, GoOn::Stepping(6), x64, interpret);
         assert_eq!(seen, kept(x64, "call GetCurrentProcessId"), "x64 {x64}, interpreter {interpret}");
-        assert_eq!((result, outside), (Some(PROCESS_ID.into()), 1), "the function's first instruction, and its answer");
+        // (Its prologue's three instructions, #2530, and its system call.)
+        assert_eq!((result, outside), (Some(PROCESS_ID.into()), 4), "the function's instructions, and its answer");
     }
 }
 

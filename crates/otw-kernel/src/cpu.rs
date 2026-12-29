@@ -1,8 +1,8 @@
 //! x86 CPU backend backed by Unicorn.
 //!
 //! The loader maps the PE into flat guest memory and patches every IAT slot
-//! with a synthetic thunk. Each thunk is executable guest memory containing a
-//! `ret`, but a code hook intercepts it before the instruction runs. The hook
+//! with a synthetic thunk (`crate::thunk`: instructions a detour may copy, a
+//! system call, `ret`), whose system call a code hook intercepts. The hook
 //! reads `stdcall` arguments from the guest stack, invokes the Rust API layer,
 //! writes EAX, pops the return address and arguments, and resumes at the
 //! original return address.
@@ -86,6 +86,8 @@ mod high_stack_tests;
 mod discard_tests;
 #[cfg(test)]
 mod guard_page_tests;
+#[cfg(test)]
+mod detour_tests;
 #[cfg(test)]
 mod fp_tests;
 #[cfg(test)]

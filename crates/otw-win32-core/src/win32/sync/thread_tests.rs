@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use super::*;
 use super::run_tests::Flat;
+use crate::kernel::thunk::Width;
 
 #[test]
 fn open_thread_opens_this_processs_running_threads() {
@@ -452,8 +453,10 @@ fn x64_threads_start_in_base_thread_init_thunk() {
     assert_eq!((full.gpr[1], full.gpr[2], full.gpr[8]), (0, 0x0040_2000, 0xCAFE_1234));
     assert_eq!(full.gpr[4], 0x10_ff00, "the stack as the thread was given it");
     assert_eq!(full.gpr[3], 0x1234);
-    // Its code: x64's, the routine called through RAX.
-    let code = memory.read_bytes(thunk, 12).unwrap();
+    // Its code: x64's, the routine called through RAX, after the
+    // prologue a detour copies (#2530).
+    assert_eq!(memory.read_bytes(thunk, 16).unwrap(), Width::X64.prologue());
+    let code = memory.read_bytes(thunk + Width::X64.call(), 12).unwrap();
     assert_eq!(code[..4], [0x48, 0x83, 0xEC, 0x28]);
 }
 
@@ -470,7 +473,8 @@ fn x86_threads_start_in_base_thread_init_thunk_for_nt_programs() {
     assert_eq!(resume.esp, 0x10_ff00);
     assert_eq!(resume.regs, Some([0, 0, 0, 0x0040_2000, 0, 0]));
     assert_eq!(memory.read_u32(0x10_ff04), Some(0xCAFE_1234));
-    assert_eq!(memory.read_bytes(thunk, 5).unwrap(), [0x8B, 0xFF, 0x55, 0x8B, 0xEC], "hot-patchable");
+    assert_eq!(memory.read_bytes(thunk, 6).unwrap(), Width::X86.prologue(), "mov edi, edi: hot-patchable");
+    assert_eq!(memory.read_bytes(thunk + Width::X86.call(), 5).unwrap(), [0x8B, 0xFF, 0x55, 0x8B, 0xEC]);
     assert_eq!(crate::win32::native::address(&ctx, &mut memory, "KERNEL32.dll", "BaseThreadInitThunk", || None), Some(thunk));
     // A program told Windows 95 starts its threads at their routine.
     let ctx = context(false, false);
@@ -501,7 +505,7 @@ fn arm64_threads_start_in_base_thread_init_thunk() {
     assert_eq!(full.arm64_x[29], 0, "the outermost frame");
     // ARM64 code (stp x29, x30, [sp, #-16]!), its literal the
     // system call's thunk (a dynamic one, at __dynamic_base).
-    let code = memory.read_bytes(thunk, 40).unwrap();
+    let code = memory.read_bytes(thunk + Width::Arm64.call(), 40).unwrap();
     assert_eq!(code[..4], [0xFD, 0x7B, 0xBF, 0xA9]);
     let literal = u64::from_le_bytes(code[32..40].try_into().unwrap());
     assert_eq!(literal & !0xFFFF, 0x7000_0000);

@@ -111,16 +111,15 @@ pub(super) fn build<'a>(
         .map_err(|error| RunError::Unicorn("mapping ARM64 TEB", error))?;
     init_teb64(&mut uc, TIB_BASE, stack.end, stack.low, syscalls.process_id(), first_thread)?;
 
-    let thunk_end = align_up(THUNK_BASE.wrapping_add((iat.thunk_count() as u32 + 1) * 4), PAGE_SIZE);
-    let thunk_size = thunk_end - THUNK_BASE;
-    map_in(&mut uc, &state, THUNK_BASE as u64, thunk_size as u64)
+    let thunks = crate::thunk::region_size(iat.thunk_count() + 1);
+    let thunk_end = THUNK_BASE + thunks as u32;
+    map_in(&mut uc, &state, THUNK_BASE as u64, thunks)
         .map_err(|error| RunError::Unicorn("mapping ARM64 IAT thunks", error))?;
-    let mut thunk_bytes = Vec::with_capacity(thunk_size as usize);
-    for _ in 0..(thunk_size / 4) {
-        thunk_bytes.extend_from_slice(&INSN_SVC_0.to_le_bytes());
+    let page = crate::thunk::Width::Arm64.page();
+    for at in (THUNK_BASE..thunk_end).step_by(PAGE_SIZE as usize) {
+        uc.mem_write(at as u64, &page)
+            .map_err(|error| RunError::Unicorn("writing ARM64 IAT thunks", error))?;
     }
-    uc.mem_write(THUNK_BASE as u64, &thunk_bytes)
-        .map_err(|error| RunError::Unicorn("writing ARM64 IAT thunks", error))?;
     {
         let mut ranges = process_shared.code.lock().unwrap_or_else(|p| p.into_inner());
         ranges.push((THUNK_BASE as u64, thunk_end as u64));

@@ -190,10 +190,7 @@ fn pointer(memory: &dyn GuestMemory) -> u64 {
 
 /// The address of MSVCRT's function `name`, as GetProcAddress gives it.
 pub(super) fn function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> u64 {
-    const DLL: &str = "MSVCRT.dll";
-    crate::win32::native::address(ctx, memory, DLL, name, || crate::win32::kernel32::dynamic_thunk(ctx, DLL, name))
-        .or_else(|| crate::win32::kernel32::dynamic_thunk(ctx, DLL, name))
-        .map_or(0, u64::from)
+    crate::win32::sysaddr::of(ctx, memory, "MSVCRT.dll", name).map_or(0, u64::from)
 }
 
 /// The decorated name of a member function of `class` in this program:

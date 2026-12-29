@@ -24,6 +24,7 @@ use otw_vm::kernel::memory::{self, ApiOutcome, FullRegisters, GuestMemory, Regis
 use otw_vm::kernel::pe::{ImportName, PeImage};
 use otw_vm::kernel::stack::FirstStack;
 use otw_vm::kernel::syscall::{Args, SystemCalls};
+use otw_vm::kernel::thunk::{self, Width};
 use otw_vm::vm::Vm;
 use otw_vm::win32::{kobj, SharedState};
 
@@ -59,8 +60,9 @@ pub(crate) enum UserStep {
     /// grant, UMIP emulation, direct NTDLL service routing, or SEH frame
     /// delivery); resume user mode.
     Resume,
-    /// The program called the import thunk at `thunk`.
-    SystemCall { thunk: u64 },
+    /// The program called an import: its thunk's system call instruction
+    /// is at `at`.
+    SystemCall { at: u64 },
     /// A guest callback returned (`CALLBACK_RETURN`), producing `value`.
     CallbackReturn(u64),
     /// The process ended (`runner.end(...)` was called).
@@ -73,7 +75,8 @@ pub(crate) trait ArchProcess {
     const IS_ARM64: bool;
 
     fn supports_image(image: &PeImage) -> Result<(), &'static str>;
-    fn write_thunks_and_sentinel(runner: &Runner);
+    /// False: no memory for them.
+    fn write_thunks_and_sentinel(runner: &Runner) -> bool;
     fn init_peb64(runner: &Runner, peb: u64);
 
     fn set_thread_block(root: u64, x64: bool, tib: u64);
@@ -381,58 +384,56 @@ impl Runner {
         Arch::IS_ARM64 && self.arm64_image
     }
 
-    /// An x86 process's import thunks (`abi32::THUNK_CODE`; x64's are the
-    /// same), the machine code bound to imports after them, and the
-    /// callback return: what the x86_64 kernel's CPU and the aarch64
-    /// kernel's interpreter (#1323) run alike.
-    pub(crate) fn write_x86_thunks(&self) {
-        use otw_vm::kernel::abi32;
-        // Imports: each thunk makes a system call (`int 0x80; ret`).
-        let thunks = self.entries.len() as u64 + 1;
-        self.reserve(THUNK_BASE as u64, thunks * THUNK_STRIDE as u64);
-        let mut code = Vec::with_capacity((thunks * THUNK_STRIDE as u64) as usize);
-        for _ in 0..thunks {
-            code.extend_from_slice(&abi32::THUNK_CODE);
+    /// The code the process's thunks are written in.
+    fn thunk_width(&self) -> Width {
+        Width::of(self.x64, self.arm64())
+    }
+
+    /// Where the import is in the process's table whose thunk's system
+    /// call instruction is at `at` (#2530).
+    fn import_called_at(&self, at: u64) -> Option<usize> {
+        let thunk = self.thunk_width().thunk_of(at);
+        let index = (thunk.wrapping_sub(THUNK_BASE as u64) / THUNK_STRIDE as u64) as usize;
+        if self.entries.get(index).is_some_and(|e| e.thunk_va as u64 == thunk) {
+            return Some(index);
         }
-        self.write(THUNK_BASE as u64, &code);
-        // Small functions the subsystem has machine code for run as that code,
-        // after the thunks: called millions of times, they are far faster
-        // without a system call.
-        let thunk_end = (THUNK_BASE as u64 + thunks * THUNK_STRIDE as u64 + PAGE - 1) & !(PAGE - 1);
-        let mut leaves: Vec<u8> = Vec::new();
-        let mut placed: Vec<(&'static [u8], u64)> = Vec::new();
-        let mut bound = 0;
-        for entry in self.entries.iter().filter(|e| e.slot_va != 0) {
-            let Some(native) = self.syscalls.native(self.x64, &entry.dll, &entry.name) else { continue };
-            // Code with a slow path is placed once for each import (it
-            // jumps to that import's thunk).
-            let shared = (!native.slow).then(|| placed.iter().find(|(code, _)| core::ptr::eq(*code, native.code))).flatten();
-            let at = match shared {
-                Some(&(_, at)) => at,
-                None => {
-                    let at = thunk_end + leaves.len() as u64;
-                    leaves.extend_from_slice(&otw_vm::kernel::syscall::placed(native, at, entry.thunk_va as u64));
-                    leaves.resize((leaves.len() + 15) & !15, 0xCC);
-                    if !native.slow {
-                        placed.push((native.code, at));
-                    }
-                    at
-                }
-            };
-            self.syscalls.native_placed(native, at);
-            let slot_size = if self.x64 { 8 } else { 4 };
-            self.write(entry.slot_va as u64, &at.to_le_bytes()[..slot_size]);
-            bound += 1;
+        self.entries.iter().position(|e| e.thunk_va as u64 == thunk)
+    }
+
+    /// The process's import thunks (`kernel::thunk`): every page of them is
+    /// the same one, which all processes share copy-on-write, so that they
+    /// take no memory but in the pages a program detours functions in
+    /// (#2530). False: no memory for it.
+    pub(crate) fn map_thunks(&self) -> bool {
+        let width = self.thunk_width();
+        let size = thunk::region_size(self.entries.len() + 1);
+        self.reserve(THUNK_BASE as u64, size);
+        self.code.set((THUNK_BASE as u64, THUNK_BASE as u64 + size));
+        let page = memory::shared_pages(&format!("import thunks {width:?}"), || {
+            let mut pages = memory::SharedPages::new(PAGE as usize)?;
+            pages.write(0, &width.page());
+            Some(pages)
+        });
+        let Some(page) = page else { return false };
+        let Some(frame) = page.filled(0).map(|page| crate::paging::to_physical(page as u64)) else { return false };
+        if !self.space.map_copy_on_write(THUNK_BASE as u64, &vec![frame; (size / PAGE) as usize]) {
+            return false;
         }
-        self.code.set((THUNK_BASE as u64, thunk_end + leaves.len() as u64));
-        if !leaves.is_empty() {
-            self.reserve(thunk_end, leaves.len() as u64);
-            self.write(thunk_end, &leaves);
-            log!("OTW kernel: {bound} imports run as machine code");
+        let mut shared = self.shared_pages.borrow_mut();
+        for at in (THUNK_BASE as u64..THUNK_BASE as u64 + size).step_by(PAGE as usize) {
+            shared.insert(at, (page.clone(), otw_vm::kernel::lazy_pages::PageRights::new(1)));
         }
+        true
+    }
+
+    /// An x86 process's import thunks and the callback return: what the
+    /// x86_64 kernel's CPU and the aarch64 kernel's interpreter (#1323) run
+    /// alike.
+    pub(crate) fn write_x86_thunks(&self) -> bool {
         // Where callbacks return.
         self.reserve(CALLBACK_RETURN, PAGE);
-        self.write(CALLBACK_RETURN, &abi32::CALLBACK_RETURN_CODE);
+        self.write(CALLBACK_RETURN, &otw_vm::kernel::abi32::CALLBACK_RETURN_CODE);
+        self.map_thunks()
     }
 
     pub(crate) fn reserve(&self, start: u64, size: u64) {
@@ -716,14 +717,13 @@ impl Runner {
     /// marks it as exiting with its code, so that the watch over ending
     /// processes gives it up if another of its threads keeps its lock in
     /// a call for good (the call waits for that lock: on Windows it would
-    /// have ended every other thread first). `thunk`: the import called;
+    /// have ended every other thread first). `at`: the call instruction;
     /// `registers`: its first two arguments in registers (64-bit), `sp`
     /// its stack pointer at the call (32-bit: the arguments above the
     /// return address). Only what never changes while the program runs
     /// (its imports) and the thread's own stack are read.
-    pub(crate) fn note_exit_call(&self, thunk: u64, registers: [u64; 2], sp: u64) {
-        let index = thunk.wrapping_sub(THUNK_BASE as u64) / THUNK_STRIDE as u64;
-        let Some(entry) = self.entries.get(index as usize).filter(|e| e.thunk_va as u64 == thunk) else { return };
+    pub(crate) fn note_exit_call(&self, at: u64, registers: [u64; 2], sp: u64) {
+        let Some(entry) = self.import_called_at(at).and_then(|index| self.entries.get(index)) else { return };
         let Some(name) = entry.name.as_str() else { return };
         let args = if self.x64 {
             registers
@@ -877,10 +877,10 @@ impl Runner {
             }
             let stop = match Arch::step_sync(self, regs) {
                 UserStep::Resume => None,
-                UserStep::SystemCall { thunk } => {
+                UserStep::SystemCall { at } => {
                     let me = (self.current_thread(), regs as *const UserRegs);
                     self.in_call.borrow_mut().push(me);
-                    let stop = self.system_call(regs, thunk);
+                    let stop = self.system_call(regs, at);
                     self.in_call.borrow_mut().retain(|&(_, at)| at != me.1);
                     stop
                 }
@@ -983,16 +983,12 @@ impl Runner {
         recent.iter().skip(skip).map(|&i| self.syscalls.describe(&self.entries[i].dll, &self.entries[i].name)).collect()
     }
 
-    /// The program called an import: run it in the subsystem.
-    fn system_call(&self, regs: &mut UserRegs, thunk: u64) -> Option<Stop> {
-        let index = thunk.wrapping_sub(THUNK_BASE as u64) / THUNK_STRIDE as u64;
-        let Some(entry) = self
-            .entries
-            .get(index as usize)
-            .filter(|e| e.thunk_va as u64 == thunk)
-            .or_else(|| self.entries.iter().find(|e| e.thunk_va as u64 == thunk))
-        else {
-            return Some(self.fail(format!("a system call from {thunk:#x}, not an import")));
+    /// The program called an import, with the system call instruction at
+    /// `at`: run it in the subsystem. A call made again starts there too:
+    /// a detour at the function's start has run by then (#2530).
+    fn system_call(&self, regs: &mut UserRegs, at: u64) -> Option<Stop> {
+        let Some(entry) = self.import_called_at(at).and_then(|index| self.entries.get(index)) else {
+            return Some(self.fail(format!("a system call from {at:#x}, not an import")));
         };
         self.api_calls.set(self.api_calls.get() + 1);
         // Named if the kernel stops while it serves the call (#348).
@@ -1036,7 +1032,7 @@ impl Runner {
         // A thread that has left a callback without returning from it
         // (#459): the levels it left end first, and the call is made again
         // where the thread is.
-        if self.leave_left_levels(regs, thunk) {
+        if self.leave_left_levels(regs, at) {
             return Some(Stop::Returned(0));
         }
         let x64 = self.x64;
@@ -1173,7 +1169,7 @@ impl Runner {
         match self.signal.take() {
             Some(Signal::Suspend) => {
                 // Make the same call again when it next runs.
-                Arch::set_pc(regs, thunk);
+                Arch::set_pc(regs, at);
                 return Some(Stop::Suspended);
             }
             Some(Signal::Exit(code)) => return Some(Stop::ThreadExited(code)),
@@ -1220,7 +1216,7 @@ impl Runner {
         None
     }
 
-    /// A system call at `thunk` from a thread whose stack pointer is at or above
+    /// A system call at `at` from a thread whose stack pointer is at or above
     /// its innermost callback level's boundary, on its own stack
     /// (`levels::left_level`): it has left that level without returning
     /// (CoreCLR going on after a catch from inside the exception handler
@@ -1229,7 +1225,7 @@ impl Runner {
     /// the level the thread is in; true when the level ends (as for a
     /// resume that belongs further out). Left counted inside the level,
     /// the thread could never come off the CPU (#459).
-    fn leave_left_levels(&self, regs: &UserRegs, thunk: u64) -> bool {
+    fn leave_left_levels(&self, regs: &UserRegs, at: u64) -> bool {
         let sp = Arch::stack_pointer(regs);
         let Some(boundary) = self.levels.borrow().last().copied() else { return false };
         if sp < boundary || self.resume.borrow().is_some() {
@@ -1248,13 +1244,13 @@ impl Runner {
         }
         if self.x64 {
             let mut full = Arch::to_full_registers(regs);
-            full.rip = thunk;
-            full.arm64_pc = thunk;
+            full.rip = at;
+            full.arm64_pc = at;
             *self.resume.borrow_mut() = Some(Arch::resume_from_full(regs, &full));
             *self.resume_full.borrow_mut() = Some(full);
         } else {
             let mut resume = Arch::longjmp_resume(regs);
-            resume.eip = thunk as u32;
+            resume.eip = at as u32;
             *self.resume.borrow_mut() = Some(resume);
         }
         true

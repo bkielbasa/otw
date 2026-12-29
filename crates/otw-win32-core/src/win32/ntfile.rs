@@ -901,17 +901,10 @@ fn signal_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, signal: u32, wa
 }
 
 /// Where NTDLL's stub for `name` is, if NTDLL has it: 32 bytes each in a
-/// 64-bit x64 process, 16 in an ARM64 one, 16 in a 32-bit one
-/// (`nt::STUB_SIZE32`).
+/// 64-bit process, 16 in a 32-bit one (`nt::STUB_SIZE32`).
 fn stub_of(ctx: &ApiContext, memory: &dyn GuestMemory, name: &str) -> Option<u32> {
     let index = ctx.shared.borrow().nt.services.iter().position(|&n| n == name)? as u32;
-    let size = if memory.ptr_size() != 8 {
-        crate::win32::nt::STUB_SIZE32
-    } else if arm64(ctx, memory) {
-        16
-    } else {
-        32
-    };
+    let size = if memory.ptr_size() != 8 { crate::win32::nt::STUB_SIZE32 } else { crate::win32::nt::STUB_SIZE };
     Some(crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * size)
 }
 
@@ -921,7 +914,8 @@ fn arm64(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
 
 /// Whether the process's NTDLL stub for `name` was patched (a sandbox's
 /// broker intercepts it): its code is no longer OTW's. A 64-bit stub
-/// begins `mov r10, rcx; mov eax`; an ARM64 one `ldr x16, #8; br x16`.
+/// begins `mov r10, rcx; mov eax`; an ARM64 one with the `nop`s of its
+/// prologue (`kernel::thunk`).
 /// A 32-bit one (#360) is `mov eax,
 /// index; mov edx, Wow64SystemServiceCall; call edx`, and Chromium's
 /// 32-bit interception keeps its `mov eax, index` and `mov edx`: it puts
@@ -931,7 +925,11 @@ pub fn intercepted(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -
     let stub = stub_of(ctx, memory, name)?;
     if memory.ptr_size() == 8 {
         let code = memory.read_bytes(stub, 8)?;
-        let ours = if arm64(ctx, memory) { code == [0x50, 0, 0, 0x58, 0, 0x02, 0x1F, 0xD6] } else { code[..4] == [0x4C, 0x8B, 0xD1, 0xB8] };
+        let ours = if arm64(ctx, memory) {
+            code == crate::kernel::thunk::Width::Arm64.prologue()[..8]
+        } else {
+            code[..4] == [0x4C, 0x8B, 0xD1, 0xB8]
+        };
         return (!ours).then_some(stub);
     }
     let code = memory.read_bytes(stub, 12)?;
