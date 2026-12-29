@@ -380,6 +380,18 @@
 21 FDIIsCabinet
 22 FDICopy
 23 FDIDestroy
+30 CreateCompressor
+31 SetCompressorInformation
+32 QueryCompressorInformation
+33 Compress
+34 ResetCompressor
+35 CloseCompressor
+40 CreateDecompressor
+41 SetDecompressorInformation
+42 QueryDecompressorInformation
+43 Decompress
+44 ResetDecompressor
+45 CloseDecompressor
 [cfgmgr32.dll]
 68 CM_Get_Child
 98 CM_Get_DevNode_Status
@@ -474,11 +486,15 @@
 539 PropVariantClear 467
 540 PropVariantCopy 468
 542 RoActivateInstance 470
+545 RoFailFastWithErrorContext 473
 546 RoFreeParameterizedTypeExtra 474
 548 RoGetActivationFactory 476
+549 RoGetAgileReference 477
 553 RoGetParameterizedTypeInstanceIID 481
 555 RoInitialize 483
+560 RoOriginateLanguageException 488
 561 RoParameterizedTypeExtraGetTypeSignature 489
+570 RoTransformError 498
 572 RoUninitialize 500
 575 SetErrorInfo 503
 577 StringFromCLSID 505
@@ -2525,6 +2541,7 @@
 434 FindNextChangeNotification 430
 435 FindNextFileA 431
 437 FindNextFileW 433
+438 FindNextStreamW 434
 439 FindNextVolumeA 435
 442 FindNextVolumeW 438
 444 FindResourceA 440
@@ -3187,6 +3204,7 @@
 1407 SetMailslotInfo 1393
 1410 SetNamedPipeHandleState 1396
 1411 SetPriorityClass 1397
+1412 SetProcessAffinityMask 1398
 1414 SetProcessDEPPolicy 1400
 1419 SetProcessInformation 1405
 1420 SetProcessMitigationPolicy 1406
@@ -3608,6 +3626,7 @@
 416 FindNextChangeNotification 421
 417 FindNextFileA 422
 419 FindNextFileW 424
+420 FindNextStreamW 425
 421 FindNextVolumeW 426
 424 FindResourceExW 429
 425 FindResourceW 430
@@ -7018,6 +7037,7 @@
 847 CLSIDFromProgIDEx 839
 848 CLSIDFromString 840
 864 CoAddRefServerProcess 857
+866 CoAllowSetForegroundWindow 859
 871 CoCopyProxy 864
 872 CoCreateFreeThreadedMarshaler 865
 873 CoCreateGuid 866
@@ -7147,6 +7167,7 @@
 1291 RegisterDragDrop 1232
 1292 ReleaseStgMedium 1233
 1294 RevokeDragDrop 1235
+1295 RoGetAgileReference 1236
 1312 SetConvertStg 1245
 1314 SetErrorInfo 1247
 1318 StgCreateDocfile 1251
@@ -8297,6 +8318,7 @@
 503 SHGetFolderPathAndSubDirA
 504 SHGetFolderPathAndSubDirW
 506 SHGetFolderPathW
+507 SHGetIDListFromObject
 513 SHGetKnownFolderIDList
 515 SHGetKnownFolderPath
 517 SHGetMalloc
@@ -8644,11 +8666,12 @@
 26 _W_Gettnames 42
 27 _Wcsftime 43
 28 __AdjustPointer 44
+31 __C_specific_handler -
 33 __CxxDetectRethrow 47
 34 __CxxExceptionFilter 48
 35 __CxxFrameHandler 49
-36 __CxxFrameHandler2 -
-37 __CxxFrameHandler3 -
+36 __CxxFrameHandler2 50
+37 __CxxFrameHandler3 51
 38 __CxxFrameHandler4 -
 39 __CxxQueryExceptionSize 53
 40 __CxxRegisterExceptionObject 54
@@ -8736,8 +8759,8 @@
 133 __tzname 167
 134 __unDName 168
 135 __unDNameEx 169
-136 __uncaught_exception -
-137 __uncaught_exceptions -
+136 __uncaught_exception 170
+137 __uncaught_exceptions 171
 138 __wcserror 172
 139 __wcserror_s 173
 140 __wcsncnt 174
@@ -11002,6 +11025,7 @@
 - __libm_sse2_tan 114
 - __libm_sse2_tanf 115
 - _chkesp 218
+- _except_handler3 270
 - _except_handler4_common 271
 - _ftol 345
 - _global_unwind2 398
@@ -11920,6 +11944,7 @@
 194 OpenThemeDataForDpi
 195 SetThemeAppProperties
 196 SetWindowTheme
+197 SetWindowThemeAttribute
 [version.dll]
 1 GetFileVersionInfoA
 3 GetFileVersionInfoExA
@@ -12033,6 +12058,7 @@
 456 SHGetFolderPathAndSubDirA
 457 SHGetFolderPathAndSubDirW
 459 SHGetFolderPathW
+460 SHGetIDListFromObject
 461 SHGetImageList
 465 SHGetKnownFolderIDList
 468 SHGetKnownFolderPath
