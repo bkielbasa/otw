@@ -256,6 +256,32 @@ fn a_device_has_a_multithread_lock_that_keeps_its_flag() {
 }
 
 #[test]
+fn an_immediate_context_has_a_multithread_lock_too() {
+    // MPC Video Renderer asks its context, not its device, and uses what
+    // comes back unchecked (#2756).
+    for (ctx, mut m) in [x64(), x86()] {
+        let (device, context) = create_device(&ctx, &mut m, 0);
+        let mut ask = |kind: Kind, of: u32, iid: &str| {
+            let _ = m.write_bytes(0x9000, &com::guid_bytes(iid));
+            let hr = call(&ctx, &mut m, &format!("{}QueryInterface", com::prefix(kind)), &[u64::from(of), 0x9000, 0x9100]).unwrap();
+            (hr.wide.unwrap_or(u64::from(hr.value)), get_ptr(&mut m, 0x9100))
+        };
+        let (hr, lock) = ask(Kind::Context, context, com::ID3D10MULTITHREAD);
+        assert_eq!(hr, S_OK);
+        assert!(matches!(object(&ctx, lock), Some(Object::Multithread { .. })));
+        assert_ne!(ask(Kind::Device, device, com::ID3D10MULTITHREAD).1, lock, "the device's is its own");
+        assert_eq!(ask(Kind::Context, context, com::ID3D10MULTITHREAD), (S_OK, lock), "the same lock again");
+        // (ID3D11DeviceContext.)
+        assert_eq!(ask(Kind::Multithread, lock, "c0bfa96c-e089-44fb-8eaf-26f8796190da"), (S_OK, context), "the context back from it");
+        let protect = format!("{}SetMultithreadProtected", com::prefix(Kind::Multithread));
+        for was in [0, 1] {
+            let outcome = call(&ctx, &mut m, &protect, &[u64::from(lock), 1]).unwrap();
+            assert_eq!(outcome.wide.unwrap_or(u64::from(outcome.value)), was);
+        }
+    }
+}
+
+#[test]
 fn a_child_of_one_of_several_devices_knows_its_own() {
     // Firefox makes a compositor device and a content device; ANGLE
     // refuses a swap chain's back buffer whose GetDevice is not its

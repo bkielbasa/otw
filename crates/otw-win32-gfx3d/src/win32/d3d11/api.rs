@@ -105,7 +105,8 @@ enum Object {
     DxgiResource { resource: u32 },
     /// The IDXGIKeyedMutex of the texture object `resource`.
     KeyedMutex { resource: u32 },
-    /// The ID3D10Multithread of `device`, and whether it is protected.
+    /// The ID3D10Multithread of `device` (a device or an immediate
+    /// context), and whether it is protected.
     Multithread { device: u32, protected: bool },
     /// A DirectComposition device, over the Direct3D device `rendering`
     /// (0: none) whose textures its surfaces hand out to draw in.
@@ -924,7 +925,10 @@ fn query_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u32, iid_at: u
         // The device's lock for calls from several threads (Firefox turns
         // it on for its compositor and decoder devices, #192): one object
         // per device, kept with it.
-        Object::Device { .. } if is(com::ID3D10MULTITHREAD) => {
+        // Its immediate context answers for one too, whose other sides are
+        // the context's: Microsoft's documentation has programs ask the
+        // context (MPC-HC's video renderer uses it unchecked, #2756).
+        Object::Device { .. } | Object::Context { .. } if is(com::ID3D10MULTITHREAD) => {
             let found = ctx.shared.borrow().ext.get::<State>().objects.iter().find(|(_, (o, _))| matches!(o, Object::Multithread { device, .. } if *device == this)).map(|(va, _)| *va);
             let lock = match found {
                 Some(lock) => {
