@@ -439,6 +439,31 @@ pub(super) fn settle(
     levels: &mut Vec<u64>,
     collided: &mut Option<Collided>,
 ) -> bool {
+    settle_to(ctx, memory, regs, unwound_to_call, levels, collided, false) == Settled::Frame
+}
+
+/// Where [`settle_to`] left the walk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Settled {
+    /// At a guest frame.
+    Frame,
+    /// At a guarded callback's return ([`guard`]).
+    Guard,
+    /// Past the stack's end.
+    End,
+}
+
+/// [`settle`], stopping at the callback of the system's that takes every
+/// exception when `guards`.
+pub(super) fn settle_to(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    regs: &mut FullRegisters,
+    unwound_to_call: &mut bool,
+    levels: &mut Vec<u64>,
+    collided: &mut Option<Collided>,
+    guards: bool,
+) -> Settled {
     let arm64 = memory.is_arm64();
     loop {
         // The return from a handler run in guest code: on beyond it.
@@ -455,7 +480,10 @@ pub(super) fn settle(
         if reg_pc(arm64, regs) != SENTINEL_BASE as u64 {
             break;
         }
-        let Some(level) = levels.pop() else { return false };
+        let Some(level) = levels.pop() else { return Settled::End };
+        if guards && guard::guarded(ctx, memory, level) {
+            return Settled::Guard;
+        }
         let unwinding = ctx.shared.borrow().seh.collided.iter().rev().find(|(at, _)| *at == level).map(|(_, c)| c.clone());
         if let Some(unwinding) = unwinding {
             *regs = ctx_read_at(memory, unwinding.context);
@@ -493,5 +521,5 @@ pub(super) fn settle(
             }
         }
     }
-    true
+    Settled::Frame
 }

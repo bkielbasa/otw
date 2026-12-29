@@ -104,7 +104,7 @@ pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_fram
     };
     let flags = rd32(memory, record + 4);
     let _ = memory.write_u32_at(record + 4, flags | EH_UNWINDING | if target_frame == 0 { EH_EXIT_UNWIND } else { 0 });
-    let Walked::Done(mut regs, unwound, reached) = walk_unwinding(ctx, memory, regs, unwound, target_frame, target_ip, record, false) else {
+    let Walked::Done(mut regs, unwound, reached) = walk_unwinding(ctx, memory, regs, unwound, Target::Frame(target_frame), target_ip, record, false) else {
         return;
     };
     if !reached && target_frame != 0 {
@@ -131,9 +131,19 @@ pub(super) enum Walked {
     Disposition(u32),
 }
 
+/// How far [`walk_unwinding`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    /// Up to and with this frame (0: to the stack's end), through the
+    /// system's guarded callbacks.
+    Frame(u64),
+    /// Every frame inside the innermost guarded callback ([`guard`]).
+    Guard,
+}
+
 /// The second walk of RtlUnwindEx from `regs`: each frame's language
 /// handler with UNW_FLAG_UHANDLER called with `record` (whose flags the
-/// caller set), up to and with `target_frame` (0: to the stack's end).
+/// caller set), up to `target`.
 /// With `dispositions`, a handler answering other than
 /// ExceptionContinueSearch ends the walk (Windows raises
 /// STATUS_INVALID_DISPOSITION then, `rtl1445.c` round 4, #1573).
@@ -143,19 +153,25 @@ pub(super) fn walk_unwinding(
     memory: &mut dyn GuestMemory,
     mut regs: FullRegisters,
     mut unwound: bool,
-    target_frame: u64,
+    target: Target,
     target_ip: u64,
     record: u64,
     dispositions: bool,
 ) -> Walked {
     let arm64 = memory.is_arm64();
+    let target_frame = if let Target::Frame(frame) = target { frame } else { 0 };
     let mut levels = memory.callback_levels();
     let (work, dc) = (alloc(ctx, ctx_size(arm64)), alloc(ctx, dc_alloc_size(arm64)));
     let mut reached = false;
     let mut collided = None;
     for _ in 0..4096 {
-        if !settle(ctx, memory, &mut regs, &mut unwound, &mut levels, &mut collided) {
-            break;
+        match settle_to(ctx, memory, &mut regs, &mut unwound, &mut levels, &mut collided, target == Target::Guard) {
+            Settled::Frame => {}
+            Settled::Guard => {
+                reached = true;
+                break;
+            }
+            Settled::End => break,
         }
         let levels_here = levels.clone();
         let Some(step) = step(ctx, memory, UNW_FLAG_UHANDLER, &regs, unwound, &mut levels) else { break };

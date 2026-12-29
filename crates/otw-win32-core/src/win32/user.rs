@@ -92,6 +92,12 @@ mod windowpos;
 mod defwndproc;
 mod input;
 mod fetch;
+/// A timer's procedure and the exceptions in it (#2625).
+pub mod timerproc;
+#[cfg(test)]
+pub(in crate::win32) mod timerproc_cases;
+#[cfg(test)]
+mod timerproc_tests;
 mod repeats;
 mod script;
 mod rawinput;

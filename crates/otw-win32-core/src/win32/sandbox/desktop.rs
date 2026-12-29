@@ -33,7 +33,7 @@ use std::{
 };
 
 use super::{pid, refuse, set_error, with, Registry, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_BUSY, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER};
-use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
+use crate::win32::{user::timerproc, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub const DEFAULT_STATION_HANDLE: u32 = 0x5715;
 pub const DEFAULT_DESKTOP_HANDLE: u32 = 0x5D35;
@@ -488,6 +488,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "GetUserObjectInformationW" | "GetUserObjectInformationA" => {
             // (object, index, buffer, length, &needed)
+            if p(1) == timerproc::UOI_TIMERPROC_EXCEPTION_SUPPRESSION {
+                return timerproc::get_suppression(memory, p(0), at(4)).map_or_else(|| ok(0), fail);
+            }
             let Some(object) = with(|r| r.objects.resolve(me, p(0))) else {
                 return fail(ERROR_INVALID_HANDLE);
             };
@@ -505,6 +508,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             ok(1)
         }
         "SetUserObjectInformationW" | "SetUserObjectInformationA" => {
+            // (object, index, buffer, length)
+            if p(1) == timerproc::UOI_TIMERPROC_EXCEPTION_SUPPRESSION {
+                return match timerproc::set_suppression(ctx, memory, p(0), at(2), p(3)) {
+                    Ok(()) => ok(1),
+                    Err(code) => fail(code),
+                };
+            }
             if with(|r| r.objects.resolve(me, p(0))).is_none() {
                 return fail(ERROR_INVALID_HANDLE);
             }

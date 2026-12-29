@@ -37,6 +37,7 @@ use crate::{
 mod c_handler;
 mod cxx_frame;
 mod dispatch;
+mod guard;
 mod rtl_unwind;
 mod unwind;
 #[cfg(test)]
@@ -66,6 +67,9 @@ mod high_tests;
 mod noncontinuable_tests;
 #[cfg(test)]
 mod test_support;
+/// An exception in a timer's procedure, DispatchMessage taking it (#2625).
+#[cfg(test)]
+mod timerproc_tests;
 #[cfg(test)]
 mod trap_tests;
 #[cfg(test)]
@@ -73,7 +77,7 @@ mod unhandled_tests;
 #[cfg(test)]
 mod unwind_tests;
 
-pub use self::{dispatch::*, unwind::*};
+pub use self::{dispatch::*, guard::call_guarded, unwind::*};
 pub use self::cxx_frame::{arg_count as cxx_arg_count, call as cxx_call};
 use self::{c_handler::*, rtl_unwind::*};
 
@@ -133,6 +137,12 @@ pub struct State {
     /// C++ exceptions of programs on the system's MSVCRT: the catch
     /// blocks running, the unwinds to a catch (#2030).
     cxx: cxx_frame::Cxx,
+    /// The callbacks of the system's that take every exception
+    /// ([`call_guarded`], #2625): the thread and the callback's level.
+    guards: Vec<(u32, u64)>,
+    /// The process, 32-bit or 64-bit, turned
+    /// UOI_TIMERPROC_EXCEPTION_SUPPRESSION off (`user::timerproc`).
+    pub timerproc_exceptions_pass: bool,
 }
 
 impl State {

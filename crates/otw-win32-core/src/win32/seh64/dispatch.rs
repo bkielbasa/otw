@@ -268,6 +268,9 @@ enum Next {
     /// A frame handler or the top-level filter continued a noncontinuable
     /// exception: STATUS_NONCONTINUABLE_EXCEPTION is raised (`reraise`).
     Reraise,
+    /// The walk came to a callback of the system's that takes every
+    /// exception: it returns 0 (`guard`, #2625).
+    Guarded,
 }
 
 impl Dispatch {
@@ -412,8 +415,13 @@ impl Dispatch {
         let arm64 = memory.is_arm64();
         while self.steps < 4096 {
             self.steps += 1;
-            if !settle(ctx, memory, &mut self.regs, &mut self.unwound, &mut self.levels, &mut self.collided) {
-                break;
+            match settle_to(ctx, memory, &mut self.regs, &mut self.unwound, &mut self.levels, &mut self.collided, true) {
+                Settled::Frame => {}
+                Settled::Guard => {
+                    self.end_walk(ctx);
+                    return Next::Guarded;
+                }
+                Settled::End => break,
             }
             let Some(step) = step(ctx, memory, UNW_FLAG_EHANDLER, &self.regs, self.unwound, &mut self.levels) else { break };
             // Past a collided unwind: the frame being unwound's handler goes
@@ -637,7 +645,7 @@ fn run_nested(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut dispatch: Disp
                 }
                 next = dispatch.advance(ctx, memory, result);
             }
-            Next::Resume | Next::Terminate(_) => return finish(ctx, memory, &dispatch, next, count),
+            Next::Resume | Next::Terminate(_) | Next::Guarded => return finish(ctx, memory, &dispatch, next, count),
         }
     }
 }
@@ -786,6 +794,11 @@ fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, n
             }
             ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }
         }
+        Next::Guarded => {
+            release(ctx, dispatch.pointers);
+            let left = guard::leave(ctx, memory, dispatch.record, dispatch.beyond.clone());
+            ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: (!left).then_some(dispatch.code) }
+        }
         _ => {
             release(ctx, dispatch.pointers);
             if let Some(only) = &dispatch.vectored_only {
@@ -843,7 +856,7 @@ fn exit_unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispat
     if trace() {
         eprintln!("[eh64] {:#010x}: the frames are unwound before the process ends", dispatch.code);
     }
-    match walk_unwinding(ctx, memory, regs, unwound, 0, target, dispatch.record, true) {
+    match walk_unwinding(ctx, memory, regs, unwound, Target::Frame(0), target, dispatch.record, true) {
         Walked::Done(..) => None,
         Walked::TookOver => Some(ApiOutcome::new(0, count)),
         Walked::Disposition(answer) => {

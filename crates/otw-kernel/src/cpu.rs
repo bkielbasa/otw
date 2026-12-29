@@ -73,6 +73,8 @@ mod engine_tests;
 #[cfg(test)]
 mod nested_tests;
 #[cfg(test)]
+mod guarded_call_tests;
+#[cfg(test)]
 mod slice_tests;
 #[cfg(test)]
 mod interpret_tests;

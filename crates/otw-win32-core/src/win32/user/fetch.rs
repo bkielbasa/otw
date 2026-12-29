@@ -636,12 +636,7 @@ pub fn dispatch_message(
         let now = ctx.shared.borrow().ticks() as u32;
         // A 64-bit program's id whole (#307).
         let (id, _) = crate::win32::x64::message_params(ctx, message.hwnd, WM_TIMER, message.wparam, message.lparam);
-        return memory
-            .call_guest_wide(
-                message.lparam,
-                &[u64::from(message.hwnd), u64::from(WM_TIMER), id, u64::from(now)],
-            )
-            .unwrap_or(0) as u32;
+        return timerproc::call(ctx, memory, message.lparam, &[u64::from(message.hwnd), u64::from(WM_TIMER), id, u64::from(now)]);
     }
     if message.hwnd == 0 {
         return 0;

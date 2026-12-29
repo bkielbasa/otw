@@ -50,6 +50,11 @@ pub(super) struct Nested {
     pub(super) log: Vec<(u64, u32, u32)>,
     /// The process ended inside a call (a nested exception's code).
     pub(super) exit: Option<u32>,
+    /// Functions of the program the system calls back, run by `body`, and
+    /// what they do (`timerproc_tests`).
+    pub(super) bodies: Vec<u64>,
+    pub(super) body: Option<fn(&mut Nested, &ApiContext, u64)>,
+    pub(super) what: &'static str,
 }
 
 pub(super) const NESTED_HANDLER: u64 = BASE + 0x8000;
@@ -89,6 +94,9 @@ impl GuestMemory for Nested {
     }
     fn stopping(&self) -> bool {
         self.exit.is_some()
+    }
+    fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
+        self.call_guest_at(func.into(), args)
     }
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         let saved = self.regs.clone();
@@ -131,6 +139,11 @@ impl GuestMemory for Nested {
                 self.ran.push((func, code));
                 u64::from(!self.declines.contains(&(func, code)))
             }
+        } else if self.bodies.contains(&func) {
+            if let Some(body) = self.body {
+                body(self, &ctx, func);
+            }
+            0
         } else {
             self.ran.push((func, 0));
             self.log.push((func, 0, 0));
@@ -149,6 +162,10 @@ impl GuestMemory for Nested {
         };
         self.levels.pop();
         self.regs = saved;
+        // On at the callback's return in this very level: it ends.
+        if let Some(regs) = self.resumed.take_if(|regs| regs.rip == u64::from(SENTINEL_BASE) && regs.gpr[4] < u64::from(level)) {
+            return Some(regs.gpr[0]);
+        }
         if self.resumed.is_some() || self.exit.is_some() {
             return None;
         }
