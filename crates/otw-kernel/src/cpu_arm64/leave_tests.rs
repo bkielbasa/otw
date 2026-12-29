@@ -15,8 +15,8 @@ const INNER_CALLBACK: u32 = CODE as u32 + 0x200;
 const STACK: u64 = 0x0050_0000;
 const TOP: u64 = STACK + 0x8000;
 const OUTER: u32 = THUNK_BASE;
-const INNER: u32 = THUNK_BASE + 0x10;
-const LEAVE: u32 = THUNK_BASE + 0x20;
+const INNER: u32 = THUNK_BASE + crate::iat::THUNK_STRIDE;
+const LEAVE: u32 = THUNK_BASE + 2 * crate::iat::THUNK_STRIDE;
 
 type Seen = Rc<RefCell<Vec<(String, Option<u64>)>>>;
 
@@ -71,7 +71,7 @@ fn run(id: u32, worker: bool, spins: bool) {
     map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
     map_in(&mut uc, &state, THUNK_BASE as u64, 0x1000).unwrap();
     // svc #0
-    uc.mem_write(THUNK_BASE as u64, &words(&[0xD400_0001; 0x400])).unwrap();
+    uc.mem_write(THUNK_BASE as u64, &crate::thunk::Width::Arm64.page()).unwrap();
     for (at, thunk) in [(CODE, OUTER), (OUTER_CALLBACK.into(), INNER), (INNER_CALLBACK.into(), LEAVE)] {
         // stp x29, x30, [sp, #-16]!; movz x16, THUNK; movk x16, THUNK >> 16;
         // blr x16; movz x0, STACK >> 16; str x0, [x0];
