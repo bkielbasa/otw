@@ -139,6 +139,9 @@ struct SocketEntry {
     control: cmsg::Asked,
     /// A stream socket that connected without a bind (SO_BSP_STATE, #2265).
     never_bound: bool,
+    /// A stream socket connected by connect or ConnectEx (FD_CONNECT is
+    /// recorded of it, not of an accepted one, #2667).
+    by_connect: bool,
     /// `listen` was called of a bound stream socket (#2265).
     listens_tcp: bool,
 }
@@ -562,6 +565,7 @@ impl WinSockState {
                 reports_off: false,
                 control: cmsg::Asked::default(),
                 never_bound: false,
+                by_connect: false,
                 listens_tcp: false,
             },
         );
@@ -1907,6 +1911,7 @@ fn connect(
             };
             entry.remote_addr = Some(address);
             entry.never_bound = from.is_none() && matches!(kind, GuestSocket::TcpStream(_));
+            entry.by_connect = matches!(kind, GuestSocket::TcpStream(_));
             note_connected(entry, matches!(kind, GuestSocket::Udp(_)));
             entry.kind = kind;
             unreachable::adopt(entry);
@@ -2624,6 +2629,7 @@ impl crate::win32::dlls::Dll for Network {
 mod asleep; // (#2254)
 mod blocking; // (#1579)
 mod events;
+mod selection; // (#2667)
 mod file_handle;
 mod file_info; // (#1596)
 mod file_object;

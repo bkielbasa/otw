@@ -5,7 +5,7 @@
 //! 64-bit alike:
 //!
 //! - WSAEventSelect(s, event, events) and WSAAsyncSelect(s, window,
-//!   message, events) replace each other (the record cleared), make the
+//!   message, events) replace each other, make the
 //!   socket non-blocking, and record at once what holds and may be
 //!   recorded: FD_WRITE of a connected socket (and of a UDP one), FD_READ
 //!   of data there, FD_ACCEPT of a connection waiting, FD_CLOSE of a peer
@@ -16,8 +16,9 @@
 //!   it: FD_READ any receive (one that fails too), FD_ACCEPT accept,
 //!   FD_WRITE a send that would block (then once there is room); FD_CLOSE
 //!   and FD_CONNECT once. A re-enabling call records again at once what
-//!   still holds (data left after a recv). Selected again, what was
-//!   recorded and not re-enabled stays so.
+//!   still holds (data left after a recv). Selected again, WSAEventSelect
+//!   goes on with the socket's record and WSAAsyncSelect starts anew
+//!   (`selection`, #2667).
 //! - With WSAEventSelect new data, a new datagram and a new connection
 //!   record FD_READ and FD_ACCEPT again though not re-enabled; with
 //!   WSAAsyncSelect they do not (one message until the receive).
@@ -60,11 +61,10 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::selection::{tell, Notice, Notify, Now, Selection, EVENTS};
 use super::*;
 
 pub(super) const FD_OOB: u16 = 0x0004;
-/// The events FD_MAX_EVENTS covers (iErrorCode's length).
-const EVENTS: usize = 10;
 /// How much of a stream's data is looked at to see that more came.
 const LOOK: usize = 16 * 1024;
 /// The leaf's polls look at the sockets at most this often.
@@ -191,182 +191,43 @@ pub(super) fn readable(entry: &mut SocketEntry, program: &str) -> bool {
     r.read || r.hup
 }
 
-/// How a selection tells the program.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Notify {
-    Message { window: u32, message: u32 },
-    Event(u32),
-}
-
-/// A socket's selection and what its events have done.
-struct Socket {
-    /// Its WSAEventSelect or WSAAsyncSelect: none with no events.
-    notify: Option<Notify>,
-    events: u32,
-    /// The handle it was asked through (a copy's): its messages' wParam,
-    /// the one FIONBIO is refused through.
-    asked: u32,
-    /// The events that may be recorded (each recorded until its function
-    /// re-enables it).
-    armed: u32,
-    /// WSAEventSelect's record: the events and their errors.
-    recorded: u32,
-    errors: [u32; EVENTS],
-    /// What was there when last looked at.
-    bytes: usize,
-    pending: usize,
-    /// FD_CLOSE recorded (once).
-    closed: bool,
-    /// A connect under way (FD_CONNECT when it ends).
-    connecting: bool,
-    /// A send would have blocked: FD_WRITE once there is room.
-    write_blocked: bool,
-}
-
-impl Socket {
-    fn new() -> Self {
-        Self { notify: None, events: 0, asked: 0, armed: u32::MAX, recorded: 0, errors: [0; EVENTS], bytes: 0, pending: 0, closed: false, connecting: false, write_blocked: false }
-    }
-
-    fn selected(&self) -> bool {
-        self.notify.is_some() && self.events != 0
-    }
-}
-
 /// The process's selected sockets (and those that were: what stays
 /// recorded), by the value WinSock keeps them by.
 #[derive(Default)]
 pub(super) struct Selections {
-    sockets: HashMap<u32, Socket>,
+    sockets: HashMap<u32, Selection>,
     /// When the leaf's poll last looked, and the count of socket activity
     /// then.
-    looked: Option<Instant>,
+    pub(super) looked: Option<Instant>,
     seen: u64,
 }
 
-/// An event told to the program.
-struct Notice {
-    notify: Notify,
-    asked: u32,
-    event: u32,
-    error: u32,
-}
-
-/// The order messages are posted in: FD_CONNECT first.
-const ORDER: [u16; 6] = [FD_CONNECT, FD_READ, FD_WRITE, FD_OOB, FD_ACCEPT, FD_CLOSE];
-
-fn bit(event: u16) -> usize {
-    event.trailing_zeros() as usize
-}
-
-/// Look at `socket` and record what is due. `polled`: the leaf's poll
-/// (room after a send that would block is taken to have come).
-fn check(shared: &mut SharedState, socket: u32, polled: bool) -> Vec<Notice> {
-    let Some(was_connecting) = shared.ext.find::<Selections>().and_then(|s| s.sockets.get(&socket)).filter(|sel| sel.selected()).map(|sel| sel.connecting) else {
+/// Look at `socket` and record or post what is due: what to tell.
+fn check(shared: &mut SharedState, socket: u32) -> Vec<Notice> {
+    if !shared.ext.find::<Selections>().and_then(|s| s.sockets.get(&socket)).is_some_and(Selection::selected) {
         return Vec::new();
-    };
+    }
     let Some(state) = shared.ext.find_mut::<WinSockState>() else { return Vec::new() };
     let program = state.program.clone();
     let Some(entry) = state.sockets.get_mut(&socket) else { return Vec::new() };
     let r = ready(entry, &program, true);
-    let connected = was_connecting && !entry.connecting;
     let failed = entry.failed;
-    let connect_error = if connected { failed } else { 0 };
     let stream = matches!(entry.kind, GuestSocket::TcpStream(_)) || entry.end.aborted;
     let listener = matches!(entry.kind, GuestSocket::TcpListener { .. });
-    let sel = shared.ext.get_mut::<Selections>().sockets.get_mut(&socket).expect("selected");
-    let level = |event: u16| -> bool {
-        match event {
-            FD_READ => r.read && !listener,
-            FD_ACCEPT => r.pending > 0,
-            FD_WRITE => r.write && failed == 0,
-            FD_CLOSE => r.hup && failed == 0 && stream,
-            _ => false,
-        }
+    let now = Now {
+        read: r.read && !listener,
+        write: r.write && failed == 0,
+        bytes: if r.pending == 0 { r.bytes } else { 0 },
+        pending: r.pending,
+        close: (r.hup && failed == 0 && stream).then_some(if r.error { WSAECONNABORTED } else { 0 }),
+        connect: (!entry.connecting && (failed != 0 || (stream && entry.by_connect))).then_some(failed),
     };
-    let arrived = |event: u16| -> bool {
-        match event {
-            FD_READ => r.read && !listener && r.bytes > sel.bytes,
-            FD_ACCEPT => r.pending > sel.pending,
-            FD_CONNECT => connected,
-            FD_WRITE => (connected && connect_error == 0) || (polled && sel.write_blocked && r.write),
-            _ => false,
-        }
-    };
-    let events_mode = matches!(sel.notify, Some(Notify::Event(_)));
-    let mut due = 0u32;
-    for event in ORDER {
-        let e = u32::from(event);
-        if sel.events & e == 0 {
-            continue;
-        }
-        let now = match event {
-            FD_CLOSE => level(event) && !sel.closed,
-            FD_CONNECT => arrived(event),
-            // A connect's FD_WRITE, and room after a blocked send, come
-            // whatever was recorded before.
-            FD_WRITE => arrived(event) || (level(event) && sel.armed & e != 0 && !was_connecting),
-            // WSAEventSelect records new data and connections again.
-            _ => (level(event) && sel.armed & e != 0) || (events_mode && arrived(event)),
-        };
-        if now {
-            due |= e;
-        }
-    }
-    sel.bytes = if r.pending == 0 { r.bytes } else { 0 };
-    sel.pending = r.pending;
-    if connected {
-        sel.connecting = false;
-    }
-    if due & u32::from(FD_WRITE) != 0 {
-        sel.write_blocked = false;
-    }
-    if due == 0 {
-        return Vec::new();
-    }
-    sel.armed &= !due;
-    if due & u32::from(FD_CLOSE) != 0 {
-        sel.closed = true;
-    }
-    let error_of = |event: u16| -> u32 {
-        match event {
-            FD_CONNECT => connect_error,
-            FD_CLOSE if r.error => WSAECONNABORTED,
-            _ => 0,
-        }
-    };
-    let notify = sel.notify.expect("selected");
-    let mut notices = Vec::new();
-    for event in ORDER {
-        if due & u32::from(event) == 0 {
-            continue;
-        }
-        let error = error_of(event);
-        sel.recorded |= u32::from(event);
-        sel.errors[bit(event)] = error;
-        if !events_mode || notices.is_empty() {
-            notices.push(Notice { notify, asked: sel.asked, event: u32::from(event), error });
-        }
-    }
-    if !events_mode {
-        sel.recorded = 0;
-    }
-    notices
-}
-
-/// Tell the program: set the event, post the messages.
-fn tell(ctx: &ApiContext, notices: Vec<Notice>) {
-    for notice in notices {
-        match notice.notify {
-            Notify::Event(event) => crate::win32::sync::signal(ctx, event),
-            Notify::Message { window, message } => crate::win32::user::post(ctx, window, message, notice.asked, notice.event | (notice.error << 16)),
-        }
-    }
+    shared.ext.get_mut::<Selections>().sockets.get_mut(&socket).expect("selected").look(&now)
 }
 
 /// Look at `socket` now (a call of it has ended).
 fn check_now(ctx: &ApiContext, socket: u32) {
-    let notices = check(&mut ctx.shared.borrow_mut(), socket, false);
+    let notices = check(&mut ctx.shared.borrow_mut(), socket);
     tell(ctx, notices);
 }
 
@@ -399,14 +260,13 @@ pub(super) fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
 /// Whether `socket` was selected through `asked` (with events).
 fn refuses_blocking(ctx: &ApiContext, socket: u32, asked: u32) -> bool {
     let shared = ctx.shared.borrow();
-    shared.ext.find::<Selections>().and_then(|s| s.sockets.get(&socket)).is_some_and(|sel| sel.events != 0 && sel.asked == asked)
+    shared.ext.find::<Selections>().and_then(|s| s.sockets.get(&socket)).is_some_and(|sel| sel.selected_through(asked))
 }
 
 fn select(ctx: &ApiContext, socket: u32, asked: u32, notify: Option<Notify>, events: u32, count: usize) -> ApiOutcome {
     {
         let mut shared = ctx.shared.borrow_mut();
         let state = shared.ext.get_mut::<WinSockState>();
-        let program = state.program.clone();
         let Some(entry) = state.sockets.get_mut(&socket) else {
             return fail(state, WSAENOTSOCK, count);
         };
@@ -414,18 +274,14 @@ fn select(ctx: &ApiContext, socket: u32, asked: u32, notify: Option<Notify>, eve
         entry.nonblocking = true;
         set_system_nonblocking(entry, true);
         let connecting = entry.connecting;
-        let r = ready(entry, &program, true);
-        let sel = shared.ext.get_mut::<Selections>().sockets.entry(socket).or_insert_with(Socket::new);
-        sel.notify = notify;
-        sel.events = if notify.is_some() { events & 0x3ff } else { 0 };
-        sel.asked = asked;
-        sel.recorded = 0;
-        sel.errors = [0; EVENTS];
-        sel.connecting = connecting;
-        // What is there now is no news: it is recorded only if it may be.
-        sel.bytes = if r.pending == 0 { r.bytes } else { 0 };
-        sel.pending = r.pending;
+        let sel = shared.ext.get_mut::<Selections>().sockets.entry(socket).or_insert_with(Selection::new);
+        sel.select(notify, events, asked, connecting);
+        let left = sel.left();
         ok(shared.ext.get_mut::<WinSockState>(), 0, count);
+        drop(shared);
+        if let Some(event) = left {
+            crate::win32::sync::signal(ctx, event);
+        }
     }
     check_now(ctx, socket);
     crate::win32::sync::idle::watch_sockets(ctx);
@@ -447,7 +303,7 @@ fn enumerate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], count
     check_now(ctx, socket);
     let mut shared = ctx.shared.borrow_mut();
     let (recorded, errors) = match shared.ext.get_mut::<Selections>().sockets.get_mut(&socket) {
-        Some(sel) => (std::mem::take(&mut sel.recorded), sel.errors),
+        Some(sel) => sel.enumerate(),
         None => (0, [0; EVENTS]),
     };
     let _ = memory.write_u32_at(out, recorded);
@@ -470,10 +326,11 @@ const SENDS: [&str; 5] = ["send", "sendto", "WSASend", "WSASendTo", "WSASendMsg"
 /// re-enables, an accepted socket's selection, a connect's FD_CONNECT,
 /// then the socket looked at again. A selected socket's connect that
 /// failed at once (the host's connect may) pends as Windows' does, its
-/// FD_CONNECT carrying the error.
+/// FD_CONNECT carrying the error. (A socket selected before and not now:
+/// its calls re-enable its events too, `sel2667.c`.)
 pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Option<ApiOutcome>) -> Option<ApiOutcome> {
     let Some(&socket) = args.first() else { return outcome };
-    let selected = ctx.shared.borrow().ext.find::<Selections>().and_then(|s| s.sockets.get(&socket)).is_some_and(Socket::selected);
+    let selected = ctx.shared.borrow().ext.find::<Selections>().and_then(|s| s.sockets.get(&socket)).map(Selection::selected);
     if name == "closesocket" {
         if outcome.is_some_and(|o| o.value == 0) && !ctx.shared.borrow().ext.get::<WinSockState>().sockets.contains_key(&socket) {
             if let Some(selections) = ctx.shared.borrow_mut().ext.find_mut::<Selections>() {
@@ -482,16 +339,14 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Op
         }
         return outcome;
     }
-    if !selected {
-        return outcome;
-    }
+    let Some(selected) = selected else { return outcome };
     let mut outcome = outcome?;
     let error = ctx.shared.borrow().ext.get::<WinSockState>().last_error;
     let failed = outcome.value == SOCKET_ERROR;
     let mut shared = ctx.shared.borrow_mut();
     let rearm = |shared: &mut SharedState, socket: u32, event: u16| {
         if let Some(sel) = shared.ext.get_mut::<Selections>().sockets.get_mut(&socket) {
-            sel.armed |= u32::from(event);
+            sel.reenable(event);
         }
     };
     // (A datagram peeked at re-enables nothing: `rd-udp-peek-enum`.)
@@ -503,7 +358,6 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Op
         _ if SENDS.contains(&name) => {
             if failed && error == WSAEWOULDBLOCK {
                 rearm(&mut shared, socket, FD_WRITE);
-                shared.ext.get_mut::<Selections>().sockets.get_mut(&socket).expect("selected").write_blocked = true;
             }
         }
         "accept" | "WSAAccept" => {
@@ -512,15 +366,11 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Op
             if !(failed && error == WSATRY_AGAIN) {
                 rearm(&mut shared, socket, FD_ACCEPT);
             }
-            if !failed && outcome.value != INVALID_SOCKET {
+            if selected && !failed && outcome.value != INVALID_SOCKET {
                 // Selected as its listener is.
                 let accepted = outcome.value;
                 let selections = shared.ext.get_mut::<Selections>();
-                let (notify, events) = selections.sockets.get(&socket).map_or((None, 0), |l| (l.notify, l.events));
-                let mut sel = Socket::new();
-                sel.notify = notify;
-                sel.events = events;
-                sel.asked = accepted;
+                let sel = selections.sockets.get(&socket).map_or_else(Selection::new, |l| l.inherited(accepted));
                 selections.sockets.insert(accepted, sel);
                 if let Some(entry) = shared.ext.get_mut::<WinSockState>().entry(accepted) {
                     entry.nonblocking = true;
@@ -533,7 +383,7 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Op
         }
         "connect" | "WSAConnect" => {
             let state = shared.ext.get_mut::<WinSockState>();
-            let refused = failed && matches!(error, WSAECONNREFUSED | WSAETIMEDOUT | WSAENETDOWN | 10051 | 10065);
+            let refused = selected && failed && matches!(error, WSAECONNREFUSED | WSAETIMEDOUT | WSAENETDOWN | 10051 | 10065);
             if let Some(entry) = state.entry(socket) {
                 if refused {
                     entry.error = error;
@@ -545,7 +395,9 @@ pub(super) fn after_call(ctx: &ApiContext, name: &str, args: &[u32], outcome: Op
                 outcome.value = SOCKET_ERROR;
             }
             if !failed || refused || error == WSAEWOULDBLOCK {
-                shared.ext.get_mut::<Selections>().sockets.get_mut(&socket).expect("selected").connecting = true;
+                if let Some(sel) = shared.ext.get_mut::<Selections>().sockets.get_mut(&socket) {
+                    sel.connect_started();
+                }
             }
         }
         _ => {}
@@ -569,17 +421,17 @@ pub(super) fn poll(ctx: &ApiContext) {
         }
         selections.seen = activity;
         selections.looked = Some(Instant::now());
-        selections.sockets.iter().filter(|(_, sel)| sel.selected()).map(|(&socket, _)| socket).collect()
+        selections.sockets.iter().filter(|(_, sel)| Selection::selected(sel)).map(|(&socket, _)| socket).collect()
     };
     for socket in sockets {
-        let notices = check(&mut ctx.shared.borrow_mut(), socket, true);
+        let notices = check(&mut ctx.shared.borrow_mut(), socket);
         tell(ctx, notices);
     }
 }
 
 /// Whether sockets are selected (the process's waits come back for them).
 pub(super) fn busy(ctx: &ApiContext) -> bool {
-    ctx.shared.borrow().ext.find::<Selections>().is_some_and(|s| s.sockets.values().any(Socket::selected))
+    ctx.shared.borrow().ext.find::<Selections>().is_some_and(|s| s.sockets.values().any(Selection::selected))
 }
 
 #[cfg(test)]

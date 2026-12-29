@@ -184,8 +184,8 @@ pub(super) struct Socket {
     send_timeout: u32,
     shut_send: bool,
     shut_receive: bool,
-    /// Its last connect failed.
-    failed: bool,
+    /// Why its last connect failed (0: it did not).
+    failed: u32,
     selection: Option<notify::Selection>,
     /// Its overlapped sends its peer has no room for yet, in the order
     /// made: each one's OVERLAPPED and bytes (`transport`, #2199).
@@ -207,7 +207,7 @@ impl Socket {
             send_timeout: 0,
             shut_send: false,
             shut_receive: false,
-            failed: false,
+            failed: 0,
             selection: None,
             sends: VecDeque::new(),
         }
@@ -239,7 +239,7 @@ impl Socket {
     /// What it is ready for now.
     fn look(&self) -> Look {
         match &self.state {
-            State::Fresh if self.failed => Look { except: true, poll_write: true, hup: true, error: true, ..Look::default() },
+            State::Fresh if self.failed != 0 => Look { except: true, poll_write: true, hup: true, error: true, ..Look::default() },
             State::Fresh => Look::default(),
             State::Listening(listener) => {
                 let pending = listener.queue().pending.len();
@@ -357,7 +357,7 @@ pub(super) fn afd_events(shared: &SharedState, handle: u32) -> Option<(u32, u32)
     let socket = shared.ext.find::<Sockets>()?.sockets.get(&handle)?;
     let look = socket.look();
     Some(match &socket.state {
-        State::Fresh if socket.failed => (0x100, 0xC000_0236),
+        State::Fresh if socket.failed != 0 => (0x100, 0xC000_0236),
         State::Fresh => (0, 0),
         State::Listening(_) => (if look.pending > 0 { 0x80 } else { 0 }, 0),
         State::Connected { .. } => {
@@ -672,19 +672,19 @@ fn connect_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, at: u64, l
     let socket = socket_mut(&mut shared, s)?;
     match made {
         Ok((conn, peer)) => {
-            socket.failed = false;
+            socket.failed = 0;
             socket.state = State::Connected { conn, side: 0, peer };
             if let Some(sel) = socket.selection.as_mut() {
-                sel.connected = Some(0);
+                sel.connect_started();
                 socket.watch();
             }
             Ok(())
         }
         Err(code) => {
             if matches!(code, WSAECONNREFUSED | WSAENETDOWN) {
-                socket.failed = true;
+                socket.failed = code;
                 if let Some(sel) = socket.selection.as_mut() {
-                    sel.connected = Some(code);
+                    sel.connect_started();
                 }
             }
             Err(code)
