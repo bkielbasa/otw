@@ -1,0 +1,31 @@
+# What Windows gives the threads it calls a program back on (#2595):
+# measured by scripts/windows-oracle/pool2595.c on GitHub Actions'
+# Windows runners, run 52416686587 (2026-12-29): Server 2025 and 2022
+# (x86, x64) and Windows 11 (ARM64), which agree on every line here.
+# Sizes are hexadecimal.
+#
+# RESERVE CALLBACK: the header's reserve (its commit is 1000), the stack
+40000 SubmitThreadpoolWork: size 40000
+40000 SetThreadpoolTimer: size 40000
+40000 SetThreadpoolWait: size 40000
+40000 timeSetEvent: size 40000
+40000 WinHTTP request error: size 40000
+40000 console control handler: size 40000
+100000 SubmitThreadpoolWork: size 100000
+100000 SetThreadpoolTimer: size 100000
+100000 SetThreadpoolWait: size 100000
+100000 timeSetEvent: size 100000
+100000 WinHTTP request error: size 100000
+100000 console control handler: size 100000
+800000 SubmitThreadpoolWork: size 800000
+800000 SetThreadpoolTimer: size 800000
+800000 SetThreadpoolWait: size 800000
+800000 timeSetEvent: size 800000
+800000 WinHTTP request error: size 800000
+800000 console control handler: size 800000
+4000000 SubmitThreadpoolWork: size 4000000
+4000000 SetThreadpoolTimer: size 4000000
+4000000 SetThreadpoolWait: size 4000000
+4000000 timeSetEvent: size 4000000
+4000000 WinHTTP request error: size 4000000
+4000000 console control handler: size 4000000

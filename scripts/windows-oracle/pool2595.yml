@@ -1,0 +1,46 @@
+# The stacks of the threads Windows makes for a program's callbacks
+# (#2595).
+name: pool2595
+on:
+  push:
+    branches: [ci-2595]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x86, cl: x86 }
+          - { os: windows-2025, arch: x64, cl: amd64 }
+          - { os: windows-2022, arch: x86, cl: x86 }
+          - { os: windows-2022, arch: x64, cl: amd64 }
+          - { os: windows-11-arm, arch: arm64, cl: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.cl }}
+      - name: Callbacks' stacks by the header's reserve
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          foreach ($reserve in "40000","100000","800000","4000000") {
+            cl /nologo /W3 /MT /GS- /Od pool2595.c /Fe:p$reserve.exe /link "/STACK:0x$reserve,0x1000"
+            if ($LASTEXITCODE) { exit 1 }
+            foreach ($round in "stacks","blocked 300","quick 300") {
+              cmd /c "echo == $reserve $round>> out\pool2595.txt"
+              cmd /c "p$reserve.exe $round >> out\pool2595.txt 2>&1"
+              cmd /c "echo exit $LASTEXITCODE>> out\pool2595.txt"
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pool2595-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
