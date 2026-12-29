@@ -185,7 +185,7 @@ fn wait_synchronous(ctx: &ApiContext, memory: &mut dyn GuestMemory, socket: u32)
         let handle = blocked.1;
         blocked.2.push((socket, handle));
     }
-    while waits(ctx) && !memory.stopping() {
+    while waits(ctx) && !crate::win32::sync::ending(ctx, memory) {
         if crate::win32::sync::run_ready_threads(ctx, memory) {
             continue;
         }

@@ -368,8 +368,13 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn end_process(&mut self, code: u32) -> bool {
-        // (Ended by another process: `execute` sees to it.)
+        // Ended by another process: with the code that one gave, whatever
+        // this one ends with now. Noted here, as `execute` would once the
+        // call returns: a call that waits in a loop of its own gives way
+        // (`stopping`, #2745).
         if self.runner.terminated() {
+            let given = kobj::exit_code(self.runner.pid).unwrap_or(code);
+            self.runner.end(Ended::Terminated(given));
             return false;
         }
         self.runner.end(Ended::Exited(code));

@@ -442,8 +442,13 @@ pub fn wait_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, keys: &[u64
     if !extra.keys().is_empty() {
         crate::win32::dlls::registry::poll(ctx, &mut *memory);
     }
+    // Another process ended this one: the call gives way (`stopping`: most
+    // of these loops ask only that, and went round for good, #2745).
+    if end_if_ended_by_another(ctx, memory) || memory.stopping() {
+        return;
+    }
     // What came between the caller's look and the interest above.
-    if changes.is_some_and(|seen| kobj::generation() != seen) || sockets.is_some_and(|seen| kobj::socket_generation() != seen) || ending(ctx, memory) {
+    if changes.is_some_and(|seen| kobj::generation() != seen) || sockets.is_some_and(|seen| kobj::socket_generation() != seen) {
         return;
     }
     if others_ready(ctx, memory) || crate::win32::remote::serve(ctx, memory) {

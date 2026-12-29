@@ -70,7 +70,9 @@ pub(crate) fn park_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
         // (What the leaves did meanwhile: a selected socket's message.)
         crate::win32::dlls::registry::poll(ctx, &mut *memory);
     }
-    if messages_waiting_for(ctx, thread, filter) || memory.stopping() || idle::others_ready(ctx, memory) {
+    // (Ended by another process since the call looked: its wake came before
+    // the interest above, #2745.)
+    if messages_waiting_for(ctx, thread, filter) || ending(ctx, memory) || idle::others_ready(ctx, memory) {
         return;
     }
     let (ms, fallback) = {
@@ -515,7 +517,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // else lets the others run, its registers where the call returns
         // kept for GetThreadContext. ResumeThread wakes it (KEY_THREAD).
         if crate::kernel::suspend::asked(thread) {
-            if memory.stopping() {
+            // (Its process ended by another, a suspended thread ends too:
+            // it slept on, never resumed, #2745.)
+            if end_if_ended_by_another(ctx, memory) || memory.stopping() {
                 return give_way();
             }
             memory.park_in_call();
@@ -545,7 +549,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
                 idle::watch_sockets(ctx);
                 None
             };
-            if !crate::kernel::suspend::asked(thread) || memory.stopping() {
+            if !crate::kernel::suspend::asked(thread) || ending(ctx, memory) {
                 continue;
             }
             // (Suspended, its process still shares what another asks of

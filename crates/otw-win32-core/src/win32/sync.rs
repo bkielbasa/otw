@@ -714,6 +714,8 @@ mod asleep_tests;
 mod unsuspended_tests;
 #[cfg(all(test, feature = "std"))]
 mod win32u_waits_tests;
+#[cfg(all(test, feature = "std"))]
+mod ended_tests;
 
 /// Command lines are Unicode end to end (#726): what a W caller starts a
 /// program with reaches it whole (GetCommandLineW, wide argv, `_wcmdln`,

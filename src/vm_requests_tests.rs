@@ -23,6 +23,10 @@ use crate::kernel::syscall::{Args, SystemCalls};
 use crate::win32::nt6::testing::Sparse;
 use crate::win32::{kobj, remote, spawn, sync, tid};
 
+/// Such programs ended by another process (#2745).
+#[path = "vm_ended_tests.rs"]
+mod ended;
+
 const I386: u16 = 0x14C;
 const AMD64: u16 = 0x8664;
 const ARM64: u16 = 0xAA64;
@@ -295,8 +299,6 @@ impl Asker {
     /// TerminateProcess: the target ends with `code`.
     fn end(mut self, target: &Target, code: u32) {
         assert_eq!(self.call("TerminateProcess", &[self.process, u64::from(code)]), 1);
-        // (Threads of it that all sleep are not woken for its end, #2745.)
-        kobj::wake_process(target.pid);
         assert_eq!(target.exit_code(), code);
     }
 }

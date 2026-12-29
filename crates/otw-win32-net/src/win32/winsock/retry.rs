@@ -85,7 +85,7 @@ pub(super) fn connect(
 ) -> Option<ApiOutcome> {
     until(ctx, memory, clock, STEP, |memory, waited| {
         let outcome = attempt(ctx, memory);
-        let again = outcome.as_ref().is_some_and(|outcome| outcome.value == SOCKET_ERROR) && closing(ctx) && waited < CLOSING && !memory.stopping();
+        let again = outcome.as_ref().is_some_and(|outcome| outcome.value == SOCKET_ERROR) && closing(ctx) && waited < CLOSING && !crate::win32::sync::ending(ctx, memory);
         if again { ControlFlow::Continue(()) } else { ControlFlow::Break(outcome) }
     })
 }

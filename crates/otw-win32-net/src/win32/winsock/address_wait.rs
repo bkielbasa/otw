@@ -87,7 +87,7 @@ pub(super) fn connect(
         if !unreachable || machine.elapsed() >= ADDRESS_WAIT || !machine.address_coming() {
             return Some(outcome);
         }
-        if memory.stopping() {
+        if crate::win32::sync::ending(ctx, memory) {
             return Some(fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count));
         }
         // (What other processes ask of this one meanwhile, #1545.)

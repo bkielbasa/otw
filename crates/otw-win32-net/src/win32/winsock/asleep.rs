@@ -57,3 +57,6 @@ mod tests;
 #[cfg(test)]
 #[path = "watch_tests.rs"]
 mod watch_tests;
+#[cfg(test)]
+#[path = "ended_tests.rs"]
+mod ended_tests;

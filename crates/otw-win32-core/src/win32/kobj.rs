@@ -306,6 +306,8 @@ pub struct Kernel {
     /// Objects and pipes gone whose security (`object_acl`'s, kept by id)
     /// goes once the lock is let go (#1504).
     gone: Vec<u64>,
+    /// Processes another ended, to stop once the lock is let go (`later`).
+    ended: Vec<u32>,
     /// Completion packets for ports, by the process that has the port.
     packets: HashMap<u32, Vec<Packet>>,
     /// Each process's slot in window handles (see [`window_process`]).
@@ -368,21 +370,16 @@ fn kernel() -> MutexGuard<'static, Kernel> {
 /// too: the file layer tells of a change from wherever it makes it, a
 /// handle's file dropped here among them, #1831): None then.
 pub fn try_with<R>(f: impl FnOnce(&mut Kernel) -> R) -> Option<R> {
-    let (result, woken, gone) = {
+    let (result, later) = {
         let mut kernel = match KERNEL.get_or_init(|| Mutex::new(Kernel::default())).try_lock() {
             Ok(kernel) => kernel,
             Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return None,
         };
         let result = f(&mut kernel);
-        (result, kernel.take_woken(), core::mem::take(&mut kernel.gone))
+        (result, kernel.take_later())
     };
-    for (pid, key) in woken {
-        wake(pid, key);
-    }
-    for id in gone {
-        crate::win32::security::object_acl::forget(&crate::win32::security::object_acl::Object::Kernel(id));
-    }
+    later.make();
     Some(result)
 }
 
@@ -452,7 +449,7 @@ std::thread_local! {
 
 /// Work on the shared state.
 pub fn with<R>(f: impl FnOnce(&mut Kernel) -> R) -> R {
-    let (result, woken, gone) = {
+    let (result, later) = {
         let mut kernel = kernel();
         #[cfg(any(test, feature = "testing"))]
         let test = crate::unit_tests();
@@ -467,14 +464,9 @@ pub fn with<R>(f: impl FnOnce(&mut Kernel) -> R) -> R {
             TEST_FOREGROUND.with(|fg| fg.set(kernel.foreground));
             TEST_STACK.with(|stack| *stack.borrow_mut() = core::mem::take(&mut kernel.stack));
         }
-        (result, kernel.take_woken(), core::mem::take(&mut kernel.gone))
+        (result, kernel.take_later())
     };
-    for (pid, key) in woken {
-        wake(pid, key);
-    }
-    for id in gone {
-        crate::win32::security::object_acl::forget(&crate::win32::security::object_acl::Object::Kernel(id));
-    }
+    later.make();
     result
 }
 
@@ -1155,9 +1147,9 @@ impl Kernel {
         self.woken.extend(exported::to_threads_of(pid).into_iter().map(|(holder, handle)| (holder, KEY_HANDLE | u64::from(handle))));
         if terminated {
             // Its threads may be running program code on a CPU: the kernel
-            // looks again (`TERMINATIONS`).
+            // looks again (`TERMINATIONS`); or sleep: `later` wakes them.
             TERMINATIONS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            ENDED_BY_ANOTHER.lock().unwrap_or_else(|p| p.into_inner()).push(pid);
+            self.ended.push(pid);
         }
         // What was sent to its windows goes unanswered; they are gone.
         crate::win32::xmsg::process_ended(self, pid);
@@ -1989,20 +1981,8 @@ fn count(index: usize, n: u64) {
     COUNTS[index].fetch_add(n, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Processes another ended (TerminateProcess, a job, the end of a run)
-/// since [`notify`] last looked: their CPUs are to be taken back from
-/// their code.
-static ENDED_BY_ANOTHER: Mutex<Vec<u32>> = Mutex::new(Vec::new());
-
-/// Note a change and wake the processes waiting for one. The CPUs of
-/// those another ended meanwhile are taken back from their code: on the
-/// Linux runner they end there (`SystemCalls::interrupted`, #770), the
-/// bare-metal kernel's look at `TERMINATIONS`.
+/// Note a change and wake the processes waiting for one.
 pub fn notify() {
-    let ended = core::mem::take(&mut *ENDED_BY_ANOTHER.lock().unwrap_or_else(|p| p.into_inner()));
-    for pid in ended {
-        crate::kernel::memory::interrupt_process(pid);
-    }
     changed();
     wake_shared();
 }
@@ -2068,6 +2048,7 @@ pub const KEY_CHANGE: u64 = 11 << 56;
 #[cfg(any(test, feature = "testing"))]
 mod test_pids;
 pub(crate) mod errand;
+mod later;
 mod net;
 mod parker;
 use errand::wake_shared;
@@ -2224,8 +2205,8 @@ pub fn wake(pid: u32, key: u64) {
 }
 
 /// Wake every thread of process `pid` that sleeps in a wait, whatever it
-/// waits for: each looks again, and serves what another process asked of
-/// it (`remote::serve`, #1450).
+/// waits for: each looks again, serves what another process asked of it
+/// (`remote::serve`, #1450), and ends if its process was (`later`, #2745).
 pub fn wake_process(pid: u32) {
     let n = unpark_picked(|registry, unpark| registry.iter().filter(|((p, _), _)| *p == pid).flat_map(|(_, parkers)| parkers).for_each(unpark));
     count(2, n as u64);

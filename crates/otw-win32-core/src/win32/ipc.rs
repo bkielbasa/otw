@@ -2432,16 +2432,18 @@ pub fn pipe_read_waits(ctx: &ApiContext, handle: u32) -> bool {
 
 /// Read up to `len` bytes from a pipe end of this process, waiting for
 /// some (the C library's standard input): None when `handle` is not one,
-/// `ERROR_BROKEN_PIPE` once the writers are gone and it is empty. While
-/// it waits it serves what other processes ask of this one (`memory`: its
-/// own; a helper blocked reading its standard input is read and mapped
-/// into by its parent, #1533).
+/// `ERROR_BROKEN_PIPE` once the writers are gone and it is empty, or its
+/// process ends (#2745). It serves meanwhile what other processes ask of
+/// this one (a helper reading its standard input: its parent, #1533).
 pub fn pipe_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: u32) -> Option<Result<Vec<u8>, u32>> {
     let (pipe, side) = pipe_end(ctx, handle)?;
     loop {
         let generation = kobj::generation();
         if let Some(result) = take(pipe, side, len, false) {
             return Some(result.map(|taken| taken.bytes));
+        }
+        if crate::win32::sync::ending(ctx, memory) {
+            return Some(Err(ERROR_BROKEN_PIPE));
         }
         crate::win32::remote::wait_change(ctx, memory, generation, std::time::Duration::from_millis(50));
     }
