@@ -58,6 +58,11 @@ pub fn serial(y: i64, m: u32, d: u32) -> i64 {
     days_from_civil(y, m, d) - epoch()
 }
 
+/// The civil date of a serial day.
+pub fn civil(serial: i64) -> (i64, u32, u32) {
+    civil_from_days(serial + epoch())
+}
+
 pub fn days_in_month(y: i64, m: u32) -> u32 {
     match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,

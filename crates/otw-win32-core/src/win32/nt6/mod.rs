@@ -108,6 +108,7 @@ pub mod remotethread;
 pub use display::{message_taken, set_graphics_mode};
 pub use process::Counters;
 pub use nls::known_locale_name;
+pub use guidstr::clsid_from_string;
 
 #[derive(Debug, Default)]
 pub struct State {
