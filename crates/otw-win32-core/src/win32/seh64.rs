@@ -813,7 +813,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         cxx_frame::CATCH_BLOCK => ok(cxx_frame::call_catch_block(ctx, memory, arg(0))),
         "RtlRestoreContext" => {
             let arm64 = memory.is_arm64();
-            let regs = if arg(1) == 0 { ctx_restore_at(memory, arg(0)) } else { ctx_read_at(memory, arg(0)) };
+            let regs = ctx_restore_at(memory, arg(0));
             let unwound = arm64 && (rd32(memory, arg(0)) & unwind_arm64::CONTEXT_UNWOUND_TO_CALL != 0);
             if arg(1) != 0 {
                 restore(ctx, memory, regs, unwound, arg(1));

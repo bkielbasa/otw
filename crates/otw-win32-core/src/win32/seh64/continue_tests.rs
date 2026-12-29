@@ -50,11 +50,13 @@ struct Thread {
     seen: Option<(u32, u32)>,
     resume: Option<Resume>,
     went_on: Option<u64>,
+    /// The x87 control word it went on with.
+    fcw: u16,
 }
 
 impl Thread {
     fn new(x64: bool, id: u32) -> Self {
-        Thread { bytes: Default::default(), x64, id, change: None, seen: None, resume: None, went_on: None }
+        Thread { bytes: Default::default(), x64, id, change: None, seen: None, resume: None, went_on: None, fcw: 0 }
     }
 }
 
@@ -94,6 +96,7 @@ impl GuestMemory for Thread {
     }
     fn request_resume_full(&mut self, regs: FullRegisters) {
         self.went_on = Some(regs.rip);
+        self.fcw = u16::from_le_bytes([regs.x87[0][0], regs.x87[0][1]]);
     }
     fn call_guest_at(&mut self, func: u64, args: &[u64]) -> Option<u64> {
         assert_eq!(func, u64::from(HANDLER));
@@ -150,6 +153,25 @@ fn a_context_gone_on_from_gives_the_thread_its_debug_registers() {
             assert_eq!(dr0, if line.contains("dr0 +2 ") { DR0 } else { 0 }, "{call}, flag {flag}");
             // (Dr6's bits that read 1 are the CPU's.)
             assert_eq!((dr6 & 0xF, dr7), (u64::from(word(line, "dr6") & 0xF), word(line, "dr7").into()), "{call}, flag {flag}");
+        }
+    }
+}
+
+#[test]
+fn rtl_restore_context_takes_the_x87_only_with_the_floating_point_flag() {
+    // A context of the control and integer registers, its FltSave never
+    // set: with a record or without, the thread's x87 stays (0, none
+    // given, in this memory).
+    const RECORD: u32 = 0x3_0000;
+    for record in [0, RECORD] {
+        for (flags, fcw) in [(0x10_0003, 0), (0x10_000F, 0xCCCC)] {
+            let mut thread = Thread::new(true, FIRST_THREAD + 0x300);
+            thread.write_bytes(CONTEXT + 0x100, &[0xCC; 0x1A0]).unwrap();
+            thread.write_u32(CONTEXT + 0x30, flags).unwrap();
+            thread.write_u64(CONTEXT + 0xF8, ELSEWHERE.into()).unwrap();
+            thread.write_u32(RECORD, 0xE000_2618).unwrap();
+            super::call(&ApiContext::default(), &mut thread, "RtlRestoreContext", &[CONTEXT.into(), record.into()]).unwrap();
+            assert_eq!((thread.went_on, thread.fcw), (Some(ELSEWHERE.into()), fcw), "flags {flags:#x}, record {record:#x}");
         }
     }
 }
