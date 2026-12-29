@@ -345,6 +345,10 @@ fn wait_stopped(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> Opti
 /// goes on, as on Windows (where the read is a kernel APC to it). Not
 /// the running thread's.
 pub fn stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> Option<crate::kernel::memory::FullRegisters> {
+    // Created suspended and not run yet (#2348).
+    if let Some(full) = super::unstarted::registers(ctx, memory, id) {
+        return Some(full);
+    }
     // In a wait, where Windows has it (#1570).
     if let Some(full) = super::asleep::registers(ctx, memory, id) {
         return Some(full);
@@ -389,6 +393,10 @@ fn wait_parked(id: u32) -> Option<crate::kernel::suspend::Parked> {
 /// the thread is in another call, where the registers it would go on
 /// from are the call's to give. Not the running thread.
 pub fn set_stopped_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32, change: impl FnOnce(&mut crate::kernel::memory::FullRegisters)) -> bool {
+    // Created suspended and not run yet: it starts from them (#2348).
+    if super::unstarted::is(ctx, id) {
+        return super::unstarted::set(ctx, memory, id, change);
+    }
     let temporary = !crate::kernel::suspend::asked(id) && memory.others_running();
     if temporary {
         if crate::kernel::suspend::suspend(id).is_none() {

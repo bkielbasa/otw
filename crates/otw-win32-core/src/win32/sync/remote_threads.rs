@@ -69,13 +69,24 @@ const MXCSR: u32 = 0x1F80;
 /// ARM64 X0), the PEB in Rdx (x86 Ebx, ARM64 X1), the stack pointer in
 /// its stack 8 past a 16-byte boundary (x86 4), the rest 0.
 pub fn initial_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> FullRegisters {
-    let (wide, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
+    let wide = memory.ptr_size() == 8;
     let teb = memory.current_tib();
     let read = |memory: &mut dyn GuestMemory, at: u32| if wide { memory.read_u64(at) } else { memory.read_u32(at).map(u64::from) }.unwrap_or(0);
     let peb = read(memory, teb + if wide { 0x60 } else { 0x30 });
-    let stack_base = read(memory, teb + if wide { 8 } else { 4 });
     let base = ctx.image_base;
     let entry = memory.read_u32(base + 0x3C).and_then(|nt| memory.read_u32(base + nt + 0x28)).filter(|&rva| rva != 0).map_or(0, |rva| u64::from(base) + u64::from(rva));
+    first_registers(ctx, memory, teb, entry, peb)
+}
+
+/// The initial context of the thread whose TEB is `teb` (0 when it has
+/// none yet: no stack pointer), to run `entry(parameter)`.
+pub(super) fn first_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory, teb: u32, entry: u64, parameter: u64) -> FullRegisters {
+    let (wide, arm64) = (memory.ptr_size() == 8, memory.is_arm64());
+    let stack_base = match (teb, wide) {
+        (0, _) => 0,
+        (_, true) => memory.read_u64(teb + 8).unwrap_or(0),
+        _ => memory.read_u32(teb + 4).map_or(0, u64::from),
+    };
     // (Without that code, where GetProcAddress finds RtlUserThreadStart.)
     let start = crate::win32::native::thread_start(ctx, memory)
         .or_else(|| crate::win32::kernel32::dynamic_thunk(ctx, "ntdll.dll", "RtlUserThreadStart"))
@@ -84,18 +95,18 @@ pub fn initial_registers(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Full
     if arm64 {
         full.arm64_pc = start;
         full.arm64_x[0] = entry;
-        full.arm64_x[1] = peb;
+        full.arm64_x[1] = parameter;
         full.arm64_sp = stack_base.saturating_sub(0x40) & !0xF;
     } else if wide {
         full.rip = start;
         full.gpr[1] = entry;
-        full.gpr[2] = peb;
+        full.gpr[2] = parameter;
         full.gpr[4] = (stack_base.saturating_sub(0x30) & !0xF) + 8;
         full.eflags = EFLAGS_X64;
     } else {
         full.rip = start;
         full.gpr[0] = entry;
-        full.gpr[3] = peb;
+        full.gpr[3] = parameter;
         full.gpr[4] = (stack_base.saturating_sub(0x150) & !0xF) + 4;
         full.eflags = EFLAGS_X86;
     }

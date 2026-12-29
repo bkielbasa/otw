@@ -37,6 +37,7 @@ pub mod access;
 pub mod refuse;
 pub mod native;
 mod remote_threads;
+mod unstarted;
 mod files;
 mod quoted_program;
 pub mod asleep;
@@ -336,6 +337,9 @@ pub struct SyncState {
     /// resumed, not yet run, as another process reads and changes it
     /// (#1108: `remote_threads`).
     pub(crate) first_start: Option<FirstStart>,
+    /// The threads CreateThread made suspended that have not run yet, by
+    /// thread id (#2348).
+    unstarted: HashMap<u32, unstarted::Unstarted>,
 }
 
 impl SyncState {

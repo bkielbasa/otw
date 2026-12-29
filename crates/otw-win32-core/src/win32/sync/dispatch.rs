@@ -303,6 +303,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if args[4] & CREATE_SUSPENDED != 0 {
                 // Its suspend count is 1 (#642).
                 crate::kernel::suspend::suspend(id);
+                super::unstarted::note(ctx, id, args[2], parameter);
             }
             // (The thread id out at its whole address: a 64-bit
             // program's may be above 4 GiB.)
@@ -321,6 +322,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // kernel put on the stack.
             let (start, parameter) = ctx.shared.borrow_mut().sync.starts.remove(&args[0]).unwrap_or((0, 0));
             crate::win32::dll_notices::thread_begins(ctx, memory);
+            let id = memory.current_thread();
+            let (start, parameter) = match super::unstarted::start(ctx, memory, id, start, parameter) {
+                super::unstarted::Start::Routine(start, parameter) => (start, parameter),
+                super::unstarted::Start::Registers(full) => {
+                    super::unstarted::go(memory, *full);
+                    return ok(0);
+                }
+            };
             let registers = memory.registers()?;
             // As on Windows, through kernel32!BaseThreadInitThunk(FALSE,
             // start, parameter) (#115, #133), which a program may have
