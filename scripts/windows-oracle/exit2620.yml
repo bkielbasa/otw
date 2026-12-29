@@ -1,0 +1,46 @@
+# What DLLs are told as a process and its threads end, and what they can
+# still do there (#2620). x64 and x86, Server 2025 and 2022.
+name: exit2620
+on:
+  push:
+    branches: [ci-2620]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cd bin
+          set DLL=cl /nologo /W3 /LD ..\exit2620dll.c
+          %DLL% /DNAME=one /DWITH_TLS /Feone.dll /link synchronization.lib || exit /b 1
+          %DLL% /DNAME=two /DWITH_TLS /Fetwo.dll /link synchronization.lib || exit /b 1
+          %DLL% /DNAME=three /Fethree.dll /link synchronization.lib || exit /b 1
+          %DLL% /DNAME=late /Felate.dll /link synchronization.lib || exit /b 1
+          cl /nologo /W3 /MT ..\exit2620.c /Feexit2620.exe one.lib || exit /b 1
+          cl /nologo /W3 /GS- /MT /c ..\exit2620bare.c || exit /b 1
+          link /nologo /subsystem:console /entry:begin /out:bare.exe exit2620bare.obj one.lib kernel32.lib user32.lib libcmt.lib || exit /b 1
+          link /nologo /subsystem:console /entry:begin /out:child.exe exit2620bare.obj one.lib kernel32.lib user32.lib libcmt.lib || exit /b 1
+          exit2620.exe > ..\out\exit2620-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> ..\out\exit2620-${{ matrix.arch }}.txt
+          type ..\out\exit2620-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: exit2620-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
