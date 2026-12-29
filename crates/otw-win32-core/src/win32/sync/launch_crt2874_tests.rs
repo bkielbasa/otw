@@ -289,9 +289,9 @@ fn a_child_gets_the_block_as_it_came_as_on_windows() {
 #[test]
 fn the_line_for_an_ended_c_runtime_says_what_the_process_was_given() {
     let ctx = ApiContext::default();
+    let pid = ctx.shared.borrow().pid;
     {
         let mut shared = ctx.shared.borrow_mut();
-        shared.pid = 0x31A8;
         shared.x64 = true;
         shared.startup_crt_block = Some([&0x7F7F_7F7Fu32.to_le_bytes()[..], &[0xAB; 60]].concat());
         shared.std_handles = [0, 0x44, 0x48];
@@ -301,8 +301,10 @@ fn the_line_for_an_ended_c_runtime_says_what_the_process_was_given() {
     }
     assert_eq!(
         startup_note(&ctx),
-        "[crt] process 0x31a8 (64-bit) was started with an lpReserved2 block of 64 bytes, count 2139062143, which ends a C runtime's start-up, \
-         first bytes 7f7f7f7fabababababababababababab; standard handles [0, 44, 48], none [true, false, false], from STARTUPINFO true; show Some(5)"
+        format!(
+            "[crt] process {pid:#x} (64-bit) was started with an lpReserved2 block of 64 bytes, count 2139062143, which ends a C runtime's start-up, \
+             first bytes 7f7f7f7fabababababababababababab; standard handles [0, 44, 48], none [true, false, false], from STARTUPINFO true; show Some(5)"
+        )
     );
     ctx.shared.borrow_mut().startup_crt_block = Some(vec![4, 0, 0, 0, 0, 0, 0, 1]);
     assert!(startup_note(&ctx).contains("an lpReserved2 block of 8 bytes, count 4, first bytes 0400000000000001;"));
