@@ -1,0 +1,73 @@
+# What Windows says of memory whose writes are watched (#2571), as printed on Windows Server 2025, x64, by OTW's own probes on GitHub Actions: the lines that begin "watch " by scripts/windows-oracle/kern2260.c (section watch), run 52394652215 (2026-12-28), the others by scripts/windows-oracle/watch2571.c, run 52416710401 (2026-12-29). A selection.
+# "NAME: V error E": the call's value and the last error after it, 48879 (0xBEEF) before every call; then the pages reported, by their number in the allocation.
+# Server 2022 and the 32-bit builds printed the same, but "watch alloc 201000" (1 error 48879 in a 32-bit process) and the lines about 8 GiB (64-bit only).
+watch alloc 203000: 1 error 48879
+watch alloc 202000: 1 error 48879
+watch alloc 201000: 0 error 87
+watch alloc 200000: 0 error 87
+watch alloc 303000: 1 error 48879
+watch fresh: 0 error 48879 count 0 granularity 1000 pages
+watch written: 0 error 48879 count 3 granularity 1000 pages 1 3 4
+watch two: 0 error 48879 count 2 granularity 1000 pages 1 3
+watch two reset: 0 error 48879 count 2 granularity 1000 pages 1 3
+watch reset: 0 error 48879 count 2 granularity 1000 pages 4 6
+watch after reset: 0 error 48879 count 0 granularity 1000 pages
+watch ResetWriteWatch: 0 error 48879
+watch after ResetWriteWatch: 0 error 48879 count 1 granularity 1000 pages 9
+watch inside a page: 0 error 48879 count 1 granularity 1000 pages 0
+watch across pages: 0 error 48879 count 1 granularity 1000 pages 0
+watch past the end: FFFFFFFF error 87 count 64 granularity BEEF pages
+watch no size: FFFFFFFF error 87 count 64 granularity BEEF pages
+watch flags 2: FFFFFFFF error 87 count 64 granularity BEEF pages
+watch flags 3: FFFFFFFF error 87 count 64 granularity BEEF pages
+watch count 0: FFFFFFFF error 87 count 0 granularity BEEF pages
+watch nulls: FFFFFFFF error 998
+watch no granularity: FFFFFFFF error 998
+watch system writes: 0 error 48879 count 3 granularity 1000 pages 7 8 10
+watch after protect: 0 error 48879 count 1 granularity 1000 pages 1
+watch decommitted: 0 error 48879 count 1 granularity 1000 pages 1
+watch committed again: 0 error 48879 count 1 granularity 1000 pages 1
+watch discarded: 0 error 48879 count 1 granularity 1000 pages 1
+watch reserved: 0 error 48879 count 0 granularity 1000 pages
+watch one committed: 0 error 48879 count 1 granularity 1000 pages 1
+watch reset past the end: FFFFFFFF error 87
+watch not watched: FFFFFFFF error 87 count 64 granularity BEEF pages
+watch reset not watched: FFFFFFFF error 87
+watch free: FFFFFFFF error 87 count 64 granularity BEEF pages
+after reset: 0 error 48879 count 2 pages 2 3
+after discard: 0 error 48879 count 2 pages 1 3
+after discard clean: 0 error 48879 count 0 pages
+after decommit: 0 error 48879 count 0 pages
+after commit: 0 error 48879 count 0 pages
+after read: 0 error 48879 count 1 pages 1
+written again after ResetWriteWatch: 0 error 48879 count 1 pages 1
+own array: 0 count 3
+after own array: 0 error 48879 count 1 pages 8
+flags and null array: FFFFFFFF error 87
+count 0 and null array: FFFFFFFF error 87
+not watched and null array: FFFFFFFF error 998
+null array: FFFFFFFF error 998
+null count: FFFFFFFF error 998
+null granularity and flags: FFFFFFFF error 87
+ResetWriteWatch no size: FFFFFFFF error 87
+ResetWriteWatch inside a page: 0 error 48879
+after it: 0 error 48879 count 0 pages
+huge size: FFFFFFFF error 87 count 64 pages
+wrapping size: FFFFFFFF error 87 count 64 pages
+null address: FFFFFFFF error 87 count 64 pages
+last page to its end: 0 error 48879 count 0 pages
+last page and one: FFFFFFFF error 87 count 64 pages
+two reservations: FFFFFFFF error 87 count 64 pages
+the second: 0 error 48879 count 1 pages 16
+the first: 0 error 48879 count 1 pages 15
+commit with watch in a plain reservation: 0 error 87
+after it: FFFFFFFF error 87 count 64 pages
+commit with watch in a watched reservation: 0 error 87
+commit without watch in a watched reservation: 1 error 48879
+after both: 0 error 48879 count 1 pages 1
+reserve with watch inside: 0 error 487
+watch, no size: 0 error 87
+watch alone, no size: 0 error 87
+8 GiB written: 0 error 48879 count 2 pages 2 1048579
+8 GiB after reset: 0 error 48879 count 0 pages
+released: FFFFFFFF error 87 count 64 pages
