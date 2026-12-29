@@ -501,7 +501,11 @@ fn cancel(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlappe
             quota::cancel_write(pipe, to, id);
         }
         if let (Op::Read { .. }, Some((pipe, side))) = (&op.op, pipe_end(ctx, op.handle)) {
-            handed::forget(pipe, side, (pid(ctx), reader_key(op.overlapped)));
+            if !handed::forget(pipe, side, (pid(ctx), reader_key(op.overlapped))) {
+                ctx.shared.borrow_mut().ipc.pending.push(op.clone()); // (Done since the poll.)
+                poll(ctx, memory);
+                continue;
+            }
         }
         let status = if closed && matches!(op.op, Op::Read { .. } | Op::Connect) { STATUS_PIPE_BROKEN } else { STATUS_CANCELLED };
         complete(ctx, memory, op.handle, op.overlapped, status, 0, false);
@@ -534,8 +538,7 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
     loop {
         woken::forget(ctx, memory); // (#2231)
         // (Cancelled while it waited, #1571, and not done by then, #2495.)
-        if overlapped == 0 && !handed::over(pipe, side, reader) && cancel::cancelled(ctx, memory) {
-            handed::forget(pipe, side, reader);
+        if overlapped == 0 && !handed::over(pipe, side, reader) && cancel::cancelled(ctx, memory) && handed::forget(pipe, side, reader) {
             return Read::Failed(ERROR_OPERATION_ABORTED);
         }
         let read = handed::take_for(pipe, side, len, reader);
@@ -585,8 +588,9 @@ fn read_end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, (mut pi
                 }
                 if !woken::wait_here(ctx, memory, until, u32::MAX) {
                     cancel::unblock(ctx, memory);
-                    handed::forget(pipe, side, reader);
-                    return Read::Failed(ERROR_OPERATION_ABORTED);
+                    if handed::forget(pipe, side, reader) {
+                        return Read::Failed(ERROR_OPERATION_ABORTED);
+                    }
                 }
                 // (Its handle's end, which a disconnect moves, #1571.)
                 (pipe, side) = pipe_end(ctx, handle).unwrap_or((pipe, side));

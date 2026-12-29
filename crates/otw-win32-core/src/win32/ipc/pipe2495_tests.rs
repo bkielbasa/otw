@@ -294,6 +294,49 @@ fn a_server_is_told_its_clients_user_name_once_it_read_something() {
     }
 }
 
+/// Another processor writes while a read looks: every byte is had once,
+/// in order, at whatever moment the write comes.
+#[test]
+fn a_write_made_while_a_read_looks_loses_nothing() {
+    const WRITES: u32 = 4000;
+    let mut line = Line::new("byte/y/y/0x0/3", true);
+    assert_eq!(line.step("V.c0000000", ""), "1");
+    let (pipe, side) = pipe_end(&line.run.p.ctx, line.run.ends[0] as u32).unwrap();
+    let push = move |n: u32| kobj::with(|k| k.pipes.get_mut(&pipe).unwrap().push(side, &n.to_le_bytes()));
+    let writer = ::std::thread::spawn(move || (0..WRITES).for_each(push));
+    let reader = (line.run.p.pid, crate::win32::tid::next_id());
+    let mut got = Vec::new();
+    loop {
+        let over = writer.is_finished();
+        match handed::take_for(pipe, side, 4, reader) {
+            Some(taken) => got.extend(taken.unwrap().bytes),
+            None if over => break,
+            None => ::std::hint::spin_loop(),
+        }
+    }
+    writer.join().unwrap();
+    let numbers: Vec<u32> = got.chunks(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
+    assert_eq!(numbers.len(), WRITES as usize, "every write is read");
+    assert!(numbers.iter().copied().eq(0..WRITES), "in order");
+    line.run.finish();
+}
+
+/// A read is given up only while no write has done it.
+#[test]
+fn a_read_that_is_done_is_not_forgotten() {
+    let mut line = Line::new("byte/y/y/64x64/3", true);
+    assert_eq!(line.step("V.c0000000", ""), "1");
+    let (pipe, side) = pipe_end(&line.run.p.ctx, line.run.ends[0] as u32).unwrap();
+    let reader = (line.run.p.pid, crate::win32::tid::next_id());
+    assert!(handed::take_for(pipe, side, 4, reader).is_none(), "nothing there: it waits");
+    assert!(handed::forget(pipe, side, reader));
+    assert!(handed::take_for(pipe, side, 4, reader).is_none());
+    assert_eq!(line.step("Tc.6.s", ""), "1,57005,6");
+    assert!(!handed::forget(pipe, side, reader), "done by the write");
+    assert_eq!(handed::take_for(pipe, side, 4, reader).unwrap().unwrap().bytes, b"aaaa");
+    line.run.finish();
+}
+
 /// A thread that ended (TerminateThread) in its blocking read reads no
 /// more: what is written after it is the next read's.
 #[test]

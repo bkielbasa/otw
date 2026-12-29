@@ -55,13 +55,14 @@ fn drop_dead(p: &mut Pipe, side: usize) {
     p.readers[side].retain(|r| !r.known || crate::win32::tid::alive(r.key));
 }
 
-/// That read waits no more (failed, cancelled).
-pub(super) fn forget(pipe: u64, side: usize, (pid, key): (u32, u32)) {
+/// That read waits no more (failed, cancelled). False: a write has done it
+/// by now, and its bytes are there to be taken ([`take_for`]).
+pub(super) fn forget(pipe: u64, side: usize, (pid, key): (u32, u32)) -> bool {
     kobj::with(|k| {
-        if let Some(p) = k.pipes.get_mut(&pipe) {
-            p.readers[side].retain(|r| !(r.pid == pid && r.key == key));
-        }
-    });
+        let Some(p) = k.pipes.get_mut(&pipe) else { return true };
+        p.readers[side].retain(|r| (r.pid, r.key) != (pid, key) || r.got.is_some());
+        !is_done(p, side, (pid, key))
+    })
 }
 
 /// Whether the read by (process, key) on `side` of `p` was done by a write
@@ -78,18 +79,18 @@ pub(super) fn over(pipe: u64, side: usize, reader: (u32, u32)) -> bool {
 /// `take` for a read by `reader`: what a write gave it while it waited,
 /// else what there is; noted as waiting while there is nothing.
 pub(super) fn take_for(pipe: u64, side: usize, len: u32, reader: (u32, u32)) -> Option<Result<message::Taken, u32>> {
-    let got = kobj::with(|k| {
-        let readers = &mut k.pipes.get_mut(&pipe)?.readers[side];
-        let at = readers.iter().position(|r| (r.pid, r.key) == reader && r.got.is_some())?;
-        readers.remove(at).got
-    });
-    if let Some((bytes, left)) = got {
-        return Some(Ok(message::Taken { bytes, left }));
-    }
     let mut wake = Vec::new();
-    // (Looked at and noted in one hold of the objects: a write between the
-    // two would find no read waiting, and go into the pipe.)
+    // (What a write gave it, what there is and the note in one hold of the
+    // objects. A write between the first two gave the read its bytes, and
+    // it took others and dropped those; one between the last two would
+    // find no read waiting, and go into the pipe.)
     let taken = kobj::with(|k| {
+        if let Some(p) = k.pipes.get_mut(&pipe) {
+            let readers = &mut p.readers[side];
+            if let Some(at) = readers.iter().position(|r| (r.pid, r.key) == reader && r.got.is_some()) {
+                return readers.remove(at).got.map(|(bytes, left)| Ok(message::Taken { bytes, left }));
+            }
+        }
         let taken = take_locked(k, pipe, side, len, false, &mut wake);
         if let Some(p) = k.pipes.get_mut(&pipe) {
             match taken {
