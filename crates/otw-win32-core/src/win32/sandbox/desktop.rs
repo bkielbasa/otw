@@ -79,6 +79,9 @@ pub struct Objects {
     /// The HANDLE_FLAG_* bits SetHandleInformation gave a process's
     /// handle (`desktop_handles`, #2338).
     pub(super) handle_flags: HashMap<(u32, u32), u32>,
+    /// The shell window SetShellWindow gave a desktop, by the desktop's id
+    /// (`shellwindow`, #2393).
+    pub(super) shell_windows: HashMap<u32, u32>,
 }
 
 impl Default for Objects {
@@ -87,7 +90,7 @@ impl Default for Objects {
         stations.insert(DEFAULT_STATION, Station { name: "WinSta0".into(), interactive: true });
         let mut desktops = HashMap::new();
         desktops.insert(DEFAULT_DESKTOP, Desktop { name: "Default".into(), station: DEFAULT_STATION });
-        Self { stations, desktops, handles: HashMap::new(), next_id: 3, next_handle: 0, input: DEFAULT_DESKTOP, generated: 0, handle_flags: HashMap::new() }
+        Self { stations, desktops, handles: HashMap::new(), next_id: 3, next_handle: 0, input: DEFAULT_DESKTOP, generated: 0, handle_flags: HashMap::new(), shell_windows: HashMap::new() }
     }
 }
 
@@ -214,7 +217,7 @@ pub(crate) fn process_station(r: &Registry, pid: u32) -> u32 {
 }
 
 /// The desktop of thread `thread` of process `pid`.
-fn thread_desktop(r: &Registry, pid: u32, thread: u32) -> u32 {
+pub(super) fn thread_desktop(r: &Registry, pid: u32, thread: u32) -> u32 {
     r.processes.get(&pid).and_then(|e| e.thread_desktops.get(&thread).copied()).unwrap_or_else(|| process_desktop(r, pid))
 }
 

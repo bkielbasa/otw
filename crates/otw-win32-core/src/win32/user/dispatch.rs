@@ -2184,7 +2184,6 @@ pub(super) fn dispatch_call(
         // No help engine: HELP_QUIT (closing a help window that is not
         // open) succeeds; requests to show help fail.
         "WinHelpA" => ok(u32::from(args[2] == 2)),
-        "GetShellWindow" => ok(0),
         "RegisterWindowMessageA" | "RegisterClipboardFormatA" => {
             let text = String::from_utf8_lossy(&read_cstr_at(memory, arg(0))).into_owned();
             ok(register_message(ctx, &text))

@@ -258,6 +258,17 @@ pub fn set_window_pos(
     set_window_pos_framed(ctx, memory, hwnd, after, (x, y, cx, cy), flags, frame)
 }
 
+/// Top-level window `hwnd` of this process goes last in the Z order: it
+/// became the desktop's shell window (#2393).
+pub fn put_last(gui: &mut GuiState, hwnd: u32) {
+    let Some(index) = gui.windows.iter().position(|w| w.hwnd == hwnd) else { return };
+    let mut window = gui.windows.remove(index);
+    crate::win32::zorder::to_bottom(hwnd);
+    crate::win32::zorder::set_lowered(&mut window, true);
+    let position = gui.windows.iter().position(|w| w.style & WS_CHILD == 0).unwrap_or(0);
+    gui.windows.insert(position, window);
+}
+
 /// SetWindowPos of a window whose frame was `frame_before` (`nc_insets`)
 /// before what the caller just changed of it: SetMenu, which gives the
 /// window its menu and then places it, says a client area that moved
@@ -448,6 +459,10 @@ fn begin_placing(
             new = Rect::sized(work.left - frame, work.top - frame, work.width() + 2 * frame, work.height() + 2 * frame);
         }
     }
+    // (A desktop's shell window is last wherever it is placed, and never
+    // topmost, #2393.)
+    let ordered = !child && flags & SWP_NOZORDER == 0;
+    let after = if ordered && crate::win32::sandbox::shellwindow::is_shell_window(hwnd) { 1 } else { after };
     let moved = new.left != old.left || new.top != old.top;
     let sized = new.width() != old.width() || new.height() != old.height();
     if std::env::var_os("OTW_DEBUG_POS").is_some() {

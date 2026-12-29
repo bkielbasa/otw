@@ -661,6 +661,7 @@ pub fn testing_destroy_window_record(ctx: &ApiContext, hwnd: u32) {
 
 pub(super) fn destroy_window_record(ctx: &ApiContext, hwnd: u32) {
     crate::win32::kobj::remove_window(hwnd);
+    crate::win32::sandbox::shellwindow::window_destroyed(hwnd);
     let mut shared = ctx.shared.borrow_mut();
     // Its hot keys go with it (#2438).
     crate::win32::hotkey::window_destroyed(shared.pid, hwnd);

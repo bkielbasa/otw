@@ -34,6 +34,9 @@ mod desktop_enum;
 pub mod desktop_handles;
 pub mod job;
 pub mod mitigation;
+pub mod shellwindow;
+#[cfg(test)]
+mod shellwindow_tests;
 #[cfg(test)]
 mod tests;
 
@@ -236,7 +239,7 @@ pub fn policy(ctx: &ApiContext) -> Policy {
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
-    job::arg_count(name).or_else(|| desktop::arg_count(name)).or_else(|| mitigation::arg_count(name))
+    job::arg_count(name).or_else(|| desktop::arg_count(name)).or_else(|| shellwindow::arg_count(name)).or_else(|| mitigation::arg_count(name))
 }
 
 /// Whether [`call`] may have something to do with a call of `name`
@@ -255,7 +258,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &st
         }
     }
     arg_count(name)?;
-    job::call(ctx, memory, name, args).or_else(|| desktop::call(ctx, memory, name, args)).or_else(|| mitigation::call(ctx, memory, name, args))
+    job::call(ctx, memory, name, args).or_else(|| desktop::call(ctx, memory, name, args)).or_else(|| shellwindow::call(ctx, memory, name, args)).or_else(|| mitigation::call(ctx, memory, name, args))
 }
 
 /// A refused call: `value`, with the error for GetLastError.

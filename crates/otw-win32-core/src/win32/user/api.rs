@@ -32,7 +32,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetFocus"
         | "GetActiveWindow"
         | "GetForegroundWindow"
-        | "GetShellWindow"
         | "GetCapture"
         | "ReleaseCapture"
         | "GetDesktopWindow"
