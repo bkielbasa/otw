@@ -142,11 +142,22 @@ pub(super) fn static_proc(
             redraw(ctx, hwnd);
             result
         }
+        // A static of any kind made with SS_NOTIFY tells its parent
+        // (ctl2261.c, #2261); one without says nothing.
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | user::WM_NCLBUTTONDBLCLK => {
+            static_says(ctx, memory, hwnd, if msg == WM_LBUTTONDOWN { STN_CLICKED } else { STN_DBLCLK });
+            0
+        }
         WM_ENABLE => {
+            static_says(ctx, memory, hwnd, if wparam != 0 { STN_ENABLE } else { STN_DISABLE });
             redraw(ctx, hwnd);
             0
         }
         WM_CREATE => {
+            // SS_SUNKEN is the edge WS_EX_STATICEDGE draws.
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd).filter(|w| w.style & SS_SUNKEN != 0) {
+                w.ex_style |= WS_EX_STATICEDGE;
+            }
             load_static_image(ctx, memory, hwnd);
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
@@ -161,19 +172,66 @@ pub(super) fn static_proc(
                 .window_mut(hwnd)
                 .map(|w| std::mem::replace(&mut w.control.check, image))
                 .unwrap_or(0);
+            fit_to_image(ctx, memory, hwnd);
             redraw(ctx, hwnd);
             previous
         }
-        STM_GETICON | STM_GETIMAGE if msg == STM_GETICON || wparam <= 1 => ctx
-            .shared
-            .borrow()
-            .gui
-            .window(hwnd)
-            .map(|w| w.control.check)
-            .unwrap_or(0),
+        // (An SS_BITMAP static has no icon to answer, nor an SS_ICON one a
+        // bitmap.)
+        STM_GETICON | STM_GETIMAGE if msg == STM_GETICON || wparam <= 1 => {
+            let other = if msg == STM_GETICON || wparam == 1 { 0xE } else { 3 };
+            ctx.shared.borrow().gui.window(hwnd).filter(|w| w.style & 0x1F != other).map_or(0, |w| w.control.check)
+        }
         STM_SETIMAGE | STM_GETIMAGE => 0,
         WM_GETDLGCODE => 0x100,
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+/// SS_NOTIFY: the static tells its parent of clicks and of being enabled.
+const SS_NOTIFY: u32 = 0x100;
+const SS_SUNKEN: u32 = 0x1000;
+const WS_EX_STATICEDGE: u32 = 0x0002_0000;
+const STN_CLICKED: u32 = 0;
+const STN_DBLCLK: u32 = 1;
+const STN_ENABLE: u32 = 2;
+const STN_DISABLE: u32 = 3;
+
+/// WM_COMMAND with `code` to the parent of a static that has SS_NOTIFY.
+fn static_says(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: u32) {
+    if window_style(ctx, hwnd) & SS_NOTIFY != 0 {
+        notify_parent(ctx, memory, hwnd, code);
+    }
+}
+
+/// The size an icon was made with (32 x 32 when it is not known).
+fn icon_size(ctx: &ApiContext, icon: u32) -> (i32, i32) {
+    crate::win32::user::icon_planes::icon_planes(ctx, icon).map_or((32, 32), |planes| (planes.width, planes.height))
+}
+
+/// An SS_BITMAP or SS_ICON static given an image takes its size, inside
+/// its border, unless SS_CENTERIMAGE or SS_REALSIZECONTROL keep its own
+/// (ctl2261.c, #2261: 60 x 30 given a bitmap 20 x 10 is 20 x 10, 22 x 12
+/// with SS_SUNKEN).
+fn fit_to_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let Some(window) = ctx.shared.borrow().gui.window(hwnd).cloned() else { return };
+    let image = window.control.check;
+    if window.style & 0x240 != 0 || image == 0 {
+        return;
+    }
+    let size = match window.style & 0x1F {
+        3 => {
+            let known = ctx.shared.borrow().gui.icons.contains_key(&image);
+            known.then(|| icon_size(ctx, image))
+        }
+        0xE => ctx.shared.borrow().gdi.bitmap_surface(image).map(|s| (s.width, s.height)),
+        _ => None,
+    };
+    let Some((width, height)) = size else { return };
+    let (cw, ch) = client_size(&window);
+    if (width, height) != (cw, ch) {
+        // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+        user::set_window_pos(ctx, memory, hwnd, 0, 0, 0, window.width + width - cw, window.height + height - ch, 0x2 | 0x4 | 0x10);
     }
 }
 
@@ -278,7 +336,7 @@ fn load_static_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
 }
 
 /// An SS_ICON static: on its WM_CTLCOLORSTATIC background, the icon at its
-/// standard size at the top left, stretched over the control with
+/// own size at the top left, stretched over the control with
 /// SS_REALSIZECONTROL, centred with SS_CENTERIMAGE.
 pub(super) fn paint_static_icon(
     ctx: &ApiContext,
@@ -292,7 +350,7 @@ pub(super) fn paint_static_icon(
         target.fill_rect(dctx.rect(0, 0, cw, ch), &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
     });
     let stretch = window.style & 0x40 != 0;
-    let want = if stretch { cw.max(1) } else { 32 };
+    let want = if stretch { cw.max(1) } else { icon_size(ctx, window.control.check).0 };
     let Some(image) = crate::win32::icon::icon_image(ctx, window.control.check, want) else {
         return;
     };

@@ -1,4 +1,41 @@
 # Measured by scripts/windows-oracle/ctl2261.c on GitHub's windows-2025 runner, run 52550622773 (#2261); windows-2022 and the 32-bit program printed the same. The program without a manifest; ret=1 and notes=[] are left out.
+# static
+new Static style=0 ex=0 w=60 h=30 text="" |
+msg 0x84 w=0 l=0 | ret=-1
+msg 0x201 w=1 l=327685 | ret=0
+msg 0x202 w=0 l=327685 | ret=0
+msg 0x203 w=1 l=327685 | ret=0
+msg 0xa3 w=1 l=327685 | ret=0
+enable 0 | ret=0
+enable 0 |
+enable 1 |
+msg 0x87 w=0 l=0 | ret=256
+# static with SS_NOTIFY
+new Static style=0x100 ex=0 w=60 h=30 text="" |
+msg 0x84 w=0 l=0 |
+msg 0x201 w=1 l=327685 | ret=0 notes=[0]
+msg 0x202 w=0 l=327685 | ret=0
+msg 0x203 w=1 l=327685 | ret=0 notes=[1]
+msg 0xa3 w=1 l=327685 | ret=0 notes=[1]
+enable 0 | ret=0 notes=[3]
+enable 0 |
+enable 1 | notes=[2]
+msg 0x87 w=0 l=0 | ret=256
+new Static style=0x10e ex=0 w=60 h=30 text="" |
+msg 0x84 w=0 l=0 |
+msg 0x201 w=1 l=327685 | ret=0 notes=[0]
+msg 0x202 w=0 l=327685 | ret=0
+msg 0x203 w=1 l=327685 | ret=0 notes=[1]
+msg 0xa3 w=1 l=327685 | ret=0 notes=[1]
+enable 0 | ret=0 notes=[3]
+enable 0 |
+enable 1 | notes=[2]
+msg 0x87 w=0 l=0 | ret=256
+# static made, its place and styles
+new Static style=0 ex=0 w=60 h=30 text="" |
+rect | 10 10 60 30 style=0x50000000 ex=0x0
+new Static style=0x1003 ex=0 w=60 h=30 text="" |
+rect | 10 10 60 30 style=0x50001003 ex=0x20000
 # list box's anchor and caret
 new ListBox style=0x1 ex=0 w=100 h=100 text="" |
 msg 0x19d w=0 l=0 | ret=-1

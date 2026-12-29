@@ -47,7 +47,9 @@ fn an_icon_static_draws_its_icons_xor_pixels_over_its_background() {
     let call = |memory: &mut Sparse, name: &str, args: &[u32]| gdi::dispatch(&ctx, memory, &crate::kernel::pe::ImportName::ByName(name.into()), args).unwrap().value;
     let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
     call(&mut memory, "SelectObject", &[hdc, target]);
-    let window = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+    // (Resized by the program after it took the icon's size, #2261.)
+    let mut window = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+    (window.width, window.height) = (40, 40);
     paint_static_icon(&ctx, &mut memory, &window, hdc);
     let shared = ctx.shared.borrow();
     let s = shared.gdi.bitmap_surface(target).unwrap();

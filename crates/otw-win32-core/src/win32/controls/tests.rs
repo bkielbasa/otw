@@ -106,7 +106,7 @@ pub(super) const COMBO_EX_PROC: u32 = 0x7F00_0500;
 /// and their procedures there, so that a control makes the windows it
 /// holds and they reach each other.
 pub(super) fn classes_ctx() -> ApiContext {
-    let procs = [(0x7F00_0100, "OTW_ComboBoxProc"), (0x7F00_0200, "OTW_ListBoxProc"), (0x7F00_0300, "OTW_EditProc"), (0x7F00_0400, "DefWindowProcA"), (COMBO_EX_PROC, "OTW_ComboBoxExProc")];
+    let procs = [(0x7F00_0100, "OTW_ComboBoxProc"), (0x7F00_0200, "OTW_ListBoxProc"), (0x7F00_0300, "OTW_EditProc"), (0x7F00_0400, "DefWindowProcA"), (0x7F00_0600, "OTW_StaticProc"), (COMBO_EX_PROC, "OTW_ComboBoxExProc")];
     let ctx = ApiContext {
         procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
         builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
@@ -445,8 +445,10 @@ fn bitmap_statics_show_the_image_they_are_given() {
         [Some(0xFF0000), Some(0x00FF00), Some(0x0000FF), Some(0xFFFFFF), Some(0)]
     );
     // SS_REALSIZECONTROL stretches it over the whole control.
+    // (Such a one keeps its size when given the bitmap, #2261.)
     let mut stretched = window.clone();
     stretched.style |= 0x40;
+    (stretched.width, stretched.height) = (4, 3);
     paint_static_bitmap(&ctx, &mut memory, &stretched, hdc);
     assert_eq!(pixels(&ctx)[4], Some(0xFFFFFF));
 }
@@ -489,7 +491,9 @@ fn icon_statics_draw_their_icon_over_their_background() {
     };
     let hdc = call(&mut memory, "CreateCompatibleDC", &[0]);
     call(&mut memory, "SelectObject", &[hdc, target]);
-    let window = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+    // (Resized by the program after it took the icon's size, #2261.)
+    let mut window = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+    (window.width, window.height) = (40, 40);
     paint_static_icon(&ctx, &mut memory, &window, hdc);
     let shared = ctx.shared.borrow();
     let s = shared.gdi.bitmap_surface(target).unwrap();

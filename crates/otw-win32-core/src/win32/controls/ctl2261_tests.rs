@@ -303,11 +303,59 @@ fn an_edit_answers_and_tells_its_parent_as_on_windows() {
     as_on_windows(include_str!("../testdata/ctl2261-edit-windows.txt"), false);
 }
 
-/// A list box's
+/// Statics with and without SS_NOTIFY and SS_SUNKEN, and a list box's
 /// anchor.
 #[test]
 fn statics_and_list_boxes_answer_and_tell_their_parent_as_on_windows() {
     as_on_windows(include_str!("../testdata/ctl2261-controls-windows.txt"), false);
+}
+
+/// The probe's direct calls below: run 52550622773, windows-2025 and
+/// windows-2022, x86 and x64.
+fn in_both_widths(test: impl Fn(&mut Program)) {
+    for x64 in [false, true] {
+        test(&mut Program::new(x64));
+    }
+}
+
+impl Program {
+    fn gdi(&mut self, name: &str, args: &[u64]) -> u32 {
+        let (ctx, x64) = (self.ctx.clone(), self.ptr_size() == 8);
+        SystemCalls::call(&ctx, self, "GDI32.dll", &ImportName::ByName(name.into()), &Args::new(args.to_vec(), x64), 0).unwrap_or_else(|| panic!("{name}")).value
+    }
+
+    fn make(&mut self, class: &str, style: u32, width: u32, height: u32) -> u32 {
+        let (class, text) = (self.put(CLASS, class.as_bytes()), self.put(TEXT, b""));
+        self.call("CreateWindowExA", &[0, class, text, u64::from(style | 0x5000_0000), 10, 10, u64::from(width), u64::from(height), u64::from(PARENT), 7, u64::from(PROGRAM), 0]) as u32
+    }
+
+    fn size(&self, hwnd: u32) -> (i32, i32) {
+        self.ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height)).unwrap()
+    }
+
+}
+
+/// A static given an image has its size, unless its style keeps its own.
+#[test]
+fn a_static_takes_the_size_of_its_image() {
+    in_both_widths(|p| {
+        let bitmap = p.gdi("CreateBitmap", &[20, 10, 1, 1, 0]);
+        for (more, size) in [(0, (20, 10)), (0x200, (60, 30)), (0x40, (60, 30)), (0x1000, (22, 12))] {
+            let hwnd = p.make("Static", 0xE | more, 60, 30);
+            assert_eq!(p.send(hwnd, STM_SETIMAGE, 0, i64::from(bitmap)), 0);
+            assert_eq!(p.send(hwnd, STM_GETIMAGE, 0, 0) as u32, bitmap);
+            assert_eq!(p.send(hwnd, STM_GETIMAGE, 1, 0), 0, "no icon");
+            assert_eq!(p.size(hwnd), size, "SS_BITMAP | {more:#x}");
+        }
+        let icon = p.call("LoadIconA", &[0, 32512]) as u32;
+        for (more, size) in [(0, (32, 32)), (0x200, (60, 30)), (0x40, (60, 30)), (0x1000, (34, 34))] {
+            let hwnd = p.make("Static", 3 | more, 60, 30);
+            assert_eq!(p.send(hwnd, STM_SETIMAGE, 1, i64::from(icon)), 0);
+            assert_eq!(p.send(hwnd, STM_GETIMAGE, 1, 0) as u32, icon);
+            assert_eq!(p.send(hwnd, STM_GETIMAGE, 0, 0), 0, "no bitmap");
+            assert_eq!(p.size(hwnd), size, "SS_ICON | {more:#x}");
+        }
+    });
 }
 
 /// The same of comctl32 6's edit, where it does otherwise: the caret after
