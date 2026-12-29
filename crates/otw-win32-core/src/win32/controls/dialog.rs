@@ -1253,6 +1253,9 @@ const BM_CLICK: u32 = 0x00F5;
 const DLGC_DEFPUSHBUTTON: u32 = 0x0010;
 const DLGC_UNDEFPUSHBUTTON: u32 = 0x0020;
 const DLGC_RADIOBUTTON: u32 = 0x0040;
+const DLGC_PUSHBUTTON: u32 = DLGC_DEFPUSHBUTTON | DLGC_UNDEFPUSHBUTTON;
+const BM_SETSTATE: u32 = 0x00F3;
+const SS_NOPREFIX: u32 = 0x0080;
 pub(super) const DM_GETDEFID: u32 = 0x0400;
 pub(super) const DM_SETDEFID: u32 = 0x0401;
 /// DM_GETDEFID's high word when the dialog has a default button.
@@ -1286,12 +1289,45 @@ fn mnemonic_candidates(gui: &crate::win32::GuiState, parent: u32, out: &mut Vec<
     }
 }
 
+/// The WM_GETDLGCODE of `control`, if it is a button or label whose text
+/// marks `wanted` with `&`. A static with SS_NOPREFIX marks nothing.
+fn mnemonic_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, control: u32, wanted: char) -> Option<u32> {
+    let (text, noprefix) = {
+        let shared = ctx.shared.borrow();
+        let w = shared.gui.window(control)?;
+        (w.title.clone(), w.class.eq_ignore_ascii_case("Static") && w.style & SS_NOPREFIX != 0)
+    };
+    if noprefix || mnemonic_of(&text) != Some(wanted) {
+        return None;
+    }
+    let code = send(ctx, memory, control, WM_GETDLGCODE, 0, 0);
+    (code & (DLGC_BUTTON | DLGC_STATIC) != 0).then_some(code)
+}
+
+/// A push button's mnemonic, or a label's before it: the button is shown
+/// pushed and let go, and its parent told of the click. It gets no
+/// BM_CLICK and no focus (`mnemonic2880.c`, #2880). So it works while a
+/// BM_CLICK of the same button is still going on, when BM_CLICK does
+/// nothing: NSIS runs a custom page's message loop inside the click that
+/// opened the page.
+fn press_push_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, button: u32) {
+    send(ctx, memory, button, BM_SETSTATE, 1, 0);
+    send(ctx, memory, button, BM_SETSTATE, 0, 0);
+    let Some((parent, id)) = ctx.shared.borrow().gui.window(button).map(|w| (w.parent, w.id)) else {
+        return;
+    };
+    send(ctx, memory, parent, WM_COMMAND, make_long(id as i32, BN_CLICKED as i32), button);
+}
+
 /// IsDialogMessage's mnemonics (Windows' DIALOG_IsAccelerator): from the
 /// control after `from` on, round the dialog, the first visible, enabled
-/// button or label whose text marks `ch` with `&`. A button is clicked
-/// (BM_CLICK, after taking the focus as a click gives it); a label (or a
-/// group box) moves the focus to the next control after it that takes the
-/// focus. Hidden controls do not count: a window that shows and hides
+/// button or label whose text marks `ch` with `&`. A push button is
+/// pressed where the focus is ([`press_push_button`]). Another button (a
+/// check box, a radio button, an owner-drawn one) takes the focus and is
+/// clicked (BM_CLICK), or only takes the focus if another control marks
+/// `ch` too. A label (or a group box) moves the focus to the next control
+/// after it that takes the focus, or presses it if it is a push button
+/// (all as `mnemonic2880.c` measured). Hidden controls do not count: a window that shows and hides
 /// pages of controls (WiX's installer has a "&Close" on several, #36)
 /// must press the one on show.
 fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, from: u32, ch: u32) -> bool {
@@ -1308,22 +1344,25 @@ fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
     let start = order.iter().position(|h| *h == from).map(|p| p + 1).unwrap_or(0);
     for index in 0..order.len() {
         let control = order[(start + index) % order.len()];
-        let text = ctx.shared.borrow().gui.window(control).map(|w| w.title.clone()).unwrap_or_default();
-        if mnemonic_of(&text) != Some(wanted) {
+        let Some(code) = mnemonic_code(ctx, memory, control, wanted) else {
             continue;
-        }
-        let code = send(ctx, memory, control, WM_GETDLGCODE, 0, 0);
-        if code & (DLGC_BUTTON | DLGC_STATIC) == 0 {
-            continue;
-        }
+        };
         if code & DLGC_STATIC != 0 || window_style(ctx, control) & 0xF == 7 {
             let next = (1..order.len())
                 .map(|step| order[(start + index + step) % order.len()])
                 .find(|h| window_style(ctx, *h) & WS_TABSTOP != 0);
             if let Some(next) = next {
                 let next = tab_stop_of(ctx, dialog, next);
-                dialog_focus(ctx, memory, next);
+                if send(ctx, memory, next, WM_GETDLGCODE, 0, 0) & DLGC_PUSHBUTTON != 0 {
+                    press_push_button(ctx, memory, next);
+                } else {
+                    dialog_focus(ctx, memory, next);
+                }
             }
+        } else if code & DLGC_PUSHBUTTON != 0 {
+            press_push_button(ctx, memory, control);
+        } else if order.iter().any(|&other| other != control && mnemonic_code(ctx, memory, other, wanted).is_some()) {
+            dialog_focus(ctx, memory, control);
         } else {
             // (A radio button does not say it was clicked for the focus as
             // well, where the button knows BM_SETDONTCLICK: comctl32 6's,

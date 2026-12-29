@@ -1,0 +1,162 @@
+# scripts/windows-oracle/mnemonic2880.c, GitHub Actions run 52601300839,
+# Windows Server 2025 and 2022, x64 and x86, comctl32 6; the rounds with a
+# synthesized WM_SYSCHAR (those with real Alt+key input are the same).
+case alone made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case alone-from-back made focus=3 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=3 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=3 taken=1
+case check made focus=1 active=1
+ press1 1:killfocus 10:setfocus 1:setstyle 1:setstyle focus=10 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=10 taken=1
+case check-from-back made focus=3 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=3 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=3 taken=1
+case check-focused made focus=10 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=10 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=10 taken=1
+case check-hidden made focus=1 active=1
+ press1 1:killfocus 10:setfocus 1:setstyle 1:setstyle focus=10 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=10 taken=1
+case check-disabled made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case two-checks made focus=1 active=1
+ press1 1:killfocus 10:setfocus 1:setstyle 1:setstyle focus=10 taken=1
+ press2 10:killfocus 11:setfocus focus=11 taken=1
+case label-edit made focus=1 active=1
+ press1 1:killfocus 11:setfocus 1:setstyle 1:setstyle focus=11 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=11 taken=1
+case label-alone made focus=1 active=1
+ press1 3:setstate 3:setstate command=3/0@0 focus=1 taken=1
+ press2 3:setstate 3:setstate command=3/0@0 focus=1 taken=1
+case label-alone-from-back made focus=3 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=3 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=3 taken=1
+case label-noprefix made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case label-noprefix-edit made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case label-hidden made focus=1 active=1
+ press1 1:killfocus 11:setfocus 1:setstyle 1:setstyle focus=11 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=11 taken=1
+case label-disabled made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case group made focus=1 active=1
+ press1 3:setstate 3:setstate command=3/0@0 focus=1 taken=1
+ press2 3:setstate 3:setstate command=3/0@0 focus=1 taken=1
+case group-check made focus=1 active=1
+ press1 1:killfocus 11:setfocus 1:setstyle 1:setstyle focus=11 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=11 taken=1
+case edit-text made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case outer-button-before made focus=1 active=1
+ press1 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+ press2 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+case outer-button-hidden made focus=1 active=1
+ press1 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+ press2 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+case outer-button-disabled made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case outer-label made focus=1 active=1
+ press1 3:setstate 3:setstate command=3/0@0 focus=1 taken=1
+ press2 3:setstate 3:setstate command=3/0@0 focus=1 taken=1
+case page-hidden made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case page-disabled made focus=1 active=1
+ press1 1:setstyle 1:setstyle focus=1 taken=1
+ press2 1:setstyle 1:setstyle focus=1 taken=1
+case page-plain made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case page-controlparent made focus=1 active=1
+ press1 1:killfocus 10:setfocus 1:setstyle 1:setstyle focus=10 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=10 taken=1
+case x-push-outer made focus=1 active=1
+ press1 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+ press2 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+case x-push-page made focus=1 active=1
+ press1 10:setstate 10:setstate command=10/0@1 focus=1 taken=1
+ press2 10:setstate 10:setstate command=10/0@1 focus=1 taken=1
+case x-push-focused made focus=10 active=1
+ press1 10:setstate 10:setstate command=10/0@1 focus=10 taken=1
+ press2 10:setstate 10:setstate command=10/0@1 focus=10 taken=1
+case x-push-hidden made focus=1 active=1
+ press1 10:setstate 10:setstate command=10/0@1 focus=1 taken=1
+ press2 10:setstate 10:setstate command=10/0@1 focus=1 taken=1
+case x-check made focus=1 active=1
+ press1 1:killfocus 10:setfocus 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 1:setstyle 1:setstyle focus=10 taken=1 checked=10
+ press2 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 focus=10 taken=1
+case x-check-focused made focus=10 active=1
+ press1 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 focus=10 taken=1 checked=10
+ press2 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 focus=10 taken=1
+case x-check-hidden made focus=1 active=1
+ press1 1:killfocus 10:setfocus 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 1:setstyle 1:setstyle focus=10 taken=1 checked=10
+ press2 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 focus=10 taken=1
+case x-radio made focus=1 active=1
+ press1 1:killfocus 10:setfocus 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 1:setstyle 1:setstyle focus=10 taken=1 checked=10
+ press2 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 focus=10 taken=1 checked=10
+case x-3state made focus=1 active=1
+ press1 1:killfocus 10:setfocus 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 1:setstyle 1:setstyle focus=10 taken=1 checked=10
+ press2 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 focus=10 taken=1 checked=10
+case x-owner made focus=1 active=1
+ press1 1:killfocus 10:setfocus 10:click 10:down 10:setstate 10:up 10:setstate command=10/0@1 1:setstyle 1:setstyle focus=10 taken=1
+ press2 10:click 10:down 10:setstate 10:up 10:setstate command=10/0@1 focus=10 taken=1
+case x-label-check made focus=1 active=1
+ press1 1:killfocus 11:setfocus 1:setstyle 1:setstyle focus=11 taken=1
+ press2 focus=11 taken=1
+case x-label-push made focus=1 active=1
+ press1 11:setstate 11:setstate command=11/0@1 focus=1 taken=1
+ press2 11:setstate 11:setstate command=11/0@1 focus=1 taken=1
+case x-label-disabled-next made focus=1 active=1
+ press1 1:killfocus 12:setfocus 1:setstyle 1:setstyle focus=12 taken=1
+ press2 focus=12 taken=1
+case x-label-hidden-next made focus=1 active=1
+ press1 1:killfocus 12:setfocus 1:setstyle 1:setstyle focus=12 taken=1
+ press2 focus=12 taken=1
+case x-label-no-tabstop-next made focus=1 active=1
+ press1 1:killfocus 12:setfocus 1:setstyle 1:setstyle focus=12 taken=1
+ press2 focus=12 taken=1
+case x-two-push made focus=1 active=1
+ press1 10:setstate 10:setstate command=10/0@1 focus=1 taken=1
+ press2 10:setstate 10:setstate command=10/0@1 focus=1 taken=1
+case x-two-check made focus=1 active=1
+ press1 1:killfocus 10:setfocus 1:setstyle 1:setstyle focus=10 taken=1
+ press2 10:killfocus 11:setfocus focus=11 taken=1
+case x-check-push made focus=1 active=1
+ press1 1:killfocus 10:setfocus 1:setstyle 1:setstyle focus=10 taken=1
+ press2 11:setstate 11:setstate command=11/0@1 focus=10 taken=1
+case x-owner-check made focus=1 active=1
+ press1 1:killfocus 10:setfocus 1:setstyle 1:setstyle focus=10 taken=1
+ press2 10:killfocus 11:setfocus focus=11 taken=1
+case x-none made focus=1 active=1
+ press1 focus=1 taken=1
+ press2 focus=1 taken=1
+case x-box made focus=1 active=1
+ press1 focus=1 taken=1
+ press2 focus=1 taken=1
+case x-box-controlparent made focus=1 active=1
+ press1 1:killfocus 10:setfocus 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 1:setstyle 1:setstyle focus=10 taken=1 checked=10
+ press2 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@1 focus=10 taken=1
+case plain-alone made focus=1 active=1
+ press1 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+ press2 1:setstate 1:setstate command=1/0@0 focus=1 taken=1
+case plain-push made focus=1 active=1
+ press1 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+ press2 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+case plain-push-hidden made focus=1 active=1
+ press1 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+ press2 10:setstate 10:setstate command=10/0@0 focus=1 taken=1
+case plain-hidden-first made focus=1 active=1
+ press1 11:setstate 11:setstate command=11/0@0 focus=1 taken=1
+ press2 11:setstate 11:setstate command=11/0@0 focus=1 taken=1
+case plain-check made focus=1 active=1
+ press1 1:killfocus 10:setfocus 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@0 1:setstyle 1:setstyle focus=10 taken=1 checked=10
+ press2 10:click 10:down 10:setstate 10:up 10:setstate 10:setcheck command=10/0@0 focus=10 taken=1

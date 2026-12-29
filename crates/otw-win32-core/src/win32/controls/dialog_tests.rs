@@ -66,12 +66,13 @@ fn alt_and_a_mnemonic_press_the_shown_control_of_a_window_driven_by_is_dialog_me
     ctx.shared.borrow_mut().gui.windows.iter_mut().find(|w| w.hwnd == 0x27).unwrap().disabled = true;
     ctx.shared.borrow_mut().gui.focus_hwnd = 0x22;
 
-    // Alt+C: the "&Close" on show is pressed and takes the focus.
+    // Alt+C: the "&Close" on show is pressed; the focus stays where it
+    // was (#2880).
     assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x22, WM_SYSCHAR, 'c' as u32)));
     assert_eq!(program.commands(), [(0x20, 13, BN_CLICKED, 0x24)]);
-    assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0x24);
+    assert_eq!(ctx.shared.borrow().gui.focus_hwnd, 0x22);
     // Alt+A ticks the check box.
-    assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x24, WM_SYSCHAR, 'A' as u32)));
+    assert!(is_dialog_message(&ctx, &mut program, 0x20, key(0x22, WM_SYSCHAR, 'A' as u32)));
     assert_eq!(program.commands(), [(0x20, 12, BN_CLICKED, 0x23)]);
     assert_eq!(ctx.shared.borrow().gui.window(0x23).unwrap().control.check, 1);
     // A label's mnemonic: the focus goes to the control after it.

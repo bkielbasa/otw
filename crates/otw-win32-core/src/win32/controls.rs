@@ -651,6 +651,9 @@ mod radio2717_tests;
 mod bm_click_tests;
 
 #[cfg(test)]
+mod mnemonic2880_tests;
+
+#[cfg(test)]
 mod bm_click_between_tests;
 
 #[cfg(test)]

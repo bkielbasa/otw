@@ -1,0 +1,41 @@
+# Which control IsDialogMessageW gives Alt+I to in a wizard with the focus
+# on its Install button (#2880): mnemonic2880.c with a comctl32 6 manifest
+# and without, x64 and x86, Server 2025 and 2022.
+name: mnemonic2880
+on:
+  push:
+    branches: [ci-2880]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        timeout-minutes: 6
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cl /nologo /W3 /MT mnemonic2880.c user32.lib /Febin\v5.exe || exit /b 1
+          cl /nologo /W3 /MT mnemonic2880.c user32.lib /Febin\v6.exe /link /MANIFEST:EMBED "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'" || exit /b 1
+          bin\v6.exe > out\v6-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\v6-${{ matrix.arch }}.txt
+          bin\v5.exe > out\v5-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\v5-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mnemonic2880-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
