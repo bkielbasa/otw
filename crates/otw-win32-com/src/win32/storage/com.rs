@@ -37,6 +37,7 @@ impl crate::win32::dlls::Dll for Com {
         entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
         entries.extend(crate::win32::netlistmgr::entry_names().into_iter().map(|name| ("netprofm.dll".to_owned(), name)));
         entries.extend(crate::win32::devenum::entry_names().into_iter().map(|name| ("devenum.dll".to_owned(), name)));
+        entries.extend(crate::win32::quartz::entry_names().into_iter().map(|name| ("quartz.dll".to_owned(), name)));
     }
 
     fn ole_arg_count(&self, dll: &str, name: &str) -> Option<usize> {
@@ -151,11 +152,16 @@ impl crate::win32::dlls::Dll for Com {
             Class::new(guid(devenum::CLSID), "devenum.dll"),
         ];
         classes.extend(msxml::OTHER_CLSIDS.iter().map(|clsid| Class::new(guid(clsid), document(clsid))));
+        classes.extend(crate::win32::quartz::classes());
         classes
     }
 
     fn create_instance(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, clsid: &[u8], outer: u64, iid: u32, out: u32) -> Option<u32> {
-        use crate::win32::{catmgr, msxml, taskschd};
+        use crate::win32::{catmgr, msxml, quartz, taskschd};
+        if quartz::is_class(clsid) {
+            let iid = memory.read_bytes(iid, 16).unwrap_or_default();
+            return quartz::create(ctx, memory, clsid, outer, &iid, u64::from(out));
+        }
         let iid = |memory: &mut dyn GuestMemory| memory.read_bytes(iid, 16).unwrap_or_default();
         if clsid == catmgr::CLSID_CATMGR {
             let iid = iid(memory);
@@ -199,7 +205,7 @@ impl crate::win32::dlls::Dll for Com {
     fn late32_arg_count(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
         use crate::win32::{taskschd, winrt};
         let text = name.as_str()?;
-        Some(Some(taskschd::arg_count32(text).or_else(|| crate::win32::toast::arg_count32(text)).or_else(|| winrt::arg_count32(text)).or_else(|| crate::win32::netlistmgr::arg_count32(text)).or_else(|| crate::win32::devenum::arg_count32(text))?))
+        Some(Some(taskschd::arg_count32(text).or_else(|| crate::win32::toast::arg_count32(text)).or_else(|| winrt::arg_count32(text)).or_else(|| crate::win32::netlistmgr::arg_count32(text)).or_else(|| crate::win32::devenum::arg_count32(text)).or_else(|| crate::win32::quartz::arg_count32(text))?))
     }
 
     fn late32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
@@ -215,6 +221,9 @@ impl crate::win32::dlls::Dll for Com {
         if let Some(count) = crate::win32::devenum::arg_count32(text) {
             return Some(crate::win32::devenum::call(ctx, memory, text, &wide(args)).map(|outcome| ApiOutcome { arg_count: count, ..outcome }));
         }
+        if let Some(count) = crate::win32::quartz::arg_count32(text) {
+            return Some(crate::win32::quartz::call(ctx, memory, text, &wide(args)).map(|outcome| ApiOutcome { arg_count: count, ..outcome }));
+        }
         if let Some(count) = crate::win32::toast::arg_count32(text) {
             return Some(crate::win32::toast::call(ctx, memory, text, &wide(args)).map(|outcome| ApiOutcome { arg_count: count, ..outcome }));
         }
@@ -226,7 +235,7 @@ impl crate::win32::dlls::Dll for Com {
     fn arg_count64(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
         use crate::win32::{taskschd, winrt};
         let text = name.as_str()?;
-        Some(Some(taskschd::arg_count(text).or_else(|| crate::win32::toast::arg_count(text)).or_else(|| winrt::arg_count(text)).or_else(|| crate::win32::netlistmgr::arg_count(text)).or_else(|| crate::win32::devenum::arg_count(text))?))
+        Some(Some(taskschd::arg_count(text).or_else(|| crate::win32::toast::arg_count(text)).or_else(|| winrt::arg_count(text)).or_else(|| crate::win32::netlistmgr::arg_count(text)).or_else(|| crate::win32::devenum::arg_count(text)).or_else(|| crate::win32::quartz::arg_count(text))?))
     }
 
     fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
@@ -241,6 +250,9 @@ impl crate::win32::dlls::Dll for Com {
         if text.starts_with("DE_") {
             return Some(crate::win32::devenum::call(ctx, memory, text, args));
         }
+        if crate::win32::quartz::arg_count(text).is_some() {
+            return Some(crate::win32::quartz::call(ctx, memory, text, args));
+        }
         if text.starts_with("WT_") {
             return Some(crate::win32::toast::call(ctx, memory, text, args));
         }
@@ -253,6 +265,7 @@ impl crate::win32::dlls::Dll for Com {
         shared.ext.reset::<StorageState>();
         shared.ext.reset::<crate::win32::netlistmgr::State>();
         shared.ext.reset::<crate::win32::devenum::State>();
+        shared.ext.reset::<crate::win32::quartz::State>();
         shared.ext.reset::<crate::win32::toast::State>();
     }
 
