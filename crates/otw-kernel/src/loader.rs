@@ -205,16 +205,29 @@ pub struct Placement {
     pub movable: bool,
 }
 
+/// Where a DLL with no room at its base or above it is put from (`layout`).
+const LOWEST_DLL: u32 = 0x1000_0000;
+
+/// The room kept for the import thunks when a process's DLLs are placed,
+/// before their number is known: 131,072 of them. A process has one for
+/// each import and each function of OTW's own system DLLs.
+const THUNK_ROOM: u32 = 0x40_0000;
+const _: () = assert!(THUNK_ROOM / THUNK_STRIDE == 131_072);
+
 /// The bases the images of a starting process get, in their order: each
 /// at the base it asks for, except a movable image whose range is taken
 /// by another, which goes to the first free 64 KiB-aligned place above
 /// that base (below `limit`), as Windows rebases a DLL whose preferred
-/// base is in use. Images that cannot move are placed first, so a movable
-/// one never takes their place. Err names two images (by index) that
-/// cannot both have their place.
+/// base is in use, and with no room there to the first from
+/// [`LOWEST_DLL`]. Images that cannot move are placed first, so a movable
+/// one never takes their place, nor that of the sentinel and the import
+/// thunks (from `limit` on). Err names two images (by index) that cannot
+/// both have their place.
 ///
 /// 32-bit DLLs are linked at 0x1000_0000 unless told otherwise: Firefox's
-/// mozglue.dll, msvcp140.dll and vcruntime140.dll all are (#146).
+/// mozglue.dll, msvcp140.dll and vcruntime140.dll all are (#146). GNU ld
+/// works a base out of the DLL's name, 0x6130_0000 to 0x712C_0000 in both
+/// widths: two of LMMS's overlap above the thunks (#2895).
 pub fn place(images: &[Placement], limit: u32) -> Result<Vec<u32>, (usize, usize)> {
     let end = |base: u32, size: u32| base as u64 + size as u64;
     // (start, end, index) of the images placed so far.
@@ -229,15 +242,20 @@ pub fn place(images: &[Placement], limit: u32) -> Result<Vec<u32>, (usize, usize
         placed.push((start, stop, index));
         bases[index] = image.base;
     }
+    let own = (u64::from(limit), u64::from(THUNK_BASE + THUNK_ROOM));
     for (index, image) in images.iter().enumerate().filter(|(_, image)| image.movable) {
-        let mut start = image.base as u64;
-        while let Some((_, other_end, other)) = clash(&placed, start, start + image.size as u64) {
-            start = (other_end + 0xFFFF) & !0xFFFF;
-            if start + image.size as u64 > limit as u64 {
+        let (mut start, size) = (u64::from(image.base), u64::from(image.size));
+        let other = clash(&placed, start, start + size);
+        if other.is_some() || (start < own.1 && own.0 < start + size) {
+            let taken: Vec<(u64, u64)> = placed.iter().map(|&(s, e, _)| (s, e)).collect();
+            let free = |from: u64| crate::memory::first_free(&taken, from, size, limit.into());
+            let Some(place) = free(start).or_else(|| free(LOWEST_DLL.into())) else {
+                let other = other.map_or(0, |(_, _, other)| other);
                 return Err((other.min(index), other.max(index)));
-            }
+            };
+            start = place;
         }
-        placed.push((start, start + image.size as u64, index));
+        placed.push((start, start + size, index));
         bases[index] = start as u32;
     }
     Ok(bases)
@@ -449,10 +467,31 @@ mod tests {
 
     #[test]
     fn a_dll_with_no_room_left_below_the_limit_does_not_load() {
-        let images = [at(0x40_0000, 0x1000, false), at(0x6FF0_0000, 0x1_0000, true), at(0x6FF0_0000, 0x10_0000, true)];
+        let images = [at(0x40_0000, 0x1000, false), at(0x1000_0000, 0x5FF0_0000, true), at(0x6FE0_0000, 0x10_0000, true)];
         assert_eq!(place(&images, 0x6FFF_0000), Err((1, 2)));
         // Where it is linked it stays, limit or not.
         assert_eq!(place(&[at(0x40_0000, 0x1000, false), at(0x7700_0000, 0x1000, true)], 0x6FFF_0000), Ok(vec![0x40_0000, 0x7700_0000]));
+    }
+
+    #[test]
+    fn a_dll_with_no_room_above_its_base_goes_below_it() {
+        let images = [at(0x40_0000, 0x1000, false), at(0x6FF0_0000, 0x1_0000, true), at(0x6FF0_0000, 0x10_0000, true)];
+        assert_eq!(place(&images, 0x6FFF_0000), Ok(vec![0x40_0000, 0x6FF0_0000, 0x1000_0000]));
+        // LMMS's libogg-0.dll and libsndfile-1.dll, linked by GNU ld above
+        // the import thunks (#2895); a third one after what is there.
+        let images = [at(0x40_0000, 0x42_A000, false), at(0x7068_0000, 0x2_E000, true), at(0x7044_0000, 0x2A_5000, true), at(0x7068_0000, 0x1000, true)];
+        assert_eq!(place(&images, 0x6FFF_0000), Ok(vec![0x40_0000, 0x7068_0000, 0x1000_0000, 0x102B_0000]));
+    }
+
+    #[test]
+    fn a_dll_linked_on_the_import_thunks_goes_elsewhere() {
+        for base in [0x6FFC_0000, 0x7000_0000, 0x703C_0000] {
+            let images = [at(0x40_0000, 0x1000, false), at(base, 0x5_0000, true)];
+            assert_eq!(place(&images, 0x6FFF_0000), Ok(vec![0x40_0000, 0x1000_0000]), "{base:#x}");
+        }
+        // Right below and right behind them it stays.
+        let images = [at(0x40_0000, 0x1000, false), at(0x6FFA_0000, 0x5_0000, true), at(0x7040_0000, 0x5_0000, true)];
+        assert_eq!(place(&images, 0x6FFF_0000), Ok(vec![0x40_0000, 0x6FFA_0000, 0x7040_0000]));
     }
 
     #[test]
@@ -1088,6 +1127,21 @@ mod window_tests {
         expected[0x80 + 24 + 28..0x80 + 24 + 32].copy_from_slice(&0x1001_0000u32.to_le_bytes());
         assert_eq!(bytes(&b.memory), expected);
         assert_eq!(header_base(&b.memory, false), 0x1001_0000);
+    }
+
+    #[test]
+    fn overlapping_dlls_linked_above_the_thunks_load_in_both_widths() {
+        // GNU ld's bases (#2895): the second goes below, relocated.
+        for is64 in [false, true] {
+            let a = relocated(is64, 0x7068_0000, 0x7068_0000);
+            let b = relocated(is64, 0x7067_F000, 0x7067_F000);
+            let loaded = start(is64, [a.clone(), b.clone()]);
+            let (first, second) = (&loaded.modules[1], &loaded.modules[2]);
+            assert_eq!((first.image.image_base, second.image.image_base), (0x7068_0000, 0x1000_0000), "64-bit {is64}");
+            assert_eq!(first.memory, whole(&a, 0x7068_0000));
+            assert_eq!(second.memory[0x1000..], whole(&b, 0x1000_0000)[0x1000..]);
+            assert_eq!(header_base(&second.memory, is64), 0x1000_0000);
+        }
     }
 
     #[test]
