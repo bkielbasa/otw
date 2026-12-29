@@ -101,6 +101,9 @@ pub fn limited<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &'static
             if let Some(over) = shared.sync.resumed.remove(&thread) {
                 leave(&mut shared.sync, over.wake_key, thread);
             }
+            drop(shared);
+            super::asleep::wait_ended(&*memory, thread);
+            return result;
         }
     }
     result

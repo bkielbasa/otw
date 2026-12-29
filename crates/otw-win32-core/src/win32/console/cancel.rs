@@ -30,6 +30,9 @@
 //! - The end of the reading process does not: the half-typed line, whose
 //!   echo stays on the screen, and a read the console kept for the process
 //!   are gone, and the next line typed is the next reader's.
+//! - Two threads reading the same console get its lines in the order their
+//!   reads began (`order-file`, #2680); a read whose thread left it without
+//!   ending it does not hold up the others.
 //!
 //! A read notes its thread here until it ends, also while the thread is
 //! off the CPU in it (`reads`); the canceller marks it and ends its wait,
@@ -61,12 +64,15 @@ pub enum Zombie {
 struct Read {
     pid: u32,
     thread: u32,
+    known: bool,
     handle: u32,
     console: u32,
     wants: Wants,
     cancelled: bool,
     /// It looked at the input once and found too little: it waits.
     parked: bool,
+    /// Its `reading` call is on a host stack now (not off the CPU).
+    running: bool,
 }
 
 impl Read {
@@ -76,9 +82,19 @@ impl Read {
 }
 
 static READS: std::sync::Mutex<Vec<Read>> = std::sync::Mutex::new(Vec::new());
+/// How many reads in `READS` have their thread off the CPU (`!running`).
+static OFF_CPU: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn reads() -> std::sync::MutexGuard<'static, Vec<Read>> {
     READS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn recount(list: &[Read]) {
+    OFF_CPU.store(list.iter().filter(|x| !x.running).count(), std::sync::atomic::Ordering::SeqCst);
+}
+
+pub(super) fn any_off_cpu() -> bool {
+    OFF_CPU.load(std::sync::atomic::Ordering::Relaxed) != 0
 }
 
 impl Console {
@@ -131,12 +147,22 @@ fn take(pid: u32, thread: u32) -> Option<Read> {
     let read = {
         let mut reads = reads();
         let at = reads.iter().position(|x| x.is(pid, thread))?;
-        reads.remove(at)
+        let read = reads.remove(at);
+        recount(&reads);
+        read
     };
-    if read.wants == Wants::Text {
+    if read.wants.is_text() {
         count(read.console, -1);
     }
     Some(read)
+}
+
+/// Another read of `console` waits behind one that just ended: wake it to
+/// look at what is already there (#2680).
+fn wake_next(console: u32) {
+    if reads().iter().any(|x| x.console == console) {
+        input_came(console);
+    }
 }
 
 /// The console keeps `read`, which was given up.
@@ -144,8 +170,8 @@ fn keep(read: &Read) {
     with(|s| {
         if let Some(c) = s.consoles.get_mut(&read.console) {
             let zombie = match read.wants {
-                Wants::Text if c.input_mode & input::ENABLE_LINE_INPUT != 0 => Zombie::Text,
-                Wants::Text => Zombie::Raw,
+                w if w.is_text() && c.input_mode & input::ENABLE_LINE_INPUT != 0 => Zombie::Text,
+                w if w.is_text() => Zombie::Raw,
                 _ => Zombie::Record,
             };
             c.zombie = Some((zombie, read.pid));
@@ -156,11 +182,76 @@ fn keep(read: &Read) {
 /// Thread `thread` of `pid` starts a read of `console` through `handle`.
 pub(super) fn begin(pid: u32, thread: u32, handle: u32, console: u32, wants: Wants) {
     // (One it came off the CPU in and never made again is over.)
+    left(pid, thread);
     take(pid, thread);
-    if wants == Wants::Text {
+    if wants.is_text() {
         count(console, 1);
     }
-    reads().push(Read { pid, thread, handle, console, wants, cancelled: false, parked: false });
+    let known = crate::win32::tid::alive(thread);
+    let mut list = reads();
+    list.push(Read { pid, thread, known, handle, console, wants, cancelled: false, parked: false, running: true });
+    recount(&list);
+}
+
+/// Thread `thread` of `pid` makes its console read again.
+pub(super) fn resume(pid: u32, thread: u32) {
+    let mut list = reads();
+    if let Some(read) = list.iter_mut().find(|x| x.is(pid, thread)) {
+        read.running = true;
+        recount(&list);
+    }
+}
+
+/// Thread `thread` of `pid` came off the CPU in its console read.
+pub(super) fn off_cpu(pid: u32, thread: u32) {
+    let mut list = reads();
+    if let Some(read) = list.iter_mut().find(|x| x.is(pid, thread)) {
+        read.running = false;
+        recount(&list);
+    }
+}
+
+/// Thread `thread` of `pid` left the console read it was off the CPU in
+/// without ending it (an exception, `SetThreadContext`): it holds up
+/// nobody else (#2680).
+pub(super) fn left(pid: u32, thread: u32) -> bool {
+    let removed = {
+        let mut list = reads();
+        let Some(at) = list.iter().position(|x| x.is(pid, thread) && !x.running) else { return false };
+        let read = list.remove(at);
+        recount(&list);
+        read
+    };
+    if removed.wants.is_text() {
+        count(removed.console, -1);
+    }
+    forget_ctrl_c(removed.console);
+    wake_next(removed.console);
+    true
+}
+
+/// Whether no read of `console` that began before `thread` of `pid`'s
+/// still waits (#2680).
+pub(super) fn may_take(console: u32, pid: u32, thread: u32) -> bool {
+    let ahead: Vec<(u32, u32, bool)> = {
+        let list = reads();
+        list.iter()
+            .take_while(|x| !x.is(pid, thread))
+            .filter(|x| x.console == console)
+            .map(|x| (x.pid, x.thread, x.known))
+            .collect()
+    };
+    if ahead.is_empty() {
+        return true;
+    }
+    for (other_pid, other_thread, known) in ahead {
+        if crate::win32::kobj::exit_code(other_pid).is_some() {
+            super::process_ended(other_pid);
+        } else if known && !crate::win32::tid::alive(other_thread) {
+            left(other_pid, other_thread);
+        }
+    }
+    reads().iter().take_while(|x| !x.is(pid, thread)).all(|x| x.console != console)
 }
 
 /// Whether thread `thread` of `pid` has a read under way.
@@ -183,19 +274,23 @@ pub(super) fn is_cancelled(pid: u32, thread: u32) -> bool {
 /// The read is over: whether it was cancelled; if it was, or its thread
 /// was terminated in it, the console keeps it.
 pub(super) fn end(pid: u32, thread: u32) -> bool {
-    let Some(read) = take(pid, thread) else { return false };
-    if read.cancelled || crate::kernel::terminate::code_of(thread).is_some() {
-        keep(&read);
+    let Some(peeked) = reads().iter().find(|x| x.is(pid, thread)).copied() else { return false };
+    if peeked.cancelled || crate::kernel::terminate::code_of(thread).is_some() {
+        keep(&peeked);
     }
+    let Some(read) = take(pid, thread) else { return peeked.cancelled };
+    wake_next(read.console);
     read.cancelled
 }
 
 /// Thread `thread` of `pid` ended; the console keeps the read it was off
 /// the CPU in.
 pub(super) fn thread_ended(pid: u32, thread: u32) {
+    let Some(peeked) = reads().iter().find(|x| x.is(pid, thread)).copied() else { return };
+    keep(&peeked);
     let Some(read) = take(pid, thread) else { return };
-    keep(&read);
     forget_ctrl_c(read.console);
+    wake_next(read.console);
 }
 
 /// Process `pid` ended, and its reads with it.
@@ -204,6 +299,7 @@ pub(super) fn process_ended(pid: u32) {
         let Some(thread) = reads().iter().find(|x| x.pid == pid).map(|x| x.thread) else { return };
         if let Some(read) = take(pid, thread) {
             forget_ctrl_c(read.console);
+            wake_next(read.console);
         }
     }
 }

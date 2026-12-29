@@ -174,6 +174,9 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
             shared.sync.resumed.remove(&thread);
             shared.sync.remaking.remove(&thread);
         }
+        if !matches!(outcome, Some(ThreadRun::Exited(_))) && crate::win32::console::reads::any_off_cpu() && !crate::win32::console::reads::in_wait(ctx, thread) {
+            crate::win32::console::reads::left(ctx, thread);
+        }
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             let wait = ctx.shared.borrow().sync.waits.get(&thread).cloned();
             eprintln!("[thread] {thread} ran: {outcome:?}, now waits for {wait:?}");
@@ -423,6 +426,7 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         shared.sync.preempting
     };
     if memory.suspend_thread() {
+        ctx.shared.borrow_mut().sync.preempted = true;
         return true;
     }
     // Inside a callback, on a host stack of its own (#489): it gives the
@@ -459,6 +463,9 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// others, runs those that can go on.
 pub fn slice_ended(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let thread = memory.current_thread();
+    if crate::win32::console::reads::any_off_cpu() && !crate::win32::console::reads::in_wait(ctx, thread) {
+        crate::win32::console::reads::left(ctx, thread);
+    }
     if !park_for(ctx, memory, thread, None) {
         if ctx.shared.borrow().sync.preempting || memory.waiting_threads().is_empty() {
             return;
@@ -491,6 +498,9 @@ pub(super) fn yield_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool 
         return park_for(ctx, memory, thread, None);
     }
     ctx.shared.borrow_mut().sync.yielded.insert(thread);
+    if crate::win32::console::reads::any_off_cpu() {
+        crate::win32::console::reads::left(ctx, thread);
+    }
     true
 }
 

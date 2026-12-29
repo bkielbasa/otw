@@ -1,6 +1,6 @@
 ---
 program: conread2633.c
-issues: [2633]
+issues: [2633, 2680]
 prints: "what a console does with a read that is under way (ReadFile in line and raw mode, ReadConsoleInputW, _getch, fgets, with a line half typed) when its thread is terminated, its process exits or is killed, or it is cancelled and its process lives on or exits: how the read ends and what the next two ReadFiles get; and which of two readers gets the first line"
 kept_as:
   - crates/otw-win32-core/src/win32/console/testdata/conread2633-windows.txt
@@ -22,5 +22,4 @@ is in the doc comment of `console/cancel.rs`:
   it; also a read it had cancelled before.
 - A cancelled `_getch` answers -1 with errno as it was, a cancelled `fgets`
   NULL with errno 22, `ferror` and no `feof`.
-- Two readers get the lines in the order they came. The cases `order-file`
-  are not replayed.
+- Two readers get the lines in the order they came (`order-file`, #2680).

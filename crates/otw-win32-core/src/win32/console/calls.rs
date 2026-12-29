@@ -71,8 +71,16 @@ pub fn whole<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 s.calls.remove(&key);
             }
         });
+        if !off {
+            super::cancel::end(key.0, key.1);
+        }
         (result, if off { Left::OffCpu } else { Left::Done })
     })
+}
+
+/// Whether the calling thread is inside a [`whole`] call right now.
+pub(super) fn is_running(ctx: &ApiContext, thread: u32) -> bool {
+    with(|s| s.calls.get(&(pid(ctx), thread)).is_some_and(|call| call.running))
 }
 
 /// What the next read of the calling thread's call gave when the call was
