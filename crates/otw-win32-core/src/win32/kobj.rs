@@ -1238,6 +1238,8 @@ impl Kernel {
             self.priorities.insert(pid, class);
         }
         self.new_slot(pid);
+        #[cfg(any(test, feature = "testing"))]
+        test_pids::made(pid);
         // It joins its parent's jobs, desktop and what CreateProcess asked.
         crate::win32::sandbox::born(self, parent, pid);
         pid
@@ -2093,6 +2095,8 @@ pub const KEY_SOCKET_WAIT: u64 = KEY_SOCKET | 1;
 /// for one (`sync::wait_in_place`).
 pub const KEY_CHANGE: u64 = 11 << 56;
 
+#[cfg(any(test, feature = "testing"))]
+mod test_pids;
 pub(crate) mod errand;
 mod net;
 mod parker;
