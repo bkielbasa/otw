@@ -140,6 +140,9 @@ impl core::fmt::Display for Fat32Error {
 
 impl core::error::Error for Fat32Error {}
 
+/// A file read whole for which there is no memory (#2853).
+pub(crate) const NO_MEMORY: Fat32Error = Fat32Error::Io("not enough memory to read the file whole");
+
 /// The attributes of an entry's byte a program sets (SetFileAttributes):
 /// read-only, hidden, system, archive. (Not the directory and volume
 /// label bits, which say what the entry is.)
@@ -513,7 +516,9 @@ impl Fat32FileSystem {
                 return Err(Fat32Error::BrokenChain(entry.cluster));
             }
         }
-        let mut contents = vec![0u8; size];
+        // (A file may be larger than the memory left: the read fails, not
+        // the kernel, #2853.)
+        let mut contents = crate::platform::sized::whole_file(size).ok_or(NO_MEMORY)?;
         if self.read_entry_at(entry, 0, &mut contents)? != size {
             return Err(Fat32Error::BrokenChain(entry.cluster));
         }

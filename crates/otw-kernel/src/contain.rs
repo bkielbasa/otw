@@ -55,6 +55,9 @@ pub struct Stopped {
     pub failed_block: Option<usize>,
     /// Whether the task serves a program's call (`sched::current_call`).
     pub serving_call: bool,
+    /// Whether the task loads a program no other task looks into yet
+    /// (`sched::Task::loading`, #2853): what it has is its process's alone.
+    pub loading: bool,
     /// The process the task runs a thread of (0: the kernel's own work,
     /// the desktop).
     pub pid: u32,
@@ -132,7 +135,7 @@ pub fn verdict(stopped: &Stopped) -> Verdict {
     if stopped.containing {
         return Verdict::StopKernel("stopped again while ending a program");
     }
-    if !stopped.serving_call || stopped.pid == 0 {
+    if !(stopped.serving_call || stopped.loading) || stopped.pid == 0 {
         return Verdict::StopKernel("not in a program's call");
     }
     if !stopped.interrupts_on {
@@ -509,6 +512,7 @@ mod tests {
         Stopped {
             failed_block: allocation_failed("memory allocation of 8570923464 bytes failed"),
             serving_call: true,
+            loading: false,
             pid: 0x1c,
             locks_held: 0,
             others_locks: 0,
@@ -551,6 +555,20 @@ mod tests {
             let stopped = Stopped { failed_block: allocation_failed(message), ..bug() };
             assert_eq!(verdict(&stopped), Verdict::EndProgram(Cause::Panic), "{message}");
         }
+    }
+
+    #[test]
+    fn a_program_that_cannot_be_loaded_ends_alone() {
+        // #2853: a child's start asked for 504,733,696 bytes the heap did
+        // not have, in no program's call, and the kernel stopped.
+        let block = allocation_failed("memory allocation of 504733696 bytes failed");
+        let loading = Stopped { failed_block: block, serving_call: false, loading: true, ..paint() };
+        assert_eq!(verdict(&loading), Verdict::EndProgram(Cause::NoMemory { bytes: 504_733_696 }));
+        // Not with a lock others need (the file system's), nor for no
+        // process.
+        assert!(matches!(verdict(&Stopped { locks_held: 1, ..loading }), Verdict::StopKernel(_)));
+        assert!(matches!(verdict(&Stopped { pid: 0, ..loading }), Verdict::StopKernel(_)));
+        assert!(matches!(verdict(&Stopped { containing: true, ..loading }), Verdict::StopKernel(_)));
     }
 
     #[test]

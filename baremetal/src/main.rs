@@ -967,23 +967,38 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
         let mut said = String::new();
         let _ = core::fmt::write(&mut said, format_args!("{}", info.message()));
         let serving_call = call != 0 && runner_at != 0;
+        // Or a program's start, before anyone looks into it (#2853).
+        let loading = !serving_call && sched::current().loading;
         let stopped = contain::Stopped {
             failed_block: contain::allocation_failed(&said),
             serving_call,
+            loading,
             pid,
             locks_held,
             // (Asked only with no kernel-wide lock held: each process
             // lock's owner is behind one.)
-            others_locks: if serving_call && locks_held == 0 && !containing { runner::others_locks_held(runner_at) } else { 0 },
+            others_locks: if locks_held != 0 || containing {
+                0
+            } else if serving_call {
+                runner::others_locks_held(runner_at)
+            } else if loading {
+                otw_vm::kernel::lock::others_held(core::ptr::null())
+            } else {
+                0
+            },
             interrupts_on: arch::interrupts_enabled(),
             containing,
         };
         match contain::verdict(&stopped) {
             contain::Verdict::EndProgram(cause) => {
                 let at = info.location().map(|l| (l.file(), l.line(), l.column()));
-                runner::contain(runner_at, call, cause, &contain::panic_text(&said, at))
+                let panic = contain::panic_text(&said, at);
+                if loading {
+                    runner::contain_loading(cause, &panic)
+                }
+                runner::contain(runner_at, call, cause, &panic)
             }
-            contain::Verdict::StopKernel(why) if serving_call && pid != 0 => {
+            contain::Verdict::StopKernel(why) if (serving_call || loading) && pid != 0 => {
                 log!("OTW kernel: a program's call cannot go on; the kernel stops: {why}");
             }
             contain::Verdict::StopKernel(_) => {}

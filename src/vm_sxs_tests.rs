@@ -23,14 +23,14 @@ fn started(root: &Path, host: &Path) -> String {
     }
     let status = |error: StartError| match error {
         StartError::Missing(missing) => format!("status {:08X}", missing.status()),
-        StartError::Conflicting(error) | StartError::Other(error) => error,
+        StartError::Conflicting(error) | StartError::NoMemory(error) | StartError::Other(error) => error,
     };
     let modules = match start_modules(host, &image, None) {
         Ok(modules) => modules,
         Err(error) => return status(error),
     };
     let mut inputs = vec![("imp.exe".to_string(), image)];
-    inputs.extend(modules.iter().map(|module| (module.name.clone(), PeImage::parse(module.bytes.clone()).unwrap())));
+    inputs.extend(modules.iter().map(|module| (module.name.clone(), module.image.clone().unwrap())));
     if let Err(error) = check_imports(&inputs) {
         return status(error);
     }

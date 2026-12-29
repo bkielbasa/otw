@@ -647,7 +647,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             if let Some(error) = probe.refused {
-                let why = if error == crate::win32::sxs::ERROR_SXS_CANT_GEN_ACTCTX { "a side-by-side assembly its manifest depends on is missing" } else { "no address space holds its image or stack as its header asks" };
+                let why = match error {
+                    crate::win32::sxs::ERROR_SXS_CANT_GEN_ACTCTX => "a side-by-side assembly its manifest depends on is missing",
+                    crate::win32::spawn::NO_MEMORY => "there is no memory for its file or image",
+                    _ => "no address space holds its image or stack as its header asks",
+                };
                 eprintln!("[process] CreateProcess {}: {why} (error {error})", String::from_utf8_lossy(&path));
                 ctx.shared.borrow_mut().last_error = error;
                 return ok(0);

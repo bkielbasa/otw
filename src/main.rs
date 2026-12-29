@@ -276,8 +276,8 @@ fn main() -> ExitCode {
         Ok(companions) => companions,
         Err(error) => return cannot_start(&error, &inputs[0].0),
     };
-    for otw_vm::vm::StartModule { name, host: path, bytes, private } in companions {
-        match PeImage::parse(bytes) {
+    for otw_vm::vm::StartModule { name, host: path, image, private } in companions {
+        match image {
             Ok(dll) => {
                 println!("companion DLL: {name} ({})", path.display());
                 module_files.push((name.clone(), path, private));

@@ -46,6 +46,9 @@ pub enum LoadError {
     /// An image whose SizeOfImage is more than OTW can lay it out in
     /// (#348): Windows fails to map it, the program does not start.
     TooLarge(String, u32),
+    /// No memory to lay a part of an image out in, or its file could not
+    /// be read there (#2853).
+    NoMemory(String),
     /// A program that can only run where it was linked, and cannot have
     /// that place (#2652).
     ConflictingAddresses(String, u64, u32),
@@ -68,6 +71,7 @@ impl fmt::Display for LoadError {
             Self::MissingExport(dll, name) => write!(f, "{dll} has no export {name}"),
             Self::BadForwarder(text) => write!(f, "malformed export forwarder {text:?}"),
             Self::TooLarge(module, size) => write!(f, "{module} is {size:#x} bytes in memory, more than there is room for"),
+            Self::NoMemory(module) => write!(f, "{module}'s image could not be read from its file, or there is no room for it"),
             Self::ConflictingAddresses(module, base, size) => {
                 write!(f, "{module} has no relocations and cannot be mapped at {base:#x} ({size:#x} bytes), where it was linked (STATUS_CONFLICTING_ADDRESSES)")
             }
@@ -628,7 +632,7 @@ pub const MAP_WINDOW: usize = 4 << 20;
 pub fn image_window(name: &str, image: &PeImage, start: usize, len: usize) -> Result<Vec<u8>, LoadError> {
     let size = image.size_of_image as usize;
     let end = (start + len).min(size);
-    let mut window = vec![0u8; end.saturating_sub(start)];
+    let mut window = crate::sized::zeroed(end.saturating_sub(start)).ok_or_else(|| LoadError::NoMemory(name.to_owned()))?;
     let mut copy = |at: usize, bytes: &[u8]| {
         let (from, to) = (at.max(start), (at + bytes.len()).min(end));
         if from < to {
@@ -770,7 +774,9 @@ impl ImageLayout {
             header_field,
         };
         if delta != 0 {
-            layout.fixups = layout.relocation_fixups(image.relocations, read);
+            // (An image without its fixups would run, and go wrong far from
+            // here: it is not laid out at all.)
+            layout.fixups = layout.relocation_fixups(image.relocations, read).ok_or_else(|| LoadError::NoMemory(name.to_owned()))?;
         }
         Ok(layout)
     }
@@ -782,10 +788,11 @@ impl ImageLayout {
 
     /// Bytes `start..end` (to the image's end) as they lie in memory,
     /// unrelocated: zeros past the headers and the sections' bytes. None
-    /// when the file gives fewer bytes than it has there.
+    /// when the file gives fewer bytes than it has there, or there is no
+    /// memory for them.
     fn raw(&self, start: usize, end: usize, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Option<Vec<u8>> {
         let end = end.min(self.size).max(start);
-        let mut window = vec![0u8; end - start];
+        let mut window = crate::sized::zeroed(end - start)?;
         let pieces = core::iter::once((0usize, 0u64, self.headers)).chain(self.sections.iter().copied());
         for (at, raw, available) in pieces {
             let (from, to) = (at.max(start), (at + available).min(end));
@@ -852,14 +859,16 @@ impl ImageLayout {
 
     /// The image's base relocations (its table at `relocations`, as laid
     /// out): where each fixup is, in address order (HIGHLOW and DIR64).
-    fn relocation_fixups(&self, relocations: Option<(u32, u32)>, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Vec<u32> {
+    /// None when the table cannot be read or there is no memory for it.
+    fn relocation_fixups(&self, relocations: Option<(u32, u32)>, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Option<Vec<u32>> {
         let Some((rva, size)) = relocations else {
-            return Vec::new();
+            return Some(Vec::new());
         };
         let start = rva as usize;
-        let Some(table) = self.raw(start, start.saturating_add(size as usize), read) else { return Vec::new() };
+        let table = self.raw(start, start.saturating_add(size as usize), read)?;
         let word = |at: usize| table.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        let mut fixups = Vec::new();
+        // (An entry of the table is 2 bytes: no more fixups than that.)
+        let mut fixups = crate::sized::with_capacity(table.len() / 2)?;
         let mut block = 0;
         while block + 8 <= table.len() {
             let (Some(page), Some(length)) = (word(block), word(block + 4)) else {
@@ -886,7 +895,7 @@ impl ImageLayout {
         // In address order, HIGHLOW before DIR64 at one address (as the
         // pairs of address and type sorted).
         fixups.sort_unstable_by_key(|&fixup| (fixup & !DIR64, fixup));
-        fixups
+        Some(fixups)
     }
 }
 

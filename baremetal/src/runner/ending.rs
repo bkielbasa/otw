@@ -77,6 +77,25 @@ pub(crate) fn contain(runner: usize, call: usize, cause: otw_vm::kernel::contain
     stop_thread(pid)
 }
 
+/// End the program the running task loads (`Task::loading`), which cannot
+/// go on, as [`contain`] ends one that runs (#2853: a child's start stopped
+/// the kernel). No other task looks into the process yet, so nothing is to
+/// be waited for: it ends by its process id, and the task, with what it had
+/// loaded, is given up for good. The last resort: a block sized by the
+/// program's file that cannot be had ends the start in good order
+/// (`StartError::NoMemory`), everything given back. Never returns.
+pub(crate) fn contain_loading(cause: otw_vm::kernel::contain::Cause, panic: &str) -> ! {
+    let task = crate::sched::current();
+    task.containing = true;
+    let pid = core::mem::take(&mut task.pid);
+    let why = otw_vm::kernel::contain::reason(cause, "its start", panic);
+    log!("OTW kernel: process {pid:#x} is ended as it is loaded: {why}");
+    crate::desktop::notify(String::from("Application Error"), format!("A program could not be started: {why}."));
+    otw_vm::win32::spawn::ended_pid(pid, cause.exit_code(), None);
+    crate::load::forget(pid);
+    crate::sched::abandon()
+}
+
 /// Give process `pid` up (`contain`, `watch_ending`), its runner at
 /// `runner_at`: its lock is abandoned, so its threads stop where they
 /// next come for it (in the kernel already, or back from program code:

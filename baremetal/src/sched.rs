@@ -72,6 +72,10 @@ pub struct Task {
     pub locks: u32,
     /// It is giving a program up (`contain`).
     pub containing: bool,
+    /// It loads the program of its process `pid`, which no other task looks
+    /// into yet: it can be given up alone (`runner::contain_loading`,
+    /// #2853).
+    pub loading: bool,
     /// The program's thread it runs now (its system-wide id; 0: none),
     /// looked at without the process's lock for TerminateThread (#582).
     pub thread: u32,
@@ -121,6 +125,7 @@ fn new_task(stack: Option<Stack>) -> *mut Task {
         runner: 0,
         locks: 0,
         containing: false,
+        loading: false,
         thread: 0,
         paging: false,
         deepest: (0, 0),

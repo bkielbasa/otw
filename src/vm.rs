@@ -277,14 +277,16 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
 /// GIMP's `bin`, the folder GIMP sets.
 pub fn companion_modules_with(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>) -> Vec<(String, PathBuf, Vec<u8>)> {
     let modules = start_modules(program, image, dll_directory).unwrap_or_default();
-    modules.into_iter().map(|module| (module.name, module.host, module.bytes)).collect()
+    // (A file that is no DLL has none.)
+    modules.into_iter().filter_map(|module| Some((module.name, module.host, module.image.ok()?.bytes.to_vec()))).collect()
 }
 
 /// A DLL a program starts with.
 pub struct StartModule {
     pub name: String,
     pub host: PathBuf,
-    pub bytes: Vec<u8>,
+    /// Its image, or what is wrong with the file found for it.
+    pub image: Result<PeImage, crate::kernel::pe::PeError>,
     /// A side-by-side assembly's file (`win32::sxs`, #2653).
     pub private: bool,
 }
@@ -344,9 +346,18 @@ pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<Path
         };
         let mut needs = by.clone();
         let mut broken = false;
+        // Its file cannot be read for want of memory (#2853).
+        let mut short = false;
+        let native = native.map(|(path, image)| (path, Ok(image)));
         let found = native.or_else(|| files.find_map(|path| {
-            let bytes = fs::read(&path).ok()?;
-            match PeImage::parse(bytes.clone()) {
+            let bytes = match fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    short |= error.kind() == std::io::ErrorKind::OutOfMemory;
+                    return None;
+                }
+            };
+            match PeImage::parse(bytes) {
                 Ok(parsed) if parsed.is64 != image.is64 || parsed.machine != image.machine => None,
                 Ok(parsed) => {
                     match sxs::of_dll(&parsed, &path, false) {
@@ -354,24 +365,27 @@ pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<Path
                         Ok(None) => {}
                         Err(_) => broken = true,
                     }
-                    Some((path, bytes, parsed.imports.iter().map(|import| import.dll.clone()).collect::<Vec<_>>()))
+                    Some((path, Ok(parsed)))
                 }
-                Err(_) => Some((path, bytes, Vec::new())),
+                Err(error) => Some((path, Err(error))),
             }
         }));
         drop(files);
+        if short {
+            return Err(StartError::NoMemory(format!("no room for {dll}")));
+        }
         if broken {
             return Err(side_by_side());
         }
-        let Some((host, bytes, imports)) = found else {
+        let Some((host, found)) = found else {
             continue;
         };
-        pending.extend(imports.into_iter().map(|dll| (dll, needs.clone())));
+        pending.extend(found.iter().flat_map(|image| &image.imports).map(|import| (import.dll.clone(), needs.clone())));
         let name = host
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or(dll);
-        modules.push(StartModule { name, host, bytes, private });
+        modules.push(StartModule { name, host, image: found, private });
     }
     modules.sort_by(|left, right| left.name.cmp(&right.name));
     Ok(modules)
@@ -389,6 +403,10 @@ pub enum StartError {
     /// (what is wrong, said): the process ends with
     /// STATUS_CONFLICTING_ADDRESSES (#2652).
     Conflicting(String),
+    /// There is no memory for it or its DLLs (what for, said): the process
+    /// ends with STATUS_NO_MEMORY, everything taken for it given back
+    /// (#2853).
+    NoMemory(String),
     /// Not a program, not readable, not there.
     Other(String),
 }
@@ -403,7 +421,20 @@ impl StartError {
                 let name = program.rsplit('\\').next().unwrap_or(program);
                 Some((format!("{name} - Application Error"), format!("{name} cannot start: {why}.")))
             }
+            Self::NoMemory(_) => {
+                let name = program.rsplit('\\').next().unwrap_or(program);
+                Some((format!("{name} - Application Error"), format!("There is not enough memory to start {name}. Close some programs and try again.")))
+            }
             Self::Other(_) => None,
+        }
+    }
+}
+
+impl From<VmError> for StartError {
+    fn from(error: VmError) -> Self {
+        match error {
+            VmError::NoMemory(what) => Self::NoMemory(what),
+            error => Self::Other(error.to_string()),
         }
     }
 }
@@ -418,6 +449,7 @@ impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Missing(missing) => write!(f, "{missing}"),
+            Self::NoMemory(what) => write!(f, "not enough memory: {what}"),
             Self::Conflicting(error) | Self::Other(error) => f.write_str(error),
         }
     }
@@ -454,10 +486,14 @@ impl Vm {
         };
         let bytes = match builtin_program_for(path, command_line, &directory, by_nt) {
             Some(bytes) => bytes,
-            None => fs::read(&host).map_err(|error| error.to_string())?,
+            None => fs::read(&host).map_err(|error| match error.kind() {
+                std::io::ErrorKind::OutOfMemory => StartError::NoMemory("no room for the program's file".into()),
+                _ => StartError::Other(error.to_string()),
+            })?,
         };
         // A .NET program for any CPU runs as a 64-bit one, as on Windows.
-        let bytes = crate::kernel::clrimage::as_x64_program(&bytes).unwrap_or(bytes);
+        let made = crate::kernel::clrimage::x64_program(&bytes).map_err(|_| StartError::NoMemory("no room for the program's 64-bit image".into()))?;
+        let bytes = made.unwrap_or(bytes);
         let image = PeImage::parse(bytes).map_err(|error| match error {
             crate::kernel::pe::PeError::NoPlaceAtBase(_) => StartError::Conflicting(error.to_string()),
             error => StartError::Other(error.to_string()),
@@ -473,8 +509,8 @@ impl Vm {
         let mut files = Vec::new();
         let dll_directory = win32::smallapi::dll_directory(&ApiContext { shared: shared.clone(), ..ApiContext::default() })
             .and_then(|folder| win32::crt::host_path(String::from_utf16_lossy(&folder).as_bytes()));
-        for StartModule { name: dll, host: dll_host, bytes, private } in start_modules(&host, &inputs[0].1, dll_directory)? {
-            match PeImage::parse(bytes) {
+        for StartModule { name: dll, host: dll_host, image, private } in start_modules(&host, &inputs[0].1, dll_directory)? {
+            match image {
                 Ok(image) => {
                     files.push((dll.clone(), dll_host, private));
                     inputs.push((dll, image));
@@ -485,8 +521,7 @@ impl Vm {
             }
         }
         check_imports(&inputs)?;
-        let vm = Self::with_modules_shared(inputs, shared, String::from_utf8_lossy(command_line).into_owned())
-            .map_err(|error| error.to_string())?;
+        let vm = Self::with_modules_shared(inputs, shared, String::from_utf8_lossy(command_line).into_owned())?;
         vm.set_program_path(path);
         vm.set_module_files(&files);
         vm.note_native_dlls();
@@ -640,6 +675,10 @@ impl Launcher for NestedLauncher {
                         eprintln!("[process] {name} (process {pid:#x}) did not start: {why}");
                         crate::kernel::link_base::STATUS_CONFLICTING_ADDRESSES
                     }
+                    Err(error @ StartError::NoMemory(_)) => {
+                        eprintln!("[process] {name} (process {pid:#x}) did not start: {error}");
+                        crate::kernel::contain::NO_MEMORY
+                    }
                     Err(error) => {
                         eprintln!("[process] {name} (process {pid:#x}) did not load: {error}");
                         win32::dlls::STATUS_DLL_NOT_FOUND
@@ -666,6 +705,10 @@ mod native_tests;
 #[cfg(all(test, feature = "emulator"))]
 #[path = "vm_memory_tests.rs"]
 mod memory_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_start_memory_tests.rs"]
+mod start_memory_tests;
 
 #[cfg(all(test, feature = "emulator"))]
 #[path = "vm_requests_tests.rs"]

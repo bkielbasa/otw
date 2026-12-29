@@ -11,7 +11,7 @@ use std::fmt;
 
 use super::{
     iat::{Iat, IatEntry, THUNK_BASE, THUNK_STRIDE},
-    loader::{self, MappedModule},
+    loader::{self, LoadError, MappedModule},
     pe::{ImportName, PeImage},
     syscall::{DataImport, ImportPolicy},
 };
@@ -37,6 +37,9 @@ pub enum ImageError {
     IatSlotOutsideImage(u32),
     CommandLineOutsideImage,
     Loader(String),
+    /// There is no memory for it (what for, said): CreateProcess fails
+    /// with ERROR_NOT_ENOUGH_MEMORY, the kernel goes on (#2853).
+    NoMemory(String),
 }
 
 impl fmt::Display for ImageError {
@@ -49,11 +52,36 @@ impl fmt::Display for ImageError {
             Self::IatSlotOutsideImage(va) => write!(f, "IAT slot {va:#010x} is unmapped"),
             Self::CommandLineOutsideImage => write!(f, "command line does not fit in memory"),
             Self::Loader(message) => write!(f, "module loader failed: {message}"),
+            Self::NoMemory(message) => write!(f, "not enough memory: {message}"),
         }
     }
 }
 
 impl std::error::Error for ImageError {}
+
+impl From<LoadError> for ImageError {
+    fn from(error: LoadError) -> Self {
+        match error {
+            LoadError::TooLarge(..) | LoadError::NoMemory(_) => Self::NoMemory(error.to_string()),
+            error => Self::Loader(error.to_string()),
+        }
+    }
+}
+
+/// Make a module's memory at least `len` bytes long (zeros), or None and
+/// leave it be. Never by doubling it, as a list grows: the memory of a
+/// 240 MiB program asked for 480 MiB more to hold its command line (#2853).
+fn grow(memory: &mut Vec<u8>, len: usize) -> Option<()> {
+    const SPARE: usize = 0x1_0000;
+    if memory.len() >= len {
+        return Some(());
+    }
+    if memory.capacity() < len {
+        crate::sized::reserve(memory, len - memory.len() + SPARE)?;
+    }
+    memory.resize(len, 0);
+    Some(())
+}
 
 /// Place the variables the subsystem exports that the program's modules
 /// import (`ImportPolicy::data_import`) after the command line in the
@@ -79,11 +107,14 @@ fn place_data_imports(
     let pointer = if main.image.is64 { 8u32 } else { 4 };
     let narrow_line = policy.narrow(command_line);
     let mut at = (command_line_va + narrow_line.len() as u32 + 1 + 15) & !15;
+    // Whether something found no memory: nothing of it is used then.
+    let short = core::cell::Cell::new(false);
     let mut put = |memory: &mut Vec<u8>, bytes: &[u8]| -> u32 {
         let va = at;
         let offset = (va - base) as usize;
-        if memory.len() < offset + bytes.len() {
-            memory.resize(offset + bytes.len(), 0);
+        if grow(memory, offset + bytes.len()).is_none() {
+            short.set(true);
+            return va;
         }
         memory[offset..offset + bytes.len()].copy_from_slice(bytes);
         at = (at + bytes.len() as u32 + 15) & !15;
@@ -161,6 +192,9 @@ fn place_data_imports(
         } else if let Some((dll, slot)) = dlls.iter_mut().find_map(|m| within(m).map(|slot| (m, slot))) {
             dll.memory[slot..slot + pointer as usize].copy_from_slice(&word(variable));
         }
+    }
+    if short.get() {
+        return Err(ImageError::NoMemory("the variables the program imports".into()));
     }
     Ok(())
 }
@@ -285,8 +319,7 @@ impl Image {
         policy: &dyn ImportPolicy,
         entry_points: &[(String, String)],
     ) -> Result<Self, ImageError> {
-        let result =
-            loader::load(inputs, policy).map_err(|error| ImageError::Loader(error.to_string()))?;
+        let result = loader::load(inputs, policy)?;
         let mut modules = result.modules;
         let image_base = modules[0].image.image_base;
         let image_end = image_base as usize + modules[0].memory.len();
@@ -299,9 +332,7 @@ impl Image {
         // form is the line whole (#726).
         let narrow = policy.narrow(command_line);
         let cmd_size = narrow.len() + 1;
-        if modules[0].memory.len() < cmd_offset + cmd_size {
-            modules[0].memory.resize(cmd_offset + cmd_size, 0);
-        }
+        grow(&mut modules[0].memory, cmd_offset + cmd_size).ok_or_else(|| ImageError::NoMemory("the command line".into()))?;
         modules[0].memory[cmd_offset..cmd_offset + narrow.len()].copy_from_slice(&narrow);
         modules[0].memory[cmd_offset + narrow.len()] = 0;
 
@@ -514,6 +545,20 @@ mod tests {
         let argv = read(m, base, read(m, base, base + 0x114));
         let second = (read(m, base, argv + 4) - base) as usize;
         assert_eq!(m[second..].split(|&b| b == 0).next().unwrap(), b"C:\\Dane\\Za???? ?? ?.txt");
+    }
+
+    /// The command line goes after the image, which grows by what it needs:
+    /// doubled, as a list grows, the 240 MiB image of an Electron program
+    /// asked for 480 MiB more (#2853).
+    #[test]
+    fn an_image_grows_by_what_its_command_line_needs() {
+        let file = crate::pe::testing::big(crate::pe::testing::pe(true, false, &[("MSVCRT.dll", &["_acmdln"])], &[]), 0x20_0000);
+        let image = PeImage::parse(file).unwrap();
+        let size = image.size_of_image as usize;
+        let loaded = Image::load(vec![("BIG.EXE".into(), image)], "BIG.EXE --type=renderer", &Variables, &[]).unwrap();
+        let memory = &loaded.modules[0].memory;
+        assert!(memory.len() > size, "the command line is after it");
+        assert!(memory.capacity() <= size + 0x2_0000, "{:#x} for {size:#x}", memory.capacity());
     }
 
     fn split(line: &str, shell: bool) -> Vec<String> {

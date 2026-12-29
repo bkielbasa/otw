@@ -1220,6 +1220,39 @@ pub mod testing {
         file
     }
 
+    /// `file` (one of [`pe`]) grown to a section of `bytes` bytes, as a big
+    /// program has: a pattern, base relocations in each page of it (one
+    /// that straddles into the next page, too), their table last.
+    pub fn big(mut file: Vec<u8>, bytes: usize) -> Vec<u8> {
+        const O: usize = 0x58;
+        const RAW: usize = 0x200;
+        const RVA: usize = 0x1000;
+        let put32 = |file: &mut Vec<u8>, at: usize, value: usize| file[at..at + 4].copy_from_slice(&(value as u32).to_le_bytes());
+        let is64 = file[O..O + 2] == [0x0B, 0x02];
+        let (kind, directories, optional) = if is64 { (0xA000u16, O + 112, 0xF0) } else { (0x3000, O + 96, 0xE0) };
+        let grown = file.len();
+        file.extend((grown..RAW + bytes).map(|at| ((at >> 3) ^ (at >> 12)) as u8));
+        let end = RVA + file.len() - RAW;
+        let table = file.len();
+        let first = (RVA + grown - RAW).next_multiple_of(0x1000);
+        for page in (first..end.saturating_sub(0x1000)).step_by(0x1000) {
+            file.extend_from_slice(&(page as u32).to_le_bytes());
+            file.extend_from_slice(&12u32.to_le_bytes());
+            for offset in [0x10u16, 0xFFC] {
+                file.extend_from_slice(&(kind | offset).to_le_bytes());
+            }
+        }
+        put32(&mut file, directories + 5 * 8, RVA + table - RAW);
+        let size = file.len() - table;
+        put32(&mut file, directories + 5 * 8 + 4, size);
+        file.resize(file.len().next_multiple_of(RAW), 0);
+        let raw_size = file.len() - RAW;
+        put32(&mut file, O + optional + 8, raw_size);
+        put32(&mut file, O + optional + 16, raw_size);
+        put32(&mut file, O + 56, RVA + raw_size.next_multiple_of(0x1000));
+        file
+    }
+
     /// A PE file (64-bit or 32-bit) importing `imports` (DLL, functions)
     /// and exporting `exports` by name. `dll`: a DLL, else a program. An
     /// export `NAME=DLL.TARGET` is a forwarder to `DLL.TARGET`. Ordinals

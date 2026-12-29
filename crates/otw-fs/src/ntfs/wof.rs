@@ -87,7 +87,9 @@ pub fn read(stream: &[u8], size: u64, algorithm: Algorithm, offset: u64, len: us
         (table as u64).saturating_add(offset)
     };
     let end = offset.checked_add(len as u64).filter(|&e| e <= size).ok_or_else(|| corrupt("a read beyond the file"))?;
-    let mut out = Vec::with_capacity(len);
+    // (As long as the file's part asked for: it may not fit, #2853.)
+    let mut out = crate::platform::sized::whole_file(len).ok_or(NtfsError::Volume(crate::fat32::NO_MEMORY))?;
+    out.clear();
     let mut index = offset / chunk;
     while index * chunk < end {
         let plain = (size - index * chunk).min(chunk) as usize;

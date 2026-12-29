@@ -26,9 +26,17 @@ fn text(path: &impl AsRef<Path>) -> &str {
 pub fn read(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     // Open now: as its handles have made it.
     if let Some(shared) = OPEN.get_file(text(&path), identity(text(&path))) {
-        return lock(&shared).read_all(&Drives).ok_or_else(failed);
+        let open = lock(&shared);
+        return open.read_all(&Drives).ok_or_else(|| short_of_memory(open.len()).unwrap_or_else(failed));
     }
-    system().read_file(text(&path)).ok_or_else(not_found)
+    system().read_file(text(&path)).ok_or_else(|| system().info(text(&path)).and_then(|info| short_of_memory(info.size)).unwrap_or_else(not_found))
+}
+
+/// The error of a file `size` bytes long that could not be read whole, if
+/// that is because there is no memory for it (#2853).
+fn short_of_memory(size: u64) -> Option<Error> {
+    let fits = usize::try_from(size).is_ok_and(crate::sized::has_room);
+    (!fits).then(|| Error::from(ErrorKind::OutOfMemory))
 }
 
 pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {

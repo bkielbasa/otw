@@ -69,6 +69,35 @@ impl otw_vm::win32::Launcher for KernelLauncher {
     }
 }
 
+/// While it lives, the running task loads a program no other task looks
+/// into yet (`Task::loading`, #2853).
+struct Loading;
+
+impl Loading {
+    fn new() -> Self {
+        crate::sched::current().loading = true;
+        Self
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        crate::sched::current().loading = false;
+    }
+}
+
+/// How the program at `path` ends that no memory is left to start
+/// (`what` there is none for): said on the desktop, with STATUS_NO_MEMORY
+/// for who waits for it (#2853).
+fn no_memory(path: &str, what: &str) -> Ended {
+    let error = otw_vm::vm::StartError::NoMemory(what.into());
+    log!("OTW kernel: {path}: {error}");
+    if let Some((title, text)) = error.message(path) {
+        crate::desktop::notify(title, text);
+    }
+    Ended::Crashed(otw_vm::kernel::contain::NO_MEMORY)
+}
+
 /// Load the program at `path` into a process whose Win32 state is
 /// `shared`, and run it to the end; the state comes back with how it
 /// ended.
@@ -82,6 +111,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     let started = apic::now_us();
     // The task's time is the process's from here.
     crate::sched::current().pid = shared.borrow().pid;
+    let loading = Loading::new();
     // Its threads get tasks of their own (and so other CPUs), or take
     // turns; the program is told of as many processors (#468).
     // (32-bit processes' too, #373.)
@@ -100,6 +130,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             }
             return (Ended::Crashed(otw_vm::kernel::link_base::STATUS_CONFLICTING_ADDRESSES), shared);
         }
+        Err(otw_vm::vm::StartError::NoMemory(what)) => return (no_memory(path, &what), shared),
         Err(error) => return (Ended::Failed(format!("cannot load {path}: {error}")), shared),
     };
     if !directory.is_empty() {
@@ -197,7 +228,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             // addresses) finds it.
             let size = (module.memory.len() as u64 + PAGE - 1) & !(PAGE - 1);
             let Some(section) = memory::SharedMemory::new(size as usize) else {
-                return (Ended::Failed(format!("no memory for {path}")), runner.state.clone());
+                return (no_memory(path, "no room for its image"), runner.state.clone());
             };
             // SAFETY: the new memory is `size` bytes, at least the image's.
             unsafe { core::ptr::copy_nonoverlapping(module.memory.as_ptr(), section.pointer(0), module.memory.len()) };
@@ -212,11 +243,11 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         }
         runner.reserve(base, module.memory.len() as u64);
         if !runner.write(base, &module.memory) {
-            return (Ended::Failed(format!("cannot map {path}")), runner.state.clone());
+            return (no_memory(path, "no pages for its image"), runner.state.clone());
         }
     }
     if !Arch::write_thunks_and_sentinel(&runner) {
-        return (Ended::Failed("no memory for the import thunks".into()), runner.state.clone());
+        return (no_memory(path, "no pages for the import thunks"), runner.state.clone());
     }
     // Heap, and (64-bit) the larger heap and NTDLL's headers.
     runner.reserve(memory::HEAP_BASE as u64, memory::HEAP_SIZE as u64);
@@ -304,6 +335,8 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     // A thread giving the lock up in the middle of a call (a wait, a
     // callback) gets its own last error and thread id back with it (#103).
     otw_vm::win32::slow::keep_call_state(&runner.lock, Rc::as_ptr(&runner.state));
+    // (Others look into it from here.)
+    drop(loading);
     RUNNERS.lock().unwrap().push(&runner as *const Runner as usize);
     let on_desktop = crate::desktop::program_started(&runner.state, &runner.lock, path.rsplit('\\').next().unwrap_or(path), command_line);
     // In the subsystem (until program code runs).

@@ -19,7 +19,7 @@ const PLUG_IN: &[u8] = b"C:\\GIMP\\lib\\gimp\\3.0\\plug-ins\\sphere\\sphere.exe"
 const LIBGIMP: &str = "libgimp-3.0-0.dll";
 
 fn found(ctx: &ApiContext) -> bool {
-    find_dll(ctx, LIBGIMP, None, &mut |_| false, false).is_some()
+    find_dll(ctx, LIBGIMP, None, &mut |_| false, false).is_ok()
 }
 
 fn plug_in(ctx: &ApiContext) {

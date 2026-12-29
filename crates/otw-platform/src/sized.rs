@@ -93,6 +93,11 @@ fn refused(bytes: usize) {
 /// where bare metal would.
 pub const LARGEST: usize = 1 << 30;
 
+/// The heap could not give a block (#2853): for who tells that from the
+/// other reasons something is not there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoMemory;
+
 /// The bytes `count` things of `each` bytes take, if that is a block a
 /// program may ask for (not past [`LARGEST`], not overflowing).
 pub fn bytes(count: usize, each: usize) -> Option<usize> {
@@ -119,11 +124,18 @@ pub fn with_capacity<T>(count: usize) -> Option<Vec<T>> {
 /// `len` zero bytes, or `None` (as [`with_capacity`]). The memory comes
 /// zeroed from the allocator (on Linux, pages not touched until used).
 pub fn zeroed(len: usize) -> Option<Vec<u8>> {
-    if len == 0 {
-        return Some(Vec::new());
-    }
     if len > LARGEST {
         return None;
+    }
+    whole_file(len)
+}
+
+/// `len` zero bytes for a file read whole, as large as the file is (a
+/// copy of a 3 GiB one is read so, where there is the memory), or None
+/// when the heap cannot give them (#2853).
+pub fn whole_file(len: usize) -> Option<Vec<u8>> {
+    if len == 0 {
+        return Some(Vec::new());
     }
     let layout = Layout::array::<u8>(len).ok()?;
     // SAFETY: a layout of `len` (> 0) bytes, alignment 1: what a
@@ -138,6 +150,14 @@ pub fn zeroed(len: usize) -> Option<Vec<u8>> {
     // SAFETY: `block` holds `len` initialised (zero) bytes from the
     // global allocator with the layout a `Vec<u8>` of capacity `len` has.
     Some(unsafe { Vec::from_raw_parts(block, len, len) })
+}
+
+/// Whether the heap could give a block of `len` bytes now (it is given
+/// back at once): why a file could not be read whole, and whether a
+/// program about to start would find room for its image (#2853).
+pub fn has_room(len: usize) -> bool {
+    let _may_be_refused = fallible();
+    Vec::<u8>::new().try_reserve_exact(len).is_ok()
 }
 
 /// `len` copies of `value`, or `None` (as [`with_capacity`]).
@@ -209,6 +229,9 @@ static TEST_HEAP_LARGEST: core::sync::atomic::AtomicUsize = core::sync::atomic::
     static TEST_HEAP_ALLOCATIONS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
     /// Bytes made less bytes freed on this thread (`TestHeap::net`).
     static TEST_HEAP_BYTES: core::cell::Cell<i64> = const { core::cell::Cell::new(0) };
+    /// The block refused on this thread (`TestHeap::refusing`): from this
+    /// size up, once this many were given (None: refused already, or none).
+    static TEST_HEAP_REFUSES: core::cell::Cell<Option<(usize, u32)>> = const { core::cell::Cell::new(None) };
 }
 
 /// Count an allocation on this thread (`TestHeap::counted`).
@@ -255,7 +278,35 @@ impl TestHeap {
 
     fn allowed(size: usize) -> bool {
         TEST_HEAP_LARGEST.fetch_max(size, core::sync::atomic::Ordering::Relaxed);
-        size <= LARGEST
+        size <= LARGEST && !Self::runs_out(size)
+    }
+
+    /// `f` on a heap that runs out once: of the blocks of `from` bytes and
+    /// more this thread asks for in it, the one after the first `given` is
+    /// refused (#2853). With it, whether one was refused: a test calls it
+    /// with `given` from 0 up until none is, and so has seen each of
+    /// them fail. A block nobody copes without ends the test run.
+    pub fn refusing<T>(from: usize, given: u32, f: impl FnOnce() -> T) -> (T, bool) {
+        TEST_HEAP_REFUSES.with(|r| r.set(Some((from, given))));
+        let out = f();
+        (out, TEST_HEAP_REFUSES.with(core::cell::Cell::take).is_none())
+    }
+
+    /// Whether the block of `size` bytes is the one [`Self::refusing`] says.
+    fn runs_out(size: usize) -> bool {
+        TEST_HEAP_REFUSES
+            .try_with(|refuses| match refuses.get() {
+                Some((from, 0)) if size >= from => {
+                    refuses.set(None);
+                    true
+                }
+                Some((from, given)) if size >= from => {
+                    refuses.set(Some((from, given - 1)));
+                    false
+                }
+                _ => false,
+            })
+            .unwrap_or(false)
     }
 }
 
@@ -372,6 +423,16 @@ mod tests {
         assert!(TestHeap::largest() > LARGEST);
         let mut v: Vec<u8> = Vec::new();
         assert!(v.try_reserve_exact(1 << 20).is_ok());
+    }
+
+    #[test]
+    fn the_test_heap_runs_out_at_the_block_a_test_names() {
+        let ask = || (0..3).map(|_| zeroed(1 << 16).is_some()).collect::<Vec<bool>>();
+        assert_eq!(TestHeap::refusing(1 << 16, 0, ask), (vec![false, true, true], true));
+        assert_eq!(TestHeap::refusing(1 << 16, 2, ask), (vec![true, true, false], true));
+        assert_eq!(TestHeap::refusing(1 << 16, 3, ask), (vec![true; 3], false));
+        assert_eq!(TestHeap::refusing(1 << 17, 0, ask), (vec![true; 3], false), "smaller ones are given");
+        assert_eq!(ask(), [true; 3], "and all of them after it");
     }
 
     #[test]

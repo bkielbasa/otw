@@ -554,7 +554,8 @@ impl Runner {
         if !self.touch(address, len) {
             return None;
         }
-        let mut bytes = vec![0u8; len];
+        // (The pages were there and the buffer may still not be: #2853.)
+        let mut bytes = otw_vm::kernel::sized::zeroed(len)?;
         self.space.read(address, &mut bytes).then_some(bytes)
     }
 

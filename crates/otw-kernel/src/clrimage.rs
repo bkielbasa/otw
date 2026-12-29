@@ -156,8 +156,30 @@ pub fn runs_as_x64(bytes: &[u8]) -> bool {
 pub const SECTION_CHARACTERISTICS: u32 = 0x6000_0020;
 
 /// The PE32+ image of a .NET program built for any CPU (see the module's
-/// documentation), or None when the file is not one ([`runs_as_x64`]).
+/// documentation), or None when the file is not one ([`runs_as_x64`]) or
+/// there is no memory for it ([`x64_program`] tells them apart).
 pub fn as_x64_program(bytes: &[u8]) -> Option<Vec<u8>> {
+    x64_program(bytes).ok().flatten()
+}
+
+/// [`as_x64_program`], or that there is no memory for the image: as large
+/// as the file, and as its alignments say (#2853).
+pub fn x64_program(bytes: &[u8]) -> Result<Option<Vec<u8>>, crate::sized::NoMemory> {
+    let mut short = false;
+    let image = made_x64(bytes, &mut |list, len| {
+        let more = len.saturating_sub(list.len());
+        if crate::sized::reserve(list, more).is_none() {
+            short = true;
+            return None;
+        }
+        list.resize(len, 0);
+        Some(())
+    });
+    if short { Err(crate::sized::NoMemory) } else { Ok(image) }
+}
+
+/// `resize`: makes a list so long (zeros, or cut), None without memory.
+fn made_x64(bytes: &[u8], resize: &mut dyn FnMut(&mut Vec<u8>, usize) -> Option<()>) -> Option<Vec<u8>> {
     if !runs_as_x64(bytes) {
         return None;
     }
@@ -195,7 +217,8 @@ pub fn as_x64_program(bytes: &[u8]) -> Option<Vec<u8>> {
     let headers = align(needed.max(old_headers), file_alignment);
     let shift = headers.saturating_sub(first_raw);
 
-    let mut out = vec![0u8; headers as usize];
+    let mut out = Vec::new();
+    resize(&mut out, headers as usize)?;
     out[..pe].copy_from_slice(bytes.get(..pe)?);
     out[pe..pe + 4].copy_from_slice(b"PE\0\0");
     out[coff..coff + 20].copy_from_slice(bytes.get(coff..coff + 20)?);
@@ -264,17 +287,20 @@ pub fn as_x64_program(bytes: &[u8]) -> Option<Vec<u8>> {
         let to = from + section.raw_size() as usize;
         let at = from + shift as usize;
         if out.len() + body.len() < at {
-            body.resize(at - out.len(), 0);
+            resize(&mut body, at - out.len())?;
         }
         let start = at - out.len();
         if body.len() < start + (to - from) {
-            body.resize(start + (to - from), 0);
+            resize(&mut body, start + (to - from))?;
         }
         body[start..start + (to - from)].copy_from_slice(bytes.get(from..to)?);
         data_end = data_end.max(at + (to - from));
     }
-    out.extend_from_slice(&body);
-    out.resize(align(data_end as u32, file_alignment) as usize, 0);
+    let data_from = out.len();
+    resize(&mut out, data_from + body.len())?;
+    out[data_from..].copy_from_slice(&body);
+    drop(body);
+    resize(&mut out, align(data_end as u32, file_alignment) as usize)?;
     let new_raw = out.len() as u32;
 
     let mut section = [0u8; 40];
@@ -291,7 +317,8 @@ pub fn as_x64_program(bytes: &[u8]) -> Option<Vec<u8>> {
     let at = table + sections.len() * 40;
     out[at..at + 40].copy_from_slice(&section);
 
-    let mut added = vec![0u8; align(SIZE, file_alignment) as usize];
+    let mut added = Vec::new();
+    resize(&mut added, align(SIZE, file_alignment) as usize)?;
     // mscoree.dll's descriptor: lookup table, name, address table.
     put32(&mut added, IMPORT_DESCRIPTORS as usize, new_rva + LOOKUP);
     put32(&mut added, IMPORT_DESCRIPTORS as usize + 12, new_rva + DLL_NAME);
@@ -304,7 +331,8 @@ pub fn as_x64_program(bytes: &[u8]) -> Option<Vec<u8>> {
     let displacement = ADDRESSES as i32 - (STUB as i32 + 6);
     added[STUB as usize..STUB as usize + 2].copy_from_slice(&[0xFF, 0x25]);
     added[STUB as usize + 2..STUB as usize + 6].copy_from_slice(&displacement.to_le_bytes());
-    out.extend_from_slice(&added);
+    resize(&mut out, new_raw as usize + added.len())?;
+    out[new_raw as usize..].copy_from_slice(&added);
 
     // The debug directory's entries give their data's file offsets.
     let debug_rva = u32_at(&out, directories + DIRECTORY_DEBUG * 8).unwrap_or(0);

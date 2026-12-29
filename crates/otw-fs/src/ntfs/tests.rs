@@ -376,6 +376,10 @@ fn files_are_written_read_replaced_and_removed() {
     let fs2 = reopen(&volume);
     assert_eq!(fs2.read_file("small.txt").unwrap(), b"Hello, NTFS\r\n");
     assert_eq!(fs2.read_file("\\BIG.BIN").unwrap(), big);
+    // Without memory for all of it: an error, which ended the kernel
+    // (#2853).
+    let (read, refused) = crate::platform::sized::TestHeap::refusing(300_000, 0, || fs2.read_file("\\BIG.BIN"));
+    assert!(refused && matches!(read, Err(NtfsError::Volume(crate::fat32::NO_MEMORY))), "{read:?}");
     assert_eq!(fs2.read_file("empty").unwrap(), b"");
     assert_eq!(fs2.read_file_at("big.bin", 1000, 10).unwrap(), big[1000..1010]);
     let entry = fs2.entry("big.bin").unwrap();
@@ -1060,6 +1064,8 @@ fn wof_compressed_files_read_their_compressed_stream() {
     assert_eq!(fs2.entry("/notepad.exe").unwrap().size, size);
     assert_eq!(fs2.read_file("/notepad.exe").unwrap(), plain);
     assert_eq!(fs2.read_file_at("/notepad.exe", 4000, 200).unwrap(), plain[4000..4200]);
+    let (read, refused) = crate::platform::sized::TestHeap::refusing(plain.len(), 0, || fs2.read_file("/notepad.exe"));
+    assert!(refused && matches!(read, Err(NtfsError::Volume(crate::fat32::NO_MEMORY))), "{read:?}");
     // LZX is not read: an error, never zeros.
     let lzx: Vec<u8> = [0x8000_0017u32, 16, 1, 2, 1, 1].iter().flat_map(|w| w.to_le_bytes()).collect();
     edit_record(&fs, "/notepad.exe", |image| {

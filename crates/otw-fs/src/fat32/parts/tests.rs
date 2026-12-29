@@ -160,6 +160,10 @@ fn reads_in_parts_equal_the_whole_file_across_clusters_and_fragments() {
     let extents = fs.extents(entry.cluster).unwrap();
     assert!(extents.runs.len() > 5, "in pieces: {:?}", extents.runs);
     assert_eq!(fs.read_file("/frag.bin").unwrap(), data);
+    // Without memory for all of it: an error, which ended the kernel
+    // (#2853).
+    let (read, refused) = crate::platform::sized::TestHeap::refusing(data.len(), 0, || fs.read_file("/frag.bin"));
+    assert_eq!((read, refused), (Err(crate::fat32::NO_MEMORY), true));
     let mut numbers = Numbers::new(1806);
     for _ in 0..500 {
         let offset = numbers.below(data.len() as u64 + 600);

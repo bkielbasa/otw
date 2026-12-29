@@ -864,12 +864,12 @@ impl NtfsFileSystem {
                     return Err(corrupt("stream sizes do not agree"));
                 }
                 // The runs must hold what was written (checked before the
-                // memory for it is taken).
+                // memory for it is taken, which may not be there: #2853).
                 let covered = nr.runs.last().map(|r| r.vcn + r.len).unwrap_or(0).saturating_mul(self.cluster_size as u64);
                 if covered < end.min(nr.initialized) {
                     return Err(corrupt("a stream's runs do not cover its data"));
                 }
-                let mut out = vec![0u8; len];
+                let mut out = crate::platform::sized::whole_file(len).ok_or(NtfsError::Volume(crate::fat32::NO_MEMORY))?;
                 let cs = self.cluster_size as u64;
                 if attr.flags & ATTR_FLAG_COMPRESSED != 0 && nr.compression_unit != 0 {
                     self.read_compressed(nr, offset, &mut out)?;

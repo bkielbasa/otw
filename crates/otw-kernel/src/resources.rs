@@ -64,16 +64,16 @@ const MOST_HEADER: usize = 64 * 1024;
 /// by reading all of it: Firefox's 93 MB installer, whose resources are
 /// its first 100 KB. In the copy only the resource section has bytes (its
 /// export and import directories are cleared: they are not there). None:
-/// not a PE file.
+/// not a PE file, or no memory for its resources.
 pub fn resources_only(size: u64, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) -> Option<Vec<u8>> {
-    let mut fetch = |offset: u64, length: usize| -> Vec<u8> {
+    let mut fetch = |offset: u64, length: usize| -> Option<Vec<u8>> {
         let length = length.min(size.saturating_sub(offset) as usize);
-        let mut buffer = vec![0u8; length];
+        let mut buffer = crate::sized::zeroed(length)?;
         let n = read(offset, &mut buffer).min(length);
         buffer.truncate(n);
-        buffer
+        Some(buffer)
     };
-    let mut head = fetch(0, 4096);
+    let mut head = fetch(0, 4096)?;
     if !head.starts_with(b"MZ") {
         return None;
     }
@@ -91,7 +91,7 @@ pub fn resources_only(size: u64, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) 
         if wanted > MOST_HEADER {
             return None;
         }
-        head = fetch(0, wanted);
+        head = fetch(0, wanted)?;
     }
     let (table, sections, end) = table_end(&head)?;
     let mut out = head.get(..end)?.to_vec();
@@ -115,7 +115,7 @@ pub fn resources_only(size: u64, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) 
         let (virtual_size, address, raw_size, raw_offset) = (u32_at(&out, header + 8)?, u32_at(&out, header + 12)?, u32_at(&out, header + 16)?, u32_at(&out, header + 20)?);
         let holds = rva != 0 && kept.is_none() && rva >= address && (rva as u64) < address as u64 + virtual_size.max(raw_size) as u64;
         let (new_size, new_offset) = if holds {
-            let bytes = fetch(raw_offset as u64, raw_size as usize);
+            let bytes = fetch(raw_offset as u64, raw_size as usize)?;
             let length = bytes.len() as u32;
             kept = Some(bytes);
             (length, start as u32)
@@ -126,6 +126,7 @@ pub fn resources_only(size: u64, read: &mut dyn FnMut(u64, &mut [u8]) -> usize) 
         out[header + 20..header + 24].copy_from_slice(&new_offset.to_le_bytes());
     }
     if let Some(bytes) = kept {
+        crate::sized::reserve(&mut out, start - end + bytes.len())?;
         out.resize(start, 0);
         out.extend_from_slice(&bytes);
     }

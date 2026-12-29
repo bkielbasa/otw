@@ -353,10 +353,14 @@ pub struct Probe {
     pub elevation: Option<crate::win32::security::elevation::Program>,
     /// The error CreateProcess fails with: the stack its header asks for
     /// fits no address space (#2587), it can only run at an address no
-    /// image can be at (#2652), or an assembly its manifest depends on is
-    /// not there (#2653).
+    /// image can be at (#2652), an assembly its manifest depends on is not
+    /// there (#2653), or there is no memory for its file or its image
+    /// ([`NO_MEMORY`], #2853).
     pub refused: Option<u32>,
 }
+
+/// ERROR_NOT_ENOUGH_MEMORY.
+pub const NO_MEMORY: u32 = 8;
 
 /// `by_nt`: the caller is a program for Windows NT (`SharedState::started_by_nt`).
 pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8], by_nt: bool) -> Probe {
@@ -375,13 +379,22 @@ pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8]
     };
     let bytes = match std::fs::read(&host) {
         Ok(bytes) => bytes,
-        Err(error) => return Probe { is64: Err(error.to_string()), elevation: None, refused: None },
+        Err(error) => {
+            let refused = (error.kind() == std::io::ErrorKind::OutOfMemory).then_some(NO_MEMORY);
+            return Probe { is64: Err(error.to_string()), elevation: None, refused };
+        }
     };
     let is64 = headers_are_64bit(&bytes).ok_or_else(|| "invalid PE image: no PE header".to_string());
     let refused = is64.as_ref().ok().and_then(|&is64| crate::kernel::stack::Header::of(&bytes)?.refused(is64));
     let refused = refused.or_else(|| crate::win32::sxs::refused(&bytes, *is64.as_ref().ok()?, &host));
     let image = crate::kernel::pe::PeImage::parse(bytes);
     let refused = refused.or_else(|| crate::kernel::link_base::refused(&image));
+    // (Its process reads the file as this did, and lays the image out: known
+    // here, the call fails instead of the process ending as it starts.)
+    let refused = refused.or_else(|| {
+        let size = image.as_ref().ok()?.size_of_image as usize;
+        (!crate::kernel::sized::has_room(size)).then_some(NO_MEMORY)
+    });
     let elevation = image.ok().filter(|_| elevation).map(|image| crate::win32::security::elevation::Program::of(&name, &image));
     Probe { is64, elevation, refused }
 }

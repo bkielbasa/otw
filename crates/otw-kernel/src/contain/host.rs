@@ -136,6 +136,7 @@ fn decide_for(failed_block: Option<usize>) -> Option<(Verdict, Serving)> {
     let stopped = Stopped {
         failed_block,
         serving_call: is_nested(call.pid),
+        loading: false,
         pid: call.pid,
         locks_held,
         // (Asked only with no lock of the library held: each process

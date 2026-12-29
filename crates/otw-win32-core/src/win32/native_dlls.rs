@@ -265,17 +265,14 @@ pub fn asks_common_controls_6(program: &PeImage) -> bool {
 }
 
 /// A DLL `program` (or a DLL it brings) imports, when it is to be taken
-/// from the folder: its path, its bytes and the DLLs it imports. A file of
-/// the other width (or not a PE) is said and passed over.
-pub fn companion(dll: &str, program: &PeImage) -> Option<(PathBuf, Vec<u8>, Vec<String>)> {
+/// from the folder: its path and its image. A file of the other width (or
+/// not a PE) is said and passed over.
+pub fn companion(dll: &str, program: &PeImage) -> Option<(PathBuf, PeImage)> {
     let natives = active()?;
     let path = natives.file(dll, program.is64, asks_common_controls_6(program))?;
     let bytes = std::fs::read(&path).ok()?;
-    match PeImage::parse(bytes.clone()) {
-        Ok(image) if image.is64 == program.is64 && image.machine == program.machine => {
-            let imports = image.imports.iter().map(|import| import.dll.clone()).collect();
-            Some((path, bytes, imports))
-        }
+    match PeImage::parse(bytes) {
+        Ok(image) if image.is64 == program.is64 && image.machine == program.machine => Some((path, image)),
         Ok(_) => {
             eprintln!("[native] {} is not of the program's kind: passed over", path.display());
             None

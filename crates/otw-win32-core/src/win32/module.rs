@@ -204,11 +204,17 @@ fn load_library_from(
     // A big DLL loaded where its image's pages can be shared is read in
     // parts, as its pages are touched (#1952).
     let in_parts = memory.can_share_pages();
-    let found = native.or_else(|| find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest), in_parts));
-    let Some(found) = found else {
+    let found = match native {
+        Some(native) => Ok(native),
+        None => find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest), in_parts),
+    };
+    let found = match found {
+        Ok(found) => found,
+        // It is there, and there is no memory for it (#2853).
+        Err(NO_MEMORY) => return Err(NO_MEMORY),
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
         // (A file an assembly lists and has not got is nowhere else.)
-        return kernel32::process_module_handle(ctx, &file).filter(|_| has_ext && !private).ok_or(126);
+        Err(_) => return kernel32::process_module_handle(ctx, &file).filter(|_| has_ext && !private).ok_or(NOT_FOUND),
     };
     if let Some(base) = ctx
         .modules
@@ -260,6 +266,10 @@ fn load_library_from(
     result
 }
 
+/// ERROR_NOT_ENOUGH_MEMORY and ERROR_MOD_NOT_FOUND.
+const NO_MEMORY: u32 = 8;
+const NOT_FOUND: u32 = 126;
+
 /// What [`load_library_from`] knows of the DLL it [`place`]s.
 struct Placed {
     nothing_runs: bool,
@@ -286,7 +296,7 @@ fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: String, found: Fo
     let Placed { nothing_runs, is_native, private } = kind;
     // Everything it needs is there, or nothing of it is loaded.
     if !nothing_runs {
-        if let Some(missing) = missing_dependency(ctx, memory, &image) {
+        if let Some(missing) = missing_dependency(ctx, memory, &image)? {
             if trace() || is_native {
                 eprintln!("[module] {file}: {missing}");
             }
@@ -315,9 +325,10 @@ fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: String, found: Fo
         .and_then(|identity| shared_image(&file, &image, identity, base, found.file.clone()));
     if !shared.is_some_and(|pages| memory.map_shared_pages(base, &pages)) {
         // Laid out into the process: from the whole file.
-        let whole = if found.file.is_some() { Some(found.parse_whole().ok_or(193u32)?) } else { None };
-        if !loader::map_image_into(&file, whole.as_ref().unwrap_or(&image), memory, base).map_err(|_| 193u32)? {
-            return Err(8);
+        if let Err(error) = lay_out(memory, &file, &found, &image, base) {
+            // (Its address space goes back: nothing of it is loaded.)
+            memory.unmap(base, image.size_of_image);
+            return Err(error);
         }
     }
     if image.high_base().is_some() {
@@ -420,16 +431,29 @@ fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: String, found: Fo
     Ok(base)
 }
 
+/// The DLL `found` (its `image`) laid out into the process at `base`, from
+/// the whole file; else the error the load fails with.
+fn lay_out(memory: &mut dyn GuestMemory, name: &str, found: &FoundDll, image: &PeImage, base: u32) -> Result<(), u32> {
+    let whole = if found.file.is_some() { Some(found.parse_whole()?) } else { None };
+    match loader::map_image_into(name, whole.as_ref().unwrap_or(image), memory, base) {
+        Ok(true) => Ok(()),
+        Ok(false) | Err(loader::LoadError::NoMemory(_)) => Err(NO_MEMORY),
+        Err(_) => Err(193), // ERROR_BAD_EXE_FORMAT
+    }
+}
+
 /// What a DLL about to be loaded needs that is missing: a DLL that is
 /// neither loaded, on disk, nor the system's, or a function one lacks.
-fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &PeImage) -> Option<dlls::Missing> {
+/// An error when one is there and there is no memory to read it.
+fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &PeImage) -> Result<Option<dlls::Missing>, u32> {
     let x64 = image.is64;
     let wanted = Bitness { x64, arm64: image.is_arm64() };
     let thread = memory.current_thread();
     // The contexts of the DLLs that come with it, by the number `File` gives
     // each (1 and up); 0: what is active.
     let mut contexts: Vec<Option<std::sync::Arc<crate::win32::sxs::Context>>> = vec![None];
-    dlls::missing_dependency(image, &mut |dll, by| {
+    let mut short = false;
+    let missing = dlls::missing_dependency(image, &mut |dll, by| {
         let private = crate::win32::sxs::dll_for(ctx, thread, contexts[by].as_ref(), dll);
         let dll = private.as_deref().unwrap_or(dll);
         if let Some(base) = find_loaded_at(ctx, dll, private.is_some()) {
@@ -448,14 +472,17 @@ fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &Pe
             })));
         }
         // (Its exports and imports only: a big one is read in parts.)
-        let dependency = find_dll(ctx, dll, Some(wanted), &mut |guest| brokered_read(ctx, memory, guest), true)?;
+        let dependency = find_dll(ctx, dll, Some(wanted), &mut |guest| brokered_read(ctx, memory, guest), true);
+        short |= matches!(dependency, Err(NO_MEMORY));
+        let dependency = dependency.ok()?;
         let found = dependency.parse().ok().filter(|found| found.is64 == x64 && found.is_arm64() == image.is_arm64())?;
         let Ok(own) = crate::win32::sxs::of_dll_at(&found, &dependency.host, &dependency.guest, dependency.file.is_some()) else {
             return Some(dlls::Found::SideBySide);
         };
         contexts.push(own.or_else(|| contexts[by].clone()));
         Some(dlls::Found::File(found, contexts.len() - 1))
-    })
+    });
+    if short { Err(NO_MEMORY) } else { Ok(missing) }
 }
 
 /// The pages of `image` laid out and relocated for `base`, shared by every
@@ -686,13 +713,15 @@ pub(crate) fn search(ctx: &ApiContext, requested: &str, wanted: Option<Bitness>)
 /// for by name, a DLL not of the `wanted` kind is passed over
 /// ([`Bitness::fits`]); one given by its path is taken as it is.
 /// `in_parts`: a big native DLL may be read in parts ([`FoundDll::file`]).
+/// [`NOT_FOUND`] when it is nowhere, [`NO_MEMORY`] when the file found
+/// cannot be read for want of memory.
 fn find_dll(
     ctx: &ApiContext,
     requested: &str,
     wanted: Option<Bitness>,
     broker: &mut dyn FnMut(&[u8]) -> bool,
     in_parts: bool,
-) -> Option<FoundDll> {
+) -> Result<FoundDll, u32> {
     let rooted = has_root(requested);
     for guest in search(ctx, requested, wanted) {
         // A path the program gave goes through its file system redirector
@@ -714,17 +743,20 @@ fn find_dll(
             },
             Err(_) => continue,
         };
-        if let Some((bytes, identity, file)) = read_dll(&host, in_parts) {
-            if !rooted && wanted.is_some_and(|wanted| !wanted.fits(&bytes)) {
-                if trace() {
-                    eprintln!("[module] {}: of the other kind, passed over", String::from_utf8_lossy(&guest));
-                }
-                continue;
+        let (bytes, identity, file) = match read_dll(&host, in_parts) {
+            Ok(read) => read,
+            Err(NO_MEMORY) => return Err(NO_MEMORY),
+            Err(_) => continue,
+        };
+        if !rooted && wanted.is_some_and(|wanted| !wanted.fits(&bytes)) {
+            if trace() {
+                eprintln!("[module] {}: of the other kind, passed over", String::from_utf8_lossy(&guest));
             }
-            return Some(FoundDll { guest, bytes, identity, file, host });
+            continue;
         }
+        return Ok(FoundDll { guest, bytes, identity, file, host });
     }
-    None
+    Err(NOT_FOUND)
 }
 
 /// The developer's file for `file` when it is a native DLL override
@@ -763,11 +795,12 @@ impl FoundDll {
 
     /// Its image from the whole file (one read in parts, laid out into a
     /// process after all).
-    fn parse_whole(&self) -> Option<PeImage> {
-        match &self.file {
-            Some(_) => PeImage::parse(read_dll(&self.host, false)?.0).ok(),
-            None => PeImage::parse(self.bytes.clone()).ok(),
-        }
+    fn parse_whole(&self) -> Result<PeImage, u32> {
+        let bytes = match &self.file {
+            Some(_) => read_dll(&self.host, false)?.0,
+            None => self.bytes.clone(),
+        };
+        PeImage::parse(bytes).map_err(|_| 193)
     }
 }
 
@@ -826,7 +859,7 @@ impl crate::kernel::pe::ReadAt for FileInParts {
 /// kind: its guest path and contents. GetFileVersionInfoSizeW finds
 /// "msvcp140.dll" in the system folder this way (OBS Studio, #1916).
 pub(crate) fn find_data_file(ctx: &ApiContext, name: &str) -> Option<(Vec<u8>, std::sync::Arc<Vec<u8>>)> {
-    find_dll(ctx, name, None, &mut |_| false, false).map(|found| (found.guest, found.bytes))
+    find_dll(ctx, name, None, &mut |_| false, false).ok().map(|found| (found.guest, found.bytes))
 }
 
 /// Big DLLs as last read, by host path, with the size and time of the file
@@ -855,17 +888,23 @@ fn file_cache() -> std::sync::MutexGuard<'static, std::collections::HashMap<std:
 /// `in_parts`: a big native DLL (no CLR header: a .NET assembly is read
 /// whole) is not read but opened, its first page alone read (what tells
 /// its kind, `Bitness::fits`), its image read in parts (#1952).
-fn read_dll(host: &std::path::Path, in_parts: bool) -> Option<(std::sync::Arc<Vec<u8>>, Option<String>, Option<FileInParts>)> {
-    let metadata = std::fs::metadata(host).ok()?;
+///
+/// [`NOT_FOUND`]: no file that can be read; [`NO_MEMORY`]: no room for it.
+fn read_dll(host: &std::path::Path, in_parts: bool) -> Result<(std::sync::Arc<Vec<u8>>, Option<String>, Option<FileInParts>), u32> {
+    let unread = |error: std::io::Error| if error.kind() == std::io::ErrorKind::OutOfMemory { NO_MEMORY } else { NOT_FOUND };
+    let metadata = std::fs::metadata(host).map_err(unread)?;
     if !metadata.is_file() {
-        return None;
+        return Err(NOT_FOUND);
     }
     let (len, modified) = (metadata.len(), metadata.modified().ok());
     if len < CACHE_FROM {
         // (OTW's own file of a DLL it provides, which a program opened as
         // a file, is no DLL to load: `system_files`, #2349.)
-        let bytes = std::fs::read(host).ok().filter(|bytes| !crate::win32::system_files::is_own(bytes))?;
-        return Some((std::sync::Arc::new(bytes), None, None));
+        let bytes = std::fs::read(host).map_err(unread)?;
+        if crate::win32::system_files::is_own(&bytes) {
+            return Err(NOT_FOUND);
+        }
+        return Ok((std::sync::Arc::new(bytes), None, None));
     }
     let identity = Some(format!("{host:?} {len} {modified:?}"));
     if in_parts {
@@ -875,20 +914,29 @@ fn read_dll(host: &std::path::Path, in_parts: bool) -> Option<(std::sync::Arc<Ve
             head.truncate(n);
             // A native PE whose headers tell it so; anything else whole.
             if crate::kernel::pe::data_directory(&head, crate::kernel::pe::CLR_DIRECTORY) == Some((0, 0)) {
-                return Some((std::sync::Arc::new(head), identity, Some(file)));
+                return Ok((std::sync::Arc::new(head), identity, Some(file)));
             }
         }
     }
     if let Some(cached) = file_cache().get(host).filter(|c| c.len == len && c.modified == modified) {
-        return Some((cached.bytes.clone(), identity, None));
+        return Ok((cached.bytes.clone(), identity, None));
     }
-    let bytes = std::sync::Arc::new(std::fs::read(host).ok()?);
+    let read = std::fs::read(host).or_else(|error| {
+        if unread(error) == NOT_FOUND {
+            return Err(NOT_FOUND);
+        }
+        // No room for it: the files kept that no process has now go, and
+        // it is tried once more (#2853).
+        file_cache().retain(|_, kept| std::sync::Arc::strong_count(&kept.bytes) > 1);
+        std::fs::read(host).map_err(unread)
+    });
+    let bytes = std::sync::Arc::new(read?);
     let mut cache = file_cache();
     let used: u64 = cache.iter().filter(|(path, _)| path.as_path() != host).map(|(_, c)| c.len).sum();
     if used + len <= CACHE_LIMIT {
         cache.insert(host.to_path_buf(), CachedFile { len, modified, bytes: bytes.clone() });
     }
-    Some((bytes, identity, None))
+    Ok((bytes, identity, None))
 }
 
 /// Whether the comctl32 a process has (version 6 with the common
@@ -996,6 +1044,9 @@ mod search_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "module_place_tests.rs"]
 mod place_tests;
+#[cfg(test)]
+#[path = "module_memory_tests.rs"]
+mod memory_tests;
 
 #[cfg(all(test, feature = "std"))]
 mod tests {
@@ -1078,7 +1129,7 @@ mod tests {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().program_path = b"C:\\APP\\APP.EXE".to_vec();
         ctx.shared.borrow_mut().current_dir = b"C:\\APP".to_vec();
-        let find = |name: &str, wanted: Option<Bitness>| find_dll(&ctx, name, wanted, &mut |_| false, false).map(|found| String::from_utf8(found.guest).unwrap());
+        let find = |name: &str, wanted: Option<Bitness>| find_dll(&ctx, name, wanted, &mut |_| false, false).ok().map(|found| String::from_utf8(found.guest).unwrap());
         let (x86_process, x64_process) = (Bitness { x64: false, arm64: false }, Bitness { x64: true, arm64: false });
         assert_eq!(find("msvcr120_clr0400.dll", Some(x86_process)).as_deref(), Some("C:\\WINDOWS\\SysWOW64\\msvcr120_clr0400.dll"));
         assert_eq!(find("msvcr120_clr0400.dll", Some(x64_process)).as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\msvcr120_clr0400.dll"));
@@ -1122,7 +1173,7 @@ mod tests {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().program_path = b"C:\\APP\\APP.EXE".to_vec();
         ctx.shared.borrow_mut().needs_nt = true;
-        let find = |name: &str, wanted: Bitness| find_dll(&ctx, name, Some(wanted), &mut |_| false, false).map(|found| String::from_utf8(found.guest).unwrap());
+        let find = |name: &str, wanted: Bitness| find_dll(&ctx, name, Some(wanted), &mut |_| false, false).ok().map(|found| String::from_utf8(found.guest).unwrap());
         let (x86_process, x64_process) = (Bitness { x64: false, arm64: false }, Bitness { x64: true, arm64: false });
         assert_eq!(find("msvcp140.dll", x64_process).as_deref(), Some("C:\\WINDOWS\\SYSTEM\\msvcp140.dll"));
         assert_eq!(find("msvcp140.dll", x86_process).as_deref(), Some("C:\\WINDOWS\\SysWOW64\\msvcp140.dll"));
@@ -1222,7 +1273,7 @@ mod tests {
         let (bytes, identity, file) = read_dll(&small, true).unwrap();
         assert_eq!((bytes, identity, file.is_none()), (std::sync::Arc::new(b"MZ".to_vec()), None, true));
         assert!(!file_cache().contains_key(&small));
-        assert!(read_dll(&dir, false).is_none());
+        assert!(read_dll(&dir, false).is_err());
         file_cache().remove(&path);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1409,7 +1460,7 @@ mod broker_tests {
         ctx.shared.borrow_mut().token = lockdown;
         ctx.shared.borrow_mut().program_path = b"C:\\Program Files\\Mozilla Firefox\\firefox.exe".to_vec();
         let mut m = Brokered::new(&ctx, user.clone(), &[], &["\\??\\C:\\Program Files\\Mozilla Firefox\\"]);
-        assert!(find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest), false).is_none(), "no interception: refused");
+        assert!(find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest), false).is_err(), "no interception: refused");
         let mut m = Brokered::new(&ctx, user, &["NtOpenFile"], &["\\??\\C:\\Program Files\\Mozilla Firefox\\"]);
         let found = find_dll(&ctx, "late.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest), false).expect("loaded");
         assert_eq!(found.guest, b"C:\\Program Files\\Mozilla Firefox\\late.dll");
@@ -1417,7 +1468,7 @@ mod broker_tests {
         // Only the file that is there was asked for.
         assert_eq!(m.calls, [("NtOpenFile".to_string(), "\\??\\C:\\Program Files\\Mozilla Firefox\\late.dll".to_string())]);
         // Outside the policy: not loaded.
-        assert!(find_dll(&ctx, "C:\\Users\\U\\planted.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest), false).is_none());
+        assert!(find_dll(&ctx, "C:\\Users\\U\\planted.dll", None, &mut |guest| brokered_read(&ctx, &mut m, guest), false).is_err());
         assert_eq!(m.calls.len(), 2);
     }
 }
