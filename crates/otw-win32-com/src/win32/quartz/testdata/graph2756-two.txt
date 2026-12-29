@@ -1,0 +1,71 @@
+# scripts/windows-oracle/graph2756.cpp, round two, on Windows Server 2025
+# (GitHub Actions run 52491452954, x64). The lines a test replays, in their
+# order; left out are the questions the graph asks its filters.
+two filters: [Renderer 2] [Renderer] [Source 2] [Source]
+-- two streams
+GetDuration hr=0 70000000
+GetPositions hr=0 0 70000000
+GetAvailable hr=0 0 70000000
+get_Duration hr=0 7
+    ren2 seek SetPositions 15000000 0x9 0 0
+    ren seek SetPositions 15000000 0x9 0 0
+put_CurrentPosition hr=0
+get_CurrentPosition hr=0 1.5
+get_StopTime hr=0 7
+CanSeekForward hr=0 -1
+    ren2 seek SetPositions 0 0x9 0 0
+    ren seek SetPositions 0 0x9 0 0
+SetPositions hr=0
+    ren2 SetSyncSource other
+    ren SetSyncSource other
+    src2 SetSyncSource other
+    src SetSyncSource other
+    ren2 Pause
+    ren Pause
+    src2 Pause
+    src Pause
+    ren2 Run start-now=7ms
+    ren Run start-now=7ms
+    src2 Run start-now=7ms
+    src Run start-now=7ms
+Run hr=0
+Notify(COMPLETE) ren hr=0
+one of two event 0xd a=0 b=0
+one of two no more events hr=0x80004004
+one of two WaitForCompletion hr=0x80004004 0
+Notify(COMPLETE) ren2 hr=0
+both WaitForCompletion hr=0 0x1
+both no more events hr=0x80004004
+-- sought after the end
+    ren2 Pause
+    ren Pause
+    src2 Pause
+    src Pause
+    ren2 seek SetPositions 10000000 0x9 0 0
+    ren seek SetPositions 10000000 0x9 0 0
+    ren2 Run start-now=8ms
+    ren Run start-now=7ms
+    src2 Run start-now=7ms
+    src Run start-now=7ms
+SetPositions hr=0
+Notify(COMPLETE) ren hr=0
+Notify(COMPLETE) ren2 hr=0
+sought event 0x1 a=0 b=0
+sought no more events hr=0x80004004
+-- paused and run after the end
+    ren2 Pause
+    ren Pause
+    src2 Pause
+    src Pause
+    ren2 Run start-now=-84ms
+    ren Run start-now=-85ms
+    src2 Run start-now=-85ms
+    src Run start-now=-85ms
+Notify(COMPLETE) ren hr=0
+Notify(COMPLETE) ren2 hr=0
+paused and run event 0xe a=0 b=0
+paused and run event 0x1 a=0 b=0
+paused and run no more events hr=0x80004004
+GetEventHandle hr=0 signalled=0 with an event=1
+user GetEvent hr=0 code=0x8000 a=5 b=6
+after it=0

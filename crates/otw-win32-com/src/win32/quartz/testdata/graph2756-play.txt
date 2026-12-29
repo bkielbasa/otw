@@ -1,0 +1,181 @@
+# scripts/windows-oracle/graph2756.cpp, round playclock, on Windows Server
+# 2025 (GitHub Actions run 52491452954, x64). The lines a test replays, in
+# their order; left out are the questions the graph asks its filters.
+SetNotifyWindow hr=0
+    src JoinFilterGraph graph Source
+AddFilter src hr=0
+    ren JoinFilterGraph graph Renderer
+AddFilter ren hr=0
+    other JoinFilterGraph graph Source 0001
+AddFilter same name hr=0x4022d
+three filters: [Source 0001] [Renderer] [Source]
+    other SetSyncSource NULL
+    other JoinFilterGraph NULL (null)
+RemoveFilter other hr=0
+    other SetSyncSource NULL
+    other JoinFilterGraph NULL (null)
+RemoveFilter other again hr=0
+    other JoinFilterGraph graph 0002
+AddFilter no name hr=0
+no name filters: [0002] [Renderer] [Source]
+    other SetSyncSource NULL
+    other JoinFilterGraph NULL (null)
+RemoveFilter other hr=0
+    other JoinFilterGraph graph 0003
+AddFilter empty name hr=0
+empty name filters: [0003] [Renderer] [Source]
+    other SetSyncSource NULL
+    other JoinFilterGraph NULL (null)
+RemoveFilter other hr=0
+FindFilterByName hr=0 ren
+added no more events hr=0x80004004
+    ren.pin Connect type=NULL
+    src.pin ReceiveConnection
+ConnectDirect in out hr=0
+    src.pin Connect type=NULL
+    ren.pin ReceiveConnection
+ConnectDirect refused hr=0x80040204
+ConnectDirect not in the graph hr=0x8004025f
+    src.pin Disconnect
+    ren.pin Disconnect
+    src.pin Connect type=NULL
+    ren.pin ReceiveConnection
+ConnectDirect hr=0x80040204
+connected filters: [Renderer] [Source]
+Reconnect hr=0x80040209
+    src.pin Disconnect
+Disconnect src hr=0x1
+    ren.pin Disconnect
+Disconnect ren hr=0
+    ren.pin Disconnect
+Disconnect ren again hr=0x1
+    src.pin Connect type=NULL
+    ren.pin ReceiveConnection
+Connect hr=0
+    src.pin Connect type=NULL
+    ren.pin ReceiveConnection
+Connect again hr=0x80040217
+connected no more events hr=0x80004004
+    ren SetSyncSource own
+    src SetSyncSource other
+    ren Pause
+    src Pause
+Pause hr=0
+paused GetState(1000) hr=0 1
+Pause again hr=0
+  window told wparam=0 lparam=2756
+  window told wparam=0 lparam=2756
+  window told wparam=0 lparam=2756
+paused event 0xd a=0 b=0
+paused event 0xe a=0 b=0
+paused event 0xe a=0 b=0
+paused no more events hr=0x80004004
+    ren Run start-now=10ms
+    src Run start-now=10ms
+Run hr=0
+running GetState(1000) hr=0 2
+Run again hr=0
+after 1 s GetCurrentPosition hr=0 tenths=10
+    ren Pause
+    src Pause
+    ren seek SetPositions 20000000 0x9 0 0
+    ren Run start-now=-4ms
+    src Run start-now=-4ms
+SetPositions running hr=0
+then GetCurrentPosition hr=0 tenths=20
+    ren Pause
+    src Pause
+Pause hr=0
+paused GetCurrentPosition hr=0 tenths=20
+    ren seek SetPositions 30000000 0x9 0 0
+SetPositions paused hr=0
+then GetCurrentPosition hr=0 30000000
+    ren seek SetPositions 10000000 0xa 0 0
+SetPositions relative hr=0
+    ren seek SetPositions 10000000 0xd 10000000 0
+SetPositions returning time hr=0
+    ren Stop
+    src Stop
+    ren seek SetPositions 10000000 0x9 0 0
+    ren seek SetRate 2
+    ren Pause
+    src Pause
+SetRate(2) hr=0
+GetRate hr=0 1
+SetRate(0) hr=0x80070057
+SetRate(1) hr=0
+    ren Run start-now=-5ms
+    src Run start-now=-21ms
+Run hr=0
+  window told wparam=0 lparam=2756
+run event 0xe a=0 b=0
+run no more events hr=0x80004004
+Notify(USER) hr=0
+  window told wparam=0 lparam=2756
+user GetEvent hr=0 code=0x8000 a=5 b=6
+Notify(COMPLETE) hr=0
+  window told wparam=0 lparam=2756
+complete event 0x1 a=0 b=0
+complete no more events hr=0x80004004
+Notify(COMPLETE) twice hr=0
+WaitForCompletion hr=0x80040227 0
+complete twice no more events hr=0x80004004
+completed GetState(0) hr=0 2
+completed GetCurrentPosition hr=0 tenths=20
+    ren Pause
+    src Pause
+    ren Stop
+    src Stop
+    ren seek SetPositions 20060000 0x9 0 0
+Stop hr=0
+stopped GetState(1000) hr=0 0
+stopped GetCurrentPosition hr=0 20060000
+    ren seek SetPositions 0 0x9 0 0
+SetPositions stopped hr=0
+Stop again hr=0
+    ren Pause
+    src Pause
+    ren Run start-now=10ms
+    src Run start-now=10ms
+Run from stopped hr=0
+    ren Pause
+    src Pause
+    ren Stop
+    src Stop
+    ren seek SetPositions 0 0x9 0 0
+Stop from running hr=0
+    ren Pause
+    src Pause
+Pause not ready hr=0x1
+not ready GetState(0) hr=0x40237 1
+not ready GetState(100) hr=0x40237 1
+Run not ready hr=0x1
+run not ready GetState(100) hr=0x40237 2
+made ready
+    ren* Run start-now=10ms
+    src* Run start-now=10ms
+  window told wparam=0 lparam=2756
+run ready GetState(1000) hr=0 2
+    ren Pause
+    src Pause
+    ren Stop
+    src Stop
+    ren seek SetPositions 1460000 0x9 0 0
+Stop hr=0
+    ren Pause
+    src Pause
+    ren Stop
+    src Stop
+    ren seek SetPositions 1460000 0x9 0 0
+StopWhenReady hr=0
+stop when ready GetState(1000) hr=0 0
+CancelDefaultHandling hr=0
+    ren Pause
+    src Pause
+    ren Run start-now=10ms
+    src Run start-now=10ms
+Notify(COMPLETE) not handled hr=0
+  window told wparam=0 lparam=2756
+not handled event 0xe a=0 b=0
+not handled event 0x1 a=0 b=some
+not handled no more events hr=0x80004004

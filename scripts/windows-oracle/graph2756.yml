@@ -1,0 +1,48 @@
+# DirectShow's filter graph manager, allocator, clock, mapper and seeking pass-through (#2756), graph2756.cpp.
+name: graph2756
+on:
+  push:
+    branches: [ci-2756]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, amd64_x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          python slots2756.py | Out-File -Encoding ascii bin\slots2756.c
+          cl /nologo bin\slots2756.c strmiids.lib uuid.lib ole32.lib /Febin/slots2756.exe > out\build-slots.txt
+          bin\slots2756.exe > out\graph2756-slots.txt
+          cl /nologo /EHsc graph2756.cpp ole32.lib oleaut32.lib strmiids.lib uuid.lib user32.lib /Febin/graph2756.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          foreach ($round in 'graph', 'alloc', 'clock', 'mapper', 'pass', 'two', 'play', 'playclock') {
+            $file = "out\graph2756-$round.txt"
+            $p = Start-Process bin\graph2756.exe -ArgumentList $round -RedirectStandardOutput $file -PassThru -NoNewWindow
+            $null = $p.Handle
+            if ($p.WaitForExit(40000)) { "exit=$($p.ExitCode)" | Add-Content $file } else { $p.Kill(); Start-Sleep 1; "timed out" | Add-Content $file }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: graph2756-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
