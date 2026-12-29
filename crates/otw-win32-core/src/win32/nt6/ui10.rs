@@ -29,7 +29,7 @@ const STATUS_INVALID_HANDLE: u64 = 0xC000_0008;
 const STATUS_INVALID_PARAMETER: u64 = 0xC000_000D;
 
 /// The adapter's LUID (its low part; DXGI_ADAPTER_DESC, `d3d11`).
-pub const ADAPTER_LUID: u32 = 0x004F_5457;
+pub const ADAPTER_LUID: u32 = crate::win32::gpu::DISPLAY_LUID as u32;
 
 /// D3DKMT_QUERYSTATISTICS_TYPE.
 const QUERY_ADAPTER: u32 = 0;

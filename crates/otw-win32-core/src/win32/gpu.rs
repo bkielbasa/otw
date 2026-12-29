@@ -59,6 +59,26 @@ pub const DISPLAY_DESCRIPTION: &str = "Microsoft Basic Display Driver";
 /// adapter. (Windows hands its adapters LUIDs at boot; its
 /// AllocateLocallyUniqueId's, from 0x10000 in OTW, never meet it.)
 pub const DISPLAY_LUID: u64 = 0x4F_5457;
+/// The adapters DXGI lists: 0 the display's, 1 the software one (#1821).
+pub const ADAPTERS: u32 = 2;
+
+/// The LUID of the adapter DXGI lists as `index`: distinct and the same
+/// for the whole run; the display one's is [`DISPLAY_LUID`].
+pub fn adapter_luid(index: u32) -> u64 {
+    DISPLAY_LUID + u64::from(index)
+}
+
+/// The adapter with the LUID `luid`, as DXGI lists them.
+pub fn adapter_of(luid: u64) -> Option<u32> {
+    (0..ADAPTERS).find(|&index| adapter_luid(index) == luid)
+}
+
+/// The adapters' shared system memory: half the memory, as Windows
+/// reports it for its Basic Render Driver (8587180032 of 16 GB, #1821).
+pub fn shared_memory(total: Option<u64>) -> u64 {
+    total.unwrap_or(2 << 30) / 2
+}
+
 /// The display device's ID, as `DISPLAY_DEVICE.DeviceID` gives it: its
 /// first hardware ID.
 pub const DEVICE_ID: &str = r"ROOT\BasicDisplay";

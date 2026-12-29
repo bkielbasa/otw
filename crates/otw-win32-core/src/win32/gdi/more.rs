@@ -88,8 +88,9 @@ pub struct GdiMore {
     pub default_space: u32,
     /// SetDeviceGammaRamp's ramp: 3 * 256 values (none: the straight one).
     pub gamma: Option<Vec<u16>>,
-    /// The adapter handles D3DKMTOpenAdapterFromGdiDisplayName gave.
-    pub adapters: Vec<u32>,
+    /// The open adapter handles D3DKMT gave, each with its adapter's index
+    /// in DXGI's list.
+    pub adapters: Vec<(u32, u32)>,
     /// How many adapter handles were given.
     pub adapters_made: u32,
 }

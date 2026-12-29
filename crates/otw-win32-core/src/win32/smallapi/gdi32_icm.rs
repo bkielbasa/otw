@@ -44,6 +44,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::{
     gdi::more::{ColorSpace, LCS_SRGB, LCS_WINDOWS},
+    gpu::DISPLAY_LUID,
     unicode, ApiContext, GuestMemory,
 };
 
@@ -63,9 +64,6 @@ const LCS_VERSION: u32 = 0x400;
 /// LOGCOLORSPACE up to its file name: 5 DWORDs, a CIEXYZTRIPLE, 3 gammas.
 const HEADER: usize = 68;
 const MAX_PATH: usize = 260;
-/// The adapter's LUID: the one display adapter OTW has.
-const ADAPTER_LUID: u32 = 0x0001_0000;
-const FIRST_ADAPTER: u32 = 0x4000_0000;
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -310,18 +308,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             if !display_named(&display) {
                 return Some(STATUS_UNSUCCESSFUL);
             }
-            let handle = {
-                let mut shared = ctx.shared.borrow_mut();
-                let more = &mut shared.gdi.more;
-                more.adapters_made += 1;
-                let handle = FIRST_ADAPTER + more.adapters_made * 0x40;
-                more.adapters.push(handle);
-                handle
-            };
             let mut out = Vec::with_capacity(16);
-            for value in [handle, ADAPTER_LUID, 0, 0] {
-                out.extend_from_slice(&value.to_le_bytes());
-            }
+            out.extend_from_slice(&super::gdi32_kmt::open(ctx, 0).to_le_bytes());
+            out.extend_from_slice(&DISPLAY_LUID.to_le_bytes());
+            out.extend_from_slice(&[0; 4]);
             let _ = memory.write_bytes_at(a[0] + 64, &out);
             0
         }
@@ -330,7 +320,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let handle = if a[0] == 0 { None } else { memory.read_bytes_at(a[0], 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) };
             let mut shared = ctx.shared.borrow_mut();
             let adapters = &mut shared.gdi.more.adapters;
-            match handle.and_then(|handle| adapters.iter().position(|&open| open == handle)) {
+            match handle.and_then(|handle| adapters.iter().position(|&(open, _)| open == handle)) {
                 Some(index) => {
                     adapters.swap_remove(index);
                     0

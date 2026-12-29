@@ -4,8 +4,8 @@ use super::*;
 
 // ── DXGI ────────────────────────────────────────────────────────────────
 
-/// The adapters DXGI lists.
-const ADAPTERS: u32 = 2;
+// The adapters DXGI lists, as GDI32's D3DKMT functions know them too.
+use crate::win32::gpu::{adapter_luid, adapter_of, shared_memory, ADAPTERS};
 
 // The descriptions, outs and arrays here are at whole addresses: a 64-bit
 // program's may be above 4 GiB, their low halves 0 (#2028). The objects
@@ -30,18 +30,6 @@ fn put_word(memory: &mut dyn GuestMemory, at: u64, value: u32) {
     if at != 0 {
         let _ = memory.write_u32_at(at, value);
     }
-}
-
-/// The adapters' LUIDs: distinct and the same for the whole run; the
-/// display one's is the display configuration's adapter (`gpu`).
-pub(super) fn adapter_luid(index: u32) -> u64 {
-    crate::win32::gpu::DISPLAY_LUID + u64::from(index)
-}
-
-/// The adapters' shared system memory: half the memory, as Windows
-/// reports it for its Basic Render Driver (8587180032 of 16 GB, #1821).
-pub(super) fn shared_memory(total: Option<u64>) -> u64 {
-    total.unwrap_or(2 << 30) / 2
 }
 
 /// DXGI_ADAPTER_DESC(1/2/3) of adapter `index` (0 the display one, 1 the
@@ -333,7 +321,7 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             } else {
                 (u64::from(p(1)) | u64::from(p(2)) << 32, w(3), w(4))
             };
-            match (0..ADAPTERS).find(|&index| adapter_luid(index) == luid) {
+            match adapter_of(luid) {
                 Some(index) => {
                     let adapter = adapter_object(ctx, memory, index);
                     query_at(ctx, memory, adapter, iid, out)

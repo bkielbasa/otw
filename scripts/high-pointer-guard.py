@@ -3525,6 +3525,9 @@ GUARDED |= {
     "SetVolumeLabelA", "SetVolumeLabelW", "RegGetValueA", "NtQueryEaFile", "NtSetEaFile",
 }
 
+# GDI32's adapter by its LUID and what it says of itself (#2696).
+GUARDED |= {"D3DKMTOpenAdapterFromLuid", "D3DKMTQueryAdapterInfo"}
+
 
 if __name__ == "__main__":
     sys.exit(main())
