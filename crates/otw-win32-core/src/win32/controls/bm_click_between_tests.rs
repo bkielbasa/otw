@@ -420,6 +420,13 @@ fn bm_click_clicks_a_group_box() {
     }
 }
 
+/// BM_CLICK's (0, 0) on the drop-down part of a split button that has it
+/// at the left: clicked, not dropped down as by a press there.
+#[test]
+fn bm_click_clicks_a_split_button_with_its_part_at_the_left() {
+    replay(true, &["split-left", "split-left-mouse"]);
+}
+
 /// The capture gone while the focus moves, or later: the button is not
 /// left pushed or holding the mouse (a message box shown by the parent
 /// would get no click), and says no BN_CLICKED.

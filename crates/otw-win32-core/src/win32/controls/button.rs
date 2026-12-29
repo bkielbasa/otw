@@ -704,6 +704,11 @@ fn focus_by_mouse(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     pressing(false);
 }
 
+/// Whether BM_CLICK is pressing the button.
+fn clicking(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.button.clicking)
+}
+
 /// Whether a mouse press holds the capture for the button.
 fn held(ctx: &ApiContext, hwnd: u32) -> bool {
     ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.button.held)
@@ -1261,8 +1266,10 @@ pub(super) fn button_proc(
         split_button::BCM_SETDROPDOWNSTATE | split_button::BCM_SETSPLITINFO | split_button::BCM_GETSPLITINFO => {
             split_button::message(ctx, memory, hwnd, msg, wparam, lparam).unwrap_or(0)
         }
-        // A split button's drop-down part (#1867).
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if split_button::on_part(ctx, hwnd, lo(lparam)) => {
+        // A split button's drop-down part (#1867). (BM_CLICK's press at
+        // (0, 0) is the button's, a part at the left too:
+        // `bmclick2723.c`.)
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if split_button::on_part(ctx, hwnd, lo(lparam)) && !clicking(ctx, hwnd) => {
             set_focus(ctx, memory, hwnd);
             split_button::press_part(ctx, memory, hwnd, true);
             0
