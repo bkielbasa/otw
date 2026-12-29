@@ -4672,6 +4672,10 @@
 46 WNetGetConnectionW
 50 WNetGetLastErrorA
 51 WNetGetLastErrorW
+60 WNetGetResourceInformationA
+61 WNetGetResourceInformationW
+65 WNetGetUniversalNameA
+66 WNetGetUniversalNameW
 67 WNetGetUserA
 68 WNetGetUserW
 70 WNetOpenEnumA
@@ -8346,6 +8350,7 @@
 339 SHCreateDirectoryExA
 340 SHCreateDirectoryExW
 343 SHCreateItemFromParsingName
+354 SHCreateShellItemArrayFromShellItem
 487 SHFileOperationA
 488 SHFileOperationW
 491 SHGetDataFromIDListA
@@ -12086,6 +12091,7 @@
 407 SHCreateDirectoryExA
 409 SHCreateDirectoryExW
 415 SHCreateItemFromParsingName
+426 SHCreateShellItemArrayFromShellItem
 429 SHDefExtractIconA
 430 SHDefExtractIconW
 440 SHFree
@@ -12411,12 +12417,16 @@
 [winscard.dll]
 [winspool.drv]
 144 ClosePrinter
+185 DeviceCapabilitiesA
+186 DeviceCapabilitiesW
 188 DocumentPropertiesA
 189 DocumentPropertiesW
 201 GetDefaultPrinterA
 203 GetDefaultPrinterW
 247 EnumPrintersA
 248 EnumPrintersW
+281 GetPrinterA
+294 GetPrinterW
 302 OpenPrinterA
 303 OpenPrinterW
 [winsta.dll]
