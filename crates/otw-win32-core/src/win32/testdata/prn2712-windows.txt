@@ -1,0 +1,102 @@
+# What GetPrinter and DeviceCapabilities answer for Windows' printer to
+# PDF (#2712): lines of scripts/windows-oracle/prn2712.c, run 52488125891,
+# Windows Server 2025 and 2022, x64 and x86, the same on all four (a line
+# is cut where the servers go on differently: the last error a success or
+# a list leaves behind, the times the printer is there for). Measured by
+# OTW's own probe; numbers, codes and the printer's own names only.
+get-sizeW level=1 -> 0 122 needed=some
+get-lessW level=1 -> 0 122 needed=same first=00
+get-fitsW level=1 -> 1 48879 needed=same
+  level 1W: flags=800000 description="Microsoft Print to PDF,Microsoft Print To PDF," name="Microsoft Print to PDF" comment=""
+get-nullW level=1 -> 0 1784 needed=0
+get-sizeW level=2 -> 0 122 needed=some
+get-lessW level=2 -> 0 122 needed=same first=00
+get-fitsW level=2 -> 1 48879 needed=same
+  level 2W: server=NULL printer="Microsoft Print to PDF" share="" port="PORTPROMPT:" driver="Microsoft Print To PDF" comment="" location="" sepfile="" processor="winprint" datatype="RAW" parameters=""
+get-nullW level=2 -> 0 1784 needed=0
+get-sizeW level=4 -> 0 122 needed=some
+get-lessW level=4 -> 0 122 needed=same first=00
+get-fitsW level=4 -> 1 48879 needed=same
+get-nullW level=4 -> 0 1784 needed=0
+get-sizeW level=5 -> 0 122 needed=some
+get-lessW level=5 -> 0 122 needed=same first=00
+get-fitsW level=5 -> 1 48879 needed=same
+  level 5W: printer="Microsoft Print to PDF" port="PORTPROMPT:" attributes=240 notselected=45000 retry=45000
+get-nullW level=5 -> 0 1784 needed=0
+get-sizeW level=6 -> 0 122 needed=some
+get-lessW level=6 -> 0 122 needed=same first=00
+get-fitsW level=6 -> 1 48879 needed=same
+get-nullW level=6 -> 0 1784 needed=0
+get-sizeW level=8 -> 0 122 needed=some
+get-lessW level=8 -> 0 122 needed=same first=00
+get-fitsW level=8 -> 1 48879 needed=same
+get-nullW level=8 -> 0 1784 needed=0
+get-sizeW level=9 -> 0 122 needed=some
+get-lessW level=9 -> 0 122 needed=same first=00
+get-fitsW level=9 -> 1 48879 needed=same
+get-nullW level=9 -> 0 1784 needed=0
+get-sizeW level=10 -> 0 124
+get-nohandleW -> 0 6 needed=cccccccc
+get-badhandleW -> 0 6 needed=cccccccc
+get-sizeA level=1 -> 0 122 needed=some
+get-lessA level=1 -> 0 122 needed=same first=00
+get-fitsA level=1 -> 1 48879 needed=same
+  level 1A: flags=800000 description="Microsoft Print to PDF,Microsoft Print To PDF," name="Microsoft Print to PDF" comment=""
+get-nullA level=1 -> 0 1784 needed=0
+get-sizeA level=2 -> 0 122 needed=some
+get-lessA level=2 -> 0 122 needed=same first=00
+get-fitsA level=2 -> 1 48879 needed=same
+  level 2A: server=NULL printer="Microsoft Print to PDF" share="" port="PORTPROMPT:" driver="Microsoft Print To PDF" comment="" location="" sepfile="" processor="winprint" datatype="RAW" parameters=""
+get-nullA level=2 -> 0 1784 needed=0
+get-sizeA level=5 -> 0 122 needed=some
+get-lessA level=5 -> 0 122 needed=same first=00
+get-fitsA level=5 -> 1 48879 needed=same
+  level 5A: printer="Microsoft Print to PDF" port="PORTPROMPT:" attributes=240 notselected=45000 retry=45000
+get-nullA level=5 -> 0 1784 needed=0
+get-sizeA level=10 -> 0 124
+get-nohandleA -> 0 6 needed=cccccccc
+get-badhandleA -> 0 6 needed=cccccccc
+capW 0 -> -1
+capW 6 -> 0
+capW 7 -> 0
+capW 8 -> 220
+capW 10 -> 1025
+capW 12 -> 0
+capW 13 -> 1
+capW 14 -> 0
+capW 15 -> 0
+capW 17 -> 90
+capW 18 -> 1
+capW 19 -> -1
+capW 20 -> -1
+capW 21 -> -1
+capW 22 -> 0
+capW 23 -> -1
+capW 24 -> -1
+capW 25 -> 0
+capW 26 -> -1
+capW 27 -> -1
+capW 28 -> -1
+capW 29 -> 1
+capW 30 -> 0
+capW 31 -> -1
+capW 32 -> 1
+capW 33 -> 0
+capW 34 -> 0
+capW 35 -> 0
+capW 36 -> -1
+capW 40 -> -1
+capA 0 -> -1
+capA 6 -> 0
+capA 7 -> 0
+capA 8 -> 156
+capA 10 -> 1025
+capA 12 -> 0
+capA 13 -> 1
+capA 17 -> 90
+capA 18 -> 1
+capA 19 -> -1
+capA 26 -> -1
+capA 29 -> 1
+capA 32 -> 1
+capA 40 -> -1
