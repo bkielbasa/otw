@@ -3591,6 +3591,13 @@ GUARDED |= {"UiaLookupId", "GetAnycastIpAddressTable", "ConvertLengthToIpv4Mask"
 # BCRYPT's ECDSA signing (cng_dsa.rs, #2867).
 GUARDED |= {"BCryptSignHash"}
 
+# A path's extension, last backslash and prefix, Notepad3's (#2896).
+GUARDED |= {
+    "PathCchFindExtension", "PathCchRemoveExtension", "PathCchAddExtension",
+    "PathCchRenameExtension", "PathCchAddBackslashEx", "PathCchRemoveBackslashEx",
+    "PathCchStripPrefix",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

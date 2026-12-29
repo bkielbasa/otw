@@ -1,0 +1,133 @@
+# scripts/windows-oracle/pathcch2896.c, GitHub Actions run 52612076097,
+# Windows Server 2025 and 2022, x64 and x86 (all four the same); a part of
+# its lines. FUNCTION "path" [+"extension"] units HRESULT, then the buffer
+# after or a place in it, then for the Ex functions the end and what is left.
+PathCchFindExtension "" 600 00000000 0
+PathCchRemoveExtension "" 1 00000001 ""
+PathCchRenameExtension "" +".new" 600 00000000 ".new"
+PathCchAddExtension "" +".new" 600 00000000 ".new"
+PathCchFindExtension "a" 600 00000000 1
+PathCchRemoveExtension "a" 2 00000001 "a"
+PathCchFindExtension "a.txt" 600 00000000 1
+PathCchRemoveExtension "a.txt" 6 00000000 "a"
+PathCchFindExtension "C:\dir\file.txt" 600 00000000 11
+PathCchRemoveExtension "C:\dir\file.txt" 600 00000000 "C:\dir\file"
+PathCchRemoveExtension "C:\dir\file.txt" 16 00000000 "C:\dir\file"
+PathCchRenameExtension "C:\dir\file.txt" +".new" 600 00000000 "C:\dir\file.new"
+PathCchAddExtension "C:\dir\file.txt" +".new" 600 00000001 "C:\dir\file.txt"
+PathCchAddExtension "C:\dir\file" +".new" 600 00000000 "C:\dir\file.new"
+PathCchFindExtension "C:\dir.old\file" 600 00000000 15
+PathCchRemoveExtension "C:\dir.old\file" 600 00000001 "C:\dir.old\file"
+PathCchFindExtension "C:\dir\file." 600 00000000 11
+PathCchRemoveExtension "C:\dir\file." 600 00000000 "C:\dir\file"
+PathCchRenameExtension "C:\dir\file.tar.gz" +".new" 600 00000000 "C:\dir\file.tar.new"
+PathCchFindExtension "C:\dir\.txt" 600 00000000 7
+PathCchFindExtension "C:\dir\file.t xt" 600 00000000 16
+PathCchAddExtension "C:\dir\file.t xt" +".new" 600 00000000 "C:\dir\file.t xt.new"
+PathCchFindExtension "C:\dir\file .txt" 600 00000000 12
+PathCchFindExtension "C:\dir\file.txt " 600 00000000 16
+PathCchRemoveExtension "C:\dir\file.txt\" 600 00000001 "C:\dir\file.txt\"
+PathCchFindExtension "C:/dir.old/file" 600 00000000 6
+PathCchRemoveExtension "C:/dir.old/file" 600 00000000 "C:/dir"
+PathCchAddExtension "C:/dir.old/file" +".new" 600 00000001 "C:/dir.old/file"
+PathCchRemoveExtension ".." 600 00000000 "."
+PathCchFindExtension "C:.txt" 600 00000000 2
+PathCchRemoveExtension "\\server\share.x" 600 00000000 "\\server\share"
+PathCchRemoveExtension "\\?\C:\dir\f.txt" 600 00000000 "\\?\C:\dir\f"
+PathCchFindExtension "C:\dir\f.txt:stream" 600 00000000 8
+PathCchFindExtension "C:\dir\f:stream.txt" 600 00000000 15
+PathCchRenameExtension "C:\dir\file.txt" +"" 600 00000000 "C:\dir\file"
+PathCchRenameExtension "C:\dir\file.txt" +"." 600 00000000 "C:\dir\file"
+PathCchRenameExtension "C:\dir\file.txt" +"new" 600 00000000 "C:\dir\file.new"
+PathCchRenameExtension "C:\dir\file.txt" +".a.b" 600 80070057 "C:\dir\file.txt"
+PathCchRenameExtension "C:\dir\file.txt" +"a.b" 600 80070057 "C:\dir\file.txt"
+PathCchRenameExtension "C:\dir\file.txt" +"..x" 600 80070057 "C:\dir\file.txt"
+PathCchRenameExtension "C:\dir\file.txt" +".x y" 600 80070057 "C:\dir\file.txt"
+PathCchRenameExtension "C:\dir\file.txt" +"\x" 600 80070057 "C:\dir\file.txt"
+PathCchRenameExtension "C:\dir\file.txt" +"a/b" 600 00000000 "C:\dir\file.a/b"
+PathCchRenameExtension "C:\dir\file.txt" +" " 600 80070057 "C:\dir\file.txt"
+PathCchAddExtension "C:\dir\file" +"" 600 00000000 "C:\dir\file"
+PathCchAddExtension "C:\dir\file" +"n" 600 00000000 "C:\dir\file.n"
+PathCchAddExtension "a." +"" 600 00000001 "a."
+PathCchAddExtension "a." +".new" 600 00000001 "a."
+PathCchAddExtension "a." +".a.b" 600 80070057 "a."
+PathCchRenameExtension "a.txt" +null 600 80070057 "a.txt"
+PathCchAddExtension "a" +null 600 80070057 "a"
+PathCchFindExtension "ab.txt" 0 80070057 null
+PathCchRemoveExtension "ab" 0 80070057 "ab"
+PathCchRemoveExtension "ab" 2 80070057 "ab"
+PathCchRemoveExtension "ab" 3 00000001 "ab"
+PathCchAddExtension "ab" +".longer" 2 80070057 "ab"
+PathCchAddExtension "ab" +".longer" 3 8007007a "ab"
+PathCchFindExtension "ab.txt" 6 80070057 null
+PathCchRemoveExtension "ab.txt" 6 80070057 "ab.txt"
+PathCchRenameExtension "ab.txt" +".longer" 6 80070057 "ab.txt"
+PathCchFindExtension "ab.txt" 7 00000000 2
+PathCchRemoveExtension "ab.txt" 7 00000000 "ab"
+PathCchRenameExtension "ab.txt" +".longer" 7 8007007a "ab.lon"
+PathCchAddExtension "ab.txt" +".longer" 7 00000001 "ab.txt"
+PathCchRenameExtension "ab.txt" +".longer" 9 8007007a "ab.longe"
+PathCchAddExtension "ab" +".longer" 9 8007007a "ab"
+PathCchRenameExtension "ab.txt" +".longer" 10 00000000 "ab.longer"
+PathCchAddExtension "ab" +".longer" 10 00000000 "ab.longer"
+PathCchFindExtension "ab.txt" 32768 00000000 2
+PathCchRemoveExtension "ab.txt" 32768 00000000 "ab"
+PathCchAddExtension "ab" +".x" 32768 00000000 "ab.x"
+PathCchStripPrefix "\\?\C:\a" 32768 00000000 "C:\a"
+PathCchAddBackslashEx "ab" 32768 00000000 "ab\" 3 32765
+PathCchFindExtension "ab.txt" 32769 80070057 null
+PathCchRemoveExtension "ab.txt" 32769 80070057 "ab.txt"
+PathCchRenameExtension "ab.txt" +".x" 32769 80070057 "ab.txt"
+PathCchAddExtension "ab" +".x" 32769 80070057 "ab"
+PathCchStripPrefix "\\?\C:\a" 32769 80070057 "\\?\C:\a"
+PathCchAddBackslashEx "ab" 32769 00000000 "ab\" 3 32766
+PathCchRemoveBackslashEx "ab\" 32769 00000000 "ab" 2 32767
+PathCchRemoveBackslashEx "" 600 00000001 "" 0 600
+PathCchRemoveBackslash "" 600 00000001 ""
+PathCchAddBackslash "" 600 00000001 ""
+PathCchRemoveBackslashEx "a" 600 00000001 "a" 1 599
+PathCchAddBackslash "a" 600 00000000 "a\"
+PathCchRemoveBackslashEx "a\" 600 00000000 "a" 1 599
+PathCchAddBackslash "a\" 600 00000001 "a\"
+PathCchRemoveBackslashEx "\" 600 00000001 "\" 0 600
+PathCchRemoveBackslashEx "\\" 600 00000001 "\\" 1 599
+PathCchRemoveBackslash "\\" 600 00000001 "\\"
+PathCchRemoveBackslashEx "C:\" 600 00000001 "C:\" 2 598
+PathCchRemoveBackslashEx "C:\\" 600 00000000 "C:\" 3 597
+PathCchRemoveBackslashEx "\\\" 600 00000000 "\\" 2 598
+PathCchRemoveBackslashEx "\\server\" 600 00000000 "\\server" 8 592
+PathCchRemoveBackslash "\\server\share\" 600 00000000 "\\server\share"
+PathCchRemoveBackslashEx "\\?\UNC\" 600 00000001 "\\?\UNC\" 7 593
+PathCchRemoveBackslashEx "\\?\UNC\s\" 600 00000000 "\\?\UNC\s" 9 591
+PathCchRemoveBackslashEx "\\?\a\" 600 00000000 "\\?\a" 5 595
+PathCchRemoveBackslashEx "\\.\C:\" 600 00000000 "\\.\C:" 6 594
+PathCchRemoveBackslashEx "\\?\Volume{0}\" 600 00000000 "\\?\Volume{0}" 13 587
+PathCchAddBackslash "ab" 0 8007007a "ab"
+PathCchAddBackslashEx "ab" 2 8007007a "ab" null 0
+PathCchRemoveBackslashEx "ab\" 3 80070057 "ab\" null 0
+PathCchRemoveBackslash "ab\" 0 80070057 "ab\"
+PathCchAddBackslashEx "ab" 3 8007007a "ab" null 0
+PathCchAddBackslashEx "ab" 4 00000000 "ab\" 3 1
+PathCchRemoveBackslashEx "ab\" 4 00000000 "ab" 2 2
+PathCchAddBackslashEx "a/" 600 00000000 "a/\" 3 597
+PathCchAddBackslashEx "C:" 3 8007007a "C:" null 0
+PathCchAddBackslashEx "C:\" 4 00000001 "C:\" 3 1
+PathCchRemoveBackslashEx "\\?\C:\" 600 00000001 "\\?\C:\" 6 594
+PathCchRemoveBackslashEx "\\?\" 600 00000000 "\\?" 3 597
+PathCchStripPrefix "C:\a" 0 80070057 "C:\a"
+PathCchStripPrefix "C:\a" 1 00000001 "C:\a"
+PathCchStripPrefix "\\?\C:\a" 5 00000000 "C:\a"
+PathCchStripPrefix "\\?\UNC\s\t" 7 80070057 "\\?\UNC\s\t"
+PathCchStripPrefix "\\?\UNC\s\t" 8 00000000 "\\s\t"
+PathCchStripPrefix "" 1 00000001 ""
+PathCchStripPrefix "\\?\C:" 7 00000000 "C:"
+PathCchStripPrefix "\\?\a" 600 00000001 "\\?\a"
+PathCchStripPrefix "\\?\" 600 00000001 "\\?\"
+PathCchStripPrefix "\\?\UNC\server\share" 600 00000000 "\\server\share"
+PathCchStripPrefix "\\?\unc\s\t" 600 00000000 "\\s\t"
+PathCchStripPrefix "\\?\UNC\" 600 00000000 "\\"
+PathCchStripPrefix "\\?\UNC" 600 00000001 "\\?\UNC"
+PathCchStripPrefix "\\server\share" 600 00000001 "\\server\share"
+PathCchStripPrefix "\\.\C:\a" 600 00000001 "\\.\C:\a"
+PathCchStripPrefix "\\?\C:\a" 4 8007007a "C:\"
+PathCchStripPrefix "\\?\C:\a" 0 80070057 "\\?\C:\a"

@@ -21,9 +21,11 @@ const BACKSLASH: u16 = b'\\' as u16;
 const SLASH: u16 = b'/' as u16;
 
 pub fn arg_count(name: &str) -> Option<usize> {
+    if let Some(count) = edit::arg_count(name) {
+        return Some(count);
+    }
     Some(match name {
-        "PathCchSkipRoot" | "PathCchRemoveBackslash" | "PathCchAddBackslash" | "PathCchStripToRoot"
-        | "PathCchRemoveFileSpec" | "PathIsUNCEx" => 2,
+        "PathCchSkipRoot" | "PathCchStripToRoot" | "PathCchRemoveFileSpec" | "PathIsUNCEx" => 2,
         "PathCchCanonicalize" | "PathCchAppend" => 3,
         "PathCchCombine" | "PathCchCanonicalizeEx" | "PathCchAppendEx" => 4,
         "PathCchCombineEx" => 5,
@@ -33,6 +35,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
+    if let Some(result) = edit::call(memory, name, a) {
+        return Some(result);
+    }
     // The paths whole: a 64-bit program's may be above 4 GiB (#1963).
     let w = |i: usize| a.get(i).copied().unwrap_or(0);
     let text = |memory: &mut dyn GuestMemory, va: u64| if va == 0 { Vec::new() } else { unicode::read_wstr_at(memory, va) };
@@ -86,7 +91,7 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
             let path = text(memory, w(2));
             put(memory, out, size, &canonical(&path))
         }
-        "PathCchRemoveBackslash" | "PathCchAddBackslash" | "PathCchStripToRoot" | "PathCchRemoveFileSpec" => {
+        "PathCchStripToRoot" | "PathCchRemoveFileSpec" => {
             // (path, size): changed in place; S_FALSE (1) when nothing was.
             let (path_va, size) = (w(0), a[1]);
             if path_va == 0 || size == 0 {
@@ -95,10 +100,6 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
             let path = text(memory, path_va);
             let root = root_length(&path).unwrap_or(0);
             let changed = match name {
-                "PathCchRemoveBackslash" => {
-                    (path.len() > root && path.last() == Some(&BACKSLASH)).then(|| path[..path.len() - 1].to_vec())
-                }
-                "PathCchAddBackslash" => (path.last() != Some(&BACKSLASH)).then(|| [&path[..], &[BACKSLASH]].concat()),
                 "PathCchStripToRoot" => {
                     if root == 0 {
                         return Some(E_INVALIDARG);
@@ -257,6 +258,11 @@ pub fn canonical(path: &[u16]) -> Vec<u16> {
     }
     out
 }
+
+mod edit;
+
+#[cfg(test)]
+mod edit_tests;
 
 #[cfg(test)]
 mod high_tests;
