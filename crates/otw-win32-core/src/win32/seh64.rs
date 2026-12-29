@@ -41,6 +41,8 @@ mod guard;
 mod rtl_unwind;
 mod unwind;
 #[cfg(test)]
+mod arm64_raise_tests;
+#[cfg(test)]
 mod arm64_tests;
 #[cfg(test)]
 mod c_handler_tests;
@@ -95,8 +97,9 @@ const EH_EXIT_UNWIND: u32 = 0x4;
 const EH_NESTED_CALL: u32 = 0x10;
 const EH_TARGET_UNWIND: u32 = 0x20;
 const EH_COLLIDED_UNWIND: u32 = 0x40;
-/// EXCEPTION_SOFTWARE_ORIGINATE: an x64 process's RaiseException and
-/// RtlRaiseException set it in the record (`wait1382.c` round 3, #1431).
+/// EXCEPTION_SOFTWARE_ORIGINATE: a 64-bit process's RaiseException and
+/// RtlRaiseException set it in the record, on x64 (`wait1382.c` round 3,
+/// #1431) and on ARM64 (`raise1703.c`, #1703).
 const EH_SOFTWARE_ORIGINATE: u32 = 0x80;
 
 /// DISPATCHER_CONTEXT.ScopeIndex, on x64 and ARM64 alike.
@@ -392,6 +395,10 @@ fn module_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, pc: u64) -> Option<
     // win32u's stubs have their function table (a waiting thread's
     // stack walk, #1602).
     bases.push(crate::kernel::memory::WIN32U_HANDLE64);
+    // So has an ARM64 process's KERNELBASE, for RaiseException (#1703).
+    if memory.is_arm64() {
+        bases.push(crate::kernel::memory::KERNELBASE_HANDLE64);
+    }
     for base in bases {
         if base == 0 || pc < base as u64 {
             continue;
@@ -640,16 +647,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "RaiseException" => {
             // (code, flags, count, arguments): ULONG_PTR arguments.
             let arm64 = memory.is_arm64();
-            // On x64 the record's address and the context are KERNELBASE's
-            // (`raised_in_kernelbase`, #1591).
-            let regs = if arm64 { caller(memory) } else { raised_in_kernelbase(memory) };
-            let pc = reg_pc(arm64, &regs);
             let from = reg_pc(arm64, &caller(memory));
+            // The record's address and the context are KERNELBASE's
+            // (`raised_in_kernelbase`, #1591, #1703).
+            let regs = raised_in_kernelbase(memory);
+            let pc = reg_pc(arm64, &regs);
             // The arguments whole: on a stack or heap above 4 GiB (#1963).
             let params: Vec<u64> = (0..arg(2).min(15)).map(|i| rd64(memory, arg(3) + i * 8)).collect();
             // Of the flags only EXCEPTION_NONCONTINUABLE is kept (0xFFFFFFFF
-            // gives 0x81); x64 adds EXCEPTION_SOFTWARE_ORIGINATE (#1431).
-            let flags = (arg(1) as u32 & EH_NONCONTINUABLE) | if arm64 { 0 } else { EH_SOFTWARE_ORIGINATE };
+            // gives 0x81); EXCEPTION_SOFTWARE_ORIGINATE is added (#1431).
+            let flags = (arg(1) as u32 & EH_NONCONTINUABLE) | EH_SOFTWARE_ORIGINATE;
             let record = context64::record(arg(0) as u32, flags, pc, &params);
             let (record, context) = place(ctx, memory, &record, &regs, true);
             if trace() {
@@ -668,13 +675,20 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let regs = caller(memory);
             let mut bytes = rd_bytes(memory, arg(0), context64::RECORD_SIZE as usize).unwrap_or_default();
             // The record as given (its chained record too),
-            // EXCEPTION_SOFTWARE_ORIGINATE added on x64 (#1431), its
-            // ExceptionAddress on x64 the context's Rip, the caller's
+            // EXCEPTION_SOFTWARE_ORIGINATE added (#1431), its
+            // ExceptionAddress the context's Rip or Pc, the caller's
             // return address, whatever it held (0 or 0x5678: `rtl1445.c`
-            // round 6, #1591).
-            if !memory.is_arm64() && bytes.len() >= 0x18 {
+            // round 6, #1591; `raise1703.c` on ARM64, #1703).
+            let arm64 = memory.is_arm64();
+            if bytes.len() >= 0x18 {
                 bytes[4] |= EH_SOFTWARE_ORIGINATE as u8;
-                bytes[0x10..0x18].copy_from_slice(&regs.rip.to_le_bytes());
+                bytes[0x10..0x18].copy_from_slice(&reg_pc(arm64, &regs).to_le_bytes());
+                // The caller finds both in its own record when the call
+                // returns (measured on x64 too, not done there: #2735).
+                if arm64 {
+                    let _ = memory.write_bytes_at(arg(0) + 4, &bytes[4..8]);
+                    let _ = memory.write_bytes_at(arg(0) + 0x10, &bytes[0x10..0x18]);
+                }
             }
             let (record, context) = place(ctx, memory, &bytes, &regs, true);
             Some(dispatch_and_finish(ctx, memory, record, context, count))

@@ -8,14 +8,19 @@ use super::*;
 use super::test_support::*;
 
 #[derive(Default)]
-struct Arm64Recorded {
-    bytes: std::collections::BTreeMap<u32, u8>,
-    regs: FullRegisters,
-    resumed: Option<FullRegisters>,
+pub(super) struct Arm64Recorded {
+    pub(super) bytes: std::collections::BTreeMap<u32, u8>,
+    pub(super) regs: FullRegisters,
+    pub(super) resumed: Option<FullRegisters>,
     calls: Vec<(u32, Vec<u64>)>,
     levels: Vec<u64>,
     handler_fn: u32,
     filter_fn: u32,
+    /// The program's vectored handler, whether it continues, and the
+    /// record and the context (their bytes) of each call of it.
+    pub(super) vectored_fn: u32,
+    pub(super) continues: bool,
+    pub(super) seen: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
 impl GuestMemory for Arm64Recorded {
@@ -77,11 +82,23 @@ impl GuestMemory for Arm64Recorded {
             let local = self.read_u32((fp - 4) as u32).unwrap_or(0);
             return Some(if local == 17 { 1 } else { 0 });
         }
+        if func == self.vectored_fn {
+            let (record, context) = (rd64(self, args[0]), rd64(self, args[0] + 8));
+            let record = rd_bytes(self, record, context_arm64::RECORD_SIZE as usize).unwrap();
+            let context = rd_bytes(self, context, context_arm64::CONTEXT_SIZE as usize).unwrap();
+            self.seen.push((record, context));
+            return Some(if self.continues { 0xFFFF_FFFF } else { 0 });
+        }
         Some(0)
     }
 }
 
-fn write_arm64_pe_header(mem: &mut Arm64Recorded, base: u32, image_size: u32, pdata_rva: u32, pdata_size: u32) {
+/// The headers of the program's image; the system's images as an ARM64
+/// process has them (KERNELBASE's has RaiseException's frame, #1703).
+pub(super) fn write_arm64_pe_header(mem: &mut Arm64Recorded, base: u32, image_size: u32, pdata_rva: u32, pdata_size: u32) {
+    for (at, _, image) in crate::kernel::memory::system_images64_for(crate::kernel::pe::IMAGE_FILE_MACHINE_ARM64) {
+        mem.write_bytes(at, &image).unwrap();
+    }
     mem.write_bytes(base, b"MZ").unwrap();
     mem.write_u32(base + 0x3C, 0x80).unwrap();
     let pe = base + 0x80;

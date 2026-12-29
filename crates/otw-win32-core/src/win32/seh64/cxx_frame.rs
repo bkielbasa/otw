@@ -195,9 +195,8 @@ fn throw(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, info: u64,
         let what = if info == 0 { "a rethrow".to_string() } else { thrown_types(memory, info, base).join(", ") };
         eprintln!("[eh64] _CxxThrowException {object:#x} {info:#x}: {what}");
     }
-    let arm64 = memory.is_arm64();
-    let regs = if arm64 { caller(memory) } else { raised_in_kernelbase(memory) };
-    let flags = EH_NONCONTINUABLE | if arm64 { 0 } else { EH_SOFTWARE_ORIGINATE };
+    let regs = raised_in_kernelbase(memory);
+    let flags = EH_NONCONTINUABLE | EH_SOFTWARE_ORIGINATE;
     raise_with(ctx, memory, CXX_EXCEPTION, flags, &[u64::from(MAGIC), object, info, base], &regs, count)
 }
 

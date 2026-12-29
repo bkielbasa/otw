@@ -163,6 +163,8 @@ pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 5] {
         kernelbase.resize(RAISE_RETURN64 as usize, 0);
         kernelbase.extend_from_slice(&RAISE_EXCEPTION_RETURN64);
         user32 = user32_image(user32);
+    } else {
+        kernelbase = raise_arm64::kernelbase_image(kernelbase);
     }
     [
         (NTDLL_HANDLE, NTDLL_SIZE, ntdll_headers_for(machine)),
@@ -178,7 +180,8 @@ pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 5] {
 /// KERNELBASE (`rtl1445.c` round 5 `r5_kb64`, #1591): `ret`, a leaf with
 /// no function table entry, so that a virtual unwind of the context (Rip =
 /// [Rsp]) reaches the program's call and a handler continuing it returns
-/// there.
+/// there. (An ARM64 process's has the end of a function with a frame at
+/// the same place: [`raise_arm64`], #1703.)
 pub const RAISE_RETURN64: u32 = 0x7FE0;
 /// KERNELBASE's code there: `ret`.
 pub const RAISE_EXCEPTION_RETURN64: [u8; 1] = [0xC3];
@@ -520,6 +523,7 @@ pub struct SharedMemory {
 
 #[cfg(all(feature = "std", unix))]
 pub mod live;
+pub mod raise_arm64;
 
 /// How much of the host memory at `pointer` (`size` bytes, a block
 /// [`live::blocks`] lists) the host holds pages for.

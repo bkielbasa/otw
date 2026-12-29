@@ -80,7 +80,8 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
             }
             None => caller(memory),
         };
-        let bytes = context64::record(code, if arm64 { 0 } else { EH_SOFTWARE_ORIGINATE }, reg_pc(arm64, &regs), params);
+        // (On ARM64 too: `raise1703.c`'s ods, #1703.)
+        let bytes = context64::record(code, EH_SOFTWARE_ORIGINATE, reg_pc(arm64, &regs), params);
         let (record, context, pointers) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, ctx_size(arm64)), alloc(ctx, 16));
         let _ = memory.write_bytes_at(record, &bytes);
         ctx_write_at(memory, context, &regs, false);
@@ -870,16 +871,16 @@ fn exit_unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispat
 
 /// A handler answered the exit unwind other than ExceptionContinueSearch:
 /// STATUS_INVALID_DISPOSITION, raised from NTDLL (flags noncontinuable
-/// and, on x64, EXCEPTION_SOFTWARE_ORIGINATE, no parameters, no chained
-/// record) at the exception's context, is dispatched as an exception
-/// raised inside the thread start's handler: the vectored handlers, the
-/// frames (from the exception's again) with EXCEPTION_NESTED_CALL, no
-/// filter, the continue handlers, then the process ends with it (no
-/// second unwind), as on Windows (`rtl1445.c` round 4, r4_hret0, #1573).
+/// and EXCEPTION_SOFTWARE_ORIGINATE, as every exception NTDLL raises on
+/// x64 and ARM64, no parameters, no chained record) at the exception's
+/// context, is dispatched as an exception raised inside the thread start's
+/// handler: the vectored handlers, the frames (from the exception's again)
+/// with EXCEPTION_NESTED_CALL, no filter, the continue handlers, then the
+/// process ends with it (no second unwind), as on Windows (`rtl1445.c`
+/// round 4, r4_hret0, #1573).
 fn invalid_disposition(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, count: usize) -> ApiOutcome {
-    let arm64 = memory.is_arm64();
     let address = super::super::kernel32::import_thunk(ctx, "ntdll.dll", "RtlUnwindEx").map(u64::from).unwrap_or(0);
-    let flags = EH_NONCONTINUABLE | if arm64 { 0 } else { EH_SOFTWARE_ORIGINATE };
+    let flags = EH_NONCONTINUABLE | EH_SOFTWARE_ORIGINATE;
     let bytes = context64::record(STATUS_INVALID_DISPOSITION, flags, address, &[]);
     let (regs, unwound) = dispatch.beyond.clone();
     let (record, context) = place(ctx, memory, &bytes, &regs, unwound);
@@ -950,8 +951,10 @@ pub(super) fn caller(memory: &mut dyn GuestMemory) -> FullRegisters {
     regs
 }
 
-/// The context of an x64 process's RaiseException, called from the
-/// program: as on Windows its Rip is an address in KERNELBASE (where
+/// The context of a 64-bit process's RaiseException, called from the
+/// program.
+///
+/// x64: as on Windows its Rip is an address in KERNELBASE (where
 /// RaiseException called RtlRaiseException, `rtl1445.c` rounds 5 and 6,
 /// #1591), the record's ExceptionAddress the same; KERNELBASE's code
 /// there is a `ret` with no function table entry
@@ -960,8 +963,25 @@ pub(super) fn caller(memory: &mut dyn GuestMemory) -> FullRegisters {
 /// program's frame as Windows' does through RaiseException's own, and a
 /// handler continuing it returns to the call. The other registers are
 /// the call's.
+///
+/// ARM64 (`raise1703.c`, #1703): Pc and Lr are the same place in
+/// KERNELBASE, there the end of a function with Windows' frame and a
+/// function table entry ([`crate::kernel::memory::raise_arm64`]); the
+/// frame is put on the stack, the thread's stack pointer under it: the
+/// caller's Fp and Lr right under its Sp, Fp at them.
 pub(super) fn raised_in_kernelbase(memory: &mut dyn GuestMemory) -> FullRegisters {
     let mut regs = memory.full_registers().unwrap_or_default();
+    if memory.is_arm64() {
+        let record = regs.arm64_sp.wrapping_sub(16);
+        let _ = memory.write_u64_at(record, regs.arm64_x[29]);
+        let _ = memory.write_u64_at(record.wrapping_add(8), regs.arm64_x[30]);
+        regs.arm64_sp = regs.arm64_sp.wrapping_sub(crate::kernel::memory::raise_arm64::RAISE_FRAME_ARM64);
+        memory.set_full_registers(&regs);
+        regs.arm64_x[29] = record;
+        regs.arm64_x[30] = u64::from(crate::kernel::memory::RAISE_SITE64);
+        regs.arm64_pc = regs.arm64_x[30];
+        return regs;
+    }
     regs.rip = u64::from(crate::kernel::memory::RAISE_SITE64);
     regs
 }

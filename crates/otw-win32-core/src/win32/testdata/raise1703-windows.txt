@@ -1,0 +1,28 @@
+# What Windows printed for scripts/windows-oracle/raise1703.c (#1703), run
+# 52473227998 (GitHub Actions, 2026-12-29), Windows 11 on ARM64
+# (10.0.26200), an ARM64 program: what a vectored handler sees of an
+# exception raised in the program's function `raiser`, and where
+# RtlVirtualUnwind takes its context. Numbers, codes and module names only,
+# measured by OTW's own probe.
+# (Notes: scripts/windows-oracle/notes/raise1703.md.)
+#
+# sp and fp are relative to raiser's own (its fp is its sp), lr-pc and
+# addr-pc to the context's Pc. A selection of the lines, each as printed.
+kb_go veh: code 0xE0001703 flags 0x80 params 0 chain 0 addr KERNELBASE.dll addr-pc +0 ctxflags 0x20400027 pc KERNELBASE.dll sp -176 fp -16 lr KERNELBASE.dll lr-pc +0
+kb_go frame 1: entry 1 pc raiser sp +0 fp +0 lr raiser ctxflags 0x20400027
+kb_go frame 2: entry 1 pc raise1703.exe sp +368 fp +368 lr raise1703.exe ctxflags 0x20400027
+kb_go returned: record flags 0x0 addr 0 sp +0 fp +0
+kb_ff veh: code 0xE0001703 flags 0x81 params 2 0x11 0x22 chain 0 addr KERNELBASE.dll addr-pc +0 ctxflags 0x20400027 pc KERNELBASE.dll sp -176 fp -16 lr KERNELBASE.dll lr-pc +0
+kb_ff frame 1: entry 1 pc raiser sp +0 fp +0 lr raiser ctxflags 0x20400027
+kb_ff frame 2: entry 1 pc raise1703.exe sp +368 fp +368 lr raise1703.exe ctxflags 0x20400027
+rtl_0_go veh: code 0xE0001703 flags 0x80 params 0 chain 0 addr raiser addr-pc +0 ctxflags 0x20400027 pc raiser sp +0 fp +0 lr raiser lr-pc +0
+rtl_0_go frame 1: entry 1 pc raise1703.exe sp +368 fp +368 lr raise1703.exe ctxflags 0x20400027
+rtl_0_go returned: record flags 0x80 addr raiser sp +0 fp +0
+rtl_given_go veh: code 0xE0001703 flags 0x80 params 0 chain 0 addr raiser addr-pc +0 ctxflags 0x20400027 pc raiser sp +0 fp +0 lr raiser lr-pc +0
+rtl_given_go frame 1: entry 1 pc raise1703.exe sp +368 fp +368 lr raise1703.exe ctxflags 0x20400027
+rtl_given_go returned: record flags 0x80 addr raiser sp +0 fp +0
+rtl_chain veh: code 0xE0001703 flags 0x81 params 0 chain 1 addr raiser addr-pc +0 ctxflags 0x20400027 pc raiser sp +0 fp +0 lr raiser lr-pc +0
+rtl_chain frame 1: entry 1 pc raise1703.exe sp +368 fp +368 lr raise1703.exe ctxflags 0x20400027
+throw veh: code 0xE06D7363 flags 0x81 params 4 chain 0 addr KERNELBASE.dll addr-pc +0 ctxflags 0x20400027 pc KERNELBASE.dll sp -272 fp -112 lr KERNELBASE.dll lr-pc +0
+throw frame 1: entry 1 pc raise1703.exe sp -96 fp -96 lr raise1703.exe ctxflags 0x20400027
+ods veh: code 0x40010006 flags 0x80 params 2 chain 0 addr KERNELBASE.dll addr-pc +0 ctxflags 0x20400027 pc KERNELBASE.dll sp -880 fp -720 lr KERNELBASE.dll lr-pc +0
