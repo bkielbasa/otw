@@ -37,7 +37,10 @@ pub const PORT_STATUS_CHANGE: u8 = 34;
 // Completion codes.
 pub const SUCCESS: u8 = 1;
 pub const STALL: u8 = 6;
+pub const SLOT_NOT_ENABLED: u8 = 11;
 pub const SHORT_PACKET: u8 = 13;
+pub const COMMAND_RING_STOPPED: u8 = 24;
+pub const COMMAND_ABORTED: u8 = 25;
 
 const CYCLE: u32 = 1 << 0;
 /// Link TRB: the cycle bit toggles when the controller follows it.

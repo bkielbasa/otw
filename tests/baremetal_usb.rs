@@ -19,6 +19,8 @@ mod hid;
 mod hub;
 #[path = "../baremetal/src/usb/storage.rs"]
 mod storage;
+#[path = "../baremetal/src/usb/takeback.rs"]
+mod takeback;
 #[path = "../baremetal/src/usb/trb.rs"]
 mod trb;
 #[path = "../baremetal/src/usb/uas.rs"]

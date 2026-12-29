@@ -61,6 +61,8 @@ const TAGS: u16 = 2;
 const COMMAND_MS: u32 = 5_000;
 /// How long the data may take to finish once the status came.
 const DATA_AFTER_STATUS_MS: u32 = 200;
+/// How many IUs a reset reads, looking for its own answer.
+const STRAY_ANSWERS: u32 = 4;
 
 /// The four pipes of a UAS interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,11 +162,14 @@ pub struct Uas {
     /// Streams on its status and data pipes (0: none, below SuperSpeed).
     pub streams: u16,
     tag: u16,
+    /// The last reset was not answered as done: a command from before may
+    /// still move its data, with the next one of its tag.
+    pub unsettled: bool,
 }
 
 impl Uas {
     pub fn new(pipes: Pipes) -> Self {
-        Self { pipes, streams: 0, tag: 0 }
+        Self { pipes, streams: 0, tag: 0, unsettled: false }
     }
 
     /// The next tag (1 and 2 in turn): the stream the command's status
@@ -177,33 +182,44 @@ impl Uas {
 
     /// Give up what is submitted, and take the pipes out of their halts:
     /// back where the next command starts. Then reset the logical unit
-    /// (what a command left in it is dropped), as far as it answers.
-    /// Whether it said the reset was done.
+    /// (what a command left in it is dropped). Whether all of it worked,
+    /// and the unit said the reset was done (`unsettled` if not).
     pub fn reset(&mut self, control: &mut dyn Control) -> bool {
         let pipes = self.pipes;
         for endpoint in [pipes.status, pipes.data_in, pipes.data_out] {
             control.cancel(endpoint.address);
         }
-        for endpoint in pipes.endpoints() {
-            let _ = control.clear_halt(endpoint.address);
-        }
+        let cleared = pipes.endpoints().map(|endpoint| control.clear_halt(endpoint.address).is_ok());
+        let reset = self.reset_unit(control);
+        self.unsettled = !(reset && cleared == [true; 4]);
+        !self.unsettled
+    }
+
+    /// LOGICAL UNIT RESET: whether the unit said it was done.
+    fn reset_unit(&mut self, control: &mut dyn Control) -> bool {
+        let status = self.pipes.status.address;
         let tag = self.next_tag();
         let iu = task_management_iu(tag, LOGICAL_UNIT_RESET, 0);
-        let mut answer = [0u8; STATUS_LENGTH];
-        let answered = if self.streams > 0 {
-            if control.submit(pipes.status.address, tag, &[], STATUS_LENGTH).is_err() {
+        // What an old command or an old reset still has to say comes
+        // first: read past, a few times.
+        for asked in 0..STRAY_ANSWERS {
+            if self.streams > 0 && control.submit(status, tag, &[], STATUS_LENGTH).is_err() {
                 return false;
             }
-            let answered = control.send_within(pipes.command.address, &iu, COMMAND_MS).and_then(|()| control.collect(pipes.status.address, &mut answer, COMMAND_MS));
-            if answered.is_err() {
-                control.cancel(pipes.status.address);
+            let sent = if asked == 0 { control.send_within(self.pipes.command.address, &iu, COMMAND_MS) } else { Ok(()) };
+            let mut answer = [0u8; STATUS_LENGTH];
+            let answered = sent.and_then(|()| if self.streams > 0 { control.collect(status, &mut answer, COMMAND_MS) } else { control.receive(status, &mut answer, COMMAND_MS) });
+            let Ok(n) = answered else {
+                control.cancel(status);
+                return false;
+            };
+            if let Some(Iu::Response { tag: t, code }) = decode(&answer[..n.min(STATUS_LENGTH)]) {
+                if t == tag {
+                    return matches!(code, TMF_COMPLETE | TMF_SUCCEEDED);
+                }
             }
-            answered
-        } else {
-            control.send_within(pipes.command.address, &iu, COMMAND_MS).and_then(|()| control.receive(pipes.status.address, &mut answer, COMMAND_MS))
-        };
-        let n = answered.unwrap_or(0).min(STATUS_LENGTH);
-        matches!(decode(&answer[..n]), Some(Iu::Response { tag: t, code: TMF_COMPLETE | TMF_SUCCEEDED }) if t == tag)
+        }
+        false
     }
 
     /// A transfer failed where nothing else helps: the reset, and the

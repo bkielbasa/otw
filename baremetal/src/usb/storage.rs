@@ -109,6 +109,9 @@ pub enum Error {
     Short,
     /// The device is not there any more.
     Gone,
+    /// It is there, but no recovery got it out of a failed command: it is
+    /// asked nothing more.
+    GivenUp,
     /// What this driver cannot work with.
     Unsupported(&'static str),
 }
@@ -126,6 +129,7 @@ impl Error {
             Error::Sense(_) => "the USB disk refused the command",
             Error::Short => "the USB disk gave less data than asked",
             Error::Gone => "the USB disk was unplugged",
+            Error::GivenUp => "the USB disk did not come back from an error: it is no longer used until it is plugged in again",
             Error::Unsupported(why) => why,
         }
     }
@@ -214,6 +218,8 @@ pub struct Target {
     pub transport: Transport,
     pub block_size: usize,
     pub blocks: u64,
+    /// The unit may still be in an old command (`Unit::unsettled`).
+    pub unsettled: bool,
 }
 
 /// How SCSI commands reach the unit.
@@ -241,7 +247,8 @@ impl Transport {
 /// block, the data, the status, with the transport's recovery as at any
 /// time. The device waits for a command block: the controller's task
 /// finished its last command before the kernel stopped (its lock was
-/// free).
+/// free); one that did not recover from it (`unsettled`) is recovered
+/// first.
 pub fn write_stopped(target: &Target, control: &mut dyn Control, lba: u64, data: &[u8]) -> Result<(), Error> {
     let mut unit = Unit::stopped(target);
     let per_chunk = (STOPPED_TRANSFER / target.block_size.max(1)) as u64;
@@ -275,6 +282,16 @@ pub struct Unit {
     pub max_transfer: usize,
     /// Reset recoveries done (for the log and the tests).
     pub recoveries: u32,
+    /// The last recovery did not work: the device may still be in the
+    /// command that failed. A write it waits for the data of would take
+    /// the next command block for that data; a UAS one would move its data
+    /// with the next command of the same tag. No command is sent until a
+    /// recovery works (#2872).
+    pub unsettled: bool,
+    /// No recovery worked: no command is sent any more, for good.
+    pub given_up: bool,
+    /// Bulk-only: the device waits for a command's data, or may.
+    sending: bool,
 }
 
 impl Unit {
@@ -306,6 +323,9 @@ impl Unit {
             read_only: false,
             max_transfer: MAX_TRANSFER,
             recoveries: 0,
+            unsettled: false,
+            given_up: false,
+            sending: false,
         })
     }
 
@@ -326,12 +346,16 @@ impl Unit {
             read_only: false,
             max_transfer: STOPPED_TRANSFER,
             recoveries: 0,
+            unsettled: target.unsettled,
+            given_up: false,
+            // (Not known: taken as so.)
+            sending: target.unsettled,
         }
     }
 
     /// What its writes need once the kernel has stopped.
     pub fn target(&self) -> Target {
-        Target { interface: self.interface, transport: self.transport, block_size: self.block_size, blocks: self.blocks }
+        Target { interface: self.interface, transport: self.transport, block_size: self.block_size, blocks: self.blocks, unsettled: self.unsettled }
     }
 
     /// The endpoints its transport uses: two, or UAS's four.
@@ -344,20 +368,36 @@ impl Unit {
 
     /// The reset recovery: bulk-only's class reset, then both endpoints
     /// out of their halt (the device then waits for a command block
-    /// again); UAS's pipes cleared and its unit reset.
+    /// again); UAS's pipes cleared and its unit reset. `unsettled` says
+    /// whether it worked, each step answered. (A device that refuses the
+    /// class reset, as some do, is taken as ready unless it may wait for a
+    /// write's data: an old read's data or status is told by its tag.)
     pub fn reset_recovery(&mut self, control: &mut dyn Control) {
         self.recoveries += 1;
-        match &mut self.transport {
+        let settled = match &mut self.transport {
             Transport::BulkOnly { bulk_in, bulk_out } => {
                 let (bulk_in, bulk_out) = (bulk_in.address, bulk_out.address);
                 let reset = Setup { request_type: 0x21, request: 0xFF, value: 0, index: self.interface as u16, length: 0 };
-                let _ = control.control_out(reset, &[]);
-                let _ = control.clear_halt(bulk_in);
-                let _ = control.clear_halt(bulk_out);
+                let reset = control.control_out(reset, &[]);
+                let cleared = [bulk_in, bulk_out].map(|endpoint| control.clear_halt(endpoint).is_ok());
+                cleared == [true; 2] && (reset.is_ok() || reset == Err(UsbError::Stall) && !self.sending)
             }
-            Transport::Uas(uas) => {
-                uas.reset(control);
-            }
+            Transport::Uas(uas) => uas.reset(control),
+        };
+        self.unsettled = !settled;
+        self.sending &= !settled;
+    }
+
+    /// Before a command: the device is where it takes one, a recovery that
+    /// did not work tried again.
+    fn settle(&mut self, control: &mut dyn Control) -> Result<(), Error> {
+        if self.unsettled && !self.given_up {
+            self.reset_recovery(control);
+        }
+        match (self.given_up, self.unsettled) {
+            (true, _) => Err(Error::GivenUp),
+            (false, true) => Err(Error::Transport(UsbError::Timeout)),
+            (false, false) => Ok(()),
         }
     }
 
@@ -396,6 +436,7 @@ impl Unit {
         };
         let Some((bulk_in, bulk_out)) = self.bulk_only() else { return Err(Error::Unsupported("not a bulk-only unit")) };
         let block = command_block(tag, length as u32, data_in, 0, command);
+        self.sending = matches!(data, Data::Out(_));
         if let Err(error) = control.send_within(bulk_out, &block, COMMAND_MS) {
             return Err(self.failed(control, error));
         }
@@ -415,6 +456,7 @@ impl Unit {
                 Err(error) => return Err(self.failed(control, error)),
             },
         }
+        self.sending = false;
         // The status: asked for again after a stall, or after an empty
         // packet (which some devices end their data with).
         let mut status = [0u8; CSW_LENGTH];
@@ -444,9 +486,12 @@ impl Unit {
     /// Run a SCSI command: how much data it moved. A command the device
     /// fails is asked about (REQUEST SENSE).
     pub fn command(&mut self, control: &mut dyn Control, command: &[u8], data: Data, timeout_ms: u32) -> Result<usize, Error> {
+        self.settle(control)?;
         if let Transport::Uas(uas) = &mut self.transport {
+            let done = uas.run(control, command, data, timeout_ms);
+            self.unsettled = uas.unsettled;
             // The sense data comes with the status.
-            return match uas.run(control, command, data, timeout_ms)? {
+            return match done? {
                 uas::Done { moved, status: uas::GOOD, .. } => Ok(moved),
                 uas::Done { status: uas::CHECK_CONDITION, sense, .. } => Err(Error::Sense(sense)),
                 // Busy, its task set full: as a unit becoming ready.
@@ -478,7 +523,12 @@ impl Unit {
     /// Run `command` until it works, as far as trying again can help: after
     /// a transport failure (recovered from), a unit that says it changed
     /// (after power-on or a reset: once per command is normal) or is not
-    /// ready yet, a command it gave up.
+    /// ready yet, a command it gave up. A device that is still in a failed
+    /// command after all of that is given up.
+    ///
+    /// Every command here may be repeated, a write too: it writes the same
+    /// bytes to the same sectors, and the device takes nothing else until
+    /// the first is over (`unsettled`).
     fn repeat<T>(&mut self, control: &mut dyn Control, mut command: impl FnMut(&mut Self, &mut dyn Control) -> Result<T, Error>) -> Result<T, Error> {
         let mut failures = 0;
         let mut waits = 0;
@@ -488,7 +538,7 @@ impl Unit {
                 Err(error) => error,
             };
             match error {
-                Error::Gone | Error::Unsupported(_) => return Err(error),
+                Error::Gone | Error::GivenUp | Error::Unsupported(_) => return Err(error),
                 Error::Sense(sense) if sense.no_medium() || matches!(sense.key, ILLEGAL_REQUEST | DATA_PROTECT) => return Err(error),
                 Error::Sense(Sense { key: NOT_READY, .. }) if waits < 50 => {
                     waits += 1;
@@ -497,7 +547,8 @@ impl Unit {
                 _ => {
                     failures += 1;
                     if failures >= 4 {
-                        return Err(error);
+                        self.given_up = self.unsettled;
+                        return Err(if self.given_up { Error::GivenUp } else { error });
                     }
                 }
             }
@@ -673,6 +724,10 @@ impl Unit {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "unsettled_tests.rs"]
+mod unsettled_tests;
 
 #[cfg(test)]
 mod tests {

@@ -20,6 +20,7 @@ use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use super::class::{Control, DevicePlace, Function, InputEvent, UsbError};
 use super::context::{self, EndpointContext};
 use super::descriptor::{self, Configuration, DeviceDescriptor, Endpoint, Setup};
+use super::takeback;
 use super::trb::{self, Event, EventRing, ProducerRing, Trb, TrbMemory};
 use crate::sync::SpinLock;
 use crate::{apic, arch, log, pci, sched};
@@ -148,7 +149,6 @@ impl Drop for Big {
 /// TRBs (address, offset in the transfer, length), and how it ended once
 /// its event came (bytes moved, or the completion code).
 struct Queued {
-    stream: u16,
     pieces: [(u64, usize, usize); MAX_PIECES],
     count: usize,
     length: usize,
@@ -225,6 +225,10 @@ struct Pipe {
     streams: Vec<(Page, ProducerRing)>,
     /// What was submitted on it and not yet collected (on request).
     queued: Option<Queued>,
+    /// A transfer on it did not end and could not be taken back: the
+    /// controller may still use its ring and buffers, so nothing is
+    /// submitted (`Xhci::take_back`, #2872).
+    stuck: bool,
 }
 
 /// Streams opened on a bulk endpoint that has them: MaxPStreams 1, an
@@ -285,6 +289,8 @@ struct Device {
     ep0: ProducerRing,
     /// Control transfers' data.
     buffer: Page,
+    /// A control transfer could not be taken back (as `Pipe::stuck`).
+    control_stuck: bool,
     pipes: Vec<Pipe>,
     /// Its interfaces' drivers (None: one that failed to start). Taken out
     /// while one runs (it may make requests): reports that come meanwhile
@@ -329,6 +335,8 @@ pub struct Xhci {
     input: Vec<InputEvent>,
     /// Where the kernel's stop finds it (`CONTROLLERS`), once it runs.
     index: Option<u8>,
+    /// Its command ring did not stop: nothing is asked of it any more.
+    given_up: bool,
 }
 
 // Operational registers.
@@ -336,6 +344,9 @@ const USBCMD: u64 = 0x00;
 const USBSTS: u64 = 0x04;
 const CRCR: u64 = 0x18;
 const DCBAAP: u64 = 0x30;
+/// CRCR's Command Abort, and whether the command ring runs.
+const CRCR_ABORT: u64 = 1 << 2;
+const CRCR_RUNNING: u32 = 1 << 3;
 const CONFIG: u64 = 0x38;
 const CMD_RUN: u32 = 1 << 0;
 const CMD_RESET: u32 = 1 << 1;
@@ -522,6 +533,8 @@ impl Xhci {
         write32(op + USBCMD, if messages.is_ok() { CMD_RUN | CMD_INTERRUPTS } else { CMD_RUN });
         if !wait_until(100_000, || read32(op + USBSTS) & STS_HALTED == 0) {
             log!("OTW kernel: USB: {name}: does not start");
+            // (It was given them: it may start yet.)
+            core::mem::forget((dcbaa, scratchpad, command_page, event_page, event_table));
             return None;
         }
         let mut controller = Self {
@@ -549,10 +562,13 @@ impl Xhci {
             deferred: Vec::new(),
             input: Vec::new(),
             index: None,
+            given_up: false,
         };
         // The command ring works.
         if let Err(error) = controller.command(Trb::no_op_command()) {
             log!("OTW kernel: USB: {}: does not take commands ({error:?})", controller.name);
+            // (It runs, and writes events: its memory stays its.)
+            core::mem::forget(controller);
             return None;
         }
         // Power the ports where software switches it.
@@ -756,29 +772,68 @@ impl Xhci {
         }
     }
 
-    /// Run a command; the slot its completion names.
+    /// Run a command; the slot its completion names. One not completed in
+    /// time is aborted: none is left for a later one to meet (#2872). A
+    /// controller whose commands cannot be aborted either is given up:
+    /// none is asked for any more, nor a transfer.
     fn command(&mut self, command: Trb) -> Result<u8, UsbError> {
+        if self.given_up {
+            return Err(UsbError::Timeout);
+        }
         let at = self.command.push(&mut self.command_page, command);
         self.ring_doorbell(0, 0);
         let mut result = None;
         wait_until(2_000_000, || {
-            while let Some(event) = self.next_event() {
-                match event {
-                    Event::Command { trb, code, slot } if trb == at => {
-                        result = Some(if code == trb::SUCCESS { Ok(slot) } else { Err(UsbError::Failed(code)) });
-                        return true;
-                    }
-                    other => self.dispatch(other),
-                }
-            }
-            false
+            self.look_for(at, &mut result);
+            result.is_some()
         });
-        result.unwrap_or(Err(UsbError::Timeout))
+        if result.is_none() {
+            self.abort_command(at, &mut result);
+        }
+        result.map_or(Err(UsbError::Timeout), |(code, slot)| if code == trb::SUCCESS { Ok(slot) } else { Err(UsbError::Failed(code)) })
+    }
+
+    /// Take the events there are, the completion (code, slot) of the
+    /// command at `at` into `result`.
+    fn look_for(&mut self, at: u64, result: &mut Option<(u8, u8)>) {
+        while result.is_none() {
+            match self.next_event() {
+                // (The ring's stop names the command it stopped before.)
+                Some(Event::Command { trb, code: trb::COMMAND_RING_STOPPED | trb::COMMAND_ABORTED, .. }) if trb == at => {}
+                Some(Event::Command { trb, code, slot }) if trb == at => *result = Some((code, slot)),
+                Some(other) => self.dispatch(other),
+                None => return,
+            }
+        }
+    }
+
+    /// Stop the command ring, giving up the command at `at` that did not
+    /// complete (xHCI 1.2, 4.6.1.2; it may have after all: `result`), and
+    /// have it go on past it.
+    fn abort_command(&mut self, at: u64, result: &mut Option<(u8, u8)>) {
+        let next = self.command.dequeue_pointer(self.command_page.address());
+        write64(self.op + CRCR, next | CRCR_ABORT);
+        let stopped = wait_until(5_000_000, || {
+            self.look_for(at, result);
+            read32(self.op + CRCR) & CRCR_RUNNING == 0
+        });
+        self.look_for(at, result);
+        if stopped {
+            log!("OTW kernel: USB: {}: a command not answered in time was aborted", self.name);
+            write64(self.op + CRCR, next);
+        } else {
+            self.given_up = true;
+            log!("OTW kernel: USB: {}: it takes no commands any more: given up", self.name);
+        }
     }
 
     /// A control transfer on the device's endpoint 0: `data` out, or up to
     /// `length` bytes in.
     fn control(&mut self, slot: u8, setup: Setup, data: &[u8], length: usize) -> Result<Vec<u8>, UsbError> {
+        // An earlier request may still be the controller's, and the buffer.
+        if self.given_up || self.device(slot).is_some_and(|d| d.control_stuck) && !self.take_back(slot, 1, false) {
+            return Err(UsbError::Timeout);
+        }
         let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
         let data_in = setup.is_in();
         let length = if data_in { length.min(PAGE) } else { data.len().min(PAGE) };
@@ -831,25 +886,63 @@ impl Xhci {
             Some(Err(error)) => {
                 // The control endpoint halted: back to running, past what
                 // is left of this transfer.
-                if self.reset_endpoint(slot, 1).is_err() {
+                if !self.take_back(slot, 1, true) {
                     log!("OTW kernel: USB: slot {slot}: the control endpoint does not come back");
                 }
                 Err(error)
             }
-            None => Err(UsbError::Timeout),
+            None => {
+                // Not left for the controller to go on with: the next
+                // request uses the same buffer.
+                if !self.take_back(slot, 1, false) {
+                    log!("OTW kernel: USB: slot {slot}: the control endpoint does not stop");
+                }
+                Err(UsbError::Timeout)
+            }
         }
     }
 
-    /// Take a halted endpoint back to running, at the end of its ring.
-    fn reset_endpoint(&mut self, slot: u8, dci: u8) -> Result<(), UsbError> {
-        self.command(Trb::reset_endpoint(slot, dci))?;
+    /// Take back what endpoint `dci` has under way (`failed`: it ended
+    /// with an error): whether the endpoint can be used again. If not, it
+    /// is stuck: nothing is submitted on it, its ring and buffer are left
+    /// alone (#2872).
+    fn take_back(&mut self, slot: u8, dci: u8, failed: bool) -> bool {
+        self.set_stuck(slot, dci, true);
+        let mut endpoint = Endpoints { controller: self, slot, dci };
+        let back = if failed { takeback::after_error(&mut endpoint) } else { takeback::take_back(&mut endpoint) };
+        if back {
+            self.set_stuck(slot, dci, false);
+        }
+        back
+    }
+
+    /// Whether endpoint `dci` may still have an old transfer (what was
+    /// submitted on it is given up either way).
+    fn set_stuck(&mut self, slot: u8, dci: u8, stuck: bool) {
+        let Some(device) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()) else { return };
+        if dci == 1 {
+            device.control_stuck = stuck;
+        } else if let Some(pipe) = device.pipes.iter_mut().find(|p| p.dci == dci) {
+            pipe.stuck = stuck;
+            pipe.queued = None;
+        }
+    }
+
+    /// The controller's data toggle of endpoint `dci` is at its start.
+    fn set_fresh(&mut self, slot: u8, dci: u8) {
+        if let Some(pipe) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).and_then(|d| d.pipes.iter_mut().find(|p| p.dci == dci)) {
+            pipe.fresh = true;
+        }
+    }
+
+    /// A stopped endpoint's next transfer is the next one submitted (on
+    /// each of its streams).
+    fn move_on(&mut self, slot: u8, dci: u8) -> Result<(), UsbError> {
         let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
         let dequeue = if dci == 1 {
             device.ep0.dequeue_pointer(device.ep0_page.address())
         } else {
             let pipe = device.pipes.iter_mut().find(|p| p.dci == dci).ok_or(UsbError::Gone)?;
-            pipe.fresh = true;
-            pipe.queued = None;
             if pipe.stream_array.is_some() {
                 // Each stream past what it had.
                 let places = pipe.stream_places();
@@ -872,7 +965,7 @@ impl Xhci {
             }
         }
         for (slot, dci) in halted {
-            if self.reset_endpoint(slot, dci).is_ok() {
+            if self.take_back(slot, dci, true) {
                 self.queue_transfer(slot, dci);
             }
         }
@@ -1036,6 +1129,7 @@ impl Xhci {
             ep0_page: Page::new(),
             ep0: ProducerRing::new(),
             buffer: Page::new(),
+            control_stuck: false,
             pipes: Vec::new(),
             functions: Vec::new(),
             functions_out: false,
@@ -1144,11 +1238,15 @@ impl Xhci {
         for (dci, words) in &contexts {
             self.write_context(slot, 1 + *dci as usize, words);
         }
+        // (Their rings are the device's before the controller hears of
+        // them: they go with its slot, not before.)
+        if let Some(Some(device)) = self.devices.get_mut(slot as usize) {
+            device.pipes = pipes;
+        }
         self.command(Trb::configure_endpoint(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot))?;
         self.control(slot, Setup::set_configuration(configuration.value), &[], 0)?;
         if let Some(Some(device)) = self.devices.get_mut(slot as usize) {
             device.place = place;
-            device.pipes = pipes;
             device.functions = functions.into_iter().map(Some).collect();
         }
 
@@ -1248,6 +1346,7 @@ impl Xhci {
             stream_array,
             streams,
             queued: None,
+            stuck: false,
         };
         pipe.write_stream_array();
         (pipe, words)
@@ -1288,10 +1387,19 @@ impl Xhci {
             f.removed(&mut self.input);
             log!("OTW kernel: USB: port {name}: {} unplugged ({})", f.name(), context::speed_name(device.place.speed));
         }
-        let _ = self.command(Trb::disable_slot(slot));
-        self.dcbaa.write64(slot as usize * 8, 0);
-        // (Its memory goes now, the controller done with it.)
-        drop(device);
+        match self.command(Trb::disable_slot(slot)) {
+            Ok(_) | Err(UsbError::Failed(trb::SLOT_NOT_ENABLED)) => {
+                // (Its memory goes now, the controller done with it.)
+                self.dcbaa.write64(slot as usize * 8, 0);
+                drop(device);
+            }
+            Err(error) => {
+                // The controller may still use its contexts, rings and
+                // buffers: never given back.
+                log!("OTW kernel: USB: port {name}: its slot is not let go of ({error:?}): its memory is kept");
+                core::mem::forget(device);
+            }
+        }
         self.deferred.retain(|(s, _, _)| *s != slot);
     }
 
@@ -1328,6 +1436,10 @@ impl Xhci {
         if length > most || pipe.queued.is_some() {
             return Err(UsbError::Unsupported);
         }
+        if self.given_up || pipe.stuck {
+            // The ring and the buffer may still be the controller's.
+            return Err(UsbError::Timeout);
+        }
         let (pointer, physical) = if length <= PAGE {
             (pipe.buffer.pointer, pipe.buffer.address())
         } else {
@@ -1341,7 +1453,7 @@ impl Xhci {
         let max_packet = pipe.context.max_packet as usize;
         let dci = pipe.dci;
         let (ring_page, ring) = pipe.ring_of(stream).ok_or(UsbError::Unsupported)?;
-        let mut queued = Queued { stream, pieces: [(0, 0, 0); MAX_PIECES], count: 0, length, done: None };
+        let mut queued = Queued { pieces: [(0, 0, 0); MAX_PIECES], count: 0, length, done: None };
         if length <= trb::TRB_MOST as usize && physical % trb::TRB_MOST + length as u64 <= trb::TRB_MOST {
             // One TRB (an empty transfer too).
             queued.pieces[0] = (ring.push(ring_page, Trb::normal(physical, length as u32)), 0, length);
@@ -1413,7 +1525,7 @@ impl Xhci {
             (Err(code), dci, _) => {
                 // The endpoint halted: the controller's side of it back to
                 // running (the device's: `clear_halt`).
-                let _ = self.reset_endpoint(slot, dci);
+                self.take_back(slot, dci, true);
                 Err(if code == trb::STALL { UsbError::Stall } else { UsbError::Failed(code) })
             }
         }
@@ -1422,36 +1534,30 @@ impl Xhci {
     /// Give up the transfer submitted on endpoint `address`: the endpoint
     /// stopped, its ring (or the stream's) moved past it.
     fn cancel(&mut self, slot: u8, address: u8) {
-        let Some(pipe) = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).and_then(|d| d.pipes.iter_mut().find(|p| p.address == address)) else {
-            return;
-        };
-        let Some(queued) = pipe.queued.take() else { return };
-        let dci = pipe.dci;
-        let Some((page, ring)) = pipe.ring_of(queued.stream) else { return };
-        let dequeue = ring.dequeue_pointer(page.address());
-        let _ = self.command(Trb::stop_endpoint(slot, dci));
-        let _ = self.command(match queued.stream {
-            0 => Trb::set_tr_dequeue(dequeue, slot, dci),
-            stream => Trb::set_tr_dequeue_stream(dequeue, slot, dci, stream),
-        });
+        let pipe = self.device(slot).and_then(|d| d.pipes.iter().find(|p| p.address == address && p.queued.is_some()));
+        let Some(dci) = pipe.map(|p| p.dci) else { return };
+        self.take_back(slot, dci, false);
     }
 
     /// Endpoint `address` back to its start on both sides: the transfer
     /// that never ended given up and the controller's data toggle reset
-    /// (a halted endpoint's was when it halted: `reset_endpoint`), then
-    /// the device's (CLEAR_FEATURE ENDPOINT_HALT).
+    /// (a halted endpoint's was when it halted: `take_back`), then the
+    /// device's (CLEAR_FEATURE ENDPOINT_HALT). An endpoint that does not
+    /// stop, or is not set up again, stays stuck.
     fn clear_halt(&mut self, slot: u8, address: u8) -> Result<(), UsbError> {
         let device = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).ok_or(UsbError::Gone)?;
         let place = device.place;
         let pipe = device.pipes.iter_mut().find(|p| p.address == address).ok_or(UsbError::Unsupported)?;
         let dci = pipe.dci;
-        if !pipe.fresh {
+        if !pipe.fresh || pipe.stuck {
             // Stopped (refused if it is already), then dropped and added
             // again, its ring (each stream's) from where the next transfer
             // goes.
-            pipe.fresh = true;
-            pipe.queued = None;
-            let _ = self.command(Trb::stop_endpoint(slot, dci));
+            self.set_stuck(slot, dci, true);
+            if !takeback::not_running(&self.command(Trb::stop_endpoint(slot, dci)).map(|_| ())) {
+                log!("OTW kernel: USB: slot {slot} endpoint {address:#x}: does not stop: not used");
+                return Err(UsbError::Timeout);
+            }
             let pipe = self.devices.get_mut(slot as usize).and_then(|d| d.as_mut()).and_then(|d| d.pipes.iter_mut().find(|p| p.address == address)).ok_or(UsbError::Gone)?;
             match &pipe.stream_array {
                 Some(_) => pipe.write_stream_array(),
@@ -1463,6 +1569,8 @@ impl Xhci {
             self.write_context(slot, 1, &place.words());
             self.write_context(slot, 1 + dci as usize, &words);
             self.command(Trb::configure_endpoint(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot))?;
+            self.set_stuck(slot, dci, false);
+            self.set_fresh(slot, dci);
         }
         self.control(slot, Setup::clear_endpoint_halt(address), &[], 0).map(|_| ())
     }
@@ -1477,6 +1585,29 @@ impl Xhci {
         self.write_context(slot, 0, &[0, 1]);
         self.write_context(slot, 1, &place.words());
         self.command(Trb::configure_endpoint(self.input_context(slot).ok_or(UsbError::Gone)?.address(), slot)).map(|_| ())
+    }
+}
+
+/// The commands for one endpoint (`Xhci::take_back`).
+struct Endpoints<'a> {
+    controller: &'a mut Xhci,
+    slot: u8,
+    dci: u8,
+}
+
+impl takeback::Commands for Endpoints<'_> {
+    fn stop(&mut self) -> Result<(), UsbError> {
+        self.controller.command(Trb::stop_endpoint(self.slot, self.dci)).map(|_| ())
+    }
+
+    fn reset(&mut self) -> Result<(), UsbError> {
+        self.controller.command(Trb::reset_endpoint(self.slot, self.dci))?;
+        self.controller.set_fresh(self.slot, self.dci);
+        Ok(())
+    }
+
+    fn move_on(&mut self) -> Result<(), UsbError> {
+        self.controller.move_on(self.slot, self.dci)
     }
 }
 

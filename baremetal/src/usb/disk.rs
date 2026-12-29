@@ -70,6 +70,10 @@ struct Shared {
     queue: SpinLock<Option<VecDeque<Arc<Job>>>>,
     /// Write-protected (a locked card or stick): offered read-only.
     read_only: AtomicBool,
+    /// `Unit::unsettled` and `Unit::given_up`, as the last command left
+    /// them (#2872).
+    unsettled: AtomicBool,
+    given_up: AtomicBool,
 }
 
 pub struct UsbDisk {
@@ -83,8 +87,24 @@ pub struct UsbDisk {
 }
 
 impl UsbDisk {
+    /// Refused at once when the unit was given up.
+    fn in_use(&self) -> Result<(), &'static str> {
+        match self.shared.given_up.load(Ordering::SeqCst) {
+            true => Err(storage::Error::GivenUp.text()),
+            false => Ok(()),
+        }
+    }
+
+    /// Where the stopping CPU finds the unit, and what its writes need.
+    fn stopped(&self) -> Result<(DevicePlace, storage::Target), &'static str> {
+        self.in_use()?;
+        let (place, target) = self.stop.ok_or("a USB disk its controller cannot reach when the kernel stops")?;
+        Ok((place, storage::Target { unsettled: self.shared.unsettled.load(Ordering::SeqCst), ..target }))
+    }
+
     /// Have the controller's task do `work`, and wait for it.
     fn run(&self, work: Work) -> Result<Vec<u8>, &'static str> {
+        self.in_use()?;
         let job = Arc::new(Job { work, result: SpinLock::new(None), done: AtomicU32::new(0) });
         match self.shared.queue.lock().as_mut() {
             Some(queue) => queue.push_back(job.clone()),
@@ -146,7 +166,7 @@ impl Disk for UsbDisk {
     /// When the kernel stops: its controller driven by the stopping CPU,
     /// if the controller's task is between rounds (#1188).
     fn write_stopped(&self, lba: u64, data: &[u8]) -> Result<(), &'static str> {
-        let (place, target) = self.stop.ok_or("a USB disk its controller cannot reach when the kernel stops")?;
+        let (place, target) = self.stopped()?;
         if data.len() % self.sector_size != 0 {
             return Err("a write of part of a sector");
         }
@@ -154,7 +174,7 @@ impl Disk for UsbDisk {
     }
 
     fn flush_stopped(&self) -> Result<(), &'static str> {
-        let (place, target) = self.stop.ok_or("a USB disk its controller cannot reach when the kernel stops")?;
+        let (place, target) = self.stopped()?;
         super::stopped(place, |control| storage::flush_stopped(&target, control).map_err(|e| e.text()))
     }
 
@@ -199,7 +219,8 @@ struct Stick {
 /// device with bulk-only there and UAS as its second is driven bulk-only.)
 pub fn probe(_device: &DeviceDescriptor, interface: &Interface) -> Option<Box<dyn Function>> {
     let unit = Unit::of(interface)?;
-    let shared = Arc::new(Shared { queue: SpinLock::new(Some(VecDeque::new())), read_only: AtomicBool::new(false) });
+    let no = || AtomicBool::new(false);
+    let shared = Arc::new(Shared { queue: SpinLock::new(Some(VecDeque::new())), read_only: no(), unsettled: no(), given_up: no() });
     Some(Box::new(Stick { unit, shared, state: State::Failed, offered: None }))
 }
 
@@ -299,8 +320,12 @@ impl Stick {
                 Work::Write { lba, data } => self.unit.write(control, *lba, data).map(|()| Vec::new()),
                 Work::Flush => self.unit.flush(control).map(|()| Vec::new()),
             };
-            if let Err(error) = &result {
-                log!("OTW kernel: USB: {}: {}", self.label(), error.text());
+            self.shared.unsettled.store(self.unit.unsettled, Ordering::SeqCst);
+            let given_up_before = self.shared.given_up.swap(self.unit.given_up, Ordering::SeqCst);
+            // (That it was given up is told once.)
+            match &result {
+                Err(error) if !given_up_before => log!("OTW kernel: USB: {}: {}", self.label(), error.text()),
+                _ => {}
             }
             if self.unit.read_only && !self.shared.read_only.swap(true, Ordering::SeqCst) {
                 log!("OTW kernel: USB: {}: it refused a write as write-protected (a lock switch?): read-only from now on", self.label());
