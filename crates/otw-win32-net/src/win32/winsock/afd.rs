@@ -354,12 +354,13 @@ fn state_of(shared: &mut SharedState, socket: u32) -> (u32, u32) {
     }
     let refused = shared.ext.find::<Afd>().and_then(|afd| afd.failed.get(&socket).copied()).unwrap_or(0);
     let state = shared.ext.get_mut::<WinSockState>();
-    let program = state.program.clone();
+    // (The look first: a connect under way may fail as it is looked at.)
+    let Some(ready) = events::ready_of(state, socket, false) else {
+        return (0, 0);
+    };
     let Some(entry) = state.sockets.get_mut(&socket) else {
         return (0, 0);
     };
-    // (The look first: a connect under way may fail as it is looked at.)
-    let ready = events::ready(entry, &program, false);
     let failed = if entry.failed != 0 { entry.failed } else { refused };
     if failed != 0 && !matches!(entry.kind, GuestSocket::TcpListener { .. } | GuestSocket::Udp(_)) {
         return (AFD_POLL_CONNECT_FAIL, connect_status(failed));

@@ -42,10 +42,13 @@ pub(super) fn write_fd_set(memory: &mut dyn GuestMemory, va: u64, sockets: &[u32
     Some(())
 }
 
-/// Whether `select` sees `entry` readable (`events::ready`, which
-/// WSAPoll and the selections ask too, #1594).
-pub(super) fn is_readable(entry: &mut SocketEntry, program: &str) -> bool {
-    events::readable(entry, program)
+/// Whether `select` sees `socket` readable (`events::ready_of`, which
+/// WSAPoll and the selections ask too, #1594, #2639).
+pub(super) fn is_readable(state: &mut WinSockState, socket: u32) -> bool {
+    if state.sockets.get_mut(&socket).is_none_or(still_connecting) {
+        return false;
+    }
+    events::readable_of(state, socket)
 }
 
 /// A `select` waiting off the CPU: its deadline and the sockets it reads
@@ -90,9 +93,8 @@ pub fn select_ready(shared: &mut SharedState, thread: u32) -> Option<bool> {
         return Some(true);
     }
     let state = shared.ext.find_mut::<WinSockState>()?;
-    let program = state.program.clone();
     let writable = write.iter().any(|h| state.sockets.get_mut(h).is_some_and(writable));
-    Some(writable || read.iter().any(|h| state.entry(*h).is_some_and(|e| !still_connecting(e) && is_readable(e, &program))))
+    Some(writable || read.iter().any(|&h| is_readable(state, h)))
 }
 
 /// How long until a thread waiting in `select` or WSAPoll off the CPU
@@ -168,12 +170,11 @@ fn closed_outcome(shared: &mut SharedState, memory: &mut dyn GuestMemory, whole:
         for &handle in &given {
             let socket = file_handle::own(shared, handle);
             let state = shared.ext.get_mut::<WinSockState>();
-            let program = state.program.clone();
             let yes = socket == closed
-                || match state.sockets.get_mut(&socket) {
-                    Some(entry) if at == whole[1] => !still_connecting(entry) && is_readable(entry, &program),
-                    Some(entry) => writable(entry),
-                    None => false,
+                || if at == whole[1] {
+                    is_readable(state, socket)
+                } else {
+                    state.sockets.get_mut(&socket).is_some_and(writable)
                 };
             if yes {
                 ready.push(handle);
@@ -274,10 +275,8 @@ pub(super) fn select_poll(
             ready_read.push(*handle);
         }
         let state = shared.ext.get_mut::<WinSockState>();
-        if let Some(entry) = state.sockets.get_mut(&socket) {
-            if !still_connecting(entry) && is_readable(entry, &state.program) {
-                ready_read.push(*handle);
-            }
+        if is_readable(state, socket) {
+            ready_read.push(*handle);
         }
     }
     let ready_write: Vec<u32> = write

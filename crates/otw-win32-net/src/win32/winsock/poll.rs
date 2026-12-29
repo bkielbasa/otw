@@ -67,9 +67,8 @@ fn look_at(shared: &mut SharedState, handle: u64, events: u16) -> u16 {
         return revents;
     }
     let state = shared.ext.get_mut::<WinSockState>();
-    let program = state.program.clone();
-    match state.sockets.get_mut(&socket) {
-        Some(entry) => revents(events::ready(entry, &program, false), events),
+    match events::ready_of(state, socket, false) {
+        Some(r) => revents(r, events),
         None => POLLNVAL,
     }
 }

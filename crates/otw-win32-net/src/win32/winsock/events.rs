@@ -185,10 +185,20 @@ pub(super) fn ready(entry: &mut SocketEntry, program: &str, deep: bool) -> Ready
     r
 }
 
-/// Whether `select` sees `entry` readable: data, a connection, a close.
-pub(super) fn readable(entry: &mut SocketEntry, program: &str) -> bool {
-    let r = ready(entry, program, false);
-    r.read || r.hup
+/// What `socket` is ready for (`ready`), shared listeners gathered first
+/// and a listener another bound before it listens for left with nothing
+/// (#2265, #2639).
+pub(super) fn ready_of(state: &mut WinSockState, socket: u32, deep: bool) -> Option<Ready> {
+    shared_listeners::gather(state);
+    let suppressed = shared_listeners::suppressed(state, socket);
+    let program = state.program.clone();
+    let entry = state.sockets.get_mut(&socket)?;
+    Some(if suppressed { Ready::default() } else { ready(entry, &program, deep) })
+}
+
+/// Whether `select` sees `socket` readable: data, a connection, a close.
+pub(super) fn readable_of(state: &mut WinSockState, socket: u32) -> bool {
+    ready_of(state, socket, false).is_some_and(|r| r.read || r.hup)
 }
 
 /// The process's selected sockets (and those that were: what stays
@@ -208,9 +218,8 @@ fn check(shared: &mut SharedState, socket: u32) -> Vec<Notice> {
         return Vec::new();
     }
     let Some(state) = shared.ext.find_mut::<WinSockState>() else { return Vec::new() };
-    let program = state.program.clone();
+    let Some(r) = ready_of(state, socket, true) else { return Vec::new() };
     let Some(entry) = state.sockets.get_mut(&socket) else { return Vec::new() };
-    let r = ready(entry, &program, true);
     let failed = entry.failed;
     let stream = matches!(entry.kind, GuestSocket::TcpStream(_)) || entry.end.aborted;
     let listener = matches!(entry.kind, GuestSocket::TcpListener { .. });
@@ -423,9 +432,20 @@ pub(super) fn poll(ctx: &ApiContext) {
         selections.looked = Some(Instant::now());
         selections.sockets.iter().filter(|(_, sel)| Selection::selected(sel)).map(|(&socket, _)| socket).collect()
     };
-    for socket in sockets {
+    let mut moved = false;
+    for &socket in &sockets {
+        if let Some(state) = ctx.shared.borrow_mut().ext.find_mut::<WinSockState>() {
+            moved |= shared_listeners::gather(state);
+        }
         let notices = check(&mut ctx.shared.borrow_mut(), socket);
         tell(ctx, notices);
+    }
+    // (A connection `gather` moved to an earlier socket after its turn.)
+    if moved {
+        for socket in sockets {
+            let notices = check(&mut ctx.shared.borrow_mut(), socket);
+            tell(ctx, notices);
+        }
     }
 }
 

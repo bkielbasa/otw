@@ -192,16 +192,7 @@ fn fd_accept_after_each_answer() {
         let event = p.ws2("WSACreateEvent", &[]);
         assert_eq!(p.ws2("WSAEventSelect", &[p.listener, event, FD_ACCEPT]), 0);
         let events = |p: &mut Probe, label: &str| {
-            // (Where Windows' event is set, wait for the host's word of the
-            // connection: on a busy host it comes a moment later.)
-            let set = windows(label, x64).contains("signaled=1");
-            let started = std::time::Instant::now();
-            let mut signaled = p.call("KERNEL32.dll", "WaitForSingleObject", &[event, 0]) == 0;
-            while set && !signaled && started.elapsed() < std::time::Duration::from_secs(5) {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-                signaled = p.call("KERNEL32.dll", "WaitForSingleObject", &[event, 0]) == 0;
-            }
-            let signaled = u32::from(signaled);
+            let signaled = u32::from(p.call("KERNEL32.dll", "WaitForSingleObject", &[event, 0]) == 0);
             p.m.write_bytes(BUF, &[0; 44]);
             p.ws2("WSAEnumNetworkEvents", &[p.listener, event, BUF]);
             let line = format!("{label} signaled={signaled} events={:x}", p.m.read_u32(BUF).unwrap());
@@ -216,5 +207,34 @@ fn fd_accept_after_each_answer() {
         events(&mut p, "acc-event-after-reject");
         p.waccept("acc-event-accept", 0);
         events(&mut p, "acc-event-after-accept");
+    });
+}
+
+/// A blocking connect to a loopback listener of the same process leaves
+/// the connection at the listener when `connect` returns (#2639): a
+/// 0-timeout WSAPoll, `select` and non-blocking `accept` see it at once.
+#[test]
+fn loopback_connect_is_ready_for_nonblocking_accept_and_poll_at_once() {
+    both(|x64| {
+        let mut p = Probe::listening(x64);
+        p.nonblocking(p.listener);
+        let size = p.ptr();
+        for _ in 0..8 {
+            let client = p.client();
+            p.m.write_ptr(BUF, u64::from(p.listener));
+            p.m.write_bytes(BUF + size, &0x0100u16.to_le_bytes());
+            assert_eq!(p.ws2("WSAPoll", &[BUF, 1, 0]), 1);
+
+            p.m.write_u32(BUF, 1);
+            p.m.write_ptr(BUF + size, u64::from(p.listener));
+            p.m.write_u32(BUF + 0x100, 0);
+            p.m.write_u32(BUF + 0x104, 0);
+            assert_eq!(p.ws2("select", &[0, BUF, 0, 0, BUF + 0x100]), 1);
+
+            let accepted = p.ws2("accept", &[p.listener, 0, 0]);
+            assert_ne!(accepted, NONE);
+            p.ws2("closesocket", &[accepted]);
+            p.ws2("closesocket", &[client]);
+        }
     });
 }

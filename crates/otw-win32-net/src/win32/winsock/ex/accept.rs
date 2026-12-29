@@ -138,6 +138,10 @@ fn unix_step(ctx: &ApiContext, memory: &mut dyn GuestMemory, listener: u32, acce
 fn next_connection(ctx: &ApiContext, listener: u32) -> Option<io::Result<(TcpStream, SocketAddr)>> {
     let mut shared = ctx.shared.borrow_mut();
     let state = shared.ext.get_mut::<WinSockState>();
+    shared_listeners::gather(state);
+    if shared_listeners::suppressed(state, listener) {
+        return None;
+    }
     let program = state.program.clone();
     let GuestSocket::TcpListener { listener, pending } = &mut state.sockets.get_mut(&listener)?.kind else {
         return None;

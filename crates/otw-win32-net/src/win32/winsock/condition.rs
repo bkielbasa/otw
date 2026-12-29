@@ -112,6 +112,9 @@ pub(super) fn wsa_accept(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &
 pub(super) fn arrived(shared: &mut SharedState, args: &[u32], count: usize) -> ApiOutcome {
     let state = shared.ext.get_mut::<WinSockState>();
     shared_listeners::gather(state);
+    if shared_listeners::suppressed(state, args[0]) {
+        return fail(state, WSAEWOULDBLOCK, count);
+    }
     let result = match state.sockets.get_mut(&args[0]).map(|entry| &mut entry.kind) {
         Some(GuestSocket::TcpListener { listener, pending }) => {
             if pending.is_empty() {
