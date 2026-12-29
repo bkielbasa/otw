@@ -79,6 +79,9 @@ fn windows(wide: bool, line: &str) {
 
 #[test]
 fn a_process_takes_any_of_the_systems_processors_and_nothing_else() {
+    if !threads::can_restrict() {
+        return; // (A macOS host: nothing keeps a thread to a processor there.)
+    }
     for wide in [true, false] {
         let mut p = Process::new(wide, 0);
         windows(wide, &p.masks("at first"));
@@ -106,6 +109,9 @@ fn a_process_takes_any_of_the_systems_processors_and_nothing_else() {
 
 #[test]
 fn a_thread_takes_any_of_its_processes_and_is_told_the_one_before() {
+    if !threads::can_restrict() {
+        return; // (A macOS host: nothing keeps a thread to a processor there.)
+    }
     for wide in [true, false] {
         let mut p = Process::new(wide, 0);
         p.set("", u64::MAX, 2);
@@ -127,6 +133,9 @@ fn a_thread_takes_any_of_its_processes_and_is_told_the_one_before() {
 /// child's, until they end; all the processors are no restriction.
 #[test]
 fn every_thread_of_the_process_is_kept_to_its_mask() {
+    if !threads::can_restrict() {
+        return; // (A macOS host: nothing keeps a thread to a processor there.)
+    }
     let mut p = Process::new(true, 0);
     let worker = tid::new_thread(p.pid);
     p.set("", u64::MAX, 2);
@@ -150,6 +159,9 @@ fn every_thread_of_the_process_is_kept_to_its_mask() {
 
 #[test]
 fn the_group_forms_tell_and_set_the_same_mask() {
+    if !threads::can_restrict() {
+        return; // (A macOS host: nothing keeps a thread to a processor there.)
+    }
     for wide in [true, false] {
         let mut p = Process::new(wide, 0);
         let size = u64::from(p.m.1);
