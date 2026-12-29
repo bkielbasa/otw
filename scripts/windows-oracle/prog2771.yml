@@ -1,0 +1,51 @@
+# What the shell's progress dialog answers and where its window lives (#2771).
+name: prog2771
+on:
+  push:
+    branches: [ci-2771]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        timeout-minutes: 5
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT /EHsc prog2771.cpp ole32.lib user32.lib gdi32.lib shell32.lib advapi32.lib uuid.lib /Febin/prog2771-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\prog2771-x86.exe > out\prog2771-x86.txt 2> out\prog2771-x86-times.txt"
+          "exit=$LASTEXITCODE" | Add-Content out\prog2771-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        if: always()
+        shell: pwsh
+        timeout-minutes: 5
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT /EHsc prog2771.cpp ole32.lib user32.lib gdi32.lib shell32.lib advapi32.lib uuid.lib /Febin/prog2771-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\prog2771-x64.exe > out\prog2771-x64.txt 2> out\prog2771-x64-times.txt"
+          "exit=$LASTEXITCODE" | Add-Content out\prog2771-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prog2771-${{ matrix.os }}
+          path: scripts/windows-oracle/out
