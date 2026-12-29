@@ -215,10 +215,13 @@ fn libreoffice_installs_through_msiexec_and_shows_its_start_center() {
     let grey = area(&screen, [210, 80, 790, 570]).into_iter().filter(|&p| p == 0x666666).count();
     assert!(grey > 790 * 570 * 8 / 10, "the Start Center's grey area: {grey} pixels\n{}", tail(&trace));
     let sidebar = area(&screen, [0, 45, 195, 520]);
-    let white = sidebar.iter().filter(|&&p| p == 0xFFFFFF).count();
-    let drawn = sidebar.iter().filter(|&&p| (p >> 16) + (p >> 8 & 0xFF) + (p & 0xFF) < 3 * 0x80).count();
-    assert!(white > sidebar.len() / 2, "the sidebar is white: {white} of {}", sidebar.len());
-    assert!(drawn > 1000, "the sidebar's buttons (icons and labels): {drawn} dark pixels");
+    // Dark, as LibreOffice is with Windows' dark app mode (#2713), under
+    // light labels.
+    let brightness = |p: u32| (p >> 16) + (p >> 8 & 0xFF) + (p & 0xFF);
+    let dark = sidebar.iter().filter(|&&p| brightness(p) < 3 * 0x40).count();
+    let drawn = sidebar.iter().filter(|&&p| brightness(p) > 3 * 0x80).count();
+    assert!(dark > sidebar.len() / 2, "the sidebar is dark: {dark} of {}", sidebar.len());
+    assert!(drawn > 1000, "the sidebar's buttons (icons and labels): {drawn} light pixels");
     assert!(!trace.contains("guest execution error"), "{}", tail(&trace));
     stubs::check(stubbed.lines().filter_map(|line| line.rsplit(' ').next()));
     if keep.is_none() {
