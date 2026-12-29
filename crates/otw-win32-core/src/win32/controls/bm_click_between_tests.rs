@@ -412,6 +412,14 @@ fn bm_click_in_a_disabled_window_moves_no_focus() {
     }
 }
 
+/// A group box is clicked and takes the focus as a push button does.
+#[test]
+fn bm_click_clicks_a_group_box() {
+    for themed in [false, true] {
+        replay(themed, &["group"]);
+    }
+}
+
 /// The capture gone while the focus moves, or later: the button is not
 /// left pushed or holding the mouse (a message box shown by the parent
 /// would get no click), and says no BN_CLICKED.

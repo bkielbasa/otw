@@ -1294,9 +1294,6 @@ pub(super) fn button_proc(
         // is asked (#2710, `hit2710.c`).
         WM_NCHITTEST if kind == 7 => user::HTTRANSPARENT as u32,
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-            if kind == 7 {
-                return 0;
-            }
             user::set_capture(ctx, memory, hwnd);
             set_held(ctx, hwnd, true);
             focus_by_mouse(ctx, memory, hwnd);

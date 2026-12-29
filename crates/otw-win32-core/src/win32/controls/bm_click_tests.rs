@@ -332,7 +332,7 @@ fn bm_click_presses_a_push_button_and_a_check_box_and_gives_them_the_focus() {
 /// a subclass that eats `WM_LBUTTONDOWN` stops both the focus change and
 /// the click; re-entering `BM_CLICK` on the same button is ignored while
 /// clicking another button from `BN_CLICKED` works; a disabled button does
-/// not take the focus, and a group box does nothing.
+/// not take the focus, and a group box is clicked too.
 #[test]
 fn bm_click_acts_through_its_mouse_messages_and_does_not_reenter_itself() {
     let mut probe = Probe::new(true, false, 9, 0);
@@ -356,7 +356,7 @@ fn bm_click_acts_through_its_mouse_messages_and_does_not_reenter_itself() {
     let tells: Vec<_> = probe.lines.iter().filter(|l| l.starts_with("tell ")).map(String::as_str).collect();
     assert_eq!(tells, ["tell 103 0 checks=0,1,0 focus=103", "tell 104 0 checks=0,1,1 focus=104"]);
 
-    // Disabled button keeps focus where it was; group box does nothing.
+    // Disabled button keeps focus where it was; a group box takes it.
     probe.hook = Hook::Pass;
     probe.start(0x103);
     probe.ctx.shared.borrow_mut().gui.window_mut(0x101).unwrap().disabled = true;
@@ -368,6 +368,6 @@ fn bm_click_acts_through_its_mouse_messages_and_does_not_reenter_itself() {
     probe.ctx.shared.borrow_mut().gui.window_mut(0x105).unwrap().wndproc = SUB_PROC;
     probe.start(0x103);
     probe.send(0x105, BM_CLICK, 0, 0);
-    assert_eq!(probe.lines, ["get 105 CLICK", "get 105 LBUTTONDOWN", "get 105 LBUTTONUP"]);
-    assert_eq!(probe.ctx.shared.borrow().gui.focus_hwnd, 0x103);
+    assert_eq!(probe.lines.last().map(String::as_str), Some("tell 105 0 checks=0,1,0 focus=105"));
+    assert_eq!(probe.ctx.shared.borrow().gui.focus_hwnd, 0x105);
 }
