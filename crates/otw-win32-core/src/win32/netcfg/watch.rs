@@ -208,7 +208,7 @@ pub fn add(ctx: &ApiContext, memory: &mut dyn GuestMemory, topic: Topic, target:
     };
     if start {
         let entry = ctx.builtin_proc(THREAD);
-        if entry == 0 || memory.create_thread(entry, 0, 0x1_0000).is_none() {
+        if entry == 0 || crate::win32::callback_stacks::thread(ctx, memory, entry, 0).is_none() {
             ctx.shared.borrow_mut().ext.get_mut::<Watch>().thread = false;
         }
     }

@@ -629,7 +629,7 @@ fn notify_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, callb
     let mut token = 0;
     if let Callback::Function(function) = callback {
         let start = ctx.builtin_proc("OTW_WaveCallbacks");
-        if memory.create_thread(start, handle, 0x1_0000).is_some() {
+        if crate::win32::callback_stacks::thread(ctx, memory, start, handle).is_some() {
             token = handle;
             ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().callbacks.insert(token, Callbacks { function, queue: VecDeque::new(), open: true });
         }
@@ -1209,6 +1209,7 @@ mod tests {
             assert_eq!(super::super::call(&ctx, &mut memory, "WINMM.dll", "waveOutOpen", &[0x900, WAVE_MAPPER as u64, 0x1000, 0x40_1000, 0x77, flags]).unwrap().value, 0);
             let device = memory.read_u32(0x900).unwrap();
             assert_eq!(memory.threads, vec![(0x7000_0400, device)]);
+            assert_eq!(memory.stacks, [0x10_0000], "what the program's header reserves (#2595)");
             let thread = |memory: &mut Noting, token: u64| super::super::call(&ctx, memory, "KERNEL32.dll", "OTW_WaveCallbacks", &[token]).unwrap();
             // Where the new thread enters the callback: (handle, WOM_OPEN,
             // instance, 0, 0), returning into OTW_WaveCallbacks.

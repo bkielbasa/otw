@@ -88,7 +88,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 // inside a callback, it waited for good for the first thread
                 // under it (#225).
                 let start = ctx.builtin_proc("OTW_IpChangeCallbacks");
-                if start == 0 || memory.create_thread(start, handle, 0x1_0000).is_none() {
+                if start == 0 || crate::win32::callback_stacks::thread(ctx, memory, start, handle).is_none() {
                     initial_notification(ctx, memory, handle);
                 }
             }

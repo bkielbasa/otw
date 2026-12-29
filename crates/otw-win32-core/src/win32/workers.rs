@@ -32,6 +32,9 @@
 //!   (`waits::unregister`): with `INVALID_HANDLE_VALUE` the caller waits
 //!   for a callback under way, with an event the thread sets it on its way
 //!   out.
+//! - These threads wait on small stacks and are lent one of the size the
+//!   program's header asks for while a callback runs (`callback_stacks`,
+//!   #2595).
 //! - Each thread-pool object has an event that is set while none of its
 //!   callbacks is queued or under way: `WaitForThreadpool*Callbacks` waits
 //!   for it.
@@ -69,7 +72,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::kernel::pe::ImportName;
 use crate::win32::waits::{BLOCK_SIZE, CALLBACK, COMPLETION, CONTEXT, EXITED, FLAGS, STOP, THREAD, TIMEOUT};
-use crate::win32::{own_code, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
+use crate::win32::{callback_stacks, own_code, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// WT_EXECUTEONLYONCE.
 const EXECUTE_ONLY_ONCE: u64 = 8;
@@ -745,7 +748,7 @@ fn create_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Block) -> 
     put(HANDLES, u64::from(stop), size);
     put(HANDLES + size as u32, u64::from(change), size);
     memory.write_bytes(block, &bytes)?;
-    let Some(id) = memory.create_thread(entry, block, 0x1_0000) else {
+    let Some(id) = memory.create_thread(entry, block, callback_stacks::WAITING_STACK) else {
         ctx.shared.borrow_mut().heap.free(block);
         return None;
     };
@@ -943,6 +946,11 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
     };
     keep(0);
     let back = u64::from(ctx.builtin_proc(kind_of(memory, block).entry()));
+    // It waits on its own small stack: back from the callback on the stack
+    // lent for it, it comes here once more for that (#2595).
+    if start.is_some_and(|start| callback_stacks::leave(ctx, memory, start, back, block)) {
+        return Ok(0);
+    }
     loop {
         match next(ctx, memory, block) {
             Next::OffCpu => return Ok(0),
@@ -954,6 +962,8 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 exited(ctx, memory, block);
                 own_code::forget(ctx, thread);
                 let Some(start) = start else { return Ok(0) };
+                // (Its handlers are the program's code too, #2595.)
+                let start = callback_stacks::lend(ctx, memory, start);
                 let raised = crate::win32::waits::HandleException { status, handle: handle(memory, block, 1), wait: block, callback: memory.read_u64(block + CALLBACK).unwrap_or(0) };
                 return Err(crate::win32::waits::raise_in_thread(ctx, memory, start, raised));
             }
@@ -970,7 +980,7 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 let args = callback_args(memory, block, result, instance);
                 if let Some(start) = start {
                     keep(instance.max(1));
-                    if back != 0 && own_code::enter(memory, start, callback, &args, back) {
+                    if back != 0 && callback_stacks::enter(ctx, memory, start, callback, &args, back) {
                         return Ok(0);
                     }
                     keep(0);

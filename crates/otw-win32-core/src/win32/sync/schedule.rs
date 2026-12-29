@@ -271,6 +271,8 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         shared.sync.last_errors.remove(&thread);
         shared.sync.tebs.remove(&thread);
         shared.sync.own_code.remove(&thread);
+        // (Ended inside a callback: the stack it was lent, #2595.)
+        shared.callback_stacks.ended(thread);
         shared.sync.active.remove(&thread);
         if let Some(exit) = shared.sync.threads.get_mut(&thread) {
             *exit = Some(code);

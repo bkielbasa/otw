@@ -1858,7 +1858,7 @@ pub fn tell_listeners(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let queue: std::collections::VecDeque<(u64, Vec<u64>)> = calls.iter().cloned().collect();
     // In before the thread runs: it ends once it has called them all.
     ctx.shared.borrow_mut().ext.get_mut::<crate::win32::audio::State>().callbacks.insert(NOTIFY_TOKEN, super::winmm::Callbacks { function: 0, queue, open: false });
-    if start == 0 || memory.create_thread(start, NOTIFY_TOKEN, 0x1_0000).is_none() {
+    if start == 0 || crate::win32::callback_stacks::thread(ctx, memory, start, NOTIFY_TOKEN).is_none() {
         // No thread to be had: called as the program's next notices.
         let mut shared = ctx.shared.borrow_mut();
         let state = shared.ext.get_mut::<crate::win32::audio::State>();

@@ -1371,7 +1371,7 @@ pub fn poll(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u32> {
         if with(|s| s.processes.get(&me).is_some_and(|p| event == CTRL_C_EVENT && p.ignore_ctrl_c)) {
             continue;
         }
-        match memory.create_thread(start, event, 0x4_0000) {
+        match crate::win32::callback_stacks::thread(ctx, memory, start, event) {
             Some(tid) => {
                 crate::win32::sync::run_new_thread(ctx, memory, tid);
                 if let Some(code) = with(|s| s.processes.get_mut(&me).and_then(|p| p.exit_code.take())) {

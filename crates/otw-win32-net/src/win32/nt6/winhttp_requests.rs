@@ -59,7 +59,7 @@ use crate::win32::inet::tls::Lenience;
 use crate::win32::inet::url::{self, HttpUrl};
 use crate::win32::inet::errors;
 use crate::win32::netcfg::proxy::WinHttpDefault;
-use crate::win32::{own_code, ApiContext, GuestMemory, GuestMemoryAt};
+use crate::win32::{callback_stacks, own_code, ApiContext, GuestMemory, GuestMemoryAt};
 
 /// The entry of a handle's callback thread.
 pub const CALLBACK_THREAD: &str = "OTW_WinHttpCallbacks";
@@ -675,7 +675,7 @@ fn queue(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, op: Op) {
         return;
     }
     let entry = ctx.builtin_proc(CALLBACK_THREAD);
-    if entry == 0 || memory.create_thread(entry, handle | lane, 0x1_0000).is_none() {
+    if entry == 0 || memory.create_thread(entry, handle | lane, callback_stacks::WAITING_STACK).is_none() {
         callback_loop(ctx, memory, handle | lane);
     }
 }
@@ -885,6 +885,11 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
     };
     let back = u64::from(ctx.builtin_proc(CALLBACK_THREAD));
     websocket::on_cpu(ctx, thread); // (Its call made again, #2249.)
+    // The callback ran on a stack lent for it; the work is done on the
+    // thread's own (#2595).
+    if callback_stacks::leave(ctx, memory, start, back, handle) {
+        return 0;
+    }
     while let Some(op) = next_op(ctx, handle) {
         // A WebSocket receive with nothing to receive yet: the thread comes
         // off the CPU (the runner's threads share one), and is called
@@ -896,7 +901,7 @@ pub fn callback_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u
         }
         let Some(call) = perform(ctx, memory, handle, op) else { continue };
         own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(handle), 0] });
-        if back != 0 && own_code::enter(memory, start, call.0, &call.1, back) {
+        if back != 0 && callback_stacks::enter(ctx, memory, start, call.0, &call.1, back) {
             return 0;
         }
         call_back(memory, call);

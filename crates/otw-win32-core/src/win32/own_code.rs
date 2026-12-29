@@ -181,6 +181,12 @@ pub mod testing {
         /// happen any more).
         pub calls: Vec<(u32, Vec<u64>)>,
         pub threads: Vec<(u32, u32)>,
+        /// Their stacks' sizes.
+        pub stacks: Vec<u32>,
+        /// What was mapped (address, size), and how many bytes more may
+        /// be (none, unless a test says so).
+        pub regions: Vec<(u32, u32)>,
+        pub room: u32,
         pub wide: bool,
         pub arm64: bool,
         /// The registers at the current call (None: the runner cannot say).
@@ -200,6 +206,9 @@ pub mod testing {
                 memory: crate::win32::nt6::testing::Sparse::new(if wide { 8 } else { 4 }),
                 calls: Vec::new(),
                 threads: Vec::new(),
+                stacks: Vec::new(),
+                regions: Vec::new(),
+                room: 0,
                 wide,
                 arm64: false,
                 full: None,
@@ -279,9 +288,30 @@ pub mod testing {
             self.calls.push((func, args.iter().map(|&a| u64::from(a)).collect()));
             Some(0)
         }
-        fn create_thread(&mut self, entry: u32, param: u32, _stack_size: u32) -> Option<u32> {
+        fn create_thread(&mut self, entry: u32, param: u32, stack_size: u32) -> Option<u32> {
             self.threads.push((entry, param));
+            self.stacks.push(stack_size);
             Some(7)
+        }
+        fn map_region(&mut self, _preferred: u32, size: u32) -> Option<u32> {
+            self.room = self.room.checked_sub(size)?;
+            // The lowest place free, as the runners'.
+            let mut at = 0x2000_0000;
+            self.regions.sort_unstable();
+            for &(start, size_of) in &self.regions {
+                if at + size <= start {
+                    break;
+                }
+                at = start + size_of;
+            }
+            self.regions.push((at, size));
+            Some(at)
+        }
+        fn unmap(&mut self, va: u32, size: u32) -> bool {
+            let Some(index) = self.regions.iter().position(|&region| region == (va, size)) else { return false };
+            self.regions.remove(index);
+            self.room += size;
+            true
         }
         fn suspend_thread(&mut self) -> bool {
             self.suspended = self.suspends;

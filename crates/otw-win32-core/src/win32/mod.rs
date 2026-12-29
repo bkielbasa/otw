@@ -90,6 +90,7 @@ pub mod ntdirectory;
 /// (#2334).
 pub mod ntnames;
 pub mod own_code;
+pub mod callback_stacks;
 pub mod keyed;
 pub mod ktm;
 pub mod waits;

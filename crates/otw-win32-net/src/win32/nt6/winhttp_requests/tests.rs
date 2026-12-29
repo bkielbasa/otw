@@ -512,6 +512,47 @@ fn the_callback_thread_goes_on_in_the_callback_as_its_own_code() {
 }
 
 #[test]
+fn a_callback_has_the_stack_the_header_reserves_the_requests_work_does_not() {
+    // #2595: as measured (`pool2595.c`, `800000 WinHTTP request error`).
+    // A handle may have a callback thread: each waits for the network on a
+    // small stack, and is lent a large one for the callback.
+    use crate::win32::own_code::testing::Noting;
+    const SIZE: u32 = 0x80_0000;
+    let server = hello("ok");
+    let (mut ctx, _) = x64();
+    ctx.builtin = std::rc::Rc::new([(CALLBACK_THREAD.to_string(), 0x7000_0400)].into_iter().collect());
+    ctx.shared.borrow_mut().stack = crate::kernel::stack::Header { reserve: SIZE.into(), commit: 0x1000 };
+    let mut m = Noting::new(true);
+    m.room = 4 * SIZE;
+    let c = |ctx: &ApiContext, m: &mut Noting, name: &str, args: &[u64]| crate::win32::nt6::call(ctx, m, name, args).unwrap().wide.unwrap();
+    let session = c(&ctx, &mut m, "WinHttpOpen", &[0, u64::from(NO_PROXY), 0, 0, u64::from(FLAG_ASYNC)]);
+    let host = text(&mut m, TEXT + 0x200, "127.0.0.1");
+    let connect = c(&ctx, &mut m, "WinHttpConnect", &[session, host, u64::from(server.port), 0]);
+    let request = c(&ctx, &mut m, "WinHttpOpenRequest", &[connect, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(c(&ctx, &mut m, "WinHttpSetStatusCallback", &[request, CALLBACK, 0xFFFF_FFFF, 0]), 0);
+    assert_eq!(c(&ctx, &mut m, "WinHttpSendRequest", &[request, 0, 0, 0, 0, 0, 0x99]), 1);
+    assert_eq!(c(&ctx, &mut m, "WinHttpReceiveResponse", &[request, 0]), 1);
+    assert_eq!((&m.stacks[..], m.regions.len()), (&[0x1_0000][..], 0));
+    m.at_entry(0x6ad0_ff38, 0x7000_0010);
+    for status in [STATUS_SENDREQUEST_COMPLETE, STATUS_HEADERS_AVAILABLE] {
+        assert_eq!(c(&ctx, &mut m, CALLBACK_THREAD, &[request]), 0);
+        let full = m.resumed_full.clone().unwrap();
+        assert_eq!((full.rip, full.gpr[8]), (CALLBACK, u64::from(status)));
+        let &[(low, size)] = &m.regions[..] else { panic!("one stack lent: {:x?}", m.regions) };
+        assert_eq!(size, SIZE);
+        assert!((low..low + size).contains(&(full.gpr[4] as u32)));
+        // Back from it: to its entry once more, on its own stack.
+        m.returned(0);
+        assert_eq!(c(&ctx, &mut m, CALLBACK_THREAD, &[0xDEAD]), 0);
+        let full = m.resumed_full.take().unwrap();
+        assert_eq!((full.rip, full.gpr[4]), (0x7000_0400, 0x6ad0_ff38 - 0x40));
+        m.full = Some(full);
+    }
+    assert_eq!(c(&ctx, &mut m, CALLBACK_THREAD, &[request]), 0);
+    assert_eq!(m.resumed_full.clone().unwrap().rip, 0x7000_0010, "none left: the thread ends");
+}
+
+#[test]
 fn a_32_bit_program_gets_its_handles_and_callbacks_in_its_layout() {
     let (mut ctx, memory) = x86();
     ctx.builtin = std::rc::Rc::new([(CALLBACK_THREAD.to_string(), 0x7000_0400)].into_iter().collect());

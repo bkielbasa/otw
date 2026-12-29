@@ -348,6 +348,20 @@ pub fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, lengt
     }
 }
 
+/// Address space below 4 GiB for a stack of `size` bytes (whole pages) that
+/// a thread of OTW's is lent for a callback (`callback_stacks`, #2595), its
+/// lowest address: a reservation as VirtualAlloc's, readable and writable
+/// whole, but with no commit charged, as for a thread's own stack (its
+/// pages come when touched). `free` with MEM_RELEASE unmaps it. None: no
+/// room.
+pub(crate) fn alloc_stack(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u32) -> Option<u32> {
+    const PAGE_READWRITE: u32 = 4;
+    let low = place(ctx, memory, 0, size).ok()?;
+    let region = Region { size, protect: PAGE_READWRITE, pages: vec![PAGE_READWRITE; (size / PAGE) as usize] };
+    ctx.shared.borrow_mut().vmem.regions.insert(low, region);
+    Some(low)
+}
+
 /// The 64 KiB allocation granularity: where a view or a reservation
 /// starts, and what a view's file offset is a multiple of.
 pub const ALLOCATION_GRANULARITY: u32 = GRANULARITY;

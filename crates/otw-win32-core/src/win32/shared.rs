@@ -384,6 +384,8 @@ pub struct SharedState {
     pub waits_stopping: std::collections::HashSet<u32>,
     /// Timer queues and their timers (`workers`, #309).
     pub timer_queues: workers::Queues,
+    /// The stacks lent to threads while they run a callback (#2595).
+    pub callback_stacks: crate::win32::callback_stacks::Stacks,
     /// Pipes, sections and completion ports of this process.
     pub ipc: ipc::State,
     /// What confines this process (jobs, desktop, mitigations), as last
@@ -572,6 +574,7 @@ impl Default for SharedState {
             waits: Default::default(),
             waits_stopping: Default::default(),
             timer_queues: Default::default(),
+            callback_stacks: Default::default(),
             ipc: ipc::State::default(),
             sandbox: sandbox::Local::default(),
             procs: procs::Local::default(),
