@@ -130,6 +130,15 @@ fn sids_acls_and_trustees_above_4_gib_are_used_whole() {
     assert_eq!(advapi(&mut m, "ConvertStringSidToSidW", &[users, HEAP + 0x28]), 1);
     let users = m.read_u64_at(HEAP + 0x28).unwrap();
     assert_eq!(advapi(&mut m, "IsWellKnownSid", &[users, 27]), 1);
+    // SDDL's two letters name a SID here too; two that name none are
+    // ERROR_INVALID_SID (`sddl1913-windows.txt`; Chromium's "WD", #2801).
+    let everyone = put(&mut m, HEAP + 0x100, "WD");
+    assert_eq!(advapi(&mut m, "ConvertStringSidToSidW", &[everyone, HEAP + 0x28]), 1);
+    let everyone = m.read_u64_at(HEAP + 0x28).unwrap();
+    assert_eq!(advapi(&mut m, "IsWellKnownSid", &[everyone, 1]), 1);
+    let none = put(&mut m, HEAP + 0x100, "QQ");
+    assert_eq!(advapi(&mut m, "ConvertStringSidToSidW", &[none, HEAP + 0x28]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 1337);
     // CheckTokenMembership(NULL, sid, &is member): written whole.
     let _ = m.write_u32_at(HEAP + 0x30, 7);
     assert_eq!(advapi(&mut m, "CheckTokenMembership", &[0, HEAP + 0x40, HEAP + 0x30]), 1);

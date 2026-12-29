@@ -1045,8 +1045,11 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             1
         }
         "ConvertStringSidToSidA" | "ConvertStringSidToSidW" => {
+            // (Or SDDL's two letters for one, `sddl1913.c`: Chromium
+            // denies "WD", everyone, the running of its temporary files,
+            // and ends where that is no SID, #2801.)
             let text = read_text(memory, w(0), wide);
-            let Some(sid) = Sid::parse(&text) else {
+            let Some(sid) = descriptor::sddl_sid(&text) else {
                 return Some(ApiOutcome::new(fail(ctx, 1337), count));
             };
             let bytes = sid.to_bytes();

@@ -189,8 +189,9 @@ const SID_ALIASES: &[(&str, &str)] = &[
     ("SS", "S-1-18-2"),
 ];
 
-/// The SID an SDDL string names: an alias (`BA`, `SY`, ...) or `S-1-...`.
-fn sddl_sid(text: &str) -> Option<Sid> {
+/// The SID an SDDL string names, ConvertStringSidToSid's too: an alias
+/// (`BA`, `SY`, ...) or `S-1-...`.
+pub(super) fn sddl_sid(text: &str) -> Option<Sid> {
     let full = SID_ALIASES.iter().find(|(alias, _)| *alias == text).map_or(text, |(_, sid)| sid);
     Sid::parse(full)
 }
