@@ -52,6 +52,8 @@ mod target_context_tests;
 #[cfg(test)]
 mod cxx_frame_tests;
 #[cfg(test)]
+mod continue_tests;
+#[cfg(test)]
 mod debug_context_tests;
 #[cfg(test)]
 mod dispatch_high_tests;
@@ -747,6 +749,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 restore(ctx, memory, regs, unwound, arg(1));
             } else {
                 forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs));
+                // (The context's debug registers, `cont2348.c`, #1721.)
+                if !arm64 {
+                    crate::kernel::debugregs::from_context(memory, arg(0), true);
+                }
                 memory.request_resume_full(regs);
             }
             ok(0)

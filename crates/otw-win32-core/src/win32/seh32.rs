@@ -134,7 +134,11 @@ fn capture_context(memory: &mut dyn GuestMemory, context: u32) -> ApiOutcome {
 /// with the record given, or one of its own (STATUS_UNWIND, no
 /// parameters, its address the call's return address), and a context of
 /// the call's return; then the call returns the value (the target IP is
-/// not used). An exit unwind (target 0), or a target not on the chain,
+/// not used), or, a handler having changed that context, the caller goes
+/// on from it (`cont2348.c`, section `unwind`, #2348: every register, the
+/// program counter and the flags). Windows' caller has Ebx, Ecx, Edx, Esi
+/// and Edi 0 either way; with the context unchanged OTW leaves them as
+/// they were. An exit unwind (target 0), or a target not on the chain,
 /// runs to the chain's end and the process ends with the record's code
 /// (Windows raises it again as a second chance). A target below the head
 /// or a handler's wrong answer raises STATUS_INVALID_UNWIND_TARGET or
@@ -156,13 +160,23 @@ fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, given: u3
         let _ = memory.write_bytes(own, &bytes);
     }
     let eflags = eh::thread_eflags(memory);
-    let _ = memory.write_bytes(context, &eh::context_at(&registers, at, eflags));
+    // (Its other integer registers are 0, not the caller's.)
+    let zeroed = crate::kernel::memory::Registers { esp: registers.esp, ebp: registers.ebp, ..Default::default() };
+    let given_context = eh::context_at(&zeroed, at, eflags);
+    let _ = memory.write_bytes(context, &given_context);
     let outcome = match eh::unwind(memory, target, record, context, &handler_check(ctx)) {
         eh::Unwound::Reached => {
+            // A handler changed the context: the caller goes on from it.
+            let changed = memory.read_bytes(context, CONTEXT_SIZE as usize).is_some_and(|now| now != given_context);
+            let resume = changed.then(|| eh::resume_from_context(memory, context));
             let shared = ctx.shared.borrow_mut();
             shared.heap.free(context);
             if own != 0 {
                 shared.heap.free(own);
+            }
+            drop(shared);
+            if let Some(resume) = resume {
+                memory.request_resume(resume);
             }
             return ApiOutcome::new(value, 4);
         }
