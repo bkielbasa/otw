@@ -181,6 +181,34 @@ fn give_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str, buffer:
     needed as u64
 }
 
+/// Resolve a thread handle for SetThreadDescription / GetThreadDescription,
+/// checking handle validity, object type and `right` (returning an NT-backed
+/// HRESULT on failure without touching GetLastError).
+fn thread_for_description(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    raw_handle: u64,
+    right: u32,
+) -> Result<crate::win32::sync::ThreadOf, u64> {
+    let Some(raw) = crate::win32::no_handle::narrow(raw_handle) else {
+        return Err(0xD000_0008); // HRESULT_FROM_NT(STATUS_INVALID_HANDLE)
+    };
+    if raw >= crate::win32::kobj::FIRST_HANDLE && raw < 0xFFFF_FFF0 {
+        crate::win32::ipc::adopt_files(ctx, &[u64::from(raw)]);
+    }
+    let handle = crate::win32::no_handle::untag(ctx, raw);
+    if crate::win32::no_handle::is_no_handle(ctx, handle) {
+        return Err(0xD000_0008); // HRESULT_FROM_NT(STATUS_INVALID_HANDLE)
+    }
+    let Some(thread) = crate::win32::sync::thread_of(ctx, memory, handle) else {
+        return Err(0xD000_0024); // HRESULT_FROM_NT(STATUS_OBJECT_TYPE_MISMATCH)
+    };
+    if handle != 0xFFFF_FFFE && crate::win32::sync::access::denies(ctx, handle, right) {
+        return Err(0xD000_0022); // HRESULT_FROM_NT(STATUS_ACCESS_DENIED)
+    }
+    Ok(thread)
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     // A pointer argument whole: a 64-bit program's may be above 4 GiB
@@ -292,17 +320,46 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             1
         }
         // Threads' descriptions are for debuggers: OTW's logs name the
-        // threads with them.
+        // threads with them, and GetThreadDescription hands back a
+        // LocalAlloc'd UTF-16 copy (#2122).
         "SetThreadDescription" => {
-            if let Some(thread) = crate::win32::sync::thread_id_of(ctx, memory, p(0)) {
-                let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, w(1)));
-                crate::win32::sync::set_thread_name(thread, name);
-            }
+            // THREAD_SET_LIMITED_INFORMATION (0x400).
+            let thread = match thread_for_description(ctx, memory, w(0), 0x400) {
+                Ok(thread) => thread,
+                Err(hr) => return Some(hr),
+            };
+            let units = if w(1) == 0 {
+                Vec::new()
+            } else {
+                crate::win32::unicode::read_wstr_at(memory, w(1))
+            };
+            crate::win32::sync::set_thread_description(thread.pid, thread.id, units);
             0
         }
         "GetThreadDescription" => {
-            let _ = memory.write_ptr_at(w(1), 0);
-            0x8000_4001 // E_NOTIMPL
+            if w(1) == 0 {
+                return Some(0xD000_0005); // HRESULT_FROM_NT(STATUS_ACCESS_VIOLATION)
+            }
+            let right = crate::win32::sync::access::THREAD_QUERY_LIMITED_INFORMATION;
+            let thread = match thread_for_description(ctx, memory, w(0), right) {
+                Ok(thread) => thread,
+                Err(hr) => {
+                    let _ = memory.write_ptr_at(w(1), 0);
+                    return Some(hr);
+                }
+            };
+            let units = crate::win32::sync::thread_description(thread.pid, thread.id);
+            let size = (units.len() as u32).saturating_add(1).saturating_mul(2);
+            let prev_error = ctx.shared.borrow().last_error;
+            let block = crate::win32::kernel32::global_alloc(ctx, memory, false, 0, size);
+            ctx.shared.borrow_mut().last_error = prev_error;
+            if block == 0 {
+                let _ = memory.write_ptr_at(w(1), 0);
+                return Some(0x8007_000E); // E_OUTOFMEMORY
+            }
+            crate::win32::unicode::write_wide_at(memory, u64::from(block), &units, true);
+            let _ = memory.write_ptr_at(w(1), u64::from(block));
+            0
         }
         // (machine, &attributes): what the machine runs a program of
         // `machine` in, as Windows answers (testdata/arch1339-windows.txt).
@@ -468,5 +525,50 @@ mod tests {
         assert_eq!(memory.calls.len(), 1);
         assert_eq!(memory.calls[0].0, HIGH);
         assert_eq!(memory.calls[0].1[1], 0x1_0000_0042);
+    }
+
+    #[test]
+    fn thread_description_checks_handles_and_access_rights() {
+        use crate::win32::sync::access::{self, Kind, THREAD_QUERY_LIMITED_INFORMATION};
+        let (ctx, mut m) = x64();
+        ctx.shared.borrow_mut().last_error = 4321;
+        let _ = m.write_bytes(0x100, &wide("worker-thread"));
+
+        // Invalid handles (NULL, high garbage, closed) -> HRESULT_FROM_NT(STATUS_INVALID_HANDLE).
+        for bad in [0u64, 0x1_FFFF_FFFE, 0x1234] {
+            assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[bad, 0x100]), 0xD000_0008, "{bad:#x}");
+            let _ = m.write_u64(0x200, 0xDEAD_BEEF);
+            assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[bad, 0x200]), 0xD000_0008, "{bad:#x}");
+            assert_eq!(m.read_u64(0x200), Some(0), "{bad:#x}");
+        }
+
+        // NULL out-pointer -> HRESULT_FROM_NT(STATUS_ACCESS_VIOLATION).
+        assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[0xFFFF_FFFF_FFFF_FFFE, 0]), 0xD000_0005);
+
+        // Wrong object type (process pseudo-handle) -> HRESULT_FROM_NT(STATUS_OBJECT_TYPE_MISMATCH).
+        assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[u64::MAX, 0x100]), 0xD000_0024);
+        assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[u64::MAX, 0x200]), 0xD000_0024);
+
+        // Restricted thread handles enforce THREAD_SET_LIMITED_INFORMATION (0x400)
+        // and THREAD_QUERY_LIMITED_INFORMATION (0x800).
+        let set_only = crate::win32::sync::new_thread_handle(&ctx, 0x7_2124);
+        let query_only = crate::win32::sync::new_thread_handle(&ctx, 0x7_2124);
+        ctx.shared.borrow_mut().last_error = 4321;
+        access::set_of(&ctx, Kind::Thread, set_only, 0x400);
+        access::set_of(&ctx, Kind::Thread, query_only, THREAD_QUERY_LIMITED_INFORMATION);
+
+        assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[u64::from(query_only), 0x100]), 0xD000_0022);
+        assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[u64::from(set_only), 0x200]), 0xD000_0022);
+
+        // Tagged low bits (#1383) on valid handles work with the right access.
+        assert_eq!(call(&ctx, &mut m, "SetThreadDescription", &[u64::from(set_only | 1), 0x100]), 0);
+        assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[u64::from(query_only | 2), 0x200]), 0);
+        let ptr = m.read_u64(0x200).unwrap();
+        assert_eq!(read_wide(&mut m, ptr as u32), "worker-thread");
+        assert_eq!(ctx.shared.borrow().last_error, 4321, "HRESULT calls leave GetLastError untouched");
+
+        // Closed handle fails with STATUS_INVALID_HANDLE.
+        assert!(crate::win32::sync::close(&ctx, query_only));
+        assert_eq!(call(&ctx, &mut m, "GetThreadDescription", &[u64::from(query_only), 0x200]), 0xD000_0008);
     }
 }

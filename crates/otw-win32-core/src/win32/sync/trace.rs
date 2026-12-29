@@ -15,6 +15,11 @@ static WAITING: std::sync::Mutex<Vec<(u32, u32, String, std::time::Instant)>> = 
 /// Threads' names (SetThreadDescription), by thread id: for the logs.
 static THREAD_NAMES: std::sync::Mutex<std::collections::BTreeMap<u32, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
+/// Threads' UTF-16 descriptions (SetThreadDescription / GetThreadDescription),
+/// by (process id, thread id).
+static THREAD_DESCRIPTIONS: std::sync::Mutex<std::collections::BTreeMap<(u32, u32), Vec<u16>>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
 /// OTW_TRACE_SEMAPHORES: log semaphores made, released and waited for
 /// alone, with the callers on the stack.
 pub(super) fn trace_semaphores() -> bool {
@@ -24,7 +29,32 @@ pub(super) fn trace_semaphores() -> bool {
 
 /// Remember `thread`'s name (SetThreadDescription).
 pub fn set_thread_name(thread: u32, name: String) {
-    THREAD_NAMES.lock().unwrap().insert(thread, name);
+    if name.is_empty() {
+        THREAD_NAMES.lock().unwrap().remove(&thread);
+    } else {
+        THREAD_NAMES.lock().unwrap().insert(thread, name);
+    }
+}
+
+/// Remember `(pid, thread)`'s UTF-16 description and log name.
+pub fn set_thread_description(pid: u32, thread: u32, units: Vec<u16>) {
+    if units.is_empty() {
+        THREAD_DESCRIPTIONS.lock().unwrap().remove(&(pid, thread));
+        THREAD_NAMES.lock().unwrap().remove(&thread);
+    } else {
+        set_thread_name(thread, String::from_utf16_lossy(&units));
+        THREAD_DESCRIPTIONS.lock().unwrap().insert((pid, thread), units);
+    }
+}
+
+/// `(pid, thread)`'s UTF-16 description (empty until set).
+pub fn thread_description(pid: u32, thread: u32) -> Vec<u16> {
+    THREAD_DESCRIPTIONS.lock().unwrap().get(&(pid, thread)).cloned().unwrap_or_default()
+}
+
+/// Forget the thread descriptions kept for `pid`.
+pub fn forget_thread_descriptions(pid: u32) {
+    THREAD_DESCRIPTIONS.lock().unwrap().retain(|&(p, _), _| p != pid);
 }
 
 /// `thread`, with its name if it has one, for the logs: `4236 "Main"`.
