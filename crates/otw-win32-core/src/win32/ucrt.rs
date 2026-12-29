@@ -362,6 +362,12 @@ pub(crate) fn is_mbcs(name: &str) -> bool {
 pub(crate) mod jump;
 // #2165.
 mod jump32;
+// An ARM64 program's (#2733).
+pub(crate) mod jump_arm64;
+#[cfg(test)]
+mod jump_arm64_tests;
+#[cfg(all(test, feature = "emulator"))]
+mod jump_arm64_cpu_tests;
 mod mbstate;
 #[cfg(test)]
 mod gimp2162_tests;

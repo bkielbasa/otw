@@ -12,7 +12,7 @@ pub(super) struct Arm64Recorded {
     pub(super) bytes: std::collections::BTreeMap<u32, u8>,
     pub(super) regs: FullRegisters,
     pub(super) resumed: Option<FullRegisters>,
-    calls: Vec<(u32, Vec<u64>)>,
+    pub(super) calls: Vec<(u32, Vec<u64>)>,
     levels: Vec<u64>,
     handler_fn: u32,
     filter_fn: u32,
@@ -187,7 +187,7 @@ fn arm64_capture_lookup_and_virtual_unwind_roundtrip() {
 /// `local` is 17) round a call of `inner_fn`, whose __finally round its
 /// call of RaiseException; the thread at that call. The context, the
 /// memory, and main's SP and FP and inner's FP.
-fn arm64_finally_program(local: u32) -> (ApiContext, Arm64Recorded, u64, u64, u64) {
+pub(super) fn arm64_finally_program(local: u32) -> (ApiContext, Arm64Recorded, u64, u64, u64) {
     let mut ctx = ApiContext::default();
     ctx.image_base = BASE as u32;
 

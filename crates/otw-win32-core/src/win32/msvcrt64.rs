@@ -383,14 +383,7 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
         // The filter of an MSVC program's start-up `__except` (#310, #332).
         "_XcptFilter" => ok(u64::from(crate::win32::cxx::xcpt_filter(ctx, memory, p(0), arg(1)))),
         // (The buffer whole: `ucrt::jump`.)
-        "_setjmp" | "setjmp" | "_setjmpex" => {
-            ucrt::jump::set_jump(memory, arg(0), arg(1));
-            ok(0)
-        }
-        "longjmp" => {
-            ucrt::jump::long_jump(memory, arg(0), arg(1));
-            ok(arg(1))
-        }
+        "_setjmp" | "setjmp" | "_setjmpex" | "longjmp" => Some(ucrt::jump::call64(ctx, memory, name, arg(0), arg(1), count)),
         // MinGW's putc and getc macros count down the FILE's _cnt (at 8)
         // and call these when it runs out; OTW's streams keep no buffer
         // in the FILE (_cnt stays 0): each character goes through.

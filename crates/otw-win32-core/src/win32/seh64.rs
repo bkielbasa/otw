@@ -44,6 +44,9 @@ mod unwind;
 mod arm64_raise_tests;
 #[cfg(test)]
 mod arm64_tests;
+/// An ARM64 program's longjmp through `__finally` blocks (#2733).
+#[cfg(test)]
+mod long_jump_tests;
 #[cfg(test)]
 mod c_handler_tests;
 #[cfg(test)]
@@ -85,6 +88,7 @@ mod unwind_tests;
 
 pub use self::{dispatch::*, guard::call_guarded, unwind::*};
 pub use self::cxx_frame::{arg_count as cxx_arg_count, call as cxx_call};
+pub use self::rtl_unwind::long_jump;
 use self::{c_handler::*, rtl_unwind::*};
 
 const UNW_FLAG_EHANDLER: u32 = 1;
@@ -113,6 +117,7 @@ const STATUS_UNWIND_CONSOLIDATE: u32 = 0x8000_0029;
 const STATUS_NONCONTINUABLE_EXCEPTION: u32 = 0xC000_0025;
 const STATUS_INVALID_DISPOSITION: u32 = 0xC000_0026;
 const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
+const STATUS_BAD_FUNCTION_TABLE: u32 = 0xC000_00FF;
 
 const DISPATCHER_CONTEXT_SIZE: u32 = 0x50;
 const DISPATCHER_CONTEXT_ARM64_SIZE: u32 = 0x58;
@@ -749,6 +754,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(handler)
         }
         "RtlUnwindEx" | "RtlUnwind" => {
+            if let Some(outcome) = long_jump_to_no_frame(ctx, memory, arg(0), arg(1), arg(2), count) {
+                return Some(outcome);
+            }
             // (The record whole, #2006.)
             unwind(ctx, memory, arg(0), arg(1), arg(2), arg(3));
             ok(0)

@@ -55,20 +55,7 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
         let buffer = info(memory, 0);
         let read = |memory: &mut dyn GuestMemory, offset: u64| rd64(memory, buffer + offset);
         if arm64 {
-            // ARM64 _JUMP_BUFFER: Frame, X19..X28, Fp, Lr, Sp, Fpcr, Fpsr, D8..D15.
-            for i in 0..10usize {
-                regs.arm64_x[19 + i] = read(memory, 0x08 + (i as u64) * 8);
-            }
-            regs.arm64_x[29] = read(memory, 0x58);
-            regs.arm64_x[30] = read(memory, 0x60);
-            regs.arm64_pc = regs.arm64_x[30];
-            regs.arm64_sp = read(memory, 0x68);
-            regs.fpcr = rd32(memory, buffer + 0x70);
-            regs.fpsr = rd32(memory, buffer + 0x74);
-            for i in 0..8usize {
-                let d = read(memory, 0x78 + (i as u64) * 8);
-                regs.v[8 + i][..8].copy_from_slice(&d.to_le_bytes());
-            }
+            crate::win32::ucrt::jump_arm64::restore(memory, buffer, &mut regs);
         } else {
             // _JUMP_BUFFER: frame, rbx, rsp, rbp, rsi, rdi, r12-r15, rip,
             // mxcsr, fpcsr, spare, xmm6-15.
@@ -117,6 +104,39 @@ pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_fram
     // #2348.)
     regs.eflags = crate::kernel::traps::handler_eflags(regs.eflags);
     restore(ctx, memory, regs, unwound, record);
+}
+
+/// An ARM64 program's `longjmp` to a `buffer` of `ucrt::jump_arm64`'s
+/// (#2733, `jump2733.c`): the frames up to `frame` unwound with a
+/// STATUS_LONGJUMP record, then on at `target` with the buffer's registers
+/// and `value`.
+pub fn long_jump(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u64, target: u64, buffer: u64, value: u64, count: usize) -> ApiOutcome {
+    let record = alloc(ctx, context64::RECORD_SIZE);
+    let _ = memory.write_bytes_at(record, &context64::record(STATUS_LONGJUMP, 0, 0, &[buffer]));
+    let outcome = long_jump_to_no_frame(ctx, memory, frame, target, record, count).unwrap_or_else(|| {
+        unwind(ctx, memory, frame, target, record, value);
+        ApiOutcome::wide(value, count)
+    });
+    release(ctx, record);
+    outcome
+}
+
+/// An ARM64 program's RtlUnwindEx with a `longjmp`'s record (its own C
+/// runtime's, or [`long_jump`]'s) to a `frame` of 0, no frame of the
+/// stack's: once every handler has run, STATUS_BAD_FUNCTION_TABLE is
+/// raised at the call. `None` for any other unwind.
+pub(super) fn long_jump_to_no_frame(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u64, target: u64, record: u64, count: usize) -> Option<ApiOutcome> {
+    if frame != 0 || record == 0 || !memory.is_arm64() || rd32(memory, record) != STATUS_LONGJUMP {
+        return None;
+    }
+    let flags = rd32(memory, record + 4);
+    let _ = memory.write_u32_at(record + 4, flags | EH_UNWINDING | EH_EXIT_UNWIND);
+    let regs = caller(memory);
+    Some(match walk_unwinding(ctx, memory, regs, true, Target::Frame(0), target, record, false) {
+        Walked::Done(..) => raise_from_call(ctx, memory, STATUS_BAD_FUNCTION_TABLE, EH_NONCONTINUABLE | EH_SOFTWARE_ORIGINATE, &[], 0, count),
+        // (A handler went on elsewhere.)
+        _ => ApiOutcome::new(0, count),
+    })
 }
 
 /// How [`walk_unwinding`] ended.

@@ -3,7 +3,7 @@
 //! (what MSVC and clang compile `setjmp` to; GIMP 3's libraries call
 //! `__intrinsic_setjmp`, which OTW's UCRT lacked, #2146) and `longjmp`.
 //! Each takes the buffer and the frame of its caller; the buffer may be
-//! above 4 GiB.
+//! above 4 GiB. An ARM64 program's are `jump_arm64`'s.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -30,17 +30,26 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         return None;
     }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
-    let value = match name {
-        "longjmp" => {
-            long_jump(memory, arg(0), arg(1));
-            arg(1)
+    Some(call64(ctx, memory, name, arg(0), arg(1), count))
+}
+
+/// `longjmp`, or for any other `name` a `setjmp`: an x64 program's, or an
+/// ARM64 one's (`jump_arm64`), of whichever runtime DLL.
+pub(crate) fn call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, buffer: u64, second: u64, count: usize) -> ApiOutcome {
+    let arm64 = memory.is_arm64();
+    if name == "longjmp" {
+        if arm64 {
+            return super::jump_arm64::long_jump(ctx, memory, buffer, second, count);
         }
-        _ => {
-            set_jump(memory, arg(0), arg(1));
-            0
-        }
-    };
-    Some(ApiOutcome::wide(value, count))
+        long_jump(memory, buffer, second);
+        return ApiOutcome::wide(second, count);
+    }
+    if arm64 {
+        super::jump_arm64::set_jump(memory, buffer, second);
+    } else {
+        set_jump(memory, buffer, second);
+    }
+    ApiOutcome::wide(0, count)
 }
 
 /// `_JUMP_BUFFER` (x64): Frame, Rbx, Rsp, Rbp, Rsi, Rdi, R12-R15, Rip,
@@ -49,7 +58,7 @@ const JUMP_GPRS: [(usize, u64); 9] = [(3, 0x08), (4, 0x10), (5, 0x18), (6, 0x20)
 
 /// Save where `setjmp` was called from: its caller's registers as they
 /// are when it returns.
-pub(crate) fn set_jump(memory: &mut dyn GuestMemory, buffer: u64, frame: u64) {
+fn set_jump(memory: &mut dyn GuestMemory, buffer: u64, frame: u64) {
     let Some(mut regs) = memory.full_registers() else { return };
     let rsp = regs.gpr[4];
     regs.rip = memory.read_u64_at(rsp).unwrap_or(0);
@@ -67,7 +76,7 @@ pub(crate) fn set_jump(memory: &mut dyn GuestMemory, buffer: u64, frame: u64) {
 }
 
 /// Go back to where `setjmp` saved, `setjmp` returning `value` (1 for 0).
-pub(crate) fn long_jump(memory: &mut dyn GuestMemory, buffer: u64, value: u64) {
+fn long_jump(memory: &mut dyn GuestMemory, buffer: u64, value: u64) {
     let Some(mut regs) = memory.full_registers() else { return };
     for (register, offset) in JUMP_GPRS {
         regs.gpr[register] = memory.read_u64_at(buffer + offset).unwrap_or(0);
