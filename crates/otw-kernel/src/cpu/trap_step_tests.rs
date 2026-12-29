@@ -479,6 +479,9 @@ fn a_fault_at_an_execute_breakpoint_resumes_past_the_breakpoint_once() {
     // the instruction. Then `mov eax, [0]` faults (C0000005, RF 1 in its
     // context); its handler mends EBX/RBX without touching EFlags, and the
     // instruction runs without hitting the execute breakpoint a second time.
+    /// This test's own thread: the debug registers are kept by thread id
+    /// for the whole test process.
+    const THREAD: u32 = 0x2618_0001;
     struct MendsFault {
         x64: bool,
         valid: u64,
@@ -532,11 +535,10 @@ fn a_fault_at_an_execute_breakpoint_resumes_past_the_breakpoint_once() {
     }
     for x64 in [false, true] {
         let process = ProcessShared::new(false);
-        let thread_id = 0x2618_00 + u32::from(x64);
         let mut uc = thread_cpu(x64).unwrap();
         let state = Rc::new(RefCell::new(RunState::new(process.clone())));
         state.borrow_mut().x64 = x64;
-        state.borrow_mut().running = vec![thread_id];
+        state.borrow_mut().running = vec![THREAD];
         let cursor = process.space.attach(&mut uc);
         state.borrow_mut().cursor = Some(cursor);
         let flags = state.borrow().flags.clone();
@@ -555,7 +557,7 @@ fn a_fault_at_an_execute_breakpoint_resumes_past_the_breakpoint_once() {
         // xor ebx, ebx; at CODE + 0x102: mov eax, [ebx]/[rbx]; ret
         let fault_at = CODE + 0x102;
         uc.mem_write(CODE + 0x100, &[0x31, 0xDB, 0x8B, 0x03, 0xC3]).unwrap();
-        crate::debugregs::set(thread_id, crate::debugregs::DebugRegisters { dr: [fault_at, 0, 0, 0], dr6: 0, dr7: 1 }.kept(x64), true);
+        crate::debugregs::set(THREAD, crate::debugregs::DebugRegisters { dr: [fault_at, 0, 0, 0], dr6: 0, dr7: 1 }.kept(x64), true);
         let iat = iat::Iat::from_entries(vec![
             iat::IatEntry { dll: KERNEL_DLL.into(), name: ImportName::ByName(EXCEPTION_DISPATCHER.into()), slot_va: 0, thunk_va: DISPATCHER },
             iat::IatEntry { dll: "KERNEL32.dll".into(), name: ImportName::ByName("Handler".into()), slot_va: 0, thunk_va: HANDLER },
@@ -567,7 +569,7 @@ fn a_fault_at_an_execute_breakpoint_resumes_past_the_breakpoint_once() {
         install_hooks(&mut uc, &state, &iat, calls, THUNK_BASE + 0x1000).unwrap();
         uc.reg_write(if x64 { Reg::RSP } else { Reg::ESP }, STACK + 0x8000).unwrap();
         let result = UnicornGuestMemory { uc: &mut uc, run: Some(&state) }.call_guest_full(CODE + 0x100, &[], None, None);
-        crate::debugregs::forget(thread_id);
+        crate::debugregs::forget(THREAD);
         process.space.detach(cursor);
         assert_eq!(result, Some(0x77), "x64 {x64}");
         assert_eq!(*events.borrow(), [(crate::traps::STATUS_SINGLE_STEP, false), (crate::eh::STATUS_ACCESS_VIOLATION, true)], "x64 {x64}");
