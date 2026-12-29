@@ -1,0 +1,17 @@
+# COMCTL32's InitMUILanguage and GetMUILanguage: OTW's own measurement with
+# scripts/windows-oracle/muilang2911.c on GitHub's Windows Server 2025 and
+# 2022, run 52631157858 (#2911). Case 0; versions 5 and 6, x64 and x86, the
+# same (the version at the start of each line is taken off).
+case 0 at first: get 0000 err BEEF
+init 0407 err BEEF: get 0407 err BEEF
+init 0409 err BEEF: get 0409 err BEEF
+init 0415 err BEEF: get 0415 err BEEF
+init 0007 err BEEF: get 0007 err BEEF
+init 0400 err BEEF: get 0400 err BEEF
+init 0800 err BEEF: get 0800 err BEEF
+init 0C00 err BEEF: get 0C00 err BEEF
+init 7777 err BEEF: get 7777 err BEEF
+init FFFF err BEEF: get FFFF err BEEF
+init 0000 err BEEF: get 0000 err BEEF
+init 0407 err BEEF: get 0407 err BEEF
+init 0000 err BEEF: get 0000 err BEEF

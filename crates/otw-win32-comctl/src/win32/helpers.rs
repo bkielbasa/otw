@@ -1,7 +1,8 @@
 //! COMCTL32's helpers that are no controls (#2263, #2241): its memory
 //! functions, the string pointers (Str_SetPtr), the pointer and structure
 //! arrays (DPA_*, DSA_*), the most recently used lists, the drag image,
-//! DllGetVersion and RegisterClassNameW. As Windows answered
+//! DllGetVersion and RegisterClassNameW, and the controls' language
+//! (InitMUILanguage, #2911). As Windows answered
 //! `scripts/windows-oracle/cc2263.c` (notes/cc2263.md), in both versions of
 //! the DLL.
 //!
@@ -21,6 +22,7 @@ use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 mod drag;
 mod dpa;
 mod dsa;
+mod language;
 mod memory;
 mod mru;
 mod stream;
@@ -120,10 +122,10 @@ const NAMELESS: &[&str] = &[
 /// those version 6 alone has).
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "ImageList_EndDrag" => 0,
+        "ImageList_EndDrag" | "GetMUILanguage" => 0,
         "Alloc" | "Free" | "GetSize" | "DPA_Create" | "DPA_Destroy" | "DPA_DeleteAllPtrs" | "DPA_GetSize" | "DSA_Destroy" | "DSA_DeleteAllItems"
         | "DSA_Clone" | "DSA_GetSize" | "CreateMRUListA" | "CreateMRUListW" | "FreeMRUList" | "DllGetVersion" | "RegisterClassNameW" | "ImageList_GetFlags"
-        | "ImageList_DragLeave" => 1,
+        | "ImageList_DragLeave" | "InitMUILanguage" => 1,
         "ReAlloc" | "Str_SetPtrA" | "Str_SetPtrW" | "DPA_Grow" | "DPA_Clone" | "DPA_GetPtr" | "DPA_GetPtrIndex" | "DPA_DeletePtr" | "DPA_CreateEx"
         | "DSA_Create" | "DSA_GetItemPtr" | "DSA_DeleteItem" | "AddMRUStringA" | "AddMRUStringW" | "DelMRUString" | "ImageList_GetDragImage"
         | "ImageList_DragMove" => 2,
@@ -166,13 +168,15 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &Im
         .or_else(|| dsa::call(ctx, memory, name, a))
         .or_else(|| mru::call(ctx, memory, name, a))
         .or_else(|| drag::call(ctx, memory, name, a))
-        .or_else(|| versions::call(ctx, memory, name, a))?;
+        .or_else(|| versions::call(ctx, memory, name, a))
+        .or_else(|| language::call(ctx, name, a))?;
     Some(ApiOutcome::wide(value, count))
 }
 
 /// A new program in the process's place: its lists and drag are gone with
-/// the heap they were on.
+/// the heap they were on, and it has named no language.
 pub fn reset_for_process(shared: &mut crate::win32::SharedState) {
+    shared.ext.reset::<language::Language>();
     shared.ext.reset::<mru::Lists>();
     shared.ext.reset::<drag::Drag>();
 }
