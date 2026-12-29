@@ -454,7 +454,7 @@ fn system_info_tells_x64_and_arm64_programs_of_their_processors() {
 /// its processor's ID registers name, as Windows on ARM tells them (not
 /// SVE's, which OTW does not enable); an x64 one on ARM64 of what
 /// its CPUID says (with CMPXCHG16B), all of them Windows' too; an x86
-/// one and an x64 one on an x64 machine of the same as before. Each is
+/// one and an x64 one on an x64 machine of what its CPUID says. Each is
 /// told of NX (12), as Windows tells all five: ATL puts a window's
 /// procedure in the plain heap, where DEP stops it, when it is not (#2658).
 #[test]
@@ -471,8 +471,12 @@ fn processor_features_are_each_programs_processors() {
     assert_eq!(x64, [2, 3, 6, 8, 10, 12, 13, 14, 36, 37, 38]);
     assert!(x64.iter().all(|f| windows_features("windows-11-arm x64").contains(f)));
     assert_eq!(present("windows-11-arm x86"), [2, 3, 6, 8, 10, 12, 13, 36, 37, 38]);
-    assert_eq!(present("windows-2025 x64"), [2, 3, 6, 8, 10, 12]);
-    assert_eq!(present("windows-2025 x86"), [2, 3, 6, 8, 10, 12]);
+    // On an x64 machine: what the runner's emulated processor has (#2704).
+    for section in ["windows-2025 x64", "windows-2025 x86"] {
+        let ours = present(section);
+        assert_eq!(ours, [2, 3, 6, 8, 9, 10, 12, 13, 14, 17, 28, 32, 36, 37, 38, 42], "{section}");
+        assert!(ours.iter().all(|f| windows_features(section).contains(f)), "{section}: Windows' too");
+    }
     for section in [arm64, "windows-11-arm x64", "windows-11-arm x86", "windows-2025 x64", "windows-2025 x86"] {
         assert!(windows_features(section).contains(&12), "{section}: Windows says NX");
     }
