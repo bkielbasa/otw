@@ -91,6 +91,7 @@ impl Shell {
         } else if link {
             self.dialog = None;
             self.open_app_center();
+            self.dialog_closed();
         } else if tick {
             if let Some(Dialog { kind: DialogKind::OpenWith(picker), .. }) = &mut self.dialog {
                 picker.always = !picker.always;

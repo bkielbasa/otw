@@ -1254,13 +1254,22 @@ impl Shell {
 
     /// The shell's window that had the keyboard (`had_keyboard`) or not
     /// closed: when nothing of the shell's has it now (the window under it
-    /// was a program's), the program's window that had the foreground
-    /// before gets it back. (A dialog, the folder window or the desktop in
-    /// use under it keeps it, as the window active before it on Windows.)
+    /// was a program's) and no program was started or awaits elevation,
+    /// the program's window that had the foreground before gets it back.
+    /// (A dialog, the folder window or the desktop in use under it keeps
+    /// it, as the window active before it on Windows.)
     fn shell_window_closed(&mut self, had_keyboard: bool) {
-        if had_keyboard && !self.has_focus() {
+        if had_keyboard && !self.has_focus() && !self.launch_pending() && self.elevation.is_none() && !self.quit && !self.restart {
             self.hand_on = true;
         }
+    }
+
+    /// One of the shell's dialogs closed (#2718): settle any dialog
+    /// waiting under it first, then hand the keyboard back to the
+    /// program's window under it when nothing of the shell's keeps focus.
+    pub(super) fn dialog_closed(&mut self) {
+        self.dialog_settle();
+        self.shell_window_closed(true);
     }
 
     /// A program window was activated by the window system.
@@ -1365,10 +1374,12 @@ impl Shell {
         }
         if self.over_program {
             self.focus = Focus::Program;
+            self.over_program = false;
+            self.shell_window_closed(true);
         } else {
             self.focus_desktop();
+            self.over_program = false;
         }
-        self.over_program = false;
     }
 
     /// The folder window in use was minimized: as on Windows, the next
@@ -1427,19 +1438,25 @@ impl Shell {
 
     /// Show a message box from the system (e.g. how a program ended).
     pub fn show_message(&mut self, title: &str, text: &str) {
+        self.dialog_goes_under();
         self.message(title, text);
+        self.grid_settle();
     }
 
     /// "<program> has stopped working" (#28): Windows Error Reporting's
     /// dialog, whose one answer closes the program (ended already).
     pub fn show_stopped(&mut self, title: &str, text: &str) {
+        self.dialog_goes_under();
         self.dialog = Some(self.make_dialog(title, text, DialogKind::Stopped));
+        self.grid_settle();
     }
 
     /// A question from the system whose Yes opens `path` (a file on drive
     /// C:, from its root), e.g. the report of the kernel's last stop.
     pub fn offer_to_open(&mut self, title: &str, text: &str, path: VolPath) {
+        self.dialog_goes_under();
         self.dialog = Some(self.make_dialog(title, text, DialogKind::Confirm(Confirmed::Show(path))));
+        self.grid_settle();
     }
 
     /// The running program exited: take the focus back and show any files
@@ -1447,14 +1464,15 @@ impl Shell {
     pub fn program_exited(&mut self, error: Option<String>) {
         // (No program's window is left to get the keyboard back.)
         self.over_program = false;
-        if self.focus == Focus::Program && self.front_shown() == Some(ShellWindow::GetStarted) {
-            // (The window in front now, as after its installers.)
-            self.focus = Focus::GetStarted;
-        } else if self.focus == Focus::Program {
-            self.focus = if self.explorer.is_some() {
-                Focus::Explorer
-            } else {
-                Focus::Desktop
+        if self.focus == Focus::Program {
+            // (The shell's window in front now, as after Get started's
+            // installers or a program started from Settings or Explorer;
+            // else the desktop.)
+            self.focus = match self.front_shown() {
+                Some(ShellWindow::Explorer) => Focus::Explorer,
+                Some(ShellWindow::Settings) => Focus::Settings,
+                Some(ShellWindow::GetStarted) => Focus::GetStarted,
+                None => Focus::Desktop,
             };
         }
         self.refresh();

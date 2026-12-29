@@ -83,6 +83,7 @@ impl Shell {
             }
             _ => {}
         }
+        self.dialog_closed();
     }
 
     /// A key press. Returns whether the shell consumed it; when a program
@@ -209,6 +210,7 @@ impl Shell {
                 let text = run.edit.text.clone();
                 self.dialog = None;
                 self.run_command(&text, true);
+                self.dialog_closed();
                 return true;
             }
         }
@@ -217,12 +219,12 @@ impl Shell {
         }
         if let Some(dialog) = &mut self.dialog {
             let choice = match (&mut dialog.kind, key) {
-                (DialogKind::Hung(_), Key::Enter | Key::Escape) => Some(DialogButton::Choice(1)),
+                (DialogKind::Hung(_), Key::Enter | Key::Escape | Key::Char(' ')) => Some(DialogButton::Choice(1)),
                 // (Its buttons' underlined letters, #872: reached by key,
                 // it is answered by key.)
                 (DialogKind::Hung(_), Key::Char('c' | 'C')) => Some(DialogButton::Choice(0)),
                 (DialogKind::Hung(_), Key::Char('w' | 'W')) => Some(DialogButton::Choice(1)),
-                (DialogKind::Stopped, Key::Enter | Key::Escape) => Some(DialogButton::Choice(0)),
+                (DialogKind::Stopped, Key::Enter | Key::Escape | Key::Char(' ')) => Some(DialogButton::Choice(0)),
                 (_, Key::Enter) => Some(match dialog.kind {
                     DialogKind::Confirm(_) => DialogButton::Yes,
                     DialogKind::Prompt(_) => DialogButton::Choice(0),
@@ -230,6 +232,7 @@ impl Shell {
                     _ => DialogButton::Ok,
                 }),
                 (DialogKind::Overwrite | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::OpenWith(_), Key::Escape) => Some(DialogButton::Cancel),
+                (DialogKind::Overwrite, Key::Char(' ')) => Some(DialogButton::Replace),
                 (DialogKind::OpenWith(picker), key) => {
                     picker.key(key);
                     None
@@ -239,11 +242,12 @@ impl Shell {
                     None
                 }
                 (DialogKind::Prompt(_), Key::Escape) => Some(DialogButton::Choice(1)),
-                (DialogKind::Message, Key::Escape) => Some(DialogButton::Ok),
+                (DialogKind::Prompt(_), Key::Char(' ')) => Some(DialogButton::Choice(0)),
+                (DialogKind::Message, Key::Escape | Key::Char(' ')) => Some(DialogButton::Ok),
                 (DialogKind::Confirm(_), Key::Escape | Key::Char('n') | Key::Char('N')) => {
                     Some(DialogButton::No)
                 }
-                (DialogKind::Confirm(_), Key::Char('y') | Key::Char('Y')) => {
+                (DialogKind::Confirm(_), Key::Char('y') | Key::Char('Y') | Key::Char(' ')) => {
                     Some(DialogButton::Yes)
                 }
                 (DialogKind::Confirm(Confirmed::Elevate(..)), Key::Char('c') | Key::Char('C')) => Some(DialogButton::Yes),

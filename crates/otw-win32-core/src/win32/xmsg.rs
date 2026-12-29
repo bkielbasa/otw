@@ -227,6 +227,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                     shared.gui.arrived();
                     shared.gui.mark_dirty();
                 } else if free {
+                    crate::win32::zorder::publish_state(&mut shared);
                     let me = shared.pid;
                     kobj::with(|k| k.hand_on(me, message.hwnd));
                 }

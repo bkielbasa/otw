@@ -238,7 +238,19 @@ impl Kernel {
                 *entry = (0, 0);
             }
         }
-        let next = self.foreground.recent.iter().rev().copied().find(|&(p, h)| h != 0 && (p != pid || hwnd != 0) && self.running(p));
+        let next = self
+            .foreground
+            .recent
+            .iter()
+            .rev()
+            .copied()
+            .find(|&(p, h)| h != 0 && (p != pid || hwnd != 0) && self.running(p))
+            .or_else(|| {
+                self.desktop_order()
+                    .into_iter()
+                    .find(|&(p, e)| (p != pid || hwnd != 0) && e.hwnd != hwnd && e.activatable && e.activated && !e.minimized)
+                    .map(|(p, e)| (p, e.hwnd))
+            });
         let Some((target, window)) = next else {
             return false;
         };

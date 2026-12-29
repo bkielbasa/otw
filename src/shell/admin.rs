@@ -278,6 +278,7 @@ impl Shell {
                             prompt::answer(request.id, 1);
                         }
                     }
+                    self.dialog_closed();
                 }
             }
         }

@@ -82,6 +82,8 @@ struct Bench {
     activation: Activation,
     ctx: ApiContext,
     program: Program,
+    /// How many programs the shell started, as `desktop::LAUNCHES` counts them.
+    launches: u64,
     /// The keyboard's Ctrl, Alt and Shift, as the desktop's keyboard has them.
     mods: Mods,
     /// The key messages the program's window took, and whether it was
@@ -106,7 +108,7 @@ impl Bench {
         }
         let pid = ctx.shared.borrow().pid;
         crate::win32::foreground::set_by_user(pid, MAIN);
-        let mut bench = Bench { f, activation: Activation::default(), ctx, program: Program::default(), mods: Mods::default(), keys: Vec::new() };
+        let mut bench = Bench { f, activation: Activation::default(), ctx, program: Program::default(), launches: 0, mods: Mods::default(), keys: Vec::new() };
         bench.step();
         assert!(bench.in_front(), "the program is in use");
         bench
@@ -182,7 +184,7 @@ impl Bench {
     /// thread takes its messages.
     fn step(&mut self) {
         let fg = crate::win32::foreground::current();
-        let launches = u64::from(self.f.shell.launch_pending());
+        let launches = self.launches + u64::from(self.f.shell.launch_pending());
         match self.activation.step(self.f.shell.has_focus(), self.f.shell.dialog_over_program(), true, (fg.pid, fg.hwnd), launches) {
             Change::None => {}
             Change::Deactivate => {
@@ -417,4 +419,155 @@ fn task_manager_closed_by_its_x_gives_the_program_its_keyboard_back() {
     assert!(b.f.shell.task_manager().is_none());
     b.step();
     b.takes_the_next_keys("Task Manager's X");
+}
+
+impl Bench {
+    /// Carry out `desktop::launch_with`'s foreground step for a program
+    /// the shell asked to start (`LAUNCHES += 1`, `foreground = (0, 0)`).
+    fn take_launch(&mut self) -> LaunchRequest {
+        let request = self.f.shell.take_launch().expect("the shell asked to start a program");
+        self.launches += 1;
+        crate::win32::foreground::set_by_user(0, 0);
+        request
+    }
+
+    /// Start `C:\blender.exe` from the shell (via Run or the Menu) while
+    /// the setup window is open; `blender.exe` exits with 1 before making
+    /// a window, and the desktop shows its notice or crash box.
+    fn blender_failed(&mut self, via_run: bool, stopped: bool) {
+        std::fs::write(disk(&self.f, "blender.exe"), b"MZ").unwrap();
+        if via_run {
+            self.shortcut(Key::Char('r'), Mods { logo: true, ..Mods::default() });
+            self.f.shell.key(Key::Char('a'), Mods { ctrl: true, ..Mods::default() });
+            self.f.shell.key(Key::Backspace, Mods::default());
+            type_text(&mut self.f.shell, "C:\\blender.exe");
+            self.keys(&[(ENTER, true), (ENTER, false)]);
+        } else {
+            self.f.shell.key(Key::Logo, Mods::default());
+            type_text(&mut self.f.shell, "C:\\blender.exe");
+            self.keys(&[(ENTER, true), (ENTER, false)]);
+        }
+        assert_eq!(self.take_launch().name, "blender.exe");
+        if stopped {
+            self.f.shell.show_stopped("blender.exe", "blender.exe has stopped working.");
+        } else {
+            self.f.shell.show_message("blender.exe", "blender.exe exited with code 1.");
+        }
+        self.step();
+        assert_eq!(self.f.shell.dialog_title(), Some("blender.exe"));
+        assert!(!self.in_front() && self.activations().last() == Some(&0), "the setup window is inactive while the box is up");
+        self.keys.clear();
+        self.keys(&[(T, true), (T, false)]);
+        assert!(self.keys.is_empty(), "keys while the box is up do not reach the setup window");
+    }
+}
+
+/// #2718: with PeaZip's setup open, `blender.exe` started from the shell
+/// exits with code 1 before showing a window and the shell shows
+/// `'blender.exe exited with code 1.'`. Dismissed by OK, Enter, Escape,
+/// Space or its close button (and likewise for a `"has stopped working"`
+/// box), the setup window becomes active again and takes the next keys.
+#[test]
+fn a_message_box_after_a_started_program_exits_with_an_error_gives_the_open_program_its_keyboard_back() {
+    let mut b = Bench::new("notice-2718");
+    for (how, via_run, stopped) in [
+        ("OK clicked", false, false),
+        ("Enter", true, false),
+        ("Escape", false, false),
+        ("Space", true, false),
+        ("close button", false, false),
+        ("Stopped clicked", false, true),
+        ("Stopped Space", true, true),
+    ] {
+        b.blender_failed(via_run, stopped);
+        match how {
+            "OK clicked" => {
+                let ok = b.f.shell.dialog_button_rect("OK").unwrap();
+                click(&mut b.f.shell, center(ok));
+                b.step();
+            }
+            "Enter" => b.keys(&[(ENTER, true), (ENTER, false)]),
+            "Escape" => b.keys(&[(ESC, true), (ESC, false)]),
+            "Space" | "Stopped Space" => b.keys(&[(SPACE, true), (SPACE, false)]),
+            "close button" => {
+                let dialog = b.f.shell.dialog.as_ref().unwrap();
+                let close = dialog.on_screen(Shell::dialog_close_rect(dialog));
+                click(&mut b.f.shell, center(close));
+                b.step();
+            }
+            "Stopped clicked" => {
+                let close = b.f.shell.dialog_button_rect("Close program").unwrap();
+                click(&mut b.f.shell, center(close));
+                b.step();
+            }
+            _ => unreachable!(),
+        }
+        assert!(b.f.shell.dialog_title().is_none(), "{how}: closed");
+        b.takes_the_next_keys(how);
+    }
+}
+
+/// #2718: when two shell message boxes arrive, answering the top one
+/// brings up the other (keeping the keyboard from the program), and
+/// answering the last gives the open program its keyboard back.
+#[test]
+fn queued_shell_message_boxes_stay_until_each_is_answered_and_then_give_the_program_its_keyboard_back() {
+    let mut b = Bench::new("notice-2718-two");
+    b.blender_failed(false, false);
+    b.f.shell.show_message("helper.exe", "helper.exe exited with code 2.");
+    b.step();
+    assert_eq!(b.f.shell.dialog_title(), Some("helper.exe"));
+    assert_eq!(b.f.shell.dialogs_under_titles(), ["blender.exe"]);
+    let ok = b.f.shell.dialog_button_rect("OK").unwrap();
+    click(&mut b.f.shell, center(ok));
+    b.step();
+    assert_eq!(b.f.shell.dialog_title(), Some("blender.exe"), "the earlier notice comes back");
+    assert!(!b.in_front(), "the setup window waits until the last notice goes");
+    b.keys(&[(ENTER, true), (ENTER, false)]);
+    assert!(b.f.shell.dialog_title().is_none());
+    b.takes_the_next_keys("second notice");
+}
+
+/// #2718, #654: Run starting a program must leave the foreground free for
+/// that program rather than handing it back to the window under Run.
+#[test]
+fn run_starting_a_program_hands_nothing_back_to_the_window_under_it() {
+    let mut b = Bench::new("notice-2718-launch");
+    std::fs::write(disk(&b.f, "app.exe"), b"MZ").unwrap();
+    b.shortcut(Key::Char('r'), Mods { logo: true, ..Mods::default() });
+    b.f.shell.key(Key::Char('a'), Mods { ctrl: true, ..Mods::default() });
+    b.f.shell.key(Key::Backspace, Mods::default());
+    type_text(&mut b.f.shell, "C:\\app.exe");
+    b.keys(&[(ENTER, true), (ENTER, false)]);
+    assert!(!b.in_front(), "waiting for app.exe's window, not handed back");
+    assert_eq!(b.take_launch().name, "app.exe");
+}
+
+/// #2718: when no guest program is left after a failed start, closing the
+/// shell's message box leaves the open shell window (Settings, Explorer)
+/// or the desktop with the keyboard.
+#[test]
+fn a_shell_message_box_with_no_program_left_leaves_the_open_shell_window_or_desktop_the_keyboard() {
+    let mut f = fixture("notice-2718-empty");
+    // Settings open, a program started and exited with 1: Settings gets it back.
+    assert!(f.shell.key(Key::Char('i'), Mods { logo: true, ..Mods::default() }));
+    assert_eq!(f.shell.focus, Focus::Settings);
+    f.shell.focus_program();
+    f.shell.show_message("blender.exe", "blender.exe exited with code 1.");
+    f.shell.program_exited(None);
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.dialog_title().is_none());
+    assert_eq!(f.shell.focus, Focus::Settings);
+    assert!(f.shell.has_focus() && f.shell.wants_keyboard() && !f.shell.take_hand_on());
+    f.shell.close_settings();
+    // Minimized Explorer and no other window: the desktop gets it, not the minimized window.
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    f.shell.execute(Command::Minimize, Place::Explorer);
+    f.shell.focus_program();
+    f.shell.show_message("blender.exe", "blender.exe exited with code 1.");
+    f.shell.program_exited(None);
+    let ok = f.shell.dialog_button_rect("OK").unwrap();
+    click(&mut f.shell, center(ok));
+    assert_eq!(f.shell.focus, Focus::Desktop);
+    assert!(f.shell.has_focus() && f.shell.wants_keyboard() && !f.shell.take_hand_on());
 }

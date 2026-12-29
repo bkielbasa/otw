@@ -153,6 +153,11 @@ static NEXT_RUNNING: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU
 /// How many programs the shell asked to start (a dialog that started one
 /// gives the foreground to it, not back, #654).
 static LAUNCHES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+/// Shell-started foreground launches still running (`launch_with`), and
+/// whether one ended since `step` last checked (#2718: a program that
+/// failed before reaching `RUNNING` leaves no program to keep focus).
+static STARTING: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static LAUNCH_ENDED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
 /// The names of programs OTW runs in the background.
 static BACKGROUND: otw_vm::platform::sync::Mutex<Vec<String>> = otw_vm::platform::sync::Mutex::new(Vec::new());
 /// Whether the updater OTW started still runs.
@@ -694,13 +699,16 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
     if let Some((machine, cpu)) = otw_vm::win32::spawn::other_machine_at(path.as_bytes()) {
         log!("OTW kernel: {}", otw_vm::win32::spawn::other_machine_error(path.as_bytes(), machine, cpu));
         NOTICES.lock().unwrap().push(otw_vm::win32::spawn::other_machine_notice(&name, machine, cpu));
+        LAUNCH_ENDED.store(true, Ordering::Release);
         return;
     }
     // The user asked the shell for it: the shell has the foreground, and
     // the program it starts may take it (as Explorer's do). (Not for Get
     // started's helper, which has no window: #2487.)
-    if !otw_vm::shell::get_started::is_helper(&command_line) {
+    let tracked = !otw_vm::shell::get_started::is_helper(&command_line);
+    if tracked {
         LAUNCHES.fetch_add(1, Ordering::AcqRel);
+        STARTING.fetch_add(1, Ordering::AcqRel);
         otw_vm::win32::foreground::set_by_user(0, 0);
     }
     if let Some(token) = &token {
@@ -708,6 +716,10 @@ pub fn launch_with(path: &str, name: &str, arguments: &str, token: Option<otw_vm
     }
     crate::sched::spawn(move || {
         let ended = crate::process::run_started(&path, &command_line, token, start);
+        if tracked {
+            STARTING.fetch_sub(1, Ordering::AcqRel);
+            LAUNCH_ENDED.store(true, Ordering::Release);
+        }
         let notice = match ended {
             // Ended on purpose: nothing to tell.
             crate::process::Ended::Terminated(code) => {
@@ -1053,9 +1065,11 @@ impl Desktop {
         self.dirty |= self.shell.tick();
         // Programs OTW runs in the background take no focus.
         let running = RUNNING.lock().unwrap().0.iter().any(|r| !r.background);
+        let starting = STARTING.load(Ordering::Acquire) != 0;
+        let ended_unseen = !starting && LAUNCH_ENDED.swap(false, Ordering::AcqRel);
         if running && !self.had_programs {
             self.shell.focus_program();
-        } else if !running && self.had_programs {
+        } else if !running && !starting && (self.had_programs || ended_unseen) {
             self.shell.program_exited(None);
             self.dirty = true;
         }
@@ -1084,8 +1098,9 @@ impl Desktop {
         if let Some((pid, hwnd)) = self.shell.take_handoff() {
             self.give_back(pid, hwnd);
         }
-        // (Task Manager in use over a program closed: the window that had
-        // the foreground before it gets it, #2058.)
+        // (Task Manager or a dialog of the shell's in use over a program
+        // closed: the window that had the foreground before it gets it,
+        // #2058, #2718.)
         if self.shell.take_hand_on() {
             otw_vm::win32::foreground::shell_window_gone();
         }
