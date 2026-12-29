@@ -4,8 +4,8 @@
 //! same but for what `same` leaves out), for 32- and 64-bit programs.
 //!
 //! Left out: the stores OTW does not open (a file's, a file name's, a
-//! serialized store's, a PKCS #7's), the CRL lines (OTW keeps no CRLs)
-//! and round b's `closing` lines (not understood). Not compared, as
+//! serialized store's, a PKCS #7's) and the CRL lines (OTW keeps no
+//! CRLs). Not compared, as
 //! Windows' answers differ from run to run: whether a change through the
 //! watching handle sets its event, the events right after a resync, what
 //! a store that reads itself anew counted before it was asked to, the
@@ -384,8 +384,10 @@ impl Process {
         self.close(collection2);
 
         // The collection closed, then the store deleted while a handle is open.
-        let closed = self.close(o.collection);
+        // (The probe's printf read each event before its closing: MSVC
+        // evaluates the arguments right to left.)
         let state = self.state(o.evc);
+        let closed = self.close(o.collection);
         self.lines.push(format!("ctl own: the collection closed {closed}; its event {state}"));
         self.close(o.b);
         let (deleted, error) = self.open(SYSTEM_W, CURRENT_USER | DELETE, STORE);
@@ -394,8 +396,8 @@ impl Process {
         self.control("own", o.a, 0, 1, Some(o.ev));
         let count = self.count(o.a);
         self.lines.push(format!("ctl own: deleted while open: count after resync {count}"));
-        let closed = self.close(o.a);
         let state = self.state(o.ev);
+        let closed = self.close(o.a);
         self.lines.push(format!("ctl own: the store closed {closed}; its event {state}"));
     }
 
@@ -458,7 +460,7 @@ impl Process {
         self.lines.push(format!("ctl duplicate: closed again, checked: ret {r} err {error:08x}"));
     }
 
-    /// Round b, without its `closing` lines.
+    /// Round b.
     fn round_b(&mut self) {
         let [c1, c2, c3] = [CERTS[1], CERTS[2], CERTS[3]];
         let (e, e2) = (self.event(), self.event());
@@ -536,10 +538,51 @@ impl Process {
         self.control("b auto after it read anew", s, 0, 2, Some(e));
         self.control("b auto again", s, 0, 4, None);
         self.control("b auto", s, 0, 5, Some(e));
-        for store in [s, a, b] {
-            self.close(store);
-        }
+        self.close(s);
+        self.closings(e, a);
+        self.close(b);
         self.open(SYSTEM_W, CURRENT_USER | DELETE, STORE);
+    }
+
+    /// Round b's `closing` lines: one event for every closing, and each
+    /// line's state read before its own closing (MSVC evaluates the
+    /// printf's arguments right to left), so it says what the closing
+    /// before it set (#2282).
+    fn closings(&mut self, e: u32, a: u64) {
+        let closing = |p: &mut Process, what: &str, store: u64| {
+            let state = p.state(e);
+            let closed = p.close(store);
+            p.lines.push(format!("ctl b closing: {what}: closed {closed}; event {state}"));
+        };
+        let registry = |p: &mut Process| p.own(SYSTEM_REGISTRY_W, OPEN_EXISTING | READ_ONLY);
+
+        let s = self.own(SYSTEM_W, 0);
+        self.ask(s, 0, 2, Some(e));
+        closing(self, "a system store, an event taken", s);
+        let s = self.own(SYSTEM_W, 0);
+        self.ask(s, 0, 1, Some(e));
+        closing(self, "a system store, an event taken by a resync", s);
+        let s = registry(self);
+        self.ask(s, 0, 2, Some(e));
+        closing(self, "a system registry store, an event taken", s);
+        let s = registry(self);
+        let c = self.collection(&[s]);
+        self.ask(c, 0, 2, Some(e));
+        closing(self, "a collection of an open registry store", c);
+        closing(self, "then its store", s);
+        let s = self.own(SYSTEM_W, 0);
+        let c = self.collection(&[s]);
+        self.ask(c, 0, 2, Some(e));
+        closing(self, "a system store in a collection, the store first", s);
+        closing(self, "then the collection", c);
+        let s = self.own(SYSTEM_W, 0);
+        self.ask(s, 0, 2, Some(e));
+        self.ask(s, 0, 5, Some(e));
+        closing(self, "a system store, its event cancelled", s);
+        let s = self.call("CertDuplicateStore", &[a]);
+        self.ask(a, 0, 2, Some(e));
+        closing(self, "a duplicate of a watched store", s);
+        closing(self, "then the store", a);
     }
 }
 
@@ -565,7 +608,7 @@ fn same(line: &str) -> String {
 
 /// Windows' lines without what OTW does not have.
 fn theirs(output: &'static str) -> Vec<&'static str> {
-    const NOT_OPENED: [&str; 8] = ["ctl empty file", "ctl file ", "ctl file name", "ctl serialized", "ctl collection of a serialized store", "ctl PKCS #7", "ctl kinds: saved as", "ctl b closing"];
+    const NOT_OPENED: [&str; 7] = ["ctl empty file", "ctl file ", "ctl file name", "ctl serialized", "ctl collection of a serialized store", "ctl PKCS #7", "ctl kinds: saved as"];
     let lines: Vec<&str> = output.lines().filter(|l| !l.starts_with('#') && !l.starts_with("pointer size") && !NOT_OPENED.iter().any(|p| l.starts_with(p))).collect();
     // The CRL's lines, and the stores read anew between them.
     let crl = |l: &&str| l.starts_with("ctl crl");

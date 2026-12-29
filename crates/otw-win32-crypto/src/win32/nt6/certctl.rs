@@ -49,15 +49,17 @@
 //!   it was added still answers, is watched and is read anew through the
 //!   collection. CertDuplicateStore gives the same handle, and the store
 //!   lives until each is closed.
-//! - Closing a store sets the events taken for it; a collection closed
-//!   leaves the events its stores had unset. (What a closing sets in
-//!   other orders, `cert2220.c b`'s `closing` lines, is not understood
-//!   and not replayed.)
+//! - A store is freed when the last that holds it lets it go: the
+//!   program's close, a collection's close or
+//!   CertRemoveStoreFromCollection. That sets at once every event taken
+//!   for it and not cancelled, also one a change set before; a close that
+//!   leaves the store held sets none (`cert2282.c`, runs 52476962468 and
+//!   52480192793, replayed by `certctl_2282_tests`).
 //!
 //! What OTW keeps of a store is in the registry (`certreg`): a change is
 //! a change of its key, seen by `registry::notify`. The stores OTW keeps
 //! no key of (group policy's, the enterprise's) take events that only
-//! their closing sets.
+//! their freeing sets.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -152,13 +154,14 @@ pub fn removed(ctx: &ApiContext, store: u32, sibling: u32) {
         _ => false,
     };
     if recorded {
-        release(ctx, sibling, false);
+        release(ctx, sibling);
     }
 }
 
-/// One fewer holds `store` open; the last lets it go (`events`: the
-/// events taken for it are set, as when the program closes it).
-fn release(ctx: &ApiContext, store: u32, events: bool) {
+/// One fewer holds `store` open; the last frees it, which sets the events
+/// taken for it, whoever it was: the program's close, a collection's, or
+/// CertRemoveStoreFromCollection.
+fn release(ctx: &ApiContext, store: u32) {
     {
         let mut shared = ctx.shared.borrow_mut();
         let kinds = shared.ext.get_mut::<Kinds>();
@@ -175,17 +178,13 @@ fn release(ctx: &ApiContext, store: u32, events: bool) {
     ctx.shared.borrow_mut().nt6.stores.remove(&store);
     super::certstore::close(ctx, store);
     let pid = ctx.shared.borrow().pid;
-    if events {
-        notify::closed(pid, notify::store_owner(store));
-    } else {
-        notify::dropped(pid, notify::store_owner(store));
-    }
+    notify::closed(pid, notify::store_owner(store));
     match kind {
         Some(Kind::System(_, Some(_))) => ctx.shared.borrow_mut().ext.get_mut::<Kinds>().auto -= 1,
-        // (The stores it alone kept open go with it, their events unset.)
+        // (The stores it alone kept open are freed with it.)
         Some(Kind::Collection(stores)) => {
             for sibling in stores {
-                release(ctx, sibling, false);
+                release(ctx, sibling);
             }
         }
         _ => {}
@@ -194,7 +193,7 @@ fn release(ctx: &ApiContext, store: u32, events: bool) {
 
 /// CertCloseStore of `store`.
 pub fn closed(ctx: &ApiContext, store: u32) {
-    release(ctx, store, true);
+    release(ctx, store);
 }
 
 /// The stores kept in the registry that `store` reads: itself, or a
@@ -333,3 +332,7 @@ mod tests;
 #[cfg(test)]
 #[path = "certctl_2220_tests.rs"]
 mod tests_2220;
+
+#[cfg(test)]
+#[path = "certctl_2282_tests.rs"]
+mod tests_2282;

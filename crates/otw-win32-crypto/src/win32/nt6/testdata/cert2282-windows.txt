@@ -1,0 +1,29 @@
+# windows-oracle `cert2282.c` (#2282), GitHub Actions run 52480192793,
+# Windows Server 2025 x64, its first pass. The same lines from Server 2025
+# and 2022, x86 and x64, in both passes of the job, and (the first 17
+# cases) in run 52476962468.
+# `now`: the event set when the call returned; `later`: within 2 s;
+# `never`: not.
+20 x case system: closed=now
+20 x case system-paused: closed=now
+20 x case system-resync: closed=now
+20 x case system-resync-paused: closed=now
+20 x case registry: closed=now
+20 x case registry-paused: closed=now
+20 x case cancelled: closed=never
+20 x case cancelled-paused: closed=never
+20 x case collection-first: collection-closed=never store-closed=now
+20 x case collection-first-registry: collection-closed=never store-closed=now
+20 x case store-first: store-closed=never collection-closed=now
+20 x case store-first-registry: store-closed=never collection-closed=now
+20 x case duplicate: first-close=never last-close=now
+20 x case two-stores: a-closed-a=now a-closed-b=never b-closed-a=never b-closed-b=now
+20 x case in-turn: first=now second=now third=now first-again=never second-again=never
+20 x case after-change: changed=later closed-old=now closed-new=now
+20 x case exit-thread: untouched=never
+20 x case two-changes: changed=later changed-again=never closed=now
+20 x case taken-again: changed=later changed-again-old=never changed-again-new=now closed-old=now closed-new=now
+20 x case change-cancel: changed=later closed=never
+20 x case removed: store-closed=never removed=now collection-closed=never
+20 x case removed-open: removed=never store-closed=now collection-closed=never
+20 x case collection-two: collection-closed=never a-closed=now b-closed=now

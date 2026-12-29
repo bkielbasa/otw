@@ -78,6 +78,9 @@ struct Watch {
     /// A certificate store's: the key is watched until its next change
     /// whether an event is pending or not (#2220).
     watching: bool,
+    /// A certificate store's: every event taken and not cancelled, also
+    /// one a change has set since. Freeing the store sets each (#2282).
+    taken: Vec<u32>,
 }
 
 impl Watch {
@@ -181,7 +184,7 @@ fn arm(file: &Path, root: &Key, pid: u32, owner: u64, path: Vec<String>, subtree
     let index = match all.iter().position(|w| w.pid == pid && w.owner == owner && w.file.as_path() == file) {
         Some(index) => index,
         None => {
-            all.push(Watch { file: file.to_path_buf(), pid, owner, path, subtree, filter, events: Vec::new(), names: 0, values: 0, existed: false, watching: false });
+            all.push(Watch { file: file.to_path_buf(), pid, owner, path, subtree, filter, events: Vec::new(), names: 0, values: 0, existed: false, watching: false, taken: Vec::new() });
             all.len() - 1
         }
     };
@@ -195,6 +198,9 @@ fn arm(file: &Path, root: &Key, pid: u32, owner: u64, path: Vec<String>, subtree
         return (rearm(watch, root, idle), false);
     };
     rearm(watch, root, idle);
+    if store && !watch.taken.contains(&event) {
+        watch.taken.push(event);
+    }
     if watch.events.contains(&event) {
         return (idle, false);
     }
@@ -385,8 +391,8 @@ pub(super) fn request(ctx: &ApiContext, args: &[u32]) -> u32 {
 /// A certificate store's key `path` (`HKEY_CURRENT_USER\...` or
 /// `HKEY_LOCAL_MACHINE\...`, and below; none: a store with no key)
 /// watched from now until its next change, which sets `event` if one is
-/// given (its closing too): whether the store was not watched, or
-/// ERROR_INVALID_HANDLE for an event that is none.
+/// given (and the store's freeing, `closed`): whether the store was not
+/// watched, or ERROR_INVALID_HANDLE for an event that is none.
 pub fn watch_path(ctx: &ApiContext, owner: u64, path: Option<&str>, event: Option<u32>) -> Result<bool, u32> {
     if let Some(event) = event {
         if !matches!(crate::win32::sync::object_kind(ctx, event), Some(crate::win32::sync::ObjectKind::Event)) {
@@ -406,29 +412,23 @@ pub fn cancel(ctx: &ApiContext, owner: u64, event: u32) {
     for watch in watches().iter_mut().filter(|w| w.pid == pid && w.owner == owner) {
         let pending = watch.pending();
         watch.events.retain(|&e| e != event);
+        watch.taken.retain(|&e| e != event);
         if pending && !watch.pending() {
             ARMED.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }
 
-/// `owner`'s store went with the collection that kept it: its watch
-/// gone, its events left as they are.
-pub fn dropped(pid: u32, owner: u64) {
-    let mut all = watches();
-    let pending = all.iter().filter(|w| w.pid == pid && w.owner == owner && w.pending()).count();
-    all.retain(|w| !(w.pid == pid && w.owner == owner));
-    ARMED.fetch_sub(pending, Ordering::Relaxed);
-}
-
-/// `owner`'s key handle or store closed: its pending requests answered,
-/// its watch gone.
+/// `owner`'s key handle closed or store freed: its pending requests
+/// answered (a store's: every event it has, set before or not), its watch
+/// gone.
 pub fn closed(pid: u32, owner: u64) {
     let mut out = Vec::new();
     {
         let mut all = watches();
         for watch in all.iter_mut().filter(|w| w.pid == pid && w.owner == owner) {
             fire(watch, &mut out);
+            out.extend(watch.taken.iter().map(|&e| (watch.pid, e)));
         }
         all.retain(|w| !(w.pid == pid && w.owner == owner));
     }
