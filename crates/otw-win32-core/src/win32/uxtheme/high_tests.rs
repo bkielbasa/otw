@@ -3,8 +3,8 @@
 //! their whole addresses, the same as at a low address, and nothing
 //! written in the low 64 KiB. DrawThemeBackgroundEx and OpenThemeDataEx
 //! by their ordinals (47, 61) too, OpenThemeDataForDpi, the typed
-//! properties OTW's style has none of, BeginBufferedAnimation and
-//! DrawThemeParentBackgroundEx's clip rectangle.
+//! properties OTW's style has none of and DrawThemeParentBackgroundEx's
+//! clip rectangle (buffered animations: `animation_tests`).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -209,12 +209,6 @@ fn theme_drawing_of_a_64_bit_program_above_4_gib_is_whole() {
     assert_eq!(ux(&ctx, &mut m, "BufferedPaintSetAlpha", &[u64::from(paint), area, 255]), S_OK);
     assert_eq!(m.read_u32_at(pixels).map(|p| p >> 24), Some(255));
     assert_eq!(ux(&ctx, &mut m, "EndBufferedPaint", &[u64::from(paint), 0]), S_OK);
-    // BeginBufferedAnimation (hwnd, dc, &rect, format, &params,
-    // &animation params, &from, &to): none begun, nothing written.
-    let (from, to) = (HEAP + 0xB00, HEAP + 0xB08);
-    m.write_bytes_at(from, &[0xEE; 16]).unwrap();
-    assert_eq!(ux(&ctx, &mut m, "BeginBufferedAnimation", &[0, dc, area, 2, HEAP + 0xC00, HEAP + 0xD00, from, to]), 0);
-    assert_eq!(bytes(&mut m, from, 16), vec![0xEE; 16]);
     low_half_untouched(&m);
 }
 

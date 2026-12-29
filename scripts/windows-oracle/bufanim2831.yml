@@ -1,0 +1,35 @@
+name: bufanim2831
+on:
+  push:
+    branches: [ci-2831]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Buffered animations and effective rights (#2831)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 bufanim2831.c uxtheme.lib user32.lib gdi32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bufanim2831.exe anim > out\anim.txt 2>&1"
+          Write-Host "anim exited with $LASTEXITCODE"
+          cmd /c "bufanim2831.exe rights > out\rights.txt 2>&1"
+          Write-Host "rights exited with $LASTEXITCODE"
+          net user probe2831 ("Aa1!" + [guid]::NewGuid().ToString("N").Substring(0, 8)) /add | Out-Null
+          cmd /c "bufanim2831.exe order probe2831 > out\order.txt 2>&1"
+          Write-Host "order exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bufanim2831
+          path: scripts/windows-oracle/out

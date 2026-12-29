@@ -1497,7 +1497,7 @@ pub fn label_integrity(token: &Token) -> u32 {
 /// What a DACL's entries grant a set of SIDs (`granting`, and `denying`
 /// for the denying entries), in order: a right a denying entry names
 /// before an allowing one granted it is not granted.
-fn rights_granted(aces: &[Ace], granting: &[Sid], denying: &[Sid], mapping: Mapping) -> u32 {
+pub(super) fn rights_granted(aces: &[Ace], granting: &[Sid], denying: &[Sid], mapping: Mapping) -> u32 {
     rights_and_denials(aces, granting, denying, mapping).0
 }
 

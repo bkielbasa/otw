@@ -18,6 +18,9 @@ use crate::win32::{read_cstr_at, unicode, ApiContext, ApiOutcome, GuestMemory, G
 mod token_info;
 mod objects;
 mod build_sd;
+mod effective;
+#[cfg(test)]
+mod effective_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -86,6 +89,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "OpenThreadToken" | "CreateWellKnownSid" | "GetSecurityDescriptorDacl" | "GetSecurityDescriptorSacl" => 4,
         "GetTokenInformation" => 5,
         "SetEntriesInAclW" | "SetEntriesInAclA" => 4,
+        "GetEffectiveRightsFromAclW" | "GetEffectiveRightsFromAclA" => 3,
         "BuildExplicitAccessWithNameW" | "BuildExplicitAccessWithNameA" => 5,
         "BuildTrusteeWithNameW" | "BuildTrusteeWithNameA" => 2,
         "SetFileSecurityW" | "SetFileSecurityA" => 3,
@@ -1260,6 +1264,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // (count, EXPLICIT_ACCESS entries, old ACL, &new ACL): the error
         // is the value. The new ACL is LocalAlloc'd, for the program to free.
+        // (ACL, &TRUSTEE, &mask): the error is the value.
+        "GetEffectiveRightsFromAclW" | "GetEffectiveRightsFromAclA" => effective::effective_rights(ctx, memory, args, wide),
         "SetEntriesInAclW" | "SetEntriesInAclA" => match set_entries_in_acl(ctx, memory, args, wide) {
             Ok(acl) => {
                 let _ = memory.write_ptr_at(w(3), u64::from(acl));

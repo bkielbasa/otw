@@ -105,6 +105,11 @@ const GROUPS: &[Group] = &[
     Group { name: "Guests", comment: "Members have the use of this computer as guests.", member: |u| u.privilege == PRIV_GUEST },
 ];
 
+/// The local groups `user` is a member of, by SID.
+pub(super) fn local_group_sids(user: &User) -> impl Iterator<Item = Sid> + '_ {
+    GROUPS.iter().filter(|g| (g.member)(user)).filter_map(|g| super::sid::well_known_named(g.name).map(|known| known.0))
+}
+
 /// The computer's accounts: the token's user (when theirs is one of the
 /// computer's SIDs), the accounts store's, then Guest.
 pub fn users(ctx: &ApiContext) -> Vec<User> {

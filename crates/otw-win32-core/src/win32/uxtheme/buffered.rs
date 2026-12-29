@@ -46,6 +46,9 @@ pub struct Buffer {
     row: i32,
     bpp: u32,
     format: u32,
+    /// An animation's ([`super::animation`]): ended by
+    /// `EndBufferedAnimation`, not `EndBufferedPaint`.
+    animation: bool,
 }
 
 impl Buffer {
@@ -70,13 +73,22 @@ pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u3
         }
         return 0;
     };
+    let Some((handle, dc)) = create(ctx, memory, target, rect, format, false) else { return 0 };
+    if out != 0 {
+        let _ = memory.write_ptr_at(out, u64::from(dc));
+    }
+    handle
+}
+
+/// A buffer for `rect` of `target`, under way: its handle and DC.
+pub(super) fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, rect: Rect, format: u32, animation: bool) -> Option<(u32, u32)> {
     let mono = format == BPBF_TOPDOWNMONODIB;
     let (width, height) = (rect.width(), rect.height());
     let row = if mono { (width + 31) / 32 * 32 } else { width };
     let bpp = if mono { 1 } else { 32 };
     let dc = call(ctx, memory, "GDI32.dll", "CreateCompatibleDC", &[target]);
     if dc == 0 {
-        return 0;
+        return None;
     }
     // BITMAPINFO: the header, then black and white for a 1-bit one; the
     // bits' address after it.
@@ -101,7 +113,7 @@ pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u3
     crate::win32::user::free_scratch(ctx, info);
     if bitmap == 0 {
         call(ctx, memory, "GDI32.dll", "DeleteDC", &[dc]);
-        return 0;
+        return None;
     }
     let old_bitmap = call(ctx, memory, "GDI32.dll", "SelectObject", &[dc, bitmap]);
     call(ctx, memory, "GDI32.dll", "SetWindowOrgEx", &[dc, rect.left as u32, rect.top as u32, 0]);
@@ -112,23 +124,23 @@ pub fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u3
             call(ctx, memory, "GDI32.dll", "SelectObject", &[dc, object]);
         }
     }
-    let buffer = Buffer { target, rect, dc, bitmap, old_bitmap, bits, row, bpp, format };
+    let buffer = Buffer { target, rect, dc, bitmap, old_bitmap, bits, row, bpp, format, animation };
     let mut shared = ctx.shared.borrow_mut();
     let state = &mut shared.uxtheme;
     let handle = (HANDLE_BASE..).find(|h| !state.buffered.contains_key(h)).unwrap_or(HANDLE_BASE);
     state.buffered.insert(handle, buffer);
-    drop(shared);
-    if out != 0 {
-        let _ = memory.write_ptr_at(out, u64::from(dc));
-    }
-    handle
+    Some((handle, dc))
 }
 
 fn buffer(ctx: &ApiContext, handle: u32) -> Option<Buffer> {
     ctx.shared.borrow().uxtheme.buffered.get(&handle).cloned()
 }
 
-pub fn end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, update: bool) -> u32 {
+/// EndBufferedPaint and, with `animation`, EndBufferedAnimation.
+pub fn end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, update: bool, animation: bool) -> u32 {
+    if buffer(ctx, handle).is_none_or(|b| b.animation != animation) {
+        return E_INVALIDARG;
+    }
     let Some(b) = ctx.shared.borrow_mut().uxtheme.buffered.remove(&handle) else { return E_INVALIDARG };
     if update {
         let r = b.rect;

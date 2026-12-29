@@ -176,7 +176,6 @@ const KNOWN: &[(&str, Fallback)] = &[
     ("GetSecurityInfo", Fallback::Win32Error),
     ("SetSecurityInfo", Fallback::Win32Error),
     ("SetEntriesInAcl", Fallback::Win32Error),
-    ("GetEffectiveRightsFromAcl", Fallback::Win32Error),
     ("RegisterApplicationRestart", Fallback::HResult),
     ("UnregisterApplicationRestart", Fallback::HResult),
     ("RegisterApplicationRecoveryCallback", Fallback::HResult),

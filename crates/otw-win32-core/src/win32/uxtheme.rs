@@ -17,6 +17,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod animation;
 pub mod buffered;
 pub mod draw;
 pub mod hints;
@@ -485,7 +486,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "BufferedPaintUnInit" => 0,
         "CloseThemeData" | "GetWindowTheme" | "SetThemeAppProperties" | "EnableTheming" | "IsThemeDialogTextureEnabled"
         | "GetBufferedPaintDC" | "GetBufferedPaintTargetDC" | "BufferedPaintStopAllAnimations" => 1,
-        "EndBufferedPaint" | "GetBufferedPaintTargetRect" | "BufferedPaintClear" | "BufferedPaintRenderAnimation" => 2,
+        "EndBufferedPaint" | "GetBufferedPaintTargetRect" | "BufferedPaintClear" | "BufferedPaintRenderAnimation"
+        | "EndBufferedAnimation" => 2,
         "GetBufferedPaintBits" | "BufferedPaintSetAlpha" => 3,
         "BeginBufferedPaint" => 5,
         "BeginBufferedAnimation" => 8,
@@ -1003,16 +1005,18 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         "BufferedPaintInit" | "BufferedPaintUnInit" | "BufferedPaintStopAllAnimations" => S_OK,
         "BeginBufferedPaint" => buffered::begin(ctx, memory, args),
-        "EndBufferedPaint" => buffered::end(ctx, memory, args[0], args[1] != 0),
+        "EndBufferedPaint" => buffered::end(ctx, memory, args[0], args[1] != 0, false),
         "GetBufferedPaintDC" => buffered::dc(ctx, args[0], false),
         "GetBufferedPaintTargetDC" => buffered::dc(ctx, args[0], true),
         "GetBufferedPaintTargetRect" => buffered::target_rect(ctx, memory, args[0], w(1)),
         "GetBufferedPaintBits" => buffered::bits(ctx, memory, args[0], w(1), w(2)),
         "BufferedPaintClear" => buffered::set_pixels(ctx, memory, args[0], w(1), None),
         "BufferedPaintSetAlpha" => buffered::set_pixels(ctx, memory, args[0], w(1), Some(args[2] as u8)),
-        // No animations: none begun, none to draw (the program paints
-        // the end state itself).
-        "BeginBufferedAnimation" | "BufferedPaintRenderAnimation" => 0,
+        // No animations: the new state is shown at once (#2831), and
+        // there is none to draw.
+        "BeginBufferedAnimation" => animation::begin(ctx, memory, args),
+        "EndBufferedAnimation" => buffered::end(ctx, memory, args[0], args[1] != 0, true),
+        "BufferedPaintRenderAnimation" => 0,
         "GetThemeAppProperties" => ctx.shared.borrow().uxtheme.app_properties(),
         "SetThemeAppProperties" => {
             ctx.shared.borrow_mut().uxtheme.app_properties = Some(args[0] & STAP_ALL);
@@ -1406,6 +1410,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod animation_tests;
 
 #[cfg(test)]
 mod radio_tests;

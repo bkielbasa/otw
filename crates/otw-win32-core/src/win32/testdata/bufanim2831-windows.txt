@@ -1,0 +1,21 @@
+# Buffered animations as Windows Server 2025 answered
+# scripts/windows-oracle/bufanim2831.c (run 52580726017, client-area
+# animations and UI effects on; with them off, run 52580157747, the same).
+# from, to: whether a DC was given. target: the pixel (COLORREF) under the
+# rectangle, white before; the new state is painted blue.
+render-none window=0
+stop-none hr=00000000
+end-null update hr=80070057
+end-null hr=80070057
+on/linear200 begin h=1 from=0 to=1 same=0 error=0 target=ffffff
+on/linear200 end hr=00000000 target=ff0000
+on/linear200 render=0 target=ffffff
+on/linear200 stop hr=00000000
+on/linear200-noupdate begin h=1 from=0 to=1 same=0 error=0 target=ffffff
+on/linear200-noupdate end hr=00000000 target=ffffff
+on/nulldc begin h=0 from=0 to=0 same=1 error=0 target=ffffff
+on/emptyrect begin h=0 from=0 to=0 same=1 error=0 target=ffffff
+noparams h=0 from=0 to=0 error=0
+badsize h=0 error=0
+nofrom h=0 to=0 error=0
+noto h=0 from=0 error=0
