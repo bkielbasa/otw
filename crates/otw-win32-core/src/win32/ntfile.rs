@@ -445,11 +445,13 @@ pub(crate) fn query_directory(ctx: &ApiContext, memory: &mut dyn GuestMemory, a:
             Ok(_) => return STATUS_INVALID_PARAMETER,
             Err(code) => return status_of(code),
         };
+        let paths = crate::win32::crt::Paths::of(ctx);
         let root = path.len() <= 3;
         let mut entries = crate::win32::slow::io(ctx, || {
             let mut entries: Vec<(Vec<u8>, std::fs::Metadata)> = std::fs::read_dir(&host)
                 .map(|it| it.filter_map(Result::ok).filter_map(|e| Some((e.file_name().to_string_lossy().as_bytes().to_vec(), crate::win32::crt::entry_metadata(&e).ok()?))).collect())
                 .unwrap_or_default();
+            crate::win32::crt::add_shown_system_files(&paths, &path, &host, b"*", &mut entries);
             // In NTFS's order, as FindFirstFile lists (#1587).
             crate::win32::crt::in_listing_order(&mut entries);
             if !root {

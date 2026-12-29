@@ -465,7 +465,7 @@ fn a_32_bit_programs_system32_is_syswow64() {
     assert_eq!(path("C:\\WINDOWS\\system32\\drivers\\etc\\hosts"), None);
     assert_eq!(path("C:\\WINDOWS\\system32\\spool\\x"), None);
     assert_eq!(path("C:\\WINDOWS\\system32\\drivers\\x.sys").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\drivers\\x.sys"));
-    assert_eq!(path("C:\\WINDOWS\\Sysnative\\cmd.exe").as_deref(), Some("C:\\WINDOWS\\SYSTEM\\cmd.exe"));
+    assert_eq!(path("C:\\WINDOWS\\Sysnative\\cmd.exe").as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\cmd.exe"));
     assert_eq!(path("C:\\WINDOWS\\System32x\\a"), None);
     assert_eq!(path("C:\\WINDOWS\\SYSTEM\\a.dll"), None);
     let other = |p: &str| other_system_folder(p.as_bytes()).map(|p| String::from_utf8(p).unwrap());
@@ -512,6 +512,10 @@ fn a_32_bit_program_finds_its_system_files_in_either_folder() {
     assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\old32.dll"), Some(fold(drive.0.join("WINDOWS/SYSTEM/old32.dll"))));
     assert_eq!(found(&ctx, "C:\\WINDOWS\\SysWOW64\\only64.dll"), None);
     assert_eq!(found(&ctx, "C:\\WINDOWS\\System32\\real.dll"), None);
+    assert_eq!(found(&ctx, "C:\\WINDOWS\\Sysnative\\real.dll"), Some(fold(drive.0.join("WINDOWS/system32/real.dll"))));
+    assert_eq!(found(&ctx, "C:\\WINDOWS\\Sysnative\\only64.dll"), Some(fold(drive.0.join("WINDOWS/SYSTEM/only64.dll"))));
+    assert_eq!(found(&ctx, "C:\\WINDOWS\\Sysnative\\new32.dll"), None);
+    assert_eq!(found(&ctx, "C:\\WINDOWS\\SYSTEM\\new32.dll"), None);
     // Writing is not redirected to the other folder.
     assert_eq!(resolve(&ctx, b"C:\\WINDOWS\\SysWOW64\\old32.dll", FileOp::Write).map(fold).unwrap(), fold(drive.0.join("WINDOWS/SysWOW64/old32.dll")));
     // Past the redirector (Windows Installer's writes): the path itself.

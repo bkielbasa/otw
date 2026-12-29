@@ -36,6 +36,9 @@ fn a_wow64_program_finds_system_programs_by_its_system_folders() {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
     std::fs::write(root.join("WINDOWS/SYSTEM/regsvr32.exe"), b"MZ OTW").unwrap();
+    std::fs::write(root.join("WINDOWS/SYSTEM32/tool64.exe"), b"MZ").unwrap();
+    std::fs::write(root.join("WINDOWS/SYSTEM32/both64.exe"), b"MZ").unwrap();
+    std::fs::write(root.join("WINDOWS/SYSTEM/both64.exe"), b"MZ").unwrap();
     std::fs::write(root.join("WINDOWS/SysWOW64/tool32.exe"), b"MZ").unwrap();
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().needs_nt = true;
@@ -46,12 +49,21 @@ fn a_wow64_program_finds_system_programs_by_its_system_folders() {
     assert_eq!(found(&ctx, r#""C:\WINDOWS\SysWOW64\regsvr32.exe" /s x.dll"#).as_deref(), regsvr32);
     assert_eq!(found(&ctx, "tool32.exe /x").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\tool32.exe"));
     assert_eq!(found(&ctx, r"C:\WINDOWS\System32\tool32.exe").as_deref(), Some("C:\\WINDOWS\\SysWOW64\\tool32.exe"));
-    // The redirector off: the 64-bit System32, which is SYSTEM for
-    // OTW's own programs.
+    // Sysnative (#2548): SYSTEM32 first, then SYSTEM, never SysWOW64.
+    assert_eq!(found(&ctx, r"C:\WINDOWS\Sysnative\tool64.exe").as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\tool64.exe"));
+    assert_eq!(found(&ctx, r"C:\WINDOWS\Sysnative\both64.exe").as_deref(), Some("C:\\WINDOWS\\SYSTEM32\\both64.exe"));
+    assert_eq!(found(&ctx, r"C:\WINDOWS\Sysnative\regsvr32.exe").as_deref(), regsvr32);
+    assert_eq!(found(&ctx, r"C:\WINDOWS\Sysnative\tool32.exe"), None);
+    // The redirector off: the 64-bit System32, which is SYSTEM32 first and
+    // SYSTEM for OTW's own programs; SysWOW64 is not found, and Sysnative is
+    // not redirected.
     let thread = ctx.shared.borrow().current_thread;
     ctx.shared.borrow_mut().fs_redirection_off.insert(thread);
     assert_eq!(found(&ctx, r#""C:\WINDOWS\SYSTEM32\regsvr32.exe" /s x.dll"#).as_deref(), regsvr32);
+    assert_eq!(found(&ctx, r"C:\WINDOWS\System32\tool64.exe").as_deref(), Some("C:\\WINDOWS\\System32\\tool64.exe"));
     assert_eq!(found(&ctx, r"C:\WINDOWS\System32\tool32.exe"), None);
+    assert_eq!(found(&ctx, "tool32.exe /x"), None);
+    assert_eq!(found(&ctx, r"C:\WINDOWS\Sysnative\tool64.exe"), None);
     crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&root);
 }

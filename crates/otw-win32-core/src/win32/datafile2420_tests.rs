@@ -570,10 +570,6 @@ fn a_name_is_searched_for_and_a_dll_otw_provides_is_its_module_or_its_file() {
             ("a file that is not there", "C:\\app\\nosuch.dll", &[0x2]),
         ];
         for (what, name, flags) in cases {
-            // (A 32-bit process's way to the 64-bit folder is not OTW's.)
-            if name.contains("Sysnative") {
-                continue;
-            }
             for &flags in flags {
                 same_name(p, &format!("{what} flags {flags:#X}"), name, flags);
             }

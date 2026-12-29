@@ -564,14 +564,12 @@ fn as_the_caller_sees(ctx: &ApiContext, places: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     // probe's libvpl cuts its own path at the last backslash (#2117,
     // path2117.c).
     let paths = crate::win32::crt::Paths::of(ctx);
-    let x86 = !ctx.shared.borrow().x64;
     places
         .into_iter()
         .flat_map(|candidate| {
             let candidate = paths.absolute(&crate::win32::crt::full_path_name(b"C:\\", &candidate));
-            let other = if x86 { crate::win32::crt::other_system_folder(&candidate) } else { None };
-            let system = crate::win32::crt::system32_in_system(&candidate);
-            std::iter::once(candidate).chain(other).chain(system)
+            let other = paths.other_system_file(&candidate);
+            std::iter::once(candidate).chain(other)
         })
         .collect()
 }
