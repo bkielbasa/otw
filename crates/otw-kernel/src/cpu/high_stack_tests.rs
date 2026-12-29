@@ -180,7 +180,7 @@ fn stack_slots_and_frames_keep_the_stack_pointers_high_half() {
     assert_eq!(frame % 16, 8);
     assert_eq!(call_frame64(0x8_0000_8000, 0), 0x8_0000_7F48);
     // A fault's frame, below the faulting RSP.
-    let fault = Fault { code: crate::eh::STATUS_ACCESS_VIOLATION, pc: CODE, params: [0, 0], param_count: 2 };
+    let fault = Fault { code: crate::eh::STATUS_ACCESS_VIOLATION, pc: CODE, address: CODE, params: [0, 0], param_count: 2 };
     let frame = fault_frame64(&fault, memory::FullRegisters { gpr: { let mut gpr = [0; 16]; gpr[4] = 0x8_0000_7000; gpr }, ..Default::default() });
     assert!(frame.base >> 32 == 8 && frame.record > frame.base && frame.context > frame.record && frame.context < 0x8_0000_7000);
 }

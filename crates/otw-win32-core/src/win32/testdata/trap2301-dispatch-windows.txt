@@ -1,0 +1,52 @@
+# What Windows Server 2025 answered scripts/windows-oracle/trap2301.c, GitHub Actions run 52408664081 (2026-12-28).
+# OTW's own measurement; a selection of the sections `order` (a vectored handler, a frame's filter and the unhandled
+# filter, each printing what it is given; `bare`: a program without any) and `debug` (a handler that changes the debug
+# registers of its context, or its thread's; `after`: what the thread's own GetThreadContext gives then). Server 2022
+# answered the same but for Dr6's bits that read 1.
+[x86]
+cd01 veh 1: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF tf 0 rf 1 cf 1007F dr0 0 dr6 0 dr7 0
+cd01 frame 2: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF tf 0 rf 1 cf 1007F dr0 0 dr6 0 dr7 0
+cd01 uef 3: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF tf 0 rf 1 cf 1007F dr0 0 dr6 0 dr7 0
+cd2d veh 1: code 80000003 flags 0 addr +3 pc +2 params 1 p 10 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+cd2d frame 2: code 80000003 flags 0 addr +3 pc +2 params 1 p 10 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+cd2d uef 3: code 80000003 flags 0 addr +3 pc +2 params 1 p 10 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+exit bare cc=80000003
+exit bare cd03=80000003
+exit bare f1=80000004
+exit bare cd01=C0000005
+exit bare cd2c=C0000420
+exit bare cd2d=80000003
+arm in handler veh 1: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+arm in handler veh 2: code 80000004 flags 0 addr +5 pc +5 params 0 tf 0 rf 0 cf 1007F dr0 +5 dr6 FFFF0FF1 dr7 1
+arm in handler no-flag after: dr0 0 dr1 0 dr2 0 dr3 0 dr6 0 dr7 0
+self clear, continue veh 1: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 tf 0 rf 0 cf 1007F dr0 +5 dr6 FFFF0FF0 dr7 1
+self clear, continue veh 2: code 80000004 flags 0 addr +5 pc +5 params 0 tf 0 rf 0 cf 1007F dr0 +5 dr6 FFFF0FF1 dr7 1
+self clear, continue no-flag after: dr0 0 dr1 0 dr2 0 dr3 0 dr6 0 dr7 0
+far4 after: dr0 42424240 dr1 42424241 dr2 42424242 dr3 42424243 dr6 FFFF0FF0 dr7 100
+armed far, f1 veh 1: code 80000004 flags 0 addr +1 pc +1 params 0 tf 0 rf 0 cf 1007F dr0 42424240 dr6 FFFF0FF0 dr7 1
+armed far, step veh 1: code 80000004 flags 0 addr +1 pc +1 params 0 tf 0 rf 0 cf 1007F dr0 42424240 dr6 FFFF4FF0 dr7 1
+step onto it after: dr0 0 dr1 0 dr2 0 dr3 0 dr6 0 dr7 0
+[x64]
+cd01 veh 1: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF tf 0 rf 1 cf 10005F dr0 0 dr6 0 dr7 0
+cd01 frame 2: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF tf 0 rf 1 cf 10005F dr0 0 dr6 0 dr7 0
+cd01 uef 3: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF tf 0 rf 1 cf 10005F dr0 0 dr6 0 dr7 0
+cd2d veh 1: code 80000003 flags 0 addr +3 pc +2 params 1 p 10 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+cd2d frame 2: code 80000003 flags 0 addr +3 pc +2 params 1 p 10 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+cd2d uef 3: code 80000003 flags 0 addr +3 pc +2 params 1 p 10 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+exit bare cc=80000003
+exit bare cd03=80000003
+exit bare f1=80000004
+exit bare cd01=C0000005
+exit bare cd2c=C0000420
+exit bare cd2d=80000003
+arm in handler veh 1: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+arm in handler veh 2: code 80000004 flags 0 addr +5 pc +5 params 0 tf 0 rf 0 cf 10005F dr0 +5 dr6 FFFF0FF1 dr7 401
+arm in handler no-flag after: dr0 0 dr1 0 dr2 0 dr3 0 dr6 0 dr7 0
+self clear, continue veh 1: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 tf 0 rf 0 cf 10005F dr0 +5 dr6 FFFF0FF0 dr7 401
+self clear, continue veh 2: code 80000004 flags 0 addr +5 pc +5 params 0 tf 0 rf 0 cf 10005F dr0 +5 dr6 FFFF0FF1 dr7 401
+self clear, continue no-flag after: dr0 0 dr1 0 dr2 0 dr3 0 dr6 0 dr7 0
+far4 after: dr0 0 dr1 0 dr2 0 dr3 0 dr6 0 dr7 0
+armed far, f1 veh 1: code 80000004 flags 0 addr +1 pc +1 params 0 tf 0 rf 0 cf 10005F dr0 42424240 dr6 FFFF0FF0 dr7 401
+armed far, step veh 1: code 80000004 flags 0 addr +1 pc +1 params 0 tf 0 rf 0 cf 10005F dr0 42424240 dr6 FFFF4FF0 dr7 401
+step onto it after: dr0 0 dr1 0 dr2 0 dr3 0 dr6 0 dr7 0
+RaiseException veh 1: code E0002301 flags 80 addr outside pc outside params 0 tf 0 rf 0 cf 10004F

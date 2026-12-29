@@ -80,7 +80,7 @@ pub(super) fn engine32(dep: bool) -> Unicorn<'static, ()> {
 /// were RIP's low 32 bits, an alias of the code or nothing.
 #[test]
 fn a_64_bit_fault_above_4_gib_is_raised_at_its_full_address() {
-    let fault = Fault { code: crate::eh::STATUS_ACCESS_VIOLATION, pc: 0x348_c1de_16c1, params: [0, 0xb4c_0000_02bf], param_count: 2 };
+    let fault = Fault { code: crate::eh::STATUS_ACCESS_VIOLATION, pc: 0x348_c1de_16c1, address: 0x348_c1de_16c1, params: [0, 0xb4c_0000_02bf], param_count: 2 };
     let mut full = memory::FullRegisters::default();
     full.gpr[4] = 0x7_0000_1000;
     let frame = fault_frame64(&fault, full);
@@ -173,7 +173,7 @@ fn the_trap_flag_stops_after_one_instruction_with_interrupt_1() {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let noted = seen.clone();
     uc.add_intr_hook(move |uc, intno| {
-        noted.borrow_mut().push((intno, fault_pc(uc), interrupt_exception(intno)));
+        noted.borrow_mut().push((intno, fault_pc(uc)));
         // The handler keeps the flag for the first step only.
         if noted.borrow().len() > 1 {
             let eflags = uc.reg_read(Reg::EFLAGS).unwrap();
@@ -184,11 +184,8 @@ fn the_trap_flag_stops_after_one_instruction_with_interrupt_1() {
     let eflags = uc.reg_read(Reg::EFLAGS).unwrap();
     uc.reg_write(Reg::EFLAGS, eflags | u64::from(memory::EFLAGS_TF)).unwrap();
     uc.emu_start(0x1000, 0x1000 + code.len() as u64, 0, 0).unwrap();
-    let step = Some(STATUS_SINGLE_STEP);
-    assert_eq!(*seen.borrow(), [(1, 0x1001, step), (1, 0x1006, step)]);
+    assert_eq!(*seen.borrow(), [(1, 0x1001), (1, 0x1006)]);
     assert_eq!(uc.reg_read(Reg::EAX).unwrap(), 2);
-    assert_eq!(interrupt_exception(0), Some(crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO));
-    assert_eq!(interrupt_exception(3), None);
 }
 
 #[test]

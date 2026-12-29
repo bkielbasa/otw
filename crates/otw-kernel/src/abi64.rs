@@ -122,18 +122,18 @@ pub fn stop_for(exit: crate::x86emu::Exit) -> Stop {
 
 /// The frame the program's exception dispatcher starts with, for an
 /// exception `code` at `at` (with `params`) of a thread whose registers
-/// are `full` (RIP already `at`): its RSP (16-byte aligned; the frame
+/// are `full` (RIP where it goes on): its RSP (16-byte aligned; the frame
 /// ends 0x1C0 bytes and more under the thread's RSP), the record's and
 /// the context's
 /// addresses (RCX and RDX for the dispatcher), and the bytes from RSP:
-/// the return address (`at`), the EXCEPTION_RECORD at RSP + 0x30, the
+/// the return address (that RIP), the EXCEPTION_RECORD at RSP + 0x30, the
 /// CONTEXT (CONTEXT_FULL) 16-byte aligned after it.
 pub fn dispatch_frame(code: u32, at: u64, params: &[u64], full: &FullRegisters) -> (u64, u64, u64, Vec<u8>) {
     let rsp = full.gpr[4].wrapping_sub(0x200 + (context64::RECORD_SIZE + context64::CONTEXT_SIZE) as u64) & !0xF;
     let record = rsp + 0x30;
     let context = (record + context64::RECORD_SIZE as u64 + 15) & !15;
     let mut frame = vec![0u8; (context - rsp) as usize + context64::CONTEXT_SIZE as usize];
-    frame[..8].copy_from_slice(&at.to_le_bytes());
+    frame[..8].copy_from_slice(&full.rip.to_le_bytes());
     let record_bytes = context64::record(code, 0, at, params);
     frame[(record - rsp) as usize..(record - rsp) as usize + record_bytes.len()].copy_from_slice(&record_bytes);
     frame[(context - rsp) as usize..].copy_from_slice(&context64::encode(full));
@@ -215,8 +215,9 @@ mod tests {
         assert_eq!(stop_for(Exit::Interrupt(0x80)), Stop::SystemCall);
         assert_eq!(stop_for(Exit::Interrupt(0x81)), Stop::CallbackReturn);
         assert_eq!(stop_for(Exit::Interrupt(0x29)), Stop::FastFail);
-        assert_eq!(stop_for(Exit::StackFault), Stop::Raise { vector: vector::STACK, at_int: false });
-        assert_eq!(stop_for(Exit::GeneralProtection), Stop::Raise { vector: vector::PROTECTION, at_int: false });
+        assert_eq!(stop_for(Exit::StackFault), Stop::Raise(vector::STACK));
+        assert_eq!(stop_for(Exit::GeneralProtection), Stop::Raise(vector::PROTECTION));
+        assert_eq!(stop_for(Exit::Breakpoint), Stop::Software(vector::BREAKPOINT));
         assert_eq!(stop_for(Exit::Unsupported), Stop::Unsupported);
         assert_eq!(stop_for(Exit::Limit), Stop::Resume);
     }

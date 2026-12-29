@@ -126,6 +126,7 @@ fn undisturbed(state: &RunState<'_>, sp: u64, pump_due: impl FnOnce() -> bool) -
     let process = &state.process;
     state.resume.is_none()
         && !state.yielding
+        && !state.stepping
         && state.thread_signal.is_none()
         && !state.flags.stop.load(Ordering::SeqCst)
         && !state.flags.interrupt.load(Ordering::SeqCst)

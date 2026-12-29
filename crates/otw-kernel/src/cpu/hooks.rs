@@ -46,6 +46,11 @@ pub(super) fn install_hooks<'a>(
             };
             match thunk {
                 Some(thunk) => {
+                    // (Under the trap flag the engine reports a step at the
+                    // thunk now: no step of the program's, #2301.)
+                    if let Ok(mut state) = service_state.try_borrow_mut() {
+                        state.service_at = (thunk, state.api_calls);
+                    }
                     let r10 = uc.reg_read(unicorn_engine::RegisterX86::R10).unwrap_or(0);
                     let _ = uc.reg_write(unicorn_engine::RegisterX86::RCX, r10);
                     let _ = uc.reg_write(unicorn_engine::RegisterX86::RIP, thunk.wrapping_sub(2));
@@ -543,12 +548,19 @@ pub(super) fn install_hooks<'a>(
                 return;
             }
 
-            thunk_state.borrow_mut().api_calls += 1;
+            let stepping = {
+                let mut state = thunk_state.borrow_mut();
+                state.api_calls += 1;
+                std::mem::take(&mut state.stepping)
+            };
             // SuspendThread on this thread while it was in the call (#642):
             // it stops as the call returns to its code (TerminateThread
             // meanwhile ends it there).
-            if hold_if_suspended(uc, &thunk_state) {
-                end_terminated(uc, &thunk_state);
+            if hold_if_suspended(uc, &thunk_state) && end_terminated(uc, &thunk_state) {
+                return;
+            }
+            if stepping {
+                super::debug_trap::call_done(uc, &thunk_state);
             }
         },
     )
@@ -652,6 +664,7 @@ pub(super) fn install_hooks<'a>(
             invalid_state.borrow_mut().fault = Some(Fault {
                 code: crate::eh::STATUS_ACCESS_VIOLATION,
                 pc,
+                address: pc,
                 params: [kind, address],
                 param_count: 2,
             });
@@ -666,22 +679,17 @@ pub(super) fn install_hooks<'a>(
     uc.add_insn_invalid_hook(move |uc| super::debug_trap::raised(uc, &unknown_state, &unknown_lock))
         .map_err(|error| RunError::Unicorn("installing the invalid instruction hook", error))?;
 
-    // CPU exceptions. #DE is raised in the guest; anything else (int3,
-    // stray software interrupts) is a fatal VM error.
+    // CPU exceptions and software interrupts, raised in the guest as
+    // Windows raises them (`debug_trap::interrupted`); an exception the
+    // engine has and OTW does not is a fatal VM error.
     let intr_state = state.clone();
     let intr_lock = state.borrow().process.lock.clone();
     uc.add_intr_hook(move |uc, intno| {
         std::blocks::note();
         let _entry = HookEntry::new(uc, &intr_state, &intr_lock);
         let pc = fault_pc(uc);
-        // #DE, and #DB: the trap flag's single step (a context NtContinue
-        // or a handler went on at, popf), EIP after the instruction, as
-        // EXCEPTION_SINGLE_STEP (#1562).
-        if let Some(code) = interrupt_exception(intno) {
-            intr_state.borrow_mut().fault = Some(Fault { code, pc, params: [0, 0], param_count: 0 });
-            if deliver_fault(uc, &intr_state) {
-                return;
-            }
+        if super::debug_trap::interrupted(uc, &intr_state, intno) {
+            return;
         }
         if intno == crate::eh::FAST_FAIL_VECTOR as u32 && intr_state.borrow().error.is_none() {
             // `__fastfail(code)` (#436): the process ends at once with

@@ -112,6 +112,9 @@ pub(super) fn unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, target_fram
     }
     set_reg_ret(arm64, &mut regs, value);
     set_reg_pc(arm64, &mut regs, target_ip);
+    // (The target runs with RtlUnwindEx's own flags, not with the trap
+    // flag of an exception's context the walk went past, #2301.)
+    regs.eflags &= !u64::from(crate::kernel::memory::EFLAGS_TF);
     restore(ctx, memory, regs, unwound, record);
 }
 

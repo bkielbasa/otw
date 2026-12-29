@@ -11,6 +11,7 @@ use otw_vm::kernel::abi64;
 use otw_vm::kernel::eh;
 use otw_vm::kernel::memory::{self, ApiOutcome, FullRegisters, Registers, Resume};
 use otw_vm::kernel::pe::PeImage;
+use otw_vm::kernel::traps::{self, Raised, Trap};
 
 use crate::arch::{self, write_msr};
 use crate::runner::{ArchProcess, Runner, UserStep, CALLBACK_RETURN, PAGE};
@@ -120,6 +121,11 @@ impl ArchProcess for Arch {
                     regs.rax = value;
                     regs.rsp += 8;
                     regs.rip = return_address;
+                    if Self::stepping(regs) {
+                        // The step over the call, for `step_sync` (#2301).
+                        regs.vector = abi32::vector::DEBUG.into();
+                        return false;
+                    }
                     continue;
                 }
                 // A call that ends the process, noted before it waits for
@@ -148,7 +154,12 @@ impl ArchProcess for Arch {
             13 if regs.error == 0 && emulate_umip(runner, regs) => UserStep::Resume,
             // `syscall` (NTDLL's stubs; `syscall` itself is switched
             // off, so it is an invalid opcode): the service it names.
-            6 if runner.x64 && system_service(runner, regs) => UserStep::Resume,
+            6 if runner.x64 => match system_service(runner, regs) {
+                Service::Called => UserStep::Resume,
+                Service::Unknown if Self::stepping(regs) => Self::raise_step(runner, regs),
+                Service::Unknown => UserStep::Resume,
+                Service::NotOne => raise_fault(runner, regs, abi32::vector::INVALID_OPCODE),
+            },
             vector => raise_fault(runner, regs, vector),
         }
     }
@@ -206,6 +217,14 @@ impl ArchProcess for Arch {
             regs.rsp = esp;
         }
         regs.rip = return_address;
+    }
+
+    fn stepping(regs: &UserRegs) -> bool {
+        regs.rflags & u64::from(memory::EFLAGS_TF) != 0
+    }
+
+    fn raise_step(runner: &Runner, regs: &mut UserRegs) -> UserStep {
+        raise_fault(runner, regs, abi32::vector::DEBUG)
     }
 
     fn setup_callback(
@@ -446,22 +465,33 @@ fn emulate_umip(runner: &Runner, regs: &mut UserRegs) -> bool {
 /// call stubs, so that a sandbox's broker can intercept them): on to
 /// the thunk of the function its service number (EAX) names, with RCX
 /// back from R10, as though the stub had called the thunk (which
-/// returns to the stub's caller). False if it is not one.
-fn system_service(runner: &Runner, regs: &mut UserRegs) -> bool {
+/// returns to the stub's caller).
+fn system_service(runner: &Runner, regs: &mut UserRegs) -> Service {
     if runner.read(regs.rip, 2).as_deref() != Some(&[0x0F, 0x05]) {
-        return false;
+        return Service::NotOne;
     }
     match abi64::service(runner.syscalls.service_thunk(regs.rax as u32), regs.r10) {
         Some((thunk, rcx)) => {
             regs.rcx = rcx;
             regs.rip = thunk;
+            Service::Called
         }
         None => {
             regs.rax = abi64::STATUS_INVALID_SYSTEM_SERVICE;
             regs.rip += abi64::SYSCALL_LENGTH;
+            Service::Unknown
         }
     }
-    true
+}
+
+/// What [`system_service`] found at RIP.
+enum Service {
+    /// Not a `syscall`.
+    NotOne,
+    /// A service: RIP is at its thunk.
+    Called,
+    /// No such service: RIP is after the `syscall`, RAX says so.
+    Unknown,
 }
 
 /// A CPU fault: give it to the program's exception handlers.
@@ -485,14 +515,18 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
     if guard == Some(0) {
         return UserStep::Resume;
     }
-    let (code, params) = abi32::exception_for(vector, regs.error, regs.fault_address);
+    let Raised { code, address, pc: at, params } = match traps::cpu_exception(vector, regs.error, regs.fault_address, regs.rip, regs.rax, runner.x64) {
+        Trap::Raise(raised) => raised,
+        Trap::GoOn(pc) => {
+            regs.rip = pc;
+            return UserStep::Resume;
+        }
+    };
     let code = guard.unwrap_or(code);
-    // The trap flag's single step (#DB after the instruction): the
-    // dispatcher runs without it, and the context says it was off, as on
-    // Windows (`rtl1445.c` round 3, #1562).
-    regs.rflags &= !(memory::EFLAGS_TF as u64);
-    // A breakpoint reports the int3 itself.
-    let at = if vector == 3 { regs.rip - 1 } else { regs.rip };
+    // The dispatcher runs without the trap flag; whether the context says
+    // it was on is `traps::context_eflags`' (#1562, #2301).
+    let stopped_with = regs.rflags;
+    regs.rflags &= !u64::from(memory::EFLAGS_TF);
     log!("OTW kernel: {} at {at:#x} ({:#x})", exception_name(vector), regs.fault_address);
     runner.log_fault_context(
         at,
@@ -511,7 +545,8 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
     if runner.x64 {
         let mut full = full_registers(regs);
         full.rip = at;
-        let (base, record, context, frame) = abi64::dispatch_frame(code, at, &params, &full);
+        full.eflags = traps::context_eflags(code, stopped_with, true);
+        let (base, record, context, frame) = abi64::dispatch_frame(code, address, &params, &full);
         if !runner.write(base, &frame) {
             return runner.fail_step(format!("{} at {at:#x} (cannot raise it)", exception_name(vector)));
         }
@@ -529,11 +564,11 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
             esi: regs.rsi as u32,
             edi: regs.rdi as u32,
             eip: at as u32,
-            eflags: regs.rflags as u32,
+            eflags: traps::context_eflags(code, stopped_with, false) as u32,
             cs: arch::USER_CODE32 as u16,
             ss: arch::USER_DATA as u16,
         };
-        let (base, frame) = abi32::dispatch_frame(code, at as u32, &params, &context);
+        let (base, frame) = abi32::dispatch_frame(code, address as u32, &params, &context);
         if !runner.write(base as u64, &frame) {
             return runner.fail_step(format!("{} at {at:#x} (cannot raise it)", exception_name(vector)));
         }

@@ -1,0 +1,57 @@
+# The trap instructions, the trap flag and the debug registers of an
+# exception's context (#2301, #2437, #2348). Built x86 and x64, run on
+# Server 2025 and 2022; each section in a process of its own that ends
+# itself if a case does not come back.
+name: trap2301
+on:
+  push:
+    branches: [ci-2301]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT trap2301.c /Febin/trap2301-x86.exe
+          exit $LASTEXITCODE
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT trap2301.c /Febin/trap2301-x64.exe
+          exit $LASTEXITCODE
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($arch in 'x86','x64') {
+            $sections = 'traps','steps','calls 0','calls 1','calls 2','calls 3','calls 4','debug'
+            foreach ($t in 'cc','cd03','f1','cd01','cd2c','cd2d') { $sections += "order $t 0", "order $t 1", "bare $t" }
+            foreach ($s in $sections) {
+              cmd /c "bin\trap2301-$arch.exe $s >> out\trap2301-$arch.txt 2>&1"
+              ("exit {0}={1:X8}" -f $s, $LASTEXITCODE) | Add-Content out\trap2301-$arch.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trap2301-${{ matrix.os }}
+          path: scripts/windows-oracle/out

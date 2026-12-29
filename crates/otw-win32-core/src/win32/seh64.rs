@@ -65,6 +65,8 @@ mod noncontinuable_tests;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
+mod trap_tests;
+#[cfg(test)]
 mod unhandled_tests;
 #[cfg(test)]
 mod unwind_tests;

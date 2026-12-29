@@ -284,7 +284,7 @@ impl Stepper {
             match cpu.step(self) {
                 Ok(()) => {}
                 Err(exit) => match abi32::stop_for(exit) {
-                    Stop::Raise { vector, at_int: false } => {
+                    Stop::Raise(vector) => {
                         if !self.raise(cpu, vector) {
                             return;
                         }

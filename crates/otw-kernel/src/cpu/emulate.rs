@@ -210,6 +210,7 @@ pub(super) fn emulate(
                 state.borrow_mut().fault = Some(Fault {
                     code: crate::eh::STATUS_ACCESS_VIOLATION,
                     pc: rip,
+                    address: rip,
                     params: [8, target],
                     param_count: 2,
                 });

@@ -162,6 +162,7 @@ pub(super) fn apply_resume_full(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
         Some(mut full) => {
             let current = uc.reg_read(Reg::EFLAGS).unwrap_or(0x202) as u32;
             full.eflags = memory::merge_eflags(current, full.eflags as u32, memory::USER_EFLAGS_64).into();
+            state.borrow_mut().stepping = full.eflags & u64::from(memory::EFLAGS_TF) != 0;
             // (A 32-bit thread's, with its x87 and SSE state, #1722.)
             if engine_x64(uc) {
                 write_full(uc, &full)
@@ -169,7 +170,10 @@ pub(super) fn apply_resume_full(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
                 write_full32(uc, &full)
             }
         }
-        None => apply_resume(uc, resume),
+        None => {
+            state.borrow_mut().stepping = resume.eflags.is_some_and(|eflags| eflags & memory::EFLAGS_TF != 0);
+            apply_resume(uc, resume)
+        }
     }
 }
 

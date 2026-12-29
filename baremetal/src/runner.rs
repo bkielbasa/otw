@@ -105,6 +105,12 @@ pub(crate) trait ArchProcess {
     fn read_return_address(runner: &Runner, regs: &UserRegs, x64: bool) -> Option<u64>;
     fn read_arg(runner: &Runner, regs: &UserRegs, x64: bool, index: usize) -> Option<u64>;
     fn complete_call(regs: &mut UserRegs, x64: bool, return_address: u64, outcome: &ApiOutcome);
+    /// x86 code runs with the trap flag on: the CPU (the interpreter)
+    /// makes no step of a thunk's `int 0x80`, so the kernel raises it
+    /// where the call returned ([`Self::raise_step`], #2301).
+    fn stepping(regs: &UserRegs) -> bool;
+    /// EXCEPTION_SINGLE_STEP at the program counter.
+    fn raise_step(runner: &Runner, regs: &mut UserRegs) -> UserStep;
 
     fn setup_callback(
         runner: &Runner,
@@ -1189,6 +1195,10 @@ impl Runner {
             }
         }
         Arch::complete_call(regs, x64, return_address, &outcome);
+        // A program stepping over the call with the trap flag (#2301).
+        if Arch::stepping(regs) && matches!(Arch::raise_step(self, regs), UserStep::Ended) {
+            return Some(Stop::Ended);
+        }
         None
     }
 

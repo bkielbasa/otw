@@ -228,6 +228,13 @@ pub(super) struct RunState<'a> {
     /// This engine's hooks of the debug registers' execute breakpoints
     /// (#1106).
     pub(super) breakpoints: super::hwbreak::Hooks,
+    /// The thread went on with the trap flag set, or a service call was
+    /// made under it: if a call ends before the engine reports the step,
+    /// the step is raised where the call returns (`debug_trap::call_done`,
+    /// #2301).
+    pub(super) stepping: bool,
+    /// The thunk the last `syscall` went to, and `api_calls` then.
+    pub(super) service_at: (u64, usize),
 }
 
 impl<'a> RunState<'a> {
@@ -269,6 +276,8 @@ impl<'a> RunState<'a> {
             section_views: std::collections::HashMap::new(),
             interpreter: None,
             breakpoints: Default::default(),
+            stepping: false,
+            service_at: (0, 0),
         }
     }
 }

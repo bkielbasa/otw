@@ -82,7 +82,7 @@ fn hit(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, pc: u64) {
     let Some((bits, registers)) = debugregs::execute_hit(thread, pc) else { return };
     let lock = state.borrow().process.lock.clone();
     let _entry = HookEntry::new(uc, state, &lock);
-    state.borrow_mut().fault = Some(Fault { code: STATUS_SINGLE_STEP, pc, params: [0, 0], param_count: 0 });
+    state.borrow_mut().fault = Some(Fault::plain(STATUS_SINGLE_STEP, pc));
     if !deliver_fault(uc, state) {
         let _ = uc.emu_stop();
         return;

@@ -1,5 +1,9 @@
-//! The one-byte debug trap instruction F1 (INT1, ICEBP), which the engine
-//! does not know (#2347): on a CPU it raises #DB with the program counter
+//! The instructions a program traps with and the trap flag, on the Unicorn
+//! runner (#2301): the interrupts the engine reports, raised as
+//! [`crate::traps`] says.
+//!
+//! The one-byte debug trap instruction F1 (INT1, ICEBP) the engine does
+//! not know (#2347): on a CPU it raises #DB with the program counter
 //! after it, and Windows gives the program one EXCEPTION_SINGLE_STEP, no
 //! parameters, the exception's address and the context's program counter
 //! the instruction after it, the trap flag off; a handler that sets the
@@ -15,6 +19,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::traps::Trap;
 
 /// INT1.
 const DEBUG_TRAP: u8 = 0xF1;
@@ -30,10 +35,73 @@ pub(super) fn raised(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>
         return false;
     }
     let _entry = HookEntry::new(uc, state, lock);
-    state.borrow_mut().fault = Some(Fault { code: STATUS_SINGLE_STEP, pc: at.wrapping_add(1), params: [0, 0], param_count: 0 });
+    state.borrow_mut().fault = Some(Fault::plain(STATUS_SINGLE_STEP, at.wrapping_add(1)));
     deliver_fault(uc, state)
+}
+
+/// The engine's interrupt `intno`, the program counter after the
+/// instruction for a software one: raised in the program as Windows does
+/// (`traps::software_interrupt`; #DE, and #DB for the trap flag a context
+/// or popf set, #1562), which goes on in the exception dispatcher (true).
+/// False for `int 29h`, for an exception of the engine's that OTW does
+/// not raise, and where it could not be raised (the run's error says so).
+pub(super) fn interrupted(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, intno: u32) -> bool {
+    use crate::abi32::{vector, FAST_FAIL};
+    let pc = fault_pc(uc);
+    let x64 = state.borrow().x64;
+    let fault = match u8::try_from(intno) {
+        Ok(vector::DIVIDE) => Fault::plain(crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO, pc),
+        Ok(vector::DEBUG) => {
+            let mut run = state.borrow_mut();
+            if run.service_at == (pc, run.api_calls) {
+                // A `syscall` under the trap flag, on its way through its
+                // thunk: the step is where the call returns.
+                run.stepping = true;
+                return true;
+            }
+            Fault::plain(STATUS_SINGLE_STEP, pc)
+        }
+        Ok(FAST_FAIL) | Err(_) => return false,
+        Ok(n) => {
+            let mut bytes = [0u8; 2];
+            let int_n = uc.mem_read(pc.wrapping_sub(2), &mut bytes).is_ok() && bytes == [0xCD, n];
+            // (CC and CE have no byte for their number.)
+            if !int_n && !matches!(n, vector::BREAKPOINT | vector::OVERFLOW) {
+                return false;
+            }
+            let ax = uc.reg_read(if x64 { Reg::RAX } else { Reg::EAX }).unwrap_or(0);
+            match crate::traps::software_interrupt(n, pc, ax, x64) {
+                Trap::GoOn(at) => return uc.reg_write(if x64 { Reg::RIP } else { Reg::EIP }, at).is_ok(),
+                Trap::Raise(raised) => {
+                    let mut params = [0; 2];
+                    params[..raised.params.len()].copy_from_slice(&raised.params);
+                    Fault { code: raised.code, pc: raised.pc, address: raised.address, params, param_count: raised.params.len() as u32 }
+                }
+            }
+        }
+    };
+    state.borrow_mut().fault = Some(fault);
+    deliver_fault(uc, state)
+}
+
+/// A call through a thunk returned to the program, made while the trap
+/// flag may have been on: the hook goes back to the return address itself,
+/// where a CPU single-stepping a system DLL's code reports the DLL's `ret`
+/// (`trap2301.c`, "call GetCurrentProcessId"): that step.
+pub(super) fn call_done(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    if uc.reg_read(Reg::EFLAGS).unwrap_or(0) & u64::from(memory::EFLAGS_TF) == 0 {
+        return;
+    }
+    let pc = fault_pc(uc);
+    state.borrow_mut().fault = Some(Fault::plain(STATUS_SINGLE_STEP, pc));
+    if !deliver_fault(uc, state) {
+        let _ = uc.emu_stop();
+    }
 }
 
 #[cfg(test)]
 #[path = "debug_trap_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "trap_step_tests.rs"]
+mod step_tests;

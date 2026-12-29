@@ -143,9 +143,11 @@ pub enum Stop {
     FastFail,
     /// The page fault of an access (a page to make or copy first).
     PageFault(crate::x86emu::Fault),
-    /// The fault `vector`, raised at EIP; `at_int`: EIP is after an
-    /// `int n` whose gate user mode may not use, and goes back to it.
-    Raise { vector: u8, at_int: bool },
+    /// The fault or trap `vector`, raised at EIP.
+    Raise(u8),
+    /// `int n` (3: `int3` too) of the program's own, EIP after it:
+    /// `traps::software_interrupt` says what becomes of it.
+    Software(u8),
     /// An instruction the interpreter does not have yet: an invalid
     /// instruction to the program (and a line in the log).
     Unsupported,
@@ -160,22 +162,21 @@ pub fn stop_for(exit: crate::x86emu::Exit) -> Stop {
         Exit::Interrupt(SYSTEM_CALL) => Stop::SystemCall,
         Exit::Interrupt(CALLBACK_RETURN) => Stop::CallbackReturn,
         Exit::Interrupt(FAST_FAIL) => Stop::FastFail,
-        // `into` with OF set and `int1`: traps, after the instruction.
-        Exit::Interrupt(4) => Stop::Raise { vector: vector::OVERFLOW, at_int: false },
-        Exit::Interrupt(1) => Stop::Raise { vector: vector::DEBUG, at_int: false },
-        Exit::Interrupt(_) => Stop::Raise { vector: vector::PROTECTION, at_int: true },
-        Exit::Breakpoint => Stop::Raise { vector: vector::BREAKPOINT, at_int: false },
+        Exit::Interrupt(1) => Stop::Raise(vector::DEBUG),
+        // (4: `into` with OF set too.)
+        Exit::Interrupt(n) => Stop::Software(n),
+        Exit::Breakpoint => Stop::Software(vector::BREAKPOINT),
         Exit::PageFault(fault) => Stop::PageFault(fault),
         Exit::Unsupported => Stop::Unsupported,
         // A 32-bit program's `sysenter`: no such door into OTW.
-        Exit::InvalidOpcode | Exit::Sysenter | Exit::Syscall => Stop::Raise { vector: vector::INVALID_OPCODE, at_int: false },
-        Exit::DivideError => Stop::Raise { vector: vector::DIVIDE, at_int: false },
-        Exit::BoundRange => Stop::Raise { vector: vector::BOUND, at_int: false },
+        Exit::InvalidOpcode | Exit::Sysenter | Exit::Syscall => Stop::Raise(vector::INVALID_OPCODE),
+        Exit::DivideError => Stop::Raise(vector::DIVIDE),
+        Exit::BoundRange => Stop::Raise(vector::BOUND),
         // `hlt` in user mode is privileged, as `cli` and the rest.
-        Exit::GeneralProtection | Exit::Halt => Stop::Raise { vector: vector::PROTECTION, at_int: false },
-        Exit::StackFault => Stop::Raise { vector: vector::STACK, at_int: false },
-        Exit::FloatingPoint => Stop::Raise { vector: vector::FLOATING_POINT, at_int: false },
-        Exit::SimdFloatingPoint => Stop::Raise { vector: vector::SIMD, at_int: false },
+        Exit::GeneralProtection | Exit::Halt => Stop::Raise(vector::PROTECTION),
+        Exit::StackFault => Stop::Raise(vector::STACK),
+        Exit::FloatingPoint => Stop::Raise(vector::FLOATING_POINT),
+        Exit::SimdFloatingPoint => Stop::Raise(vector::SIMD),
         Exit::Limit => Stop::Resume,
     }
 }
@@ -222,7 +223,7 @@ pub struct Context32 {
 /// The frame the program's exception dispatcher starts with, for an
 /// exception `code` at `at` (with `params`) of a thread in `context`:
 /// where it goes (the new ESP) and its bytes. At ESP: a return address
-/// (`at`), the record's address, the context's; the EXCEPTION_RECORD and
+/// (the context's EIP), the record's address, the context's; the EXCEPTION_RECORD and
 /// the CONTEXT (CONTEXT_FULL) after them; 0x40 bytes and more under the
 /// thread's ESP, 16-byte aligned.
 pub fn dispatch_frame(code: u32, at: u32, params: &[u64], context: &Context32) -> (u32, Vec<u8>) {
@@ -230,7 +231,7 @@ pub fn dispatch_frame(code: u32, at: u32, params: &[u64], context: &Context32) -
     let (record, context_at) = (base + 12, base + 12 + eh::RECORD_SIZE);
     let mut frame = vec![0u8; (12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) as usize];
     let mut put = |offset: u32, value: u32| frame[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
-    put(0, at);
+    put(0, context.eip);
     put(4, record);
     put(8, context_at);
     put(12, code);
@@ -323,12 +324,12 @@ mod tests {
         assert_eq!(stop_for(Exit::Interrupt(0x80)), Stop::SystemCall);
         assert_eq!(stop_for(Exit::Interrupt(0x81)), Stop::CallbackReturn);
         assert_eq!(stop_for(Exit::Interrupt(0x29)), Stop::FastFail);
-        assert_eq!(stop_for(Exit::Interrupt(0x2E)), Stop::Raise { vector: vector::PROTECTION, at_int: true });
-        assert_eq!(stop_for(Exit::Interrupt(4)), Stop::Raise { vector: vector::OVERFLOW, at_int: false });
-        assert_eq!(stop_for(Exit::Breakpoint), Stop::Raise { vector: vector::BREAKPOINT, at_int: false });
-        assert_eq!(stop_for(Exit::Halt), Stop::Raise { vector: vector::PROTECTION, at_int: false });
-        assert_eq!(stop_for(Exit::Sysenter), Stop::Raise { vector: vector::INVALID_OPCODE, at_int: false });
-        assert_eq!(stop_for(Exit::DivideError), Stop::Raise { vector: vector::DIVIDE, at_int: false });
+        assert_eq!(stop_for(Exit::Interrupt(0x2E)), Stop::Software(0x2E));
+        assert_eq!(stop_for(Exit::Interrupt(4)), Stop::Software(vector::OVERFLOW));
+        assert_eq!(stop_for(Exit::Breakpoint), Stop::Software(vector::BREAKPOINT));
+        assert_eq!(stop_for(Exit::Halt), Stop::Raise(vector::PROTECTION));
+        assert_eq!(stop_for(Exit::Sysenter), Stop::Raise(vector::INVALID_OPCODE));
+        assert_eq!(stop_for(Exit::DivideError), Stop::Raise(vector::DIVIDE));
         assert_eq!(stop_for(Exit::Unsupported), Stop::Unsupported);
         assert_eq!(stop_for(Exit::Limit), Stop::Resume);
         let fault = Fault { address: 0x1234, access: Access::Write };

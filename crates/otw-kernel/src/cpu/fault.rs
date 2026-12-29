@@ -14,6 +14,8 @@ pub(super) struct Fault {
     /// The faulting instruction: its full address, above 4 GiB too in a
     /// 64-bit program (#565).
     pub(super) pc: u64,
+    /// The record's ExceptionAddress: `pc`, but for `int 2Dh` (#2301).
+    pub(super) address: u64,
     /// ExceptionInformation: for access violations, 0 = read / 1 = write
     /// and the inaccessible address.
     pub(super) params: [u64; 2],
@@ -21,6 +23,11 @@ pub(super) struct Fault {
 }
 
 impl Fault {
+    /// The exception `code` without parameters at `pc`.
+    pub(super) fn plain(code: u32, pc: u64) -> Self {
+        Fault { code, pc, address: pc, params: [0, 0], param_count: 0 }
+    }
+
     pub(super) fn describe(&self) -> String {
         match self.code {
             crate::eh::STATUS_ACCESS_VIOLATION => format!(
@@ -49,18 +56,7 @@ pub(super) fn fault_pc(uc: &Unicorn<'_, ()>) -> u64 {
 }
 
 /// EXCEPTION_SINGLE_STEP: the trap flag's step done, EIP after it.
-pub(super) const STATUS_SINGLE_STEP: u32 = 0x8000_0004;
-
-/// The exception a CPU interrupt Unicorn reports is raised as: #DE's
-/// divide by zero, #DB's single step (the trap flag on); None for the
-/// others (a fatal error).
-pub(super) fn interrupt_exception(intno: u32) -> Option<u32> {
-    match intno {
-        0 => Some(crate::eh::STATUS_INTEGER_DIVIDE_BY_ZERO),
-        1 => Some(STATUS_SINGLE_STEP),
-        _ => None,
-    }
-}
+pub(super) use crate::traps::STATUS_SINGLE_STEP;
 
 /// A 64-bit fault's frame below the faulting one: the return address (the
 /// faulting instruction), the EXCEPTION_RECORD and the CONTEXT, all with
@@ -81,7 +77,7 @@ pub(super) fn fault_frame64(fault: &Fault, mut full: memory::FullRegisters) -> F
     let context = (record + context64::RECORD_SIZE as u64 + 15) & !15;
     let params: Vec<u64> = fault.params.iter().take(fault.param_count as usize).copied().collect();
     let writes = vec![
-        (record, context64::record(fault.code, 0, fault.pc, &params)),
+        (record, context64::record(fault.code, 0, fault.address, &params)),
         (context, context64::encode(&full)),
         (base, fault.pc.to_le_bytes().to_vec()),
     ];
@@ -127,17 +123,19 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
             None => return false,
         }
     };
+    // (What a resume under the trap flag left for the end of a call.)
+    state.borrow_mut().stepping = false;
     let Some(fault) = guard_page(uc, state, fault) else {
         // The stack grew: the access again.
         return true;
     };
-    // The dispatcher runs without the trap flag, and the context says it
-    // was off, as Windows reports a single step (`rtl1445.c` round 3,
-    // #1562). (Unicorn leaves it on where a CPU's delivery clears it.)
-    if let Ok(eflags) = uc.reg_read(Reg::EFLAGS) {
-        if eflags & u64::from(memory::EFLAGS_TF) != 0 {
-            let _ = uc.reg_write(Reg::EFLAGS, eflags & !u64::from(memory::EFLAGS_TF));
-        }
+    // The dispatcher runs without the trap flag; whether the context says
+    // it was on is `traps::context_eflags`' (`rtl1445.c` round 3, #1562,
+    // `trap2301.c`, #2301). (Unicorn leaves it on where a CPU's delivery
+    // clears it.)
+    let stopped_with = uc.reg_read(Reg::EFLAGS).unwrap_or(0x202);
+    if stopped_with & u64::from(memory::EFLAGS_TF) != 0 {
+        let _ = uc.reg_write(Reg::EFLAGS, stopped_with & !u64::from(memory::EFLAGS_TF));
     }
     {
         let rsp = stack_pointer(uc);
@@ -154,7 +152,9 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
     if state.borrow().x64 {
         // x64: the record and context below the faulting frame; the
         // dispatcher gets them in RCX and RDX.
-        let frame = fault_frame64(&fault, read_full(uc));
+        let mut full = read_full(uc);
+        full.eflags = crate::traps::context_eflags(fault.code, stopped_with, true);
+        let frame = fault_frame64(&fault, full);
         let delivered = frame
             .writes
             .iter()
@@ -208,7 +208,7 @@ pub(super) fn deliver_fault(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunStat
     put(4, record);
     put(8, context);
     put(12, fault.code);
-    put(12 + 12, fault.pc as u32);
+    put(12 + 12, fault.address as u32);
     put(12 + 16, fault.param_count);
     put(12 + 20, fault.params[0] as u32);
     put(12 + 24, fault.params[1] as u32);

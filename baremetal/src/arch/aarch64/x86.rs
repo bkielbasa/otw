@@ -33,6 +33,7 @@ use otw_vm::kernel::abi32::{self, vector, Context32, Stop};
 use otw_vm::kernel::abi64;
 use otw_vm::kernel::eh;
 use otw_vm::kernel::memory::{self, ApiOutcome, FullRegisters, Registers, Resume};
+use otw_vm::kernel::traps::{self, Raised, Trap};
 use otw_vm::kernel::x86emu::{reg, Access, Config, Cpu, Exit, Fault, Mode, Seg};
 use otw_vm::kernel::x86guest::{self, user_address};
 
@@ -234,6 +235,11 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
                         cpu.gpr[reg::EAX] = value;
                         cpu.gpr[reg::ESP] = rsp + 8;
                         cpu.rip = return_address;
+                        if cpu.eflags & memory::EFLAGS_TF != 0 {
+                            // The step over the call, for `step_sync` (#2301).
+                            thread.exit = Some(Exit::Interrupt(vector::DEBUG));
+                            return false;
+                        }
                         continue;
                     }
                     // A call that ends the process, noted before it waits
@@ -265,7 +271,7 @@ pub(crate) fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
             if (start..end).contains(&thunk) {
                 return UserStep::SystemCall { thunk };
             }
-            raise_at_int(runner, regs)
+            software(runner, regs, abi32::SYSTEM_CALL)
         }
         Stop::Service if long => {
             let cpu = &mut thread_mut(regs).cpu;
@@ -275,7 +281,12 @@ pub(crate) fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
                     cpu.gpr[reg::ECX] = rcx;
                     cpu.rip = thunk;
                 }
-                None => cpu.gpr[reg::EAX] = abi64::STATUS_INVALID_SYSTEM_SERVICE,
+                None => {
+                    cpu.gpr[reg::EAX] = abi64::STATUS_INVALID_SYSTEM_SERVICE;
+                    if stepping(regs) {
+                        return raise_step(runner, regs);
+                    }
+                }
             }
             UserStep::Resume
         }
@@ -288,8 +299,8 @@ pub(crate) fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
             UserStep::Ended
         }
         Stop::PageFault(fault) => page_fault(runner, regs, fault),
-        Stop::Raise { at_int: true, .. } => raise_at_int(runner, regs),
-        Stop::Raise { vector, at_int: false } => raise(runner, regs, vector, 0, 0),
+        Stop::Software(n) => software(runner, regs, n),
+        Stop::Raise(vector) => raise(runner, regs, vector, 0, 0),
         Stop::Unsupported => {
             unsupported(runner, ip, long);
             raise(runner, regs, vector::INVALID_OPCODE, 0, 0)
@@ -298,12 +309,28 @@ pub(crate) fn step_sync(runner: &Runner, regs: &mut UserRegs) -> UserStep {
     }
 }
 
-/// An `int n` that is not OTW's: as the CPU's closed gate, a protection
-/// fault at the instruction.
-fn raise_at_int(runner: &Runner, regs: &mut UserRegs) -> UserStep {
-    let cpu = &mut thread_mut(regs).cpu;
-    cpu.rip = cpu.rip.wrapping_sub(abi32::INT_LENGTH);
-    raise(runner, regs, vector::PROTECTION, 0, 0)
+/// An `int n` that is not OTW's (`int3` too), RIP after it: what Windows
+/// makes of it (`traps::software_interrupt`).
+fn software(runner: &Runner, regs: &mut UserRegs, n: u8) -> UserStep {
+    let thread = thread_mut(regs);
+    let (after, ax, long) = (thread.cpu.rip, thread.ax(), thread.long());
+    match traps::software_interrupt(n, after, ax, long) {
+        Trap::Raise(raised) => deliver(runner, regs, raised, "software interrupt", 0),
+        Trap::GoOn(pc) => {
+            thread.cpu.rip = pc;
+            UserStep::Resume
+        }
+    }
+}
+
+/// The thread's code runs with the trap flag on.
+pub(crate) fn stepping(regs: &UserRegs) -> bool {
+    thread(regs).cpu.eflags & memory::EFLAGS_TF != 0
+}
+
+/// The trap flag's step at RIP.
+pub(crate) fn raise_step(runner: &Runner, regs: &mut UserRegs) -> UserStep {
+    raise(runner, regs, vector::DEBUG, 0, 0)
 }
 
 /// An instruction the interpreter does not have yet: logged (the first
@@ -358,16 +385,22 @@ fn raise(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_add
 /// page's, #2073) when `code_as` says one.
 fn raise_as(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_address: u64, code_as: Option<u32>) -> UserStep {
     let (code, params) = abi32::exception_for(vector, error, fault_address);
-    let code = code_as.unwrap_or(code);
-    // The dispatcher runs without the trap flag, and the context says it
-    // was off, as Windows reports a single step (`rtl1445.c` round 3, #1562).
+    let pc = thread(regs).cpu.rip;
+    let raised = Raised { code: code_as.unwrap_or(code), address: pc, pc, params };
+    deliver(runner, regs, raised, abi32::exception_name(vector), fault_address)
+}
+
+/// The exception `raised` (`name` in the log) given to the program.
+fn deliver(runner: &Runner, regs: &mut UserRegs, raised: Raised, name: &str, fault_address: u64) -> UserStep {
+    let Raised { code, address, pc: at, params } = raised;
+    // The dispatcher runs without the trap flag; whether the context says
+    // it was on is `traps::context_eflags`' (#1562, #2301).
+    let stopped_with = u64::from(thread(regs).cpu.eflags);
     thread_mut(regs).cpu.eflags &= !memory::EFLAGS_TF;
     let cpu = &thread(regs).cpu;
     let long = long(cpu);
+    let eflags = traps::context_eflags(code, stopped_with, long);
     let r = |index: usize| cpu.gpr[index] & width(cpu);
-    // A breakpoint reports the int3 itself.
-    let at = if vector == vector::BREAKPOINT { cpu.rip - 1 } else { cpu.rip };
-    let name = abi32::exception_name(vector);
     crate::log!("OTW kernel: {name} at {at:#x} ({fault_address:#x}), {} program", if long { "x64" } else { "x86" });
     runner.log_fault_context(
         at,
@@ -381,7 +414,8 @@ fn raise_as(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_
     if long {
         let mut full = x86guest::cpu_registers(cpu);
         full.rip = at;
-        let (rsp, record, context, frame) = abi64::dispatch_frame(code, at, &params, &full);
+        full.eflags = eflags;
+        let (rsp, record, context, frame) = abi64::dispatch_frame(code, address, &params, &full);
         if !runner.write(rsp, &frame) {
             return runner.fail_step(format!("{name} at {at:#x} (cannot raise it)"));
         }
@@ -403,11 +437,11 @@ fn raise_as(runner: &Runner, regs: &mut UserRegs, vector: u8, error: u64, fault_
         esi: r(reg::ESI),
         edi: r(reg::EDI),
         eip: at as u32,
-        eflags: cpu.eflags,
+        eflags: eflags as u32,
         cs: abi32::CODE_SELECTOR,
         ss: abi32::DATA_SELECTOR,
     };
-    let (base, frame) = abi32::dispatch_frame(code, at as u32, &params, &context);
+    let (base, frame) = abi32::dispatch_frame(code, address as u32, &params, &context);
     if !runner.write(base as u64, &frame) {
         return runner.fail_step(format!("{name} at {at:#x} (cannot raise it)"));
     }

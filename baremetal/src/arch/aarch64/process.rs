@@ -301,6 +301,14 @@ impl ArchProcess for Arch {
         regs.pc = return_address;
     }
 
+    fn stepping(regs: &UserRegs) -> bool {
+        regs.x86.is_some() && x86::stepping(regs)
+    }
+
+    fn raise_step(runner: &Runner, regs: &mut UserRegs) -> UserStep {
+        x86::raise_step(runner, regs)
+    }
+
     fn setup_callback(
         runner: &Runner,
         caller: &UserRegs,
