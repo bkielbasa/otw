@@ -41,6 +41,8 @@ struct State {
     ready_at: Option<u64>,
     ready_after: u64,
     disk: Vec<u8>,
+    /// The bytes of its sectors.
+    sector: usize,
     ran: Vec<(u8, u64)>,
     resets: u32,
     starts: u32,
@@ -97,14 +99,14 @@ impl State {
         let table = long(&memory(self.list, 32)[8..]);
         let entry = memory(table + 0x80, 16);
         let room = (u32::from_le_bytes(entry[12..16].try_into().unwrap()) & 0x3F_FFFF) as usize + 1;
-        let at = work.lba as usize * SECTOR;
+        let at = work.lba as usize * self.sector;
         match work.ata {
             READ_DMA_EXT => {
-                let n = (work.count * SECTOR).min(room);
+                let n = (work.count * self.sector).min(room);
                 memory(long(entry), n).copy_from_slice(&self.disk[at..at + n]);
             }
             WRITE_DMA_EXT => {
-                let n = (work.count * SECTOR).min(room);
+                let n = (work.count * self.sector).min(room);
                 self.disk[at..at + n].copy_from_slice(memory(long(entry), n));
             }
             IDENTIFY_DEVICE => memory(long(entry), 512).fill(0x1D),
@@ -212,6 +214,7 @@ fn started() -> (Pretend, Port<Pretend>) {
         // As the firmware leaves it: running.
         let mut state = pretend.0.borrow_mut();
         state.disk = (0..SECTORS).flat_map(old).collect();
+        state.sector = SECTOR;
         state.command = START | RECEIVE;
         state.task_file = 0x50;
     }
@@ -250,6 +253,20 @@ fn reads_and_writes_of_every_length_reach_their_sectors() {
     }
     port.flush().unwrap();
     assert_eq!((port.timeouts, port.resets), (0, 0));
+}
+
+#[test]
+fn a_disk_of_4096_byte_sectors_is_counted_in_them() {
+    let (pretend, mut port) = started();
+    pretend.0.borrow_mut().sector = 4096;
+    port.set_sector_size(4096);
+    // More than one command's worth.
+    let data: Vec<u8> = (0..MAX_TRANSFER + 3 * 4096).map(|i| (i / 11) as u8).collect();
+    port.write(5, &data).unwrap();
+    assert_eq!(pretend.0.borrow().disk[5 * 4096..][..data.len()], data);
+    let mut back = vec![0; data.len() - 100];
+    port.read(5, &mut back).unwrap();
+    assert_eq!(back, data[..data.len() - 100]);
 }
 
 #[test]
