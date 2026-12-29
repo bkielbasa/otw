@@ -13,6 +13,7 @@ use otw_vm::install::release::{Gate, Gated};
 use crate::disk_device::{Device, Region};
 use crate::lazy_flush::{self, LazyFlush};
 use crate::sync::SpinLock;
+use crate::write_errors::{DiskErrors, VolumeErrors};
 
 pub trait Disk: Send + Sync {
     fn name(&self) -> String;
@@ -219,11 +220,26 @@ fn start_writer() {
         for disk in due {
             let started = crate::apic::now_us();
             if let Err(error) = disk.flush() {
+                // (Nobody waits: the next who flushes a volume is told.)
+                errors_of(&disk).flush_failed();
                 crate::log!("OTW kernel: disk {} cannot be flushed: {error}", disk.name());
             }
             crate::disk_stats::FLUSHES.add(0, crate::apic::now_us() - started);
         }
     });
+}
+
+/// The failed flushes of each disk a volume was opened on.
+static ERRORS: SpinLock<Vec<(Arc<dyn Disk>, Arc<DiskErrors>)>> = SpinLock::new(Vec::new());
+
+fn errors_of(disk: &Arc<dyn Disk>) -> Arc<DiskErrors> {
+    let mut all = ERRORS.lock();
+    if let Some((_, errors)) = all.iter().find(|(d, _)| Arc::ptr_eq(d, disk)) {
+        return errors.clone();
+    }
+    let errors = Arc::new(DiskErrors::default());
+    all.push((disk.clone(), errors.clone()));
+    errors
 }
 
 /// A volume on `disk` asked for what it wrote to reach the medium: it does
@@ -323,6 +339,7 @@ pub struct PartitionDisk {
     disk: Arc<dyn Disk>,
     offset: u64,
     size: u64,
+    errors: VolumeErrors,
 }
 
 /// A partition as bytes: its disk's sectors read a block at a time and
@@ -343,6 +360,7 @@ fn gated_volume(partition: &Partition, gate: Arc<Gate>) -> PartitionVolume {
         disk: partition.disk.clone(),
         offset: partition.first_lba * sector as u64,
         size: (partition.last_lba + 1 - partition.first_lba) * sector as u64,
+        errors: VolumeErrors::new(errors_of(&partition.disk)),
     };
     fat32::CachedVolume::new(Gated::new(disk, gate), sector, cache_limit)
 }
@@ -367,7 +385,7 @@ impl fat32::Volume for PartitionDisk {
         }
         let sector = self.disk.sector_size() as u64;
         let started = crate::apic::now_us();
-        self.disk.read((self.offset + offset) / sector, buffer).map_err(|_| fat32::Fat32Error::OutOfBounds(offset, buffer.len()))?;
+        self.disk.read((self.offset + offset) / sector, buffer).map_err(fat32::Fat32Error::Io)?;
         crate::disk_stats::DISK_READS.add(buffer.len() as u64, crate::apic::now_us() - started);
         Ok(())
     }
@@ -383,7 +401,12 @@ impl fat32::Volume for PartitionDisk {
         }
         let sector = self.disk.sector_size() as u64;
         let started = crate::apic::now_us();
-        self.disk.write((self.offset + offset) / sector, data).map_err(fat32::Fat32Error::Io)?;
+        if let Err(error) = self.disk.write((self.offset + offset) / sector, data) {
+            if self.errors.write_failed() {
+                crate::log!("OTW kernel: disk {}: a write to the volume at sector {} failed: {error}", self.disk.name(), self.offset / sector);
+            }
+            return Err(fat32::Fat32Error::Io(error));
+        }
         crate::disk_stats::DISK_WRITES.add(data.len() as u64, crate::apic::now_us() - started);
         Ok(())
     }
@@ -394,12 +417,17 @@ impl fat32::Volume for PartitionDisk {
     }
 
     /// The disk's cache flushed now, not by the writer task a while
-    /// later (a program's FlushFileBuffers, #1833).
+    /// later (a program's FlushFileBuffers, #1833). That one's failure is
+    /// told here, if it had one.
     fn sync(&self) -> Result<(), fat32::Fat32Error> {
         let started = crate::apic::now_us();
-        let flushed = self.disk.flush().map_err(fat32::Fat32Error::Io);
+        let flushed = self.disk.flush();
         crate::disk_stats::FLUSHES.add(0, crate::apic::now_us() - started);
-        flushed
+        self.errors.flushed(flushed).map_err(fat32::Fat32Error::Io)
+    }
+
+    fn lost_writes(&self) -> bool {
+        self.errors.lost()
     }
 }
 

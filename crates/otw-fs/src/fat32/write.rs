@@ -1389,12 +1389,21 @@ impl Fat32FileSystem {
 
     /// Mark the volume in use (`clean` false, when it is mounted to be
     /// written) or shut down cleanly (as the system goes off): FAT[1] in
-    /// every copy of the FAT, then flushed to the disk.
+    /// every copy of the FAT, then flushed to the disk. The clean mark is
+    /// only written once all that was written is on the medium, and never
+    /// after some of it was lost (#2872): the next start checks the volume
+    /// then.
     pub fn mark_clean(&self, clean: bool) -> Result<(), Fat32Error> {
         if !self.volume.writable() {
             return Err(Fat32Error::ReadOnly);
         }
         let _one_writer = self.writer.lock().unwrap();
+        if clean {
+            if self.volume.lost_writes() {
+                return Err(Fat32Error::Io("some of what was written to it did not reach the disk"));
+            }
+            self.volume.sync()?;
+        }
         let sector = self.bytes_per_sector as u64;
         for fat in 0..self.fat_count as u64 {
             let at = (self.reserved_sectors as u64 + fat * self.fat_sectors as u64) * sector + 4;
@@ -1406,10 +1415,16 @@ impl Fat32FileSystem {
                 self.volume.write_at(at, &new.to_le_bytes())?;
             }
         }
-        self.volume.flush()
+        if clean {
+            self.volume.sync()
+        } else {
+            self.volume.flush()
+        }
     }
 }
 
+#[cfg(test)]
+mod lost_tests;
 #[cfg(test)]
 mod room_tests;
 

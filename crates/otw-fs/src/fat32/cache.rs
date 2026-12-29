@@ -402,6 +402,11 @@ impl<V: Volume> Volume for CachedVolume<V> {
                 let ask = {
                     let mut cache = self.lock();
                     cache.writes += 1;
+                    if written.is_err() {
+                        // What the sectors hold now is not known: read
+                        // again, not given as they were (#2872).
+                        cache.remove(index);
+                    }
                     written.is_ok() && cache.written(index, Arc::new(block))
                 };
                 written?;
@@ -444,5 +449,9 @@ impl<V: Volume> Volume for CachedVolume<V> {
     /// to write first.)
     fn sync(&self) -> Result<(), Fat32Error> {
         self.inner.sync()
+    }
+
+    fn lost_writes(&self) -> bool {
+        self.inner.lost_writes()
     }
 }

@@ -326,6 +326,13 @@ impl NtfsFileSystem {
         if state.broken {
             return Err(NtfsError::ReadOnly("an earlier change failed part way".into()));
         }
+        if self.volume.lost_writes() {
+            // An earlier change was taken as done, and may not be on the
+            // disk (#2872): left dirty, for Windows to check.
+            state.broken = true;
+            let _ = self.mark_dirty(true);
+            return Err(NtfsError::ReadOnly("some of what was written to it did not reach the disk".into()));
+        }
         self.mark_dirty(true)?;
         match op(&mut state) {
             Ok(value) => {

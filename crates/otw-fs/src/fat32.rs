@@ -56,6 +56,13 @@ pub trait Volume: Send + Sync {
     fn sync(&self) -> Result<(), Fat32Error> {
         self.flush()
     }
+    /// Whether something written since the volume was opened may not be on
+    /// its medium: a write failed, or a flush did, one nobody waited for
+    /// too. It stays so: a flush that works later does not bring it back
+    /// (#2872).
+    fn lost_writes(&self) -> bool {
+        false
+    }
     /// `length` bytes from `offset` will be read soon (a file read from
     /// start to end): a volume that keeps what it reads may read them now,
     /// in one command with their neighbours (#1827).

@@ -110,6 +110,7 @@ mod usb;
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/user.rs")]
 mod user;
 mod virtio_net;
+mod write_errors;
 
 use alloc::string::String;
 use alloc::sync::Arc;

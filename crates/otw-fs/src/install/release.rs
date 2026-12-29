@@ -241,6 +241,10 @@ impl<V: Volume> Volume for Gated<V> {
         self.open()?.sync()
     }
 
+    fn lost_writes(&self) -> bool {
+        self.open().is_ok_and(|volume| volume.lost_writes())
+    }
+
     fn prefetch(&self, offset: u64, length: u64) {
         if let Ok(volume) = self.open() {
             volume.prefetch(offset, length);
