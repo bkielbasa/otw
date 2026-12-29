@@ -43,6 +43,7 @@ mod atomics;
 #[cfg(test)]
 mod atomics_tests;
 mod build;
+mod cpuid;
 mod debug_trap;
 mod diagnostics;
 mod emulate;
@@ -99,6 +100,7 @@ pub(crate) use self::atomics::host_atomics;
 pub(crate) use self::workers::parallel_threads;
 #[cfg(any(test, feature = "testing"))]
 pub use self::workers::parallel_threads_here;
+pub(crate) use self::cpuid::emulated_features;
 #[cfg(test)]
 pub(crate) use self::workers::ParallelCpus;
 

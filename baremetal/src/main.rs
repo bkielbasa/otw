@@ -556,11 +556,19 @@ fn kernel_main2_body(regions: &Vec<Region>) -> ! {
     // ... and as x64 Windows describes it, from its CPUID and the clock
     // the time-stamp counter was measured to run at (#1346); its feature
     // bits XSTATE and XSAVEOPT only where the kernel saves with XSAVE (#1361).
+    // The features IsProcessorFeaturePresent tells of follow the same
+    // CPUID, and the XCR0 programs read with XGETBV (#2704).
     #[cfg(target_arch = "x86_64")]
-    otw_vm::win32::set_x64_machine(
-        otw_vm::kernel::processor::X86Processor::from_cpuid(arch::cpuid, apic::tsc_mhz())
-            .with_vector_state(unsafe { (&raw const arch::OTW_XSAVE).read() } != 0),
-    );
+    {
+        let xsave = unsafe { (&raw const arch::OTW_XSAVE).read() } != 0;
+        otw_vm::win32::set_x64_machine(
+            otw_vm::kernel::processor::X86Processor::from_cpuid(arch::cpuid, apic::tsc_mhz()).with_vector_state(xsave),
+        );
+        let xcr0 = if xsave { unsafe { core::arch::x86_64::_xgetbv(0) } } else { 0 };
+        let features = otw_vm::kernel::x64_features::x64_windows_features(arch::cpuid, xcr0);
+        otw_vm::kernel::x64_features::set_x64_features(features);
+        log!("OTW kernel: processor features told to programs {features:#x}");
+    }
     // What programs asked to move or delete at this start (MoveFileEx with
     // MOVEFILE_DELAY_UNTIL_REBOOT, WININIT.INI), before any program runs.
     if drive_c.is_some() {

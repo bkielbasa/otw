@@ -169,8 +169,9 @@ pub fn system_info(shared: &SharedState, native: bool) -> Option<[u32; 4]> {
 /// a mask of `PF_*` numbers: as its CPUID says them for x86 and x64
 /// programs (the interpreter's; an x64 program's on an ARM64 machine adds
 /// CMPXCHG16B), the processor's for an ARM64 one. On an x64 machine the
-/// five of [`X64_MACHINE_FEATURES`](crate::kernel::memory::X64_MACHINE_FEATURES).
-/// Every program is told of NX ([`PF_NX_ENABLED`]).
+/// machine's processor's, the same for x86 and x64 programs, as Windows
+/// tells them ([`x64_features`](crate::kernel::x64_features), #2704). Every
+/// program is told of NX ([`PF_NX_ENABLED`]).
 pub fn features(shared: &SharedState) -> u128 {
     if !on_arm64(shared) {
         return crate::kernel::memory::machine_features(None);

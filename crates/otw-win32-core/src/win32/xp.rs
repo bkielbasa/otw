@@ -117,13 +117,11 @@ pub fn unhandled_exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory
 }
 
 /// FILETIME (100 ns since 1601) of a Unix time.
-/// What IsProcessorFeaturePresent answers. The features every x86-64
-/// processor has (and the emulated one of the test runner): installers
-/// check for SSE2 before they go on (Firefox's: "requires a processor
-/// with SSE2 support"). The others are not reported, so runtimes keep to
-/// their plain paths (no `int 29h` fast fail, no XSAVE). They are those
-/// of the interpreter's CPUID an x64 machine tells of: CMPXCHG8B (2), MMX
-/// (3), SSE (6), RDTSC (8) and SSE2 (10); and NX (12), as DEP is on (#2658).
+/// What IsProcessorFeaturePresent answers on an x64 machine: what its
+/// processor's CPUID says (the emulated one's in the test runner), and NX
+/// (12), as DEP is on (#2658). Programs check before they go on (Firefox's
+/// installer for SSE2, Paint.NET for SSE4.2, #2704). Fast fail (23) is not
+/// told, so C runtimes keep to their plain paths.
 pub fn processor_feature(feature: u32) -> bool {
     let features = crate::kernel::memory::machine_features(None);
     feature < 128 && features >> feature & 1 != 0
@@ -1319,9 +1317,10 @@ mod feature_tests {
     #[test]
     fn sse2_is_present_and_fast_fail_is_not() {
         assert!(processor_feature(10), "SSE2: Firefox's installer requires it");
+        assert!(processor_feature(38), "SSE4.2: Paint.NET requires it");
         assert!(processor_feature(6) && processor_feature(2) && processor_feature(8));
         assert!(!processor_feature(23), "PF_FASTFAIL_AVAILABLE");
-        assert!(!processor_feature(17), "PF_XSAVE_ENABLED");
+        assert!(!processor_feature(39), "PF_AVX_INSTRUCTIONS_AVAILABLE: the emulated processor has none");
         assert!(!processor_feature(1), "PF_FLOATING_POINT_EMULATED");
     }
 }
