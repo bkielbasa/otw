@@ -35,6 +35,9 @@ pub(super) fn dispatch_call(
     if super::affinity::arg_count(name).is_some() {
         return Some(ApiOutcome::new(super::affinity::dispatch(ctx, memory, name, args), count));
     }
+    if super::composition::arg_count(name).is_some() {
+        return Some(ApiOutcome::new(super::composition::dispatch(ctx, memory, args), count));
+    }
     let ok = |value: u32| Some(ApiOutcome::new(value, count));
     let a = |i: usize| args[i] as i32;
     // A RECT or POINT argument whole: a 64-bit program's may be above

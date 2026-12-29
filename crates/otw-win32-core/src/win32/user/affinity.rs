@@ -45,7 +45,7 @@ pub fn takes(value: u32) -> bool {
 
 /// A window of the caller's that can have an affinity: a top-level one
 /// that is not message-only. (Some(false): one of its own that cannot.)
-fn own_top_level(ctx: &ApiContext, hwnd: u32) -> Option<bool> {
+pub(super) fn own_top_level(ctx: &ApiContext, hwnd: u32) -> Option<bool> {
     let shared = ctx.shared.borrow();
     let w = shared.gui.window(hwnd)?;
     let child = w.parent != 0 && w.style & WS_CHILD != 0;

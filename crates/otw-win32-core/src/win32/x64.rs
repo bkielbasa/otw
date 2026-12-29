@@ -277,6 +277,8 @@ fn split_args(name: &str) -> &'static [usize] {
         "SetFilePointerEx" => &[1],
         // A size in bytes, a LONGLONG (#2909).
         "StrFormatByteSizeW" | "StrFormatByteSize64A" => &[0],
+        // The size, a ULONGLONG (#2911).
+        "StrFormatByteSizeEx" => &[0],
         // cIterations, a ULONGLONG (#1611).
         "BCryptDeriveKeyPBKDF2" => &[5],
         // A POINT by value: one 64-bit argument, two 32-bit ones.

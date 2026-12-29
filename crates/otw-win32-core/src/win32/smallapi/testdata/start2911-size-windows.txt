@@ -1,0 +1,49 @@
+# SHLWAPI's StrFormatByteSizeEx: OTW's own measurement with
+# scripts/windows-oracle/start2911.c on GitHub's Windows Server 2025 and
+# 2022, run 52637200330 (#2911), x64 and x86 the same. A part of the lines.
+size 0 flags 1: 00000000 [0 bytes] err 48879
+size 1023 flags 1: 00000000 [1023 bytes] err 48879
+size 1024 flags 2: 00000000 [1.00 KB] err 48879
+size 1029 flags 1: 00000000 [1.00 KB] err 48879
+size 1030 flags 1: 00000000 [1.01 KB] err 48879
+size 1030 flags 2: 00000000 [1.00 KB] err 48879
+size 2047 flags 1: 00000000 [2.00 KB] err 48879
+size 2047 flags 2: 00000000 [1.99 KB] err 48879
+size 10239 flags 1: 00000000 [10.0 KB] err 48879
+size 10239 flags 2: 00000000 [9.99 KB] err 48879
+size 10291 flags 1: 00000000 [10.0 KB] err 48879
+size 10292 flags 1: 00000000 [10.1 KB] err 48879
+size 10292 flags 2: 00000000 [10.0 KB] err 48879
+size 102348 flags 1: 00000000 [99.9 KB] err 48879
+size 102349 flags 1: 00000000 [100 KB] err 48879
+size 102349 flags 2: 00000000 [99.9 KB] err 48879
+size 102911 flags 1: 00000000 [100 KB] err 48879
+size 102912 flags 1: 00000000 [101 KB] err 48879
+size 1023487 flags 1: 00000000 [999 KB] err 48879
+size 1023488 flags 1: 00000000 [0.98 MB] err 48879
+size 1023488 flags 2: 00000000 [999 KB] err 48879
+size 1024000 flags 1: 00000000 [0.98 MB] err 48879
+size 1024000 flags 2: 00000000 [0.97 MB] err 48879
+size 1072693247 flags 1: 00000000 [1.00 GB] err 48879
+size 1072693247 flags 2: 00000000 [0.99 GB] err 48879
+size 2400000000000 flags 1: 00000000 [2.18 TB] err 48879
+size 2400000000000000 flags 2: 00000000 [2.13 PB] err 48879
+size 9223372036854775807 flags 1: 00000000 [8.00 EB] err 48879
+size 9223372036854775807 flags 2: 00000000 [7.99 EB] err 48879
+size 18446744073709551615 flags 1: 00000000 [16.0 EB] err 48879
+size 18446744073709551615 flags 2: 00000000 [15.9 EB] err 48879
+flags 0: 80070057 []
+flags 1: 00000000 [2.00 KB]
+flags 2: 00000000 [1.99 KB]
+flags 3: 80070057 []
+flags 4: 80070057 []
+flags 8: 80070057 []
+flags 9: 80070057 []
+room 1: 8007007A [] next 007A
+room 2: 8007007A [] next 007A
+room 6: 8007007A [] next 007A
+room 7: 8007007A [] next 007A
+room 8: 00000000 [1.99 KB] next 007A
+room 9: 00000000 [1.99 KB] next 007A
+bytes room 5: 8007007A []
+bytes room 9: 8007007A []

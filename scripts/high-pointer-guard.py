@@ -3605,6 +3605,9 @@ GUARDED |= {
     "SHLoadIndirectString",
 }
 
+# What Notepad3 calls before its window is there (#2911).
+GUARDED |= {"SetWindowCompositionAttribute", "StrFormatByteSizeEx"}
+
 
 if __name__ == "__main__":
     sys.exit(main())

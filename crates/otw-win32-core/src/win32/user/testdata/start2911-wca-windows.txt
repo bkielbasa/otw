@@ -1,0 +1,61 @@
+# USER32's SetWindowCompositionAttribute: OTW's own measurement with
+# scripts/windows-oracle/start2911.c on GitHub's Windows Server 2025 and
+# 2022, run 52637200330 (#2911), x64 and x86 the same. A part of the lines;
+# attribute 27 is Server 2022's (2025 takes it), the rest both's.
+dark at first: 00000000 0
+wca on 26 size 4: 1 err 48879
+dark on: 00000000 1
+wca off 26 size 4: 1 err 48879
+dark off: 00000000 0
+wca two 26 size 4: 1 err 48879
+dark two: 00000000 1
+wca top 26 size 0: 0 err 122
+wca top 26 size 1: 0 err 122
+wca top 26 size 3: 0 err 122
+wca top 26 size 4: 1 err 48879
+wca top 26 size 5: 1 err 48879
+wca top 26 size 64: 1 err 48879
+wca nodata 26 size 4: 0 err 998
+wca nodata 26 size 0: 0 err 122
+wca child 26 size 4: 0 err 6
+dark child: 80070006 55
+wca message 26 size 4: 0 err 6
+wca none 26 size 4: 0 err 6
+wca gone 26 size 4: 0 err 6
+wca desktop 26 size 4: 0 err 6
+wca nostruct: 0 err 998
+wca zero 0 size 4: 0 err 87
+wca zero 1 size 4: 0 err 87
+wca zero 2 size 4: 1 err 48879
+wca zero 3 size 4: 1 err 48879
+wca zero 4 size 4: 1 err 48879
+wca zero 5 size 4: 0 err 122
+wca zero 5 size 16: 0 err 87
+wca zero 6 size 4: 1 err 48879
+wca zero 7 size 4: 1 err 48879
+wca zero 8 size 4: 0 err 122
+wca zero 9 size 4: 1 err 48879
+wca zero 10 size 4: 1 err 48879
+wca zero 11 size 4: 1 err 48879
+wca zero 12 size 4: 0 err 122
+wca zero 12 size 16: 0 err 122
+wca zero 13 size 4: 1 err 48879
+wca zero 14 size 4: 0 err 87
+wca zero 15 size 4: 1 err 48879
+wca zero 16 size 4: 1 err 48879
+wca zero 17 size 4: 1 err 48879
+wca zero 18 size 4: 0 err 87
+wca zero 19 size 4: 0 err 122
+wca zero 19 size 16: 1 err 48879
+wca zero 20 size 4: 1 err 48879
+wca zero 21 size 4: 0 err 87
+wca zero 22 size 4: 0 err 122
+wca zero 22 size 16: 1 err 48879
+wca zero 23 size 4: 0 err 5
+wca zero 23 size 16: 0 err 5
+wca zero 24 size 4: 1 err 48879
+wca zero 25 size 4: 1 err 48879
+wca zero 26 size 4: 1 err 48879
+wca zero 26 size 16: 1 err 48879
+wca zero 27 size 4: 0 err 87
+wca zero 27 size 16: 0 err 87

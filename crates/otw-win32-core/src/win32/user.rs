@@ -160,6 +160,9 @@ mod mdi_keys_tests;
 mod ncmouse_tests;
 mod arrange;
 mod affinity;
+mod composition;
+#[cfg(test)]
+mod composition_tests;
 #[cfg(test)]
 mod arrange_tests;
 #[cfg(test)]

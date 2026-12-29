@@ -25,7 +25,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if let Some(count) = crate::win32::rawinput::arg_count(name) {
         return Some(count);
     }
-    if let Some(count) = super::affinity::arg_count(name) {
+    if let Some(count) = super::affinity::arg_count(name).or_else(|| super::composition::arg_count(name)) {
         return Some(count);
     }
     Some(match name {
