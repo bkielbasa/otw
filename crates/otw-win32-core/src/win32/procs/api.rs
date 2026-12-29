@@ -758,9 +758,28 @@ fn processor_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, native:
     }
 }
 
+/// How many of a machine's `cpus` processors a program with pointers of
+/// `ptr` bytes is told of: one group's, as many as its masks have bits
+/// (`processor_count`; the kernel runs up to 256, #2293).
+fn processors_told(cpus: usize, ptr: u32) -> usize {
+    cpus.clamp(1, ptr as usize * 8)
+}
+
+/// SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION of each processor a program is
+/// told of, 48 bytes each.
+fn processor_performance(each: &[(u64, u64, u64)], ptr: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for &(idle, kernel, user) in each.iter().take(processors_told(each.len(), ptr)) {
+        for value in [idle, kernel, user, 0, 0, 0] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+    }
+    bytes
+}
+
 fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32, buffer: u64, length: u32, returned: u64) -> u64 {
     let size = memory.ptr_size();
-    let cpus = load::cpu_count() as u32;
+    let cpus = processors_told(load::cpu_count(), size) as u32;
     let (total, free) = load::memory().unwrap_or((2 << 30, 1 << 30));
     match class {
         // SystemBasicInformation
@@ -769,8 +788,8 @@ fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32
             l.u32(0).u32(156_250).u32(0x1000).u32((total / 0x1000) as u32).u32(1).u32((total / 0x1000) as u32).u32(0x1_0000);
             // (A large-address-aware 32-bit process has 4 GiB, #250.)
             let top = if size == 8 { 0x7FFF_FFFE_FFFF } else if ctx.shared.borrow().large_address_aware { 0xFFFE_FFFF } else { 0x7FFE_FFFF };
-            l.ptr(0x1_0000).ptr(top).ptr(if cpus >= 64 { u64::MAX } else { (1u64 << cpus) - 1 });
-            l.raw(&[cpus.min(127) as u8]);
+            l.ptr(0x1_0000).ptr(top).ptr(crate::win32::processor_mask(cpus));
+            l.raw(&[cpus as u8]);
             let bytes = l.end(size as usize);
             answer(memory, buffer, length, returned, &bytes)
         }
@@ -804,13 +823,7 @@ fn system_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: u32
         // SystemProcessorPerformanceInformation: each CPU's.
         8 => {
             let (_, each) = system_times();
-            let mut bytes = Vec::new();
-            for (idle, kernel, user) in each {
-                for value in [idle, kernel, user, 0, 0] {
-                    bytes.extend_from_slice(&value.to_le_bytes());
-                }
-                bytes.extend_from_slice(&[0u8; 8]);
-            }
+            let bytes = processor_performance(&each, size);
             // As much as fits: a buffer for some processors gets those.
             let fit = (length as usize / 48).min(bytes.len() / 48) * 48;
             if fit == 0 {
@@ -875,3 +888,7 @@ pub fn process_information(list: &[Info], at: u64, ptr: u32) -> Vec<u8> {
     let _ = last_start;
     out
 }
+
+#[cfg(test)]
+#[path = "processors_told_tests.rs"]
+mod processors_told_tests;
