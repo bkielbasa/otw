@@ -1,0 +1,867 @@
+# What BM_CLICK, a press and Space do to a button when something comes
+# between (#2723): measured by scripts/windows-oracle/bmclick2723.c on
+# GitHub Actions' Windows runners, runs 52583978931 and 52584541738
+# (2026-12-29), Server 2025 and 2022, x64 and x86, which agree on every
+# line. 100: the window, 101 an edit field (the focus), 103 a push button,
+# 104 an auto check box, 105 a group box, 106 a split button, 201 to 204
+# auto radio, radio, auto radio button and auto check box of one group.
+comctl32 6
+ round plain
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round disabled
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round hidden
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round inactive
+  at before focus=-1 capture=0 active=0 state=0 check=0
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round window-disabled
+  at before focus=101 capture=0 active=1 state=0 check=0
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round held
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round pushed
+  get 103 SETSTATE 1
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round kill-release
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 CAPTURECHANGED 0
+  get 103 SETFOCUS 0
+  get 103 LBUTTONUP 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round kill-capture
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 CAPTURECHANGED 0
+  get 103 SETFOCUS 0
+  get 103 LBUTTONUP 0
+  at end focus=103 capture=100 active=1 state=8 check=0
+ round kill-disable
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 CANCELMODE 0
+  get 103 CAPTURECHANGED 0
+  get 103 KILLFOCUS 0
+  get 103 ENABLE 0
+  get 103 LBUTTONUP 0
+  at end focus=0 capture=0 active=1 state=0 check=0
+ round kill-hide
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  get 103 LBUTTONUP 0
+  at end focus=100 capture=0 active=1 state=0 check=0
+ round kill-focus
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  get 104 SETFOCUS 0
+  get 103 LBUTTONUP 0
+  at end focus=104 capture=0 active=1 state=0 check=0
+ round kill-destroy
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  at end focus=100 capture=0 active=1 state=-1 check=-1
+ round kill-box
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  at box-up focus=-1 capture=0 active=0 state=272 check=0
+  get 103 CLICK 0
+  at box-up-clicked focus=-1 capture=0 active=0 state=272 check=0
+  at box-closed focus=100 capture=0 active=1 state=272 check=0
+  get 103 LBUTTONUP 0
+  at end focus=100 capture=0 active=1 state=0 check=0
+ round kill-again
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 CLICK 0
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round kill-other
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 104 CLICK 0
+  get 104 LBUTTONDOWN 0
+  get 103 CAPTURECHANGED 0
+  get 103 KILLFOCUS 0
+  get 104 SETFOCUS 0
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP 0
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  get 104 CAPTURECHANGED 0
+  tell 104 0
+  get 103 LBUTTONUP 0
+  at end focus=104 capture=0 active=1 state=0 check=0
+ round eat-down
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 LBUTTONUP 0
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round eat-setstate
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 CAPTURECHANGED 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round eat-getcheck
+  get 104 CLICK 0
+  get 104 LBUTTONDOWN 0
+  tell 101 512
+  get 104 SETFOCUS 0
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP 0
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  get 104 CAPTURECHANGED 0
+  tell 104 0
+  at end focus=104 capture=0 active=1 state=9 check=1
+ round down-again
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 CLICK 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round click-again
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  get 103 CLICK 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round click-other
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  get 104 CLICK 0
+  get 104 LBUTTONDOWN 0
+  get 103 KILLFOCUS 0
+  get 104 SETFOCUS 0
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP 0
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  get 104 CAPTURECHANGED 0
+  tell 104 0
+  at end focus=104 capture=0 active=1 state=0 check=0
+ round click-box
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  get 103 KILLFOCUS 0
+  at box-up focus=-1 capture=0 active=0 state=256 check=0
+  get 103 CLICK 0
+  at box-up-clicked focus=-1 capture=0 active=0 state=256 check=0
+  at box-closed focus=100 capture=0 active=1 state=256 check=0
+  at end focus=100 capture=0 active=1 state=0 check=0
+ round click-destroy
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  get 103 KILLFOCUS 0
+  at end focus=100 capture=0 active=1 state=-1 check=-1
+ round group
+  get 105 CLICK 0
+  get 105 LBUTTONDOWN 0
+  tell 101 512
+  get 105 SETFOCUS 0
+  get 105 SETSTATE 1
+  get 105 LBUTTONUP 0
+  get 105 SETSTATE 0
+  get 105 CAPTURECHANGED 0
+  tell 105 0
+  at end focus=105 capture=0 active=1 state=8 check=0
+ round radio
+  get 203 CLICK 0
+  get 203 LBUTTONDOWN 0
+  tell 101 512
+  get 203 SETFOCUS 0
+  get 203 SETSTATE 1
+  get 203 LBUTTONUP 0
+  get 203 SETSTATE 0
+  get 203 GETDLGCODE 0
+  get 203 SETCHECK 1
+  get 204 GETDLGCODE 0
+  get 201 GETDLGCODE 0
+  get 201 SETCHECK 0
+  get 202 GETDLGCODE 0
+  get 202 SETCHECK 0
+  get 203 CAPTURECHANGED 0
+  tell 203 0
+  at end focus=203 capture=0 active=1 state=9 check=1
+  check 201 0
+  check 202 0
+  check 203 1
+  check 204 1
+ round split
+  get 106 CLICK 0
+  get 106 LBUTTONDOWN 0
+  tell 101 512
+  get 106 SETFOCUS 0
+  get 106 SETSTATE 1
+  get 106 LBUTTONUP 0
+  get 106 SETSTATE 0
+  get 106 CAPTURECHANGED 0
+  tell 106 0
+  at end focus=106 capture=0 active=1 state=8 check=0
+ round split-left
+  set 1
+  get 106 CLICK 0
+  get 106 LBUTTONDOWN 0
+  tell 101 512
+  get 106 SETFOCUS 0
+  get 106 SETSTATE 1
+  get 106 LBUTTONUP 0
+  get 106 SETSTATE 0
+  get 106 CAPTURECHANGED 0
+  tell 106 0
+  at end focus=106 capture=0 active=1 state=8 check=0
+ round split-none
+  set 1
+  get 106 CLICK 0
+  get 106 LBUTTONDOWN 0
+  tell 101 512
+  get 106 SETFOCUS 0
+  get 106 SETSTATE 1
+  get 106 LBUTTONUP 0
+  get 106 SETSTATE 0
+  get 106 CAPTURECHANGED 0
+  tell 106 0
+  at end focus=106 capture=0 active=1 state=8 check=0
+ round split-left-mouse
+  set 1
+  get 106 LBUTTONDOWN 1
+  tell 101 512
+  get 106 SETFOCUS 0
+  notify 106 dropdown
+  at down focus=106 capture=106 active=1 state=104 check=0
+  get 106 LBUTTONUP 0
+  get 106 CAPTURECHANGED 0
+  at end focus=106 capture=0 active=1 state=8 check=0
+ round space
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 KEYDOWN 32
+  get 103 SETSTATE 1
+  at down focus=103 capture=103 active=1 state=44 check=0
+  get 103 KEYDOWN 32
+  get 103 SETSTATE 1
+  get 103 KEYUP 32
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round space-up
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 KEYUP 32
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round space-pushed
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 KEYDOWN 32
+  get 103 SETSTATE 1
+  get 103 KEYUP 32
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round space-leaves
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 KEYDOWN 32
+  get 103 SETSTATE 1
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  tell 101 256
+  at left focus=101 capture=0 active=1 state=0 check=0
+  get 103 KEYUP 32
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round mouse-release
+  get 103 LBUTTONDOWN 1
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  at down focus=103 capture=103 active=1 state=108 check=0
+  get 103 CAPTURECHANGED 0
+  get 103 SETSTATE 0
+  at released focus=103 capture=0 active=1 state=8 check=0
+  get 103 LBUTTONUP 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round mouse-leaves
+  get 103 LBUTTONDOWN 1
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 101 256
+  at left focus=101 capture=0 active=1 state=0 check=0
+  get 103 LBUTTONUP 0
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round mouse-disable
+  get 103 LBUTTONDOWN 1
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 CANCELMODE 0
+  get 103 CAPTURECHANGED 0
+  get 103 SETSTATE 0
+  get 103 KILLFOCUS 0
+  get 103 ENABLE 0
+  at disabled focus=0 capture=0 active=1 state=0 check=0
+  get 103 LBUTTONUP 0
+  at end focus=0 capture=0 active=1 state=0 check=0
+ round mouse-up
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  at end focus=101 capture=0 active=1 state=4 check=0
+no manifest
+ round plain
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round disabled
+  get 103 CLICK 0
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round hidden
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round inactive
+  at before focus=-1 capture=0 active=0 state=0 check=0
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round window-disabled
+  at before focus=101 capture=0 active=1 state=0 check=0
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round held
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round pushed
+  get 103 SETSTATE 1
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round kill-release
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 CAPTURECHANGED 0
+  get 103 SETSTATE 0
+  get 103 SETFOCUS 0
+  get 103 LBUTTONUP 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round kill-capture
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 CAPTURECHANGED 0
+  get 103 SETSTATE 0
+  get 103 SETFOCUS 0
+  get 103 LBUTTONUP 0
+  at end focus=103 capture=100 active=1 state=8 check=0
+ round kill-disable
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 CANCELMODE 0
+  get 103 CAPTURECHANGED 0
+  get 103 SETSTATE 0
+  get 103 KILLFOCUS 0
+  get 103 ENABLE 0
+  get 103 LBUTTONUP 0
+  at end focus=0 capture=0 active=1 state=0 check=0
+ round kill-hide
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  get 103 LBUTTONUP 0
+  at end focus=100 capture=0 active=1 state=0 check=0
+ round kill-focus
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  get 104 SETFOCUS 0
+  get 103 LBUTTONUP 0
+  at end focus=104 capture=0 active=1 state=0 check=0
+ round kill-destroy
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  at end focus=100 capture=0 active=1 state=-1 check=-1
+ round kill-box
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  at box-up focus=-1 capture=0 active=0 state=272 check=0
+  get 103 CLICK 0
+  at box-up-clicked focus=-1 capture=0 active=0 state=272 check=0
+  at box-closed focus=100 capture=0 active=1 state=272 check=0
+  get 103 LBUTTONUP 0
+  at end focus=100 capture=0 active=1 state=0 check=0
+ round kill-again
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 CLICK 0
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round kill-other
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 104 CLICK 0
+  get 104 LBUTTONDOWN 0
+  get 103 CAPTURECHANGED 0
+  get 103 SETSTATE 0
+  get 103 KILLFOCUS 0
+  get 104 SETFOCUS 0
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP 0
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  get 104 CAPTURECHANGED 0
+  tell 104 0
+  get 103 LBUTTONUP 0
+  at end focus=104 capture=0 active=1 state=0 check=0
+ round eat-down
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 LBUTTONUP 0
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round eat-setstate
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 CAPTURECHANGED 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round eat-getcheck
+  get 104 CLICK 0
+  get 104 LBUTTONDOWN 0
+  tell 101 512
+  get 104 SETFOCUS 0
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP 0
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  get 104 CAPTURECHANGED 0
+  tell 104 0
+  at end focus=104 capture=0 active=1 state=9 check=1
+ round down-again
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  get 103 CLICK 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round click-again
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  get 103 CLICK 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round click-other
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  get 104 CLICK 0
+  get 104 LBUTTONDOWN 0
+  get 103 KILLFOCUS 0
+  get 104 SETFOCUS 0
+  get 104 SETSTATE 1
+  get 104 LBUTTONUP 0
+  get 104 SETSTATE 0
+  get 104 SETCHECK 1
+  get 104 CAPTURECHANGED 0
+  tell 104 0
+  at end focus=104 capture=0 active=1 state=0 check=0
+ round click-box
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  get 103 KILLFOCUS 0
+  at box-up focus=-1 capture=0 active=0 state=256 check=0
+  get 103 CLICK 0
+  at box-up-clicked focus=-1 capture=0 active=0 state=256 check=0
+  at box-closed focus=100 capture=0 active=1 state=256 check=0
+  at end focus=100 capture=0 active=1 state=0 check=0
+ round click-destroy
+  get 103 CLICK 0
+  get 103 LBUTTONDOWN 0
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  get 103 KILLFOCUS 0
+  at end focus=100 capture=0 active=1 state=-1 check=-1
+ round group
+  get 105 CLICK 0
+  get 105 LBUTTONDOWN 0
+  tell 101 512
+  get 105 SETFOCUS 0
+  get 105 SETSTATE 1
+  get 105 LBUTTONUP 0
+  get 105 SETSTATE 0
+  get 105 CAPTURECHANGED 0
+  tell 105 0
+  at end focus=105 capture=0 active=1 state=8 check=0
+ round radio
+  get 203 CLICK 0
+  get 203 LBUTTONDOWN 0
+  tell 101 512
+  get 203 SETFOCUS 0
+  get 203 SETSTATE 1
+  get 203 LBUTTONUP 0
+  get 203 SETSTATE 0
+  get 203 GETDLGCODE 0
+  get 203 SETCHECK 1
+  get 204 GETDLGCODE 0
+  get 201 GETDLGCODE 0
+  get 201 SETCHECK 0
+  get 202 GETDLGCODE 0
+  get 202 SETCHECK 0
+  get 203 CAPTURECHANGED 0
+  tell 203 0
+  at end focus=203 capture=0 active=1 state=9 check=1
+  check 201 0
+  check 202 0
+  check 203 1
+  check 204 1
+ round split
+  get 106 CLICK 0
+  get 106 LBUTTONDOWN 0
+  tell 101 512
+  get 106 SETFOCUS 0
+  get 106 SETSTATE 1
+  get 106 LBUTTONUP 0
+  get 106 SETSTATE 0
+  get 106 CAPTURECHANGED 0
+  tell 106 0
+  at end focus=106 capture=0 active=1 state=8 check=0
+ round split-left
+  set 0
+  get 106 CLICK 0
+  get 106 LBUTTONDOWN 0
+  tell 101 512
+  get 106 SETFOCUS 0
+  get 106 SETSTATE 1
+  get 106 LBUTTONUP 0
+  get 106 SETSTATE 0
+  get 106 CAPTURECHANGED 0
+  tell 106 0
+  at end focus=106 capture=0 active=1 state=8 check=0
+ round split-none
+  set 0
+  get 106 CLICK 0
+  get 106 LBUTTONDOWN 0
+  tell 101 512
+  get 106 SETFOCUS 0
+  get 106 SETSTATE 1
+  get 106 LBUTTONUP 0
+  get 106 SETSTATE 0
+  get 106 CAPTURECHANGED 0
+  tell 106 0
+  at end focus=106 capture=0 active=1 state=8 check=0
+ round split-left-mouse
+  set 0
+  get 106 LBUTTONDOWN 1
+  tell 101 512
+  get 106 SETFOCUS 0
+  get 106 SETSTATE 1
+  at down focus=106 capture=106 active=1 state=108 check=0
+  get 106 LBUTTONUP 0
+  get 106 SETSTATE 0
+  get 106 CAPTURECHANGED 0
+  tell 106 0
+  at end focus=106 capture=0 active=1 state=8 check=0
+ round space
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 KEYDOWN 32
+  get 103 SETSTATE 1
+  at down focus=103 capture=103 active=1 state=44 check=0
+  get 103 KEYDOWN 32
+  get 103 SETSTATE 1
+  get 103 KEYUP 32
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round space-up
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 KEYUP 32
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round space-pushed
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 KEYDOWN 32
+  get 103 SETSTATE 1
+  get 103 KEYUP 32
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round space-leaves
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 KEYDOWN 32
+  get 103 SETSTATE 1
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 103 0
+  tell 101 256
+  at left focus=101 capture=0 active=1 state=0 check=0
+  get 103 KEYUP 32
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round mouse-release
+  get 103 LBUTTONDOWN 1
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  at down focus=103 capture=103 active=1 state=108 check=0
+  get 103 CAPTURECHANGED 0
+  get 103 SETSTATE 0
+  at released focus=103 capture=0 active=1 state=8 check=0
+  get 103 LBUTTONUP 0
+  at end focus=103 capture=0 active=1 state=8 check=0
+ round mouse-leaves
+  get 103 LBUTTONDOWN 1
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 KILLFOCUS 0
+  get 103 SETSTATE 0
+  get 103 CAPTURECHANGED 0
+  tell 101 256
+  at left focus=101 capture=0 active=1 state=0 check=0
+  get 103 LBUTTONUP 0
+  at end focus=101 capture=0 active=1 state=0 check=0
+ round mouse-disable
+  get 103 LBUTTONDOWN 1
+  tell 101 512
+  get 103 SETFOCUS 0
+  get 103 SETSTATE 1
+  get 103 CANCELMODE 0
+  get 103 CAPTURECHANGED 0
+  get 103 SETSTATE 0
+  get 103 KILLFOCUS 0
+  get 103 ENABLE 0
+  at disabled focus=0 capture=0 active=1 state=0 check=0
+  get 103 LBUTTONUP 0
+  at end focus=0 capture=0 active=1 state=0 check=0
+ round mouse-up
+  get 103 SETSTATE 1
+  get 103 LBUTTONUP 0
+  at end focus=101 capture=0 active=1 state=4 check=0

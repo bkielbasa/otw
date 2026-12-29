@@ -292,6 +292,8 @@ pub struct ButtonExtras {
     pub dont_click: bool,
     /// The same while a mouse press gives it the focus.
     pub pressing: bool,
+    /// A mouse press holds the capture for the button (#2723).
+    pub held: bool,
     /// `BM_CLICK` is sending its mouse messages (#2723).
     pub clicking: bool,
 }

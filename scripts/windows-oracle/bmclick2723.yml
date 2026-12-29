@@ -1,0 +1,41 @@
+# What BM_CLICK, a press and Space do to a button when something comes
+# between (#2723): bmclick2723.c with a comctl32 6 manifest and without,
+# x64 and x86, Server 2025 and 2022.
+name: bmclick2723
+on:
+  push:
+    branches: [ci-2723]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        timeout-minutes: 6
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cl /nologo /W3 /MT bmclick2723.c user32.lib comctl32.lib /Febin\v6.exe || exit /b 1
+          cl /nologo /W3 /MT /DNOMANIFEST bmclick2723.c user32.lib comctl32.lib /Febin\v5.exe || exit /b 1
+          bin\v6.exe > out\v6-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\v6-${{ matrix.arch }}.txt
+          bin\v5.exe > out\v5-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\v5-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bmclick2723-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -690,6 +690,17 @@ fn focus_by_mouse(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     pressing(false);
 }
 
+/// Whether a mouse press holds the capture for the button.
+fn held(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.button.held)
+}
+
+fn set_held(ctx: &ApiContext, hwnd: u32, on: bool) {
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        w.control.button.held = on;
+    }
+}
+
 /// The WS_GROUP-delimited group containing `hwnd` among its siblings.
 pub(super) fn radio_group(ctx: &ApiContext, parent: u32, hwnd: u32) -> Vec<u32> {
     let shared = ctx.shared.borrow();
@@ -1272,9 +1283,23 @@ pub(super) fn button_proc(
             if kind == 7 {
                 return 0;
             }
-            ctx.shared.borrow_mut().gui.capture = hwnd;
+            user::set_capture(ctx, memory, hwnd);
+            set_held(ctx, hwnd, true);
             focus_by_mouse(ctx, memory, hwnd);
-            send_button(ctx, memory, hwnd, BM_SETSTATE, 1, 0);
+            // (The parent may have let the mouse go meanwhile, disabled
+            // the button, moved the focus on or shown a message box: the
+            // press is over, `bmclick2723.c`.)
+            if held(ctx, hwnd) && ctx.shared.borrow().gui.capture == hwnd {
+                send_button(ctx, memory, hwnd, BM_SETSTATE, 1, 0);
+            }
+            0
+        }
+        // The press is over without a click (`bmclick2723.c`).
+        user::WM_CAPTURECHANGED if held(ctx, hwnd) => {
+            set_held(ctx, hwnd, false);
+            if ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.pressed) {
+                send_button(ctx, memory, hwnd, BM_SETSTATE, 0, 0);
+            }
             0
         }
         WM_MOUSEMOVE => {
@@ -1301,6 +1326,7 @@ pub(super) fn button_proc(
                 return 0;
             }
             ctx.shared.borrow_mut().gui.capture = 0;
+            set_held(ctx, hwnd, false);
             let pressed = ctx
                 .shared
                 .borrow()
@@ -1328,6 +1354,14 @@ pub(super) fn button_proc(
             0
         }
         WM_SETFOCUS | WM_KILLFOCUS => {
+            // The focus leaves a button the mouse holds: it lets go, so
+            // the window that has the focus now, a message box, gets the
+            // clicks; no BN_CLICKED (`bmclick2723.c`).
+            if msg == WM_KILLFOCUS && held(ctx, hwnd) {
+                send_button(ctx, memory, hwnd, BM_SETSTATE, 0, 0);
+                user::release_held_capture(ctx, memory, hwnd);
+                set_held(ctx, hwnd, false);
+            }
             focus_changed(ctx, memory, hwnd, msg == WM_SETFOCUS);
             0
         }
