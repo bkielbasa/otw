@@ -218,8 +218,9 @@ fn edit_controls_show_the_i_beam_and_other_controls_the_arrow() {
     let ctx = ApiContext::default();
     ensure_builtin_classes(&ctx);
     let gui = &ctx.shared.borrow().gui;
-    assert_eq!(Shape::of_handle(find_class(gui, "Edit").unwrap().cursor), Shape::IBeam);
-    assert_eq!(Shape::of_handle(find_class(gui, "Button").unwrap().cursor), Shape::Arrow);
+    let cursor = |name: &str| Shape::of_handle(class_lookup::class_for_window(gui, name, 0).unwrap().cursor);
+    assert_eq!(cursor("Edit"), Shape::IBeam);
+    assert_eq!(cursor("Button"), Shape::Arrow);
 }
 
 #[test]

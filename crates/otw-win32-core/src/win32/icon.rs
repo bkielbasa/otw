@@ -675,7 +675,7 @@ pub fn def_window_proc(ctx: &ApiContext, hwnd: u32, msg: u32, wparam: u32, lpara
         ICON_SMALL => window.icon_small,
         ICON_BIG => window.icon_big,
         ICON_SMALL2 if window.icon_small != 0 => window.icon_small,
-        ICON_SMALL2 => gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class)).map_or(0, crate::win32::GuestClass::small_icon),
+        ICON_SMALL2 => crate::win32::user::class_of_window(gui, window).map_or(0, crate::win32::GuestClass::small_icon),
         _ => 0,
     })
 }
@@ -705,7 +705,7 @@ pub fn window_icon_handles(gui: &crate::win32::GuiState, window: &crate::win32::
     match (small.or(big), big.or(small)) {
         (Some(small), Some(large)) => Some((small, large)),
         _ => {
-            let class = gui.classes.iter().find(|class| class.name.eq_ignore_ascii_case(&window.class))?;
+            let class = crate::win32::user::class_of_window(gui, window)?;
             let (small, large) = (known(class.icon_small), known(class.icon));
             Some((small.or(large)?, large.or(small)?))
         }
@@ -969,9 +969,10 @@ mod tests {
         assert_ne!(user(&mut memory, "RegisterClassExA", &[0x2_0000]), 0);
         {
             let mut shared = ctx.shared.borrow_mut();
-            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x20, class: "Both".into(), ..Default::default() });
-            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x30, class: "BigOnly".into(), ..Default::default() });
-            shared.gui.windows.push(crate::win32::GuestWindow { hwnd: 0x31, class: "bigonly".into(), ..Default::default() });
+            for (hwnd, class) in [(0x20, "Both"), (0x30, "BigOnly"), (0x31, "bigonly")] {
+                let class_id = shared.gui.classes.iter().find(|c| c.name.eq_ignore_ascii_case(class)).unwrap().id;
+                shared.gui.windows.push(crate::win32::GuestWindow { hwnd, class: class.into(), class_id, ..Default::default() });
+            }
         }
         let info = |memory: &mut crate::win32::nt6::testing::Sparse, name: u32| {
             assert_eq!(user(memory, "GetClassInfoExA", &[0x40_0000, name, 0x3_0000]), 1);

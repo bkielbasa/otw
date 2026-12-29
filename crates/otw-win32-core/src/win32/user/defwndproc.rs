@@ -511,8 +511,7 @@ pub fn def_window_proc(
                 let top = {
                     let shared = ctx.shared.borrow();
                     let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
-                    let class = shared.gui.window(top).map(|w| w.class.clone()).unwrap_or_default();
-                    let no_close = find_class(&shared.gui, &class).is_some_and(|c| c.style & CS_NOCLOSE != 0);
+                    let no_close = shared.gui.window(top).and_then(|w| class_of_window(&shared.gui, w)).is_some_and(|c| c.style & CS_NOCLOSE != 0);
                     (!no_close).then_some(top)
                 };
                 if let Some(top) = top {

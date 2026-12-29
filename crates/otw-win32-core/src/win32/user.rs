@@ -80,6 +80,10 @@ mod send;
 mod hooks;
 mod invalidate;
 mod classes;
+// Which class a name means to a module (#2716).
+mod class_lookup;
+#[cfg(test)]
+mod class2716_tests;
 mod create;
 pub mod create_names;
 pub mod long_index;
@@ -138,7 +142,7 @@ mod affinity;
 mod arrange_tests;
 #[cfg(test)]
 mod mdi_tests;
-pub use self::{geometry::*, painting::*, zoom::Zoom, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
+pub use self::{geometry::*, painting::*, zoom::Zoom, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, class_lookup::{class_of_window, class_of_window_mut}, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
 use self::dispatch::*;
 #[cfg(test)]
 mod message_tests;

@@ -61,7 +61,7 @@ pub(super) fn before(gui: &GuiState, hwnd: u32) -> Option<Before> {
 /// (not measured).
 pub(super) fn otw_control(ctx: &ApiContext, gui: &GuiState, hwnd: u32) -> bool {
     let Some(window) = gui.window(hwnd) else { return false };
-    let class_proc = super::classes::find_class(gui, &window.class).map_or(0, |c| c.wndproc);
+    let class_proc = class_of_window(gui, window).map_or(0, |c| c.wndproc);
     [class_proc, window.wndproc].iter().any(|proc_va| *proc_va != 0 && ctx.procs.get(proc_va).is_some_and(|name| name.starts_with("OTW_")))
 }
 
@@ -159,7 +159,7 @@ fn keep(shared: &mut SharedState, placing: &Placing, earlier: &Region) -> Option
     let now = Rect::sized(ox, oy, window.width, window.height);
     let client = Rect::new(ox + l, oy + t, ox + window.width - r, oy + window.height - b);
     let sized = now.width() != before.window.width() || now.height() != before.window.height();
-    let class_style = super::classes::find_class(gui, &window.class).map_or(0, |c| c.style);
+    let class_style = class_of_window(gui, window).map_or(0, |c| c.style);
     let redrawn = (class_style & CS_HREDRAW != 0 && client.width() != before.client.width())
         || (class_style & CS_VREDRAW != 0 && client.height() != before.client.height());
     // (Which corner a mirrored window's client area keeps: not measured.)

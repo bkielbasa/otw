@@ -256,12 +256,12 @@ pub fn create_window(
     let ex_style = with_window_edge(style, ex_style);
     let (class_record, work) = {
         let shared = ctx.shared.borrow();
-        (find_class(&shared.gui, &class).cloned(), work_area(&shared.gui))
+        (class_lookup::class_for_window(&shared.gui, &class, params.instance).cloned(), work_area(&shared.gui))
     };
     // (A native comctl32 of the diagnosis mode registers its classes when
     // first one is missing, #2198.)
     let class_record = class_record.or_else(|| {
-        crate::win32::native_dlls::register_native_common_controls(ctx, memory).then(|| find_class(&ctx.shared.borrow().gui, &class).cloned()).flatten()
+        crate::win32::native_dlls::register_native_common_controls(ctx, memory).then(|| class_lookup::class_for_window(&ctx.shared.borrow().gui, &class, params.instance).cloned()).flatten()
     });
     let Some(class_record) = class_record else {
         eprintln!("[user] CreateWindowExA: unknown class {class:?}");
@@ -381,6 +381,7 @@ pub fn create_window(
             metrics: frame_metrics(&shared.gui),
             thread: memory.current_thread(),
             class: class_record.name.clone(),
+            class_id: class_record.id,
             combo,
             title: match &title_units {
                 Some(units) => String::from_utf16_lossy(units),

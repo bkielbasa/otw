@@ -19,12 +19,12 @@ pub(super) const MAX_CLASS_EXTRA: u32 = 0x1000;
 pub fn class_extra(ctx: &ApiContext, hwnd: u32, index: u32, width: usize, new: Option<u64>) -> Option<u64> {
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
-    let Some(name) = shared.gui.window(hwnd).map(|w| w.class.clone()) else {
+    if shared.gui.window(hwnd).is_none() {
         shared.last_error = 1400;
         return None;
-    };
+    }
     let at = index as usize;
-    let slot = shared.gui.classes.iter_mut().find(|c| c.name.eq_ignore_ascii_case(&name)).and_then(|c| c.extra.get_mut(at..at + width));
+    let slot = class_of_window_mut(&mut shared.gui, hwnd).and_then(|c| c.extra.get_mut(at..at + width));
     let Some(slot) = slot else {
         shared.last_error = 1413;
         return None;

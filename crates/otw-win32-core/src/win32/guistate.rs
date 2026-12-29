@@ -22,6 +22,8 @@ pub struct GuestWindow {
     /// (0: any thread).
     pub thread: u32,
     pub class: String,
+    /// The class it was made of (`GuestClass::id`; 0: a system class).
+    pub class_id: u32,
     /// A combo box: of the ComboBox class, or of one a program made from
     /// it (WinForms' `WindowsForms10.COMBOBOX.app...` superclass, whose
     /// window procedure is the built-in combo's, #557, #558).
@@ -502,10 +504,26 @@ impl GuiState {
     }
 }
 
+/// Whose a window class is (#2716).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ClassScope {
+    /// OTW's own: a USER32 or COMCTL32 class.
+    #[default]
+    System,
+    /// Every module's (CS_GLOBALCLASS).
+    Global,
+    /// The module's that registered it (`GuestClass::instance`).
+    Local,
+}
+
 /// A registered window class.
 #[derive(Clone, Debug, Default)]
 pub struct GuestClass {
     pub name: String,
+    pub scope: ClassScope,
+    /// Its number, which its windows keep (`GuestWindow::class_id`): two
+    /// modules' classes can have one name. 0: none (the system's classes).
+    pub id: u32,
     pub wndproc: u32,
     pub style: u32,
     pub cls_extra: u32,
@@ -758,6 +776,8 @@ pub struct GuiState {
     pub gui_thread_seen: u32,
     pub windows: Vec<GuestWindow>,
     pub classes: Vec<GuestClass>,
+    /// The number given to the class registered last (`GuestClass::id`).
+    pub last_class_id: u32,
     /// The threads of the process that sleep waiting for messages: what
     /// comes for a message loop wakes them (`arrive`, #2319). The queues
     /// below tell it themselves; [`GuiState::arrived`] for the rest.
@@ -1048,6 +1068,7 @@ impl Default for GuiState {
             gui_thread_seen: 0,
             windows: Vec::new(),
             classes: Vec::new(),
+            last_class_id: 0,
             sleepers: sleepers.clone(),
             queue: Arriving::waking(&sleepers),
             queued_keys: VecDeque::new(),

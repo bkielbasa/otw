@@ -148,6 +148,8 @@ fn context(m: &mut Memory) -> ApiContext {
     m.write_bytes_at(name, &wide("Mine")).unwrap();
     let view = View::new(&*m, &WNDCLASSEX, class);
     view.set(m, 0, WNDCLASSEX.size(true));
+    // (CS_GLOBALCLASS: a DLL's dialog has a control of it too, #2716.)
+    view.set(m, 1, 0x4000);
     view.set_wide(m, 2, CLASS_PROC);
     view.set_wide(m, 10, name);
     assert_ne!(call(&ctx, m, "RegisterClassExW", &[u64::from(class)]), 0);

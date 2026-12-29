@@ -1,0 +1,128 @@
+# Which window class a module gets where two have one of the same name
+# (#2716): measured by scripts/windows-oracle/class2716.c on GitHub Actions'
+# Windows runners, run 52463883560 (2026-12-29): Server 2025 and 2022, x64
+# and x86, which agree on these lines but for the last section, which is
+# Server 2025's (Server 2022 refused the runner's ScrollBar class). A
+# selection. Modules: E the program, D its DLL, N NULL, B none's, U user32.
+# The class procedures are a, b and c, "-" for a built-in one's.
+== exe
+reg Exe E a -> ok
+make Exe E -> a module=E window=E
+make Exe D -> err=1407
+make Exe N -> a module=E window=N
+make Exe B -> err=1407
+make Exe U -> err=1407
+info Exe E -> a module=E
+info Exe D -> err=1411
+info Exe N -> err=1411
+info Exe B -> err=1411
+== dll
+reg Dll D b -> ok
+make Dll E -> err=1407
+make Dll D -> b module=D window=D
+make Dll N -> b module=D window=N
+make Dll B -> err=1407
+info Dll E -> err=1411
+info Dll D -> b module=D
+info Dll N -> err=1411
+== both
+reg Both E a -> ok
+reg both D b -> ok
+same atom 1
+reg Both E c -> err=1410
+reg Both D c -> err=1410
+make Both E -> a module=E window=E
+make Both D -> b module=D window=D
+make Both N -> b module=D window=N
+make Both B -> err=1407
+info Both E -> a module=E
+info Both D -> b module=D
+info Both N -> err=1411
+make atom E -> a module=E window=E
+make atom D -> b module=D window=D
+backgrounds 7 0
+unreg Both D -> err=1412
+unreg Both B -> err=1411
+unreg Both D -> ok
+unreg Both D -> err=1411
+make Both D -> err=1407
+unreg Both N -> ok
+make Both E -> err=1407
+== dll first
+reg First D b -> ok
+reg First E a -> ok
+make First E -> a module=E window=E
+make First D -> b module=D window=D
+make First N -> a module=E window=N
+unreg First E -> ok
+make First E -> err=1407
+make First D -> b module=D window=D
+== null
+reg Null N a -> ok
+reg Null E b -> err=1410
+reg Null D c -> ok
+make Null E -> a module=E window=E
+make Null D -> c module=D window=D
+make Null N -> c module=D window=N
+info Null E -> a module=E
+info Null D -> c module=D
+info Null N -> err=1411
+== no module
+reg Bogus B a -> ok
+make Bogus E -> err=1407
+make Bogus D -> err=1407
+make Bogus N -> a module=B window=N
+make Bogus B -> a module=B window=B
+info Bogus E -> err=1411
+info Bogus B -> a module=B
+== global
+reg Global D b global -> ok
+make Global E -> b module=D window=E
+make Global D -> b module=D window=D
+make Global N -> b module=D window=N
+make Global B -> b module=D window=B
+make Global U -> b module=D window=U
+info Global E -> b module=E
+info Global D -> b module=D
+info Global N -> b module=N
+info Global B -> b module=B
+reg Global E a -> ok
+make Global E -> a module=E window=E
+make Global D -> b module=D window=D
+make Global N -> a module=E window=N
+make Global B -> b module=D window=B
+info Global E -> a module=E
+info Global D -> b module=D
+info Global N -> b module=N
+unreg Global E -> ok
+make Global E -> b module=D window=E
+unreg Global E -> err=1412
+reg Globals D b global -> ok
+reg Globals E a global -> err=1410
+make Globals E -> b module=D window=E
+info Globals E -> b module=E
+reg LocalFirst E a -> ok
+reg LocalFirst D b global -> ok
+make LocalFirst E -> a module=E window=E
+make LocalFirst D -> b module=D window=D
+make LocalFirst N -> a module=E window=N
+make LocalFirst B -> b module=D window=B
+info LocalFirst E -> a module=E
+info LocalFirst N -> b module=N
+== built in
+make ScrollBar E -> - module=U window=E
+make ScrollBar N -> - module=U window=N
+info ScrollBar E -> - module=E
+info ScrollBar N -> - module=N
+reg ScrollBar E a -> ok
+make ScrollBar E -> a module=E window=E
+make ScrollBar D -> - module=U window=D
+make ScrollBar N -> a module=E window=N
+make ScrollBar B -> - module=U window=B
+info ScrollBar E -> a module=E
+info ScrollBar D -> - module=D
+info ScrollBar N -> - module=N
+unreg ScrollBar E -> ok
+make ScrollBar E -> - module=U window=E
+unreg ScrollBar E -> err=1412
+reg ScrollBar D b global -> err=1410

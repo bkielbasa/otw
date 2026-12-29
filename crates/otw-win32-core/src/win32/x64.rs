@@ -1667,13 +1667,14 @@ mod tests {
             write_struct(&mut memory, &WNDCLASSEX, class, &[0x3]);
             let view = View::new(&memory, &WNDCLASSEX, class);
             view.set_wide(&mut memory, 2, HIGH);
+            view.set_wide(&mut memory, 5, 0x40_0000);
             view.set_wide(&mut memory, 10, 0x2_0000);
             assert_ne!(call(&ctx, &mut memory, "USER32.dll", "RegisterClassExW", &[u64::from(class)]), 0);
             let kept = ctx.shared.borrow().gui.classes.iter().find(|c| c.name == "Thunked").map(|c| c.wndproc).unwrap();
             assert_eq!(reaches(&ctx, &mut memory, kept.into()), HIGH);
             // GetClassInfoExW gives the procedure back as the program set it.
             let info: u32 = 0x6000;
-            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "GetClassInfoExW", &[0, 0x2_0000, u64::from(info)]), 0);
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "GetClassInfoExW", &[0x40_0000, 0x2_0000, u64::from(info)]), 0);
             assert_eq!(View::new(&memory, &WNDCLASSEX, info).get(&mut memory, 2), HIGH);
             // Its windows' messages go to the thunk.
             window(&ctx, 0);
@@ -2127,11 +2128,11 @@ mod tests {
             let class = 0x5000;
             memory.write_bytes(0x2_0000, &wide("Extra")).unwrap();
             // style, procedure, cbClsExtra 16.
-            write_struct(&mut memory, &WNDCLASSEX, class, &[0, PROC, 16]);
+            write_struct(&mut memory, &WNDCLASSEX, class, &[0, PROC, 16, 0, 0x40_0000]);
             View::new(&memory, &WNDCLASSEX, class).set_wide(&mut memory, 10, 0x2_0000);
             assert_ne!(call(&ctx, &mut memory, "USER32.dll", "RegisterClassExW", &[u64::from(class)]), 0);
             let info: u32 = 0x6000;
-            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "GetClassInfoExW", &[0, 0x2_0000, u64::from(info)]), 0);
+            assert_ne!(call(&ctx, &mut memory, "USER32.dll", "GetClassInfoExW", &[0x40_0000, 0x2_0000, u64::from(info)]), 0);
             assert_eq!(View::new(&memory, &WNDCLASSEX, info).get(&mut memory, 3), 16, "cbClsExtra");
             window(&ctx, HWND, "Extra", 0);
             const GCL_CBCLSEXTRA: u64 = (-20i64) as u64;

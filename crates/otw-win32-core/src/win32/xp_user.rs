@@ -875,10 +875,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             let mut shared = ctx.shared.borrow_mut();
             let shared = &mut *shared;
-            let Some(class_name) = shared.gui.window(args[0]).map(|w| w.class.clone()) else { return ok(0) };
-            let Some(class) = shared.gui.classes.iter_mut().find(|c| c.name.eq_ignore_ascii_case(&class_name)) else {
-                return ok(0);
-            };
+            let Some(class) = crate::win32::user::class_of_window_mut(&mut shared.gui, args[0]) else { return ok(0) };
+            let (class_id, class_name) = (class.id, class.name.clone());
             let slot = match args[1] as i32 {
                 -8 => &mut class.menu_name,
                 -10 => &mut class.background,
@@ -893,7 +891,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let old = std::mem::replace(slot, args[2]);
             if matches!(args[1] as i32, -14 | -34) && old != args[2] {
                 // The captions of the class's windows show it (#875).
-                for window in shared.gui.windows.iter_mut().filter(|w| w.class.eq_ignore_ascii_case(&class_name)) {
+                for window in shared.gui.windows.iter_mut().filter(|w| w.class_id == class_id && w.class.eq_ignore_ascii_case(&class_name)) {
                     window.nc_dirty = true;
                 }
             }

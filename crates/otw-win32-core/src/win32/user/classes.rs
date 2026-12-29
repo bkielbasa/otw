@@ -61,7 +61,7 @@ pub fn yield_common_controls(ctx: &ApiContext) {
         .borrow_mut()
         .gui
         .classes
-        .retain(|c| !COMMON_CONTROL_CLASSES.iter().any(|n| c.name.eq_ignore_ascii_case(n)));
+        .retain(|c| c.scope != crate::win32::ClassScope::System || !COMMON_CONTROL_CLASSES.iter().any(|n| c.name.eq_ignore_ascii_case(n)));
 }
 
 pub fn ensure_builtin_classes(ctx: &ApiContext) {
@@ -70,7 +70,7 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         .gui
         .classes
         .iter()
-        .any(|c| c.name.eq_ignore_ascii_case("Button"))
+        .any(|c| c.scope == crate::win32::ClassScope::System && c.name.eq_ignore_ascii_case("Button"))
     {
         return;
     }
@@ -206,8 +206,7 @@ fn builtin_class_cursor(name: &str) -> crate::win32::cursor::Shape {
 pub fn default_set_cursor(gui: &mut GuiState, hwnd: u32, hit: i32) -> bool {
     use crate::win32::cursor::Shape;
     if hit == HTCLIENT {
-        let class = gui.window(hwnd).map(|w| w.class.clone()).unwrap_or_default();
-        let cursor = find_class(gui, &class).map(|c| c.cursor).unwrap_or(0);
+        let cursor = gui.window(hwnd).and_then(|w| class_of_window(gui, w)).map(|c| c.cursor).unwrap_or(0);
         if cursor == 0 {
             return false;
         }
@@ -216,12 +215,6 @@ pub fn default_set_cursor(gui: &mut GuiState, hwnd: u32, hit: i32) -> bool {
     }
     gui.shown.set_cursor_handle(Shape::for_hit_test(hit).unwrap_or(Shape::Arrow).handle());
     true
-}
-
-pub(super) fn find_class<'a>(gui: &'a GuiState, class_va_or_name: &str) -> Option<&'a GuestClass> {
-    gui.classes
-        .iter()
-        .find(|c| c.name.eq_ignore_ascii_case(class_va_or_name))
 }
 
 /// A class named by an atom or by a string at `va`, whole (a 64-bit

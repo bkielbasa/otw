@@ -92,25 +92,8 @@ pub(super) fn dispatch_call(
                 eprintln!("[class] {name} {class_name:?} instance {instance:#x} style {style:#x}");
             }
             let mut shared = ctx.shared.borrow_mut();
-            if let Some(existing) = shared
-                .gui
-                .classes
-                .iter()
-                .find(|c| c.name.eq_ignore_ascii_case(&class_name))
-            {
-                // Re-registering a built-in class name is allowed for apps
-                // that supersede it; others fail with ERROR_CLASS_ALREADY_EXISTS.
-                if existing.instance != 0 || existing.wndproc == wndproc {
-                    shared.last_error = 1410;
-                    return ok(0);
-                }
-            }
-            shared
-                .gui
-                .classes
-                .retain(|c| !c.name.eq_ignore_ascii_case(&class_name));
-            let atom = 0xC100 + shared.gui.classes.len() as u32 + shared.gui.atoms.len() as u32;
-            shared.gui.classes.push(GuestClass {
+            // (The module's own, #2716.)
+            let registered = class_lookup::register(&mut shared.gui, ctx.image_base, GuestClass {
                 name: class_name,
                 wndproc,
                 style,
@@ -122,34 +105,36 @@ pub(super) fn dispatch_call(
                 cursor,
                 background,
                 menu_name,
-                atom,
                 // (Windows refuses more than a few hundred; a bogus count
                 // does not make a huge class.)
                 extra: vec![0; cls_extra.min(MAX_CLASS_EXTRA) as usize],
+                ..Default::default()
             });
-            ok(atom)
+            ok(registered.unwrap_or_else(|error| {
+                shared.last_error = error;
+                0
+            }))
         }
         "UnregisterClassA" => {
             let class_name = class_name_from(ctx, memory, arg(0));
-            ctx.shared
-                .borrow_mut()
-                .gui
-                .classes
-                .retain(|c| !c.name.eq_ignore_ascii_case(&class_name));
-            ok(1)
+            let mut shared = ctx.shared.borrow_mut();
+            match class_lookup::unregister(&mut shared.gui, ctx.image_base, &class_name, args[1]) {
+                Ok(()) => ok(1),
+                Err(error) => {
+                    shared.last_error = error;
+                    ok(0)
+                }
+            }
         }
         "GetClassInfoA" | "GetClassInfoExA" => {
             let class_name = class_name_from(ctx, memory, arg(1));
-            let class = ctx
-                .shared
-                .borrow()
-                .gui
-                .classes
-                .iter()
-                .find(|c| c.name.eq_ignore_ascii_case(&class_name))
-                .cloned();
+            let module = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
+            let class = class_lookup::class_for_info(&ctx.shared.borrow().gui, &class_name, module).cloned();
             match class {
                 Some(class) => {
+                    // A global or a system class is said to be the asking
+                    // module's.
+                    let own = class.scope == crate::win32::ClassScope::Local && class.instance != 0;
                     let (layout, first) = crate::win32::x64::window_class(name == "GetClassInfoExA");
                     let view = crate::win32::x64::View::new_at(memory, &layout, arg(2));
                     let values = [
@@ -157,11 +142,7 @@ pub(super) fn dispatch_call(
                         class.wndproc,
                         class.cls_extra,
                         class.wnd_extra,
-                        if class.instance == 0 {
-                            args[0]
-                        } else {
-                            class.instance
-                        },
+                        if own { class.instance } else { args[0] },
                         class.icon,
                         class.cursor,
                         class.background,
@@ -174,7 +155,7 @@ pub(super) fn dispatch_call(
                     // lpszClassName as the program gave it, whole, and
                     // hInstance as it knows it (#2652).
                     view.set_wide(memory, first + 9, arg(1));
-                    let instance = if class.instance == 0 { arg(0) } else { crate::win32::vmem::images::public_address(ctx, memory, class.instance) };
+                    let instance = if own { crate::win32::vmem::images::public_address(ctx, memory, class.instance) } else { arg(0) };
                     view.set_wide(memory, first + 4, instance);
                     let menu_name = crate::win32::vmem::images::public_address(ctx, memory, class.menu_name);
                     view.set_wide(memory, first + 8, menu_name);

@@ -117,8 +117,10 @@ fn text(m: &mut High, at: u64) -> String {
 /// title, and the window itself.
 fn high_window(ctx: &ApiContext, m: &mut High) -> u64 {
     let class = put(m, HEAP + 0x100, "OtwHighClass");
-    // WNDCLASSA (64-bit): lpfnWndProc at 8, lpszClassName at 64.
+    // WNDCLASSA (64-bit): style at 0 (CS_GLOBALCLASS: any hInstance makes a
+    // window of it, #2716), lpfnWndProc at 8, lpszClassName at 64.
     m.write_bytes_at(HEAP, &[0; 72]).unwrap();
+    m.write_u64_at(HEAP, 0x4000).unwrap();
     m.write_u64_at(HEAP + 8, 0x40_1000).unwrap();
     m.write_u64_at(HEAP + 64, class).unwrap();
     assert!(user32(ctx, m, "RegisterClassA", &[HEAP]) >= 0xC000);

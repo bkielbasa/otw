@@ -879,7 +879,7 @@ pub(super) fn native(
             let class = shared
                 .gui
                 .window(args[0])
-                .and_then(|w| shared.gui.classes.iter().find(|c| c.name.eq_ignore_ascii_case(&w.class)));
+                .and_then(|w| crate::win32::user::class_of_window(&shared.gui, w));
             match class {
                 // A LONG of the class's extra bytes (#308).
                 Some(_) if args[1] as i32 >= 0 => {
