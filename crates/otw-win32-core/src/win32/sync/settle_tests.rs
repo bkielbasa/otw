@@ -349,6 +349,11 @@ fn is_set(r: &Round) -> bool {
     r.call("WaitForSingleObject", &[r.b, 0]) == 0
 }
 
+/// A thread of the round's process.
+fn thread_of(r: &Round) -> u32 {
+    crate::win32::tid::new_thread(r.ctx.shared.borrow().pid)
+}
+
 /// A wait of thread `id` on the round's event `b` under way, on a CPU: as
 /// it is after its first look.
 fn under_way(r: &Round, id: u32) -> (Wait, Option<settle::Active>) {
@@ -368,14 +373,17 @@ fn a_released_wait_on_its_way_out_otherwise_returns_released() {
         for (what, out) in [("time", Outcome::Timeout), ("a call", Outcome::Alerted), ("a message", Outcome::Signaled(1))] {
             let mut r = Round::new(ptr, shared);
             r.events(true, false);
-            let (_wait, outer) = under_way(&r, 7);
+            let id = thread_of(&r);
+            let (_wait, outer) = under_way(&r, id);
+            // Another test ending a made-up thread 7 meanwhile is not this one.
+            thread_exited(&ApiContext::default(), 7, 0);
             r.set(r.b);
-            assert!(matches!(settle::leaves(&r.ctx, 7, out, outer), Outcome::Signaled(0)), "{what}, shared {shared}: released");
+            assert!(matches!(settle::leaves(&r.ctx, id, out, outer), Outcome::Signaled(0)), "{what}, shared {shared}: released");
             assert!(!is_set(&r), "{what}, shared {shared}: it took the event");
             // Not released: it leaves as it would, and what is signalled
             // later is not for it.
-            let (_wait, outer) = under_way(&r, 7);
-            assert!(matches!(settle::leaves(&r.ctx, 7, Outcome::Timeout, outer), Outcome::Timeout), "{what}, shared {shared}: not again");
+            let (_wait, outer) = under_way(&r, id);
+            assert!(matches!(settle::leaves(&r.ctx, id, Outcome::Timeout, outer), Outcome::Timeout), "{what}, shared {shared}: not again");
             r.set(r.b);
             assert!(is_set(&r), "{what}, shared {shared}: the next wait's");
         }
@@ -389,13 +397,14 @@ fn a_released_wait_keeps_its_result_through_a_wait_inside_it() {
     for shared in [false, true] {
         let mut r = Round::new(8, shared);
         r.events(true, false);
-        let (wait, before) = under_way(&r, 7);
+        let id = thread_of(&r);
+        let (wait, before) = under_way(&r, id);
         r.set(r.b);
-        let (_inner, outer) = under_way(&r, 7);
+        let (_inner, outer) = under_way(&r, id);
         assert!(before.is_none() && outer.is_some());
-        assert!(matches!(settle::leaves(&r.ctx, 7, Outcome::Timeout, outer), Outcome::Timeout), "shared {shared}");
-        assert_eq!(settle::ended(&r.ctx, 7, &wait), Some((0, false)), "shared {shared}");
-        assert!(matches!(settle::leaves(&r.ctx, 7, Outcome::Timeout, before), Outcome::Signaled(0)), "shared {shared}");
+        assert!(matches!(settle::leaves(&r.ctx, id, Outcome::Timeout, outer), Outcome::Timeout), "shared {shared}");
+        assert_eq!(settle::ended(&r.ctx, id, &wait), Some((0, false)), "shared {shared}");
+        assert!(matches!(settle::leaves(&r.ctx, id, Outcome::Timeout, before), Outcome::Signaled(0)), "shared {shared}");
     }
 }
 
@@ -408,10 +417,11 @@ fn a_thread_that_ended_in_its_wait_takes_nothing() {
         // One off the CPU, one that never comes back to its wait.
         r.one();
         let gone = r.waiters.remove(0);
-        let _stopped = under_way(&r, 7);
+        let stopped = thread_of(&r);
+        let _stopped = under_way(&r, stopped);
         r.one();
         thread_exited(&r.ctx, gone.memory.id, 0);
-        thread_exited(&r.ctx, 7, 0);
+        thread_exited(&r.ctx, stopped, 0);
         r.set(r.b);
         assert_eq!(r.finish(), "0 | a0 b0", "{ptr}-byte pointers, shared {shared}");
     }
@@ -434,11 +444,12 @@ fn waits_under_way_on_an_object_that_is_shared_now_are_still_ended() {
         let mut r = Round::new(ptr, false);
         r.events(true, false);
         r.one();
-        let on_a_cpu = under_way(&r, 7);
+        let id = thread_of(&r);
+        let on_a_cpu = under_way(&r, id);
         r.one();
         assert!(share(&r.ctx, r.b));
         (0..3).for_each(|_| r.set(r.b));
-        assert_eq!(settle::ended(&r.ctx, 7, &on_a_cpu.0), Some((0, false)), "{ptr}-byte pointers");
+        assert_eq!(settle::ended(&r.ctx, id, &on_a_cpu.0), Some((0, false)), "{ptr}-byte pointers");
         assert_eq!(r.finish(), "0 0 | a0 b0", "{ptr}-byte pointers");
     }
 }
@@ -465,12 +476,13 @@ fn a_waiter_on_a_completion_port_looks_for_itself() {
 fn an_object_nobody_waits_on_has_no_waits_to_end() {
     let mut r = Round::new(8, false);
     r.events(true, false);
-    let (_wait, outer) = under_way(&r, 7);
+    let id = thread_of(&r);
+    let (_wait, outer) = under_way(&r, id);
     assert!(settle::under_way(&r.ctx, r.a).is_empty());
     assert_eq!(settle::under_way(&r.ctx, r.b).len(), 1);
     r.set(r.a);
     assert!(!r.ctx.shared.borrow().sync.settled, "no wait was ended");
-    settle::leaves(&r.ctx, 7, Outcome::Timeout, outer);
+    settle::leaves(&r.ctx, id, Outcome::Timeout, outer);
     assert!(settle::under_way(&r.ctx, r.b).is_empty());
     r.set(r.b);
     assert!(!r.ctx.shared.borrow().sync.settled);
