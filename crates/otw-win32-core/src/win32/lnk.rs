@@ -36,7 +36,11 @@ pub struct ShellLink {
     /// SW_SHOWMINNOACTIVE (7); 0 for SW_SHOWNORMAL, which every other
     /// value means ([`ShellLink::show`]).
     pub show_command: u32,
+    /// The properties of its IPropertyStore (#2868).
+    pub properties: Vec<props::Property>,
 }
+
+pub mod props;
 
 /// SW_SHOWNORMAL.
 pub const SW_SHOWNORMAL: u32 = 1;
@@ -133,6 +137,7 @@ pub fn write(link: &ShellLink) -> Vec<u8> {
     if flags & HAS_ICON_LOCATION != 0 {
         put_string(&mut out, &link.icon_location);
     }
+    out.extend_from_slice(&props::write_block(&link.properties));
     out.extend_from_slice(&0u32.to_le_bytes()); // terminal extra block
     out
 }
@@ -210,6 +215,7 @@ pub fn read(bytes: &[u8]) -> Option<ShellLink> {
     let working_dir = next(flags & HAS_WORKING_DIR != 0)?;
     let arguments = next(flags & HAS_ARGUMENTS != 0)?;
     let icon = next(flags & HAS_ICON_LOCATION != 0)?;
+    link.properties = props::read_extra(bytes.get(offset..).unwrap_or_default());
     link.description = description.unwrap_or_default();
     link.working_dir = working_dir.unwrap_or_default();
     link.arguments = arguments.unwrap_or_default();

@@ -3,8 +3,8 @@
 //! or `IShellLinkW`, and save it through `IPersistFile`. The object writes
 //! the same `.LNK` files the shell reads.
 //!
-//! One guest block holds three interface pointers, each a vtable of
-//! Rust-backed methods; the link itself lives on the host, keyed by the
+//! One guest block holds four interface pointers, each a vtable of
+//! Rust-backed methods (IPropertyStore's are in `store`); the link itself lives on the host, keyed by the
 //! block address.
 
 #[allow(unused_imports)]
@@ -19,6 +19,8 @@ use crate::win32::{
     read_cstr, unicode, ApiContext, ApiOutcome, GuestMemory,
 };
 
+mod store;
+
 const S_OK: u32 = 0;
 const S_FALSE: u32 = 1;
 const E_NOINTERFACE: u32 = 0x8000_4002;
@@ -32,6 +34,8 @@ const IID_IPERSIST: [u8; 16] = guid(0x0000_010C);
 const IID_IPERSIST_FILE: [u8; 16] = guid(0x0000_010B);
 const IID_ISHELL_LINK_A: [u8; 16] = guid(0x0002_14EE);
 const IID_ISHELL_LINK_W: [u8; 16] = guid(0x0002_14F9);
+/// `{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}`.
+const IID_IPROPERTY_STORE: [u8; 16] = [0xEB, 0x8E, 0x6D, 0x88, 0xF2, 0x8C, 0x46, 0x44, 0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99];
 
 /// `{xxxxxxxx-0000-0000-C000-000000000046}`, the form of every OLE and
 /// shell GUID used here.
@@ -41,9 +45,9 @@ const fn guid(data1: u32) -> [u8; 16] {
 }
 
 /// Interface pointers within the object: IShellLinkW, IPersistFile,
-/// IShellLinkA.
-const INTERFACES: [(&str, u32); 3] = [("ShellLinkW_", 0), ("PersistFile_", 4), ("ShellLinkA_", 8)];
-const OBJECT_SIZE: u32 = 12;
+/// IShellLinkA, IPropertyStore.
+const INTERFACES: [(&str, u32); 4] = [("ShellLinkW_", 0), ("PersistFile_", 4), ("ShellLinkA_", 8), ("LinkStore_", 12)];
+const OBJECT_SIZE: u32 = 16;
 
 /// An interface's offset in the object: interface pointers are 8 bytes in
 /// a 64-bit process.
@@ -104,6 +108,14 @@ pub const SHELL_LINK_METHODS: &[&str] = &[
     "ShellLinkA_SetRelativePath",
     "ShellLinkA_Resolve",
     "ShellLinkA_SetPath",
+    "LinkStore_QueryInterface",
+    "LinkStore_AddRef",
+    "LinkStore_Release",
+    "LinkStore_GetCount",
+    "LinkStore_GetAt",
+    "LinkStore_GetValue",
+    "LinkStore_SetValue",
+    "LinkStore_Commit",
 ];
 
 /// The links being edited (CLSID_ShellLink), by guest address: the
@@ -116,12 +128,21 @@ pub struct LinkObject {
     link: ShellLink,
     refs: u32,
     dirty: bool,
+    /// Loaded without write access (STGM_READ): its properties stay.
+    read_only: bool,
+    /// The file it was last saved to or loaded from.
+    path: Option<String>,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
     let (_, method) = name.split_once('_')?;
     if !SHELL_LINK_METHODS.contains(&name) {
         return None;
+    }
+    if name.starts_with("LinkStore_") {
+        if let Some(count) = store::arg_count(method) {
+            return Some(count);
+        }
     }
     Some(match method {
         "AddRef" | "Release" | "IsDirty" => 1,
@@ -159,6 +180,7 @@ fn query_interface(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, 
         _ if iid == IID_IUNKNOWN || iid == IID_ISHELL_LINK_W => 0,
         _ if iid == IID_IPERSIST_FILE || iid == IID_IPERSIST => 4,
         _ if iid == IID_ISHELL_LINK_A => 8,
+        _ if iid == IID_IPROPERTY_STORE => 12,
         _ => {
             write_ptr(memory, out, 0);
             return E_NOINTERFACE;
@@ -262,6 +284,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(refs)
         }
+        _ if prefix == "LinkStore" => store::call(ctx, memory, object, method, &w).map(|result| ApiOutcome::new(result, count)),
         // IShellLink
         "GetPath" => {
             let link = get(ctx);
@@ -340,6 +363,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "IsDirty" => ok(if ctx.shared.borrow().ext.get::<ShellLinks>()[&object].dirty { S_OK } else { S_FALSE }),
         "Load" => {
             let path = string(memory, w[1], true);
+            // (The mode's STGM_READ is 0.)
+            let read_only = args[2] & 3 == 0;
             let link = crt::host_path_in(ctx, path.as_bytes()).and_then(|p| std::fs::read(p).ok()).and_then(|b| lnk::read(&b));
             match link {
                 Some(link) => {
@@ -347,6 +372,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     let entry = shared.ext.get_mut::<ShellLinks>().get_mut(&object).expect("checked above");
                     entry.link = link;
                     entry.dirty = false;
+                    entry.read_only = read_only;
+                    entry.path = Some(path);
                     ok(S_OK)
                 }
                 None => ok(STG_E_FILENOTFOUND),
@@ -363,15 +390,27 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if saved {
                 if let Some(entry) = ctx.shared.borrow_mut().ext.get_mut::<ShellLinks>().get_mut(&object) {
                     entry.dirty = false;
+                    entry.path = Some(path);
                 }
             }
             ok(if saved { S_OK } else { E_FAIL })
         }
         "SaveCompleted" => ok(S_OK),
         "GetCurFile" => {
-            // (&LPOLESTR): a pointer out.
-            write_ptr(memory, w[1], 0);
-            ok(S_FALSE)
+            // (&LPOLESTR): the caller frees the copy with CoTaskMemFree.
+            let path = ctx.shared.borrow().ext.get::<ShellLinks>()[&object].path.clone();
+            let Some(path) = path else {
+                write_ptr(memory, w[1], 0);
+                return ok(S_FALSE);
+            };
+            let units: Vec<u16> = path.encode_utf16().collect();
+            let Some(copy) = ctx.shared.borrow_mut().heap.alloc(units.len() as u32 * 2 + 2) else {
+                write_ptr(memory, w[1], 0);
+                return ok(E_OUTOFMEMORY);
+            };
+            unicode::write_wide(memory, copy, &units, true);
+            write_ptr(memory, w[1], u64::from(copy));
+            ok(S_OK)
         }
         _ => None,
     }

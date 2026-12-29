@@ -483,6 +483,7 @@ impl System for OtwSystem<'_> {
             icon_index: link.icon_index,
             // (SW_SHOWNORMAL is the header's 0.)
             show_command: if link.show == crate::win32::lnk::SW_SHOWNORMAL { 0 } else { link.show },
+            properties: Vec::new(),
         });
         self.write(path, &bytes)
     }
