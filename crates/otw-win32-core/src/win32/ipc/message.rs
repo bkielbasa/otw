@@ -30,6 +30,7 @@ use crate::win32::kobj::Pipe;
 pub const PIPE_NOWAIT: u32 = 1;
 pub const PIPE_READMODE_MESSAGE: u32 = 2;
 pub const PIPE_TYPE_MESSAGE: u32 = 4;
+pub const PIPE_REJECT_REMOTE_CLIENTS: u32 = 8;
 
 /// What a read or a peek took from a side.
 #[derive(Debug, PartialEq, Eq)]

@@ -27,6 +27,9 @@ pub struct Pipe {
     pub ports: [Option<(u32, u32)>; 2],
     /// PIPE_TYPE_MESSAGE: what is written goes as messages (#1518).
     pub message: bool,
+    /// PIPE_REJECT_REMOTE_CLIENTS (`NtCreateNamedPipeFile` type bit 2,
+    /// #2186): kept as the pipe's first instance set it.
+    pub reject_remote: bool,
     /// A message pipe's messages waiting for each side, what is left of
     /// each (they add up to `inbound`'s; `ipc::message`).
     pub messages: [VecDeque<usize>; 2],

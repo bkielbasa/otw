@@ -59,17 +59,18 @@ struct There {
     count: u32,
     max: u32,
     message: bool,
+    reject_remote: bool,
     access: Option<u32>,
 }
 
 fn there(name: &str) -> Option<There> {
     let first = pipe_instance(name)?;
     let name = name.to_ascii_lowercase();
-    let (count, max, message) = kobj::with(|k| {
+    let (count, max, message, reject_remote) = kobj::with(|k| {
         let count = k.pipes.values().filter(|p| p.name == name && !p.closed[0]).count() as u32;
-        k.pipes.get(&first).map(|p| (count, p.max_instances, p.message))
+        k.pipes.get(&first).map(|p| (count, p.max_instances, p.message, p.reject_remote))
     })?;
-    Some(There { first, count, max, message, access: accesses().get(&first).copied() })
+    Some(There { first, count, max, message, reject_remote, access: accesses().get(&first).copied() })
 }
 
 /// The error of the name at `va`, when it is no pipe's.
@@ -131,6 +132,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         if let Some(made) = k.pipes.get_mut(&pipe) {
             // The pipe's type and instance count are its first instance's.
             made.message = existing.as_ref().map_or(pipe_mode & message::PIPE_TYPE_MESSAGE != 0, |pipe| pipe.message);
+            made.reject_remote = existing.as_ref().map_or(pipe_mode & message::PIPE_REJECT_REMOTE_CLIENTS != 0, |pipe| pipe.reject_remote);
             made.mode[0] = pipe_mode & (message::PIPE_READMODE_MESSAGE | message::PIPE_NOWAIT);
             if !made.message {
                 made.mode[0] &= !message::PIPE_READMODE_MESSAGE;
