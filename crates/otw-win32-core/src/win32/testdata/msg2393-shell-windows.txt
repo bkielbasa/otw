@@ -1,0 +1,8 @@
+# Measured by scripts/windows-oracle/msg2392.c `shell` on GitHub's windows-2025 runner, 64-bit program, run 52418486286 (#2393). A part of its lines; the 32-bit program printed the same, and windows-2022 but for the last error after a success (0, and 1409 for SetShellWindowEx).
+shell SetShellWindow null: ret 0 err 1400 now none err 1400 ex 00000000
+shell SetShellWindow no window: ret 0 err 1400 now none err 1400 ex 00000000
+shell SetShellWindow a child: ret 0 err 87 now none err 4660 ex 00000000
+shell SetShellWindow a topmost: ret 0 err 87 now none err 4660 ex 00000008
+shell SetShellWindow a: ret 1 err 4660 now it err 4660 ex 00000100
+shell SetShellWindow a again: ret 0 err 5 now it err 4660 ex 00000100
+shell SetShellWindow b while a is: ret 0 err 5 now another err 4660 ex 00000100

@@ -20,6 +20,13 @@
  *               that follow.
  *   info        GetWindowInfo and the layered functions of what is no
  *               window.
+ *   threads     DestroyWindow, DefWindowProc(WM_CLOSE), CallWindowProc and
+ *               DispatchMessage of another thread's windows, and a WM_QUIT
+ *               posted to one.
+ *   shell       SetShellWindow, SetShellWindowEx and GetShellWindow on a
+ *               desktop of the probe's own, and where it is in the Z order.
+ *   timers      the ids SetTimer gives without a window, and an exception
+ *               in a timer's procedure that DispatchMessage called.
  *
  * Each line is `section case: values`. Handles are printed as names.
  *
@@ -500,6 +507,311 @@ static void info(void)
     }
 }
 
+/* ---- threads ---- */
+
+#define WM_ASK (WM_USER + 7)
+
+static DWORD main_thread;
+static HWND its_top, its_child, its_popup, its_control;
+static HANDLE made;
+static HHOOK cbt;
+static int hooked;
+
+static LRESULT CALLBACK threads_proc(HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    char t[80];
+    if (m == WM_DESTROY || m == WM_NCDESTROY || m == WM_CLOSE || m == WM_ASK || m == WM_GETTEXT || m == WM_TIMER) {
+        sprintf(t, "%04x@%s", m, GetCurrentThreadId() == main_thread ? "main" : "other");
+        note(t);
+    }
+    if (m == WM_ASK) return 77;
+    return DefWindowProcA(w, m, wp, lp);
+}
+
+static LRESULT CALLBACK cbt_proc(int code, WPARAM wp, LPARAM lp)
+{
+    if (code == HCBT_DESTROYWND) hooked++;
+    return CallNextHookEx(cbt, code, wp, lp);
+}
+
+static DWORD WINAPI window_thread(void *p)
+{
+    MSG msg;
+    BOOL got;
+    (void)p;
+    its_top = CreateWindowExA(0, "msg2392_threads", "its title", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, NULL, NULL, NULL, NULL);
+    its_child = CreateWindowExA(0, "msg2392_threads", "c", WS_CHILD, 0, 0, 10, 10, its_top, NULL, NULL, NULL);
+    its_popup = CreateWindowExA(0, "msg2392_threads", "p", WS_POPUP, 0, 0, 10, 10, win_a, NULL, NULL, NULL);
+    its_control = CreateWindowExA(0, "msg2392_threads", "k", WS_CHILD, 0, 0, 10, 10, win_a, NULL, NULL, NULL);
+    SetEvent(made);
+    while ((got = GetMessageA(&msg, NULL, 0, 0)) > 0) DispatchMessageA(&msg);
+    printf("threads loop ended: got %d message %04x top %d\n", got, msg.message, msg.hwnd == its_top);
+    fflush(stdout);
+    return 0;
+}
+
+static void destroy_case(const char *what, HWND w)
+{
+    BOOL ret;
+    trail[0] = 0;
+    hooked = 0;
+    SetLastError(MARK);
+    ret = DestroyWindow(w);
+    printf("threads DestroyWindow %s: ret %d err %lu window %d hooked %d msgs%s\n", what, ret, (unsigned long)GetLastError(), IsWindow(w), hooked, trail);
+}
+
+static void dispatch_case(const char *what, HWND w, UINT m, WPARAM wp, LPARAM lp)
+{
+    MSG msg;
+    LRESULT ret;
+    int wide;
+    memset(&msg, 0, sizeof msg);
+    msg.hwnd = w; msg.message = m; msg.wParam = wp; msg.lParam = lp;
+    for (wide = 0; wide < 2; wide++) {
+        trail[0] = 0;
+        SetLastError(MARK);
+        ret = wide ? DispatchMessageW(&msg) : DispatchMessageA(&msg);
+        printf("threads DispatchMessage%c %s: ret %ld err %lu msgs%s\n", wide ? 'W' : 'A', what, (long)ret, (unsigned long)GetLastError(), trail);
+    }
+}
+
+static void threads(void)
+{
+    HANDLE t;
+    HWND gone;
+    WNDPROC proc;
+    LRESULT ret;
+    MSG msg;
+    char text[64];
+    main_thread = GetCurrentThreadId();
+    register_class("msg2392_threads", threads_proc);
+    win_a = CreateWindowExA(0, "msg2392_threads", "A", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, NULL, NULL, NULL, NULL);
+    gone = CreateWindowExA(0, "msg2392_threads", "G", WS_POPUP, 0, 0, 10, 10, NULL, NULL, NULL, NULL);
+    DestroyWindow(gone);
+    made = CreateEventA(NULL, FALSE, FALSE, NULL);
+    t = CreateThread(NULL, 0, window_thread, NULL, 0, NULL);
+    while (MsgWaitForMultipleObjects(1, &made, FALSE, INFINITE, QS_ALLINPUT) != WAIT_OBJECT_0)
+        while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) DispatchMessageA(&msg);
+    cbt = SetWindowsHookExA(WH_CBT, cbt_proc, NULL, main_thread);
+    destroy_case("its top", its_top);
+    destroy_case("its child", its_child);
+    destroy_case("its popup I own", its_popup);
+    destroy_case("its child in mine", its_control);
+    destroy_case("desktop", GetDesktopWindow());
+    destroy_case("gone", gone);
+    UnhookWindowsHookEx(cbt);
+
+    trail[0] = 0;
+    SetLastError(MARK);
+    ret = DefWindowProcA(its_top, WM_CLOSE, 0, 0);
+    printf("threads DefWindowProcA WM_CLOSE: ret %ld err %lu window %d msgs%s\n", (long)ret, (unsigned long)GetLastError(), IsWindow(its_top), trail);
+
+    SetLastError(MARK);
+    proc = (WNDPROC)GetWindowLongPtrA(its_top, GWLP_WNDPROC);
+    printf("threads GetWindowLongPtrA WNDPROC: own %d err %lu\n", proc == threads_proc, (unsigned long)GetLastError());
+    trail[0] = 0;
+    memset(text, 0, sizeof text);
+    SetLastError(MARK);
+    ret = CallWindowProcA(proc, its_top, WM_GETTEXT, sizeof text, (LPARAM)text);
+    printf("threads CallWindowProcA WM_GETTEXT: ret %ld err %lu text '%s' msgs%s\n", (long)ret, (unsigned long)GetLastError(), text, trail);
+    trail[0] = 0;
+    SetLastError(MARK);
+    ret = CallWindowProcA(proc, its_top, WM_ASK, 0, 0);
+    printf("threads CallWindowProcA WM_ASK: ret %ld err %lu msgs%s\n", (long)ret, (unsigned long)GetLastError(), trail);
+
+    memset(text, 0, sizeof text);
+    dispatch_case("its WM_GETTEXT", its_top, WM_GETTEXT, sizeof text, (LPARAM)text);
+    printf("threads text after '%s'\n", text);
+    dispatch_case("its WM_ASK", its_top, WM_ASK, 0, 0);
+    dispatch_case("its child in mine WM_ASK", its_control, WM_ASK, 0, 0);
+    dispatch_case("its WM_TIMER", its_top, WM_TIMER, 1, 0);
+    dispatch_case("my WM_ASK", win_a, WM_ASK, 0, 0);
+    dispatch_case("gone WM_ASK", gone, WM_ASK, 0, 0);
+    dispatch_case("null WM_ASK", NULL, WM_ASK, 0, 0);
+
+    SetLastError(MARK);
+    ret = PostMessageA(its_top, WM_QUIT, 0, 0);
+    printf("threads PostMessageA WM_QUIT: ret %ld err %lu\n", (long)ret, (unsigned long)GetLastError());
+    fflush(stdout);
+    printf("threads ended %d\n", WaitForSingleObject(t, 10000) == WAIT_OBJECT_0);
+    printf("threads windows after: top %d child in mine %d\n", IsWindow(its_top), IsWindow(its_control));
+}
+
+/* ---- shell ---- */
+
+static BOOL (WINAPI *set_shell)(HWND);
+static BOOL (WINAPI *set_shell_ex)(HWND, HWND);
+
+static HWND shell_window(DWORD style, DWORD ex, HWND parent)
+{
+    return CreateWindowExA(ex, "msg2392_shell", "", style, 0, 0, 50, 50, parent, NULL, NULL, NULL);
+}
+
+static void shell_case(const char *what, HWND w)
+{
+    BOOL ret;
+    HWND now;
+    SetLastError(MARK);
+    ret = set_shell(w);
+    printf("shell SetShellWindow %s: ret %d err %lu", what, ret, (unsigned long)GetLastError());
+    SetLastError(MARK);
+    now = GetShellWindow();
+    printf(" now %s err %lu ex %08lx\n", !now ? "none" : now == w ? "it" : "another", (unsigned long)GetLastError(), (unsigned long)GetWindowLongA(w, GWL_EXSTYLE));
+}
+
+static DWORD WINAPI shell_thread(void *desk)
+{
+    HWND a, b, c;
+    BOOL ret;
+    printf("shell SetThreadDesktop: %d\n", SetThreadDesktop((HDESK)desk));
+    printf("shell new desktop: %s\n", GetShellWindow() ? "one" : "none");
+    a = shell_window(WS_OVERLAPPEDWINDOW, 0, NULL);
+    b = shell_window(WS_OVERLAPPEDWINDOW, 0, NULL);
+    c = shell_window(WS_CHILD, 0, a);
+    shell_case("null", NULL);
+    shell_case("no window", (HWND)0xdeadbe);
+    shell_case("a child", c);
+    printf("shell the child's desktop has %s\n", GetShellWindow() ? "one" : "none");
+    DestroyWindow(c);
+    c = shell_window(WS_POPUP, WS_EX_TOPMOST, NULL);
+    shell_case("a topmost", c);
+    DestroyWindow(c);
+    printf("shell after the topmost is destroyed: %s\n", GetShellWindow() ? "one" : "none");
+    shell_case("a", a);
+    shell_case("a again", a);
+    shell_case("b while a is", b);
+    SetLastError(MARK);
+    ret = SetWindowPos(a, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    printf("shell a made topmost: ret %d err %lu ex %08lx\n", ret, (unsigned long)GetLastError(), (unsigned long)GetWindowLongA(a, GWL_EXSTYLE));
+    printf("shell last in order: a %d\n", GetWindow(b, GW_HWNDLAST) == a);
+    DestroyWindow(a);
+    printf("shell after a is destroyed: %s\n", GetShellWindow() ? "one" : "none");
+    shell_case("b", b);
+    DestroyWindow(b);
+    printf("shell after b is destroyed: %s\n", GetShellWindow() ? "one" : "none");
+    a = shell_window(WS_OVERLAPPEDWINDOW, 0, NULL);
+    b = shell_window(WS_CHILD, 0, a);
+    if (set_shell_ex) {
+        SetLastError(MARK);
+        ret = set_shell_ex(a, b);
+        printf("shell SetShellWindowEx a, its child: ret %d err %lu now %s\n", ret, (unsigned long)GetLastError(), GetShellWindow() == a ? "a" : GetShellWindow() ? "another" : "none");
+    }
+    DestroyWindow(a);
+    a = shell_window(WS_OVERLAPPEDWINDOW, 0, NULL);
+    b = shell_window(WS_OVERLAPPEDWINDOW, 0, NULL);
+    printf("shell order b over a: b last %d\n", GetWindow(b, GW_HWNDNEXT) == NULL);
+    shell_case("b over a", b);
+    printf("shell order after: b last %d\n", GetWindow(b, GW_HWNDNEXT) == NULL);
+    ret = SetWindowPos(b, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    printf("shell b placed at the top: ret %d b last %d\n", ret, GetWindow(b, GW_HWNDNEXT) == NULL);
+    c = shell_window(WS_OVERLAPPEDWINDOW, 0, NULL);
+    ret = SetWindowPos(b, c, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    printf("shell b placed after the top one: ret %d b last %d\n", ret, GetWindow(b, GW_HWNDNEXT) == NULL);
+    ret = SetWindowPos(a, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    printf("shell a placed at the bottom: ret %d b last %d\n", ret, GetWindow(b, GW_HWNDNEXT) == NULL);
+    DestroyWindow(a);
+    DestroyWindow(b);
+    DestroyWindow(c);
+    fflush(stdout);
+    return 0;
+}
+
+/* ---- timers ---- */
+
+static int timer_kind, vectored, finally_ran;
+
+static LONG CALLBACK vectored_proc(EXCEPTION_POINTERS *e)
+{
+    if (e->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || e->ExceptionRecord->ExceptionCode == 0xE0002392) vectored++;
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+static void CALLBACK timer_proc(HWND w, UINT m, UINT_PTR id, DWORD now)
+{
+    (void)w; (void)m; (void)id; (void)now;
+    __try {
+        if (timer_kind) RaiseException(0xE0002392, 0, 0, NULL);
+        else RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, NULL);
+    } __finally {
+        finally_ran++;
+    }
+}
+
+static void timer_case(const char *what, HWND w, UINT_PTR id)
+{
+    MSG msg;
+    LRESULT ret = -1;
+    int caught = 0;
+    memset(&msg, 0, sizeof msg);
+    msg.hwnd = w; msg.message = WM_TIMER; msg.wParam = id; msg.lParam = (LPARAM)timer_proc;
+    for (timer_kind = 0; timer_kind < 2; timer_kind++) {
+        vectored = finally_ran = caught = 0;
+        ret = -1;
+        SetLastError(MARK);
+        __try { ret = DispatchMessageA(&msg); } __except (EXCEPTION_EXECUTE_HANDLER) { caught = 1; }
+        printf("timers %s raises %s: ret %ld err %lu vectored %d finally %d caught %d\n", what, timer_kind ? "e0002392" : "c0000005", (long)ret, (unsigned long)GetLastError(), vectored, finally_ran, caught);
+        fflush(stdout);
+    }
+}
+
+static void timers(void)
+{
+    UINT_PTR first, again, other, named;
+    BOOL ret, off = FALSE;
+    void *handler;
+    HWND w;
+    first = SetTimer(NULL, 0, 100000, NULL);
+    again = SetTimer(NULL, first, 200000, NULL);
+    other = SetTimer(NULL, 0, 100000, NULL);
+    named = SetTimer(NULL, 0x4321, 100000, NULL);
+    printf("timers SetTimer: first %d, its id again the same %d, another the same %d, an id of no timer kept %d\n", first != 0, again == first, other == first, named == 0x4321);
+    SetLastError(MARK);
+    ret = KillTimer(NULL, first);
+    printf("timers KillTimer first: ret %d err %lu\n", ret, (unsigned long)GetLastError());
+    SetLastError(MARK);
+    ret = KillTimer(NULL, first);
+    printf("timers KillTimer first again: ret %d err %lu\n", ret, (unsigned long)GetLastError());
+    register_class("msg2392_timers", DefWindowProcA);
+    w = CreateWindowExA(0, "msg2392_timers", "", WS_POPUP, 0, 0, 10, 10, NULL, NULL, NULL, NULL);
+    handler = AddVectoredExceptionHandler(1, vectored_proc);
+    timer_case("no window", NULL, SetTimer(NULL, 0, 100000, timer_proc));
+    timer_case("a window", w, SetTimer(w, 5, 100000, timer_proc));
+    ret = SetUserObjectInformationW(GetCurrentProcess(), 7 /* UOI_TIMERPROC_EXCEPTION_SUPPRESSION */, &off, sizeof off);
+    printf("timers suppression off: ret %d\n", ret);
+    timer_case("not suppressed", w, 5);
+    RemoveVectoredExceptionHandler(handler);
+}
+
+/* ---- shell, on ---- */
+
+static void shell(void)
+{
+    HMODULE user = GetModuleHandleA("user32.dll");
+    HWND own = GetShellWindow(), w;
+    HDESK desk;
+    HANDLE t;
+    char cls[64] = "";
+    set_shell = (void *)GetProcAddress(user, "SetShellWindow");
+    set_shell_ex = (void *)GetProcAddress(user, "SetShellWindowEx");
+    printf("shell exports: SetShellWindow %d SetShellWindowEx %d\n", set_shell != NULL, set_shell_ex != NULL);
+    if (own) GetClassNameA(own, cls, sizeof cls);
+    printf("shell default desktop: %s class '%s'\n", own ? "one" : "none", cls);
+    if (!set_shell) return;
+    register_class("msg2392_shell", DefWindowProcA);
+    if (own) {
+        w = shell_window(WS_OVERLAPPEDWINDOW, 0, NULL);
+        shell_case("while the desktop has one", w);
+        DestroyWindow(w);
+    }
+    desk = CreateDesktopA("msg2392_desk", NULL, NULL, 0, GENERIC_ALL, NULL);
+    printf("shell CreateDesktopA: %d\n", desk != NULL);
+    fflush(stdout);
+    t = CreateThread(NULL, 0, shell_thread, desk, 0, NULL);
+    WaitForSingleObject(t, 60000);
+    printf("shell default desktop after: %s\n", GetShellWindow() == own ? "the same" : "changed");
+    CloseDesktop(desk);
+}
+
 static DWORD WINAPI watchdog(void *p)
 {
     (void)p;
@@ -517,6 +829,9 @@ int main(int argc, char **argv)
     else if (!strcmp(s, "hide")) hide();
     else if (!strcmp(s, "layered")) layered();
     else if (!strcmp(s, "info")) info();
+    else if (!strcmp(s, "threads")) threads();
+    else if (!strcmp(s, "shell")) shell();
+    else if (!strcmp(s, "timers")) timers();
     else return 2;
     fflush(stdout);
     return 0;

@@ -1,0 +1,20 @@
+# Measured by scripts/windows-oracle/msg2392.c `threads` on GitHub's windows-2025 runner, 64-bit program, run 52418486286 (#2392). A part of its lines; windows-2022 and the 32-bit program printed the same. Left out: DispatchMessageW of another thread's window whose class was registered by RegisterClassA, which answers 0 with no message; OTW calls the procedure.
+threads DestroyWindow its top: ret 0 err 5 window 1 hooked 0 msgs
+threads DestroyWindow its child: ret 0 err 5 window 1 hooked 0 msgs
+threads DestroyWindow its popup I own: ret 0 err 5 window 1 hooked 0 msgs
+threads DestroyWindow its child in mine: ret 0 err 5 window 1 hooked 0 msgs
+threads DestroyWindow desktop: ret 0 err 5 window 1 hooked 0 msgs
+threads DestroyWindow gone: ret 0 err 1400 window 0 hooked 0 msgs
+threads DefWindowProcA WM_CLOSE: ret 0 err 5 window 1 msgs
+threads DispatchMessageA its WM_GETTEXT: ret 0 err 1159 msgs
+threads DispatchMessageW its WM_GETTEXT: ret 0 err 1159 msgs
+threads DispatchMessageA its WM_ASK: ret 77 err 4660 msgs 0407@main
+threads DispatchMessageA its child in mine WM_ASK: ret 77 err 4660 msgs 0407@main
+threads DispatchMessageA its WM_TIMER: ret 0 err 4660 msgs 0113@main
+threads DispatchMessageA my WM_ASK: ret 77 err 4660 msgs 0407@main
+threads DispatchMessageW my WM_ASK: ret 77 err 4660 msgs 0407@main
+threads DispatchMessageA gone WM_ASK: ret 0 err 1400 msgs
+threads DispatchMessageW gone WM_ASK: ret 0 err 1400 msgs
+threads DispatchMessageA null WM_ASK: ret 0 err 4660 msgs
+threads DispatchMessageW null WM_ASK: ret 0 err 4660 msgs
+threads PostMessageA WM_QUIT: ret 1 err 4660
