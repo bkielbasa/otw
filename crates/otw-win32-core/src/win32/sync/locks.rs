@@ -203,7 +203,16 @@ pub enum Nap {
 pub fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: impl Into<u64>, timeout: u32) -> Nap {
     let key = key.into();
     let wake_count = ctx.shared.borrow().sync.wakes.get(&key).map(|w| w.all).unwrap_or(0);
-    let spec = Wait { wake_key: key, wake_count, ..Wait::default() };
+    nap_in(ctx, memory, Wait { wake_key: key, wake_count, ..Wait::default() }, timeout)
+}
+
+/// Sleep until the console read `waiting` has something to do
+/// (`console::reads`, #2633) or the timeout passes.
+pub fn nap_for_console(ctx: &ApiContext, memory: &mut dyn GuestMemory, waiting: crate::win32::console::reads::Waiting, timeout: u32) -> Nap {
+    nap_in(ctx, memory, Wait { console: Some(waiting), ..Wait::default() }, timeout)
+}
+
+fn nap_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Wait, timeout: u32) -> Nap {
     match wait(ctx, memory, spec, timeout) {
         Outcome::Signaled(_) | Outcome::Abandoned(_) | Outcome::Alerted | Outcome::ThreadAlerted => Nap::Woken,
         // (No handles: never fails.)

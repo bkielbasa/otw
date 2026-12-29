@@ -281,13 +281,13 @@ pub(super) fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: 
             }
         }
         let whole = buffered_read(ctx, memory, file, stream.fd, &mut out, length);
-        let refused = lock_refused(ctx);
+        let failed = io_failed(ctx);
         update_stream(ctx, file, |s| {
             s.pushed = pushed;
             // A read a lock refused is an error, not the file's end
             // (#1179): a fill reads a whole buffer, so a lock anywhere in
             // it refuses even bytes before the lock (lock1179.c).
-            if refused {
+            if failed {
                 s.error = true;
             } else if !whole {
                 s.eof = true;
@@ -319,10 +319,12 @@ pub(super) fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: 
         }
     }
     let eof = out.len() < length;
-    let refused = lock_refused(ctx);
+    let failed = io_failed(ctx);
     update_stream(ctx, file, |s| {
         s.pushed = pushed;
-        if refused {
+        // (A console read that was cancelled: ferror 1, feof 0,
+        // `conread2633.c`.)
+        if failed {
             s.error = true;
         } else if eof {
             s.eof = true;

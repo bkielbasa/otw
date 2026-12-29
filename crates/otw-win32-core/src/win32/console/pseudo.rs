@@ -411,7 +411,7 @@ pub(super) fn close(console: u32) {
         Some((pseudo, targets))
     });
     let Some((pseudo, targets)) = taken else { return };
-    woken(targets);
+    woken(console, targets);
     ACTIVE.fetch_sub(1, Ordering::SeqCst);
     kobj::with(|k| {
         k.close(pseudo.owner, pseudo.input);
@@ -442,7 +442,7 @@ pub fn pipe_written(pipe: u64, side: usize) {
         for event in events {
             raise(console, event);
         }
-        kobj::notify();
+        super::input_came(console);
     }
 }
 

@@ -110,6 +110,15 @@ fn owned(memory: &mut dyn GuestMemory, lock: Lock) -> bool {
     memory.read_u32_at(lock.section + u64::from(CS_OWNER)) == Some(memory.current_thread())
 }
 
+/// How many times the running thread has taken the lock of stream `file`.
+#[cfg(test)]
+pub(crate) fn times_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) -> u32 {
+    match of_file(ctx, memory, file) {
+        Some(lock) if owned(memory, lock) => memory.read_u32_at(lock.section + u64::from(crate::win32::native::CS_RECURSION)).unwrap_or(0),
+        _ => 0,
+    }
+}
+
 /// Whether the running thread has the lock of stderr's stream `file`.
 pub(super) fn holds_stderr(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) -> bool {
     of_file(ctx, memory, file).is_some_and(|lock| lock.stderr && owned(memory, lock))

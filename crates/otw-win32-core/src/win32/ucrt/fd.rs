@@ -265,7 +265,13 @@ pub(super) fn fd_read_raw(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i3
         return Some(out);
     }
     match fd_of(ctx, fd)? {
-        Fd::Std(0) => Some(crate::win32::console::read_std(ctx, memory, length).unwrap_or_default()),
+        Fd::Std(0) => {
+            let read = crate::win32::console::read_std(ctx, memory, length).unwrap_or_else(|| Some(Vec::new()));
+            if read.is_none() {
+                failed(ctx, crate::win32::console::ERROR_OPERATION_ABORTED);
+            }
+            read
+        }
         Fd::Std(_) => Some(Vec::new()),
         Fd::File(handle) if lock_refuses(ctx, handle, length, false) => None,
         Fd::File(handle) => crt::read_file(ctx, memory, handle, length),
@@ -282,15 +288,21 @@ fn lock_refuses(ctx: &ApiContext, handle: u32, length: usize, write: bool) -> bo
     if !crate::win32::nt::io_blocked(ctx, handle, length as u64, write) {
         return false;
     }
-    ctx.shared.borrow_mut().last_error = crate::win32::locks::ERROR_LOCK_VIOLATION;
-    state(ctx, |s| s.lock_refused = true);
+    failed(ctx, crate::win32::locks::ERROR_LOCK_VIOLATION);
     true
 }
 
-/// Whether a read or write of this call was refused by a lock (so far):
-/// a stream it failed takes its error flag, not its end-of-file one.
-pub(super) fn lock_refused(ctx: &ApiContext) -> bool {
-    state(ctx, |s| s.lock_refused)
+/// A read or write of this call failed with Win32 error `error`.
+fn failed(ctx: &ApiContext, error: u32) {
+    ctx.shared.borrow_mut().last_error = error;
+    state(ctx, |s| s.io_failed = Some(error));
+}
+
+/// Whether a read or write of this call failed (so far): refused by a
+/// lock, or cancelled. A stream it failed takes its error flag, not its
+/// end-of-file one.
+pub(super) fn io_failed(ctx: &ApiContext) -> bool {
+    state(ctx, |s| s.io_failed.is_some())
 }
 
 /// A descriptor was positioned: what a text-mode read left is gone.

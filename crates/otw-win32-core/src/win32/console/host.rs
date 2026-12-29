@@ -604,7 +604,7 @@ fn type_key(ctx: &ApiContext, hwnd: u32, key: Key) {
     if let Some(event) = event {
         super::raise(console, event);
     }
-    crate::win32::kobj::notify();
+    super::input_came(console);
 }
 
 fn copy_selection(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
@@ -640,7 +640,7 @@ fn paste(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
             c.type_text(&units);
         }
     });
-    crate::win32::kobj::notify();
+    super::input_came(console);
 }
 
 /// The buffer cell under a point of the client area.
@@ -723,6 +723,7 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                             }
                         }
                     });
+                    super::input_came(console);
                 }
                 paint(ctx, memory, hwnd, true);
                 update_scroll_bar(ctx, memory, hwnd);
@@ -825,6 +826,7 @@ pub fn window_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
                         }
                     }
                 });
+                super::input_came(console);
             }
             if msg == WM_SYSKEYUP {
                 return def(memory);

@@ -69,6 +69,7 @@ fn process(mode: u32) -> (ApiContext, ThreadMemory, u32) {
 fn type_text(console: u32, text: &str) {
     let units: Vec<u16> = text.encode_utf16().collect();
     with(|s| s.consoles.get_mut(&console).unwrap().type_text(&units));
+    input_came(console);
 }
 
 /// A read (`name`) of 64 on another thread, as the probe's x_start: back

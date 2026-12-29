@@ -42,6 +42,7 @@ mod args;
 mod callbacks;
 #[cfg(test)]
 mod callbacks_tests;
+mod console_read;
 mod dispatch;
 mod fd;
 mod format;
@@ -58,6 +59,8 @@ mod stream_lock;
 #[cfg(test)]
 mod stream_lock_tests;
 pub(crate) use stream_lock::msvcrt_lock;
+#[cfg(test)]
+pub(crate) use stream_lock::times_held;
 mod strings;
 #[cfg(test)]
 mod tests;
@@ -455,10 +458,11 @@ pub struct State {
     fds: HashMap<i32, Fd>,
     /// The descriptors' translation modes (#942); one not here is text.
     fd_text: HashMap<i32, FdText>,
-    /// A read or write of a descriptor's file that a byte-range lock
-    /// refused during the call (#1179): the call ends with errno EACCES
-    /// and _doserrno ERROR_LOCK_VIOLATION ([`call`]).
-    lock_refused: bool,
+    /// A read or write of a descriptor that failed during the call, by its
+    /// Win32 error: one a byte-range lock refused (#1179), a console read
+    /// that was cancelled (#2633). The call ends with that _doserrno and
+    /// its errno ([`call`]).
+    io_failed: Option<u32>,
     seed: u32,
     started: Option<std::time::Instant>,
     strings: HashMap<String, u32>,

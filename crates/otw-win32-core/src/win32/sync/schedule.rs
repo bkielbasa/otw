@@ -44,6 +44,10 @@ pub(crate) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32
     if wait.ipc {
         return if run { crate::win32::ipc::wait_over(ctx, thread) } else { crate::win32::ipc::wait_would_end(ctx, thread) };
     }
+    if let Some(waiting) = wait.console {
+        let pid = ctx.shared.borrow().pid;
+        return crate::win32::console::reads::over(pid, thread, waiting);
+    }
     if wait.section != 0 {
         return section_free(memory, wait.section, thread);
     }
@@ -249,6 +253,8 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     crate::win32::llhook::thread_ended(ctx.shared.borrow().pid, thread);
     // And its hot keys (#2438).
     crate::win32::hotkey::thread_ended(ctx.shared.borrow().pid, thread);
+    // The console read it was in is the console's (#2633).
+    crate::win32::console::reads::thread_ended(ctx.shared.borrow().pid, thread);
     // (TerminateThread's word to it, if any, is done with: #582; and its
     // handles name no thread to end, #595.)
     crate::kernel::terminate::forget(thread);

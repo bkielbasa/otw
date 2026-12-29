@@ -7,7 +7,9 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::calls::{self, Got};
 use super::input::Record;
+use super::reads::{self, input_came, reading, Stop, Waited, Wants};
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 /// The functions and how many arguments each takes.
@@ -29,13 +31,25 @@ fn character(record: &Record) -> Option<u16> {
 }
 
 /// The next character typed (waiting for one), or `None` without a
-/// console. A character put back with `_ungetch` comes first.
-fn next_char(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u16> {
+/// console, when the read is cancelled, or when the thread came off the
+/// CPU (the call is made again). A character put back with `_ungetch`
+/// comes first. With whether the read is made now: not, it gives what it
+/// gave before its thread came off the CPU later in the same call
+/// (`calls`).
+fn next_char(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> (Option<u16>, bool) {
     let me = ctx.shared.borrow().pid;
-    let console = super::console_of(me)?;
-    loop {
-        let got = super::with(|s| {
+    let thread = memory.current_thread();
+    let Some(console) = super::console_of(me) else { return (None, true) };
+    if ctx.shared.borrow().sync.waits_for_thread(thread) {
+        return (None, true);
+    }
+    if let Some(Got::Char(unit)) = calls::again(ctx, thread) {
+        return (unit, false);
+    }
+    let look = || {
+        super::with(|s| {
             let c = s.consoles.get_mut(&console)?;
+            c.zombie_takes();
             if let Some(unit) = c.ready.pop_front() {
                 return Some(unit);
             }
@@ -45,15 +59,27 @@ fn next_char(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u16> {
                 }
             }
             None
-        });
-        if got.is_some() {
-            return got;
+        })
+    };
+    // (No handle of the program's names it: CancelIoEx finds none.)
+    let read = reading(ctx, memory, console, 0, Wants::Char, &[], |memory| loop {
+        if let Some(unit) = look() {
+            return Ok(unit);
         }
-        if memory.stopping() || crate::win32::kobj::terminated(me) {
-            return None;
+        match reads::wait(ctx, memory, console, Wants::Char) {
+            Waited::Look => {}
+            Waited::GiveUp => return Err(Stop::Failed(super::ERROR_OPERATION_ABORTED)),
+            Waited::OffCpu => return Err(Stop::OffCpu),
         }
-        super::nap(ctx, memory, 10);
+    });
+    match read {
+        Err(Stop::OffCpu) => return (None, true),
+        // (`conread2633.c`: -1, errno as it was, the last error 995.)
+        Err(Stop::Cancelled) => ctx.shared.borrow_mut().last_error = super::ERROR_OPERATION_ABORTED,
+        _ => {}
     }
+    calls::took(ctx, thread, Got::Char(read.ok()));
+    (read.ok(), true)
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
@@ -72,8 +98,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(u64::from(waiting))
         }
         "_getch" | "_getwch" | "_getche" | "_getwche" => {
-            let Some(unit) = next_char(ctx, memory) else { return ok(if wide { 0xFFFF } else { u32::MAX as u64 }) };
-            if base.ends_with('e') {
+            let (unit, now) = next_char(ctx, memory);
+            let Some(unit) = unit else { return ok(if wide { 0xFFFF } else { u32::MAX as u64 }) };
+            if base.ends_with('e') && now {
                 super::write_std(ctx, memory, 1, &super::codepage::encode(super::codepage::OEM, &[unit]));
             }
             let value = if wide { unit as u64 } else { super::codepage::encode_unit(super::codepage::OEM, unit) as u64 };
@@ -81,12 +108,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_ungetch" | "_ungetwch" => {
             let unit = a.first().copied().unwrap_or(0) as u16;
-            if let Some(c) = console {
+            if let Some(console) = console {
                 super::with(|s| {
-                    if let Some(c) = s.consoles.get_mut(&c) {
+                    if let Some(c) = s.consoles.get_mut(&console) {
                         c.ready.push_front(unit);
                     }
                 });
+                input_came(console);
             }
             ok(unit as u64)
         }

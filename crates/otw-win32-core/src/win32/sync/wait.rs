@@ -180,7 +180,7 @@ fn running_programs(ctx: &ApiContext, wait: &Wait) -> usize {
 /// the sound, the completion routines and the messages make a wait not
 /// `endless`.
 fn set_from_outside(ctx: &ApiContext, wait: &Wait) -> bool {
-    if !wait.inputs.is_empty() || crate::win32::ipc::has_pending(ctx) {
+    if wait.console.is_some() || !wait.inputs.is_empty() || crate::win32::ipc::has_pending(ctx) {
         return true;
     }
     let (pid, pullable) = {
@@ -355,6 +355,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             && p.srw == wait.srw
             && p.wake_key == wait.wake_key
             && p.until_resumed == wait.until_resumed
+            && p.console == wait.console
             && p.timeout == timeout
     };
     let previous = {
@@ -481,6 +482,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         keys.done()
     };
+    // (The consoles it waits on, for every process' threads: `KEY_SHARED`
+    // wakes one thread of a process, which may not be the reader, #2633.)
+    let consoles: Vec<u64> = wait.console.iter().map(|w| w.console).chain(wait.inputs.iter().map(|&(_, console)| console)).map(crate::win32::console::reads::key_of).collect();
     let pid = ctx.shared.borrow().pid;
     idle::begin();
     // (The interest its last sleep had, held until the next look's is
@@ -494,7 +498,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // ... and what wakes it for the threads it runs, and for the
         // sockets the network leaf watches (#2251, #2254).
         let extra = idle::extra(ctx, &*memory);
-        let interest = (interest, crate::win32::kobj::interest(pid, extra.keys()));
+        let typed = (!consoles.is_empty()).then(|| crate::win32::kobj::interest(0, &consoles));
+        let interest = (interest, crate::win32::kobj::interest(pid, extra.keys()), typed);
         drop(slept_with.take());
         // (Asleep for messages from here, if it waits for them: what is
         // queued after its look wakes, #2319.)
@@ -656,6 +661,10 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         if wait.srw != 0 && srw_take(memory, wait.srw, wait.srw_exclusive) {
             found(&wait, "its SRW lock");
+            return Outcome::Signaled(0);
+        }
+        if wait.console.is_some_and(|waiting| crate::win32::console::reads::over(pid, thread, waiting)) {
+            found(&wait, "its console's input");
             return Outcome::Signaled(0);
         }
         let harmless = idle::address_harmless(&ctx.shared.borrow().sync, pid, &wait);

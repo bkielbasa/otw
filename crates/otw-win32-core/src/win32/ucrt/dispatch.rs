@@ -27,10 +27,10 @@ pub(super) fn call_nolock(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: 
 }
 
 fn call_locking(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], locks: bool) -> Option<ApiOutcome> {
-    state(ctx, |s| s.lock_refused = false);
+    state(ctx, |s| s.io_failed = None);
     let outcome = call_unchecked(ctx, memory, name, a, locks);
-    if state(ctx, |s| core::mem::take(&mut s.lock_refused)) {
-        set_dos_error(ctx, memory, crate::win32::locks::ERROR_LOCK_VIOLATION);
+    if let Some(error) = state(ctx, |s| s.io_failed.take()) {
+        set_dos_error(ctx, memory, error);
     }
     // (An invalid parameter and no handler: the program ends, #2424.)
     invalid::ended(ctx, name, outcome)
@@ -55,12 +55,17 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
             return Some(ApiOutcome::wide(invalid_rules::refuse(ctx, memory, &refusal, a), count));
         }
     }
-    if !locks {
+    let console = console_read::source(ctx, memory, name, a);
+    if !locks && console.is_none() {
         return answered(ctx, memory, name, a, count);
     }
     // The stream's lock, held while the call runs. (Off the CPU waiting
     // for it, the call is made again: what this one answers is not read.)
-    let Some(held) = stream_lock::begin(ctx, memory, name, a) else { return Some(ApiOutcome::wide(0, count)) };
+    let held = if locks { stream_lock::begin(ctx, memory, name, a) } else { Some(None) };
+    let Some(held) = held else { return Some(ApiOutcome::wide(0, count)) };
+    if let Some(source) = console {
+        return console_read::whole(ctx, memory, name, source, held, |memory| answered(ctx, memory, name, a, count));
+    }
     let outcome = answered(ctx, memory, name, a, count);
     stream_lock::end(ctx, memory, held);
     outcome
@@ -1869,6 +1874,15 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // Scan what is left of the stream, then give back the rest.
             let wide = name.contains("vfw");
             let Some(stream_state) = stream(ctx, arg(1)) else { return signed(-1) };
+            if console_read::source(ctx, memory, name, a).is_some() {
+                let fmt = read_format(memory, arg(2), wide);
+                // (Off the CPU: the call is made again.)
+                let Some((assigned, full)) = console_read::scanned(ctx, memory, arg(1), &fmt, arg(4), wide, arg(0) & 1 != 0) else { return ok(0) };
+                if full {
+                    set_errno(ctx, memory, ENOMEM);
+                }
+                return signed(assigned as i64);
+            }
             let rest = stream_read(ctx, memory, arg(1), 1 << 20);
             let input: Vec<u16> = rest.iter().map(|&b| b as u16).collect();
             let fmt = read_format(memory, arg(2), wide);

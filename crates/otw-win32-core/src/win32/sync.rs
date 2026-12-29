@@ -172,6 +172,8 @@ pub struct Wait {
     /// The handles that are a console's input (handle, console): signalled
     /// while input waits in the console.
     inputs: Vec<(u32, u32)>,
+    /// A read's wait on a console's input (`console::reads`, #2633).
+    console: Option<crate::win32::console::reads::Waiting>,
     /// The handles that are never signalled as OTW keeps them (a
     /// console's output, an empty completion port, a job: #1373).
     never: Vec<u32>,

@@ -24,7 +24,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::{
-    kernel::syscall::Native,
+    kernel::{memory::{FullRegisters, Registers, ThreadRun}, syscall::Native},
     win32::{ApiContext, ApiOutcome, GuestMemory},
 };
 
@@ -283,6 +283,84 @@ impl GuestMemory for Fp<'_> {
     }
     fn stopping(&self) -> bool {
         self.memory.stopping()
+    }
+    // (What a call that waits, for a stream's lock or for the console,
+    // asks of its runner, #2633: `scanf` is among these functions, and
+    // without them it waited on the CPU, where nothing else could run.)
+    fn compare_exchange_u32(&mut self, va: u32, current: u32, new: u32) -> Option<Result<u32, u32>> {
+        self.memory.compare_exchange_u32(va, current, new)
+    }
+    fn update_u32(&mut self, va: u32, change: &mut dyn FnMut(u32) -> u32) -> Option<u32> {
+        self.memory.update_u32(va, change)
+    }
+    fn is_worker(&self) -> bool {
+        self.memory.is_worker()
+    }
+    fn sync_memory(&mut self) {
+        self.memory.sync_memory();
+    }
+    fn others_running(&self) -> bool {
+        self.memory.others_running()
+    }
+    fn waiting_threads(&self) -> Vec<u32> {
+        self.memory.waiting_threads()
+    }
+    fn threads_beneath(&self) -> Vec<u32> {
+        self.memory.threads_beneath()
+    }
+    fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
+        self.memory.run_thread(id)
+    }
+    fn suspend_thread(&mut self) -> bool {
+        self.memory.suspend_thread()
+    }
+    fn park_thread(&mut self) -> bool {
+        self.memory.park_thread()
+    }
+    fn end_thread(&mut self, code: u32) -> bool {
+        self.memory.end_thread(code)
+    }
+    fn end_process(&mut self, code: u32) -> bool {
+        self.memory.end_process(code)
+    }
+    fn terminate_thread(&mut self, id: u32) -> bool {
+        self.memory.terminate_thread(id)
+    }
+    fn registers(&mut self) -> Option<Registers> {
+        self.memory.registers()
+    }
+    fn full_registers(&mut self) -> Option<FullRegisters> {
+        self.memory.full_registers()
+    }
+    fn thread_registers(&mut self, id: u32) -> Option<FullRegisters> {
+        self.memory.thread_registers(id)
+    }
+    fn thread_teb(&self, id: u32) -> Option<u64> {
+        self.memory.thread_teb(id)
+    }
+    fn kick_thread(&mut self, id: u32) {
+        self.memory.kick_thread(id);
+    }
+    fn park_in_call(&mut self) {
+        self.memory.park_in_call();
+    }
+    fn callback_levels(&self) -> Vec<u64> {
+        self.memory.callback_levels()
+    }
+    fn can_yield(&self) -> bool {
+        self.memory.can_yield()
+    }
+    fn yield_now(&mut self) -> bool {
+        self.memory.yield_now()
+    }
+    fn pump(&mut self, block: bool) {
+        self.memory.pump(block);
+    }
+    fn has_host(&self) -> bool {
+        self.memory.has_host()
+    }
+    fn parks_for_messages(&self) -> bool {
+        self.memory.parks_for_messages()
     }
 }
 

@@ -49,6 +49,8 @@ fn write_file(ctx: &ApiContext, memory: &mut Sparse, handle: u32, bytes: &[u8]) 
 fn type_text(console: u32, text: &str) {
     let units: Vec<u16> = text.encode_utf16().collect();
     with(|s| s.consoles.get_mut(&console).unwrap().type_text(&units));
+    // (As the console's window does once a key is in.)
+    input_came(console);
 }
 
 #[test]
@@ -726,12 +728,15 @@ fn a_wait_on_the_console_input_made_again_keeps_its_time() {
         let mut calls = 0;
         let (got, took) = until_it_ends(&ctx, &mut worker, &mut |memory| {
             calls += 1;
-            if calls == 3 {
+            let answer = call(&ctx, memory, name, &[STD_INPUT, 505, 0]).into();
+            if calls == 1 {
+                assert!(memory.is_off());
                 type_text(console, "k");
             }
-            call(&ctx, memory, name, &[STD_INPUT, 505, 0]).into()
+            answer
         });
-        assert_eq!(got, 0);
+        // (Made again for the key, not every 10 ms, #2633.)
+        assert_eq!((got, calls), (0, 2));
         assert!(took < 505, "{took} ms");
         call(&ctx, &mut worker, "FlushConsoleInputBuffer", &[STD_INPUT]);
     }
@@ -789,8 +794,6 @@ fn a_lone_threads_endless_wait_on_the_console_input_waits_for_a_key() {
         // (Err: the wait ended without ever sleeping.)
         if sleeps.recv().is_ok() {
             type_text(console, "k");
-            // (As the console's window does once a key is in.)
-            crate::win32::kobj::notify();
         }
     });
     assert_eq!(call(&ctx, &mut memory, "WaitForMultipleObjects", &[2, BUFFER, 0, u32::MAX]), 1, "the input, not the event");

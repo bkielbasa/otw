@@ -105,7 +105,7 @@ pub fn group_of(pid: u32) -> u32 {
 /// GenerateConsoleCtrlEvent(`event`, `group`) by a process of `console`:
 /// Err with the error.
 pub(super) fn generate(console: u32, event: u32, group: u32) -> Result<(), u32> {
-    woken(queue(console, event, group)?);
+    woken(console, queue(console, event, group)?);
     Ok(())
 }
 

@@ -204,6 +204,7 @@ pub(super) fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: 
             for event in events {
                 raise(console, event);
             }
+            super::super::input_came(console);
             pseudo::send(ctx, memory, console);
             super::with(console, |d| {
                 if open(d) {

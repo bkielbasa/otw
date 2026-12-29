@@ -25,6 +25,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod calls;
 mod cancel;
 pub mod cmdhost;
 pub mod codepage;
@@ -35,6 +36,7 @@ pub use groups::group_of;
 pub mod host;
 pub mod input;
 pub mod pseudo;
+pub mod reads;
 pub mod screen;
 mod unusable;
 pub mod vt;
@@ -48,6 +50,7 @@ use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 pub use cancel::cancel_reads;
 use cancel::Zombie;
 use input::{Edit, Key, LineEditor, Record};
+use reads::{input_came, reading, Stop, Waited, Wants};
 use screen::{Cell, Screen};
 
 pub const STD_INPUT: u32 = -10i32 as u32;
@@ -93,7 +96,7 @@ const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_GEN_FAILURE: u32 = 31;
-const ERROR_OPERATION_ABORTED: u32 = 995;
+pub(in crate::win32) const ERROR_OPERATION_ABORTED: u32 = 995;
 
 /// The size of a new console: its buffer and its window (as Windows 10).
 pub const DEFAULT_COLUMNS: i32 = 120;
@@ -137,14 +140,18 @@ pub struct Console {
     pub pseudo: Option<pseudo::Pseudo>,
     /// Ctrl+C was pressed: the read under way ends.
     pub interrupted: bool,
-    /// How many reads wait for keys now (Ctrl+C ends only those).
+    /// How many reads of text are under way, also those whose thread is off
+    /// the CPU (Ctrl+C ends only those; `cancel`).
     pub readers: u32,
+    /// The process whose read has the line in `editor` half typed (0:
+    /// none has).
+    line_of: u32,
     /// Processes that were attached (it closes when the last one goes).
     pub ever_attached: bool,
     pub closed: bool,
-    /// The read a cancelled call left, which takes what comes next
-    /// (`cancel`, #1579).
-    zombie: Option<Zombie>,
+    /// The read a cancelled call left, which takes what comes next, and
+    /// the process that made it (`cancel`, #1579).
+    zombie: Option<(Zombie, u32)>,
 }
 
 impl Console {
@@ -181,6 +188,7 @@ impl Console {
             pseudo: None,
             interrupted: false,
             readers: 0,
+            line_of: 0,
             ever_attached: false,
             closed: false,
             zombie: None,
@@ -397,6 +405,9 @@ pub struct State {
     /// its handles, is refused (`eof1191.c share1258`, #1258).
     bound: HashSet<u32>,
     starting: HashMap<u32, Starting>,
+    /// The C library calls of several reads under way, by process and
+    /// thread (`calls`, #2633).
+    calls: HashMap<(u32, u32), calls::Call>,
     next_console: u32,
     next_handle: u32,
 }
@@ -451,6 +462,7 @@ impl State {
         if let Some(process) = self.processes.get_mut(&pid) {
             process.console = None;
         }
+        self.consoles.values_mut().for_each(|c| c.left_by(pid));
         self.handles.retain(|&(owner, _), _| owner != pid);
         self.inheritable.retain(|&(owner, _)| owner != pid);
         self.synchronous.retain(|&(owner, _)| owner != pid);
@@ -544,17 +556,18 @@ impl State {
 }
 
 fn raise_for(console: u32, event: u32, only: Option<u32>) {
-    woken(with(|s| s.raise_targets(console, event, only)));
+    woken(console, with(|s| s.raise_targets(console, event, only)));
 }
 
-/// Ctrl events were queued for the processes `targets`: they are
-/// interrupted, and what waits looks again.
-fn woken(targets: Vec<u32>) {
+/// Ctrl events were queued for the processes `targets` of `console`: they
+/// are interrupted, and what waits looks again (the console's reads too:
+/// the event ends them).
+fn woken(console: u32, targets: Vec<u32>) {
     for pid in targets {
         crate::kernel::memory::interrupt_process(pid);
     }
     crate::win32::kobj::TERMINATIONS.fetch_add(1, Ordering::SeqCst);
-    crate::win32::kobj::notify();
+    input_came(console);
 }
 
 /// Raise a ctrl event in the processes of a console (the host's Ctrl+C).
@@ -607,8 +620,10 @@ fn pid(ctx: &ApiContext) -> u32 {
 
 /// Process `pid` ended: it leaves its console.
 pub fn process_ended(pid: u32) {
+    cancel::process_ended(pid);
     with(|s| {
         s.detach(pid);
+        s.calls.retain(|&(owner, _), _| owner != pid);
         if let Some(p) = s.processes.remove(&pid) {
             PENDING.fetch_sub(p.events.len().min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
         }
@@ -943,15 +958,20 @@ pub fn write_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, 
 /// read holds the writer up once the pipe's buffer is full, as conhost's
 /// output does on Windows, #1581).
 fn write_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, screen: u32, units: &[u16]) {
-    let (pseudo, mirror) = with(|s| {
-        let Some(c) = s.consoles.get_mut(&console) else { return (false, false) };
+    let (pseudo, mirror, answered) = with(|s| {
+        let Some(c) = s.consoles.get_mut(&console) else { return (false, false, false) };
         let pseudo = c.pseudo.is_some();
+        let before = c.input.len();
         match pseudo {
             true => pseudo::written(c, screen, units),
             false => c.write(screen, units),
         }
-        (pseudo, c.host.is_none() && !c.wants_host)
+        (pseudo, c.host.is_none() && !c.wants_host, c.input.len() > before)
     });
+    // (A question the console answered: where its cursor is.)
+    if answered {
+        input_came(console);
+    }
     if pseudo {
         return pseudo::send(ctx, memory, console);
     }
@@ -979,17 +999,16 @@ pub fn write_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, byt
 /// code page; a line in line mode). `None` when not a console handle.
 /// CancelSynchronousIo and CancelIoEx end it with ERROR_OPERATION_ABORTED
 /// (`cancel`, #1579).
-pub fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: usize) -> Option<Result<Vec<u8>, u32>> {
+fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, len: usize) -> Option<Result<Vec<u8>, Stop>> {
     let target = target_of(ctx, handle)?;
-    let Target::Input(console) = target else { return Some(Err(ERROR_INVALID_HANDLE)) };
-    let (me, thread) = (pid(ctx), memory.current_thread());
-    cancel::begin(me, thread, handle);
-    // (Its naps in NtReadFile's stub as on Windows, #1602.)
+    let Target::Input(console) = target else { return Some(Err(Stop::Failed(ERROR_INVALID_HANDLE))) };
+    let thread = memory.current_thread();
+    // (Its waits in NtReadFile's stub as on Windows, #1602; so too while
+    // it is off the CPU.)
     crate::win32::sync::asleep::reads(ctx, thread);
-    let read = read_narrow(ctx, memory, console, len, true);
-    crate::win32::sync::asleep::read_over(ctx, thread);
-    if cancel::end(me, thread, console, Zombie::Text) {
-        return Some(Err(ERROR_OPERATION_ABORTED));
+    let read = reading(ctx, memory, console, handle, Wants::Text, &[u64::from(handle), len as u64], |memory| read_narrow(ctx, memory, console, len, true));
+    if read != Err(Stop::OffCpu) {
+        crate::win32::sync::asleep::read_over(ctx, thread);
     }
     Some(read)
 }
@@ -1001,20 +1020,7 @@ pub fn read_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, l
 /// character's bytes go one at a time to reads of one ("M 932
 /// ReadConsoleA-line-ones wciw 4 | 1> 1 : 92 | 1> 1 : 86 | ..."; #951,
 /// testdata/console-input-cuts-windows.txt).
-pub fn read_narrow(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, len: usize, eof: bool) -> Result<Vec<u8>, u32> {
-    let me = pid(ctx);
-    read_narrow_with(ctx, console, len, eof, &mut || {
-        if memory.stopping() || crate::win32::kobj::terminated(me) || cancel::is_cancelled(me, memory.current_thread()) {
-            return false;
-        }
-        cancel::park(me, memory.current_thread());
-        nap(ctx, memory, 10);
-        true
-    })
-}
-
-/// [`read_narrow`], waiting for keys with `wait`.
-fn read_narrow_with(ctx: &ApiContext, console: u32, len: usize, eof: bool, wait: &mut dyn FnMut() -> bool) -> Result<Vec<u8>, u32> {
+fn read_narrow(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, len: usize, eof: bool) -> Result<Vec<u8>, Stop> {
     let len = len.max(1);
     // What was left; more only when nothing was or more is ready
     // without waiting.
@@ -1028,7 +1034,10 @@ fn read_narrow_with(ctx: &ApiContext, console: u32, len: usize, eof: bool, wait:
     if !more {
         return Ok(out);
     }
-    let units = match read_units_with(ctx, console, len - out.len(), eof, wait) {
+    // (With some to give it never waits: a thread that came off the CPU
+    // would lose them.)
+    let none = out.is_empty();
+    let units = match read_units_with(ctx, console, len - out.len(), eof, &mut || if none { reads::wait(ctx, memory, console, Wants::Text) } else { Waited::GiveUp }) {
         Ok(units) => units,
         Err(_) if !out.is_empty() => return Ok(out),
         Err(code) => return Err(code),
@@ -1053,11 +1062,13 @@ pub fn reads_console(ctx: &ApiContext) -> bool {
     ctx.shared.borrow().std_handles[0] == 0 && is_console(ctx, STD_INPUT)
 }
 
-/// Wait a moment (the thread gives way to others). A terminal sees what
-/// was typed meanwhile.
-fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) {
-    pseudo::show(ctx, memory);
-    crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("Sleep".into()), &[ms], 0);
+/// Whether a read of the process's console would give more without
+/// waiting: the rest of a line, or keys already read.
+pub fn has_ready(ctx: &ApiContext) -> bool {
+    with(|s| {
+        let Some(console) = s.console_of(pid(ctx)) else { return false };
+        s.consoles.get(&console).is_some_and(|c| !c.ready.is_empty() || !c.read_rest.is_empty())
+    })
 }
 
 /// Read characters from a console's input as ReadConsole does: in line
@@ -1065,53 +1076,28 @@ fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) {
 /// on the next reads; else the characters typed so far (at least one).
 /// `eof`: a line that starts with Ctrl+Z reads as nothing (ReadFile's end
 /// of file).
-pub fn read_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, max: usize, eof: bool) -> Result<Vec<u16>, u32> {
-    let me = pid(ctx);
-    read_units_with(ctx, console, max, eof, &mut || {
-        if memory.stopping() || crate::win32::kobj::terminated(me) || cancel::is_cancelled(me, memory.current_thread()) {
-            return false;
-        }
-        cancel::park(me, memory.current_thread());
-        nap(ctx, memory, 10);
-        true
-    })
+fn read_units(ctx: &ApiContext, memory: &mut dyn GuestMemory, console: u32, max: usize, eof: bool) -> Result<Vec<u16>, Stop> {
+    read_units_with(ctx, console, max, eof, &mut || reads::wait(ctx, memory, console, Wants::Text))
 }
 
-/// [`read_units`], waiting for keys with `wait` (false: give up).
-fn read_units_with(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &mut dyn FnMut() -> bool) -> Result<Vec<u16>, u32> {
-    let count = |delta: i32| {
-        with(|s| {
-            if let Some(c) = s.consoles.get_mut(&console) {
-                c.readers = c.readers.saturating_add_signed(delta);
-                // A read of text drops the bytes an A record read left
-                // ("M 437 han-a ... ra1 1 : 003f" after 65001's left
-                // one, #951).
-                c.input_rest.clear();
-            }
-        })
-    };
-    count(1);
-    let result = wait_for_units(ctx, console, max, eof, wait);
-    count(-1);
-    result
-}
-
-fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &mut dyn FnMut() -> bool) -> Result<Vec<u16>, u32> {
+/// [`read_units`], waiting for keys with `wait`. When that takes the
+/// thread off the CPU, the half-typed line is the console's until the
+/// call is made again.
+fn read_units_with(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &mut dyn FnMut() -> Waited) -> Result<Vec<u16>, Stop> {
     let me = pid(ctx);
+    let aborted = Stop::Failed(ERROR_OPERATION_ABORTED);
     loop {
         let outcome = with(|s| {
-            let Some(c) = s.consoles.get_mut(&console) else { return Some(Err(ERROR_INVALID_HANDLE)) };
+            let Some(c) = s.consoles.get_mut(&console) else { return Some(Err(Stop::Failed(ERROR_INVALID_HANDLE))) };
             if c.interrupted {
                 c.interrupted = false;
                 c.editor.cancel();
-                return Some(Err(ERROR_OPERATION_ABORTED));
+                return Some(Err(aborted));
             }
             let mode = c.input_mode;
             let line_mode = mode & input::ENABLE_LINE_INPUT != 0;
-            // A cancelled ReadConsoleInput's read takes the next record.
-            if c.zombie == Some(Zombie::Record) && c.input.pop_front().is_some() {
-                c.zombie = None;
-            }
+            // A cancelled read takes what is its own first (`cancel`).
+            c.zombie_takes();
             if c.ready.is_empty() {
                 while let Some(record) = c.input.pop_front() {
                     let Record::Key(key) = record else { continue };
@@ -1123,14 +1109,16 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
                         let processed = mode & input::ENABLE_PROCESSED_INPUT != 0;
                         let active = c.active;
                         let screen = c.screens.get_mut(&active).expect("active screen");
+                        // (A cancelled read's line is its own.)
+                        let cancelled = c.zombie.filter(|&(kept, _)| kept == Zombie::Text);
+                        c.line_of = cancelled.map_or(me, |(_, owner)| owner);
                         match c.editor.key(&key, screen, echo, processed) {
-                            // (A cancelled read's line is its own.)
-                            Edit::Done(_) if c.zombie == Some(Zombie::Text) => c.zombie = None,
+                            Edit::Done(_) if cancelled.is_some() => c.zombie = None,
                             Edit::Done(line) => {
                                 c.ready.extend(line);
                                 break;
                             }
-                            Edit::Interrupted => return Some(Err(ERROR_OPERATION_ABORTED)),
+                            Edit::Interrupted => return Some(Err(aborted)),
                             Edit::Pending => {}
                         }
                     } else if key.ch != 0 {
@@ -1145,7 +1133,7 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
                 }
             }
             // (What a cancelled read waited for in raw mode is its own.)
-            if c.zombie == Some(Zombie::Text) && !line_mode && !c.ready.is_empty() {
+            if c.keeps(Zombie::Text) && !line_mode && !c.ready.is_empty() {
                 c.ready.clear();
                 c.zombie = None;
             }
@@ -1166,45 +1154,47 @@ fn wait_for_units(ctx: &ApiContext, console: u32, max: usize, eof: bool, wait: &
         // their own, `take_event_list`: only those that end the process
         // end their reads; Ctrl+C reaches them as `interrupted`).
         if with(|s| s.processes.get(&me).is_some_and(|p| p.events.iter().any(|&e| !p.internal || ends_process(e)))) {
-            return Err(ERROR_OPERATION_ABORTED);
+            return Err(aborted);
         }
-        if !wait() {
-            return Err(ERROR_OPERATION_ABORTED);
+        match wait() {
+            Waited::Look => {}
+            Waited::GiveUp => return Err(aborted),
+            Waited::OffCpu => return Err(Stop::OffCpu),
         }
     }
 }
 
-/// At most this long between a waiting console read's looks, in case
-/// input came with no change noted.
-const READ_FALLBACK_MS: u64 = 1000;
-
 /// Read standard input from the console (the C library's `read` of
-/// descriptor 0): `None` when the process has no console to read. While
-/// it waits it serves what other processes ask of this one (`memory`: its
-/// own, #1533).
-pub fn read_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, len: usize) -> Option<Vec<u8>> {
+/// descriptor 0): `None` when the process has no console to read,
+/// `Some(None)` when the read was cancelled (`cancel`). While it waits it
+/// serves what other processes ask of this one (`memory`: its own, #1533),
+/// and the process's other threads run: this one may come off the CPU,
+/// which reads as the end of the input, and the call is made again
+/// (`calls::whole`, for one that reads more than once).
+pub fn read_std(ctx: &ApiContext, memory: &mut dyn GuestMemory, len: usize) -> Option<Option<Vec<u8>>> {
     if !reads_console(ctx) {
         return None;
     }
-    let me = pid(ctx);
-    let console = with(|s| s.console_of(me))?;
-    // Until the next change of the shared objects (what is typed is one,
-    // `kobj::notify`), counted from before the read's look at the input:
-    // a change between that look and the sleep is not slept through. It
-    // read the count after the look and so looked again every 20 ms in
-    // case (#2254).
-    let mut seen = crate::win32::kobj::generation();
-    let bytes = read_narrow_with(ctx, console, len, true, &mut || {
-        if crate::win32::kobj::terminated(me) {
-            return false;
-        }
-        pseudo::show(ctx, memory);
-        crate::win32::remote::wait_change(ctx, memory, seen, std::time::Duration::from_millis(READ_FALLBACK_MS));
-        seen = crate::win32::kobj::generation();
-        true
-    });
+    let console = with(|s| s.console_of(pid(ctx)))?;
+    let thread = memory.current_thread();
+    if ctx.shared.borrow().sync.waits_for_thread(thread) {
+        // (Off the CPU since a read before it in the same call.)
+        return Some(Some(Vec::new()));
+    }
+    if let Some(calls::Got::Bytes(bytes)) = calls::again(ctx, thread) {
+        return Some(bytes);
+    }
+    let read = reading(ctx, memory, console, STD_HANDLES[0], Wants::Text, &[u64::from(STD_INPUT), len as u64], |memory| read_narrow(ctx, memory, console, len, true));
+    if read == Err(Stop::OffCpu) {
+        return Some(Some(Vec::new()));
+    }
     pseudo::show(ctx, memory);
-    Some(bytes.unwrap_or_default())
+    let bytes = match read {
+        Err(Stop::Cancelled) => None,
+        read => Some(read.unwrap_or_default()),
+    };
+    calls::took(ctx, thread, calls::Got::Bytes(bytes.clone()));
+    Some(bytes)
 }
 
 // ── Ctrl events ──
@@ -1696,30 +1686,30 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "ReadConsoleA" | "ReadConsoleW" => {
             // (handle, buffer, characters, &read, control)
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
-            let thread = memory.current_thread();
-            cancel::begin(me, thread, p(0));
             // (Bytes: the A read's own, `read_narrow`, #951.)
-            let result = match wide {
+            let result = reading(ctx, memory, console, p(0), Wants::Text, &[u64::from(wide), arg(1), arg(2)], |memory| match wide {
                 true => read_units(ctx, memory, console, p(2).max(1) as usize, false),
                 false => read_narrow(ctx, memory, console, p(2) as usize, false)
                     .map(|bytes| bytes.into_iter().map(u16::from).collect()),
-            };
-            // Cancelled (#1579): TRUE, ERROR_OPERATION_ABORTED, the count
-            // as it was (`pipe1518.c x-con-line-readconsolew-csi`).
-            if cancel::end(me, thread, console, Zombie::Text) {
-                ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
-                return ok(1);
-            }
+            });
             let units = match result {
                 Ok(units) => units,
-                Err(ERROR_OPERATION_ABORTED) => {
+                // (The call is made again.)
+                Err(Stop::OffCpu) => return ok(1),
+                // Cancelled (#1579): TRUE, ERROR_OPERATION_ABORTED, the
+                // count as it was (`pipe1518.c x-con-line-readconsolew-csi`).
+                Err(Stop::Cancelled) => {
+                    ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
+                    return ok(1);
+                }
+                Err(Stop::Failed(ERROR_OPERATION_ABORTED)) => {
                     if arg(3) != 0 {
                         let _ = memory.write_u32_at(arg(3), 0);
                     }
                     ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
                     return ok(1);
                 }
-                Err(code) => return fail(code),
+                Err(Stop::Failed(code) | Stop::Ended(code)) => return fail(code),
             };
             let written = if wide {
                 let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
@@ -1743,18 +1733,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // CONSOLE_READ_NOWAIT
             let no_wait = name.contains("Ex") && p(4) & 2 != 0;
             let length = p(2) as usize;
-            let thread = memory.current_thread();
-            if !peek {
-                cancel::begin(me, thread, p(0));
-            }
-            loop {
-                let records = with(|s| {
+            let keep = peek || (name.contains("Ex") && p(4) & 1 != 0);
+            let look = || {
+                with(|s| {
                     let Some(c) = s.consoles.get_mut(&console) else { return Vec::new() };
                     // A cancelled read's record is its own (#1579).
-                    if !peek && c.zombie == Some(Zombie::Record) && c.input.pop_front().is_some() {
-                        c.zombie = None;
+                    if !peek {
+                        c.zombie_takes();
                     }
-                    let keep = peek || (name.contains("Ex") && p(4) & 1 != 0);
                     if !wide {
                         return c.narrow_records(length, keep);
                     }
@@ -1764,41 +1750,51 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                         true => c.input.iter().take(n).copied().collect(),
                         false => c.input.drain(..n).collect(),
                     }
-                });
-                if records.is_empty() && !peek && !no_wait && length > 0 {
-                    if memory.stopping() || crate::win32::kobj::terminated(me) {
-                        cancel::leave(me, thread);
-                        return fail(ERROR_OPERATION_ABORTED);
+                })
+            };
+            let records: Result<Vec<Record>, Stop> = if peek || no_wait || length == 0 {
+                Ok(look())
+            } else {
+                reading(ctx, memory, console, p(0), Wants::Record, &[u64::from(wide), arg(1), arg(2)], |memory| loop {
+                    let records = look();
+                    if !records.is_empty() {
+                        return Ok(records);
                     }
-                    // Cancelled (#1579): FALSE, ERROR_OPERATION_ABORTED, 0
-                    // read (`pipe1518.c x-con-line-readinput-csi`).
-                    if cancel::is_cancelled(me, thread) {
-                        cancel::end(me, thread, console, Zombie::Record);
-                        if arg(3) != 0 {
-                            let _ = memory.write_u32_at(arg(3), 0);
-                        }
-                        return fail(ERROR_OPERATION_ABORTED);
-                    }
+                    // (A ctrl event nothing takes ends the process.)
                     if with(|s| s.processes.get(&me).is_some_and(|p| !p.events.is_empty())) {
                         if let Some(exit) = deliver(ctx, memory) {
-                            return Some(exit);
+                            return Err(Stop::Ended(exit.exit_code.unwrap_or(STATUS_CONTROL_C_EXIT)));
                         }
                     }
-                    cancel::park(me, thread);
-                    nap(ctx, memory, 10);
-                    continue;
+                    match reads::wait(ctx, memory, console, Wants::Record) {
+                        Waited::Look => {}
+                        Waited::GiveUp => return Err(Stop::Failed(ERROR_OPERATION_ABORTED)),
+                        Waited::OffCpu => return Err(Stop::OffCpu),
+                    }
+                })
+            };
+            let records = match records {
+                Ok(records) => records,
+                // (The call is made again.)
+                Err(Stop::OffCpu) => return ok(1),
+                Err(Stop::Ended(code)) => return Some(ApiOutcome { value: 0, wide: None, arg_count: 0, exit_code: Some(code) }),
+                Err(Stop::Failed(code)) => return fail(code),
+                // Cancelled (#1579): FALSE, ERROR_OPERATION_ABORTED, 0
+                // read (`pipe1518.c x-con-line-readinput-csi`).
+                Err(Stop::Cancelled) => {
+                    if arg(3) != 0 {
+                        let _ = memory.write_u32_at(arg(3), 0);
+                    }
+                    return fail(ERROR_OPERATION_ABORTED);
                 }
-                if !peek {
-                    cancel::leave(me, thread);
-                }
-                for (i, record) in records.iter().enumerate() {
-                    let _ = memory.write_bytes_at(arg(1) + 20 * i as u64, &record.to_bytes(|unit| unit));
-                }
-                if arg(3) != 0 {
-                    let _ = memory.write_u32_at(arg(3), records.len() as u32);
-                }
-                return ok(1);
+            };
+            for (i, record) in records.iter().enumerate() {
+                let _ = memory.write_bytes_at(arg(1) + 20 * i as u64, &record.to_bytes(|unit| unit));
             }
+            if arg(3) != 0 {
+                let _ = memory.write_u32_at(arg(3), records.len() as u32);
+            }
+            ok(1)
         }
         "WriteConsoleInputA" | "WriteConsoleInputW" => {
             let Some(console) = input_of(p(0)) else { return fail(ERROR_INVALID_HANDLE) };
@@ -1819,6 +1815,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 n
             });
+            input_came(console);
             if arg(3) != 0 {
                 let _ = memory.write_u32_at(arg(3), n);
             }
@@ -2325,7 +2322,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             });
             pseudo::send(ctx, memory, id);
-            crate::win32::kobj::notify();
+            input_came(id);
             Some(ApiOutcome::wide(0, count))
         }
         "ClosePseudoConsole" => {
@@ -2405,14 +2402,16 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                         }
                         ok(1)
                     }
-                    Err(ERROR_OPERATION_ABORTED) => {
+                    // (The call is made again.)
+                    Err(Stop::OffCpu) => ok(0),
+                    Err(Stop::Cancelled | Stop::Failed(ERROR_OPERATION_ABORTED)) => {
                         if arg(3) != 0 {
                             let _ = memory.write_u32_at(arg(3), 0);
                         }
                         ctx.shared.borrow_mut().last_error = ERROR_OPERATION_ABORTED;
                         ok(0)
                     }
-                    Err(code) => {
+                    Err(Stop::Failed(code) | Stop::Ended(code)) => {
                         ctx.shared.borrow_mut().last_error = code;
                         ok(0)
                     }
@@ -2508,12 +2507,14 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                         if waiting {
                             return 0;
                         }
-                        if limit.over() || memory.stopping() {
+                        if limit.over() || crate::win32::sync::ending(ctx, memory) {
                             return 0x102;
                         }
-                        nap(ctx, memory, limit.left().clamp(1, 10));
-                        if ctx.shared.borrow().sync.waits_for_thread(memory.current_thread()) {
-                            return 0x102; // (Off the CPU: the call is made again.)
+                        pseudo::show(ctx, memory);
+                        // (Until something is typed, not every 10 ms, #2633.)
+                        let waiting = reads::Waiting { console, wants: Wants::Signal };
+                        if crate::win32::sync::nap_for_console(ctx, memory, waiting, limit.ms()) == crate::win32::sync::Nap::OffCpu {
+                            return 0x102; // (The call is made again.)
                         }
                     }))
                 }
@@ -2534,3 +2535,5 @@ mod dots_tests;
 mod high_tests;
 #[cfg(test)]
 mod exits_tests;
+#[cfg(test)]
+mod made_again_tests;

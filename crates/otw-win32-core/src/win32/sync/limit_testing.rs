@@ -37,6 +37,11 @@ impl Worker {
     pub(crate) fn of(ptr_size: u32, thread: u32) -> Self {
         Self { memory: Sparse::new(ptr_size), off: false, thread }
     }
+
+    /// Whether the thread came off the CPU in the call it made last.
+    pub(crate) fn is_off(&self) -> bool {
+        self.off
+    }
 }
 
 impl GuestMemory for Worker {

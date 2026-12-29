@@ -26,8 +26,9 @@
 //! its own code or created suspended (the runners' holds:
 //! `SystemCalls::serve_requests`). Since #1533 too while it waits for
 //! another's answer (`ask`: two processes asking each other at once), in
-//! the C runtime's blocking pipe and console reads (`wait_change`) and in
-//! the modal loops' waits for input. Asked, every thread of it asleep in a
+//! the C runtime's blocking pipe reads (`wait_change`; its console reads
+//! are waits as any, `console::reads`, #2633) and in the modal loops'
+//! waits for input. Asked, every thread of it asleep in a
 //! wait is woken to look (`ask_with`); a wait that served one looks at
 //! what it waits for again and goes on waiting, its deadline the same.
 

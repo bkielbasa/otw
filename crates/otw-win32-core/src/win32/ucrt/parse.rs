@@ -307,6 +307,27 @@ fn parse_float_text(text: &[u16]) -> (f64, usize) {
 /// emptied first character, and the last answer is true (ENOMEM,
 /// testdata/crt2256-windows.txt).
 pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool, sized: bool) -> (i32, usize, bool) {
+    scan_on(memory, input, fmt, va, wide, sized, &mut false)
+}
+
+/// Whether a number read as `text[..used]` may go on with what comes after
+/// `text`: at its end, or in the middle of a sign, a `0x` or an exponent.
+fn number_may_go_on(text: &[u16], used: usize) -> bool {
+    let Some(text) = text.iter().map(|&u| u8::try_from(u).ok().map(|b| b.to_ascii_lowercase() as char)).collect::<Option<String>>() else {
+        return used == text.len();
+    };
+    let rest = &text[used..];
+    let digits = |s: &str| s.ends_with(|c: char| c.is_ascii_digit() || c == '.');
+    match used {
+        0 => matches!(rest, "" | "+" | "-" | "." | "+." | "-."),
+        _ => rest.is_empty() || (rest == "x" && matches!(&text[..used], "0" | "+0" | "-0")) || (matches!(rest, "e" | "e+" | "e-") && digits(&text[..used])),
+    }
+}
+
+/// [`scan`]; `starved`: whether it came to the end of `input` where more of
+/// it would be read on (white space, the rest of a number or a word, the
+/// next field), so that what it answers holds only at the input's end.
+pub(super) fn scan_on(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool, sized: bool, starved: &mut bool) -> (i32, usize, bool) {
     // (The list and each place it points at whole: a 64-bit program's
     // may be above 4 GiB, #2247.)
     let slot = memory.ptr_size();
@@ -320,12 +341,14 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
             while k < input.len() && is_space(input[k]) {
                 k += 1;
             }
+            *starved |= k >= input.len();
             i += 1;
             continue;
         }
         if unit != b'%' as u16 || at(i + 1) == b'%' as u16 {
             let expected = if unit == b'%' as u16 { i += 1; b'%' as u16 } else { unit };
             if input.get(k) != Some(&expected) {
+                *starved |= k >= input.len();
                 break;
             }
             k += 1;
@@ -378,6 +401,7 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
             }
         }
         if k >= input.len() && conversion != b'n' {
+            *starved = true;
             if !any_input {
                 return (-1, k, false);
             }
@@ -394,6 +418,7 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
                     _ => 0,
                 };
                 let (value, negative, used, _) = parse_integer(rest, base);
+                *starved |= rest.len() < limit && number_may_go_on(rest, used);
                 if used == 0 {
                     break;
                 }
@@ -410,6 +435,7 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
             }
             b'e' | b'E' | b'f' | b'g' | b'G' | b'a' => {
                 let (value, used) = parse_float(rest);
+                *starved |= rest.len() < limit && number_may_go_on(rest, used);
                 if used == 0 {
                     break;
                 }
@@ -455,6 +481,8 @@ pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va:
                     b's' => rest.iter().position(|&u| is_space(u)).unwrap_or(rest.len()),
                     _ => rest.iter().position(|u| set.contains(u) == negate).unwrap_or(rest.len()),
                 };
+                // (`%c` waits for all its characters, a word for its end.)
+                *starved |= count == rest.len() && rest.len() < if conversion == b'c' { width.max(1) } else { limit };
                 if count == 0 {
                     break;
                 }

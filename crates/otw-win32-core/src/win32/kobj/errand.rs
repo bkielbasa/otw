@@ -193,6 +193,12 @@ pub fn another_woken(pid: u32, key: u64) -> bool {
     registry.get(&(pid, key)).is_some_and(|parkers| parkers.iter().any(woken))
 }
 
+/// Whether a thread waits for `key` of process `pid`.
+#[cfg(test)]
+pub(crate) fn is_waited_for(pid: u32, key: u64) -> bool {
+    registry().get(&(pid, key)).is_some_and(|parkers| !parkers.is_empty())
+}
+
 #[cfg(test)]
 #[path = "errand_tests.rs"]
 mod tests;
