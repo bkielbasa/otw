@@ -245,12 +245,6 @@ fn each_class_comes_from_the_dll_windows_has_it_in() {
         for words in lines("class") {
             let (name, clsid, server, factory, nobody) = (words[1], words[2], words[3], words[4], words[5]);
             kept.push(guid(clsid));
-            if bits == 32 && server == "windowscodecs.dll" {
-                // OTW has WIC for 64-bit programs alone.
-                assert_eq!(p.co_class_object(clsid, ICLASSFACTORY).0, "80040154:null");
-                assert_eq!(p.class_object(server, clsid, ICLASSFACTORY).0, "80040111:null");
-                continue;
-            }
             let class = classobj::of(&p.ctx, &guid(clsid)).unwrap_or_else(|| panic!("{name} is in no record"));
             // Windows has MSXML 4 no more; COM's own table is no key's.
             match name {
@@ -307,14 +301,6 @@ fn co_create_instance_keeps_its_answers() {
         let bits = p.bits();
         for words in lines("class") {
             let (name, clsid, server) = (words[1], words[2], words[3]);
-            if bits == 32 && server == "windowscodecs.dll" {
-                for (outer, iid) in [(0, IUNKNOWN), (0, NOBODY), (OUTER, IUNKNOWN), (OUTER, NOBODY)] {
-                    p.asks(clsid, iid);
-                    let hr = p.call("OLE32.dll", "CoCreateInstance", &[CLSID, outer, 1, IID, OUT]) as u32;
-                    assert_eq!(p.answer(hr).0, "80040154:null", "{name}, outer {outer:#x}, {iid} ({bits}-bit)");
-                }
-                continue;
-            }
             let outer_unknown = words.get(6).copied().unwrap_or("80040110:null");
             for (outer, iid, wanted) in [
                 (0, IUNKNOWN, "00000000:set"),
@@ -357,9 +343,6 @@ fn the_four_aggregatable_families_delegate_to_their_outer_unknown() {
     for program in both() {
         let bits = program.bits();
         for &(name, first_iid, second_iid) in CASES {
-            if bits == 32 && name.starts_with("ImagingFactory") {
-                continue;
-            }
             let words = lines("class").find(|w| w[1] == name).unwrap();
             let (clsid, dll) = (words[2], words[3]);
             for via_factory in [false, true] {
@@ -476,7 +459,7 @@ fn a_dll_can_be_unloaded_when_its_objects_are_gone() {
             measured += 1;
         }
     }
-    assert_eq!(measured, 12 + 14, "classes of DLLs OTW has, 32-bit and 64-bit");
+    assert_eq!(measured, 14 + 14, "classes of DLLs OTW has, 32-bit and 64-bit");
 }
 
 /// DllRegisterServer's answers, those measured.

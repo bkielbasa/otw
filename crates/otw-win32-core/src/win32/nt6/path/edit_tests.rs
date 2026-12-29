@@ -7,7 +7,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::{nt6::testing::{High, Sparse}, unicode, ApiContext, GuestMemory, GuestMemoryAt};
+use crate::win32::{nt6::testing::{High, Sparse}, unicode, ApiContext, GuestMemory};
 
 const DLL: &str = "api-ms-win-core-path-l1-1-0.dll";
 const HEAP: u64 = 0x8_0000_0000;
