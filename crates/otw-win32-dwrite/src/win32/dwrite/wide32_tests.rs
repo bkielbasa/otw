@@ -40,6 +40,7 @@ fn every_method_has_its_32_bit_stack_slots() {
         ("DW_Factory_CreateCustomRenderingParams", 7),
         ("DW_Factory_CreateGlyphRunAnalysis", 9),
         ("DW_Factory_CreateGlyphRunAnalysis2", 10),
+        ("DW_Factory_CreateGlyphRunAnalysis3", 10),
         ("DW_Collection_FindFamilyName", 4),
         ("DW_Family_GetFirstMatchingFont", 5),
         ("DW_Font_GetInformationalStrings", 4),

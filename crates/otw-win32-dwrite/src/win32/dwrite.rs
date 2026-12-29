@@ -58,6 +58,8 @@ mod variable_tests;
 #[cfg(test)]
 mod high_tests;
 #[cfg(test)]
+mod analysis3_tests;
+#[cfg(test)]
 mod factory6_tests;
 #[cfg(test)]
 mod source_sans_tests;
@@ -571,10 +573,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put_ptr(memory, arg(1), interop);
             ok(S_OK)
         }
-        (Object::Factory, "CreateGlyphRunAnalysis2") => {
+        (Object::Factory, "CreateGlyphRunAnalysis2" | "CreateGlyphRunAnalysis3") => {
             // (run, transform, rendering mode, measuring mode, grid fit
             // mode, antialias mode, origin x, origin y, &analysis): with
             // grayscale antialiasing the coverage is a 1x1 texture.
+            // IDWriteFactory3's takes a DWRITE_RENDERING_MODE1, the same
+            // numbers and one more; cairo 1.18 asks it alone (#2894).
             let arm64 = memory.is_arm64();
             let origin = if arm64 {
                 (f32::from_bits(memory.xmm(0) as u32), f32::from_bits(memory.xmm(1) as u32))
