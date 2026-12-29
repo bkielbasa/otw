@@ -640,6 +640,58 @@ pub(crate) mod held {
         }
     }
 
+    /// The subsystem of a process another one suspends the running thread
+    /// of and then ends, all while that thread is about to run its code
+    /// ([`EndedWhileHeld::suspends_and_ends`]): one interrupt says both.
+    pub(crate) struct EndedWhileHeld {
+        thread: u32,
+        ended: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        /// How many rounds the thread was held for.
+        pub(crate) rounds: std::cell::Cell<u32>,
+    }
+
+    impl EndedWhileHeld {
+        pub(crate) const CODE: u32 = 0x1545;
+        /// A thread held for so many rounds saw nothing of the end: it is
+        /// let go, for the test to fail and not to hang.
+        const LOST: u32 = 50;
+
+        pub(crate) fn new(thread: u32) -> Self {
+            Self { thread, ended: Default::default(), rounds: Default::default() }
+        }
+
+        /// What the other process does, for `CpuFlags::stall`.
+        pub(crate) fn suspends_and_ends(&self, space: std::sync::Arc<crate::space::AddressSpace>) -> Box<dyn FnOnce() + Send> {
+            let (thread, ended) = (self.thread, self.ended.clone());
+            Box::new(move || {
+                crate::suspend::suspend(thread);
+                ended.store(true, std::sync::atomic::Ordering::SeqCst);
+                space.interrupt();
+            })
+        }
+    }
+
+    impl SystemCalls for EndedWhileHeld {
+        fn arg_count(&self, _dll: &str, _name: &ImportName) -> Option<usize> {
+            None
+        }
+
+        fn call(&self, _memory: &mut dyn GuestMemory, _dll: &str, _name: &ImportName, _args: &Args, _caller: u32) -> Option<ApiOutcome> {
+            None
+        }
+
+        fn serve_requests(&self, _memory: &mut dyn GuestMemory) {
+            self.rounds.set(self.rounds.get() + 1);
+            if self.rounds.get() == Self::LOST {
+                crate::suspend::forget(self.thread);
+            }
+        }
+
+        fn interrupted(&self, _memory: &mut dyn GuestMemory) -> Option<u32> {
+            self.ended.load(std::sync::atomic::Ordering::SeqCst).then_some(Self::CODE)
+        }
+    }
+
     /// The count of `calls` another thread sees while `serve` (a held
     /// thread's serving, on this thread) waits for `lock`, which that other
     /// thread holds meanwhile: the held thread must not have touched it

@@ -204,8 +204,12 @@ pub(super) fn emulate(
                 }
                 // SuspendThread on a thread running its own code on a CPU
                 // of its own (#642): it stops where it was stopped.
+                // (The interrupt left for `ended_while_held`, as
+                // `cpu::emulate` does, #2794.)
+                flags.interrupt.fetch_or(interrupted, Ordering::SeqCst);
                 hold_if_suspended(uc, state);
                 hold_first_if_suspended(uc, state);
+                let interrupted = flags.interrupt.swap(false, Ordering::SeqCst);
                 // TerminateThread on a thread running its own code on a CPU
                 // of its own (#582): it ends where it was stopped.
                 let ends = terminated_here(&state.borrow());

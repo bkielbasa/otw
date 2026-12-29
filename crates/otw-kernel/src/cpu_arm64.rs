@@ -66,6 +66,8 @@ mod stack_tests;
 #[cfg(test)]
 mod raise_tests;
 #[cfg(test)]
+mod hold_tests;
+#[cfg(test)]
 mod leave_tests;
 #[cfg(test)]
 mod float_tests;

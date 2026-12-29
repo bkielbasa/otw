@@ -199,6 +199,11 @@ struct Target {
 impl Target {
     fn start(file: Vec<u8>, parallel: bool, suspended: bool) -> Self {
         let pid = kobj::with(|k| k.new_pid(0, suspended));
+        Self::run(file, parallel, pid)
+    }
+
+    /// `file` as the process `pid`, made for it.
+    fn run(file: Vec<u8>, parallel: bool, pid: u32) -> Self {
         let first = tid::first_thread(pid);
         let (end, ended) = channel();
         ::std::thread::Builder::new()
@@ -221,6 +226,15 @@ impl Target {
             })
             .unwrap();
         Self { pid, first, ended }
+    }
+
+    /// Wait until the first thread is stopped, held suspended, or is not.
+    fn first_thread_is(&self, what: &str, stopped: bool) {
+        let deadline = ::std::time::Instant::now() + LOST;
+        while crate::kernel::suspend::parked(self.first).is_some() != stopped {
+            assert!(::std::time::Instant::now() < deadline, "{what}");
+            ::std::thread::yield_now();
+        }
     }
 
     fn exit_code(&self) -> u32 {
@@ -292,8 +306,39 @@ impl Asker {
         assert_eq!(self.call("SuspendThread", &[self.thread]), 0);
     }
 
+    /// SuspendThread, and `target`'s first thread has stopped. SuspendThread
+    /// returns at once, and until the thread has stopped another one of the
+    /// target may answer while it runs on (GetThreadContext waits for this,
+    /// as on Windows).
+    fn stop(&mut self, target: &Target) {
+        self.suspend();
+        self.sees_stopped(target);
+    }
+
+    fn sees_stopped(&self, target: &Target) {
+        target.first_thread_is("the suspended thread stopped", true);
+    }
+
     fn resume(&mut self) {
         assert_eq!(self.call("ResumeThread", &[self.thread]), 1);
+    }
+
+    /// `target`'s first thread, held, is resumed until it has counted past
+    /// `held_at`, and held again (only so does it answer).
+    fn runs_on(&mut self, target: &Target, held_at: u32) {
+        let mut looks = 0;
+        loop {
+            self.resume();
+            // (Suspended again before it left its stop, it runs nothing.)
+            target.first_thread_is("the resumed thread left its stop", false);
+            ::std::thread::yield_now();
+            self.stop(target);
+            if self.count() > held_at {
+                break;
+            }
+            looks += 1;
+            assert!(looks < LOOKS, "the resumed thread runs on");
+        }
     }
 
     /// TerminateProcess: the target ends with `code`.
@@ -318,7 +363,7 @@ fn a_held_program_answers(machine: u16, parallel: bool) {
     // a thread that is held can answer.
     let mut looks = 0;
     loop {
-        asker.suspend();
+        asker.stop(&target);
         if asker.count() > 0 {
             break;
         }
@@ -333,17 +378,7 @@ fn a_held_program_answers(machine: u16, parallel: bool) {
     asker.reads_and_writes();
     assert_eq!(asker.count(), held_at, "a suspended thread does not run");
     // It goes on once resumed, from where it was.
-    let mut looks = 0;
-    loop {
-        asker.resume();
-        ::std::thread::yield_now();
-        asker.suspend();
-        if asker.count() > held_at {
-            break;
-        }
-        looks += 1;
-        assert!(looks < LOOKS, "the resumed thread runs on");
-    }
+    asker.runs_on(&target, held_at);
     // Ended by another while it is held.
     asker.end(&target, 0x1545);
 }
@@ -359,6 +394,23 @@ fn a_program_held_in_its_own_code_beside_a_thread_made_suspended_answers() {
 fn a_program_held_on_cpus_of_its_threads_own_answers() {
     for machine in [I386, AMD64, ARM64] {
         a_held_program_answers(machine, true);
+    }
+}
+
+/// Suspended by another process before it had a CPU to be interrupted: its
+/// first thread is held before it counts, though its code makes no call,
+/// and goes on once resumed (#2794).
+#[test]
+fn a_program_suspended_while_it_starts_is_held_before_its_code_runs() {
+    for (machine, parallel) in [(ARM64, true), (ARM64, false), (AMD64, true), (I386, true)] {
+        let pid = kobj::with(|k| k.new_pid(0, false));
+        assert_eq!(crate::kernel::suspend::suspend(tid::first_thread(pid)), Some(0));
+        let target = Target::run(counts(machine), parallel, pid);
+        let mut asker = Asker::of(&target);
+        asker.sees_stopped(&target);
+        assert_eq!(asker.count(), 0, "it has run none of its code");
+        asker.runs_on(&target, 0);
+        asker.end(&target, 0x2794);
     }
 }
 

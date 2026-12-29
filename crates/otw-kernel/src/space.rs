@@ -243,6 +243,15 @@ pub struct CpuFlags {
 }
 
 impl CpuFlags {
+    /// The CPU looks once, before the first code it runs, at what an
+    /// interrupt tells of: its process may have been suspended or ended
+    /// before the CPU was there to be interrupted ([`AddressSpace::register`]).
+    pub fn look_first(&self) {
+        use std::sync::atomic::Ordering;
+        self.interrupt.store(true, Ordering::SeqCst);
+        self.stop.store(true, Ordering::SeqCst);
+    }
+
     /// Run guest code from `begin` (`uc_emu_start`), unless a stop was
     /// asked for already: None, nothing ran (the run loop services the
     /// stop). `in_guest` is set by the caller first.

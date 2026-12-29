@@ -48,6 +48,10 @@ pub(super) fn build<'a>(
     {
         let cursor = process_shared.space.attach(&mut uc);
         process_shared.space.register(cursor, uc.get_handle() as usize, state.borrow().flags.clone());
+        // (SuspendThread or TerminateProcess made while it was starting
+        // interrupted no CPU of it, and code that makes no call ran on,
+        // #2794.)
+        state.borrow().flags.look_first();
         state.borrow_mut().cursor = Some(cursor);
         process_shared.space.set_pool(&mut uc, POOL_START, POOL_END);
     }
