@@ -1,0 +1,38 @@
+# What an ARM64 program's handlers see of RaiseException and
+# RtlRaiseException (#1703); the x64 build beside it, on Server 2025.
+name: raise1703
+on:
+  push:
+    branches: [ci-1703]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, arch: arm64, cl: arm64 }
+          - { os: windows-2025, arch: x64, cl: amd64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.cl }}
+      - name: Raises
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir out
+          cl /nologo /W3 /MT /Od /GS- /TP /EHsc raise1703.c || exit /b 1
+          ver > out\raise1703.txt
+          raise1703.exe >> out\raise1703.txt 2>&1
+          echo exit %errorlevel% >> out\raise1703.txt
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: raise1703-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
