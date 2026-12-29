@@ -153,22 +153,7 @@ fn load(
     if let Some(path) = private {
         return load_library_from(ctx, memory, &path, flags, true);
     }
-    if flags & (WITH_ALTERED_SEARCH_PATH | SEARCH_DLL_LOAD_DIR) == 0 || !trimmed.contains(['\\', '/', ':']) {
-        return load_library_from(ctx, memory, trimmed, flags, false);
-    }
-    let path = crt::absolute(ctx, trimmed.as_bytes());
-    let folder = path[..path.iter().rposition(|&b| b == b'\\').unwrap_or(0)].to_vec();
-    let pid = ctx.shared.borrow().pid;
-    altered_folders().entry(pid).or_default().push(folder);
-    let result = load_library_from(ctx, memory, trimmed, flags, false);
-    let mut folders = altered_folders();
-    if let Some(stack) = folders.get_mut(&pid) {
-        stack.pop();
-        if stack.is_empty() {
-            folders.remove(&pid);
-        }
-    }
-    result
+    load_library_from(ctx, memory, trimmed, flags, false)
 }
 
 /// `private`: `requested` is the path a side-by-side assembly has the DLL
@@ -181,17 +166,21 @@ fn load_library_from(
     private: bool,
 ) -> Result<u32, u32> {
     let requested = requested.trim();
+    let file = file_name(requested);
+    let has_ext = file.contains('.');
     // An API set Windows hosts in a native DLL override (#2129): that DLL.
-    if let Some(host) = crate::win32::native_dlls::api_set_native(&file_name(requested), memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx)) {
+    if let Some(host) = has_ext
+        .then(|| crate::win32::native_dlls::api_set_native(&file, memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx)))
+        .flatten()
+    {
         return load_library_from(ctx, memory, host, flags, false);
     }
     // An API set name (api-ms-win-*) is its host DLL.
-    if let Some(host) = kernel32::api_set_module(&file_name(requested)) {
+    if let Some(host) = has_ext.then(|| kernel32::api_set_module(&file)).flatten() {
         if let Some(handle) = kernel32::process_module_handle(ctx, host) {
             return Ok(handle);
         }
     }
-    let file = file_name(requested);
     if let Some(base) = find_loaded_at(ctx, requested, private) {
         return Ok(base);
     }
@@ -205,8 +194,8 @@ fn load_library_from(
         return Err(8);
     }
     // A native DLL override (#2124): the developer's file, named or not.
-    let native = native_file(ctx, memory, &file);
-    if native.is_none() && subsystem_only(&file) {
+    let native = has_ext.then(|| native_file(ctx, memory, &file)).flatten();
+    if native.is_none() && has_ext && subsystem_only(&file) {
         return kernel32::process_module_handle(ctx, &file).ok_or(126);
     }
     let is_native = native.is_some();
@@ -219,8 +208,17 @@ fn load_library_from(
     let Some(found) = found else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
         // (A file an assembly lists and has not got is nowhere else.)
-        return kernel32::process_module_handle(ctx, &file).filter(|_| !private).ok_or(126);
+        return kernel32::process_module_handle(ctx, &file).filter(|_| has_ext && !private).ok_or(126);
     };
+    if let Some(base) = ctx
+        .modules
+        .borrow()
+        .iter()
+        .find(|m| !m.going && !m.path.is_empty() && m.path.eq_ignore_ascii_case(&found.guest))
+        .map(|m| m.image_base)
+    {
+        return Ok(base);
+    }
     // Not while a handle writes the file, or does not share reading it
     // (`image2451.c`, #2451): ERROR_SHARING_VIOLATION.
     if !is_native {
@@ -235,14 +233,29 @@ fn load_library_from(
     // a system DLL of the other kind is the subsystem's own. (Resources
     // are read from either, as a data file: `datafile`.)
     if (image.is64 != (memory.ptr_size() == 8) || image.is_arm64() != memory.is_arm64()) && !nothing_runs {
-        return kernel32::process_module_handle(ctx, &file).ok_or(193);
+        return kernel32::process_module_handle(ctx, &file).filter(|_| has_ext).ok_or(193);
     }
     // What its own manifest depends on is active while it loads.
     let own = if nothing_runs || is_native { None } else { crate::win32::sxs::of_dll_at(&image, &found.host, &found.guest, found.file.is_some())? };
+    let pid = ctx.shared.borrow().pid;
+    let altered = flags & (WITH_ALTERED_SEARCH_PATH | SEARCH_DLL_LOAD_DIR) != 0 && requested.contains(['\\', '/', ':']);
+    if altered {
+        let folder = found.guest[..found.guest.iter().rposition(|&b| b == b'\\').unwrap_or(0)].to_vec();
+        altered_folders().entry(pid).or_default().push(folder);
+    }
     let own = own.map(|context| crate::win32::sxs::dll_loads(ctx, thread, context));
     let result = place(ctx, memory, file, found, image, Placed { nothing_runs, is_native, private });
     if let Some(own) = own {
         crate::win32::sxs::dll_loaded(ctx, thread, own);
+    }
+    if altered {
+        let mut folders = altered_folders();
+        if let Some(stack) = folders.get_mut(&pid) {
+            stack.pop();
+            if stack.is_empty() {
+                folders.remove(&pid);
+            }
+        }
     }
     result
 }
@@ -477,27 +490,59 @@ fn is_genuine(ctx: &ApiContext, handle: u32) -> bool {
     ctx.modules.borrow().iter().any(|m| m.image_base == handle)
 }
 
+/// Whether `requested` has a drive or starts at a root (`C:\...`, `C:...`,
+/// `\...`, `\\...`), so it names one place and is not looked for across the
+/// DLL search folders (`.\leaf.dll` and `sub\leaf.dll` are relative, #2688).
+pub(crate) fn has_root(requested: &str) -> bool {
+    requested.starts_with(['\\', '/']) || requested.contains(':')
+}
+
+/// `requested` with `.dll` added when its last path component has no `.`.
+pub(crate) fn with_dll_ext(requested: &str) -> Vec<u8> {
+    let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
+    let mut bytes = requested.as_bytes().to_vec();
+    if !last.is_empty() && !last.contains('.') {
+        bytes.extend_from_slice(b".dll");
+    }
+    bytes
+}
+
+/// `path` made a clean full guest path (`GetFullPathName`), with any
+/// trailing dots or blanks stripped (`leaf.dll.` is `leaf.dll`, #2688).
+pub(crate) fn clean_path(ctx: &ApiContext, path: &[u8]) -> Vec<u8> {
+    if path.starts_with(b"\\\\?\\") {
+        return crt::absolute(ctx, path);
+    }
+    let mut full = crt::full_path_name_for(ctx, crt::without_device_prefix(path));
+    if !full.starts_with(b"\\\\.\\") {
+        while full.last().is_some_and(|&b| b == b'.' || b == b' ') {
+            full.pop();
+        }
+    }
+    full
+}
+
 /// The last path component, with `.dll` added when there is no extension.
 pub(crate) fn file_name(requested: &str) -> String {
     let file = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
-    if file.contains('.') {
-        file.trim_end_matches('.').to_owned()
+    if file.is_empty() || file.contains('.') {
+        file.trim_end_matches(['.', ' ']).to_owned()
     } else {
         format!("{file}.dll")
     }
 }
 
-/// The loaded DLL `file` names, one of no side-by-side assembly.
-pub(crate) fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
-    find_loaded_at(ctx, file, false)
+/// The loaded DLL `requested` names, one of no side-by-side assembly.
+pub(crate) fn find_loaded(ctx: &ApiContext, requested: &str) -> Option<u32> {
+    find_loaded_at(ctx, requested, false)
 }
 
 /// The loaded DLL `requested` names: with `private`, the path a
 /// side-by-side assembly has it at. An assembly's DLL is known by its path
 /// alone, others by their last part.
 pub(crate) fn find_loaded_at(ctx: &ApiContext, requested: &str, private: bool) -> Option<u32> {
-    let path = || crt::absolute(ctx, requested.as_bytes());
-    let path = requested.contains(['\\', '/', ':']).then(path).unwrap_or_default();
+    let path = || clean_path(ctx, &with_dll_ext(requested));
+    let path = (private || has_root(requested)).then(path).unwrap_or_default();
     let file = file_name(requested);
     let named = |m: &LoadedModule| {
         if private || m.private { m.path.eq_ignore_ascii_case(&path) } else { same_name(&m.name, &file) }
@@ -506,14 +551,11 @@ pub(crate) fn find_loaded_at(ctx: &ApiContext, requested: &str, private: bool) -
     ctx.modules.borrow().iter().find(|m| !m.going && named(m)).map(|m| m.image_base)
 }
 
-/// Whether two file names or paths name the same module: by their last
-/// parts, with or without `.dll`, in any case.
-fn same_name(one: &str, other: &str) -> bool {
-    let stem = |name: &str| {
-        let name = name.rsplit(['\\', '/']).next().unwrap_or(name).to_ascii_lowercase();
-        name.strip_suffix(".dll").map(str::to_owned).unwrap_or(name)
-    };
-    stem(one) == stem(other)
+/// Whether a module's `name` and `file` ([`file_name`]) are the same file
+/// name, in any case.
+fn same_name(one: &str, file: &str) -> bool {
+    let one = one.rsplit(['\\', '/']).next().unwrap_or(one);
+    otw_fs::filesystem::same_name(one, file)
 }
 
 /// The folders Windows looks for DLLs in after the program's own: the
@@ -592,13 +634,9 @@ fn brokered_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[u8]) -
 /// on the PATH.
 pub(crate) fn search(ctx: &ApiContext, requested: &str, wanted: Option<Bitness>) -> Vec<Vec<u8>> {
     let mut candidates: Vec<Vec<u8>> = Vec::new();
-    let last = requested.rsplit(['\\', '/']).next().unwrap_or(requested);
-    let mut with_ext = requested.as_bytes().to_vec();
-    if !last.contains('.') {
-        with_ext.extend_from_slice(b".dll");
-    }
-    if requested.contains(['\\', '/', ':']) {
-        return vec![crt::absolute(ctx, &with_ext)];
+    let with_ext = with_dll_ext(requested);
+    if has_root(requested) {
+        return vec![clean_path(ctx, &with_ext)];
     }
     // Loading a DLL with an altered search path: its folder first.
     let pid = ctx.shared.borrow().pid;
@@ -631,10 +669,11 @@ pub(crate) fn search(ctx: &ApiContext, requested: &str, wanted: Option<Bitness>)
         candidates.push(dir.as_bytes().to_vec());
     }
     for dir in &mut candidates {
-        if dir.last() != Some(&b'\\') {
+        if !dir.ends_with(b"\\") && !dir.ends_with(b"/") {
             dir.push(b'\\');
         }
         dir.extend_from_slice(&with_ext);
+        *dir = clean_path(ctx, dir);
     }
     candidates
 }
@@ -654,14 +693,14 @@ fn find_dll(
     broker: &mut dyn FnMut(&[u8]) -> bool,
     in_parts: bool,
 ) -> Option<FoundDll> {
-    let has_dir = requested.contains(['\\', '/', ':']);
+    let rooted = has_root(requested);
     for guest in search(ctx, requested, wanted) {
         // A path the program gave goes through its file system redirector
         // (`System32` is SysWOW64 for a 32-bit one); the folders searched
         // by name are taken as they are, a DLL of the other kind passed
         // over: a drive's 32-bit DLLs from before SysWOW64 may be in
         // `System32`.
-        let resolved = if has_dir {
+        let resolved = if rooted {
             crt::resolve(ctx, &guest, crate::win32::security::FileOp::Read)
         } else {
             crt::resolve_unredirected(ctx, &guest, crate::win32::security::FileOp::Read)
@@ -676,7 +715,7 @@ fn find_dll(
             Err(_) => continue,
         };
         if let Some((bytes, identity, file)) = read_dll(&host, in_parts) {
-            if !has_dir && wanted.is_some_and(|wanted| !wanted.fits(&bytes)) {
+            if !rooted && wanted.is_some_and(|wanted| !wanted.fits(&bytes)) {
                 if trace() {
                     eprintln!("[module] {}: of the other kind, passed over", String::from_utf8_lossy(&guest));
                 }
