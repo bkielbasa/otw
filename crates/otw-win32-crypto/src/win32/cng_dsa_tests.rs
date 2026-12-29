@@ -10,7 +10,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::{nt6::testing::High, ApiContext, GuestMemory, GuestMemoryAt};
+use crate::win32::{nt6::testing::High, ApiContext, GuestMemory};
 
 const WINDOWS: &str = include_str!("testdata/ecdsa2867-windows.txt");
 
