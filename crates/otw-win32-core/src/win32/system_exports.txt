@@ -544,6 +544,7 @@
 35 FlatSB_SetScrollProp 34
 36 FlatSB_SetScrollRange 35
 37 FlatSB_ShowScrollBar 36
+38 GetMUILanguage 37
 39 ImageList_Add 38
 41 ImageList_AddMasked 40
 42 ImageList_BeginDrag 41
@@ -584,6 +585,7 @@
 81 ImageList_SetOverlayImage 80
 82 ImageList_Write 81
 83 InitCommonControlsEx 82
+84 InitMUILanguage 83
 85 InitializeFlatSB 84
 86 PropertySheet 85
 87 PropertySheetA 86
