@@ -1,0 +1,40 @@
+# Which bytes RtlGetVersion and GetVersionEx write (#2707), both widths.
+name: rtlver2707
+on:
+  push:
+    branches: [ci-2707b]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Both widths (#2707)
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir out
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VS=%%i
+          setlocal
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x86
+          cl /nologo /W3 /MT rtlver2707.c /Ferv32.exe || exit /b 1
+          endlocal
+          setlocal
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" amd64
+          cl /nologo /W3 /MT rtlver2707.c /Ferv64.exe || exit /b 1
+          endlocal
+          rv32.exe > out\x86.txt 2>&1
+          rv64.exe > out\x64.txt 2>&1
+          type out\x86.txt out\x64.txt
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rtlver2707-${{ matrix.os }}
+          path: scripts/windows-oracle/out

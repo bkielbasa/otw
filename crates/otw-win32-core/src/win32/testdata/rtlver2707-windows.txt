@@ -1,0 +1,36 @@
+# rtlver2707 (scripts/windows-oracle/rtlver2707.c), run 52470134302
+# (2026-12-29): Windows Server 2025 and 2022, x86 and x64, print the same.
+# See scripts/windows-oracle/notes/rtlver2707.md.
+RtlGetVersion 0: result=0 error=0 written 4-22
+RtlGetVersion 20: result=0 error=0 written 4-22
+RtlGetVersion 148: result=0 error=0 written 4-22
+RtlGetVersion 156: result=0 error=0 written 4-22
+RtlGetVersion 275: result=0 error=0 written 4-22
+RtlGetVersion 276: result=0 error=0 written 4-22
+RtlGetVersion 277: result=0 error=0 written 4-22
+RtlGetVersion 283: result=0 error=0 written 4-22
+RtlGetVersion 284: result=0 error=0 written 4-22 276-283
+RtlGetVersion 285: result=0 error=0 written 4-22
+RtlGetVersion 400: result=0 error=0 written 4-22
+GetVersionExW 0: result=0 error=122 written
+GetVersionExW 20: result=0 error=122 written
+GetVersionExW 148: result=0 error=122 written
+GetVersionExW 156: result=0 error=122 written
+GetVersionExW 275: result=0 error=122 written
+GetVersionExW 276: result=1 error=0 written 4-22
+GetVersionExW 277: result=0 error=122 written
+GetVersionExW 283: result=0 error=122 written
+GetVersionExW 284: result=1 error=0 written 4-22 276-284
+GetVersionExW 285: result=0 error=122 written
+GetVersionExW 400: result=0 error=122 written
+GetVersionExA 0: result=0 error=122 written
+GetVersionExA 20: result=0 error=122 written
+GetVersionExA 148: result=1 error=0 written 4-21
+GetVersionExA 156: result=1 error=0 written 4-21 148-156
+GetVersionExA 275: result=0 error=122 written
+GetVersionExA 276: result=0 error=122 written
+GetVersionExA 277: result=0 error=122 written
+GetVersionExA 283: result=0 error=122 written
+GetVersionExA 284: result=0 error=122 written
+GetVersionExA 285: result=0 error=122 written
+GetVersionExA 400: result=0 error=122 written

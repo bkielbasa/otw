@@ -1,0 +1,35 @@
+# The function tables a program adds for generated code: grown, deleted,
+# their memory used again (#2707). x64 only.
+name: ftable2707
+on:
+  push:
+    branches: [ci-2707]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tables' calls and lookups (#2707)
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir out
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" amd64
+          cl /nologo /W3 /MT ftable2707.c || exit /b 1
+          ftable2707.exe > out\x64.txt 2>&1
+          echo exit=%errorlevel%>> out\x64.txt
+          type out\x64.txt
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ftable2707-${{ matrix.os }}
+          path: scripts/windows-oracle/out

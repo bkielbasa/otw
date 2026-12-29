@@ -1,0 +1,31 @@
+# ftable2707.exe (scripts/windows-oracle/ftable2707.c), run 52467232915
+# (2026-12-29), x64: Windows Server 2025 and 2022 print the same. The last
+# case and the exit code are left out; see
+# scripts/windows-oracle/notes/ftable2707.md.
+plain before: 01010 none
+plain add: 1
+plain: 01010 A0 base=base
+plain: 01090 none
+plain: 01210 A2 base=base
+plain delete: 1
+plain deleted: 01010 none
+plain delete again: 0
+never added delete: 0
+twice add: 1 1
+twice delete: 1
+twice deleted once: 01010 A0 base=base
+twice delete again: 1
+twice deleted twice: 01010 none
+growable add: 00000000 handle=set
+growable of 2: 02110 A1 base=base
+growable of 2: 02210 none
+grown to 4: 02210 A2 base=base
+grown to 4: 02310 A3 base=base
+entry past the range: 02410 none
+growable by RtlDeleteFunctionTable(table): 1
+after it: 02010 none
+handle deleted again: raised c00000ff
+grow from 4 to 2: raised c000000d
+grown from 4 to 2: 02110 A1 base=base
+grown from 4 to 2: 02210 A2 base=base
+growable deleted: 02010 none
