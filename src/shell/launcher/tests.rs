@@ -603,3 +603,121 @@ fn a_shortcut_added_to_the_start_menu_meanwhile_is_found() {
     search(&mut f.shell, "orchid");
     assert_eq!(first(&f.shell), (Kind::Program, "Orchid".to_string()));
 }
+
+/// #2566: on a prepared drive, `CMD.EXE` (in `SYSTEM` and `SysWOW64`) is
+/// listed once as "Command Prompt" and found by "command", "command prompt",
+/// "cmd", "cmd.exe" and "terminal".
+#[test]
+fn command_prompt_is_listed_once_and_found_by_its_name_and_by_cmd() {
+    let mut f = fixture("cmd-name");
+    crate::win32::crt::prepare_drive();
+    f.shell.refresh();
+    for query in ["command", "command prompt", "cmd", "CMD.EXE", "terminal"] {
+        search(&mut f.shell, query);
+        assert_eq!(first(&f.shell), (Kind::Program, "Command Prompt".to_string()), "{query}");
+        let shown = titles(&f.shell);
+        assert_eq!(shown.iter().filter(|t| t.eq_ignore_ascii_case("Command Prompt") || t.eq_ignore_ascii_case("cmd")).count(), 1, "{query}: {shown:?}");
+        assert_eq!(f.shell.launcher().unwrap().selected_entry().unwrap().subtitle, "C:\\WINDOWS\\SYSTEM\\CMD.EXE", "{query}");
+    }
+    search(&mut f.shell, "command");
+    press(&mut f.shell, Key::Enter);
+    assert_eq!(f.shell.take_launch().unwrap().path, "\\WINDOWS\\SYSTEM\\CMD.EXE");
+    assert_eq!(super::builtin_program("cmd.exe"), Some(("Command Prompt", &["cmd", "terminal"][..])));
+    assert_eq!(super::builtin_program("FIREFOX.EXE"), None);
+}
+
+/// #2566: every built-in program whose window name differs from its file
+/// name (and a shortcut whose name differs from its target's) is found by
+/// both, with or without Start Menu shortcuts, without duplicates.
+#[test]
+fn builtin_programs_are_found_by_window_name_and_by_file_name() {
+    let mut f = fixture("builtin-names");
+    crate::win32::crt::prepare_drive();
+    let app_dir = f.root.join("C/Program Files/App Center");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::write(app_dir.join("app-center-gui.exe"), b"MZ").unwrap();
+    std::fs::write(app_dir.join("app-center.exe"), b"MZ").unwrap();
+    let link = crate::win32::lnk::write(&crate::win32::lnk::ShellLink { target: "C:\\Program Files\\App Center\\app-center-gui.exe".into(), ..Default::default() });
+    std::fs::write(f.root.join("C/WINDOWS/Start Menu/Programs/App Center.lnk"), link).unwrap();
+    f.shell.refresh();
+
+    // With Start Menu shortcuts present: Paint (`MSPAINT.EXE`), Calculator
+    // (`CALC.EXE`), Notepad (`NOTEPAD.EXE`), App Center (`app-center-gui.exe`).
+    for (queries, expected) in [
+        (&["paint", "mspaint", "mspaint.exe"][..], "Paint"),
+        (&["calculator", "calc", "calc.exe"], "Calculator"),
+        (&["notepad", "notepad.exe"], "Notepad"),
+        (&["app center", "app-center-gui", "app-center-gui.exe"], "App Center"),
+    ] {
+        for &query in queries {
+            search(&mut f.shell, query);
+            assert_eq!(first(&f.shell), (Kind::Program, expected.to_string()), "{query}");
+            let count = titles(&f.shell).iter().filter(|t| t.eq_ignore_ascii_case(expected)).count();
+            assert_eq!(count, 1, "{query} listed {expected} once: {:?}", titles(&f.shell));
+        }
+    }
+
+    // The shell's own Windows programs: by window name and `.exe` name.
+    for (queries, kind, expected) in [
+        (&["task manager", "taskmgr", "taskmgr.exe"][..], Kind::Command, "Task Manager"),
+        (&["windows explorer", "file explorer", "explorer", "explorer.exe"], Kind::Command, "Windows Explorer"),
+        (&["settings", "control", "control panel", "control.exe"], Kind::Setting, "Settings"),
+    ] {
+        for &query in queries {
+            search(&mut f.shell, query);
+            assert_eq!(first(&f.shell), (kind, expected.to_string()), "{query}");
+        }
+    }
+
+    // Typing "exe" alone matches "Run..." ("execute"), not every `.exe`.
+    search(&mut f.shell, "exe");
+    assert_eq!(first(&f.shell), (Kind::Command, "Run...".to_string()));
+
+    // Without Start Menu shortcuts (only the `.exe` files on the drive):
+    // still titled by their window names and found by both names.
+    press(&mut f.shell, Key::Escape);
+    let _ = std::fs::remove_dir_all(f.root.join("C/WINDOWS/Start Menu/Programs"));
+    let _ = std::fs::remove_dir_all(f.root.join("C/ProgramData/Microsoft/Windows/Start Menu/Programs"));
+    f.shell.refresh();
+    for (queries, expected) in [
+        (&["command", "cmd"][..], "Command Prompt"),
+        (&["paint", "mspaint"], "Paint"),
+        (&["calculator", "calc"], "Calculator"),
+        (&["notepad", "notepad.exe"], "Notepad"),
+        (&["app center", "app-center-gui"], "App Center"),
+    ] {
+        for &query in queries {
+            search(&mut f.shell, query);
+            assert_eq!(first(&f.shell), (Kind::Program, expected.to_string()), "without shortcuts: {query}");
+        }
+    }
+}
+
+#[test]
+fn a_shortcuts_target_file_name_is_searchable_unless_it_has_arguments() {
+    let mut f = fixture("shortcut-target-stem");
+    crate::win32::crt::prepare_drive();
+    let seven = f.root.join("C/Program Files/7-Zip");
+    std::fs::create_dir_all(&seven).unwrap();
+    std::fs::write(seven.join("7zFM.exe"), b"MZ").unwrap();
+    let programs = f.root.join("C/WINDOWS/Start Menu/Programs");
+    let fm = crate::win32::lnk::write(&crate::win32::lnk::ShellLink { target: "C:\\Program Files\\7-Zip\\7zFM.exe".into(), ..Default::default() });
+    std::fs::write(programs.join("7-Zip File Manager.lnk"), fm).unwrap();
+    let build = crate::win32::lnk::write(&crate::win32::lnk::ShellLink { target: "C:\\WINDOWS\\SYSTEM\\CMD.EXE".into(), arguments: "/k build.bat".into(), ..Default::default() });
+    std::fs::write(programs.join("Build.lnk"), build).unwrap();
+    f.shell.refresh();
+
+    for query in ["7-zip", "7zfm", "7zfm.exe"] {
+        search(&mut f.shell, query);
+        assert_eq!(first(&f.shell), (Kind::Program, "7-Zip File Manager".to_string()), "{query}");
+        assert_eq!(titles(&f.shell).iter().filter(|t| t.contains("7-Zip") || t.eq_ignore_ascii_case("7zFM")).count(), 1, "{query}");
+    }
+    // A shortcut with arguments (`CMD.EXE /k ...`) does not take "cmd" or
+    // "terminal" away from Command Prompt, though its title is shorter.
+    for query in ["cmd", "terminal", "command"] {
+        search(&mut f.shell, query);
+        assert_eq!(first(&f.shell), (Kind::Program, "Command Prompt".to_string()), "{query}");
+    }
+    search(&mut f.shell, "build");
+    assert_eq!(first(&f.shell), (Kind::Program, "Build".to_string()));
+}
