@@ -685,9 +685,9 @@ fn find_disks(boot_partition: Option<[u8; 16]>, boot_usb: Option<bool>, usb_cont
     };
     let choice = boot_disk::choose(boot_usb, &seen);
     // For installing OTW onto another disk (#15): each disk, and
-    // whether the running system is on it.
+    // whether the running system is on it, or may be.
     for (index, disk) in found.iter().enumerate() {
-        install::found(&disk.disk, disk.usb, choice.boot_partition == Some(index) || choice.drive_c == Some(index));
+        install::found(&disk.disk, disk.usb, boot_disk::may_run_from(boot_usb, &seen, choice, index));
     }
     if let Some(index) = choice.boot_partition {
         if let Some((fs, first_lba)) = found[index].boot_partition.take() {

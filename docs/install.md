@@ -71,7 +71,7 @@ OTW prefers refusing to guessing. A disk is not installed to when:
 | its sectors are not 512 bytes | refused (#2277) | refused |
 | one of its partitions is open as a drive of the running OTW (an NTFS volume, D: and on) | allowed, with `ERASE` typed and the drives agreed to by name; refused while a program has a file open on such a drive (see [Drives of the running OTW](#drives-of-the-running-otw-on-the-disk)) | allowed: the free space is no drive's, and no drive is closed |
 | it is too small (256 MiB, what drive C: holds and a quarter more, at least 512 MiB free and 1 GiB in all, and the megabytes at both ends) | refused | |
-| it has no GUID partition table (empty, an MBR disk, something not recognised) | allowed, with `ERASE` typed unless it is empty | refused: there is no free space to add to |
+| it has no GUID partition table (empty, an MBR disk, something not recognised) | allowed, with `ERASE` typed unless it is empty (zeros in its first 4 MiB, its last MiB and 64 places between) | refused: there is no free space to add to |
 | the table's backup copy is missing, differs, or is not at the disk's end (a smaller disk's image was copied onto it) | allowed, with `ERASE` typed | refused |
 | an install of OTW was cut off while it wrote the table (`half.rs`) | allowed again, with `ERASE` typed | allowed again; refused where the install cut off was of the whole disk |
 | no unallocated run is large enough | | refused: OTW does not make another system's partition smaller (#2273) |
@@ -93,7 +93,7 @@ Never done to the disk OTW runs from: that disk is refused before any of this. "
 
 ## What guards the disk
 
-- **The disk OTW runs from** is marked when the kernel starts, by the very disk object the boot partition and drive C: were taken from — not by anything read from a disk — and is refused by the planner, and again by the kernel when an install is started, whatever the plan says.
+- **The disk OTW runs from** is marked when the kernel starts, by the very disk object the boot partition and drive C: were taken from, and so is every disk that carries the same boot partition and could be the one the firmware started (two sticks written from one image) — and is refused by the planner, and again by the kernel when an install is started, whatever the plan says.
 - **The disk chosen** is named by its place in the list the kernel made at start (never reordered). The install starts only if the disk has the size the plan was made for and its partition table (or MBR, or emptiness) still reads as it did then: both are looked at again just before the first write.
 - **The plan is checked against itself** before the first write (`run::check_plan`): the two partitions inside the usable sectors, on megabytes, overlapping neither each other nor any partition that stays; every entry that stays byte for byte as it was; the table's sectors the table's.
 - **Every write passes a fence** (`volume::Fence`): while files are copied it takes writes to the two new partitions' sectors only; while the table is written, to the table's own sectors only. The file systems see a partition as a volume that ends where the partition ends. A write outside is refused, not clipped.

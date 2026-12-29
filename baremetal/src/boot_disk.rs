@@ -55,6 +55,16 @@ pub fn choose(usb_boot: Option<bool>, disks: &[Seen]) -> Choice {
     Choice { boot_partition, drive_c }
 }
 
+/// Whether the running system may be on disk `index`: what an install
+/// must never erase (#15). The chosen disks; and every other disk that
+/// has the boot partition's GUID and is of the kind the firmware named.
+/// Two sticks written from one image are alike to the kernel, and the
+/// one it did not choose may be the one it was started from.
+pub fn may_run_from(usb_boot: Option<bool>, disks: &[Seen], choice: Choice, index: usize) -> bool {
+    let disk = &disks[index];
+    choice.boot_partition == Some(index) || choice.drive_c == Some(index) || disk.boot_partition && usb_boot.is_none_or(|usb| disk.usb == usb)
+}
+
 /// Whether to wait longer for USB disks before choosing: `partition_known`
 /// (the firmware named the boot partition), `controllers` USB controllers
 /// are driven, `starting` USB disks are found but not ready, and
@@ -131,6 +141,27 @@ mod tests {
         let nvme = Seen { boot_partition: true, drive_c: true, ..INTERNAL };
         assert_eq!(choose(Some(true), &[nvme]), Choice { boot_partition: Some(0), drive_c: Some(0) });
         assert_eq!(choose(None, &[]), Choice::default());
+    }
+
+    #[test]
+    fn a_disk_otw_may_run_from_is_not_one_to_erase() {
+        let may = |usb_boot, disks: &[Seen]| -> Vec<bool> {
+            let choice = choose(usb_boot, disks);
+            (0..disks.len()).map(|index| may_run_from(usb_boot, disks, choice, index)).collect()
+        };
+        let clone = Seen { boot_partition: true, drive_c: true, ..INTERNAL };
+        let other = Seen { drive_c: true, ..INTERNAL };
+        // Two sticks from one image: the first is chosen, either may be it.
+        assert_eq!(may(Some(true), &[INTERNAL, STICK, STICK]), [false, true, true]);
+        // An internal disk from the stick's image: the firmware said USB,
+        // so it can be installed to; it did not say, so it cannot.
+        assert_eq!(may(Some(true), &[clone, STICK]), [false, true]);
+        assert_eq!(may(None, &[clone, STICK]), [true, true]);
+        // Another OTW's disk is not the running one's.
+        assert_eq!(may(Some(true), &[other, STICK]), [false, true]);
+        // Drive C: from another disk than the boot partition: both.
+        let kernel_only = Seen { usb: true, boot_partition: true, drive_c: false };
+        assert_eq!(may(Some(true), &[other, kernel_only, INTERNAL]), [true, true, false]);
     }
 
     #[test]
