@@ -320,7 +320,12 @@ pub(super) fn dispatch(
                 None => ImportName::Ordinal(args[1] as u16),
             };
             match proc_address(ctx, memory, args[0], &import) {
-                Some(address) => ApiOutcome::new(address, count),
+                Some(address) => {
+                    if std::env::var_os("OTW_TRACE_MODULES").is_some() {
+                        eprintln!("[module] GetProcAddress({:#x}, {}) = {address:#x}", args[0], import.display());
+                    }
+                    ApiOutcome::new(address, count)
+                }
                 None => {
                     if std::env::var_os("OTW_TRACE_MODULES").is_some() {
                         eprintln!("[module] GetProcAddress({:#x}, {}) not found", args[0], import.display());

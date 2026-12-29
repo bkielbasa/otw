@@ -423,9 +423,35 @@ pub fn kernel_native(name: &str) -> Option<Native> {
         "QueryPerformanceCounter" | "RtlQueryPerformanceCounter" => (QUERY_PERFORMANCE_COUNTER, true),
         "QueryPerformanceFrequency" | "RtlQueryPerformanceFrequency" => (QUERY_PERFORMANCE_FREQUENCY, false),
         "BaseThreadInitThunk" => (BASE_THREAD_INIT_THUNK, true),
+        "VirtualAlloc" | "VirtualAllocEx" | "VirtualProtect" | "VirtualProtectEx" => (DETOURED, true),
         _ => return None,
     };
     Some(Native { code, slow })
+}
+
+/// Functions programs detour where their imports point: room for it
+/// (whole instructions of 5 and 13 bytes), then the system call, whose
+/// own thunk is 4 bytes. NanaZip 7's K7Base.dll detours KERNEL32's four
+/// with Microsoft's Detours, and NanaZip ends when it cannot; its
+/// K7User.dll the six of `detoured`, and without them NanaZip shows an
+/// error each time it starts (#2588).
+const DETOURED: &[u8] = &[
+    0x0F, 0x1F, 0x44, 0x00, 0x00, // nop dword [rax + rax + 0]
+    0x0F, 0x1F, 0x44, 0x00, 0x00, // nop dword [rax + rax + 0]
+    0x90, 0x90, 0x90, // nop; nop; nop
+    0xE9, 0x00, 0x00, 0x00, 0x00, // jmp the system call
+];
+
+/// The functions of other DLLs than KERNEL32 that get this room in 64-bit
+/// programs: what a program draws its own dark mode over.
+pub fn detoured(dll: &str, name: &str) -> Option<Native> {
+    let is = |other: &str| dll.eq_ignore_ascii_case(other);
+    let there = match name {
+        "GetSysColor" | "GetSysColorBrush" => is("user32.dll"),
+        "DrawThemeBackground" | "DrawThemeBackgroundEx" | "DrawThemeText" | "GetThemeColor" => is("uxtheme.dll"),
+        _ => false,
+    };
+    there.then_some(Native { code: DETOURED, slow: true })
 }
 
 /// CharNextW(p): past the character at `p`, or `p` at the end.

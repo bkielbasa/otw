@@ -1008,7 +1008,10 @@ impl SystemCalls for ApiContext {
         }
         let resolved = self.resolve(dll, name)?;
         let (dll, name) = (resolved.dll(), resolved.name());
-        let text = name.as_str()?;
+        let text = match &name {
+            ImportName::Ordinal(ordinal) => uxtheme::named_ordinal(&dll, *ordinal)?,
+            ImportName::ByName(_) => name.as_str()?,
+        };
         if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
             return ucrt::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
         }
@@ -1020,7 +1023,7 @@ impl SystemCalls for ApiContext {
         if native::is_kernel_dll(&dll) && x64::arg_count(self, &dll, &name).is_some() {
             return native::kernel_native(text);
         }
-        None
+        native::detoured(&dll, text)
     }
 
     fn native_placed(&self, native: crate::kernel::syscall::Native, at: u64) {

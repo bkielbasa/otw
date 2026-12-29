@@ -840,6 +840,9 @@ pub fn proc_address(
                 return Some(variable);
             }
         }
+        if let Some(stub) = crate::win32::nt::service_stub(ctx, dll, &name) {
+            return Some(stub);
+        }
         if let Some(native) = crate::win32::native::address(ctx, memory, dll, &name, || kernel32::dynamic_thunk(ctx, dll, &name)) {
             return Some(native);
         }

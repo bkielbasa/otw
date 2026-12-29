@@ -96,6 +96,70 @@ fn every_64_bit_ntdll_export_can_be_detoured() {
     assert!(functions > 50, "{functions}");
 }
 
+/// NanaZip 7's K7Base.dll takes NTDLL's functions from GetProcAddress and
+/// detours them there (#2588): it finds the stubs the export table names,
+/// a system call's whole.
+#[test]
+fn get_proc_address_gives_the_system_calls_of_the_export_table() {
+    use crate::kernel::pe::ImportName;
+    let (ctx, mut memory) = with_thunks(true);
+    for (base, _, headers) in crate::kernel::memory::system_images64() {
+        memory.write_bytes(base, &headers).unwrap();
+    }
+    super::ntdll_exports(&ctx, &mut memory);
+    let address = |memory: &mut Sparse, name: &str| crate::win32::module::proc_address(&ctx, memory, NTDLL_HANDLE, &ImportName::ByName(name.into()), 0);
+    for name in ["NtMapViewOfSection", "NtUnmapViewOfSection", "NtClose"] {
+        let at = NTDLL_HANDLE + export_rva(&mut memory, NTDLL_HANDLE, name).expect("exported");
+        assert_eq!(address(&mut memory, name), Some(at), "{name}");
+        assert_eq!(memory.read_bytes(at, 4).unwrap(), [0x4C, 0x8B, 0xD1, 0xB8], "{name}");
+        assert_eq!(memory.read_bytes(at + 8, 3).unwrap(), [0x0F, 0x05, 0xC3], "{name}");
+        assert!(detoured(&mut memory, at).is_some(), "{name}");
+        // (One function under two names.)
+        assert_eq!(address(&mut memory, &name.replacen("Nt", "Zw", 1)), Some(at), "{name}");
+    }
+    // Its other functions stay system calls of OTW's.
+    assert!(address(&mut memory, "RtlNtStatusToDosError").is_some_and(|at| at >= 0x7000_0000));
+}
+
+/// KERNEL32's memory functions, and those of USER32 and UXTHEME it draws
+/// its dark mode over, all of which it detours where its imports point
+/// (#2588): code with room for that, going on to the system call.
+#[test]
+fn what_nanazip_detours_has_room_for_it() {
+    use crate::kernel::pe::ImportName;
+    use crate::kernel::syscall::SystemCalls;
+    let (ctx, mut memory) = with_thunks(true);
+    for (dll, name) in [
+        ("KERNEL32.dll", "VirtualAlloc"),
+        ("KERNEL32.dll", "VirtualAllocEx"),
+        ("KERNEL32.dll", "VirtualProtect"),
+        ("KERNEL32.dll", "VirtualProtectEx"),
+        ("USER32.dll", "GetSysColor"),
+        ("USER32.dll", "GetSysColorBrush"),
+        ("UxTheme.dll", "GetThemeColor"),
+        ("UxTheme.dll", "DrawThemeText"),
+        ("UxTheme.dll", "DrawThemeBackground"),
+        ("UxTheme.dll", "DrawThemeBackgroundEx"),
+        // (The same one, as uxtheme.lib binds a program to it.)
+        ("UxTheme.dll", "#47"),
+    ] {
+        let import = match name.strip_prefix('#') {
+            Some(ordinal) => ImportName::Ordinal(ordinal.parse().unwrap()),
+            None => ImportName::ByName(name.into()),
+        };
+        let native = ctx.native_x64(dll, &import).expect("the import's code");
+        assert!(native.slow, "{name}");
+        let thunk = crate::win32::kernel32::dynamic_thunk(&ctx, dll, name).unwrap();
+        let at = 0x5000_0000u32;
+        let code = crate::win32::native::placed(native, at.into(), thunk.into());
+        memory.write_bytes(at, &code).unwrap();
+        assert_eq!(detoured(&mut memory, at), Some(DETOUR_SIZE), "{name}");
+        assert_eq!((length(&code), code[DETOUR_SIZE]), (Some(5), 0xE9), "{name}");
+        let displacement = i32::from_le_bytes(code[DETOUR_SIZE + 1..].try_into().unwrap());
+        assert_eq!((at + code.len() as u32).wrapping_add_signed(displacement), thunk, "{name}");
+    }
+}
+
 /// Why a stub that is only a jump is not enough: the patcher follows it to
 /// the thunk, and the kernel's is no place for a detour.
 #[test]

@@ -130,6 +130,20 @@ pub fn service_stub_return(ctx: &ApiContext, name: &str) -> Option<(u32, u32)> {
     Some((crate::kernel::memory::NTDLL_HANDLE + 0x8000 + index * stride + ret, index))
 }
 
+/// Where GetProcAddress finds `name` in a 64-bit x64 process when it is
+/// one of NTDLL's system calls: its stub in the image, as the export
+/// table says, not its thunk, which is no place for a detour (4 bytes).
+/// NanaZip 7 detours NtMapViewOfSection and NtUnmapViewOfSection with
+/// Microsoft's Detours, and ends when it cannot (#2588). A `Zw…` name is
+/// its `Nt…` function. None for a function the table has not.
+pub fn service_stub(ctx: &ApiContext, dll: &str, name: &str) -> Option<u32> {
+    let service = name.strip_prefix("Nt").or_else(|| name.strip_prefix("Zw"))?;
+    if !dll.eq_ignore_ascii_case("ntdll.dll") || !ctx.shared.borrow().x64 {
+        return None;
+    }
+    service_stub_return(ctx, &format!("Nt{service}")).map(|(ret, _)| ret - 0x0A)
+}
+
 /// The thunk a `syscall` with service number `service` goes to: that
 /// export's function, called as a system service (so that what OTW does
 /// on a sandbox's behalf does not call the sandbox's interception again).
