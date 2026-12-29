@@ -11670,6 +11670,8 @@
 2366 SetScrollInfo 2361
 2367 SetScrollPos 2362
 2368 SetScrollRange 2363
+2370 SetShellWindow 2365
+2371 SetShellWindowEx 2366
 2372 SetSysColors 2367
 2377 SetThreadDesktop 2372
 2378 SetThreadDpiAwarenessContext 2373
