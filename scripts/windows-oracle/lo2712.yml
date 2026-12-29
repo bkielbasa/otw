@@ -1,0 +1,37 @@
+# What LibreOffice asks as it opens and saves a document (#2646, #2712).
+name: lo2712
+on:
+  push:
+    branches: [ci-2712]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Network names and shell item arrays (#2646, #2712)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 20
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT lo2712.c mpr.lib ole32.lib shell32.lib uuid.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "lo2712.exe > out\lo2712.txt 2>&1"
+          Write-Host "exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lo2712-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

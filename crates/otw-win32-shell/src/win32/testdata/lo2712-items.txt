@@ -1,0 +1,20 @@
+# What Windows Server 2025 10.0.26100 and Server 2022 answered for
+# SHCreateShellItemArrayFromShellItem (#2712): lines of
+# scripts/windows-oracle/lo2712.c, GitHub Actions run 52464487874
+# (2026-12-29), both servers and both widths the same.
+arr-file -> 0 array=set refs=+0
+arr-file count -> 0 1
+arr-file item0 -> 0 another path="C:\\Windows\\win.ini" url="file:///C:/Windows/win.ini"
+arr-file item1 -> 0x80004005 NULL
+arr-file attributes1 -> 0x1 0x40400000
+arr-file attributes2 -> 0x1 0x40400000
+arr-folder -> 0 array=set refs=+0
+arr-folder count -> 0 1
+arr-folder item0 -> 0 another path="C:\\Windows" url="file:///C:/Windows"
+arr-folder item1 -> 0x80004005 NULL
+arr-folder attributes1 -> 0x1 0x60000000
+arr-folder attributes2 -> 0x1 0x60000000
+arr-folder released -> 0 refs=+0
+arr-iid-unknown -> 0 set
+arr-iid-item -> 0x80004002 NULL
+arr-iid-other -> 0x80004002 NULL

@@ -1,0 +1,111 @@
+# What Windows Server 2025 10.0.26100 and Server 2022 answered for
+# WNetGetUniversalName and WNetGetResourceInformation (#2646): lines of
+# scripts/windows-oracle/lo2712.c, GitHub Actions run 52464487874
+# (2026-12-29), both servers the same. Z: was mapped to \\localhost\C$ for
+# the names that start with `z`. Numbers, codes and the probe's own names;
+# a share's comment only by its length.
+[x64]
+uni-file-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+res-file-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-none-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+uni-root-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+uni-drive-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+res-drive-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-missing-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+res-missing-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-unc-w level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-unc-w type=0 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@134 comment=len13@164 provider="Microsoft Windows Network"@82 system="\\Windows\\win.ini"@48
+uni-share-w level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-share-w type=0 size=4096 buffer=1 -> 0 le=0 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@100 comment=len13@130 provider="Microsoft Windows Network"@48 system=NULL
+uni-server-w level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-server-w type=0 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 scope=0 type=0 display=2 usage=0x2 local=NULL remote="\\\\localhost"@100 comment=len0@124 provider="Microsoft Windows Network"@48 system=NULL
+uni-relative-w level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-relative-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-rooted-w level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-rooted-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-slashes-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+res-uncslashes-w type=0 size=4096 buffer=1 -> 0 le=0 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@118 comment=len13@148 provider="Microsoft Windows Network"@66 system="\\Windows"@48
+res-shareslash-w type=0 size=4096 buffer=1 -> 0 le=0 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@100 comment=len13@130 provider="Microsoft Windows Network"@48 system=NULL
+res-serverslash-w type=0 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 scope=0 type=0 display=2 usage=0x2 local=NULL remote="\\\\localhost"@100 comment=len0@124 provider="Microsoft Windows Network"@48 system=NULL
+res-noserveralone-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-long-w level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-long-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+res-longunc-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-polish-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+res-polish-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-empty-w level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-empty-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-null-w level=1 size=4096 buffer=1 -> 487 le=487 size=4096 touched=0
+res-null-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=0 system=untouched
+uni-file-a level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+res-file-a type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=0 system=NULL
+uni-missing-a level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+uni-unc-a level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-unc-a type=0 size=4096 buffer=1 -> 0 le=0 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@48 comment=len13@63 provider="Microsoft Windows Network"@77 system="\\Windows\\win.ini"@103
+res-shareslash-a type=0 size=4096 buffer=1 -> 0 le=0 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@48 comment=len13@63 provider="Microsoft Windows Network"@77 system=NULL
+res-serverslash-a type=0 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 scope=0 type=0 display=2 usage=0x2 local=NULL remote="\\\\localhost"@48 comment=len0@60 provider="Microsoft Windows Network"@61 system=NULL
+uni-null-a level=1 size=4096 buffer=1 -> 487 le=487 size=4096 touched=0
+res-null-a type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=0 system=untouched
+uni-sizes-local-w level=1 size=0 buffer=1 -> 2250 le=2250 size=0 touched=0
+uni-sizes-local-w level=1 size=0 buffer=0 -> 2250 le=2250 size=0 touched=0
+uni-sizes-local-w level=1 size=-1 buffer=1 -> 2250 le=2250 size=-1 touched=0
+uni-sizes-local-w level=0 size=4096 buffer=1 -> 124 le=124 size=4096 touched=0
+uni-sizes-local-w level=3 size=4096 buffer=1 -> 124 le=124 size=4096 touched=0
+uni-sizes-missing-w level=1 size=0 buffer=1 -> 2250 le=2250 size=0 touched=0
+uni-sizes-unc-w level=1 size=0 buffer=1 -> 1200 le=1200 size=0 touched=0
+res-sizes-unc-w type=0 size=0 buffer=1 -> 234 le=234 size=176 touched=0 system=NULL
+res-sizes-unc-w type=0 size=176 buffer=1 -> 0 le=0 size=176 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@118 comment=len13@148 provider="Microsoft Windows Network"@66 system="\\Windows"@48
+res-sizes-unc-w type=0 size=0 buffer=0 -> 487 le=487 size=0 touched=0 system=untouched
+res-sizes-unc-w type=0 size=-1 buffer=1 -> 487 le=487 size=-1 touched=0 system=untouched
+res-sizes-local-w type=0 size=0 buffer=1 -> 67 le=67 size=0 touched=0 system=NULL
+res-sizes-local-w type=0 size=0 buffer=0 -> 487 le=487 size=0 touched=0 system=untouched
+res-type9-unc-w type=9 size=4096 buffer=1 -> 0 le=0 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@118 comment=len13@148 provider="Microsoft Windows Network"@66 system="\\Windows"@48
+res-provider-unc-w type=0 size=4096 buffer=1 -> 1204 le=1204 size=4096 touched=0 system=NULL
+uni-sizes-local-a level=1 size=0 buffer=0 -> 2250 le=2250 size=0 touched=0
+uni-sizes-local-a level=1 size=-1 buffer=1 -> 487 le=487 size=-1 touched=0
+uni-sizes-local-a level=3 size=4096 buffer=1 -> 124 le=124 size=4096 touched=0
+res-sizes-unc-a type=0 size=0 buffer=1 -> 234 le=234 size=176 touched=0 system=NULL
+res-sizes-unc-a type=0 size=175 buffer=1 -> 0 le=0 size=175 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@48 comment=len13@63 provider="Microsoft Windows Network"@77 system="\\Windows"@103
+uni-znosize-w level=1 size=-1 buffer=1 -> 87 le=87 size=-1 touched=0
+uni-znobuffer-w level=1 size=4096 buffer=0 -> 87 le=87 size=4096 touched=0
+uni-zfile-w level=1 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\Windows\\win.ini"@8
+uni-zfile-w level=2 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\Windows\\win.ini"@24 connection="\\\\localhost\\C$"@86 remaining="\\Windows\\win.ini"@116
+res-zfile-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-znone-w level=1 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\no\\such.odt"@8
+uni-zroot-w level=2 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\"@24 connection="\\\\localhost\\C$"@56 remaining="\\"@86
+uni-zdrive-w level=2 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$"@24 connection="\\\\localhost\\C$"@54 remaining=""@84
+uni-zlower-w level=1 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\Windows"@8
+uni-znoslash-w level=1 size=4096 buffer=1 -> 87 le=87 size=4096 touched=0
+uni-zforward-w level=1 size=4096 buffer=1 -> 87 le=87 size=4096 touched=0
+uni-zdots-w level=1 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\Windows\\..\\a.odt"@8
+uni-zsizes-w level=1 size=0 buffer=1 -> 234 le=234 size=54 touched=0
+uni-zsizes-w level=1 size=53 buffer=1 -> 234 le=234 size=54 touched=0
+uni-zsizes-w level=1 size=54 buffer=1 -> 0 le=997 size=54 touched=1 universal="\\\\localhost\\C$\\Windows"@8
+uni-zsizes-w level=1 size=0 buffer=0 -> 87 le=87 size=0 touched=0
+uni-zsizes-w level=2 size=117 buffer=1 -> 234 le=234 size=118 touched=0
+uni-zsizes-w level=2 size=118 buffer=1 -> 0 le=997 size=118 touched=1 universal="\\\\localhost\\C$\\Windows"@24 connection="\\\\localhost\\C$"@70 remaining="\\Windows"@100
+uni-znosize-a level=1 size=-1 buffer=1 -> 487 le=487 size=-1 touched=0
+uni-zfile-a level=2 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\Windows\\win.ini"@24 connection="\\\\localhost\\C$"@55 remaining="\\Windows\\win.ini"@70
+uni-zsizes-a level=1 size=0 buffer=1 -> 234 le=234 size=54 touched=0
+uni-zsizes-a level=1 size=53 buffer=1 -> 0 le=997 size=53 touched=1 universal="\\\\localhost\\C$\\Windows"@8
+[x86]
+uni-file-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+res-file-w type=0 size=4096 buffer=1 -> 67 le=67 size=4096 touched=1 system=NULL
+uni-missing-w level=1 size=4096 buffer=1 -> 2250 le=2250 size=4096 touched=0
+uni-unc-w level=1 size=4096 buffer=1 -> 1200 le=1200 size=4096 touched=0
+res-unc-w type=0 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@118 comment=len13@148 provider="Microsoft Windows Network"@66 system="\\Windows\\win.ini"@32
+res-share-w type=0 size=4096 buffer=1 -> 0 le=0 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@84 comment=len13@114 provider="Microsoft Windows Network"@32 system=NULL
+res-server-w type=0 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 scope=0 type=0 display=2 usage=0x2 local=NULL remote="\\\\localhost"@84 comment=len0@108 provider="Microsoft Windows Network"@32 system=NULL
+res-unc-a type=0 size=4096 buffer=1 -> 0 le=0 size=4096 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@32 comment=len13@47 provider="Microsoft Windows Network"@61 system="\\Windows\\win.ini"@87
+res-sizes-unc-w type=0 size=0 buffer=1 -> 234 le=234 size=160 touched=0 system=NULL
+res-sizes-unc-w type=0 size=160 buffer=1 -> 0 le=0 size=160 touched=1 scope=0 type=0 display=3 usage=0x5 local=NULL remote="\\\\localhost\\C$"@102 comment=len13@132 provider="Microsoft Windows Network"@50 system="\\Windows"@32
+res-sizes-unc-a type=0 size=0 buffer=1 -> 234 le=234 size=160 touched=0 system=NULL
+uni-zfile-w level=1 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\Windows\\win.ini"@4
+uni-zfile-w level=2 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\Windows\\win.ini"@12 connection="\\\\localhost\\C$"@74 remaining="\\Windows\\win.ini"@104
+uni-zdrive-w level=2 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$"@12 connection="\\\\localhost\\C$"@42 remaining=""@72
+uni-zsizes-w level=1 size=49 buffer=1 -> 234 le=234 size=50 touched=0
+uni-zsizes-w level=1 size=50 buffer=1 -> 0 le=997 size=50 touched=1 universal="\\\\localhost\\C$\\Windows"@4
+uni-zsizes-w level=2 size=105 buffer=1 -> 234 le=234 size=106 touched=0
+uni-zfile-a level=2 size=4096 buffer=1 -> 0 le=997 size=4096 touched=1 universal="\\\\localhost\\C$\\Windows\\win.ini"@12 connection="\\\\localhost\\C$"@43 remaining="\\Windows\\win.ini"@58
+uni-zsizes-a level=1 size=0 buffer=1 -> 234 le=234 size=50 touched=0
+uni-zsizes-a level=1 size=49 buffer=1 -> 0 le=997 size=49 touched=1 universal="\\\\localhost\\C$\\Windows"@4
