@@ -9,6 +9,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+mod srgb8;
+
 pub const R32G32B32A32_TYPELESS: u32 = 1;
 pub const R32G32B32A32_FLOAT: u32 = 2;
 pub const R32G32B32A32_UINT: u32 = 3;
@@ -289,6 +291,9 @@ pub fn read(format: u32, bytes: &[u8]) -> [u32; 4] {
             return read_unorm8(order, n, bytes).map(f32::to_bits);
         }
     }
+    if let Some(order) = srgb8::order(format).filter(|_| bytes.len() >= 4) {
+        return srgb8::read(order, bytes).map(f32::to_bits);
+    }
     read_by_layout(format, bytes)
 }
 
@@ -340,6 +345,9 @@ pub fn read_f32(format: u32, bytes: &[u8]) -> [f32; 4] {
             return read_unorm8(order, n, bytes);
         }
     }
+    if let Some(order) = srgb8::order(format).filter(|_| bytes.len() >= 4) {
+        return srgb8::read(order, bytes);
+    }
     let raw = read(format, bytes);
     match layout(format).map(|l| l.kind) {
         Some(Kind::Uint) => raw.map(|v| v as f32),
@@ -354,6 +362,9 @@ pub fn write(format: u32, value: [u32; 4], out: &mut [u8]) {
         if out.len() >= n {
             return write_unorm8(order, n, value.map(f32::from_bits), out);
         }
+    }
+    if let Some(order) = srgb8::order(format).filter(|_| out.len() >= 4) {
+        return srgb8::write(order, value.map(f32::from_bits), out);
     }
     write_by_layout(format, value, out)
 }
