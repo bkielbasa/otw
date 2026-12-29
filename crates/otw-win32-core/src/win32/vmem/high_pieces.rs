@@ -25,6 +25,12 @@ use crate::win32::{ApiContext, GuestMemory};
 mod tests;
 
 impl HighRegion {
+    /// `size` bytes reserved with `protect`, nothing committed, with no
+    /// window in the low space.
+    pub(super) fn reserved(size: u64, protect: u32) -> Self {
+        Self { size, alias: None, chunks: Default::default(), protect, mirrored: Default::default(), decommitted: Default::default() }
+    }
+
     /// The end of the piece holding `at`.
     fn piece_end(&self, at: u64) -> Option<u64> {
         self.chunks.range(..=at).next_back().filter(|(&chunk, &length)| at < chunk + length).map(|(&chunk, &length)| chunk + length)

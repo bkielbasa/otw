@@ -68,7 +68,12 @@ pub struct State {
     /// Guard pages (PAGE_GUARD) not yet touched, kept from the program
     /// (#2073, `guard`).
     guards: std::collections::BTreeSet<u64>,
+    /// Which reservations are placeholders, and what replaced one
+    /// (#2801, `placeholders`).
+    holds: placeholders::Holds,
 }
+
+pub mod placeholders;
 
 pub mod views;
 
@@ -242,9 +247,9 @@ struct HighRegion {
     /// The protection it was reserved with (VirtualQuery's
     /// AllocationProtect).
     protect: u32,
-    /// Bytes of its pieces past the window also mirrored at their own low
-    /// halves (`commit_high`).
-    extra_alias: u64,
+    /// Its pieces past the window also mirrored at their own low halves
+    /// (`commit_high`).
+    mirrored: std::collections::BTreeSet<u64>,
     /// The parts of the pieces decommitted since (they stay mapped; not
     /// committed, for VirtualQuery, the working set and the commit
     /// charge, until committed again: #2341).
@@ -271,7 +276,8 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     if kind & crate::win32::reset::KINDS != 0 {
         return crate::win32::reset::virtual_alloc(ctx, memory, u64::from(address), u64::from(size), kind, protect).map(|at| at as u32);
     }
-    if size == 0 {
+    // (Placeholders are VirtualAlloc2's, #2801.)
+    if size == 0 || kind & (placeholders::MEM_RESERVE_PLACEHOLDER | placeholders::MEM_REPLACE_PLACEHOLDER) != 0 {
         return Err(87);
     }
     // MEM_WRITE_WATCH: OTW does not watch writes (#2260).
@@ -318,7 +324,8 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
             // Reserving what is reserved already fails, MEM_COMMIT or not:
             // an allocator asking for an address of its choosing must not
             // be handed someone else's memory (#172).
-            if kind & MEM_COMMIT == 0 || kind & MEM_RESERVE != 0 {
+            // (Nor is a placeholder committed in, #2801.)
+            if kind & MEM_COMMIT == 0 || kind & MEM_RESERVE != 0 || placeholders::is_in(&shared.vmem, u64::from(address)) {
                 return Err(487); // ERROR_INVALID_ADDRESS
             }
             let start = address & !(PAGE - 1);
@@ -460,6 +467,9 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
     if let Some(error) = views::free(ctx, address) {
         return Err(error);
     }
+    if let Some(done) = placeholders::free(ctx, memory, u64::from(address), u64::from(size), kind) {
+        return done;
+    }
     if kind & MEM_DECOMMIT != 0 && crate::win32::ipc::in_reserved_view(ctx, address) {
         // Decommitted pages of a reserved section's view read as zeros
         // when committed again.
@@ -481,6 +491,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         }
         let length = region.size;
         shared.vmem.regions.remove(&base);
+        shared.vmem.holds.forget(u64::from(base));
         drop(shared);
         guard::forget(ctx, memory, u64::from(base), u64::from(base) + u64::from(length));
         crate::win32::reset::forget(ctx, u64::from(base), u64::from(base) + u64::from(length));
@@ -523,6 +534,9 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
 /// view takes the protections Windows lets it have (#1378: `views`); the
 /// rest of memory any.
 pub fn virtual_protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: u32, new: u32) -> Result<u32, views::Refused> {
+    if placeholders::contains(ctx, u64::from(address)) {
+        return Err(views::Refused { error: 487, status: None });
+    }
     let old = match views::protect(ctx, memory, address, size, new) {
         Some(Err(refusal)) => return Err(refusal),
         // (The ranges too: they say whether code may run there.)
@@ -880,7 +894,7 @@ pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64
         let mut shared = ctx.shared.borrow_mut();
         shared.vmem.next_slot = shared.vmem.next_slot.max(((base + size) >> 32) + 1);
     }
-    ctx.shared.borrow_mut().vmem.high.insert(base, HighRegion { size, alias, chunks: BTreeMap::new(), protect, extra_alias: 0, decommitted: spans::Spans::default() });
+    ctx.shared.borrow_mut().vmem.high.insert(base, HighRegion { alias, ..HighRegion::reserved(size, protect) });
     if kind & MEM_COMMIT != 0 {
         commit_high(ctx, memory, base, size)?;
     }
@@ -896,7 +910,8 @@ pub fn commit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64,
         let shared = ctx.shared.borrow();
         let base = find_high(&shared.vmem, address).ok_or(487u32)?;
         let region = &shared.vmem.high[&base];
-        if end > base + region.size {
+        // (A placeholder is replaced, not committed in, #2801.)
+        if end > base + region.size || placeholders::is_in(&shared.vmem, address) {
             return Err(487);
         }
         // The uncommitted stretches of [start, end).
@@ -954,7 +969,9 @@ pub fn commit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64,
             shared.vmem.extra_alias += extra;
             let region = shared.vmem.high.get_mut(&base).expect("region");
             region.chunks.insert(from, to - from);
-            region.extra_alias += extra;
+            if extra != 0 {
+                region.mirrored.insert(from);
+            }
         }
     }
     high_pieces::recommit(ctx, memory, base, start, end)?;
@@ -965,7 +982,11 @@ pub fn commit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64,
 pub fn release_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) -> Result<(), u32> {
     let region = ctx.shared.borrow_mut().vmem.high.remove(&address).ok_or(487u32)?;
     // (The low halves mirrored past the window go with the pieces.)
-    ctx.shared.borrow_mut().vmem.extra_alias -= region.extra_alias;
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.vmem.extra_alias -= region.mirrored.iter().filter_map(|piece| region.chunks.get(piece)).sum::<u64>();
+        shared.vmem.holds.forget(address);
+    }
     guard::forget(ctx, memory, address, address + region.size);
     crate::win32::reset::forget(ctx, address, address + region.size);
     for (&chunk, &length) in &region.chunks {
@@ -1640,7 +1661,7 @@ mod tests {
         let mut chunks = BTreeMap::new();
         chunks.insert(0x1_0000_0000u64, 0x3000u64);
         chunks.insert(0x1_0001_0000u64, 0x1800u64);
-        state.high.insert(0x1_0000_0000, HighRegion { size: 0x10_0000, alias: Some(0x0800_0000), chunks, protect: 4, extra_alias: 0, decommitted: spans::Spans::default() });
+        state.high.insert(0x1_0000_0000, HighRegion { size: 0x10_0000, alias: Some(0x0800_0000), chunks, ..HighRegion::reserved(0x10_0000, 4) });
         // An image overlapping the reservation's last pages, heap blocks
         // (two in one page, one across pages) and mapped memory over all
         // of it.

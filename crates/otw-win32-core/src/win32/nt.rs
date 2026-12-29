@@ -59,7 +59,7 @@ mod high_tests;
 mod high_view_tests;
 
 #[cfg(test)]
-mod va_tests;
+pub(super) mod va_tests;
 #[cfg(test)]
 mod alloc_high_tests;
 #[cfg(test)]
@@ -2327,7 +2327,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // No size, an address below 64 KiB, or a range that does not end
         // in user space (#1995, `va1995-windows-x64.txt`).
-        "VirtualAlloc" if arg(1) == 0 || (arg(0) != 0 && arg(0) < 0x1_0000) || arg(0).checked_add(arg(1)).is_none_or(|end| end > vmem::USER_END64) => {
+        // Placeholders are VirtualAlloc2's (#2801).
+        "VirtualAlloc"
+            if arg(1) == 0
+                || (arg(0) != 0 && arg(0) < 0x1_0000)
+                || arg(0).checked_add(arg(1)).is_none_or(|end| end > vmem::USER_END64)
+                || p(2) & (vmem::placeholders::MEM_RESERVE_PLACEHOLDER | vmem::placeholders::MEM_REPLACE_PLACEHOLDER) != 0 =>
+        {
             set_error(ctx, 87);
             ok(0)
         }
@@ -2401,6 +2407,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(result as u64)
         }
+        // A placeholder made, split, joined, or freed the wrong way
+        // (#2801), above 4 GiB; below, `vmem::free` sees to it.
+        "VirtualFree" if arg(0) > u64::from(u32::MAX) && vmem::placeholders::frees(ctx, arg(0), p(2)) && !(p(2) == 0x8000 && arg(1) == 0) => {
+            let result = vmem::placeholders::free(ctx, memory, arg(0), arg(1), p(2)).unwrap_or(Err(487));
+            if std::env::var_os("OTW_TRACE_VMEM").is_some() {
+                eprintln!("[vmem] placeholder free {:#x} size {:#x} type {:#x} -> {result:?}", arg(0), arg(1), p(2));
+            }
+            if let Err(code) = result {
+                set_error(ctx, code);
+            }
+            ok(u64::from(result.is_ok()))
+        }
         "VirtualFree" if vmem::owns_high(ctx, arg(0)) => {
             // Decommitting leaves the pages mapped (no code may run there
             // any more); releasing unmaps them.
@@ -2438,6 +2456,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 eprintln!("[vmem] free {:#x} size {:#x} type {:#x} -> {result}", arg(0), arg(1), p(2));
             }
             ok(result as u64)
+        }
+        // (A placeholder has no protection to change, #2801.)
+        "VirtualProtect" if arg(0) > u64::from(u32::MAX) && vmem::placeholders::contains(ctx, arg(0)) => {
+            set_error(ctx, 487);
+            ok(0)
         }
         // Memory above 4 GiB keeps no protection of its own, but the
         // change still reaches the CPUs (#522): SpiderMonkey's JIT code

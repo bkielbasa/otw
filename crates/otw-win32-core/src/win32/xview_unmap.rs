@@ -12,10 +12,8 @@
 //!   STATUS_NOT_MAPPED_VIEW;
 //! - MEM_PRESERVE_PLACEHOLDER (2) leaves a placeholder where the view
 //!   was, for a view that replaced one; for any other view it is
-//!   STATUS_CONFLICTING_ADDRESSES and the view stays. OTW has no
-//!   placeholders (`nt6::alloc2`), so no view replaced one. (What it
-//!   answers for an address in no view was not measured; OTW answers
-//!   the same.)
+//!   STATUS_CONFLICTING_ADDRESSES and the view stays, and so for an
+//!   address in no view or inside one (`vmem::placeholders`, #2801).
 //! - any other flag is STATUS_INVALID_PARAMETER_3, before the process
 //!   handle and the address are looked at;
 //! - the process handle needs PROCESS_VM_OPERATION
@@ -34,7 +32,7 @@ const STATUS_NOT_MAPPED_VIEW: u32 = 0xC000_0019;
 const STATUS_CONFLICTING_ADDRESSES: u32 = 0xC000_0018;
 const STATUS_INVALID_PARAMETER_3: u32 = 0xC000_00F1;
 const MEM_UNMAP_WITH_TRANSIENT_BOOST: u32 = 1;
-const MEM_PRESERVE_PLACEHOLDER: u32 = 2;
+use crate::win32::vmem::placeholders::MEM_PRESERVE_PLACEHOLDER;
 
 /// NtUnmapViewOfSection (process, address) and, `ex`,
 /// NtUnmapViewOfSectionEx (process, address, flags): the status.
@@ -48,10 +46,12 @@ pub fn nt_unmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], ex: b
         Ok(target) => target,
         Err(status) => return status,
     };
-    if flags & MEM_PRESERVE_PLACEHOLDER != 0 {
-        return STATUS_CONFLICTING_ADDRESSES;
-    }
     let address = arg(1);
+    if flags & MEM_PRESERVE_PLACEHOLDER != 0 {
+        // (Another process's placeholders are not known here.)
+        let kept = target.is_none() && crate::win32::vmem::placeholders::unmap_view(ctx, memory, address).is_ok();
+        return if kept { 0 } else { STATUS_CONFLICTING_ADDRESSES };
+    }
     let unmapped = match target {
         // (OTW's views are below 4 GiB.)
         None => address >> 32 == 0 && crate::win32::ntfile::unmap_here(ctx, memory, address as u32),

@@ -750,7 +750,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (process, base, flags): BOOL.
         "UnmapViewOfFile2" => {
+            // (MEM_UNMAP_WITH_TRANSIENT_BOOST and MEM_PRESERVE_PLACEHOLDER.)
+            if p(2) & !3 != 0 {
+                ctx.shared.borrow_mut().last_error = 87; // ERROR_INVALID_PARAMETER
+                return Some(ApiOutcome::wide(0, count));
+            }
             let unmapped = match view_process(ctx, p(0)) {
+                // (Its placeholder stays, #2801.)
+                Ok(None) if p(2) & 2 != 0 => crate::win32::vmem::placeholders::unmap_view(ctx, memory, arg(1)).is_ok(),
+                Ok(Some(_)) if p(2) & 2 != 0 => false,
+                Ok(None) if arg(1) >> 32 != 0 => crate::win32::vmem::high_views::unmap(ctx, memory, arg(1)),
                 Ok(None) => unmap_here(ctx, memory, p(1)),
                 Ok(Some(pid)) => crate::win32::remote::unmap_view(ctx, memory, pid, arg(1)),
                 Err(_) => false,

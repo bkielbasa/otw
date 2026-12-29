@@ -1,0 +1,153 @@
+# Placeholders as Windows answers: scripts/windows-oracle/hold2801.c, x64, on
+# GitHub's Windows Server 2025 runner (Server 2022's lines are the same),
+# run 52555495776. Measured output, numbers and codes only.
+# `map` lines: offset+size state type allocation base, its protection,
+# protection. Addresses are offsets from the block a case works in.
+== making
+reserve hold noaccess: ok=1 err=57005 at=elsewhere low=0
+  map: [0+20000 2000 20000 base=0 ap=1 p=0]
+reserve hold readwrite: ok=0 err=87 at=0
+reserve hold execute-readwrite: ok=0 err=87 at=0
+reserve hold protect 0: ok=0 err=87 at=0
+hold without reserve: ok=0 err=87 at=0
+reserve hold commit: ok=0 err=87 at=0
+reserve hold replace: ok=0 err=87 at=0
+reserve hold top-down: ok=1 err=57005 at=elsewhere low=0
+  map: [0+20000 2000 20000 base=0 ap=1 p=0]
+reserve hold write-watch: ok=0 err=87 at=0
+reserve hold size 0: ok=0 err=87 at=0
+reserve hold size 0x1234: ok=1 err=57005 at=elsewhere low=0
+  map: [0+2000 2000 20000 base=0 ap=1 p=0] [2000+1E000 free]
+reserve replace nowhere: ok=0 err=487 at=0
+VirtualAlloc reserve hold: ok=0 err=87 at=0
+reserve hold at a free address: ok=1 err=57005 at=+10000
+reserve hold at a free address, not on 64K: ok=1 err=57005 at=+50000
+reserve hold where one is: ok=0 err=487 at=0
+  map: [0+10000 free] [10000+20000 2000 20000 base=10000 ap=1 p=0] [30000+20000 free] [50000+11000 2000 20000 base=50000 ap=1 p=0] [61000+9F000 free]
+reserve hold aligned to 16M: ok=1 aligned=1
+reserve hold 1T aligned to 4G: ok=1 err=0 aligned=1
+== using a placeholder as memory
+VirtualAlloc commit in it: ok=0 err=487 at=0
+VirtualAlloc reserve in it: ok=0 err=487 at=0
+VirtualAlloc reserve commit replace: ok=0 err=87 at=0
+VirtualAlloc2 commit in it: ok=0 err=487 at=0
+VirtualAlloc2 commit replace: ok=0 err=87 at=0
+VirtualAlloc2 replace alone: ok=0 err=87 at=0
+VirtualProtect: ok=0 err=487
+decommit: ok=0 err=487
+decommit all: ok=0 err=487
+release a part: ok=0 err=87
+release from the middle: ok=0 err=487
+  map: [0+40000 2000 20000 base=0 ap=1 p=0]
+release: ok=1 err=57005
+  map: [0+40000 free]
+== replacing
+a part at its start: ok=0 err=487 at=0
+a part inside: ok=0 err=487 at=0
+more than it: ok=0 err=487 at=0
+not on a page: ok=0 err=87 at=0
+size not whole pages: ok=0 err=87 at=0
+  map: [0+40000 2000 20000 base=0 ap=1 p=0]
+reserve: ok=1 err=57005 at=+0
+  map: [0+40000 2000 20000 base=0 ap=1 p=0]
+again: ok=0 err=487 at=0
+commit in it: ok=1 err=57005 at=+3000
+  map: [0+3000 2000 20000 base=0 ap=1 p=0] [3000+2000 1000 20000 base=0 ap=1 p=4] [5000+3B000 2000 20000 base=0 ap=1 p=0]
+decommit in it: ok=1 err=57005
+  map: [0+4000 2000 20000 base=0 ap=1 p=0] [4000+1000 1000 20000 base=0 ap=1 p=4] [5000+3B000 2000 20000 base=0 ap=1 p=0]
+preserve a part: ok=1 err=57005
+  map: [0+10000 2000 20000 base=0 ap=1 p=0] [10000+30000 2000 20000 base=10000 ap=1 p=0]
+preserve all: ok=0 err=87
+  map: [0+10000 2000 20000 base=0 ap=1 p=0] [10000+30000 2000 20000 base=10000 ap=1 p=0]
+reserve commit: ok=1 err=57005 at=+0
+  map: [0+40000 1000 20000 base=0 ap=4 p=4]
+preserve all, size 0: ok=0 err=87
+  map: [0+40000 1000 20000 base=0 ap=4 p=4]
+preserve without release: ok=0 err=87
+decommit preserve: ok=0 err=87
+preserve all, whole: ok=1 err=57005
+commit again: ok=1 err=57005 at=+0
+reads 00
+release: ok=1 err=57005
+  map: [0+40000 free]
+a plain allocation: preserve a part: ok=0 err=487
+  map: [0+40000 1000 20000 base=0 ap=4 p=4]
+a plain allocation: preserve the middle: ok=0 err=487
+  map: [0+40000 1000 20000 base=0 ap=4 p=4]
+a plain allocation: preserve all: ok=0 err=487
+  map: [0+40000 1000 20000 base=0 ap=4 p=4]
+preserve at a free address: ok=0 err=487
+== splitting
+the middle: ok=1 err=57005
+  map: [0+40000 2000 20000 base=0 ap=1 p=0] [40000+20000 2000 20000 base=40000 ap=1 p=0] [60000+A0000 2000 20000 base=60000 ap=1 p=0]
+the start: ok=1 err=57005
+the end: ok=1 err=57005
+  map: [0+10000 2000 20000 base=0 ap=1 p=0] [10000+30000 2000 20000 base=10000 ap=1 p=0] [40000+20000 2000 20000 base=40000 ap=1 p=0] [60000+90000 2000 20000 base=60000 ap=1 p=0] [F0000+10000 2000 20000 base=F0000 ap=1 p=0]
+all of one: ok=0 err=487
+across two: ok=0 err=87
+past its end: ok=0 err=87
+size 0: ok=0 err=87
+one page inside: ok=1 err=57005
+  map: [0+10000 2000 20000 base=0 ap=1 p=0] [10000+30000 2000 20000 base=10000 ap=1 p=0] [40000+20000 2000 20000 base=40000 ap=1 p=0] [60000+12000 2000 20000 base=60000 ap=1 p=0] [72000+1000 2000 20000 base=72000 ap=1 p=0] [73000+7D000 2000 20000 base=73000 ap=1 p=0] [F0000+10000 2000 20000 base=F0000 ap=1 p=0]
+not on a page: ok=0 err=87
+  map: [0+10000 2000 20000 base=0 ap=1 p=0] [10000+30000 2000 20000 base=10000 ap=1 p=0] [40000+20000 2000 20000 base=40000 ap=1 p=0] [60000+12000 2000 20000 base=60000 ap=1 p=0] [72000+1000 2000 20000 base=72000 ap=1 p=0] [73000+7D000 2000 20000 base=73000 ap=1 p=0] [F0000+10000 2000 20000 base=F0000 ap=1 p=0]
+size not whole pages: ok=0 err=87
+  map: [0+10000 2000 20000 base=0 ap=1 p=0] [10000+30000 2000 20000 base=10000 ap=1 p=0] [40000+20000 2000 20000 base=40000 ap=1 p=0] [60000+12000 2000 20000 base=60000 ap=1 p=0] [72000+1000 2000 20000 base=72000 ap=1 p=0] [73000+7D000 2000 20000 base=73000 ap=1 p=0] [F0000+10000 2000 20000 base=F0000 ap=1 p=0]
+one page replaced: ok=1 err=57005 at=+72000
+one replaced: ok=1 err=57005 at=+40000
+  map: [0+10000 2000 20000 base=0 ap=1 p=0] [10000+30000 2000 20000 base=10000 ap=1 p=0] [40000+20000 2000 20000 base=40000 ap=4 p=0] [60000+12000 2000 20000 base=60000 ap=1 p=0] [72000+1000 1000 20000 base=72000 ap=4 p=4] [73000+7D000 2000 20000 base=73000 ap=1 p=0] [F0000+10000 2000 20000 base=F0000 ap=1 p=0]
+release one: ok=1 err=57005
+  map: [0+10000 free] [10000+30000 2000 20000 base=10000 ap=1 p=0] [40000+20000 2000 20000 base=40000 ap=4 p=0] [60000+12000 2000 20000 base=60000 ap=1 p=0] [72000+1000 1000 20000 base=72000 ap=4 p=4] [73000+7D000 2000 20000 base=73000 ap=1 p=0] [F0000+10000 2000 20000 base=F0000 ap=1 p=0]
+== coalescing
+  map: [0+10000 2000 20000 base=0 ap=1 p=0] [10000+10000 2000 20000 base=10000 ap=1 p=0] [20000+10000 2000 20000 base=20000 ap=1 p=0] [30000+10000 2000 20000 base=30000 ap=1 p=0]
+one alone: ok=0 err=487
+one and a half: ok=0 err=487
+from inside one: ok=0 err=487
+size 0: ok=0 err=87
+two: ok=1 err=57005
+  map: [0+20000 2000 20000 base=0 ap=1 p=0] [20000+10000 2000 20000 base=20000 ap=1 p=0] [30000+10000 2000 20000 base=30000 ap=1 p=0]
+coalesce and preserve: ok=0 err=87
+coalesce without release: ok=0 err=87
+past the end: ok=0 err=487
+the third replaced: ok=1 err=57005 at=+20000
+over an allocation: ok=0 err=487
+  map: [0+20000 2000 20000 base=0 ap=1 p=0] [20000+10000 1000 20000 base=20000 ap=4 p=4] [30000+10000 2000 20000 base=30000 ap=1 p=0]
+the third back: ok=1 err=57005
+all: ok=1 err=57005
+  map: [0+40000 2000 20000 base=0 ap=1 p=0]
+one of its own: ok=1 err=57005 at=+0
+another after it: ok=1 err=57005 at=+10000
+both: ok=1 err=57005
+  map: [0+20000 2000 20000 base=0 ap=1 p=0] [20000+20000 free]
+== views
+a part of the placeholder: ok=0 err=487 at=0
+more than it: ok=0 err=487 at=0
+split off a page inside: ok=1 err=57005
+one page at 0x13000: ok=1 err=57005 at=+13000
+split off 64K: ok=1 err=57005
+64K at offset 64K: ok=1 err=57005 at=+20000
+  map: [0+13000 2000 20000 base=0 ap=1 p=0] [13000+1000 1000 40000 base=13000 ap=4 p=4] [14000+C000 2000 20000 base=14000 ap=1 p=0] [20000+10000 1000 40000 base=20000 ap=4 p=4] [30000+10000 2000 20000 base=30000 ap=1 p=0]
+one page at offset 0x1000: ok=1 err=57005 at=+0
+  map: [0+13000 1000 40000 base=0 ap=4 p=4] [13000+1000 1000 40000 base=13000 ap=4 p=4] [14000+C000 2000 20000 base=14000 ap=1 p=0] [20000+10000 1000 40000 base=20000 ap=4 p=4] [30000+10000 2000 20000 base=30000 ap=1 p=0]
+VirtualFree release of a view: ok=0 err=87
+VirtualFree preserve of a view: ok=0 err=87
+coalesce over views: ok=0 err=487
+unmap preserve from inside: ok=0 err=487
+  map: [0+13000 1000 40000 base=0 ap=4 p=4] [13000+1000 1000 40000 base=13000 ap=4 p=4] [14000+C000 2000 20000 base=14000 ap=1 p=0] [20000+10000 1000 40000 base=20000 ap=4 p=4] [30000+10000 2000 20000 base=30000 ap=1 p=0]
+unmap a placeholder: ok=1 err=57005
+unmap preserve a placeholder: ok=0 err=487
+unmap preserve: ok=1 err=57005
+unmap preserve at the start: ok=1 err=57005
+coalesce: ok=0 err=487
+  map: [0+13000 2000 20000 base=0 ap=1 p=0] [13000+1000 2000 20000 base=13000 ap=1 p=0] [14000+C000 2000 20000 base=14000 ap=1 p=0] [20000+10000 free] [30000+10000 2000 20000 base=30000 ap=1 p=0]
+all of it: ok=0 err=487 at=0
+unmap flags 3: ok=0 err=487
+unmap flags 4: ok=0 err=87
+unmap, not preserving: ok=0 err=487
+  map: [0+13000 2000 20000 base=0 ap=1 p=0] [13000+1000 2000 20000 base=13000 ap=1 p=0] [14000+C000 2000 20000 base=14000 ap=1 p=0] [20000+10000 free] [30000+10000 2000 20000 base=30000 ap=1 p=0]
+a plain view, preserving: ok=0 err=487
+  map: [0+40000 1000 40000 base=0 ap=4 p=4]
+copy on write: ok=1 err=57005 at=+0
+  map: [0+40000 1000 40000 base=0 ap=8 p=8]
+size 0: ok=0 err=87 at=0
+  map: [0+40000 2000 20000 base=0 ap=1 p=0]

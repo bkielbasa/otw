@@ -13,9 +13,10 @@
 //! range starts at. Another process's memory is searched and reserved the
 //! same way, by asking it (`remote`).
 //!
-//! OTW has no placeholders (`MEM_RESERVE_PLACEHOLDER`,
-//! `MEM_REPLACE_PLACEHOLDER`), partitions or AWE regions: asking for them
-//! fails with ERROR_NOT_SUPPORTED. It has one NUMA node, 0.
+//! Placeholders (`MEM_RESERVE_PLACEHOLDER`, `MEM_REPLACE_PLACEHOLDER`) are
+//! `vmem::placeholders`' (#2801); in another process they fail with
+//! ERROR_NOT_SUPPORTED, and so do partitions and AWE regions, which OTW
+//! has not. It has one NUMA node, 0.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -23,7 +24,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{fail, own_process};
-use crate::win32::{vmem, ApiContext, GuestMemory, GuestMemoryAt};
+use crate::win32::vmem::{self, placeholders};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
@@ -31,8 +33,7 @@ const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 
 const MEM_RESERVE: u32 = 0x2000;
-const MEM_REPLACE_PLACEHOLDER: u32 = 0x4000;
-const MEM_RESERVE_PLACEHOLDER: u32 = 0x4_0000;
+use placeholders::{MEM_REPLACE_PLACEHOLDER, MEM_RESERVE_PLACEHOLDER};
 const MEM_FREE: u32 = 0x1_0000;
 
 /// MEM_EXTENDED_PARAMETER_TYPE.
@@ -256,6 +257,51 @@ pub(crate) fn user_top(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
     }
 }
 
+/// This process's address space, for a placeholder.
+struct Held<'a>(Local<'a>);
+
+impl Space for Held<'_> {
+    fn query(&mut self, address: u64) -> Option<(u64, u64, bool)> {
+        self.0.query(address)
+    }
+
+    fn reserve(&mut self, address: u64) -> Result<u64, u32> {
+        placeholders::hold(self.0.ctx, self.0.memory, address, self.0.size)
+    }
+}
+
+/// VirtualAlloc2 of a placeholder in this process: one reserved, or one
+/// replaced (`vmem::placeholders`, #2801). `top` is the highest user
+/// address.
+#[allow(clippy::too_many_arguments)]
+fn placeholder(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64, kind: u32, protect: u32, wanted: Requirements, top: u64) -> Result<u64, u32> {
+    if kind & MEM_RESERVE_PLACEHOLDER == 0 {
+        // (Replaced where it is: there is no place to look for.)
+        if wanted.any() {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        return placeholders::replace(ctx, memory, address, size, kind, protect);
+    }
+    if placeholders::refused(size, kind, protect) {
+        return Err(ERROR_INVALID_PARAMETER);
+    }
+    if address != 0 {
+        return placeholders::hold(ctx, memory, address, size);
+    }
+    let highest = if wanted.highest == 0 { top } else { wanted.highest };
+    let mut space = Held(Local { ctx, memory, size, kind, protect });
+    // Above 4 GiB, where Windows puts a 64-bit process's and there is room
+    // (V8 reserves a table of half a GiB at a time); below only where the
+    // requirements want it there.
+    if highest > LOW_TOP {
+        let above = Requirements { lowest: wanted.lowest.max(LOW_TOP + 1), highest, ..wanted };
+        if let Ok(base) = search(above, size, &mut space) {
+            return Ok(base);
+        }
+    }
+    search(Requirements { highest: highest.min(LOW_TOP), ..wanted }, size, &mut space)
+}
+
 /// VirtualAlloc2(process, address, size, type, protection, parameters,
 /// count).
 pub fn virtual_alloc2(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u64 {
@@ -266,12 +312,6 @@ pub fn virtual_alloc2(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
         Ok(wanted) => wanted,
         Err(code) => return fail(ctx, code),
     };
-    if kind & (MEM_RESERVE_PLACEHOLDER | MEM_REPLACE_PLACEHOLDER) != 0 {
-        if std::env::var_os("OTW_TRACE_VMEM").is_some() {
-            eprintln!("[vmem] VirtualAlloc2 {address:#x} size {size:#x} type {kind:#x}: placeholders refused");
-        }
-        return fail(ctx, ERROR_NOT_SUPPORTED);
-    }
     // An address of one's own goes with no requirements.
     if address != 0 && wanted.any() {
         return fail(ctx, ERROR_INVALID_PARAMETER);
@@ -282,6 +322,16 @@ pub fn virtual_alloc2(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64])
         Some(false) => crate::win32::sync::process_id(ctx, process as u32),
         None => return fail(ctx, ERROR_INVALID_HANDLE),
     };
+    if kind & (MEM_RESERVE_PLACEHOLDER | MEM_REPLACE_PLACEHOLDER) != 0 {
+        let done = match remote {
+            None => placeholder(ctx, memory, address, size, kind, protect, wanted, top),
+            Some(_) => Err(ERROR_NOT_SUPPORTED),
+        };
+        if std::env::var_os("OTW_TRACE_VMEM").is_some() {
+            eprintln!("[vmem] VirtualAlloc2 placeholder {address:#x} size {size:#x} type {kind:#x} {wanted:x?} -> {done:x?}");
+        }
+        return done.unwrap_or_else(|code| fail(ctx, code));
+    }
     if !wanted.any() || kind & MEM_RESERVE == 0 {
         // VirtualAlloc(Ex) as it is.
         let (name, args) = match remote {
@@ -479,9 +529,9 @@ mod tests {
     #[test]
     fn what_virtual_alloc2_refuses() {
         let (ctx, mut memory) = x64();
-        // Placeholders.
-        assert_eq!(virtual_alloc2(&ctx, &mut memory, &[0, 0, 0x1_0000, 0x4_2000, 1, 0, 0]), 0);
-        assert_eq!(last_error(&ctx), ERROR_NOT_SUPPORTED);
+        // A placeholder that is not PAGE_NOACCESS.
+        assert_eq!(virtual_alloc2(&ctx, &mut memory, &[0, 0, 0x1_0000, 0x4_2000, 4, 0, 0]), 0);
+        assert_eq!(last_error(&ctx), ERROR_INVALID_PARAMETER);
         // An address and requirements together.
         requirements(&mut memory, 0x1000_0000, 0, 0);
         assert_eq!(virtual_alloc2(&ctx, &mut memory, &[0, 0x2000_0000, 0x1_0000, 0x2000, 4, 0x2000, 1]), 0);

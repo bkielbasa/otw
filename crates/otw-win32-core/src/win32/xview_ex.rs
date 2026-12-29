@@ -11,9 +11,10 @@
 //! STATUS_INVALID_PARAMETER (ERROR_INVALID_PARAMETER from
 //! MapViewOfFile3):
 //!
-//! - the allocation type is 0 or MEM_TOP_DOWN; MEM_RESERVE, MEM_COMMIT,
-//!   MEM_LARGE_PAGES, 1 and MEM_REPLACE_PLACEHOLDER where there is no
-//!   placeholder (OTW has none: `nt6::alloc2`) are refused;
+//! - the allocation type is 0 or MEM_TOP_DOWN, or
+//!   MEM_REPLACE_PLACEHOLDER at an address (`vmem::placeholders`, #2801);
+//!   MEM_RESERVE, MEM_COMMIT, MEM_LARGE_PAGES, 1 and
+//!   MEM_REPLACE_PLACEHOLDER at no address are refused;
 //! - parameters with a count of 0, a count with no parameters, a
 //!   parameter of type 0 or of no known type, and a type given twice are
 //!   refused;
@@ -52,6 +53,7 @@ use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 const ERROR_INVALID_PARAMETER: u32 = 87;
+use crate::win32::vmem::placeholders::MEM_REPLACE_PLACEHOLDER;
 const MEM_TOP_DOWN: u32 = 0x10_0000;
 const MEM_FREE: u32 = 0x1_0000;
 const STATUS_NOT_SUPPORTED: u32 = 0xC000_00BB;
@@ -69,7 +71,9 @@ const LAST_TYPE: u64 = IMAGE_MACHINE;
 /// anywhere (or at `base`), else the lowest and highest address. Err for
 /// what Windows refuses.
 pub fn asked(ctx: &ApiContext, memory: &mut dyn GuestMemory, allocation_type: u32, parameters: u64, count: u32, base: u64, win32: bool) -> Result<(Option<Requirements>, u64), ()> {
-    if allocation_type & !MEM_TOP_DOWN != 0 || (parameters == 0) != (count == 0) || count > 64 {
+    // (A placeholder is replaced where it is: at an address.)
+    let known = if base != 0 { MEM_TOP_DOWN | MEM_REPLACE_PLACEHOLDER } else { MEM_TOP_DOWN };
+    if allocation_type & !known != 0 || (parameters == 0) != (count == 0) || count > 64 {
         return Err(());
     }
     let top = user_top(ctx, memory);
@@ -247,6 +251,7 @@ pub fn nt_map(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], ex: boo
         None
     };
     let mapped = match (within, target) {
+        _ if ex && arg(5) as u32 & MEM_REPLACE_PLACEHOLDER != 0 => replace(ctx, memory, section, target, protect, offset, size, wanted).map(|view| (view, size)),
         (Some(within), _) => map_within(ctx, memory, section, target, protect, offset, size, within),
         (None, None) => crate::win32::ntfile::map_here(ctx, memory, section, protect, offset, size, wanted),
         (None, Some(pid)) => crate::win32::remote::map_view(ctx, memory, section, pid, protect, offset, size, wanted),
@@ -265,12 +270,36 @@ pub fn nt_map(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64], ex: boo
     }
 }
 
+/// A view where a placeholder of this process's is (#2801); another
+/// process's are not known here.
+#[allow(clippy::too_many_arguments)]
+fn replace(ctx: &ApiContext, memory: &mut dyn GuestMemory, section: u32, target: Option<u32>, protect: u32, offset: u64, size: u64, base: u64) -> Result<u64, u32> {
+    let mapped = match target {
+        None => crate::win32::vmem::placeholders::map_view(ctx, memory, section, protect, offset, size, base),
+        Some(_) => Err(ERROR_INVALID_PARAMETER),
+    };
+    if std::env::var_os("OTW_TRACE_VMEM").is_some() {
+        eprintln!("[vmem] view of {section:#x} at {offset:#x} for the placeholder {base:#x} size {size:#x} protection {protect:#x} -> {mapped:x?}");
+    }
+    mapped
+}
+
 /// MapViewOfFile3 (section, process, base, offset, size, allocation
 /// type, protection, extended parameters, their count): the view's
 /// address, or the last error.
 pub fn map3(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> Result<u64, u32> {
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
     let within = asked(ctx, memory, arg(5) as u32, arg(7), arg(8) as u32, arg(2), true).map(|(within, _)| within);
+    if within.is_ok() && arg(5) as u32 & MEM_REPLACE_PLACEHOLDER != 0 {
+        use crate::win32::xview;
+        let (section, protect, offset, size) = (arg(0) as u32, arg(6) as u32, arg(3), arg(4));
+        let target = if arg(1) == 0 { None } else { xview::target(ctx, arg(1) as u32, true).map_err(xview::win32_error)? };
+        if let Some(status) = xview::refused(ctx, section, protect, offset, size) {
+            return Err(xview::win32_error(status));
+        }
+        crate::win32::sync::access::check_view(ctx, section, protect).map_err(crate::win32::sync::access::view_error)?;
+        return replace(ctx, memory, section, target, protect, offset, size, arg(2));
+    }
     crate::win32::xview::map_win32(ctx, memory, arg(0) as u32, arg(1) as u32, true, arg(6) as u32, arg(3), arg(4), arg(2), within.map_err(|()| ERROR_INVALID_PARAMETER))
 }
 

@@ -195,7 +195,20 @@ impl GuestMemory for Views {
     }
     fn unmap(&mut self, va: u32, size: u32) -> bool {
         self.forget_rights(va, size);
-        self.mapped.remove(&va).is_some()
+        // What is around the range stays, as in the back ends (a split
+        // placeholder is unmapped a part at a time, #2801).
+        let end = va + size.max(1).next_multiple_of(0x1000);
+        let cut: Vec<(u32, u32)> = self.mapped.range(..end).filter(|&(_, &stop)| stop > va).map(|(&start, &stop)| (start, stop)).collect();
+        for &(start, stop) in &cut {
+            self.mapped.remove(&start);
+            if start < va {
+                self.mapped.insert(start, va);
+            }
+            if end < stop {
+                self.mapped.insert(end, stop);
+            }
+        }
+        !cut.is_empty()
     }
     fn mapped(&mut self) -> Vec<(u64, u64)> {
         let regions = self.mapped.iter().map(|(&s, &e)| (u64::from(s), u64::from(e) - 1));

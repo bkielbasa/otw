@@ -157,6 +157,8 @@ pub fn record(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, length:
 pub fn forget(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32) {
     let removed = ctx.shared.borrow_mut().vmem.views.views.remove(&base);
     if let Some(view) = removed {
+        // (One that replaced a placeholder does no longer, #2801.)
+        ctx.shared.borrow_mut().vmem.holds.forget(u64::from(base));
         crate::win32::reset::forget(ctx, u64::from(base), u64::from(base) + view.pages.len() as u64 * u64::from(PAGE));
         if view.pages.iter().any(|&p| access_of(p) != PageAccess::ReadWrite) {
             memory.set_page_access(u64::from(base), view.pages.len() as u64 * u64::from(PAGE), PageAccess::ReadWrite);

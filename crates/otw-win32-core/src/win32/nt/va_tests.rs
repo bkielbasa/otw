@@ -28,7 +28,7 @@ pub(super) const CAGE: u64 = 0x3E61_3490_0000;
 
 /// An address space: the low 4 GiB's mappings (start to end), those above
 /// it (`map_shared`), and the bytes written.
-pub(super) struct Space {
+pub(crate) struct Space {
     low: BTreeMap<u32, u32>,
     high: BTreeMap<u64, u64>,
     bytes: BTreeMap<u64, u8>,
@@ -111,7 +111,10 @@ impl GuestMemory for Space {
             self.aliases.remove(&low);
             self.low.remove(&low);
         }
-        self.high.remove(&va).is_some()
+        // (Mapped again, it is new memory.)
+        let Some(end) = self.high.remove(&va) else { return false };
+        self.bytes.retain(|&at, _| at < va || at >= end);
+        true
     }
     fn mapped(&mut self) -> Vec<(u64, u64)> {
         let low = self.low.iter().map(|(&s, &e)| (u64::from(s), u64::from(e) - 1));
@@ -119,7 +122,7 @@ impl GuestMemory for Space {
     }
 }
 
-pub(super) fn x64() -> (ApiContext, Space) {
+pub(crate) fn x64() -> (ApiContext, Space) {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
     (ctx, Space::new())
