@@ -528,6 +528,21 @@ fn queued_shell_message_boxes_stay_until_each_is_answered_and_then_give_the_prog
     b.takes_the_next_keys("second notice");
 }
 
+/// Alt+Space (a window's menu on Windows) presses no button of a shell
+/// message box, as Space alone does: a question is not answered Yes. (The
+/// launcher's shortcut until the user moves it.)
+#[test]
+fn alt_space_presses_no_button_of_a_shell_message_box() {
+    let mut b = Bench::new("notice-2718-alt-space");
+    b.f.shell.set_launcher_hotkey(crate::shell::launcher::model::Hotkey::CTRL_SPACE);
+    b.f.shell.offer_to_open("OTW", "Show the report?", parse_path("C:\\OTW\\CRASH.TXT"));
+    b.step();
+    b.keys(&[(LALT, true), (SPACE, true), (SPACE, false), (LALT, false)]);
+    assert_eq!(b.f.shell.dialog_title(), Some("OTW"), "still asking");
+    b.keys(&[(ESC, true), (ESC, false)]);
+    assert!(b.f.shell.dialog_title().is_none());
+}
+
 /// #2718, #654: Run starting a program must leave the foreground free for
 /// that program rather than handing it back to the window under Run.
 #[test]

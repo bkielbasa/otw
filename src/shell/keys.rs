@@ -218,6 +218,11 @@ impl Shell {
             return true;
         }
         if let Some(dialog) = &mut self.dialog {
+            // (Alt+Space opens a window's menu on Windows, which the
+            // shell's boxes have not: it presses no button.)
+            if key == Key::Char(' ') && mods.alt && !mods.ctrl {
+                return true;
+            }
             let choice = match (&mut dialog.kind, key) {
                 (DialogKind::Hung(_), Key::Enter | Key::Escape | Key::Char(' ')) => Some(DialogButton::Choice(1)),
                 // (Its buttons' underlined letters, #872: reached by key,
