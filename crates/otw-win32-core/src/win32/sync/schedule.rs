@@ -511,3 +511,11 @@ pub(super) fn time_slice() -> std::time::Duration {
 pub(crate) fn use_up_slice(ctx: &ApiContext) {
     ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
 }
+
+/// The running thread's time slice does not end during its next API call,
+/// however slow the host is: a test whose threads change places only where
+/// it says so asks this before each call (#2777).
+#[cfg(test)]
+pub(crate) fn whole_slice(ctx: &ApiContext) {
+    ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() + std::time::Duration::from_secs(3600));
+}

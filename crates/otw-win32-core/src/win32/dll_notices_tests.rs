@@ -202,6 +202,7 @@ impl Process {
         assert_eq!(self.ended, None, "{name}: no code runs once the process has ended");
         let (ctx, wide) = (self.ctx.clone(), self.wide);
         ctx.set_thread_error(self, wide, 1234);
+        sync::whole_slice(&ctx);
         let outcome = SystemCalls::call(&ctx, self, dll, &ImportName::ByName(name.into()), &Args::from_wide(args, wide), 0).unwrap_or_else(|| panic!("{name}"));
         if let Some(code) = outcome.exit_code {
             self.ended.get_or_insert(code);

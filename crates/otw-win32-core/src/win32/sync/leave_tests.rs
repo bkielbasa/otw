@@ -43,6 +43,11 @@ const WM_USER: u32 = 0x400;
 
 /// Thread ids nobody else's test has: the marks are the whole system's.
 static NEXT: AtomicU32 = AtomicU32::new(0x2655_0000);
+/// How many each process has: its first thread, a worker for each of the
+/// seven ways to leave and one more, or a second sender (`starts` keeps to
+/// them). With 0x10 the fourth way's mark was on the first thread of the
+/// process of the test that ran beside this one (#2777).
+const IDS: u32 = 0x40;
 
 /// The probe's process: its threads run one at a time, the test says which.
 struct Process {
@@ -129,7 +134,7 @@ impl GuestMemory for Process {
 
 impl Process {
     fn new(wide: bool) -> Self {
-        let first = NEXT.fetch_add(0x10, Ordering::Relaxed);
+        let first = NEXT.fetch_add(IDS, Ordering::Relaxed);
         let ctx = ApiContext::default();
         {
             let mut shared = ctx.shared.borrow_mut();
@@ -151,6 +156,7 @@ impl Process {
     /// Another worker.
     fn starts(&mut self) {
         self.worker += 4;
+        assert!(self.worker < self.first + IDS, "ids of its own");
         self.handle = new_thread_handle(&self.ctx, self.worker).into();
     }
 
@@ -170,6 +176,7 @@ impl Process {
         let (ctx, wide) = (self.ctx.clone(), self.wide);
         ctx.set_thread_error(self, wide, 1234);
         ctx.shared.borrow_mut().last_error = 1234;
+        whole_slice(&ctx);
         let outcome = SystemCalls::call(&ctx, self, dll, &ImportName::ByName(name.into()), &Args::from_wide(args, wide), 0).unwrap_or_else(|| panic!("{name}"));
         if let Some(code) = outcome.exit_code {
             self.ended.get_or_insert(code);
