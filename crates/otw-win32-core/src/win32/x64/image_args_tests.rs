@@ -62,6 +62,7 @@ fn a_class_and_a_window_keep_the_programs_module() {
     // WNDCLASSEXA: hInstance at 24, lpszMenuName 56 (in the image),
     // lpszClassName 64; 80 bytes.
     let menu = HIGH + 0x5000;
+    let kept_name = crate::win32::read_cstr_at(&mut memory, menu);
     memory.write_u32(INFO, 80).unwrap();
     memory.write_u64(INFO + 8, 0x40_1000).unwrap();
     memory.write_u64(INFO + 24, HIGH).unwrap();
@@ -73,10 +74,14 @@ fn a_class_and_a_window_keep_the_programs_module() {
     let out = INFO + 0x100;
     memory.write_u32(out, 80).unwrap();
     assert_ne!(user32(&ctx, &mut memory, "GetClassInfoExA", &[HIGH, CLASS.into(), out.into()]), 0);
-    assert_eq!((memory.read_u64(out + 24), memory.read_u64(out + 56)), (Some(HIGH), Some(menu)));
+    assert_eq!(memory.read_u64(out + 24), Some(HIGH));
+    // (The menu's name is the class's own copy, #2709.)
+    let copy = memory.read_u64(out + 56).unwrap();
+    assert_ne!(copy, menu);
+    assert_eq!(crate::win32::read_cstr_at(&mut memory, copy), kept_name);
 
     // (The program has no such menu to give the window.)
-    ctx.shared.borrow_mut().gui.classes.iter_mut().filter(|c| c.name == "TApplication").for_each(|c| c.menu_name = 0);
+    ctx.shared.borrow_mut().gui.classes.iter_mut().filter(|c| c.name == "TApplication").for_each(|c| c.menu = Default::default());
     let window = user32(&ctx, &mut memory, "CreateWindowExA", &[0, CLASS.into(), 0, 0x8000_0000, 0, 0, 9, 9, 0, 0, HIGH, 0]);
     assert_ne!(window, 0);
     assert_eq!(ctx.shared.borrow().gui.window(window as u32).map(|w| w.instance), Some(VIEW));

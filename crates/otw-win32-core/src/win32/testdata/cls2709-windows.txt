@@ -1,0 +1,40 @@
+# What Windows Server 2025 answered scripts/windows-oracle/cls2709.c
+# (#2709), run 52465092345: lines of its output, the same for x86 and x64.
+# See scripts/windows-oracle/notes/cls2709.md.
+RegisterClassA menu NAMED2709: 1
+  a window: window 1 menu items 1
+  GetClassInfoA: atom 1 error 85 menu "NAMED2709" same again 1 name "ClassA0" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+  GetClassInfoW: atom 1 error 85 menu "NAMED2709" same again 1 name "ClassA0" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+  GetClassLongPtrA menu "NAMED2709" W "NAMED2709"
+RegisterClassA menu #7: 1
+  GetClassInfoA: atom 1 error 85 menu #7 same again 1 name "ClassA2" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+  GetClassInfoW: atom 1 error 85 menu #7 same again 1 name "ClassA2" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+RegisterClassA menu null: 1
+  a window: window 1 menu items -1
+  GetClassInfoA: atom 1 error 85 menu null same again 1 name "ClassA3" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+  GetClassInfoW: atom 1 error 85 menu null same again 1 name "ClassA3" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+RegisterClassW menu NAMED2709: 1
+  a window: window 1 menu items 1
+  GetClassInfoA: atom 1 error 85 menu "NAMED2709" same again 1 name "ClassW0" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+  GetClassInfoW: atom 1 error 85 menu "NAMED2709" same again 1 name "ClassW0" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+  GetClassLongPtrA menu "NAMED2709" W "NAMED2709"
+RegisterClassW menu #7: 1
+  GetClassInfoA: atom 1 error 85 menu #7 same again 1 name "ClassW2" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+  GetClassInfoW: atom 1 error 85 menu #7 same again 1 name "ClassW2" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+RegisterClassW menu null: 1
+  a window: window 1 menu items -1
+  GetClassInfoA: atom 1 error 85 menu null same again 1 name "ClassW3" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+  GetClassInfoW: atom 1 error 85 menu null same again 1 name "ClassW3" the asked pointer 1 extra 8 12 instance mine 1 cbSize whole small untouched
+RegisterClassExA menu NAMED2709: 1
+  a window: window 1 menu items 1
+  GetClassLongPtrA menu "NAMED2709" W "NAMED2709"
+RegisterClassExW menu NAMED2709: 1
+  a window: window 1 menu items 1
+  GetClassLongPtrA menu "NAMED2709" W "NAMED2709"
+RegisterClassExW cbSize 0: 0 error 87
+RegisterClassExW cbSize plain 0: 0 error 87
+RegisterClassExW cbSize ex -4: 0 error 87
+RegisterClassExW cbSize ex 4: 0 error 87
+RegisterClassExW cbSize ex 0: 1 error 0
+RegisterClassW no name: 0 error 87
+RegisterClassW empty name: 0 error 123

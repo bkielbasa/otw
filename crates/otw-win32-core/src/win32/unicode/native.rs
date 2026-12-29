@@ -695,6 +695,7 @@ pub(super) fn native(
             let view = crate::win32::x64::View::new(memory, &layout, copy);
             let procedure = view.get_code(ctx, memory, first + 1);
             mark_unicode(ctx, procedure);
+            let menu = view.get(memory, first + 8);
             for index in [first + 8, first + 9] {
                 // (Whole: a 64-bit program's names may be above 4 GiB;
                 // they were read at their low halves, #2076. An atom is
@@ -703,7 +704,13 @@ pub(super) fn native(
                 let converted = ansi_arg_at(ctx, memory, &mut temps, va);
                 view.set_wide(memory, index, u64::from(converted));
             }
-            call_a(ctx, memory, dll, if ex { "RegisterClassExA" } else { "RegisterClassA" }, &[copy], caller)
+            let class = view.get32(memory, first + 9);
+            let atom = call_a(ctx, memory, dll, if ex { "RegisterClassExA" } else { "RegisterClassA" }, &[copy], caller);
+            if atom != 0 && menu >= 0x10000 {
+                // (The menu's name as it was given, #2709.)
+                crate::win32::user::classmenu::name_class(ctx, memory, class, menu);
+            }
+            atom
         }
         "GetClassInfoW" | "GetClassInfoExW" => {
             // (The name and the WNDCLASS whole, #2076.)
@@ -712,10 +719,12 @@ pub(super) fn native(
             let a_name = if ex { "GetClassInfoExA" } else { "GetClassInfoA" };
             let result = call_a_whole(ctx, memory, dll, a_name, &[w(0), u64::from(class_name), w(2)], caller);
             if result != 0 {
-                // Point the names back at the caller's string; no menu name.
+                // Point the class's name back at the caller's string, the
+                // menu's at the class's UTF-16 copy (#2709).
                 let (layout, first) = crate::win32::x64::window_class(ex);
                 let view = crate::win32::x64::View::new_at(memory, &layout, w(2));
-                view.set_wide(memory, first + 8, 0);
+                let menu = crate::win32::user::classmenu::wide_name(ctx, memory, class_name, w(0));
+                view.set_wide(memory, first + 8, menu.into());
                 view.set_wide(memory, first + 9, w(1));
             }
             result
@@ -887,7 +896,7 @@ pub(super) fn native(
                     crate::win32::user::class_extra(ctx, args[0], args[1], 4, None).unwrap_or(0) as u32
                 }
                 Some(class) => match args[1] as i32 {
-                    -8 => class.menu_name,
+                    -8 => class.menu.of(name == "GetClassLongW"),
                     -10 => class.background,
                     -12 => class.cursor,
                     -14 => class.icon,

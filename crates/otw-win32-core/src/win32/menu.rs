@@ -300,13 +300,14 @@ fn parse_items(
     }
 }
 
+/// The menu a window class names, in UTF-16 (or an ordinal).
 pub fn load_menu(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     instance: u32,
     name_va: u32,
 ) -> u32 {
-    let name = user::res_name(memory, name_va);
+    let name = user::res_name_wide(memory, name_va);
     load_menu_named(ctx, memory, instance, name)
 }
 

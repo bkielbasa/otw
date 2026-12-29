@@ -1,0 +1,16 @@
+// cls2709.c's menus: two found by name, one by number.
+NAMED2709 MENU
+BEGIN
+    MENUITEM "First", 101
+END
+OTHER2709 MENU
+BEGIN
+    MENUITEM "One", 201
+    MENUITEM "Two", 202
+END
+7 MENU
+BEGIN
+    MENUITEM "Seven", 301
+    MENUITEM "Eight", 302
+    MENUITEM "Nine", 303
+END

@@ -84,6 +84,9 @@ mod classes;
 mod class_lookup;
 #[cfg(test)]
 mod class2716_tests;
+pub mod classmenu;
+#[cfg(test)]
+mod classmenu_tests;
 mod create;
 pub mod create_names;
 pub mod long_index;

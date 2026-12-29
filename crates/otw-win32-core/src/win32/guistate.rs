@@ -543,7 +543,8 @@ pub struct GuestClass {
     pub icon_small: u32,
     pub cursor: u32,
     pub background: u32,
-    pub menu_name: u32,
+    /// `lpszMenuName`, the class's own copy (#2709).
+    pub menu: crate::win32::user::classmenu::MenuName,
     pub atom: u32,
     /// The class's extra bytes (`cbClsExtra` of them, zeroed), read and
     /// written by Get/SetClassLong(Ptr) at a non-negative index (#308).

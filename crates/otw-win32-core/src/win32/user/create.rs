@@ -322,8 +322,8 @@ pub fn create_window(
             height = 0;
         }
     }
-    let menu_handle = if !child && params.menu == 0 && class_record.menu_name != 0 {
-        crate::win32::menu::load_menu(ctx, memory, class_record.instance, class_record.menu_name)
+    let menu_handle = if !child && params.menu == 0 && class_record.menu.wide != 0 {
+        crate::win32::menu::load_menu(ctx, memory, class_record.instance, class_record.menu.wide)
     } else if !child {
         params.menu
     } else {

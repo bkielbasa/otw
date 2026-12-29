@@ -67,6 +67,14 @@ pub(super) fn dispatch_call(
             // (The structure and its class name whole, #2028.)
             let view = crate::win32::x64::View::new_at(memory, &layout, arg(0));
             let field = |memory: &mut dyn GuestMemory, index: usize| view.get32(memory, first + index);
+            // A WNDCLASSEX of another size, or one with no name, is no
+            // class (#2709).
+            let class_va = view.get(memory, first + 9);
+            let sized = first == 0 || view.get32(memory, 0) == layout.size(memory.ptr_size() == 8);
+            if !sized || class_va == 0 {
+                ctx.shared.borrow_mut().last_error = 87;
+                return ok(0);
+            }
             let style = field(memory, 0);
             // A 64-bit program's procedure above 4 GiB is kept as a thunk
             // (#280).
@@ -78,11 +86,7 @@ pub(super) fn dispatch_call(
             let icon = field(memory, 5);
             let cursor = field(memory, 6);
             let background = field(memory, 7);
-            // (An ordinal, or a string kept by its address: one in the
-            // program's image at its low view, #2652.)
             let menu_name = view.get(memory, first + 8);
-            let menu_name = crate::win32::vmem::images::internal_address(ctx, memory, menu_name);
-            let class_va = view.get(memory, first + 9);
             // WNDCLASSEX's hIconSm (#875).
             let icon_small = if name == "RegisterClassExA" { field(memory, 10) } else { 0 };
             let class_name = class_name_from(ctx, memory, class_va);
@@ -91,6 +95,13 @@ pub(super) fn dispatch_call(
             if std::env::var_os("OTW_TRACE_CLASSES").is_some() {
                 eprintln!("[class] {name} {class_name:?} instance {instance:#x} style {style:#x}");
             }
+            if class_name.is_empty() {
+                ctx.shared.borrow_mut().last_error = 123;
+                return ok(0);
+            }
+            // (A copy: the caller's string may be gone before the first
+            // window is made, #2709.)
+            let menu = classmenu::copied(ctx, memory, menu_name, false);
             let mut shared = ctx.shared.borrow_mut();
             // (The module's own, #2716.)
             let registered = class_lookup::register(&mut shared.gui, ctx.image_base, GuestClass {
@@ -104,24 +115,32 @@ pub(super) fn dispatch_call(
                 icon_small,
                 cursor,
                 background,
-                menu_name,
+                menu,
                 // (Windows refuses more than a few hundred; a bogus count
                 // does not make a huge class.)
                 extra: vec![0; cls_extra.min(MAX_CLASS_EXTRA) as usize],
                 ..Default::default()
             });
-            ok(registered.unwrap_or_else(|error| {
-                shared.last_error = error;
-                0
-            }))
+            match registered {
+                Ok(atom) => ok(atom),
+                Err(error) => {
+                    shared.last_error = error;
+                    drop(shared);
+                    classmenu::released(ctx, menu);
+                    ok(0)
+                }
+            }
         }
         "UnregisterClassA" => {
             let class_name = class_name_from(ctx, memory, arg(0));
-            let mut shared = ctx.shared.borrow_mut();
-            match class_lookup::unregister(&mut shared.gui, ctx.image_base, &class_name, args[1]) {
-                Ok(()) => ok(1),
+            let gone = class_lookup::unregister(&mut ctx.shared.borrow_mut().gui, ctx.image_base, &class_name, args[1]);
+            match gone {
+                Ok(menu) => {
+                    classmenu::released(ctx, menu);
+                    ok(1)
+                }
                 Err(error) => {
-                    shared.last_error = error;
+                    ctx.shared.borrow_mut().last_error = error;
                     ok(0)
                 }
             }
@@ -146,7 +165,7 @@ pub(super) fn dispatch_call(
                         class.icon,
                         class.cursor,
                         class.background,
-                        class.menu_name,
+                        class.menu.ansi,
                         args[1],
                     ];
                     for (index, value) in values.iter().enumerate() {
@@ -157,8 +176,6 @@ pub(super) fn dispatch_call(
                     view.set_wide(memory, first + 9, arg(1));
                     let instance = if own { crate::win32::vmem::images::public_address(ctx, memory, class.instance) } else { arg(0) };
                     view.set_wide(memory, first + 4, instance);
-                    let menu_name = crate::win32::vmem::images::public_address(ctx, memory, class.menu_name);
-                    view.set_wide(memory, first + 8, menu_name);
                     if name == "GetClassInfoExA" {
                         view.set(memory, first + 10, class.small_icon());
                     }

@@ -1,0 +1,42 @@
+# What a window class keeps of what it was registered with (#2709):
+# cls2709.c, x86 and x64, on Server 2025.
+name: cls2709
+on:
+  push:
+    branches: [ci-2709]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, amd64_x86]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          rc /nologo /fo bin\cls2709.res cls2709.rc
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT cls2709.c bin\cls2709.res user32.lib /Febin/cls2709.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cmd /c "bin\cls2709.exe > out\cls2709.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\cls2709.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cls2709-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

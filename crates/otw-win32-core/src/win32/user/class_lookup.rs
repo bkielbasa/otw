@@ -101,10 +101,10 @@ pub(super) fn register(gui: &mut GuiState, program: u32, mut class: GuestClass) 
     Ok(atom)
 }
 
-/// UnregisterClass: the module's class gone (NULL: the program's), or the
-/// error: it has windows, it is another module's global one or the
+/// UnregisterClass: the module's class gone (NULL: the program's), its
+/// menu's name for the caller to free, or the error: it has windows, it is another module's global one or the
 /// system's, or there is none.
-pub(super) fn unregister(gui: &mut GuiState, program: u32, name: &str, module: u32) -> Result<(), u32> {
+pub(super) fn unregister(gui: &mut GuiState, program: u32, name: &str, module: u32) -> Result<classmenu::MenuName, u32> {
     let module = if module == 0 { program } else { module };
     let own = |scope: ClassScope| gui.classes.iter().position(|c| c.scope == scope && c.instance == module && c.name.eq_ignore_ascii_case(name));
     let Some(at) = own(ClassScope::Local).or_else(|| own(ClassScope::Global)) else {
@@ -114,6 +114,5 @@ pub(super) fn unregister(gui: &mut GuiState, program: u32, name: &str, module: u
     if gui.windows.iter().any(|w| w.class_id == id) {
         return Err(ERROR_CLASS_HAS_WINDOWS);
     }
-    gui.classes.remove(at);
-    Ok(())
+    Ok(gui.classes.remove(at).menu)
 }

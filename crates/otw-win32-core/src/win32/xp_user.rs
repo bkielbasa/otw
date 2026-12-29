@@ -894,12 +894,15 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // A LONG of the class's extra bytes (#308).
                 return ok(crate::win32::user::class_extra(ctx, args[0], args[1], 4, Some(u64::from(args[2]))).unwrap_or(0) as u32);
             }
+            // GCLP_MENUNAME: copied (#2709).
+            if args[1] as i32 == -8 {
+                return ok(crate::win32::user::classmenu::set(ctx, memory, args[0], whole(2), name.ends_with('W')));
+            }
             let mut shared = ctx.shared.borrow_mut();
             let shared = &mut *shared;
             let Some(class) = crate::win32::user::class_of_window_mut(&mut shared.gui, args[0]) else { return ok(0) };
             let (class_id, class_name) = (class.id, class.name.clone());
             let slot = match args[1] as i32 {
-                -8 => &mut class.menu_name,
                 -10 => &mut class.background,
                 -12 => &mut class.cursor,
                 -14 => &mut class.icon,
