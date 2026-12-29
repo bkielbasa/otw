@@ -1,0 +1,21 @@
+# What MSVCRT.DLL does with the functions given to _onexit and atexit:
+# scripts/windows-oracle/atexit2656.c, Windows Server 2025 and 2022, x64
+# and x86 (all four alike), GitHub Actions run 52445247290.
+order: _onexit gives it back 1 | atexit 0 | a | c | b | a | exit code 7
+during: gives | given | b | a | c | exit code 7
+exit-inside: c | exits | a | exit code 9
+_exit-inside: c | leaves | exit code 9
+cexit-inside: c | cexits | a | cexit returned | exit code 7
+_exit: exit code 7
+_c_exit: returned | exit code 5
+_cexit: b | a | returned | returned | c | exit code 7
+_cexit-again: _onexit after it 1 | a | returned | exit code 5
+null: _onexit 0 | atexit -1 | b | a | exit code 7
+return: a | exit code 5
+both: a | exit code 7
+stream-exit: writes | exit code 7 | then 'early late'
+stream-_exit: exit code 7 | then 'early '
+stream-_cexit: before the file has '' | writes | after the file has '' | exit code 5 | then 'early late'
+_cexit-then-return: exit code 5
+return-inside: gives | given | b | a | exits | a | exit code 5
+stream-return: writes | exit code 5 | then 'early late'

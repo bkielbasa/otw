@@ -1,0 +1,38 @@
+# What MSVCRT does with the functions given to _onexit and atexit (#2656).
+# x64 and x86, Server 2025 and 2022.
+name: atexit2656
+on:
+  push:
+    branches: [ci-2656]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cd bin
+          cl /nologo /W3 /MT ..\atexit2656.c /Featexit2656.exe || exit /b 1
+          atexit2656.exe > ..\out\atexit2656-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> ..\out\atexit2656-${{ matrix.arch }}.txt
+          type ..\out\atexit2656-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: atexit2656-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
