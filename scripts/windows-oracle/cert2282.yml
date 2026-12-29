@@ -1,0 +1,41 @@
+# What CertCloseStore sets of a store's events (#2282). Built x86 and x64,
+# run on Server 2025 and 2022, twice in each job so that what changes from
+# run to run shows. A store of the probe's own, of the current user.
+name: cert2282
+on:
+  push:
+    branches: [ci-2282]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: closing sets (#2282)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT cert2282.c
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($pass in 1, 2) {
+            cmd /c "cert2282.exe > out\cert2282-$pass.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content out\cert2282-$pass.txt
+            Get-Content out\cert2282-$pass.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cert2282-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
