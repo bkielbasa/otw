@@ -97,8 +97,9 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
                 return Some(E_INVALIDARG);
             }
             let (url, flags) = (given(memory, a[0]), a[3] as u32);
-            let done = deliver_converted(memory, (a[1], a[2]), &url_text::canonicalize(&url, flags), wide);
-            if done == S_OK && url.is_empty() && flags & URL_ESCAPE_SPACES_ONLY != 0 { S_FALSE } else { done }
+            let canonical = url_text::canonicalize(&url, flags);
+            let done = deliver_converted(memory, (a[1], a[2]), &canonical, wide);
+            if done == S_OK && canonical.is_empty() && flags & URL_ESCAPE_SPACES_ONLY != 0 { S_FALSE } else { done }
         }
         "UrlEscapeA" | "UrlEscapeW" => {
             let flags = a[3] as u32;
@@ -144,8 +145,10 @@ pub fn call(_ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u6
             if a[0] == 0 || a[1] == 0 || a[3] == 0 {
                 return Some(E_INVALIDARG);
             }
-            let (base, relative) = (given(memory, a[0]), given(memory, a[1]));
-            deliver_converted(memory, (a[2], a[3]), &url_text::combine(&base, &relative, a[4] as u32), wide)
+            let (base, relative, flags) = (given(memory, a[0]), given(memory, a[1]), a[4] as u32);
+            let combined = url_text::combine(&base, &relative, flags);
+            let done = deliver_converted(memory, (a[2], a[3]), &combined, wide);
+            if done == S_OK && a[2] != 0 && combined.is_empty() && flags & URL_ESCAPE_SPACES_ONLY != 0 { S_FALSE } else { done }
         }
         // (url, out, &length, part, flags)
         "UrlGetPartA" | "UrlGetPartW" => {

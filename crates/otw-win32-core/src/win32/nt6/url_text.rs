@@ -9,8 +9,10 @@
 //!   know or that has none. A `#` before the `?` ends up behind it
 //!   (`a#b?c` is `a?c#b`), a `..` above the root stays.
 //! - **Changed where it is**: UrlCanonicalize and UrlCombine of the
-//!   schemes it knows. Nothing moves; `..` above the root is dropped,
-//!   unless the path starts with one, when no segment is worked out.
+//!   schemes it knows (and, with URL_PLUGGABLE_PROTOCOL, UrlCanonicalize
+//!   of an unknown scheme, without working out its segments). Nothing
+//!   moves; `..` above the root is dropped, unless the path starts with
+//!   one, when no segment is worked out.
 //!
 //! A `file:` URL's `#` starts a fragment only after a page's name
 //! ([`file_url::page_fragment`]); elsewhere it is escaped.
@@ -24,6 +26,7 @@ use super::file_url::{self, before_server, is_drive, is_slash, page_fragment, sa
 
 pub const URL_UNESCAPE: u32 = 0x1000_0000;
 pub const URL_ESCAPE_UNSAFE: u32 = 0x2000_0000;
+pub const URL_PLUGGABLE_PROTOCOL: u32 = 0x4000_0000;
 pub const URL_WININET_COMPATIBILITY: u32 = 0x8000_0000;
 pub const URL_DONT_SIMPLIFY: u32 = 0x0800_0000;
 pub const URL_ESCAPE_SPACES_ONLY: u32 = 0x0400_0000;
@@ -36,6 +39,8 @@ pub const URL_ESCAPE_AS_UTF8: u32 = 0x0004_0000;
 pub const URL_FILE_USE_PATHURL: u32 = 0x0001_0000;
 pub const URL_ESCAPE_SEGMENT_ONLY: u32 = 0x0000_2000;
 pub const URL_ESCAPE_PERCENT: u32 = 0x0000_1000;
+
+const ESCAPE_FLAGS: u32 = URL_ESCAPE_PERCENT | URL_ESCAPE_SEGMENT_ONLY | URL_ESCAPE_AS_UTF8 | URL_ESCAPE_ASCII_URI_COMPONENT;
 
 const HASH: u16 = b'#' as u16;
 const QUERY: u16 = b'?' as u16;
@@ -535,12 +540,16 @@ fn path_url(url: &[u16], flags: u32) -> Option<Vec<u16>> {
         parsed.simplify(false);
     }
     // (With URL_UNESCAPE unescaped first; with URL_ESCAPE_SPACES_ONLY
-    // [`finished`] does the escaping. #2642.)
+    // [`finished`] does the escaping. #2642, #2664.)
     if !itself && flags & (URL_ESCAPE_UNSAFE | URL_ESCAPE_SPACES_ONLY) == URL_ESCAPE_UNSAFE {
         if flags & URL_UNESCAPE != 0 {
             parsed.segments.iter_mut().for_each(|segment| *segment = unescape(segment, 0));
         }
-        parsed.escape_path(flags & URL_ESCAPE_PERCENT);
+        let how = flags & ESCAPE_FLAGS;
+        if how & URL_ESCAPE_SEGMENT_ONLY != 0 {
+            return Some(escape(&parsed.joined(true), how));
+        }
+        parsed.escape_path(how);
     }
     let mut out = text("file://");
     if let Some(server) = &parsed.authority {
@@ -635,7 +644,8 @@ fn escaped_in_place(url: &[u16], flags: u32) -> Vec<u16> {
 /// `of_path`: it is escaped already.
 fn finished(url: Vec<u16>, flags: u32, of_path: bool) -> Vec<u16> {
     let (kind, _) = scheme(&url);
-    let how = flags & (URL_ESCAPE_PERCENT | URL_ESCAPE_SEGMENT_ONLY | URL_ESCAPE_AS_UTF8 | URL_ESCAPE_ASCII_URI_COMPONENT);
+    let in_place = kind.known() || (kind == Kind::Unknown && flags & URL_PLUGGABLE_PROTOCOL != 0);
+    let how = flags & ESCAPE_FLAGS;
     let spaces = flags & URL_ESCAPE_SPACES_ONLY != 0;
     if flags & URL_UNESCAPE != 0 {
         // (A path is not escaped first: its own `%41` is unescaped.)
@@ -650,16 +660,16 @@ fn finished(url: Vec<u16>, flags: u32, of_path: bool) -> Vec<u16> {
         let extra = if flags & URL_DONT_ESCAPE_EXTRA_INFO != 0 { find(&url, &[QUERY, HASH]) } else { url.len() };
         let last = url.len().saturating_sub(2);
         let cut = last + find(&url[last..], &[PERCENT]);
-        let end = if kind.known() && cut < extra { cut } else { url.len() };
+        let end = if in_place && cut < extra { cut } else { url.len() };
         let mut plain = unescape(&url[..end], flags & URL_DONT_ESCAPE_EXTRA_INFO);
         // (And without the spaces that come out at its end.)
-        while kind.known() && plain.last() == Some(&SPACE) {
+        while in_place && plain.last() == Some(&SPACE) {
             plain.pop();
         }
         return if spaces {
             spaces_escaped_up_to_extra(&plain, flags)
         } else if flags & URL_ESCAPE_UNSAFE != 0 {
-            escape(&plain[..find(&plain, &[0])], if kind.known() { how & URL_ESCAPE_PERCENT } else { how })
+            escape(&plain[..find(&plain, &[0])], if in_place { how & URL_ESCAPE_PERCENT } else { how })
         } else {
             plain
         };
@@ -670,7 +680,7 @@ fn finished(url: Vec<u16>, flags: u32, of_path: bool) -> Vec<u16> {
     if flags & URL_ESCAPE_UNSAFE == 0 {
         return url;
     }
-    if kind.known() { escaped_in_place(&url, if of_path { 0 } else { how }) } else { escape(&url, how) }
+    if in_place { escaped_in_place(&url, if of_path { 0 } else { how }) } else { escape(&url, how) }
 }
 
 /// UrlCanonicalize.
@@ -700,7 +710,7 @@ pub fn canonicalize(url: &[u16], flags: u32) -> Vec<u16> {
             // (Only the first flag's is escaped as a URL of its own.)
             let itself = flags & URL_FILE_USE_PATHURL != 0;
             return match flags & (URL_ESCAPE_UNSAFE | URL_ESCAPE_SPACES_ONLY) {
-                URL_ESCAPE_UNSAFE if itself => escape(&canonical, URL_FILE_USE_PATHURL | flags & URL_ESCAPE_PERCENT),
+                URL_ESCAPE_UNSAFE if itself => escape(&canonical, URL_FILE_USE_PATHURL | (flags & ESCAPE_FLAGS)),
                 URL_ESCAPE_UNSAFE => canonical,
                 0 if itself => canonical,
                 _ => finished(canonical, flags, false),
@@ -710,9 +720,11 @@ pub fn canonicalize(url: &[u16], flags: u32) -> Vec<u16> {
         simplify_in_place(&mut canonical, flags);
         return finished(canonical, flags, of_path);
     }
-    if kind.known() {
+    if kind.known() || (kind == Kind::Unknown && flags & URL_PLUGGABLE_PROTOCOL != 0) {
         let mut canonical = canonical_known(kind, &url, after);
-        simplify_in_place(&mut canonical, flags);
+        if kind.known() {
+            simplify_in_place(&mut canonical, flags);
+        }
         return finished(canonical, flags, false);
     }
     let mut parsed = Url::parse(&url);
