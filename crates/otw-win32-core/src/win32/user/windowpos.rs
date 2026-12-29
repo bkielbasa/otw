@@ -710,6 +710,11 @@ fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placem
     // area and changes its size, in a window that did neither: 0x0037
     // for DrawMenuBar's SWP_FRAMECHANGED, 0x0006 for a window made wider.
     // #897, run 50468784227.)
+    // (A child of the program's says what is its client area, #2804.)
+    if let (true, Some(insets)) = (sized || flags & SWP_FRAMECHANGED != 0, insets_before) {
+        // (SWP_NOCLIENTSIZE | SWP_NOCLIENTMOVE: not known yet.)
+        ncinside::ask(ctx, memory, hwnd, Some(ncinside::Placed { after, flags: changed_flags(flags, moved, sized) | 0x1800, old: p.old, insets }));
+    }
     let insets = ctx.shared.borrow().gui.window(hwnd).map(nc_insets);
     let mut told = changed_flags(flags | if unseen { SWP_NOREDRAW } else { 0 }, moved, sized);
     if shown {

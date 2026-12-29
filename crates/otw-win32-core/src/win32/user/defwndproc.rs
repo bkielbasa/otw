@@ -318,7 +318,10 @@ pub fn def_window_proc(
                         None => return 0,
                     }
                 };
-                if flags & 0x2 == 0 || (width_moves && flags & 0x1 == 0) {
+                // (A child's frame changed so that its client area moved, no
+                // SWP_NOCLIENTMOVE, says it too: heidi2804.c, #2804.)
+                let framed = flags & 0x1020 == 0x20 && ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & WS_CHILD != 0);
+                if flags & 0x2 == 0 || framed || (width_moves && flags & 0x1 == 0) {
                     send(ctx, memory, hwnd, WM_MOVE, 0, make_long(x, y));
                 }
                 if flags & 0x1 == 0 || flags & 0x20 != 0 {

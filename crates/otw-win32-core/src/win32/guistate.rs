@@ -95,6 +95,11 @@ pub struct GuestWindow {
     /// client area inside the standard frame: a toolbar's divider, 2
     /// without CCS_NODIVIDER (#1027).
     pub nc_extra_top: i32,
+    /// What a child of the program's takes (left, top, right, bottom) of
+    /// its client area inside the standard frame in WM_NCCALCSIZE, and
+    /// draws itself: the virtual tree view's header, an MFC bar's gripper
+    /// (#2804). The frame and the scroll bars are still the system's.
+    pub nc_inside: (i32, i32, i32, i32),
     /// The system's frame sizes the window's frame is made of: the
     /// session's (`user::frame_metrics`), given it when made and again
     /// when SPI_SETNONCLIENTMETRICS changes them (#1538).

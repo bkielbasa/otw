@@ -106,7 +106,9 @@ pub fn nc_insets(window: &GuestWindow) -> (i32, i32, i32, i32) {
     if let Some(insets) = window.nc_override {
         return insets;
     }
-    standard_insets(window)
+    // (And what a child took inside it, `ncinside`.)
+    let ((l, t, r, b), own) = (standard_insets(window), window.nc_inside);
+    (l + own.0, t + own.1, r + own.2, b + own.3)
 }
 
 /// The standard frame's insets of a window: its styles', and the rows of
@@ -209,9 +211,10 @@ pub fn fitted_bars(window: &GuestWindow, style: u32) -> u32 {
     style
 }
 
-/// Ask a 64-bit program's window for its client area (WM_NCCALCSIZE with
-/// the window rectangle): a program may claim the caption for itself.
-/// The standard frame is what DefWindowProc gives.
+/// Ask a 64-bit program's top-level window for its client area
+/// (WM_NCCALCSIZE with the window rectangle): a program may claim the
+/// caption for itself. The standard frame is what DefWindowProc gives. (A
+/// child, a 32-bit program's too: `ncinside`.)
 pub fn calc_nc_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if !ctx.shared.borrow().x64 {
         return;
@@ -920,6 +923,9 @@ fn inner_hit(window: &GuestWindow, x: i32, y: i32) -> i32 {
     }
     if x >= l && y >= t && x < window.width - r && y < window.height - b {
         return HTCLIENT;
+    }
+    if window.nc_inside != (0, 0, 0, 0) {
+        return ncinside::hit(window, x, y);
     }
     HTBORDER
 }

@@ -93,6 +93,8 @@ mod ime;
 pub use ime::default_window as default_ime_window;
 #[cfg(test)]
 mod ime_tests;
+// A child's own part of its non-client area (#2804).
+mod ncinside;
 pub mod create_names;
 pub mod long_index;
 mod destroy;

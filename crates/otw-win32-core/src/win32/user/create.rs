@@ -580,6 +580,7 @@ pub fn create_window(
         window.unlinked = false;
     }
     calc_nc_size(ctx, memory, hwnd);
+    ncinside::ask(ctx, memory, hwnd, None);
     if send(ctx, memory, hwnd, WM_CREATE, 0, cs) as i32 == -1 {
         destroy_window(ctx, memory, hwnd);
         free_scratch(ctx, cs);

@@ -22,6 +22,8 @@ use crate::{
 const ORACLE: &str = include_str!("../testdata/ncm1538-windows.txt");
 pub(super) const DATA: u32 = 0x2000;
 const PROC: u32 = 0x7000;
+/// The child's: DefWindowProc, which answers its WM_NCCALCSIZE (#2804).
+const KID_PROC: u32 = 0x7010;
 const MENU: u32 = 0x500;
 const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
 const MAIN: u32 = WS_OVERLAPPEDWINDOW | WS_VSCROLL | WS_HSCROLL;
@@ -112,11 +114,13 @@ fn set(ctx: &ApiContext, memory: &mut Calls, state: &State) {
 }
 
 pub(super) fn context() -> (ApiContext, Calls) {
-    let ctx = ApiContext::default();
+    let ctx = ApiContext { procs: std::rc::Rc::new([(KID_PROC, "DefWindowProcA".to_string())].into_iter().collect()), ..ApiContext::default() };
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.screen = (1024, 768);
-        shared.gui.classes.push(crate::win32::GuestClass { name: "ncm1538".into(), wndproc: PROC, atom: 0xC538, ..Default::default() });
+        for (name, wndproc, atom) in [("ncm1538", PROC, 0xC538), ("ncm1538kid", KID_PROC, 0xC539)] {
+            shared.gui.classes.push(crate::win32::GuestClass { name: name.into(), wndproc, atom, ..Default::default() });
+        }
         let item = |label: &&str| crate::win32::MenuItem { id: 1, text: label.encode_utf16().collect(), ..Default::default() };
         shared.gui.menus.insert(MENU, crate::win32::GuestMenu { items: ["&File", "&Edit"].iter().map(item).collect(), popup: false });
     }
@@ -129,7 +133,8 @@ pub(super) fn context() -> (ApiContext, Calls) {
 /// The probe's three windows, made as it made them: (main, tool, kid).
 pub(super) fn make(ctx: &ApiContext, memory: &mut Calls) -> [u32; 3] {
     let made = |memory: &mut Calls, ex_style: u32, style: u32, (x, y, width, height): (i32, i32, i32, i32), parent: u32, menu: u32| {
-        let params = CreateParams { class: "ncm1538".into(), ex_style, style, x, y, width, height, parent, menu, title: b"w".to_vec(), ..CreateParams::default() };
+        let class = if parent == 0 { "ncm1538" } else { "ncm1538kid" };
+        let params = CreateParams { class: class.into(), ex_style, style, x, y, width, height, parent, menu, title: b"w".to_vec(), ..CreateParams::default() };
         let hwnd = create_window(ctx, memory, params);
         assert_ne!(hwnd, 0);
         if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
