@@ -1,0 +1,104 @@
+# Windows 11 on ARM64 (native ARM64 build), scripts/windows-oracle/fp2426.c, GitHub Actions run 52471547303: a selection of its lines.
+fpstart ucrtbase.dll the first thread, as the program's start left it: fpcr=00000000 fpsr=00000000
+fpstart ucrtbase.dll a new thread (CreateThread): fpcr=00000000 fpsr=00000000 _controlfp(0,0)=8001f
+fpstart ucrtbase.dll a new thread of a thread with fpcr=01c00000 fpsr=0000009f: fpcr=00000000 fpsr=00000000 _controlfp(0,0)=8001f
+fpstart ucrtbase.dll the first thread after it: fpcr=01c00000 fpsr=0000009f
+fpctl msvcrt.dll _controlfp(300,300): 8031f then (0,0)=8031f fpcr=00c00000 fpsr=00000000
+fpctl msvcrt.dll _controlfp_s(&now,300,300): 0 now=8031f fpcr=00c00000 fpsr=00000000 invalid=0
+fpctl msvcrt.dll _fpreset with fpcr=01c80000 fpsr=f800009f: fpcr=00000000 fpsr=f800009f
+fpctl ucrtbase.dll _controlfp(0,0): 8001f then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(100,300): 8011f then (0,0)=8011f fpcr=00800000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(200,300): 8021f then (0,0)=8021f fpcr=00400000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(300,300): 8031f then (0,0)=8031f fpcr=00c00000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(30000,30000): 8001f then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(40000,40000): 8001f then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(1000000,3000000): 108001f then (0,0)=108001f fpcr=01000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(2000000,3000000): 108001f then (0,0)=108001f fpcr=01000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(3000000,3000000): 108001f then (0,0)=108001f fpcr=01000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(0,1f): 80000 then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(8,1f): 80008 then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(0,80000): 8001f then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(80000000,80000000): 8001f then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(ffffffff,ffffffff): 108031f then (0,0)=108031f fpcr=01c00000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(0,ffffffff): 80000 then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp(300,300) with fpsr=f800009f: 8031f fpcr=00c00000 fpsr=f800009f
+fpctl ucrtbase.dll _control87(0,80000): 1f then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _control87(0,8001f): 0 then (0,0)=8001f fpcr=00000000 fpsr=00000000
+fpctl ucrtbase.dll _control87(300,ffff0300): 31f then (0,0)=8031f fpcr=00c00000 fpsr=00000000
+fpctl ucrtbase.dll _controlfp_s(&now,100,300): 0 now=8011f fpcr=00800000 fpsr=00000000 invalid=0
+fpctl ucrtbase.dll _controlfp_s(&now,40000,40000): 0 now=8001f fpcr=00000000 fpsr=00000000 invalid=0
+fpctl ucrtbase.dll _controlfp_s(&now,3000000,3000000): 0 now=108001f fpcr=01000000 fpsr=00000000 invalid=0
+fpctl ucrtbase.dll _controlfp_s(&now,0,8001f): 0 now=80000 fpcr=00000000 fpsr=00000000 invalid=0
+fpctl ucrtbase.dll _controlfp_s(&now,20,20): 22 now=8001f fpcr=00000000 fpsr=00000000 invalid=1
+fpctl ucrtbase.dll _controlfp_s(&now,ffffffff,ffffffff): 22 now=8001f fpcr=00000000 fpsr=00000000 invalid=1
+fpctl ucrtbase.dll _controlfp_s(NULL,300,300): 0 fpcr=00c00000
+fpctl ucrtbase.dll _fpreset with fpcr=01c80000 fpsr=f800009f: fpcr=00000000 fpsr=00000000
+fpround ucrtbase.dll _controlfp(0,300): 1/3=3fd5555555555555 -1/3=bfd5555555555555
+fpround ucrtbase.dll _controlfp(100,300): 1/3=3fd5555555555555 -1/3=bfd5555555555556
+fpround ucrtbase.dll _controlfp(200,300): 1/3=3fd5555555555556 -1/3=bfd5555555555555
+fpround ucrtbase.dll _controlfp(300,300): 1/3=3fd5555555555555 -1/3=bfd5555555555555
+fpround ucrtbase.dll fesetround(100): 1/3=3fd5555555555555 -1/3=bfd5555555555556
+fpround ucrtbase.dll fesetround(200): 1/3=3fd5555555555556 -1/3=bfd5555555555555
+fpround ucrtbase.dll _controlfp(0,3000000): min/2=0008000000000000 denormal*2^60=0090000000000000
+fpround ucrtbase.dll _controlfp(1000000,3000000): min/2=0000000000000000 denormal*2^60=0000000000000000
+fpround ucrtbase.dll _controlfp(2000000,3000000): min/2=0000000000000000 denormal*2^60=0000000000000000
+fpround ucrtbase.dll _controlfp(3000000,3000000): min/2=0000000000000000 denormal*2^60=0000000000000000
+fpstatus ucrtbase.dll inexact with fpcr=00000000: fpsr=00000010 _statusfp=1 _clearfp=1 then fpsr=00000000 _statusfp=0
+fpstatus ucrtbase.dll division by zero with fpcr=00000000: fpsr=00000002 _statusfp=8 _clearfp=8 then fpsr=00000000 _statusfp=0
+fpstatus ucrtbase.dll invalid with fpcr=00000000: fpsr=00000001 _statusfp=10 _clearfp=10 then fpsr=00000000 _statusfp=0
+fpstatus ucrtbase.dll overflow with fpcr=00000000: fpsr=00000014 _statusfp=5 _clearfp=5 then fpsr=00000000 _statusfp=0
+fpstatus ucrtbase.dll underflow with fpcr=00000000: fpsr=00000018 _statusfp=3 _clearfp=3 then fpsr=00000000 _statusfp=0
+fpstatus ucrtbase.dll denormal operand with fpcr=01000000: fpsr=00000080 _statusfp=80000 _clearfp=80000 then fpsr=00000000 _statusfp=0
+fpstatus ucrtbase.dll nothing with fpcr=00000000: fpsr=00000000 _statusfp=0 _clearfp=0 then fpsr=00000000 _statusfp=0
+fpstatus ucrtbase.dll loaded with fpcr=01c00000: fpsr=f800009f _statusfp=8001f _clearfp=8001f then fpsr=f8000000 fpcr=01c00000
+fenv ucrtbase.dll fegetround with fpcr=00400000: 200
+fenv ucrtbase.dll fegetround with fpcr=00800000: 100
+fenv ucrtbase.dll fegetround with fpcr=03c00000: 300
+fenv ucrtbase.dll fesetround(100) with fpcr=01000000 fpsr=00000012: 0 fpcr=01800000 fpsr=00000012
+fenv ucrtbase.dll fesetround(200) with fpcr=01000000 fpsr=00000012: 0 fpcr=01400000 fpsr=00000012
+fenv ucrtbase.dll fesetround(301) with fpcr=01000000 fpsr=00000012: 1 fpcr=01000000 fpsr=00000012
+fenv ucrtbase.dll fegetenv with fpcr=00000000 fpsr=00000000: 0 block=0000003f,00000000,5a5a5a5a
+fenv ucrtbase.dll fegetenv with fpcr=00800000 fpsr=00000000: 0 block=0000013f,00000000,5a5a5a5a
+fenv ucrtbase.dll fegetenv with fpcr=03c00000 fpsr=00000000: 0 block=0000073f,00000000,5a5a5a5a
+fenv ucrtbase.dll fegetenv with fpcr=00000000 fpsr=00000080: 0 block=0000003f,00000020,5a5a5a5a
+fenv ucrtbase.dll fegetenv with fpcr=00000000 fpsr=00000012: 0 block=0000003f,00000009,5a5a5a5a
+fenv ucrtbase.dll fesetenv({73f,0}) with fpcr=00400000 fpsr=f800009f: 0 fpcr=01c00000 fpsr=f8000000
+fenv ucrtbase.dll fesetenv({3f,9}) with fpcr=00400000 fpsr=f800009f: 0 fpcr=00000000 fpsr=f8000012
+fenv ucrtbase.dll fesetenv({3e,0}): 1 fpcr=00000000 fpsr=00000000
+fenv ucrtbase.dll fesetenv({7f,0}): 1 fpcr=00000000 fpsr=00000000
+fenv ucrtbase.dll fesetenv({13f,0}): 0 fpcr=00800000 fpsr=00000000
+fenv ucrtbase.dll fesetenv({43f,0}): 0 fpcr=01000000 fpsr=00000000
+fenv ucrtbase.dll fesetenv({83f,0}): 1 fpcr=01000000 fpsr=00000000
+fenv ucrtbase.dll fesetenv({3f,20}): 0 fpcr=00000000 fpsr=00000080
+fenv ucrtbase.dll fesetenv({3f,40}): 1 fpcr=00000000 fpsr=00000000
+fenv ucrtbase.dll fesetenv({0,0}) with fpcr=01c00000 fpsr=f800009f: 1 fpcr=00000000 fpsr=f8000000
+fenv ucrtbase.dll fesetenv({ffffffff,ffffffff}): 1 fpcr=01c00000 fpsr=0000009f
+fenv ucrtbase.dll feholdexcept with fpcr=00c00000 fpsr=00000000: 0 fpcr=00c00000 fpsr=00000000 block=0000033f,00000000,5a5a5a5a
+fenv ucrtbase.dll feholdexcept with fpcr=00000000 fpsr=0000009f: 0 fpcr=00000000 fpsr=00000000 block=0000003f,0000003f,5a5a5a5a
+fenv ucrtbase.dll feclearexcept(1f) with fpcr=01c00000 fpsr=f800009f: 0 fpcr=01c00000 fpsr=f8000080
+fenv ucrtbase.dll feclearexcept(8) with fpcr=01c00000 fpsr=f800009f: 0 fpcr=01c00000 fpsr=f800009d
+fenv ucrtbase.dll feclearexcept(20) with fpcr=01c00000 fpsr=f800009f: 0 fpcr=01c00000 fpsr=f800009f
+fenv ucrtbase.dll fetestexcept(3f) with fpsr=f800009f: 1f
+fenv ucrtbase.dll fetestexcept(20) with fpsr=f800009f: 0
+fenv ucrtbase.dll fegetexceptflag(&flag,3f) with fpsr=f800009f: 0 flag=1f
+fenv ucrtbase.dll fegetexceptflag(&flag,1) with fpsr=f800009f: 0 flag=1
+fenv ucrtbase.dll fesetexceptflag(&9000009,1f) with fpsr=00000000: 0 fpcr=00000000 fpsr=00000012
+fenv ucrtbase.dll fesetexceptflag(&9000009,1f) with fpsr=f800009f: 0 fpcr=00000000 fpsr=f8000092
+fenv ucrtbase.dll fesetexceptflag(&ffffffff,3f) with fpsr=00000000: 0 fpcr=00000000 fpsr=0000001f
+fenv ucrtbase.dll fesetexceptflag(&0,1) with fpsr=f800009f: 0 fpcr=00000000 fpsr=f800008f
+callback ucrtbase.dll qsort with fpcr=00c00000 fpsr=00000010: in it fpcr=00c00000 fpsr=00000010, which sets 00400000 and 00000002; after it fpcr=00400000 fpsr=00000002
+callback ucrtbase.dll SendMessageW with fpcr=00c00000 fpsr=00000010: in it fpcr=00c00000 fpsr=00000010, which sets 00400000 and 00000002; after it fpcr=00400000 fpsr=00000002
+callback ucrtbase.dll DispatchMessageW with fpcr=00c00000 fpsr=00000010: in it fpcr=00c00000 fpsr=00000010, which sets 00400000 and 00000002; after it fpcr=00400000 fpsr=00000002
+fpkeep ucrtbase.dll _controlfp(0,0) with fpcr=07c80000 fpsr=f800009f: 108031f fpcr=07c80000 fpsr=f800009f
+fpkeep ucrtbase.dll _controlfp(300,300) with fpcr=07c80000 fpsr=f800009f: 108031f fpcr=07c80000 fpsr=f800009f
+fpkeep ucrtbase.dll _controlfp(0,300) with fpcr=07c80000 fpsr=f800009f: 108001f fpcr=01000000 fpsr=f800009f
+fpkeep ucrtbase.dll _controlfp(0,1f) with fpcr=07c80000 fpsr=f800009f: 1080300 fpcr=01c00000 fpsr=f800009f
+fpkeep ucrtbase.dll _controlfp(0,80000) with fpcr=07c80000 fpsr=f800009f: 108031f fpcr=07c80000 fpsr=f800009f
+fpkeep ucrtbase.dll _control87(0,80000) with fpcr=07c80000 fpsr=f800009f: 100031f fpcr=01c00000 fpsr=f800009f
+fpkeep ucrtbase.dll _controlfp(0,1000000) with fpcr=07c80000 fpsr=f800009f: 8031f fpcr=00c00000 fpsr=f800009f
+fpkeep ucrtbase.dll _controlfp(1000000,1000000) with fpcr=07c80000 fpsr=f800009f: 108031f fpcr=07c80000 fpsr=f800009f
+fpkeep ucrtbase.dll _controlfp(0,2000000) with fpcr=07c80000 fpsr=f800009f: 108031f fpcr=07c80000 fpsr=f800009f
+fpkeep ucrtbase.dll _controlfp(2000000,2000000) with fpcr=07c80000 fpsr=f800009f: 108031f fpcr=01c00000 fpsr=f800009f
+fpkeep ucrtbase.dll fesetround(100) with fpcr=07c80000 fpsr=f800009f: 0 fpcr=07880000 fpsr=f800009f
+fpkeep ucrtbase.dll fesetenv(&env as fegetenv gave it) with fpcr=07c80000 fpsr=f800009f: 0 fpcr=05c80000 fpsr=f800009f
+fpkeep ucrtbase.dll feholdexcept(&env) with fpcr=07c80000 fpsr=f800009f: 0 fpcr=05c80000 fpsr=f8000000
