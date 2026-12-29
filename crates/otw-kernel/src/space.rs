@@ -470,6 +470,30 @@ impl Inner {
         taken
     }
 
+    /// The parts of [start, end), in order, each with the rights the
+    /// program has there: `rest` where none are kept in `restricted`.
+    fn by_rights(&self, start: u64, end: u64, rest: Prot) -> Vec<(u64, u64, Prot)> {
+        let mut parts = Vec::new();
+        if end <= start {
+            return parts;
+        }
+        let mut at = start;
+        // (The ranges lie apart: at most one of those before reaches in.)
+        let before = self.restricted.range(..start).next_back().filter(|(_, &(e, _))| e > start);
+        for (&s, &(e, prot)) in before.into_iter().chain(self.restricted.range(start..end)) {
+            if s > at {
+                parts.push((at, s, rest));
+            }
+            let to = e.min(end);
+            parts.push((s.max(start), to, Prot(prot)));
+            at = to;
+        }
+        if at < end {
+            parts.push((at, end, rest));
+        }
+        parts
+    }
+
     /// Take [start, end) out of the pool's holes (a hole it cuts through
     /// keeps its other parts); the parts that were holes.
     fn fill_holes(&mut self, start: u64, end: u64) -> Vec<(u64, u64)> {
@@ -957,7 +981,12 @@ impl AddressSpace {
         let prot = inner.prot();
         // Everything mapped in one batch (#498): a map rendered per region
         // made a thread's start cost 0.1 s in a process of a thousand
-        // regions.
+        // regions. Each part is mapped with the rights the program has
+        // there (#1408), not given them afterwards: Unicorn cuts a range
+        // out of a region by unmapping all of it, page by page, and with
+        // the thousand ranges of 300 DLLs a thread's start took over a
+        // second, the record locked and every other CPU waiting for it
+        // (#2860, Shotcut).
         let batch = Batch::begin(uc);
         // What the engine refused (#2416).
         let mut refused: Vec<(Step, u64, u64, unicorn_engine::uc_error)> = Vec::new();
@@ -965,9 +994,9 @@ impl AddressSpace {
             // The pool, around its holes.
             let mut cursor = pool.start;
             for (&s, &n) in inner.holes.iter().chain(std::iter::once((&pool.end, &0))) {
-                if s > cursor {
-                    if let Some(error) = pool.map_into(uc, cursor, s, prot) {
-                        refused.push((Step::Map, cursor, s - cursor, error));
+                for (from, to, prot) in inner.by_rights(cursor, s, prot) {
+                    if let Some(error) = pool.map_into(uc, from, to, prot) {
+                        refused.push((Step::Map, from, to - from, error));
                     }
                 }
                 cursor = s + n;
@@ -977,19 +1006,15 @@ impl AddressSpace {
             if pool_memory.as_ref().is_some_and(|p| Arc::ptr_eq(p, &mapping.memory)) {
                 continue;
             }
-            let pointer = mapping.memory.pointer(mapping.offset) as *mut std::ffi::c_void;
-            // SAFETY: as in `sync`.
-            if let Err(error) = unsafe { uc.mem_map_ptr(start, mapping.size, prot, pointer) } {
-                refused.push((Step::Map, start, mapping.size, error));
+            for (from, to, prot) in inner.by_rights(start, start + mapping.size, prot) {
+                let pointer = mapping.memory.pointer(mapping.offset + (from - start) as usize) as *mut std::ffi::c_void;
+                // SAFETY: as in `sync`.
+                if let Err(error) = unsafe { uc.mem_map_ptr(from, to - from, prot, pointer) } {
+                    refused.push((Step::Map, from, to - from, error));
+                }
             }
         }
         drop(batch);
-        // With the rights the program has there (#1408).
-        for (&start, &(end, prot)) in &inner.restricted {
-            if let Some(error) = protect_mapped(uc, start, end, prot) {
-                refused.push((Step::Protect, start, end - start, error));
-            }
-        }
         inner.next_cpu += 1;
         let id = inner.next_cpu;
         let end = inner.end();
@@ -1284,8 +1309,10 @@ impl AddressSpace {
 }
 
 /// Give the regions of `uc` in [start, end) the rights `prot` (bits of
-/// `Prot`), the parts not mapped skipped.
+/// `Prot`), the parts not mapped skipped. The map is rendered once,
+/// however many regions there are and however they are cut (#2860).
 fn protect_mapped(uc: &mut Unicorn<'_, ()>, start: u64, end: u64, prot: u32) -> Option<unicorn_engine::uc_error> {
+    let _batch = Batch::begin(uc);
     let regions: Vec<(u64, u64)> = uc.mem_regions().unwrap_or_default().iter().map(|r| (r.begin, r.end)).collect();
     let mut refused = None;
     for (begin, last) in regions {
