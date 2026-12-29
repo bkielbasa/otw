@@ -528,6 +528,22 @@ fn queued_shell_message_boxes_stay_until_each_is_answered_and_then_give_the_prog
     b.takes_the_next_keys("second notice");
 }
 
+/// #2718: a box closed by a key and another shown before the desktop's
+/// step (it takes the keys, then the notices): the program is not
+/// activated under the new box, but when that one closes.
+#[test]
+fn a_box_shown_in_the_step_another_closed_keeps_the_program_inactive() {
+    let mut b = Bench::new("notice-2718-same-step");
+    b.blender_failed(false, false);
+    b.f.shell.key(Key::Enter, Mods::default());
+    b.f.shell.show_message("helper.exe", "helper.exe exited with code 2.");
+    b.step();
+    assert_eq!(b.f.shell.dialog_title(), Some("helper.exe"));
+    assert!(!b.in_front(), "not under the box");
+    b.keys(&[(ENTER, true), (ENTER, false)]);
+    b.takes_the_next_keys("the box after it");
+}
+
 /// Alt+Space (a window's menu on Windows) presses no button of a shell
 /// message box, as Space alone does: a question is not answered Yes. (The
 /// launcher's shortcut until the user moves it.)

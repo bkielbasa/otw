@@ -1247,9 +1247,11 @@ impl Shell {
     /// Whether the shell's window in use over the programs closed and left
     /// the keyboard to them (#2058): the desktop hands the foreground on
     /// (`foreground::shell_window_gone`), as Windows does when the
-    /// foreground window is destroyed. Once.
+    /// foreground window is destroyed. Once; and not when something of the
+    /// shell's has the keyboard again by then (a box that came up in the
+    /// same step, #2718: closing it hands on).
     pub fn take_hand_on(&mut self) -> bool {
-        core::mem::take(&mut self.hand_on)
+        core::mem::take(&mut self.hand_on) && !self.has_focus()
     }
 
     /// The shell's window that had the keyboard (`had_keyboard`) or not
