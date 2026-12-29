@@ -42,6 +42,35 @@ pub(crate) struct Chosen {
     threads: HashMap<u32, Own>,
     /// `_configthreadlocale(-1)`: the shared ones change no more.
     apart: bool,
+    /// The names of the UCRT's alone MSVCRT's setlocale gave back.
+    given: Vec<String>,
+}
+
+/// How many of `Chosen::given` are kept, the latest.
+const MOST_GIVEN: usize = 32;
+
+/// Whether MSVCRT's `setlocale(category, asked)` takes the name: one it
+/// knows (`locale::msvcrt_takes`), the category's now, or one it gave the
+/// program before. On Windows it gives only names it knows; here the UCRT
+/// may have chosen the locale the two keep, and a program that asks for the
+/// name, sets "C" and sets the name again (#2629) must get it back.
+pub(crate) fn msvcrt_takes(ctx: &ApiContext, memory: &dyn GuestMemory, category: u32, asked: &str) -> bool {
+    let thread = memory.current_thread();
+    locale::msvcrt_takes(asked) || state(ctx, |s| s.locales.given.iter().any(|given| given == asked) || s.locales.of(thread).name(category) == asked)
+}
+
+/// MSVCRT's `setlocale(category, ...)` gave the program the category's name.
+pub(crate) fn msvcrt_gave(ctx: &ApiContext, memory: &dyn GuestMemory, category: u32) {
+    let thread = memory.current_thread();
+    state(ctx, |s| {
+        let name = s.locales.of(thread).name(category);
+        if !locale::msvcrt_takes(&name) && !s.locales.given.contains(&name) {
+            if s.locales.given.len() == MOST_GIVEN {
+                s.locales.given.remove(0);
+            }
+            s.locales.given.push(name);
+        }
+    });
 }
 
 impl Chosen {

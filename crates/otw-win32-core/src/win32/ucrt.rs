@@ -128,6 +128,7 @@ pub(crate) use locinfo::{msvcrt_gettnames, msvcrt_object};
 // Whose locale setlocale chooses, and what the locales hold (#2390, #2593).
 mod localedata;
 mod threadlocale;
+pub(crate) use threadlocale::{msvcrt_gave, msvcrt_takes};
 #[cfg(test)]
 mod loc2390_tests;
 // The runtime's own environment (#2329).

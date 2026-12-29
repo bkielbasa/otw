@@ -276,10 +276,15 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
                     String::from_utf8_lossy(&crate::win32::read_cstr_at(memory, arg(1))).into_owned()
                 }
             });
-            if p(0) <= 5 && locale.as_deref().is_some_and(|locale| !ucrt::locale::msvcrt_takes(locale)) {
+            let sets = name.ends_with("setlocale") && p(0) <= 5;
+            let takes = |locale: &str| if sets { ucrt::msvcrt_takes(ctx, memory, p(0), locale) } else { ucrt::locale::msvcrt_takes(locale) };
+            if p(0) <= 5 && locale.as_deref().is_some_and(|locale| !takes(locale)) {
                 return ok(0);
             }
             let outcome = ucrt::call(ctx, memory, name, a)?;
+            if sets {
+                ucrt::msvcrt_gave(ctx, memory, p(0));
+            }
             if let (true, Some(locale)) = (name.ends_with("create_locale"), locale) {
                 // What a program reads through it (#2329).
                 ucrt::msvcrt_object(ctx, memory, outcome.wide.unwrap_or(0), Some((p(0), locale)));

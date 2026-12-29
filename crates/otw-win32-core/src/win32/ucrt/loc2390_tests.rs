@@ -564,6 +564,40 @@ fn tolower_follows_the_ctype_category_and_the_threads_own_locale() {
     }
 }
 
+/// A program with both C runtimes, whose UCRT chose a name MSVCRT does not
+/// know: MSVCRT's setlocale gives that name for the locale the two keep,
+/// and takes it back, now and after "C" between (#2629), a category's and
+/// LC_ALL's list too. Names it never gave it still refuses.
+#[test]
+fn msvcrts_setlocale_takes_back_the_name_it_gave() {
+    const MSVCRT: &str = "msvcrt.dll";
+    const UTF8: &str = "English_United States.utf8";
+    for mut p in programs() {
+        let refuses = |p: &mut Program, name: &str| {
+            p.m.write_bytes_at(TEXT, &[name.as_bytes(), &[0]].concat()).unwrap();
+            assert_eq!(p.call(MSVCRT, "setlocale", &[0, TEXT]), 0, "{name}");
+        };
+        refuses(&mut p, UTF8);
+        assert_eq!(p.choose(UCRT, 0, ".UTF8"), UTF8);
+        assert_eq!(p.choose(MSVCRT, 0, UTF8), UTF8, "the name now");
+        for category in [0, 2] {
+            let now = p.call(MSVCRT, "setlocale", &[category, 0]);
+            assert_eq!(p.text(now), UTF8);
+            assert_eq!(p.choose(MSVCRT, category, "C"), "C");
+            assert_eq!(p.choose(MSVCRT, category, UTF8), UTF8, "{category}");
+        }
+        assert_eq!(p.choose(MSVCRT, 4, "C"), "C");
+        let list = p.call(MSVCRT, "setlocale", &[0, 0]);
+        let list = p.text(list);
+        assert!(list.contains("LC_NUMERIC=C;") && list.contains(UTF8), "{list}");
+        assert_eq!(p.choose(MSVCRT, 0, "C"), "C");
+        assert_eq!(p.choose(MSVCRT, 0, &list), list);
+        for name in [".UTF8", "en-US", "Polish_Poland.utf8"] {
+            refuses(&mut p, name);
+        }
+    }
+}
+
 /// The case maps above ASCII: a letter whose other case the code page has
 /// not is its best fit, or '?', and a lead byte a space.
 #[test]

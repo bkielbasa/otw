@@ -544,7 +544,8 @@ impl Locales {
         Some(self.name(category))
     }
 
-    fn name(&self, category: u32) -> String {
+    /// setlocale(category, NULL): a `category` of 0 to 5.
+    pub(super) fn name(&self, category: u32) -> String {
         if category != 0 {
             return self.names[category as usize - 1].clone();
         }
