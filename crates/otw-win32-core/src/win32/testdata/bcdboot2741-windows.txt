@@ -1,0 +1,10 @@
+# Measured by scripts/windows-oracle/bcdboot2741.c (run 52480446860), GitHub
+# Actions Windows Server 2022 and 2025: bcdboot.exe in each system folder.
+== windows-2022
+windows bcdboot.exe: absent, error 2
+system32 bcdboot.exe: attributes 0x20, version 6.2.20348.5756, flags 0x0, os 0x40004, type 1
+syswow64 bcdboot.exe: absent, error 2
+== windows-2025
+windows bcdboot.exe: absent, error 2
+system32 bcdboot.exe: attributes 0x20, version 6.2.26100.33648, flags 0x0, os 0x40004, type 1
+syswow64 bcdboot.exe: absent, error 2

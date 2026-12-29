@@ -131,7 +131,8 @@ fn file_block(ctx: &ApiContext, thread: u32, path: &[u8], flags: u32) -> Result<
                 let bytes = std::fs::read(host).map_err(|_| NOT_FOUND)?;
                 // OTW's own file of a DLL it provides (`system_files`,
                 // #2349): the block as this process is told its system.
-                if crate::win32::system_files::is_own(&bytes) {
+                // A program's (`system_programs`) is the file's own.
+                if crate::win32::system_files::is_own(&bytes) && !names_a_program(path) {
                     return system_dll_in_folder(ctx, path).and_then(|name| system_block(ctx, &name)).ok_or(NOT_FOUND);
                 }
                 std::sync::Arc::new(bytes)
@@ -149,6 +150,12 @@ fn file_block(ctx: &ApiContext, thread: u32, path: &[u8], flags: u32) -> Result<
         Some(found) => found,
         None => version_block(&bytes).ok_or(NO_VERSION),
     }
+}
+
+/// Whether `path`'s file is one of `system_programs`'.
+fn names_a_program(path: &[u8]) -> bool {
+    let name = path.rsplit(|&b| b == b'\\' || b == b'/').next().unwrap_or(path);
+    crate::win32::system_programs::is_one(&String::from_utf8_lossy(name))
 }
 
 /// The DLL a path in a system folder names (`C:\Windows\System32\x.dll`;
@@ -194,18 +201,24 @@ pub(crate) fn node(key: &str, value: &[u8], value_length: u16, text: bool, child
 /// Chromium reads kernel32.dll's (else kernelbase.dll's) and stops
 /// without (`base::win::OSInfo`). None for a DLL OTW does not provide.
 pub(crate) fn system_block(ctx: &ApiContext, name: &str) -> Option<Vec<u8>> {
-    if !crate::win32::dlls::builtin_dll(name) {
-        return None;
-    }
-    let os = crate::win32::unicode::os_version(ctx);
+    crate::win32::dlls::builtin_dll(name).then(|| block_for(crate::win32::unicode::os_version(ctx), name))
+}
+
+/// [`system_block`] of the file `name` (a DLL's, with `.dll` or without,
+/// or a program's of `system_programs`, whose file has it, #2741) on the
+/// Windows `os`.
+pub(crate) fn block_for(os: crate::win32::unicode::OsVersion, name: &str) -> Vec<u8> {
     let (ms, ls) = ((os.major << 16) | os.minor, os.build << 16);
+    let lower = name.to_ascii_lowercase();
+    let program = crate::win32::system_programs::is_one(&lower);
+    let file = if program || lower.ends_with(".dll") { lower } else { format!("{lower}.dll") };
+    let stem = file.trim_end_matches(".dll").trim_end_matches(".exe").to_owned();
+    // VFT_APP, VFT_DLL.
+    let file_type = if program { 1 } else { 2 };
     let mut fixed = Vec::with_capacity(52);
-    for word in [0xFEEF_04BD, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, 2, 0, 0, 0] {
+    for word in [0xFEEF_04BD, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, file_type, 0, 0, 0] {
         fixed.extend_from_slice(&u32::to_le_bytes(word));
     }
-    let lower = name.to_ascii_lowercase();
-    let file = if lower.ends_with(".dll") { lower } else { format!("{lower}.dll") };
-    let stem = file.trim_end_matches(".dll").to_owned();
     let version = format!("{}.{}.{}.0", os.major, os.minor, os.build);
     let strings: Vec<Vec<u8>> = [
         ("CompanyName", "OTW".to_owned()),
@@ -227,7 +240,7 @@ pub(crate) fn system_block(ctx: &ApiContext, name: &str) -> Option<Vec<u8>> {
     let string_info = node("StringFileInfo", &[], 0, true, &[table]);
     let translation = node("Translation", &[0x09, 0x04, 0xB0, 0x04], 4, false, &[]);
     let var_info = node("VarFileInfo", &[], 0, true, &[translation]);
-    Some(node("VS_VERSION_INFO", &fixed, 52, false, &[string_info, var_info]))
+    node("VS_VERSION_INFO", &fixed, 52, false, &[string_info, var_info])
 }
 
 /// A child block of `block` (a version structure) by key, as (start, length,

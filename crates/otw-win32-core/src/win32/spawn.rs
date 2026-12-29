@@ -1165,6 +1165,8 @@ fn builtin_stub(file: &str) -> Option<(&'static str, u16)> {
         // The service control manager at boot: the automatic services
         // started (`services::boot`); no console, no window.
         "SERVICES.EXE" => ("OTW_Services", 2),
+        // Refused with a line on standard error (`system_programs`, #2741).
+        "BCDBOOT.EXE" => (crate::win32::system_programs::BCDBOOT, 3),
         _ => return None,
     })
 }

@@ -184,6 +184,19 @@ pub fn image(file: &str, machine: u16, version: &[u8], exports: &[Export], servi
     bytes
 }
 
+/// OTW's file of a program in the system folders (`system_programs`):
+/// [`image`]'s, as an executable instead of a DLL, with no export
+/// directory.
+pub fn program_image(file: &str, machine: u16, version: &[u8]) -> Vec<u8> {
+    let mut bytes = image(file, machine, version, &[], &[]);
+    // IMAGE_FILE_DLL, in the file header's characteristics.
+    bytes[PE_AT + 23] &= !0x20;
+    // The first data directory: the exports.
+    let directories = PE_AT + 24 + if machine == crate::kernel::pe::IMAGE_FILE_MACHINE_I386 { 96 } else { 112 };
+    bytes[directories..directories + 8].fill(0);
+    bytes
+}
+
 /// The system folder and the DLL a full path names, when it is a `.dll`
 /// file in one of the system folders itself: (whether the folder is
 /// `SysWOW64`, the file's name).
@@ -245,7 +258,7 @@ pub fn provide(ctx: &ApiContext, guest: &[u8]) {
 /// OTW's own of an earlier layout or of another machine than `machine`
 /// (a drive both an x86-64 and an ARM64 process use: each finds the
 /// file of its own kind, #2421).
-fn kept(host: &std::path::Path, machine: u16) -> bool {
+pub(crate) fn kept(host: &std::path::Path, machine: u16) -> bool {
     use std::io::Read;
     let mut head = [0u8; PE_AT + 6];
     let Ok(mut file) = std::fs::File::open(host) else { return false };
@@ -286,8 +299,12 @@ fn write(ctx: &ApiContext, path: &[u8], wow64: bool, name: &str) {
 /// (`xmap2406.c`, version.dll); a DLL the program brought there itself
 /// (none of OTW's own) is the program's.
 pub fn protected(path: &[u8]) -> bool {
-    let Some((_, name)) = system_dll(path) else { return false };
-    if !system_exports::in_windows(&name) {
+    let dll = system_dll(path).is_some_and(|(_, name)| system_exports::in_windows(&name));
+    let program = || {
+        let path = String::from_utf8_lossy(path).replace('/', "\\");
+        path.rsplit_once('\\').is_some_and(|(folder, name)| system_folder(folder).is_some() && crate::win32::system_programs::is_one(name))
+    };
+    if !dll && !program() {
         return false;
     }
     use std::io::Read;

@@ -209,6 +209,8 @@ pub fn prepare_drive() {
     }
     // OTW's own programs: Notepad (#2412).
     crate::win32::apps::install(&root);
+    // Those with a version that programs ask about (#2741).
+    crate::win32::system_programs::install(&root);
 }
 
 /// The built-in programs that have a 32-bit kind in SysWOW64 (#511).
