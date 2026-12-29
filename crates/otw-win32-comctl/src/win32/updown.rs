@@ -608,7 +608,7 @@ pub fn buddy_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg
             _ => {}
         }
     }
-    crate::win32::commctrl::def_subclass_proc(ctx, memory, hwnd, msg, wparam, lparam)
+    crate::win32::commctrl::pass_on(ctx, memory, hwnd, msg, wparam, lparam)
 }
 
 /// CREATESTRUCT: lpCreateParams, hInstance, hMenu, hwndParent, cy, cx, y,

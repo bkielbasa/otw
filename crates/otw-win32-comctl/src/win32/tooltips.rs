@@ -1235,7 +1235,7 @@ pub fn subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         _ => {}
     }
-    crate::win32::commctrl::def_subclass_proc(ctx, memory, hwnd, msg, wparam, lparam)
+    crate::win32::commctrl::pass_on(ctx, memory, hwnd, msg, wparam, lparam)
 }
 
 fn subclass(ctx: &ApiContext, tool: &Tool, tip: u32) {

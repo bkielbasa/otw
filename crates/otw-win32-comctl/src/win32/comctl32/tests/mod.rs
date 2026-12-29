@@ -359,6 +359,9 @@ impl GuestMemory for Program {
             self.loop_log.push(format!("filter {:x} {message:x}", args[0]));
             return Some(0);
         }
+        if func == updown::WIDE_EDIT_PROC {
+            return Some(updown::wide_edit(&mut self.memory, &mut self.loop_log, args));
+        }
         assert_eq!(func, PARENT_PROC);
         let (msg, wparam, lparam) = (args[1], args[2], args[3]);
         if msg >= 0x8000 || msg == 0x0113 {

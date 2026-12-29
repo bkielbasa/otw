@@ -85,14 +85,33 @@ pub fn subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     }
 }
 
-pub fn def_subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+/// The level under the one running (None: the window's own procedure),
+/// and that procedure; None: the window has no subclass.
+fn next_level(ctx: &ApiContext, hwnd: u32) -> Option<(Option<usize>, u32)> {
     // (The borrow goes before the window's own procedure runs: it was
     // alive across it, and DefWindowProc's own borrow failed, #387.)
-    let found = ctx.shared.borrow().gui.ext.get::<crate::win32::comctl32::Controls>().subclasses.get(&hwnd).map(|s| (s.active.last().copied(), s.original));
-    let Some((current, original)) = found else {
+    let shared = ctx.shared.borrow();
+    let subclasses = shared.gui.ext.get::<crate::win32::comctl32::Controls>().subclasses.get(&hwnd)?;
+    Some((subclasses.active.last().and_then(|c| c.checked_sub(1)), subclasses.original))
+}
+
+/// What OTW's own subclass procedures (an up-down's of its buddy, a
+/// tooltip's) hand a message on with: they hold its text in the system's
+/// ANSI form, as every procedure of OTW's does, whatever the window
+/// speaks. DefSubclassProc's conversion would read "3306" as two UTF-16
+/// characters (#2765: HeidiSQL's Port field).
+pub fn pass_on(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    match next_level(ctx, hwnd) {
+        Some((next, _)) => call_level(ctx, memory, hwnd, next, msg, wparam, lparam),
+        None => user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
+    }
+}
+
+/// DefSubclassProc, as a program's subclass procedure calls it.
+pub fn def_subclass_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    let Some((next, original)) = next_level(ctx, hwnd) else {
         return user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
     };
-    let next = current.and_then(|c| c.checked_sub(1));
     // The caller speaks Unicode if the window does; the next level expects
     // the system's ANSI form.
     if unicode::is_unicode_proc(ctx, original) {

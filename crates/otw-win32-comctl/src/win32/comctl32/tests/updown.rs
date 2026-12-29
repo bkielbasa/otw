@@ -41,6 +41,48 @@ fn set_text(ctx: &ApiContext, program: &mut Program, hwnd: u32, text: &str) {
 
 const UDN_DELTAPOS: i32 = -722;
 
+/// A Unicode program's own procedure of an edit: it notes the text it is
+/// set, as UTF-16, and says its text is "42".
+pub(super) const WIDE_EDIT_PROC: u32 = 0x40_9A00;
+
+pub(super) fn wide_edit(memory: &mut crate::win32::nt6::testing::Sparse, log: &mut Vec<String>, args: &[u32]) -> u32 {
+    match args[1] {
+        0x000C => {
+            log.push(crate::win32::nt6::testing::read_wide(memory, args[3]));
+            1
+        }
+        0x000D => {
+            memory.write_bytes(args[3], &crate::win32::nt6::testing::wide("42")).unwrap();
+            2
+        }
+        _ => 0,
+    }
+}
+
+/// #2765: HeidiSQL's Port field, an edit of a Unicode program with an
+/// up-down beside it, showed the bytes of "3306" as two characters. The
+/// up-down's text, the program's own and the text read back go through
+/// the up-down's subclass of the edit as they are. Both layouts.
+#[test]
+fn a_unicode_programs_edit_beside_an_up_down_keeps_its_text() {
+    for ptr_size in [4, 8] {
+        let (ctx, mut program, edit, ud) = updown_with_edit(ptr_size, UDS_SETBUDDYINT | 0x80);
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.gui.window_mut(edit).unwrap().wndproc = WIDE_EDIT_PROC;
+            shared.gui.unicode_procs.insert(WIDE_EDIT_PROC);
+        }
+        send(&ctx, &mut program, ud, UDM_SETBUDDY, edit, 0);
+        send(&ctx, &mut program, ud, UDM_SETRANGE32, 0, 65535);
+        program.loop_log.clear();
+        send(&ctx, &mut program, ud, UDM_SETPOS32, 0, 3306);
+        set_text(&ctx, &mut program, edit, "5432");
+        assert_eq!(program.loop_log, ["3306", "5432"], "{ptr_size}");
+        assert_eq!(text_of(&ctx, &mut program, edit), "42", "{ptr_size}");
+        assert_eq!(send(&ctx, &mut program, ud, UDM_GETPOS32, 0, 0), 42, "{ptr_size}: read back");
+    }
+}
+
 /// #635: what an up-down answers, as Wine's tests find Windows':
 /// the range 100 down to 0 at first (UDM_GETRANGE MAKELONG(max,
 /// min)); UDM_SETPOS's old value, kept within the range; UDM_GETPOS's
