@@ -1,0 +1,59 @@
+# PathCompactPath, owner-drawn menus and classes over the common controls
+# (#2540, #2814, #2798, #2804).
+name: heidi2804
+on:
+  push:
+    branches: [ci-2804]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          $libs = 'user32.lib', 'gdi32.lib', 'shlwapi.lib', 'comctl32.lib'
+          cl /nologo /W3 /MT heidi2804.c @libs /Febin/heidi2804-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($part in 'compact', 'super', 'menu', 'tree', 'items') {
+            $p = Start-Process -FilePath bin\heidi2804-x86.exe -ArgumentList $part -RedirectStandardOutput out\$part-x86.txt -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill() }
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          $libs = 'user32.lib', 'gdi32.lib', 'shlwapi.lib', 'comctl32.lib'
+          cl /nologo /W3 /MT heidi2804.c @libs /Febin/heidi2804-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $v6 = "/manifest:embed", "/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+          cl /nologo /W3 /MT heidi2804.c @libs /Febin/heidi2804v6-x64.exe /link @v6
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($exe in 'heidi2804', 'heidi2804v6') {
+            foreach ($part in 'compact', 'super', 'menu', 'tree', 'items') {
+              $p = Start-Process -FilePath bin\$exe-x64.exe -ArgumentList $part -RedirectStandardOutput out\$exe-$part-x64.txt -PassThru
+              if (-not $p.WaitForExit(90000)) { $p.Kill() }
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: heidi2804-${{ matrix.os }}
+          path: scripts/windows-oracle/out

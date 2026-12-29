@@ -1,0 +1,90 @@
+# OTW's own measurement: scripts/windows-oracle/heidi2804.c, part "tree",
+# run 52568849573 (2026-12-29), Windows Server 2025 and 2022, x86 and x64,
+# all the same. A selection of its cases: a child 300x200 at 8,36 of a
+# window at 50,50 that takes something of its client area in
+# WM_NCCALCSIZE.
+a header 20 high under WS_BORDER
+  made
+    WM_NCCREATE
+    WM_NCCALCSIZE w 0 of 58,86-358,286 frame 59,87-357,285 answered 0
+    WM_CREATE client 298x178
+    WM_SIZE 0 298x178
+    WM_MOVE 9,57
+    WM_WINDOWPOSCHANGED 1857
+  window 300x200 client 298x178 at 1,21
+  vertical bar 1 state 8000
+  horizontal bar 1 state 8000
+  down x 60: 18 from 0 0 from 1 1 from 21 18 from 199
+  across y 10: 18 from 0 0 from 1 18 from 299
+  across y 100: 18 from 0 1 from 1 18 from 299
+a header 20 high under WS_EX_CLIENTEDGE with both scroll bars
+  made
+    WM_NCCREATE
+    WM_NCCALCSIZE w 0 of 58,86-358,286 frame 60,88-339,267 answered 0
+    WM_CREATE client 279x159
+    WM_SIZE 0 279x159
+    WM_MOVE 10,58
+    WM_WINDOWPOSCHANGED 1857
+  window 300x200 client 279x159 at 2,22
+  vertical bar 1 state 0 281,22-298,181
+  horizontal bar 1 state 0 2,181-281,198
+  down x 60: 0 from 0 18 from 20 1 from 22 6 from 181 18 from 198
+  across y 10: 0 from 0
+  across y 100: 18 from 0 1 from 2 7 from 281 18 from 298
+  sized 260x180
+    WM_NCCALCSIZE w 1 of 8,36-268,216 frame 10,38-249,197 was 8,36-308,236 client 10,58-289,217 flags 1816 answered 0
+    WM_WINDOWPOSCHANGED 1016
+    WM_SIZE 0 239x139
+  moved 20,40
+    WM_WINDOWPOSCHANGED 815
+    WM_MOVE 22,62
+  taking nothing, SWP_FRAMECHANGED
+    WM_NCCALCSIZE w 1 of 20,40-280,220 frame 22,42-261,201 was 20,40-280,220 client 22,62-261,201 flags 1e37 answered 0
+    WM_WINDOWPOSCHANGED 637
+    WM_MOVE 22,42
+    WM_SIZE 0 239x159
+  window 260x180 client 239x159 at 2,2
+  vertical bar 1 state 0 241,2-258,161
+  horizontal bar 1 state 0 2,161-241,178
+  down x 60: 18 from 0 1 from 2 6 from 161 18 from 178
+  across y 10: 18 from 0 1 from 2 7 from 241 18 from 258
+  across y 100: 18 from 0 1 from 2 7 from 241 18 from 258
+  taking it again, SWP_FRAMECHANGED
+    WM_NCCALCSIZE w 1 of 20,40-280,220 frame 22,42-261,201 was 20,40-280,220 client 22,42-261,201 flags 1e37 answered 0
+    WM_WINDOWPOSCHANGED 637
+    WM_MOVE 22,62
+    WM_SIZE 0 239x139
+  window 260x180 client 239x139 at 2,22
+  vertical bar 1 state 0 241,22-258,161
+  horizontal bar 1 state 0 2,161-241,178
+  down x 60: 0 from 0 18 from 20 1 from 22 6 from 161 18 from 178
+  across y 10: 0 from 0
+  across y 100: 18 from 0 1 from 2 7 from 241 18 from 258
+all four sides with both scroll bars
+  made
+    WM_NCCREATE
+    WM_NCCALCSIZE w 0 of 58,86-358,286 frame 58,86-341,269 answered 0
+    WM_CREATE client 271x154
+    WM_SIZE 0 271x154
+    WM_MOVE 13,56
+    WM_WINDOWPOSCHANGED 1857
+  window 300x200 client 271x154 at 5,20
+  vertical bar 1 state 0 276,20-293,174
+  horizontal bar 1 state 0 5,174-276,191
+  down x 60: 0 from 0 1 from 20 6 from 174
+  across y 10: 0 from 0
+  across y 100: 0 from 0 1 from 5 7 from 276
+WS_BORDER taken into the client area
+  made
+    WM_NCCREATE
+    WM_NCCALCSIZE w 0 of 58,86-358,286 frame 58,86-358,286 answered 0
+    WM_CREATE client 300x200
+    WM_SIZE 0 300x200
+    WM_MOVE 8,36
+    WM_WINDOWPOSCHANGED 1857
+  window 300x200 client 300x200 at 0,0
+  vertical bar 1 state 8000
+  horizontal bar 1 state 8000
+  down x 60: 1 from 0
+  across y 10: 1 from 0
+  across y 100: 1 from 0

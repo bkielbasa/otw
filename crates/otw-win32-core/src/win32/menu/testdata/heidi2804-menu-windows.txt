@@ -1,0 +1,42 @@
+# OTW's own measurement: scripts/windows-oracle/heidi2804.c, part "menu",
+# run 52566223404 (2026-12-29), Windows Server 2025; x86 and x64 the same.
+# A selection of its lines, as printed.
+all owner-drawn
+  WM_MEASUREITEM w 0 type 1 ctl 0 item a size 0x16 data 111
+  WM_MEASUREITEM w 0 type 1 ctl 0 item b size 0x16 data 222
+  WM_MEASUREITEM w 0 type 1 ctl 0 item c size 0x16 data 333
+  WM_MEASUREITEM w 0 type 1 ctl 0 item d size 0x16 data 444
+  WM_MEASUREITEM w 0 type 1 ctl 0 item e size 0x16 data 555
+  WM_DRAWITEM w 0 type 1 ctl 0 item a action 1 state 100 hwnd menu rect 0,0-104,26 data 111 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item b action 1 state 108 hwnd menu rect 0,26-104,53 data 222 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item c action 1 state 106 hwnd menu rect 0,53-104,77 data 333 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item d action 1 state 106 hwnd menu rect 0,77-104,102 data 444 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item e action 1 state 120 hwnd menu rect 0,102-104,128 data 555 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  popup window 110x134 client 104x128 style 94800000 ex 189
+  WM_DRAWITEM w 0 type 1 ctl 0 item a action 2 state 101 hwnd menu rect 0,0-104,26 data 111 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_MENUSELECT a 180
+  WM_DRAWITEM w 0 type 1 ctl 0 item a action 2 state 100 hwnd menu rect 0,0-104,26 data 111 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item b action 2 state 109 hwnd menu rect 0,26-104,53 data 222 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_MENUSELECT b 188
+all owner-drawn again
+  WM_DRAWITEM w 0 type 1 ctl 0 item a action 1 state 100 hwnd menu rect 0,0-104,26 data 111 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item b action 1 state 108 hwnd menu rect 0,26-104,53 data 222 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item c action 1 state 106 hwnd menu rect 0,53-104,77 data 333 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item d action 1 state 106 hwnd menu rect 0,77-104,102 data 444 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item e action 1 state 120 hwnd menu rect 0,102-104,128 data 555 text 000000 on f0f0f0 mode 2 clip 2 0,0-104,128 font -12 Segoe UI dcwindow 1
+not measured
+  WM_MEASUREITEM w 0 type 1 ctl 0 item a size 0x16 data 111
+  WM_MEASUREITEM w 0 type 1 ctl 0 item b size 0x16 data 222
+  WM_DRAWITEM w 0 type 1 ctl 0 item a action 1 state 100 hwnd menu rect 0,0-14,16 data 111 text 000000 on f0f0f0 mode 2 clip 2 0,0-14,32 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item b action 1 state 100 hwnd menu rect 0,16-14,32 data 222 text 000000 on f0f0f0 mode 2 clip 2 0,0-14,32 font -12 Segoe UI dcwindow 1
+  popup window 20x38 client 14x32 style 94800000 ex 189
+callback bitmaps
+  WM_MEASUREITEM w 0 type 1 ctl 0 item a size 0x16 data 111
+  WM_MEASUREITEM w 0 type 1 ctl 0 item b size 0x16 data 222
+  WM_DRAWITEM w 0 type 1 ctl 0 item a action 1 state 100 hwnd menu rect 19,1-43,27 data 111 text 000000 on f0f0f0 mode 2 clip 2 0,0-115,85 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item b action 1 state 108 hwnd menu rect 19,1-43,28 data 222 text 000000 on f0f0f0 mode 2 clip 2 0,-28-115,57 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item a action 1 state 101 hwnd menu rect 19,1-43,27 data 111 text ffffff on d47800 mode 2 clip 2 0,0-115,85 font -12 Segoe UI dcwindow 1
+  WM_MENUSELECT a 80
+  WM_DRAWITEM w 0 type 1 ctl 0 item a action 1 state 100 hwnd menu rect 19,1-43,27 data 111 text 000000 on f0f0f0 mode 2 clip 2 0,0-115,85 font -12 Segoe UI dcwindow 1
+  WM_DRAWITEM w 0 type 1 ctl 0 item b action 1 state 109 hwnd menu rect 19,1-43,28 data 222 text ffffff on d47800 mode 2 clip 2 0,-28-115,57 font -12 Segoe UI dcwindow 1
+  WM_MENUSELECT b 88

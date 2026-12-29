@@ -1,0 +1,45 @@
+# OTW's own measurement: scripts/windows-oracle/heidi2804.c, part "super",
+# run 52566223404 (2026-12-29), Windows Server 2025 and 2022, comctl32
+# 5.82, x86 and x64, all the same. A selection of its lines: a control of
+# comctl32's or user32's own class ("plain") and one of a class a program
+# registered over it whose procedure passes everything on ("over").
+ComboBoxEx32 00200002 plain
+  made: style 50000002 ex 0 231x24
+    child ComboBox id 77 style 56000413 ex 0 at 0,0 231x24
+    child Edit id 77 style 54000000 ex 0 at 3,5 209x16
+  font: style 50000002 ex 0 231x22
+    child ComboBox id 77 style 56000413 ex 0 at 0,0 231x22
+    child Edit id 77 style 54000000 ex 0 at 3,5 209x14
+ComboBoxEx32 00200002 over
+  made: style 50000002 ex 0 231x24
+    child ComboBox id 77 style 56000413 ex 0 at 0,0 231x24
+    child Edit id 77 style 54000000 ex 0 at 3,5 209x16
+  font: style 50000002 ex 0 231x22
+    child ComboBox id 77 style 56000413 ex 0 at 0,0 231x22
+    child Edit id 77 style 54000000 ex 0 at 3,5 209x14
+ComboBoxEx32 00200003 plain
+  made: style 50000003 ex 0 231x24
+    child ComboBox id 77 style 56000413 ex 0 at 0,0 231x24
+  font: style 50000003 ex 0 231x22
+    child ComboBox id 77 style 56000413 ex 0 at 0,0 231x22
+ComboBoxEx32 00200003 over
+  made: style 50000003 ex 0 231x24
+    child ComboBox id 77 style 56000413 ex 0 at 0,0 231x24
+  font: style 50000003 ex 0 231x22
+    child ComboBox id 77 style 56000413 ex 0 at 0,0 231x22
+ComboBoxEx32 00200243 plain
+  made: style 50000243 ex 0 231x24
+    child ComboBox id 77 style 56000613 ex 0 at 0,0 231x24
+  font: style 50000243 ex 0 231x22
+    child ComboBox id 77 style 56000613 ex 0 at 0,0 231x22
+ComboBoxEx32 00200243 over
+  made: style 50000243 ex 0 231x24
+    child ComboBox id 77 style 56000613 ex 0 at 0,0 231x24
+  font: style 50000243 ex 0 231x22
+    child ComboBox id 77 style 56000613 ex 0 at 0,0 231x22
+others plain
+  ScrollBar: style 50000000 ex 0 200x17
+    GetComboBoxInfo 0, GetScrollBarInfo(client) 1 line 17 thumb 50-66, GetListBoxInfo 0
+others over
+  ScrollBar: style 50000000 ex 0 200x17
+    GetComboBoxInfo 0, GetScrollBarInfo(client) 1 line 17 thumb 50-66, GetListBoxInfo 0
