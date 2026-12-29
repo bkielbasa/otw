@@ -204,6 +204,27 @@ fn erasing_a_disk_with_partitions_needs_the_word_typed() {
 }
 
 #[test]
+fn a_disk_an_install_was_cut_off_on_is_listed_as_that_and_taken_again() {
+    use crate::install::half::HalfInstall;
+    let (host, kernel) = host();
+    let Layout::Gpt(windows, _) = kernel.disks.borrow()[2].layout.clone() else { panic!() };
+    kernel.disks.borrow_mut()[2].layout = Layout::HalfInstall(HalfInstall { table: windows.clone(), beside: true, mbr: Vec::new() });
+    kernel.disks.borrow_mut()[1].layout = Layout::HalfInstall(HalfInstall { table: windows, beside: false, mbr: Vec::new() });
+    let mut page = page(&host);
+    assert_eq!(page.disk_lines(2).1, "2 partitions beside an install of OTW that was cut off: they are as they were");
+    assert_eq!(page.disk_lines(1).1, "An install of OTW onto the whole of this disk that was cut off, and whatever else is on it");
+    // Beside Windows: again, and nothing is erased.
+    choose(&mut page, &host, 2, Mode::FreeSpace);
+    press_main(&mut page, &host);
+    assert_eq!((page.step.clone(), page.main_button()), (Step::Summary, ("Install", true)));
+    page.key(Key::Escape, Mods::default(), Some(&host));
+    // The whole disk: with the word.
+    choose(&mut page, &host, 1, Mode::WholeDisk);
+    press_main(&mut page, &host);
+    assert_eq!(page.main_button(), ("Install", false));
+}
+
+#[test]
 fn free_space_erases_nothing_and_asks_for_no_word() {
     let (host, kernel) = host();
     let mut page = page(&host);
@@ -270,6 +291,8 @@ fn the_install_is_followed_to_its_end_and_then_restarts() {
     press_main(&mut page, &host);
     assert_eq!((page.step.clone(), page.main_button()), (Step::Running, ("Stop", true)));
     assert_eq!(page.progress(), (0, "Checking the disk...".into()));
+    // Stop is not said to bring an erased disk back.
+    assert!(crate::shell::install_page::RUNNING_NOTE.contains("what was on it is lost all the same"));
 
     *kernel.status.borrow_mut() = Some(Status::Running { stage: Stage::CopyingDriveC, done: 1 << 30, total: 4 << 30 });
     assert!(page.tick(Some(&host)));

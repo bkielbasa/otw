@@ -33,6 +33,9 @@ const DISK_ROW: i32 = 40;
 /// Why the page does nothing where OTW runs on another system.
 pub const NOT_HERE: &str = "OTW is installed from an OTW that runs on the computer itself (started from a USB disk). This OTW runs as a program on another system, which has the disks.";
 
+/// What the page says while an install runs: what Stop does not bring back.
+pub const RUNNING_NOTE: &str = "Leave the computer on and the disk OTW runs from in place until this is done. Stop leaves the disk's partition table as it was. If OTW is taking the whole disk, what was on it is lost all the same: the old partitions are listed, but partly overwritten.";
+
 /// The disks and what the running system needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Survey {
@@ -600,8 +603,7 @@ impl Page {
                     theme::rounded(p, Rect::sized(bar.left, bar.top, (bar.width() * thousandths / 1000).max(10), bar.height()), 5, theme::accent_strong());
                 }
                 p.utext(left, bar.bottom + 10, &fit(&line, width), theme::text(), false);
-                let note = "Leave the computer on and the disk OTW runs from in place until this is done. Stopping leaves the disk's partition table as it was.";
-                self.paint_lines(p, bar.bottom + 10 + 2 * LINE, buttons, &[(note.into(), false)]);
+                self.paint_lines(p, bar.bottom + 10 + 2 * LINE, buttons, &[(RUNNING_NOTE.into(), false)]);
             }
             Step::Done => {
                 self.paint_lines(p, body, buttons, &self.done_lines());
