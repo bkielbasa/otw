@@ -1,0 +1,163 @@
+# dda2754.c (scripts/windows-oracle), run 52486414907: Windows Server 2025, the 64-bit build; the answers OTW's tests replay (#2754).
+# 1515870810 is what the probe filled the outs with: not written. The refresh rate is that machine's driver's: OTW's is 60/1. Server 2022 and the 32-bit build: notes/dda2754.md.
+create first: 00000000 set
+create first desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+create query IUnknown: 00000000 same 1
+create query IDXGIObject: 00000000 same 1
+create query IDXGIDeviceSubObject: 80004002 same 0
+create query IDXGIOutputDuplication: 00000000 same 1
+create query ID3D11Device: 80004002 same 0
+create query IDXGIOutput: 80004002 same 0
+create parent IDXGIOutput: 00000000 set output 1
+create parent IDXGIAdapter: 80004002 null output 0
+create parent IDXGIDevice: 80004002 null output 0
+create second, same device: 80070057 null
+create second, another device: 80070057 null
+create release first: 0
+create IDXGIDevice: 00000000 set
+create the context: 80004002 null
+create the output as device: 80004002 null
+create no device: 80070057 untouched
+create nowhere to write: 80070057
+create WARP device: 80070057 null
+create again: 00000000 set
+create release with a frame held: 0
+create the frame's refs after: 1
+create after that: 00000000 set
+formats as started, BGRA8: 887a0004 null
+formats as started, RGBA8: 887a0004 null
+formats as started, RGBA16F: 887a0004 null
+formats as started, RGB10A2: 887a0004 null
+formats as started, BGRA8 sRGB: 887a0004 null
+formats as started, RGBA16F BGRA8: 887a0004 null
+formats as started, BGRA8 RGBA16F: 887a0004 null
+formats as started, RGB10A2 RGBA16F BGRA8: 887a0004 null
+formats as started, BGRX8: 887a0004 null
+formats as started, unknown: 887a0004 null
+formats as started, R8: 887a0004 null
+formats as started, BC1: 887a0004 null
+formats as started, unknown BGRA8: 887a0004 null
+formats as started, BGRA8 flags 1: 887a0004 null
+formats as started, no formats: 887a0004 null
+formats as started, a count and no array: 887a0004 null
+formats as started, no device: 80070057 untouched
+formats as started, over a living one: 887a0004 null
+formats system aware, BGRA8: 887a0004 null
+formats system aware, RGBA8: 887a0004 null
+formats system aware, RGBA16F: 887a0004 null
+formats system aware, RGB10A2: 887a0004 null
+formats system aware, BGRA8 sRGB: 887a0004 null
+formats system aware, RGBA16F BGRA8: 887a0004 null
+formats system aware, BGRA8 RGBA16F: 887a0004 null
+formats system aware, RGB10A2 RGBA16F BGRA8: 887a0004 null
+formats system aware, BGRX8: 887a0004 null
+formats system aware, unknown: 887a0004 null
+formats system aware, R8: 887a0004 null
+formats system aware, BC1: 887a0004 null
+formats system aware, unknown BGRA8: 887a0004 null
+formats system aware, BGRA8 flags 1: 887a0004 null
+formats system aware, no formats: 887a0004 null
+formats system aware, a count and no array: 887a0004 null
+formats system aware, no device: 80070057 untouched
+formats system aware, over a living one: 887a0004 null
+formats per monitor v2, BGRA8: 00000000 set
+formats BGRA8 desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, RGBA8: 00000000 set
+formats RGBA8 desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, RGBA16F: 00000000 set
+formats RGBA16F desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, RGB10A2: 00000000 set
+formats RGB10A2 desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, BGRA8 sRGB: 00000000 set
+formats BGRA8 sRGB desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, RGBA16F BGRA8: 00000000 set
+formats RGBA16F BGRA8 desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, BGRA8 RGBA16F: 00000000 set
+formats BGRA8 RGBA16F desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, RGB10A2 RGBA16F BGRA8: 00000000 set
+formats RGB10A2 RGBA16F BGRA8 desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, BGRX8: 80070057 null
+formats per monitor v2, unknown: 80070057 null
+formats per monitor v2, R8: 80070057 null
+formats per monitor v2, BC1: 80070057 null
+formats per monitor v2, unknown BGRA8: 00000000 set
+formats unknown BGRA8 desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, BGRA8 flags 1: 00000000 set
+formats BGRA8 flags 1 desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+formats per monitor v2, no formats: 80070057 null
+formats per monitor v2, a count and no array: 80070057 null
+formats per monitor v2, no device: 80070057 untouched
+formats per monitor v2, over a living one: 80070057 null
+frames release before any: 887a0001
+frames before any dirty: 887a0001 need 1515870810
+frames before any moves: 887a0001 need 1515870810
+frames before any shape 65536: 887a0001 need 1515870810 type 1515870810 1515870810x1515870810 pitch 1515870810 hot 1515870810,1515870810 written 0
+frames first waited: 00000000 set present 1 mouse 0 frames 1 coalesced 0 protected 0 pointer 0,0 visible 0 metadata 16 shape 0 took none
+frames first dirty: 00000000 need 16 [0,0,1024,768]
+frames first moves: 00000000 need 0
+frames first shape 65536: 00000000 need 0 type 0 0x0 pitch 0 hot 0,0 written 0
+frames texture: 1024x768 mips 1 array 1 format 87 samples 1,0 usage 0 bind 28 cpu 0 misc 2900 device 1
+frames its usage: 00000000 30
+frames its shared handle: 80070057 0
+frames a second before the release: 887a0001 untouched present 1 mouse 1 frames 1515870810 coalesced 1515870810 protected 1515870810 pointer 1515870810,1515870810 visible 1515870810 metadata 1515870810 shape 1515870810 took none
+frames release: 00000000
+frames release again: 887a0001
+frames after the release dirty: 887a0001 need 1515870810
+frames after the release moves: 887a0001 need 1515870810
+frames after the release shape 65536: 887a0001 need 1515870810 type 1515870810 1515870810x1515870810 pitch 1515870810 hot 1515870810,1515870810 written 0
+frames still, at once: 887a0027 untouched present 1 mouse 1 frames 1515870810 coalesced 1515870810 protected 1515870810 pointer 1515870810,1515870810 visible 1515870810 metadata 1515870810 shape 1515870810 took none
+frames a window drew: 00000000 set present 1 mouse 0 frames 1 coalesced 0 protected 0 pointer 0,0 visible 0 metadata 16 shape 0 took none
+frames a window drew dirty: 00000000 need 16 [100,100,400,300]
+frames two drawings: 00000000 set present 1 mouse 0 frames 2 coalesced 0 protected 0 pointer 0,0 visible 0 metadata 16 shape 0 took none
+frames two drawings dirty: 00000000 need 16 [100,100,400,300]
+frames after held: 00000000 set present 1 mouse 0 frames 1 coalesced 0 protected 0 pointer 0,0 visible 0 metadata 16 shape 0 took none
+frames after held: ff46505a
+frames acquire without info: 80070057
+frames acquire without resource: 80070057
+frames dirty with 0 bytes: 80070057 need 1515870810
+frames dirty with 15 bytes: 887a0003 need 16
+frames dirty without the need: 80070057
+frames dirty without a buffer: 80070057 need 1515870810
+frames moves with 0 bytes: 80070057 need 1515870810
+frames map: 00000000 pitch 4096 set
+frames mapped pixel ff646464
+frames map again: 887a0001
+frames unmap: 00000000
+frames unmap again: 887a0001
+frames map without a frame: 887a0001
+affinity affinity 11: 00000000 set present 1 mouse 0 frames 1 coalesced 0 protected 1 pointer 0,0 visible 0 metadata 16 shape 0 took none
+affinity affinity 11 dirty: 00000000 need 16 [211,234,495,395]
+mode after the change: 887a0026 untouched present 1 mouse 1 frames 1515870810 coalesced 1515870810 protected 1515870810 pointer 1515870810,1515870810 visible 1515870810 metadata 1515870810 shape 1515870810 took none
+mode after the change release: 887a0001
+mode after the change dirty: 887a0001 need 1515870810
+mode after the change moves: 887a0001 need 1515870810
+mode after the change shape 65536: 887a0001 need 1515870810 type 1515870810 1515870810x1515870810 pitch 1515870810 hot 1515870810,1515870810 written 0
+mode after the change map: 887a0001
+mode after the change unmap: 887a0001
+mode after the change desc: size 36 mode 1024x768 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+mode a new one beside it: 00000000 set
+mode release the lost one: 0
+mode after the release desc: size 36 mode 800x600 refresh 4294967294/4294967294 format 87 scan 1 scaling 0 rotation 1 memory 1
+mode after the way back shape 65536: 887a0026 need 0 type 1515870810 1515870810x1515870810 pitch 1515870810 hot 1515870810,1515870810 written 0
+more per monitor v1: 00000000 set
+more RGBA8 sRGB: 00000000 set
+more RGB10 XR: 00000000 set
+more BGRA8 typeless: 80070057 null
+more RGBA8 typeless: 80070057 null
+more BGRX8 sRGB: 80070057 null
+more RGBA32F: 80070057 null
+more RGBA16: 80070057 null
+more NV12: 80070057 null
+more the parent's: 00000000 set
+child process 1: 00000000 set
+child process 2: 00000000 set
+child process 3: 00000000 set
+child process 4: 887a0022 null
+more held and lost dirty: 887a0026 need 0
+more held and lost moves: 887a0026 need 0
+more held and lost map: 00000000
+more held and lost unmap: 00000000
+more held and lost: 887a0001 untouched present 1 mouse 1 frames 1515870810 coalesced 1515870810 protected 1515870810 pointer 1515870810,1515870810 visible 1515870810 metadata 1515870810 shape 1515870810 took none
+more held and lost release: 887a0026
+more held and lost release again: 887a0001
+more released and lost: 887a0001 untouched present 1 mouse 1 frames 1515870810 coalesced 1515870810 protected 1515870810 pointer 1515870810,1515870810 visible 1515870810 metadata 1515870810 shape 1515870810 took none

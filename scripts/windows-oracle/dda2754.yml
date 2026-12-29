@@ -1,0 +1,41 @@
+# What DXGI's desktop duplication answers (#2754). x64 and x86, Server
+# 2025 and 2022.
+name: dda2754
+on:
+  push:
+    branches: [ci-2754]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cd bin
+          cl /nologo /W3 /MT ..\dda2754.c /Fedda2754.exe || exit /b 1
+          for %%s in (create formats frames pointer affinity mode wait more) do (
+            dda2754.exe %%s >> ..\out\dda2754-${{ matrix.arch }}.txt 2>&1
+            call echo exit %%s=%%ERRORLEVEL%%>> ..\out\dda2754-${{ matrix.arch }}.txt
+          )
+          type ..\out\dda2754-${{ matrix.arch }}.txt
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dda2754-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
