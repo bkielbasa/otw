@@ -152,19 +152,63 @@ pub(super) fn scanned(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64,
             });
             return Some((assigned, full));
         }
+        #[cfg(test)]
+        SCANNED.with(|s| s.set(s.get() + input.len()));
+        // The byte the format needs, and what is there already of a
+        // pipe's: more the longer the input, whose scan begins anew.
+        let more = if input.len() < 64 { 0 } else { (input.len() / 2).min(MOST_AHEAD) };
+        let mut taken = 0;
         loop {
             let byte = stream_read(ctx, memory, file, 1).first().copied();
             if is_off(ctx, memory) {
                 return None;
             }
             let Some(byte) = byte else {
-                ended = true;
+                // (A Ctrl+Z past what the format needs so far: the end is
+                // found again when it is needed.)
+                ended = on_console || taken == 0;
+                if !ended {
+                    update_stream(ctx, file, |s| s.eof = false);
+                }
                 break;
             };
             input.push(byte.into());
-            if !on_console || byte == b'\n' || !console::has_ready(ctx) {
+            taken += 1;
+            let go_on = if on_console { byte != b'\n' && console::has_ready(ctx) } else { taken <= more && byte_is_there(ctx, memory, file) };
+            if !go_on {
                 break;
             }
         }
     }
+}
+
+/// The most `scanned` reads of a pipe past the byte it needs: what the
+/// format does not use of it goes back into the stream.
+const MOST_AHEAD: usize = 4096;
+
+/// Whether the next byte of `file`, a stream of a pipe, is read without a
+/// wait: one this call read before it came off the CPU, one in the
+/// stream's buffer, or one in the pipe with another behind it (a text-mode
+/// read that ends in a CR looks at the byte after it).
+fn byte_is_there(ctx: &ApiContext, memory: &dyn GuestMemory, file: u64) -> bool {
+    if calls::made_before(ctx, memory.current_thread()) {
+        return true;
+    }
+    let Some(stream) = stream(ctx, file) else { return false };
+    let fill = if buffered(ctx, file, &stream) {
+        let (left, size) = with_buffer(ctx, file, |b| (b.left(), b.fill_size()));
+        if left > 0 {
+            return true;
+        }
+        size
+    } else {
+        1
+    };
+    matches!(fd_of(ctx, stream.fd), Some(Fd::File(handle)) if crate::win32::ipc::pipe_holds(ctx, handle, fill as u32 + 1))
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// The units `scanned` had its formats go over again (#2678).
+    pub(super) static SCANNED: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
 }

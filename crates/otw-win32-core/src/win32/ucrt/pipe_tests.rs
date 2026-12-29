@@ -401,6 +401,45 @@ fn scanf_of_a_pipe_preserves_partial_reads_when_its_thread_comes_off_the_cpu() {
     }
 }
 
+/// A long word is not gone over again for each of its bytes, and what is
+/// read ahead for that is neither waited for nor lost.
+#[test]
+fn scanf_of_a_long_word_of_a_pipe_reads_ahead_only_what_is_there() {
+    const LONG: u32 = 0x10_0000;
+    const LENGTH: usize = 100_000;
+    let word: Vec<u8> = (0..LENGTH).map(|i| b'a' + (i % 23) as u8).collect();
+    let scanned = || crate::win32::ucrt::console_read::SCANNED.with(|s| s.replace(0));
+    for (ptr_size, mode, as_stdin) in [4, 8].into_iter().flat_map(|w| [O_TEXT, O_BINARY].into_iter().flat_map(move |m| [true, false].map(|s| (w, m as u32, s)))) {
+        let of = format!("{ptr_size} {mode:#x} stdin={as_stdin}");
+        let mut p = PipeReader::new(ptr_size, mode, as_stdin);
+        p.write(&[&word[..], b" 12 rest\n"].concat());
+        scanned();
+        assert_eq!(p.vfscanf(0, "%s", &[LONG], &[]), 1, "{of}");
+        assert!(scanned() < 40 * LENGTH, "{of}");
+        assert!(p.m.read_bytes(LONG, LENGTH + 1).unwrap() == [&word[..], &[0]].concat(), "{of}");
+        assert_eq!((p.scanf("%d", &[]), p.number(0)), (1, 12), "{of}");
+        assert_eq!(p.fgets(&[]).as_deref(), Some(" rest\n"), "{of}");
+
+        // The word in pieces, the last one's end a CR whose next byte is
+        // not written yet: nothing past the word is waited for (a buffer's
+        // fill takes the CR and looks at the byte after it).
+        let short = &word[..1000];
+        let last: &[u8] = if as_stdin { b" " } else { b" \r" };
+        assert_eq!(p.vfscanf(0, "%s", &[LONG], &[&short[..300], &short[300..301], &short[301..], last]), 1, "{of}");
+        assert!(p.m.read_bytes(LONG, 1001).unwrap() == [short, &[0]].concat(), "{of}");
+        assert_eq!(p.fgetc(&[]), i32::from(b' '), "{of}");
+
+        // A Ctrl+Z read ahead ends the stream only when it is reached.
+        if mode == O_TEXT as u32 {
+            let mut p = PipeReader::new(ptr_size, mode, as_stdin);
+            p.write(&[short, b" 7\x1a after"].concat());
+            assert_eq!((p.vfscanf(0, "%s", &[LONG], &[]), p.feof()), (1, 0), "{of}");
+            assert_eq!((p.scanf("%d", &[]), p.number(0)), (1, 7), "{of}");
+            assert_eq!((p.scanf("%d", &[]), p.feof()), (-1, 1), "{of}");
+        }
+    }
+}
+
 #[test]
 fn stream_lock_stays_held_while_scanf_waits_off_the_cpu_on_a_pipe() {
     let mut p = PipeReader::new(8, O_TEXT as u32, false);

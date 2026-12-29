@@ -86,6 +86,12 @@ pub(in crate::win32) fn again(ctx: &ApiContext, thread: u32) -> Option<Got> {
     })
 }
 
+/// Whether the next read of the calling thread's call is one it made
+/// before ([`again`] has it).
+pub(in crate::win32) fn made_before(ctx: &ApiContext, thread: u32) -> bool {
+    with(|s| s.calls.get(&(pid(ctx), thread)).is_some_and(|call| call.running && call.next < call.got.len()))
+}
+
 /// A read of the calling thread's call gave `got`: kept in case the call
 /// is made again.
 pub(in crate::win32) fn took(ctx: &ApiContext, thread: u32, got: Got) {
