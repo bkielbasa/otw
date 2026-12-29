@@ -113,6 +113,8 @@
 1289 FreeSid
 1292 GetAce
 1293 GetAclInformation
+1299 GetEffectiveRightsFromAclA
+1300 GetEffectiveRightsFromAclW
 1305 GetFileSecurityA
 1306 GetFileSecurityW
 1311 GetKernelObjectSecurity
@@ -11948,6 +11950,7 @@
 89 EnableThemeDialogTexture
 103 EnableTheming
 104
+114 EndBufferedAnimation
 129 EndBufferedPaint
 132
 133
