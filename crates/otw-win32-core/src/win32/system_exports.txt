@@ -7994,6 +7994,8 @@
 8 DllGetClassObject
 9 DllRegisterServer
 10 DllUnregisterServer
+105 PSPropertyKeyFromString
+109 PSStringFromPropertyKey
 137 PropVariantToGUID
 151 PropVariantToString
 152 PropVariantToStringAlloc
