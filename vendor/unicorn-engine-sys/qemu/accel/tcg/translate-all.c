@@ -1737,6 +1737,32 @@ tb_link_page(struct uc_struct *uc, TranslationBlock *tb, tb_page_addr_t phys_pc,
     return tb;
 }
 
+/*
+ * OTW (#2739): code was translated at `host`, in the guest page `page`:
+ * stores to the pages where the same memory is mapped besides go through
+ * notdirty_write again, which drops the translation when they change it.
+ */
+static void otw_reset_dirty_elsewhere(CPUState *cpu, void *host, target_ulong page)
+{
+#ifdef TARGET_ARM
+    struct uc_struct *uc = cpu->uc;
+#endif
+    uint64_t address, ram;
+    int32_t at;
+
+    if (!host) {
+        return;
+    }
+    at = otw_host_last(cpu->uc, (uintptr_t)host);
+    while (otw_host_next(cpu->uc, (uintptr_t)host, &at, &address, &ram)) {
+        target_ulong other = (target_ulong)address & TARGET_PAGE_MASK;
+
+        if (other != page) {
+            tlb_reset_dirty_by_vaddr(cpu, other, TARGET_PAGE_SIZE);
+        }
+    }
+}
+
 /* Called with mmap_lock held for user mode emulation.  */
 TranslationBlock *tb_gen_code(CPUState *cpu,
                               target_ulong pc, target_ulong cs_base,
@@ -1750,6 +1776,7 @@ TranslationBlock *tb_gen_code(CPUState *cpu,
     TranslationBlock *tb, *existing_tb;
     tb_page_addr_t phys_pc, phys_page2;
     target_ulong virt_page2;
+    void *host_pc = NULL, *host_page2 = NULL;
     tcg_insn_unit *gen_code_buf;
     int gen_code_size, search_size, max_insns;
 
@@ -1757,7 +1784,7 @@ TranslationBlock *tb_gen_code(CPUState *cpu,
 #ifdef HAVE_PTHREAD_JIT_PROTECT
     tb_exec_unlock(cpu->uc);
 #endif
-    phys_pc = get_page_addr_code(env, pc);
+    phys_pc = get_page_addr_code_hostp(env, pc, &host_pc);
 
     if (phys_pc == -1) {
         /* Generate a temporary TB; do not cache */
@@ -1883,7 +1910,7 @@ TranslationBlock *tb_gen_code(CPUState *cpu,
     virt_page2 = (pc + tb->size - 1) & TARGET_PAGE_MASK;
     phys_page2 = -1;
     if ((pc & TARGET_PAGE_MASK) != virt_page2) {
-        phys_page2 = get_page_addr_code(env, virt_page2);
+        phys_page2 = get_page_addr_code_hostp(env, virt_page2, &host_page2);
     }
 
     /* Undoes tlb_set_dirty in notdirty_write. */
@@ -1891,6 +1918,9 @@ TranslationBlock *tb_gen_code(CPUState *cpu,
         tlb_reset_dirty_by_vaddr(cpu, pc & TARGET_PAGE_MASK,
                                 (pc & ~TARGET_PAGE_MASK) + tb->size);
     }
+    /* OTW (#2739): and for the code's other mappings. */
+    otw_reset_dirty_elsewhere(cpu, host_pc, pc & TARGET_PAGE_MASK);
+    otw_reset_dirty_elsewhere(cpu, host_page2, virt_page2);
 
     /*
      * No explicit memory barrier is required -- tb_link_page() makes the

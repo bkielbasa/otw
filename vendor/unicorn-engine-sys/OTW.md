@@ -333,3 +333,21 @@ Licensed as the original (GPL-2.0 with LGPL parts; see COPYING).
   was filed under the other block's offset, and neither the code's own
   stores nor dropping the range's translations reached it, so the old code
   ran on (SpiderMonkey's patched JIT code in 64-bit Firefox).
+- `uc.c`, `include/uc_priv.h`, `qemu/exec.c`, `qemu/accel/tcg/cputlb.c`,
+  `qemu/accel/tcg/translate-all.c` (#2739): a store through one mapping of
+  host memory drops what was translated through its other mappings. Each
+  mapping is a RAM block with offsets of its own and translations are filed
+  under those, so a store found only the code run at its own address. A
+  processor goes by the physical address, and on x86 a program need not
+  flush: CoreCLR writes its code through a read-write view, runs it through
+  a read-execute one, and calls FlushInstructionCache for a method but not
+  for a jump stub it puts where a freed method was; the freed method's end
+  ran instead of the stub (ILSpy, once coreclr.dll was too far from its code
+  for a direct call). The engine keeps its RAM blocks sorted by host address
+  (`otw_host_add`, `otw_host_remove`), `notdirty_write` looks for code in
+  every block holding the bytes stored (`otw_host_next`) and marks the page
+  dirty only when none has any, and `tb_gen_code` re-arms `TLB_NOTDIRTY` on
+  the code's other mappings. It takes guest virtual and physical addresses
+  for the same, as OTW has them. One engine only: another CPU's
+  translations go as it next applies the process's changes, and only for
+  code that was flushed or whose rights changed.

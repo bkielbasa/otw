@@ -1224,6 +1224,27 @@ static void notdirty_write(CPUState *cpu, vaddr mem_vaddr, unsigned size,
         page_collection_unlock(pages);
     }
 
+    /*
+     * OTW (#2739): the same memory mapped at another address may have been
+     * translated there: a JIT writes its code through a read-write mapping
+     * and runs it through a read-execute one. An x86 processor sees such a
+     * store without being told, so programs do not always flush.
+     */
+    if (mr && mr->ram_block) {
+        uintptr_t host = (uintptr_t)mr->ram_block->host + (ram_addr - mr->ram_block->offset);
+        int32_t at = otw_host_last(cpu->uc, host);
+        uint64_t address, other;
+
+        while (otw_host_next(cpu->uc, host, &at, &address, &other)) {
+            if (other != ram_addr) {
+                struct page_collection *pages
+                    = page_collection_lock(cpu->uc, other, other + size);
+                code |= tb_invalidate_phys_page_fast(cpu->uc, pages, other, size, retaddr);
+                page_collection_unlock(pages);
+            }
+        }
+    }
+
     /* For exec pages, this is cleared in tb_gen_code. */
     // If we:
     // - have memory access hooks installed

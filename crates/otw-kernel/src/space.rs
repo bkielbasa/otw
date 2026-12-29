@@ -1088,12 +1088,10 @@ impl AddressSpace {
     /// enter the system, as a thread on another processor sees new code
     /// after its next serializing instruction.
     ///
-    /// Unicorn notices code written through the address it runs at, but
-    /// not through another mapping of the same memory: a JIT that writes
-    /// through a read-write view and runs the code through a read-execute
-    /// one (CoreCLR's W^X double mapping, #171) ran its old translations,
-    /// a stub patched to jump to compiled code still jumped to the
-    /// pre-stub, which patched it again, forever.
+    /// A CPU notices code its own thread stores, through the address it
+    /// runs at or another mapping of the same memory (CoreCLR's W^X double
+    /// mapping, #171, #2739, `other_mapping_tests`), but not what another
+    /// CPU stores, nor what the system writes for the program (`mem_write`).
     pub fn flush_code(&self, uc: &mut Unicorn<'_, ()>, cursor: &mut Cursor, start: u64, end: u64) {
         self.sync(uc, cursor);
         remove_translations(uc, start, end);
@@ -1303,6 +1301,10 @@ pub fn remove_translations(uc: &mut Unicorn<'_, ()>, start: u64, end: u64) {
 }
 
 #[cfg(test)]
+#[path = "space/other_mapping_tests.rs"]
+mod other_mapping_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1335,7 +1337,7 @@ mod tests {
         uc.mem_write(RW, &mov_eax(1)).unwrap(); // mov eax, 1
         assert_eq!(run_eax(&mut uc, RX), 1);
         uc.mem_write(RW, &mov_eax(2)).unwrap(); // mov eax, 2
-        assert_eq!(run_eax(&mut uc, RX), 1, "Unicorn runs its old translation: the write went through the other mapping");
+        assert_eq!(run_eax(&mut uc, RX), 1, "the old translation: the system wrote it, not the program");
         space.flush_code(&mut uc, &mut cursor, RX, RX + 10);
         assert_eq!(run_eax(&mut uc, RX), 2, "FlushInstructionCache: the new code runs");
         uc.mem_write(RW, &mov_eax(3)).unwrap();

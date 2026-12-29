@@ -1130,6 +1130,15 @@ static void ram_block_add(struct uc_struct *uc, RAMBlock *new_block)
         // memory_try_enable_merging(new_block->host, new_block->max_length);
     }
 
+    /* OTW (#2739): to find all mappings of the same host memory. */
+    if (!otw_host_add(uc, new_block->host, new_block->max_length, new_block->offset, new_block->mr)) {
+        if (!(new_block->flags & RAM_PREALLOC)) {
+            qemu_anon_ram_free(uc, new_block->host, new_block->max_length);
+        }
+        uc->invalid_error = UC_ERR_NOMEM;
+        return;
+    }
+
     /* Keep the list sorted from biggest to smallest block.  Unlike QTAILQ,
      * QLIST (which has an RCU-friendly variant) does not have insertion at
      * tail, so save the last element in last_block.
@@ -1229,6 +1238,7 @@ void qemu_ram_free(struct uc_struct *uc, RAMBlock *block)
     //    ram_block_notify_remove(block->host, block->max_length);
     //}
 
+    otw_host_remove(uc, block->host, block->mr);
     QLIST_REMOVE_RCU(block, next);
     uc->ram_list.mru_block = NULL;
     uc->ram_list.freed = true;

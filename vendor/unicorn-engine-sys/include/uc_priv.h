@@ -489,7 +489,24 @@ struct uc_struct {
     uint32_t mem_sections_limit;
     /* OTW (#498): the end of the highest RAM offsets given to a block. */
     uint64_t ram_top;
+    // OTW (#2739): the RAM blocks by host address (otw_host_add), to find
+    // every mapping of a piece of host memory; `reach` is right in the
+    // first `host_blocks_sure` of them.
+    struct OtwHostBlock *host_blocks;
+    uint32_t host_blocks_count;
+    uint32_t host_blocks_room;
+    uint32_t host_blocks_sure;
 };
+
+// OTW (#2739): the host memory of a RAM block, [start, end), and the
+// highest end of this one and those before it.
+typedef struct OtwHostBlock {
+    uintptr_t start;
+    uintptr_t end;
+    uintptr_t reach;
+    uint64_t ram;
+    struct MemoryRegion *mr;
+} OtwHostBlock;
 
 // Metadata stub for the variable-size cpu context used with uc_context_*()
 struct uc_context {
@@ -644,6 +661,12 @@ void otw_mem_counts(uc_engine *uc, uint64_t *rebuilds, uint64_t *offset_steps);
 void otw_mem_sections(uc_engine *uc, uint32_t *peak, uint32_t *limit);
 UNICORN_EXPORT
 uint64_t otw_ram_offset(uc_engine *uc, uint64_t address);
+
+/* OTW (#2739): see uc.c. */
+bool otw_host_add(struct uc_struct *uc, void *host, uint64_t size, uint64_t ram, struct MemoryRegion *mr);
+void otw_host_remove(struct uc_struct *uc, void *host, struct MemoryRegion *mr);
+int32_t otw_host_last(struct uc_struct *uc, uintptr_t host);
+bool otw_host_next(struct uc_struct *uc, uintptr_t host, int32_t *at, uint64_t *address, uint64_t *ram);
 
 /* OTW (#297): see uc.c. */
 UNICORN_EXPORT

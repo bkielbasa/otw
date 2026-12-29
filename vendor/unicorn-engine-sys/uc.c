@@ -895,6 +895,116 @@ uint64_t otw_ram_offset(uc_engine *uc, uint64_t address)
     return UINT64_MAX;
 }
 
+/*
+ * OTW (#2739): every mapping of a piece of host memory. uc_mem_map_ptr lets
+ * the same memory be mapped at several addresses, each a RAM block of its
+ * own with RAM offsets of its own, and translations are filed under those:
+ * a store through one mapping has to find the code translated through the
+ * others (notdirty_write), and code translated through one has to have the
+ * stores through the others looked at (tb_gen_code), as a processor's
+ * caches go by the physical address.
+ *
+ * The blocks are kept sorted by where their host memory starts. `reach`,
+ * the highest end up to each, says where a walk back from the last block
+ * starting at or before an address may stop: memory mapped once costs a
+ * search by halving and one step.
+ */
+
+/* The first block starting after `host`. */
+static uint32_t otw_host_after(struct uc_struct *uc, uintptr_t host)
+{
+    uint32_t left = 0, right = uc->host_blocks_count;
+
+    while (left < right) {
+        uint32_t mid = left + (right - left) / 2;
+
+        if (uc->host_blocks[mid].start <= host) {
+            left = mid + 1;
+        } else {
+            right = mid;
+        }
+    }
+    return left;
+}
+
+/* A RAM block was made. False: no memory to note it in. */
+bool otw_host_add(struct uc_struct *uc, void *host, uint64_t size, uint64_t ram, MemoryRegion *mr)
+{
+    uintptr_t start = (uintptr_t)host;
+    uint32_t at;
+
+    if (uc->host_blocks_count == uc->host_blocks_room) {
+        uint32_t room = uc->host_blocks_room ? uc->host_blocks_room * 2 : 32;
+        OtwHostBlock *blocks = realloc(uc->host_blocks, room * sizeof(*blocks));
+
+        if (!blocks) {
+            return false;
+        }
+        uc->host_blocks = blocks;
+        uc->host_blocks_room = room;
+    }
+    at = otw_host_after(uc, start);
+    memmove(&uc->host_blocks[at + 1], &uc->host_blocks[at], (uc->host_blocks_count - at) * sizeof(OtwHostBlock));
+    uc->host_blocks[at].start = start;
+    uc->host_blocks[at].end = start + (uintptr_t)size;
+    uc->host_blocks[at].reach = 0;
+    uc->host_blocks[at].ram = ram;
+    uc->host_blocks[at].mr = mr;
+    uc->host_blocks_count++;
+    if (uc->host_blocks_sure > at) {
+        uc->host_blocks_sure = at;
+    }
+    return true;
+}
+
+/* The RAM block of `mr`, whose host memory starts at `host`, goes. */
+void otw_host_remove(struct uc_struct *uc, void *host, MemoryRegion *mr)
+{
+    uint32_t at = otw_host_after(uc, (uintptr_t)host);
+
+    while (at > 0 && uc->host_blocks[at - 1].start == (uintptr_t)host) {
+        at--;
+        if (uc->host_blocks[at].mr == mr) {
+            uc->host_blocks_count--;
+            memmove(&uc->host_blocks[at], &uc->host_blocks[at + 1], (uc->host_blocks_count - at) * sizeof(OtwHostBlock));
+            if (uc->host_blocks_sure > at) {
+                uc->host_blocks_sure = at;
+            }
+            return;
+        }
+    }
+}
+
+/* Where otw_host_next starts for the blocks holding `host`. */
+int32_t otw_host_last(struct uc_struct *uc, uintptr_t host)
+{
+    uint32_t after = otw_host_after(uc, host);
+
+    while (uc->host_blocks_sure < after) {
+        uint32_t i = uc->host_blocks_sure++;
+        uintptr_t before = i ? uc->host_blocks[i - 1].reach : 0;
+
+        uc->host_blocks[i].reach = MAX(before, uc->host_blocks[i].end);
+    }
+    return (int32_t)after - 1;
+}
+
+/* The next block holding `host`: the guest address and the RAM offset it
+ * has there. False: no more. */
+bool otw_host_next(struct uc_struct *uc, uintptr_t host, int32_t *at, uint64_t *address, uint64_t *ram)
+{
+    while (*at >= 0 && uc->host_blocks[*at].reach > host) {
+        OtwHostBlock *block = &uc->host_blocks[(*at)--];
+
+        if (block->end > host) {
+            *address = block->mr->addr + (host - block->start);
+            *ram = block->ram + (host - block->start);
+            return true;
+        }
+    }
+    return false;
+}
+
 /* OTW: how many guest stores went through notdirty_write (see cputlb.c). */
 UNICORN_EXPORT
 uint64_t otw_slow_writes(uc_engine *uc)
@@ -975,6 +1085,7 @@ uc_err uc_close(uc_engine *uc)
 
     free(uc->mapped_blocks);
     free(uc->mem_batch_dead);
+    free(uc->host_blocks);
 
     g_tree_destroy(uc->ctl_exits);
 
