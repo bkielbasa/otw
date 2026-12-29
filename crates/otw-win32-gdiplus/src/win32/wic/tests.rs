@@ -386,7 +386,7 @@ fn a_64_bit_programs_outs_and_buffers_above_4_gib_are_used_whole() {
     // Interface pointers.
     assert_eq!(wic(&mut m, "WICCreateImagingFactory_Proxy", &[0x237, HEAP]), S_OK);
     let factory = read_ptr(&mut m, HEAP);
-    assert!(matches!(object(&ctx, factory), Some(Object::Factory)));
+    assert!(matches!(object(&ctx, factory), Some(Object::Factory { outer: 0 })));
     assert_eq!(wic(&mut m, "IWICImagingFactory_CreateStream_Proxy", &[factory, HEAP + 8]), S_OK);
     let stream = read_ptr(&mut m, HEAP + 8);
     // The file in memory above 4 GiB, a decoder of it, its frame.
@@ -481,12 +481,73 @@ fn co_create_instance_of_the_imaging_factory_gives_the_factory() {
     memory.write_bytes(iid, &guid("00000121-a8f2-4877-ba0a-fd2b6645fb94")).unwrap();
     assert_eq!(DLL.create_instance(&ctx, &mut memory, &clsid, 0, iid, OUT), Some(E_NOINTERFACE as u32));
     assert_eq!(ptr(&mut memory, OUT), 0);
-    // Aggregated: CLASS_E_NOAGGREGATION. Another class, or a 32-bit
-    // program (WIC's methods are counted for 64-bit callers only): not WIC's.
+    // Aggregated with a non-IUnknown IID: CLASS_E_NOAGGREGATION. Another
+    // class, or a 32-bit program (WIC's methods are counted for 64-bit
+    // callers only): not WIC's.
     assert_eq!(DLL.create_instance(&ctx, &mut memory, &clsid, 0x5000, iid, OUT), Some(0x8004_0110));
     assert_eq!(DLL.create_instance(&ctx, &mut memory, &guid("00000000-0000-0000-0000-000000000001"), 0, iid, OUT), None);
     let (ctx32, mut memory32) = crate::win32::nt6::testing::x86();
     assert_eq!(DLL.create_instance(&ctx32, &mut memory32, &clsid, 0, iid, OUT), None);
+}
+
+#[test]
+fn an_outer_object_aggregates_both_imaging_factories() {
+    use crate::win32::dlls::Dll;
+    use crate::win32::nt6::testing::High;
+    use crate::win32::nt6::typeinfo::read_ptr;
+    const HIGH_OUTER: u64 = 0x2_0000_5000;
+    const IID_AT: u64 = 0x2_0000_6000;
+    const HIGH_OUT: u64 = 0x2_0000_7000;
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = High::new();
+    let outer_vt = [0x3_0000_0100u64, 0x3_0000_0110, 0x3_0000_0120];
+    m.object(HIGH_OUTER, 0x2_0000_5100, &outer_vt);
+    m.answers.push((outer_vt[0], 2, HIGH_OUTER));
+
+    for clsid_text in [CLSID_IMAGING_FACTORY, CLSID_IMAGING_FACTORY2] {
+        let clsid = guid(clsid_text);
+        let iid = OUT + 0x200;
+        let _ = m.write_bytes(iid, &guid("ec5ec8a9-c395-4314-9c77-54d7a935ff70"));
+        assert_eq!(DLL.create_instance(&ctx, &mut m, &clsid, HIGH_OUTER, iid, OUT), Some(0x8004_0110));
+        assert_eq!(read_ptr(&mut m, OUT.into()), 0);
+
+        let _ = m.write_bytes(iid, &guid("00000000-0000-0000-c000-000000000046"));
+        assert_eq!(DLL.create_instance(&ctx, &mut m, &clsid, HIGH_OUTER, iid, OUT), Some(S_OK as u32));
+        let inner = read_ptr(&mut m, OUT.into());
+        assert_ne!(inner, 0);
+        assert!(m.take_calls().is_empty());
+
+        let _ = m.write_bytes_at(IID_AT, &guid("00000000-0000-0000-c000-000000000046"));
+        assert_eq!(call(&ctx, &mut m, "WIC_Inner_QueryInterface", &[inner, IID_AT, HIGH_OUT]).unwrap().wide, Some(S_OK));
+        assert_eq!(read_ptr(&mut m, HIGH_OUT), inner);
+        assert_eq!(call(&ctx, &mut m, "WIC_Inner_Release", &[inner]).unwrap().wide, Some(1));
+        assert!(m.take_calls().is_empty());
+
+        for secondary in ["ec5ec8a9-c395-4314-9c77-54d7a935ff70", "412d0c3a-9650-44fa-af5b-dd2a06c8e8fb"] {
+            let _ = m.write_bytes_at(IID_AT, &guid(secondary));
+            assert_eq!(call(&ctx, &mut m, "WIC_Inner_QueryInterface", &[inner, IID_AT, HIGH_OUT]).unwrap().wide, Some(S_OK));
+            let face = read_ptr(&mut m, HIGH_OUT);
+            assert!(face != 0 && face != inner);
+            assert_eq!(m.take_calls(), [(outer_vt[1], vec![HIGH_OUTER])]);
+
+            let _ = m.write_bytes_at(IID_AT, &guid("00000000-0000-0000-c000-000000000046"));
+            assert_eq!(call(&ctx, &mut m, "WIC_Factory_QueryInterface", &[face, IID_AT, HIGH_OUT + 8]).unwrap().wide, Some(S_OK));
+            assert_eq!(read_ptr(&mut m, HIGH_OUT + 8), HIGH_OUTER);
+            assert_eq!(call(&ctx, &mut m, "WIC_Factory_AddRef", &[face]).unwrap().wide, Some(0));
+            assert_eq!(call(&ctx, &mut m, "WIC_Factory_Release", &[face]).unwrap().wide, Some(0));
+            assert_eq!(
+                m.take_calls(),
+                [(outer_vt[0], vec![HIGH_OUTER, IID_AT, HIGH_OUT + 8]), (outer_vt[1], vec![HIGH_OUTER]), (outer_vt[2], vec![HIGH_OUTER])]
+            );
+            assert_eq!(call(&ctx, &mut m, "WIC_Factory_CreateStream", &[face, HIGH_OUT + 16]).unwrap().wide, Some(S_OK));
+            assert_ne!(read_ptr(&mut m, HIGH_OUT + 16), 0);
+        }
+
+        assert_eq!(call(&ctx, &mut m, "WIC_Inner_Release", &[inner]).unwrap().wide, Some(0));
+        assert!(m.take_calls().is_empty());
+        assert!(!ctx.shared.borrow().ext.get::<State>().objects.contains_key(&(inner as u32)));
+    }
 }
 
 #[test]

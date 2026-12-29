@@ -69,10 +69,22 @@ fn a_64_bit_programs_pointers_are_taken_whole() {
     let object = super::super::typeinfo::read_ptr(&mut m, OUT);
     assert!(object != 0 && object < 1 << 32, "{object:#x}");
     assert_eq!(m.read_u32(OUT as u32), Some(0), "nothing at the low half of the out pointer");
-    // CreateInstance: a new moniker, its pointer whole too.
+    // CreateInstance: a new moniker, its pointer whole too; with an outer
+    // object, refused (CLASS_E_NOAGGREGATION) and the out pointer cleared.
     let _ = m.write_bytes_at(IID, &IID_IUNKNOWN);
     let _ = m.write_bytes_at(OUT, &[0xAA; 8]);
     assert_eq!(call(&ctx, &mut m, "OLE32.dll", "ClassObject_CreateInstance", &[object, 0, IID, OUT]).unwrap().unwrap().value, S_OK);
     let moniker = super::super::typeinfo::read_ptr(&mut m, OUT);
     assert!(moniker != 0 && moniker != object && moniker < 1 << 32, "{moniker:#x}");
+    let _ = m.write_bytes_at(OUT, &[0xAA; 8]);
+    assert_eq!(call(&ctx, &mut m, "OLE32.dll", "ClassObject_CreateInstance", &[object, 0x2_0000_8000, IID, OUT]).unwrap().unwrap().value, CLASS_E_NOAGGREGATION);
+    assert_eq!(super::super::typeinfo::read_ptr(&mut m, OUT), 0);
+    // GlobalInterfaceTable via CoCreateInstance with an outer object: refused too.
+    let _ = m.write_bytes_at(CLSID, &super::super::git::CLSID_STD_GLOBAL_INTERFACE_TABLE);
+    let _ = m.write_bytes_at(OUT, &[0xAA; 8]);
+    let wide = [CLSID, 0x2_0000_8000, 1, IID, OUT];
+    let narrow: Vec<u32> = wide.iter().map(|&v| v as u32).collect();
+    let hr = crate::win32::x64::with_whole(&ctx, &wide, || crate::win32::com::dispatch(&ctx, &mut m, "CoCreateInstance", &narrow)).unwrap().value;
+    assert_eq!(hr, CLASS_E_NOAGGREGATION);
+    assert_eq!(super::super::typeinfo::read_ptr(&mut m, OUT), 0);
 }

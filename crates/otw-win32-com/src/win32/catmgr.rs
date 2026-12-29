@@ -19,7 +19,10 @@ use crate::win32::{registry, shell, unicode, ApiContext, ApiOutcome, GuestMemory
 const S_OK: u32 = 0;
 const S_FALSE: u32 = 1;
 const E_NOINTERFACE: u32 = 0x8000_4002;
+const E_POINTER: u32 = 0x8000_4003;
 const E_FAIL: u32 = 0x8000_4005;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
+const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
 const CAT_E_CATIDNOEXIST: u32 = 0x8004_0160;
 
 /// {0002E005-0000-0000-C000-000000000046}
@@ -63,6 +66,12 @@ const INFORMATION_METHODS: &[&str] = &[
     "CatInfo_EnumReqCategoriesOfClass",
 ];
 
+const UNKNOWN_METHODS: &[&str] = &[
+    "CatUnk_QueryInterface",
+    "CatUnk_AddRef",
+    "CatUnk_Release",
+];
+
 const ENUM_METHODS: &[&str] = &[
     "CatEnum_QueryInterface",
     "CatEnum_AddRef",
@@ -75,14 +84,16 @@ const ENUM_METHODS: &[&str] = &[
 
 /// Every built-in method, for the OLE32 thunk table.
 pub fn methods() -> impl Iterator<Item = &'static &'static str> {
-    REGISTER_METHODS.iter().chain(INFORMATION_METHODS).chain(ENUM_METHODS)
+    REGISTER_METHODS.iter().chain(INFORMATION_METHODS).chain(UNKNOWN_METHODS).chain(ENUM_METHODS)
 }
 
 /// A manager object: two interface pointers (`ICatRegister` at the object,
-/// `ICatInformation` 4 bytes on), one reference count.
+/// `ICatInformation` a pointer on) and a non-delegating inner `IUnknown`
+/// two pointers on when aggregated (#2580), one reference count.
 #[derive(Clone, Debug, Default)]
 pub struct CatManager {
     refs: u32,
+    outer: u64,
 }
 
 /// An enumerator over fixed-size items.
@@ -117,21 +128,33 @@ pub fn arg_count(name: &str) -> Option<usize> {
 }
 
 
-/// A new manager, returned as the interface `iid` asks for.
-pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
+/// A new manager, returned as the interface `iid` asks for (its
+/// non-delegating inner `IUnknown` when aggregated, #2580).
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u64, iid: &[u8], out: u32) -> u32 {
+    if out == 0 {
+        return E_POINTER;
+    }
     let _ = memory.write_ptr(out, 0);
     let ps = crate::win32::ptr_size(ctx);
-    let interface = if iid == IID_IUNKNOWN || iid == IID_ICATREGISTER {
+    let interface = if outer != 0 {
+        if iid != IID_IUNKNOWN {
+            return CLASS_E_NOAGGREGATION;
+        }
+        2 * ps
+    } else if iid == IID_IUNKNOWN || iid == IID_ICATREGISTER {
         0
     } else if iid == IID_ICATINFORMATION {
         ps
     } else {
         return E_NOINTERFACE;
     };
-    let object = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
+    let Some(object) = ctx.shared.borrow_mut().heap.alloc(3 * ps) else {
+        return E_OUTOFMEMORY;
+    };
     crate::win32::set_vtable(ctx, memory, object, REGISTER_METHODS);
     crate::win32::set_vtable(ctx, memory, object + ps, INFORMATION_METHODS);
-    ctx.shared.borrow_mut().ext.get_mut::<CatState>().managers.insert(object, CatManager { refs: 1 });
+    crate::win32::set_vtable(ctx, memory, object + 2 * ps, UNKNOWN_METHODS);
+    ctx.shared.borrow_mut().ext.get_mut::<CatState>().managers.insert(object, CatManager { refs: 1, outer });
     let _ = memory.write_ptr(out, u64::from(object + interface));
     S_OK
 }
@@ -203,13 +226,19 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     // program's may be above 4 GiB (#1667).
     let mut w = crate::win32::x64::whole_args(ctx, &args[..count.min(args.len())]);
     w.resize(count, 0);
+    let ps = crate::win32::ptr_size(ctx);
     let value = match group {
-        "CatReg" | "CatInfo" => {
-            let object = if group == "CatReg" { this } else { this.wrapping_sub(crate::win32::ptr_size(ctx)) };
+        "CatReg" | "CatInfo" | "CatUnk" => {
+            let offset = match group {
+                "CatReg" => 0,
+                "CatInfo" => ps,
+                _ => 2 * ps,
+            };
+            let object = this.wrapping_sub(offset);
             if !ctx.shared.borrow().ext.get::<CatState>().managers.contains_key(&object) {
                 return Some(ApiOutcome::new(E_FAIL, count));
             }
-            manager(ctx, memory, object, method, args, &w)
+            manager(ctx, memory, object, group == "CatUnk", method, args, &w)
         }
         _ => {
             if !ctx.shared.borrow().ext.get::<CatState>().enums.contains_key(&this) {
@@ -222,21 +251,50 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 }
 
 /// `args` the call's arguments as they are, `w` the same whole.
-fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, method: &str, args: &[u32], w: &[u64]) -> u32 {
+fn manager(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, inner_unknown: bool, method: &str, args: &[u32], w: &[u64]) -> u32 {
     use crate::win32::nt6::typeinfo::write_ptr;
+    let outer = ctx.shared.borrow().ext.get::<CatState>().managers[&object].outer;
+    if !inner_unknown && outer != 0 && matches!(method, "QueryInterface" | "AddRef" | "Release") {
+        return match method {
+            "QueryInterface" => match crate::win32::clipboard::com_call_wide(memory, outer, 0, &[w[1], w[2]]) {
+                Some(hr) => hr,
+                None => {
+                    if w[2] != 0 {
+                        write_ptr(memory, w[2], 0);
+                    }
+                    E_NOINTERFACE
+                }
+            },
+            "AddRef" => crate::win32::clipboard::com_call_wide(memory, outer, 1, &[]).unwrap_or(0),
+            _ => crate::win32::clipboard::com_call_wide(memory, outer, 2, &[]).unwrap_or(0),
+        };
+    }
     match method {
         "QueryInterface" => {
+            if w[2] == 0 {
+                return E_POINTER;
+            }
+            let ps = crate::win32::ptr_size(ctx);
             let iid = read_guid(memory, w[1]);
+            if inner_unknown && iid == IID_IUNKNOWN {
+                ctx.shared.borrow_mut().ext.get_mut::<CatState>().managers.get_mut(&object).unwrap().refs += 1;
+                write_ptr(memory, w[2], u64::from(object + 2 * ps));
+                return S_OK;
+            }
             let pointer = if iid == IID_IUNKNOWN || iid == IID_ICATREGISTER {
                 object
             } else if iid == IID_ICATINFORMATION {
-                object + crate::win32::ptr_size(ctx)
+                object + ps
             } else {
                 write_ptr(memory, w[2], 0);
                 return E_NOINTERFACE;
             };
-            ctx.shared.borrow_mut().ext.get_mut::<CatState>().managers.get_mut(&object).unwrap().refs += 1;
             write_ptr(memory, w[2], u64::from(pointer));
+            if outer != 0 {
+                let _ = crate::win32::clipboard::com_call_wide(memory, outer, 1, &[]);
+            } else {
+                ctx.shared.borrow_mut().ext.get_mut::<CatState>().managers.get_mut(&object).unwrap().refs += 1;
+            }
             S_OK
         }
         "AddRef" => {
@@ -493,7 +551,7 @@ mod tests {
         let _ = m.write_bytes(OTHER, &other);
 
         // One object, two interfaces: ICatInformation a pointer on.
-        assert_eq!(create(&ctx, &mut m, &IID_ICATREGISTER, OUT), S_OK);
+        assert_eq!(create(&ctx, &mut m, 0, &IID_ICATREGISTER, OUT), S_OK);
         let register = m.read_u32(OUT).unwrap();
         assert_ne!(register, 0);
         let _ = m.write_bytes(IID, &IID_ICATINFORMATION);
@@ -503,7 +561,7 @@ mod tests {
         let _ = m.write_bytes(IID, &IID_IENUMGUID);
         assert_eq!(call(&ctx, &mut m, "CatInfo_QueryInterface", &[information, IID, OUT]), E_NOINTERFACE);
         assert_eq!(m.read_u32(OUT), Some(0));
-        assert_eq!(create(&ctx, &mut m, &IID_IENUMGUID, OUT), E_NOINTERFACE);
+        assert_eq!(create(&ctx, &mut m, 0, &IID_IENUMGUID, OUT), E_NOINTERFACE);
 
         // CATEGORYINFO { catid, lcid, szDescription[128] }.
         let _ = m.write_bytes(INFO, &safe);
@@ -610,7 +668,7 @@ mod tests {
         let safe = shell::parse_guid("{7DD95801-9882-11CF-9FA9-00AA006C42C4}").unwrap();
         let _ = m.write_bytes_at(CLSID, &clsid);
         let _ = m.write_bytes_at(SAFE, &safe);
-        assert_eq!(create(&ctx, &mut m, &IID_ICATREGISTER, 0x100), S_OK);
+        assert_eq!(create(&ctx, &mut m, 0, &IID_ICATREGISTER, 0x100), S_OK);
         let register = read_ptr(&mut m, 0x100);
         let information = register + 8;
         let call = |m: &mut High, name: &str, wide: &[u64]| {
@@ -641,5 +699,56 @@ mod tests {
         let clone = read_ptr(&mut m, OUT + 24);
         assert!(clone != 0 && clone < 1 << 32, "{clone:#x}");
         assert_eq!(m.read_bytes(OUT as u32, 32), Some(vec![0; 32]), "nothing at the low halves");
+    }
+
+    #[test]
+    fn an_outer_object_aggregates_the_category_manager() {
+        use crate::win32::nt6::testing::High;
+        use crate::win32::nt6::typeinfo::read_ptr;
+        const HIGH_OUTER: u64 = 0x2_0000_5000;
+        const IID_AT: u64 = 0x2_0000_6000;
+        const HIGH_OUT: u64 = 0x2_0000_7000;
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = true;
+        let mut m = High::new();
+        let outer_vt = [0x3_0000_0100u64, 0x3_0000_0110, 0x3_0000_0120];
+        m.object(HIGH_OUTER, 0x2_0000_5100, &outer_vt);
+        m.answers.push((outer_vt[0], 2, HIGH_OUTER));
+
+        assert_eq!(create(&ctx, &mut m, HIGH_OUTER, &IID_ICATREGISTER, 0x100), CLASS_E_NOAGGREGATION);
+        assert_eq!(read_ptr(&mut m, 0x100), 0);
+        assert_eq!(create(&ctx, &mut m, HIGH_OUTER, &IID_IUNKNOWN, 0x100), S_OK);
+        let inner = read_ptr(&mut m, 0x100);
+        assert!(m.take_calls().is_empty());
+
+        let call64 = |m: &mut High, name: &str, wide: &[u64]| {
+            let narrow: Vec<u32> = wide.iter().map(|&v| v as u32).collect();
+            crate::win32::x64::with_whole(&ctx, wide, || dispatch(&ctx, m, name, &narrow)).unwrap().value
+        };
+        let _ = m.write_bytes_at(IID_AT, &IID_IUNKNOWN);
+        assert_eq!(call64(&mut m, "CatUnk_QueryInterface", &[inner, IID_AT, HIGH_OUT]), S_OK);
+        assert_eq!(read_ptr(&mut m, HIGH_OUT), inner);
+        assert_eq!(call64(&mut m, "CatUnk_Release", &[inner]), 1);
+        assert!(m.take_calls().is_empty());
+
+        for (iid, prefix) in [(IID_ICATREGISTER, "CatReg"), (IID_ICATINFORMATION, "CatInfo")] {
+            let _ = m.write_bytes_at(IID_AT, &iid);
+            assert_eq!(call64(&mut m, "CatUnk_QueryInterface", &[inner, IID_AT, HIGH_OUT]), S_OK);
+            let face = read_ptr(&mut m, HIGH_OUT);
+            assert_ne!(face, inner);
+            assert_eq!(m.take_calls(), [(outer_vt[1], vec![HIGH_OUTER])]);
+
+            let _ = m.write_bytes_at(IID_AT, &IID_IUNKNOWN);
+            assert_eq!(call64(&mut m, &format!("{prefix}_QueryInterface"), &[face, IID_AT, HIGH_OUT + 8]), S_OK);
+            assert_eq!(read_ptr(&mut m, HIGH_OUT + 8), HIGH_OUTER);
+            assert_eq!(call64(&mut m, &format!("{prefix}_AddRef"), &[face]), 0);
+            assert_eq!(call64(&mut m, &format!("{prefix}_Release"), &[face]), 0);
+            assert_eq!(
+                m.take_calls(),
+                [(outer_vt[0], vec![HIGH_OUTER, IID_AT, HIGH_OUT + 8]), (outer_vt[1], vec![HIGH_OUTER]), (outer_vt[2], vec![HIGH_OUTER])]
+            );
+        }
+        assert_eq!(call64(&mut m, "CatUnk_Release", &[inner]), 0);
+        assert!(ctx.shared.borrow().ext.get::<CatState>().managers.is_empty());
     }
 }

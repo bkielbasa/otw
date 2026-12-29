@@ -46,7 +46,9 @@ const S_FALSE: u64 = 1;
 const E_NOTIMPL: u64 = 0x8000_4001;
 const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_POINTER: u64 = 0x8000_4003;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const E_INVALIDARG: u64 = 0x8007_0057;
+const CLASS_E_NOAGGREGATION: u32 = 0x8004_0110;
 const CONNECT_E_NOCONNECTION: u64 = 0x8004_0200;
 const CONNECT_E_CANNOTCONNECT: u64 = 0x8004_0202;
 /// What a data plan does not say.
@@ -107,6 +109,7 @@ impl Events {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
+    Inner,
     Manager,
     CostManager,
     Container,
@@ -118,7 +121,8 @@ pub enum Kind {
     Connections,
 }
 
-const KINDS: [Kind; 13] = [
+const KINDS: [Kind; 14] = [
+    Kind::Inner,
     Kind::Manager,
     Kind::CostManager,
     Kind::Container,
@@ -143,6 +147,7 @@ const ENUM: &[(&str, &str)] = &[("get__NewEnum", "p"), ("Next", "upp"), ("Skip",
 fn own_methods(kind: Kind) -> Vec<(&'static str, &'static str)> {
     let dispatch = |own: &[(&'static str, &'static str)]| DISPATCH.iter().chain(own).copied().collect::<Vec<_>>();
     match kind {
+        Kind::Inner => Vec::new(),
         Kind::Manager => dispatch(&[
             ("GetNetworks", "up"),
             ("GetNetwork", "Gp"),
@@ -233,6 +238,7 @@ pub fn arg_count32(name: &str) -> Option<usize> {
 /// The IIDs an interface answers to (besides IUnknown).
 fn iids(kind: Kind) -> Vec<String> {
     match kind {
+        Kind::Inner => Vec::new(),
         Kind::Manager => vec![nlm(0x00), IDISPATCH.into()],
         Kind::CostManager => vec![nlm(0x08)],
         Kind::Container => vec![ICONNECTION_POINT_CONTAINER.into()],
@@ -248,6 +254,7 @@ fn iids(kind: Kind) -> Vec<String> {
 /// The kinds one object is (an interface of each): the manager is three.
 fn siblings(kind: Kind) -> &'static [Kind] {
     match kind {
+        Kind::Inner => &[],
         Kind::Manager | Kind::CostManager | Kind::Container => &[Kind::Manager, Kind::CostManager, Kind::Container],
         Kind::Connection | Kind::ConnectionCost => &[Kind::Connection, Kind::ConnectionCost],
         Kind::Network => &[Kind::Network],
@@ -276,6 +283,16 @@ struct Face {
     kind: Kind,
     /// An enumerator's place.
     position: u32,
+    /// The non-delegating inner `IUnknown` of the aggregate it belongs to
+    /// (0 when standalone).
+    inner: u32,
+}
+
+#[derive(Default, Debug)]
+struct Aggregate {
+    outer: u64,
+    refs: u32,
+    faces: HashMap<Kind, u32>,
 }
 
 #[derive(Default, Debug)]
@@ -285,6 +302,8 @@ pub struct State {
     /// The process's one manager, network and connection: each kind's
     /// interface pointer.
     singletons: HashMap<Kind, u32>,
+    /// Aggregated manager instances, by their inner `IUnknown` address.
+    aggregates: HashMap<u32, Aggregate>,
     /// Sinks advised, by cookie: the sink (held) and its GUID copy.
     sinks: HashMap<u32, (u64, u32)>,
     next_cookie: u32,
@@ -306,12 +325,29 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
 
 /// A new interface pointer of `kind` (0: out of memory).
 fn new_face(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, position: u32) -> u32 {
+    new_face_in(ctx, memory, kind, position, 0)
+}
+
+fn new_face_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, position: u32, inner: u32) -> u32 {
     let table = vtable(ctx, memory, kind);
     let size = memory.ptr_size();
     let Some(va) = ctx.shared.borrow_mut().heap.alloc(2 * size) else { return 0 };
     let _ = memory.write_ptr(va, u64::from(table));
     let _ = memory.write_ptr(va + size, 0);
-    ctx.shared.borrow_mut().ext.get_mut::<State>().objects.insert(va, Face { kind, position });
+    let inner = if kind == Kind::Inner { va } else { inner };
+    ctx.shared.borrow_mut().ext.get_mut::<State>().objects.insert(va, Face { kind, position, inner });
+    va
+}
+
+/// An interface pointer of `kind` belonging to the aggregate at `inner`.
+fn agg_face(ctx: &ApiContext, memory: &mut dyn GuestMemory, inner: u32, kind: Kind) -> u32 {
+    if let Some(&va) = ctx.shared.borrow().ext.get::<State>().aggregates.get(&inner).and_then(|a| a.faces.get(&kind)) {
+        return va;
+    }
+    let va = new_face_in(ctx, memory, kind, 0, inner);
+    if let Some(agg) = ctx.shared.borrow_mut().ext.get_mut::<State>().aggregates.get_mut(&inner) {
+        agg.faces.insert(kind, va);
+    }
     va
 }
 
@@ -335,10 +371,24 @@ fn put_ptr(memory: &mut dyn GuestMemory, at: impl Into<u64>, value: u64) {
     }
 }
 
-/// CoCreateInstance(CLSID_NetworkListManager, ..., iid, &out).
-pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, iid: &[u8], out: u32) -> u32 {
+/// CoCreateInstance(CLSID_NetworkListManager, outer, ..., iid, &out).
+pub fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, outer: u64, iid: &[u8], out: u32) -> u32 {
     if out == 0 {
         return E_POINTER as u32;
+    }
+    if outer != 0 {
+        if iid != guid_bytes(IUNKNOWN) {
+            put_ptr(memory, out, 0);
+            return CLASS_E_NOAGGREGATION;
+        }
+        let inner = new_face_in(ctx, memory, Kind::Inner, 0, 0);
+        if inner == 0 {
+            put_ptr(memory, out, 0);
+            return E_OUTOFMEMORY;
+        }
+        ctx.shared.borrow_mut().ext.get_mut::<State>().aggregates.insert(inner, Aggregate { outer, refs: 1, faces: HashMap::new() });
+        put_ptr(memory, out, u64::from(inner));
+        return S_OK as u32;
     }
     match answers(Kind::Manager, iid) {
         Some(kind) => {
@@ -490,6 +540,79 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     let Some(face) = ctx.shared.borrow().ext.get::<State>().objects.get(&this).copied().filter(|f| f.kind == kind) else {
         return Some(ApiOutcome::wide(E_INVALIDARG, count));
     };
+    if kind == Kind::Inner {
+        let value = match method {
+            "QueryInterface" => {
+                if w(1) == 0 {
+                    E_POINTER
+                } else {
+                    let wanted = memory.read_bytes_at(w(0), 16).unwrap_or_default();
+                    if wanted == guid_bytes(IUNKNOWN) {
+                        if let Some(agg) = ctx.shared.borrow_mut().ext.get_mut::<State>().aggregates.get_mut(&this) {
+                            agg.refs += 1;
+                        }
+                        put_ptr(memory, w(1), u64::from(this));
+                        S_OK
+                    } else if let Some(found) = answers(Kind::Manager, &wanted) {
+                        let va = agg_face(ctx, memory, this, found);
+                        put_ptr(memory, w(1), u64::from(va));
+                        let outer = ctx.shared.borrow().ext.get::<State>().aggregates.get(&this).map_or(0, |a| a.outer);
+                        let _ = sink_call(memory, outer, 1, &[]);
+                        S_OK
+                    } else {
+                        put_ptr(memory, w(1), 0);
+                        E_NOINTERFACE
+                    }
+                }
+            }
+            "AddRef" => {
+                let mut shared = ctx.shared.borrow_mut();
+                let agg = shared.ext.get_mut::<State>().aggregates.get_mut(&this)?;
+                agg.refs += 1;
+                u64::from(agg.refs)
+            }
+            _ => {
+                let mut shared = ctx.shared.borrow_mut();
+                let state = shared.ext.get_mut::<State>();
+                let agg = state.aggregates.get_mut(&this)?;
+                agg.refs = agg.refs.saturating_sub(1);
+                let refs = agg.refs;
+                if refs == 0 {
+                    let faces: Vec<u32> = state.aggregates.remove(&this).map(|r| r.faces.into_values().collect()).unwrap_or_default();
+                    state.objects.remove(&this);
+                    for &va in &faces {
+                        state.objects.remove(&va);
+                    }
+                    shared.heap.free(this);
+                    for va in faces {
+                        shared.heap.free(va);
+                    }
+                }
+                u64::from(refs)
+            }
+        };
+        return Some(ApiOutcome::wide(value, count));
+    }
+    if face.inner != 0
+        && matches!(kind, Kind::Manager | Kind::CostManager | Kind::Container)
+        && matches!(method, "QueryInterface" | "AddRef" | "Release")
+    {
+        let outer = ctx.shared.borrow().ext.get::<State>().aggregates.get(&face.inner).map_or(0, |a| a.outer);
+        let delegated = match method {
+            "QueryInterface" => match sink_call(memory, outer, 0, &[w(0), w(1)]) {
+                Some(hr) => hr & 0xFFFF_FFFF,
+                None => {
+                    if w(1) != 0 {
+                        put_ptr(memory, w(1), 0);
+                    }
+                    E_NOINTERFACE
+                }
+            },
+            "AddRef" => sink_call(memory, outer, 1, &[]).map_or(0, |v| v & 0xFFFF_FFFF),
+            _ => sink_call(memory, outer, 2, &[]).map_or(0, |v| v & 0xFFFF_FFFF),
+        };
+        return Some(ApiOutcome::wide(delegated, count));
+    }
     let net = status::now();
     let network = network_now().filter(|_| net.nlm_connectivity() != 0);
     let value = match method {
@@ -643,7 +766,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let wanted = memory.read_bytes_at(w(0), 16).unwrap_or_default();
             match EVENTS.into_iter().find(|e| wanted == guid_bytes(&e.iid())) {
                 Some(events) => {
-                    let va = singleton(ctx, memory, Kind::Point(events));
+                    let va = if face.inner != 0 {
+                        agg_face(ctx, memory, face.inner, Kind::Point(events))
+                    } else {
+                        singleton(ctx, memory, Kind::Point(events))
+                    };
                     put_ptr(memory, w(1), u64::from(va));
                     S_OK
                 }
@@ -663,7 +790,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "GetConnectionPointContainer" => {
-            let va = singleton(ctx, memory, Kind::Container);
+            let va = if face.inner != 0 {
+                let outer = ctx.shared.borrow().ext.get::<State>().aggregates.get(&face.inner).map_or(0, |a| a.outer);
+                let _ = sink_call(memory, outer, 1, &[]);
+                agg_face(ctx, memory, face.inner, Kind::Container)
+            } else {
+                singleton(ctx, memory, Kind::Container)
+            };
             put_ptr(memory, w(0), u64::from(va));
             S_OK
         }

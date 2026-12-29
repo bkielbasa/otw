@@ -92,7 +92,7 @@ fn a_program_reads_the_internet_and_the_cost_from_the_manager() {
     status::set_metered(false);
     let (ctx, mut m) = process(8);
     let iid = iid_at(&mut m, 0x1000, &nlm(0));
-    assert_eq!(create(&ctx, &mut m, &guid_bytes(&nlm(0)), 0x2000), 0);
+    assert_eq!(create(&ctx, &mut m, 0, &guid_bytes(&nlm(0)), 0x2000), 0);
     let manager = ptr(&mut m, 0x2000);
     assert_eq!(method(&ctx, &mut m, manager, "GetConnectivity", &[0x3000]), S_OK);
     assert_eq!(m.read_u32(0x3000), Some(status::NLM_CONNECTIVITY_IPV4_INTERNET));
@@ -131,7 +131,7 @@ fn the_one_network_and_its_connection_are_listed() {
     on_network(true);
     status::set_metered(true);
     let (ctx, mut m) = process(8);
-    create(&ctx, &mut m, &guid_bytes(&nlm(0)), 0x2000);
+    create(&ctx, &mut m, 0, &guid_bytes(&nlm(0)), 0x2000);
     let manager = ptr(&mut m, 0x2000);
     assert_eq!(method(&ctx, &mut m, manager, "GetNetworks", &[1, 0x2100]), S_OK);
     let networks = ptr(&mut m, 0x2100);
@@ -172,7 +172,7 @@ fn without_a_network_it_is_disconnected_and_costs_nothing_known() {
     on_network(false);
     status::set_metered(true);
     let (ctx, mut m) = process(8);
-    create(&ctx, &mut m, &guid_bytes(&nlm(8)), 0x2000);
+    create(&ctx, &mut m, 0, &guid_bytes(&nlm(8)), 0x2000);
     let costs = ptr(&mut m, 0x2000);
     method(&ctx, &mut m, costs, "GetCost", &[0x3000, 0]);
     assert_eq!(m.read_u32(0x3000), Some(status::NLM_CONNECTION_COST_UNKNOWN));
@@ -197,7 +197,7 @@ fn a_sink_is_held_from_advise_to_unadvise_and_told_by_the_network_thread() {
     // started; Unadvise releases it.
     on_network(true);
     let (ctx, mut m) = process(8);
-    create(&ctx, &mut m, &guid_bytes(ICONNECTION_POINT_CONTAINER), 0x2000);
+    create(&ctx, &mut m, 0, &guid_bytes(ICONNECTION_POINT_CONTAINER), 0x2000);
     let container = ptr(&mut m, 0x2000);
     iid_at(&mut m, 0x1000, &nlm(0x09));
     assert_eq!(method(&ctx, &mut m, container, "FindConnectionPoint", &[0x1000, 0x2008]), S_OK);
@@ -237,7 +237,7 @@ fn a_32_bit_program_passes_a_guid_in_four_stack_slots() {
     assert_eq!(arg_count32("NL_PointList_Advise"), Some(3));
     assert_eq!(arg_count32("NL_Nothing_Advise"), None);
     let (ctx, mut m) = process(4);
-    create(&ctx, &mut m, &guid_bytes(&nlm(0)), 0x2000);
+    create(&ctx, &mut m, 0, &guid_bytes(&nlm(0)), 0x2000);
     let manager = m.read_u32(0x2000).unwrap();
     assert_eq!(m.read_u32(0x2004), Some(0), "a 4-byte pointer");
     let vtable = m.read_u32(manager).unwrap();
@@ -329,7 +329,7 @@ fn enumerators_end(ptr_size: u32) {
     const COUNT: u32 = 0x2300;
     on_network(true);
     let (ctx, mut m) = process(ptr_size);
-    create(&ctx, &mut m, &guid_bytes(&nlm(0)), 0x2000);
+    create(&ctx, &mut m, 0, &guid_bytes(&nlm(0)), 0x2000);
     let manager = ptr(&mut m, 0x2000);
     let mut out = String::new();
     let slot = |m: &mut Program| match m.read_ptr(SLOT).unwrap() {
@@ -389,4 +389,67 @@ fn an_enumerator_at_its_end_gives_s_false_and_a_null_slot_64() {
 #[test]
 fn an_enumerator_at_its_end_gives_s_false_and_a_null_slot_32() {
     enumerators_end(4);
+}
+
+#[test]
+fn an_outer_object_aggregates_the_network_list_manager() {
+    use crate::win32::nt6::testing::High;
+    use crate::win32::nt6::typeinfo::read_ptr;
+    const HIGH_OUTER: u64 = 0x2_0000_5000;
+    const IID_AT: u64 = 0x2_0000_6000;
+    const HIGH_OUT: u64 = 0x2_0000_7000;
+    on_network(true);
+    status::set_metered(false);
+    let (ctx, _) = process(8);
+    let mut m = High::new();
+    let outer_vt = [0x3_0000_0100u64, 0x3_0000_0110, 0x3_0000_0120];
+    m.object(HIGH_OUTER, 0x2_0000_5100, &outer_vt);
+    m.answers.push((outer_vt[0], 2, HIGH_OUTER));
+
+    // Standalone manager stays independent of aggregated instances.
+    assert_eq!(create(&ctx, &mut m, 0, &guid_bytes(&nlm(0)), 0x400), 0);
+    let standalone = read_ptr(&mut m, 0x400);
+
+    assert_eq!(create(&ctx, &mut m, HIGH_OUTER, &guid_bytes(&nlm(0)), 0x500), CLASS_E_NOAGGREGATION);
+    assert_eq!(read_ptr(&mut m, 0x500), 0);
+    assert_eq!(create(&ctx, &mut m, HIGH_OUTER, &guid_bytes(IUNKNOWN), 0x500), 0);
+    let inner = read_ptr(&mut m, 0x500);
+    assert_ne!(inner, standalone);
+    assert!(m.take_calls().is_empty());
+
+    let call_face = |m: &mut High, object: u64, name: &str, args: &[u64]| {
+        let kind = ctx.shared.borrow().ext.get::<State>().objects[&(object as u32)].kind;
+        let all: Vec<u64> = core::iter::once(object).chain(args.iter().copied()).collect();
+        call(&ctx, m, &entry_name(kind, name), &all).unwrap().wide.unwrap()
+    };
+
+    let _ = m.write_bytes_at(IID_AT, &guid_bytes(IUNKNOWN));
+    assert_eq!(call_face(&mut m, inner, "QueryInterface", &[IID_AT, HIGH_OUT]), S_OK);
+    assert_eq!(read_ptr(&mut m, HIGH_OUT), inner);
+    assert_eq!(call_face(&mut m, inner, "Release", &[]), 1);
+    assert!(m.take_calls().is_empty());
+
+    for iid in [nlm(0), nlm(8), ICONNECTION_POINT_CONTAINER.to_owned()] {
+        let _ = m.write_bytes_at(IID_AT, &guid_bytes(&iid));
+        assert_eq!(call_face(&mut m, inner, "QueryInterface", &[IID_AT, HIGH_OUT]), S_OK);
+        let face = read_ptr(&mut m, HIGH_OUT);
+        assert!(face != 0 && face != inner && face != standalone);
+        assert_eq!(m.take_calls(), [(outer_vt[1], vec![HIGH_OUTER])]);
+
+        let _ = m.write_bytes_at(IID_AT, &guid_bytes(IUNKNOWN));
+        assert_eq!(call_face(&mut m, face, "QueryInterface", &[IID_AT, HIGH_OUT + 8]), S_OK);
+        assert_eq!(read_ptr(&mut m, HIGH_OUT + 8), HIGH_OUTER);
+        assert_eq!(call_face(&mut m, face, "AddRef", &[]), 0);
+        assert_eq!(call_face(&mut m, face, "Release", &[]), 0);
+        assert_eq!(
+            m.take_calls(),
+            [(outer_vt[0], vec![HIGH_OUTER, IID_AT, HIGH_OUT + 8]), (outer_vt[1], vec![HIGH_OUTER]), (outer_vt[2], vec![HIGH_OUTER])]
+        );
+    }
+    // Standalone manager still does not call outer.
+    assert_eq!(call_face(&mut m, standalone, "AddRef", &[]), 1);
+    assert!(m.take_calls().is_empty());
+
+    assert_eq!(call_face(&mut m, inner, "Release", &[]), 0);
+    assert!(ctx.shared.borrow().ext.get::<State>().aggregates.is_empty());
 }
