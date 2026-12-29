@@ -101,7 +101,7 @@ fn own_arg_count(name: &str) -> Option<usize> {
         "_get_environ" | "_get_wenviron" | "tmpnam" | "_wtmpnam" => 1,
         "wcstok" => 2,
         "__STRINGTOLD" => 4,
-        "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_wcsupr" | "_wtol" => 1,
+        "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "_wcsupr" | "_wtol" => 1,
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" => 2,
         "_itow" | "_beginthread" => 3,
         "_endthreadex" => 1,
@@ -353,11 +353,6 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         }
         "wcsstr" | "wcschr" | "wcsrchr" | "wcscat" | "wcsspn" | "wcscspn" | "_wcsupr" | "_wtol" | "_itow" => {
             ok(wide_string(memory, name, args))
-        }
-        "atexit" => {
-            // Run at exit as `_onexit` does: 0 is success.
-            let registered = super::msvcrt20::dispatch(ctx, memory, &ImportName::ByName("_onexit".into()), args)?;
-            ok(if registered.value == 0 { u32::MAX } else { 0 })
         }
         "_amsg_exit" => {
             eprintln!("[msvcrt] run-time error R60{:02}", args[0]);
@@ -739,6 +734,10 @@ pub fn data_import(name: &str) -> Option<DataImport> {
         _ => DataImport::Zeroed { before: 0, size: ucrt::crtdata::size(name)? },
     })
 }
+
+#[cfg(test)]
+#[path = "msvcrt/atexit2656_tests.rs"]
+mod atexit2656_tests;
 
 #[cfg(test)]
 #[path = "msvcrt_iob_tests.rs"]

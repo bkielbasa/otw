@@ -221,17 +221,17 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         "_crt_atexit" => {
-            state(ctx, |s| s.atexit.push(arg(0)));
+            state(ctx, |s| s.atexit.push((arg(0), Runtime::Ucrt)));
             ok(0)
         }
         "_cexit" => {
-            run_atexit(ctx, memory);
+            run_atexit(ctx, memory, Runtime::Ucrt);
             flush_streams(ctx, memory);
             ok(0)
         }
         "exit" | "_exit" => {
-            if name == "exit" {
-                run_atexit(ctx, memory);
+            if name == "exit" && !run_atexit(ctx, memory, Runtime::Ucrt) {
+                return ok(0);
             }
             // (The streams' buffers too, for _exit as well: on Windows
             // the run-time's DLL writes them as the process ends, #999.)
@@ -274,6 +274,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // (MSVCRT's ends in `_exit(3)`: the DLLs are told, as the
             // UCRT's fail-fast tells none, #2620.)
             if name == "abort" && invalid::is_msvcrt(ctx, memory) {
+                msvcrt_done(ctx);
                 return Some(crate::win32::dll_notices::exit_process(ctx, memory, 3, count));
             }
             Some(ApiOutcome { value: 3, wide: None, arg_count: count, exit_code: Some(3) })

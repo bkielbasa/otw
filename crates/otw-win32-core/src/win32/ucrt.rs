@@ -441,7 +441,11 @@ enum Fd {
 #[derive(Debug, Default)]
 pub struct State {
     statics: HashMap<String, u32>,
-    atexit: Vec<u64>,
+    /// The functions to run at the process's end, each with the C run-time
+    /// it was given to.
+    atexit: Vec<(u64, Runtime)>,
+    /// MSVCRT runs its own no more as the process ends.
+    msvcrt_done: bool,
     streams: HashMap<u32, Stream>,
     /// The streams' buffers (#999), by stream; one not here is empty.
     buffers: HashMap<u32, streambuf::StreamBuffer>,

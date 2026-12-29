@@ -14,8 +14,8 @@ use super::*;
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "rand" | "_purecall" | "?terminate@@YAXXZ" | "__p___argc" | "__p___argv"
-        | "__p__acmdln" | "_adjust_fdiv" | "__p__commode" | "__p__fmode" => 0,
-        "abs" | "free" | "atoi" | "_mkdir" | "_exit" | "exit" | "_onexit" | "??3@YAXPAX@Z"
+        | "__p__acmdln" | "_adjust_fdiv" | "__p__commode" | "__p__fmode" | "_cexit" | "_c_exit" => 0,
+        "abs" | "free" | "atoi" | "_mkdir" | "_exit" | "exit" | "_onexit" | "atexit" | "??3@YAXPAX@Z"
         | "??2@YAPAXI@Z" => 1,
         "_controlfp" | "_mbscmp" | "_mbsicmp" | "_stat" | "_XcptFilter"
         | "_CxxThrowException" => 2,
@@ -184,7 +184,10 @@ pub(super) fn dispatch(
         }
         "_adjust_fdiv" => ApiOutcome::cdecl(0),
         "_controlfp" => ApiOutcome::cdecl(0x8001_F01F),
-        "_onexit" => ApiOutcome::cdecl(args[0]),
+        // (The table the UCRT's `_crt_atexit` has, #2656.)
+        "_onexit" => ApiOutcome::cdecl(ucrt::msvcrt_onexit(ctx, args[0].into()) as u32),
+        // 0 is success.
+        "atexit" => ApiOutcome::cdecl(if ucrt::msvcrt_onexit(ctx, args[0].into()) == 0 { u32::MAX } else { 0 }),
         "__dllonexit" => ApiOutcome::cdecl(ucrt::dllonexit(ctx, memory, args[0].into(), args[1].into(), args[2].into()) as u32),
         "?terminate@@YAXXZ" | "_purecall" => {
             eprintln!("[crt] {name} called; terminating");
@@ -197,7 +200,8 @@ pub(super) fn dispatch(
         }
 
         // (MSVCRT's streams are the UCRT's: their buffers, #999.)
-        "exit" | "_exit" => crate::win32::dll_notices::exit_process(ctx, memory, args[0], 0),
+        "exit" | "_exit" => ucrt::msvcrt_leave(ctx, memory, name, args[0], 0),
+        "_cexit" | "_c_exit" => ucrt::msvcrt_leave(ctx, memory, name, 0, 0),
 
         "abs" => ApiOutcome::cdecl((args[0] as i32).unsigned_abs()),
         "rand" => {

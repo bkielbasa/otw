@@ -340,6 +340,11 @@ pub fn exit_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, c
         End::Told(code) => (code, true),
         End::Cut(code) => (code, false),
     };
+    if told {
+        // MSVCRT, told after the DLLs that use it, runs the functions its
+        // `_onexit` was given (#2656).
+        ucrt::msvcrt_process_ends(ctx, memory);
+    }
     // What views of files wrote is the files' (#1369).
     mapped_file::process_exiting(ctx, memory);
     registry::flush();

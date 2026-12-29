@@ -54,9 +54,70 @@ pub fn bsearch_probes(base: u64, count: u64, width: u64, mut compare: impl FnMut
     None
 }
 
-pub(super) fn run_atexit(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
-    while let Some(function) = state(ctx, |s| s.atexit.pop()) {
+/// Which C run-time a function of the process's exit table was given to:
+/// each runs its own alone (#2656: ucrtbase's are not MSVCRT's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Runtime {
+    Ucrt,
+    Msvcrt,
+}
+
+/// `runtime`'s functions of the exit table called, the last given first,
+/// one given meanwhile next. False if one did not come back: it ended the
+/// process, or the thread goes on elsewhere.
+pub(super) fn run_atexit(ctx: &ApiContext, memory: &mut dyn GuestMemory, runtime: Runtime) -> bool {
+    loop {
+        let last = state(ctx, |s| {
+            let at = s.atexit.iter().rposition(|&(_, of)| of == runtime)?;
+            Some(s.atexit.remove(at).0)
+        });
+        let Some(function) = last else { return true };
         guest(memory, function, &[]);
+        if memory.resume_pending() || memory.stopping() {
+            return false;
+        }
+    }
+}
+
+// MSVCRT's exit functions (#2656), as measured on Windows Server 2025 and
+// 2022, 32- and 64-bit (`scripts/windows-oracle/atexit2656.c`,
+// `testdata/atexit2656-windows.txt`). MSVCRT runs them at `exit` and
+// `_cexit`, and else as it is told the process ends, unless one of `exit`,
+// `_exit`, `_cexit`, `_c_exit` or `abort` was called.
+
+/// MSVCRT's `_onexit`: `function` kept for the end, and given back.
+pub fn msvcrt_onexit(ctx: &ApiContext, function: u64) -> u64 {
+    if function != 0 {
+        state(ctx, |s| s.atexit.push((function, Runtime::Msvcrt)));
+    }
+    function
+}
+
+/// MSVCRT runs its functions no more as the process ends.
+pub fn msvcrt_done(ctx: &ApiContext) {
+    state(ctx, |s| s.msvcrt_done = true);
+}
+
+/// The process ends and MSVCRT is told, after the DLLs that use it: the
+/// functions run, if none of its own exits was called.
+pub fn msvcrt_process_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    if !state(ctx, |s| std::mem::replace(&mut s.msvcrt_done, true)) {
+        run_atexit(ctx, memory, Runtime::Msvcrt);
+    }
+}
+
+/// MSVCRT's `exit(code)`, `_exit(code)`, `_cexit()` and `_c_exit()`, the
+/// call having `count` arguments. (`_cexit` writes no stream: MSVCRT does
+/// that as the process ends.)
+pub fn msvcrt_leave(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, code: u32, count: usize) -> ApiOutcome {
+    msvcrt_done(ctx);
+    let back = ApiOutcome::new(0, count);
+    if matches!(name, "exit" | "_cexit") && !run_atexit(ctx, memory, Runtime::Msvcrt) {
+        return back;
+    }
+    match name {
+        "exit" | "_exit" => crate::win32::dll_notices::exit_process(ctx, memory, code, count),
+        _ => back,
     }
 }
 

@@ -142,8 +142,8 @@ fn alias(name: &str) -> Option<&'static str> {
 fn own_arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "__iob_func" | "__p___initenv" | "__p___winitenv" | "__p__acmdln" | "__p__wcmdln" | "__lconv_init"
-        | "_crt_debugger_hook" | "_get_current_locale" | "_Gettnames" => 0,
-        "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" | "_get_environ"
+        | "_crt_debugger_hook" | "_get_current_locale" | "_Gettnames" | "_cexit" | "_c_exit" => 0,
+        "__set_app_type" | "_amsg_exit" | "_lock" | "_unlock" | "atexit" | "_onexit" | "exit" | "_exit" | "_get_environ"
         | "_get_wenviron" | "tmpnam" | "_wtmpnam" => 1,
         "wcstok" => 2,
         "__STRINGTOLD" => 4,
@@ -356,10 +356,11 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], co
             eprintln!("Assertion failed: {}, file {}, line {}", String::from_utf8_lossy(&message), String::from_utf8_lossy(&file), p(2));
             Some(ApiOutcome { value: 3, wide: None, arg_count: count, exit_code: Some(3) })
         }
-        "atexit" | "_onexit" => {
-            ucrt::call(ctx, memory, "_crt_atexit", &[arg(0)])?;
-            ok(if name == "atexit" { 0 } else { arg(0) })
-        }
+        // (MSVCRT's own exits, #2656.)
+        "atexit" => ok(if ucrt::msvcrt_onexit(ctx, arg(0)) == 0 { u64::from(u32::MAX) } else { 0 }),
+        "_onexit" => ok(ucrt::msvcrt_onexit(ctx, arg(0))),
+        "exit" | "_exit" => Some(ucrt::msvcrt_leave(ctx, memory, name, p(0), count)),
+        "_cexit" | "_c_exit" => Some(ucrt::msvcrt_leave(ctx, memory, name, 0, count)),
         "__dllonexit" => {
             // (function, &table begin, &table end)
             ok(ucrt::dllonexit(ctx, memory, arg(0), arg(1), arg(2)))
