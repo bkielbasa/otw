@@ -555,7 +555,7 @@ pub fn notify_across_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory, wid
 
 /// The thread of `hwnd` when it is another one than `me` that still runs:
 /// the thread a message for the window is sent across to.
-fn other_thread_of(ctx: &ApiContext, hwnd: u32, me: u32) -> Option<u32> {
+pub(super) fn other_thread_of(ctx: &ApiContext, hwnd: u32, me: u32) -> Option<u32> {
     let owner = {
         let shared = ctx.shared.borrow();
         if hwnd == 0xFFFF {

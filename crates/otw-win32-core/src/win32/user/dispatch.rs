@@ -232,6 +232,9 @@ pub(super) fn dispatch_call(
             ok(create_window(ctx, memory, params))
         }
         "DestroyWindow" => {
+            if destroy_refused(ctx, memory, args[0]) {
+                return ok(0);
+            }
             // A WH_CBT hook may keep it (HCBT_DESTROYWND, #793).
             if is_window(ctx, args[0]) && cbt_refuses(ctx, memory, HCBT_DESTROYWND, args[0], 0) {
                 return ok(0);
@@ -1343,6 +1346,22 @@ pub(super) fn dispatch_call(
         }
         "DispatchMessageA" => {
             let message = read_message_at(memory, arg(0));
+            // A window that is gone, and a message with a pointer (never
+            // posted) for another thread's window, reach no procedure
+            // (#2392: msg2392.c `threads`, with WM_GETTEXT). A timer's own
+            // procedure is called as before.
+            let timer = message.message == WM_TIMER && message.lparam != 0;
+            let refused = if message.hwnd != 0 && !timer && names_no_window(ctx, message.hwnd) {
+                Some(ERROR_INVALID_WINDOW_HANDLE)
+            } else if crate::win32::xmsg::sync_only(message.message) && other_thread_of(ctx, message.hwnd, memory.current_thread()).is_some() {
+                Some(crate::win32::xmsg::ERROR_MESSAGE_SYNC_ONLY)
+            } else {
+                None
+            };
+            if let Some(code) = refused {
+                ctx.shared.borrow_mut().last_error = code;
+                return ok(0);
+            }
             ok(dispatch_message(ctx, memory, message))
         }
         "SendMessageA" => {

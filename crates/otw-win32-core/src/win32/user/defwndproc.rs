@@ -153,7 +153,9 @@ pub fn def_window_proc(
             0
         }
         WM_CLOSE => {
-            destroy_window(ctx, memory, hwnd);
+            if !destroy_refused(ctx, memory, hwnd) {
+                destroy_window(ctx, memory, hwnd);
+            }
             0
         }
         WM_SETTEXT => {

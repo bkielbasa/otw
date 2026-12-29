@@ -253,6 +253,21 @@ pub(super) fn forget_messages(gui: &mut GuiState, hwnd: u32) {
     }
 }
 
+/// Whether a thread's DestroyWindow, or DefWindowProc's WM_CLOSE, is
+/// refused for `hwnd`, the last error then ERROR_ACCESS_DENIED: another
+/// thread's window (one it made in this thread's window, or owned by it,
+/// too), another process's, or the desktop. No hook hears of it and the
+/// window none (#2392: msg2392.c `threads`, run 52418486286).
+pub(super) fn destroy_refused(ctx: &ApiContext, memory: &dyn GuestMemory, hwnd: u32) -> bool {
+    let refused = hwnd == DESKTOP_HWND
+        || other_thread_of(ctx, hwnd, memory.current_thread()).is_some()
+        || crate::win32::xmsg::other_process(ctx, hwnd).is_some();
+    if refused {
+        ctx.shared.borrow_mut().last_error = 5; // ERROR_ACCESS_DENIED
+    }
+    refused
+}
+
 pub fn destroy_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> bool {
     destroy_window_as(ctx, memory, hwnd, false)
 }
