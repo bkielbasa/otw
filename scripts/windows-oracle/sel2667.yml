@@ -1,0 +1,39 @@
+# Which events a socket tells again when it is selected again (#2667).
+name: sel2667
+on:
+  push:
+    branches: [ci-2667]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Sockets selected again (#2667)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 20
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 sel2667.c ws2_32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($run in 1, 2) {
+            cmd /c "sel2667.exe > out\sel2667-$run.txt 2>&1"
+            Write-Host "run $run exited with $LASTEXITCODE"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sel2667-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
