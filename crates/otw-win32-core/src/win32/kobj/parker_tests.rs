@@ -16,6 +16,10 @@ use std::time::Duration;
 /// Long enough that a wake lost fails the test, not hangs it.
 const LOST: Duration = Duration::from_secs(20);
 
+/// Longer than any test run: a sleeper wakes when it is woken, not before
+/// the test reaches it (#2727).
+const SLEEP: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// The notifies this thread made since `before`.
 fn notified(before: u64) -> u64 {
     of_this_thread(Kind::NotifyOne) + of_this_thread(Kind::NotifyAll) - before
@@ -26,27 +30,50 @@ fn now() -> u64 {
     notified(0)
 }
 
+struct Sleeping {
+    parker: Arc<Parker>,
+    over: Arc<AtomicBool>,
+}
+
 /// A thread that waits for `key` of process `pid`: says when it is
-/// registered, then sleeps; says how its sleep ended once it no longer
-/// waits. With a lock, it is in the system for it and sleeps without it,
-/// as a thread of a program in a wait.
-fn sleeper(pid: u32, key: u64, lock: Option<Arc<BigLock>>, ready: Sender<Arc<Parker>>, done: Sender<bool>) -> std::thread::JoinHandle<()> {
+/// registered, then sleeps for `limit` at most; says how its sleep ended
+/// once it no longer waits. With a lock, it is in the system for it and
+/// sleeps without it, as a thread of a program in a wait.
+fn sleeper_for(
+    pid: u32,
+    key: u64,
+    lock: Option<Arc<BigLock>>,
+    limit: Duration,
+    ready: Sender<Sleeping>,
+    done: Sender<bool>,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let hold = lock.as_ref().map(Hold::new);
         let keys = [key];
         let waiting = interest(pid, &keys);
-        ready.send(PARKER.with(Arc::clone)).unwrap();
-        let woken = if hold.is_some() { unlocked(|| park(LOST)) } else { park(LOST) };
+        let over = Arc::new(AtomicBool::new(false));
+        ready.send(Sleeping { parker: PARKER.with(Arc::clone), over: over.clone() }).unwrap();
+        let sleep = || {
+            let woken = park(limit);
+            over.store(true, Ordering::SeqCst);
+            woken
+        };
+        let woken = if hold.is_some() { unlocked(sleep) } else { sleep() };
         drop(waiting);
         drop(hold);
-        done.send(woken).unwrap();
+        let _ = done.send(woken);
     })
 }
 
-/// Wait until the thread of `parker` sleeps for good (it has said which
-/// lock it takes back).
-fn asleep(parker: &Parker) {
-    while parker.needs().is_none() {
+fn sleeper(pid: u32, key: u64, lock: Option<Arc<BigLock>>, ready: Sender<Sleeping>, done: Sender<bool>) -> std::thread::JoinHandle<()> {
+    sleeper_for(pid, key, lock, SLEEP, ready, done)
+}
+
+/// Wait until the sleeper sleeps for good (it has said which lock it
+/// takes back); fail once its sleep is over (#2727).
+fn asleep(sleeping: &Sleeping) {
+    while sleeping.parker.needs().is_none() {
+        assert!(!sleeping.over.load(Ordering::SeqCst), "the sleep ended before it was seen");
         std::thread::yield_now();
     }
 }
@@ -134,4 +161,31 @@ fn a_thread_woken_under_another_lock_or_none_is_woken_at_once() {
         drop(hold);
         thread.join().unwrap();
     }
+}
+
+#[test]
+#[should_panic(expected = "the sleep ended before it was seen")]
+fn asleep_fails_once_the_sleep_is_over() {
+    let (pid, key) = (0x2318_0005, super::super::KEY_WAKE | 0x40);
+    let lock = BigLock::new();
+    let (ready, is_ready) = channel();
+    let (done, is_done) = channel();
+    let thread = sleeper_for(pid, key, Some(lock), Duration::ZERO, ready, done);
+    let sleeping = is_ready.recv_timeout(LOST).unwrap();
+    assert!(!ended(&is_done));
+    thread.join().unwrap();
+    asleep(&sleeping);
+}
+
+#[test]
+fn a_sleeper_whose_test_left_ends_cleanly() {
+    assert!(SLEEP > Duration::from_secs(75 * 60), "longer than CI's test timeout");
+    let (pid, key) = (0x2318_0006, super::super::KEY_WAKE | 0x40);
+    let (ready, is_ready) = channel();
+    let (done, is_done) = channel();
+    drop(is_done);
+    let thread = sleeper_for(pid, key, None, Duration::ZERO, ready, done);
+    let sleeping = is_ready.recv_timeout(LOST).unwrap();
+    thread.join().unwrap();
+    assert!(sleeping.over.load(Ordering::SeqCst));
 }
