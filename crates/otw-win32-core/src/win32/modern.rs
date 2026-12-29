@@ -733,7 +733,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 window.layered_attributes.set(args[1], args[2] as u8, args[3]);
             }
             if first && set != 0 {
-                call(ctx, memory, "USER32.dll", "RedrawWindow", &[args[0], 0, 0, 0x485]);
+                call(ctx, memory, "USER32.dll", "RedrawWindow", &[args[0], 0, 0, 0x485]); // guard: values (a window: 32 bits on Windows too)
             }
             ok(set)
         }

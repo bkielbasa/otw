@@ -306,7 +306,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             }
             let out = scratch(ctx, memory, 8);
             let own = u32::MAX; // the process's pseudo-handle
-            let ok = api(ctx, memory, K32, "DuplicateHandle", &[own, args[0], own, out, args[1], args[2], args[3]]);
+            let ok = api(ctx, memory, K32, "DuplicateHandle", &[own, args[0], own, out, args[1], args[2], args[3]]); // guard: values (a handle: 32 bits on Windows too; DWORDs)
             let copy = memory.read_u32(out).unwrap_or(0);
             release(ctx, out);
             if ok == 0 {

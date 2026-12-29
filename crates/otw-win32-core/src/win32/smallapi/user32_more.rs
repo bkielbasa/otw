@@ -151,14 +151,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 window.style
             };
             if style & LBS_MULTICOLUMN == 0 {
-                return Some(api(ctx, memory, U32, "SendMessageW", &[args[0], LB_GETCOUNT, 0, 0]));
+                return Some(api(ctx, memory, U32, "SendMessageW", &[args[0], LB_GETCOUNT, 0, 0])); // guard: values (a window: 32 bits on Windows too)
             }
-            let item = api(ctx, memory, U32, "SendMessageW", &[args[0], LB_GETITEMHEIGHT, 0, 0]).max(1);
+            let item = api(ctx, memory, U32, "SendMessageW", &[args[0], LB_GETITEMHEIGHT, 0, 0]).max(1); // guard: values (the window)
             let scratch = crate::win32::user::scratch(ctx, 16);
             if scratch == 0 {
                 return Some(0);
             }
-            api(ctx, memory, U32, "GetClientRect", &[args[0], scratch]);
+            api(ctx, memory, U32, "GetClientRect", &[args[0], scratch]); // guard: values (the window)
             let height = memory.read_u32(scratch + 12).unwrap_or(0) as i32;
             crate::win32::user::free_scratch(ctx, scratch);
             per_column(height, item)

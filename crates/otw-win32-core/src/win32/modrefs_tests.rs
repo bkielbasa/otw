@@ -54,6 +54,26 @@ fn a_file_is_held_from_the_mapping_to_the_last_release() {
 }
 
 #[test]
+fn a_64_bit_value_above_4_gib_frees_no_dll_at_its_low_half() {
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    let (ctx, _, files) = process("modrefs-high", &["top.dll"]);
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = Sparse::new(8);
+    map(&ctx, TOP, &files[0]);
+    ready(&ctx, TOP);
+    add(&ctx, TOP);
+    let mut free = |handle: u64| {
+        let args = Args::new(vec![handle], true);
+        SystemCalls::call(&ctx, &mut m, "KERNEL32.dll", &ImportName::ByName("FreeLibrary".into()), &args, 0).unwrap().value
+    };
+    assert_eq!(free(0x8_0000_0000 + u64::from(TOP)), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 126); // ERROR_MOD_NOT_FOUND
+    assert_eq!(count(&ctx, TOP), Some(1), "it stays (#2028)");
+    assert_eq!(free(TOP.into()), 1);
+    assert!(!listed(&ctx, TOP));
+}
+
+#[test]
 fn a_dll_that_does_not_start_goes_with_what_it_needed() {
     let (ctx, mut m, files) = process("modrefs-failed", &["top.dll", "low.dll"]);
     map(&ctx, TOP, &files[0]);

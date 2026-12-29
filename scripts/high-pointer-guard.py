@@ -2989,6 +2989,13 @@ GUARDED |= {
     "RoResolveRestrictedErrorInfoReference", "RoGetErrorReportingFlags",
 }
 
+# CRYPT32's LRU cache, and the last places --all listed (#2028).
+GUARDED |= {
+    "I_CryptCreateLruCache", "I_CryptFreeLruCache", "I_CryptFlushLruCache", "I_CryptCreateLruEntry", "I_CryptInsertLruEntry",
+    "I_CryptRemoveLruEntry", "I_CryptGetLruEntryData", "I_CryptFindLruEntry", "I_CryptFindLruEntryData",
+    "FreeLibrary",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

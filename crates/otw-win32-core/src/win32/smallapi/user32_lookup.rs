@@ -286,7 +286,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             let Some(region) = found else { return Some(fail(ERROR_INVALID_HANDLE)) };
             let width = if is_window(ctx, args[0]) {
                 let rect = scratch(ctx, memory, 16);
-                api(ctx, memory, U32, "GetClientRect", &[args[0], rect]);
+                api(ctx, memory, U32, "GetClientRect", &[args[0], rect]); // guard: values (a window: 32 bits on Windows too)
                 let width = memory.read_u32(rect + 8).unwrap_or(0) as i32;
                 release(ctx, rect);
                 width
@@ -312,7 +312,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
                 return Some(fail(ERROR_INVALID_WINDOW_HANDLE));
             }
             let class_index = if args[1] == 1 { GCLP_HICON } else { GCLP_HICONSM };
-            let mut icon = api(ctx, memory, U32, "DefWindowProcW", &[args[0], WM_GETICON, args[1], 0]);
+            let mut icon = api(ctx, memory, U32, "DefWindowProcW", &[args[0], WM_GETICON, args[1], 0]); // guard: values (a window: 32 bits on Windows too; the type, 0 to 2)
             for index in [class_index, GCLP_HICON] {
                 if icon == 0 {
                     icon = api(ctx, memory, U32, "GetClassLongPtrW", &[args[0], index]);

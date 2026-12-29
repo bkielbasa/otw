@@ -238,7 +238,11 @@ fn dispatch_call(
         "GetThreadPriority" => ok(0),
         // (The last one unloads it: `unload`, #2599.)
         "FreeLibrary" => {
-            if crate::win32::modrefs::release(ctx, memory, args[0]) {
+            // (A program's image above 4 GiB comes here at its low view,
+            // #2652: any other value up there is no module's, whatever is
+            // at its low half, #2028.)
+            let high = crate::win32::x64::whole_arg(ctx, args, 0) > u64::from(u32::MAX);
+            if !high && crate::win32::modrefs::release(ctx, memory, args[0]) { // guard: values (below 4 GiB, checked)
                 return ok(1);
             }
             set_error(ctx, 126); // ERROR_MOD_NOT_FOUND
