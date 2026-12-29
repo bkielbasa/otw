@@ -28,6 +28,12 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\bcdboot2741.exe > out\bcdboot2741.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\bcdboot2741.txt
+          cl /nologo /W3 /MT /DCOMCTL6 bcdboot2741.c /Febin/bcdboot2741-v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\bcdboot2741.exe toolbar > out\toolbar-v5.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\toolbar-v5.txt
+          cmd /c "bin\bcdboot2741-v6.exe toolbar > out\toolbar-v6.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\toolbar-v6.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
