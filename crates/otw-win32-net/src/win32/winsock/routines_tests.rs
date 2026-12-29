@@ -20,6 +20,7 @@ use crate::kernel::{
     syscall::{Args, SystemCalls},
 };
 use crate::win32::own_code::testing::Noting;
+use crate::win32::winsock::overlapped::arrival;
 use crate::win32::{ApiContext, GuestMemory};
 
 const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/apc1530-windows.txt");
@@ -289,19 +290,18 @@ impl Probe {
         self.calls();
     }
 
-    /// The process goes on until its receives are done or a while went
-    /// by (the probe's Sleep(100)): the leaves' poll and the routines'
-    /// look, as its calls and waits make them.
+    /// The process goes on (the probe's Sleep(100)): the leaves' poll and
+    /// the routines' look, as its calls and waits make them. What a peer
+    /// did is there already (`arrival`), so one look sees it.
     fn settle(&mut self) {
-        let started = Instant::now();
-        loop {
-            std::thread::sleep(Duration::from_millis(5));
-            crate::win32::dlls::registry::poll(&self.ctx, &mut self.m);
-            crate::win32::io_routines::look(&self.ctx, &mut self.m);
-            if !(crate::win32::winsock::overlapped::receiving(&self.ctx) || crate::win32::winsock::ex::busy(&self.ctx)) || started.elapsed() > Duration::from_millis(300) {
-                return;
-            }
-        }
+        crate::win32::dlls::registry::poll(&self.ctx, &mut self.m);
+        crate::win32::io_routines::look(&self.ctx, &mut self.m);
+    }
+
+    /// The same, for what is on its way and ends everything under way.
+    fn settle_ended(&mut self) {
+        arrival::all_ended(&self.ctx, &mut self.m);
+        self.settle();
     }
 
     /// The probe's `a_pkt` (the port looked at without waiting).
@@ -319,19 +319,21 @@ impl Probe {
     }
 }
 
-fn peer_send(c: &mut TcpStream, text: &str) {
+/// The peer of the guest's `a` sends `text`: there when this returns.
+fn peer_send(p: &Probe, a: u32, c: &mut TcpStream, text: &str) {
     c.write_all(text.as_bytes()).unwrap();
-    std::thread::sleep(Duration::from_millis(20));
+    arrival::landed(&p.ctx, a, text.len());
 }
 
 /// The host peer resets the connection: closed with bytes it never read
-/// (the guest's `x`), as SO_LINGER 0 does on Windows.
+/// (the guest's `x`), as SO_LINGER 0 does on Windows. The receive under
+/// way has ended with it when this returns.
 fn reset(p: &mut Probe, a: u32, c: TcpStream) {
     p.m.write_bytes(TEXT + 0x100, b"x").unwrap();
     assert_eq!(p.ws2("send", &[a, TEXT + 0x100, 1, 0]), 1);
-    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(c.peek(&mut [0]).unwrap(), 1);
     drop(c);
-    std::thread::sleep(Duration::from_millis(20));
+    p.settle_ended();
 }
 
 /// Done in the call, pending, with an event, ended later in the wait.
@@ -340,7 +342,7 @@ fn done_and_pending(x64: bool) {
     let ev = p.k32("CreateEventA", &[0, 1, 0, 0]);
     let (a, mut c) = p.pair();
 
-    peer_send(&mut c, "abc");
+    peer_send(&p, a, &mut c, "abc");
     let ov = p.ov(0, 0);
     p.recv(a, BUF, 64, ov, ROUTINE);
     p.a_line("recv-ready", Some(0));
@@ -359,7 +361,7 @@ fn done_and_pending(x64: bool) {
     p.check("send");
 
     // With an event of the program's, set before the call: left alone.
-    peer_send(&mut c, "def");
+    peer_send(&p, a, &mut c, "def");
     p.k32("SetEvent", &[ev]);
     let ov = p.ov(0, ev);
     p.recv(a, BUF, 64, ov, ROUTINE);
@@ -371,7 +373,7 @@ fn done_and_pending(x64: bool) {
     let ov = p.ov(0, 0);
     p.recv(a, BUF, 64, ov, ROUTINE);
     p.a_line("recv-pending", Some(0));
-    peer_send(&mut c, "later");
+    peer_send(&p, a, &mut c, "later");
     p.plain();
     p.state(0);
     p.m.write_u32(N2, DEAD).unwrap();
@@ -386,7 +388,7 @@ fn done_and_pending(x64: bool) {
     let ov = p.ov(0, ev);
     p.recv(a, BUF, 64, ov, ROUTINE);
     p.a_line("recv-pending-event", Some(0));
-    peer_send(&mut c, "evt");
+    peer_send(&p, a, &mut c, "evt");
     p.settle();
     p.state(0);
     p.sleepex(500);
@@ -397,11 +399,12 @@ fn done_and_pending(x64: bool) {
     p.recv(a, BUF, 64, ov, ROUTINE);
     p.a_line("recv-pending-wait", Some(0));
     let mut later = c.try_clone().unwrap();
+    // (Taken before the sender starts: its 300 ms are all in it.)
+    let start = Instant::now();
     let sender = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
         later.write_all(b"thr").unwrap();
     });
-    let start = Instant::now();
     let w = p.k32("SleepEx", &[3000, 1]);
     sender.join().unwrap();
     assert!(start.elapsed() < Duration::from_millis(2500), "the wait ended for the routine");
@@ -467,10 +470,10 @@ fn order_and_ends(x64: bool) {
     p.recv(a2, BUF2, 64, ov1, ROUTINE);
     p.sock = None;
     p.a_line("order", None);
-    peer_send(&mut c2, "two");
+    peer_send(&p, a2, &mut c2, "two");
     p.settle();
     assert_eq!(p.k32("QueueUserAPC", &[USER, PSEUDO_THREAD, 7]), 1);
-    peer_send(&mut c, "one");
+    peer_send(&p, a, &mut c, "one");
     p.settle();
     p.sleepex(500);
     p.check("order");
@@ -479,7 +482,7 @@ fn order_and_ends(x64: bool) {
     p.recv(a, BUF, 2, ov0, ROUTINE);
     p.recv(a, BUF2, 64, ov1, ROUTINE);
     p.a_line("two", None);
-    peer_send(&mut c, "abcd");
+    peer_send(&p, a, &mut c, "abcd");
     p.sleepex(500);
     p.check("two");
 
@@ -505,6 +508,7 @@ fn order_and_ends(x64: bool) {
     p.a_line("peer-close", Some(0));
     c2.shutdown(std::net::Shutdown::Both).unwrap();
     drop(c2);
+    p.settle_ended();
     p.sleepex(500);
     p.check("peer-close");
     p.ws2("closesocket", &[a2]);
@@ -542,7 +546,7 @@ fn order_and_ends(x64: bool) {
 fn ports_and_plain_sockets(x64: bool) {
     let mut p = Probe::new(x64);
     let (a, mut c) = p.pair_with(1, 0x30);
-    peer_send(&mut c, "abc");
+    peer_send(&p, a, &mut c, "abc");
     let ov = p.ov(0, 0);
     p.recv(a, BUF, 64, ov, ROUTINE);
     p.a_line("port-ready", Some(0));
@@ -552,20 +556,20 @@ fn ports_and_plain_sockets(x64: bool) {
     let ov = p.ov(0, 0);
     p.recv(a, BUF, 64, ov, ROUTINE);
     p.a_line("port-pending", Some(0));
-    peer_send(&mut c, "abc");
+    peer_send(&p, a, &mut c, "abc");
     p.sleepex(300);
     p.pkt();
     p.check("port-pending");
 
     let (a, mut c) = p.pair();
-    peer_send(&mut c, "abc");
+    peer_send(&p, a, &mut c, "abc");
     p.recv(a, BUF, 64, 0, ROUTINE);
     p.a_line("no-overlapped", None);
     p.sleepex(100);
     p.check("no-overlapped");
 
     let (s, mut c) = p.pair_with(0, 0);
-    peer_send(&mut c, "abc");
+    peer_send(&p, s, &mut c, "abc");
     let ov = p.ov(0, 0);
     p.recv(s, BUF, 64, ov, ROUTINE);
     p.a_line("sync-socket", Some(0));
@@ -592,7 +596,7 @@ fn thread_ends(x64: bool) {
     p.settle();
     p.a_line("thread-pending", Some(0));
     p.state(0);
-    peer_send(&mut c, "abc");
+    peer_send(&p, a, &mut c, "abc");
     p.settle();
     p.state(0);
     p.sleepex(100);
@@ -618,7 +622,7 @@ fn file_calls(x64: bool) {
     let mut p = Probe::new(x64);
     let ev = p.k32("CreateEventA", &[0, 1, 0, 0]);
     let (a, mut c) = p.pair();
-    peer_send(&mut c, "abc");
+    peer_send(&p, a, &mut c, "abc");
     let ov = p.ov(0, 0);
     p.file_ex("ReadFileEx", a, BUF, 64, ov);
     p.a_line("rfex-ready", Some(0));
@@ -633,7 +637,7 @@ fn file_calls(x64: bool) {
     // (Windows leaves Internal as it was while a ReadFileEx is under way;
     // OTW's says STATUS_PENDING.)
     p.line = p.line.replace("internal=0x103", "internal=0x0");
-    peer_send(&mut c, "later");
+    peer_send(&p, a, &mut c, "later");
     p.settle();
     p.state(0);
     p.sleepex(500);
@@ -706,7 +710,7 @@ fn datagrams(x64: bool) {
         // (The count is left as it was: what was on the probe's stack.)
         p.line += &format!(" sendto={}/{gle}/*", ret as i32);
     }
-    p.settle();
+    p.settle_ended();
     p.sleepex(500);
     let fromlen = p.m.read_u32(FROMLEN).unwrap();
     p.line += &format!(" fromlen={fromlen}");
@@ -728,7 +732,7 @@ fn datagrams(x64: bool) {
     p.a_line("recvfrom-long", Some(0));
     p.m.write_bytes(TEXT, b"123456789").unwrap();
     assert_eq!(p.ws2("sendto", &[u, TEXT, 9, 0, to, 16]), 9);
-    p.settle();
+    p.settle_ended();
     p.sleepex(500);
     let flags = p.m.read_u32(FLAGS).unwrap();
     p.line += &format!(" flags={flags}");
@@ -750,7 +754,7 @@ fn datagrams(x64: bool) {
     p.a_line("recvmsg-pending", Some(0));
     p.m.write_bytes(TEXT, b"msg").unwrap();
     assert_eq!(p.ws2("sendto", &[u, TEXT, 3, 0, to, 16]), 3);
-    p.settle();
+    p.settle_ended();
     p.sleepex(500);
     let (flags, namelen) = (p.m.read_u32(flags_at).unwrap(), p.m.read_u32(namelen_at).unwrap());
     p.line += &format!(" msgflags={flags} namelen={namelen}");
@@ -921,9 +925,7 @@ impl Probe {
     fn cx_apc(&mut self, p: &str, then: u32) -> Vec<String> {
         let (s, mut c) = self.pair();
         if then == 3 {
-            c.write_all(b"there").unwrap();
-            self.settle();
-            std::thread::sleep(Duration::from_millis(50));
+            peer_send(self, s, &mut c, "there");
         }
         let ov = OVS[0];
         let size = self.ptr();
@@ -943,17 +945,14 @@ impl Probe {
         self.k32("Sleep", &[10]);
         lines.push(self.cx_fields(&format!("{p}-later"), ov));
         match then {
-            0 => c.write_all(b"hi").unwrap(),
+            0 => peer_send(self, s, &mut c, "hi"),
             4 => {
                 self.k32("CancelIoEx", &[s, ov]);
             }
             _ => {}
         }
-        // (Until it ended, as the probe's Sleep(200) saw it.)
-        let started = Instant::now();
-        while self.m.read_ptr(ov).unwrap() == 0x103 && started.elapsed() < Duration::from_secs(10) {
-            self.settle();
-        }
+        // (As the probe's Sleep(200) saw it.)
+        self.settle();
         lines.push(self.cx_fields(&format!("{p}-ended"), ov));
         lines.push(self.cx_alert(&format!("{p}-alert")));
         lines.push(self.cx_fields(&format!("{p}-after"), ov));

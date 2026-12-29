@@ -11,8 +11,8 @@ use crate::platform::prelude::*;
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::time::{Duration, Instant};
 
+use super::overlapped::arrival;
 use super::tests::outbound_sockets_permitted;
 use crate::kernel::{pe::ImportName, syscall::Args};
 use crate::win32::nt6::testing::{call32, x64 as process64, x86, Sparse};
@@ -169,17 +169,16 @@ impl Probe {
         self.line.push_str(text);
     }
 
-    /// The process goes on until nothing is under way (the probe's
-    /// Sleep(100)): the leaves' poll, as its waits make it.
+    /// The process goes on (the probe's Sleep(100)): the leaves' poll, as
+    /// its waits make it. What a peer did is there already (`arrival`),
+    /// so one look sees it.
     fn settle(&mut self) {
-        let started = Instant::now();
-        loop {
-            std::thread::sleep(Duration::from_millis(5));
-            crate::win32::dlls::registry::poll(&self.ctx, &mut self.m);
-            if !(super::overlapped::receiving(&self.ctx) || super::ex::busy(&self.ctx)) || started.elapsed() > Duration::from_secs(2) {
-                return;
-            }
-        }
+        crate::win32::dlls::registry::poll(&self.ctx, &mut self.m);
+    }
+
+    /// The same, for what is on its way and ends everything under way.
+    fn settle_ended(&mut self) {
+        arrival::all_ended(&self.ctx, &mut self.m);
     }
 
     /// The probe's `pkt_line`, against what Windows printed for `label`.
@@ -220,26 +219,28 @@ impl Probe {
     }
 }
 
-fn send(c: &mut TcpStream, text: &str) {
+/// The peer of the guest's `a` sends `text`: there when this returns.
+fn send(p: &Probe, a: u32, c: &mut TcpStream, text: &str) {
     c.write_all(text.as_bytes()).unwrap();
-    std::thread::sleep(Duration::from_millis(20));
+    arrival::landed(&p.ctx, a, text.len());
 }
 
+/// What the guest sent the peer (a blocking read: it waits for it).
 fn drain(c: &mut TcpStream) -> String {
-    std::thread::sleep(Duration::from_millis(20));
     let mut buffer = [0; 64];
     let n = c.read(&mut buffer).unwrap();
     String::from_utf8_lossy(&buffer[..n]).into_owned()
 }
 
 /// The host peer resets the connection: closed with bytes it never read
-/// (the guest's `x`), as SO_LINGER 0 does on Windows.
+/// (the guest's `x`), as SO_LINGER 0 does on Windows. The receive under
+/// way has ended with it when this returns.
 fn reset(p: &mut Probe, a: u32, c: TcpStream) {
     p.m.write_bytes(TEXT + 0x100, b"x").unwrap();
     assert_eq!(p.ws2("send", &[a, TEXT + 0x100, 1, 0]), 1);
-    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(c.peek(&mut [0]).unwrap(), 1);
     drop(c);
-    std::thread::sleep(Duration::from_millis(20));
+    p.settle_ended();
 }
 
 /// A socket bound to a port: data there or to come, a send, two buffers
@@ -251,7 +252,7 @@ fn overlapped_receives_and_sends_post_their_packets_as_on_windows(x64: bool) {
     }
     let mut p = Probe::new(x64);
     let (a, mut c) = p.pair(0x11);
-    send(&mut c, "abc");
+    send(&p, a, &mut c, "abc");
     p.overlapped(OV, 0);
     p.wrecv(a, &[64], OV);
     p.call_line("recv-ready", OV);
@@ -261,7 +262,7 @@ fn overlapped_receives_and_sends_post_their_packets_as_on_windows(x64: bool) {
     p.overlapped(OV, 0);
     p.wrecv(a, &[64], OV);
     p.call_line("recv-pending", OV);
-    send(&mut c, "hello");
+    send(&p, a, &mut c, "hello");
     p.pkt_line("recv-pending", OV);
     assert_eq!(p.m.read_bytes(BUF, 5).unwrap(), b"hello");
 
@@ -283,7 +284,7 @@ fn overlapped_receives_and_sends_post_their_packets_as_on_windows(x64: bool) {
     p.overlapped(OV, 0);
     p.wrecv(a, &[2, 64], OV);
     p.call_line("recv-two-buffers", OV);
-    send(&mut c, "abcdef");
+    send(&p, a, &mut c, "abcdef");
     p.pkt_line("recv-two-buffers", OV);
     let text = |m: &mut Sparse, at: u32| String::from_utf8(m.read_bytes(at, 64).unwrap().into_iter().take_while(|&b| b != 0).collect()).unwrap();
     p.line = format!("iocp-recv-two-buffers-got first={} second={}", text(&mut p.m, BUF), text(&mut p.m, BUF2));
@@ -298,7 +299,7 @@ fn overlapped_receives_and_sends_post_their_packets_as_on_windows(x64: bool) {
     let at_call = p.k32("WaitForSingleObject", &[event, 0]);
     let result = p.result(a, OV);
     p.say(&format!("event-at-call={at_call} result-at-call{result} "));
-    send(&mut c, "q");
+    send(&p, a, &mut c, "q");
     p.settle();
     let now = p.k32("WaitForSingleObject", &[event, 0]);
     let result = p.result(a, OV);
@@ -324,7 +325,7 @@ fn overlapped_receives_and_sends_post_their_packets_as_on_windows(x64: bool) {
     p.say(&format!("cancel={cancel} "));
     p.pkt_line("cancelio", OV);
 
-    send(&mut c, "e");
+    send(&p, a, &mut c, "e");
     p.overlapped(OV, event | 1);
     p.wrecv(a, &[64], OV);
     p.call_line("recv-event-bit", OV);
@@ -337,7 +338,7 @@ fn overlapped_receives_and_sends_post_their_packets_as_on_windows(x64: bool) {
     p.check("recv-first-of-two");
     p.wrecv_into(a, &[64], [BUF2, 0], OV2);
     p.call_line("recv-second-of-two", OV2);
-    send(&mut c, "abcdef");
+    send(&p, a, &mut c, "abcdef");
     p.pkt_line("recv-second-of-two", OV);
     p.line = "iocp-recv-two-next ".into();
     p.pkt_line("recv-two-next", OV2);
@@ -347,7 +348,7 @@ fn overlapped_receives_and_sends_post_their_packets_as_on_windows(x64: bool) {
     let modes = p.k32("SetFileCompletionNotificationModes", &[a, 1]);
     p.line = format!("iocp-skip-mode ret={modes}");
     p.check("skip-mode");
-    send(&mut c, "s");
+    send(&p, a, &mut c, "s");
     p.overlapped(OV, 0);
     p.wrecv(a, &[64], OV);
     p.call_line("recv-ready-skip", OV);
@@ -360,7 +361,7 @@ fn overlapped_receives_and_sends_post_their_packets_as_on_windows(x64: bool) {
     p.overlapped(OV, 0);
     p.wrecv(a, &[64], OV);
     p.call_line("recv-pending-skip", OV);
-    send(&mut c, "t");
+    send(&p, a, &mut c, "t");
     p.pkt_line("recv-pending-skip", OV);
     p.ws2("closesocket", &[a]);
 }
@@ -379,6 +380,7 @@ fn a_receive_the_connection_ends_posts_what_windows_posts(x64: bool) {
     p.wrecv(a, &[64], OV);
     p.call_line("graceful", OV);
     c.shutdown(Shutdown::Write).unwrap();
+    p.settle_ended();
     p.pkt_line("graceful", OV);
     p.overlapped(OV, 0);
     p.wrecv(a, &[64], OV);
@@ -423,7 +425,7 @@ fn an_unbound_sockets_overlapped_and_event_say_how_it_ended_as_on_windows(x64: b
     let mut p = Probe::new(x64);
     let event = p.k32("CreateEventA", &[0, 1, 0, 0]);
     let (a, mut c) = p.pair(0);
-    send(&mut c, "u");
+    send(&p, a, &mut c, "u");
     p.overlapped(OV, event);
     p.wrecv(a, &[64], OV);
     p.call_line("unbound-ready", OV);
@@ -434,7 +436,7 @@ fn an_unbound_sockets_overlapped_and_event_say_how_it_ended_as_on_windows(x64: b
     p.overlapped(OV, event);
     p.wrecv(a, &[64], OV);
     p.call_line("unbound-pending", OV);
-    send(&mut c, "uv");
+    send(&p, a, &mut c, "uv");
     p.settle();
     let (internal, high, now) = (p.internal(OV), p.high(OV), p.k32("WaitForSingleObject", &[event, 0]));
     p.say(&format!("internal={internal:#x} high={high} event={now}"));
@@ -483,7 +485,7 @@ fn a_pool_bound_sockets_io_ends_with_the_status_windows_calls_back_with(x64: boo
     p.overlapped(OV, 0);
     p.wrecv(a, &[64], OV);
     assert_eq!((p.ret, p.gle), (-1, 997));
-    send(&mut c, "pool");
+    send(&p, a, &mut c, "pool");
     p.settle();
     assert_eq!((p.internal(OV), p.high(OV)), (status("pool-recv"), 4));
     p.overlapped(OV, 0);
@@ -497,6 +499,7 @@ fn a_pool_bound_sockets_io_ends_with_the_status_windows_calls_back_with(x64: boo
     p.overlapped(OV, 0);
     p.wrecv(a, &[64], OV);
     c.shutdown(Shutdown::Write).unwrap();
+    p.settle_ended();
     p.settle();
     assert_eq!(p.internal(OV), status("pool-graceful"));
     p.ws2("closesocket", &[a]);

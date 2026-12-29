@@ -53,6 +53,10 @@ use super::*;
 // (A file beside this one: winsock.rs stays as it was.)
 #[path = "routines.rs"]
 mod routines;
+/// The overlapped tests' waits for what a peer did (#2344).
+#[cfg(test)]
+#[path = "arrival_tests.rs"]
+pub(super) mod arrival;
 
 const WSA_OPERATION_ABORTED: u32 = 995;
 const WSA_IO_INCOMPLETE: u32 = 996;
