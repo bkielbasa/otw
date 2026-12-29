@@ -273,12 +273,16 @@ pub fn theme_of(handle: u32) -> Option<Theme> {
 /// first class the style has, as the sub-application variant the item
 /// names (`Explorer::TreeView`) or, failing that, the one of the
 /// window's sub-application (SetWindowTheme), where Windows' style has
-/// that variant; else the base class.
-pub fn theme_in_list(list: &str, app: Option<&str>) -> Option<Theme> {
+/// that variant; else the base class. `dark` ([`dark_themes`]): the dark
+/// one goes before each of them where the style has it, `DarkMode_Explorer`
+/// for `Explorer` and `DarkMode` for no sub-application (#2713).
+pub fn theme_in_list(list: &str, app: Option<&str>, dark: bool) -> Option<Theme> {
     list.split(';').find_map(|item| {
         let class = Class::named(item)?;
-        let named = item.trim().split_once("::").map(|(a, _)| a);
-        Some(named.or(app).and_then(|app| Theme::variant(app, class)).unwrap_or(class.into()))
+        let app = item.trim().split_once("::").map(|(a, _)| a).or(app);
+        let own = || app.and_then(|app| Theme::variant(app, class));
+        let dark = dark.then(|| Theme::variant(&app.map_or("DarkMode".into(), |app| format!("DarkMode_{}", app.trim())), class)).flatten();
+        Some(dark.or_else(own).unwrap_or(class.into()))
     })
 }
 
@@ -399,18 +403,18 @@ pub fn dark_mode_allowed_for_app(app_mode: u32) -> bool {
     matches!(app_mode, APP_MODE_ALLOW_DARK | APP_MODE_FORCE_DARK)
 }
 
-/// Whether OpenThemeData gives `DarkMode::MENU` for the plain MENU theme
-/// (menu2654, Server 2025, run 52440826436): the program allowed or
-/// forced dark mode (SetPreferredAppMode), programs are to use it, and
-/// the theme is opened for no window or for one AllowDarkModeForWindow
-/// allowed. Not for another window, and not in the dark app mode alone:
-/// a program that asked for nothing has light menus. (A window with a
-/// SetWindowTheme name of its own keeps that name's.)
-fn dark_menus(shared: &crate::win32::SharedState, hwnd: u32, theme: Theme) -> bool {
+/// Whether OpenThemeData looks for a class's dark theme first, of every
+/// class (theme2713, Server 2025, run 52463752755; the menus' menu2654,
+/// run 52440826436): the program allowed or forced dark mode
+/// (SetPreferredAppMode), programs are to use it, and the theme is opened
+/// for no window or for one AllowDarkModeForWindow allowed. Not for another
+/// window, and not in the dark app mode alone: a program that asked for
+/// nothing has light menus. (LibreOffice, told of the dark mode and given
+/// the light `ItemsView`, wrote near-white on white, #2713.)
+fn dark_themes(shared: &crate::win32::SharedState, hwnd: u32) -> bool {
     let state = &shared.uxtheme;
-    theme == Theme::from(Class::Menu)
-        && dark_mode_allowed_for_app(state.app_mode)
-        && (hwnd == 0 || state.dark_windows.contains(&hwnd) && !matches!(state.window_names.get(&hwnd), Some((Some(_), _))))
+    dark_mode_allowed_for_app(state.app_mode)
+        && (hwnd == 0 || state.dark_windows.contains(&hwnd))
         && should_apps_use_dark_mode(state.app_mode, user_wants_dark_in(shared, "AppsUseLightTheme"))
 }
 
@@ -982,14 +986,14 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let hwnd = args[0];
             let list = wide_string(memory, w(1));
             let opened = {
-                let state = &ctx.shared.borrow().uxtheme;
+                let shared = ctx.shared.borrow();
+                let state = &shared.uxtheme;
                 let list = state.class_list(hwnd, &list);
                 let allowed = state.app_properties() & STAP_ALLOW_CONTROLS != 0 && !state.unthemed_windows.contains(&hwnd);
                 let app = state.window_names.get(&hwnd).and_then(|(app, _)| app.as_deref());
-                if allowed { theme_in_list(&list, app) } else { None }
+                if allowed { theme_in_list(&list, app, dark_themes(&shared, hwnd)) } else { None }
             };
-            // The menus of a program that asked for dark ones (#2654).
-            let opened = opened.map(|theme| if dark_menus(&ctx.shared.borrow(), hwnd, theme) { Theme::variant("DarkMode", Class::Menu).unwrap_or(theme) } else { theme }.handle());
+            let opened = opened.map(Theme::handle);
             // High contrast: no theme opens, and no error says why (Windows,
             // theme488b's hc, #1051).
             if crate::win32::access::high_contrast() {
@@ -1377,5 +1381,7 @@ mod ordinal_tests;
 #[cfg(test)]
 mod high_tests;
 
+#[cfg(test)]
+mod dark_tests;
 #[cfg(test)]
 mod menu_tests;

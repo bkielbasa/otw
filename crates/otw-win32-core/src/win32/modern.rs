@@ -1145,8 +1145,29 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(hls_to_rgb(h as u16, l as u16, s as u16))
         }
         // ── The DWM (buffered painting and visual styles: uxtheme.rs) ──
-        // (window, attribute, value, size): only DWMWA_NCRENDERING_POLICY,
-        // which gives the program its frame to draw (nc2602.c, #2602).
+        // DWMWA_USE_IMMERSIVE_DARK_MODE (20; 19 in earlier Windows 10):
+        // four bytes and more, of a top-level window (theme2713.c, #2713).
+        "DwmSetWindowAttribute" | "DwmGetWindowAttribute" if matches!(args[1], 19 | 20) => {
+            let at = whole(2);
+            if at == 0 || args[3] < 4 {
+                return ok(E_INVALIDARG);
+            }
+            let set = (name == "DwmSetWindowAttribute").then(|| memory.read_u32_at(at).unwrap_or(0) != 0);
+            let dark = ctx.shared.borrow_mut().gui.window_mut(args[0]).filter(|w| w.style & 0x4000_0000 == 0).map(|window| {
+                window.dwm_dark_frame = set.unwrap_or(window.dwm_dark_frame);
+                window.dwm_dark_frame
+            });
+            let Some(dark) = dark else {
+                return ok(0x8007_0006); // E_HANDLE
+            };
+            if set.is_none() {
+                let _ = memory.write_u32_at(at, u32::from(dark));
+            }
+            ok(S_OK)
+        }
+        // (window, attribute, value, size): else only
+        // DWMWA_NCRENDERING_POLICY, which gives the program its frame to
+        // draw (nc2602.c, #2602).
         "DwmSetWindowAttribute" => {
             use crate::win32::user::dwm_drawn::{set_nc_rendering, DWMWA_NCRENDERING_POLICY};
             let policy = (args[1] == DWMWA_NCRENDERING_POLICY && args[3] == 4).then(|| memory.read_u32_at(whole(2))).flatten();

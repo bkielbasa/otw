@@ -80,6 +80,9 @@ pub struct GuestWindow {
     pub frame_by_dwm: bool,
     /// DWMWA_NCRENDERING_POLICY took the frame from the DWM.
     pub dwm_frame_off: bool,
+    /// DWMWA_USE_IMMERSIVE_DARK_MODE as the program set it (#2713). OTW's
+    /// frames are in the user's look either way.
+    pub dwm_dark_frame: bool,
     /// Rows a control's own WM_NCCALCSIZE takes from the top of its
     /// client area inside the standard frame: a toolbar's divider, 2
     /// without CCS_NODIVIDER (#1027).

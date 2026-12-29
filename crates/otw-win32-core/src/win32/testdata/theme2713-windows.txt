@@ -1,0 +1,48 @@
+# What Windows Server 2025 answered scripts/windows-oracle/theme2713.c
+# (#2713), run 52463752755: lines of its output. Of a class list and a
+# window: GetThemeColor of the fill and the text of part 0, state 0 and of
+# part 1, state 1 (- an error), and a pixel of part 1 drawn. See
+# scripts/windows-oracle/notes/theme2713.md.
+== apps light 1 mode 1: ShouldAppsUseDarkMode 0
+ItemsView no-window: ffffff 000000 ffffff 000000 ff7f66
+ItemsView allowed: ffffff 000000 ffffff 000000 ff7f66
+ItemsView set-Explorer-allowed: ffffff 000000 ffffff 000000 ffffff
+== apps light 1 mode 2: ShouldAppsUseDarkMode 1
+ItemsView no-window: 191919 ffffff 191919 ffffff ff7f66
+ItemsView plain: ffffff 000000 ffffff 000000 ff7f66
+ItemsView allowed: 191919 ffffff 191919 ffffff ff7f66
+== apps light 0 mode -: ShouldAppsUseDarkMode 0
+ItemsView no-window: ffffff 000000 ffffff 000000 ff7f66
+ItemsView allowed: ffffff 000000 ffffff 000000 ff7f66
+== apps light 0 mode 3: ShouldAppsUseDarkMode 0
+ItemsView no-window: ffffff 000000 ffffff 000000 ff7f66
+ItemsView allowed: ffffff 000000 ffffff 000000 ff7f66
+== apps light 0 mode 1: ShouldAppsUseDarkMode 1
+ItemsView no-window: 191919 ffffff 191919 ffffff ff7f66
+ItemsView plain: ffffff 000000 ffffff 000000 ff7f66
+ItemsView allowed: 191919 ffffff 191919 ffffff ff7f66
+ItemsView set-Explorer: ffffff 000000 ffffff 000000 ffffff
+ItemsView set-Explorer-allowed: 191919 ffffff 191919 ffffff ff7f66
+ItemsView set-DarkMode_Explorer: 191919 ffffff 191919 ffffff ff7f66
+Explorer::ItemsView no-window: 191919 ffffff 191919 ffffff ff7f66
+Explorer::ItemsView plain: ffffff 000000 ffffff 000000 ffffff
+Explorer::ItemsView allowed: 191919 ffffff 191919 ffffff ff7f66
+ItemsView;ListView no-window: 191919 ffffff 191919 ffffff ff7f66
+ItemsView;ListView plain: ffffff 000000 ffffff 000000 ff7f66
+Toolbar no-window: 383838 ffffff 383838 ffffff ff00ff
+Toolbar plain: f0f0f0 000000 f0f0f0 000000 ff00ff
+Toolbar allowed: 383838 ffffff 383838 ffffff ff00ff
+Toolbar set-Explorer: f0f0f0 000000 f0f0f0 000000 ff00ff
+Toolbar set-Explorer-allowed: f0f0f0 000000 f0f0f0 000000 ff00ff
+Toolbar set-DarkMode_Explorer: f0f0f0 000000 f0f0f0 000000 ff00ff
+Button no-window: - - - 000000 fdfdfd
+Button allowed: - - - 000000 fdfdfd
+Button set-Explorer: - - - 000000 fdfdfd
+Button set-Explorer-allowed: - - - ffffff 333333
+Button set-DarkMode_Explorer: - - - ffffff 333333
+Edit set-Explorer: ffffff - ffffff 000000 ffffff
+Edit set-Explorer-allowed: ffffff - ffffff ffffff ffffff
+Edit set-DarkMode_Explorer: ffffff - ffffff ffffff ffffff
+Tooltip allowed: - - - 575757 f9f9f9
+Tooltip set-Explorer: - - - 575757 f9f9f9
+Tooltip set-Explorer-allowed: - ffffff - ffffff 2b2b2b
