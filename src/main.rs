@@ -271,14 +271,12 @@ fn main() -> ExitCode {
             .unwrap_or_else(|| "target.exe".to_owned()),
         image,
     )];
-    let mut module_paths = Vec::new();
+    let mut module_files = Vec::new();
     for (name, path, bytes) in otw_vm::vm::companion_modules(Path::new(&source), &inputs[0].1) {
         match PeImage::parse(bytes) {
             Ok(dll) => {
                 println!("companion DLL: {name} ({})", path.display());
-                if let Some(guest) = otw_vm::win32::crt::guest_path_of(&path).or_else(|| otw_vm::win32::native_dlls::guest_path_of(&path)) {
-                    module_paths.push((name.clone(), guest));
-                }
+                module_files.push((name.clone(), path));
                 inputs.push((name, dll));
             }
             Err(error) => eprintln!("ignoring {}: {error}", path.display()),
@@ -374,9 +372,7 @@ fn main() -> ExitCode {
     if let Some(path) = &guest_path {
         machine.set_program_path(path);
     }
-    for (name, path) in &module_paths {
-        machine.set_module_path(name, path);
-    }
+    machine.set_module_files(&module_files);
     machine.note_native_dlls();
     let implemented = machine.implemented_imports();
     println!(

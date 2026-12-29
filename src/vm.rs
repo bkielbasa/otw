@@ -99,6 +99,19 @@ impl Vm {
         }
     }
 
+    /// Where the DLLs mapped at start live, from their host files: each on
+    /// the drive that holds it now. (Asked once the process is made, not as
+    /// the files are found: the runner shows a program's own folder as
+    /// drive D: only after it read its DLLs, and python314.dll and
+    /// libvlccore.dll look for their files beside themselves, #2659, #2661.)
+    pub fn set_module_files(&self, files: &[(String, PathBuf)]) {
+        for (name, host) in files {
+            if let Some(guest) = win32::crt::guest_path_of(host).or_else(|| win32::native_dlls::guest_path_of(host)) {
+                self.set_module_path(name, &guest);
+            }
+        }
+    }
+
     /// Says the native DLL overrides mapped at start and what of their
     /// imports OTW lacks (#2124; nothing when the mode is off).
     pub fn note_native_dlls(&self) -> Vec<win32::native_dlls::Loaded> {
@@ -393,15 +406,13 @@ impl Vm {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "PROGRAM.EXE".into());
         let mut inputs = vec![(name, image)];
-        let mut paths = Vec::new();
+        let mut files = Vec::new();
         let dll_directory = win32::smallapi::dll_directory(&ApiContext { shared: shared.clone(), ..ApiContext::default() })
             .and_then(|folder| win32::crt::host_path(String::from_utf16_lossy(&folder).as_bytes()));
         for (dll, dll_host, bytes) in companion_modules_with(&host, &inputs[0].1, dll_directory) {
             match PeImage::parse(bytes) {
                 Ok(image) => {
-                    if let Some(guest) = win32::crt::guest_path_of(&dll_host).or_else(|| win32::native_dlls::guest_path_of(&dll_host)) {
-                        paths.push((dll.clone(), guest));
-                    }
+                    files.push((dll.clone(), dll_host));
                     inputs.push((dll, image));
                 }
                 // Said, as the runner says it: the program is then told
@@ -413,9 +424,7 @@ impl Vm {
         let vm = Self::with_modules_shared(inputs, shared, String::from_utf8_lossy(command_line).into_owned())
             .map_err(|error| error.to_string())?;
         vm.set_program_path(path);
-        for (dll, guest) in paths {
-            vm.set_module_path(&dll, &guest);
-        }
+        vm.set_module_files(&files);
         vm.note_native_dlls();
         // A console program gets its console (its parent's, or a new one).
         win32::console::process_starting(vm.api_context(), vm.image().subsystem() == 3, &String::from_utf8_lossy(path));
@@ -597,6 +606,10 @@ mod openwith_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_dll_directory_tests.rs"]
 mod dll_directory_tests;
+
+#[cfg(all(test, feature = "std", unix))]
+#[path = "vm_module_files_tests.rs"]
+mod module_files_tests;
 
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_loaded_tests.rs"]
