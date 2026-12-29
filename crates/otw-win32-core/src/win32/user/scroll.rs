@@ -268,9 +268,10 @@ fn bar_state(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &
                     }
                     return ok(0);
                 };
-                if bar == 3 && !show {
-                    w.clear_scroll_info();
-                } else if show {
+                // (Hidden, one or both, a bar keeps its range, page,
+                // position and disabled arrows: `bars2012.c`, run
+                // 52549077183, #2012.)
+                if show {
                     w.ensure_scroll_info();
                 }
             }

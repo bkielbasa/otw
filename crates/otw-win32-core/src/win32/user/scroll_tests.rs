@@ -20,6 +20,8 @@ use crate::win32::{
 const CLASS: &str = "Scroll2012";
 const PROC: u32 = 0x40_9500;
 const BAR_PROC: u32 = 0x40_9600;
+const EDIT_PROC: u32 = 0x40_9700;
+const LIST_PROC: u32 = 0x40_9800;
 const INFO: u64 = 0x6000;
 const HIGH_INFO: u64 = 0x8_0002_6000;
 const LOW_DECOY: u64 = 0x2_6000;
@@ -56,8 +58,8 @@ impl GuestMemory for Prog<'_> {
     }
     fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
         let ctx = self.ctx;
-        if func == BAR_PROC {
-            Some(call_wndproc(ctx, self, BAR_PROC, args[0], args[1], args[2], args[3]))
+        if func != PROC {
+            Some(call_wndproc(ctx, self, func, args[0], args[1], args[2], args[3]))
         } else {
             Some(def_window_proc(ctx, self, args[0], args[1], args[2], args[3]))
         }
@@ -121,10 +123,11 @@ impl<'a> Prog<'a> {
 }
 
 fn context() -> ApiContext {
-    let procs = [(BAR_PROC, "OTW_ScrollBarProc"), (PROC, "DefWindowProcA")];
+    let controls = [(BAR_PROC, "OTW_ScrollBarProc"), (EDIT_PROC, "OTW_EditProc"), (LIST_PROC, "OTW_ListBoxProc")];
+    let procs = controls.into_iter().chain([(PROC, "DefWindowProcA")]);
     let ctx = ApiContext {
-        procs: std::rc::Rc::new(procs.iter().map(|&(va, n)| (va, n.to_string())).collect()),
-        builtin: std::rc::Rc::new([(String::from("OTW_ScrollBarProc"), BAR_PROC)].into_iter().collect()),
+        procs: std::rc::Rc::new(procs.map(|(va, n)| (va, n.to_string())).collect()),
+        builtin: std::rc::Rc::new(controls.into_iter().map(|(va, n)| (n.to_string(), va)).collect()),
         ..ApiContext::default()
     };
     ensure_builtin_classes(&ctx);
@@ -204,8 +207,7 @@ fn scroll_styles_and_setters_give_scroll_information_and_sb_both_false_clears_it
     assert_eq!(p.call("GetScrollInfo", &[w_pos, 1, HIGH_INFO]), (1, MARK));
     assert_eq!(p.read_outs(HIGH_INFO), [0, 100, 0, 30, 30]);
 
-    // ShowScrollBar(SB_VERT, TRUE) initializes; ShowScrollBar(SB_VERT, FALSE) keeps it;
-    // ShowScrollBar(SB_BOTH, FALSE) frees it so GetScrollInfo fails with 1447 again.
+    // ShowScrollBar(SB_VERT, TRUE) initializes; hiding one bar or both keeps it.
     let w_show = u64::from(p.make(CLASS, WS_POPUP, 0));
     assert_eq!(p.call("ShowScrollBar", &[w_show, 1, 1]).0, 1);
     p.write_info(HIGH_INFO, [28, 0x17, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED]);
@@ -216,9 +218,98 @@ fn scroll_styles_and_setters_give_scroll_information_and_sb_both_false_clears_it
     assert_eq!(p.call("ShowScrollBar", &[w_show, 3, 0]).0, 1);
     for bar in [0u64, 1] {
         p.write_info(HIGH_INFO, [28, 0x17, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED]);
-        assert_eq!(p.call("GetScrollInfo", &[w_show, bar, HIGH_INFO]), (0, ERROR_NO_SCROLLBARS));
-        assert_eq!(p.read_outs(HIGH_INFO), [UNTOUCHED as i32; 5]);
+        assert_eq!(p.call("GetScrollInfo", &[w_show, bar, HIGH_INFO]), (1, MARK));
+        assert_eq!(p.read_outs(HIGH_INFO), [0, 100, 0, 0, 0]);
     }
+}
+
+const WINDOWS_BARS: &str = include_str!("../testdata/bars2012-windows.txt");
+
+/// The kept sections of `bars2012.c` whose title starts with `kind`: the
+/// title after it, and the lines.
+fn bar_sections(kind: &str) -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut found: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut on = false;
+    for line in WINDOWS_BARS.lines() {
+        if let Some(line) = line.strip_prefix("  ") {
+            if on {
+                found.last_mut().unwrap().1.push(line);
+            }
+            continue;
+        }
+        on = line.starts_with(kind);
+        if on {
+            found.push((&line[kind.len()..], Vec::new()));
+        }
+    }
+    found
+}
+
+impl Prog<'_> {
+    /// Both bars of `hwnd` as the probe's `state` prints them.
+    fn bars(&mut self, info: u64, hwnd: u32) -> String {
+        let window = self.ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+        let shown = |style: u32, letter: char| if window.style & style != 0 { letter } else { '-' };
+        let mut line = format!("style {}{}", shown(WS_HSCROLL, 'H'), shown(WS_VSCROLL, 'V'));
+        for (bar, name) in [(0u64, "horz"), (1, "vert")] {
+            self.write_info(info, [28, 0x17, 0, 0, 0, 0, 0]);
+            line += &match self.call("GetScrollInfo", &[u64::from(hwnd), bar, info]) {
+                (0, error) => format!(" | {name} none {error}"),
+                _ => {
+                    let [min, max, page, pos, track] = self.read_outs(info);
+                    format!(" | {name} {min}..{max} page {page} pos {pos} track {track}")
+                }
+            };
+            let states = scrollinfo::bar_info(&window, (0, 0), if bar == 0 { 0xFFFF_FFFA } else { 0xFFFF_FFFB }).unwrap().states;
+            line += &format!(" states {}", states.map(|state| format!("{state:x}")).join(" "));
+        }
+        line
+    }
+
+    fn text(&mut self, text: &str) -> u32 {
+        self.write_bytes(0x7000, format!("{text}\0").as_bytes()).unwrap();
+        0x7000
+    }
+}
+
+/// ShowScrollBar FALSE and TRUE of SB_HORZ, SB_VERT and SB_BOTH (#2012,
+/// `bars2012.c`): both bars' ranges, pages, positions and disabled arrows
+/// stay; a window without scroll bar information has none until a bar is
+/// shown.
+#[test]
+fn hidden_bars_keep_their_ranges_and_positions() {
+    let mut replayed = 0;
+    for (ptr_size, info) in [(4, INFO), (8, HIGH_INFO)] {
+        for (title, lines) in bar_sections("show ") {
+            let ctx = context();
+            let mut p = Prog::new(&ctx, ptr_size);
+            let top = p.make(CLASS, WS_POPUP, 0);
+            let style = if title.starts_with("HV") { WS_HSCROLL | WS_VSCROLL } else { 0 };
+            let hwnd = p.make(CLASS, WS_CHILD | style, top);
+            if title.contains("ranges set") {
+                for (bar, fields) in [(0u64, [28, 7, 3, 70, 5, 20, 0]), (1, [28, 7, 2, 50, 4, 11, 0])] {
+                    p.write_info(info, fields);
+                    p.call("SetScrollInfo", &[u64::from(hwnd), bar, info, 1]);
+                }
+            }
+            let bar = match title.rsplit(' ').next().unwrap() {
+                "SB_HORZ" => 0,
+                "SB_VERT" => 1,
+                _ => 3,
+            };
+            for line in lines {
+                let (what, wanted) = line.split_once(": ").unwrap_or((line, ""));
+                match what {
+                    "EnableScrollBar 1" => assert_eq!(p.call("EnableScrollBar", &[u64::from(hwnd), 3, 3]).0, 1),
+                    "ShowScrollBar 0" => assert_eq!(p.call("ShowScrollBar", &[u64::from(hwnd), bar, 0]).0, 1),
+                    "ShowScrollBar 1" => assert_eq!(p.call("ShowScrollBar", &[u64::from(hwnd), bar, 1]).0, 1),
+                    _ => assert_eq!(p.bars(info, hwnd), wanted, "{title}, {what}, {ptr_size}"),
+                }
+            }
+            replayed += 1;
+        }
+    }
+    assert_eq!(replayed, 10);
 }
 
 #[test]
