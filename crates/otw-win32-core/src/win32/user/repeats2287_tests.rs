@@ -1,5 +1,6 @@
-//! Tests of a key-down's repeat count, Alt's messages as PM_NOREMOVE shows
-//! them and GetAsyncKeyState after SendInput (#2287). They replay what
+//! Tests of a key-down's repeat count and previous-state bit, a key-up's
+//! previous-state bit, Alt's messages as PM_NOREMOVE shows them and
+//! GetAsyncKeyState after SendInput (#2287, #2577). They replay what
 //! Windows gave (windows-oracle altmenu2286.c, parts `keys` and `more`,
 //! `testdata/altmenu2286-windows.txt`).
 
@@ -103,7 +104,7 @@ fn section(title: &str) -> Vec<&'static str> {
 #[test]
 fn key_messages_are_seen_taken_and_counted_as_on_windows() {
     let same = |c: char| UNICODE | c as u32;
-    let sections: [(&str, &[u32], u32); 10] = [
+    let sections: [(&str, &[u32], u32); 16] = [
         ("peek Alt", &[ALT, ALT | UP], 0x12),
         ("peek Alt+F", &[ALT, 0x46, 0x46 | UP, ALT | UP], 0x12),
         ("peek right Alt", &[0xA5 | EXTENDED, 0xA5 | EXTENDED | UP], 0x12),
@@ -111,9 +112,15 @@ fn key_messages_are_seen_taken_and_counted_as_on_windows() {
         ("peek Alt Ctrl", &[ALT, CTRL, CTRL | UP, ALT | UP], 0x12),
         ("repeat A A A", &[A, A, A, A | UP], A),
         ("repeat A up A up", &[A, A | UP, A, A | UP], A),
+        ("repeat A B A", &[A, 0x42, A, A | UP, 0x42 | UP], A),
         ("repeat Alt A A", &[ALT, A, A, A | UP, ALT | UP], A),
         ("repeat Alt Alt", &[ALT, ALT, ALT | UP], 0x12),
+        ("repeat left right Ctrl", &[CTRL, 0xA3 | EXTENDED, CTRL | UP, 0xA3 | EXTENDED | UP], 0x11),
+        ("repeat Enter keypad Enter", &[0x0D, 0x0D | EXTENDED, 0x0D | UP], 0x0D),
         ("repeat unicode a a", &[same('a'), same('a'), same('a') | UP], 0xE7),
+        ("repeat unicode a b", &[same('a'), same('b'), same('a') | UP], 0xE7),
+        ("repeat unicode a up a up", &[same('a'), same('a') | UP, same('a'), same('a') | UP], 0xE7),
+        ("repeat A up up", &[A, A | UP, A | UP], A),
     ];
     for ptr_size in [4, 8] {
         for (title, keys, vk) in sections {
@@ -125,6 +132,35 @@ fn key_messages_are_seen_taken_and_counted_as_on_windows() {
             }
             assert_eq!(take(&ctx, &mut memory, vk), section(title), "{title}, {ptr_size}");
         }
+    }
+}
+
+/// `repeat A, seen, A` (#2577): an unread repeat seen by PM_NOREMOVE
+/// keeps the first press's clear bit 30 (`001e0002`); once taken, the
+/// next press while still held has bit 30 set (`401e0001`), and two more
+/// unread repeats merge with bit 30 kept set (`401e0002`).
+#[test]
+fn repeats_seen_and_taken_keep_or_set_the_previous_state_bit_as_on_windows() {
+    let windows = section("repeat A, seen, A");
+    for ptr_size in [4, 8] {
+        let _keyboard = Keyboard::new();
+        let ctx = window();
+        let mut memory = Sparse::new(ptr_size);
+        let mut lines = Vec::new();
+        send_key(&ctx, &mut memory, A);
+        assert_eq!(api(&ctx, &mut memory, "PeekMessageA", &[SEEN, 0, 0, 0, 0]), 1);
+        send_key(&ctx, &mut memory, A);
+        lines.extend(take(&ctx, &mut memory, A));
+        lines.push("-- then A again".to_string());
+        send_key(&ctx, &mut memory, A);
+        lines.extend(take(&ctx, &mut memory, A));
+        lines.push("-- then A A".to_string());
+        send_key(&ctx, &mut memory, A);
+        send_key(&ctx, &mut memory, A);
+        lines.extend(take(&ctx, &mut memory, A));
+        send_key(&ctx, &mut memory, A | UP);
+        lines.extend(take(&ctx, &mut memory, A));
+        assert_eq!(lines, windows, "{ptr_size}");
     }
 }
 
@@ -170,20 +206,22 @@ fn keys_of_the_keyboard_are_merged_only_when_the_same_key_repeats() {
     assert_eq!((twice.len(), count(&twice, 'a')), (6, 2));
     let rolled = taken(&[typed(A, 'a'), typed(0x42, 'b'), typed(A, 'a'), up(A), up(0x42)]);
     assert_eq!((rolled.len(), count(&rolled, 'a'), count(&rolled, 'b')), (8, 2, 1));
+    assert_eq!(rolled[4..6], [(WM_KEYDOWN, A, 0x401E_0001), (WM_CHAR, 0x61, 0x401E_0001)]);
     // The same key typing another character (Caps Lock's light went on).
     let other = taken(&[typed(A, 'a'), typed(A, 'A'), up(A)]);
     assert_eq!((other.len(), count(&other, 'a'), count(&other, 'A')), (5, 1, 1));
+    assert_eq!(other[2..4], [(WM_KEYDOWN, A, 0x401E_0001), (WM_CHAR, 0x41, 0x401E_0001)]);
     // The Enters: the keypad's is extended.
     let enter = |extended| RawInput::Key { vk: 0x0D, down: true, ch: Some(13), origin: None, given: Some((0x1C, extended)) };
     assert_eq!(taken(&[enter(false), enter(true)]).len(), 4);
     // The two Ctrls.
     let ctrl = |vk| RawInput::Key { vk, down: true, ch: None, origin: None, given: None };
-    assert_eq!(taken(&[ctrl(0xA2), ctrl(0xA3)]).len(), 2);
+    assert_eq!(taken(&[ctrl(0xA2), ctrl(0xA3)]), [(WM_KEYDOWN, 0x11, 0x001D_0001), (WM_KEYDOWN, 0x11, 0x411D_0001)]);
 }
 
 /// PM_NOREMOVE showed the key-down, the pointer moved, a message was
 /// posted: the key's repeat is counted in it all the same; once it is
-/// taken the next is a message of its own.
+/// taken the next is a message of its own, with bit 30 set (#2577).
 #[test]
 fn a_repeat_is_counted_until_the_key_down_is_taken() {
     let _keyboard = Keyboard::new();
@@ -203,10 +241,81 @@ fn a_repeat_is_counted_until_the_key_down_is_taken() {
     assert_eq!(drain(&ctx, &mut memory), [(WM_KEYDOWN, A, 0x001E_0003), (WM_CHAR, 0x61, 0x001E_0003)]);
     push(typed(A, 'a'));
     push(up(A));
-    assert_eq!(drain(&ctx, &mut memory).iter().map(|m| (m.0, m.2 & 0xFFFF)).collect::<Vec<_>>(), [(WM_KEYDOWN, 1), (WM_CHAR, 1), (WM_KEYUP, 1)]);
+    assert_eq!(drain(&ctx, &mut memory), [(WM_KEYDOWN, A, 0x401E_0001), (WM_CHAR, 0x61, 0x401E_0001), (WM_KEYUP, A, 0xC01E_0001)]);
     // The posted message and the pointer's are still there.
     assert_eq!(api(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0x8000, 0x8000, 1]), 1);
     assert_eq!(api(&ctx, &mut memory, "PeekMessageA", &[MSG, 0, 0xA0, 0x200, 1]), 1);
+}
+
+/// System keys (`WM_SYSKEYDOWN`, `WM_SYSCHAR`, `WM_SYSKEYUP`), control
+/// characters made at translation time (`CTRL_CHAR_LATER`), releases of
+/// keys already up and virtual key 0 all carry bit 30 for whether the
+/// virtual key was down before the event (#2577).
+#[test]
+fn system_keys_and_releases_without_a_press_carry_the_previous_state_bit() {
+    let _keyboard = Keyboard::new();
+    let ctx = window();
+    let mut memory = Sparse::new(4);
+    let push = |event| ctx.shared.borrow_mut().gui.push_input(event);
+    let raw = |vk, down| RawInput::Key { vk, down, ch: None, origin: None, given: None };
+
+    // A release before any press: bit 30 is clear (`0x8000_0000`, not
+    // `0xC000_0000`), for an ordinary key and for Alt / F10.
+    for (vk, expected) in [(A, (WM_KEYUP, A, 0x801E_0001)), (ALT, (WM_SYSKEYUP, 0x12, 0x8038_0001)), (0x79, (WM_SYSKEYUP, 0x79, 0x8044_0001))] {
+        push(raw(vk, false));
+        assert_eq!(drain(&ctx, &mut memory), [expected], "vk {vk:#x}");
+    }
+
+    // Under Alt: first press of A has bit 30 clear (`201e0001`); once
+    // taken, a repeat of A has bit 30 set (`601e0001` = context |
+    // previous) on both WM_SYSKEYDOWN and WM_SYSCHAR; two more unread
+    // repeats merge with bit 30 kept set (`601e0002`); a second release
+    // of A under Alt has bit 30 clear (`a01e0001`).
+    push(raw(ALT, true));
+    push(typed(A, 'a'));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_SYSKEYDOWN, 0x12, 0x2038_0001), (WM_SYSKEYDOWN, A, 0x201E_0001), (WM_SYSCHAR, 0x61, 0x201E_0001)]);
+    push(typed(A, 'a'));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_SYSKEYDOWN, A, 0x601E_0001), (WM_SYSCHAR, 0x61, 0x601E_0001)]);
+    push(typed(A, 'a'));
+    push(typed(A, 'a'));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_SYSKEYDOWN, A, 0x601E_0002), (WM_SYSCHAR, 0x61, 0x601E_0002)]);
+    push(up(A));
+    push(up(A));
+    push(raw(ALT, false));
+    push(raw(ALT, false));
+    assert_eq!(
+        drain(&ctx, &mut memory),
+        [(WM_SYSKEYUP, A, 0xE01E_0001), (WM_SYSKEYUP, A, 0xA01E_0001), (WM_KEYUP, 0x12, 0xC038_0001), (WM_KEYUP, 0x12, 0x8038_0001)]
+    );
+
+    // F10 repeated after being taken, and released twice.
+    push(raw(0x79, true));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_SYSKEYDOWN, 0x79, 0x0044_0001)]);
+    push(raw(0x79, true));
+    push(raw(0x79, false));
+    push(raw(0x79, false));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_SYSKEYDOWN, 0x79, 0x4044_0001), (WM_SYSKEYUP, 0x79, 0xC044_0001), (WM_SYSKEYUP, 0x79, 0x8044_0001)]);
+
+    // Ctrl+A from raw script input (`CTRL_CHAR_LATER`): TranslateMessage's
+    // WM_CHAR 0x01 carries bit 30 on the taken repeat too.
+    push(raw(0x11, true));
+    push(raw(A, true));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_KEYDOWN, 0x11, 0x001D_0001), (WM_KEYDOWN, A, 0x001E_0001), (WM_CHAR, 0x01, 0x001E_0001)]);
+    push(raw(A, true));
+    push(raw(A, false));
+    push(raw(0x11, false));
+    assert_eq!(
+        drain(&ctx, &mut memory),
+        [(WM_KEYDOWN, A, 0x401E_0001), (WM_CHAR, 0x01, 0x401E_0001), (WM_KEYUP, A, 0xC01E_0001), (WM_KEYUP, 0x11, 0xC01D_0001)]
+    );
+
+    // Virtual key 0 has no state: repeated or let go, bit 30 stays clear.
+    let zero = |down| RawInput::Key { vk: 0, down, ch: None, origin: None, given: Some((0, false)) };
+    push(zero(true));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_KEYDOWN, 0, 0x0000_0001)]);
+    push(zero(true));
+    push(zero(false));
+    assert_eq!(drain(&ctx, &mut memory), [(WM_KEYDOWN, 0, 0x0000_0001), (WM_KEYUP, 0, 0x8000_0001)]);
 }
 
 /// GetAsyncKeyState right after each SendInput, before any message is
