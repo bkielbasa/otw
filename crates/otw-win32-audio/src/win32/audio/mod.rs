@@ -214,10 +214,12 @@ fn pid(ctx: &ApiContext) -> u32 {
 }
 
 /// Wait (letting the clock or the card take frames) until `stream` has
-/// played everything, or `limit_ms` passes.
-fn wait_drained(stream: u32, limit_ms: u64) {
+/// played everything, or `limit_ms` passes. What other processes ask of
+/// this one meanwhile is answered (a sound lasts seconds, #1545).
+fn wait_drained(ctx: &ApiContext, memory: &mut dyn GuestMemory, stream: u32, limit_ms: u64) {
     let start = crate::audio::now_us();
     loop {
+        let changes = crate::win32::kobj::generation();
         crate::audio::catch_up();
         if crate::audio::mixer::with(|m| m.drained(stream)) {
             return;
@@ -225,13 +227,13 @@ fn wait_drained(stream: u32, limit_ms: u64) {
         if crate::audio::now_us().saturating_sub(start) > limit_ms * 1000 {
             return;
         }
-        crate::kernel::lock::unlocked(|| std::thread::sleep(std::time::Duration::from_millis(5)));
+        crate::win32::remote::wait_change(ctx, memory, changes, std::time::Duration::from_millis(5));
     }
 }
 
 /// Play frames on a stream of their own, to the end (`Beep`,
 /// `PlaySound` without SND_ASYNC).
-fn play_and_wait(ctx: &ApiContext, frames: &[[f32; 2]], rate: u32) {
+fn play_and_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, frames: &[[f32; 2]], rate: u32) {
     let (owner, name) = (pid(ctx), stream_name(ctx));
     let stream = crate::audio::mixer::with(|m| {
         let id = m.open(owner, rate, &name);
@@ -240,16 +242,16 @@ fn play_and_wait(ctx: &ApiContext, frames: &[[f32; 2]], rate: u32) {
         id
     });
     let ms = frames.len() as u64 * 1000 / rate.max(1) as u64;
-    wait_drained(stream, ms + 2000);
+    wait_drained(ctx, memory, stream, ms + 2000);
     crate::audio::mixer::with(|m| m.close(stream));
 }
 
 /// `Beep(frequency, duration)`: a tone, played to its end.
-fn beep(ctx: &ApiContext, _memory: &mut dyn GuestMemory, frequency: u32, ms: u32) {
+fn beep(ctx: &ApiContext, memory: &mut dyn GuestMemory, frequency: u32, ms: u32) {
     if !(37..=32767).contains(&frequency) {
         return;
     }
-    play_and_wait(ctx, &crate::audio::wav::tone(frequency, ms.min(10_000)), crate::audio::mixer::RATE);
+    play_and_wait(ctx, memory, &crate::audio::wav::tone(frequency, ms.min(10_000)), crate::audio::mixer::RATE);
 }
 
 /// `MessageBeep`: the default sound, while the program goes on.
@@ -379,6 +381,10 @@ impl crate::win32::dlls::Dll for Audio {
 /// (`mixer::own_for_test`, #1055).
 #[cfg(any(test, feature = "testing"))]
 pub static TEST_MIXER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+#[path = "drain_tests.rs"]
+mod drain_tests;
 
 #[cfg(test)]
 mod tests {

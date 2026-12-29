@@ -827,7 +827,7 @@ impl Job {
                     (shared.x64 || shared.arm64, !shared.needs_nt && shared.launcher.0.is_some())
                 };
                 if let Some(dll64) = super::server::server_width(ctx, &path, process64, windows95) {
-                    return Err(Some(self.in_server(ctx, action, &path, target, dll64)?));
+                    return Err(Some(self.in_server(ctx, memory, action, &path, target, dll64)?));
                 }
                 let module = crate::win32::module::load_library(ctx, memory, &path, 0).map_err(|_| None)?;
                 let Some(entry) = crate::win32::module::proc_address(ctx, memory, module, &ImportName::ByName(target.into()), 0) else {
@@ -881,7 +881,7 @@ impl Job {
     /// custom action server as wide as the DLL (`dll64`), answering what
     /// it asks of the session until it ends: what the function returned,
     /// or `None` when the server could not start.
-    fn in_server(&mut self, ctx: &ApiContext, action: &str, dll: &str, function: &str, dll64: bool) -> Result<u32, Option<u32>> {
+    fn in_server(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory, action: &str, dll: &str, function: &str, dll64: bool) -> Result<u32, Option<u32>> {
         let launcher = ctx.shared.borrow().launcher.0.clone().ok_or(None)?;
         let id = super::server::open();
         let program = super::server::program(dll64);
@@ -901,7 +901,7 @@ impl Job {
             }
         };
         let session = self.session.clone();
-        let code = super::server::serve(ctx, id, || crate::win32::kobj::exit_code(pid), |request| perform(&mut session.borrow_mut(), request));
+        let code = super::server::serve(ctx, memory, id, || crate::win32::kobj::exit_code(pid), |request| perform(&mut session.borrow_mut(), request));
         if std::env::var_os("OTW_TRACE_MSI").is_some() {
             eprintln!("[msi] custom action {action} returned {code}");
         }

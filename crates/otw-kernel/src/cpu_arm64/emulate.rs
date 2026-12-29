@@ -27,7 +27,7 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     if !process.parallel {
         return false;
     }
-    let ending = || process.ending.load(Ordering::SeqCst) || (!worker && process.exit_request.lock().is_ok_and(|r| r.is_some()));
+    let ending = || process.ending.load(Ordering::SeqCst) || (!worker && (state.borrow().exit_code.is_some() || process.exit_request.lock().is_ok_and(|r| r.is_some())));
     if !super::suspend::holds(id, ending()) {
         super::suspend::unpark(id);
         return false;
@@ -35,6 +35,7 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     super::suspend::park(id, read_full(uc), false);
     while super::suspend::holds(id, ending()) {
         serve_while_held(uc, state);
+        ended_while_held(uc, state);
         memory::idle_wait(std::time::Duration::from_millis(1));
     }
     if let Some(full) = super::suspend::unpark(id) {
@@ -43,6 +44,72 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
         let _ = write_full(uc, &full, teb);
     }
     true
+}
+
+/// The first thread of a process whose threads take turns, suspended and
+/// stopped in its own code, as `cpu::hold_first_if_suspended` (#1545).
+fn hold_first_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    if !super::suspend::any() {
+        return;
+    }
+    let (id, process) = {
+        let s = state.borrow();
+        if s.process.parallel || s.running.len() > 1 {
+            return;
+        }
+        (running_thread(&s), s.process.clone())
+    };
+    let ending = || {
+        let s = state.borrow();
+        s.exit_code.is_some() || s.error.is_some() || s.resume.is_some() || s.process.exit_request.lock().is_ok_and(|r| r.is_some())
+    };
+    while super::suspend::holds(id, ending()) {
+        super::suspend::park(id, read_full(uc), false);
+        serve_while_held(uc, state);
+        ended_while_held(uc, state);
+        if let Some(full) = super::suspend::unpark(id) {
+            let teb = process.tib_of(id).unwrap_or(uc.reg_read(Reg::X18).unwrap_or(0) as u32);
+            let _ = write_full(uc, &full, teb);
+        }
+        if ending() {
+            break;
+        }
+        {
+            let _hold = super::lock::Hold::new(&process.lock);
+            have_others_run(uc, state);
+        }
+        memory::idle_wait(std::time::Duration::from_millis(1));
+    }
+}
+
+/// As `cpu::have_others_run`. With the lock.
+fn have_others_run(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    let Some(calls) = state.borrow().subsystem.clone() else { return };
+    state.borrow_mut().own_code = true;
+    calls.slice_ended(&mut Arm64GuestMemory { uc, run: Some(state) });
+    state.borrow_mut().own_code = false;
+}
+
+/// The process ended by another while its thread is held, as
+/// `cpu::ended_while_held` (#1545).
+fn ended_while_held(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    let (flags, process, worker) = {
+        let s = state.borrow();
+        (s.flags.clone(), s.process.clone(), s.worker)
+    };
+    if !flags.interrupt.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let _hold = super::lock::Hold::new(&process.lock);
+    let Some(calls) = state.borrow().subsystem.clone() else { return };
+    let Some(code) = calls.interrupted(&mut Arm64GuestMemory { uc, run: Some(state) }) else { return };
+    if worker {
+        process.exit_request.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(code);
+        process.ending.store(true, Ordering::SeqCst);
+    } else {
+        state.borrow_mut().exit_code.get_or_insert(code);
+    }
+    process.space.interrupt();
 }
 
 /// A thread held suspended serves what other processes asked of its
@@ -138,6 +205,7 @@ pub(super) fn emulate(
                 // SuspendThread on a thread running its own code on a CPU
                 // of its own (#642): it stops where it was stopped.
                 hold_if_suspended(uc, state);
+                hold_first_if_suspended(uc, state);
                 // TerminateThread on a thread running its own code on a CPU
                 // of its own (#582): it ends where it was stopped.
                 let ends = terminated_here(&state.borrow());
@@ -204,13 +272,7 @@ pub(super) fn emulate(
                     // one goes on from here afterwards, unless the
                     // process ended or the thread was ended meanwhile.
                     lock.reacquire(depth);
-                    let syscalls = state.borrow().subsystem.clone();
-                    if let Some(calls) = syscalls {
-                        state.borrow_mut().own_code = true;
-                        let mut memory = Arm64GuestMemory { uc, run: Some(state) };
-                        calls.slice_ended(&mut memory);
-                        state.borrow_mut().own_code = false;
-                    }
+                    have_others_run(uc, state);
                     let stop_now = {
                         let s = state.borrow();
                         s.exit_code.is_some() || s.error.is_some() || s.thread_signal.is_some() || s.resume.is_some()
@@ -327,16 +389,7 @@ pub(super) fn resume_sp(state: &RunState<'_>, resume: &memory::Resume) -> u64 {
     state.resume_full.as_ref().map_or(u64::from(resume.esp), |full| full.arm64_sp)
 }
 
+/// The runner's one switch, the x86 CPU's.
 pub(super) fn parallel_threads() -> bool {
-    static ENABLE: std::sync::Once = std::sync::Once::new();
-    let on = std::env::var_os("OTW_PARALLEL_THREADS").is_some_and(|v| v != "0");
-    if on {
-        ENABLE.call_once(|| {
-            unsafe extern "C" {
-                fn otw_set_parallel_cpus(parallel: i32);
-            }
-            unsafe { otw_set_parallel_cpus(1) };
-        });
-    }
-    on
+    crate::cpu::parallel_threads()
 }

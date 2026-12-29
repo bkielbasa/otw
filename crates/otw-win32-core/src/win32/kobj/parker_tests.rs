@@ -116,6 +116,55 @@ fn a_thread_woken_under_the_lock_it_takes_back_is_woken_when_the_lock_is_given_u
     thread.join().unwrap();
 }
 
+/// #1545: another process's request is for a thread that sleeps, not one
+/// that waits on paper only (it looks, or a callback made from its look
+/// runs the program's code).
+#[test]
+fn a_wake_for_a_process_goes_to_a_thread_that_sleeps_before_one_that_does_not() {
+    let (pid, key) = (0x2318_0005, super::super::KEY_WAKE | 0x40);
+    // This thread's waits, awake: on so many keys that the first one
+    // found would be one of them.
+    let keys: Vec<u64> = (1..=64).map(|n| key + n).collect();
+    let awake = interest(pid, &keys);
+    let lock = BigLock::new();
+    let (ready, is_ready) = channel();
+    let (done, is_done) = channel();
+    let thread = sleeper(pid, key, Some(lock), ready, done);
+    asleep(&is_ready.recv_timeout(LOST).unwrap());
+    wake_one_of_process(pid);
+    assert!(ended(&is_done));
+    thread.join().unwrap();
+    // Nobody sleeps: one that waits is told, and does not sleep past it.
+    wake_one_of_process(pid);
+    assert!(park(LOST), "told before it slept");
+    drop(awake);
+}
+
+/// #1545: the thread woken for a request may be leaving its wait: the
+/// request is then another's, that sleeps.
+#[test]
+fn what_another_process_asked_is_handed_on_by_a_thread_that_leaves_its_wait() {
+    use crate::win32::remote::{self, testing::{a_process, ask_from_another}};
+    let ctx = crate::win32::ApiContext::default();
+    let pid = a_process(&ctx);
+    let key = super::super::KEY_WAKE | 0x40;
+    let asked = ask_from_another(pid);
+    let (ready, is_ready) = channel();
+    let (done, is_done) = channel();
+    let thread = sleeper(pid, key, Some(BigLock::new()), ready, done);
+    asleep(&is_ready.recv_timeout(LOST).unwrap());
+    remote::hand_on(&ctx);
+    assert!(ended(&is_done), "the one that sleeps was woken for it");
+    thread.join().unwrap();
+    remote::serve_synced(&ctx, &mut crate::win32::nt6::testing::Sparse::new(4));
+    assert!(asked.wait());
+    // Nothing is asked of it any more: nobody is woken.
+    let before = now();
+    remote::hand_on(&ctx);
+    assert_eq!(notified(before), 0);
+    remote::close(pid);
+}
+
 #[test]
 fn a_thread_woken_under_another_lock_or_none_is_woken_at_once() {
     let (pid, key) = (0x2318_0004, super::super::KEY_WAKE | 0x40);

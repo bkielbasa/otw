@@ -25,6 +25,8 @@ pub struct Parker {
     /// The process's lock its thread takes back when it wakes, while it
     /// sleeps (`kernel::lock::active`; none, or not asleep).
     needs: Mutex<Option<Arc<crate::kernel::lock::BigLock>>>,
+    /// Whether its thread sleeps now.
+    sleeps: AtomicBool,
 }
 
 impl Parker {
@@ -37,6 +39,7 @@ impl Parker {
     pub(super) fn asleep(&self, asleep: bool) {
         let needs = if asleep { crate::kernel::lock::active() } else { None };
         *self.needs.lock().unwrap_or_else(|p| p.into_inner()) = needs;
+        self.sleeps.store(asleep, Ordering::SeqCst);
     }
 
     /// The lock its thread takes back when it wakes, if it sleeps.
@@ -75,6 +78,28 @@ pub fn wake_one(pid: u32, key: u64) {
         one.into_iter().chain(registry.get(&(pid, super::KEY_ANY)).into_iter().flatten()).for_each(unpark)
     });
     woke(key, n);
+}
+
+/// Wake one thread of process `pid` that sleeps in a wait, whichever: it
+/// looks again, and serves what another process asked of its memory
+/// before it sleeps again (`remote::serve`, #1528). One is enough: it
+/// serves every request waiting; waking all of a process's hundred
+/// threads for each ReadProcessMemory was a hundred looks for one answer.
+///
+/// One asleep now, if any is: a thread is registered as waiting while it
+/// looks too, and while a callback made from its look (a sound's, a
+/// hook's) runs the program's code, for as long as that takes. Given to
+/// one of those, the wake reached nobody who could answer soon (#1545).
+pub fn wake_one_of_process(pid: u32) {
+    let n = super::unpark_picked(|registry, unpark| {
+        let mut waiting = registry.iter().filter(|((p, _), _)| *p == pid).flat_map(|(_, parkers)| parkers);
+        let first = waiting.next();
+        let asleep = first.into_iter().chain(waiting).find(|parker| parker.sleeps.load(Ordering::SeqCst));
+        if let Some(parker) = asleep.or(first) {
+            unpark(parker);
+        }
+    });
+    super::count(2, n as u64);
 }
 
 /// A wake of `key` woke `n` threads: counted, and with

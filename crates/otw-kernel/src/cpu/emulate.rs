@@ -120,7 +120,7 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     if !process.parallel {
         return false;
     }
-    let ending = || process.ending.load(Ordering::SeqCst) || (!worker && process.exit_request.lock().is_ok_and(|r| r.is_some()));
+    let ending = || process.ending.load(Ordering::SeqCst) || (!worker && (state.borrow().exit_code.is_some() || process.exit_request.lock().is_ok_and(|r| r.is_some())));
     if !super::suspend::holds(id, ending()) {
         // (Registers it left in a wait of a call that has returned.)
         super::suspend::unpark(id);
@@ -130,6 +130,7 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     super::suspend::park(id, full, false);
     while super::suspend::holds(id, ending()) {
         serve_while_held(uc, state);
+        ended_while_held(uc, state);
         // (Without the lock, if this thread has it: at a call's return.)
         memory::idle_wait(std::time::Duration::from_millis(1));
     }
@@ -138,6 +139,83 @@ pub(super) fn hold_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<Run
     }
     super::hwbreak::sync(uc, state);
     true
+}
+
+/// As [`hold_if_suspended`], for the first thread of a process whose
+/// threads take turns on one CPU, stopped in its own code: it runs the
+/// others, so nothing else keeps it from running on (#1545). Another
+/// process that suspended it (a debugger, a crash handler) found its code
+/// still running, and a loop with no calls in it never answered what that
+/// process then asked. The others have their turns meanwhile, its
+/// registers its own where they look for them (not in `suspend`).
+pub(super) fn hold_first_if_suspended(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    if !super::suspend::any() {
+        return;
+    }
+    let (id, x64) = {
+        let s = state.borrow();
+        if s.process.parallel || s.running.len() > 1 {
+            return;
+        }
+        (running_thread(&s), s.x64)
+    };
+    let ending = || {
+        let s = state.borrow();
+        s.exit_code.is_some() || s.error.is_some() || s.resume.is_some() || s.process.exit_request.lock().is_ok_and(|r| r.is_some())
+    };
+    while super::suspend::holds(id, ending()) {
+        let full = if x64 { read_full(uc) } else { read_full32(uc) };
+        super::suspend::park(id, full, false);
+        serve_while_held(uc, state);
+        ended_while_held(uc, state);
+        if let Some(full) = super::suspend::unpark(id) {
+            let _ = if x64 { write_full(uc, &full) } else { write_full32(uc, &full) };
+        }
+        if ending() {
+            break;
+        }
+        let lock = state.borrow().process.lock.clone();
+        {
+            let _hold = super::lock::Hold::new(&lock);
+            have_others_run(uc, state);
+        }
+        memory::idle_wait(std::time::Duration::from_millis(1));
+    }
+    super::hwbreak::sync(uc, state);
+}
+
+/// The running thread, stopped in its own code, lets the others of its
+/// process that can go on have their turns. With the lock.
+fn have_others_run(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    let Some(calls) = state.borrow().subsystem.clone() else { return };
+    state.borrow_mut().own_code = true;
+    calls.slice_ended(&mut UnicornGuestMemory { uc, run: Some(state) });
+    state.borrow_mut().own_code = false;
+}
+
+/// Another process may end this one while its thread is held suspended
+/// (TerminateProcess: a debugger that gives up its target): the CPU was
+/// asked to look (`interrupt`), and it is this thread that runs it. It
+/// slept on, and the process never ended (#1545).
+pub(super) fn ended_while_held(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) {
+    let (flags, process, worker) = {
+        let s = state.borrow();
+        (s.flags.clone(), s.process.clone(), s.worker)
+    };
+    if !flags.interrupt.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    let _hold = super::lock::Hold::new(&process.lock);
+    let Some(calls) = state.borrow().subsystem.clone() else { return };
+    let Some(code) = calls.interrupted(&mut UnicornGuestMemory { uc, run: Some(state) }) else { return };
+    if worker {
+        process.exit_request.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert(code);
+        process.ending.store(true, Ordering::SeqCst);
+    } else {
+        state.borrow_mut().exit_code.get_or_insert(code);
+    }
+    // (Held as a call returned, it does not go back to its code either.)
+    process.space.interrupt();
 }
 
 /// A thread held suspended (in its own code on a CPU of its own, or
@@ -270,6 +348,7 @@ pub(super) fn emulate(
                 // SuspendThread on a thread running its own code on a CPU
                 // of its own (#642): it stops where it was stopped.
                 hold_if_suspended(uc, state);
+                hold_first_if_suspended(uc, state);
                 // TerminateThread on a thread running its own code on a CPU
                 // of its own (#582): it ends where it was stopped.
                 let ends = terminated_here(&state.borrow());
@@ -336,13 +415,7 @@ pub(super) fn emulate(
                     // one goes on from here afterwards, unless the
                     // process ended or the thread was ended meanwhile.
                     lock.reacquire(depth);
-                    let syscalls = state.borrow().subsystem.clone();
-                    if let Some(calls) = syscalls {
-                        state.borrow_mut().own_code = true;
-                        let mut memory = UnicornGuestMemory { uc, run: Some(state) };
-                        calls.slice_ended(&mut memory);
-                        state.borrow_mut().own_code = false;
-                    }
+                    have_others_run(uc, state);
                     let stop_now = {
                         let s = state.borrow();
                         s.exit_code.is_some() || s.error.is_some() || s.thread_signal.is_some() || s.resume.is_some()

@@ -25,7 +25,11 @@ pub(super) fn denied_target(rip: u64, denied_page: u64) -> Option<u64> {
 
 /// Whether threads run on CPUs of their own (OTW_PARALLEL_THREADS=1):
 /// then locked instructions are translated as host atomics, for every CPU.
-pub(super) fn parallel_threads() -> bool {
+pub(crate) fn parallel_threads() -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    if PARALLEL_HERE.with(|on| on.get()) {
+        return true;
+    }
     static PARALLEL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *PARALLEL.get_or_init(|| {
         let on = std::env::var_os("OTW_PARALLEL_THREADS").is_some_and(|v| v != "0");
@@ -38,6 +42,25 @@ pub(super) fn parallel_threads() -> bool {
         }
         on
     })
+}
+
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    static PARALLEL_HERE: std::cell::Cell<bool> = std::cell::Cell::new(false);
+}
+
+/// Tests: the threads of the processes made on this host thread run on
+/// CPUs of their own, as with OTW_PARALLEL_THREADS=1, whatever the
+/// environment says (a test run has one for all its tests).
+#[cfg(any(test, feature = "testing"))]
+pub fn parallel_threads_here() {
+    unsafe extern "C" {
+        fn otw_set_parallel_cpus(parallel: i32);
+    }
+    // SAFETY: a flag Unicorn reads when it translates a block; never
+    // unset, as the runner leaves it set for every process.
+    unsafe { otw_set_parallel_cpus(1) };
+    PARALLEL_HERE.with(|on| on.set(true));
 }
 
 /// Tests: locked instructions translated as host atomics from here on

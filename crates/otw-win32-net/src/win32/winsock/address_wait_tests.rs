@@ -82,6 +82,20 @@ fn a_blocking_connect_waits_for_the_address_without_the_lock() {
 }
 
 #[test]
+fn a_connect_that_waits_for_the_address_answers_other_processes() {
+    let ctx = ApiContext::default();
+    let pid = crate::win32::remote::testing::a_process(&ctx);
+    let mut memory = Sparse::new(4);
+    let socket = socket(&ctx, &mut memory, false);
+    let asked = crate::win32::remote::testing::ask_from_another(pid);
+    // One pause: the request waited before it.
+    let (outcome, tries) = connect_until(&ctx, &mut memory, socket, &Fake::new(true, Some(1)));
+    assert_eq!((outcome.value, tries), (0, 2));
+    assert!(asked.wait());
+    crate::win32::remote::close(pid);
+}
+
+#[test]
 fn a_blocking_connect_gives_up_after_the_wait_with_wsaenetunreach() {
     let ctx = ApiContext::default();
     let mut memory = Sparse::new(4);

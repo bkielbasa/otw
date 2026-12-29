@@ -1089,7 +1089,7 @@ fn play_sound(ctx: &ApiContext, memory: &mut dyn GuestMemory, sound: u64, module
         play_frames(ctx, frames, rate, flags & SND_LOOP != 0);
     } else {
         stop(ctx);
-        super::play_and_wait(ctx, &frames, rate);
+        super::play_and_wait(ctx, memory, &frames, rate);
     }
     u32::from(found)
 }

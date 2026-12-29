@@ -555,7 +555,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // (Until ResumeThread or a request wakes it, `KEY_THREAD`,
             // or a thread it runs can go on: not every 10 ms, #2251.)
             let now = ctx.shared.borrow().ticks();
-            let (ms, fallback) = idle::limit(ctx, &*memory, now, PARK_LIMIT_MS, true);
+            let (ms, fallback) = idle::limit(ctx, &*memory, now, idle::fallback_ms(), true);
             let woken = crate::kernel::lock::unlocked(|| {
                 memory.sync_memory();
                 crate::win32::kobj::park(std::time::Duration::from_millis(ms.max(1)))

@@ -90,6 +90,8 @@ pub(super) fn connect(
         if memory.stopping() {
             return Some(fail(ctx.shared.borrow_mut().ext.get_mut::<WinSockState>(), WSAEINTR, count));
         }
+        // (What other processes ask of this one meanwhile, #1545.)
+        crate::win32::remote::serve_synced(ctx, memory);
         machine.pause(ctx);
     }
 }

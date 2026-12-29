@@ -668,6 +668,10 @@ mod native_tests;
 mod memory_tests;
 
 #[cfg(all(test, feature = "emulator"))]
+#[path = "vm_requests_tests.rs"]
+mod requests_tests;
+
+#[cfg(all(test, feature = "emulator"))]
 #[path = "vm_openwith_tests.rs"]
 mod openwith_tests;
 

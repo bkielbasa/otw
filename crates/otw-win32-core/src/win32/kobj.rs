@@ -2073,7 +2073,7 @@ mod parker;
 use errand::wake_shared;
 pub use errand::{notify_pipe, wake_writers, watch};
 pub use net::{socket_activity, socket_generation};
-pub use parker::{wake_one, Parker};
+pub use parker::{wake_one, wake_one_of_process, Parker};
 
 /// The threads waiting, by (process, key); and the emptied lists of keys
 /// no thread waits for any more, kept for the next key (#394: a wait
@@ -2228,20 +2228,6 @@ pub fn wake(pid: u32, key: u64) {
 /// it (`remote::serve`, #1450).
 pub fn wake_process(pid: u32) {
     let n = unpark_picked(|registry, unpark| registry.iter().filter(|((p, _), _)| *p == pid).flat_map(|(_, parkers)| parkers).for_each(unpark));
-    count(2, n as u64);
-}
-
-/// Wake one thread of process `pid` that sleeps in a wait, whichever: it
-/// looks again, and serves what another process asked of its memory
-/// before it sleeps again (`remote::serve`, #1528). One is enough: it
-/// serves every request waiting; waking all of a process's hundred
-/// threads for each ReadProcessMemory was a hundred looks for one answer.
-pub fn wake_one_of_process(pid: u32) {
-    let n = unpark_picked(|registry, unpark| {
-        if let Some(parker) = registry.iter().filter(|((p, _), _)| *p == pid).flat_map(|(_, parkers)| parkers).next() {
-            unpark(parker);
-        }
-    });
     count(2, n as u64);
 }
 

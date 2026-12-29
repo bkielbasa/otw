@@ -97,6 +97,22 @@ fn another_failure_is_not_tried_again() {
 fn until_breaks_with_the_attempts_value() {
     let ctx = ApiContext::default();
     let clock = Steps::new(Duration::from_millis(1));
-    let value = until(&ctx, &clock, STEP, |waited| if waited < Duration::from_millis(2) { ControlFlow::Continue(()) } else { ControlFlow::Break(7) });
+    let mut memory = Sparse::new(4);
+    let value = until(&ctx, &mut memory, &clock, STEP, |_, waited| if waited < Duration::from_millis(2) { ControlFlow::Continue(()) } else { ControlFlow::Break(7) });
     assert_eq!((value, clock.pauses.get()), (7, 2));
+}
+
+#[test]
+fn what_another_process_asks_is_answered_between_the_tries() {
+    let ctx = ApiContext::default();
+    let pid = crate::win32::remote::testing::a_process(&ctx);
+    let asked = crate::win32::remote::testing::ask_from_another(pid);
+    let clock = Steps::new(Duration::from_millis(1));
+    // Tried until the asker has its answer, or has given up.
+    let answered = until(&ctx, &mut Sparse::new(4), &clock, STEP, |_, _| match asked.answered() {
+        Some(answered) => ControlFlow::Break(answered),
+        None => ControlFlow::Continue(()),
+    });
+    assert!(answered);
+    crate::win32::remote::close(pid);
 }

@@ -273,13 +273,18 @@ impl Drop for Waiting<'_> {
         drop(self.errands.take());
         if self.parallel && self.ctx.shared.try_borrow().is_ok() {
             watch_sockets(self.ctx);
+            // (What another process asked, this thread woken for it as
+            // its wait ended: another's that sleeps, #1545.)
+            crate::win32::remote::hand_on(self.ctx);
         }
     }
 }
 
 /// A sleep where the thread stands was ended by socket activity it is to
-/// look at for its process (the call it is in may be over, and not look).
+/// look at for its process, or by what another process asked of it (the
+/// call it is in may be over, and not look).
 pub(super) fn do_errands(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    crate::win32::remote::serve_synced(ctx, memory);
     if kobj::errand::has_errand() {
         kobj::errand::look_begins();
         crate::win32::dlls::registry::poll(ctx, memory);

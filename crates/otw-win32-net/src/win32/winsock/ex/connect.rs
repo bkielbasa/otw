@@ -128,7 +128,7 @@ pub(super) fn connect_ex_timed(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
     // Started without waiting, the socket's own blocking mode kept; tried
     // again, after pauses without the process's lock (#1736), while the
     // host still has the port's last connection.
-    let failed = retry::until(ctx, clock, AGAIN, |waited| {
+    let failed = retry::until(ctx, memory, clock, AGAIN, |memory, waited| {
         let code = {
             let mut shared = ctx.shared.borrow_mut();
             // (Closed by another thread during a pause: the ConnectEx ends

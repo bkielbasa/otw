@@ -47,13 +47,23 @@ impl Clock for Running {
 }
 
 /// `attempt` (given how long it has been) until it breaks, a pause of
-/// `step` without the lock between the tries. `attempt` borrows the
+/// `step` without the lock between the tries, before which what other
+/// processes asked of this one is answered (#1545). `attempt` borrows the
 /// process's state only inside itself.
-pub(super) fn until<T>(ctx: &ApiContext, clock: &dyn Clock, step: Duration, mut attempt: impl FnMut(Duration) -> ControlFlow<T>) -> T {
+pub(super) fn until<T>(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    clock: &dyn Clock,
+    step: Duration,
+    mut attempt: impl FnMut(&mut dyn GuestMemory, Duration) -> ControlFlow<T>,
+) -> T {
     loop {
-        match attempt(clock.elapsed()) {
+        match attempt(memory, clock.elapsed()) {
             ControlFlow::Break(value) => return value,
-            ControlFlow::Continue(()) => clock.pause(ctx, step),
+            ControlFlow::Continue(()) => {
+                crate::win32::remote::serve_synced(ctx, memory);
+                clock.pause(ctx, step);
+            }
         }
     }
 }
@@ -73,7 +83,7 @@ pub(super) fn connect(
     clock: &dyn Clock,
     mut attempt: impl FnMut(&ApiContext, &mut dyn GuestMemory) -> Option<ApiOutcome>,
 ) -> Option<ApiOutcome> {
-    until(ctx, clock, STEP, |waited| {
+    until(ctx, memory, clock, STEP, |memory, waited| {
         let outcome = attempt(ctx, memory);
         let again = outcome.as_ref().is_some_and(|outcome| outcome.value == SOCKET_ERROR) && closing(ctx) && waited < CLOSING && !memory.stopping();
         if again { ControlFlow::Continue(()) } else { ControlFlow::Break(outcome) }

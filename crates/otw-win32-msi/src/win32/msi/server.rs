@@ -29,7 +29,7 @@ use std::{
 };
 
 use super::api::Field;
-use crate::win32::{kobj, ApiContext};
+use crate::win32::{kobj, ApiContext, GuestMemory};
 
 /// What a custom action in the server asks of the install session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,8 +151,10 @@ pub fn ask(ctx: &ApiContext, id: u64, request: Request) -> Option<Reply> {
 
 /// Answer what the server on channel `id` asks with `perform` until
 /// `ended` says it has ended (its exit code), from the installing process
-/// (`ctx`), which waits for it meanwhile. The channel is closed after.
-pub fn serve(ctx: &ApiContext, id: u64, ended: impl Fn() -> Option<u32>, mut perform: impl FnMut(Request) -> Reply) -> u32 {
+/// (`ctx`, `memory`), which waits for it meanwhile and answers what other
+/// processes ask of its memory (a custom action may run for minutes,
+/// #1545). The channel is closed after.
+pub fn serve(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u64, ended: impl Fn() -> Option<u32>, mut perform: impl FnMut(Request) -> Reply) -> u32 {
     loop {
         let since = kobj::generation();
         let asked: Vec<(u64, Request)> = board().channels.get_mut(&id).map(|c| c.requests.drain(..).collect()).unwrap_or_default();
@@ -173,6 +175,8 @@ pub fn serve(ctx: &ApiContext, id: u64, ended: impl Fn() -> Option<u32>, mut per
             close(id);
             return code;
         }
+        // (One posted after this look changes the generation.)
+        crate::win32::remote::serve_synced(ctx, memory);
         crate::win32::slow::blocking(ctx, move || kobj::wait_change(since, std::time::Duration::from_millis(20)));
     }
 }
@@ -251,6 +255,20 @@ mod tests {
         assert!(!crate::win32::spawn::is_custom_action_server(b"msiexec /i x.msi"));
     }
 
+    /// #1545: the installing process waits as long as the custom action
+    /// runs, and answers what other processes ask of it meanwhile.
+    #[test]
+    fn the_installing_process_answers_other_processes_while_an_action_runs() {
+        let ctx = ApiContext::default();
+        let pid = crate::win32::remote::testing::a_process(&ctx);
+        let asked = crate::win32::remote::testing::ask_from_another(pid);
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        // The action ends once the asker has its answer, or has given up.
+        let code = serve(&ctx, &mut memory, open(), || asked.answered().map(u32::from), |_| Reply::Number(0));
+        assert_eq!(code, 1, "answered");
+        crate::win32::remote::close(pid);
+    }
+
     /// The board: a server's requests reach the installing process, which
     /// answers each in turn while it waits for the server to end; a
     /// closed channel answers nothing.
@@ -274,6 +292,7 @@ mod tests {
         let mut asked = Vec::new();
         let code = serve(
             &ctx,
+            &mut crate::win32::nt6::testing::Sparse::new(4),
             id,
             || done.load(std::sync::atomic::Ordering::SeqCst).then_some(42),
             |request| {

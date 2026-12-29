@@ -96,6 +96,9 @@ pub use self::{process::*};
 pub(crate) use self::{guest_calls::*, host_stack::*, state::*};
 use self::{build::*, diagnostics::*, emulate::*, fault::*, hooks::*, registers::*, thread_setup::*, win95::*, workers::*};
 pub(crate) use self::atomics::host_atomics;
+pub(crate) use self::workers::parallel_threads;
+#[cfg(any(test, feature = "testing"))]
+pub use self::workers::parallel_threads_here;
 #[cfg(test)]
 pub(crate) use self::workers::ParallelCpus;
 

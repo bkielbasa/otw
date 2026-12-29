@@ -28,9 +28,11 @@
 //! another's answer (`ask`: two processes asking each other at once), in
 //! the C runtime's blocking pipe reads (`wait_change`; its console reads
 //! are waits as any, `console::reads`, #2633) and in the modal loops'
-//! waits for input. Asked, every thread of it asleep in a
-//! wait is woken to look (`ask_with`); a wait that served one looks at
-//! what it waits for again and goes on waiting, its deadline the same.
+//! waits for input, and since #1545 while it plays a sound to its end,
+//! tries a connect again, or waits for an installer's custom action. Asked,
+//! a thread of it asleep in a wait is woken to look (`ask_with`); a wait
+//! that served one looks at what it waits for again and goes on waiting,
+//! its deadline the same.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -176,8 +178,8 @@ pub fn asked() -> bool {
 /// `serve`, from a thread that waited without the lock (other CPUs of its
 /// process may have changed its address space meanwhile: `sync_memory`
 /// first, as the waits do). While nothing is asked anywhere it costs one
-/// look at a counter.
-fn serve_synced(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+/// look at a counter. For a call that waits in a loop of its own.
+pub fn serve_synced(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
     if !asked() {
         return false;
     }
@@ -230,13 +232,19 @@ fn ask_with(pid: u32, request: Request, mut meanwhile: impl FnMut()) -> Option<R
     }
     let started = std::time::Instant::now();
     // Whether all its sleeping threads were woken: when the one woken did
-    // not answer soon (it sleeps where the wake does not reach, on a host
-    // stack inside a callback; its wait ended and it went back to its
-    // code).
-    let mut woke_all = share;
+    // not answer soon. A thread asleep inside a callback is woken as any
+    // (on the runner's one host thread the sleeper is the one that runs
+    // them all; on a CPU of its own it sleeps on its own parker), and one
+    // whose wait ended as it was woken hands the request on (`hand_on`),
+    // so this finds little to do: threads that all look or run (#1545;
+    // with OTW_TRACE_REMOTE the log says each time).
+    let mut woke_all = share || only_first_wake();
     loop {
         if !woke_all && started.elapsed() >= std::time::Duration::from_millis(20) {
             woke_all = true;
+            if std::env::var_os("OTW_TRACE_REMOTE").is_some() {
+                eprintln!("[remote] process {pid:#x} has not answered for 20 ms: all its waiting threads woken");
+            }
             kobj::wake_process(pid);
         }
         // The change count before the look (`meanwhile` too): a request
@@ -267,6 +275,42 @@ fn ask_with(pid: u32, request: Request, mut meanwhile: impl FnMut()) -> Option<R
             }
         }
         crate::kernel::lock::unlocked(|| kobj::wait_change(generation, std::time::Duration::from_millis(20)));
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    static ONLY_FIRST_WAKE: core::cell::Cell<bool> = core::cell::Cell::new(false);
+}
+
+/// This host thread's requests wake the process asked once, not again
+/// after 20 ms (a test's): a wake that does not reach a thread that
+/// serves it leaves the request unanswered, whatever the host's load.
+#[cfg(any(test, feature = "testing"))]
+pub fn only_first_wake_on_this_thread() {
+    ONLY_FIRST_WAKE.with(|only| only.set(true));
+}
+
+fn only_first_wake() -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    return ONLY_FIRST_WAKE.with(|only| only.get());
+    #[cfg(not(any(test, feature = "testing")))]
+    false
+}
+
+/// A thread of `ctx`'s process leaves its wait: what others asked of the
+/// process and nobody has served yet is another waiting thread's. The one
+/// woken for it may have been on its way out of its wait: back in the
+/// program's code, it serves nothing before its next call, and the others
+/// slept on until the asker woke them all 20 ms later (#1545).
+pub fn hand_on(ctx: &ApiContext) {
+    if !asked() {
+        return;
+    }
+    let pid = ctx.shared.borrow().pid;
+    let waiting = board().channels.get(&pid).is_some_and(|c| !c.requests.is_empty());
+    if waiting {
+        kobj::wake_one_of_process(pid);
     }
 }
 
@@ -533,6 +577,10 @@ pub fn serving(pid: u32) -> bool {
 pub fn can_ask(pid: u32) -> bool {
     serving(pid) || crate::win32::spawn::suspended(pid)
 }
+
+#[cfg(all(any(test, feature = "testing"), feature = "std"))]
+#[path = "remote_testing.rs"]
+pub mod testing;
 
 #[cfg(all(test, feature = "std"))]
 #[path = "remote_tests.rs"]
