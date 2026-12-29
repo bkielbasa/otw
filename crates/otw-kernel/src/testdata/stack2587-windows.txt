@@ -1,0 +1,91 @@
+# What Windows reserves for the stacks of threads and fibers (#2587):
+# measured by scripts/windows-oracle/stack2587.c on GitHub Actions'
+# Windows runners, run 52406687978 (2026-12-29): Server 2025 and 2022
+# (x86, x64) and Windows 11 (ARM64), which agree on every line here.
+# Numbers are hexadecimal. "RESERVE COMMIT" are the program's header's.
+#
+# first RESERVE COMMIT -> the first thread's stack
+first 0 0 -> 40000
+first 0 1000 -> 40000
+first 1000 1000 -> 40000
+first 10000 1000 -> 40000
+first 12345 1000 -> 40000
+first 40000 1000 -> 40000
+first 40000 40000 -> 100000
+first 40000 50000 -> 100000
+first 100000 0 -> 100000
+first 100000 1000 -> 100000
+first 100000 1234 -> 100000
+first 100000 10000 -> 100000
+first 100000 100000 -> 100000
+first 100000 180000 -> 200000
+first 180000 1000 -> 180000
+first 1F0000 1000 -> 1f0000
+first 200000 1000 -> 200000
+first 234567 1000 -> 240000
+first 800000 1000 -> 800000
+first 800000 20000 -> 800000
+first 800000 800000 -> 800000
+first 2000000 1000 -> 2000000
+first 10000000 1000 -> 10000000
+first 40000000 1000 -> 40000000
+first 60000000 1000 -> 60000000
+# CreateThread SIZE [reservation] in RESERVE COMMIT -> the stack
+CreateThread 0 in 800000 1000 -> 800000
+CreateThread 1 in 800000 1000 -> 800000
+CreateThread 10000 in 800000 1000 -> 800000
+CreateThread 300000 in 800000 1000 -> 800000
+CreateThread 900000 in 800000 1000 -> 900000
+CreateThread 0 reservation in 800000 1000 -> 800000
+CreateThread 1 reservation in 800000 1000 -> 100000
+CreateThread 1000 reservation in 800000 1000 -> 100000
+CreateThread 10000 reservation in 800000 1000 -> 10000
+CreateThread 12345 reservation in 800000 1000 -> 20000
+CreateThread 2000000 reservation in 800000 1000 -> 2000000
+CreateThread 10000 reservation in 800000 20000 -> 100000
+CreateThread 40000 reservation in 800000 20000 -> 40000
+CreateThread 0 in 40000 1000 -> 40000
+CreateThread 10000 in 40000 1000 -> 40000
+CreateThread ff000 in 40000 1000 -> 100000
+CreateThread 180000 in 40000 1000 -> 200000
+CreateThread 0 in 10000 1000 -> 10000
+CreateThread 10000 in 10000 1000 -> 100000
+CreateThread 0 in 1000 1000 -> 100000
+CreateThread 1 in 1000 1000 -> 10000
+CreateThread 0 in 0 0 -> 100000
+CreateThread 10000 reservation in 0 0 -> 10000
+CreateThread 0 in 180000 1000 -> 180000
+CreateThread 180000 in 180000 1000 -> 200000
+CreateThread 0 in 100000 180000 -> 200000
+CreateThread 1 in 100000 180000 -> 100000
+CreateThread 180000 reservation in 100000 180000 -> 200000
+CreateThread 2000000 reservation in 100000 180000 -> 2000000
+# CreateFiberEx COMMIT RESERVE in RESERVE COMMIT -> the stack
+CreateFiberEx 0 0 in 800000 1000 -> 800000
+CreateFiberEx 180000 0 in 800000 1000 -> 800000
+CreateFiberEx 900000 0 in 800000 1000 -> 900000
+CreateFiberEx 0 10000 in 800000 1000 -> 10000
+CreateFiberEx 0 12345 in 800000 1000 -> 20000
+CreateFiberEx 0 300000 in 800000 1000 -> 300000
+CreateFiberEx 20000 10000 in 800000 1000 -> 100000
+CreateFiberEx 10000 800000 in 800000 1000 -> 800000
+CreateFiberEx 0 10000 in 800000 20000 -> 100000
+CreateFiberEx 0 0 in 40000 1000 -> 40000
+CreateFiberEx 180000 0 in 40000 1000 -> 200000
+CreateFiberEx 0 0 in 0 0 -> 100000
+CreateFiberEx 0 0 in 100000 180000 -> 200000
+# The native calls, COMMIT RESERVE in RESERVE COMMIT -> the stack
+NtCreateThreadEx 0 0 in 800000 1000 -> 800000
+NtCreateThreadEx 180000 0 in 800000 1000 -> 800000
+NtCreateThreadEx 0 10000 in 800000 1000 -> 10000
+NtCreateThreadEx 0 300000 in 800000 1000 -> 300000
+NtCreateThreadEx 20000 10000 in 800000 1000 -> 100000
+NtCreateThreadEx 10000 800000 in 800000 1000 -> 800000
+NtCreateThreadEx 10000 0 in 40000 1000 -> 40000
+RtlCreateUserThread 0 0 in 800000 1000 -> 800000
+RtlCreateUserThread 180000 0 in 800000 1000 -> 800000
+RtlCreateUserThread 0 10000 in 800000 1000 -> 10000
+RtlCreateUserThread 0 300000 in 800000 1000 -> 300000
+RtlCreateUserThread 20000 10000 in 800000 1000 -> 100000
+RtlCreateUserThread 10000 800000 in 800000 1000 -> 800000
+RtlCreateUserThread 10000 0 in 40000 1000 -> 40000

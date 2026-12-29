@@ -1,0 +1,78 @@
+# The stacks Windows makes from the PE header's stack reserve and commit
+# (#2587).
+name: stack2587
+on:
+  push:
+    branches: [ci-2587]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x86, cl: x86 }
+          - { os: windows-2025, arch: x64, cl: amd64 }
+          - { os: windows-2022, arch: x86, cl: x86 }
+          - { os: windows-2022, arch: x64, cl: amd64 }
+          - { os: windows-11-arm, arch: arm64, cl: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.cl }}
+      - name: Stacks by the header's reserve and commit
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT /GS- /Od stack2587.c /link /STACK:0x100000,0x1000
+          if ($LASTEXITCODE) { exit 1 }
+          function Run($exe, $rest) {
+            cmd /c "stack2587.exe launch $exe $rest >> out\stack2587.txt 2>&1"
+          }
+          # reserve, commit (hex)
+          $headers = @(
+            @("100000","1000"), @("0","0"), @("0","1000"), @("1000","1000"), @("10000","1000"), @("12345","1000"),
+            @("40000","1000"), @("40000","40000"), @("40000","50000"), @("100000","0"), @("100000","1234"),
+            @("100000","10000"), @("100000","100000"), @("100000","180000"), @("180000","1000"), @("1F0000","1000"),
+            @("200000","1000"), @("234567","1000"), @("800000","1000"), @("800000","20000"), @("800000","800000"),
+            @("2000000","1000"), @("10000000","1000"), @("40000000","1000"), @("60000000","1000"), @("7FF00000","1000"),
+            @("C0000000","1000")
+          )
+          if ("${{ matrix.arch }}" -ne "x86") {
+            $headers += ,@("200000000","1000")
+            $headers += ,@("400000000000","1000")
+            $headers += ,@("800000000000","1000")
+          }
+          foreach ($h in $headers) {
+            $name = "r$($h[0])c$($h[1]).exe"
+            .\stack2587.exe patch $name $h[0] $h[1]
+            Run $name "bounds"
+          }
+          foreach ($name in "r100000c1000.exe","r40000c1000.exe","r180000c1000.exe","r800000c1000.exe","r800000c20000.exe","r10000c1000.exe","r100000c180000.exe","r0c0.exe","r1000c1000.exe") {
+            Run $name "threads"
+            Run $name "fibers"
+            Run $name "pool"
+            Run $name "native"
+          }
+          foreach ($name in "r100000c1000.exe","r800000c1000.exe") {
+            Run $name "grow"
+            Run $name "overflow 0"
+            Run $name "overflow 10000"
+            Run $name "frame"
+          }
+          foreach ($name in "r100000c1000.exe","r800000c1000.exe","r10000000c1000.exe") {
+            Run $name "many 64"
+          }
+          Run "r800000c1000.exe" "many 1000"
+          Run "r10000000c1000.exe" "many 1000"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stack2587-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
