@@ -904,14 +904,14 @@ fn run(shader: &Shader, program: &Program, invocation: &mut Invocation, bindings
                     Lod::Gradient { ddx, ddy, bias }
                 };
                 let (lod, compare) = match opcode {
-                    op::SAMPLE_L => (Lod::Level(extra), None),
-                    op::SAMPLE_B => (implicit(&mut m, extra), None),
+                    op::SAMPLE_L => (Lod::Level(extra), ops.get(5).map(|o| m.srcf(o)[0])),
+                    op::SAMPLE_B => (implicit(&mut m, extra), ops.get(5).map(|o| m.srcf(o)[0])),
                     op::SAMPLE_C => (implicit(&mut m, 0.0), Some(extra)),
                     op::SAMPLE_C_LZ => (Lod::Level(0.0), Some(extra)),
                     op::SAMPLE_D => {
                         let ddx = ops.get(4).map(|o| m.srcf(o)).unwrap_or_default();
                         let ddy = ops.get(5).map(|o| m.srcf(o)).unwrap_or_default();
-                        (Lod::Gradient { ddx, ddy, bias: 0.0 }, None)
+                        (Lod::Gradient { ddx, ddy, bias: 0.0 }, ops.get(6).map(|o| m.srcf(o)[0]))
                     }
                     _ => (implicit(&mut m, 0.0), None),
                 };

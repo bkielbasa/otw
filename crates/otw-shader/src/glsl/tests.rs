@@ -503,3 +503,265 @@ fn nested_arrays_of_more_registers_than_may_be_made_are_an_error() {
     let e = compile(StageKind::Fragment, "uniform vec4 u[65536][65536]; void main() { gl_FragColor = u[1][1]; }").unwrap_err();
     assert!(e.contains("too large"), "{e}");
 }
+
+/// Mipmapped textures by slot for #2158: slot 0 is 8x8 2D (4 levels),
+/// slot 1 is 8x8x4 3D, slot 2 is 8x8 cube, slot 3 is 8x8x4 2D array,
+/// slot 4 is 8x8 integer 2D. Every (level, slice, x, y, channel) holds
+/// its own exact dyadic float in [0, 1) (or signed integer in slot 4).
+struct MipBindings {
+    constants: Vec<[u32; 4]>,
+}
+
+impl MipBindings {
+    fn dimension(slot: u32) -> u32 {
+        match slot {
+            1 => 8, // 3D
+            2 => 9, // Cube
+            3 => 5, // 2DArray
+            _ => 4, // 2D
+        }
+    }
+
+    fn texel(slot: u32, mip: u32, z: u32, x: i32, y: i32) -> [f32; 4] {
+        let base = 256 * mip as i32 + 64 * z as i32 + 8 * y + x;
+        if slot == 4 {
+            return core::array::from_fn(|c| f32::from_bits((base * 4 + c as i32 - 50) as u32));
+        }
+        core::array::from_fn(|c| (base * 4 + c as i32) as f32 / 8192.0)
+    }
+
+    fn plane(slot: u32, mip: u32, coord: [f32; 4], offset: [i32; 3]) -> (u32, u32, u32, f32, f32) {
+        let mip = mip.min(3);
+        let w = (8 >> mip).max(1);
+        let h = w;
+        let d = if slot == 1 { (4 >> mip).max(1) } else if slot == 2 { 6 } else if slot == 3 { 4 } else { 1 };
+        let (u, v, z) = match slot {
+            1 => {
+                let z = ((coord[2] * d as f32 + offset[2] as f32).floor() as i32).rem_euclid(d as i32) as u32;
+                (coord[0], coord[1], z)
+            }
+            2 => {
+                let (face, u, v) = crate::raster::texture::cube_face(coord[0], coord[1], coord[2]);
+                (u, v, face.min(d - 1))
+            }
+            3 => (coord[0], coord[1], (coord[2].round().max(0.0) as u32).min(d - 1)),
+            _ => (coord[0], coord[1], 0),
+        };
+        (w, h, z, u + offset[0] as f32 / w as f32, v + offset[1] as f32 / h as f32)
+    }
+}
+
+impl Bindings for MipBindings {
+    fn constant(&self, _slot: u32, index: u32) -> [u32; 4] {
+        self.constants.get(index as usize).copied().unwrap_or([0; 4])
+    }
+
+    fn sample(&self, texture: u32, _sampler: u32, coord: [f32; 4], lod: Lod, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        let d = if texture == 1 || texture == 3 { 4 } else { 1 };
+        let lod = match lod {
+            Lod::Level(l) => l,
+            Lod::Gradient { ddx, ddy, bias } => {
+                if ddx == [0.0; 4] && ddy == [0.0; 4] {
+                    bias
+                } else {
+                    crate::raster::texture::implicit_lod(Self::dimension(texture), ddx, ddy, (8, 8, d), coord) + bias
+                }
+            }
+        };
+        let mip = lod.max(0.0).round() as u32;
+        let (w, h, z, u, v) = Self::plane(texture, mip, coord, offset);
+        let s = crate::raster::texture::Sampler { linear: false, address_u: crate::raster::texture::Address::Wrap, address_v: crate::raster::texture::Address::Wrap, border: [0.0; 4] };
+        let t = crate::raster::texture::sample_2d(&s, w as i32, h as i32, u, v, &|x, y| Self::texel(texture, mip.min(3), z, x, y));
+        match compare {
+            Some(r) => [if r <= t[0] { 1.0 } else { 0.0 }; 4],
+            None => t,
+        }
+    }
+
+    fn gather(&self, texture: u32, _sampler: u32, coord: [f32; 4], channel: u32, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        let (w, h, z, u, v) = Self::plane(texture, 0, coord, offset);
+        let s = crate::raster::texture::Sampler { linear: true, address_u: crate::raster::texture::Address::Wrap, address_v: crate::raster::texture::Address::Wrap, border: [0.0; 4] };
+        let four = crate::raster::texture::gather_2d(&s, w as i32, h as i32, u, v, &|x, y| Self::texel(texture, 0, z, x, y));
+        four.map(|t| match compare {
+            Some(r) => if r <= t[0] { 1.0 } else { 0.0 },
+            None => t[channel as usize & 3],
+        })
+    }
+
+    fn load(&self, _texture: u32, _coord: [i32; 4], _offset: [i32; 3]) -> [u32; 4] {
+        [0; 4]
+    }
+
+    fn resinfo(&self, _texture: u32, mip: u32) -> [f32; 4] {
+        let w = (8 >> mip.min(3)).max(1) as f32;
+        [w, w, 1.0, 4.0]
+    }
+}
+
+/// Run a fragment or vertex shader against `MipBindings`, both one
+/// invocation at a time and four lanes at a time (`execute_quad`).
+fn run_mip(stage: StageKind, source: &str, uniforms: &[(&str, &[[f32; 4]])]) -> [f32; 4] {
+    let unit = compile(stage, source).unwrap_or_else(|e| panic!("compile: {e}\n{source}"));
+    let (vs, fs) = if stage == StageKind::Vertex { (Some(&unit), None) } else { (None, Some(&unit)) };
+    let linked = link(vs, fs, &HashMap::new()).unwrap();
+    let code = linked.vertex.as_ref().or(linked.fragment.as_ref()).unwrap();
+    let mut constants = vec![[0u32; 4]; linked.layout.registers as usize];
+    for (name, regs) in uniforms {
+        let entry = linked.layout.uniforms.iter().find(|u| u.name == *name).unwrap_or_else(|| panic!("uniform {name}"));
+        for (i, r) in regs.iter().enumerate() {
+            constants[entry.reg as usize + i] = r.map(f32::to_bits);
+        }
+    }
+    let bindings = MipBindings { constants };
+    let mut inv = Invocation::new(&code.shader);
+    execute(&code.shader, &mut inv, &bindings).unwrap();
+    let single = inv.outputs[0].map(f32::from_bits);
+    let mut quad = crate::dxbc::Quad::new(&code.shader);
+    crate::dxbc::execute_quad(&code.shader, &mut quad, &bindings, crate::dxbc::Lanes4 { pixels: 0xF, derivatives: false }).unwrap();
+    for l in 0..4 {
+        assert_eq!(quad.outputs[l][0], inv.outputs[0], "lane {l}:\n{source}");
+    }
+    single
+}
+
+#[test]
+fn explicit_gradients_pick_the_mip_level_without_screen_derivatives() {
+    // 8x8 base: dPdx = (0.25, 0) spans 2 texels -> lod 1; (0, 0.5) spans 4 -> lod 2.
+    let fs_grad = "#version 330\nuniform sampler2D s; out vec4 o;\n\
+                   void main() { o = vec4(textureGrad(s, vec2(0.3125, 0.5625), vec2(0.25, 0.0), vec2(0.0, 0.125)).r,\n\
+                                          textureGrad(s, vec2(0.3125, 0.5625), vec2(0.0, 0.5), vec2(0.125, 0.0)).g,\n\
+                                          textureProjGrad(s, vec3(0.625, 1.125, 2.0), vec2(0.25, 0.0), vec2(0.0, 0.25)).b,\n\
+                                          textureGrad(s, vec2(0.3125, 0.5625), vec2(0.0), vec2(0.0)).a); }";
+    let fs_lod = "#version 330\nuniform sampler2D s; out vec4 o;\n\
+                  void main() { o = vec4(textureLod(s, vec2(0.3125, 0.5625), 1.0).r,\n\
+                                         textureLod(s, vec2(0.3125, 0.5625), 2.0).g,\n\
+                                         textureLod(s, vec2(0.3125, 0.5625), 1.0).b,\n\
+                                         textureLod(s, vec2(0.3125, 0.5625), 0.0).a); }";
+    let unit = compile(StageKind::Fragment, fs_grad).unwrap();
+    let linked = link(None, Some(&unit), &HashMap::new()).unwrap();
+    assert!(!linked.fragment.unwrap().shader.uses_derivatives(), "textureGrad needs no screen derivatives");
+    assert_eq!(run_mip(StageKind::Fragment, fs_grad, &[]), run_mip(StageKind::Fragment, fs_lod, &[]));
+
+    // ARB names, 3D, cube, 2D array, shadow, and in a vertex shader.
+    let arb = "uniform sampler2D s2; uniform sampler3D s3; uniform samplerCube sc;\n\
+               void main() { gl_FragColor = vec4(texture2DGradARB(s2, vec2(0.3125, 0.5625), vec2(0.5, 0.0), vec2(0.0)).r,\n\
+                                                 texture3DGradARB(s3, vec3(0.3125, 0.5625, 0.625), vec3(0.0, 0.0, 0.5), vec3(0.0)).r,\n\
+                                                 textureCubeGradARB(sc, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.5, 0.0), vec3(0.0)).r,\n\
+                                                 texture2DProjGradARB(s2, vec4(0.625, 1.125, 0.0, 2.0), vec2(0.0), vec2(0.25, 0.0)).r); }";
+    let arb_lod = "uniform sampler2D s2; uniform sampler3D s3; uniform samplerCube sc;\n\
+                   void main() { gl_FragColor = vec4(texture2DLod(s2, vec2(0.3125, 0.5625), 2.0).r,\n\
+                                                     texture3DLod(s3, vec3(0.3125, 0.5625, 0.625), 1.0).r,\n\
+                                                     textureCubeLod(sc, vec3(1.0, 0.0, 0.0), 1.0).r,\n\
+                                                     texture2DLod(s2, vec2(0.3125, 0.5625), 1.0).r); }";
+    assert_eq!(run_mip(StageKind::Fragment, arb, &[]), run_mip(StageKind::Fragment, arb_lod, &[]));
+
+    let vs = "#version 330\nuniform sampler2D s0; uniform sampler3D s1; uniform samplerCube s2; uniform sampler2DArray s3;\n\
+              void main() { float unused = textureLod(s1, vec3(0.0), 0.0).r + textureLod(s2, vec3(1.0, 0.0, 0.0), 0.0).r;\n\
+                            gl_Position = vec4(textureGrad(s0, vec2(0.1, 0.1), vec2(0.5, 0.0), vec2(0.0)).r,\n\
+                                               textureGrad(s3, vec3(0.3125, 0.5625, 2.0), vec2(0.25, 0.0), vec2(0.0)).r,\n\
+                                               unused * 0.0, 1.0); }";
+    let vs_lod = vs
+        .replace("textureGrad(s0, vec2(0.1, 0.1), vec2(0.5, 0.0), vec2(0.0))", "textureLod(s0, vec2(0.1, 0.1), 2.0)")
+        .replace("textureGrad(s3, vec3(0.3125, 0.5625, 2.0), vec2(0.25, 0.0), vec2(0.0))", "textureLod(s3, vec3(0.3125, 0.5625, 2.0), 1.0)");
+    assert_eq!(run_mip(StageKind::Vertex, vs, &[]), run_mip(StageKind::Vertex, &vs_lod, &[]));
+
+    // Shadow sampler: level 0 texel (0, 0) is 0.0 (< 0.05 -> fails r <= t), level 1 texel (0, 0) is 256*4/8192 = 0.125 (>= 0.05 -> passes).
+    let shadow = "#version 330\nuniform sampler2DShadow s; out vec4 o;\n\
+                  void main() { o = vec4(textureGrad(s, vec3(0.0625, 0.0625, 0.05), vec2(0.0), vec2(0.0)),\n\
+                                         textureGrad(s, vec3(0.0625, 0.0625, 0.05), vec2(0.25, 0.0), vec2(0.0)),\n\
+                                         textureLod(s, vec3(0.0625, 0.0625, 0.05), 1.0), 1.0); }";
+    assert_eq!(run_mip(StageKind::Fragment, shadow, &[]), [0.0, 1.0, 1.0, 1.0]);
+}
+
+#[test]
+fn lod_grad_and_proj_offsets_move_by_whole_texels_of_the_sampled_level() {
+    // At level 1 the 8x8 texture is 4x4: an offset of (1, -2) moves by (1/4, -2/4).
+    let with_offsets = "#version 330\nuniform sampler2D s; out vec4 o;\n\
+        void main() {\n\
+            o = vec4(\n\
+                textureLodOffset(s, vec2(0.375, 0.625), 1.0, ivec2(1, -2)).r,\n\
+                textureGradOffset(s, vec2(0.375, 0.625), vec2(0.25, 0.0), vec2(0.0, 0.25), ivec2(-1, 2)).g,\n\
+                textureProjOffset(s, vec3(0.375, 0.625, 2.0), ivec2(3, -1)).b,\n\
+                textureProjOffset(s, vec3(0.375, 0.625, 2.0), ivec2(1, 1), 2.0).a\n\
+            );\n\
+        }";
+    let by_hand = "#version 330\nuniform sampler2D s; out vec4 o;\n\
+        void main() {\n\
+            o = vec4(\n\
+                textureLod(s, vec2(0.375, 0.625) + vec2(1.0 / 4.0, -2.0 / 4.0), 1.0).r,\n\
+                textureLod(s, vec2(0.375, 0.625) + vec2(-1.0 / 4.0, 2.0 / 4.0), 1.0).g,\n\
+                textureLod(s, vec2(0.1875, 0.3125) + vec2(3.0 / 8.0, -1.0 / 8.0), 0.0).b,\n\
+                textureLod(s, vec2(0.1875, 0.3125) + vec2(1.0 / 2.0, 1.0 / 2.0), 2.0).a\n\
+            );\n\
+        }";
+    assert_eq!(run_mip(StageKind::Fragment, with_offsets, &[]), run_mip(StageKind::Fragment, by_hand, &[]));
+
+    // Projective LodOffset and GradOffset too.
+    let proj_more = "#version 330\nuniform sampler2D s; out vec4 o;\n\
+        void main() {\n\
+            o = vec4(\n\
+                textureProjLodOffset(s, vec4(0.75, 1.25, 0.0, 2.0), 1.0, ivec2(1, -2)).r,\n\
+                textureProjGradOffset(s, vec3(0.75, 1.25, 2.0), vec2(0.25, 0.0), vec2(0.0, 0.25), ivec2(-1, 2)).g,\n\
+                0.0, 1.0\n\
+            );\n\
+        }";
+    let got = run_mip(StageKind::Fragment, proj_more, &[]);
+    let want = run_mip(StageKind::Fragment, by_hand, &[]);
+    assert_eq!([got[0], got[1]], [want[0], want[1]]);
+}
+
+#[test]
+fn texture_gather_reads_the_bilinear_footprint_by_channel_offset_and_shadow() {
+    // At (0.25, 0.375) on 8x8: u*8 - 0.5 = 1.5 -> x0=1, x1=2; v*8 - 0.5 = 2.5 -> y0=2, y1=3.
+    // Order: (x0, y1)=(1,3), (x1, y1)=(2,3), (x1, y0)=(2,2), (x0, y0)=(1,2).
+    let expected = |z: u32, x0: i32, y0: i32, c: usize| -> [f32; 4] {
+        [(x0, y0 + 1), (x0 + 1, y0 + 1), (x0 + 1, y0), (x0, y0)].map(|(x, y)| {
+            MipBindings::texel(0, 0, z, x.rem_euclid(8), y.rem_euclid(8))[c]
+        })
+    };
+    assert_eq!(
+        run_mip(StageKind::Fragment, "#version 400\nuniform sampler2D s; out vec4 o; void main() { o = textureGather(s, vec2(0.25, 0.375)); }", &[]),
+        expected(0, 1, 2, 0),
+    );
+    assert_eq!(
+        run_mip(StageKind::Fragment, "#version 400\nuniform sampler2D s; out vec4 o; void main() { o = textureGather(s, vec2(0.25, 0.375), 2); }", &[]),
+        expected(0, 1, 2, 2),
+    );
+    assert_eq!(
+        run_mip(StageKind::Fragment, "#version 400\nuniform sampler2D s; out vec4 o; void main() { o = textureGatherOffset(s, vec2(0.25, 0.375), ivec2(2, -1), 3); }", &[]),
+        expected(0, 3, 1, 3),
+    );
+    // Programmable (uniform) offset -> gather4_po.
+    let mut off = [[0.0f32; 4]];
+    off[0][0] = f32::from_bits((-2i32) as u32);
+    off[0][1] = f32::from_bits(3u32);
+    assert_eq!(
+        run_mip(StageKind::Fragment, "#version 400\nuniform sampler2D s; uniform ivec2 off; out vec4 o; void main() { o = textureGatherOffset(s, vec2(0.25, 0.375), off, 1); }", &[("off", &off)]),
+        expected(0, -1, 5, 1),
+    );
+    // Shadow gather: texels (1,3)=25*4/8192, (2,3)=26*4/8192, (2,2)=18*4/8192, (1,2)=17*4/8192; ref = 20*4/8192 -> [1, 1, 0, 0].
+    let shadow = "#version 400\nuniform sampler2DShadow s; out vec4 o;\n\
+                  void main() { o = textureGather(s, vec2(0.25, 0.375), 80.0 / 8192.0); }";
+    assert_eq!(run_mip(StageKind::Fragment, shadow, &[]), [1.0, 1.0, 0.0, 0.0]);
+    let shadow_off = "#version 400\nuniform sampler2DShadow s; out vec4 o;\n\
+                      void main() { o = textureGatherOffset(s, vec2(0.25, 0.375), 80.0 / 8192.0, ivec2(0, -1)); }";
+    // Shifted by (0, -1): y0=1, y1=2 -> texels (1,2)=68, (2,2)=72, (2,1)=40, (1,1)=36 < 80 -> all 0.
+    assert_eq!(run_mip(StageKind::Fragment, shadow_off, &[]), [0.0, 0.0, 0.0, 0.0]);
+
+    // Integer sampler (slot 4): gathers exact signed integers.
+    let int_gather = "#version 400\nuniform sampler2D s0; uniform sampler3D s1; uniform samplerCube s2; uniform sampler2DArray s3; uniform isampler2D si;\n\
+                      out vec4 o; void main() {\n\
+                          float unused = texture(s0, vec2(0.0)).r + texture(s1, vec3(0.0)).r + texture(s2, vec3(1.0, 0.0, 0.0)).r + texture(s3, vec3(0.0)).r;\n\
+                          ivec4 g = textureGather(si, vec2(0.25, 0.375), 1);\n\
+                          o = vec4(g) + unused * 0.0;\n\
+                      }";
+    let want_ints = [(1, 3), (2, 3), (2, 2), (1, 2)].map(|(x, y)| ((8 * y + x) * 4 + 1 - 50) as f32);
+    assert_eq!(run_mip(StageKind::Fragment, int_gather, &[]), want_ints);
+
+    // Invalid component indices or missing arguments are compile errors.
+    assert!(compile(StageKind::Fragment, "#version 400\nuniform sampler2D s; out vec4 o; void main() { o = textureGather(s, vec2(0.5), 4); }").is_err());
+    assert!(compile(StageKind::Fragment, "#version 400\nuniform sampler2D s; out vec4 o; void main() { o = textureGather(s, vec2(0.5), -1); }").is_err());
+    assert!(compile(StageKind::Fragment, "#version 400\nuniform sampler2D s; out vec4 o; void main() { o = textureGather(s, vec2(0.5), 1.0); }").is_err());
+    assert!(compile(StageKind::Fragment, "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureGrad(s, vec2(0.5), vec2(0.1)); }").is_err());
+    assert!(compile(StageKind::Fragment, "#version 330\nuniform sampler2D s; out vec4 o; void main() { o = textureLodOffset(s, vec2(0.5), 1.0); }").is_err());
+}

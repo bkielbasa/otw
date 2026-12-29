@@ -257,9 +257,13 @@ pub fn basic(name: &str) -> Option<Type> {
         "mat4x3" => Type::Mat(4, 3),
         "samplerCube" => Type::Sampler(SamplerKind::Cube),
         "isamplerCube" | "usamplerCube" => Type::Sampler(SamplerKind::Cube),
-        "sampler1DShadow" | "sampler2DShadow" | "samplerCubeShadow" | "sampler2DArrayShadow" | "sampler2DRectShadow" => {
-            Type::Sampler(SamplerKind::Shadow)
-        }
+        "sampler1DShadow"
+        | "sampler2DShadow"
+        | "samplerCubeShadow"
+        | "sampler1DArrayShadow"
+        | "sampler2DArrayShadow"
+        | "sampler2DRectShadow"
+        | "samplerCubeArrayShadow" => Type::Sampler(SamplerKind::Shadow),
         "isampler2D" | "usampler2D" | "isampler3D" | "usampler3D" => Type::Sampler(SamplerKind::Integer),
         "sampler1D" => Type::Sampler(SamplerKind::D1),
         "sampler3D" => Type::Sampler(SamplerKind::D3),

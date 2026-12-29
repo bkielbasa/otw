@@ -19,7 +19,7 @@ use crate::platform::prelude::*;
 use super::context::{Texture, GL_LINEAR};
 use crate::win32::raster::{
     self,
-    texture::{cube_face, implicit_lod, sample_2d, Address, Sampler},
+    texture::{cube_face, gather_2d, implicit_lod, sample_2d, Address, Sampler},
 };
 
 pub const GL_TEXTURE_1D: u32 = 0x0DE0;
@@ -602,6 +602,61 @@ impl Texture {
             }
             None => slice(layer),
         }
+    }
+
+    /// textureGather and textureGatherOffset: component `channel` (0 red
+    /// to 3 alpha) of the 2x2 texels a bilinear sample of the base level
+    /// at `coord` (moved by `offset`) reads, or each texel's depth
+    /// compared with `compare`.
+    pub fn gather(&self, coord: [f32; 4], channel: u32, compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {
+        let p = self.params();
+        let pick = |texel: [f32; 4]| -> f32 {
+            match compare {
+                Some(reference) => {
+                    let pass = raster::Compare::from_index(p.compare_func.wrapping_sub(0x200)).test(reference.clamp(0.0, 1.0), texel[0]);
+                    if pass { 1.0 } else { 0.0 }
+                }
+                None => texel[channel as usize & 3],
+            }
+        };
+        if !self.base_present() {
+            return [pick([0.0, 0.0, 0.0, 1.0]); 4];
+        }
+        let level = self.base();
+        let (w, h, texels) = self.level(level);
+        if w == 0 || h == 0 {
+            return [pick([0.0, 0.0, 0.0, 1.0]); 4];
+        }
+        if self.border_of(level) > 0 {
+            return self.gather_bordered(&p, level, coord, offset).map(pick);
+        }
+        let layers = self.layers_of(level);
+        let (mut u, mut v, layer) = match self.kind() {
+            Kind::Cube => {
+                let (face, u, v) = cube_face(coord[0], coord[1], coord[2]);
+                (u, v, face.min(layers - 1))
+            }
+            Kind::Array2 => (coord[0], coord[1], (coord[2].round().max(0.0) as u32).min(layers - 1)),
+            Kind::Rect => (coord[0] / w as f32, coord[1] / h as f32, 0),
+            _ => (coord[0], coord[1], 0),
+        };
+        u += offset[0] as f32 / w as f32;
+        v += offset[1] as f32 / h as f32;
+        let floats = self.level_floats(level);
+        let depth = if level == 0 { self.depth.as_deref() } else { None };
+        let plane = (w * h) as usize;
+        let read = |x: i32, y: i32| -> [f32; 4] {
+            let at = layer as usize * plane + (y as u32 * w + x as u32) as usize;
+            if let Some(d) = depth {
+                let v = d.get(at).copied().unwrap_or(1.0);
+                return [v, v, v, 1.0];
+            }
+            match floats {
+                Some(f) => f.get(at).copied().unwrap_or([0.0; 4]),
+                None => raster::unpack_argb(texels.get(at).copied().unwrap_or(0)),
+            }
+        };
+        gather_2d(&p.sampler(true), w as i32, h as i32, u, v, &read).map(pick)
     }
 
     /// texelFetch: texel (x, y) of `layer` (or a 3D texture's slice) of
