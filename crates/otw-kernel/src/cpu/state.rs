@@ -31,9 +31,7 @@ pub(crate) struct ProcessShared {
     pub(super) ending: AtomicBool,
     /// The exit code a thread other than the first asked for.
     pub(super) exit_request: Mutex<Option<u32>>,
-    /// The CPUs of threads running on host threads of their own (raw
-    /// engine handles, to stop them), and the host threads.
-    pub(super) engines: Mutex<Vec<usize>>,
+    /// The host threads of threads on CPUs of their own.
     pub(super) workers: Mutex<Vec<std::thread::JoinHandle<()>>>,
     /// Threads get CPUs (and host threads) of their own.
     pub(super) parallel: bool,
@@ -67,7 +65,6 @@ impl ProcessShared {
             tls_templates: Mutex::new(crate::tls_templates::Templates::new()),
             ending: AtomicBool::new(false),
             exit_request: Mutex::new(None),
-            engines: Mutex::new(Vec::new()),
             workers: Mutex::new(Vec::new()),
             parallel,
             live_workers: AtomicU32::new(0),
@@ -123,15 +120,11 @@ impl ProcessShared {
     /// threads (without the lock, which they need to finish).
     pub(super) fn end(&self) {
         self.ending.store(true, Ordering::SeqCst);
-        unsafe extern "C" {
-            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
-        }
-        for &engine in self.engines.lock().unwrap_or_else(|p| p.into_inner()).iter() {
-            // SAFETY: an engine removes itself from the list before it is
-            // closed, under this mutex; uc_emu_stop may be called from
-            // another thread.
-            unsafe { uc_emu_stop(engine as *mut std::ffi::c_void) };
-        }
+        // With each CPU's own flag, not by its engine's stop request alone:
+        // a CPU between two runs (its thread just let go from a suspension,
+        // past its look at `ending`) forgets the request as it starts the
+        // next one, and code with no calls in it ran on for good (#2893).
+        self.space.interrupt();
         let workers: Vec<_> = std::mem::take(&mut *self.workers.lock().unwrap_or_else(|p| p.into_inner()));
         super::lock::unlocked(|| {
             for worker in workers {

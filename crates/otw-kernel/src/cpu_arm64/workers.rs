@@ -87,8 +87,6 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
             uc.reg_write(register, value)
                 .map_err(|error| RunError::Unicorn("initialising an ARM64 thread", error))?;
         }
-        let handle = uc.get_handle() as usize;
-        process.engines.lock().unwrap_or_else(|p| p.into_inner()).push(handle);
         // Created suspended: its registers at its start kept for
         // GetThreadContext and SetThreadContext (#642).
         let suspended = recipe.syscalls.thread_suspended(id);
@@ -142,7 +140,6 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, [id, entry, param
             let mut memory = Arm64GuestMemory { uc: &mut uc, run: Some(&state) };
             recipe.syscalls.thread_exited(&mut memory, id, code);
         }
-        process.engines.lock().unwrap_or_else(|p| p.into_inner()).retain(|&e| e != handle);
         process.space.detach(cursor);
         process.tibs().retain(|(t, _)| *t != id);
         drop(state);

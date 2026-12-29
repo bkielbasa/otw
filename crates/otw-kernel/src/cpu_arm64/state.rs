@@ -34,7 +34,6 @@ pub(super) struct ProcessShared {
     pub(super) tls_templates: Mutex<crate::tls_templates::Templates>,
     pub(super) ending: AtomicBool,
     pub(super) exit_request: Mutex<Option<u32>>,
-    pub(super) engines: Mutex<Vec<usize>>,
     pub(super) workers: Mutex<Vec<std::thread::JoinHandle<()>>>,
     pub(super) parallel: bool,
     pub(super) live_workers: AtomicU32,
@@ -54,7 +53,6 @@ impl ProcessShared {
             tls_templates: Mutex::new(crate::tls_templates::Templates::new()),
             ending: AtomicBool::new(false),
             exit_request: Mutex::new(None),
-            engines: Mutex::new(Vec::new()),
             workers: Mutex::new(Vec::new()),
             parallel,
             live_workers: AtomicU32::new(0),
@@ -101,12 +99,8 @@ impl ProcessShared {
 
     pub(super) fn end(&self) {
         self.ending.store(true, Ordering::SeqCst);
-        unsafe extern "C" {
-            fn uc_emu_stop(uc: *mut std::ffi::c_void) -> i32;
-        }
-        for &engine in self.engines.lock().unwrap_or_else(|p| p.into_inner()).iter() {
-            unsafe { uc_emu_stop(engine as *mut std::ffi::c_void) };
-        }
+        // With each CPU's own flag (as `cpu::state`'s, #2893).
+        self.space.interrupt();
         let workers: Vec<_> = std::mem::take(&mut *self.workers.lock().unwrap_or_else(|p| p.into_inner()));
         super::lock::unlocked(|| {
             for worker in workers {

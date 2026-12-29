@@ -692,6 +692,29 @@ pub(crate) mod held {
         }
     }
 
+    /// The subsystem of a process that lets the thread it holds go on and
+    /// ends right after (`ends`), as a crash does once its dump is written
+    /// (#2893): both between two looks of the held thread.
+    pub(crate) struct LetGoAndEnds {
+        pub(crate) thread: u32,
+        pub(crate) ends: Box<dyn Fn()>,
+    }
+
+    impl SystemCalls for LetGoAndEnds {
+        fn arg_count(&self, _dll: &str, _name: &ImportName) -> Option<usize> {
+            None
+        }
+
+        fn call(&self, _memory: &mut dyn GuestMemory, _dll: &str, _name: &ImportName, _args: &Args, _caller: u32) -> Option<ApiOutcome> {
+            None
+        }
+
+        fn serve_requests(&self, _memory: &mut dyn GuestMemory) {
+            crate::suspend::resume(self.thread);
+            (self.ends)();
+        }
+    }
+
     /// The count of `calls` another thread sees while `serve` (a held
     /// thread's serving, on this thread) waits for `lock`, which that other
     /// thread holds meanwhile: the held thread must not have touched it

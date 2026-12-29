@@ -335,6 +335,9 @@ pub(super) fn emulate(
                     (s.worker, s.process.clone(), s.x64)
                 };
                 if worker && process.ending.load(Ordering::SeqCst) {
+                    // (Left for the level this one was called from: it
+                    // stops as the call returns to it, #2893.)
+                    flags.stop.store(true, Ordering::SeqCst);
                     break result;
                 }
                 if !worker {

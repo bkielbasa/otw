@@ -237,8 +237,6 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, start: WorkerStar
         }
         install_hooks(&mut uc, &state, &recipe.iat, recipe.syscalls.clone(), recipe.thunk_end)?;
         start_registers(&mut uc, x64, start).map_err(|error| RunError::Unicorn("initialising a thread", error))?;
-        let handle = uc.get_handle() as usize;
-        process.engines.lock().unwrap_or_else(|p| p.into_inner()).push(handle);
         // A thread created suspended waits to be resumed, its registers
         // at its start kept for GetThreadContext and SetThreadContext
         // (#642).
@@ -294,7 +292,6 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, start: WorkerStar
             let mut memory = UnicornGuestMemory { uc: &mut uc, run: Some(&state) };
             recipe.syscalls.thread_exited(&mut memory, id, code);
         }
-        process.engines.lock().unwrap_or_else(|p| p.into_inner()).retain(|&e| e != handle);
         process.space.detach(cursor);
         process.tibs().retain(|(t, _)| *t != id);
         drop(state);
