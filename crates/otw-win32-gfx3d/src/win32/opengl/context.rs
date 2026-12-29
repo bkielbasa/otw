@@ -13,6 +13,7 @@ use crate::platform::prelude::*;
 use std::collections::HashMap;
 
 pub(super) mod bands;
+pub(super) mod dual;
 
 use super::{
     fixed::{Combine, Fog, Stencil, TexGen, TexUnit},
@@ -1209,7 +1210,7 @@ impl Context {
                 self.blend.write_mask = m.iter().enumerate().map(|(i, &on)| u8::from(on) << i).sum();
             }
             Cmd::BlendFunc(src_rgb, dst_rgb, src_alpha, dst_alpha) => {
-                let factors = [src_rgb, dst_rgb, src_alpha, dst_alpha].map(gl_factor);
+                let factors = [src_rgb, dst_rgb, src_alpha, dst_alpha].map(dual::gl_factor);
                 if factors.iter().any(Option::is_none) {
                     self.set_error(GL_INVALID_ENUM);
                 } else {
@@ -2155,27 +2156,6 @@ impl Context {
     }
 }
 
-fn gl_factor(f: u32) -> Option<Factor> {
-    Some(match f {
-        0 => Factor::Zero,
-        1 => Factor::One,
-        0x0300 => Factor::SrcColor,
-        0x0301 => Factor::InvSrcColor,
-        0x0302 => Factor::SrcAlpha,
-        0x0303 => Factor::InvSrcAlpha,
-        0x0304 => Factor::DstAlpha,
-        0x0305 => Factor::InvDstAlpha,
-        0x0306 => Factor::DstColor,
-        0x0307 => Factor::InvDstColor,
-        0x0308 => Factor::SrcAlphaSaturate,
-        0x8001 => Factor::Constant,
-        0x8002 => Factor::InvConstant,
-        0x8003 => Factor::ConstantAlpha,
-        0x8004 => Factor::InvConstantAlpha,
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 thread_local! {
     /// Draws `Pass::rect` drew (for tests).
@@ -2232,7 +2212,7 @@ impl Pass {
         }
         // The whole-rectangle path draws plain draws only (no stencil,
         // fog, stipple, logic op, more draw buffers, special textures).
-        let plain = self.target.extra.is_none() && self.target.samples.is_none() && self.target.program.as_ref().is_none_or(|p| p.plain);
+        let plain = self.target.extra.is_none() && self.target.samples.is_none() && !self.target.blend.dual_source() && self.target.program.as_ref().is_none_or(|p| p.plain);
         if plain && self.rect() {
             super::profile::add(super::profile::Counter::Rects, 1);
             return;
@@ -2865,7 +2845,8 @@ impl Target {
             }
             None => {
                 let dst = raster::unpack_argb(self.color[at]);
-                let out = self.blend.apply(color, dst, self.blend_color);
+                let second = dual::second(&self.blend, self.program.as_deref(), color).map(|c| c.clamp(0.0, 1.0));
+                let out = self.blend.apply_dual(color, second, dst, self.blend_color);
                 self.color[at] = raster::pack_argb(out);
             }
         }

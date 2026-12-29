@@ -78,7 +78,7 @@ fn own_signature(name: &str) -> Option<&'static str> {
         | "glUniformMatrix3x4fv" | "glUniformMatrix4x3fv" | "glDrawArraysInstanced" | "glMultiDrawArrays"
         | "glStencilFuncSeparate" | "glStencilOpSeparate" | "glGetActiveUniformBlockiv" | "glGetUniformIndices"
         | "glFramebufferTexture" | "glGetFramebufferAttachmentParameteriv" | "glBlendFuncSeparatei" | "glGetInfoLogARB"
-        | "glObjectLabel" | "glGetSynciv_" | "glGetActiveUniformsiv_" | "glUniform3i" | "glUniform3ui" => "iiii",
+        | "glObjectLabel" | "glGetSynciv_" | "glGetActiveUniformsiv_" | "glUniform3i" | "glUniform3ui" | "glBindFragDataLocationIndexed" => "iiii",
         "glGetBufferParameteriv" | "glGetShaderiv" | "glGetProgramiv" | "glBindAttribLocation" | "glBindFragDataLocation"
         | "glUniform1fv" | "glUniform2fv" | "glUniform3fv" | "glUniform4fv" | "glUniform1iv" | "glUniform2iv"
         | "glUniform3iv" | "glUniform4iv" | "glUniform1uiv" | "glUniform2uiv" | "glUniform3uiv" | "glUniform4uiv"
@@ -210,6 +210,7 @@ pub const EXTENSIONS: &[&str] = &[
     "GL_ARB_texture_mirrored_repeat",
     "GL_SGIS_generate_mipmap",
     "GL_ARB_multisample",
+    "GL_ARB_blend_func_extended",
 ];
 
 fn x64(ctx: &ApiContext) -> bool {
@@ -765,6 +766,18 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 if let Some(p) = c.objects.programs.get_mut(&a.u(0)) {
                     p.frag_bindings.insert(text, a.u(1));
                 }
+            });
+            0
+        }
+        "glBindFragDataLocationIndexed" => {
+            // Index 1 is the second output (`glsl::codegen`).
+            let text = String::from_utf8_lossy(&crate::kernel::memory::read_cstr_at(memory, a.p(3))).into_owned();
+            let (color, index) = (a.u(1), a.u(2));
+            cur(ctx, thread, |c, _| match c.objects.programs.get_mut(&a.u(0)) {
+                Some(p) if index <= 1 && color.saturating_add(index) < 8 => {
+                    p.frag_bindings.insert(text, color + index);
+                }
+                _ => set_error(c, gl::GL_INVALID_VALUE),
             });
             0
         }
@@ -2135,6 +2148,7 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x8DFD | 0x8DFC => one(1024),               // uniform vectors
         0x8B4B => one(64),                          // GL_MAX_VARYING_FLOATS
         0x8DDD => one(16),                          // GL_MAX_VARYING_VECTORS
+        0x88FC => one(1),                          // GL_MAX_DUAL_SOURCE_DRAW_BUFFERS
         0x8824 | 0x8CDF => one(8),                  // MAX_DRAW_BUFFERS, MAX_COLOR_ATTACHMENTS
         0x84E8 => one(super::proxy::MAX_RENDERBUFFER_SIZE), // GL_MAX_RENDERBUFFER_SIZE
         0x8A2F | 0x8A2B | 0x8A2D | 0x8A2E => one(16), // uniform buffer bindings and blocks

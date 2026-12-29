@@ -215,7 +215,7 @@ impl Pass {
         let threads = crate::platform::parallel::threads();
         let t = &self.target;
         let (width, height) = (t.width as usize, t.height as i32);
-        let simple = t.extra.is_none() && t.samples.is_none() && t.texture.is_none() && t.program.as_ref().is_some_and(|p| p.quad.is_some());
+        let simple = t.extra.is_none() && t.samples.is_none() && t.texture.is_none() && !t.blend.dual_source() && t.program.as_ref().is_some_and(|p| p.quad.is_some());
         let sized = t.color.len() >= width * height as usize && (t.depth_test.is_none() || t.depth.len() >= width * height as usize);
         if !simple || !sized || !self.points.is_empty() || !self.lines.is_empty() || self.triangles.is_empty() {
             return false;

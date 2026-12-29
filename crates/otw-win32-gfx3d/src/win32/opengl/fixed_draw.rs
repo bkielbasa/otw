@@ -309,17 +309,19 @@ impl Extra {
                     None => continue,
                 }
             };
-            write_pixel(bytes, floats, at, color, raw, logic, blend, constant);
+            // Dual-source blending draws into the first draw buffer alone.
+            let second = super::context::dual::second(blend, program, raw);
+            write_pixel(bytes, floats, at, [color, raw, second], logic, blend, constant);
         }
         self.routes = routes;
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_pixel(bytes: &mut [u32], floats: Option<&mut Vec<[f32; 4]>>, at: usize, color: [f32; 4], raw: [f32; 4], logic: Option<u32>, blend: &raster::Blend, constant: [f32; 4]) {
+fn write_pixel(bytes: &mut [u32], floats: Option<&mut Vec<[f32; 4]>>, at: usize, [color, raw, second]: [[f32; 4]; 3], logic: Option<u32>, blend: &raster::Blend, constant: [f32; 4]) {
     if let Some(floats) = floats {
         let Some(dst) = floats.get(at).copied() else { return };
-        let out = blend.apply(raw, dst, constant);
+        let out = blend.apply_dual(raw, second, dst, constant);
         floats[at] = out;
         if let Some(b) = bytes.get_mut(at) {
             *b = raster::pack_argb(out);
@@ -333,7 +335,7 @@ fn write_pixel(bytes: &mut [u32], floats: Option<&mut Vec<[f32; 4]>>, at: usize,
             let v = fixed::logic_op(op, raster::pack_argb(color), dst);
             (v & mask) | (dst & !mask)
         }
-        None => raster::pack_argb(blend.apply(color, raster::unpack_argb(dst), constant)),
+        None => raster::pack_argb(blend.apply_dual(color, second.map(|c| c.clamp(0.0, 1.0)), raster::unpack_argb(dst), constant)),
     };
     bytes[at] = out;
 }

@@ -908,6 +908,12 @@ impl<'a> Gen<'a> {
             }
             (Storage::Out, StageKind::Fragment) => {
                 let location = q.location.map(|l| l as u32).or_else(|| self.frag_locations.get(&d.name).copied());
+                // Dual-source blending's second colour (`index = 1`) is
+                // the second output, where the blend reads it.
+                let location = match q.index {
+                    Some(1) => Some(location.unwrap_or(0) + 1),
+                    _ => location,
+                };
                 let reg = match location {
                     Some(l) => l,
                     None => self.outputs.iter().map(|o| o.reg + o.ty.regs()).max().unwrap_or(0),

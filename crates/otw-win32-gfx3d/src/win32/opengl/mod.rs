@@ -54,6 +54,8 @@ pub use api::{arg_count, call, handles};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_dual;
+#[cfg(test)]
 mod tests_modern;
 #[cfg(test)]
 mod tests_provoking;

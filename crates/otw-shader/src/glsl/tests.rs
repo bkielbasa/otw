@@ -452,6 +452,16 @@ fn programs_share_one_uniform_layout_and_check_varyings() {
     assert_eq!(outs, [("a", 1), ("b", 0)]);
 }
 
+/// Dual-source blending's two colours (#2892): both at location 0, the
+/// one of index 1 the second output, however they are declared.
+#[test]
+fn an_output_of_index_1_is_the_second_output() {
+    let fs = compile(StageKind::Fragment, "#version 330\nlayout(location = 0, index = 1) out vec4 mask; layout(location = 0, index = 0) out vec4 color; void main() { color = vec4(1.0); mask = vec4(0.5); }").unwrap();
+    let linked = link(None, Some(&fs), &HashMap::new()).unwrap();
+    let outs: Vec<(&str, u32)> = linked.fragment.as_ref().unwrap().outputs.iter().map(|o| (o.name.as_str(), o.reg)).collect();
+    assert_eq!(outs, [("mask", 1), ("color", 0)]);
+}
+
 #[test]
 fn uniform_blocks_map_std140_offsets_to_registers() {
     let src = "#version 330\nlayout(std140) uniform Scene { mat4 proj; vec3 light; float power; vec2 pad[2]; } scene;\n\

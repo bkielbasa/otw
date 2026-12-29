@@ -70,6 +70,8 @@ pub struct Qualifiers {
     pub storage: Storage,
     pub flat: bool,
     pub location: Option<i64>,
+    /// `layout(index = 1)`: the second colour of dual-source blending.
+    pub index: Option<i64>,
     pub binding: Option<i64>,
     pub centroid: bool,
 }
@@ -307,6 +309,7 @@ impl<'a> Parser<'a> {
                         };
                         match name.as_str() {
                             "location" => q.location = value,
+                            "index" => q.index = value,
                             "binding" => q.binding = value,
                             _ => {}
                         }
