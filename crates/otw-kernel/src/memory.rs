@@ -874,6 +874,21 @@ impl SharedPages {
         }
     }
 
+    /// Fill `out` from `offset`, the pages filled first. False past the
+    /// end, or when a page cannot be filled.
+    pub fn copy(&self, offset: usize, out: &mut [u8]) -> bool {
+        let mut done = 0;
+        while done < out.len() {
+            let at = offset + done;
+            let n = (out.len() - done).min(0x1000 - at % 0x1000);
+            let Some(page) = self.page(at / 0x1000) else { return false };
+            // SAFETY: inside page `at / 0x1000`.
+            unsafe { core::ptr::copy_nonoverlapping(page.add(at % 0x1000), out.as_mut_ptr().add(done), n) };
+            done += n;
+        }
+        true
+    }
+
     /// A copy of `len` bytes from `offset` (zeros past the end, and where
     /// a page cannot be filled), the pages filled first.
     pub fn read(&self, offset: usize, len: usize) -> Vec<u8> {

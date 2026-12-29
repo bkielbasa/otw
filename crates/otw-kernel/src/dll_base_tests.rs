@@ -140,8 +140,7 @@ fn a_starting_programs_dlls_are_in_the_window() {
     assert_eq!(bases(&loaded), [0x40_0000, DLL_WINDOW, DLL_WINDOW + 0x1_0000, DLL_WINDOW + 0x2_0000]);
     for module in &loaded.modules[1..] {
         // Its header says where it is, as Windows' loader leaves it.
-        let written = u64::from_le_bytes(module.memory[OPTIONAL + 24..OPTIONAL + 32].try_into().unwrap());
-        assert_eq!(written, u64::from(module.image.image_base));
+        assert_eq!(module.memory.number(OPTIONAL + 24, 8), Some(module.image.image_base.into()));
     }
 }
 

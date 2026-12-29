@@ -26,7 +26,7 @@ fn with_tls(is64: bool, base: u64) -> MappedModule {
     }
     memory[0x1000 + 4 * width] = 4;
     memory[0x1080..0x1084].copy_from_slice(b"abcd");
-    MappedModule { name: "APP.EXE".into(), image, memory }
+    MappedModule { name: "APP.EXE".into(), image, memory: memory.into() }
 }
 
 /// Wherever the program runs: also where the low half of its base is not

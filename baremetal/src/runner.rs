@@ -450,6 +450,32 @@ impl Runner {
         self.reserved.borrow().iter().any(|&(s, e)| address >= s && address < e)
     }
 
+    /// Map `pages`, which other processes map too, copy-on-write at `va`
+    /// (a big DLL's image or a program's own, #2853; a view of a file).
+    /// False: not all of it is reserved, or no memory.
+    fn map_shared_pages(&self, va: u64, pages: &alloc::sync::Arc<memory::SharedPages>) -> bool {
+        let size = pages.len() as u64;
+        // Only into what the caller reserved.
+        if va & (PAGE - 1) != 0 || !self.reserved.borrow().iter().any(|&(s, e)| va >= s && va + size <= e) {
+            return false;
+        }
+        let count = pages.len() / PAGE as usize;
+        if pages.is_lazy() {
+            // Filled from their file as they are touched (#1952): none
+            // mapped now (`Runner::fault_in`).
+            self.space.unmap(va, size);
+        } else {
+            let Some(frames) = (0..count).map(|i| pages.filled(i).map(|page| crate::paging::to_physical(page as u64))).collect::<Option<Vec<u64>>>() else {
+                return false;
+            };
+            if !self.space.map_copy_on_write(va, &frames) {
+                return false;
+            }
+        }
+        self.shared_pages.borrow_mut().insert(va, (pages.clone(), otw_vm::kernel::lazy_pages::PageRights::new(count)));
+        true
+    }
+
     /// Make the page at `address` if the program may use it.
     pub(crate) fn fault_in(&self, address: u64) -> bool {
         if let Some(mapped) = self.fault_in_shared(address) {

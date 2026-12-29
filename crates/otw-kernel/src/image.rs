@@ -11,6 +11,7 @@ use std::fmt;
 
 use super::{
     iat::{Iat, IatEntry, THUNK_BASE, THUNK_STRIDE},
+    image_memory::ImageMemory,
     loader::{self, LoadError, MappedModule},
     pe::{ImportName, PeImage},
     syscall::{DataImport, ImportPolicy},
@@ -68,21 +69,6 @@ impl From<LoadError> for ImageError {
     }
 }
 
-/// Make a module's memory at least `len` bytes long (zeros), or None and
-/// leave it be. Never by doubling it, as a list grows: the memory of a
-/// 240 MiB program asked for 480 MiB more to hold its command line (#2853).
-fn grow(memory: &mut Vec<u8>, len: usize) -> Option<()> {
-    const SPARE: usize = 0x1_0000;
-    if memory.len() >= len {
-        return Some(());
-    }
-    if memory.capacity() < len {
-        crate::sized::reserve(memory, len - memory.len() + SPARE)?;
-    }
-    memory.resize(len, 0);
-    Some(())
-}
-
 /// Place the variables the subsystem exports that the program's modules
 /// import (`ImportPolicy::data_import`) after the command line in the
 /// main module's memory, and point their import slots, the executable's
@@ -109,28 +95,28 @@ fn place_data_imports(
     let mut at = (command_line_va + narrow_line.len() as u32 + 1 + 15) & !15;
     // Whether something found no memory: nothing of it is used then.
     let short = core::cell::Cell::new(false);
-    let mut put = |memory: &mut Vec<u8>, bytes: &[u8]| -> u32 {
+    let mut put = |memory: &mut ImageMemory, bytes: &[u8]| -> u32 {
         let va = at;
         let offset = (va - base) as usize;
-        if grow(memory, offset + bytes.len()).is_none() {
+        if memory.grow(offset + bytes.len()).and_then(|()| memory.write(offset, bytes)).is_none() {
             short.set(true);
             return va;
         }
-        memory[offset..offset + bytes.len()].copy_from_slice(bytes);
         at = (at + bytes.len() as u32 + 15) & !15;
         va
     };
     let word = |value: u32| -> Vec<u8> { (value as u64).to_le_bytes()[..pointer as usize].to_vec() };
     let wide: Vec<u8> = command_line.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect();
     let wide_va = put(&mut main.memory, &wide);
-    let list = |memory: &mut Vec<u8>, put: &mut dyn FnMut(&mut Vec<u8>, &[u8]) -> u32, items: &[u32]| {
+    type Put<'a> = &'a mut dyn FnMut(&mut ImageMemory, &[u8]) -> u32;
+    let list = |memory: &mut ImageMemory, put: Put<'_>, items: &[u32]| {
         let mut bytes: Vec<u8> = items.iter().flat_map(|&item| word(item)).collect();
         bytes.extend(word(0));
         put(memory, &bytes)
     };
     // A C program's arguments, split as its run-time splits them (#756).
     let arguments = c_arguments(&command_line.encode_utf16().collect::<Vec<u16>>());
-    let argument_list = |memory: &mut Vec<u8>, put: &mut dyn FnMut(&mut Vec<u8>, &[u8]) -> u32, wide: bool| {
+    let argument_list = |memory: &mut ImageMemory, put: Put<'_>, wide: bool| {
         let texts: Vec<u32> = arguments
             .iter()
             .map(|arg| {
@@ -145,7 +131,7 @@ fn place_data_imports(
         list(memory, put, &texts)
     };
     let program = program_of(command_line);
-    let program_va = |memory: &mut Vec<u8>, put: &mut dyn FnMut(&mut Vec<u8>, &[u8]) -> u32, wide: bool| {
+    let program_va = |memory: &mut ImageMemory, put: Put<'_>, wide: bool| {
         let bytes: Vec<u8> = if wide {
             program.encode_utf16().chain([0]).flat_map(|u| u.to_le_bytes()).collect()
         } else {
@@ -187,10 +173,15 @@ fn place_data_imports(
                 .map(|s| s as usize)
                 .filter(|&s| s + (pointer as usize) <= (module.image.size_of_image as usize).min(module.memory.len()))
         };
-        if let Some(slot) = within(main) {
-            main.memory[slot..slot + pointer as usize].copy_from_slice(&word(variable));
+        let written = if let Some(slot) = within(main) {
+            main.memory.write(slot, &word(variable))
         } else if let Some((dll, slot)) = dlls.iter_mut().find_map(|m| within(m).map(|slot| (m, slot))) {
-            dll.memory[slot..slot + pointer as usize].copy_from_slice(&word(variable));
+            dll.memory.write(slot, &word(variable))
+        } else {
+            Some(())
+        };
+        if written.is_none() {
+            short.set(true);
         }
     }
     if short.get() {
@@ -331,13 +322,24 @@ impl Image {
         // as a program's GetCommandLineA and `_acmdln` read it; the wide
         // form is the line whole (#726).
         let narrow = policy.narrow(command_line);
-        let cmd_size = narrow.len() + 1;
-        grow(&mut modules[0].memory, cmd_offset + cmd_size).ok_or_else(|| ImageError::NoMemory("the command line".into()))?;
-        modules[0].memory[cmd_offset..cmd_offset + narrow.len()].copy_from_slice(&narrow);
-        modules[0].memory[cmd_offset + narrow.len()] = 0;
+        let memory = &mut modules[0].memory;
+        memory
+            .grow(cmd_offset + narrow.len() + 1)
+            .and_then(|()| memory.write(cmd_offset, &narrow))
+            .and_then(|()| memory.write(cmd_offset + narrow.len(), &[0]))
+            .ok_or_else(|| ImageError::NoMemory("the command line".into()))?;
 
         let mut entries = result.iat.entries.clone();
         place_data_imports(&mut modules, &entries, policy, command_line_va, command_line)?;
+        // What the starting process is made with besides, read from the
+        // modules' files now, while the start can fail.
+        crate::tls_templates::of_modules(&modules, |_, _| {});
+        for module in &modules {
+            loader::tls_callbacks(module);
+            if module.memory.missed() {
+                return Err(ImageError::NoMemory(format!("no room for a part of {}", module.name)));
+            }
+        }
         let kernel_entries = [
             (KERNEL_DLL.to_string(), EXCEPTION_DISPATCHER.to_string()),
             (KERNEL_DLL.to_string(), THREAD_RETURN.to_string()),
@@ -393,8 +395,8 @@ impl Image {
     pub fn read_u32(&self, va: u32) -> Option<u32> {
         for module in &self.modules {
             let offset = va.checked_sub(module.image.image_base)? as usize;
-            if let Some(bytes) = module.memory.get(offset..offset.checked_add(4)?) {
-                return Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]));
+            if let Some(value) = module.memory.number(offset, 4) {
+                return Some(value as u32);
             }
         }
         None
@@ -403,8 +405,7 @@ impl Image {
     pub fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
         for module in &mut self.modules {
             let offset = va.checked_sub(module.image.image_base)? as usize;
-            if let Some(bytes) = module.memory.get_mut(offset..offset.checked_add(4)?) {
-                bytes.copy_from_slice(&value.to_le_bytes());
+            if module.memory.write(offset, &value.to_le_bytes()).is_some() {
                 return Some(());
             }
         }
@@ -456,11 +457,16 @@ mod tests {
         u32::from_le_bytes(memory[at..at + 4].try_into().unwrap())
     }
 
+    /// The bytes of a module's memory.
+    fn bytes_of(memory: &ImageMemory) -> Vec<u8> {
+        memory.read(0, memory.len()).unwrap()
+    }
+
     #[test]
     fn data_imports_point_at_their_variables() {
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../binaries/guests/HELLO.EXE")).unwrap();
         let image = PeImage::parse(bytes).unwrap();
-        let memory = loader::map_image("HELLO.EXE", &image).unwrap();
+        let memory = ImageMemory::of("HELLO.EXE", &image).unwrap();
         let base = image.image_base;
         let mut main = MappedModule { name: "HELLO.EXE".into(), image, memory };
         let entry = |name: &str, slot: u32, thunk: u32| IatEntry {
@@ -480,10 +486,10 @@ mod tests {
         ];
         let command_line_va = base + main.memory.len() as u32;
         let text = "\"C:\\SETUP.EXE\" /S";
-        main.memory.resize(main.memory.len() + text.len() + 1, 0);
-        let function_slot = read(&main.memory, base, base + 0x110);
+        main.memory.grow(main.memory.len() + text.len() + 1).unwrap();
+        let function_slot = read(&bytes_of(&main.memory), base, base + 0x110);
         place_data_imports(std::slice::from_mut(&mut main), &entries, &Variables, command_line_va, text).unwrap();
-        let m = &main.memory;
+        let m = &bytes_of(&main.memory);
         assert_eq!(read(m, base, read(m, base, base + 0x100)), command_line_va);
         let wide = read(m, base, read(m, base, base + 0x104));
         let at = (wide - base) as usize;
@@ -530,19 +536,20 @@ mod tests {
         assert_eq!(loaded.command_line, line, "whole, for GetCommandLineW");
         let main = &loaded.modules[0];
         let at = (loaded.command_line_va - main.image.image_base) as usize;
-        let narrow = main.memory[at..].split(|&b| b == 0).next().unwrap();
+        let memory = bytes_of(&main.memory);
+        let narrow = memory[at..].split(|&b| b == 0).next().unwrap();
         assert_eq!(narrow, b"\"C:\\???w\\app.exe\" \"C:\\Dane\\Za???? ?? ?.txt\"", "the code page's form at the narrow pointer");
 
         // The variables: `_wcmdln` whole, `_acmdln` and `_pgmptr` narrow.
-        let memory = loader::map_image("HELLO.EXE", &main.image).unwrap();
+        let memory = ImageMemory::of("HELLO.EXE", &main.image).unwrap();
         let base = main.image.image_base;
         let mut main = MappedModule { name: "HELLO.EXE".into(), image: main.image.clone(), memory };
         let entry = |name: &str, slot: u32, thunk: u32| IatEntry { dll: "MSVCRT.dll".into(), name: ImportName::ByName(name.into()), slot_va: base + slot, thunk_va: thunk };
         let entries = [entry("_wcmdln", 0x104, 2), entry("_pgmptr", 0x108, 3), entry("_wpgmptr", 0x10C, 4), entry("__wargv", 0x110, 5), entry("__argv", 0x114, 6)];
         let command_line_va = base + main.memory.len() as u32;
-        main.memory.resize(main.memory.len() + 0x100, 0);
+        main.memory.grow(main.memory.len() + 0x100).unwrap();
         place_data_imports(std::slice::from_mut(&mut main), &entries, &Variables, command_line_va, line).unwrap();
-        let m = &main.memory;
+        let m = &bytes_of(&main.memory);
         let wide = |va: u32| {
             let at = (va - base) as usize;
             let units: Vec<u16> = m[at..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
@@ -573,7 +580,7 @@ mod tests {
         let loaded = Image::load(vec![("BIG.EXE".into(), image)], "BIG.EXE --type=renderer", &Variables, &[]).unwrap();
         let memory = &loaded.modules[0].memory;
         assert!(memory.len() > size, "the command line is after it");
-        assert!(memory.capacity() <= size + 0x2_0000, "{:#x} for {size:#x}", memory.capacity());
+        assert!(memory.own_bytes() <= size + 0x2_0000, "{:#x} for {size:#x}", memory.own_bytes());
     }
 
     fn split(line: &str, shell: bool) -> Vec<String> {
@@ -627,7 +634,7 @@ mod tests {
         // and a list of pointers, and a large errno faulted.
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../binaries/guests/HELLO.EXE")).unwrap();
         let image = PeImage::parse(bytes.clone()).unwrap();
-        let memory = loader::map_image("HELLO.EXE", &image).unwrap();
+        let memory = ImageMemory::of("HELLO.EXE", &image).unwrap();
         let base = image.image_base;
         let main = MappedModule { name: "HELLO.EXE".into(), image, memory: memory.clone() };
         // The same image as a DLL far above the executable.
@@ -646,10 +653,10 @@ mod tests {
         let command_line_va = base + modules[0].memory.len() as u32;
         let text = "VLC.EXE";
         let end = modules[0].memory.len() + text.len() + 1;
-        modules[0].memory.resize(end, 0);
-        let function_slot = read(&modules[1].memory, dll_base, dll_base + 0x108);
+        modules[0].memory.grow(end).unwrap();
+        let function_slot = read(&bytes_of(&modules[1].memory), dll_base, dll_base + 0x108);
         place_data_imports(&mut modules, &entries, &Variables, command_line_va, text).unwrap();
-        let (m, d) = (&modules[0].memory, &modules[1].memory);
+        let (m, d) = (&bytes_of(&modules[0].memory), &bytes_of(&modules[1].memory));
         // The variables live with the executable; the DLL's slots point there.
         let count = read(d, dll_base, dll_base + 0x104);
         assert_eq!(read(m, base, count), 2);

@@ -238,28 +238,7 @@ impl GuestMemory for NativeMemory<'_> {
     }
 
     fn map_shared_pages(&mut self, va: u32, pages: &alloc::sync::Arc<memory::SharedPages>) -> bool {
-        let va = va as u64;
-        let runner = self.runner;
-        let size = pages.len() as u64;
-        // Only into what the caller reserved.
-        if va & (PAGE - 1) != 0 || !runner.reserved.borrow().iter().any(|&(s, e)| va >= s && va + size <= e) {
-            return false;
-        }
-        let count = pages.len() / PAGE as usize;
-        if pages.is_lazy() {
-            // Filled from their file as they are touched (#1952): none
-            // mapped now (`Runner::fault_in`).
-            runner.space.unmap(va, size);
-        } else {
-            let Some(frames) = (0..count).map(|i| pages.filled(i).map(|page| crate::paging::to_physical(page as u64))).collect::<Option<Vec<u64>>>() else {
-                return false;
-            };
-            if !runner.space.map_copy_on_write(va, &frames) {
-                return false;
-            }
-        }
-        runner.shared_pages.borrow_mut().insert(va, (pages.clone(), otw_vm::kernel::lazy_pages::PageRights::new(count)));
-        true
+        self.runner.map_shared_pages(va.into(), pages)
     }
 
     fn mapped(&mut self) -> Vec<(u64, u64)> {

@@ -80,10 +80,7 @@ pub fn of_modules(modules: &[crate::loader::MappedModule], mut write_index: impl
     let mut templates: Vec<Vec<u8>> = Vec::new();
     for module in modules {
         let memory = &module.memory;
-        let read = |at: usize, width: usize| {
-            let bytes = memory.get(at..at.checked_add(width)?)?;
-            Some(bytes.iter().rev().fold(0u64, |value, &byte| value << 8 | u64::from(byte)))
-        };
+        let read = |at: usize, width: usize| memory.number(at, width);
         let Some(pe) = read(0x3C, 4).map(|v| v as usize) else { continue };
         let width = if module.image.is64 { 8 } else { 4 };
         let directory = pe + 24 + if module.image.is64 { 112 } else { 96 } + 9 * 8;
@@ -98,9 +95,9 @@ pub fn of_modules(modules: &[crate::loader::MappedModule], mut write_index: impl
         let (start, end, index_at) = (field(0), field(1), field(2));
         let zero_fill = read(at + 4 * width, 4).unwrap_or(0) as u32;
         let base = module.image.high_base().unwrap_or(u64::from(module.image.image_base));
-        let data = memory.get(start.wrapping_sub(base) as usize..end.wrapping_sub(base) as usize).unwrap_or_default();
+        let data = end.checked_sub(start).and_then(|len| memory.read(start.wrapping_sub(base) as usize, len as usize)).unwrap_or_default();
         // (SizeOfZeroFill is the file's: no template of gigabytes, #348.)
-        let template = crate::sized::tls_template(data, zero_fill);
+        let template = crate::sized::tls_template(&data, zero_fill);
         write_index(index_at, templates.len() as u32);
         templates.push(template);
     }

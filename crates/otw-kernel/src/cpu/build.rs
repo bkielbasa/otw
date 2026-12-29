@@ -74,7 +74,13 @@ pub(super) fn build<'a>(
             let size = align_up(module.memory.len() as u32, PAGE_SIZE) as u64;
             let memory = memory::SharedMemory::new(size as usize).ok_or(RunError::Unicorn("mapping guest image", uc_error::NOMEM))?;
             // SAFETY: the new memory is `size` bytes, at least the image's.
-            unsafe { std::ptr::copy_nonoverlapping(module.memory.as_ptr(), memory.pointer(0), module.memory.len()) };
+            let written = module.memory.all(|at, bytes| unsafe {
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), memory.pointer(at), bytes.len());
+                true
+            });
+            if !written {
+                return Err(RunError::Unicorn("reading guest image", uc_error::NOMEM));
+            }
             let (space, mut cursor) = {
                 let state = state.borrow();
                 (state.process.space.clone(), state.cursor.ok_or(RunError::Unicorn("mapping guest image", uc_error::ARG))?)
@@ -95,8 +101,9 @@ pub(super) fn build<'a>(
         map_in(&mut uc, &state, image_start as u64,
             (image_end - image_start) as u64)
         .map_err(|error| RunError::Unicorn("mapping guest image", error))?;
-        uc.mem_write(module.image.image_base as u64, &module.memory)
-            .map_err(|error| RunError::Unicorn("writing guest image", error))?;
+        if !module.memory.all(|at, bytes| uc.mem_write(module.image.image_base as u64 + at as u64, bytes).is_ok()) {
+            return Err(RunError::Unicorn("writing guest image", uc_error::NOMEM));
+        }
     }
 
     map_in(&mut uc, &state, SENTINEL_BASE as u64, PAGE_SIZE as u64)

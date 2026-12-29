@@ -42,7 +42,7 @@ fn module(is64: bool, base: u32, callbacks: &[u64], entry_rva: u32, tls: bool) -
         preferred_base: u64::from(base),
         parts: None,
     };
-    MappedModule { name: "libglib-2.0-0.dll".into(), image, memory }
+    MappedModule { name: "libglib-2.0-0.dll".into(), image, memory: memory.into() }
 }
 
 #[test]
@@ -78,9 +78,9 @@ fn a_dll_without_a_tls_directory_is_told_from_one_without_callbacks() {
 fn a_callback_list_outside_the_module_is_none() {
     // AddressOfCallBacks below the base or past the image: nothing read.
     let mut m = module(true, 0x6000_0000, &[], 0x400, true);
-    m.memory[0x200 + 24..0x200 + 32].copy_from_slice(&0x1000u64.to_le_bytes());
+    m.memory.write(0x200 + 24, &0x1000u64.to_le_bytes()).unwrap();
     assert_eq!(attach_calls(&m), [0x6000_0400]);
-    m.memory[0x200 + 24..0x200 + 32].copy_from_slice(&0x7000_0000u64.to_le_bytes());
+    m.memory.write(0x200 + 24, &0x7000_0000u64.to_le_bytes()).unwrap();
     assert_eq!(attach_calls(&m), [0x6000_0400]);
 }
 

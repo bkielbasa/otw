@@ -168,7 +168,7 @@ impl Vm {
         self.image.modules[0].memory.len()
     }
 
-    pub fn memory(&self) -> &[u8] {
+    pub fn memory(&self) -> &crate::kernel::image_memory::ImageMemory {
         &self.image.modules[0].memory
     }
 

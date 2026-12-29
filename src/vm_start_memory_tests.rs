@@ -56,16 +56,18 @@ fn a_start_that_runs_out_of_memory_anywhere_fails_and_gives_all_back() {
             assert_eq!(said, Some(true), "{path}: without its large block {given}");
             assert!(kept < LARGE as i64 / 2, "{path}: {kept} bytes kept after block {given}");
         }
-        // Its file and its image, at least.
-        assert!(refusals >= 2, "{path}: {refusals}");
+        // Its file and its image, at least; none for one read in parts.
+        let parts = start(&path).unwrap().image().parts.is_some();
+        assert!(if parts { refusals == 0 } else { refusals >= 2 }, "{path}: {refusals}");
     }
 }
 
 /// How many times a process holds its program and DLL: while it is loaded,
-/// once (the images laid out; a .NET program's file too, read whole), and
-/// not at all once the kernel has made its pages of them. (They were held
-/// three times over: the files' bytes, and the images in lists grown to
-/// twice their size, for as long as the process ran.)
+/// not at all but for the pages read so far (a .NET program twice: its
+/// file, read whole, and its image laid out), and nothing once the kernel
+/// has mapped them. (They were held three times over: the files' bytes,
+/// and the images in lists grown to twice their size, for as long as the
+/// process ran.)
 #[test]
 fn a_started_programs_images_are_held_once_and_let_go() {
     let drive = TestDir::drive("start-copies");
@@ -84,12 +86,38 @@ fn a_started_programs_images_are_held_once_and_let_go() {
         let (mut vm, held) = TestHeap::net(|| start(&path).unwrap());
         let held = held - small;
         let images: i64 = vm.modules().iter().map(|module| i64::from(module.image.size_of_image)).sum();
-        let copies = if vm.image().parts.is_some() { 1 } else { 2 };
+        let copies = if vm.image().parts.is_some() { 0 } else { 2 };
         let rest = images / 8;
         assert!((images * copies - rest..images * copies + rest).contains(&held), "{path}: {held} bytes for images of {images}");
         let ((), let_go) = TestHeap::net(|| vm.let_go_images());
         assert!(held + let_go < rest, "{path}: {} bytes left", held + let_go);
         assert!(vm.modules().iter().all(|module| module.image.size_of_image != 0), "its numbers stay");
+    }
+}
+
+/// Two processes of one program have one set of its pages and its DLL's,
+/// and each its own import slots and command line.
+#[test]
+fn two_processes_of_a_program_share_its_pages_and_its_dlls() {
+    use crate::platform::sync::Arc;
+    let drive = TestDir::drive("start-shared");
+    for path in programs(&drive).iter().take(2) {
+        let (first, second) = (start(path).unwrap(), start(path).unwrap());
+        assert_eq!(first.modules().len(), 2, "{path}: with its DLL");
+        for (one, other) in first.modules().iter().zip(second.modules()) {
+            let (pages, same) = (one.memory.shared().unwrap(), other.memory.shared().unwrap());
+            assert!(Arc::ptr_eq(pages, same), "{path}: {}", one.name);
+            assert!(pages.filled_count() * 0x1000 < pages.len() / 4, "{path}: read as it is touched");
+        }
+        // Every import slot is written, in pages of the process's own: the
+        // shared ones still have the file's.
+        let main = &first.modules()[0];
+        let slot = first.process_image().iat.entries.iter().find(|entry| entry.slot_va != 0).unwrap();
+        let (at, width) = ((slot.slot_va - main.image.image_base) as usize, if main.image.is64 { 8 } else { 4 });
+        assert_eq!(main.memory.number(at, width), Some(slot.thunk_va.into()));
+        let mut shared = [0u8; 8];
+        assert!(main.memory.shared().unwrap().copy(at, &mut shared[..width]));
+        assert_ne!(u64::from_le_bytes(shared), u64::from(slot.thunk_va));
     }
 }
 
@@ -102,8 +130,9 @@ fn create_process_fails_for_a_program_there_is_no_memory_for() {
         for given in 0.. {
             let (error, refused) = TestHeap::refusing(LARGE, given, probe);
             if !refused {
-                // (Its file, where it is read whole.)
-                assert!(given >= 1, "{path}: room for its image is asked for");
+                // (Of one read in parts, neither is asked for.)
+                let whole = path.contains("NET");
+                assert!(if whole { given >= 2 } else { given == 0 }, "{path}: its file and room for its image: {given}");
                 break;
             }
             assert_eq!(error, Some(win32::spawn::NO_MEMORY), "{path}: block {given}");

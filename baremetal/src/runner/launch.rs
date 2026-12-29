@@ -231,7 +231,13 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
                 return (no_memory(path, "no room for its image"), runner.state.clone());
             };
             // SAFETY: the new memory is `size` bytes, at least the image's.
-            unsafe { core::ptr::copy_nonoverlapping(module.memory.as_ptr(), section.pointer(0), module.memory.len()) };
+            let written = module.memory.all(|at, bytes| unsafe {
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), section.pointer(at), bytes.len());
+                true
+            });
+            if !written {
+                return (no_memory(path, "its image cannot be read"), runner.state.clone());
+            }
             let physical = crate::paging::to_physical(section.pointer(0) as u64);
             if !runner.space.map_frames(base, physical, size) || !runner.space.map_frames(high, physical, size) {
                 return (Ended::Failed(format!("cannot map {path} at {high:#x}")), runner.state.clone());
@@ -242,7 +248,11 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             continue;
         }
         runner.reserve(base, module.memory.len() as u64);
-        if !runner.write(base, &module.memory) {
+        // The pages other processes of the file have too, each read when
+        // one first touches it; then what is this one's own (its import
+        // slots, its command line), each page of them a copy (#2853).
+        let shared = module.memory.shared().is_none_or(|pages| runner.map_shared_pages(base, pages));
+        if !shared || !module.memory.own().all(|(at, bytes)| runner.write(base + at as u64, bytes)) {
             return (no_memory(path, "no pages for its image"), runner.state.clone());
         }
     }

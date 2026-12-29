@@ -396,10 +396,11 @@ pub fn probe(path: &[u8], elevation: bool, command_line: &[u8], directory: &[u8]
     let refused = refused.or_else(|| crate::win32::sxs::refused(image.as_ref().ok()?, *is64.as_ref().ok()?, &host));
     let refused = refused.or_else(|| crate::kernel::link_base::refused(&image));
     // (Its process reads the file as this did, and lays the image out: known
-    // here, the call fails instead of the process ending as it starts.)
+    // here, the call fails instead of the process ending as it starts. One
+    // read in parts is never laid out whole.)
     let refused = refused.or_else(|| {
-        let size = image.as_ref().ok()?.size_of_image as usize;
-        (!crate::kernel::sized::has_room(size)).then_some(NO_MEMORY)
+        let whole = image.as_ref().ok().filter(|image| image.parts.is_none())?;
+        (!crate::kernel::sized::has_room(whole.size_of_image as usize)).then_some(NO_MEMORY)
     });
     let elevation = image.ok().filter(|_| elevation).map(|image| crate::win32::security::elevation::Program::of(&name, &image));
     Probe { is64, elevation, refused }

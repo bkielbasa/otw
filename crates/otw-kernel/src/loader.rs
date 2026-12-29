@@ -16,6 +16,7 @@ use std::{collections::HashMap, fmt};
 
 use super::{
     iat::{Iat, IatEntry, THUNK_BASE, THUNK_STRIDE},
+    image_memory::ImageMemory,
     pe::{ImportName, PeError, PeImage},
     syscall::ImportPolicy,
 };
@@ -25,7 +26,7 @@ use super::{
 pub struct MappedModule {
     pub name: String,
     pub image: PeImage,
-    pub memory: Vec<u8>,
+    pub memory: ImageMemory,
 }
 
 impl MappedModule {
@@ -137,7 +138,7 @@ pub fn load(
     let mut modules = Vec::with_capacity(inputs.len());
     for ((name, mut image), base) in inputs.into_iter().zip(bases) {
         image.image_base = base;
-        let memory = map_image(&name, &image)?;
+        let memory = ImageMemory::of(&name, &image)?;
         modules.push(MappedModule {
             name,
             image,
@@ -266,10 +267,8 @@ pub fn tls_callbacks(module: &MappedModule) -> Option<Vec<u64>> {
     let image = &module.image;
     let base = image.high_base().unwrap_or(u64::from(image.image_base));
     let width = if image.is64 { 8 } else { 4 };
-    let read = |at: u64, size: usize| -> u64 {
-        let Some(bytes) = usize::try_from(at).ok().and_then(|at| memory.get(at..at.checked_add(size)?)) else { return 0 };
-        bytes.iter().rev().fold(0, |value, &byte| value << 8 | u64::from(byte))
-    };
+    // (A page that cannot be had: `Image::load` has asked for them all.)
+    let read = |at: u64, size: usize| usize::try_from(at).ok().and_then(|at| memory.number(at, size)).unwrap_or(0);
     let mut calls = Vec::new();
     let pe = read(0x3C, 4);
     let directory = pe + 24 + if image.is64 { 112 } else { 96 } + 9 * 8;
@@ -398,7 +397,7 @@ mod tests {
 
     fn module(name: &str, imports: &[&str]) -> MappedModule {
         let imports: Vec<(&str, &[&str])> = imports.iter().map(|dll| (*dll, &["f"][..])).collect();
-        MappedModule { name: name.into(), image: PeImage::parse(pe(true, true, &imports, &["f"])).unwrap(), memory: Vec::new() }
+        MappedModule { name: name.into(), image: PeImage::parse(pe(true, true, &imports, &["f"])).unwrap(), memory: ImageMemory::default() }
     }
 
     #[test]
@@ -571,12 +570,11 @@ fn write_slot(
         .ok_or_else(|| LoadError::MissingSection(name.clone(), slot_va))? as usize;
     // A 64-bit image's slots are 8 bytes; addresses stay below 4 GiB.
     let width = if modules[importer].image.is64 { 8 } else { 4 };
-    let slot = modules[importer]
-        .memory
-        .get_mut(offset..offset + width)
-        .ok_or_else(|| LoadError::MissingSection(name, slot_va))?;
-    slot.copy_from_slice(&(value as u64).to_le_bytes()[..width]);
-    Ok(())
+    let memory = &mut modules[importer].memory;
+    if offset + width > memory.len() {
+        return Err(LoadError::MissingSection(name, slot_va));
+    }
+    memory.write(offset, &(value as u64).to_le_bytes()[..width]).ok_or(LoadError::NoMemory(name))
 }
 
 fn resolve_export(
@@ -1046,12 +1044,14 @@ mod window_tests {
     }
 
     /// The image base its header gives.
-    fn header_base(memory: &[u8], is64: bool) -> u64 {
-        let at = 0x80 + 24 + if is64 { 24 } else { 28 };
-        let width = if is64 { 8 } else { 4 };
-        let mut value = [0u8; 8];
-        value[..width].copy_from_slice(&memory[at..at + width]);
-        u64::from_le_bytes(value)
+    fn header_base(memory: &ImageMemory, is64: bool) -> u64 {
+        let (at, width) = if is64 { (24, 8) } else { (28, 4) };
+        memory.number(0x80 + 24 + at, width).unwrap()
+    }
+
+    /// All of a module's memory.
+    fn bytes(memory: &ImageMemory) -> Vec<u8> {
+        memory.read(0, memory.len()).unwrap()
     }
 
     fn start(is64: bool, dlls: [PeImage; 2]) -> LoadResult {
@@ -1068,12 +1068,12 @@ mod window_tests {
         let loaded = start(false, [dll.clone(), dll.clone()]);
         let (a, b) = (&loaded.modules[1], &loaded.modules[2]);
         assert_eq!((a.image.image_base, b.image.image_base), (0x1000_0000, 0x1001_0000));
-        assert_eq!(a.memory, whole(&dll, 0x1000_0000));
+        assert_eq!(bytes(&a.memory), whole(&dll, 0x1000_0000));
         // The second one's fixups moved with it, and its header says where
         // it is (as Windows' loader leaves it).
         let mut expected = whole(&dll, 0x1001_0000);
         expected[0x80 + 24 + 28..0x80 + 24 + 32].copy_from_slice(&0x1001_0000u32.to_le_bytes());
-        assert_eq!(b.memory, expected);
+        assert_eq!(bytes(&b.memory), expected);
         assert_eq!(header_base(&b.memory, false), 0x1001_0000);
     }
 

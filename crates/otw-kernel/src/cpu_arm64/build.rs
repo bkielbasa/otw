@@ -61,8 +61,9 @@ pub(super) fn build<'a>(
         let image_end = align_up(module.image.image_base.wrapping_add(module.memory.len() as u32), PAGE_SIZE);
         map_in(&mut uc, &state, image_start as u64, (image_end - image_start) as u64)
             .map_err(|error| RunError::Unicorn("mapping ARM64 guest image", error))?;
-        uc.mem_write(module.image.image_base as u64, &module.memory)
-            .map_err(|error| RunError::Unicorn("writing ARM64 guest image", error))?;
+        if !module.memory.all(|at, bytes| uc.mem_write(module.image.image_base as u64 + at as u64, bytes).is_ok()) {
+            return Err(RunError::Unicorn("writing ARM64 guest image", uc_error::NOMEM));
+        }
     }
 
     map_in(&mut uc, &state, SENTINEL_BASE as u64, PAGE_SIZE as u64)
