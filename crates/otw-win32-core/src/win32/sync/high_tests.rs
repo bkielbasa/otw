@@ -11,7 +11,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
 use crate::win32::{nt6::testing::High, ApiContext, GuestMemory, GuestMemoryAt};
-use super::would_wake;
+use super::{use_up_slice, would_wake};
 
 const HEAP: u64 = 0x8_0000_0000;
 
@@ -51,11 +51,12 @@ fn locks_above_4_gib_are_initialised_at_their_whole_addresses() {
 }
 
 /// [`High`] as thread `thread` of the process sees it: a thread that
-/// waits comes off the CPU (its call made again later), as one of
-/// Chromium's does.
+/// waits, or whose time slice is up (`sync::preempt`), comes off the
+/// CPU, its call made again later, as one of Chromium's does.
 struct OnThread {
     m: High,
     thread: u32,
+    off_cpu: bool,
 }
 
 impl GuestMemory for OnThread {
@@ -81,6 +82,7 @@ impl GuestMemory for OnThread {
         self.thread
     }
     fn suspend_thread(&mut self) -> bool {
+        self.off_cpu = true;
         true
     }
     fn create_thread(&mut self, _entry: u32, _param: u32, _stack_size: u32) -> Option<u32> {
@@ -89,11 +91,38 @@ impl GuestMemory for OnThread {
 }
 
 impl OnThread {
+    fn new() -> Self {
+        Self { m: High::new(), thread: 1, off_cpu: false }
+    }
+
     fn call(&mut self, ctx: &ApiContext, thread: u32, dll: &str, name: &str, args: &[u64]) -> u64 {
         self.thread = thread;
-        let outcome = SystemCalls::call(ctx, self, dll, &ImportName::ByName(name.into()), &Args::new(args.to_vec(), true), 0);
-        let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
-        outcome.wide.unwrap_or(u64::from(outcome.value))
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            if let Some(wait) = shared.sync.waits.remove(&thread) {
+                shared.sync.resumed.insert(thread, wait);
+                shared.sync.remaking.insert(thread);
+            }
+        }
+        let import = ImportName::ByName(name.into());
+        let args = Args::new(args.to_vec(), true);
+        let mut remade = 0;
+        let value = loop {
+            self.off_cpu = false;
+            let outcome = SystemCalls::call(ctx, self, dll, &import, &args, 0);
+            let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
+            // A call whose time slice was up (`sync::preempt`) came off
+            // without a wait: the runner makes it again.
+            if !self.off_cpu || ctx.shared.borrow().sync.waits_for_thread(thread) {
+                break outcome.wide.unwrap_or(u64::from(outcome.value));
+            }
+            remade += 1;
+            assert!(remade < 10_000, "{name} never gets the CPU");
+        };
+        let mut shared = ctx.shared.borrow_mut();
+        shared.sync.resumed.remove(&thread);
+        shared.sync.remaking.remove(&thread);
+        value
     }
 
     fn written_low(&self) -> Vec<u32> {
@@ -110,11 +139,13 @@ fn a_contended_critical_section_above_4_gib_is_waited_for_and_given_back_at_its_
     use crate::win32::native::{CS_OWNER, CS_RECURSION};
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    let mut t = OnThread { m: High::new(), thread: 1 };
+    let mut t = OnThread::new();
     let section = 0x1984_000d_4018u64;
     let waiters = section + 24;
     t.call(&ctx, 1, "KERNEL32.dll", "InitializeCriticalSection", &[section]);
-    // Thread 1 owns it (as its own code takes it).
+    // Thread 1 owns it (as its own code takes it), also when its time
+    // slice is up as the call begins.
+    use_up_slice(&ctx);
     assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "EnterCriticalSection", &[section]), 1);
     assert_eq!(t.read_u32_at(section + u64::from(CS_OWNER)), Some(1));
     assert_eq!(t.call(&ctx, 1, "KERNEL32.dll", "EnterCriticalSection", &[section]), 1, "again, recursively");
@@ -147,7 +178,7 @@ fn a_condition_variable_above_4_gib_sleeps_and_wakes_at_its_whole_address() {
     use crate::win32::native::CS_OWNER;
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    let mut t = OnThread { m: High::new(), thread: 2 };
+    let mut t = OnThread::new();
     let (cv, section) = (0x1984_000d_4040u64, 0x1984_000d_4018u64);
     t.call(&ctx, 2, "KERNEL32.dll", "InitializeCriticalSection", &[section]);
     t.call(&ctx, 2, "KERNEL32.dll", "InitializeConditionVariable", &[cv]);
@@ -172,7 +203,7 @@ fn slim_locks_and_address_waits_above_4_gib_use_their_whole_addresses() {
     use crate::win32::native::{SRW_EXCLUSIVE, SRW_READER};
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    let mut t = OnThread { m: High::new(), thread: 1 };
+    let mut t = OnThread::new();
     let (lock, cv) = (0x1984_000d_5000u64, 0x1984_000d_5008u64);
     t.call(&ctx, 1, "KERNEL32.dll", "InitializeSRWLock", &[lock]);
     // Shared twice, then exclusive refused while read.
@@ -304,7 +335,7 @@ fn proc_thread_attribute_lists_above_4_gib_are_made_at_their_whole_addresses() {
 fn create_thread_writes_its_id_at_the_whole_address() {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    let mut t = OnThread { m: High::new(), thread: 1 };
+    let mut t = OnThread::new();
     let (parameter, id_out) = (0x1984_000d_7000u64, 0x1984_000d_7100u64);
     t.write_u32_at(id_out, 0xAAAA_AAAA).unwrap();
     let handle = t.call(&ctx, 1, "KERNEL32.dll", "CreateThread", &[0, 0, 0x0040_1000, parameter, 0, id_out]);
