@@ -24,6 +24,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
                 space.forbid_execute(self.uc, &mut cursor, va, size);
             }
         }
+        space.keep_written(va, size);
     }
 
     fn set_page_access(&mut self, va: u64, size: u64, access: crate::memory::PageAccess) -> bool {
@@ -58,7 +59,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
 
     fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
         self.keep_up();
-        self.uc.mem_write(va as u64, bytes).ok()
+        self.write_noted(va as u64, bytes)
     }
 
     fn read_bytes_at(&mut self, va: u64, len: usize) -> Option<Vec<u8>> {
@@ -70,7 +71,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
     fn write_bytes_at(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
         self.keep_up();
         crate::memory::high_access::note(va);
-        self.uc.mem_write(va, bytes).ok()
+        self.write_noted(va, bytes)
     }
 
     fn high_accesses(&self) -> Option<u64> {
@@ -79,7 +80,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
 
     fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
         self.keep_up();
-        self.uc.mem_write(va as u64, &value.to_le_bytes()).ok()
+        self.write_noted(va as u64, &value.to_le_bytes())
     }
 
     fn is_arm64(&self) -> bool {
@@ -170,7 +171,24 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
             // (Its translations go, as after a write of zeros.)
             crate::space::remove_translations(self.uc, va, va.saturating_add(len as u64));
         }
+        if let (true, Some((space, mut cursor))) = (given_back, self.space()) {
+            space.lose_written(self.uc, &mut cursor, va, len as u64);
+        }
         given_back
+    }
+
+    fn watch_writes(&mut self, va: u64, size: u64) -> bool {
+        self.space().is_some_and(|(space, mut cursor)| space.watch_writes(self.uc, &mut cursor, va, size))
+    }
+
+    fn end_watch(&mut self, va: u64) {
+        if let Some((space, _)) = self.space() {
+            space.end_watch(va);
+        }
+    }
+
+    fn written_pages(&mut self, va: u64, size: u64, most: usize, reset: bool) -> Vec<u64> {
+        self.space().map_or_else(Vec::new, |(space, mut cursor)| space.written_pages(self.uc, &mut cursor, va, size, most, reset))
     }
 
     fn map_shared(&mut self, va: u64, size: u64, alias: Option<u32>) -> bool {
@@ -189,6 +207,9 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
             space.unmap(self.uc, &mut cursor, low as u64, size);
             space.map_memory(self.uc, &mut cursor, low as u64, size, memory.clone(), 0)
         });
+        if let Some(low) = alias {
+            space.watch_alias(low as u64, size, va);
+        }
         run.borrow_mut().shared_buffers.insert(va, (size, alias));
         true
     }
@@ -198,6 +219,7 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
         let Some((size, alias)) = run.borrow_mut().shared_buffers.remove(&va) else { return false };
         unmap_in(self.uc, run, va, size);
         if let Some(low) = alias {
+            run.borrow().process.space.end_watch_alias(low as u64);
             unmap_in(self.uc, run, low as u64, size);
         }
         true

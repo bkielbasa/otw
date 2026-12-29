@@ -1265,6 +1265,22 @@ pub trait GuestMemory {
         true
     }
 
+    /// Watch which pages of the reservation [va, va + size) are written
+    /// from now on (MEM_WRITE_WATCH, #2571), by the program or by these
+    /// methods for it. False where this memory cannot: nothing is watched.
+    fn watch_writes(&mut self, _va: u64, _size: u64) -> bool {
+        false
+    }
+
+    /// The reservation at `va` is watched no longer (it is released).
+    fn end_watch(&mut self, _va: u64) {}
+
+    /// The first `most` pages of the watched [va, va + size) written, in
+    /// order, not written any more after with `reset`.
+    fn written_pages(&mut self, _va: u64, _size: u64, _most: usize, _reset: bool) -> Vec<u64> {
+        Vec::new()
+    }
+
     /// Map `size` bytes at exactly `va` if that range is free.
     fn map_exact(&mut self, _va: u32, _size: u32) -> bool {
         false
@@ -1762,6 +1778,15 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn commit_at(&mut self, va: u64, len: u64) -> bool {
         self.0.commit_at(va, len)
+    }
+    fn watch_writes(&mut self, va: u64, size: u64) -> bool {
+        self.0.watch_writes(va, size)
+    }
+    fn end_watch(&mut self, va: u64) {
+        self.0.end_watch(va)
+    }
+    fn written_pages(&mut self, va: u64, size: u64, most: usize, reset: bool) -> Vec<u64> {
+        self.0.written_pages(va, size, most, reset)
     }
     fn map_exact(&mut self, va: u32, size: u32) -> bool {
         self.0.map_exact(va, size)

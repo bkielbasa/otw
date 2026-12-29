@@ -79,6 +79,7 @@ pub mod syscall;
 pub mod suspend;
 pub mod terminate;
 pub mod unwind_arm64;
+pub mod write_watch;
 pub mod x86guest;
 #[cfg(test)]
 mod x86guest_tests;

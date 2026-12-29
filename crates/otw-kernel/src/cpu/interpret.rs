@@ -160,7 +160,9 @@ impl Memory for Guest<'_, '_> {
         if !self.allowed(address, data.len(), Prot::WRITE.0) {
             return Err(Fault { address, access: Access::Write });
         }
-        self.uc.mem_write(address, data).map_err(|_| Fault { address, access: Access::Write })
+        self.uc.mem_write(address, data).map_err(|_| Fault { address, access: Access::Write })?;
+        self.space.note_write(address, data.len());
+        Ok(())
     }
 
     fn fetch(&mut self, address: u64, buf: &mut [u8]) -> Result<usize, Fault> {

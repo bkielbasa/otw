@@ -2330,7 +2330,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // No size, an address below 64 KiB, or a range that does not end
         // in user space (#1995, `va1995-windows-x64.txt`).
-        "VirtualAlloc" if arg(1) == 0 || (arg(0) != 0 && arg(0) < 0x1_0000) || arg(0).checked_add(arg(1)).is_none_or(|end| end > vmem::USER_END64) => {
+        // (Nor MEM_WRITE_WATCH where nothing is reserved, #2571.)
+        "VirtualAlloc" if arg(1) == 0 || (arg(0) != 0 && arg(0) < 0x1_0000) || arg(0).checked_add(arg(1)).is_none_or(|end| end > vmem::USER_END64) || vmem::watch::asked(p(2), arg(0), size == 8).is_err() => {
             set_error(ctx, 87);
             ok(0)
         }

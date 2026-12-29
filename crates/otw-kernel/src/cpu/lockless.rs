@@ -116,7 +116,11 @@ impl Memory for Engine<'_, '_, '_, '_> {
 
     fn write(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
         keep_up(self.uc, self.state);
-        self.uc.mem_write(va, bytes).ok()
+        self.uc.mem_write(va, bytes).ok()?;
+        if let Ok(state) = self.state.try_borrow() {
+            state.process.space.note_write(va, bytes.len());
+        }
+        Some(())
     }
 }
 

@@ -81,6 +81,8 @@ mod high_stack_tests;
 #[cfg(test)]
 mod discard_tests;
 #[cfg(test)]
+mod write_watch_tests;
+#[cfg(test)]
 mod guard_page_tests;
 #[cfg(test)]
 mod fp_tests;

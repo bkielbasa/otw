@@ -643,6 +643,24 @@ pub(crate) fn read_guest(uc: &Unicorn<'_, ()>, va: u64, len: usize) -> Option<Ve
 }
 
 impl UnicornGuestMemory<'_, '_, '_, '_> {
+    /// `bytes` written at `va` for the program, past the CPU's TLB: a
+    /// write of watched memory all the same (#2571).
+    pub(super) fn write_noted(&mut self, va: u64, bytes: &[u8]) -> Option<()> {
+        self.uc.mem_write(va, bytes).ok()?;
+        // (A caller changing the CPU's state meanwhile writes the thread's
+        // own block, as in `behind`.)
+        if let Some(Ok(state)) = self.run.map(|run| run.try_borrow()) {
+            state.process.space.note_write(va, bytes.len());
+        }
+        Some(())
+    }
+
+    /// The process's address space and this CPU's place in it.
+    pub(super) fn space(&self) -> Option<(Arc<AddressSpace>, crate::space::Cursor)> {
+        let state = self.run?.borrow();
+        Some((state.process.space.clone(), state.cursor?))
+    }
+
     /// This CPU's mappings brought up to date (`keep_up`).
     pub(super) fn keep_up(&mut self) {
         if let Some(run) = self.run {

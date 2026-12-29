@@ -24,6 +24,7 @@ use super::memory::SharedMemory;
 
 mod trail;
 mod usage;
+mod watch;
 use trail::{Event, Step};
 pub use usage::{HostUsage, MappedUsage};
 
@@ -499,6 +500,8 @@ pub struct AddressSpace {
     /// record is let go: a CPU that has applied as many is up to date
     /// without taking the lock ([`AddressSpace::changes`]).
     changes: std::sync::atomic::AtomicUsize,
+    /// Memory whose writes are watched (#2571).
+    watched: watch::Watched,
     /// Tests: run in `sync` after the first change is applied.
     #[cfg(test)]
     applying: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -1172,7 +1175,12 @@ impl AddressSpace {
             // Unicorn passes `address` pre-masked with `TARGET_PAGE_MASK`
             // (4 KiB on x86, 1 KiB on ARM64), so `paddr` must keep `address`
             // rather than 4 KiB `page` to preserve 1:1 sub-page identity.
-            Some(unicorn_engine::TlbEntry { paddr: address, perms: if runs { EXECUTE } else { DATA } })
+            let mut perms = if runs { EXECUTE } else { DATA };
+            // A watched page not written yet (#2571): asked again when it is.
+            if !space.watched.lets_write(address, access) {
+                perms = Prot(perms.0 & !Prot::WRITE.0);
+            }
+            Some(unicorn_engine::TlbEntry { paddr: address, perms })
         })?;
         Ok(Some(denied))
     }
@@ -1219,6 +1227,7 @@ impl AddressSpace {
             return true;
         }
         self.sync(uc, cursor);
+        self.watched.refuse(start, end - start, access != PageAccess::ReadWrite);
         let mut inner = self.lock();
         let prot = match access {
             PageAccess::ReadWrite => None,
@@ -1272,7 +1281,9 @@ impl AddressSpace {
         // SAFETY: four aligned bytes inside the mapping's memory, kept
         // alive by `memory`; CPUs change them with host atomics too.
         let value = unsafe { std::sync::atomic::AtomicU32::from_ptr(memory.pointer(offset) as *mut u32) };
-        Some(value.compare_exchange(current, new, std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst))
+        let outcome = value.compare_exchange(current, new, std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst);
+        self.note_write(va, 4);
+        Some(outcome)
     }
 }
 

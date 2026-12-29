@@ -68,7 +68,12 @@ pub struct State {
     /// Guard pages (PAGE_GUARD) not yet touched, kept from the program
     /// (#2073, `guard`).
     guards: std::collections::BTreeSet<u64>,
+    /// Reservations whose writes are watched (#2571, `watch`): start to
+    /// end.
+    watched: BTreeMap<u64, u64>,
 }
+
+pub mod watch;
 
 pub mod views;
 
@@ -215,10 +220,8 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     if size == 0 {
         return Err(87);
     }
-    // MEM_WRITE_WATCH: OTW does not watch writes (#2260).
-    if let Some(error) = crate::win32::smallapi::write_watch_refused(kind, ctx.shared.borrow().x64) {
-        return Err(error);
-    }
+    // MEM_WRITE_WATCH (#2571).
+    let watched = watch::asked(kind, u64::from(address), ctx.shared.borrow().x64)?;
     // Committing in a view (of a reserved section: the .NET runtime's
     // code, mapped twice): its memory is there already; the view says
     // which protections it takes (#1378).
@@ -299,6 +302,12 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     let committed = if kind & MEM_COMMIT != 0 { protect.max(1) } else { 0 };
     let region = Region { size: length, protect, pages: vec![committed; (length / PAGE) as usize] };
     ctx.shared.borrow_mut().vmem.regions.insert(base, region);
+    if watched {
+        if let Err(error) = watch::start(ctx, memory, u64::from(base), u64::from(length)) {
+            free(ctx, memory, base, 0, MEM_RELEASE)?;
+            return Err(error);
+        }
+    }
     if committed != 0 {
         let _ = memory.commit_at(u64::from(base), u64::from(length));
     }
@@ -411,6 +420,7 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         drop(shared);
         guard::forget(ctx, memory, u64::from(base), u64::from(base) + u64::from(length));
         crate::win32::reset::forget(ctx, u64::from(base), u64::from(base) + u64::from(length));
+        watch::end(ctx, memory, u64::from(base));
         memory.unmap(base, length);
         return Ok(());
     }
@@ -699,9 +709,7 @@ fn find_high(state: &State, address: u64) -> Option<u64> {
 /// one is asked for (rounded down to 64 KiB, the region then covering the
 /// pages asked for, as on Windows: `va1995-windows-x64.txt`).
 pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64, kind: u32, protect: u32) -> Result<u64, u32> {
-    if let Some(error) = crate::win32::smallapi::write_watch_refused(kind, true) {
-        return Err(error);
-    }
+    let watched = watch::asked(kind, address, true)?;
     let offset = address & (GRANULARITY as u64 - 1);
     let size = (offset + size + PAGE as u64 - 1) & !(PAGE as u64 - 1);
     let (base, alias) = if address != 0 {
@@ -740,6 +748,14 @@ pub fn reserve_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64
         shared.vmem.next_slot = shared.vmem.next_slot.max(((base + size) >> 32) + 1);
     }
     ctx.shared.borrow_mut().vmem.high.insert(base, HighRegion { size, alias, chunks: BTreeMap::new(), protect, extra_alias: 0, decommitted: spans::Spans::default() });
+    if watched {
+        // (Before anything is mapped there: a window below 4 GiB is the
+        // same memory.)
+        if let Err(error) = watch::start(ctx, memory, base, size) {
+            release_high(ctx, memory, base)?;
+            return Err(error);
+        }
+    }
     if kind & MEM_COMMIT != 0 {
         commit_high(ctx, memory, base, size)?;
     }
@@ -827,6 +843,7 @@ pub fn release_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64
     ctx.shared.borrow_mut().vmem.extra_alias -= region.extra_alias;
     guard::forget(ctx, memory, address, address + region.size);
     crate::win32::reset::forget(ctx, address, address + region.size);
+    watch::end(ctx, memory, address);
     for (&chunk, &length) in &region.chunks {
         memory.unmap_shared(chunk);
         if let Some(low) = region.alias.filter(|_| chunk + length <= address + ALIAS_SIZE as u64) {
