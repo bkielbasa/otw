@@ -1,0 +1,275 @@
+# What Windows printed for scripts/windows-oracle/image2451.c (#2451), run
+# 52406873791 (GitHub Actions, 2026-12-29), Windows Server 2025, x64: the
+# file of a program that runs or a DLL that is loaded, opened, deleted,
+# renamed and replaced meanwhile. The holders that answered alike are put
+# together, `HOLDERS => ANSWER`; x86 answered the same. Server 2022 differs
+# where a line `2022` follows its holders' answer. Numbers and codes only,
+# measured by OTW's own probe. (`names`: scripts/windows-oracle/notes/image2451.md.)
+#
+# Holders: none; exe (a running program); dll (LoadLibrary); image, data,
+# exclusive (LoadLibraryEx with 0x20, 0x2, 0x40); section, view (an image
+# section's handle, a view of one); dataview (a view of its bytes).
+# State of a name: - none, I the image, T the other file, ?N refused.
+# `besides`: what else is in the folder, a made-up name's digits as x.
+hold
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok
+open 0 share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok, ok, ok, ok, ok
+open READ_ATTRIBUTES share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok, ok, ok, ok, ok
+open WRITE_ATTRIBUTES share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok, ok, ok, ok, ok
+open WRITE_EA share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok, ok, ok, ok, ok
+open WRITE_DAC share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok, ok, ok, ok, ok
+open GENERIC_READ share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,section,view,dataview => ok, ok, ok, ok, ok
+    exclusive => err 32, ok, ok, ok, ok
+open GENERIC_EXECUTE share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,section,view,dataview => ok, ok, ok, ok, ok
+    exclusive => err 32, ok, ok, ok, ok
+open WRITE_DATA share 0,R,RW,RD,RWD
+    none,data,dataview => ok, ok, ok, ok, ok
+    exe,dll,image,exclusive,section,view => err 32, err 32, err 32, err 32, err 32
+open APPEND_DATA share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,section,view,dataview => ok, ok, ok, ok, ok
+    exclusive => err 32, err 32, err 32, err 32, err 32
+open GENERIC_WRITE share 0,R,RW,RD,RWD
+    none,data,dataview => ok, ok, ok, ok, ok
+    exe,dll,image,exclusive,section,view => err 32, err 32, err 32, err 32, err 32
+open READ|WRITE share 0,R,RW,RD,RWD
+    none,data,dataview => ok, ok, ok, ok, ok
+    exe,dll,image,exclusive,section,view => err 32, err 32, err 32, err 32, err 32
+open DELETE share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,section,view,dataview => ok, ok, ok, ok, ok
+    exclusive => err 32, ok, ok, ok, ok
+open READ|DELETE share 0,R,RW,RD,RWD
+    none,exe,dll,image,data,section,view,dataview => ok, ok, ok, ok, ok
+    exclusive => err 32, ok, ok, ok, ok
+open GENERIC_ALL share 0,R,RW,RD,RWD
+    none,data,dataview => ok, ok, ok, ok, ok
+    exe,dll,image,exclusive,section,view => err 32, err 32, err 32, err 32, err 32
+open MAXIMUM_ALLOWED share 0,R,RW,RD,RWD
+    none,data,dataview => ok, ok, ok, ok, ok
+    exe,dll,image,exclusive,section,view => err 32, err 32, err 32, err 32, err 32
+CREATE_NEW GENERIC_WRITE
+    none,exe,dll,image,data,exclusive,section,view,dataview => err 80; I
+CREATE_NEW GENERIC_READ
+    none,exe,dll,image,data,exclusive,section,view,dataview => err 80; I
+CREATE_NEW 0
+    none,exe,dll,image,data,exclusive,section,view,dataview => err 80; I
+CREATE_ALWAYS GENERIC_WRITE
+    none => ok; empty
+    exe,dll,image,exclusive,section,view => err 32; I
+    data,dataview => err 1224; I
+CREATE_ALWAYS GENERIC_READ
+    none => ok; empty
+    exe,dll,image,exclusive,section,view => err 32; I
+    data,dataview => err 1224; I
+CREATE_ALWAYS 0
+    none => ok; empty
+    exe,dll,image,exclusive,section,view => err 32; I
+    data,dataview => err 1224; I
+OPEN_ALWAYS GENERIC_WRITE
+    none,data,dataview => ok; I
+    exe,dll,image,exclusive,section,view => err 32; I
+OPEN_ALWAYS GENERIC_READ
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; I
+OPEN_ALWAYS 0
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; I
+TRUNCATE_EXISTING GENERIC_WRITE
+    none => ok; empty
+    exe,dll,image,exclusive,section,view => err 32; I
+    data,dataview => err 1224; I
+TRUNCATE_EXISTING GENERIC_READ
+    none,exe,dll,image,data,exclusive,section,view,dataview => err 87; I
+TRUNCATE_EXISTING 0
+    none,exe,dll,image,data,exclusive,section,view,dataview => err 87; I
+DeleteFile
+    none,data,exclusive,dataview => ok; target -, other -, third -
+    exe,dll,image,section,view => err 5; target I, other -, third -
+    2022 data,exclusive,dataview => err 5; target I, other -, third -
+DELETE_ON_CLOSE READ
+    none,data,dataview => ok; target -, other -, third -
+    exe,dll,image,section,view => err 5; target I, other -, third -
+    exclusive => ok; target ?5, other -, third -
+FileDispositionInfo
+    none => ok; target -, other -, third -
+    exe,dll,image,data,exclusive,section,view,dataview => err 5; target I, other -, third -
+FileDispositionInfoEx 1 (delete)
+    none => ok; target -, other -, third -
+    exe,dll,image,data,exclusive,section,view,dataview => err 5; target I, other -, third -
+FileDispositionInfoEx 3 (posix)
+    none,data,exclusive,dataview => ok; target -, other -, third -
+    exe,dll,image,section,view => err 5; target I, other -, third -
+FileDispositionInfoEx 5 (image check)
+    none => ok; target -, other -, third -
+    exe,dll,image,data,exclusive,section,view,dataview => err 5; target I, other -, third -
+FileDispositionInfoEx 7 (posix, image check)
+    none => ok; target -, other -, third -
+    exe,dll,image,data,exclusive,section,view,dataview => err 5; target I, other -, third -
+MoveFile away
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target -, other -, third I
+FileRenameInfo away
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target -, other -, third I
+MoveFileEx REPLACE over it
+    none,data,dataview => ok; target T, other -, third -
+    exe,dll,image,exclusive,section,view => err 5; target I, other T, third -
+MoveFileEx REPLACE|COPY_ALLOWED over it
+    none,data,dataview => ok; target T, other -, third -
+    exe,dll,image,exclusive,section,view => err 5; target I, other T, third -
+FileRenameInfo over it
+    none,data,dataview => ok; target T, other -, third -
+    exe,dll,image,exclusive,section,view => err 5; target I, other T, third -
+FileRenameInfoEx 3 (posix) over it
+    none,data,exclusive,dataview => ok; target T, other -, third -
+    exe,dll,image,section,view => err 5; target I, other T, third -
+CopyFile over it
+    none => ok; target T, other T, third -
+    exe,dll,image,exclusive,section,view => err 32; target I, other T, third -
+    data,dataview => err 1224; target I, other T, third -
+CopyFile of it
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target I, other -, third I
+ReplaceFile it, backup
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target T, other -, third I
+ReplaceFile it, no backup
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target T, other -, third -
+MoveFileEx it over a file
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target -, other -, third I
+SetFileAttributes READONLY
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target I, other -, third -
+a stream made and written
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target I, other -, third -
+CreateHardLink
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target I, other -, third I
+a hard link made before deleted
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target I, other -, third -
+    2022 exe,dll,image,data,exclusive,section,view,dataview => err 5; target I, other -, third I
+its name deleted, a hard link left
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target -, other -, third I
+    2022 exe,dll,image,data,exclusive,section,view,dataview => err 5; target I, other -, third I
+a hard link of it opened to write
+    none,data,dataview => ok; target I, other -, third I
+    exe,dll,image,exclusive,section,view => err 32; target I, other -, third I
+MoveFileEx DELAY_UNTIL_REBOOT delete
+    none,exe,dll,image,data,exclusive,section,view,dataview => ok; target I, other -, third -
+its folder renamed
+    none,exe,dll,image,data,section,view,dataview => ok; target I, other -, third -
+    exclusive => err 5; target I, other -, third -
+let go
+    exe,dll,image,data,exclusive,section,view,dataview => write ok, delete ok; -
+loaded twice, freed once
+    dll => write err 32, delete err 5; I
+in a child before it ended
+    exe,dll => write err 32, delete err 5; I
+the child ended, its handle kept
+    exe,dll => write ok, delete ok; -
+in a child before it terminated
+    exe,dll => write err 32, delete err 5; I
+the child terminated, its handle kept
+    exe,dll => write ok, delete ok; -
+in a child before it crashed
+    exe,dll => write err 32, delete err 5; I
+the child crashed, its handle kept
+    exe,dll => write ok, delete ok; -
+held after an open READ share 0,R,RW,RWD
+    exe,dll,image,data,exclusive,section,view,dataview => err 32, ok, ok, ok
+held after an open READ|WRITE share 0,R,RW,RWD
+    exe,dll,image,data,exclusive => err 32, err 32, err 32, err 32, then WriteFile ok, SetEndOfFile shorter ok
+    section,view,dataview => err 32, ok, ok, ok, then WriteFile ok, SetEndOfFile shorter err 1224
+held after an open DELETE share 0,R,RW,RWD
+    exe,dll,image,data,exclusive,section,view,dataview => err 32, ok, ok, ok, then FileDispositionInfo err 5
+update
+    exe,image => rename ok, write by the new name err 32, delete by the new name err 5, the old name made anew ok, written ok, the new file deleted ok, moved back ok, delete err 5, let go, delete ok
+    dll => rename ok, write by the new name err 32, delete by the new name err 5, the old name made anew ok, written ok, the module's name old, loaded by the old name the same module, by the new name the same module, the new file deleted ok, moved back ok, delete err 5, let go, delete ok
+two names, DELETE_ON_CLOSE READ
+    none,data => ok; target -, third I
+    exe,dll,image => err 5; target I, third I
+two names, FileDispositionInfo
+    none => ok; target -, third I
+    exe,dll,image,data => err 5; target I, third I
+two names, FileDispositionInfoEx 1
+    none,exe,dll,image,data => ok; target -, third I
+two names, FileDispositionInfoEx 5
+    none => ok; target -, third I
+    exe,dll,image,data => err 5; target I, third I
+two names, FileDispositionInfoEx 7
+    none => ok; target -, third I
+    exe,dll,image,data => err 5; target I, third I
+two names, MoveFileEx REPLACE over it
+    none,exe,dll,image,data => ok; target T, third I
+two names, FileRenameInfoEx 3 over it
+    none,exe,dll,image,data => ok; target T, third I
+SHFileOperation delete
+    none,data => 0 aborted 0; target -, other T, third -
+    exe,dll,image => 0x20 aborted 0; target I, other T, third -
+SHFileOperation copy over it
+    none => 0 aborted 0; target T, other T, third -
+    exe,dll,image => 0x7c aborted 0; target I, other T, third -
+    data => 0x4c8 aborted 0; target I, other T, third -
+SHFileOperation move over it
+    none,data => 0 aborted 0; target T, other -, third -
+    exe,dll,image => 0x78 aborted 0; target I, other T, third -
+SHFileOperation rename
+    none,exe,dll,image,data => 0 aborted 0; target -, other T, third I
+_wfopen rb
+    none,exe,dll,image,data => ok errno 0 dos 0
+_wfopen r+b
+    none,data => ok errno 0 dos 0
+    exe,dll,image => NULL errno 13 dos 32
+_wfopen ab
+    none,data => ok errno 0 dos 0
+    exe,dll,image => NULL errno 13 dos 32
+_wfopen wb
+    none => ok errno 0 dos 0
+    exe,dll,image => NULL errno 13 dos 32
+    data => NULL errno 22 dos 1224
+_wfopen w+b
+    none => ok errno 0 dos 0
+    exe,dll,image => NULL errno 13 dos 32
+    data => NULL errno 22 dos 1224
+_wremove
+    none,data => 0 errno 0 dos 0
+    exe,dll,image => -1 errno 13 dos 5
+    2022 data => -1 errno 13 dos 5
+ReplaceFile no backup
+    none,data,exclusive => ok; target T, other -, third -, besides: nothing
+    exe => ok; target T, other -, third -, besides: I attributes 0x20 target.exe~RFxxxxx.TMP
+    dll,image => ok; target T, other -, third -, besides: I attributes 0x20 target.dll~RFxxxxx.TMP
+    2022 data,exclusive => ok; target T, other -, third -, besides: I attributes 0x20 target.dll~RFxxxxx.TMP
+ReplaceFile no backup, twice
+    none,data,exclusive => ok; target T, other -, third -, besides: nothing
+    exe => ok; target T, other -, third -, besides: I attributes 0x20 target.exe~RFxxxxx.TMP
+    dll,image => ok; target T, other -, third -, besides: I attributes 0x20 target.dll~RFxxxxx.TMP
+    2022 data,exclusive => ok; target T, other -, third -, besides: I attributes 0x20 target.dll~RFxxxxx.TMP
+ReplaceFile a backup there already
+    none,exe,dll,image,data,exclusive => ok; target T, other -, third I, besides: nothing
+ReplaceFile a loaded file as the backup
+    none,data => ok; target T, other -, third T, besides: nothing
+    exe,dll,image,exclusive => err 1175; target I, other T, third T, besides: nothing
+ReplaceFile with a loaded file
+    none,data => ok; target -, other I, third -, besides: nothing
+    exe,dll,image,exclusive => err 32; target I, other T, third -, besides: nothing
+ReplaceFile of a file not there, with it
+    none,exe,dll,image,data,exclusive => err 2; target I, other T, third -, besides: nothing
+ReplaceFile by a file not there
+    none,exe,dll,image,data,exclusive => err 2; target I, other T, third -, besides: nothing
+ReplaceFile by a file not there, backup
+    none,exe,dll,image,data,exclusive => err 2; target I, other T, third -, besides: nothing
+ReplaceFile read-only
+    none,exe,dll,image,data,exclusive => err 5; target I, other T, third -, besides: nothing
+ReplaceFile read by a handle sharing R
+    none,dll => err 32; target I, other T, third -, besides: nothing
+ReplaceFile read by a handle sharing RD
+    none => ok; target T, other -, third -, besides: nothing
+    dll => ok; target T, other -, third -, besides: I attributes 0x20 target.dll~RFxxxxx.TMP
+ReplaceFile read by a handle sharing RWD
+    none => ok; target T, other -, third -, besides: nothing
+    dll => ok; target T, other -, third -, besides: I attributes 0x20 target.dll~RFxxxxx.TMP
+ReplaceFile read by a handle sharing RWD, backup
+    none,dll => ok; target T, other -, third I, besides: nothing
+ReplaceFile the new one read by a handle sharing R
+    none,dll => err 32; target I, other T, third -, besides: nothing
+ReplaceFile the new one read by a handle sharing RWD
+    none,dll => err 32; target I, other T, third -, besides: nothing
