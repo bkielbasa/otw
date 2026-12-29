@@ -1,0 +1,43 @@
+# What Windows.Storage.Streams' DataWriter, InMemoryRandomAccessStream and
+# RandomAccessStreamReference answer (#2772), on Server 2025 and 2022, x64
+# and x86.
+name: streams2772
+on:
+  push:
+    branches: [ci-2772]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /O2 /EHsc /MT streams2772.cpp /link ole32.lib oleaut32.lib runtimeobject.lib uuid.lib 2>&1 | Tee-Object out\build.txt
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($mode in 'mta', 'sta') {
+            foreach ($part in 'classes', 'writer', 'store', 'stream', 'reference') {
+              cmd /c ">>out\streams2772.txt 2>&1 streams2772.exe $part $mode"
+              if ($LASTEXITCODE) { ('exit {0:x}' -f $LASTEXITCODE) | Add-Content out\streams2772.txt }
+            }
+          }
+          python vtbl2772.py "${env:WindowsSdkDir}Include" windows.storage.streams.h,windows.media.h,systemmediatransportcontrolsinterop.h IDataWriter IDataWriterFactory IRandomAccessStream IInputStream IOutputStream IContentTypeProvider IRandomAccessStreamReference IRandomAccessStreamReferenceStatics IBuffer IBufferFactory ISystemMediaTransportControls ISystemMediaTransportControls2 ISystemMediaTransportControlsDisplayUpdater ISystemMediaTransportControlsInterop > out\vtables.txt 2>&1
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: streams2772-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -1,4 +1,4 @@
-//! COM servers: MSXML (`msxml`, `xml`), the Task Scheduler (`taskschd`), WinRT (`winrt`, `toast`), component categories (`catmgr`), DirectShow's filter graph (`quartz`) and device enumerator (`devenum`), bind contexts (`bindctx`), OLE pictures (`picture`) and structured storage (`storage`); OLEAUT32's SAFEARRAYs, error objects and VARIANT conversions (`oleaut`), PROPSYS's of PROPVARIANTs (`propsys`).
+//! COM servers: MSXML (`msxml`, `xml`), the Task Scheduler (`taskschd`), WinRT (`winrt`, `toast`, `streams`), component categories (`catmgr`), DirectShow's filter graph (`quartz`) and device enumerator (`devenum`), bind contexts (`bindctx`), OLE pictures (`picture`) and structured storage (`storage`); OLEAUT32's SAFEARRAYs, error objects and VARIANT conversions (`oleaut`), PROPSYS's of PROPVARIANTs (`propsys`).
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
 //! (`win32::dlls::registry`), which never names it. Its modules keep the
@@ -42,6 +42,7 @@ pub mod win32 {
     pub mod taskschd;
     pub mod winrt;
     pub mod toast;
+    pub mod streams;
     pub mod catmgr;
     pub mod bindctx;
     pub mod picture;

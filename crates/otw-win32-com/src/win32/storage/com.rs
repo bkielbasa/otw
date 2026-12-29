@@ -34,6 +34,7 @@ impl crate::win32::dlls::Dll for Com {
         entries.extend(methods.map(|name| ("OLE32.dll".to_owned(), (*name).to_owned())));
         entries.extend(winrt::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
         entries.extend(crate::win32::toast::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
+        entries.extend(crate::win32::streams::entry_names().into_iter().map(|name| ("combase.dll".to_owned(), name)));
         entries.extend(taskschd::entry_names().into_iter().map(|name| ("taskschd.dll".to_owned(), name)));
         entries.extend(crate::win32::netlistmgr::entry_names().into_iter().map(|name| ("netprofm.dll".to_owned(), name)));
         entries.extend(crate::win32::devenum::entry_names().into_iter().map(|name| ("devenum.dll".to_owned(), name)));
@@ -195,9 +196,12 @@ impl crate::win32::dlls::Dll for Com {
     }
 
     fn activation_factory(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, class: &str, iid: u32, out: u32) -> Option<u64> {
-        use crate::win32::{toast, winrt};
+        use crate::win32::{streams, toast, winrt};
         if toast::is_class(class) {
             return Some(toast::activation_factory(ctx, memory, class, iid, out));
+        }
+        if streams::is_class(class) {
+            return streams::activation_factory(ctx, memory, class, iid, out);
         }
         winrt::is_class(class).then(|| winrt::activation_factory(ctx, memory, class, iid, out))
     }
@@ -205,7 +209,7 @@ impl crate::win32::dlls::Dll for Com {
     fn late32_arg_count(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
         use crate::win32::{taskschd, winrt};
         let text = name.as_str()?;
-        Some(Some(taskschd::arg_count32(text).or_else(|| crate::win32::toast::arg_count32(text)).or_else(|| winrt::arg_count32(text)).or_else(|| crate::win32::netlistmgr::arg_count32(text)).or_else(|| crate::win32::devenum::arg_count32(text)).or_else(|| crate::win32::quartz::arg_count32(text))?))
+        Some(Some(taskschd::arg_count32(text).or_else(|| crate::win32::toast::arg_count32(text)).or_else(|| winrt::arg_count32(text)).or_else(|| crate::win32::netlistmgr::arg_count32(text)).or_else(|| crate::win32::devenum::arg_count32(text)).or_else(|| crate::win32::quartz::arg_count32(text)).or_else(|| crate::win32::streams::arg_count32(text))?))
     }
 
     fn late32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
@@ -227,6 +231,9 @@ impl crate::win32::dlls::Dll for Com {
         if let Some(count) = crate::win32::toast::arg_count32(text) {
             return Some(crate::win32::toast::call(ctx, memory, text, &wide(args)).map(|outcome| ApiOutcome { arg_count: count, ..outcome }));
         }
+        if text.starts_with("RS_") {
+            return Some(crate::win32::streams::call(ctx, memory, text, &wide(args)));
+        }
         let count = winrt::arg_count32(text)?;
         let outcome = if text.starts_with("WR_") { winrt::call(ctx, memory, text, &wide(args)) } else { nt::call(ctx, memory, text, &wide(args)) };
         Some(outcome.map(|outcome| ApiOutcome { arg_count: count, ..outcome }))
@@ -235,7 +242,7 @@ impl crate::win32::dlls::Dll for Com {
     fn arg_count64(&self, _dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
         use crate::win32::{taskschd, winrt};
         let text = name.as_str()?;
-        Some(Some(taskschd::arg_count(text).or_else(|| crate::win32::toast::arg_count(text)).or_else(|| winrt::arg_count(text)).or_else(|| crate::win32::netlistmgr::arg_count(text)).or_else(|| crate::win32::devenum::arg_count(text)).or_else(|| crate::win32::quartz::arg_count(text))?))
+        Some(Some(taskschd::arg_count(text).or_else(|| crate::win32::toast::arg_count(text)).or_else(|| winrt::arg_count(text)).or_else(|| crate::win32::netlistmgr::arg_count(text)).or_else(|| crate::win32::devenum::arg_count(text)).or_else(|| crate::win32::quartz::arg_count(text)).or_else(|| crate::win32::streams::arg_count(text))?))
     }
 
     fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
@@ -256,6 +263,9 @@ impl crate::win32::dlls::Dll for Com {
         if text.starts_with("WT_") {
             return Some(crate::win32::toast::call(ctx, memory, text, args));
         }
+        if text.starts_with("RS_") {
+            return Some(crate::win32::streams::call(ctx, memory, text, args));
+        }
         // A Windows Runtime function by name (RoGetActivationFactory, ...)
         // is the core's: only the objects' methods are here.
         text.starts_with("WR_").then(|| winrt::call(ctx, memory, text, args))
@@ -267,6 +277,7 @@ impl crate::win32::dlls::Dll for Com {
         shared.ext.reset::<crate::win32::devenum::State>();
         shared.ext.reset::<crate::win32::quartz::State>();
         shared.ext.reset::<crate::win32::toast::State>();
+        shared.ext.reset::<crate::win32::streams::State>();
     }
 
     // What became of the process's toasts: their handlers called (#584).

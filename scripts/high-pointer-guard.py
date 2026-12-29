@@ -3556,6 +3556,16 @@ GUARDED |= {
     "FindTextA", "FindTextW", "ReplaceTextA", "ReplaceTextW", "GetJobA", "GetJobW",
 }
 
+# PROPSYS' conversions of a PROPVARIANT (#2773); a DataWriter's own
+# methods and those of a random access stream (#2772).
+GUARDED |= {
+    "PropVariantToString", "PropVariantToStringAlloc", "PropVariantToGUID", "PropVariantToUInt32",
+    "CreateDataWriter", "WriteBytes", "WriteBuffer", "WriteBufferRange", "WriteGuid", "WriteString", "MeasureString",
+    "StoreAsync", "FlushAsync", "DetachBuffer", "DetachStream", "get_UnstoredBufferLength", "get_UnicodeEncoding", "get_ByteOrder",
+    "GetInputStreamAt", "GetOutputStreamAt", "CloneStream", "get_Position", "ReadAsync", "WriteAsync",
+    "CreateFromStream", "OpenReadAsync", "get_ContentType", "get_Capacity",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())
