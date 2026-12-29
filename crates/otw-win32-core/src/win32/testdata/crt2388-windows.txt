@@ -1,4 +1,4 @@
-# crt2388.c on Windows Server 2025 (run 52392330916), x86 build: the lines OTW's tests replay (#2388, #2389). The x64 build and Server 2022 printed the same. "from-to:value": what a function answers (a table holds) for -1 to 255, hex, where it is not 0.
+# crt2388.c on Windows Server 2025 (run 52392330916), x86 build: the lines OTW's tests replay (#2388, #2389, #2594). The x64 build and Server 2022 printed the same. "from-to:value": what a function answers (a table holds) for -1 to 255, hex, where it is not 0.
 msvcrt.dll start __pctype_func: 0-8:20 9-13:28 14-31:20 32-32:48 33-47:10 48-57:84 58-64:10 65-70:81 71-90:1 91-96:10 97-102:82 103-122:2 123-126:10 127-127:20
 msvcrt.dll start _ctype: 0-8:20 9-13:28 14-31:20 32-32:48 33-47:10 48-57:84 58-64:10 65-70:81 71-90:1 91-96:10 97-102:82 103-122:2 123-126:10 127-127:20
 msvcrt.dll start isalpha: 65-90:1 97-122:2

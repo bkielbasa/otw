@@ -128,10 +128,10 @@ pub fn date_formats(locale: Locale, flags: u32) -> Result<&'static [(&'static st
 }
 
 /// GetFileType's kind of a handle (0: none).
-fn kind(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> u32 {
-    if matches!(handle, 0 | u32::MAX) {
+fn kind(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u64) -> u32 {
+    let Some(handle) = crate::win32::no_handle::file_like(ctx, handle) else {
         return 0;
-    }
+    };
     crate::win32::ntnative::kernel(ctx, memory, "GetFileType", &[handle])
 }
 
@@ -244,11 +244,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         }
         "GetDefaultCommConfigA" => return fail(ERROR_INVALID_PARAMETER),
         "WaitCommEvent" => {
-            let kind = kind(ctx, memory, args[0]);
+            let kind = kind(ctx, memory, whole(ctx, args, 0));
             return fail(crate::win32::comm::error_for(kind));
         }
         "ReadFileScatter" | "WriteFileGather" => {
-            let kind = kind(ctx, memory, args[0]);
+            let kind = kind(ctx, memory, whole(ctx, args, 0));
             return fail(if kind == 0 { ERROR_INVALID_HANDLE } else { ERROR_INVALID_PARAMETER });
         }
         // (replaced, replacement, backup, flags, exclude, reserved)
@@ -294,14 +294,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             1
         }
         "CloseConsoleHandle" => {
-            if kind(ctx, memory, args[0]) == 0 {
+            if kind(ctx, memory, whole(ctx, args, 0)) == 0 {
                 return fail(ERROR_INVALID_HANDLE);
             }
             api(ctx, memory, K32, "CloseHandle", &[args[0]])
         }
         // (handle, access, inherit, options)
         "DuplicateConsoleHandle" => {
-            if kind(ctx, memory, args[0]) == 0 {
+            if kind(ctx, memory, whole(ctx, args, 0)) == 0 {
                 return fail(ERROR_INVALID_HANDLE);
             }
             let out = scratch(ctx, memory, 8);
@@ -325,7 +325,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             release(ctx, wide);
             return fail(if attributes == u32::MAX { ERROR_FILE_NOT_FOUND } else { ERROR_NOT_A_REPARSE_POINT });
         }
-        "ImpersonateNamedPipeClient" => match kind(ctx, memory, args[0]) {
+        "ImpersonateNamedPipeClient" => match kind(ctx, memory, whole(ctx, args, 0)) {
             0 => return fail(ERROR_INVALID_HANDLE),
             3 => 1,
             _ => return fail(1), // ERROR_INVALID_FUNCTION

@@ -39,10 +39,11 @@ pub fn error_for(kind: u32) -> u32 {
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
-    // (`ipc`'s for a pipe, KERNEL32's for the rest.)
-    // (INVALID_HANDLE_VALUE, which is also the process's pseudo-handle,
-    // and NULL: no handle.)
-    let kind = if matches!(args[0], 0 | u32::MAX) { 0 } else { crate::win32::ntnative::kernel(ctx, memory, "GetFileType", &[args[0]]) };
+    // (`ipc`'s for a pipe, KERNEL32's for the rest; no file or no handle: 0.)
+    let kind = match crate::win32::no_handle::file_like(ctx, crate::win32::x64::whole_arg(ctx, args, 0)) {
+        Some(handle) => crate::win32::ntnative::kernel(ctx, memory, "GetFileType", &[handle]),
+        None => 0,
+    };
     if name == "GetCommState" {
         let dcb = crate::win32::x64::whole_arg(ctx, args, 1);
         if dcb != 0 {

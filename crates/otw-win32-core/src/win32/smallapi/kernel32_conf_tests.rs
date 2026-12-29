@@ -13,9 +13,8 @@ use crate::win32::{ApiContext, GuestMemory};
 
 const K32: &str = "KERNEL32.dll";
 const OUT: u32 = 0x3_0000;
-/// No handle (the probe's is a number that is none; OTW's GetFileType
-/// in a test process knows NULL as none).
-const BAD: u32 = 0;
+/// No handle (a number that is none, as the probe passes).
+const BAD: u32 = 0x1234_5678;
 
 /// The call's value and the last error after it (0xBEEF when it set none),
 /// as the probe prints them: `V error E`.
