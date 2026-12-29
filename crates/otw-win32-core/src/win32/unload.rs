@@ -56,7 +56,7 @@ pub struct Unloaded {
 }
 
 /// Whether `handle` is a loaded module's (one being unloaded too).
-fn is_module(ctx: &ApiContext, handle: u32) -> bool {
+pub(crate) fn is_module(ctx: &ApiContext, handle: u32) -> bool {
     handle != 0
         && (handle == ctx.image_base
             || kernel32::process_module_name(ctx, handle).is_some()

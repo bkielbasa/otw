@@ -1,0 +1,44 @@
+# Private thread pools, cleanup groups, SetThreadpoolTimerEx,
+# SetThreadpoolWaitEx and CoGetCallContext (#2834).
+name: pool2834
+on:
+  push:
+    branches: [ci-2834]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x86, cl: x86 }
+          - { os: windows-2025, arch: x64, cl: amd64 }
+          - { os: windows-2022, arch: x86, cl: x86 }
+          - { os: windows-2022, arch: x64, cl: amd64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.cl }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT pool2834.c ole32.lib uuid.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($round in "make","limits","zero","minimum","close-more","period","idle","group-io","serial","env","timerex","waitex","close","group-cancel","group-finish","group-more","race","stack","exitthread","context") {
+            $p = Start-Process -FilePath .\pool2834.exe -ArgumentList $round -NoNewWindow -PassThru -RedirectStandardOutput "out\$round.txt"
+            $null = $p.Handle
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); $p.WaitForExit() }
+            "exit $round 0x$('{0:x}' -f $p.ExitCode)" | Out-File -Append -Encoding ascii "out\exits.txt"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pool2834-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

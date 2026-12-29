@@ -3566,6 +3566,15 @@ GUARDED |= {
     "CreateFromStream", "OpenReadAsync", "get_ContentType", "get_Capacity",
 }
 
+# A program's own thread pools and cleanup groups, the Ex calls of the
+# pool's timers and waits, COM's call context (#2834).
+GUARDED |= {
+    "CreateThreadpool", "CloseThreadpool", "SetThreadpoolThreadMaximum", "SetThreadpoolThreadMinimum",
+    "SetThreadpoolStackInformation", "QueryThreadpoolStackInformation", "CreateThreadpoolCleanupGroup",
+    "CloseThreadpoolCleanupGroup", "CloseThreadpoolCleanupGroupMembers", "SetThreadpoolTimerEx", "SetThreadpoolWaitEx",
+    "CoGetCallContext",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

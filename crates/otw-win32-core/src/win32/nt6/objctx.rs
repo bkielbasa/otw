@@ -28,6 +28,7 @@ const E_POINTER: u64 = 0x8000_4003;
 const E_INVALIDARG: u64 = 0x8007_0057;
 const E_OUTOFMEMORY: u64 = 0x8007_000E;
 const CO_E_NOTINITIALIZED: u64 = 0x8004_01F0;
+const RPC_E_CALL_COMPLETE: u64 = 0x8001_0117;
 
 /// {xxxxxxxx-0000-0000-C000-000000000046}
 const fn ole_guid(first: u32) -> [u8; 16] {
@@ -92,7 +93,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if matches!(name, "CoGetContextToken") {
         return Some(1);
     }
-    if name == "CoGetObjectContext" {
+    if matches!(name, "CoGetObjectContext" | "CoGetCallContext") {
         return Some(2);
     }
     if !methods().any(|m| *m == name) {
@@ -198,6 +199,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let bytes = u64::from(object).to_le_bytes();
             let _ = memory.write_bytes_at(a[0], &bytes[..memory.ptr_size() as usize]);
             S_OK
+        }
+        // (interface, &object): the context of the call the thread is
+        // serving. Outside one it is RPC_E_CALL_COMPLETE whatever is asked
+        // for, in an apartment or not, and the pointer is left as it was
+        // (`pool2834.c`, #2834). Inside a call from another apartment
+        // Windows gives an object with IServerSecurity; OTW has none yet
+        // and answers as outside.
+        "CoGetCallContext" => {
+            if a[1] == 0 {
+                return Some(E_INVALIDARG);
+            }
+            RPC_E_CALL_COMPLETE
         }
         // (interface, &object): the context's interface, counted.
         "CoGetObjectContext" => {
@@ -341,6 +354,24 @@ mod tests {
 
     fn join(ctx: &ApiContext, thread: u32, kind: u32) {
         ctx.shared.borrow_mut().nt.apartments.insert(thread, kind);
+    }
+
+    #[test]
+    fn outside_a_call_there_is_no_call_context() {
+        // As pool2834.c's `context` round (Server 2025 and 2022, x86 and
+        // x64): the same in no apartment, a single-threaded one and the
+        // multithreaded one, for any interface; the pointer is not touched.
+        let (ctx, mut memory) = setup();
+        join(&ctx, 2, 1);
+        memory.write_u64(OUT as u32, 0x77).unwrap();
+        for thread in [1, 2] {
+            for index in 0..7 {
+                assert_eq!(call(&ctx, &mut memory, thread, "CoGetCallContext", &[iid(index), OUT]), 0x8001_0117);
+            }
+            assert_eq!(call(&ctx, &mut memory, thread, "CoGetCallContext", &[iid(0), 0]), 0x8007_0057);
+        }
+        assert_eq!(memory.read_u64(OUT as u32), Some(0x77));
+        assert_eq!(arg_count("CoGetCallContext"), Some(2));
     }
 
     #[test]

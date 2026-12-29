@@ -391,6 +391,39 @@ fn an_io_object_without_a_file_or_a_callback_raises_in_the_caller() {
     }
 }
 
+/// A NULL pool, group or timer and a reserved argument raise too, and
+/// SetThreadpoolWaitEx refuses the handles SetThreadpoolWait does, as
+/// `pool2834.c` saw it (#2834).
+#[test]
+fn a_null_pool_group_or_timer_and_a_reserved_argument_raise_in_the_caller() {
+    let lines = include_str!("../testdata/pool2834-windows.txt");
+    for wide in [false, true] {
+        let mut p = Probe::new(wide);
+        p.handlers();
+        let wait = p.k32("CreateThreadpoolWait", &[CALLBACK, 0, 0]);
+        let cases: [(&str, &str, [u64; 4], u32); 9] = [
+            ("make-reserved", "CreateThreadpool", [1, 0, 0, 0], 0xC000_000D),
+            ("min-null", "SetThreadpoolThreadMinimum", [0, 1, 0, 0], 0xC000_000D),
+            ("max-null", "SetThreadpoolThreadMaximum", [0, 1, 0, 0], 0xC000_000D),
+            ("close-null", "CloseThreadpool", [0; 4], 0xC000_000D),
+            ("group-close-null", "CloseThreadpoolCleanupGroup", [0; 4], 0xC000_000D),
+            ("group-members-null", "CloseThreadpoolCleanupGroupMembers", [0; 4], 0xC000_000D),
+            ("timerex-null", "SetThreadpoolTimerEx", [0; 4], 0xC000_000D),
+            ("wait-reserved", "SetThreadpoolWaitEx", [wait, 0, 0, 1], 0xC000_000D),
+            ("wait-invalid", "SetThreadpoolWaitEx", [wait, 0x7770, 0, 0], EXCEPTION),
+        ];
+        for (case, function, args, code) in cases {
+            p.m.flags.clear();
+            let count = SystemCalls::arg_count(&p.ctx, "KERNEL32.dll", &ImportName::ByName(function.into())).unwrap();
+            let outcome = p.outcome("KERNEL32.dll", function, &args[..count]);
+            assert_eq!(outcome.exit_code, Some(code), "{case}: unhandled, the process ends with it");
+            let (flags, parameters) = if code == EXCEPTION { (0x81, 5) } else { (0x80, 0) };
+            assert_eq!(p.m.flags.first(), wide.then_some(&flags), "{case}");
+            assert!(lines.contains(&format!("{case} raises {code:#x} flags={flags:x} parameters={parameters}")), "{case}");
+        }
+    }
+}
+
 #[test]
 fn the_records_parameters_are_the_reason_the_handle_the_wait_0_and_the_callback() {
     let raised = super::HandleException { status: 0xC000_00F1, handle: 0x44, wait: 0x100, callback: 0x0040_1000 };

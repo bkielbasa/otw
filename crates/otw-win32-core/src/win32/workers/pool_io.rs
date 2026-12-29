@@ -27,10 +27,10 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
-use super::{bind, busy, cancel_pending, close, done, new_object, set_error, submit_as, wait_idle};
+use super::{bind, busy, cancel_pending, close, done, new_object, pools, set_error, submit_as, wait_idle};
+use super::{ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY};
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
-const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 
 /// What marks a key of the pool's port as an I/O object's: no address of a
@@ -58,6 +58,11 @@ impl Ios {
     pub(super) fn forget(&mut self, at: u32) {
         self.objects.retain(|_, io| io.at != at);
     }
+
+    /// Whether the object at `at` is an I/O object.
+    pub(super) fn contains(&self, at: u32) -> bool {
+        self.objects.values().any(|io| io.at == at)
+    }
 }
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
@@ -79,7 +84,14 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if io == 0 || arg(1) == 0 {
                 return Some(crate::win32::waits::raise_code_in_call(ctx, memory, STATUS_INVALID_PARAMETER, 0, &[], 0, count));
             }
-            let made = create(ctx, memory, io, arg(1), arg(2));
+            let env = pools::environment(ctx, memory, arg(3));
+            let made = match env {
+                Some(env) => create(ctx, memory, io, arg(1), arg(2), env),
+                None => {
+                    set_error(ctx, ERROR_INVALID_PARAMETER);
+                    0
+                }
+            };
             return Some(ApiOutcome::wide(u64::from(made), count));
         }
         "StartThreadpoolIo" => {
@@ -107,7 +119,7 @@ fn with<R>(ctx: &ApiContext, at: u32, change: impl FnOnce(&mut Io) -> R) -> Opti
 }
 
 /// An I/O object for `file`, or 0 and the last error.
-fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, callback: u64, context: u64) -> u32 {
+fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, callback: u64, context: u64, env: pools::Env) -> u32 {
     let key = {
         let ios = &mut ctx.shared.borrow_mut().timer_queues.ios;
         ios.last += 1;
@@ -123,14 +135,14 @@ fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, callback: u
     }
     let before = ctx.shared.borrow().last_error;
     let _ = memory.write_bytes(at, &[0; 16]);
-    new_object(ctx, memory, at, callback, context, true);
+    new_object(ctx, memory, at, callback, context, true, env);
     ctx.shared.borrow_mut().timer_queues.ios.objects.insert(key, Io { at, announced: 0 });
     set_error(ctx, before);
     at
 }
 
 /// The last I/O announced (or `all`) is none after all.
-fn take_back(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, all: bool) {
+pub(super) fn take_back(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, all: bool) {
     let taken = with(ctx, at, |io| {
         let taken = if all { io.announced } else { io.announced.min(1) };
         io.announced -= taken;

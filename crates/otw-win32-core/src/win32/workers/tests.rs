@@ -471,12 +471,15 @@ fn a_threadpool_timer_fires_when_set_and_waits_to_be_set_again() {
     assert_eq!(went_to4(&memory), (HIGH, [instance(&ctx), DATA, timer64, 0]));
     assert!(memory.calls.is_empty());
     assert!(!idle(&ctx, timer), "under way");
-    // Back from it: a timer with no period is not set any more, and its
-    // thread waits to be set again rather than ending.
+    // Back from it: the thread of a timer with no period waits for it to
+    // be set again rather than ending. (It counts as set until it is given
+    // NULL: `timer-due`, pool2834.c, #2834.)
     memory.suspends = true;
     run_pool(&ctx, &mut memory, timer);
     assert!(memory.resumed_full.is_none(), "waits");
     assert!(idle(&ctx, timer));
+    assert_eq!(api(&ctx, &mut memory, "IsThreadpoolTimerSet", &[u64::from(timer)]), 1);
+    api(&ctx, &mut memory, "SetThreadpoolTimer", &[u64::from(timer), 0, 0, 0]);
     assert_eq!(api(&ctx, &mut memory, "IsThreadpoolTimerSet", &[u64::from(timer)]), 0);
     // Every 5 ms from now.
     memory.suspends = false;

@@ -1,0 +1,145 @@
+# A program's own thread pools, cleanup groups, SetThreadpoolTimerEx,
+# SetThreadpoolWaitEx and CoGetCallContext (#2834): measured by
+# scripts/windows-oracle/pool2834.c on GitHub Actions' Windows runners, run
+# 52583977484 (2026-12-29), Windows Server 2025 and 2022, x86 and x64 alike
+# (a 32-bit process's exceptions have flags=0 for 80 and 1 for 81). CASE,
+# then what a call returned (gle: the last error, 57005, 0xdead, before), or
+# in brackets what ran since the last line: "a1" a callback of a's starting,
+# "a." its end, "cancel(OBJECT'S CONTEXT,CLEANUP CONTEXT,THREAD)" a cleanup
+# group's cancel callback, "back" a call made on a thread of its own
+# returning. A callback named by a capital letter waits for a gate.
+make ret=1 gle=57005
+make-reserved raises 0xc000000d flags=80 parameters=0
+group ret=1 gle=57005
+min-null raises 0xc000000d flags=80 parameters=0
+max-null raises 0xc000000d flags=80 parameters=0
+close-null raises 0xc000000d flags=80 parameters=0
+group-close-null raises 0xc000000d flags=80 parameters=0
+group-members-null raises 0xc000000d flags=80 parameters=0
+timerex-null raises 0xc000000d flags=80 parameters=0
+limit-1 submitted=5 at-once=1 in-all=5 most=1
+limit-3 submitted=10 at-once=3 in-all=10 most=3
+zero-submit ret=1
+zero []
+zero-then-2 [a1 a.]
+zero-then-2-submit [b1 b.]
+max2-min4 ret=1
+max2-min4 submitted=8 at-once=4 in-all=8 most=4
+min4-max2 ret=1
+min4-max2 submitted=8 at-once=2 in-all=8 most=2
+min3 ret=1 gle=57005 more-threads=3 min0 ret=1 more-threads=3
+close-wait-queued [H1 H. back]
+close-wait-queued-cancelled [cancelled]
+close-timer [a1 a.]
+close-idle-submit []
+close-simple-submit ret=1
+close-simple-submit []
+period-held at-once=1
+period-ex ret=1
+idle-seconds 30
+group-io-cancel-pending [cancel(io,null,other) back]
+group-io-cancel-read []
+group-io-pending []
+group-io-read [io1 io. cancel(io,null,other) back]
+serial-held [H1]
+serial [H. a1 a. b1 b. s1 s. a1 a.]
+serial-same-thread 1
+serial-min1 ret=1 same-thread 1
+priority [H1 H. h1 h. g1 g. n1 n. m1 m. l1 l. k1 k.]
+env-version-0 ret=1 gle=57005
+env-version-1 ret=1 gle=57005
+env-version-2 ret=1 gle=57005
+env-version-3 ret=1 gle=57005
+env-version-4 ret=1 gle=57005
+env-priority-3 ret=0 gle=87
+env-size-4 ret=1 gle=57005
+env-1-rest-ignored ret=1 gle=57005
+timer-new-null ret=0 set=0
+timer-new-far ret=0 set=1
+timer-far-far ret=1 set=1
+timer-far-null ret=1 set=0
+timer-null-null ret=0 set=0
+timer-due ret=0 set=1
+timer-fired-null ret=0 set=0
+timer-periodic set=1
+timer-periodic-null ret=1 set=0
+timer-calls [t1 t. t1 t.]
+timer-running-null ret=0 set=0
+timer-running-calls [T1 T.]
+timer-queued set=1
+timer-queued-null ret=1 set=0
+timer-queued-null-calls [H1 H.]
+timer-queued-plain-null-calls [H1 H.]
+timer-queued-again ret=1
+timer-queued-again-calls [H1 H. t1 t.]
+timer-queued-wait-cancel-calls [H1 waited H.]
+timer-queued-close-calls [H1 H.]
+wait-new-null ret=0
+wait-new-event ret=0
+wait-event-event ret=1
+wait-event-null ret=1
+wait-null-null ret=0
+wait-signalled ret=0
+wait-fired-null ret=0
+wait-reserved raises 0xc000000d flags=80 parameters=0
+wait-invalid raises 0xc000070a flags=81 parameters=5
+wait-queued event-taken=1
+wait-queued-null ret=0
+wait-queued-null-calls [H1 H. w01 w0.]
+wait-queued-wait-cancel-calls [H1 H.]
+wait-queued-event ret=0
+wait-queued-event-calls [H1 H. w01 w0.]
+wait-queued-calls [H1 H. w01 w0.]
+wait-queued-close-calls [H1 H.]
+close-held [H1 back]
+close-after [H.]
+close-submit-later []
+close-all more-threads=0
+close-simple [closed]
+group-cancel-held [H1]
+group-cancel-after [H. cancel(H,ctx,other) cancel(idle,ctx,other) cancel(one,ctx,other) cancel(two,ctx,other) cancel(far,ctx,other) cancel(due,ctx,other) cancel(wait,ctx,other) back]
+group-cancel-later []
+group-cancel-again [again1 again. cancel(again,null,caller)]
+group-cancel-empty []
+group-finish-held [H1]
+group-finish-after [H. one1 one. two1 two. simple1 simple. closed1 closed. two1 two. cancel(H,ctx,other) cancel(idle,ctx,other) cancel(one,ctx,other) cancel(two,ctx,other) cancel(far,ctx,other) cancel(due,ctx,other) cancel(wait,ctx,other) back]
+group-finish-later []
+group-finish-again [again1 again. cancel(again,null,caller)]
+group-finish-empty []
+group-no-callback-held [H1]
+group-no-callback-after [H. back]
+group-closed-running-held [H1]
+group-closed-running-after [H. back]
+group-default-held [H1]
+group-default-after [H. cancel(H,null,other) back]
+group-closed-first [a1 a.]
+race-start loaded=1
+race-idle loaded=0
+race-queued loaded=0
+race-queue-cancelled loaded=0
+race-running loaded=1
+race-done loaded=0
+race-closed loaded=0
+race-gone-before []
+stack--1-query ret=1 gle=0 reserve=0x100000 commit=0x1000
+stack--1 stack=0x100000
+stack-0-set 0x200000 0x2000 ret=1 gle=0
+stack-0-query ret=1 gle=0 reserve=0x200000 commit=0x2000
+stack-0 stack=0x200000
+stack-1-set 0x12345 0x123 ret=1 gle=0
+stack-1-query ret=1 gle=0 reserve=0x12345 commit=0x123
+stack-1 stack=0x20000
+stack-2-set 0x20000 0x40000 ret=1 gle=0
+stack-2-query ret=1 gle=0 reserve=0x20000 commit=0x40000
+stack-2 stack=0x100000
+stack-3-set 0x0 0x0 ret=1 gle=0
+stack-3-query ret=1 gle=0 reserve=0x0 commit=0x0
+stack-3 stack=0x100000
+stack-4-set 0x300000 0x0 ret=1 gle=0
+stack-4-query ret=1 gle=0 reserve=0x300000 commit=0x0
+stack-4 stack=0x300000
+stack-5-set 0x0 0x3000 ret=1 gle=0
+stack-5-query ret=1 gle=0 reserve=0x0 commit=0x3000
+stack-5 stack=0x100000
+stack-query-null ret=0 gle=87
+stack-set-null ret=0 gle=87

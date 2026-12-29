@@ -7,7 +7,8 @@
 //! (`CreateThreadpoolTimer`, `SetThreadpoolTimer`) and waits
 //! (`CreateThreadpoolWait`, `SetThreadpoolWait`), with their
 //! `WaitForThreadpool*Callbacks` and `CloseThreadpool*`. Its I/O objects
-//! are `pool_io`'s.
+//! are `pool_io`'s; a program's own pools, its cleanup groups and callback
+//! environments `pools`'.
 //!
 //! On Windows these run their callbacks on the thread pool's worker
 //! threads. OTW gives each its own thread, which runs the callback as its
@@ -167,6 +168,8 @@ pub struct Queues {
     io_port: u32,
     /// CreateThreadpoolIo's objects (`pool_io`, #2705).
     ios: pool_io::Ios,
+    /// The program's own pools and its cleanup groups (`pools`, #2834).
+    pools: pools::Pools,
     /// The timeSetEvent timers, by id (their blocks), and the last id
     /// given (`mmtimer`, #1884).
     mm_timers: HashMap<u32, u32>,
@@ -180,7 +183,8 @@ pub(crate) fn callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u
         let shared = ctx.shared.borrow();
         let queues = &shared.timer_queues;
         let blocks: Vec<u32> = queues.timers.keys().chain(queues.mm_timers.values()).chain(queues.pins.keys()).copied().collect();
-        (blocks, queues.pool.objects.values().map(|object| object.callback).chain(queues.pool.calls.values().map(|call| call.callback)).collect::<Vec<u64>>())
+        let objects = queues.pool.objects.values().flat_map(|object| [object.callback, object.env.cancel]);
+        (blocks, objects.chain(queues.pool.calls.values().map(|call| call.callback)).filter(|&at| at != 0).collect::<Vec<u64>>())
     };
     found.extend(blocks.into_iter().filter_map(|block| memory.read_u64(block + CALLBACK))); // guard: values (OTW's own block, under 4 GiB)
     found
@@ -213,6 +217,8 @@ struct Pool {
     objects: HashMap<u32, PoolObject>,
     calls: HashMap<u32, Call>,
     next_call: u32,
+    /// How many objects were made.
+    made: u32,
     /// The instances of the callbacks under way, by their address.
     instances: HashMap<u32, Instance>,
 }
@@ -237,6 +243,8 @@ struct Instance {
     section: u64,
     /// FreeLibraryWhenCallbackReturns.
     library: u32,
+    /// The callback library, loaded while the callback runs (#2834).
+    held: u32,
 }
 
 #[derive(Debug)]
@@ -252,6 +260,13 @@ struct PoolObject {
     /// Work or an I/O object (its address is OTW's to free), not a timer or
     /// wait block.
     work: bool,
+    /// A timer: SetThreadpoolTimer was last given a due time (it stays set
+    /// once it has come).
+    set: bool,
+    /// What its callback environment says (#2834).
+    env: Env,
+    /// Which of the process's objects it was to be made.
+    made: u32,
 }
 
 /// A callback submitted, made by a thread of its own.
@@ -269,6 +284,8 @@ struct Call {
     /// Called with its arguments as they are, no instance first (an I/O
     /// completion's callback).
     plain: bool,
+    /// Its callback environment, its object's if it has one (#2834).
+    env: Env,
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
@@ -283,9 +300,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "QueueUserAPC" | "QueueUserWorkItem" | "DeleteTimerQueueTimer" | "CreateThreadpoolWork"
         | "TrySubmitThreadpoolCallback" | "CreateThreadpoolTimer" | "CreateThreadpoolWait" | "SetThreadpoolWait"
         | "ReleaseSemaphoreWhenCallbackReturns" | "BindIoCompletionCallback" => 3,
-        "ChangeTimerQueueTimer" | "SetThreadpoolTimer" => 4,
+        "ChangeTimerQueueTimer" | "SetThreadpoolTimer" | "SetThreadpoolTimerEx" | "SetThreadpoolWaitEx" => 4,
         "CreateTimerQueueTimer" => 7,
-        _ => return pool_io::arg_count(name).or_else(|| mmtimer::arg_count(name)),
+        _ => return pool_io::arg_count(name).or_else(|| mmtimer::arg_count(name)).or_else(|| pools::arg_count(name)),
     })
 }
 
@@ -305,6 +322,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     }
     // The I/O objects (#2705).
     if let Some(outcome) = pool_io::call(ctx, memory, name, a) {
+        return Some(outcome);
+    }
+    // The program's own pools and cleanup groups (#2834).
+    if let Some(outcome) = pools::call(ctx, memory, name, a) {
         return Some(outcome);
     }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
@@ -451,11 +472,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if arg(0) == 0 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
+            let Some(env) = pools::environment(ctx, memory, arg(2)) else { return fail(ERROR_INVALID_PARAMETER) };
             let Some(work) = ctx.shared.borrow_mut().heap.alloc(16) else {
                 return fail(ERROR_NOT_ENOUGH_MEMORY);
             };
             let _ = memory.write_bytes(work, &[0; 16]);
-            new_object(ctx, memory, work, arg(0), arg(1), true);
+            new_object(ctx, memory, work, arg(0), arg(1), true, env);
             ok(u64::from(work))
         }
         // (work): `callback(instance, context, work)` on a thread of its own.
@@ -472,7 +494,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if arg(0) == 0 {
                 return fail(ERROR_INVALID_PARAMETER);
             }
-            ok(u64::from(submit(ctx, memory, arg(0), &[0, arg(1)], 0)))
+            let Some(env) = pools::environment(ctx, memory, arg(2)) else { return fail(ERROR_INVALID_PARAMETER) };
+            ok(u64::from(submit_in(ctx, memory, arg(0), &[0, arg(1)], 0, false, env)))
         }
         // (work, cancel pending callbacks)
         "WaitForThreadpoolWorkCallbacks" => {
@@ -492,32 +515,50 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return fail(ERROR_INVALID_PARAMETER);
             }
             let kind = if name == "CreateThreadpoolTimer" { Kind::PoolTimer } else { Kind::PoolWait };
+            let Some(env) = pools::environment(ctx, memory, arg(2)) else { return fail(ERROR_INVALID_PARAMETER) };
             let Some(block) = create_block(ctx, memory, Block::new(kind, arg(0), arg(1), IDLE)) else {
                 return fail(ERROR_NOT_ENOUGH_MEMORY);
             };
-            new_object(ctx, memory, block, arg(0), arg(1), false);
+            new_object(ctx, memory, block, arg(0), arg(1), false, env);
             ok(u64::from(block))
         }
         // (timer, &due time or NULL, period, window length): due at a
         // FILETIME (negative: relative), every `period` ms; NULL: no more
-        // callbacks. The window is not used.
-        "SetThreadpoolTimer" => {
+        // callbacks. The window is not used. A callback queued in a pool of
+        // the program's is one still to come: it is dropped. Ex: whether
+        // one was still to come, by its time or its next period (#2834).
+        "SetThreadpoolTimer" | "SetThreadpoolTimerEx" => {
             let timer = p(0);
+            if timer == 0 && name == "SetThreadpoolTimerEx" {
+                return Some(pools::raise_invalid(ctx, memory, count));
+            }
+            let mut was_set = false;
             if is_pool(ctx, memory, timer, Kind::PoolTimer) { // guard: values (OTW's own block, under 4 GiB)
+                was_set = memory.read_u64(timer + DUE_AT).is_some_and(|due| due < IDLE); // guard: values (OTW's own block)
+                was_set |= cancel_calls(ctx, memory, |call| call.object == timer) != 0;
                 let due_at = due_at(ctx, memory, arg(1));
                 set_due(ctx, memory, timer, due_at, p(2)); // guard: values (OTW's own block)
+                if let Some(object) = ctx.shared.borrow_mut().timer_queues.pool.objects.get_mut(&timer) {
+                    object.set = arg(1) != 0;
+                }
             }
-            ok(0)
+            ok(if name == "SetThreadpoolTimerEx" { u64::from(was_set) } else { 0 })
         }
+        // Set until SetThreadpoolTimer is given NULL, also once its one
+        // callback was made (measured, #2834).
         "IsThreadpoolTimerSet" => {
-            let timer = p(0);
-            let set = is_pool(ctx, memory, timer, Kind::PoolTimer) && memory.read_u64(timer + DUE_AT).is_some_and(|due| due < IDLE); // guard: values (OTW's own block, under 4 GiB)
+            let set = ctx.shared.borrow().timer_queues.pool.objects.get(&p(0)).is_some_and(|object| object.set);
             ok(u64::from(set))
         }
         // (wait, object or NULL, &timeout or NULL): one callback, when the
-        // object is signalled or the time is out; NULL: no wait.
-        "SetThreadpoolWait" => {
+        // object is signalled or the time is out; NULL: no wait. A callback
+        // queued already stays. Ex (with a reserved argument): whether it
+        // was waiting (#2834).
+        "SetThreadpoolWait" | "SetThreadpoolWaitEx" => {
             let wait = p(0);
+            if name == "SetThreadpoolWaitEx" && arg(3) != 0 {
+                return Some(pools::raise_invalid(ctx, memory, count));
+            }
             // A handle the pool cannot wait on: the wait is not set, and
             // STATUS_THREADPOOL_HANDLE_EXCEPTION is raised in the caller,
             // as RegisterWaitForSingleObject's (#1382, measured).
@@ -526,25 +567,33 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let raised = crate::win32::waits::HandleException { status, handle: p(1), wait, callback };
                 return Some(crate::win32::waits::raise_in_call(ctx, memory, raised, 0, count));
             }
+            let mut was_set = false;
             if is_pool(ctx, memory, wait, Kind::PoolWait) { // guard: values (OTW's own block, under 4 GiB)
+                was_set = handle(memory, wait, 2) != 0; // guard: values (OTW's own block)
                 let due_at = if p(1) == 0 { IDLE } else { due_at(ctx, memory, arg(2)) };
                 set_handle(memory, wait, 2, p(1)); // guard: values (OTW's own block)
                 pin_wait(ctx, wait, p(1));
                 set_due(ctx, memory, wait, due_at, 0); // guard: values (OTW's own block)
             }
-            ok(0)
+            ok(if name == "SetThreadpoolWaitEx" { u64::from(was_set) } else { 0 })
         }
-        // (timer or wait, cancel pending callbacks): none is queued that
-        // has not started; the one under way is waited for.
+        // (timer or wait, cancel pending callbacks): one is queued without
+        // having started only in a pool of the program's; the one under way
+        // is waited for.
         "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" => {
+            if p(1) != 0 {
+                cancel_pending(ctx, memory, p(0)); // guard: values (OTW's own block, under 4 GiB)
+            }
             wait_idle(ctx, memory, p(0));
             ok(0)
         }
         "CloseThreadpoolTimer" | "CloseThreadpoolWait" => {
             let block = p(0);
             if object(ctx, block).is_some() {
-                // Its thread stops; a callback under way goes on.
+                // Its thread stops; a callback under way goes on, one still
+                // queued is dropped (#2834).
                 crate::win32::waits::unregister(ctx, memory, block, 0); // guard: values (OTW's own block, under 4 GiB)
+                cancel_pending(ctx, memory, block); // guard: values (OTW's own block, under 4 GiB)
                 close(ctx, memory, block); // guard: values (OTW's own block, under 4 GiB)
             }
             ok(0)
@@ -555,17 +604,22 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "CallbackMayRunLong" => ok(1),
         // (instance): its object no longer waits for this callback.
         "DisassociateCurrentThreadFromCallback" => {
-            let object = {
+            let (object, group) = {
                 let mut shared = ctx.shared.borrow_mut();
-                match shared.timer_queues.pool.instances.get_mut(&p(0)) {
+                let pool = &mut shared.timer_queues.pool;
+                match pool.instances.get_mut(&p(0)) {
                     Some(instance) if !instance.disassociated => {
                         instance.disassociated = true;
-                        instance.object
+                        let object = instance.object;
+                        // (A callback of no object: its group's.)
+                        let group = pool.calls.values().find(|call| call.instance == p(0) && call.object == 0).map_or(0, |call| call.env.group);
+                        (object, group)
                     }
-                    _ => 0,
+                    _ => (0, 0),
                 }
             };
             done(ctx, memory, object);
+            pools::signal(ctx, memory, group);
             ok(0)
         }
         // (instance, object[, count]): done once the callback returns.
@@ -996,9 +1050,18 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 if mmtimer::fired_without_call(ctx, memory, block, callback) {
                     continue;
                 }
+                // In a pool of the program's: one of its workers makes the
+                // call when its turn comes (#2834).
+                if pools::fired(ctx, memory, block, |memory| callback_args(memory, block, result, 0)) {
+                    continue;
+                }
+                let library = ctx.shared.borrow().timer_queues.pool.objects.get(&block).map_or(0, |object| object.env.library);
+                if !pools::take_library(ctx, library) {
+                    continue;
+                }
                 busy(ctx, memory, block);
                 let pooled = matches!(kind_of(memory, block), Kind::PoolTimer | Kind::PoolWait);
-                let instance = if pooled { new_instance(ctx, memory, block) } else { 0 };
+                let instance = if pooled { new_instance(ctx, memory, block, library) } else { 0 };
                 let args = callback_args(memory, block, result, instance);
                 if let Some(start) = start {
                     keep(instance.max(1));
@@ -1025,10 +1088,16 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
 // ── Thread-pool objects and callbacks (#312) ──
 
 /// A thread-pool object (work, a timer or a wait), idle.
-fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, callback: u64, context: u64, work: bool) {
+fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, callback: u64, context: u64, work: bool, env: Env) {
+    // (Making one leaves the last error as it was, #2834.)
+    let before = ctx.shared.borrow().last_error;
     let idle = win32(ctx, memory, "CreateEventW", &[0, 1, 1, 0]);
-    let object = PoolObject { callback, context, outstanding: 0, idle, closed: false, work };
-    ctx.shared.borrow_mut().timer_queues.pool.objects.insert(at, object);
+    set_error(ctx, before);
+    let mut shared = ctx.shared.borrow_mut();
+    let pool = &mut shared.timer_queues.pool;
+    pool.made += 1;
+    let object = PoolObject { callback, context, outstanding: 0, idle, closed: false, work, set: false, env, made: pool.made };
+    pool.objects.insert(at, object);
 }
 
 /// A thread-pool object's callback and context.
@@ -1053,19 +1122,20 @@ fn busy(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
 
 /// One of the object's callbacks returned (or was cancelled).
 fn done(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
-    let (idle, closed) = {
+    let (idle, closed, group) = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(object) = shared.timer_queues.pool.objects.get_mut(&at) else { return };
         object.outstanding = object.outstanding.saturating_sub(1);
         if object.outstanding != 0 {
             return;
         }
-        (object.idle, object.closed)
+        (object.idle, object.closed, object.env.group)
     };
     win32(ctx, memory, "SetEvent", &[idle]);
     if closed {
         release(ctx, memory, at);
     }
+    pools::signal(ctx, memory, group);
 }
 
 /// CloseThreadpool*: forgotten now, or once its callbacks are done.
@@ -1089,6 +1159,7 @@ fn release(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
         shared.timer_queues.ios.forget(at);
         shared.heap.free(at);
     }
+    pools::tidy(ctx, memory, object.env.pool);
 }
 
 /// WaitForThreadpool*Callbacks: until none of the object's callbacks is
@@ -1105,20 +1176,36 @@ fn wait_idle(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
     }
 }
 
-/// The work's callbacks whose threads have not gone on in them yet are
+/// The object's callbacks whose threads have not gone on in them yet are
 /// not made.
-fn cancel_pending(ctx: &ApiContext, memory: &mut dyn GuestMemory, work: u32) {
-    let pending: Vec<u32> = {
+fn cancel_pending(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
+    cancel_calls(ctx, memory, |call| call.object == at);
+}
+
+/// Of the callbacks not yet started, those that are `which` are not made:
+/// how many.
+fn cancel_calls(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: impl Fn(&Call) -> bool) -> usize {
+    let cancelled: Vec<Call> = {
         let mut shared = ctx.shared.borrow_mut();
         let calls = &mut shared.timer_queues.pool.calls;
-        let keys: Vec<u32> = calls.iter().filter(|(_, call)| call.object == work && !call.started).map(|(&key, _)| key).collect();
-        for key in &keys {
-            calls.remove(key);
-        }
-        keys
+        let keys: Vec<u32> = calls.iter().filter(|(_, call)| !call.started && which(call)).map(|(&key, _)| key).collect();
+        keys.iter().filter_map(|key| calls.remove(key)).collect()
     };
-    for _ in pending {
-        done(ctx, memory, work);
+    if !cancelled.is_empty() {
+        pools::forget_cancelled(ctx);
+    }
+    for call in &cancelled {
+        call_done(ctx, memory, call);
+    }
+    cancelled.len()
+}
+
+/// The call was made, or will not be: its object has one less.
+fn call_done(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call) {
+    if call.object == 0 {
+        pools::signal(ctx, memory, call.env.group);
+    } else {
+        done(ctx, memory, call.object);
     }
 }
 
@@ -1141,21 +1228,41 @@ fn submit(ctx: &ApiContext, memory: &mut dyn GuestMemory, callback: u64, args: &
 /// [`submit`]; `plain`: the callback gets `args` as they are, with no
 /// instance in the first.
 fn submit_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, callback: u64, args: &[u64], object: u32, plain: bool) -> bool {
+    let env = ctx.shared.borrow().timer_queues.pool.objects.get(&object).map_or_else(Env::default, |object| object.env);
+    submit_in(ctx, memory, callback, args, object, plain, env)
+}
+
+/// [`submit_as`] in the environment `env`: by a worker of its pool when it
+/// names one (#2834).
+fn submit_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, callback: u64, args: &[u64], object: u32, plain: bool, env: Env) -> bool {
+    // (Taken, and never made.)
+    if env.pool != 0 && pools::is_closed(ctx, env.pool) {
+        return true;
+    }
     let entry = ctx.builtin_proc(POOL_CALL);
-    if entry == 0 {
+    if env.pool == 0 && entry == 0 {
         return false;
     }
-    let key = {
+    let (key, call) = {
         let mut shared = ctx.shared.borrow_mut();
         let pool = &mut shared.timer_queues.pool;
         pool.next_call += 1;
         let key = pool.next_call;
         let mut whole = [0; 6];
         whole[..args.len()].copy_from_slice(args);
-        pool.calls.insert(key, Call { callback, args: whole, count: args.len(), object, started: false, instance: 0, plain });
-        key
+        let call = Call { callback, args: whole, count: args.len(), object, started: false, instance: 0, plain, env };
+        pool.calls.insert(key, call);
+        (key, call)
     };
     busy(ctx, memory, object);
+    if env.pool != 0 {
+        let queued = pools::queue(ctx, memory, env.pool, key, &call);
+        if !queued {
+            ctx.shared.borrow_mut().timer_queues.pool.calls.remove(&key);
+            done(ctx, memory, object);
+        }
+        return queued;
+    }
     let thread = win32(ctx, memory, "CreateThread", &[0, 0, entry, key, 0, 0]);
     if thread == 0 {
         ctx.shared.borrow_mut().timer_queues.pool.calls.remove(&key);
@@ -1178,23 +1285,7 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
         own_code::finish(memory, running.start, 0);
         return 0;
     }
-    let (object, plain) = {
-        let mut shared = ctx.shared.borrow_mut();
-        let Some(call) = shared.timer_queues.pool.calls.get_mut(&key) else { return 0 };
-        call.started = true;
-        (call.object, call.plain)
-    };
-    // PTP_*_CALLBACK(instance, ...): an instance of its own.
-    let instance = if plain { 0 } else { new_instance(ctx, memory, object) };
-    let call = {
-        let mut shared = ctx.shared.borrow_mut();
-        let Some(call) = shared.timer_queues.pool.calls.get_mut(&key) else { return 0 };
-        if !plain {
-            call.instance = instance;
-            call.args[0] = u64::from(instance);
-        }
-        *call
-    };
+    let Some(call) = begin(ctx, memory, key) else { return 0 };
     let args = &call.args[..call.count];
     let back = u64::from(ctx.builtin_proc(POOL_CALL));
     if let Some(start) = own_code::start(memory) {
@@ -1209,21 +1300,48 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
     0
 }
 
+/// The call `key` starts on the running thread: what to call, its instance
+/// in place. None: it was cancelled, or its callback library is gone
+/// (#2834), and none is made.
+fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> Option<Call> {
+    let call = {
+        let mut shared = ctx.shared.borrow_mut();
+        let call = shared.timer_queues.pool.calls.get_mut(&key)?;
+        call.started = true;
+        *call
+    };
+    if !pools::take_library(ctx, call.env.library) {
+        ctx.shared.borrow_mut().timer_queues.pool.calls.remove(&key);
+        call_done(ctx, memory, &call);
+        return None;
+    }
+    // PTP_*_CALLBACK(instance, ...): an instance of its own.
+    let instance = if call.plain { 0 } else { new_instance(ctx, memory, call.object, call.env.library) };
+    let mut shared = ctx.shared.borrow_mut();
+    let call = shared.timer_queues.pool.calls.get_mut(&key)?;
+    if !call.plain {
+        call.instance = instance;
+        call.args[0] = u64::from(instance);
+    }
+    Some(*call)
+}
+
 fn call_returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) {
     let call = ctx.shared.borrow_mut().timer_queues.pool.calls.remove(&key);
     if let Some(call) = call {
         if call.instance == 0 || end_instance(ctx, memory, call.instance) {
-            done(ctx, memory, call.object);
+            call_done(ctx, memory, &call);
         }
     }
 }
 
 /// The instance of a callback about to be called for `object` (0: none),
-/// or 0 if no memory was left for one.
-fn new_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> u32 {
+/// with its callback library (0: none) loaded for it, or 0 if no memory was
+/// left for one.
+fn new_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, library: u32) -> u32 {
     let Some(at) = ctx.shared.borrow_mut().heap.alloc(INSTANCE_SIZE) else { return 0 };
     let _ = memory.write_bytes(at, &[0; INSTANCE_SIZE as usize]);
-    ctx.shared.borrow_mut().timer_queues.pool.instances.insert(at, Instance { object, ..Instance::default() });
+    ctx.shared.borrow_mut().timer_queues.pool.instances.insert(at, Instance { object, held: library, ..Instance::default() });
     at
 }
 
@@ -1247,16 +1365,23 @@ fn end_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> bool
     if instance.event != 0 {
         win32(ctx, memory, "SetEvent", &[instance.event]);
     }
-    if instance.library != 0 {
-        win32(ctx, memory, "FreeLibrary", &[instance.library]);
+    for library in [instance.library, instance.held].into_iter().filter(|&library| library != 0) {
+        win32(ctx, memory, "FreeLibrary", &[library]);
     }
     !instance.disassociated
 }
 
 mod mmtimer;
 mod pool_io;
+mod pools;
+
+use pools::Env;
+pub use pools::POOL_WORKER;
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod pools_tests;
 #[cfg(test)]
 mod io_tests;
 #[cfg(test)]
