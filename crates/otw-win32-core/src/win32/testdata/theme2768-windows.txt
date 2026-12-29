@@ -1,0 +1,61 @@
+# What Windows Server 2025 answered scripts/windows-oracle/theme2768.c
+# (#2768), run 52576784029, shortened: GetThemeColor of the fill, border and
+# accent hints (3821/3822/3823) of a class's parts in state 0, - an error.
+# Part 0 comes first; a part not named has the hints part 0 has. "none":
+# classes with no hint on any part. "as CLASS": the applications whose
+# sub-application class has hints on the same parts as CLASS. See
+# scripts/windows-oracle/notes/theme2768.md.
+BUTTON 0=-/-/- 1=f4f4f4/8e8f8f/365998 2=f4f4f4/8e8f8f/365998 3=f4f4f4/8e8f8f/365998 4=-/d5dfe5/- 6=7cabff/-/c8faff
+EDIT 0=ffffff/abadb3/-
+SCROLLBAR 0=-/-/- 1=f4f4f4/828790/- 2=abafda/ffffff/- 3=abafda/ffffff/- 4=f4f4f4/-/- 5=f4f4f4/-/- 6=f4f4f4/-/- 7=f4f4f4/-/- 10=787878/-/-
+TAB 0=-/-/- 1=f0f1f5/929292/ffc83c 9=f7f7f9/919b9c/- 10=f4f4f4/-/- 11=ffffff/-/-
+PROGRESS 0=ffffff/686868/-
+TOOLBAR 0=-/-/- 1=f4f4f4/828790/- 2=f4f4f4/828790/- 3=f0f1f5/77775c/- 4=f0f1f5/77775c/- 5=828790/-/-
+REBAR 0=e9edf9/-/-
+HEADER 0=-/-/- 1=f4f4f4/-/66bce1 5=f4f4f4/-/bfbfbf 7=f4f4f4/-/bfbfbf
+LISTVIEW 0=-/-/- 6=5e83bf/-/b9e5f2
+TREEVIEW 0=f4f4f4/767676/47c446
+COMBOBOX 0=-/abadb3/- 1=f4f4f4/666666/- 5=d8d8d8/666666/- 6=f4f4f4/666666/- 7=f4f4f4/666666/-
+STATUS 0=b1b7bb/-/-
+SPIN 0=-/-/- 1=f4f4f4/828790/- 2=f4f4f4/828790/- 3=f4f4f4/828790/- 4=f4f4f4/828790/-
+TRACKBAR 0=-/-/- 1=f4f4f4/767676/- 3=f4f4f4/767676/47c446
+WINDOW 0=-/-/- 1=b9d1ea/d7e4f2/- 3=c0c8d9/-/- 5=000000/-/- 15=b1b7bb/ffffff/- 17=b1b7bb/ffffff/- 18=e45d3d/ffffff/- 20=f0f1f5/767676/- 21=b1b7bb/ffffff/- 22=f0f1f5/767676/- 23=b1b7bb/ffffff/-
+TOOLTIP 0=-/-/- 3=e9e9f4/828790/-
+LISTBOX 0=ffffff/828790/365998
+MENU 0=-/-/- 7=f4f4f4/-/- 9=f4f4f4/-/- 10=e5e5e5/-/- 13=f0f0f0/-/-
+AEROWIZARD 0=-/-/- 2=ffffff/-/- 3=ffffff/-/-
+EXPLORERBAR 0=-/-/- 1=8c8c8c/-/- 2=ff795f/-/ff795f 3=b1b7bb/-/- 4=f0f1f5/b1b7bb/- 6=f0f1f5/b1b7bb/- 7=f0f1f5/b1b7bb/- 8=f6f6f6/-/- 9=f6f6f6/-/- 10=77775c/77775c/- 11=77775c/77775c/-
+FLYOUT 0=-/-/- 6=ffffff/-/- 7=f1f5fb/-/-
+DATEPICKER 0=-/-/- 3=ffffff/828790/-
+CONTROLPANEL 0=-/-/- 1=e2ecf9/-/- 2=ffffff/-/- 12=f0f0f0/-/- 13=ffffff/-/- 16=65a296/-/- 17=cccccc/-/- 18=ffffc6/-/-
+DRAGDROP 0=-/-/- 1=0067cd/ffffff/- 2=0067cd/ffffff/- 3=0067cd/ffffff/- 4=0067cd/ffffff/- 5=f9c700/ffffff/- 6=e33131/ffffff/-
+STARTPANEL 0=-/-/- 1=4e4e4e/-/- 3=6ccf6c/-/- 4=f0f1f5/-/- 6=ffffff/-/- 8=01001a/-/- 12=f0f1f5/929292/ffc83c 17=6ccf6c/-/- 19=f0f1f5/77775c/-
+TASKBAND 0=-/-/- 2=dadbe5/-/80ffff 3=dadbe5/-/ffc05b
+TASKBAR 0=-/-/- 1=303342/-/- 2=e6e7e9/-/- 3=303342/-/- 4=e5e6e8/-/- 5=585e6f/-/- 6=585e6f/-/- 7=585e6f/-/- 8=585e6f/-/-
+Explorer::TREEVIEW 0=-/-/-
+DarkMode_Explorer::TREEVIEW 0=-/-/-
+Placesbar::TOOLBAR 0=f0f1f5/-/- 1=000000/b1b7bb/-
+TaskBar::TOOLBAR 0=-/-/- 1=b1b7bb/-/- 2=b1b7bb/-/-
+TaskBar::REBAR 0=-/-/- 1=77775c/-/- 2=77775c/-/- 4=ffffff/-/- 5=ffffff/-/-
+StartMenu::TOOLBAR 0=000000/-/f0f1f5
+DarkMode_DarkTheme::LISTVIEW 0=1f2b3f/-/090b0c
+none TEXTSTYLE TASKDIALOG NAVIGATION LINK MONTHCAL GLOBALS EMPTYMARKUP STATIC SEARCHEDITBOX BREADCRUMBBAR LISTVIEWPOPUP ITEMSVIEW PREVIEWPANE DWMWINDOW
+as EDIT Explorer DarkMode_Explorer DarkMode_CFD TaskBar AddressComposited Help DarkMode_DarkTheme
+as LISTVIEW Explorer ItemsView DarkMode_ItemsView StartMenu DarkMode_Explorer
+as BUTTON DarkMode_Explorer DarkMode_DarkTheme
+as SCROLLBAR DarkMode_Explorer DarkMode_DarkTheme
+as TOOLTIP DarkMode_Explorer DarkMode_DarkTheme
+as COMBOBOX DarkMode_CFD CFD Communications TaskBar AddressComposited DarkMode_DarkTheme
+as HEADER ItemsView DarkMode_ItemsView DarkMode_DarkTheme
+as TOOLBAR DarkMode BBComposited InfoPaneToolbar Media Communications ExplorerMenu DarkMode_DarkTheme
+as MENU DarkMode DarkMode_ImmersiveStart Media Communications
+as ITEMSVIEW DarkMode Explorer DarkMode_Explorer
+as NAVIGATION DarkMode
+as REBAR Media Communications Help DarkMode_DarkTheme
+as PROGRESS DarkMode_Explorer DarkMode_DarkTheme
+as SPIN DarkMode_Explorer DarkMode_DarkTheme
+as TAB DarkMode_DarkTheme
+as TREEVIEW DarkMode_DarkTheme
+as STATUS DarkMode_DarkTheme
+as LISTBOX DarkMode_DarkTheme
+as STATIC DarkMode_DarkTheme

@@ -19,6 +19,7 @@ use crate::platform::prelude::*;
 
 pub mod buffered;
 pub mod draw;
+pub mod hints;
 pub mod look;
 pub mod metrics;
 pub mod options;
@@ -623,6 +624,14 @@ pub fn theme_color(class: impl Into<Theme>, part: i32, state: i32, property: u32
         tmt::TEXTCOLOR if class.has_text_color(part, state) => {
             Some(part_look(class, part, state).map_or_else(|| look::ink_of(row.ink, class.dark(part, state)), |look| look.text))
         }
+        // (The hints of a part Windows draws from images: [`hints`].)
+        tmt::FILLCOLORHINT if hints::has(class.name(), part, hints::FILL) => {
+            Some(part_look(class, part, state).and_then(|look| look.fill).unwrap_or(look::FIELD))
+        }
+        tmt::BORDERCOLORHINT if hints::has(class.name(), part, hints::BORDER) => {
+            Some(part_look(class, part, state).and_then(|look| look.border.or(look.fill)).unwrap_or(look::LINE))
+        }
+        tmt::ACCENTCOLORHINT if hints::has(class.name(), part, hints::ACCENT) => Some(crate::win32::theme::accent()),
         tmt::EDGELIGHTCOLOR => Some(look::sys_color(22)),
         tmt::EDGEHIGHLIGHTCOLOR => Some(look::sys_color(20)),
         tmt::EDGESHADOWCOLOR => Some(look::sys_color(16)),
@@ -1411,3 +1420,5 @@ mod high_tests;
 mod dark_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod colour_tests;

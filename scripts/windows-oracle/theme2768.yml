@@ -1,0 +1,45 @@
+# The colour properties of Windows' visual style besides the border, fill
+# and text colours (#2768): theme2768.c, x64, for the classes of the kept
+# theme488 files, on Server 2025 and 2022.
+name: theme2768
+on:
+  push:
+    branches: [ci-2768]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT theme2768.c uxtheme.lib user32.lib gdi32.lib /Febin/theme2768.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          $kept = '../../crates/otw-win32-core/src/win32/testdata'
+          $lines = Get-Content "$kept/theme488-windows.txt", "$kept/theme488b-subapps-windows.txt", "$kept/theme488b-subapps-windows2025.txt"
+          $lines | Where-Object { $_ -match '^class (\S+) (open=1|differs)' } | ForEach-Object { ($_ -split ' ')[1] } | Select-Object -Unique | Set-Content -Encoding ascii bin/classes.txt
+          cmd /c "ver > out\theme2768.txt"
+          cmd /c "bin\theme2768.exe < bin\classes.txt >> out\theme2768.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\theme2768.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: theme2768-${{ matrix.os }}
+          path: scripts/windows-oracle/out
