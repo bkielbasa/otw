@@ -397,6 +397,7 @@ impl Texture {
             wrap_r,
             compare_mode,
             lod,
+            swizzle,
             max_level,
             base_level,
             priority: _,
@@ -420,7 +421,7 @@ impl Texture {
             return false;
         }
         h.debug(&(width, height, min_filter, mag_filter, wrap_s, wrap_t, wrap_r, border, internal));
-        h.debug(&(compare_func, compare_mode, target, layers, lod, max_level, base_level));
+        h.debug(&(compare_func, compare_mode, target, layers, lod, swizzle, max_level, base_level));
         h.debug(&(auto_mipmap, sampler_object, fixed_samples, level_formats));
         h.words(texels);
         h.u64(levels.len() as u64);

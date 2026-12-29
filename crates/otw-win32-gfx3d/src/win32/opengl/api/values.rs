@@ -264,7 +264,7 @@ pub(super) fn param_count(pname: u32) -> usize {
     match pname {
         gl::GL_AMBIENT | gl::GL_DIFFUSE | gl::GL_SPECULAR | gl::GL_POSITION | gl::GL_EMISSION
         | gl::GL_AMBIENT_AND_DIFFUSE | gl::GL_LIGHT_MODEL_AMBIENT | gl::GL_TEXTURE_ENV_COLOR
-        | gl::GL_TEXTURE_BORDER_COLOR | 0x0B66 /* GL_FOG_COLOR */ => 4,
+        | gl::GL_TEXTURE_BORDER_COLOR | 0x0B66 /* GL_FOG_COLOR */ | super::super::swizzle::GL_TEXTURE_SWIZZLE_RGBA => 4,
         gl::GL_SPOT_DIRECTION | gl::GL_COLOR_INDEXES => 3,
         _ => 1,
     }

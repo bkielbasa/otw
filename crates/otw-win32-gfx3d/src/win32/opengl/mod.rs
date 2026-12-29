@@ -45,6 +45,7 @@ pub mod proxy;
 pub mod replay;
 pub mod select;
 pub mod shading;
+pub mod swizzle;
 pub mod textures;
 mod glu;
 
@@ -114,3 +115,5 @@ mod tests_spans;
 mod tests_blit;
 #[cfg(test)]
 mod tests_high;
+#[cfg(test)]
+mod tests_swizzle;

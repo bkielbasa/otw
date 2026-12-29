@@ -1344,7 +1344,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             // The values as they are (an integer texture's border colour
             // unnormalised).
             let (target, pname, at) = (a.u(0), a.u(1), a.p(2));
-            let n = if pname == gl::GL_TEXTURE_BORDER_COLOR { 4 } else { 1 };
+            let n = if matches!(pname, gl::GL_TEXTURE_BORDER_COLOR | super::swizzle::GL_TEXTURE_SWIZZLE_RGBA) { 4 } else { 1 };
             let mut value = [0.0; 4];
             for (i, slot) in value.iter_mut().enumerate().take(n) {
                 let bits = memory.read_u32_at(at + i as u64 * 4).unwrap_or(0);

@@ -44,7 +44,7 @@ impl<'t> Plain<'t> {
         if t.width == 0 || t.height == 0 || t.kind() != Kind::D2 || t.floats.is_some() || t.depth.is_some() || t.samples > 0 {
             return None;
         }
-        if is_integer_format(t.internal) || t.base_level != 0 || t.border_of(0) > 0 {
+        if is_integer_format(t.internal) || t.base_level != 0 || t.border_of(0) > 0 || t.is_swizzled() {
             return None;
         }
         let p = t.params();

@@ -94,6 +94,7 @@ pub struct TexParams {
     levels: (u32, u32),
     compare: (u32, u32),
     auto_mipmap: bool,
+    swizzle: super::swizzle::Swizzle,
 }
 
 impl TexParams {
@@ -108,6 +109,7 @@ impl TexParams {
             levels: (t.base_level, t.max_level),
             compare: (t.compare_mode, t.compare_func),
             auto_mipmap: t.auto_mipmap,
+            swizzle: t.swizzle,
         }
     }
 
@@ -121,6 +123,7 @@ impl TexParams {
         (t.base_level, t.max_level) = self.levels;
         (t.compare_mode, t.compare_func) = self.compare;
         t.auto_mipmap = self.auto_mipmap;
+        t.swizzle = self.swizzle;
     }
 }
 

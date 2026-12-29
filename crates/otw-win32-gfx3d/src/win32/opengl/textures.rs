@@ -526,10 +526,10 @@ impl Texture {
         let linear = linear && !integer;
         let a = self.sample_level(&p, first as usize, linear, coord, compare, offset);
         if weight <= 0.0 || second == first || integer {
-            return a;
+            return self.swizzled(a);
         }
         let b = self.sample_level(&p, second as usize, linear, coord, compare, offset);
-        core::array::from_fn(|i| a[i] + (b[i] - a[i]) * weight)
+        self.swizzled(core::array::from_fn(|i| a[i] + (b[i] - a[i]) * weight))
     }
 
     fn sample_level(&self, p: &SamplerParams, level: usize, linear: bool, coord: [f32; 4], compare: Option<f32>, offset: [i32; 3]) -> [f32; 4] {

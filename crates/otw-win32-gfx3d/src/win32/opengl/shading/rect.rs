@@ -225,8 +225,9 @@ impl FragmentProgram {
         let mut samples = Vec::new();
         for (form, shifts) in affine.sample_forms().iter().zip(used) {
             let Some(t) = bound.texture(form.texture) else { return false };
-            // A bordered texture reads its border texels at the edges.
-            if t.depth.is_some() || t.base_level != 0 || t.border_of(0) > 0 || form.level.is_some_and(|l| l.round() != 0.0 && !t.levels.is_empty()) {
+            // A bordered texture reads its border texels at the edges, a
+            // swizzled one other channels.
+            if t.is_swizzled() || t.depth.is_some() || t.base_level != 0 || t.border_of(0) > 0 || form.level.is_some_and(|l| l.round() != 0.0 && !t.levels.is_empty()) {
                 return false;
             }
             let sampler = t.sampler();

@@ -242,9 +242,9 @@ impl Bindings for Bound<'_> {
         let coord = [coord[0].wrapping_add(offset[0]), coord[1].wrapping_add(offset[1]), coord[2].wrapping_add(offset[2]), coord[3]];
         if t.samples > 0 {
             // A multisample texture's: the fourth coordinate is the sample.
-            return t.fetch_sample(coord[0], coord[1], coord[2], coord[3]).unwrap_or([0; 4]);
+            return t.fetch_sample(coord[0], coord[1], coord[2], coord[3]).map_or([0; 4], |texel| t.swizzled_bits(texel));
         }
-        t.fetch(coord[0], coord[1], coord[2], coord[3].max(0) as usize).unwrap_or([0; 4])
+        t.fetch(coord[0], coord[1], coord[2], coord[3].max(0) as usize).map_or([0; 4], |texel| t.swizzled_bits(texel))
     }
 
     fn resinfo(&self, texture: u32, mip: u32) -> [f32; 4] {
@@ -258,7 +258,10 @@ impl Bindings for Bound<'_> {
             return [v; 4];
         };
         let compare = compare.filter(|_| t.depth.is_some() || t.params().compare_mode != 0);
-        t.gather(coord, channel, compare, offset)
+        if compare.is_some() {
+            return t.gather(coord, channel, compare, offset);
+        }
+        t.gathered_channel(channel).map_or_else(|v| [v; 4], |channel| t.gather(coord, channel, compare, offset))
     }
 }
 

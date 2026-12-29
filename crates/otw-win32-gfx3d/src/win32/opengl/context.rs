@@ -329,8 +329,8 @@ pub struct Texture {
     pub compare_mode: u32,
     /// GL_TEXTURE_MIN_LOD, GL_TEXTURE_MAX_LOD, GL_TEXTURE_LOD_BIAS.
     pub lod: [f32; 3],
-    /// GL_TEXTURE_MAX_LEVEL, and GL_TEXTURE_BASE_LEVEL (kept for
-    /// glGetTexParameter: drawing starts at level 0).
+    pub swizzle: super::swizzle::Swizzle,
+    /// GL_TEXTURE_MAX_LEVEL and GL_TEXTURE_BASE_LEVEL.
     pub max_level: u32,
     pub base_level: u32,
     /// GL_TEXTURE_PRIORITY (kept for glGetTexParameter).
@@ -361,8 +361,7 @@ pub struct Texture {
     /// given), one a texel in `texels`' order: what GL_DEPTH_STENCIL
     /// data gave it and glGetTexImage reads back (#320).
     pub stencil_levels: Vec<Option<Vec<u8>>>,
-    /// The blocks glCompressedTexImage gave its levels' layers, for
-    /// glGetCompressedTexImage to give back (`compress`, #328).
+    /// The blocks glGetCompressedTexImage gives back (`compress`, #328).
     pub compressed_blocks: Vec<super::compress::KeptBlocks>,
 }
 
@@ -388,6 +387,7 @@ impl Default for Texture {
             wrap_r: 0x2901,
             compare_mode: 0,
             lod: [-1000.0, 1000.0, 0.0],
+            swizzle: super::swizzle::NONE,
             max_level: 1000,
             base_level: 0,
             priority: 1.0,
@@ -1616,7 +1616,7 @@ impl Context {
             0x813C => n(t.base_level),
             0x813D => n(t.max_level),
             0x8191 => n(u32::from(t.auto_mipmap)), // GL_GENERATE_MIPMAP
-            _ => return None,
+            _ => return t.swizzle_values(pname),
         })
     }
 
@@ -1680,7 +1680,7 @@ impl Context {
             0x813D => texture.max_level = v,        // GL_TEXTURE_MAX_LEVEL
             0x8066 => texture.priority = value[0].clamp(0.0, 1.0), // GL_TEXTURE_PRIORITY
             0x8191 => texture.auto_mipmap = v != 0, // GL_GENERATE_MIPMAP
-            _ => {}
+            _ => if !texture.set_swizzle(pname, value) { self.set_error(GL_INVALID_ENUM) },
         }
     }
 
