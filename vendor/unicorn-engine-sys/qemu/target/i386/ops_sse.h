@@ -1433,8 +1433,16 @@ void glue(helper_pshufb, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
     *d = r;
 }
 
+/*
+ * OTW (#2707): the horizontal sums read their source whole before they
+ * write: `phaddd xmm0, xmm0`, how compilers add up a vector, read what it
+ * had just written.
+ */
 void glue(helper_phaddw, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 {
+    Reg source = *s;
+
+    s = &source;
     d->W(0) = (int16_t)d->W(0) + (int16_t)d->W(1);
     d->W(1) = (int16_t)d->W(2) + (int16_t)d->W(3);
     XMM_ONLY(d->W(2) = (int16_t)d->W(4) + (int16_t)d->W(5));
@@ -1447,6 +1455,9 @@ void glue(helper_phaddw, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 
 void glue(helper_phaddd, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 {
+    Reg source = *s;
+
+    s = &source;
     d->L(0) = (int32_t)d->L(0) + (int32_t)d->L(1);
     XMM_ONLY(d->L(1) = (int32_t)d->L(2) + (int32_t)d->L(3));
     d->L((1 << SHIFT) + 0) = (int32_t)s->L(0) + (int32_t)s->L(1);
@@ -1455,6 +1466,9 @@ void glue(helper_phaddd, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 
 void glue(helper_phaddsw, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 {
+    Reg source = *s;
+
+    s = &source;
     d->W(0) = satsw((int16_t)d->W(0) + (int16_t)d->W(1));
     d->W(1) = satsw((int16_t)d->W(2) + (int16_t)d->W(3));
     XMM_ONLY(d->W(2) = satsw((int16_t)d->W(4) + (int16_t)d->W(5)));
@@ -1489,6 +1503,9 @@ void glue(helper_pmaddubsw, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 
 void glue(helper_phsubw, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 {
+    Reg source = *s;
+
+    s = &source;
     d->W(0) = (int16_t)d->W(0) - (int16_t)d->W(1);
     d->W(1) = (int16_t)d->W(2) - (int16_t)d->W(3);
     XMM_ONLY(d->W(2) = (int16_t)d->W(4) - (int16_t)d->W(5));
@@ -1501,6 +1518,9 @@ void glue(helper_phsubw, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 
 void glue(helper_phsubd, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 {
+    Reg source = *s;
+
+    s = &source;
     d->L(0) = (int32_t)d->L(0) - (int32_t)d->L(1);
     XMM_ONLY(d->L(1) = (int32_t)d->L(2) - (int32_t)d->L(3));
     d->L((1 << SHIFT) + 0) = (int32_t)s->L(0) - (int32_t)s->L(1);
@@ -1509,6 +1529,9 @@ void glue(helper_phsubd, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 
 void glue(helper_phsubsw, SUFFIX)(CPUX86State *env, Reg *d, Reg *s)
 {
+    Reg source = *s;
+
+    s = &source;
     d->W(0) = satsw((int16_t)d->W(0) - (int16_t)d->W(1));
     d->W(1) = satsw((int16_t)d->W(2) - (int16_t)d->W(3));
     XMM_ONLY(d->W(2) = satsw((int16_t)d->W(4) - (int16_t)d->W(5)));
@@ -1976,25 +1999,24 @@ SSE_HELPER_Q(helper_pcmpgtq, FCMPGTQ)
 
 static inline int pcmp_elen(CPUX86State *env, int reg, uint32_t ctrl)
 {
-    int val;
+    /*
+     * OTW (#2698): the absolute value of the whole register, saturated.
+     * It was taken in an int: a 64-bit length lost its upper half, and
+     * INT_MIN stayed negative and ran off the operands.
+     */
+    uint64_t val, max = (ctrl & 1) ? 8 : 16;
 
     /* Presence of REX.W is indicated by a bit higher than 7 set */
     if (ctrl >> 8) {
-        val = abs1((int64_t)env->regs[reg]);
+        val = env->regs[reg];
     } else {
-        val = abs1((int32_t)env->regs[reg]);
+        val = (uint64_t)(int64_t)(int32_t)env->regs[reg];
+    }
+    if (val >> 63) {
+        val = 0 - val;
     }
 
-    if (ctrl & 1) {
-        if (val > 8) {
-            return 8;
-        }
-    } else {
-        if (val > 16) {
-            return 16;
-        }
-    }
-    return val;
+    return val > max ? max : val;
 }
 
 static inline int pcmp_ilen(Reg *r, uint8_t ctrl)
@@ -2076,10 +2098,15 @@ static inline unsigned pcmpxstrx(CPUX86State *env, Reg *d, Reg *s,
             res = (2 << upper) - 1;
             break;
         }
-        for (j = valids - validd; j >= 0; j--) {
+        /*
+         * OTW (#2698): in a string that fills its operand, d may also
+         * begin at an element it does not fit after: what is there of it
+         * is compared, and the caller goes on in the next 16 bytes.
+         */
+        for (j = valids == upper ? valids : valids - validd; j >= 0; j--) {
             res <<= 1;
             v = 1;
-            for (i = validd; i >= 0; i--) {
+            for (i = MIN(validd, upper - j); i >= 0; i--) {
                 v &= (pcmp_val(s, ctrl, i + j) == pcmp_val(d, ctrl, i));
             }
             res |= v;

@@ -30,18 +30,18 @@ fn slow_writes(uc: &Unicorn<'_, ()>) -> u64 {
 }
 
 #[test]
-fn a_32_bit_program_sees_cmov_and_sse2_in_cpuid() {
+fn a_32_bit_program_sees_cmov_sse2_and_sse42_in_cpuid() {
     // xul.dll (32-bit Firefox) asserts CPUID.1:EDX has CMOV before it
-    // does anything else (#172), and needs SSE2.
+    // does anything else (#172), and needs SSE2. SSE4.2 was hidden while
+    // the emulator's string compares were wrong (#2698).
     let mut uc = engine32(false);
-    super::hide_sse42(&mut uc, false).unwrap();
     // mov eax, 1; xor ecx, ecx; cpuid
     uc.mem_write(0x1000, &[0xB8, 1, 0, 0, 0, 0x31, 0xC9, 0x0F, 0xA2]).unwrap();
     uc.emu_start(0x1000, 0x1009, 0, 0).unwrap();
     let (ecx, edx) = (uc.reg_read(Reg::ECX).unwrap() as u32, uc.reg_read(Reg::EDX).unwrap() as u32);
     assert_ne!(edx & (1 << 15), 0, "CMOV: edx {edx:#x}");
     assert_ne!(edx & (1 << 26), 0, "SSE2: edx {edx:#x}");
-    assert_eq!(ecx & (1 << 20), 0, "SSE4.2 hidden: ecx {ecx:#x}");
+    assert_ne!(ecx & (1 << 20), 0, "SSE4.2: ecx {ecx:#x}");
 }
 
 /// A 32-bit engine set up as OTW runs a program: memory mapped for

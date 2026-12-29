@@ -20,7 +20,6 @@ pub(super) fn build<'a>(
     host_atomics();
     let mut uc = Unicorn::new(Arch::X86, if x64 { Mode::MODE_64 } else { Mode::MODE_32 })
         .map_err(|error| RunError::Unicorn("creating the CPU", error))?;
-    hide_sse42(&mut uc, x64).map_err(|error| RunError::Unicorn("hooking CPUID", error))?;
     // OTW_PARALLEL_THREADS=1: a program's threads each get a CPU and a
     // host thread of their own (otherwise they take turns on one); a
     // 32-bit program's too since #395, as on bare metal (#373).

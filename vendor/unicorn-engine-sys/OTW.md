@@ -44,6 +44,17 @@ shared host memory, and so that hooks can run guest code:
   hook, a JIT's code while it is written) it dropped nothing. Another CPU's
   rewritten code then ran as it was translated before.
 
+- `qemu/target/i386/ops_sse.h` (#2698): SSE4.2's string compares do what
+  processors do. "Equal ordered" (a substring search) also reports a match
+  that begins near the end of a full 16-byte string and goes on after it;
+  QEMU left it out, so a `strstr` built on `pcmpestri` missed what lies
+  across 16 bytes. The explicit lengths are the absolute values of the whole
+  register: with REX.W QEMU cut them to 32 bits, and i32::MIN stayed negative
+  and read past the operands. (OTW hid SSE4.2 from CPUID until then.)
+  SSSE3's horizontal sums and differences (`phaddd` and the other five,
+  #2707) read their source before they write: with one register as both,
+  as compilers add up a vector, the upper half was a sum of sums.
+
 - `qemu/accel/tcg/atomic_template.h`: the exchange helpers (`xchg`, and so
   every `xchg` with memory) and the min/max read-modify-write helpers use host
   atomics; Unicorn had a plain load and store, so two CPUs could both take a

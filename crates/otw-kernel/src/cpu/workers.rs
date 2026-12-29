@@ -310,11 +310,9 @@ fn run_worker(process: Arc<ProcessShared>, recipe: Rc<Recipe>, start: WorkerStar
 }
 
 /// A CPU for a thread of a 64-bit (`x64`) or 32-bit process, made as the
-/// first thread's (CPUID as it shows it).
+/// first thread's.
 pub(super) fn thread_cpu<'a>(x64: bool) -> Result<Unicorn<'a, ()>, RunError> {
-    let mut uc = Unicorn::new(Arch::X86, if x64 { Mode::MODE_64 } else { Mode::MODE_32 }).map_err(|error| RunError::Unicorn("creating a CPU", error))?;
-    hide_sse42(&mut uc, x64).map_err(|error| RunError::Unicorn("hooking CPUID", error))?;
-    Ok(uc)
+    Unicorn::new(Arch::X86, if x64 { Mode::MODE_64 } else { Mode::MODE_32 }).map_err(|error| RunError::Unicorn("creating a CPU", error))
 }
 
 /// A thread's registers on a CPU of its own, before its start routine

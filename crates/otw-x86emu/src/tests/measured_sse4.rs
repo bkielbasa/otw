@@ -76,6 +76,48 @@ fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
 /// the CPU's RCX, XMM0 and flags on the probe's 24 cases.
 #[test]
 fn string_compares_match_the_cpu_in_every_mode() {
+    string_compares_match(|code, [a, b], [rax, rdx]| {
+        let (mut cpu, mut mem) = machine(code);
+        cpu.mode = Mode::Long64;
+        cpu.ext.xmm[0] = a;
+        cpu.ext.xmm[1] = b;
+        cpu.gpr[reg::EAX] = rax;
+        cpu.gpr[reg::EDX] = rdx;
+        cpu.gpr[reg::ECX] = u64::MAX;
+        cpu.step(&mut mem).unwrap();
+        (cpu.gpr[reg::ECX], cpu.ext.xmm[0], cpu.eflags)
+    });
+}
+
+/// ... and so does the emulator the runner runs programs with, OTW's copy
+/// of Unicorn (#2698): it missed what begins at a string's end and goes
+/// on after it ("equal ordered", a `strstr` across 16 bytes), took no
+/// 64-bit lengths, and ran off its operands at a length of i32::MIN.
+#[cfg(feature = "emulator")]
+#[test]
+fn the_runners_string_compares_match_the_cpu_in_every_mode() {
+    use unicorn_engine::{Arch, Mode, Prot, RegisterX86 as Reg, Unicorn};
+    let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+    uc.mem_map(CODE, 0x1000, Prot::ALL).unwrap();
+    string_compares_match(|code, [a, b], [rax, rdx]| {
+        if uc.mem_read_as_vec(CODE, code.len()).unwrap() != code {
+            uc.mem_write(CODE, code).unwrap();
+            uc.ctl_remove_cache(CODE, CODE + 0x1000).unwrap();
+        }
+        uc.reg_write_long(Reg::XMM0, &a.to_le_bytes()).unwrap();
+        uc.reg_write_long(Reg::XMM1, &b.to_le_bytes()).unwrap();
+        uc.reg_write(Reg::RAX, rax).unwrap();
+        uc.reg_write(Reg::RDX, rdx).unwrap();
+        uc.reg_write(Reg::RCX, u64::MAX).unwrap();
+        uc.emu_start(CODE, CODE + code.len() as u64, 0, 1).unwrap();
+        let xmm0: [u8; 16] = uc.reg_read_long(Reg::XMM0).unwrap()[..16].try_into().unwrap();
+        (uc.reg_read(Reg::RCX).unwrap(), u128::from_le_bytes(xmm0), uc.reg_read(Reg::EFLAGS).unwrap() as u32)
+    });
+}
+
+/// Runs the probe's cases on `run` (code, XMM0 and XMM1, RAX and RDX:
+/// RCX, XMM0 and EFLAGS after) and compares the hashes with the CPU's.
+fn string_compares_match(mut run: impl FnMut(&[u8], [u128; 2], [u64; 2]) -> (u64, u128, u32)) {
     const VARIANTS: [(&str, u8, bool); 6] = [
         ("pcmpestrm", 0x60, false),
         ("pcmpestri", 0x61, false),
@@ -96,24 +138,15 @@ fn string_compares_match_the_cpu_in_every_mode() {
             code.push(0x48);
         }
         code.extend_from_slice(&[0x0F, 0x3A, op, 0xC1, imm]);
-        let (mut cpu, mut mem) = machine(&code);
-        cpu.mode = Mode::Long64;
         let mut g = Gen(0x1330_0000 + v as u64 * 256 + imm as u64);
         let mut h = 0xCBF2_9CE4_8422_2325u64;
         for _ in 0..24 {
             let (a, b) = (g.string(), g.string());
             let (rax, rdx) = (g.length(), g.length());
-            cpu.rip = CODE;
-            cpu.ext.xmm[0] = a;
-            cpu.ext.xmm[1] = b;
-            cpu.gpr[reg::EAX] = rax;
-            cpu.gpr[reg::EDX] = rdx;
-            cpu.gpr[reg::ECX] = u64::MAX;
-            cpu.step(&mut mem).unwrap();
-            let flags = cpu.eflags & 0x8D5;
-            h = fnv(h, &cpu.gpr[reg::ECX].to_le_bytes());
-            h = fnv(h, &cpu.ext.xmm[0].to_le_bytes());
-            h = fnv(h, &flags.to_le_bytes());
+            let (rcx, xmm0, eflags) = run(&code, [a, b], [rax, rdx]);
+            h = fnv(h, &rcx.to_le_bytes());
+            h = fnv(h, &xmm0.to_le_bytes());
+            h = fnv(h, &(eflags & 0x8D5).to_le_bytes());
         }
         seen += 1;
         if h != theirs {

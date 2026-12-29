@@ -1,23 +1,17 @@
 //! SSE3, SSSE3, SSE4.1 and SSE4.2 (#1330) against Unicorn, in 32-bit
 //! and 64-bit mode (`long64`'s REX prefixes: XMM8-15, REX.W's
-//! `pextrq`/`pinsrq`, 64-bit `crc32`; `pcmpestri` with REX.W only on
-//! lengths whose upper half is the sign: QEMU 5.0 reads EAX/EDX), but for
-//! the SSSE3 forms on MMX registers in 64-bit mode (QEMU 5.0 takes REX.R
-//! and REX.B into their register numbers and writes past its MMX
-//! registers; `ext_sse4` pins the low three bits).
+//! `pextrq`/`pinsrq`, 64-bit `crc32`, `pcmpestri` on RAX and RDX), but
+//! for the SSSE3 forms on MMX registers in 64-bit mode (QEMU 5.0 takes
+//! REX.R and REX.B into their register numbers and writes past its MMX
+//! registers; `ext_sse4` pins the low three bits). The string compares
+//! and the horizontal sums of a register with itself are whole since
+//! OTW's copy of QEMU does them as the CPUs do (#2698, #2707).
 //!
 //! Not compared, besides what `ext` lists: TOP and the tags after the
 //! SSSE3 forms on MMX registers (QEMU 5.0 does not enter MMX mode there,
-//! the CPUs do); the horizontal sums of one register with itself (QEMU
-//! writes the destination while it reads the source): never generated;
-//! NaN lanes of the horizontal
-//! sums and dot products (two NaNs meet in one addition; QEMU picks by
-//! the x87's rule): never generated, `ext_sse4` pins them; explicit
-//! string lengths of i32::MIN or i64::MIN (QEMU 5.0's absolute value of
-//! them is negative and it reads past its registers: Unicorn crashes):
-//! never generated, `ext_sse4` has them; the "equal ordered" string
-//! compares (QEMU 5.0 drops the partial match at the operand's end that
-//! the CPUs report): never generated, `measured_sse4` replays the CPU's.
+//! the CPUs do); NaN lanes of the horizontal sums and dot products (two
+//! NaNs meet in one addition; QEMU picks by the x87's rule): never
+//! generated, `ext_sse4` pins them.
 
 use std::format;
 use std::vec::Vec;
@@ -55,9 +49,8 @@ pub(super) fn sse3() -> Vec<XForm> {
 pub(super) fn ssse3() -> Vec<XForm> {
     let mut v = Vec::new();
     for op in (0x00..=0x0Bu8).chain(0x1C..=0x1E) {
-        let distinct = if matches!(op, 0x01..=0x03 | 0x05..=0x07) { k::DISTINCT } else { 0 };
-        v.push(int(x(&format!("ssse3 0F 38 {op:02X}"), &[0x0F, 0x38, op], XM::Any, Mt::M64, k::MMX | k::NO_MMX_MODE | distinct)));
-        v.push(int(x(&format!("ssse3 66 0F 38 {op:02X}"), &[0x66, 0x0F, 0x38, op], XM::Any, Mt::M128, distinct)));
+        v.push(int(x(&format!("ssse3 0F 38 {op:02X}"), &[0x0F, 0x38, op], XM::Any, Mt::M64, k::MMX | k::NO_MMX_MODE)));
+        v.push(int(x(&format!("ssse3 66 0F 38 {op:02X}"), &[0x66, 0x0F, 0x38, op], XM::Any, Mt::M128, 0)));
     }
     v.push(int(imm(x("palignr mm", &[0x0F, 0x3A, 0x0F], XM::Any, Mt::M64, k::MMX | k::NO_MMX_MODE))));
     v.push(int(imm(x("palignr xmm", &[0x66, 0x0F, 0x3A, 0x0F], XM::Any, Mt::M128, 0))));
