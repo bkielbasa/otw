@@ -474,6 +474,19 @@ pub fn create_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str) -
     new_object(ctx, memory, ITEM_METHODS, Object::Item(path.to_owned(), 1)).unwrap_or(0)
 }
 
+/// An array of the items of `paths`, by its interface `iid`.
+pub fn create_array(ctx: &ApiContext, memory: &mut dyn GuestMemory, paths: Vec<String>, iid: &[u8], out: u64) -> u32 {
+    let Some(array) = new_object(ctx, memory, ARRAY_METHODS, Object::Items(paths, 0)) else {
+        write_ptr(memory, out, 0);
+        return E_OUTOFMEMORY;
+    };
+    let result = query_interface(ctx, memory, array, iid, out);
+    if result != S_OK {
+        destroy(ctx, array);
+    }
+    result
+}
+
 /// `SHCreateItemFromParsingName(path, bind context, iid, out)`: an item for
 /// an existing file or folder.
 pub fn item_from_parsing_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, iid: &[u8], out: u64) -> u32 {
@@ -584,6 +597,12 @@ pub fn item_path(ctx: &ApiContext, item: u32) -> Option<String> {
         Some(Object::Item(path, _)) => Some(path.clone()),
         _ => None,
     }
+}
+
+/// A file's or folder's SFGAO_* attributes, as far as OTW tells them.
+fn item_attributes(ctx: &ApiContext, path: &str) -> u32 {
+    let folder = crate::win32::crt::host_path_in(ctx, path.as_bytes()).is_some_and(|p| p.is_dir());
+    SFGAO_FILESYSTEM | if folder { SFGAO_FOLDER } else { SFGAO_STREAM }
 }
 
 /// The last component of a path.
@@ -1006,9 +1025,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
             },
             "GetAttributes" => {
-                let folder = crate::win32::crt::host_path_in(ctx, path.as_bytes()).is_some_and(|p| p.is_dir());
-                let attributes = SFGAO_FILESYSTEM | if folder { SFGAO_FOLDER } else { SFGAO_STREAM };
-                let wanted = attributes & args[1];
+                let wanted = item_attributes(ctx, &path) & args[1];
                 put32(memory, w[2], wanted);
                 ok(if wanted == args[1] { S_OK } else { S_FALSE })
             }
@@ -1034,18 +1051,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     write_ptr(memory, w[2], u64::from(item));
                     ok(S_OK)
                 }
+                // (Measured, `lo2712.c`.)
                 None => {
                     write_ptr(memory, w[2], 0);
-                    ok(E_INVALIDARG)
+                    ok(E_FAIL)
                 }
             },
             "BindToHandler" | "GetPropertyStore" | "GetPropertyDescriptionList" | "EnumItems" => {
                 write_ptr(memory, w[count - 1], 0);
                 ok(E_NOTIMPL)
             }
+            // (how, mask, &attributes): those every item has, or with
+            // SIATTRIBFLAGS_OR (2) those any has.
             "GetAttributes" => {
-                put32(memory, w[3], 0);
-                ok(E_NOTIMPL)
+                let of = paths.iter().map(|path| item_attributes(ctx, path));
+                let all = if args[1] == 2 { of.reduce(|a, b| a | b) } else { of.reduce(|a, b| a & b) };
+                let wanted = all.unwrap_or(0) & args[2];
+                put32(memory, w[3], wanted);
+                ok(if wanted == args[2] { S_OK } else { S_FALSE })
             }
             _ => None,
         },

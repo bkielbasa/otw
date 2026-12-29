@@ -39,6 +39,7 @@ pub mod win32 {
 
     pub mod shelllink;
     pub mod filedialog;
+    pub mod itemarray;
     pub mod itemlist;
     pub mod commdlg;
     pub mod webbrowser;

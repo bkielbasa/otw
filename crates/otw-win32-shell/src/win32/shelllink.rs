@@ -504,6 +504,7 @@ impl crate::win32::dlls::Dll for Shell {
         match name {
             "SHCreateItemFromParsingName" => Some(Some(4)),
             "SHGetIDListFromObject" => Some(Some(2)),
+            "SHCreateShellItemArrayFromShellItem" => Some(Some(3)),
             _ => None,
         }
     }
@@ -513,6 +514,9 @@ impl crate::win32::dlls::Dll for Shell {
         let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
         if name == "SHGetIDListFromObject" {
             return Some(Some(ApiOutcome::new(crate::win32::itemlist::from_object(ctx, memory, w(0), w(1)), 2)));
+        }
+        if name == "SHCreateShellItemArrayFromShellItem" {
+            return Some(Some(ApiOutcome::new(crate::win32::itemarray::from_item(ctx, memory, w(0), w(1), w(2)), 3)));
         }
         // (path, bind context, iid, out): a file-system shell item.
         if name != "SHCreateItemFromParsingName" {
