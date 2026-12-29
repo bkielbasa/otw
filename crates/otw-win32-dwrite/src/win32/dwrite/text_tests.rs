@@ -191,6 +191,63 @@ impl Guest {
     }
 }
 
+/// Direct2D's DrawTextLayout puts a layout's glyphs where the layout has
+/// them, and D2D1_DRAW_TEXT_OPTIONS_CLIP keeps them in its box (#2909).
+#[test]
+fn a_direct2d_target_draws_a_layouts_text() {
+    use crate::win32::dwrite::d2d;
+    for abi in [Abi::X64, Abi::Arm64] {
+        let mut probe = Probe::new(abi);
+        let format = probe.format("Arial", 16.0);
+        let layout = probe.layout("HHHH", format, 100.0, 30.0);
+        let narrow = probe.layout("HHHH", format, 12.0, 30.0);
+        probe.hr("DW_TextLayout_SetWordWrapping", &[I(narrow), I(1)]);
+        let call = |probe: &mut Probe, name: &str, args: &[u64]| {
+            let outcome = d2d::call(&probe.ctx, &mut probe.g, name, args).unwrap_or_else(|| panic!("{name}"));
+            outcome.wide.unwrap_or(u64::from(outcome.value))
+        };
+        let (out, properties, window, colour) = (probe.out(8), probe.out(32), probe.out(32), probe.out(16));
+        let iid = probe.out(16);
+        let _ = probe.g.write_bytes(iid as u32, &d2d::guid(d2d::IID_FACTORY));
+        assert_eq!(call(&mut probe, "D2D1CreateFactory", &[0, iid, 0, out]), 0);
+        let factory = probe.ptr(out);
+        let _ = probe.g.write_bytes(window as u32, &[1u64.to_le_bytes(), (60u64 | 30 << 32).to_le_bytes()].concat());
+        assert_eq!(call(&mut probe, "D2D_Factory_CreateHwndRenderTarget", &[factory, properties, window, out]), 0);
+        let target = probe.ptr(out);
+        let _ = probe.g.write_bytes(colour as u32, &[0.0f32, 0.0, 0.0, 1.0].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+        call(&mut probe, "D2D_HwndTarget_CreateSolidColorBrush", &[target, colour, 0, out]);
+        let brush = probe.ptr(out);
+        // The columns with ink, and the rows, after drawing on white.
+        let draw = |probe: &mut Probe, layout: u64, options: u64| {
+            call(probe, "D2D_HwndTarget_BeginDraw", &[target]);
+            let _ = probe.g.write_bytes(colour as u32, &[1.0f32; 4].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+            call(probe, "D2D_HwndTarget_Clear", &[target, colour]);
+            let origin = u64::from(10.0f32.to_bits()) | u64::from(5.0f32.to_bits()) << 32;
+            let args = if probe.g.abi == Abi::Arm64 {
+                (probe.g.regs[0], probe.g.regs[1]) = (u64::from(10.0f32.to_bits()), u64::from(5.0f32.to_bits()));
+                vec![target, layout, brush, options]
+            } else {
+                vec![target, origin, layout, brush, options]
+            };
+            call(probe, "D2D_HwndTarget_DrawTextLayout", &args);
+            assert_eq!(call(probe, "D2D_HwndTarget_EndDraw", &[target, 0, 0]), 0);
+            let shared = probe.ctx.shared.borrow();
+            let pixels = &shared.ext.get::<d2d::State>().buffers[&(target as u32)];
+            let ink: Vec<(usize, usize)> = pixels.chunks(4).enumerate().filter(|(_, px)| px[0] < 128).map(|(i, _)| (i % 60, i / 60)).collect();
+            assert!(!ink.is_empty());
+            let (xs, ys): (Vec<_>, Vec<_>) = ink.into_iter().unzip();
+            (*xs.iter().min().unwrap(), *xs.iter().max().unwrap(), *ys.iter().min().unwrap(), *ys.iter().max().unwrap())
+        };
+        // Arial's "H" at 16: 11 1/2 DIPs a letter, caps 11 1/2 above a
+        // baseline 14 1/2 below the layout's top.
+        let (left, right, top, bottom) = draw(&mut probe, layout, 0);
+        assert!((11..=12).contains(&left) && (52..=56).contains(&right), "{abi:?} {left} {right}");
+        assert!((7..=9).contains(&top) && (18..=20).contains(&bottom), "{abi:?} {top} {bottom}");
+        let (left, right, ..) = draw(&mut probe, narrow, 2);
+        assert!((11..=12).contains(&left) && right < 22, "{abi:?} clipped: {left} {right}");
+    }
+}
+
 #[derive(Clone, Copy)]
 enum A {
     I(u64),

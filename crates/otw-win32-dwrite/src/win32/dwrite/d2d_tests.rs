@@ -452,7 +452,8 @@ fn a_solid_brush_keeps_its_colour_and_opacity() {
 fn clear_writes_the_colour_in_the_targets_format() {
     let t = |format: u32, alpha: u32| Target {
         factory: 0,
-        bitmap: 0,
+        backing: Backing::Wic(0),
+        clips: Vec::new(),
         width: 1,
         height: 1,
         format,
@@ -470,4 +471,258 @@ fn clear_writes_the_colour_in_the_targets_format() {
     assert_eq!(clear_pixel(&t(BGRA, IGNORE), half_red), [0, 0, 255, 255]);
     assert_eq!(clear_pixel(&t(A8, PREMULTIPLIED), half_red), [128]);
     assert_eq!(clear_pixel(&t(A8, STRAIGHT), half_red), [128]);
+}
+
+// ── The window and compatible targets of a Scintilla program (#2909) ──
+
+const WINDOWS2909: &str = include_str!("testdata/d2d2909-windows.txt");
+const ROWS: u64 = 0x600;
+const RECT: u64 = 0x640;
+const FROM: u64 = 0x680;
+const WHITE: [f32; 4] = [1.0; 4];
+
+/// An 8x8 target as the probe's, drawing with a white brush.
+struct Canvas {
+    ctx: ApiContext,
+    p: Program,
+    factory: u64,
+    target: u64,
+    white: u64,
+}
+
+impl Canvas {
+    fn new(aliased: bool) -> Canvas {
+        let (ctx, mut p) = program(WIC_32BPP_PBGRA, 8, 8);
+        let factory = factory(&ctx, &mut p);
+        let (hr, target) = target(&ctx, &mut p, factory, 0, 0);
+        assert_eq!(hr, S_OK);
+        let mut canvas = Canvas { ctx, p, factory, target, white: 0 };
+        canvas.white = canvas.solid(target);
+        canvas.on(target, "BeginDraw", &[]);
+        canvas.on(target, "SetAntialiasMode", &[u64::from(aliased)]);
+        canvas
+    }
+
+    /// Method `method` of the target `this`.
+    fn on(&mut self, this: u64, method: &str, args: &[u64]) -> u64 {
+        let kind = object(&self.ctx, this).unwrap().kind();
+        let args: Vec<u64> = core::iter::once(this).chain(args.iter().copied()).collect();
+        d2d(&self.ctx, &mut self.p, &format!("D2D_{kind:?}_{method}"), &args)
+    }
+
+    fn solid(&mut self, target: u64) -> u64 {
+        colour(&mut self.p, WHITE);
+        self.on(target, "CreateSolidColorBrush", &[COLOR, 0, OUT]);
+        out(&mut self.p)
+    }
+
+    fn floats(&mut self, at: u64, values: &[f32]) -> u64 {
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let _ = self.p.write_bytes_at(at, &bytes);
+        at
+    }
+
+    fn fill(&mut self, rect: [f32; 4], brush: u64) {
+        let rect = self.floats(RECT, &rect);
+        self.on(self.target, "FillRectangle", &[rect, brush]);
+    }
+
+    fn stroke(&mut self, rect: [f32; 4], width: f32) {
+        let rect = self.floats(RECT, &rect);
+        self.p.xmm[3] = u64::from(width.to_bits());
+        self.on(self.target, "DrawRectangle", &[rect, self.white, u64::from(width.to_bits())]);
+    }
+
+    fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32) {
+        let point = |p: (f32, f32)| u64::from(p.0.to_bits()) | u64::from(p.1.to_bits()) << 32;
+        self.on(self.target, "DrawLine", &[point(from), point(to), self.white, u64::from(width.to_bits())]);
+    }
+
+    fn clip(&mut self, rect: [f32; 4]) {
+        let aa = self.on(self.target, "GetAntialiasMode", &[]);
+        let rect = self.floats(ROWS, &rect);
+        self.on(self.target, "PushAxisAlignedClip", &[rect, aa]);
+    }
+
+    /// A compatible target of `width` by `height`.
+    fn compatible(&mut self, width: f32, height: f32) -> u64 {
+        let size = self.floats(ROWS, &[width, height]);
+        assert_eq!(self.on(self.target, "CreateCompatibleRenderTarget", &[size, 0, 0, 0, OUT]), S_OK);
+        out(&mut self.p)
+    }
+
+    /// The probe's 4x3 bitmap: (0, 0), (1, 0) and (0, 1) opaque.
+    fn pattern(&mut self) -> u64 {
+        let other = self.compatible(4.0, 3.0);
+        let white = self.solid(other);
+        self.on(other, "BeginDraw", &[]);
+        for rect in [[0.0, 0.0, 2.0, 1.0], [0.0, 1.0, 1.0, 2.0]] {
+            let rect = self.floats(RECT, &rect);
+            self.on(other, "FillRectangle", &[rect, white]);
+        }
+        assert_eq!(self.on(other, "EndDraw", &[0, 0]), S_OK);
+        self.on(other, "GetBitmap", &[OUT]);
+        let bitmap = out(&mut self.p);
+        self.on(other, "Release", &[]);
+        bitmap
+    }
+
+    fn tiled(&mut self, extend: u32, rect: [f32; 4]) {
+        let bitmap = self.pattern();
+        let _ = self.p.write_bytes_at(ROWS, &[extend.to_le_bytes(), extend.to_le_bytes(), [0; 4]].concat());
+        self.on(self.target, "CreateBitmapBrush", &[bitmap, ROWS, 0, OUT]);
+        let brush = out(&mut self.p);
+        self.fill(rect, brush);
+    }
+
+    fn placed(&mut self, to: Option<[f32; 4]>, opacity: f32, from: Option<[f32; 4]>) {
+        let bitmap = self.pattern();
+        let to = to.map_or(0, |r| self.floats(RECT, &r));
+        let from = from.map_or(0, |r| self.floats(FROM, &r));
+        self.p.xmm[3] = u64::from(opacity.to_bits());
+        self.on(self.target, "DrawBitmap", &[bitmap, to, u64::from(opacity.to_bits()), 1, from]);
+    }
+
+    /// The alpha of every pixel, as the probe prints it.
+    fn alphas(&mut self) -> Vec<u8> {
+        assert_eq!(self.on(self.target, "EndDraw", &[0, 0]), S_OK);
+        pixels(&mut self.p).chunks(4).map(|px| px[3]).collect()
+    }
+}
+
+fn drawn(name: &str, c: &mut Canvas) {
+    let everything = [0.0, 0.0, 8.0, 8.0];
+    let white = c.white;
+    match name {
+        "fill-whole" => c.fill([1.0, 2.0, 5.0, 4.0], white),
+        "fill-half" => c.fill([1.5, 1.5, 4.5, 3.5], white),
+        "fill-quarter" => c.fill([1.25, 1.75, 4.75, 3.25], white),
+        "fill-empty" => c.fill([3.0, 3.0, 3.0, 6.0], white),
+        "fill-swapped" => c.fill([5.0, 4.0, 1.0, 2.0], white),
+        "rect-half" => c.stroke([1.5, 1.5, 5.5, 4.5], 1.0),
+        "rect-whole" => c.stroke([1.0, 1.0, 5.0, 4.0], 1.0),
+        "rect-wide" => c.stroke([2.0, 2.0, 6.0, 6.0], 2.0),
+        "line-h-half" => c.line((1.0, 2.5), (6.0, 2.5), 1.0),
+        "line-h-whole" => c.line((1.0, 3.0), (6.0, 3.0), 1.0),
+        "line-v-half" => c.line((2.5, 1.0), (2.5, 6.0), 1.0),
+        "line-diagonal" => c.line((1.0, 1.0), (6.0, 6.0), 1.0),
+        "line-wide" => c.line((1.0, 4.0), (6.0, 4.0), 2.0),
+        "clip-whole" => {
+            c.clip([2.0, 2.0, 5.0, 5.0]);
+            c.fill(everything, white);
+        }
+        "clip-half" => {
+            c.clip([1.5, 1.5, 4.5, 4.5]);
+            c.fill(everything, white);
+        }
+        "clip-clear" => {
+            c.clip([2.0, 2.0, 5.0, 5.0]);
+            colour(&mut c.p, WHITE);
+            c.on(c.target, "Clear", &[COLOR]);
+            c.on(c.target, "PopAxisAlignedClip", &[]);
+        }
+        "clip-nested" => {
+            c.clip([1.0, 1.0, 5.0, 5.0]);
+            c.clip([3.0, 0.0, 8.0, 8.0]);
+            c.fill(everything, white);
+        }
+        "brush-wrap" => c.tiled(1, [1.0, 1.0, 8.0, 7.0]),
+        "brush-clamp" => c.tiled(0, [1.0, 0.0, 8.0, 7.0]),
+        "brush-default" => c.tiled(0, everything),
+        "bitmap-null" => c.placed(None, 1.0, None),
+        "bitmap-at" => c.placed(Some([2.0, 3.0, 6.0, 6.0]), 0.5, None),
+        "bitmap-part" => c.placed(Some([3.0, 3.0, 5.0, 5.0]), 1.0, Some([0.0, 0.0, 2.0, 2.0])),
+        _ => panic!("{name}"),
+    }
+}
+
+/// Every drawing of the probe leaves each pixel the alpha Windows left (a
+/// slanted antialiased line, whose edge pixels Direct2D samples, and a
+/// clip's half pixel, within 8 of it).
+#[test]
+fn drawings_cover_the_pixels_windows_covers() {
+    let mut seen = 0;
+    for line in WINDOWS2909.lines().filter_map(|l| l.strip_prefix("draw ")) {
+        let words: Vec<&str> = line.split(' ').collect();
+        let (name, aliased) = (words[0], words[1] == "aliased");
+        let wanted: Vec<u8> = words[3..].concat().as_bytes().chunks(2).map(|h| u8::from_str_radix(core::str::from_utf8(h).unwrap(), 16).unwrap()).collect();
+        let mut canvas = Canvas::new(aliased);
+        drawn(name, &mut canvas);
+        let got = canvas.alphas();
+        let slack = if !aliased && (name == "line-diagonal" || name == "clip-half") { 8 } else { 0 };
+        for (at, (&g, &w)) in got.iter().zip(&wanted).enumerate() {
+            assert!(g.abs_diff(w) <= slack, "{name} aliased={aliased} pixel {},{}: {g:02x}, Windows {w:02x}", at % 8, at / 8);
+        }
+        assert_eq!((got.len(), wanted.len()), (64, 64), "{name}");
+        seen += 1;
+    }
+    assert_eq!(seen, 29);
+}
+
+/// The new targets' and the bitmap's slots, IIDs and reports.
+#[test]
+fn window_and_compatible_targets_report_what_windows_reports() {
+    for (who, method, kind) in [
+        ("hwnd", "CheckWindowState", Kind::HwndTarget),
+        ("hwnd", "Resize", Kind::HwndTarget),
+        ("hwnd", "GetHwnd", Kind::HwndTarget),
+        ("bitmaptarget", "GetBitmap", Kind::BitmapTarget),
+    ] {
+        let slot: usize = WINDOWS2909.lines().find_map(|l| l.strip_prefix(&format!("slot {who} {method}="))).unwrap().parse().unwrap();
+        let ours: Vec<_> = methods(kind).iter().chain(added(kind)).collect();
+        assert_eq!(ours.iter().position(|m| **m == method).map(|i| i + 3), Some(slot), "{method}");
+    }
+    for (name, kind) in [("ID2D1HwndRenderTarget", Kind::HwndTarget), ("ID2D1BitmapRenderTarget", Kind::BitmapTarget), ("ID2D1Bitmap", Kind::Bitmap)] {
+        let iid = WINDOWS2909.lines().find_map(|l| l.strip_prefix(&format!("iid {name}="))).unwrap();
+        assert!(interfaces(kind).contains(&iid), "{name}");
+    }
+    // A window target of no size, as a program that gives none gets, then
+    // resized; a compatible one of a size in DIPs that is not whole.
+    let mut c = Canvas::new(false);
+    let _ = c.p.write_bytes_at(ROWS, &[1u64.to_le_bytes(), 0u64.to_le_bytes(), 0u64.to_le_bytes()].concat());
+    props(&mut c.p, 0, 0);
+    assert_eq!(c.on(c.factory, "CreateHwndRenderTarget", &[PROPS, ROWS, OUT]), S_OK);
+    let window = out(&mut c.p);
+    let report = |c: &mut Canvas, target: u64| {
+        c.on(target, "GetPixelFormat", &[FROM]);
+        let format = (read32(&mut c.p, FROM), read32(&mut c.p, FROM + 4));
+        c.on(target, "GetPixelSize", &[FROM]);
+        let pixels = (read32(&mut c.p, FROM), read32(&mut c.p, FROM + 4));
+        c.on(target, "GetSize", &[FROM]);
+        let size = floats::<2>(&mut c.p, FROM).unwrap();
+        c.on(target, "GetDpi", &[FROM, FROM + 4]);
+        let dpi = floats::<2>(&mut c.p, FROM).unwrap();
+        format!("format={} alpha={} pixels={}x{} size={}x{} dpi={}x{}", format.0, format.1, pixels.0, pixels.1, size[0], size[1], (dpi[0] * 1000.0).round() / 1000.0, (dpi[1] * 1000.0).round() / 1000.0)
+    };
+    let windows = |name: &str| {
+        let line = WINDOWS2909.lines().find_map(|l| l.strip_prefix(&format!("target {name} "))).unwrap();
+        line.split_once(" aa=").unwrap().0.replace("118.154", "118.154")
+    };
+    assert_eq!(report(&mut c, window), windows("hwnd-default"));
+    let _ = c.p.write_bytes_at(ROWS, &[17u32.to_le_bytes(), 9u32.to_le_bytes()].concat());
+    assert_eq!(c.on(window, "Resize", &[ROWS]), S_OK);
+    assert_eq!(report(&mut c, window), windows("hwnd-resized"));
+    assert_eq!(c.on(window, "CheckWindowState", &[]), 0);
+    assert_eq!(c.on(window, "GetHwnd", &[]), 1);
+    let sized = c.compatible(8.0, 6.0);
+    assert_eq!(report(&mut c, sized), windows("compatible-size"));
+    let fraction = c.compatible(2.5, 3.25);
+    assert_eq!(report(&mut c, fraction), windows("compatible-fraction"));
+}
+
+/// A bitmap made of the program's own pixels is drawn as they are, and
+/// goes with its last reference.
+#[test]
+fn a_bitmap_of_the_programs_pixels_draws_and_goes() {
+    let mut c = Canvas::new(true);
+    let _ = c.p.write_bytes_at(RECT, &[0x40, 0x80, 0xC0, 0xFF].repeat(4));
+    let _ = c.p.write_bytes_at(ROWS, &[BGRA.to_le_bytes(), PREMULTIPLIED.to_le_bytes()].concat());
+    assert_eq!(c.on(c.target, "CreateBitmap", &[2 | 2 << 32, RECT, 8, ROWS, OUT]), S_OK);
+    let bitmap = out(&mut c.p);
+    c.p.xmm[3] = u64::from(1.0f32.to_bits());
+    c.on(c.target, "DrawBitmap", &[bitmap, 0, 0, 0, 0]);
+    assert_eq!(c.on(c.target, "EndDraw", &[0, 0]), S_OK);
+    assert_eq!(pixels(&mut c.p)[..12], [0x40, 0x80, 0xC0, 0xFF, 0x40, 0x80, 0xC0, 0xFF, 0, 0, 0, 0]);
+    assert_eq!(c.on(bitmap, "Release", &[]), 0);
+    assert!(c.ctx.shared.borrow().ext.get::<State>().buffers.is_empty());
 }

@@ -1,0 +1,36 @@
+name: d2d2909
+on:
+  push:
+    branches: [ci-2909]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: What a Scintilla program needs of Direct2D (#2909)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /EHsc /MD d2d2909.cpp d2d1.lib windowscodecs.lib ole32.lib user32.lib /Febin/d2d2909.exe *> out\build.txt
+          if ($LASTEXITCODE) { Get-Content out\build.txt; exit 1 }
+          $p = Start-Process -FilePath .\bin\d2d2909.exe -RedirectStandardOutput "out\d2d2909.txt" -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); Write-Host "did not end" }
+          Get-Content out\d2d2909.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: d2d2909-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -9,7 +9,11 @@
 //! pointer and Inkscape ended at its first piece of text.
 //!
 //! Served: the factory (ID2D1Factory, not its later versions), WIC bitmap
-//! render targets and solid colour brushes. What Windows does, measured by
+//! render targets and solid colour brushes; and, as Notepad4's Scintilla
+//! draws its text (#2909), window and compatible render targets
+//! (`d2d_window.rs`, `d2d_bitmap.rs`), rectangles, lines and axis-aligned
+//! clips (`d2d_shapes.rs`), bitmaps and bitmap brushes, and DrawTextLayout
+//! (`d2d_text.rs`). What Windows does, measured by
 //! `d2d2003.cpp` (`testdata/d2d2003-windows.txt`, Server 2025 and 2022
 //! alike): which bitmap and pixel format pairs a target takes and what
 //! format it reports (an 8bppAlpha bitmap is A8, straight alpha unless
@@ -28,9 +32,9 @@
 //!
 //! The pixels are the bitmap's own, reached through its vtable (Lock,
 //! IWICBitmapLock's stride and data pointer), as Windows writes them; each
-//! drawing call writes them at once. Geometry, bitmaps, layers, clips,
-//! DC and HWND targets are not there: their factories answer E_NOTIMPL
-//! with no object, the drawing calls draw nothing. Only 64-bit processes
+//! drawing call writes them at once. Geometry, gradients, layers, strokes'
+//! styles, DrawText and DC targets are not there: their factories answer
+//! E_NOTIMPL with no object, the drawing calls draw nothing. Only 64-bit processes
 //! reach it (a 32-bit program's D2D1CreateFactory is still the stub's
 //! E_FAIL), and the getters that return a structure (GetPixelFormat,
 //! GetSize, GetPixelSize, GetColor) write it only for x64 code.
@@ -182,16 +186,41 @@ pub(super) enum Kind {
     Factory,
     Target,
     Brush,
+    HwndTarget,
+    BitmapTarget,
+    Bitmap,
+    BitmapBrush,
 }
 
-const KINDS: [Kind; 3] = [Kind::Factory, Kind::Target, Kind::Brush];
+const KINDS: [Kind; 7] = [Kind::Factory, Kind::Target, Kind::Brush, Kind::HwndTarget, Kind::BitmapTarget, Kind::Bitmap, Kind::BitmapBrush];
 
-/// An interface's methods after IUnknown's, in vtable order.
+/// ID2D1BitmapBrush's methods after IUnknown's.
+const BITMAP_BRUSH: &[&str] = &[
+    "GetFactory", "SetOpacity", "SetTransform", "GetOpacity", "GetTransform", "SetExtendModeX", "SetExtendModeY", "SetInterpolationMode",
+    "SetBitmap", "GetExtendModeX", "GetExtendModeY", "GetInterpolationMode", "GetBitmap",
+];
+
+/// ID2D1Bitmap's methods after IUnknown's.
+const BITMAP_SLOTS: &[&str] = &["GetFactory", "GetSize", "GetPixelSize", "GetPixelFormat", "GetDpi", "CopyFromBitmap", "CopyFromRenderTarget", "CopyFromMemory"];
+
+/// An interface's methods after IUnknown's, in vtable order (a target's
+/// own after ID2D1RenderTarget's are [`added`]).
 pub(super) fn methods(kind: Kind) -> &'static [&'static str] {
     match kind {
         Kind::Factory => FACTORY,
-        Kind::Target => TARGET,
+        Kind::Target | Kind::HwndTarget | Kind::BitmapTarget => TARGET,
         Kind::Brush => BRUSH,
+        Kind::Bitmap => BITMAP_SLOTS,
+        Kind::BitmapBrush => BITMAP_BRUSH,
+    }
+}
+
+/// What an interface adds after ID2D1RenderTarget's methods.
+pub(super) fn added(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::HwndTarget => &["CheckWindowState", "Resize", "GetHwnd"],
+        Kind::BitmapTarget => &["GetBitmap"],
+        _ => &[],
     }
 }
 
@@ -206,6 +235,10 @@ pub(super) fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::Factory => &[IID_FACTORY],
         Kind::Target => &[IID_RESOURCE, "2cd90694-12e2-11dc-9fed-001143a055f9"],
         Kind::Brush => &[IID_RESOURCE, "2cd906a8-12e2-11dc-9fed-001143a055f9", "2cd906a9-12e2-11dc-9fed-001143a055f9"],
+        Kind::HwndTarget => &[IID_RESOURCE, "2cd90694-12e2-11dc-9fed-001143a055f9", "2cd90698-12e2-11dc-9fed-001143a055f9"],
+        Kind::BitmapTarget => &[IID_RESOURCE, "2cd90694-12e2-11dc-9fed-001143a055f9", "2cd90695-12e2-11dc-9fed-001143a055f9"],
+        Kind::Bitmap => &[IID_RESOURCE, "a2296057-ea42-4099-983b-539fb6505426"],
+        Kind::BitmapBrush => &[IID_RESOURCE, "2cd906a8-12e2-11dc-9fed-001143a055f9", "2cd906aa-12e2-11dc-9fed-001143a055f9"],
     }
 }
 
@@ -217,7 +250,7 @@ fn prefix(kind: Kind) -> String {
 pub fn entry_names() -> Vec<String> {
     let mut names = vec!["D2D1CreateFactory".to_owned()];
     for kind in KINDS {
-        for method in UNKNOWN.iter().chain(methods(kind)) {
+        for method in UNKNOWN.iter().chain(methods(kind)).chain(added(kind)) {
             names.push(format!("{}{method}", prefix(kind)));
         }
     }
@@ -256,8 +289,8 @@ pub(super) const WIC_32BPP_BGR: &str = "6fddc324-4e03-4bfe-b185-3d77768dc90e";
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Target {
     pub(super) factory: u32,
-    /// The program's IWICBitmap (a reference held) and its size.
-    pub(super) bitmap: u64,
+    /// Where its pixels are, and their size.
+    pub(super) backing: Backing,
     pub(super) width: u32,
     pub(super) height: u32,
     /// DXGI format and alpha mode.
@@ -271,12 +304,33 @@ pub(super) struct Target {
     pub(super) drawing: bool,
     pub(super) error: u64,
     pub(super) tags: (u64, u64),
+    /// PushAxisAlignedClip's, the last pushed last.
+    pub(super) clips: Vec<shapes::Clip>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Backing {
+    /// The program's IWICBitmap (a reference held).
+    Wic(u64),
+    /// OTW's buffer (`State::buffers`), shown in the window at EndDraw.
+    Window(u32),
+    /// OTW's buffer of a compatible render target.
+    Compatible,
+}
+
+impl Target {
+    /// A target at its defaults.
+    pub(super) fn new(factory: u32, backing: Backing, width: u32, height: u32, format: u32, alpha: u32) -> Self {
+        Target { factory, backing, width, height, format, alpha, dpi: (96.0, 96.0), transform: IDENTITY, antialias: 0, text_antialias: 0, drawing: false, error: S_OK, tags: (0, 0), clips: Vec::new() }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Object {
     Factory,
     Target(Target),
+    Bitmap(bitmap::Bitmap),
+    BitmapBrush(bitmap::BitmapBrush),
     /// Colour (r, g, b, a), opacity, transform.
     Brush { factory: u32, color: [f32; 4], opacity: f32, transform: [f32; 6] },
 }
@@ -285,7 +339,13 @@ impl Object {
     fn kind(&self) -> Kind {
         match self {
             Object::Factory => Kind::Factory,
-            Object::Target(_) => Kind::Target,
+            Object::Target(t) => match t.backing {
+                Backing::Window(_) => Kind::HwndTarget,
+                Backing::Wic(_) => Kind::Target,
+                Backing::Compatible => Kind::BitmapTarget,
+            },
+            Object::Bitmap(_) => Kind::Bitmap,
+            Object::BitmapBrush(_) => Kind::BitmapBrush,
             Object::Brush { .. } => Kind::Brush,
         }
     }
@@ -296,6 +356,9 @@ pub struct State {
     /// Each object and its references.
     pub(super) objects: HashMap<u32, (Object, u32)>,
     vtables: HashMap<Kind, u32>,
+    /// The pixels of the targets OTW keeps itself, BGRA rows of the
+    /// target's width.
+    pub(super) buffers: HashMap<u32, Vec<u8>>,
 }
 
 impl std::fmt::Debug for State {
@@ -312,7 +375,7 @@ fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
     if let Some(&table) = ctx.shared.borrow().ext.get::<State>().vtables.get(&kind) {
         return table;
     }
-    let names: Vec<String> = UNKNOWN.iter().chain(methods(kind)).map(|m| format!("{}{m}", prefix(kind))).collect();
+    let names: Vec<String> = UNKNOWN.iter().chain(methods(kind)).chain(added(kind)).map(|m| format!("{}{m}", prefix(kind))).collect();
     let size = memory.ptr_size();
     let table = ctx.shared.borrow_mut().heap.alloc(size * names.len() as u32).unwrap_or(0);
     for (index, name) in names.iter().enumerate() {
@@ -419,12 +482,23 @@ fn bitmap_shape(ctx: &ApiContext, memory: &mut dyn GuestMemory, bitmap: u64) -> 
     shape
 }
 
-/// The target's pixels, locked for writing: `change` gets the rows
+/// The pixels of target `this`, locked for writing: `change` gets the rows
 /// (`stride` bytes apart) and what it leaves is written back.
-fn with_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: &Target, change: impl FnOnce(&mut [u8], usize)) {
+pub(super) fn with_pixels(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, target: &Target, change: impl FnOnce(&mut [u8], usize)) {
+    let bitmap = match target.backing {
+        Backing::Wic(bitmap) => bitmap,
+        Backing::Window(_) | Backing::Compatible => {
+            let taken = ctx.shared.borrow_mut().ext.get_mut::<State>().buffers.remove(&(this as u32));
+            if let Some(mut bytes) = taken {
+                change(&mut bytes, target.width as usize * if target.format == A8 { 1 } else { 4 });
+                ctx.shared.borrow_mut().ext.get_mut::<State>().buffers.insert(this as u32, bytes);
+            }
+            return;
+        }
+    };
     let Some(out) = scratch(ctx, memory, 32) else { return };
     let at = u64::from(out);
-    if !failed(vcall(memory, target.bitmap, BITMAP_LOCK, &[0, LOCK_READ_WRITE, at])) {
+    if !failed(vcall(memory, bitmap, BITMAP_LOCK, &[0, LOCK_READ_WRITE, at])) {
         let lock = read_ptr(memory, at);
         let strode = vcall(memory, lock, LOCK_GET_STRIDE, &[at + 8]);
         let pointed = vcall(memory, lock, LOCK_GET_DATA_POINTER, &[at + 12, at + 16]);
@@ -543,21 +617,7 @@ fn create_target(ctx: &ApiContext, memory: &mut dyn GuestMemory, factory: u32, b
     let dpi = if dpi[0] > 0.0 && dpi[1] > 0.0 { (dpi[0], dpi[1]) } else { (96.0, 96.0) };
     vcall(memory, bitmap, ADD_REF, &[]);
     add_ref(ctx, factory);
-    let target = Target {
-        factory,
-        bitmap,
-        width,
-        height,
-        format,
-        alpha,
-        dpi,
-        transform: IDENTITY,
-        antialias: 0,
-        text_antialias: 0,
-        drawing: false,
-        error: S_OK,
-        tags: (0, 0),
-    };
+    let target = Target { dpi, ..Target::new(factory, Backing::Wic(bitmap), width, height, format, alpha) };
     let made = new_object(ctx, memory, Object::Target(target));
     write_ptr(memory, out, u64::from(made));
     S_OK
@@ -569,11 +629,30 @@ fn released(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, object: O
     ctx.shared.borrow_mut().heap.free(this as u32);
     match object {
         Object::Target(target) => {
-            vcall(memory, target.bitmap, RELEASE, &[]);
+            match target.backing {
+                Backing::Wic(bitmap) => {
+                    vcall(memory, bitmap, RELEASE, &[]);
+                }
+                Backing::Window(_) | Backing::Compatible => {
+                    ctx.shared.borrow_mut().ext.get_mut::<State>().buffers.remove(&(this as u32));
+                }
+            }
             release(ctx, memory, target.factory);
         }
         Object::Brush { factory, .. } => {
             release(ctx, memory, factory);
+        }
+        Object::Bitmap(bitmap) => {
+            if bitmap.held == 0 {
+                ctx.shared.borrow_mut().ext.get_mut::<State>().buffers.remove(&bitmap.buffer);
+            } else {
+                release(ctx, memory, bitmap.held);
+            }
+            release(ctx, memory, bitmap.factory);
+        }
+        Object::BitmapBrush(brush) => {
+            release(ctx, memory, brush.bitmap);
+            release(ctx, memory, brush.factory);
         }
         Object::Factory => {}
     }
@@ -597,9 +676,9 @@ fn out_of(method: &str) -> Option<usize> {
     Some(match method {
         "CreatePathGeometry" | "CreateMesh" => 1,
         "CreateRectangleGeometry" | "CreateRoundedRectangleGeometry" | "CreateEllipseGeometry" | "CreateDCRenderTarget" | "CreateLayer" => 2,
-        "CreateTransformedGeometry" | "CreateDrawingStateBlock" | "CreateHwndRenderTarget" | "CreateDxgiSurfaceRenderTarget" | "CreateBitmapFromWicBitmap" => 3,
-        "CreateGeometryGroup" | "CreateStrokeStyle" | "CreateSharedBitmap" | "CreateBitmapBrush" | "CreateLinearGradientBrush" | "CreateRadialGradientBrush" => 4,
-        "CreateBitmap" | "CreateGradientStopCollection" | "CreateCompatibleRenderTarget" => 5,
+        "CreateTransformedGeometry" | "CreateDrawingStateBlock" |"CreateDxgiSurfaceRenderTarget" | "CreateBitmapFromWicBitmap" => 3,
+        "CreateGeometryGroup" | "CreateStrokeStyle" | "CreateSharedBitmap" |"CreateLinearGradientBrush" | "CreateRadialGradientBrush" => 4,
+        "CreateGradientStopCollection" => 5,
         _ => return None,
     })
 }
@@ -631,6 +710,8 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             let factory = match &here {
                 Object::Target(t) => t.factory,
                 Object::Brush { factory, .. } => *factory,
+                Object::Bitmap(b) => b.factory,
+                Object::BitmapBrush(b) => b.factory,
                 Object::Factory => this as u32,
             };
             add_ref(ctx, factory);
@@ -659,6 +740,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
                 0
             }
             "CreateWicBitmapRenderTarget" => create_target(ctx, memory, this as u32, arg(1), arg(2), arg(3)),
+            "CreateHwndRenderTarget" => window::create(ctx, memory, this as u32, arg(1), arg(2), arg(3)),
             _ => E_NOTIMPL,
         }),
         Object::Brush { factory, color, opacity, transform } => match method {
@@ -686,6 +768,8 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             _ => Value(0),
         },
         Object::Target(target) => target_call(ctx, memory, this, target, method, a),
+        Object::Bitmap(bitmap) => Value(bitmap::method(memory, &bitmap, method, a)),
+        Object::BitmapBrush(brush) => bitmap::brush_method(ctx, memory, this, brush, method, a),
     }
 }
 
@@ -703,6 +787,12 @@ fn returned(memory: &mut dyn GuestMemory, at: u64, words: &[u32]) -> u64 {
 fn target_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, mut target: Target, method: &str, a: &[u64]) -> Reply {
     use Reply::Value;
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);
+    if shapes::method(ctx, memory, this, &mut target, method, a) {
+        return Value(0);
+    }
+    if let Some(value) = bitmap::target_method(ctx, memory, this, &mut target, method, a) {
+        return Value(value);
+    }
     let keep = |target: Target| set_object(ctx, this, Object::Target(target));
     match method {
         "CreateSolidColorBrush" => {
@@ -719,6 +809,15 @@ fn target_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, mut ta
             }
             Value(S_OK)
         }
+        "DrawTextLayout" => {
+            if target.drawing {
+                draw_text::draw_layout(ctx, memory, this, &target, a);
+            } else {
+                target.error = D2DERR_WRONG_STATE;
+                keep(target);
+            }
+            Value(0)
+        }
         "DrawGlyphRun" => {
             // (origin by value, &run, brush, measuring mode): the origin's
             // two FLOATs in one register for x64 code, in S0 and S1 for
@@ -733,29 +832,7 @@ fn target_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, mut ta
                 keep(target);
                 return Value(0);
             }
-            draw_glyph_run(ctx, memory, &target, origin, run, brush);
-            Value(0)
-        }
-        "Clear" => {
-            if !target.drawing {
-                target.error = D2DERR_WRONG_STATE;
-                keep(target);
-                return Value(0);
-            }
-            // NULL: transparent black.
-            let color = if arg(1) == 0 { [0.0; 4] } else { floats::<4>(memory, arg(1)).unwrap_or([0.0; 4]) };
-            let pixel = clear_pixel(&target, color);
-            let (width, height, bpp) = (target.width as usize, target.height as usize, pixel.len());
-            with_pixels(ctx, memory, &target, |bytes, stride| {
-                for y in 0..height {
-                    for x in 0..width {
-                        let at = y * stride + x * bpp;
-                        if let Some(px) = bytes.get_mut(at..at + bpp) {
-                            px.copy_from_slice(&pixel);
-                        }
-                    }
-                }
-            });
+            draw_glyph_run(ctx, memory, this, &target, origin, run, brush);
             Value(0)
         }
         "BeginDraw" => {
@@ -773,6 +850,7 @@ fn target_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, mut ta
                 return Value(D2DERR_WRONG_STATE);
             }
             let error = target.error;
+            window::present(ctx, memory, this, &target);
             if method == "EndDraw" {
                 target.drawing = false;
                 target.error = S_OK;
@@ -840,7 +918,10 @@ fn target_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, mut ta
             Value(0)
         }
         _ => {
-            if traced() && !matches!(method, "SetTextRenderingParams" | "SaveDrawingState" | "RestoreDrawingState") {
+            if let Some(value) = window::method(ctx, memory, this, target, method, a) {
+                return Value(value);
+            }
+            if traced() && !matches!(method, "SetTextRenderingParams"| "SaveDrawingState" | "RestoreDrawingState") {
                 eprintln!("[d2d] Target.{method}: draws nothing in OTW");
             }
             Value(0)
@@ -862,7 +943,7 @@ pub(super) fn clear_pixel(target: &Target, color: [f32; 4]) -> Vec<u8> {
 
 /// DrawGlyphRun: the run's coverage in the brush's colour over the
 /// target's pixels.
-fn draw_glyph_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: &Target, origin: (f32, f32), run: u64, brush: u64) {
+fn draw_glyph_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, target: &Target, origin: (f32, f32), run: u64, brush: u64) {
     let Some(Object::Brush { color, opacity, .. }) = object(ctx, brush) else { return };
     if run == 0 || (target.format == A8 && target.text_antialias == TEXT_CLEARTYPE) {
         // An A8 target has no channels to draw ClearType text in.
@@ -873,16 +954,28 @@ fn draw_glyph_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: &Targe
     let m = target.transform;
     let m = [m[0], m[1], m[2], m[3], m[4] * ppd, m[5] * ppd];
     let Some(rendered) = render_run(ctx, memory, run, ppd, m, origin) else { return };
+    paint_coverage(ctx, memory, this, target, rendered, color, opacity);
+}
+
+/// Rendered glyphs in `color` over the target's pixels, as its text
+/// antialiasing and its clips have it.
+pub(super) fn paint_coverage(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, target: &Target, rendered: crate::win32::fonts::Rendered, color: [f32; 4], opacity: f32) {
     let width = (rendered.right - rendered.left).max(0) as usize;
     if width == 0 {
         return;
     }
-    let coverage = if target.text_antialias == TEXT_ALIASED { aliased_coverage(&rendered.coverage, width) } else { rendered.coverage };
+    let mut coverage = if target.text_antialias == TEXT_ALIASED { aliased_coverage(&rendered.coverage, width) } else { rendered.coverage };
+    if !target.clips.is_empty() {
+        for (i, c) in coverage.iter_mut().enumerate() {
+            let (x, y) = (rendered.left + (i % width) as i32, rendered.top + (i / width) as i32);
+            *c = (f32::from(*c) * shapes::left_by(&target.clips, x, y) + 0.5) as u8;
+        }
+    }
     let cleartype = target.format == BGRA && target.text_antialias != TEXT_ALIASED && target.text_antialias != 2;
     let paint = Paint { color, opacity, cleartype };
     let (left, top) = (rendered.left, rendered.top);
     let target = target.clone();
-    with_pixels(ctx, memory, &target, |bytes, stride| blend(&target, bytes, stride, &coverage, width, (left, top), &paint));
+    with_pixels(ctx, memory, this, &target, |bytes, stride| blend(&target, bytes, stride, &coverage, width, (left, top), &paint));
 }
 
 /// What a glyph run is drawn with.
@@ -929,3 +1022,12 @@ pub(super) fn blend(target: &Target, bytes: &mut [u8], stride: usize, coverage: 
 #[cfg(test)]
 #[path = "d2d_tests.rs"]
 mod tests;
+
+#[path = "d2d_window.rs"]
+mod window;
+#[path = "d2d_shapes.rs"]
+mod shapes;
+#[path = "d2d_bitmap.rs"]
+mod bitmap;
+#[path = "d2d_text.rs"]
+mod draw_text;
