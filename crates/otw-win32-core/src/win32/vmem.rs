@@ -132,6 +132,64 @@ fn range_at(ranges: &BTreeMap<u32, (u32, u32)>, address: u32) -> Option<u32> {
     (address < end).then_some(protect)
 }
 
+/// The fixed heap range (`[start, end)`) that `page` lies in, if any.
+fn heap_span(page: u32, x64: bool) -> Option<(u32, u32)> {
+    use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
+    if (HEAP_BASE..HEAP_BASE + HEAP_SIZE).contains(&page) {
+        Some((HEAP_BASE, HEAP_BASE + HEAP_SIZE))
+    } else if x64 && (HEAP64_EXTRA_BASE..HEAP64_EXTRA_BASE + HEAP64_EXTRA_SIZE).contains(&page) {
+        Some((HEAP64_EXTRA_BASE, HEAP64_EXTRA_BASE + HEAP64_EXTRA_SIZE))
+    } else {
+        None
+    }
+}
+
+/// The allocation protection of a mapped page outside reservations,
+/// stacks and images: PAGE_READWRITE on the heap unless a heap was made
+/// with HEAP_CREATE_ENABLE_EXECUTE, PAGE_EXECUTE_READWRITE for OTW's own
+/// code and data (#2730).
+fn mapped_protect(shared: &crate::win32::SharedState, page: u32) -> u32 {
+    if heap_span(page, shared.x64).is_some() && !shared.vmem.executable_heap { 0x04 } else { 0x40 }
+}
+
+/// From `page` up to `span_end` (in `(page, 1 << 32]`), the protection
+/// `VirtualQuery` reports and the length in bytes of the run sharing it,
+/// given `default` outside `ranges`.
+fn mapped_run(ranges: &BTreeMap<u32, (u32, u32)>, page: u32, span_end: u64, default: u32) -> (u32, u32) {
+    let range_end = |end: u32| if end == u32::MAX { 1 << 32 } else { u64::from(end) };
+    let protect = range_at(ranges, page).unwrap_or(default);
+    let mut cursor = match ranges.range(..=page).next_back() {
+        Some((_, &(end, _))) if page < end => range_end(end).min(span_end),
+        _ => u64::from(page),
+    };
+    let mut stopped = false;
+    if cursor < span_end {
+        for (&start, &(end, entry_protect)) in ranges.range(cursor as u32..) {
+            let start = u64::from(start);
+            if start >= span_end {
+                break;
+            }
+            if start > cursor {
+                if protect != default {
+                    stopped = true;
+                    break;
+                }
+                cursor = start;
+            }
+            if entry_protect != protect {
+                stopped = true;
+                break;
+            }
+            cursor = range_end(end).min(span_end);
+        }
+    }
+    if !stopped && protect == default {
+        cursor = span_end;
+    }
+    let end = cursor.max(u64::from(page) + u64::from(PAGE)).min(span_end);
+    (protect, (end - u64::from(page)) as u32)
+}
+
 /// Whether code may run at `address` (DEP): for reservations, images,
 /// VirtualAlloc blocks and heap memory, from their protection; None for
 /// memory OTW does not describe (the CPU back end decides).
@@ -164,10 +222,7 @@ pub fn executable(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) 
         // (Written or not: as executable.)
         return image_kept_protection(ctx, memory, page).map(runs);
     }
-    use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
-    let heap = (HEAP_BASE..HEAP_BASE + HEAP_SIZE).contains(&page)
-        || (x64 && (HEAP64_EXTRA_BASE..HEAP64_EXTRA_BASE + HEAP64_EXTRA_SIZE).contains(&page));
-    heap.then(|| ctx.shared.try_borrow().map_or(true, |shared| shared.vmem.executable_heap))
+    heap_span(page, x64).map(|_| ctx.shared.try_borrow().map_or(true, |shared| shared.vmem.executable_heap))
 }
 
 /// A reservation too large for the 4 GiB OTW keeps a process in (the
@@ -514,9 +569,10 @@ fn protect_pages(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, f
     if find(&ctx.shared.borrow().vmem, address).is_none() {
         let image = ctx.modules.borrow().iter().find(|m| first >= m.image_base && first < m.image_base.saturating_add(m.size)).map(|m| (m.image_base, m.image_base.saturating_add(m.size)));
         let Some((image_base, image_end)) = image else {
-            // Heap memory or a 32-bit VirtualAlloc block.
+            // Heap memory or OTW's own code and data.
             let mut shared = ctx.shared.borrow_mut();
-            let old = range_at(&shared.vmem.ranges, first).unwrap_or(0x40);
+            let default = mapped_protect(&shared, first);
+            let old = range_at(&shared.vmem.ranges, first).unwrap_or(default);
             set_range(&mut shared.vmem.ranges, first, end, Some(protect));
             return Some(old);
         };
@@ -653,10 +709,53 @@ pub fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> [u
         if let Some(values) = image_query(ctx, memory, page) {
             return values;
         }
-        return [page, begin as u32, 0x40, (end + 1 - page as u64) as u32, MEM_COMMIT, 0x40, MEM_PRIVATE];
+        return mapped_query(ctx, page, begin, end);
     }
     let next = mapped.iter().map(|&(b, _)| b).filter(|&b| b > page as u64).min().unwrap_or(0x8000_0000).max(page as u64 + PAGE as u64);
     [page, 0, 0, (next - page as u64).min(u32::MAX as u64) as u32 & !(PAGE - 1), MEM_FREE, 1, 0]
+}
+
+fn mapped_query(ctx: &ApiContext, page: u32, begin: u64, last: u64) -> [u32; 7] {
+    use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
+    let shared = ctx.shared.borrow();
+    let x64 = shared.x64;
+    let alloc_protect = mapped_protect(&shared, page);
+    let mut alloc_base = begin.min(u64::from(page)) as u32;
+    let mut span_end = (last + 1).min(1 << 32);
+    if let Some((start, end)) = heap_span(page, x64) {
+        alloc_base = alloc_base.max(start);
+        span_end = span_end.min(u64::from(end));
+    } else {
+        for (start, end) in [(HEAP_BASE, HEAP_BASE + HEAP_SIZE)]
+            .into_iter()
+            .chain(x64.then_some((HEAP64_EXTRA_BASE, HEAP64_EXTRA_BASE + HEAP64_EXTRA_SIZE)))
+        {
+            if end <= page {
+                alloc_base = alloc_base.max(end);
+            } else if start > page {
+                span_end = span_end.min(u64::from(start));
+            }
+        }
+    }
+    for m in ctx.modules.borrow().iter() {
+        let m_end = (u64::from(m.image_base) + u64::from(m.size)).next_multiple_of(u64::from(PAGE));
+        if m_end <= u64::from(page) {
+            alloc_base = alloc_base.max(m_end as u32);
+        } else if m.image_base > page {
+            span_end = span_end.min(u64::from(m.image_base));
+        }
+    }
+    if let Some((&r_base, region)) = shared.vmem.regions.range(..=page).next_back() {
+        let r_end = u64::from(r_base) + u64::from(region.size);
+        if r_end <= u64::from(page) {
+            alloc_base = alloc_base.max(r_end as u32);
+        }
+    }
+    if let Some((&r_base, _)) = shared.vmem.regions.range(page + 1..).next() {
+        span_end = span_end.min(u64::from(r_base));
+    }
+    let (protect, length) = mapped_run(&shared.vmem.ranges, page, span_end, alloc_protect);
+    [page, alloc_base, alloc_protect, length, MEM_COMMIT, protect, MEM_PRIVATE]
 }
 
 /// How far above a thread's stack limit its guard page is shown.
@@ -1520,7 +1619,7 @@ mod tests {
         let block = HEAP_BASE + 0x10_0000;
         assert_eq!(executable(&ctx, &mut space, block as u64), Some(false));
         // VirtualProtect on heap memory (a hand-made thunk).
-        assert_eq!(protect(&ctx, &mut space, block + 0x10, 0x20, 0x40), Some(0x40));
+        assert_eq!(protect(&ctx, &mut space, block + 0x10, 0x20, 0x40), Some(0x04));
         assert_eq!(executable(&ctx, &mut space, block as u64), Some(true));
         assert_eq!(executable(&ctx, &mut space, block as u64 + 0x1000), Some(false));
         // HeapCreate(HEAP_CREATE_ENABLE_EXECUTE).
@@ -1717,5 +1816,88 @@ mod tests {
         assert_eq!(info[1], 0x10_0000);
         assert_eq!(0x20_0000 - info[1], 0x10_0000);
         assert_eq!((info[4], info[6]), (MEM_COMMIT, MEM_PRIVATE));
+    }
+
+    #[test]
+    fn heap_pages_query_as_read_write_until_an_executable_heap_is_made() {
+        let ctx = ApiContext::default();
+        let mut space = Mapped::new();
+        let extra = crate::kernel::memory::HEAP64_EXTRA_BASE;
+        let extra_size = crate::kernel::memory::HEAP64_EXTRA_SIZE;
+        assert!(space.map_exact(extra, extra_size));
+        for addr in [crate::kernel::iat::THUNK_BASE, crate::kernel::layout::SENTINEL_BASE, crate::kernel::memory::SHARED_USER_DATA, crate::kernel::layout::TIB_BASE] {
+            assert!(space.map_exact(addr, PAGE));
+        }
+
+        // Default 32-bit process heap: PAGE_READWRITE (0x04).
+        let page = HEAP_BASE + 0x2000;
+        let info = query(&ctx, &mut space, page + 0x40);
+        assert_eq!(info, [page, HEAP_BASE, 0x04, crate::kernel::memory::HEAP_SIZE - 0x2000, MEM_COMMIT, 0x04, MEM_PRIVATE]);
+        // In a 32-bit process HEAP64_EXTRA_BASE is not heap memory; OTW's
+        // own thunks and data keep PAGE_EXECUTE_READWRITE (0x40).
+        for addr in [extra + 0x1000, crate::kernel::iat::THUNK_BASE, crate::kernel::layout::SENTINEL_BASE, crate::kernel::memory::SHARED_USER_DATA, crate::kernel::layout::TIB_BASE] {
+            let q = query(&ctx, &mut space, addr);
+            assert_eq!((q[2], q[4], q[5], q[6]), (0x40, MEM_COMMIT, 0x40, MEM_PRIVATE), "{addr:#x}");
+        }
+
+        // In a 64-bit process HEAP64_EXTRA_BASE is heap memory too.
+        ctx.shared.borrow_mut().x64 = true;
+        let q64 = query(&ctx, &mut space, extra + 0x1000);
+        assert_eq!(q64, [extra + 0x1000, extra, 0x04, extra_size - 0x1000, MEM_COMMIT, 0x04, MEM_PRIVATE]);
+
+        // VirtualProtect splits and coalesces regions inside the heap.
+        assert_eq!(protect(&ctx, &mut space, page, 2 * PAGE, 0x02), Some(0x04));
+        assert_eq!(query(&ctx, &mut space, HEAP_BASE + PAGE)[3], PAGE, "ends before the read-only pages");
+        assert_eq!(query(&ctx, &mut space, page), [page, HEAP_BASE, 0x04, 2 * PAGE, MEM_COMMIT, 0x02, MEM_PRIVATE]);
+        assert_eq!(query(&ctx, &mut space, page + 2 * PAGE)[5], 0x04);
+        assert_eq!(protect(&ctx, &mut space, page, 2 * PAGE, 0x04), Some(0x02));
+        assert_eq!(query(&ctx, &mut space, HEAP_BASE + PAGE)[3], crate::kernel::memory::HEAP_SIZE - PAGE, "coalesced again");
+
+        // HeapCreate without HEAP_CREATE_ENABLE_EXECUTE leaves the heap PAGE_READWRITE.
+        assert_ne!(kernel32(&ctx, &mut space, "HeapCreate", &[0, 0, 0]), 0);
+        assert_eq!(query(&ctx, &mut space, page + 4 * PAGE)[5], 0x04);
+
+        // HeapCreate(HEAP_CREATE_ENABLE_EXECUTE): untouched heap pages report 0x40.
+        assert_ne!(kernel32(&ctx, &mut space, "HeapCreate", &[0x4_0000, 0, 0]), 0);
+        let exec = query(&ctx, &mut space, page + 4 * PAGE);
+        assert_eq!((exec[2], exec[5]), (0x40, 0x40));
+        assert_eq!(query(&ctx, &mut space, extra + 0x1000)[5], 0x40);
+    }
+
+    #[test]
+    fn rtl_create_heap_with_enable_execute_marks_heap_executable() {
+        let ctx = ApiContext::default();
+        let mut space = Mapped::new();
+        let page = HEAP_BASE + 0x4000;
+        assert_eq!(query(&ctx, &mut space, page)[5], 0x04);
+        let outcome = crate::win32::ntnative::call(&ctx, &mut space, "RtlCreateHeap", &[0, 0, 0, 0, 0, 0]).unwrap();
+        assert_ne!(outcome.wide, Some(0));
+        assert_eq!(query(&ctx, &mut space, page)[5], 0x04);
+        let outcome = crate::win32::ntnative::call(&ctx, &mut space, "RtlCreateHeap", &[0x4_0000, 0, 0, 0, 0, 0]).unwrap();
+        assert_ne!(outcome.wide, Some(0));
+        assert_eq!(query(&ctx, &mut space, page)[5], 0x40);
+    }
+
+    #[test]
+    fn heap_regions_split_around_an_image_mapped_inside_the_heap_range() {
+        let ctx = ApiContext::default();
+        let mut space = Mapped::new();
+        let image_base = HEAP_BASE + 0x10_0000;
+        let image_size = 0x1_0000;
+        ctx.modules.borrow_mut().push(crate::win32::LoadedModule {
+            name: "INHEAP.dll".into(),
+            image_base,
+            size: image_size,
+            ..Default::default()
+        });
+        // Before the image: stops at image_base.
+        let before = query(&ctx, &mut space, HEAP_BASE + PAGE);
+        assert_eq!((before[1], before[3], before[5]), (HEAP_BASE, image_base - (HEAP_BASE + PAGE), 0x04));
+        // Inside the image: MEM_IMAGE with its own AllocationBase.
+        let inside = query(&ctx, &mut space, image_base + PAGE);
+        assert_eq!((inside[1], inside[6]), (image_base, MEM_IMAGE));
+        // After the image: AllocationBase starts after the image, not at image_base.
+        let after = query(&ctx, &mut space, image_base + image_size);
+        assert_eq!((after[1], after[5], after[6]), (image_base + image_size, 0x04, MEM_PRIVATE));
     }
 }

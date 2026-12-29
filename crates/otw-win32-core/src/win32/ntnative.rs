@@ -458,7 +458,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // third)` on its next alertable wait.
         "NtQueueApcThread" => done(crate::win32::sync::native::queue_apc(ctx, memory, p(0), arg(1), [arg(2), arg(3), arg(4)])),
         // (flags, base, reserve, commit, lock, parameters): HeapCreate.
-        "RtlCreateHeap" => Some(ApiOutcome::wide(u64::from(win32(ctx, memory, "KERNEL32.dll", "HeapCreate", &[0, p(3), p(2)])), count)),
+        "RtlCreateHeap" => Some(ApiOutcome::wide(u64::from(win32(ctx, memory, "KERNEL32.dll", "HeapCreate", &[p(0) & 0x4_0000, p(3), p(2)])), count)),
         "RtlDestroyHeap" => {
             win32(ctx, memory, "KERNEL32.dll", "HeapDestroy", &[p(0)]);
             Some(ApiOutcome::wide(0, count))

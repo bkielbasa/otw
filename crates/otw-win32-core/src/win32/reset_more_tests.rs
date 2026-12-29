@@ -24,7 +24,13 @@ fn replay(ctx: &ApiContext, base: u64) -> Replay<'_> {
 /// Memory whose pages the system knows, given back at a discard: the
 /// kernel's.
 fn kernel_space(x64: bool) -> (ApiContext, Space) {
+    use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
     let (ctx, mut m) = space(x64, true);
+    m.mapped.push((u64::from(HEAP_BASE), u64::from(HEAP_BASE + HEAP_SIZE) - 1));
+    if x64 {
+        ctx.shared.borrow_mut().heap.add_range(HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE);
+        m.mapped.push((u64::from(HEAP64_EXTRA_BASE), u64::from(HEAP64_EXTRA_BASE + HEAP64_EXTRA_SIZE) - 1));
+    }
     m.made = Some(BTreeSet::new());
     (ctx, m)
 }
@@ -280,6 +286,18 @@ fn a_discarded_page_is_reset_until_something_touches_it() {
         m.write_bytes_at(p + PAGE, b"used").unwrap();
         assert_eq!(reset(&ctx, &mut m, p, SIZE), p);
         assert_eq!([0, 1, 2, 3].map(|i| undo(&ctx, &mut m, p + i * PAGE, PAGE)), [p, 0, p + 2 * PAGE, p + 3 * PAGE]);
+
+        if !high {
+            let heap = api(&ctx, &mut m, "GetProcessHeap", &[]);
+            let block = api(&ctx, &mut m, "HeapAlloc", &[heap, 0, 0x10_0000]);
+            assert_ne!(block, 0);
+            let hp = (block + PAGE - 1) & !(PAGE - 1);
+            fill(&mut m, hp, 1);
+            let mut hr = replay(&ctx, hp);
+            hr.discard(&mut m, "WRITE discard of the heap's pages", hp, SIZE);
+            hr.undo(&mut m, "WRITE discard of the heap's pages, undo", hp, SIZE);
+            hr.pages(&mut m, "WRITE discard of the heap's pages", 1);
+        }
     }
 }
 
