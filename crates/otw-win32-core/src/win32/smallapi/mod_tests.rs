@@ -40,7 +40,7 @@ const ADDED: &[(&str, &[&str])] = &[
         "SHUnicodeToUnicode", "StrCSpnA", "StrCSpnIA", "StrCSpnIW", "StrCSpnW", "StrCatBuffA", "StrCatBuffW",
         "StrCatW", "StrCmpCA", "StrCmpCW", "StrCmpICA", "StrCmpICW", "StrCmpNA", "StrCmpNCA", "StrCmpNCW", "StrCmpNIA",
         "StrCmpNICA", "StrCmpNICW", "StrCpyNW", "StrCpyW", "StrDupA", "StrDupW", "StrNCatA", "StrNCatW", "StrSpnA",
-        "StrSpnW", "StrTrimA", "StrTrimW", "wnsprintfA", "wnsprintfW", "wvnsprintfA", "wvnsprintfW",
+        "StrIsIntlEqualA", "StrIsIntlEqualW", "StrSpnW", "StrTrimA", "StrTrimW", "wnsprintfA", "wnsprintfW", "wvnsprintfA", "wvnsprintfW",
     ]),
     ("SHLWAPI.dll", &[
         "PathAddBackslashA", "PathAddExtensionA", "PathAddExtensionW", "PathAppendA", "PathBuildRootA",
@@ -88,5 +88,5 @@ fn every_function_is_reached_from_32_and_64_bit_imports() {
             count += 1;
         }
     }
-    assert_eq!(count, 196);
+    assert_eq!(count, 198);
 }

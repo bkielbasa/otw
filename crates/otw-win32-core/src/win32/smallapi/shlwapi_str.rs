@@ -48,7 +48,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "StrCpyNW" | "StrNCatA" | "StrNCatW" | "StrCatBuffA" | "StrCatBuffW" | "StrCmpNA" | "StrCmpNIA" | "StrCmpNCA"
         | "StrCmpNCW" | "StrCmpNICA" | "StrCmpNICW" | "SHAnsiToUnicode" | "SHUnicodeToAnsi" | "SHAnsiToAnsi"
         | "SHUnicodeToUnicode" => 3,
-        "wvnsprintfA" | "wvnsprintfW" => 4,
+        "wvnsprintfA" | "wvnsprintfW" | "StrIsIntlEqualA" | "StrIsIntlEqualW" => 4,
         "wnsprintfA" | "wnsprintfW" => 3 + VARIADIC,
         _ => return None,
     })
@@ -196,7 +196,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             release(ctx, wb);
             value
         }
-        "StrCmpCA" | "StrCmpCW" | "StrCmpICA" | "StrCmpICW" | "StrCmpNCA" | "StrCmpNCW" | "StrCmpNICA" | "StrCmpNICW" => {
+        // (case-sensitive, first, second, count): whether StrCmpN (or
+        // StrCmpNI) finds the first `count` characters equal (WinMerge,
+        // #2764).
+        "StrIsIntlEqualA" | "StrIsIntlEqualW" => {
+            let (a, b) = (read_text_at(memory, whole(1), wide), read_text_at(memory, whole(2), wide));
+            let (wa, wb) = (scratch_wide(ctx, memory, &a, 0), scratch_wide(ctx, memory, &b, 0));
+            let w = if args[0] != 0 { "StrCmpNW" } else { "StrCmpNIW" };
+            let value = api(ctx, memory, "SHLWAPI.dll", w, &[wa, wb, args[3]]);
+            release(ctx, wa);
+            release(ctx, wb);
+            u32::from(value == 0)
+        }
+        "StrCmpCA"| "StrCmpCW" | "StrCmpICA" | "StrCmpICW" | "StrCmpNCA" | "StrCmpNCW" | "StrCmpNICA" | "StrCmpNICW" => {
             let (a, b) = (units_of(memory, whole(0), wide), units_of(memory, whole(1), wide));
             let limit = if name.starts_with("StrCmpN") { (args[2] as i32).max(0) as usize } else { usize::MAX };
             let folding: fn(u16) -> u16 = if name.contains("IC") { ascii_lower } else { |u| u };

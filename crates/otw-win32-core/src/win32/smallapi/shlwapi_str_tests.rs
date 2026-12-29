@@ -110,6 +110,29 @@ fn ordinal_comparisons_give_the_difference_and_chrcmpi_the_sign() {
 }
 
 #[test]
+fn str_is_intl_equal_says_whether_the_first_characters_are_equal() {
+    // #2764 (WinMerge). The A one over the same texts, which are all in
+    // the code page.
+    let mut checked = 0;
+    for (ctx, mut m) in both() {
+        for line in lines("cmp ") {
+            let (a, b) = pair(line);
+            for (name, wide) in [("StrIsIntlEqualW", true), ("StrIsIntlEqualA", false)] {
+                put(&mut m, A, &a, wide);
+                put(&mut m, B, &b, wide);
+                for case_sensitive in [1, 0] {
+                    let ret = api(&ctx, &mut m, SHLWAPI, name, &[case_sensitive, A, B, 2]);
+                    let key = format!("StrIsIntlEqualW{case_sensitive}");
+                    assert_eq!(ret.to_string(), field(line, &key), "{name}: {line}");
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 2 * 9 * 4);
+}
+
+#[test]
 fn is_char_space_is_windows_set() {
     for (ctx, mut m) in both() {
         for line in lines("IsCharSpaceW ") {

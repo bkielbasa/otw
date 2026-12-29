@@ -3547,6 +3547,9 @@ GUARDED |= {
     "GetFramePointerShape", "MapDesktopSurface",
 }
 
+# SHLWAPI's comparison WinMerge calls (#2764).
+GUARDED |= {"StrIsIntlEqualA", "StrIsIntlEqualW"}
+
 
 if __name__ == "__main__":
     sys.exit(main())
