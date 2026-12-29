@@ -32,7 +32,8 @@ static const char *DLLS[] = {
     "wimgapi.dll", "windows.storage.dll", "windowscodecs.dll", "winhttp.dll", "wininet.dll", "wintrust.dll",
     "wintypes.dll",
     /* Not in OTW's list of DLLs, but servers of classes OTW has. */
-    "comcat.dll", "devenum.dll", "explorerframe.dll", "msxml3.dll", "msxml6.dll", "netprofm.dll", "taskschd.dll",
+    "comcat.dll", "devenum.dll", "explorerframe.dll", "msxml3.dll", "msxml6.dll", "netprofm.dll", "quartz.dll",
+    "taskschd.dll",
 };
 
 /* DllRegisterServer writes the DLL's own registration again; Microsoft's
@@ -72,6 +73,13 @@ static const struct { const char *name; const wchar_t *text; } CLASSES[] = {
     {"FileSaveDialog", L"{C0B4E2F3-BA21-4773-8DBA-335EC946EB8B}"},
     {"ImagingFactory", L"{CACAF262-9370-4615-A13B-9F5539DA4C0A}"},
     {"ImagingFactory2", L"{317D06E8-5F24-433D-BDF7-79CE68D8ABC2}"},
+    {"FilterGraph", L"{E436EBB3-524F-11CE-9F53-0020AF0BA770}"},
+    {"FilterGraphNoThread", L"{E436EBB8-524F-11CE-9F53-0020AF0BA770}"},
+    {"MemoryAllocator", L"{1E651CC0-B199-11D0-8212-00C04FC32C45}"},
+    {"SystemClock", L"{E436EBB1-524F-11CE-9F53-0020AF0BA770}"},
+    {"SeekingPassThru", L"{060AF76C-68DD-11D0-8FC1-00C04FD9189D}"},
+    {"FilterMapper2", L"{CDA42200-BD88-11D0-BD4E-00A0C911CE86}"},
+    {"ProgressDialog", L"{F8383852-FCD3-11D1-A6B9-006097DF5BD4}"},
     /* No class of anyone's. */
     {"unknown", L"{24882488-2488-2488-2488-248824882488}"},
 };
