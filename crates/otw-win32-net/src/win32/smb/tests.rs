@@ -435,7 +435,7 @@ use crate::win32::{ApiContext, GuestMemory};
 
 /// A process logged on as alice (whose password the server knows), its
 /// redirector reaching `srv` (the test server) and no other server.
-fn machine(require_signing: bool) -> (Arc<Mutex<State>>, ApiContext, Sparse) {
+pub(super) fn machine(require_signing: bool) ->(Arc<Mutex<State>>, ApiContext, Sparse) {
     let state = server(require_signing);
     let reach = state.clone();
     super::redirector::connect_for_tests(move |server| {

@@ -56,6 +56,11 @@ pub const FUNCTIONS: &[(&str, usize)] = &[
     ("WNetGetUserA", 3),
     ("WNetGetUserW", 3),
     ("WNetDisconnectDialog", 2),
+    // (#2646, `wnet_names`.)
+    ("WNetGetUniversalNameA", 4),
+    ("WNetGetUniversalNameW", 4),
+    ("WNetGetResourceInformationA", 4),
+    ("WNetGetResourceInformationW", 4),
 ];
 
 /// WNetGetUser(name, buffer, &length) (measured, `mpr1903.c`): for no
@@ -244,6 +249,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "WNetCloseEnum" => super::wnet_enum::close(ctx, p(0)),
         "WNetGetUser" => get_user(ctx, memory, [at(0), at(1), at(2)], wide),
         "WNetDisconnectDialog" => disconnect_dialog(p(1)),
+        "WNetGetUniversalName" => {
+            let code = super::wnet_names::universal_name(memory, [at(0), at(1), at(2), at(3)], wide);
+            finish(ctx, if code == 0 { Ok(()) } else { Err(code) })
+        }
+        "WNetGetResourceInformation" => {
+            let code = super::wnet_names::resource_information(ctx, memory, [at(0), at(1), at(2), at(3)], wide);
+            finish(ctx, if code == 0 { Ok(()) } else { Err(code) })
+        }
         _ => return None,
     };
     Some(u64::from(value))

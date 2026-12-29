@@ -36,6 +36,7 @@ pub mod redirector;
 pub mod signing;
 pub mod wnet;
 pub mod wnet_enum;
+pub mod wnet_names;
 
 #[cfg(test)]
 pub mod testserver;
