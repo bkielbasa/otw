@@ -403,6 +403,15 @@ fn bm_click_clicks_once_as_windows_measured() {
     }
 }
 
+/// In a disabled window (behind a modal box) the button is clicked and the
+/// focus stays where it is.
+#[test]
+fn bm_click_in_a_disabled_window_moves_no_focus() {
+    for themed in [false, true] {
+        replay(themed, &["window-disabled"]);
+    }
+}
+
 /// The capture gone while the focus moves, or later: the button is not
 /// left pushed or holding the mouse (a message box shown by the parent
 /// would get no click), and says no BN_CLICKED.

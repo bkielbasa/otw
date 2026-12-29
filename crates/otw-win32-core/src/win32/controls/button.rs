@@ -678,8 +678,22 @@ fn focus_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, focu
     }
 }
 
-/// A mouse press gives the button the focus.
+/// A mouse press gives the button the focus; not in a disabled window,
+/// behind a modal box (`bmclick2723.c`).
 fn focus_by_mouse(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let shut = {
+        let shared = ctx.shared.borrow();
+        let mut above = shared.gui.window(hwnd).map_or(0, |w| w.parent);
+        let mut shut = false;
+        while let Some(w) = shared.gui.window(above).filter(|_| !shut) {
+            shut = w.disabled;
+            above = if w.style & WS_CHILD != 0 { w.parent } else { 0 };
+        }
+        shut
+    };
+    if shut {
+        return;
+    }
     let pressing = |on: bool| {
         if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
             w.control.button.pressing = on;
