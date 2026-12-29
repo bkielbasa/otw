@@ -3581,6 +3581,9 @@ GUARDED |= {
     "NetShareEnum", "NetUserEnum", "NetGroupEnum", "NetGroupGetInfo",
 }
 
+# SHLWAPI's paths made to fit, WinMerge's and HeidiSQL's (#2540).
+GUARDED |= {"PathCompactPathA", "PathCompactPathW", "PathCompactPathExA"}
+
 
 if __name__ == "__main__":
     sys.exit(main())

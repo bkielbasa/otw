@@ -37,7 +37,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "SendInput" => 3,
         "keybd_event" => 4,
         "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "SleepConditionVariableCS" => 3,
-        "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
+        "ColorRGBToHLS" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" => 5,
         "CopyFileExW" | "ReplaceFileW" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
         "SystemParametersInfoForDpi" | "SetCoalescableTimer" | "DwmDefWindowProc" => 5,
@@ -1097,13 +1097,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let name_text = String::from_utf16_lossy(&unicode::read_wstr_at(memory, whole(0))).to_lowercase();
             let specs = String::from_utf16_lossy(&unicode::read_wstr_at(memory, whole(1))).to_lowercase();
             ok(u32::from(specs.split(';').any(|spec| matches_pattern(spec.trim(), &name_text))))
-        }
-        "PathCompactPathExW" => {
-            let path = unicode::read_wstr_at(memory, whole(1));
-            let max = args[2] as usize;
-            let shown = if path.len() < max { path } else { path[path.len() + 1 - max..].to_vec() };
-            write_wide(memory, whole(0), &shown);
-            ok(1)
         }
         "ColorRGBToHLS" => {
             let (h, l, s) = rgb_to_hls(args[0]);

@@ -27,6 +27,7 @@ mod kernel32_search;
 mod kernel32_state;
 mod shell32;
 mod shell_more;
+mod shlwapi_compact;
 mod shlwapi_misc;
 mod shlwapi_path;
 mod shlwapi_str;
@@ -98,6 +99,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| kernel32_state::arg_count(name))
         .or_else(|| shlwapi_str::arg_count(name))
         .or_else(|| shlwapi_path::arg_count(name))
+        .or_else(|| shlwapi_compact::arg_count(name))
         .or_else(|| shlwapi_misc::arg_count(name))
         .or_else(|| user32::arg_count(name))
         .or_else(|| shell32::arg_count(name))
@@ -192,6 +194,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         .or_else(|| kernel32_state::call(ctx, memory, name, args))
         .or_else(|| shlwapi_str::call(ctx, memory, name, args))
         .or_else(|| shlwapi_path::call(ctx, memory, name, args))
+        .or_else(|| shlwapi_compact::call(ctx, memory, name, args))
         .or_else(|| shlwapi_misc::call(ctx, memory, name, args))
         .or_else(|| user32::call(ctx, memory, name, args))
         .or_else(|| shell32::call(ctx, memory, name, args))
