@@ -139,6 +139,10 @@ pub fn def_dlg_proc(
             return answer;
         }
     }
+    // The Find, Replace, Print and Page Setup dialogs (#2643).
+    if let Some(answer) = crate::win32::printdlg::dialog_message(ctx, memory, hwnd, msg, wparam, lparam) {
+        return answer;
+    }
     // A leaf's dialog (SHBrowseForFolder's): its tree's notifications and
     // what the program's callback asks it, BFFM_* (#2264).
     if matches!(msg, 0x004E | 0x0464..=0x046A) {

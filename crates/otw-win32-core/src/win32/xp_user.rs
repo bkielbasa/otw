@@ -78,7 +78,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo" | "MenuItemFromPoint"
         | "DrawFrameControl" | "GetSystemPaletteEntries"
         | "DragQueryFileW" | "DragQueryFileA" | "MessageBoxW" => 4,
-        "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" | "PrintDlgW" => 1,
+        "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" => 1,
         "DialogBoxParamW" | "CreateDialogParamW" | "SHGetDataFromIDListW"
         | "SHGetFileInfoW" | "SHGetFileInfoA" | "SHGetFileInfo" => 5,
         "SendMessageCallbackW" | "SendMessageCallbackA" => 6,
@@ -866,8 +866,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // The Font dialog, its CHOOSEFONT at its whole address (#2466).
         "ChooseFontW" => ok(crate::win32::fontdlg::choose_font_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), true)),
-        // No printing: as if cancelled.
-        "PrintDlgW" => ok(0),
         // ── Dialogs: the dialog procedure speaks Unicode ──
         "DialogBoxParamW" | "CreateDialogParamW" => {
             unicode::mark_unicode(ctx, args[3]);

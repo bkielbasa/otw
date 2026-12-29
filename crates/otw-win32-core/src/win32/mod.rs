@@ -135,6 +135,13 @@ pub mod filedlg;
 pub mod fontdlg;
 pub mod fontdlg_build;
 pub mod fontdlg_lists;
+// COMDLG32's Find, Replace, Print and Page Setup dialogs (#2643).
+pub mod finddlg;
+pub mod pagesetup;
+pub mod printdlg;
+#[cfg(test)]
+mod printdlg_testing;
+pub mod printdlg_ui;
 pub mod filedlg_kept;
 pub mod filedlg_place;
 pub mod fileattr;

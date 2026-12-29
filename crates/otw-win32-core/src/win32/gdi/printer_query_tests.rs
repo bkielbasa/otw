@@ -212,6 +212,32 @@ fn device_capabilities_lists_the_papers() {
     }
 }
 
+/// GetJob: no job is ever there, said as Windows says it (#2643,
+/// `prndlg2643.c`).
+#[test]
+fn a_job_that_is_not_there_is_answered_as_windows_does() {
+    const LINES: &str = include_str!("../testdata/prndlg2643-windows.txt");
+    // What the probe set the size to.
+    const SIZE: u32 = 119;
+    let lines: Vec<&str> = LINES.lines().filter_map(|line| line.strip_prefix("job ")).collect();
+    assert_eq!(lines.len(), 13);
+    for (wide_program, line) in [(false, &lines), (true, &lines)].into_iter().flat_map(|(x64, lines)| lines.iter().map(move |line| (x64, *line))) {
+        let (what, answer) = line.split_once(": ").unwrap();
+        let (ctx, mut m) = if wide_program { x64() } else { x86() };
+        let printer = u64::from(HANDLE);
+        let (handle, job, level, buffer) = match what {
+            "null handle" => (0, 1, 1, BUFFER),
+            "zero" => (printer, 0, 1, BUFFER),
+            "null buffer" => (printer, 1, 1, 0),
+            level => (printer, 1, level.split(' ').nth(1).unwrap().parse().unwrap(), BUFFER),
+        };
+        let name = if what.ends_with(" a") { "GetJobA" } else { "GetJobW" };
+        m.write_u32_at(NEEDED, SIZE).unwrap();
+        let (value, error) = ask(&ctx, &mut m, name, &[handle, job, level, buffer, 64, NEEDED], wide_program);
+        assert_eq!(format!("{value} error={error} needed={}", m.read_u32_at(NEEDED).unwrap()), answer, "{what} x64={wide_program}");
+    }
+}
+
 /// Every pointer of a 64-bit program is taken whole: above 4 GiB.
 #[test]
 fn the_pointers_are_taken_whole() {

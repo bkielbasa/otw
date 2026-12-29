@@ -12,7 +12,9 @@ use super::*;
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CommDlgExtendedError" => 0,
-        "GetSaveFileNameA" | "PageSetupDlgA" | "FindTextA" | "GetOpenFileNameA" | "ChooseFontA" => 1,
+        "GetSaveFileNameA" | "GetOpenFileNameA" | "ChooseFontA" => 1,
+        "PrintDlgA" | "PrintDlgW" | "PrintDlgExA" | "PrintDlgExW" | "PageSetupDlgA" | "PageSetupDlgW" => 1,
+        "FindTextA" | "FindTextW" | "ReplaceTextA" | "ReplaceTextW" => 1,
         "GetFileTitleA" => 3,
         _ => return None,
     })
@@ -37,7 +39,18 @@ pub(super) fn dispatch(
         ),
         // (The CHOOSEFONT whole, #2466.)
         "ChooseFontA" => ApiOutcome::new(crate::win32::fontdlg::choose_font_at(_ctx, memory, crate::win32::x64::whole_arg(_ctx, args, 0), false), count),
-        "PageSetupDlgA" | "FindTextA" => ApiOutcome::new(0, count),
+        // (Their structures whole, #2643.)
+        "PrintDlgA" | "PrintDlgW" | "PrintDlgExA" | "PrintDlgExW" | "PageSetupDlgA" | "PageSetupDlgW" | "FindTextA" | "FindTextW" | "ReplaceTextA" | "ReplaceTextW" => {
+            let at = crate::win32::x64::whole_arg(_ctx, args, 0);
+            let wide = name.ends_with('W');
+            let value = match &name[..name.len() - 1] {
+                "PrintDlg" => crate::win32::printdlg::print_dlg(_ctx, memory, at, wide),
+                "PrintDlgEx" => crate::win32::printdlg::print_dlg_ex(_ctx, memory, at, wide),
+                "PageSetupDlg" => crate::win32::pagesetup::page_setup_dlg(_ctx, memory, at, wide),
+                text => crate::win32::finddlg::open(_ctx, memory, at, text == "ReplaceText", wide),
+            };
+            ApiOutcome::new(value, count)
+        }
         // (The path and the buffer whole, #2028.)
         "GetFileTitleA" => {
             let source = read_cstr_at(memory, crate::win32::x64::whole_arg(_ctx, args, 0));

@@ -78,6 +78,11 @@ impl Page {
         }
     }
 
+    /// The paper's name.
+    pub fn form(&self) -> &'static str {
+        self.paper().1
+    }
+
     /// The page in tenths of a millimetre, turned for landscape.
     pub fn size_mm10(&self) -> (i32, i32) {
         let (w, h) = self.paper().0;
@@ -410,8 +415,29 @@ fn get_printer(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, a: &[
     1
 }
 
+/// GetJob(handle, job, level, buffer, size, &needed) (Inkscape follows
+/// its print job with it, #2643): this printer has no jobs, so there is
+/// never one to tell of. As measured (`prndlg2643.c`, group `jobs`):
+/// ERROR_INVALID_HANDLE and ERROR_INVALID_LEVEL leave the size alone; a
+/// NULL buffer of a size is ERROR_INVALID_USER_BUFFER, a job that is not
+/// there ERROR_INVALID_PARAMETER, both with 0 needed.
+fn get_job(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u64]) -> u32 {
+    let (handle, level, buffer, size, needed) = (a[0], a[2] as u32, a[3], a[4] as u32, a[5]);
+    let code = match level {
+        _ if handle != u64::from(HANDLE) => 6,
+        0 | 5.. => 124,
+        _ if buffer == 0 && size != 0 => 1784,
+        _ => 87,
+    };
+    if matches!(code, 87 | 1784) && needed != 0 {
+        let _ = memory.write_u32_at(needed, 0);
+    }
+    ctx.shared.borrow_mut().last_error = code;
+    0
+}
+
 /// The papers the printer has, in DeviceCapabilities' order.
-const PAPERS: [u16; 5] = [DMPAPER_LETTER, DMPAPER_LEGAL, DMPAPER_A3, DMPAPER_A4, DMPAPER_A5];
+pub const PAPERS: [u16; 5] = [DMPAPER_LETTER, DMPAPER_LEGAL, DMPAPER_A3, DMPAPER_A4, DMPAPER_A5];
 
 /// DeviceCapabilities(device, port, capability, output, DEVMODE), as
 /// measured of Windows' own printer to PDF (`prn2712.c`): how many there
@@ -498,6 +524,7 @@ fn read_name(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> String {
 /// - ClosePrinter(handle);
 /// - EnumPrinters: see [`enum_printers`];
 /// - GetPrinter: see [`get_printer`];
+/// - GetJob: see [`get_job`];
 /// - DeviceCapabilities: see [`device_capabilities`];
 /// - DocumentProperties(hwnd, handle, device, out, in, mode): see
 ///   [`document_properties`].
@@ -546,6 +573,7 @@ pub fn winspool(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "ClosePrinter" => (a[0] == u64::from(HANDLE)) as u32,
         "EnumPrintersW" | "EnumPrintersA" => enum_printers(ctx, memory, wide, a),
         "GetPrinterW" | "GetPrinterA" => get_printer(ctx, memory, wide, a),
+        "GetJobW" | "GetJobA" => get_job(ctx, memory, a),
         "DeviceCapabilitiesW" | "DeviceCapabilitiesA" => device_capabilities(ctx, memory, wide, a),
         "DocumentPropertiesW" | "DocumentPropertiesA" => {
             let device = read_name(memory, a[2], wide);

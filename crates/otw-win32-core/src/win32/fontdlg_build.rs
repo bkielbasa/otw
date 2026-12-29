@@ -82,12 +82,21 @@ fn place(ctx: &ApiContext, owner_top: u32, (width, height): (i32, i32)) -> (i32,
     (x.min(area.right - width).max(area.left), y.min(area.bottom - height).max(area.top))
 }
 
+/// A control of a common dialog: as [`CONTROLS`] has them.
+pub type Control = (u32, &'static str, &'static str, u32, (i32, i32, i32, i32));
+
 /// OTW's own dialog.
 pub(super) fn standard(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: bool, owner_top: u32) -> u32 {
+    build(ctx, memory, "Font", CLIENT, &CONTROLS, wide, owner_top)
+}
+
+/// A common dialog of OTW's own, hidden: its title, client area and
+/// controls (the Find, Print and Page Setup dialogs' too, #2643).
+pub(super) fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, title: &str, client: (i32, i32), controls: &[Control], wide: bool, owner_top: u32) -> u32 {
     let (l, t, r, b) = user::frame_metrics(&ctx.shared.borrow().gui).nc_insets_for(STYLE, EX_STYLE, false);
-    let (width, height) = (CLIENT.0 + l + r, CLIENT.1 + t + b);
+    let (width, height) = (client.0 + l + r, client.1 + t + b);
     let (x, y) = place(ctx, owner_top, (width, height));
-    let (title, title_wide) = titled("Font");
+    let (title, title_wide) = titled(title);
     let dialog = user::create_window(
         ctx,
         memory,
@@ -101,14 +110,14 @@ pub(super) fn standard(ctx: &ApiContext, memory: &mut dyn GuestMemory, wide: boo
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
         window.extra.resize(extra, 0);
     }
-    for (id, class, text, style, (x, y, width, height)) in CONTROLS {
+    for &(id, class, text, style, (x, y, width, height)) in controls {
         let (title, title_wide) = titled(text);
         user::create_window(
             ctx,
             memory,
             CreateParams {
-                // WS_EX_NOPARENTNOTIFY.
-                ex_style: 4,
+                // WS_EX_NOPARENTNOTIFY, an edit's WS_EX_CLIENTEDGE.
+                ex_style: if class == "Edit" { 0x204 } else { 4 },
                 class: class.into(),
                 title,
                 title_wide,

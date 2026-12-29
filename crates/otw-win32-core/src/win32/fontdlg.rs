@@ -449,7 +449,7 @@ fn edit_of(ctx: &ApiContext, combo: u32) -> u32 {
 }
 
 /// The index selected in a combo box's list.
-fn selected(ctx: &ApiContext, combo: u32) -> Option<usize> {
+pub(super) fn selected(ctx: &ApiContext, combo: u32) -> Option<usize> {
     if combo == 0 {
         return None;
     }
@@ -460,7 +460,7 @@ fn selected(ctx: &ApiContext, combo: u32) -> Option<usize> {
 }
 
 /// A combo box's list anew, nothing selected, its field empty.
-fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, combo: u32, items: &[(String, u64)]) {
+pub(super) fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, combo: u32, items: &[(String, u64)]) {
     if combo == 0 {
         return;
     }
@@ -471,7 +471,7 @@ fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, combo: u32, items: &[(St
     select(ctx, memory, combo, None);
 }
 
-fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, combo: u32, index: Option<usize>) {
+pub(super) fn select(ctx: &ApiContext, memory: &mut dyn GuestMemory, combo: u32, index: Option<usize>) {
     if combo != 0 {
         user::send(ctx, memory, combo, CB_SETCURSEL, index.map_or(u32::MAX, |i| i as u32), 0);
         user::invalidate(&mut ctx.shared.borrow_mut().gui, combo, None, true, false);

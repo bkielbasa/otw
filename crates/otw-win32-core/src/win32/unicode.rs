@@ -420,6 +420,7 @@ fn plan(name: &str) -> Option<Plan> {
         "GetDefaultPrinterW" => Native(2),
         "EnumPrintersW" => Native(7),
         "GetPrinterW" | "DeviceCapabilitiesW" => Native(5),
+        "GetJobW" => Native(6),
         // COMCTL32
         "InitCommonControlsEx" | "InitCommonControls" => Native(if name == "InitCommonControls" { 0 } else { 1 }),
         _ => return None,

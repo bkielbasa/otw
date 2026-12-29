@@ -3550,6 +3550,12 @@ GUARDED |= {
 # SHLWAPI's comparison WinMerge calls (#2764).
 GUARDED |= {"StrIsIntlEqualA", "StrIsIntlEqualW"}
 
+# The Print, Page Setup, Find and Replace dialogs, a print job (#2643).
+GUARDED |= {
+    "PrintDlgA", "PrintDlgW", "PrintDlgExA", "PrintDlgExW", "PageSetupDlgA", "PageSetupDlgW",
+    "FindTextA", "FindTextW", "ReplaceTextA", "ReplaceTextW", "GetJobA", "GetJobW",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())
