@@ -145,6 +145,12 @@ pub struct Folder {
     refs: u32,
 }
 
+impl Folder {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+}
+
 /// An enumeration of a folder's items.
 #[derive(Clone, Debug, Default)]
 pub struct Enumeration {

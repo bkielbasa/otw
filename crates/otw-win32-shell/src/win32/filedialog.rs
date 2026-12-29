@@ -476,8 +476,8 @@ pub fn create_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str) -
 
 /// `SHCreateItemFromParsingName(path, bind context, iid, out)`: an item for
 /// an existing file or folder.
-pub fn item_from_parsing_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, iid: &[u8], out: u32) -> u32 {
-    let _ = memory.write_ptr(out, 0);
+pub fn item_from_parsing_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &str, iid: &[u8], out: u64) -> u32 {
+    write_ptr(memory, out, 0);
     if iid != IID_ISHELL_ITEM && iid != IID_IUNKNOWN {
         return E_NOINTERFACE;
     }
@@ -490,7 +490,7 @@ pub fn item_from_parsing_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, pa
     if item == 0 {
         return E_OUTOFMEMORY;
     }
-    let _ = memory.write_ptr(out, u64::from(item));
+    write_ptr(memory, out, u64::from(item));
     S_OK
 }
 
@@ -579,7 +579,7 @@ fn free_all(ctx: &ApiContext, temps: &[u32]) {
 }
 
 /// The path of a shell item the program passes in, if it is one of these.
-fn item_path(ctx: &ApiContext, item: u32) -> Option<String> {
+pub fn item_path(ctx: &ApiContext, item: u32) -> Option<String> {
     match ctx.shared.borrow().ext.get::<Objects>().get(&item) {
         Some(Object::Item(path, _)) => Some(path.clone()),
         _ => None,

@@ -501,17 +501,26 @@ impl crate::win32::dlls::Dll for Shell {
     }
 
     fn named32_arg_count(&self, _dll: &str, name: &str) -> crate::win32::dlls::Answer<usize> {
-        (name == "SHCreateItemFromParsingName").then_some(Some(4))
+        match name {
+            "SHCreateItemFromParsingName" => Some(Some(4)),
+            "SHGetIDListFromObject" => Some(Some(2)),
+            _ => None,
+        }
     }
 
     fn named32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, _dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
+        // (A 64-bit program's pointers whole: above 4 GiB too.)
+        let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
+        if name == "SHGetIDListFromObject" {
+            return Some(Some(ApiOutcome::new(crate::win32::itemlist::from_object(ctx, memory, w(0), w(1)), 2)));
+        }
         // (path, bind context, iid, out): a file-system shell item.
         if name != "SHCreateItemFromParsingName" {
             return None;
         }
-        let path = String::from_utf16_lossy(&unicode::read_wstr(memory, args[0]));
-        let iid = memory.read_bytes(args[2], 16).unwrap_or_default();
-        Some(Some(ApiOutcome::new(crate::win32::filedialog::item_from_parsing_name(ctx, memory, &path, &iid, args[3]), 4)))
+        let path = String::from_utf16_lossy(&unicode::read_wstr_at(memory, w(0)));
+        let iid = memory.read_bytes_at(w(2), 16).unwrap_or_default();
+        Some(Some(ApiOutcome::new(crate::win32::filedialog::item_from_parsing_name(ctx, memory, &path, &iid, w(3)), 4)))
     }
 
     fn window_proc(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_name: &str, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
