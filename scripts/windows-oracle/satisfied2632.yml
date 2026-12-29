@@ -1,0 +1,36 @@
+# Who ends a wait, and when (#2632).
+name: satisfied2632
+on:
+  push:
+    branches: [ci-2632]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT /D_CRT_SECURE_NO_WARNINGS satisfied2632.c user32.lib /Febin/satisfied2632.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\satisfied2632.exe > out\satisfied2632-${{ matrix.arch }}.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\satisfied2632-${{ matrix.arch }}.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: satisfied2632-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
