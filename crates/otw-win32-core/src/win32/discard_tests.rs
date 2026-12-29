@@ -61,6 +61,14 @@ impl GuestMemory for Space {
     fn set_page_access(&mut self, _va: u64, _size: u64, _access: PageAccess) -> bool {
         true
     }
+    fn mapped(&mut self) -> Vec<(u64, u64)> {
+        use crate::kernel::memory::{HEAP64_EXTRA_BASE, HEAP64_EXTRA_SIZE, HEAP_BASE, HEAP_SIZE};
+        let mut ranges = vec![(u64::from(HEAP_BASE), u64::from(HEAP_BASE + HEAP_SIZE) - 1)];
+        if self.x64 {
+            ranges.push((u64::from(HEAP64_EXTRA_BASE), u64::from(HEAP64_EXTRA_BASE + HEAP64_EXTRA_SIZE) - 1));
+        }
+        ranges
+    }
 }
 
 fn space(x64: bool) -> (ApiContext, Space) {
@@ -138,8 +146,7 @@ fn fill(m: &mut dyn GuestMemory, at: u64, n: usize) {
     m.fill_bytes_at(at, 0xAB, n).unwrap();
 }
 
-/// The probe's memory section; the heap's and a mapped view's cases
-/// aside (OTW's heap is not PAGE_READWRITE memory of VirtualAlloc's).
+/// The probe's memory section; a mapped view's cases aside.
 fn run(ctx: &ApiContext, m: &mut dyn GuestMemory) -> Vec<String> {
     let mut probe = Probe { ctx, out: Vec::new() };
     let alloc = |m: &mut dyn GuestMemory, size: u32, kind: u32| api(ctx, m, "VirtualAlloc", &[0, u64::from(size), u64::from(kind), 4]);
@@ -183,6 +190,9 @@ fn run(ctx: &ApiContext, m: &mut dyn GuestMemory) -> Vec<String> {
     let r = alloc(m, SIZE, MEM_RESERVE);
     probe.discard(m, "reserved only", r, 0x1000);
     api(ctx, m, "VirtualFree", &[r, 0, u64::from(MEM_RELEASE)]);
+    let heap = api(ctx, m, "GetProcessHeap", &[]);
+    let hblock = api(ctx, m, "HeapAlloc", &[heap, 0, 0x1_0000]);
+    probe.discard(m, "heap", (hblock + 0xFFF) & !0xFFF, 0x1000);
     let big = alloc(m, 0x20_0000, MEM_COMMIT | MEM_RESERVE);
     fill(m, big, 0x20_0000);
     probe.discard(m, "2 MiB", big, 0x20_0000);
@@ -249,7 +259,7 @@ fn windows() -> Vec<String> {
     WINDOWS
         .lines()
         .filter(|l| ["discard ", "offer ", "reclaim", "memory "].iter().any(|p| l.starts_with(p)))
-        .filter(|l| !l.contains("the image") && !l.contains("discard heap") && !l.contains("mapped view") && !l.contains("offered memory"))
+        .filter(|l| !l.contains("the image") && !l.contains("mapped view") && !l.contains("offered memory"))
         .map(str::to_string)
         .collect()
 }
@@ -302,4 +312,53 @@ fn memory_above_4_gib_is_discarded_and_offered_whole() {
     assert_eq!(contents(&mut m, at, 0x1000), "kept");
     let low: Vec<u64> = m.bytes.range(0x1000..0x1_0000_0000).map(|(&a, _)| a).filter(|a| a & 0xFFFF_FFFF == at & 0xFFFF_FFFF).take(4).collect();
     assert!(low.is_empty(), "written at the low halves: {low:x?}");
+}
+
+#[test]
+fn heap_pages_are_discarded_offered_reclaimed_and_undone_unless_executable() {
+    const MEM_RESET_UNDO: u64 = 0x100_0000;
+    for (ctx, mut m) in [x86(), x64()] {
+        if m.x64 {
+            let (base, size) = (crate::kernel::memory::HEAP64_EXTRA_BASE, crate::kernel::memory::HEAP64_EXTRA_SIZE);
+            ctx.shared.borrow_mut().heap.add_range(base, size);
+        }
+        let heap = api(&ctx, &mut m, "GetProcessHeap", &[]);
+        let block = api(&ctx, &mut m, "HeapAlloc", &[heap, 0, 0x1_0000]);
+        let at = (block + 0xFFF) & !0xFFF;
+        fill(&mut m, at, 0x4000);
+
+        // Discard whole pages of the heap block: zeroes them, undo succeeds.
+        clear_error(&ctx, &mut m);
+        assert_eq!(api(&ctx, &mut m, "DiscardVirtualMemory", &[at, 0x2000]), 0);
+        assert_eq!(last_error(&ctx, &mut m), 158);
+        assert_eq!(contents(&mut m, at, 0x2000), "zero");
+        assert_eq!(contents(&mut m, at + 0x2000, 0x2000), "kept");
+        assert_eq!(api(&ctx, &mut m, "VirtualAlloc", &[at, 0x2000, MEM_RESET_UNDO, 4]), at);
+
+        // Offer and reclaim whole pages of the heap block.
+        fill(&mut m, at, 0x4000);
+        assert_eq!(api(&ctx, &mut m, "OfferVirtualMemory", &[at, 0x2000, 4]), 0);
+        let mut probe = Probe { ctx: &ctx, out: Vec::new() };
+        probe.query(&mut m, "offered", at);
+        assert_eq!(probe.out.pop().unwrap(), "memory offered: state 1000 protect 1 type 20000");
+        assert_eq!(api(&ctx, &mut m, "OfferVirtualMemory", &[at, 0x2000, 4]), 87);
+        assert_eq!(api(&ctx, &mut m, "ReclaimVirtualMemory", &[at, 0x2000]), 0);
+        probe.query(&mut m, "reclaimed", at);
+        assert_eq!(probe.out.pop().unwrap(), "memory reclaimed: state 1000 protect 4 type 20000");
+        assert_eq!(contents(&mut m, at, 0x2000), "kept");
+
+        // Offered, undone, then reclaimed: ERROR_BUSY (170), contents kept.
+        assert_eq!(api(&ctx, &mut m, "OfferVirtualMemory", &[at, 0x2000, 1]), 0);
+        assert_eq!(api(&ctx, &mut m, "VirtualAlloc", &[at, 0x2000, MEM_RESET_UNDO, 4]), at);
+        assert_eq!(api(&ctx, &mut m, "ReclaimVirtualMemory", &[at, 0x2000]), 170);
+        assert_eq!(contents(&mut m, at, 0x2000), "kept");
+
+        // Once a heap is created with HEAP_CREATE_ENABLE_EXECUTE, untouched
+        // heap pages are PAGE_EXECUTE_READWRITE and refused (87), contents kept.
+        let untouched = at + 0x2000;
+        assert_ne!(api(&ctx, &mut m, "HeapCreate", &[0x4_0000, 0, 0]), 0);
+        assert_eq!(api(&ctx, &mut m, "DiscardVirtualMemory", &[untouched, 0x1000]), 87);
+        assert_eq!(api(&ctx, &mut m, "OfferVirtualMemory", &[untouched, 0x1000, 4]), 87);
+        assert_eq!(contents(&mut m, untouched, 0x1000), "kept");
+    }
 }

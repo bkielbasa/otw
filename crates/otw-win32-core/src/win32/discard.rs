@@ -54,8 +54,7 @@
 //! (`vmem::virtual_protect`), which neither VirtualAlloc nor VirtualFree
 //! sees otherwise. Memory above 4 GiB keeps no protection of its own
 //! (#522): an offered page there stays readable, and only this module's
-//! list of offered pages tells it is offered. The heap's pages, which
-//! VirtualQuery calls PAGE_EXECUTE_READWRITE here, are refused (87, #2730).
+//! list of offered pages tells it is offered.
 
 #[allow(unused_imports)]
 use crate::platform as std;
