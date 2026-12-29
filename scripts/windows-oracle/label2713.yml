@@ -1,0 +1,45 @@
+# The colours LibreOffice takes in the dark app mode (#2713): label2713.c,
+# x64, for each AppsUseLightTheme and mode of SetPreferredAppMode that
+# matters, on Server 2025 and 2022.
+name: label2713
+on:
+  push:
+    branches: [ci-2713]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT label2713.c uxtheme.lib user32.lib gdi32.lib advapi32.lib /Febin/label2713.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($round in '0 1', '1 2', '1 1', '0 -') {
+            $light, $mode = $round.Split(' ')
+            cmd /c "bin\label2713.exe $light $mode >> out\label2713.txt 2>&1"
+            "exit=$LASTEXITCODE" | Add-Content out\label2713.txt
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: label2713-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -1,0 +1,33 @@
+# What Windows Server 2025 answered scripts/windows-oracle/label2713.c
+# (#2713), run 52493631719: lines of its output. "asked": a class list, for
+# no window or for one allowed dark, that window's SetWindowTheme name, part
+# and state, property: GetThemeColor's result and the colour, 563412 where
+# it wrote none. "text": the text colour of a part in states 1 to 8 (- an
+# error, nothing written). See scripts/windows-oracle/notes/label2713.md.
+== apps light 0 mode 1: ShouldAppsUseDarkMode 1
+asked ItemsView no-window Explorer 0.0 3802: 00000000 191919
+asked ItemsView no-window Explorer 0.0 3803: 00000000 ffffff
+asked ItemsView no-window Explorer 0.0 3815: 80070490 563412
+asked ItemsView no-window Explorer 0.0 1622: 80070490 563412
+asked Button window Explorer 1.1 3803: 00000000 ffffff
+asked Button window Explorer 3.5 3803: 00000000 ffffff
+asked Menu window - 14.1 3803: 00000000 ffffff
+asked Toolbar window - 0.0 3802: 00000000 383838
+asked Textstyle window - 6.1 3803: 00000000 0066cc
+text Button Explorer 1: ffffff ffffff ffffff cccccc ffffff ffffff ffffff ffffff
+text Button Explorer 2: - - - cccccc - - - cccccc
+text Button Explorer 3: ffffff ffffff ffffff cccccc ffffff ffffff ffffff cccccc
+text Edit Explorer 1: ffffff - - 6d6d6d - - - 575757
+text TreeView Explorer 1: - ffffff ffffff 6d6d6d ffffff ffffff - -
+text ItemsView - 1: ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff
+text Toolbar - 1: ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff
+text Combobox CFD 5: ffffff ffffff ffffff 6d6d6d ffffff ffffff ffffff ffffff
+== apps light 1 mode 1: ShouldAppsUseDarkMode 0
+asked ItemsView no-window Explorer 0.0 3802: 00000000 ffffff
+asked ItemsView no-window Explorer 0.0 3803: 00000000 000000
+asked ItemsView no-window Explorer 0.0 3815: 80070490 563412
+asked ItemsView no-window Explorer 0.0 1622: 80070490 563412
+asked Button window Explorer 1.1 3803: 00000000 000000
+asked Menu window - 14.1 3803: 00000000 000000
+asked Toolbar window - 0.0 3802: 00000000 f0f0f0
+asked Textstyle window - 6.1 3803: 00000000 0066cc

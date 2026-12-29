@@ -252,6 +252,23 @@ impl Theme {
         self.variant.is_some()
             && parts::find(self.name(), part, state).is_some_and(|row| row.fill == parts::Fill::Dark || (row.ink == parts::Ink::OnDark && self.name().starts_with("DarkMode")))
     }
+
+    /// A dark-mode Button's BP_CHECKBOX: on Server 2025 its text is light,
+    /// dimmed in the disabled states; on 2022, which [`parts`] has, it has
+    /// a colour in the disabled states only (label2713.c, #2713).
+    fn check_box_in_dark_mode(self, part: i32) -> bool {
+        self.class == Class::Button && part == 3 && self.variant.is_some() && self.name().starts_with("DarkMode")
+    }
+
+    /// Whether GetThemeColor has a text colour for the part. A dark-mode
+    /// class answers none where Windows has none (label2713.c, #2713): a
+    /// program that looks at the colour alone keeps the one it had, not
+    /// black for its dark ground.
+    fn has_text_color(self, part: i32, state: i32) -> bool {
+        !(self.variant.is_some() && self.name().starts_with("DarkMode"))
+            || self.check_box_in_dark_mode(part)
+            || parts::find(self.name(), part, state).is_none_or(|row| row.ink != parts::Ink::None)
+    }
 }
 
 /// The class of a handle.
@@ -535,7 +552,9 @@ fn part_look(theme: impl Into<Theme>, part: i32, state: i32) -> Option<Look> {
     let theme = theme.into();
     let look = look::look(theme.class, part, state.max(1));
     if !theme.dark(part, state) {
-        return look;
+        // (A dark-mode check box's label is light, whatever its box is:
+        // label2713, Server 2025; LibreOffice's plain labels take it.)
+        return if theme.check_box_in_dark_mode(part) { look.map(|look| Look { text: look::dark(look).text, ..look }) } else { look };
     }
     if theme.class == Class::Menu {
         return look::menu_look(crate::win32::theme::menus(true), part, state.max(1)).or(look);
@@ -589,6 +608,7 @@ pub fn theme_color(class: impl Into<Theme>, part: i32, state: i32, property: u32
     match property {
         tmt::BORDERCOLOR | tmt::BORDERCOLORHINT => look.border.or(look.fill),
         tmt::FILLCOLOR | tmt::FILLCOLORHINT => look.fill.or(Some(look::FIELD)),
+        tmt::TEXTCOLOR if !class.has_text_color(part, state) => None,
         tmt::TEXTCOLOR | tmt::TEXTCOLORHINT => Some(look.text),
         tmt::GLYPHTEXTCOLOR => Some(look.glyph_color),
         tmt::ACCENTCOLORHINT => Some(crate::win32::theme::accent()),
