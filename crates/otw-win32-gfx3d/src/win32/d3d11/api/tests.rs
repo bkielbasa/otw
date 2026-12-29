@@ -641,19 +641,17 @@ fn a_texture_opened_on_another_device_is_that_devices_over_the_same_pixels() {
 }
 
 #[test]
-fn waiting_for_the_vertical_blank_always_waits() {
-    // A caller looping on WaitForVBlank (Firefox's vsync thread) is
-    // held at most a frame and at least a millisecond each time.
-    assert_eq!(vblank_wait(0), 16);
-    assert_eq!(vblank_wait(1), 15);
-    assert_eq!(vblank_wait(15), 1);
-    assert_eq!(vblank_wait(16), 16);
-    assert!((0..1000).all(|t| (1..=16).contains(&vblank_wait(t))));
-    // Successive waits land on the blanks.
-    let mut t = 3;
-    for _ in 0..5 {
-        t += u64::from(vblank_wait(t));
-        assert_eq!(t % 16, 0);
+fn wait_for_vblank_made_again_waits_for_the_same_blank() {
+    // #2288: Firefox's vertical-blank thread comes off the CPU in
+    // WaitForVBlank, and the call made again waited for the next blank,
+    // and the next: Firefox drew nothing meanwhile, for seconds.
+    for (ctx, mut m) in [x64(), x86()] {
+        let output = singleton(&ctx, &mut m, Kind::Output);
+        let args = [u64::from(output); 1];
+        crate::win32::sync::blank::testing::goes_on_with_its_blank(&ctx, m.ptr_size(), &mut |memory| {
+            let answer = call(&ctx, memory, "D3D_Output_WaitForVBlank", &args).expect("WaitForVBlank");
+            assert_eq!(answer.wide.unwrap_or(u64::from(answer.value)), S_OK);
+        });
     }
 }
 

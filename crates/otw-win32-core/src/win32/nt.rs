@@ -2192,9 +2192,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // The next frame of a 60 Hz display.
         "DwmFlush" => {
-            let now = ctx.shared.borrow().ticks();
-            let wait = 16 - (now % 16).min(15);
-            win32(ctx, memory, "KERNEL32.dll", "Sleep", &[wait as u32]);
+            crate::win32::sync::blank::wait_for_blank(ctx, memory);
             ok(0)
         }
         // (count, handles, timeout, wake mask, flags: 1 = wait for all)

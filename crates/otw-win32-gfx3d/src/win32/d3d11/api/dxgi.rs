@@ -94,13 +94,6 @@ fn output_desc(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64) {
     let _ = memory.write_ptr_at(at + 88, 0x0001_0001);
 }
 
-/// Milliseconds from `now` (ms) to the next vertical blank of a 60 Hz
-/// display: 1 to 16, never 0.
-pub fn vblank_wait(now: u64) -> u32 {
-    let period = 16;
-    (period - now % period).clamp(1, period) as u32
-}
-
 fn screen(ctx: &ApiContext) -> (u32, u32) {
     let (w, h) = ctx.shared.borrow().gui.screen;
     (w.max(1) as u32, h.max(1) as u32)
@@ -460,9 +453,7 @@ pub(super) fn dxgi(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, m
             // or the thread spins a processor.
             // The blank is when DWM shows what was presented.
             composition::compose_due(ctx, memory, true);
-            let now = ctx.shared.borrow().ticks();
-            let wait = vblank_wait(now);
-            crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName("Sleep".into()), &[wait], 0);
+            crate::win32::sync::blank::wait_for_blank(ctx, memory);
             S_OK
         }
         (Kind::Output, "ReleaseOwnership") => S_OK,
