@@ -736,19 +736,19 @@ fn control_service(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         Some(number) => u64::from(number),
         None => send_control(service, control)?,
     };
-    let began = std::time::Instant::now();
-    loop {
+    // (The control's number tells one ControlService from the next.)
+    crate::win32::sync::limits::limited(ctx, memory, call, &[number], |_| WAIT_MS as u32, |memory, limit| loop {
         if control_handled(service, number) {
             return Ok(true);
         }
-        if began.elapsed().as_millis() as u64 > WAIT_MS {
+        if limit.over() {
             return Err(ERROR_SERVICE_REQUEST_TIMEOUT);
         }
         if !crate::win32::sync::pause(ctx, memory, 20) {
             crate::win32::sync::came_off_in(ctx, thread, call, args, number as u32);
             return Ok(false);
         }
-    }
+    })
 }
 
 /// StartServiceCtrlDispatcher's work: connect, start ServiceMain, then

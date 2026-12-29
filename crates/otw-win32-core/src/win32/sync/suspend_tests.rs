@@ -64,6 +64,17 @@ fn a_debug_monitor_receives_another_processs_debug_strings() {
     assert_eq!(&bytes[4..20], b"hello, monitor\n\0", "the ANSI string with its NUL, after W's id");
     // Not ready (M has not set BUFFER_READY again): busy, nothing written.
     assert_eq!(kobj::with(|k| k.debug_monitor_write(w_pid, b"later")), DebugMonitor::Busy);
+    // Busy it stays: a thread of W's that comes off the CPU while it waits
+    // gives up after 10 seconds, however often its call is made again
+    // (#2631).
+    {
+        use super::limit_testing::{hold_clocks, until_it_ends, Worker};
+        hold_clocks();
+        let mut worker = Worker::new(4);
+        worker.write_bytes(0x100, b"later\0").unwrap();
+        let (_, took) = until_it_ends(&w, &mut worker, &mut |memory| crate::win32::nt::call(&w, memory, "OutputDebugStringA", &[0x100]).unwrap().value.into());
+        assert!((10_000..=10_002).contains(&took), "{took} ms");
+    }
     // A long string: 4091 bytes of it and a NUL, 4 KiB in all.
     assert_eq!(program_call_with(&m, m_main, "SetEvent", &[ready], ""), 1);
     let long = vec![b'a'; 5000];

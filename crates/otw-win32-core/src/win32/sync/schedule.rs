@@ -267,6 +267,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         }
         shared.sync.remaking.remove(&thread);
         shared.sync.before_wait.remove(&thread);
+        shared.sync.limits.remove(&thread);
         shared.sync.tls.retain(|(t, _), _| *t != thread);
         shared.sync.last_errors.remove(&thread);
         shared.sync.tebs.remove(&thread);

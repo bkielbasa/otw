@@ -37,7 +37,6 @@ pub const WAIT_TIMEOUT: u32 = 258;
 pub const WAIT_FAILED: u32 = u32::MAX;
 pub const ERROR_INVALID_HANDLE: u32 = 6;
 pub const ERROR_NOT_GUI_PROCESS: u32 = 1471;
-const INFINITE: u32 = u32::MAX;
 /// How often a waiting call looks again.
 const LOOK_EVERY_MS: u32 = 10;
 
@@ -161,26 +160,39 @@ fn target_of(ctx: &ApiContext, handle: u32) -> Option<Target> {
 
 /// WaitForInputIdle(`handle`, `timeout` ms).
 pub fn wait_for_input_idle(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, timeout: u32) -> u32 {
-    if let Some((value, error)) = first_answer(look(target_of(ctx, handle))) {
-        if let Some(error) = error {
-            ctx.shared.borrow_mut().last_error = error;
-        }
-        return value;
-    }
-    let deadline = (timeout != INFINITE).then(|| super::now().saturating_add(u64::from(timeout) * 1000));
-    loop {
-        if deadline.is_some_and(|deadline| super::now() >= deadline) {
-            return WAIT_TIMEOUT;
-        }
-        if crate::win32::sync::ending(ctx, memory) {
-            return WAIT_FAILED;
-        }
-        // (Its lock given up meanwhile: the other threads go on.)
-        crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", crate::kernel::pe::ImportName::named("Sleep"), &[LOOK_EVERY_MS], 0);
-        if let Some(value) = later_answer(look(target_of(ctx, handle))) {
+    let args = [u64::from(handle), u64::from(timeout)];
+    crate::win32::sync::limits::limited(ctx, memory, "WaitForInputIdle", &args, |_| timeout, |memory, limit| {
+        // (Made again, its thread back on the CPU, the call waits already.)
+        if limit.again() {
+            if let Some(value) = later_answer(look(target_of(ctx, handle))) {
+                return value;
+            }
+        } else if let Some((value, error)) = first_answer(look(target_of(ctx, handle))) {
+            if let Some(error) = error {
+                ctx.shared.borrow_mut().last_error = error;
+            }
             return value;
         }
-    }
+        loop {
+            if limit.over() {
+                return WAIT_TIMEOUT;
+            }
+            if crate::win32::sync::ending(ctx, memory) {
+                return WAIT_FAILED;
+            }
+            // (Its lock given up meanwhile: the other threads go on. Never
+            // Sleep(0): the thread comes off the CPU in that without a wait,
+            // and the call made again would be a new one.)
+            let ms = limit.left().clamp(1, LOOK_EVERY_MS);
+            crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", crate::kernel::pe::ImportName::named("Sleep"), &[ms], 0);
+            if ctx.shared.borrow().sync.waits_for_thread(memory.current_thread()) {
+                return WAIT_TIMEOUT; // (Off the CPU: the call is made again.)
+            }
+            if let Some(value) = later_answer(look(target_of(ctx, handle))) {
+                return value;
+            }
+        }
+    })
 }
 
 #[cfg(test)]

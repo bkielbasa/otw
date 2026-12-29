@@ -13,6 +13,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::kernel::pe::ImportName;
+use crate::win32::sync::limits::limited;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const STATUS_SUCCESS: u32 = 0;
@@ -412,9 +413,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // the calls queued end it with STATUS_USER_APC, NtAlertThread with
         // STATUS_ALERTED).
         "NtWaitForSingleObject" => {
-            let milliseconds = timeout_milliseconds(memory, arg(2));
             let alertable = p(1) & 0xFF != 0;
-            let result = crate::win32::sync::native::wait_objects(ctx, memory, vec![p(0)], false, alertable, milliseconds);
+            let result = limited(ctx, memory, "NtWaitForSingleObject", a, |memory| timeout_milliseconds(memory, arg(2)), |memory, limit| {
+                crate::win32::sync::native::wait_objects(ctx, memory, vec![p(0)], false, alertable, limit.ms())
+            });
             // (STATUS_INVALID_HANDLE, or STATUS_ACCESS_DENIED for a handle
             // without SYNCHRONIZE or of a kind that cannot be waited on,
             // #1373.)
@@ -428,21 +430,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if !(1..=64).contains(&p(0)) {
                 return done(STATUS_INVALID_PARAMETER_1);
             }
-            let milliseconds = timeout_milliseconds(memory, arg(4));
             let all = p(2) == 0;
             let alertable = p(3) & 0xFF != 0;
             let handles: Vec<u32> = (0..p(0)).map(|i| memory.read_ptr_at(arg(1) + u64::from(i * ptr)).unwrap_or(0) as u32).collect();
             if all && crate::win32::sync::refuse::names_twice(ctx, &handles) {
                 return done(STATUS_INVALID_PARAMETER_MIX);
             }
-            let result = crate::win32::sync::native::wait_objects(ctx, memory, handles, all, alertable, milliseconds);
+            let result = limited(ctx, memory, "NtWaitForMultipleObjects", a, |memory| timeout_milliseconds(memory, arg(4)), |memory, limit| {
+                crate::win32::sync::native::wait_objects(ctx, memory, handles, all, alertable, limit.ms())
+            });
             done(if result == u32::MAX { crate::win32::sync::refuse::wait_status(ctx.shared.borrow().last_error) } else { result })
         }
         // (alertable, &interval): a positive interval is a system time.
         "NtDelayExecution" => {
-            let milliseconds = timeout_milliseconds(memory, arg(1));
             let yield_only = arg(1) != 0 && memory.read_u64_at(arg(1)) == Some(0);
-            done(crate::win32::sync::native::delay(ctx, memory, p(0) & 0xFF != 0, milliseconds, yield_only))
+            done(limited(ctx, memory, "NtDelayExecution", a, |memory| timeout_milliseconds(memory, arg(1)), |memory, limit| {
+                crate::win32::sync::native::delay(ctx, memory, p(0) & 0xFF != 0, limit.ms(), yield_only)
+            }))
         }
         // (thread).
         "NtAlertThread" => done(crate::win32::sync::native::alert_thread(ctx, memory, p(0))),

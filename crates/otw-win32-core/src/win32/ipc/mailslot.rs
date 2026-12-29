@@ -45,7 +45,6 @@ const ERROR_INVALID_NAME: u32 = 123;
 const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 const ERROR_SEM_TIMEOUT: u32 = 121;
 const MAILSLOT_NO_MESSAGE: u32 = u32::MAX;
-const MAILSLOT_WAIT_FOREVER: u32 = u32::MAX;
 const INVALID: u64 = super::INVALID_HANDLE_VALUE;
 /// GENERIC_WRITE, GENERIC_ALL, MAXIMUM_ALLOWED, FILE_WRITE_DATA.
 const WRITE_RIGHTS: u32 = 0x4000_0000 | 0x1000_0000 | 0x0200_0000 | 0x2;
@@ -246,17 +245,18 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if writer.is_some() {
                 return fail(ERROR_ACCESS_DENIED, 0);
             }
-            read(ctx, memory, slot, (p(0), w(1), p(2), w(3))).map_or_else(|code| fail(code, 0), ok)
+            // (A timeout of MAILSLOT_WAIT_FOREVER is INFINITE.)
+            let timeout = |_: &mut dyn GuestMemory| kobj::with(|k| k.mailslots.get(&slot).map_or(0, |s| s.timeout));
+            sync::limits::limited(ctx, memory, "a mailslot's ReadFile", a, timeout, |memory, limit| read(ctx, memory, slot, (w(1), p(2), w(3)), limit)).map_or_else(|code| fail(code, 0), ok)
         }
         _ => None,
     }
 }
 
-/// A read of mailslot `slot` through `handle` into `buffer` (`len`
-/// bytes), its count at `done`: Ok(1) read, Ok(0) the thread came off the
-/// CPU to wait (the call is made again), Err(error).
-fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buffer, len, done): (u32, u64, u32, u64)) -> Result<u64, u32> {
-    let thread = memory.current_thread();
+/// A read of mailslot `slot` into `buffer` (`len` bytes), its count at
+/// `done`, within `limit`: Ok(1) read, Ok(0) the thread came off the CPU to
+/// wait (the call is made again), Err(error).
+fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (buffer, len, done): (u64, u32, u64), limit: &sync::limits::Limit) -> Result<u64, u32> {
     loop {
         woken::forget(ctx, memory); // (#2231)
         let taken = kobj::with(|k| {
@@ -266,18 +266,10 @@ fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buff
                 Some(_) => Ok(s.messages.pop_front()),
                 None => Ok(None),
             })
-            .map(|taken| (taken, s.timeout))
         });
-        let Some((taken, timeout)) = taken else {
-            return Err(ERROR_INVALID_HANDLE);
-        };
-        match taken {
-            Err(code) => {
-                ctx.shared.borrow_mut().ipc.mailslot_reads.remove(&(thread, handle));
-                return Err(code);
-            }
+        match taken.unwrap_or(Err(ERROR_INVALID_HANDLE)) {
+            Err(code) => return Err(code),
             Ok(Some(message)) => {
-                ctx.shared.borrow_mut().ipc.mailslot_reads.remove(&(thread, handle));
                 let _ = memory.write_bytes_at(buffer, &message);
                 if done != 0 {
                     let _ = memory.write_u32_at(done, message.len() as u32);
@@ -288,16 +280,12 @@ fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buff
             Ok(None) => {}
         }
         // None waiting: until the timeout (from the read's start) is out.
-        let now = ctx.shared.borrow().ticks();
-        let deadline = *ctx.shared.borrow_mut().ipc.mailslot_reads.entry((thread, handle)).or_insert_with(|| {
-            if timeout == MAILSLOT_WAIT_FOREVER { u64::MAX } else { now + u64::from(timeout) }
-        });
-        if now >= deadline {
-            ctx.shared.borrow_mut().ipc.mailslot_reads.remove(&(thread, handle));
+        let left = limit.left();
+        if left == 0 {
             return Err(ERROR_SEM_TIMEOUT);
         }
         // Until a message or the timeout, not every 5 ms (#2231).
-        let ms = (deadline - now).min(u64::from(woken::FALLBACK_MS)) as u32;
+        let ms = left.min(woken::FALLBACK_MS);
         #[cfg(test)]
         WAITED.with(|w| w.set(w.get() + 1));
         let until = woken::Until::Mail(slot);
@@ -305,7 +293,6 @@ fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, slot: u64, (handle, buff
             return Ok(0);
         }
         if !woken::wait_here(ctx, memory, until, ms) {
-            ctx.shared.borrow_mut().ipc.mailslot_reads.remove(&(thread, handle));
             return Err(ERROR_OPERATION_ABORTED);
         }
     }

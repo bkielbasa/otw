@@ -105,9 +105,6 @@ pub struct State {
     /// Blocking ConnectNamedPipe calls that came off the CPU to wait, by
     /// thread and handle.
     connecting: HashSet<(u32, u32)>,
-    /// Mailslot reads waiting for a message, by thread and handle: when
-    /// their timeout is out (`mailslot`).
-    mailslot_reads: HashMap<(u32, u32), u64>,
 }
 
 fn trace(ctx: &ApiContext) -> bool {

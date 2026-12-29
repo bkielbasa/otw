@@ -2502,20 +2502,20 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                     // Signalled while input waits to be read.
                     let Target::Input(console) = target else { return ok(0) };
                     let timeout = p(1);
-                    let started = std::time::Instant::now();
-                    loop {
+                    let args = [u64::from(handle), u64::from(timeout)];
+                    ok(crate::win32::sync::limits::limited(ctx, memory, "a wait for console input", &args, |_| timeout, |memory, limit| loop {
                         let waiting = with(|s| s.consoles.get(&console).map(|c| !c.input.is_empty() || !c.ready.is_empty())).unwrap_or(true);
                         if waiting {
-                            return ok(0);
+                            return 0;
                         }
-                        if timeout != u32::MAX && started.elapsed().as_millis() as u64 >= timeout as u64 {
-                            return ok(0x102);
+                        if limit.over() || memory.stopping() {
+                            return 0x102;
                         }
-                        if memory.stopping() {
-                            return ok(0x102);
+                        nap(ctx, memory, limit.left().clamp(1, 10));
+                        if ctx.shared.borrow().sync.waits_for_thread(memory.current_thread()) {
+                            return 0x102; // (Off the CPU: the call is made again.)
                         }
-                        nap(ctx, memory, timeout.min(10));
-                    }
+                    }))
                 }
                 _ => {
                     let _ = ERROR_GEN_FAILURE;

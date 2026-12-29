@@ -12,8 +12,7 @@
 
 use super::*;
 
-/// The call `made_again` knows the wait by; its step is the milliseconds
-/// it waits.
+/// The call `limits` knows the wait by.
 const CALL: &str = "the vertical blank";
 
 /// Milliseconds from `now` (ms) to the next vertical blank of a 60 Hz
@@ -26,13 +25,7 @@ fn vblank_wait(now: u64) -> u32 {
 /// Wait until the next vertical blank. False when the thread came off the
 /// CPU: its call is made again, and goes on waiting for the same blank.
 pub fn wait_for_blank(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
-    let thread = memory.current_thread();
-    let ms = made_again(ctx, thread, CALL, &[]).unwrap_or_else(|| vblank_wait(ctx.shared.borrow().ticks()));
-    let waited = pause(ctx, memory, ms);
-    if !waited {
-        came_off_in(ctx, thread, CALL, &[], ms);
-    }
-    waited
+    limits::limited(ctx, memory, CALL, &[], |_| vblank_wait(ctx.shared.borrow().ticks()), |memory, limit| pause(ctx, memory, limit.ms()))
 }
 
 /// What the tests of the calls that wait for the blank share, those of the

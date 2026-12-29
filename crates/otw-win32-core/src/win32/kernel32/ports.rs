@@ -189,6 +189,43 @@ pub(crate) fn close_port(ctx: &ApiContext, port: u32) {
     crate::win32::sync::signal(ctx, port);
 }
 
+/// GetQueuedCompletionStatus's wait, up to `timeout` ms, for a packet in
+/// `port`: None once there is one, its time is out or the thread came off
+/// the CPU (the call is made again); else the error of a closed port,
+/// ERROR_INVALID_HANDLE of one closed before the call and
+/// ERROR_ABANDONED_WAIT_0 of one closed while it waited (Microsoft's page
+/// of the function, Remarks; #1490). Woken for a packet another thread
+/// took, it waits on for what is left of its time (#2631).
+pub(crate) fn await_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, timeout: u32) -> Option<u32> {
+    use crate::win32::sync;
+    let args = [u64::from(port), u64::from(timeout)];
+    sync::limits::limited(ctx, memory, "GetQueuedCompletionStatus", &args, |_| timeout, |memory, limit| {
+        let mut waited = limit.again();
+        loop {
+            if sync::was_closed(ctx, port) {
+                return Some(if waited { crate::win32::nt::ERROR_ABANDONED_WAIT_0 } else { ERROR_INVALID_HANDLE });
+            }
+            if ctx.shared.borrow().nt.ports.get(&port).is_some_and(|queue| !queue.is_empty()) {
+                return None;
+            }
+            let mut call = |name: &'static str, args: &[u32]| crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", crate::kernel::pe::ImportName::named(name), args, 0).map(|o| o.value);
+            call("ResetEvent", &[port]);
+            let woken = call("WaitForSingleObject", &[port, limit.ms()]) == Some(0);
+            if memory.stopping() || ctx.shared.borrow().sync.waits_for_thread(memory.current_thread()) {
+                return None;
+            }
+            // (A handle that is no port, a file's or a process's, may be
+            // signalled for good: no packet will come.)
+            let waits_on = woken && ctx.shared.borrow().nt.ports.contains_key(&port);
+            if !waits_on && !sync::was_closed(ctx, port) {
+                return None;
+            }
+            waited = true;
+            limit.go_on();
+        }
+    })
+}
+
 /// Forget this process's closed completion port `port` once nothing
 /// posts to it (an open file, pipe end or file of another process's bound
 /// to it, a job told to it) and no wait is under way on it (#1490); then

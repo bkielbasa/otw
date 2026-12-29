@@ -687,6 +687,39 @@ fn a_service_that_stops_with_an_error_keeps_its_exit_code() {
     assert_eq!((s.state, s.win32_exit_code), (SERVICE_STOPPED, 1), "{s:?}");
 }
 
+/// ControlService of a service whose handler does not return gives up
+/// after 30 seconds, also for a thread that comes off the CPU while it
+/// waits and makes its call again (#2631); the control is sent once.
+#[test]
+fn control_service_made_again_gives_up_when_its_time_is_out() {
+    use crate::win32::sync::limit_testing::{hold_clocks, until_it_ends, Worker};
+    let _drive = drive("stuck");
+    create(&service("StuckSvc")).unwrap();
+    let (ctx, mut m) = process(local_system(), 4);
+    let pid = ctx.shared.borrow().pid;
+    let Begin::Start(_) = begin_start("StuckSvc", (1, 1), &[]).unwrap() else { panic!() };
+    started("StuckSvc", pid);
+    connect(pid).unwrap();
+    register_handler(pid, "StuckSvc", Handler { function: 1, context: 0, ex: false }).unwrap();
+    let scm = call(&ctx, &mut m, "OpenSCManagerW", &[0, 0, SC_MANAGER_ALL_ACCESS]);
+    let name = put_wide(&mut m, 0x1000, "StuckSvc");
+    let handle = call(&ctx, &mut m, "OpenServiceW", &[scm, name, SERVICE_ALL_ACCESS]);
+    assert_ne!(handle, 0, "error {}", error(&ctx));
+    hold_clocks();
+    let mut worker = Worker::new(4);
+    let control = ImportName::ByName("ControlService".into());
+    for round in 0..2 {
+        let (got, took) = until_it_ends(&ctx, &mut worker, &mut |memory| {
+            crate::win32::dispatch_with_memory(&ctx, memory, "ADVAPI32.dll", &control, &[handle, SERVICE_CONTROL_INTERROGATE, 0x2000], 0).unwrap().value.into()
+        });
+        assert_eq!((got, error(&ctx)), (0, ERROR_SERVICE_REQUEST_TIMEOUT), "round {round}");
+        assert!((WAIT_MS..=WAIT_MS + 20).contains(&took), "round {round}: {took} ms");
+        assert!(take_control(pid).is_some(), "the control");
+        assert!(take_control(pid).is_none(), "once");
+    }
+    crate::win32::kobj::with(|k| k.end(pid, 0));
+}
+
 // ── sc ──
 
 #[test]

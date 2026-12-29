@@ -664,11 +664,13 @@ fn set_free(ctx: &ApiContext, thread: u32, free: bool) {
 /// addresses: a 64-bit program's may be above 4 GiB (#2019).
 pub fn co_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, timeout: u32, count: u32, handles: u64, out: u64) -> u64 {
     const RPC_S_CALLPENDING: u64 = 0x8001_0115;
-    let start = ctx.shared.borrow().ticks();
-    loop {
+    let args = [u64::from(flags), u64::from(timeout), u64::from(count), handles, out];
+    crate::win32::sync::limits::limited(ctx, memory, "CoWaitForMultipleHandles", &args, |_| timeout, |memory, limit| loop {
         run_incoming(ctx, memory);
-        let waited = ctx.shared.borrow().ticks().saturating_sub(start);
-        let left = if timeout == u32::MAX { u32::MAX } else { timeout.saturating_sub(u32::try_from(waited).unwrap_or(u32::MAX)) };
+        let left = limit.left();
+        if left == 0 && timeout != 0 && count == 0 {
+            return RPC_S_CALLPENDING;
+        }
         let piece = left.min(10);
         let alertable = u32::from(flags & 2 != 0);
         let result = if count == 0 {
@@ -679,6 +681,9 @@ pub fn co_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, timeo
         } else {
             wait_for_multiple(ctx, memory, count, handles, flags & 1, piece, alertable)
         };
+        if ctx.shared.borrow().sync.waits_for_thread(memory.current_thread()) {
+            return 0; // (Off the CPU: the call is made again.)
+        }
         match result {
             0x102 if left > piece => continue,
             0x102 => return RPC_S_CALLPENDING,
@@ -688,7 +693,7 @@ pub fn co_wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, flags: u32, timeo
                 return 0;
             }
         }
-    }
+    })
 }
 
 /// WaitForMultipleObjectsEx(count, handles, all, timeout, alertable) with

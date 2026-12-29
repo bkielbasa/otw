@@ -74,8 +74,8 @@ pub(super) fn output_debug_string(ctx: &ApiContext, memory: &mut dyn GuestMemory
 /// monitor to take the last string (`made_again`).
 const MONITOR_STEP: u32 = 1;
 
-/// How long OutputDebugString waits for a busy monitor, as Windows' does.
-const MONITOR_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How many ms OutputDebugString waits for a busy monitor, as Windows' does.
+const MONITOR_WAIT_MS: u32 = 10_000;
 
 /// OutputDebugString hands `ansi` to a debug monitor (DbgView, or any
 /// program that made the DBWIN_BUFFER section and the DBWIN_BUFFER_READY
@@ -83,19 +83,18 @@ const MONITOR_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// handled (#285): it waits up to 10 seconds for the monitor's buffer to
 /// be free, then writes the process id and the string into it and sets
 /// DATA_READY (`kobj::Kernel::debug_monitor_write`). A thread that comes
-/// off the CPU while it waits goes on waiting when the call is made again
-/// (the wait starts anew then).
+/// off the CPU while it waits goes on waiting when the call is made again,
+/// for the rest of the 10 seconds (#2631).
 fn debug_monitor(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &'static str, text: u32, ansi: &[u8]) {
     if !crate::win32::kobj::debug_monitor_maybe() {
         return;
     }
     let pid = ctx.shared.borrow().pid;
-    let deadline = std::time::Instant::now() + MONITOR_WAIT;
-    loop {
+    crate::win32::sync::limits::limited(ctx, memory, call, &[u64::from(text)], |_| MONITOR_WAIT_MS, |memory, limit| loop {
         if crate::win32::kobj::with(|k| k.debug_monitor_write(pid, ansi)) != crate::win32::kobj::DebugMonitor::Busy {
             return;
         }
-        if std::time::Instant::now() >= deadline {
+        if limit.over() {
             return;
         }
         let last_error = ctx.shared.borrow().last_error;
@@ -105,7 +104,7 @@ fn debug_monitor(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &'static 
             crate::win32::sync::came_off_in(ctx, memory.current_thread(), call, &[text], MONITOR_STEP);
             return;
         }
-    }
+    })
 }
 
 /// OutputDebugString's exceptions, to the process's vectored handlers

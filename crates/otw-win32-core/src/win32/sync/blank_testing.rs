@@ -36,9 +36,9 @@ pub fn goes_on_with_its_blank(ctx: &ApiContext, ptr_size: u32, call: &mut dyn Fn
     let mut memory = OffCpu(ptr_size);
     let thread = memory.current_thread();
     call(&mut memory);
-    let ms = made_again(ctx, thread, CALL, &[]).expect("off the CPU, its wait kept");
+    let ms = ctx.shared.borrow().sync.wait_timeout_of(thread).expect("off the CPU");
     assert!((1..=16).contains(&ms), "{ms} ms to the next blank");
-    came_off_in(ctx, thread, CALL, &[], LONG);
+    limits::change(ctx, thread, CALL, &[], LONG);
     let deadline = Some(u64::MAX);
     ctx.shared.borrow_mut().sync.waits.insert(thread, Wait { timeout: LONG, deadline, ..Wait::default() });
     call(&mut memory);
@@ -47,5 +47,5 @@ pub fn goes_on_with_its_blank(ctx: &ApiContext, ptr_size: u32, call: &mut dyn Fn
     ctx.shared.borrow_mut().sync.waits.get_mut(&thread).expect("it waits").deadline = Some(0);
     call(&mut memory);
     assert!(!ctx.shared.borrow().sync.waits.contains_key(&thread), "its blank ends the wait");
-    assert_eq!(made_again(ctx, thread, CALL, &[]), None, "nothing kept for the next call");
+    assert!(!ctx.shared.borrow().sync.limits.contains_key(&thread), "nothing kept for the next call");
 }

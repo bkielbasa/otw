@@ -776,10 +776,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // for relative): SignalObjectAndWait.
         "NtSignalAndWaitForSingleObject" => {
             // (A positive timeout is a system time, #1412.)
-            let milliseconds = crate::win32::ntnative::timeout_milliseconds(memory, arg(3));
+            let reckon = |memory: &mut dyn GuestMemory| crate::win32::ntnative::timeout_milliseconds(memory, arg(3));
             // Alertable, it is a native wait (#1419): STATUS_USER_APC for
             // calls queued, STATUS_ALERTED for an alert, as NtWaitFor*.
-            done(match signal_and_wait(ctx, memory, p(0), p(1), milliseconds, p(2) & 0xFF != 0, true) {
+            let result = crate::win32::sync::limits::limited(ctx, memory, "NtSignalAndWaitForSingleObject", a, reckon, |memory, limit| {
+                signal_and_wait(ctx, memory, p(0), p(1), limit.ms(), p(2) & 0xFF != 0, true)
+            });
+            done(match result {
                 Ok(result) => result,
                 Err(status) => status,
             })

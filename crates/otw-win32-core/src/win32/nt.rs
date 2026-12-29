@@ -1598,22 +1598,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "GetQueuedCompletionStatus" => {
             // (port, &bytes, &key, &overlapped, timeout)
             let port = p(0);
-            let empty = |ctx: &ApiContext| ctx.shared.borrow().nt.ports.get(&port).is_none_or(|q| q.is_empty());
-            if crate::win32::sync::was_closed(ctx, port) {
-                set_error(ctx, 6); // ERROR_INVALID_HANDLE
-                return ok(0);
-            }
-            if empty(ctx) {
-                win32(ctx, memory, "KERNEL32.dll", "ResetEvent", &[port]);
-                win32(ctx, memory, "KERNEL32.dll", "WaitForSingleObject", &[port, p(4)]);
-                // The port closed while the call waited: FALSE, no
-                // packet, ERROR_ABANDONED_WAIT_0 (Microsoft's page of the
-                // function, Remarks; #1490).
-                if crate::win32::sync::was_closed(ctx, port) {
+            let port_error = crate::win32::kernel32::await_packet(ctx, memory, port, p(4));
+            if let Some(error) = port_error {
+                // (Closed while the call waited: no packet, #1490.)
+                if error == ERROR_ABANDONED_WAIT_0 {
                     let _ = memory.write_ptr_at(arg(3), 0);
-                    set_error(ctx, ERROR_ABANDONED_WAIT_0);
-                    return ok(0);
                 }
+                set_error(ctx, error);
+                return ok(0);
             }
             let packet = ctx.shared.borrow_mut().nt.ports.get_mut(&port).and_then(VecDeque::pop_front);
             match packet {

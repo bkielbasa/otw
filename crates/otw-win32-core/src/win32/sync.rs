@@ -28,6 +28,7 @@ mod wait;
 mod wakes;
 pub mod blank;
 mod pulse;
+pub mod limits;
 mod trace;
 mod dispatch;
 pub mod access;
@@ -234,6 +235,9 @@ pub struct SyncState {
     /// in their wait: the call, its arguments and the step it waits at
     /// (`made_again`).
     before_wait: HashMap<u32, (&'static str, Vec<u32>, u32)>,
+    /// The time limits of the calls threads are off the CPU in
+    /// (`limits::limited`), by thread.
+    limits: limits::Limits,
     /// The wake-ups of each address threads wait on.
     wakes: HashMap<u64, wakes::Wakes>,
     /// Thread-local storage of threads other than the first, by (thread, slot).
@@ -602,6 +606,10 @@ pub fn live_threads(sync: &SyncState) -> impl Iterator<Item = u32> + '_ {
     sync.threads.iter().filter(|(_, exit)| exit.is_none()).map(|(&id, _)| id)
 }
 
+#[cfg(test)]
+pub(crate) mod limit_testing;
+#[cfg(test)]
+mod limit_tests;
 #[cfg(test)]
 mod run_tests;
 #[cfg(test)]

@@ -87,16 +87,6 @@ fn status_of_bool(ctx: &ApiContext, ok: u64) -> u32 {
     }
 }
 
-/// A native timeout (`at`: a LARGE_INTEGER or NULL) in milliseconds.
-fn timeout_ms(memory: &mut dyn GuestMemory, at: u64) -> u32 {
-    if at == 0 {
-        return u32::MAX;
-    }
-    let ticks = memory.read_u64_at(at).unwrap_or(0) as i64;
-    let relative = if ticks <= 0 { ticks.unsigned_abs() } else { (ticks as u64).saturating_sub(crate::win32::clock::now_filetime()) };
-    relative.div_ceil(10_000).min(u64::from(u32::MAX - 1)) as u32
-}
-
 /// The loaded module (base, size) that `address` is in.
 pub(super) fn module_at(ctx: &ApiContext, address: u32) -> Option<(u32, u32)> {
     ctx.modules.borrow().iter().find(|m| m.contains(address) && !m.going).map(|m| (m.image_base, m.size))
@@ -334,11 +324,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (port, &key, &value, &IO_STATUS_BLOCK, &timeout)
         "NtRemoveIoCompletion" => {
-            let wait = timeout_ms(memory, arg(4));
             let scratch = u64::from(alloc(ctx, 32));
             let _ = memory.fill_bytes_at(scratch, 0, 32);
             ctx.shared.borrow_mut().last_error = 0;
-            let ok = win32(ctx, memory, K32, "GetQueuedCompletionStatus", &[arg(0), scratch, scratch + 8, scratch + 16, u64::from(wait)]);
+            let reckon = |memory: &mut dyn GuestMemory| crate::win32::ntnative::timeout_milliseconds(memory, arg(4));
+            let ok = crate::win32::sync::limits::limited(ctx, memory, "NtRemoveIoCompletion", a, reckon, |memory, limit| {
+                win32(ctx, memory, K32, "GetQueuedCompletionStatus", &[arg(0), scratch, scratch + 8, scratch + 16, u64::from(limit.ms())])
+            });
             let bytes = memory.read_u32_at(scratch).unwrap_or(0);
             let key = memory.read_ptr_at(scratch + 8).unwrap_or(0);
             let value = memory.read_ptr_at(scratch + 16).unwrap_or(0);

@@ -75,13 +75,6 @@ pub fn close(ctx: &ApiContext, handle: u32) -> bool {
     true
 }
 
-/// The milliseconds a native timeout (`LARGE_INTEGER*`: none waits for
-/// ever, a negative one is relative in 100 ns units, a positive one a
-/// system time) stands for: `ntnative`'s, as every Nt wait's (#1412).
-fn timeout_ms(memory: &mut dyn GuestMemory, at: u32) -> u32 {
-    crate::win32::ntnative::timeout_milliseconds(memory, at)
-}
-
 /// The wake-up key a thread waiting on `key` sleeps on.
 fn wake_key(key: u64) -> u32 {
     (key as u32).max(1)
@@ -151,29 +144,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(event) = event_of(ctx, p(0)) else {
                 return done(STATUS_INVALID_HANDLE);
             };
-            let timeout = timeout_ms(memory, p(3));
-            loop {
+            // (The timeout as every Nt wait's, #1412.)
+            let reckon = |memory: &mut dyn GuestMemory| crate::win32::ntnative::timeout_milliseconds(memory, arg(3));
+            done(crate::win32::sync::limits::limited(ctx, memory, "NtWaitForKeyedEvent", a, reckon, |memory, limit| loop {
                 if take(ctx, event, key) {
-                    return done(STATUS_SUCCESS);
+                    return STATUS_SUCCESS;
                 }
-                if timeout == 0 {
-                    return done(STATUS_TIMEOUT);
+                if limit.over() {
+                    return STATUS_TIMEOUT;
                 }
-                match crate::win32::sync::nap(ctx, memory, wake_key(key), timeout) {
+                match crate::win32::sync::nap(ctx, memory, wake_key(key), limit.ms()) {
                     // A release for this key, or for another one that
                     // shares its wake-up key: look again. (Released for
                     // another key, it waits on, alone or not, as on
-                    // Windows: #1468.)
-                    crate::win32::sync::Nap::Woken => {
-                        if take(ctx, event, key) {
-                            return done(STATUS_SUCCESS);
-                        }
-                    }
-                    crate::win32::sync::Nap::Timeout => return done(STATUS_TIMEOUT),
+                    // Windows: #1468; for what is left of its time.)
+                    crate::win32::sync::Nap::Woken => limit.go_on(),
+                    crate::win32::sync::Nap::Timeout => return STATUS_TIMEOUT,
                     // The call is made again when the thread runs next.
-                    crate::win32::sync::Nap::OffCpu => return done(STATUS_SUCCESS),
+                    crate::win32::sync::Nap::OffCpu => return STATUS_SUCCESS,
                 }
-            }
+            }))
         }
         // (event, key, alertable, &timeout): the release is kept for the
         // key until a thread waits on it.

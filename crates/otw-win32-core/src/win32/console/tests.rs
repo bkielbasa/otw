@@ -712,6 +712,34 @@ fn a_wait_on_the_console_input_ends_when_input_waits_and_takes_nothing() {
     assert_eq!(memory.read_u32(OUT), Some(2), "the key down and up are both there");
 }
 
+/// A wait on the console input by a thread that comes off the CPU ends
+/// when its time is out, however often the call is made again (#2631).
+#[test]
+fn a_wait_on_the_console_input_made_again_keeps_its_time() {
+    use crate::win32::sync::limit_testing::{hold_clocks, takes_its_time, until_it_ends, Worker};
+    hold_clocks();
+    let (ctx, _, console) = process();
+    let mut worker = Worker::new(4);
+    for name in ["WaitForSingleObject", "WaitForSingleObjectEx"] {
+        takes_its_time(&ctx, &mut worker, name, 505, 0x102, &mut |memory| call(&ctx, memory, name, &[STD_INPUT, 505, 0]).into());
+        // A key typed while it is off the CPU ends it.
+        let mut calls = 0;
+        let (got, took) = until_it_ends(&ctx, &mut worker, &mut |memory| {
+            calls += 1;
+            if calls == 3 {
+                type_text(console, "k");
+            }
+            call(&ctx, memory, name, &[STD_INPUT, 505, 0]).into()
+        });
+        assert_eq!(got, 0);
+        assert!(took < 505, "{took} ms");
+        call(&ctx, &mut worker, "FlushConsoleInputBuffer", &[STD_INPUT]);
+    }
+    let pid = ctx.shared.borrow().pid;
+    process_ended(pid);
+    crate::win32::kobj::with(|k| k.end(pid, 0));
+}
+
 /// A program's memory that says when its thread, having looked at what it
 /// waits for, goes to sleep.
 struct Sleeper {
