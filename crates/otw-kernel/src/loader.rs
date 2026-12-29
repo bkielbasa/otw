@@ -387,6 +387,10 @@ mod attach_tests;
 mod tls_attach_tests;
 
 #[cfg(test)]
+#[path = "forwarder_tests.rs"]
+mod forwarder_tests;
+
+#[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
     use crate::platform as std;
@@ -577,6 +581,24 @@ fn write_slot(
     memory.write(offset, &(value as u64).to_le_bytes()[..width]).ok_or(LoadError::NoMemory(name))
 }
 
+/// The DLL's file name and the export a forwarder's text names: split at
+/// the last dot, `.dll` added unless the DLL's part ends so already. The
+/// openblas builds of conda (FreeCAD's `libcblas.dll`) write
+/// `openblas.dll.cblas_sdot`.
+pub fn forward_target(forwarder: &str) -> Option<(String, ImportName)> {
+    let (dll, symbol) = forwarder.rsplit_once('.')?;
+    if dll.is_empty() || symbol.is_empty() {
+        return None;
+    }
+    let extended = dll.len() > 4 && dll.as_bytes()[dll.len() - 4..].eq_ignore_ascii_case(b".dll");
+    let file = if extended { dll.to_owned() } else { format!("{dll}.dll") };
+    let symbol = match symbol.strip_prefix('#') {
+        Some(ordinal) => ImportName::Ordinal(ordinal.parse().ok()?),
+        None => ImportName::ByName(symbol.to_owned()),
+    };
+    Some((file, symbol))
+}
+
 fn resolve_export(
     modules: &[MappedModule],
     index: usize,
@@ -595,17 +617,8 @@ fn resolve_export(
         ),
     };
     if let Some(forwarder) = directory.forwarder_for_index(table_index) {
-        let (dll, symbol) = forwarder.rsplit_once('.')?;
-        if dll.is_empty() || symbol.is_empty() {
-            return None;
-        }
-        let target = modules
-            .iter()
-            .position(|module| module.lower_name() == dll.to_ascii_lowercase())?;
-        let symbol = match symbol.strip_prefix('#') {
-            Some(ordinal) => ImportName::Ordinal(ordinal.parse().ok()?),
-            None => ImportName::ByName(symbol.to_owned()),
-        };
+        let (dll, symbol) = forward_target(forwarder)?;
+        let target = modules.iter().position(|module| module.lower_name() == dll.to_ascii_lowercase())?;
         return resolve_export(modules, target, &symbol, depth + 1);
     }
     Some(modules[index].image.image_base.wrapping_add(rva))

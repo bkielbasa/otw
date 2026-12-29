@@ -1026,12 +1026,7 @@ pub fn proc_address(
         }
         forward?
     };
-    let (dll, symbol) = forward.rsplit_once('.')?;
-    let symbol = match symbol.strip_prefix('#') {
-        Some(ordinal) => ImportName::Ordinal(ordinal.parse().ok()?),
-        None => ImportName::ByName(symbol.to_owned()),
-    };
-    let dll = format!("{dll}.dll");
+    let (dll, symbol) = loader::forward_target(&forward)?;
     if subsystem_only(&dll) && !crate::win32::native_dlls::overridden(&dll) {
         return crate::win32::sysaddr::of_import(ctx, memory, &dll, &symbol);
     }
@@ -1060,6 +1055,9 @@ mod known_dll_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "module_search_tests.rs"]
 mod search_tests;
+#[cfg(all(test, feature = "std"))]
+#[path = "module_forward_tests.rs"]
+mod forward_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "module_place_tests.rs"]
 mod place_tests;
