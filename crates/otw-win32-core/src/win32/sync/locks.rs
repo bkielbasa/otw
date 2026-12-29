@@ -317,7 +317,9 @@ pub fn enter_section(ctx: &ApiContext, memory: &mut dyn GuestMemory, section: u6
         let spec = Wait { section, ..Wait::default() };
         let outcome = wait(ctx, memory, spec, INFINITE);
         let _ = memory.update_u32_at(waiters, &mut |n| n.saturating_sub(1));
-        if let Outcome::Suspended = outcome {
+        // (No time limit, so a timeout says that the process ends, #2802: the
+        // section's owner may be gone, and the call went round for good.)
+        if let Outcome::Suspended | Outcome::Timeout = outcome {
             return 0;
         }
     }

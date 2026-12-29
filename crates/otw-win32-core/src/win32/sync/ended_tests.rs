@@ -90,7 +90,7 @@ fn event(ctx: &ApiContext, memory: &mut Ends) -> u32 {
 }
 
 /// Each way a thread sleeps for good.
-const SLEEPS: [(&str, Sleep); 7] = [
+const SLEEPS: [(&str, Sleep); 8] = [
     ("Sleep", |ctx, memory| {
         dispatch(ctx, memory, "Sleep", &[INFINITE]).unwrap();
     }),
@@ -107,6 +107,12 @@ const SLEEPS: [(&str, Sleep); 7] = [
     }),
     ("GetMessage", |ctx, memory| {
         crate::win32::user::fetch_message(ctx, memory, 0, 0, 0, true, true);
+    }),
+    ("a critical section whose owner is gone", |ctx, memory| {
+        // (LibreOffice's last thread as it closed, #2802.)
+        const SECTION: u32 = 0x100;
+        memory.write_u32(SECTION + crate::win32::native::CS_OWNER, OTHER).unwrap();
+        assert_eq!(enter_section(ctx, memory, SECTION.into(), true), 0);
     }),
     ("a wait it is suspended in", |ctx, memory| {
         let thread = memory.current_thread();
