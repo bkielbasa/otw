@@ -18,6 +18,7 @@ mod ahci;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/apic.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/irq.rs")]
 mod apic;
+mod ata_identify;
 mod boot_disk;
 mod bridge;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/mod.rs")]

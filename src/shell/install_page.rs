@@ -126,6 +126,14 @@ fn placeholder() -> impl FnMut() -> [u8; 16] {
     }
 }
 
+fn kind_text(disk: &Disk) -> &'static str {
+    if disk.removable {
+        "USB disk"
+    } else {
+        "internal disk"
+    }
+}
+
 fn stage_text(stage: Stage) -> &'static str {
     match stage {
         Stage::Checking => "Checking the disk",
@@ -421,8 +429,7 @@ impl Page {
     /// A disk's two lines in the list.
     pub fn disk_lines(&self, index: usize) -> (String, String) {
         let disk = &self.disks[index];
-        let kind = if disk.removable { "USB disk" } else { "internal disk" };
-        let title = format!("{}  -  {}, {kind}", disk.model, size_text(disk.bytes()));
+        let title = format!("{}  -  {}, {}", disk.model, size_text(disk.bytes()), kind_text(disk));
         let holds = if disk.runs_otw {
             "OTW is running from this disk".into()
         } else {
@@ -462,7 +469,7 @@ impl Page {
         let Some(plan) = &self.plan else {
             return Vec::new();
         };
-        let disk = self.disks.get(plan.disk).map(|disk| format!("{} ({})", disk.model, size_text(disk.bytes()))).unwrap_or_default();
+        let disk = self.disks.get(plan.disk).map(|disk| format!("{} ({}, {})", disk.model, size_text(disk.bytes()), kind_text(disk))).unwrap_or_default();
         let mut lines = vec![(format!("Disk: {disk}"), false), (String::new(), false)];
         if plan.mode == Mode::WholeDisk {
             lines.push(("ERASED - everything on the disk:".into(), true));

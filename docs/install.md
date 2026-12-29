@@ -8,7 +8,7 @@ The code: `crates/otw-fs/src/install/` (what a disk holds in `gpt.rs`, the plan 
 
 ## The steps
 
-1. **Choose a disk.** Each disk is listed with its model, size, whether it is a USB or an internal disk, and what is on it (its partitions by kind and size; "Empty"; or that OTW is running from it). Under the list, two ways:
+1. **Choose a disk.** Each disk is listed with its model (two of one model and size also with their serial numbers, as on their labels), size, whether it is a USB or an internal disk, and what is on it (its partitions by kind and size; "Empty"; or that OTW is running from it). Under the list, two ways:
    - **Use the whole disk**: a new partition table; everything on the disk is erased.
    - **Use the free space**: two partitions more in the disk's largest unallocated run; nothing else on the disk changes.
 

@@ -15,6 +15,10 @@ use crate::sync::SpinLock;
 
 pub trait Disk: Send + Sync {
     fn name(&self) -> String;
+    /// Its serial number, as on its label; empty when it is not known.
+    fn serial(&self) -> String {
+        String::new()
+    }
     fn sector_size(&self) -> usize;
     fn sectors(&self) -> u64;
     /// Read `buffer.len() / sector_size` sectors from `lba`.

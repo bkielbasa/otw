@@ -38,6 +38,7 @@ pub struct Nvme {
     sector_size: usize,
     sectors: u64,
     name: String,
+    serial: String,
 }
 
 unsafe impl Send for Controller {}
@@ -197,6 +198,7 @@ pub fn probe(device: &pci::Device) -> Option<Nvme> {
     command[10] = 1;
     controller.run(false, command).ok()?;
     let model: String = String::from_utf8_lossy(&identify.slice()[24..64]).trim().into();
+    let serial: String = String::from_utf8_lossy(&identify.slice()[4..24]).trim_matches(['\0', ' ']).into();
     command[1] = 1;
     command[10] = 0;
     controller.run(false, command).ok()?;
@@ -227,6 +229,7 @@ pub fn probe(device: &pci::Device) -> Option<Nvme> {
         sector_size,
         sectors,
         name: format!("NVMe {model}"),
+        serial,
     })
 }
 
@@ -248,6 +251,10 @@ impl Nvme {
 impl Disk for Nvme {
     fn name(&self) -> String {
         self.name.clone()
+    }
+
+    fn serial(&self) -> String {
+        self.serial.clone()
     }
 
     fn sector_size(&self) -> usize {

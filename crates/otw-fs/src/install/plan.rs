@@ -61,6 +61,23 @@ impl Disk {
     }
 }
 
+/// Disks of one model and size (two of the same drives) by their names
+/// too: each gets its serial number, as on its label (`serials`, a disk's
+/// each), or its place in the list where that does not tell them apart.
+pub fn tell_apart(disks: &mut [Disk], serials: &[String]) {
+    let shown: Vec<(String, String)> = disks.iter().map(|disk| (disk.model.clone(), size_text(disk.bytes()))).collect();
+    let serial = |index: usize| serials.get(index).map_or("", |serial| serial.trim());
+    for index in 0..disks.len() {
+        let alike: Vec<usize> = (0..shown.len()).filter(|&other| other != index && shown[other] == shown[index]).collect();
+        if alike.is_empty() {
+            continue;
+        }
+        let own = serial(index);
+        let name = if own.is_empty() || alike.iter().any(|&other| serial(other) == own) { format!("number {} in this list", index + 1) } else { format!("serial number {own}") };
+        disks[index].model = format!("{} ({name})", shown[index].0);
+    }
+}
+
 /// What the running system needs room for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Needs {

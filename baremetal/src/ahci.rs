@@ -9,7 +9,7 @@ use core::ptr::{read_volatile, write_volatile};
 
 use crate::disk::{Disk, DmaBuffer};
 use crate::sync::SpinLock;
-use crate::{apic, arch, pci};
+use crate::{apic, arch, ata_identify, pci};
 
 const MAX_READ: usize = 64 * 1024;
 
@@ -27,6 +27,7 @@ pub struct SataDisk {
     port: SpinLock<Port>,
     sectors: u64,
     name: String,
+    serial: String,
 }
 
 fn get(address: u64) -> u32 {
@@ -141,13 +142,8 @@ pub fn probe(device: &pci::Device) -> Vec<Arc<dyn Disk>> {
         let id = port.buffer.slice();
         let word = |w: usize| u16::from_le_bytes([id[w * 2], id[w * 2 + 1]]) as u64;
         let sectors = word(100) | word(101) << 16 | word(102) << 32 | word(103) << 48;
-        let model: String = (27..47)
-            .flat_map(|w| {
-                let v = word(w) as u16;
-                [(v >> 8) as u8 as char, v as u8 as char]
-            })
-            .collect();
-        disks.push(Arc::new(SataDisk { port: SpinLock::new(port), sectors, name: format!("SATA {}", model.trim()) }));
+        let (model, serial) = (ata_identify::text(id, ata_identify::MODEL), ata_identify::text(id, ata_identify::SERIAL));
+        disks.push(Arc::new(SataDisk { port: SpinLock::new(port), sectors, name: format!("SATA {model}"), serial }));
     }
     disks
 }
@@ -155,6 +151,10 @@ pub fn probe(device: &pci::Device) -> Vec<Arc<dyn Disk>> {
 impl Disk for SataDisk {
     fn name(&self) -> String {
         self.name.clone()
+    }
+
+    fn serial(&self) -> String {
+        self.serial.clone()
     }
 
     fn sector_size(&self) -> usize {

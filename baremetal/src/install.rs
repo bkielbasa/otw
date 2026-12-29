@@ -137,7 +137,8 @@ pub fn survey() -> Result<Survey, String> {
     let (esp, drive_c) = volumes()?;
     let needs = Source { esp: &esp, drive_c: &drive_c }.needs().map_err(|e| e.text())?;
     let known: Vec<(Arc<dyn Disk>, bool, bool)> = KNOWN.lock().iter().map(|k| (k.disk.clone(), k.usb, k.runs_otw)).collect();
-    let disks = known
+    let serials: Vec<String> = known.iter().map(|(disk, ..)| disk.serial()).collect();
+    let mut disks: Vec<plan::Disk> = known
         .into_iter()
         .map(|(disk, usb, runs_otw)| plan::Disk {
             model: disk.name(),
@@ -151,6 +152,7 @@ pub fn survey() -> Result<Survey, String> {
             layout: gpt::inspect(&Device(disk.clone())),
         })
         .collect();
+    plan::tell_apart(&mut disks, &serials);
     Ok(Survey { disks, needs })
 }
 

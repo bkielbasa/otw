@@ -173,7 +173,7 @@ fn erasing_a_disk_with_partitions_needs_the_word_typed() {
     assert_eq!(page.step, Step::Summary);
     let lines = page.summary_lines();
     let text: Vec<&str> = lines.iter().map(|(line, _)| line.as_str()).collect();
-    assert_eq!(text[0], "Disk: Laptop NVMe 256GB (238.0 GB)");
+    assert_eq!(text[0], "Disk: Laptop NVMe 256GB (238.0 GB, internal disk)");
     assert_eq!(text[2..5], ["ERASED - everything on the disk:", "  Partition 1 \"EFI system partition\": EFI system partition (another system's boot files), 100 MB", "  Partition 2 \"Windows\": data partition (Windows, or FAT/NTFS/exFAT files), 99.9 GB"]);
     assert!(lines[2..5].iter().all(|(_, lost)| *lost), "what is lost is marked");
     assert!(text.contains(&"  OTW's boot partition \"OTW\" (EFI system partition, FAT32), 256 MB"));

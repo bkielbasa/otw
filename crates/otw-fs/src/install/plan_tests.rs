@@ -313,6 +313,21 @@ fn the_plan_is_for_the_disk_chosen_among_several() {
 }
 
 #[test]
+fn two_disks_of_one_model_are_told_apart() {
+    let named = |serials: [&str; 4]| -> Vec<String> {
+        let mut disks = [disk(64 * GIB, Layout::Empty), disk(64 * GIB, Layout::Empty), disk(128 * GIB, Layout::Empty), Disk { model: "Other".into(), ..disk(64 * GIB, Layout::Empty) }];
+        tell_apart(&mut disks, &serials.map(String::from));
+        disks.map(|disk| disk.model).to_vec()
+    };
+    let one = "Example NVMe 256GB";
+    // One of another size or model needs nothing more.
+    assert_eq!(named(["S1 ", "S2", "S3", "S4"]), [format!("{one} (serial number S1)"), format!("{one} (serial number S2)"), one.into(), "Other".into()]);
+    // No serial number, or the same one: by the list.
+    assert_eq!(named(["", "S2", "", ""])[..2], [format!("{one} (number 1 in this list)"), format!("{one} (serial number S2)")]);
+    assert_eq!(named(["0000", "0000", "", ""])[..2], [format!("{one} (number 1 in this list)"), format!("{one} (number 2 in this list)")]);
+}
+
+#[test]
 fn what_a_disk_holds_and_sizes_are_said_plainly() {
     assert!(contents(&disk(64 * GIB, Layout::Empty)).is_empty());
     assert_eq!(contents(&disk(64 * GIB, Layout::Damaged(Damage::HeaderChecksum))), ["Cannot be said: its partition table's header has a wrong checksum"]);
