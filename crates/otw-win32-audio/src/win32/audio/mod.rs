@@ -418,7 +418,10 @@ mod tests {
         let enumerator = crate::win32::com::guid(super::wasapi::CLSID_MM_DEVICE_ENUMERATOR);
         let mut memory = crate::kernel::memory::AsDyn(&mut m);
         assert_eq!(registry::create_instance(&ctx, &mut memory, &enumerator, 0, 0x200, 0x300), Some(0));
-        assert_eq!(registry::create_instance(&ctx, &mut memory, &enumerator, 0x10, 0x200, 0x300), None, "not aggregated");
+        // CLASS_E_NOAGGREGATION, and no object (#2580).
+        memory.write_u32(0x310, 0xBEEF).unwrap();
+        assert_eq!(registry::create_instance(&ctx, &mut memory, &enumerator, 0x10, 0x200, 0x310), Some(0x8004_0110), "not aggregated");
+        assert_eq!(m.read_u32(0x310), Some(0));
         assert_ne!(m.read_u32(0x300), Some(0));
         assert_eq!(ctx.shared.borrow().ext.get::<super::State>().objects.len(), 1, "the enumerator, in the leaf's state");
 
