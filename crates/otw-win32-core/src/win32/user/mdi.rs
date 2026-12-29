@@ -933,9 +933,9 @@ fn merge(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, child
             // (GetMenuItemInfo: the system menu's bitmap HBMMENU_SYSTEM and
             // the child its data; the buttons HBMMENU_MBAR_MINIMIZE,
             // _RESTORE and _CLOSE, mdi1057.)
-            menu.items.insert(0, MenuItem { flags: MF_POPUP, id: 0, text: Vec::new(), submenu: sys, bitmap: HBMMENU_SYSTEM, data: child as u64 });
+            menu.items.insert(0, MenuItem { flags: MF_POPUP, id: 0, text: Vec::new(), submenu: sys, bitmap: HBMMENU_SYSTEM, data: child as u64, measured: None });
             for (id, bitmap) in [(SC_MINIMIZE, HBMMENU_MBAR_MINIMIZE), (SC_RESTORE, HBMMENU_MBAR_RESTORE), (SC_CLOSE, HBMMENU_MBAR_CLOSE)] {
-                menu.items.push(MenuItem { flags: MF_BUTTON, id, text: Vec::new(), submenu: 0, bitmap, data: 0 });
+                menu.items.push(MenuItem { flags: MF_BUTTON, id, text: Vec::new(), submenu: 0, bitmap, data: 0, measured: None });
             }
         }
     }

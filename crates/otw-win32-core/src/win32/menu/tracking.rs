@@ -400,7 +400,10 @@ pub fn write_bar_info(memory: &mut dyn GuestMemory, va: u64, info: &BarInfo) {
     }
 }
 
-fn redraw_popup(ctx: &ApiContext, popup: &OpenPopup) {
+/// Draw `popup`, the rows its program draws by the owner's hand
+/// (`owner_draw`): all of it, or in a menu the program draws any of, with
+/// `changed`, those two items' rows (the one left, the one selected).
+fn redraw_popup(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, popup: &OpenPopup, changed: Option<[i32; 2]>) {
     let menu = ctx
         .shared
         .borrow()
@@ -409,14 +412,21 @@ fn redraw_popup(ctx: &ApiContext, popup: &OpenPopup) {
         .get(&popup.menu)
         .cloned()
         .unwrap_or_default();
-    let mut shared = ctx.shared.borrow_mut();
-    let lines = popup_lines(&shared, &menu);
-    // (A mirrored popup's items from its right, #821.)
-    let rtl = shared.gui.window(popup.hwnd).is_some_and(user::rtl::mirrored);
-    with_painter(&mut shared, popup.hwnd, false, |p| {
-        p.mirror = rtl.then_some(popup.layout.width);
-        draw_popup(p, &menu, &lines, &popup.layout, popup.hot)
-    });
+    let classic = owner_draw::is_classic(&menu);
+    let changed = changed.filter(|_| classic);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let lines = popup_lines(&shared, &menu);
+        // (A mirrored popup's items from its right, #821.)
+        let rtl = shared.gui.window(popup.hwnd).is_some_and(user::rtl::mirrored);
+        with_painter(&mut shared, popup.hwnd, false, |p| {
+            p.mirror = rtl.then_some(popup.layout.width);
+            draw_popup_rows(p, &menu, &lines, &popup.layout, popup.hot, changed)
+        });
+    }
+    if classic {
+        owner_draw::draw(ctx, memory, owner, popup.menu, popup.hwnd, &popup.layout.rows, popup.hot, changed);
+    }
 }
 
 fn set_bar_hot(ctx: &ApiContext, tracker: &mut Tracker, index: i32) {
@@ -495,8 +505,9 @@ fn open_popup(
     memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     menu: u32,
-    x: i32,
-    y: i32,
+    // Where a popup of a size goes: known once WM_INITMENUPOPUP and
+    // WM_MEASUREITEM were answered.
+    place: &dyn Fn((i32, i32)) -> (i32, i32),
     index: i32,
     avoid: Option<Rect>,
 ) {
@@ -515,6 +526,10 @@ fn open_popup(
             return;
         }
     }
+    owner_draw::measure(ctx, memory, tracker.owner, menu);
+    if closed(ctx) {
+        return;
+    }
     let menu_record = ctx
         .shared
         .borrow()
@@ -525,8 +540,7 @@ fn open_popup(
         .unwrap_or_default();
     let layout = popup_layout(&ctx.shared.borrow(), &menu_record);
     let (sw, sh) = ctx.shared.borrow().gui.screen;
-    let mut px = x;
-    let mut py = y;
+    let (mut px, mut py) = place((layout.width, layout.height));
     if px + layout.width > sw {
         px = match avoid {
             Some(rect) if rect.left - layout.width >= 0 && tracker.stack.len() >= 1 => {
@@ -557,6 +571,9 @@ fn open_popup(
             ex_style: 0x8 | if tracker.rtl { user::rtl::WS_EX_LAYOUTRTL } else { 0 },
             owner: tracker.owner,
             visible: true,
+            // (The border is not of its client area, where a program
+            // draws its items, #2814.)
+            nc_override: Some((owner_draw::BORDER, owner_draw::BORDER, owner_draw::BORDER, owner_draw::BORDER)),
             wndproc: ctx.builtin_proc("OTW_MenuProc"),
             ..GuestWindow::default()
         });
@@ -570,9 +587,13 @@ fn open_popup(
         layout,
         hot: -1,
     };
-    redraw_popup(ctx, &popup);
     tracker.stack.push(popup);
+    // (Known before its program draws in it: DestroyWindow of the owner
+    // there takes it away.)
     publish(ctx, tracker);
+    if let Some(popup) = tracker.stack.last() {
+        redraw_popup(ctx, memory, tracker.owner, popup, None);
+    }
 }
 
 /// `menu` is the system menu opened from the bar's ring, as
@@ -768,13 +789,8 @@ fn open_sys_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut T
     }
     let Some((menu, (x, y))) = prepare_sys_menu(ctx, tracker.bar_hwnd) else { return };
     tracker.rtl = ctx.shared.borrow().gui.window(tracker.bar_hwnd).is_some_and(user::rtl::mirrored);
-    let left = if tracker.rtl {
-        let shared = ctx.shared.borrow();
-        x - popup_layout(&shared, &shared.gui.menus.get(&menu).cloned().unwrap_or_default()).width
-    } else {
-        x
-    };
-    open_popup(ctx, memory, tracker, menu, left, y, 0, None);
+    let rtl = tracker.rtl;
+    open_popup(ctx, memory, tracker, menu, &|(width, _)| (if rtl { x - width } else { x }, y), 0, None);
     tracker.dropped = true;
 }
 
@@ -815,23 +831,16 @@ fn open_bar_item(
             // item's. Windows: File at 380..412 opens a popup at
             // 285..412; #822, run 50310332519.)
             tracker.rtl = ctx.shared.borrow().gui.window(tracker.bar_hwnd).is_some_and(user::rtl::mirrored);
-            let left = if tracker.rtl {
-                let shared = ctx.shared.borrow();
-                let width = popup_layout(&shared, &shared.gui.menus.get(&item.submenu).cloned().unwrap_or_default()).width;
-                bar_popup_left(true, *rect, width)
-            } else {
-                rect.left
-            };
+            let rtl = tracker.rtl;
             open_popup(
                 ctx,
                 memory,
                 tracker,
                 item.submenu,
-                left,
                 // (At the item's bottom: Windows opens the popup of an
                 // item at 8 31 40 50 at 8,50, and of one in a third
                 // row at 8 69 74 88 at 8,88; #923, run 50468784227.)
-                rect.bottom,
+                &|(width, _)| (bar_popup_left(rtl, *rect, width), rect.bottom),
                 index,
                 Some(*rect),
             );
@@ -878,12 +887,14 @@ fn set_popup_hot_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mu
         return;
     }
     close_to(ctx, memory, tracker, level + 1);
-    let menu = {
+    let (menu, left) = {
         let popup = &mut tracker.stack[level];
-        popup.hot = index;
-        popup.menu
+        (popup.menu, core::mem::replace(&mut popup.hot, index))
     };
-    redraw_popup(ctx, &tracker.stack[level]);
+    redraw_popup(ctx, memory, tracker.owner, &tracker.stack[level], Some([left, index]));
+    if closed(ctx) {
+        return;
+    }
     publish(ctx, tracker);
     menu_select(ctx, memory, tracker, menu, index);
     if open {
@@ -919,20 +930,13 @@ fn open_submenu(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tr
                 origin.1 + row.bottom,
             );
             // (A mirrored popup's submenu opens to its left, #845.)
-            let left = if tracker.rtl {
-                let shared = ctx.shared.borrow();
-                let sub = popup_layout(&shared, &shared.gui.menus.get(&item.submenu).cloned().unwrap_or_default()).width;
-                submenu_left(true, origin.0, width, sub)
-            } else {
-                submenu_left(false, origin.0, width, 0)
-            };
+            let rtl = tracker.rtl;
             open_popup(
                 ctx,
                 memory,
                 tracker,
                 item.submenu,
-                left,
-                origin.1 + row.top - 3,
+                &|(sub, _)| (submenu_left(rtl, origin.0, width, sub), origin.1 + row.top - 3),
                 index,
                 Some(avoid),
             );
@@ -1978,13 +1982,8 @@ pub(super) fn track_popup(
         send(ctx, memory, owner, WM_INITMENU, menu, 0);
     }
     take_capture(ctx, memory, owner);
-    let layout = {
-        let shared = ctx.shared.borrow();
-        popup_layout(&shared, &shared.gui.menus.get(&menu).cloned().unwrap_or_default())
-    };
     let screen = (user::work_area(&ctx.shared.borrow().gui), ctx.shared.borrow().gui.screen);
-    let (px, py) = place_tracked(x, y, (layout.width, layout.height), screen, tracked_align(flags, owner_mirrored));
-    open_popup(ctx, memory, &mut tracker, menu, px, py, 0, None);
+    open_popup(ctx, memory, &mut tracker, menu, &|size| place_tracked(x, y, size, screen, tracked_align(flags, owner_mirrored)), 0, None);
     // (Its owner destroyed in WM_INITMENUPOPUP: the loop ended inside
     // DestroyWindow with no popup to tell of, and 0 whatever the flags;
     // #1651, ncmouse1600.c round r1651, run 51331086673.)

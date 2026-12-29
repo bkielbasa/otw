@@ -23,6 +23,7 @@ mod destroyed;
 mod info;
 mod iteminfo;
 mod layout;
+mod owner_draw;
 mod popup_id;
 mod sysmenu;
 mod tracking;
@@ -744,6 +745,7 @@ pub fn dispatch(
                 submenu,
                 bitmap: if flags & MF_BITMAP != 0 { whole } else { 0 },
                 data: if flags & MF_OWNERDRAW != 0 { whole } else { 0 },
+                measured: None,
             };
             if name.starts_with("ModifyMenu") {
                 let Some((target, index)) = locate(ctx, menu, position, flags) else {

@@ -791,6 +791,9 @@ pub struct MenuItem {
     pub bitmap: u64,
     /// dwItemData: the program's value for the item, whole (#1557).
     pub data: u64,
+    /// The size its owner answered WM_MEASUREITEM with, for an item the
+    /// program draws (`menu::owner_draw`, #2814); None: not asked yet.
+    pub measured: Option<(i32, i32)>,
 }
 
 /// A menu bar or popup menu.

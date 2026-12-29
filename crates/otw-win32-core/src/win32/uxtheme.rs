@@ -44,6 +44,7 @@ const DTT_TEXTCOLOR: u32 = 0x1;
 const DTT_BORDERCOLOR: u32 = 0x2;
 const DTT_BORDERSIZE: u32 = 0x20;
 const DTT_COLORPROP: u32 = 0x80;
+const DTT_CALCRECT: u32 = 0x200;
 const E_POINTER: u32 = 0x8000_4003;
 const E_HANDLE: u32 = 0x8007_0006;
 /// HRESULT_FROM_WIN32(ERROR_NOT_FOUND): no such property.
@@ -1126,6 +1127,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let mut color = look.map_or(look::INK, |look| look.text);
             let rect = if name == "DrawThemeText" { w(8) } else { w(7) };
             let mut border = None;
+            let mut measures = false;
             if name == "DrawThemeTextEx" && w(8) != 0 {
                 // DTTOPTS { dwSize, dwFlags, crText, crBorder, crShadow,
                 // iTextShadowType, ptShadowOffset, iBorderSize, iFontPropId,
@@ -1154,17 +1156,25 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 if options & DTT_BORDERSIZE != 0 && field(memory, 32) as i32 > 0 {
                     border = Some(if options & DTT_BORDERCOLOR != 0 { gfx::colorref_to_rgb(field(memory, 12)) } else { 0 });
                 }
-                // (DTT_CALCRECT draws as without it, and the rectangle is
-                // left as it was; a shadow, a glow, DTT_COMPOSITED's alpha
-                // are not drawn; DTT_STATEID, DTT_APPLYOVERLAY and
-                // DTT_CALLBACK change nothing on Windows.)
+                // (DTT_CALCRECT without DT_CALCRECT draws as without it, and
+                // the rectangle is left as it was; a shadow, a glow,
+                // DTT_COMPOSITED's alpha are not drawn; DTT_STATEID,
+                // DTT_APPLYOVERLAY and DTT_CALLBACK change nothing on
+                // Windows.)
+                measures = options & DTT_CALCRECT != 0;
             }
             if rect == 0 {
                 return ok(E_POINTER);
             }
-            // DT_CALCRECT: nothing drawn, the rectangle left as it was.
+            // DT_CALCRECT: nothing drawn, the rectangle left as it was, or
+            // with DTT_CALCRECT the text's (as DTTOPTS is documented; not
+            // measured together): how the VCL measures a menu's item, and
+            // HeidiSQL's was cut to three letters (#2814).
             if args[6] & 0x400 != 0 {
-                return ok(S_OK);
+                if !measures {
+                    return ok(S_OK);
+                }
+                border = None;
             }
             let font = parts::find(class.name(), part, state).and_then(|row| row.font).map(|_| {
                 let lf = crate::win32::user::scratch(ctx, 92);
@@ -1413,6 +1423,9 @@ mod tests;
 
 #[cfg(test)]
 mod animation_tests;
+
+#[cfg(test)]
+mod calcrect_tests;
 
 #[cfg(test)]
 mod radio_tests;

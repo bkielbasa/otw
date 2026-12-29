@@ -208,19 +208,32 @@ pub(super) fn popup_lines(shared: &crate::win32::SharedState, menu: &GuestMenu) 
 pub(super) fn popup_layout(shared: &crate::win32::SharedState, menu: &GuestMenu) -> PopupLayout {
     let mut label_width = 0;
     let mut accel_width = 0;
-    for (label, accel) in popup_lines(shared, menu) {
-        label_width = label_width.max(label.width);
+    // (The rows the program draws, as wide as it said and no wider for
+    // the menu's own margins, #2814.)
+    let programs = menu.items.iter().filter_map(owner_draw::row_size).map(|(width, _)| width).max();
+    for (item, (label, accel)) in menu.items.iter().zip(popup_lines(shared, menu)) {
+        if owner_draw::is_programs(item) {
+            continue;
+        }
+        label_width = label_width.max(label.width + owner_draw::bitmap_room(item).map_or(0, |(width, _)| width));
         if let Some(accel) = accel {
             accel_width = accel_width.max(accel.width);
         }
     }
     let gap = if accel_width > 0 { 24 } else { 0 };
-    // (At least 80 wide, its rows with it.)
-    let width = (3 + 20 + label_width + gap + accel_width + 20 + 3).max(80);
+    let width = match programs {
+        Some(width) if menu.items.iter().all(owner_draw::is_programs) => 3 + width + 3,
+        // (At least 80 wide, its rows with it.)
+        programs => (3 + 20 + label_width + gap + accel_width + 20 + 3).max(80).max(programs.unwrap_or(0) + 6),
+    };
     let mut y = 3;
     let mut rows = Vec::with_capacity(menu.items.len());
     for item in &menu.items {
-        let h = if item.flags & MF_SEPARATOR != 0 {
+        let h = if let Some((_, height)) = owner_draw::row_size(item) {
+            height
+        } else if let Some((_, height)) = owner_draw::bitmap_room(item) {
+            height.max(ITEM_HEIGHT)
+        } else if item.flags & MF_SEPARATOR != 0 {
             SEPARATOR_HEIGHT
         } else {
             ITEM_HEIGHT
@@ -236,29 +249,70 @@ pub(super) fn popup_layout(shared: &crate::win32::SharedState, menu: &GuestMenu)
     }
 }
 
+/// The arrow of an item with a submenu, at the right of its `row`.
+pub(super) fn draw_arrow(p: &mut Painter<'_>, row: Rect, color: crate::win32::gfx::Rgb) {
+    let ax = row.right - 10;
+    let ay = row.top + row.height() / 2;
+    for i in 0..4 {
+        p.vline(ax + i, ay - 3 + i, ay + 4 - i, color);
+    }
+}
+
+/// All of a popup (the tests' whole menu).
+#[cfg(test)]
 pub(super) fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, lines: &PopupLines, layout: &PopupLayout, hot: i32) {
-    use crate::win32::theme;
+    draw_popup_rows(p, menu, lines, layout, hot, None);
+}
+
+/// All of a popup, or with `changed` those two rows again, whose
+/// selection changed. A row the program draws (`owner_draw`) is left
+/// alone; the menu it is in is the classic one, light whatever the look
+/// (#2814).
+pub(super) fn draw_popup_rows(p: &mut Painter<'_>, menu: &GuestMenu, lines: &PopupLines, layout: &PopupLayout, hot: i32, changed: Option<[i32; 2]>) {
+    use crate::win32::{gdi::sys_color, theme};
     let full = Rect::new(0, 0, layout.width, layout.height);
-    let (ground, text_color) = theme::own_menu();
-    p.fill(full, ground);
-    p.outline(full, theme::border());
+    let classic = owner_draw::is_classic(menu);
+    let (ground, menu_text) = if classic { (sys_color(owner_draw::GROUND), sys_color(owner_draw::TEXT)) } else { theme::own_menu() };
+    // COLOR_BTNSHADOW, COLOR_GRAYTEXT.
+    let (line, text_disabled) = if classic { (sys_color(16), sys_color(17)) } else { (theme::border(), theme::text_disabled()) };
+    if changed.is_none() {
+        p.fill(full, ground);
+        p.outline(full, line);
+    }
     let face = menu_face();
     for (index, ((item, row), (label, accel))) in menu.items.iter().zip(&layout.rows).zip(lines).enumerate() {
+        if owner_draw::is_programs(item) || changed.is_some_and(|changed| !changed.contains(&(index as i32))) {
+            continue;
+        }
+        if changed.is_some() {
+            p.fill(*row, ground);
+        }
         if item.flags & MF_SEPARATOR != 0 {
             let y = row.top + row.height() / 2;
-            p.hline(row.left + 4, row.right - 4, y, theme::border());
+            p.hline(row.left + 4, row.right - 4, y, line);
             continue;
         }
         let disabled = item.flags & (MF_GRAYED | MF_DISABLED) != 0;
         let highlighted = index as i32 == hot;
-        if highlighted {
-            theme::rounded(p, *row, 2, theme::menu_hot());
-        }
-        let ty = row.top + 2;
+        let text_color = match highlighted {
+            true if classic => {
+                p.fill(*row, sys_color(owner_draw::HOT));
+                sys_color(owner_draw::HOT_TEXT)
+            }
+            true => {
+                theme::rounded(p, *row, 2, theme::menu_hot());
+                menu_text
+            }
+            false => menu_text,
+        };
+        // (Centred in a row a bitmap of the program's makes higher, and
+        // right of that.)
+        let room = owner_draw::bitmap_room(item).map_or(0, |(width, _)| width);
+        let ty = row.top + 2 + (row.height() - ITEM_HEIGHT) / 2;
         if item.flags & MF_CHECKED != 0 {
             let cx = row.left + 6;
-            let cy = row.top + 5;
-            let color = if disabled { theme::text_disabled() } else { text_color };
+            let cy = ty + 3;
+            let color = if disabled { text_disabled } else { text_color };
             for i in 0..3 {
                 p.vline(cx + i, cy + 2 + i, cy + 5 + i, color);
             }
@@ -267,18 +321,14 @@ pub(super) fn draw_popup(p: &mut Painter<'_>, menu: &GuestMenu, lines: &PopupLin
             }
         }
         {
-            let color = if disabled { theme::text_disabled() } else { text_color };
-            draw_menu_line(p, face, row.left + 17, ty, label, color);
+            let color = if disabled { text_disabled } else { text_color };
+            draw_menu_line(p, face, row.left + 17 + room, ty, label, color);
             if let Some(accel) = accel {
                 draw_menu_line(p, face, layout.accel_x - 3, ty, accel, color);
             }
         }
         if item.flags & MF_POPUP != 0 {
-            let ax = row.right - 10;
-            let ay = row.top + row.height() / 2;
-            for i in 0..4 {
-                p.vline(ax + i, ay - 3 + i, ay + 4 - i, text_color);
-            }
+            draw_arrow(p, *row, text_color);
         }
     }
 }

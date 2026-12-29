@@ -176,7 +176,7 @@ pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
     if flags & MF_SEPARATOR != 0 {
         flags |= MF_GRAYED | MF_DISABLED; // (`rev2806.c menus`, #2726)
     }
-    let mut item = MenuItem { flags, id, text: text.unwrap_or_default(), submenu, bitmap, data };
+    let mut item = MenuItem { flags, id, text: text.unwrap_or_default(), submenu, bitmap, data, measured: None };
     let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
     let location = locate(ctx, args[0], args[1], by);
     let mut shared = ctx.shared.borrow_mut();
@@ -223,6 +223,10 @@ pub(super) fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     let textless = text.is_none() && item.text.is_empty();
     if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 {
         item.flags = (item.flags & !TYPE_FLAGS) | (kind & TYPE_FLAGS);
+    }
+    // (Another look: its owner is asked its size again.)
+    if mask & (MIIM_TYPE | MIIM_FTYPE | MIIM_STRING | MIIM_BITMAP) != 0 {
+        item.measured = None;
     }
     if let Some(text) = text {
         item.text = text;
