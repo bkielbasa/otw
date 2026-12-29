@@ -31,6 +31,7 @@ use crate::{
 pub mod exif;
 pub mod geom;
 pub mod gif;
+pub mod hbitmap;
 pub mod image;
 pub mod jpegenc;
 pub mod metafile;
@@ -48,6 +49,8 @@ mod tests;
 mod high_tests;
 #[cfg(test)]
 mod high_round21_tests;
+#[cfg(test)]
+mod hbitmap_tests;
 
 use geom::{Matrix, Path, Pt, RectF, Stroke, IDENTITY};
 use image::Bitmap;

@@ -1,0 +1,35 @@
+# The HBITMAP GdipCreateHBITMAPFromBitmap makes (#2844).
+name: hbm2844
+on:
+  push:
+    branches: [ci-2844]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT hbm2844.c gdi32.lib user32.lib gdiplus.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "hbm2844.exe > out\hbm2844.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\hbm2844.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hbm2844-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

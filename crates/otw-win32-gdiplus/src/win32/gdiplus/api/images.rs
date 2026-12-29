@@ -371,7 +371,7 @@ pub(super) fn images(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
         // (bitmap, &HBITMAP, background ARGB)
         "GdipCreateHBITMAPFromBitmap" => match image(ctx, memory, a.h(0)) {
             Some(b) => {
-                let handle = gdi::insert_bitmap(ctx, to_surface(&b, a.u(2)));
+                let handle = hbitmap::create(ctx, memory, &b, a.u(2));
                 write_pointer(memory, a.p(1), u64::from(handle));
                 if handle == 0 {
                     OUT_OF_MEMORY
