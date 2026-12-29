@@ -1,0 +1,47 @@
+# What reset2340 left open about MEM_RESET (#2384): offered pages and an
+# undo, views of files, what ends the reset state, the protection's bits,
+# addresses below 64 KiB. Built x64 and x86, run on Server 2025 and 2022.
+name: reset2384
+on:
+  push:
+    branches: [ci-2384]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT reset2384.c /Febin/reset2384-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\reset2384-x86.exe > out\reset2384-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2384-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT reset2384.c /Febin/reset2384-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\reset2384-x64.exe > out\reset2384-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2384-x64.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reset2384-${{ matrix.os }}
+          path: scripts/windows-oracle/out
