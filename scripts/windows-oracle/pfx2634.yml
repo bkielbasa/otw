@@ -1,0 +1,46 @@
+# PKCS #12 files in CRYPT32 (#2634): the files are made on the runner with
+# openssl (throwaway keys), the probe built x86 and x64 and run on Server
+# 2025 and 2022. The key sets it makes are deleted at once.
+name: pfx2634
+on:
+  push:
+    branches: [ci-2634]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: the files (#2634)
+        shell: bash
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir -p out
+          bash pfx2634-make.sh out/files > out/make.txt 2>&1
+          cat out/make.txt
+      - name: PFXImportCertStore (#2634)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 10
+        run: |
+          cl /nologo /W3 /MT pfx2634.c
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "pfx2634.exe out\files > out\pfx2634.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\pfx2634.txt
+          Get-Content out\pfx2634.txt | Select-Object -Last 5
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pfx2634-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
