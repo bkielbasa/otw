@@ -1,4 +1,6 @@
-//! BCRYPT's key agreement (#1701): the ECDH providers (ECDH_P256,
+//! BCRYPT's elliptic curve keys: ECDH's key agreement (#1701) and, sharing
+//! the providers, pairs, blobs and properties, ECDSA's (#2867, whose
+//! signatures are `cng_dsa`'s). The ECDH providers (ECDH_P256,
 //! ECDH_P384, ECDH_P521 and the generic ECDH with its ECCCurveName; their
 //! pseudo-handles 0x2a1, 0x2b1, 0x2c1 and 0x291), their key pairs
 //! (BCryptGenerateKeyPair, BCryptFinalizeKeyPair, BCryptImportKeyPair,
@@ -9,7 +11,8 @@
 //! `cng_keys` hands its calls here first; the curves are `cng_curve`'s,
 //! the KDFs `cng_kdf`'s. Every status, size and layout is what Windows
 //! answered in scripts/windows-oracle/bcrypt1611.c rounds k, l and m
-//! (testdata bcrypt1611-windows-x86.txt and -x64.txt).
+//! (testdata bcrypt1611-windows-x86.txt and -x64.txt), ECDSA's in
+//! ecdsa2867.c (testdata ecdsa2867-windows.txt).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -18,7 +21,8 @@ use crate::platform::prelude::*;
 
 use std::collections::HashMap;
 
-use crate::win32::cng_curve::Curve;
+use crate::win32::cng_curve::{Curve, CURVES};
+use crate::win32::cng_dsa;
 use crate::win32::cng_kdf::{self, HashAlg};
 use crate::win32::cng_keys::{bytes_at, dwords, new_handle, parameters, wide_bytes, wide_z_at};
 use crate::win32::cng_keys::{STATUS_ACCESS_DENIED, STATUS_BUFFER_TOO_SMALL, STATUS_INVALID_HANDLE, STATUS_INVALID_PARAMETER, STATUS_NOT_SUPPORTED, STATUS_SUCCESS};
@@ -59,22 +63,46 @@ const KDF_SUPPPRIVINFO: u32 = 12;
 /// TLS 1.2's.
 const TLS10_PROTOCOLS: [u32; 6] = [0, 0x200, 0x300, 0x301, 0x302, 0xFEFF];
 
-/// An ECDH provider: a named curve's or the generic one (its curve once
-/// ECCCurveName is set: the curve and the name as given).
+/// An ECDH or ECDSA (`dsa`) provider: a named curve's or the generic one
+/// (its curve once ECCCurveName is set: the curve and the name as given).
 #[derive(Clone, Debug)]
 pub struct EcProvider {
     pub named: Option<Curve>,
     pub curve: Option<(Curve, String)>,
     pub pseudo: bool,
+    pub dsa: bool,
 }
 
 impl EcProvider {
-    fn of(named: Option<Curve>, pseudo: bool) -> Self {
-        EcProvider { named, curve: named.map(|c| (c, c.name().to_string())), pseudo }
+    fn of(named: Option<Curve>, pseudo: bool, dsa: bool) -> Self {
+        EcProvider { named, curve: named.map(|c| (c, c.name().to_string())), pseudo, dsa }
     }
+}
 
-    fn algorithm(&self) -> &'static str {
-        self.named.map_or("ECDH", Curve::algorithm)
+/// The AlgorithmName of a named curve's (or the generic) provider and keys.
+fn algorithm_name(named: Option<Curve>, dsa: bool) -> &'static str {
+    match (named, dsa) {
+        (None, false) => "ECDH",
+        (None, true) => "ECDSA",
+        (Some(c), false) => c.algorithm(),
+        (Some(Curve::P256), true) => "ECDSA_P256",
+        (Some(Curve::P384), true) => "ECDSA_P384",
+        (Some(Curve::P521), true) => "ECDSA_P521",
+    }
+}
+
+/// The provider a name opens: (ECDSA's, its curve). The case counts.
+fn named_algorithm(name: &str) -> Option<(bool, Option<Curve>)> {
+    [false, true].into_iter().find_map(|dsa| [None].into_iter().chain(CURVES.map(Some)).find(|&c| algorithm_name(c, dsa) == name).map(|c| (dsa, c)))
+}
+
+/// A blob's magic, and the generic one, of ECDH or ECDSA.
+fn magics(curve: Curve, private: bool, dsa: bool) -> (u32, u32) {
+    match (dsa, private) {
+        (false, false) => (curve.magic(false), GENERIC_PUBLIC),
+        (false, true) => (curve.magic(true), GENERIC_PRIVATE),
+        (true, false) => (cng_dsa::magic(curve, false), cng_dsa::GENERIC_PUBLIC),
+        (true, true) => (cng_dsa::magic(curve, true), cng_dsa::GENERIC_PRIVATE),
     }
 }
 
@@ -91,6 +119,7 @@ pub struct EcKey {
     pub d: Option<Vec<u8>>,
     pub x: Vec<u8>,
     pub y: Vec<u8>,
+    pub dsa: bool,
 }
 
 /// A secret of BCryptSecretAgreement: the shared x coordinate,
@@ -114,23 +143,28 @@ fn state<T>(ctx: &ApiContext, f: impl FnOnce(&mut AgreeState) -> T) -> T {
     f(ctx.shared.borrow_mut().ext.get_mut::<AgreeState>())
 }
 
-/// BCRYPT_ECDH_P256_ALG_HANDLE 0x2a1, P384 0x2b1, P521 0x2c1, ECDH 0x291.
+/// BCRYPT_ECDH_P256_ALG_HANDLE 0x2a1, P384 0x2b1, P521 0x2c1, ECDH 0x291;
+/// ECDSA's 0x2e1, 0x2f1, 0x301 and 0xf1.
 fn pseudo(handle: u32) -> Option<EcProvider> {
-    let named = match handle {
-        0x2A1 => Some(Curve::P256),
-        0x2B1 => Some(Curve::P384),
-        0x2C1 => Some(Curve::P521),
-        0x291 => None,
+    let (named, dsa) = match handle {
+        0x2A1 => (Some(Curve::P256), false),
+        0x2B1 => (Some(Curve::P384), false),
+        0x2C1 => (Some(Curve::P521), false),
+        0x291 => (None, false),
+        0x2E1 => (Some(Curve::P256), true),
+        0x2F1 => (Some(Curve::P384), true),
+        0x301 => (Some(Curve::P521), true),
+        0xF1 => (None, true),
         _ => return None,
     };
-    Some(EcProvider::of(named, true))
+    Some(EcProvider::of(named, true, dsa))
 }
 
 fn provider(ctx: &ApiContext, handle: u32) -> Option<EcProvider> {
     state(ctx, |s| s.providers.get(&handle).cloned()).or_else(|| pseudo(handle))
 }
 
-fn key(ctx: &ApiContext, handle: u32) -> Option<EcKey> {
+pub fn key(ctx: &ApiContext, handle: u32) -> Option<EcKey> {
     state(ctx, |s| s.keys.get(&handle).cloned())
 }
 
@@ -149,6 +183,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "BCryptFinalizeKeyPair" => 2,
         "BCryptGenerateKeyPair" | "BCryptSecretAgreement" => 4,
         "BCryptImportKeyPair" | "BCryptDeriveKey" => 7,
+        "BCryptSignHash" => 8,
         _ => return None,
     })
 }
@@ -180,26 +215,29 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // No symmetric keys of an ECDH provider; an ECDH key encrypts
         // nothing (the size not written).
         "BCryptImportKey" | "BCryptGenerateSymmetricKey" if provider(ctx, args[0]).is_some() => STATUS_NOT_SUPPORTED,
-        // An ECDH key signs nothing either (`fib2152.c bcrypt
-        // verify-ecdh-key`, #2152).
-        "BCryptEncrypt" | "BCryptDecrypt" | "BCryptDuplicateKey" | "BCryptKeyDerivation" | "BCryptVerifySignature" if mine_key(args[0]) => STATUS_NOT_SUPPORTED,
+        "BCryptSignHash" => cng_dsa::sign_hash(ctx, memory, args),
+        "BCryptVerifySignature" => match key(ctx, args[0]) {
+            Some(k) if k.dsa => cng_dsa::verify_signature(ctx, memory, &k, args),
+            // An ECDH key signs nothing (`fib2152.c bcrypt
+            // verify-ecdh-key`, #2152).
+            Some(_) => STATUS_NOT_SUPPORTED,
+            None => return None,
+        },
+        "BCryptEncrypt" | "BCryptDecrypt" | "BCryptDuplicateKey" | "BCryptKeyDerivation" if mine_key(args[0]) => STATUS_NOT_SUPPORTED,
         _ => return None,
     })
 }
 
-/// (&algorithm, id, implementation, flags): the ECDH names, their case
+/// (&algorithm, id, implementation, flags): the ECDH and ECDSA names, case
 /// exact ("ecdh_p256", "Ecdh": STATUS_NOT_SUPPORTED), no flags.
 fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
     // (The name whole: one above 4 GiB was read at its low half, and an
     // ECDH provider was not opened here, #2102.)
     let (out, name) = (whole(ctx, args, 0), wide_z_at(memory, whole(ctx, args, 1)));
-    let named = |n: &str| crate::win32::cng_curve::CURVES.into_iter().find(|c| c.algorithm() == n);
-    let upper = name.to_ascii_uppercase();
-    let p = match (named(&name), name.as_str()) {
-        (Some(c), _) => EcProvider::of(Some(c), false),
-        (None, "ECDH") => EcProvider::of(None, false),
-        _ if named(&upper).is_some() || upper == "ECDH" => return Some(STATUS_NOT_SUPPORTED),
-        _ => return None,
+    let p = match named_algorithm(&name) {
+        Some((dsa, named)) => EcProvider::of(named, false, dsa),
+        None if named_algorithm(&name.to_ascii_uppercase()).is_some() => return Some(STATUS_NOT_SUPPORTED),
+        None => return None,
     };
     if args[3] != 0 || out == 0 {
         return Some(STATUS_INVALID_PARAMETER);
@@ -217,7 +255,7 @@ pub fn property(ctx: &ApiContext, handle: u32, name: &str) -> Option<Result<Vec<
         return Some(Err(STATUS_INVALID_HANDLE));
     }
     if let Some(k) = key(ctx, handle) {
-        let algorithm = k.named.map_or("ECDH", Curve::algorithm);
+        let algorithm = algorithm_name(k.named, k.dsa);
         let Some(c) = k.curve else {
             // A generic key with no curve yet: only its name.
             return Some(if name == "AlgorithmName" { Ok(wide_bytes(algorithm)) } else { Err(STATUS_INVALID_PARAMETER) });
@@ -227,6 +265,8 @@ pub fn property(ctx: &ApiContext, handle: u32, name: &str) -> Option<Result<Vec<
             "AlgorithmName" => Ok(wide_bytes(algorithm)),
             "ECCCurveName" => k.curve_name.as_deref().map(wide_bytes).ok_or(STATUS_INVALID_PARAMETER),
             "ECCParameters" => Ok(c.parameters()),
+            "SignatureLength" if k.dsa => Ok(dwords(&[2 * c.size() as u32])),
+            "PublicKeyLength" if k.dsa => Ok(dwords(&[c.bits()])),
             _ => Err(STATUS_NOT_SUPPORTED),
         });
     }
@@ -234,7 +274,7 @@ pub fn property(ctx: &ApiContext, handle: u32, name: &str) -> Option<Result<Vec<
     let curve = p.curve.as_ref();
     Some(match name {
         "KeyLengths" => Ok(dwords(&curve.map_or(GENERIC_KEY_LENGTHS, |(c, _)| [c.bits(), c.bits(), 0]))),
-        "AlgorithmName" => Ok(wide_bytes(p.algorithm())),
+        "AlgorithmName" => Ok(wide_bytes(algorithm_name(p.named, p.dsa))),
         "ECCCurveName" => curve.map(|(_, n)| wide_bytes(n)).ok_or(STATUS_INVALID_PARAMETER),
         "ECCParameters" => curve.map(|(c, _)| c.parameters()).ok_or(STATUS_INVALID_PARAMETER),
         _ => Err(STATUS_NOT_SUPPORTED),
@@ -324,7 +364,7 @@ fn generate(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32
     if args[2] != 0 && curve.map(Curve::bits) != Some(args[2]) {
         return STATUS_INVALID_PARAMETER;
     }
-    let k = EcKey { named: p.named, curve, curve_name: p.curve.map(|(_, n)| n), finalized: false, d: None, x: Vec::new(), y: Vec::new() };
+    let k = EcKey { named: p.named, curve, curve_name: p.curve.map(|(_, n)| n), finalized: false, d: None, x: Vec::new(), y: Vec::new(), dsa: p.dsa };
     store(ctx, memory, out, |s, h, k| drop(s.keys.insert(h, k)), k)
 }
 
@@ -374,20 +414,22 @@ fn blob_kind(kind: &str) -> Option<(bool, bool)> {
 fn parse_blob(p: &EcProvider, blob: &[u8], private: bool, full: bool) -> Result<(Curve, Option<String>, Vec<u8>, Vec<u8>, Option<Vec<u8>>), u32> {
     let dword = |at: usize| blob.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     let magic = dword(0).ok_or(STATUS_INVALID_PARAMETER)?;
-    let generic = if private { GENERIC_PRIVATE } else { GENERIC_PUBLIC };
     let given = p.curve.as_ref().map(|(c, _)| *c);
     let (curve, at) = if full {
         // The curve its parameters name (OTW: one of the three).
-        let c = crate::win32::cng_curve::CURVES
+        let c = CURVES
             .into_iter()
-            .find(|c| (magic == c.magic(private) || magic == generic) && blob.get(4..4 + c.parameters().len()) == Some(&c.parameters()[..]))
+            .find(|&c| {
+                let (own, generic) = magics(c, private, p.dsa);
+                (magic == own || magic == generic) && blob.get(4..4 + c.parameters().len()) == Some(&c.parameters()[..])
+            })
             .ok_or(STATUS_INVALID_PARAMETER)?;
         (c, 4 + c.parameters().len())
     } else {
-        let named = crate::win32::cng_curve::CURVES.into_iter().find(|c| c.magic(private) == magic);
+        let named = CURVES.into_iter().find(|&c| magics(c, private, p.dsa).0 == magic);
         let c = match named {
             Some(c) => c,
-            None if magic == generic => given.ok_or(STATUS_INVALID_PARAMETER)?,
+            None if magic == magics(Curve::P256, private, p.dsa).1 => given.ok_or(STATUS_INVALID_PARAMETER)?,
             None => return Err(STATUS_INVALID_PARAMETER),
         };
         if dword(4) != Some(c.size() as u32) {
@@ -447,13 +489,13 @@ fn import(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
         None if validate && !curve.on_curve(&x, &y) => return STATUS_INVALID_PARAMETER,
         None => {}
     }
-    let k = EcKey { named: p.named, curve: Some(curve), curve_name, finalized: true, d, x, y };
+    let k = EcKey { named: p.named, curve: Some(curve), curve_name, finalized: true, d, x, y, dsa: p.dsa };
     store(ctx, memory, out, |s, h, k| drop(s.keys.insert(h, k)), k)
 }
 
 /// A key's blob: the legacy or full form, private with its key.
 fn blob_of(k: &EcKey, curve: Curve, private: bool, full: bool) -> Vec<u8> {
-    let mut blob = curve.magic(private).to_le_bytes().to_vec();
+    let mut blob = magics(curve, private, k.dsa).0.to_le_bytes().to_vec();
     if full {
         blob.extend_from_slice(&curve.parameters());
     } else {
@@ -515,6 +557,9 @@ fn agree(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let Some(b) = key(ctx, args[1]).filter(|k| k.finalized) else {
         return if crate::win32::cng_keys::key(ctx, args[1]).is_some() { STATUS_INVALID_PARAMETER } else { STATUS_INVALID_HANDLE };
     };
+    if a.dsa || b.dsa {
+        return STATUS_NOT_SUPPORTED;
+    }
     let out = whole(ctx, args, 2);
     if args[3] != 0 || out == 0 || a.curve != b.curve {
         return STATUS_INVALID_PARAMETER;

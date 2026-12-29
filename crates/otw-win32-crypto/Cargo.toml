@@ -28,10 +28,11 @@ chacha20poly1305 = { version = "0.10", default-features = false }
 # rustls' provider already builds into OTW.
 hmac = { version = "0.12", default-features = false }
 aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
-# BCRYPT's ECDH key agreement (#1701): the NIST curves' arithmetic, the
-# family rustls' provider already builds into OTW (P-521 new).
-p256 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh"] }
-p384 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh"] }
+# BCRYPT's ECDH key agreement (#1701) and ECDSA signatures (#2867): the NIST
+# curves' arithmetic, the family rustls' provider already builds into OTW
+# (P-521 new).
+p256 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh", "ecdsa"] }
+p384 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh", "ecdsa"] }
 # Its `ecdsa` too: certificate chains check P-521 signatures (#1725).
 p521 = { version = "0.13", default-features = false, features = ["arithmetic", "ecdh", "ecdsa"] }
 otw-win32-net = { path = "../otw-win32-net", default-features = false }

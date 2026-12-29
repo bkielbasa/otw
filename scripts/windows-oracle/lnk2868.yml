@@ -1,0 +1,41 @@
+name: lnk2868
+on:
+  push:
+    branches: [ci-2868]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: the shell link's property store and BCRYPT's ECDSA (#2868, #2867)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 lnk2868.c ole32.lib oleaut32.lib uuid.lib shell32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 ecdsa2867.c bcrypt.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          # A shortcut OTW wrote (Inno Setup's properties), for Windows to read.
+          $hex = "4c0000000114020000000000c00000000000004602000000200000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000003c0000001c000000010000001c0000002d000000000000003b0000001100000003000000000000001000000000433a5c417070735c612e6578650000a5000000090000a0990000003153505355284c9f799f394ba8d0e1d42de1d5f31100000009000000000b000000ffff00002d0000000500000000080000001a000000560065006e0064006f0072002e004100700070002e003100000000001d0000001a0000000048000000d4c3b2a11111222233445566778899aa1100000008000000000b000000ffff0000110000000c000000001300000001000000000000000000000000000000"
+          [IO.File]::WriteAllBytes("$PWD\otw.lnk", [byte[]]-split ($hex -replace '..', '0x$& '))
+          cmd /c "lnk2868.exe $PWD\otw.lnk > out\lnk2868.txt 2>&1"
+          "exit $LASTEXITCODE" | Out-File -Encoding ascii -Append out\lnk2868.txt
+          cmd /c "ecdsa2867.exe > out\ecdsa2867.txt 2>&1"
+          "exit $LASTEXITCODE" | Out-File -Encoding ascii -Append out\ecdsa2867.txt
+          exit 0
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lnk2868-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -1,0 +1,400 @@
+# Measured: Windows Server 2025 x64, scripts/windows-oracle/ecdsa2867.c,
+# GitHub Actions run 52604029176 (numbers and codes only).
+bits 64
+name ECDSA_P256 open st=00000000
+name ECDSA_P384 open st=00000000
+name ECDSA_P521 open st=00000000
+name ECDSA open st=00000000
+name ecdsa_p256 open st=c00000bb
+name Ecdsa open st=c00000bb
+name ECDSA_P192 open st=c0000225
+pseudo 2e1
+prop pseudo AlgorithmName st=00000000 cb=16 450043004400530041005f0050003200350036000000
+prop pseudo ECCCurveName st=00000000 cb=12 6e0069007300740050003200350036000000
+prop pseudo KeyLength st=c00000bb cb=dead 
+prop pseudo KeyStrength st=c00000bb cb=dead 
+prop pseudo KeyLengths st=00000000 cb=c 000100000001000000000000
+prop pseudo SignatureLength st=c00000bb cb=dead 
+prop pseudo PublicKeyLength st=c00000bb cb=dead 
+prop pseudo BlockLength st=c00000bb cb=dead 
+prop pseudo PaddingSchemes st=c00000bb cb=dead 
+pseudo generate st=00000000
+pseudo finalize st=00000000
+prop pseudo key AlgorithmName st=00000000 cb=16 450043004400530041005f0050003200350036000000
+pseudo 2f1
+prop pseudo AlgorithmName st=00000000 cb=16 450043004400530041005f0050003300380034000000
+prop pseudo ECCCurveName st=00000000 cb=12 6e0069007300740050003300380034000000
+prop pseudo KeyLength st=c00000bb cb=dead 
+prop pseudo KeyStrength st=c00000bb cb=dead 
+prop pseudo KeyLengths st=00000000 cb=c 800100008001000000000000
+prop pseudo SignatureLength st=c00000bb cb=dead 
+prop pseudo PublicKeyLength st=c00000bb cb=dead 
+prop pseudo BlockLength st=c00000bb cb=dead 
+prop pseudo PaddingSchemes st=c00000bb cb=dead 
+pseudo generate st=00000000
+pseudo finalize st=00000000
+prop pseudo key AlgorithmName st=00000000 cb=16 450043004400530041005f0050003300380034000000
+pseudo 301
+prop pseudo AlgorithmName st=00000000 cb=16 450043004400530041005f0050003500320031000000
+prop pseudo ECCCurveName st=00000000 cb=12 6e0069007300740050003500320031000000
+prop pseudo KeyLength st=c00000bb cb=dead 
+prop pseudo KeyStrength st=c00000bb cb=dead 
+prop pseudo KeyLengths st=00000000 cb=c 090200000902000000000000
+prop pseudo SignatureLength st=c00000bb cb=dead 
+prop pseudo PublicKeyLength st=c00000bb cb=dead 
+prop pseudo BlockLength st=c00000bb cb=dead 
+prop pseudo PaddingSchemes st=c00000bb cb=dead 
+pseudo generate st=00000000
+pseudo finalize st=00000000
+prop pseudo key AlgorithmName st=00000000 cb=16 450043004400530041005f0050003500320031000000
+pseudo f1
+prop pseudo AlgorithmName st=00000000 cb=c 450043004400530041000000
+prop pseudo ECCCurveName st=c000000d cb=dead 
+prop pseudo KeyLength st=c00000bb cb=dead 
+prop pseudo KeyStrength st=c00000bb cb=dead 
+prop pseudo KeyLengths st=00000000 cb=c 700000001002000001000000
+prop pseudo SignatureLength st=c00000bb cb=dead 
+prop pseudo PublicKeyLength st=c00000bb cb=dead 
+prop pseudo BlockLength st=c00000bb cb=dead 
+prop pseudo PaddingSchemes st=c00000bb cb=dead 
+pseudo generate st=c000000d
+flags open st=c000000d
+generic
+prop generic AlgorithmName st=00000000 cb=c 450043004400530041000000
+prop generic ECCCurveName st=c000000d cb=dead 
+prop generic KeyLength st=c00000bb cb=dead 
+prop generic KeyStrength st=c00000bb cb=dead 
+prop generic KeyLengths st=00000000 cb=c 700000001002000001000000
+prop generic SignatureLength st=c00000bb cb=dead 
+prop generic PublicKeyLength st=c00000bb cb=dead 
+prop generic BlockLength st=c00000bb cb=dead 
+prop generic PaddingSchemes st=c00000bb cb=dead 
+generic generate st=c000000d
+generic generate0 st=00000000
+generic finalize st=c000000d
+generic set curve st=00000000
+generic finalize st=00000000
+prop generic key AlgorithmName st=00000000 cb=c 450043004400530041000000
+prop generic key ECCCurveName st=00000000 cb=12 6e0069007300740050003200350036000000
+prop generic key KeyLength st=00000000 cb=4 00010000
+prop generic key KeyStrength st=00000000 cb=4 00010000
+prop generic key KeyLengths st=c00000bb cb=dead 
+prop generic key SignatureLength st=00000000 cb=4 40000000
+prop generic key PublicKeyLength st=00000000 cb=4 00010000
+prop generic key BlockLength st=c00000bb cb=dead 
+prop generic key PaddingSchemes st=c00000bb cb=dead 
+export generic ECCPUBLICBLOB st=00000000 cb=48 454353312000000098aeabe228668be454d3471389a96284eb5bdaeffc36b076dbefb0a080e35092cc4273bae3d5f4ad7599af132b62fbc223fcdc6d2d2e30f96d7b47fe6528ca13
+sign generic hash=32 room=256 flags=0 st=00000000 cb=40 77757400f6a2edc231984295d38b31857f8cbda4ffa104684b1126c09773a4afe57a92aeddf6669edd29b859d9219e5d680fd19120843ca736c2f00a68e01c16
+verify generic hash=32 sig=64 flags=0 st=00000000
+curve P256
+open st=00000000
+prop alg AlgorithmName st=00000000 cb=16 450043004400530041005f0050003200350036000000
+prop alg ECCCurveName st=00000000 cb=12 6e0069007300740050003200350036000000
+prop alg KeyLength st=c00000bb cb=dead 
+prop alg KeyStrength st=c00000bb cb=dead 
+prop alg KeyLengths st=00000000 cb=c 000100000001000000000000
+prop alg SignatureLength st=c00000bb cb=dead 
+prop alg PublicKeyLength st=c00000bb cb=dead 
+prop alg BlockLength st=c00000bb cb=dead 
+prop alg PaddingSchemes st=c00000bb cb=dead 
+generate st=00000000
+prop unfinished AlgorithmName st=00000000 cb=16 450043004400530041005f0050003200350036000000
+prop unfinished ECCCurveName st=00000000 cb=12 6e0069007300740050003200350036000000
+prop unfinished KeyLength st=00000000 cb=4 00010000
+prop unfinished KeyStrength st=00000000 cb=4 00010000
+prop unfinished KeyLengths st=c00000bb cb=dead 
+prop unfinished SignatureLength st=00000000 cb=4 40000000
+prop unfinished PublicKeyLength st=00000000 cb=4 00010000
+prop unfinished BlockLength st=c00000bb cb=dead 
+prop unfinished PaddingSchemes st=c00000bb cb=dead 
+export unfinished ECCPUBLICBLOB st=c0000008 cb=dead 
+sign unfinished hash=32 room=256 flags=0 st=c000000d cb=dead 
+verify unfinished hash=32 sig=64 flags=0 st=c0000008
+finalize st=00000000
+prop key AlgorithmName st=00000000 cb=16 450043004400530041005f0050003200350036000000
+prop key ECCCurveName st=00000000 cb=12 6e0069007300740050003200350036000000
+prop key KeyLength st=00000000 cb=4 00010000
+prop key KeyStrength st=00000000 cb=4 00010000
+prop key KeyLengths st=c00000bb cb=dead 
+prop key SignatureLength st=00000000 cb=4 40000000
+prop key PublicKeyLength st=00000000 cb=4 00010000
+prop key BlockLength st=c00000bb cb=dead 
+prop key PaddingSchemes st=c00000bb cb=dead 
+generate0 st=00000000
+generatebad st=c000000d
+import private magic=32534345 st=00000000
+export fixed ECCPUBLICBLOB st=00000000 cb=48 45435331200000000faa64f17924f2bcf4bbe67224c491a8ae54046e9c149184710f595d93ceb882f717786a75b807f0a7eee25007846b77038ce6adc6e3c623a59337f0c7e2abd9
+export fixed ECCPRIVATEBLOB st=00000000 cb=68 45435332200000000faa64f17924f2bcf4bbe67224c491a8ae54046e9c149184710f595d93ceb882f717786a75b807f0a7eee25007846b77038ce6adc6e3c623a59337f0c7e2abd90002030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+import public magic=31534345 st=00000000
+sign fixed hash=0 room=256 flags=0 st=c000000d cb=dead 
+sign fixed hash=1 room=256 flags=0 st=00000000 cb=40 cbfe60dcbd5c29be7f75da05b759424404359385f83e3301ff20b28c5895a9c4c1b87dc0c5a893c0bfc6d0408d4ac1e6cace04ee4d955f50bad4bc3febd00f44
+verify public hash=1 sig=64 flags=0 st=00000000
+verify private hash=1 sig=64 flags=0 st=00000000
+sign fixed hash=16 room=256 flags=0 st=00000000 cb=40 3a791d9c5bcaac50466e0da98767a2512fb36287152221398778455e620e938fc4fdad614f280bb96e524f1ca7bb105850c7aa0ae0aaddb4580762d840abf384
+verify public hash=16 sig=64 flags=0 st=00000000
+verify private hash=16 sig=64 flags=0 st=00000000
+sign fixed hash=20 room=256 flags=0 st=00000000 cb=40 2bb9d8b82098d392e0287bab7ea0b67fa978475783932afefd7a226c3205994404ebc826a859f9ae669439fc472258217d54435386648322481b7740bb9fc325
+verify public hash=20 sig=64 flags=0 st=00000000
+verify private hash=20 sig=64 flags=0 st=00000000
+sign fixed hash=28 room=256 flags=0 st=00000000 cb=40 6b428e302dd210a84678b0da7a12fe5bf810d0d04d9dedd859dee420b4ef503425c1ea6e9f20a59e0dad8da316e5e0c139a8ddc45833f3fbe7a31f91206420bd
+verify public hash=28 sig=64 flags=0 st=00000000
+verify private hash=28 sig=64 flags=0 st=00000000
+sign fixed hash=32 room=256 flags=0 st=00000000 cb=40 4a26c2ab46077a2491c57dc292552ce3c1163945362206f88817729cc75b23b96dd591328ada278aa67c6194f0d6b3d920f8a2affc6eded2beeb16548e2b05c1
+verify public hash=32 sig=64 flags=0 st=00000000
+verify private hash=32 sig=64 flags=0 st=00000000
+sign fixed hash=48 room=256 flags=0 st=00000000 cb=40 e358758e26ed2c6dbfefd221946b3c2903879331711ab696d6b63ad771930632e91f1fd1a6ac817a6d53e38c4f9afa7ef6e39817c72a2ee3c8c69524e2f25dee
+verify public hash=48 sig=64 flags=0 st=00000000
+verify private hash=48 sig=64 flags=0 st=00000000
+sign fixed hash=64 room=256 flags=0 st=00000000 cb=40 b01b3f984295140bfc77688e51b07eddc736744e8daeb0e810eb0dd6f7befd48d1020f2721231b4ecf6f3c9f080595527bf39cd718ef37ba6e12dec52f4c90c3
+verify public hash=64 sig=64 flags=0 st=00000000
+verify private hash=64 sig=64 flags=0 st=00000000
+sign fixed hash=66 room=256 flags=0 st=00000000 cb=40 414dda0ad2618248205907fb2f638fe0cc640d407f7bb13f95a3cb975e3cfd7a1f1938fea481685cd166b71649747afdfbdf3150b3ba37adaa5979c913e57b0c
+verify public hash=66 sig=64 flags=0 st=00000000
+verify private hash=66 sig=64 flags=0 st=00000000
+sign fixed hash=100 room=256 flags=0 st=00000000 cb=40 222cb1cad34b2d4e8e83805d0199644bb33f9d669b401fc6d8515d0268d59e29bbfa8a416335d7facbbb7d229e66a8aa46ef632c038974ffa794a270d3a461d1
+verify public hash=100 sig=64 flags=0 st=00000000
+verify private hash=100 sig=64 flags=0 st=00000000
+sign fixed hash=128 room=256 flags=0 st=00000000 cb=40 0dffb6a69dec004ecb1bf408bea8d70a8b2df099b89d462f657312905aaa6f4fb7b6653ab4762da4d4f44ad0964f06b7ae507de9f4885b3967d15f9679bf45f3
+verify public hash=128 sig=64 flags=0 st=00000000
+verify private hash=128 sig=64 flags=0 st=00000000
+sign query hash=32 room=0 flags=0 st=00000000 cb=40 
+sign query99 hash=32 room=99 flags=0 st=00000000 cb=40 
+sign short hash=32 room=63 flags=0 st=c0000023 cb=40 
+sign exact hash=32 room=64 flags=0 st=00000000 cb=40 5f2c9d4c84e165f8978ef5d65692c3ad5008cba536af5affe908e4e9915acb510993ceae2cc8f43fc1ec6eaf796d0ff794da75e8bb8625423a21a1c6cac61721
+sign flag1 hash=32 room=256 flags=1 st=c000000d cb=dead 
+sign flag2 hash=32 room=256 flags=2 st=00000000 cb=40 019ad1986abb12dbfdb3d99cc4f7a2ac8e74c696ed9f1abf9f03fe7222f80bbdbd6c3422ae6112344f528b70a2b4ae488b302ff83f9ee21a25d32ab6519fe8fb
+sign flag8 hash=32 room=256 flags=8 st=00000000 cb=40 a72ca24aacd2c946bc04ebc321f432855f6605fb037202b298364799ad3627c702f72ce52e93b0aa2309f6d094db4bd08b07af67f73a82b6d7a4e1922953a826
+sign padinfo hash=32 room=256 flags=0 st=c000000d cb=dead 
+sign padinfo2 hash=32 room=256 flags=2 st=c000000d cb=dead 
+sign public hash=32 room=256 flags=0 st=c000000d cb=dead 
+sign public query hash=32 room=0 flags=0 st=c000000d cb=dead 
+sign nullpcb st=c000000d
+sign nullhash st=c000000d
+verify nullhash st=c000000d
+verify nullsig st=c000000d
+verify short hash=32 sig=63 flags=0 st=c000000d
+verify long hash=32 sig=65 flags=0 st=c000000d
+verify zero hash=32 sig=0 flags=0 st=c000000d
+verify flag1 hash=32 sig=64 flags=1 st=c000000d
+verify flag2 hash=32 sig=64 flags=2 st=00000000
+verify flag8 hash=32 sig=64 flags=8 st=00000000
+verify otherlen hash=20 sig=64 flags=0 st=c000a000
+verify tampered hash=32 sig=64 flags=0 st=c000a000
+verify zeros hash=32 sig=64 flags=0 st=c000a000
+verify ones hash=32 sig=64 flags=0 st=c000a000
+import ecdh magic public magic=314b4345 st=c000000d
+import generic magic public magic=50444345 st=00000000
+import ecdh magic private magic=324b4345 st=c000000d
+import ecdsa magic on ecdh magic=31534345 st=c000000d
+agree with ecdsa keys st=c00000bb
+encrypt st=c00000bb
+destroy st=00000000
+close st=00000000
+curve P384
+open st=00000000
+prop alg AlgorithmName st=00000000 cb=16 450043004400530041005f0050003300380034000000
+prop alg ECCCurveName st=00000000 cb=12 6e0069007300740050003300380034000000
+prop alg KeyLength st=c00000bb cb=dead 
+prop alg KeyStrength st=c00000bb cb=dead 
+prop alg KeyLengths st=00000000 cb=c 800100008001000000000000
+prop alg SignatureLength st=c00000bb cb=dead 
+prop alg PublicKeyLength st=c00000bb cb=dead 
+prop alg BlockLength st=c00000bb cb=dead 
+prop alg PaddingSchemes st=c00000bb cb=dead 
+generate st=00000000
+prop unfinished AlgorithmName st=00000000 cb=16 450043004400530041005f0050003300380034000000
+prop unfinished ECCCurveName st=00000000 cb=12 6e0069007300740050003300380034000000
+prop unfinished KeyLength st=00000000 cb=4 80010000
+prop unfinished KeyStrength st=00000000 cb=4 80010000
+prop unfinished KeyLengths st=c00000bb cb=dead 
+prop unfinished SignatureLength st=00000000 cb=4 60000000
+prop unfinished PublicKeyLength st=00000000 cb=4 80010000
+prop unfinished BlockLength st=c00000bb cb=dead 
+prop unfinished PaddingSchemes st=c00000bb cb=dead 
+export unfinished ECCPUBLICBLOB st=c0000008 cb=dead 
+sign unfinished hash=32 room=256 flags=0 st=c000000d cb=dead 
+verify unfinished hash=32 sig=96 flags=0 st=c0000008
+finalize st=00000000
+prop key AlgorithmName st=00000000 cb=16 450043004400530041005f0050003300380034000000
+prop key ECCCurveName st=00000000 cb=12 6e0069007300740050003300380034000000
+prop key KeyLength st=00000000 cb=4 80010000
+prop key KeyStrength st=00000000 cb=4 80010000
+prop key KeyLengths st=c00000bb cb=dead 
+prop key SignatureLength st=00000000 cb=4 60000000
+prop key PublicKeyLength st=00000000 cb=4 80010000
+prop key BlockLength st=c00000bb cb=dead 
+prop key PaddingSchemes st=c00000bb cb=dead 
+generate0 st=00000000
+generatebad st=c000000d
+import private magic=34534345 st=00000000
+export fixed ECCPUBLICBLOB st=00000000 cb=68 4543533330000000f3f6afd0d76532223c471075512afac434015c7ff1414c5bb4ae7acc0dd954c98039c9bc72a45749a5d2a0a3fd3b9a00d5a0028cae7773e422dee86c08234e2c4d2e101dea2ec02c84010b9280e523efd16fe05a31862574a5066ad4af39eabe
+export fixed ECCPRIVATEBLOB st=00000000 cb=98 4543533430000000f3f6afd0d76532223c471075512afac434015c7ff1414c5bb4ae7acc0dd954c98039c9bc72a45749a5d2a0a3fd3b9a00d5a0028cae7773e422dee86c08234e2c4d2e101dea2ec02c84010b9280e523efd16fe05a31862574a5066ad4af39eabe0002030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30
+import public magic=33534345 st=00000000
+sign fixed hash=0 room=256 flags=0 st=c000000d cb=dead 
+sign fixed hash=1 room=256 flags=0 st=00000000 cb=60 fa61af5ad810547ab3d8cf163fd133cf91ec6f6ae97f1c137f95a898fd266d7e99975929373b798d7d7fc50e9c439f0b784e9f992354885db56c9919bc21db9345efd94c9af98377b6a57e6440c77bf034125e69daa19652d1751a76a890dfa6
+verify public hash=1 sig=96 flags=0 st=00000000
+verify private hash=1 sig=96 flags=0 st=00000000
+sign fixed hash=16 room=256 flags=0 st=00000000 cb=60 9e395f34439820d8b46ffbdca4125ea460ee83f9fb29329bb1e79d61e12cda83d4e0e8b84a65825078194fe905fd03d5630311eaf1f3f1847f93478680786249d9a04ff95ee948350835d1c8122c52228ecee150c335a7c966df42fe10ed0eb4
+verify public hash=16 sig=96 flags=0 st=00000000
+verify private hash=16 sig=96 flags=0 st=00000000
+sign fixed hash=20 room=256 flags=0 st=00000000 cb=60 b3f60e4ede31a09a2e018670310beb729beeffe3b27fe92c197bfe8664789ff4928c9ed474348a5c2284476b1843ae6694b0f17122d23b2a1df8279ed951f7250e8b4b9984268e30ab0d4288359ba45bd4cd82b4142ea8ac3c8884a0fcc29c80
+verify public hash=20 sig=96 flags=0 st=00000000
+verify private hash=20 sig=96 flags=0 st=00000000
+sign fixed hash=28 room=256 flags=0 st=00000000 cb=60 e3ca43652a29c72bc0918a607435da293a4ac65a3e496de0b9091b819e270a42f0164f652cbb097aa8dbe7f935640c837df686181ccd5eda020b2defd01b410498c67b9472ea3c4469459c5a998690f0fbdd9642e23c2fd855b8658ed311fa3e
+verify public hash=28 sig=96 flags=0 st=00000000
+verify private hash=28 sig=96 flags=0 st=00000000
+sign fixed hash=32 room=256 flags=0 st=00000000 cb=60 eecde4a218235f17efba5a14956058f9f6612ae103df3d311c4eb02048cbc7acadafab7bee5b30e49a7050e05a6ab301a34c49b77980111f913a606cca8733c8a7e198491948dc26856c5e3c4af0bc99d3f6b32f0115d7f19a02f3fa5d21b127
+verify public hash=32 sig=96 flags=0 st=00000000
+verify private hash=32 sig=96 flags=0 st=00000000
+sign fixed hash=48 room=256 flags=0 st=00000000 cb=60 32fb766cea6088bd90a7beb0ad2f96955ac396997bbaa1f56ea33a60e636e436d86f9f8bde0dfec331847afb986f946642bdaa98782a908f6755c8053f14083baa2c0b42a2962fded97c0178c3da6fc0f85b19eafb6f474dc12d4a00e66995fb
+verify public hash=48 sig=96 flags=0 st=00000000
+verify private hash=48 sig=96 flags=0 st=00000000
+sign fixed hash=64 room=256 flags=0 st=00000000 cb=60 8fc411f0eddf174e52af7a0faa5d41f0d3cae5fd23cc36987727e690a88caa4b402527c8330da56531639ed77284af790875e753d0423e65c356efb2606f8d194675c2b3218ed2f181225a9b35a0c7ccd9aa3e5c5020046a4a27b094fcf6de42
+verify public hash=64 sig=96 flags=0 st=00000000
+verify private hash=64 sig=96 flags=0 st=00000000
+sign fixed hash=66 room=256 flags=0 st=00000000 cb=60 9b2dc850063aefed9aacee4aad33cc4e488aae400ff1cb21ff215a3103bc7129b55dc48138908027c72f738295ea2013eb18c16e2a99289b18e4b6cb34bd9a05a90db665791cff54ece635133f3ddcad3c74a37048d288a6ac65ab391ee8a272
+verify public hash=66 sig=96 flags=0 st=00000000
+verify private hash=66 sig=96 flags=0 st=00000000
+sign fixed hash=100 room=256 flags=0 st=00000000 cb=60 7d4c9db227850bee8cb6584cffc0a88af0981e72bea900202636347830ca31a1c0b511f3fbe9590c4ec487f405b150e785b0741321ab154efed38cfe93ab0c9e2eafa3ddcb25e213e6d92e878f8971fd09590d6df6822a4a716f6b0efb455e1a
+verify public hash=100 sig=96 flags=0 st=00000000
+verify private hash=100 sig=96 flags=0 st=00000000
+sign fixed hash=128 room=256 flags=0 st=00000000 cb=60 7c9504c09dee8942b2b137d323ef0ee2c59fc24d37800d4951cb3178e42339ff2defc1a98d725eae2d97c2ceaaf805caf101d470ae1f7d1d4404cdbea34e916a4329f78a09fce86fb86f4df8e465ec144160457ac06f52b5b896672d9c0f0504
+verify public hash=128 sig=96 flags=0 st=00000000
+verify private hash=128 sig=96 flags=0 st=00000000
+sign query hash=32 room=0 flags=0 st=00000000 cb=60 
+sign query99 hash=32 room=99 flags=0 st=00000000 cb=60 
+sign short hash=32 room=95 flags=0 st=c0000023 cb=60 
+sign exact hash=32 room=96 flags=0 st=00000000 cb=60 2d2fd8816aa67d2b51fcf1beb4c19adba0c325e060e16a603aecad78cc6b79dca6c3940d0a3669a1abf141c5686c55f5875fba21b48b9c14aca15e5180142e889b4757fe87d4372979fc2c36d41a50c8b37fb1911dd12c39779600d8a8d201c2
+sign flag1 hash=32 room=256 flags=1 st=c000000d cb=dead 
+sign flag2 hash=32 room=256 flags=2 st=00000000 cb=60 754c8ce4538f692c8a4f7d9a3f0d571921e65d66585dbc04395bb0dc2858e7fff97b6afb117b2fa7dfe3efa663a296c0cb582578e2abdc77dd9d27c28677107d324a19e77c73a2917bb21aae7a42b97dafa27ec3ef796f8f234f94f32583ad5a
+sign flag8 hash=32 room=256 flags=8 st=00000000 cb=60 8c69ff27b936989b70bb387e04ba676a414eda5623d1d0cc8b66640dad827b1ca2b22a890fc4118254dc27b782ab60f759706e514ab1f97f59a0be0e7a0f8c380b314dad77266501793af735eb2fe9c07f958cfaa75c6318513d95b84c10c78e
+sign padinfo hash=32 room=256 flags=0 st=c000000d cb=dead 
+sign padinfo2 hash=32 room=256 flags=2 st=c000000d cb=dead 
+sign public hash=32 room=256 flags=0 st=c000000d cb=dead 
+sign public query hash=32 room=0 flags=0 st=c000000d cb=dead 
+sign nullpcb st=c000000d
+sign nullhash st=c000000d
+verify nullhash st=c000000d
+verify nullsig st=c000000d
+verify short hash=32 sig=95 flags=0 st=c000000d
+verify long hash=32 sig=97 flags=0 st=c000000d
+verify zero hash=32 sig=0 flags=0 st=c000000d
+verify flag1 hash=32 sig=96 flags=1 st=c000000d
+verify flag2 hash=32 sig=96 flags=2 st=00000000
+verify flag8 hash=32 sig=96 flags=8 st=00000000
+verify otherlen hash=20 sig=96 flags=0 st=c000a000
+verify tampered hash=32 sig=96 flags=0 st=c000a000
+verify zeros hash=32 sig=96 flags=0 st=c000a000
+verify ones hash=32 sig=96 flags=0 st=c000a000
+import ecdh magic public magic=334b4345 st=c000000d
+import generic magic public magic=50444345 st=00000000
+import ecdh magic private magic=344b4345 st=c000000d
+import ecdsa magic on ecdh magic=33534345 st=c000000d
+agree with ecdsa keys st=c00000bb
+encrypt st=c00000bb
+destroy st=00000000
+close st=00000000
+curve P521
+open st=00000000
+prop alg AlgorithmName st=00000000 cb=16 450043004400530041005f0050003500320031000000
+prop alg ECCCurveName st=00000000 cb=12 6e0069007300740050003500320031000000
+prop alg KeyLength st=c00000bb cb=dead 
+prop alg KeyStrength st=c00000bb cb=dead 
+prop alg KeyLengths st=00000000 cb=c 090200000902000000000000
+prop alg SignatureLength st=c00000bb cb=dead 
+prop alg PublicKeyLength st=c00000bb cb=dead 
+prop alg BlockLength st=c00000bb cb=dead 
+prop alg PaddingSchemes st=c00000bb cb=dead 
+generate st=00000000
+prop unfinished AlgorithmName st=00000000 cb=16 450043004400530041005f0050003500320031000000
+prop unfinished ECCCurveName st=00000000 cb=12 6e0069007300740050003500320031000000
+prop unfinished KeyLength st=00000000 cb=4 09020000
+prop unfinished KeyStrength st=00000000 cb=4 09020000
+prop unfinished KeyLengths st=c00000bb cb=dead 
+prop unfinished SignatureLength st=00000000 cb=4 84000000
+prop unfinished PublicKeyLength st=00000000 cb=4 09020000
+prop unfinished BlockLength st=c00000bb cb=dead 
+prop unfinished PaddingSchemes st=c00000bb cb=dead 
+export unfinished ECCPUBLICBLOB st=c0000008 cb=dead 
+sign unfinished hash=32 room=256 flags=0 st=c000000d cb=dead 
+verify unfinished hash=32 sig=132 flags=0 st=c0000008
+finalize st=00000000
+prop key AlgorithmName st=00000000 cb=16 450043004400530041005f0050003500320031000000
+prop key ECCCurveName st=00000000 cb=12 6e0069007300740050003500320031000000
+prop key KeyLength st=00000000 cb=4 09020000
+prop key KeyStrength st=00000000 cb=4 09020000
+prop key KeyLengths st=c00000bb cb=dead 
+prop key SignatureLength st=00000000 cb=4 84000000
+prop key PublicKeyLength st=00000000 cb=4 09020000
+prop key BlockLength st=c00000bb cb=dead 
+prop key PaddingSchemes st=c00000bb cb=dead 
+generate0 st=00000000
+generatebad st=c000000d
+import private magic=36534345 st=00000000
+export fixed ECCPUBLICBLOB st=00000000 cb=8c 454353354200000001f7eafa08fc845f03d01f7631f407fa17e6191d45b304d46aa1eaf6484a21fc78bc7003a1db5e8f450724721a2a611bebdbe6c4ca6f8fcf8b8edaaf2d09b8159f5001342df71a870f66a1e91c0efd895324ee3dfb33475bfc69790bd870441311db0416d4704116712f03e9680b5a5d7fed0694e4fd37b6a085dfc030ecb5bfdaf11743
+export fixed ECCPRIVATEBLOB st=00000000 cb=ce 454353364200000001f7eafa08fc845f03d01f7631f407fa17e6191d45b304d46aa1eaf6484a21fc78bc7003a1db5e8f450724721a2a611bebdbe6c4ca6f8fcf8b8edaaf2d09b8159f5001342df71a870f66a1e91c0efd895324ee3dfb33475bfc69790bd870441311db0416d4704116712f03e9680b5a5d7fed0694e4fd37b6a085dfc030ecb5bfdaf117430002030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142
+import public magic=35534345 st=00000000
+sign fixed hash=0 room=256 flags=0 st=c000000d cb=dead 
+sign fixed hash=1 room=256 flags=0 st=00000000 cb=84 014b89015d6e5758cc2222bed3740260ea3a9e63e7bace72a75826c3865668a00ea3f35054765bcdf3c4209817b48d830b2a8d6ddc6ef28282100a1e12346e783f0b010507931467a733ee522f4c21c4f5c7a3d54413204abb2d0517204a8ac00f573c6aa1081cd01a103cd0194776aa2923aaabb8c1453a249873bcb65ca7a95e29847e
+verify public hash=1 sig=132 flags=0 st=00000000
+verify private hash=1 sig=132 flags=0 st=00000000
+sign fixed hash=16 room=256 flags=0 st=00000000 cb=84 0184b6d52dac8c05576b8fb294f2dd6cd57f09e5cca99e501f53deb39cc687b830ff648907dc33909f8125839f0f0e18603b8bebe2c5aca76be51bee0e5ac4ea76f201e2b17f4cf9d4290271ae5033940e05da8392bba1dd2b99d33d40c18901f68a2561299282eb1894435c4373ff0d86ea8cd1b8755ab9713d5a6dc98c38930afdaf98
+verify public hash=16 sig=132 flags=0 st=00000000
+verify private hash=16 sig=132 flags=0 st=00000000
+sign fixed hash=20 room=256 flags=0 st=00000000 cb=84 019cba0cdb97e941db5eab29b36970221bdb227d47a28e1e0d6918c21a9f9a1f71a356383326a524ec3a046f2cd09d700ad09819e279b3cae5cc645448f0cf8211f801a67788d0862c327a00bf34c77320b2b7a4278158569ec535e66cacb8a6290e7557bd52355fe9afbd85683b02e86f47128f36509673b6d82dce36e3e20131209adf
+verify public hash=20 sig=132 flags=0 st=00000000
+verify private hash=20 sig=132 flags=0 st=00000000
+sign fixed hash=28 room=256 flags=0 st=00000000 cb=84 019b2e0b284b6f1eb7147ae702abdcfb3b44f53d4dec0f792441df1bae8d294f1665fc1d8eaad3cacb3d211a2f57b35255cafb4d690104da84c059955427d48eb6f201fb24c1683b6df37df68f83e937cc65de788e426aa86af0828d402ac90f57653e4ba19d7cf508bae75b31cb79923338d12246d4f8d5298a8e4e80eec198876ff243
+verify public hash=28 sig=132 flags=0 st=00000000
+verify private hash=28 sig=132 flags=0 st=00000000
+sign fixed hash=32 room=256 flags=0 st=00000000 cb=84 019ea118d4f38975c1c14922837d44946e78bda08048e98fd4f5f564193d057696f3c6f204e21e8a299e5eb56d8ed586581bb241d21b38729f8c8ff7eb65ff47948d007e70352685de5b0470f8e335b0205d59ac42caabd9deafc73f1314c1d8f7e818989590aeefd1b5845edf2f2a65f213e220d0dfa9412acdf08b67b3eb33ad5bd031
+verify public hash=32 sig=132 flags=0 st=00000000
+verify private hash=32 sig=132 flags=0 st=00000000
+sign fixed hash=48 room=256 flags=0 st=00000000 cb=84 01368cd2d2ee4d0ac14278d2ab11e87445980dc91c010114c77a51e31a4080de94e4fa9c631700561719c071728acb96108d057c32e05bd99c4446ce845a8cc5f5760187c5e8b6e67fbe9bc19fac0458975e36fb28f4b9ee5128b7efdfd24b6c58b0c78846ebdda97d5c57dea246137e6a0fbdb67ce73358b1b5a67fd1b2cc724505ae73
+verify public hash=48 sig=132 flags=0 st=00000000
+verify private hash=48 sig=132 flags=0 st=00000000
+sign fixed hash=64 room=256 flags=0 st=00000000 cb=84 00d2501a57f24694efd06afa5bef2826464baf5ea259d3148dce11155bb147608ec1bc5e54390ddf848e298722cfaa5ab87087e1eaf387ae60c241017b063c537f1b01a2bddc8937b8d7a200b1a24701e8224a4760089525f5f2430869fd51354d1d3f663d649e71fd4a8583ad934e4468ec5502efba6fe8283674e8a6b84d5b1b1d41f3
+verify public hash=64 sig=132 flags=0 st=00000000
+verify private hash=64 sig=132 flags=0 st=00000000
+sign fixed hash=66 room=256 flags=0 st=00000000 cb=84 00ae920eb1c9949d04fa21bd0e6748cc1ed870c791b9d678f3309da4b3815d974acd607f9b11785f2512316871f44d154710d45717b6ef43e6a14cdca6313589e6bd01a2eee812bc5dec3a34a9deed545edff12acd90a4887f1e9fc2548443f234cfe0d3f5fbb8b6dfc68ce8329e579d47c415e96e0e157c7da44f439a202d16c8aa6971
+verify public hash=66 sig=132 flags=0 st=00000000
+verify private hash=66 sig=132 flags=0 st=00000000
+sign fixed hash=100 room=256 flags=0 st=00000000 cb=84 019148b0492289a6d5788df8dd88577f070e80e6cf3963dc045d1ddab20b44c445d90de95554456b4ccf3238f579d68f549a77c68dbbc0de446f17d7e5a3a3feffe500a58bb2bad8b386839f0d3b3c2cbbbfd3ca0b58a0e0d676013ddb6431f758c4eb0670224b3d4207d28e504b5303f97ac1b7e683fde943cb76a9babcfb69a0a7f6ea
+verify public hash=100 sig=132 flags=0 st=00000000
+verify private hash=100 sig=132 flags=0 st=00000000
+sign fixed hash=128 room=256 flags=0 st=00000000 cb=84 0014dfae4393e4f7e7d73d1d043f6ab79215e5f6606d2791184e3e35ad014cc06e006523387656d200b17d8df2c5f924086ee0b774af2a1e409d1984a9eb9fd6e91d01d45bb9ee67fb3475dec376cad36287699fc26f18b5ea32dc394d89c818c02ce2f6627dc9aed6dcf10a1165c0473e7fab72f2a255f3dae06b406748af4d0c7111a2
+verify public hash=128 sig=132 flags=0 st=00000000
+verify private hash=128 sig=132 flags=0 st=00000000
+sign query hash=32 room=0 flags=0 st=00000000 cb=84 
+sign query99 hash=32 room=99 flags=0 st=00000000 cb=84 
+sign short hash=32 room=131 flags=0 st=c0000023 cb=84 
+sign exact hash=32 room=132 flags=0 st=00000000 cb=84 013ba0c4f9093c57a6dbbcf7aa362d31e2d2784d1d74107012f657595d960136bad7191f37ba3d2629d4a3b96cb5d6b7511e48a2571855153ecbfa893c3c433f1a690062e1bf8474cfb13773b54d37547ae6be73ab1dd420b556fd9e2665d4757e8d413602b02c189b80209049e4620c7fa74b03e95d723a62fdda962404b581f7850582
+sign flag1 hash=32 room=256 flags=1 st=c000000d cb=dead 
+sign flag2 hash=32 room=256 flags=2 st=00000000 cb=84 004341aa3a7ea81229de143f4aa65c8d966d8899f73ea44a7bceeb352b429fdbcc4f28cfb5858a6717f86d16bb72a481ce575d9eb8c7d9f07bf581ef912e17b426530179ed6bd6f9ae502975b8dec582f7b275a1c8c1bdc19a5f301258a40749b6d6bc737cfb51e631b1354c434ed81ebe7bd83b27e6c75d96b67a28209799cb5c59e092
+sign flag8 hash=32 room=256 flags=8 st=00000000 cb=84 01a10f469c00eb3664b8ad4df0d86f2c7e9f023cecf87d2d3a84d89c6bcb4d26bd93768b31c1250ba67dc2f9d8b1b8b0d8007be068ba26ca6f331ee3b601c49aa515002cfec47c34e529bccf2282390b364fa9df2b8358d1d67982fe71432e4b71af90b93921bb494799f358e6b38fa02c04959bc00ebdfb03ee3f3ca1cada87d6497e76
+sign padinfo hash=32 room=256 flags=0 st=c000000d cb=dead 
+sign padinfo2 hash=32 room=256 flags=2 st=c000000d cb=dead 
+sign public hash=32 room=256 flags=0 st=c000000d cb=dead 
+sign public query hash=32 room=0 flags=0 st=c000000d cb=dead 
+sign nullpcb st=c000000d
+sign nullhash st=c000000d
+verify nullhash st=c000000d
+verify nullsig st=c000000d
+verify short hash=32 sig=131 flags=0 st=c000000d
+verify long hash=32 sig=133 flags=0 st=c000000d
+verify zero hash=32 sig=0 flags=0 st=c000000d
+verify flag1 hash=32 sig=132 flags=1 st=c000000d
+verify flag2 hash=32 sig=132 flags=2 st=00000000
+verify flag8 hash=32 sig=132 flags=8 st=00000000
+verify otherlen hash=20 sig=132 flags=0 st=c000a000
+verify tampered hash=32 sig=132 flags=0 st=c000a000
+verify zeros hash=32 sig=132 flags=0 st=c000a000
+verify ones hash=32 sig=132 flags=0 st=c000a000
+import ecdh magic public magic=354b4345 st=c000000d
+import generic magic public magic=50444345 st=00000000
+import ecdh magic private magic=364b4345 st=c000000d
+import ecdsa magic on ecdh magic=35534345 st=c000000d
+agree with ecdsa keys st=c00000bb
+encrypt st=c00000bb
+destroy st=00000000
+close st=00000000

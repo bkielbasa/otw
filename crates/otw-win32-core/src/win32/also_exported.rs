@@ -107,7 +107,7 @@ const ALSO: &[(&str, &str, &[&str])] = &[
         "BCryptFreeBuffer", "BCryptGenerateKeyPair", "BCryptGenerateSymmetricKey", "BCryptGetFipsAlgorithmMode",
         "BCryptGetProperty", "BCryptHash", "BCryptHashData", "BCryptImportKey", "BCryptImportKeyPair",
         "BCryptKeyDerivation", "BCryptOpenAlgorithmProvider", "BCryptSecretAgreement", "BCryptSetProperty",
-        "BCryptVerifySignature",
+        "BCryptSignHash", "BCryptVerifySignature",
     ]),
     // The shell's functions that live in windows.storage.dll since
     // Windows 10 (SHELL32 forwards them).

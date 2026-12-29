@@ -3588,6 +3588,9 @@ GUARDED |= {"PathCompactPathA", "PathCompactPathW", "PathCompactPathExA"}
 # netmasks (#2840).
 GUARDED |= {"UiaLookupId", "GetAnycastIpAddressTable", "ConvertLengthToIpv4Mask", "ConvertIpv4MaskToLength"}
 
+# BCRYPT's ECDSA signing (cng_dsa.rs, #2867).
+GUARDED |= {"BCryptSignHash"}
+
 
 if __name__ == "__main__":
     sys.exit(main())
