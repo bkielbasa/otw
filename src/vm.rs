@@ -363,6 +363,9 @@ pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<Path
         let found = native.or_else(|| files.find_map(|path| {
             match program_file::image(&path) {
                 Ok(parsed) if parsed.is64 != image.is64 || parsed.machine != image.machine => None,
+                // OTW's own file of a DLL it provides is there to be opened,
+                // not run, as for LoadLibrary (`module::read_dll`, #2891).
+                Ok(parsed) if win32::system_files::is_own(&parsed.bytes) => None,
                 Ok(parsed) => {
                     match sxs::of_dll(&parsed, &path, false) {
                         Ok(Some(files)) => needs = Rc::new((path.parent()?.to_path_buf(), files)),
@@ -729,6 +732,10 @@ mod link_base_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_known_dll_tests.rs"]
 mod known_dll_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_system_files_tests.rs"]
+mod system_files_tests;
 
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_dll_directory_tests.rs"]
