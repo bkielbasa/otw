@@ -110,6 +110,10 @@ mod resources;
 mod load_bitmap;
 #[cfg(test)]
 mod load_bitmap_tests;
+// The system's own bitmaps, OBM_... (#2717).
+mod system_bitmaps;
+#[cfg(test)]
+mod system_bitmaps_tests;
 mod api;
 mod dispatch;
 mod scroll;

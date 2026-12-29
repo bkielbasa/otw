@@ -567,6 +567,17 @@ fn edit_window_proc(
             0
         }
         WM_ERASEBKGND => 1,
+        // CreateWindowEx's text, for a window of a class of the program's
+        // that hands its messages on to the edit's procedure (Delphi's
+        // TNewEdit, #2717); one of the class "Edit" has it already.
+        user::WM_NCCREATE => {
+            let result = def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            let given = ctx.shared.borrow().gui.window(hwnd).filter(|w| !w.class.eq_ignore_ascii_case("edit")).map(|w| w.title.encode_utf16().collect());
+            if let Some(units) = given {
+                edit_set_text(ctx, hwnd, units);
+            }
+            result
+        }
         WM_SETTEXT => {
             // (A W caller's text whole, #668; at its whole address, a
             // 64-bit program's may be above 4 GiB, #2076.)

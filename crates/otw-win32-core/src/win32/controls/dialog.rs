@@ -44,19 +44,37 @@ pub fn msg_result(ctx: &ApiContext, hwnd: u32) -> u32 {
     crate::win32::x64::give_back(ctx, value)
 }
 
+/// Where Tab goes for a dialog's control: itself, but for a radio button
+/// that is not checked the checked one of its group, whether or not that
+/// one has WS_TABSTOP (`radio2717.c`, "round tab", #2717). The focus on
+/// another would say that one was clicked, and Tab change the choice.
+fn tab_stop_of(ctx: &ApiContext, dialog: u32, control: u32) -> u32 {
+    let radio = |hwnd: u32| {
+        let shared = ctx.shared.borrow();
+        let w = shared.gui.window(hwnd).filter(|w| w.class.eq_ignore_ascii_case("button") && matches!(w.style & 0xF, 4 | 9))?;
+        Some((w.control.check & 3 != 0, w.visible && !w.disabled))
+    };
+    if !matches!(radio(control), Some((false, _))) {
+        return control;
+    }
+    radio_group(ctx, dialog, control).into_iter().find(|&other| radio(other) == Some((true, true))).unwrap_or(control)
+}
+
+/// The controls Tab goes through, in order.
 pub(super) fn tab_controls(ctx: &ApiContext, dialog: u32) -> Vec<u32> {
-    let shared = ctx.shared.borrow();
-    user::children(&shared.gui, dialog)
-        .into_iter()
-        .rev()
-        .filter(|h| {
-            shared
-                .gui
-                .window(*h)
-                .map(|w| w.style & WS_TABSTOP != 0 && w.visible && !w.disabled)
-                .unwrap_or(false)
-        })
-        .collect()
+    let stops: Vec<u32> = {
+        let shared = ctx.shared.borrow();
+        let stop = |hwnd: &u32| shared.gui.window(*hwnd).is_some_and(|w| w.style & WS_TABSTOP != 0 && w.visible && !w.disabled);
+        user::children(&shared.gui, dialog).into_iter().rev().filter(stop).collect()
+    };
+    let mut controls = Vec::new();
+    for stop in stops {
+        let stop = tab_stop_of(ctx, dialog, stop);
+        if !controls.contains(&stop) {
+            controls.push(stop);
+        }
+    }
+    controls
 }
 
 pub fn def_dlg_proc(
@@ -236,6 +254,7 @@ pub fn def_dlg_proc(
                     }
                     focus
                 };
+                let focus = tab_stop_of(ctx, hwnd, focus);
                 let position = controls.iter().position(|h| *h == focus).unwrap_or(0);
                 if controls.is_empty() {
                     0
@@ -897,6 +916,8 @@ pub fn create_dialog_from_whole(
     if focus_default != 0 && first != 0 {
         // (A dialog made hidden is activated here, hidden as it is: its
         // WM_WINDOWPOSCHANGING 0x0003 right after WM_INITDIALOG. #882.)
+        // (WM_INITDIALOG may have checked another radio button.)
+        let first = tab_stop_of(ctx, hwnd, first);
         set_focus(ctx, memory, first);
     } else if focus_default != 0 && style & WS_CHILD == 0 {
         // No control takes the focus: the dialog itself does.
@@ -1214,6 +1235,7 @@ const DLGC_BUTTON: u32 = 0x2000;
 const BM_CLICK: u32 = 0x00F5;
 const DLGC_DEFPUSHBUTTON: u32 = 0x0010;
 const DLGC_UNDEFPUSHBUTTON: u32 = 0x0020;
+const DLGC_RADIOBUTTON: u32 = 0x0040;
 pub(super) const DM_GETDEFID: u32 = 0x0400;
 pub(super) const DM_SETDEFID: u32 = 0x0401;
 /// DM_GETDEFID's high word when the dialog has a default button.
@@ -1282,10 +1304,21 @@ fn dialog_accelerator(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
                 .map(|step| order[(start + index + step) % order.len()])
                 .find(|h| window_style(ctx, *h) & WS_TABSTOP != 0);
             if let Some(next) = next {
+                let next = tab_stop_of(ctx, dialog, next);
                 set_focus(ctx, memory, next);
             }
         } else {
+            // (A radio button does not say it was clicked for the focus as
+            // well, where the button knows BM_SETDONTCLICK: comctl32 6's,
+            // `radio2717.c`, #2717.)
+            let radio = code & DLGC_RADIOBUTTON != 0;
+            if radio {
+                send(ctx, memory, control, BM_SETDONTCLICK, 1, 0);
+            }
             set_focus(ctx, memory, control);
+            if radio {
+                send(ctx, memory, control, BM_SETDONTCLICK, 0, 0);
+            }
             send(ctx, memory, control, BM_CLICK, 0, 0);
         }
         return true;

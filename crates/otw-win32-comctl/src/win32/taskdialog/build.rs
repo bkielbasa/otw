@@ -357,6 +357,22 @@ impl Task {
     }
 }
 
+/// The dialog's controls but `kept` gone. The focus goes from one to the
+/// next as they go: a radio button it passes is not chosen by that
+/// (#2717).
+pub(super) fn destroy_controls(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, kept: u32) {
+    let mut old = user::children(&ctx.shared.borrow().gui, dialog);
+    old.retain(|&control| control != kept);
+    for &control in &old {
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(control) {
+            window.control.button.dont_click = true;
+        }
+    }
+    for control in old {
+        user::destroy_window(ctx, memory, control);
+    }
+}
+
 /// The dialog's controls made anew where they go now, the dialog's top
 /// left where it was (as Windows keeps it when its expander is pressed,
 /// an element's text is set or its page changes), and the focus on what
@@ -365,10 +381,7 @@ pub(super) fn rebuild(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
     let focus = ctx.shared.borrow().gui.focus_hwnd;
     let part = with_task(ctx, dialog, |t| t.part_of(focus)).flatten();
     let bar = with_task(ctx, dialog, |t| t.scroll_bar).unwrap_or(0);
-    let old = user::children(&ctx.shared.borrow().gui, dialog);
-    for control in old.into_iter().filter(|&c| c != bar) {
-        user::destroy_window(ctx, memory, control);
-    }
+    destroy_controls(ctx, memory, dialog, bar);
     build(ctx, memory, dialog);
     let again = part.and_then(|part| with_task(ctx, dialog, |t| t.window_of(part))).unwrap_or(0);
     if again != 0 {

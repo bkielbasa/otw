@@ -661,6 +661,47 @@ pub(super) fn button_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
     notify_parent(ctx, memory, hwnd, BN_CLICKED);
 }
 
+/// BM_SETDONTCLICK.
+pub(super) const BM_SETDONTCLICK: u32 = 0x00F8;
+const BS_NOTIFY: u32 = 0x4000;
+const BN_SETFOCUS: u32 = 6;
+const BN_KILLFOCUS: u32 = 7;
+
+/// WM_SETFOCUS and WM_KILLFOCUS of a button, as Windows' (`radio2717.c`,
+/// #2717): with BS_NOTIFY the parent is told of the focus, and a radio
+/// button that is not checked says it was clicked when the focus reaches
+/// it other than by the mouse (whose press says so itself). It is the
+/// parent that then checks it: Inno Setup's licence page is accepted by
+/// Alt+A so, its mnemonic only moving the focus.
+fn focus_changed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, focused: bool) {
+    let (style, clicks) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(w) = shared.gui.window_mut(hwnd) else { return };
+        w.control.button.focused = focused;
+        let radio = matches!(w.style & 0xF, 4 | 9) && w.control.check & 3 == 0;
+        (w.style, focused && radio && !w.control.button.dont_click && !w.control.button.pressing)
+    };
+    redraw(ctx, hwnd);
+    if style & BS_NOTIFY != 0 {
+        notify_parent(ctx, memory, hwnd, if focused { BN_SETFOCUS } else { BN_KILLFOCUS });
+    }
+    if clicks {
+        notify_parent(ctx, memory, hwnd, BN_CLICKED);
+    }
+}
+
+/// A mouse press gives the button the focus.
+fn focus_by_mouse(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let pressing = |on: bool| {
+        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            w.control.button.pressing = on;
+        }
+    };
+    pressing(true);
+    set_focus(ctx, memory, hwnd);
+    pressing(false);
+}
+
 /// The WS_GROUP-delimited group containing `hwnd` among its siblings.
 pub(super) fn radio_group(ctx: &ApiContext, parent: u32, hwnd: u32) -> Vec<u32> {
     let shared = ctx.shared.borrow();
@@ -1240,7 +1281,7 @@ pub(super) fn button_proc(
                 return 0;
             }
             ctx.shared.borrow_mut().gui.capture = hwnd;
-            set_focus(ctx, memory, hwnd);
+            focus_by_mouse(ctx, memory, hwnd);
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.pressed = true;
             }
@@ -1307,7 +1348,20 @@ pub(super) fn button_proc(
             button_click(ctx, memory, hwnd);
             0
         }
-        WM_SETFOCUS | WM_KILLFOCUS | WM_ENABLE => {
+        WM_SETFOCUS | WM_KILLFOCUS => {
+            focus_changed(ctx, memory, hwnd, msg == WM_SETFOCUS);
+            0
+        }
+        // comctl32 6's button only (`radio2717.c`).
+        BM_SETDONTCLICK => {
+            if crate::win32::uxtheme::themed(ctx) {
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.control.button.dont_click = wparam != 0;
+                }
+            }
+            0
+        }
+        WM_ENABLE => {
             redraw(ctx, hwnd);
             0
         }
@@ -1352,6 +1406,7 @@ pub(super) fn button_proc(
             .map(|w| {
                 (w.control.check & 3)
                     | if w.control.pressed { 4 } else { 0 }
+                    | if w.control.button.focused { 8 } else { 0 }
                     | if w.control.button.dropdown { split_button::BST_DROPDOWNPUSHED } else { 0 }
             })
             .unwrap_or(0),

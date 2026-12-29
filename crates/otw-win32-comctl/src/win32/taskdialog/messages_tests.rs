@@ -170,6 +170,31 @@ fn a_task_dialogs_expander_shows_and_hides_its_information() {
     finish(&ctx, &mut p, dialog);
 }
 
+/// #2717: a radio button says it was clicked when the focus reaches it,
+/// but not one the focus passes as a page's controls are made anew: what
+/// was chosen stays, and the callback hears nothing.
+#[test]
+fn a_page_made_anew_keeps_the_radio_button_chosen() {
+    for ptr in [4, 8] {
+        let (ctx, mut p) = program(ptr);
+        let dialog = open(&ctx, &mut p, guests());
+        for index in [0, 1] {
+            for focus_on_it in [true, false] {
+                let (id, control) = with_task(&ctx, dialog, |t| t.radios[index]).unwrap();
+                task_proc(&ctx, &mut p, dialog, WM_COMMAND, RADIO_FIRST + index as u32, control);
+                let button = with_task(&ctx, dialog, |t| t.buttons[0].1).unwrap();
+                user::set_focus(&ctx, &mut p, if focus_on_it { control } else { button });
+                p.seen.clear();
+                rebuild(&ctx, &mut p, dialog);
+                let (chosen, control) = with_task(&ctx, dialog, |t| (t.radio, t.radios[index].1)).unwrap();
+                assert_eq!((chosen, is_checked(&ctx, control)), (id, true), "{ptr} {index} {focus_on_it}");
+                assert!(p.seen.is_empty(), "{:?}", p.seen);
+            }
+        }
+        finish(&ctx, &mut p, dialog);
+    }
+}
+
 /// #906: the progress bar's messages answer what Windows' do
 /// (`taskdlg.c`, run 50482663237, dialogs 19 and 20): the range, the
 /// position and the state the ones before; a marquee turned on is

@@ -38,7 +38,7 @@ pub(super) fn load_image_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
         let bytes = crate::win32::crt::host_path_in(ctx, &path).and_then(|p| std::fs::read(p).ok());
         bytes.and_then(|bytes| gdi::prepared_bmp_file(&bytes, prepare))
     } else if instance == 0 {
-        None
+        super::system_bitmaps::picture(&res_name_at(memory, name_va))
     } else {
         let name = res_name_at(memory, name_va);
         find_resource_any(ctx, memory, instance, &ResName::Id(2), &name).and_then(|(va, _)| gdi::prepared_dib(memory, va, None, prepare))

@@ -322,12 +322,24 @@ fn frame_fills(rect: Rect, kind: u32, state: u32) -> Vec<(Rect, FrameColor)> {
         fills.push((Rect::new(left + inset, bottom - inset - 1, right - inset, bottom - inset), br));
         fills.push((Rect::new(right - inset - 1, top + inset, right - inset, bottom - inset), br));
     };
-    // DFC_BUTTON with DFCS_BUTTONCHECK (1) or radio (4): a white box.
-    if kind == 4 && state & 0xF != 0 {
-        fills.push((rect, Own(0xFFFFFF)));
+    // DFC_BUTTON, not DFCS_BUTTONPUSH (0x10): a check box (0), radio (4)
+    // or three-state (8) button, a sunken box. Pushed or inactive its
+    // inside is the face's grey, the tick of an inactive one is grey too
+    // (`obm2717.c`, #2717).
+    if kind == 4 && state & 0x10 == 0 {
+        let grey = state & 0x300 != 0 || state & 8 != 0 && checked;
+        fills.push((rect, if grey { Sys(15) } else { Own(0xFFFFFF) }));
         frame(&mut fills, Sys(16), Sys(20), 0);
         frame(&mut fills, Sys(21), Sys(15), 1);
-        if checked {
+        if checked && state & 4 == 0 {
+            // The tick: seven columns, each three high.
+            let ink = if state & 0x108 != 0 { Sys(16) } else { Own(0) };
+            let (x, y) = ((left + right - 7) / 2, (top + bottom - 7) / 2);
+            for (column, down) in [2, 3, 4, 3, 2, 1, 0].into_iter().enumerate() {
+                let x = x + column as i32;
+                fills.push((Rect::new(x, y + down, x + 1, y + down + 3), ink));
+            }
+        } else if checked {
             let (cx, cy) = ((left + right) / 2, (top + bottom) / 2);
             fills.push((Rect::new(cx - 3, cy - 1, cx + 3, cy + 2), Own(0)));
         }
@@ -363,6 +375,15 @@ fn frame_fills(rect: Rect, kind: u32, state: u32) -> Vec<(Rect, FrameColor)> {
         _ => {}
     }
     fills
+}
+
+/// DrawFrameControl's rectangles in their colours, for a picture of them.
+pub(super) fn frame_control_colours(rect: Rect, kind: u32, state: u32) -> Vec<(Rect, Rgb)> {
+    let colour = |colour| match colour {
+        FrameColor::Sys(index) => sys_color(index),
+        FrameColor::Rgb(c) => c,
+    };
+    frame_fills(rect, kind, state).into_iter().map(|(r, c)| (r, colour(c))).collect()
 }
 
 /// DrawFrameControl: its fills. On a metafile DC each is a FillRect, of

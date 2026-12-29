@@ -1,0 +1,155 @@
+# What a radio button tells its parent when the focus reaches it (#2717):
+# measured by scripts/windows-oracle/radio2717.c on GitHub Actions' Windows
+# runners, run 52462988634 (2026-12-29): Server 2025 and 2022, x64 and x86,
+# which agree on every line. A selection: without the "get" lines, two of
+# the four styles and the rounds the tests replay. 101 and 102: the radio
+# buttons (102 checked), 103 a push button (the focus), 104 a check box;
+# checks: of 101, 102 and 104. 512 in state: BST_HOT, the pointer left there.
+comctl32 6
+style 4 notify 0
+ round focus
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round focus-checked
+  end checks=0,1,0 focus=102 state=0
+ round focus-away
+  end checks=0,1,0 focus=103 state=0
+ round focus-checkbox
+  end checks=0,1,0 focus=104 state=0
+ round dontclick
+  end checks=0,1,0 focus=101 state=8
+ round sent-setfocus
+  tell 101 0 checks=0,1,0 focus=103
+  end checks=0,1,0 focus=103 state=8
+ round alt-a
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-a-again
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-c
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=0
+ round a
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round up
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round tab
+  end checks=0,1,0 focus=102 state=0
+ round space
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round sent-mouse
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+style 9 notify 1
+ round focus
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+ round focus-checked
+  tell 103 7 checks=0,1,0 focus=102
+  tell 102 6 checks=0,1,0 focus=102
+  end checks=0,1,0 focus=102 state=512
+ round focus-away
+  tell 101 7 checks=0,1,0 focus=103
+  tell 103 6 checks=0,1,0 focus=103
+  end checks=0,1,0 focus=103 state=512
+ round focus-checkbox
+  tell 103 7 checks=0,1,0 focus=104
+  tell 104 6 checks=0,1,0 focus=104
+  end checks=0,1,0 focus=104 state=512
+ round dontclick
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=520
+ round sent-setfocus
+  tell 101 6 checks=0,1,0 focus=103
+  tell 101 0 checks=0,1,0 focus=103
+  end checks=0,1,0 focus=103 state=520
+ round alt-a
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round alt-a-again
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round alt-c
+  tell 103 7 checks=0,1,0 focus=104
+  tell 104 6 checks=0,1,0 focus=104
+  tell 104 0 checks=0,1,1 focus=104
+  end checks=0,1,1 focus=104 state=512
+ round a
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round up
+  tell 102 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round tab
+  tell 104 7 checks=0,1,0 focus=102
+  tell 102 6 checks=0,1,0 focus=102
+  end checks=0,1,0 focus=102 state=512
+ round space
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+ round sent-mouse
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=521
+no manifest
+style 4 notify 0
+ round focus
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round dontclick
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-a
+  tell 101 0 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round a
+  tell 101 0 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round sent-mouse
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+style 9 notify 1
+ round focus
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round dontclick
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  end checks=0,1,0 focus=101 state=8
+ round alt-a
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round a
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=0,1,0 focus=101
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9
+ round sent-mouse
+  tell 103 7 checks=0,1,0 focus=101
+  tell 101 6 checks=0,1,0 focus=101
+  tell 101 0 checks=1,0,0 focus=101
+  end checks=1,0,0 focus=101 state=9

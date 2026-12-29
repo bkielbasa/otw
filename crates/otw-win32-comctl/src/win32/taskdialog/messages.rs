@@ -137,10 +137,7 @@ pub(super) fn navigate(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u
     let Some(font) = with_task(ctx, dialog, |t| t.font) else { return };
     let (style, ex_style) = styles(&config);
     let title = String::from_utf16_lossy(&title_of(ctx, &config));
-    let old = user::children(&ctx.shared.borrow().gui, dialog);
-    for control in old {
-        user::destroy_window(ctx, memory, control);
-    }
+    build::destroy_controls(ctx, memory, dialog, 0);
     let task = task_for(ctx, memory, config, font);
     {
         let mut shared = ctx.shared.borrow_mut();

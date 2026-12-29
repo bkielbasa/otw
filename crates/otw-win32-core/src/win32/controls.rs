@@ -638,6 +638,9 @@ mod edit_tests;
 mod ctrla2136_tests;
 
 #[cfg(test)]
+mod radio2717_tests;
+
+#[cfg(test)]
 mod unicode_tests;
 
 #[cfg(test)]
@@ -684,6 +687,9 @@ mod sent_text_high_tests;
 
 #[cfg(test)]
 mod range_high_tests;
+
+#[cfg(test)]
+mod edit2717_tests;
 
 /// Send WM_DRAWITEM to `parent` with a DRAWITEMSTRUCT in the process's
 /// layout: CtlType, CtlID, itemID, itemAction, itemState, hwndItem, hDC,

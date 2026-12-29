@@ -469,7 +469,8 @@ pub fn load_bitmap_named(
     name: &ResName,
 ) -> u32 {
     if instance == 0 {
-        return 0;
+        // (The system's own: OBM_CHECKBOXES, #2717.)
+        return super::system_bitmaps::picture(name).map_or(0, |picture| gdi::insert_bitmap(ctx, picture));
     }
     let Some((va, _size)) = find_resource_any(ctx, memory, instance, &ResName::Id(2), name) else {
         return 0;

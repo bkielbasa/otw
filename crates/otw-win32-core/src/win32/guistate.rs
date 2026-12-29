@@ -268,6 +268,13 @@ pub struct ButtonExtras {
     /// BCM_SETTEXTMARGIN's RECT, as given (None: Windows' default,
     /// 1 on each side, #2091).
     pub text_margin: Option<[i32; 4]>,
+    /// WM_SETFOCUS came and no WM_KILLFOCUS since (BST_FOCUS).
+    pub focused: bool,
+    /// A radio button the focus reaches does not say it was clicked:
+    /// BM_SETDONTCLICK's, #2717.
+    pub dont_click: bool,
+    /// The same while a mouse press gives it the focus.
+    pub pressing: bool,
 }
 
 /// A split button's BUTTON_SPLITINFO: the glyph's image list, its
