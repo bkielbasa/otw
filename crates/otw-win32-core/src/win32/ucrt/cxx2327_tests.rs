@@ -708,3 +708,23 @@ fn a_32_bit_import_of_a_member_function_passes_this_from_ecx() {
     }
     assert!(cxx_classes::exported_vtable("??_7type_info@@6B@").is_none());
 }
+
+/// `cxx2327.c`, run 51922742538, the `handlers ucrtbase.dll` lines:
+/// `set_terminate(a)` and `set_unexpected(a)` answer "other" (not NULL,
+/// not the program's) at first, the handler before after that, and a
+/// handler of the runtime's again once NULL was set (#2391).
+#[test]
+fn the_ucrt_answers_a_handler_of_its_own_where_none_is_set() {
+    for mut e in both() {
+        let (a, b) = (0x40_1000u64, 0x40_2000u64);
+        for set in ["set_terminate", "set_unexpected"] {
+            let own = e.ucrt(set, &[a]);
+            assert!(own != 0 && own != a && own != b, "{}: {set} {own:#x}", e.bits());
+            assert_eq!(e.ucrt(set, &[b]), a);
+            assert_eq!(e.ucrt(set, &[0]), b);
+            assert_eq!(e.ucrt(set, &[0]), own);
+            // (MSVCRT's, over the same handler, answers NULL.)
+            assert_eq!(e.call(set, &[0]), 0);
+        }
+    }
+}

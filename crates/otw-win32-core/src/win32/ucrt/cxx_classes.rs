@@ -41,8 +41,9 @@
 //!   dynamic_cast!") for a reference. `__RTCastToVoid(NULL)` is NULL.
 //! - `set_terminate`, `set_unexpected`, `_set_new_handler`,
 //!   `_set_se_translator` give the handler before (NULL at first in
-//!   MSVCRT); `_set_new_mode` the mode before, -1 for a mode that is
-//!   neither 0 nor 1.
+//!   MSVCRT; the UCRT's first two answer a handler of its own, #2391);
+//!   `_set_new_mode` the mode before, -1 for a mode that is neither 0
+//!   nor 1.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -497,9 +498,15 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 }
             }
         }
-        "set_terminate" | "?set_terminate@@YAP6AXXZP6AXXZ@Z" => exchange(ctx, memory, "cxx terminate", Some(arg(0))),
+        "set_terminate" | "?set_terminate@@YAP6AXXZP6AXXZ@Z" => {
+            let before = exchange(ctx, memory, "cxx terminate", Some(arg(0)));
+            or_default(ctx, memory, before, "abort")
+        }
         "_get_terminate" => exchange(ctx, memory, "cxx terminate", None),
-        "set_unexpected" | "?set_unexpected@@YAP6AXXZP6AXXZ@Z" => exchange(ctx, memory, "cxx unexpected", Some(arg(0))),
+        "set_unexpected" | "?set_unexpected@@YAP6AXXZP6AXXZ@Z" => {
+            let before = exchange(ctx, memory, "cxx unexpected", Some(arg(0)));
+            or_default(ctx, memory, before, "terminate")
+        }
         "_get_unexpected" => exchange(ctx, memory, "cxx unexpected", None),
         "?_set_new_handler@@YAP6AHI@ZP6AHI@Z@Z" | "?_set_new_handler@@YAP6AH_K@ZP6AH0@Z@Z" => {
             exchange(ctx, memory, "cxx new handler", Some(arg(0)))
@@ -523,6 +530,16 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         _ => return None,
     };
     Some(ApiOutcome::wide(value, count))
+}
+
+/// The UCRT answers a handler of its own where none is set (`cxx2327.c`):
+/// here the function the C++ rules say a program ends with. MSVCRT
+/// answers NULL.
+fn or_default(ctx: &ApiContext, memory: &dyn GuestMemory, before: u64, function: &str) -> u64 {
+    if before != 0 || super::invalid::is_msvcrt(ctx, memory) {
+        return before;
+    }
+    crate::win32::kernel32::import_thunk(ctx, "ucrtbase.dll", function).map_or(0, u64::from)
 }
 
 /// `_set_new_mode(mode)` and `_query_new_mode()`: the mode before; -1
@@ -554,7 +571,8 @@ fn type_name(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64) -> u64 {
         return kept;
     }
     let decorated = read_cstr_at(memory, this + 2 * p);
-    let text = super::typeinfo::readable(&decorated);
+    // (MSVCRT alone exports the class.)
+    let text = super::typeinfo::readable(&decorated, crate::win32::dbghelp::undname::Dialect::Old);
     let name = text_copy(ctx, memory, text.as_bytes());
     let _ = memory.write_ptr_at(this + p, name);
     name

@@ -4,8 +4,9 @@
 //!
 //! - `__unDName(buffer, name, size, malloc, free, flags)` reads a
 //!   decorated name as DBGHELP's UnDecorateSymbolName does
-//!   (`dbghelp::undname`); with UNDNAME_TYPE_ONLY (0x2000) the name is a
-//!   type's alone (`?AVfoo@@` is `class foo`). Into `buffer`, cut to
+//!   (`dbghelp::undname`; MSVCRT's with its older reader, #2391); with
+//!   UNDNAME_TYPE_ONLY (0x2000) the name is a type's alone (`?AVfoo@@`
+//!   is `class foo`). Into `buffer`, cut to
 //!   `size - 1` characters, or with no buffer into a block from the
 //!   caller's `malloc` (NULL without one). `__unDNameEx` takes one more
 //!   argument before the flags.
@@ -28,7 +29,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 use crate::kernel::memory::read_cstr_at;
-use crate::win32::dbghelp::undname;
+use crate::win32::dbghelp::undname::{self, Dialect};
 use crate::win32::GuestMemoryAt;
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
@@ -43,18 +44,18 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
 
 /// A type's readable name from its decorated one (`.?AVfoo@@`), as
 /// `type_info::name` and `__std_type_info_name` give it.
-pub(super) fn readable(decorated: &[u8]) -> String {
+pub(super) fn readable(decorated: &[u8], dialect: Dialect) -> String {
     let text = String::from_utf8_lossy(decorated.get(1..).unwrap_or(&[])).into_owned();
-    let name = undname::undecorate_type(&text, undname::TYPE_ONLY | undname::DECODE_32_BIT);
+    let name = undname::undecorate_type(&text, undname::TYPE_ONLY | undname::DECODE_32_BIT, dialect);
     String::from(name.trim_end_matches(' '))
 }
 
 /// What `__unDName` reads `name` as with `flags`.
-pub(super) fn undecorated(name: &str, flags: u32) -> String {
+fn undecorated(name: &str, flags: u32, dialect: Dialect) -> String {
     if flags & undname::TYPE_ONLY != 0 {
-        return undname::undecorate_type(name, flags);
+        return undname::undecorate_type(name, flags, dialect);
     }
-    undname::undecorate(name, flags).unwrap_or_default()
+    undname::undecorate_as(name, flags, dialect).unwrap_or_default()
 }
 
 /// `__std_type_info_hash`'s value for a decorated name.
@@ -75,7 +76,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let value = match name {
         "__unDName" | "__unDNameEx" => {
             let flags = arg(count - 1) as u32 & 0xFFFF;
-            let text = undecorated(&String::from_utf8_lossy(&read_cstr_at(memory, arg(1))), flags);
+            let dialect = if invalid::is_msvcrt(ctx, memory) { Dialect::Old } else { Dialect::New };
+            let text = undecorated(&String::from_utf8_lossy(&read_cstr_at(memory, arg(1))), flags, dialect);
             let mut bytes = text.into_bytes();
             let buffer = if arg(0) != 0 {
                 bytes.truncate((arg(2) as u32 as usize).saturating_sub(1));
@@ -99,7 +101,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if kept != 0 {
                 return Some(ApiOutcome::wide(kept, count));
             }
-            let text = readable(&read_cstr_at(memory, arg(0) + p));
+            let text = readable(&read_cstr_at(memory, arg(0) + p), Dialect::New);
             // The node: its link (16 bytes, on a 16-byte boundary, in a
             // 64-bit program: the block's own address in its second
             // half), then the string.
