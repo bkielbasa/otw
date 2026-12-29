@@ -1,0 +1,49 @@
+# Programs without relocations, by the base in their header (#2652):
+# measured by scripts/windows-oracle/base2652.c on GitHub Actions' Windows
+# runners, run 52440105887 (2026-12-29): Server 2025 and 2022, which agree
+# on every line. small.exe is 64 KiB at most, big.exe 300 MiB and more.
+# Numbers but "error" are hexadecimal. "refused": CreateProcess failed.
+# "started": at_base=1 when the PEB names the base asked for, the exit code
+# (2a: the program ran), and the same of a second one beside it.
+x64 small.exe 400000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 10000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 0: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x64 small.exe 1000: refused error=193 status=c000007b
+x64 small.exe 401000: refused error=193 status=c000007b
+x64 small.exe 7ffe0000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x64 small.exe 7ffd0000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 50000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 60000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 70000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 100000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 100400000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 140000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 150000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 180000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 100001000: refused error=193 status=c000007b
+x64 small.exe fff00000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 400000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 7ff600000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 7ffffffe0000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 small.exe 7fffffff0000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x64 small.exe 800000000000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x64 small.exe ffffffffffff0000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x64 big.exe 400000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 big.exe 10000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 big.exe 70000000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x64 big.exe 100000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 big.exe 140000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 big.exe 7ff600000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x64 big.exe 7ffffffe0000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x86 small.exe 400000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x86 small.exe 10000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x86 small.exe 0: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x86 small.exe 401000: refused error=193 status=c000007b
+x86 small.exe 50000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x86 small.exe 60000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x86 small.exe 70000000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x86 small.exe 7ffe0000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x86 small.exe 80000000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x86 small.exe c0000000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018
+x86 big.exe 400000: started at_base=1 exit=2a second=1 at_base=1 exit=2a
+x86 big.exe 70000000: started at_base=0 exit=c0000018 second=1 at_base=0 exit=c0000018

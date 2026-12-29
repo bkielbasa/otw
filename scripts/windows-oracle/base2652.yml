@@ -1,0 +1,53 @@
+# Programs without relocations at one link address after another (#2652).
+name: base2652
+on:
+  push:
+    branches: [ci-2652]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x64, cl: amd64 }
+          - { os: windows-2022, arch: x64, cl: amd64 }
+          - { os: windows-2025, arch: x86, cl: x86 }
+          - { os: windows-2022, arch: x86, cl: x86 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.cl }}
+      - name: Programs at each base
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT base2652.c
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /GS- /c /DCHILD=1 /Fochild.obj base2652.c
+          link /nologo /NODEFAULTLIB /ENTRY:start /SUBSYSTEM:CONSOLE /FIXED /OUT:small.exe child.obj
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /GS- /c /DCHILD=300 /Fobig.obj base2652.c
+          link /nologo /NODEFAULTLIB /ENTRY:start /SUBSYSTEM:CONSOLE /FIXED /OUT:big.exe big.obj
+          if ($LASTEXITCODE) { exit 1 }
+          $bases = @("400000","10000","0","1000","401000","7FFE0000","7FFD0000","50000000","60000000","6FFF0000","70000000")
+          if ("${{ matrix.arch }}" -eq "x64") {
+            $bases += @("100000000","100400000","120000000","140000000","150000000","180000000","100001000",
+              "FFF00000","FFFF0000","400000000","7FF600000000","7FFFFFFE0000","7FFFFFFF0000","800000000000",
+              "FFFF800000000000","FFFFFFFFFFFF0000")
+          } else {
+            $bases += @("80000000","C0000000","FFFF0000")
+          }
+          cmd /c "base2652.exe small.exe $($bases -join ' ') > out\base2652.txt 2>&1"
+          cmd /c "base2652.exe big.exe $($bases -join ' ') >> out\base2652.txt 2>&1"
+          Get-Content out\base2652.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: base2652-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out/base2652.txt
