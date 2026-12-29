@@ -1,0 +1,41 @@
+# What a radio button does when the keyboard focus reaches it (#2717):
+# radio2717.c with a comctl32 6 manifest and without, x64 and x86, Server
+# 2025 and 2022.
+name: radio2717
+on:
+  push:
+    branches: [ci-2717]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cl /nologo /W3 /MT radio2717.c user32.lib /Febin\v6.exe || exit /b 1
+          cl /nologo /W3 /MT /DNOMANIFEST radio2717.c user32.lib /Febin\v5.exe || exit /b 1
+          bin\v6.exe > out\radio2717-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\radio2717-${{ matrix.arch }}.txt
+          bin\v5.exe > out\radio2717v5-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\radio2717v5-${{ matrix.arch }}.txt
+          type out\radio2717-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radio2717-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

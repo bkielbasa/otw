@@ -1,0 +1,37 @@
+# The system's own bitmaps, LoadBitmap(NULL, OBM_...) (#2717): obm2717.c,
+# x64 and x86, Server 2025 and 2022.
+name: obm2717
+on:
+  push:
+    branches: [ci-27171]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cl /nologo /W3 /MT obm2717.c user32.lib gdi32.lib /Febin\obm2717.exe || exit /b 1
+          bin\obm2717.exe > out\obm2717-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\obm2717-${{ matrix.arch }}.txt
+          type out\obm2717-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obm2717-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
