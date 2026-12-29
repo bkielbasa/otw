@@ -15,23 +15,18 @@ use core::sync::atomic::{AtomicU32, Ordering};
 /// microseconds: the timer tick, the fallback.
 pub const FALLBACK_US: u64 = 1000;
 
-/// A sleeping task was made due on CPU `this_cpu`, from an interrupt
-/// handler or not; `halted` has a bit for each CPU halted for want of
-/// work. Which halted CPU, if any, is sent a wake so that it runs the
-/// task now instead of at its next timer tick:
-/// - none when this CPU is itself halted (the interrupt came to its idle
-///   loop, which looks at the sleepers as soon as the handler returns);
-/// - none from an interrupt handler where sending takes two register
+/// A sleeping task was made due, from an interrupt handler or not, on a
+/// CPU that is itself halted for want of work or not (`halted`). Whether
+/// another halted CPU (the lowest-numbered, `HaltedCpus::wake`) is sent a
+/// wake so that it runs the task now instead of at its next timer tick:
+/// - not when this CPU is halted (the interrupt came to its idle loop,
+///   which looks at the sleepers as soon as the handler returns);
+/// - not from an interrupt handler where sending takes two register
 ///   writes (xAPIC, `one_write` false): the code interrupted may be
 ///   between its own two;
-/// - else the lowest-numbered other halted CPU.
-pub fn cpu_to_wake(halted: u64, this_cpu: usize, in_interrupt: bool, one_write: bool) -> Option<usize> {
-    let this = if this_cpu < 64 { 1u64 << this_cpu } else { 0 };
-    if halted & this != 0 || (in_interrupt && !one_write) {
-        return None;
-    }
-    let others = halted & !this;
-    (others != 0).then(|| others.trailing_zeros() as usize)
+/// - else yes.
+pub fn wakes_another(halted: bool, in_interrupt: bool, one_write: bool) -> bool {
+    !halted && (!in_interrupt || one_write)
 }
 
 /// Input routed to programs, counted: what a program's wait for input

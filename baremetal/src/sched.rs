@@ -15,6 +15,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 
 use crate::apic::{self, MAX_CPUS};
+use crate::halted_cpus::{self, Due, HaltedCpus};
 use crate::sync::SpinLock;
 use crate::thread_masks::{self, Masks};
 
@@ -417,7 +418,12 @@ fn finish_switch() {
         }
         State::Sleeping => {
             // Woken (or due) while it was still switching away: ready now.
+            // (Looked at with the list locked: a wake's own look there came
+            // before, and what it wrote is seen here, or comes after and
+            // finds the task.)
+            let mut sleeping = SLEEPING.lock();
             if unsafe { (*previous).wake_at.load(Ordering::SeqCst) } <= apic::now_us() {
+                drop(sleeping);
                 forget_waits(&[TaskPtr(previous)]);
                 unsafe { (*previous).state = State::Ready };
                 READY.lock().push_back(TaskPtr(previous));
@@ -427,7 +433,7 @@ fn finish_switch() {
                 // window waited a millisecond: #176).
                 wake_halted_cpus(1);
             } else {
-                SLEEPING.lock().push(TaskPtr(previous));
+                sleeping.push(TaskPtr(previous));
             }
         }
         State::Dead => drop(unsafe { Box::from_raw(previous) }),
@@ -614,8 +620,12 @@ pub fn sleep_us(us: u64) {
 
 /// Tasks blocked in `wait_on`, by the address of the word they wait on.
 static WAITERS: SpinLock<Vec<(usize, TaskPtr)>> = SpinLock::new(Vec::new());
-/// CPUs halted for want of work (a bit each).
-static HALTED: AtomicU64 = AtomicU64::new(0);
+/// CPUs halted for want of work (`halted_cpus`: why no wake is lost).
+static HALTED: HaltedCpus = HaltedCpus::new();
+/// A `Waker`'s task was made due and may still be among the sleepers.
+static DUE: Due = Due::new();
+/// What is kept by CPU has room for every one that starts.
+const _: () = assert!(halted_cpus::MAX >= MAX_CPUS && crate::cpu_acks::MAX >= MAX_CPUS);
 
 /// Block while `word` holds `expected`, until `wake(word)` or `timeout_us`
 /// passes. May return early.
@@ -702,6 +712,8 @@ impl Waker {
             // SAFETY: the task that sleeps here is one that never ends
             // (`sleep`'s rule).
             unsafe { (*task).wake_at.store(0, Ordering::SeqCst) };
+            // A CPU on its way to halt looks at the sleepers once more.
+            DUE.mark();
         }
     }
 
@@ -747,30 +759,24 @@ fn forget_waits(tasks: &[TaskPtr]) {
 }
 
 /// Tasks became ready: halted CPUs (up to `tasks` of them) should take
-/// them now rather than at their next timer interrupt.
+/// them now rather than at their next timer interrupt. (After the tasks
+/// are in the queue: `halted_cpus`.)
 fn wake_halted_cpus(tasks: usize) {
-    let mut halted = HALTED.load(Ordering::SeqCst) & !(1 << cpu());
     // (With threads kept to some CPUs, all of them: which ones may run
     // the tasks each finds out by looking.)
     let tasks = if MASKED.load(Ordering::SeqCst) == 0 { tasks } else { MAX_CPUS };
-    for _ in 0..tasks {
-        if halted == 0 {
-            return;
-        }
-        let index = halted.trailing_zeros() as usize;
-        halted &= !(1 << index);
-        apic::wake_cpu(index);
-    }
+    HALTED.wake(cpu(), tasks, apic::wake_cpu);
 }
 
 /// A sleeping task was made due without the scheduler's locks
-/// (`Waker::wake`, #2272): the halted CPU `pick` names, given the halted
-/// CPUs' bits and this CPU's index, is woken to run it now rather than at
-/// its next timer interrupt. Takes no lock (an interrupt handler may
-/// call it; `pick` says when sending from one is safe).
-pub fn wake_halted(pick: impl FnOnce(u64, usize) -> Option<usize>) {
-    if let Some(index) = pick(HALTED.load(Ordering::SeqCst), cpu()) {
-        apic::wake_cpu(index);
+/// (`Waker::wake`, #2272): another halted CPU, if there is one, is woken
+/// to run it now rather than at its next timer interrupt, if `wakes` says
+/// so, told whether this CPU is itself halted. Takes no lock (an interrupt
+/// handler may call it; `wakes` says when sending from one is safe).
+pub fn wake_halted(wakes: impl FnOnce(bool) -> bool) {
+    let me = cpu();
+    if wakes(HALTED.contains(me)) {
+        HALTED.wake(me, 1, apic::wake_cpu);
     }
 }
 
@@ -793,7 +799,13 @@ pub fn exit() -> ! {
     unreachable!("a dead task ran again")
 }
 
+/// Every sleeper due is ready when this returns, also one another CPU was
+/// just taking off the list: the list stays locked until they are in the
+/// queue. (Else a waker that found its task gone from the list could send
+/// its wake before the task was in the queue, and the CPU it woke would
+/// find nothing and halt again.)
 fn wake_sleepers() {
+    DUE.take();
     let now = apic::now_us();
     let mut sleeping = SLEEPING.lock();
     if sleeping.is_empty() {
@@ -807,7 +819,9 @@ fn wake_sleepers() {
         }
         !due
     });
-    drop(sleeping);
+    if woken.is_empty() {
+        return;
+    }
     forget_waits(&woken);
     let mut ready = READY.lock();
     for t in woken {
@@ -820,7 +834,7 @@ fn wake_sleepers() {
 /// ready, else halt until the next interrupt (the timer, 1000 times a
 /// second, or another CPU).
 pub fn idle_loop() -> ! {
-    let bit = 1u64 << cpu();
+    let me = cpu();
     loop {
         wake_sleepers();
         match next_ready() {
@@ -830,13 +844,17 @@ pub fn idle_loop() -> ! {
                 // readies a task wakes it. Interrupts stay off from the last
                 // look at the queue to the halt, so a wake is not missed.
                 crate::arch::disable_interrupts();
-                HALTED.fetch_or(bit, Ordering::SeqCst);
-                if !others_ready() {
-                    crate::arch::wait_for_interrupt();
-                } else {
-                    crate::arch::enable_interrupts();
-                }
-                HALTED.fetch_and(!bit, Ordering::SeqCst);
+                HALTED.halt(
+                    me,
+                    || others_ready() || DUE.pending(),
+                    |work| {
+                        if work {
+                            crate::arch::enable_interrupts();
+                        } else {
+                            crate::arch::wait_for_interrupt();
+                        }
+                    },
+                );
             }
         }
     }

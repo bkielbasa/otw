@@ -236,6 +236,10 @@ pub fn send_ipi(target: u32, command: u32) {
 }
 
 pub fn wake_cpu(index: usize) {
+    // An x2APIC register is written without waiting for the stores before
+    // it: what this CPU is woken to find must be out first. (aarch64's
+    // `send_sgi` has its `dsb` for the same.)
+    core::sync::atomic::fence(Ordering::SeqCst);
     if let Some(id) = apic_id_of(index) {
         send_ipi(id, crate::arch::WAKE_VECTOR as u32);
     }

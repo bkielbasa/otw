@@ -20,6 +20,8 @@ static CPUS: AtomicUsize = AtomicUsize::new(1);
 static CPU_MPIDRS: [AtomicU64; MAX_CPUS] = [const { AtomicU64::new(u64::MAX) }; MAX_CPUS];
 
 static USE_GICV3: AtomicBool = AtomicBool::new(false);
+/// SGIs can name CPUs whose `Aff0` is 16 or more (`RSS`).
+static RANGE_SELECTOR: AtomicBool = AtomicBool::new(false);
 static GICD_BASE: AtomicU64 = AtomicU64::new(0);
 static GICC_BASE: AtomicU64 = AtomicU64::new(0);
 static GICV2_TARGETS: [AtomicU8; MAX_CPUS] = [const { AtomicU8::new(0) }; MAX_CPUS];
@@ -211,6 +213,12 @@ unsafe fn gicv3_init_cpu(mpidr: u64) {
     asm!("msr s3_0_c4_c6_0, {}", in(reg) 0xFFu64, options(nomem, nostack));
     asm!("msr s3_0_c12_c12_3, xzr", options(nomem, nostack));
     asm!("msr s3_0_c12_c12_7, {}", "isb", in(reg) 1u64, options(nomem, nostack));
+    // GICD_TYPER.RSS and ICC_CTLR_EL1.RSS: the distributor and the CPU (all
+    // alike) each say so.
+    let icc_ctlr: u64;
+    asm!("mrs {}, s3_0_c12_c12_4", out(reg) icc_ctlr, options(nomem, nostack));
+    let both = read_u32(GICD_BASE.load(Ordering::Relaxed) + 0x0004) & (1 << 26) != 0 && icc_ctlr & (1 << 18) != 0;
+    RANGE_SELECTOR.store(both, Ordering::Relaxed);
 }
 
 unsafe fn gicv2_init_cpu(cpu_idx: usize) {
@@ -323,7 +331,7 @@ pub fn send_sgi(index: usize, intid: u8) {
     }
     if USE_GICV3.load(Ordering::Relaxed) {
         let mpidr = CPU_MPIDRS[index].load(Ordering::Acquire);
-        if mpidr == u64::MAX || (mpidr & 0xFF) >= 16 {
+        if mpidr == u64::MAX || !crate::arch::tables::sgi1r_reaches(mpidr, RANGE_SELECTOR.load(Ordering::Relaxed)) {
             return;
         }
         let val = crate::arch::tables::sgi1r_for_mpidr(mpidr, intid);

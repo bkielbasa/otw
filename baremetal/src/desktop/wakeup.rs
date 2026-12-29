@@ -35,7 +35,7 @@ pub fn wake(wakers: &[crate::sched::Waker], in_interrupt: bool) {
     let one_write = crate::apic::x2apic();
     #[cfg(not(target_arch = "x86_64"))]
     let one_write = true;
-    crate::sched::wake_halted(|halted, cpu| wake_rules::cpu_to_wake(halted, cpu, in_interrupt, one_write));
+    crate::sched::wake_halted(|halted| wake_rules::wakes_another(halted, in_interrupt, one_write));
 }
 
 /// A program changed what it shows, the first time since the desktop

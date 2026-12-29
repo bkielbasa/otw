@@ -145,14 +145,23 @@ pub fn copied_cow_desc(old_desc: u64, new_phys: u64) -> u64 {
     user_page_desc(new_phys, false, old_desc & UXN == 0)
 }
 
-/// GICv3 `ICC_SGI1R_EL1` value targeting the single PE with `mpidr` (`Aff0` in `0..16`).
+/// Whether `ICC_SGI1R_EL1` can name the PE with `mpidr`: its target list has
+/// 16 bits, and a GIC with `range_selector` (`RSS`) picks which 16 of the
+/// `Aff0` values they are.
+pub fn sgi1r_reaches(mpidr: u64, range_selector: bool) -> bool {
+    range_selector || mpidr & 0xFF < 16
+}
+
+/// GICv3 `ICC_SGI1R_EL1` value targeting the single PE with `mpidr`, one
+/// `sgi1r_reaches`.
 pub fn sgi1r_for_mpidr(mpidr: u64, intid: u8) -> u64 {
     let aff3 = ((mpidr >> 32) & 0xFF) << 48;
+    let range = ((mpidr >> 4) & 0xF) << 44;
     let aff2 = ((mpidr >> 16) & 0xFF) << 32;
     let intid_bits = ((intid as u64) & 0xF) << 24;
     let aff1 = ((mpidr >> 8) & 0xFF) << 16;
     let target_list = 1u64 << (mpidr & 0xF);
-    aff3 | aff2 | intid_bits | aff1 | target_list
+    aff3 | range | aff2 | intid_bits | aff1 | target_list
 }
 
 /// Decode `ESR_EL1` into `(description, ec, iss)`.
@@ -363,6 +372,19 @@ mod tests {
         assert_eq!((sgi >> 24) & 0xF, 7);
         assert_eq!((sgi >> 16) & 0xFF, 0xCC);
         assert_eq!(sgi & 0xFFFF, 1 << 5);
+    }
+
+    #[test]
+    fn sgi1r_names_each_of_256_cpus_of_one_cluster_apart() {
+        let mut values: Vec<u64> = (0..256).map(|aff0| sgi1r_for_mpidr(aff0, 0)).collect();
+        assert_eq!(values[0x25], 2 << 44 | 1 << 5);
+        values.sort();
+        values.dedup();
+        assert_eq!(values.len(), 256);
+        // Without the range selector only the first 16 can be named: the
+        // others must not be taken for one of them.
+        assert_eq!((0..256).filter(|&aff0| sgi1r_reaches(aff0, false)).collect::<Vec<_>>(), (0..16).collect::<Vec<_>>());
+        assert!((0..256).all(|aff0| sgi1r_reaches(aff0, true)));
     }
 
     #[test]

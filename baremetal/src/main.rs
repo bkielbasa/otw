@@ -38,6 +38,7 @@ mod disk;
 mod disk_stats;
 mod display_mode;
 mod edid;
+mod halted_cpus;
 mod hda;
 #[cfg(target_arch = "x86_64")]
 #[path = "arch/x86_64/index_source.rs"]
