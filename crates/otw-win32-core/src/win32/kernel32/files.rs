@@ -333,7 +333,7 @@ pub fn brokered_delete(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u
         return false;
     };
     crate::win32::slow::io(ctx, || {
-        let deleted = crate::win32::shares::with(|s| s.may_delete(&host.to_string_lossy(), None)).is_ok() && std::fs::remove_file(&host).is_ok();
+        let deleted = crate::win32::shares::with(|s| s.may_delete_file(&host.to_string_lossy())).is_ok() && std::fs::remove_file(&host).is_ok();
         if deleted {
             crt::note_deleted(&host);
         }

@@ -36,16 +36,22 @@
 //!   an empty file ERROR_FILE_INVALID as a data file,
 //!   ERROR_BAD_EXE_FORMAT as an image; no such file ERROR_FILE_NOT_FOUND
 //!   (ERROR_MOD_NOT_FOUND is a plain load's).
-//! - The file is open while it is loaded: for reading, shared with
-//!   every other open, or (exclusive) with readers and a delete only.
+//! - The file is open while it is loaded exclusively, shared with readers
+//!   and a delete only. What a view keeps others from doing to its file
+//!   is `shares::loaded`'s (#2451). A file a handle writes, or does not
+//!   share reading, is not loaded (ERROR_SHARING_VIOLATION).
+//! - An API set's name (`api-ms-win-core-synch-l1-2-0.dll`) is a file's
+//!   as any other: the one on the PATH, or beside the program, else
+//!   ERROR_FILE_NOT_FOUND, its host's module never (`image2451.c`).
 //!
 //! A DLL OTW provides itself has no module to tell loaded from not, so:
-//! NTDLL, KERNEL32, KERNELBASE and the DLLs the program's image imports
-//! are loaded (the module itself, as Windows answers for them); any
-//! other is OTW's own file of it in the system folder (`system_files`:
-//! its export directory and its version resource), mapped as any file.
-//! A real file of the name found first (the program's folder) is mapped
-//! itself. An API set's name is its host's module, as before.
+//! NTDLL, KERNEL32, KERNELBASE, the DLLs a loaded image imports and those
+//! the program loaded with LoadLibrary and did not free (`modrefs`) are
+//! loaded (the module itself, as Windows answers for them); any other is
+//! OTW's own file of it in the system folder (`system_files`: its export
+//! directory and its version resource), mapped as any file. A real file
+//! of the name found first (the program's folder) is mapped itself. Where
+//! a native DLL takes the place of OTW's (`native_dlls`), its file is.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -54,6 +60,7 @@ use crate::platform::prelude::*;
 
 use crate::kernel::pe::ImportName;
 use crate::win32::security::FileOp;
+use crate::win32::shares::{self, loaded::Kind};
 use crate::win32::{crt, kernel32, module, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 pub const AS_DATAFILE: u32 = 0x2;
@@ -198,12 +205,36 @@ fn imports(memory: &mut dyn GuestMemory, base: u32, file: &str) -> bool {
     found.is_some()
 }
 
-/// Whether the DLL `file`, one OTW provides, counts as loaded in this
-/// process: the three every process has, and those its image imports.
-fn in_use(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &str) -> bool {
+/// Whether the DLL `file`, one OTW provides at `handle`, counts as loaded
+/// in this process: the three every process has, those its image or a DLL
+/// loaded in it imports, and those it loaded itself.
+fn in_use(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: &str, handle: u32) -> bool {
+    use crate::win32::modrefs;
     let stem = file.to_ascii_lowercase();
     let stem = stem.strip_suffix(".dll").unwrap_or(&stem);
-    matches!(stem, "ntdll" | "kernel32" | "kernelbase") || (ctx.image_base != 0 && imports(memory, ctx.image_base, file))
+    if matches!(stem, "ntdll" | "kernel32" | "kernelbase") || modrefs::count(ctx, handle).is_some_and(|count| count > 0) {
+        return true;
+    }
+    if ctx.image_base != 0 && imports(memory, ctx.image_base, file) {
+        return true;
+    }
+    // (Not those it freed, whose code stays mapped.)
+    let bases: Vec<u32> = ctx.modules.borrow().iter().map(|m| m.image_base).filter(|&base| modrefs::count(ctx, base) != Some(0)).collect();
+    bases.into_iter().any(|base| imports(memory, base, file))
+}
+
+/// The host file of the native DLL that takes the place of OTW's own at
+/// `requested` (its name, or a path in a system folder), and where it is
+/// said to live (`native_dlls`, #2124).
+fn native(ctx: &ApiContext, memory: &dyn GuestMemory, requested: &str, file: &str) -> Option<(std::path::PathBuf, Vec<u8>)> {
+    use crate::win32::native_dlls;
+    let natives = native_dlls::active()?;
+    if requested.contains(['\\', '/', ':']) {
+        crate::win32::system_files::system_dll(&crt::absolute(ctx, requested.as_bytes()))?;
+    }
+    let host = natives.file(file, memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx))?;
+    let guest = native_dlls::guest_path_of(&host)?;
+    Some((host, guest))
 }
 
 /// The module that is loaded and `requested` names: by its path (or, of
@@ -256,12 +287,12 @@ fn locate(ctx: &ApiContext, memory: &dyn GuestMemory, requested: &str) -> Option
 }
 
 /// The file at `path` open for reading, shared as a data file's is.
-fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u8], exclusive: bool) -> Result<u32, u32> {
+fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u8]) -> Result<u32, u32> {
     let at = ctx.shared.borrow().heap.alloc(path.len() as u32 + 1).ok_or(ERROR_NOT_ENOUGH_MEMORY)?;
     let _ = memory.write_bytes(at, &[path, &[0]].concat());
-    // GENERIC_READ; FILE_SHARE_READ and _DELETE, and _WRITE unless
-    // exclusive; OPEN_EXISTING.
-    let file = kernel(ctx, memory, "CreateFileA", &[at, 0x8000_0000, if exclusive { 1 | 4 } else { 1 | 2 | 4 }, 0, 3, 0, 0]);
+    // GENERIC_READ; FILE_SHARE_READ and _DELETE, whatever the flags (a
+    // writer is refused, `image2451.c`); OPEN_EXISTING.
+    let file = kernel(ctx, memory, "CreateFileA", &[at, 0x8000_0000, 1 | 4, 0, 3, 0, 0]);
     let error = last_error(ctx);
     ctx.shared.borrow().heap.free(at);
     if file == 0 || file == u32::MAX {
@@ -318,15 +349,14 @@ pub fn load(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &str, fla
     if let Some(handle) = loaded(ctx, requested, &file) {
         return Ok(handle);
     }
-    // An API set (api-ms-win-*) is its host DLL.
-    if let Some(handle) = kernel32::api_set_module(&file).and_then(|host| kernel32::process_module_handle(ctx, host)) {
-        return Ok(handle);
-    }
-    // (A name that ends with a dot is a file's of no extension, no DLL's.)
-    let own = kernel32::process_module_handle(ctx, &file).filter(|_| !requested.ends_with('.') && !crate::win32::native_dlls::overridden(&file));
+    let native = native(ctx, memory, requested, &file).filter(|_| !requested.ends_with('.'));
+    // (A name that ends with a dot is a file's of no extension, no DLL's;
+    // an API set's has no DLL of its own.)
+    let own = kernel32::process_module_handle(ctx, &file)
+        .filter(|_| !requested.ends_with('.') && !crate::win32::native_dlls::overridden(&file) && kernel32::api_set_module(&file).is_none());
     let has_dir = requested.contains(['\\', '/', ':']);
     let whole = crt::absolute(ctx, requested.as_bytes());
-    let found = locate(ctx, memory, requested);
+    let found = if native.is_some() { None } else { locate(ctx, memory, requested) };
     // The DLL is OTW's to provide where there is no file of it of the
     // program's or the system's own: named with no folder, or in a
     // system folder, or OTW's file of it found.
@@ -335,8 +365,9 @@ pub fn load(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &str, fla
         None => !has_dir || crate::win32::system_files::system_dll(&whole).is_some(),
     });
     let path = match (found, provided) {
+        _ if native.is_some() => native.as_ref().map(|(_, guest)| guest.clone()).unwrap_or_default(),
         // The module, for a DLL that counts as loaded.
-        (_, Some(handle)) if in_use(ctx, memory, &file) => return Ok(handle),
+        (_, Some(handle)) if in_use(ctx, memory, &file, handle) => return Ok(handle),
         (Some((path, _)), _) => path,
         // (Opening it says what is wrong, or writes OTW's file of it.)
         (None, _) if has_dir => whole,
@@ -348,8 +379,12 @@ pub fn load(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &str, fla
     // (no writer, no reader that does not share reading, meanwhile);
     // otherwise it opens meanwhile whatever the share mode, as measured.
     let exclusive = flags & AS_DATAFILE_EXCLUSIVE != 0;
-    let mapped = match open(ctx, memory, &path, exclusive) {
-        Ok(opened) if no_pe_file(ctx, &path) => {
+    let opened = match &native {
+        Some((host, _)) => std::fs::File::open(host).map_err(|_| ERROR_FILE_NOT_FOUND).and_then(|file| crt::register_file(ctx, file)),
+        None => open(ctx, memory, &path),
+    };
+    let mapped = match opened {
+        Ok(opened) if native.is_none() && no_pe_file(ctx, &path) => {
             crate::win32::ntfile::close_handle(ctx, memory, opened);
             Err(ERROR_BAD_EXE_FORMAT)
         }
@@ -366,6 +401,11 @@ pub fn load(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &str, fla
         (Ok((view, size, opened)), _) => {
             let handle = view | if image { 2 } else { 1 };
             ctx.shared.borrow_mut().data_files.views.push(View { handle, size, file: opened });
+            // What it keeps others from doing to the file (#2451).
+            if let Some(host) = native.is_none().then(|| crt::resolve(ctx, &path, FileOp::Read).ok()).flatten() {
+                let pid = ctx.shared.borrow().pid;
+                shares::with(|s| s.hold(&host.to_string_lossy(), (pid, handle), if image { Kind::Image } else { Kind::Data }));
+            }
             ctx.shared.borrow_mut().data_files.paths.push((handle, path));
             ctx.shared.borrow_mut().last_error = 0;
             Ok(handle)
@@ -407,6 +447,8 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> Opti
     let Some(position) = position else { return Some(Err(ERROR_BAD_EXE_FORMAT)) };
     let view = ctx.shared.borrow_mut().data_files.views.remove(position);
     ctx.shared.borrow_mut().data_files.paths.retain(|(of, _)| *of != handle);
+    let pid = ctx.shared.borrow().pid;
+    shares::with(|s| s.let_go((pid, handle)));
     let error = last_error(ctx);
     // (Its satellites go with it.)
     crate::win32::resfind::forget(ctx, memory, handle);

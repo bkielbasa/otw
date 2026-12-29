@@ -207,6 +207,8 @@ pub struct SharedState {
     pub resource_sizes: HashMap<u32, u32>,
     /// The files loaded as data files (LoadLibraryEx, #2420).
     pub data_files: crate::win32::datafile::Loaded,
+    /// How many times each DLL is loaded (#2451).
+    pub module_refs: crate::win32::modrefs::Refs,
     /// Open FindFirstFileA searches: (directory, pattern, next index).
     pub finds: HashMap<u32, FindSearch>,
     /// Guest address of the IMalloc object returned by CoGetMalloc.
@@ -449,6 +451,7 @@ impl Drop for SharedState {
                 crate::win32::locks::with(|locks| locks.release(pid, Some(handle)));
                 crate::win32::shares::release(pid, Some(handle));
             }
+            crate::win32::shares::with(|s| s.let_go_all(pid));
         }
         if self.test_process != 0 {
             let pid = self.test_process;
@@ -515,6 +518,7 @@ impl Default for SharedState {
             kept_times: HashMap::new(),
             resource_sizes: HashMap::new(),
             data_files: Default::default(),
+            module_refs: Default::default(),
             finds: HashMap::new(),
             imalloc: 0,
             uia_reserved: [0; 2],
@@ -648,6 +652,8 @@ impl SharedState {
         self.file_paths.clear();
         self.resource_sizes.clear();
         self.data_files = Default::default();
+        self.module_refs = Default::default();
+        crate::win32::shares::with(|s| s.let_go_all(self.pid));
         self.finds.clear();
         self.imalloc = 0;
         self.rot = 0;

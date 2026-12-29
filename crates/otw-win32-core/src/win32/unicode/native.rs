@@ -594,6 +594,7 @@ pub(super) fn native(
                 };
                 call_a(ctx, memory, dll, "GetModuleHandleA", &[module], caller)
             };
+            crate::win32::modrefs::handle_given(ctx, module, args[0]);
             // (Where it runs: the high base of a program mapped twice, #1470.)
             let public = crate::win32::vmem::images::public_base(memory, module); // guard: values (a module's base)
             let _ = memory.write_ptr_at(w(2), public);

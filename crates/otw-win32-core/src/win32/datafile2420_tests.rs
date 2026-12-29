@@ -13,6 +13,10 @@ use crate::platform::prelude::*;
 
 use ::std::collections::BTreeMap;
 
+// What #2420 left (#2451), with this file's DLL.
+#[path = "datafile2451_tests.rs"]
+mod leftovers;
+
 use super::{after, number, part, Proc, BUFFER, ME, OUT, UNTOUCHED};
 use crate::kernel::memory::GuestMemory;
 use crate::win32::system_exports::Export;

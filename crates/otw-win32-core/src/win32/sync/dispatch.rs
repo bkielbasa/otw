@@ -659,6 +659,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 ctx.shared.borrow_mut().last_error = error;
                 return ok(0);
             }
+            // Not while a handle writes its file, or does not share
+            // reading it (`image2451.c`, #2451).
+            if let Err(code) = crate::win32::shares::loaded::may_run(&token, &path) {
+                eprintln!("[process] {} did not start: its file is open to write", String::from_utf8_lossy(&path));
+                ctx.shared.borrow_mut().last_error = code;
+                return ok(0);
+            }
             let mut options = launch_options(ctx, memory, args, wide);
             options.detached = explorer.is_some();
             // (A file that is no program: the launcher says so, as before.)

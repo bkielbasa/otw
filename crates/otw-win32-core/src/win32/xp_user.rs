@@ -675,6 +675,12 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
             Err(5) => return 0x78, // DE_ACCESSDENIEDSRC
             Err(_) => return 2,
         };
+        // A running program's or a loaded DLL's file (`image2451.c`,
+        // #2451): deleted 0x20.
+        use crate::win32::shares::{self, loaded::Removal};
+        if function == 3 && source_host.is_file() && shares::with(|s| s.may_remove(&source_host.to_string_lossy(), Removal::DELETE_FILE)).is_err() {
+            return 0x20;
+        }
         let result = match function {
             3 => {
                 let removed = if source_host.is_dir() { std::fs::remove_dir_all(&source_host) } else { std::fs::remove_file(&source_host) };
@@ -698,6 +704,16 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
                     Err(5) => return 0x78, // DE_ACCESSDENIEDSRC
                     Err(_) => return 2,
                 };
+                // (Copied over 0x7C, a data file 0x4C8; moved over 0x78.)
+                let place = target_host.to_string_lossy().into_owned();
+                let refused = match function {
+                    2 => shares::with(|s| s.may_copy_over(&place)).err().map(|code| if code == 32 { 0x7C } else { code }),
+                    _ if place != source_host.to_string_lossy() => shares::with(|s| s.may_take_place(&place)).err().map(|_| 0x78),
+                    _ => None,
+                };
+                if let Some(code) = refused {
+                    return code;
+                }
                 match function {
                     2 => {
                         let new = !target_host.exists();
@@ -707,7 +723,13 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
                         }
                         copied
                     }
-                    _ => crt::move_host(&source_host, &target_host).inspect(|()| crt::note_moved(&source_host, &target_host)),
+                    _ => {
+                        let moved = shares::File::of(&source_host.to_string_lossy());
+                        crt::move_host(&source_host, &target_host).inspect(|()| {
+                            shares::with(|s| s.rename(&moved, &place));
+                            crt::note_moved(&source_host, &target_host);
+                        })
+                    }
                 }
             }
             _ => return 0x78, // DE_INVALIDFILES

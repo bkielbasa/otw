@@ -273,6 +273,10 @@ pub fn string_table_entry(bytes: &[u8], index: usize) -> Option<(usize, Vec<u16>
 /// error.
 pub(super) fn load_string_entry(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, id: u32) -> Result<(u32, Vec<u16>), u32> {
     let module = if instance != 0 { instance } else { ctx.image_base };
+    // (As FindResource, `resenum`: ERROR_NOACCESS, #2451.)
+    if crate::win32::datafile::is_bytes_without_the_bit(ctx, module) {
+        return Err(998);
+    }
     crate::win32::resfind::string(ctx, memory, module, id)
 }
 

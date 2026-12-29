@@ -149,6 +149,12 @@ fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, kind: Kind, 
             if let Some(status) = host.filter(|_| delete).and_then(|host| crate::win32::file_errors::nt_disposition(std::path::Path::new(&host), ignore)) {
                 return Err(status);
             }
+            // A running program's or a loaded DLL's file (#2451).
+            use crate::win32::shares::loaded::Removal;
+            let how = if class == 13 { Removal::Disposition } else { Removal::DispositionEx(memory.read_u32_at(info).unwrap_or(0)) };
+            if delete && crate::win32::shares::with(|s| s.may_dispose((pid, handle), how)).is_err() {
+                return Err(crate::win32::file_errors::STATUS_CANNOT_DELETE);
+            }
             match crate::win32::shares::with(|s| s.set_disposition((pid, handle), delete)) {
                 Some(Err(_)) => Err(STATUS_ACCESS_DENIED),
                 _ => Ok(()),
