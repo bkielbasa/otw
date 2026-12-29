@@ -475,12 +475,14 @@ fn wide_scanf_msvcrt_forms_ctrl_z_and_high_pointers_work_on_pipes() {
         p.m.write_bytes(FORMAT, b"%d\0").unwrap();
         assert_eq!(p.made_again(MSVCRT, "scanf", &[FORMAT, NUMBERS], &[b"19\n"]) as i32, 1);
         assert_eq!(p.number(0), 19);
-        assert_eq!(p.fgetc(&[]), i32::from(b'\n'));
+        // (What is left is in MSVCRT's stdin, not in the UCRT's, #2878.)
+        let stdin = p.sys(MSVCRT, "__iob_func", &[]);
+        assert_eq!(p.made_again(MSVCRT, "fgetc", &[stdin], &[]), u32::from(b'\n'));
         let wide_fmt: Vec<u8> = "%d\0".encode_utf16().flat_map(u16::to_le_bytes).collect();
         p.m.write_bytes(FORMAT, &wide_fmt).unwrap();
         assert_eq!(p.made_again(MSVCRT, "wscanf", &[FORMAT, NUMBERS], &[b"23\n"]) as i32, 1);
         assert_eq!(p.number(0), 23);
-        assert_eq!(p.fgetc(&[]), i32::from(b'\n'));
+        assert_eq!(p.made_again(MSVCRT, "fgetc", &[stdin], &[]), u32::from(b'\n'));
 
         let mut fp = PipeReader::new(ptr_size, O_TEXT as u32, false);
         fp.m.write_bytes(FORMAT, b"%d\0").unwrap();

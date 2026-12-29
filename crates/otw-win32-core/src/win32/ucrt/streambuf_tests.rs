@@ -606,6 +606,47 @@ fn msvcrts_standard_streams_are_buffered_as_on_windows() {
     assert_eq!(replay_std(include_str!("testdata/probe1019-std-msvcrt.txt"), Dll::Msvcrt64), 28);
 }
 
+/// #2878: everything written to stdout goes through its one buffer, so it
+/// arrives in a pipe in the order it was written, once. puts and putchar
+/// went past the buffer, and MSVCRT's printf had another than its
+/// `__iob_func`'s stdout: LosslessCut read ffprobe's JSON with a `}`
+/// before its `{`.
+#[test]
+fn what_is_written_to_stdout_arrives_in_its_order() {
+    const FORMAT: u32 = 0x1300;
+    for dll in [Dll::Ucrt, Dll::Msvcrt64, Dll::Msvcrt32] {
+        let mut probe = Probe::process(dll);
+        let (read, write) = probe.pipe();
+        probe.ctx.shared.borrow_mut().std_handles[1] = write;
+        let stdout = match dll {
+            Dll::Ucrt => probe.ptr("__acrt_iob_func", &[1]),
+            Dll::Msvcrt64 => probe.ptr("__iob_func", &[]) + 48,
+            Dll::Msvcrt32 => probe.ptr("__iob_func", &[]) + 32,
+        };
+        probe.fputs("{", stdout);
+        assert_eq!(probe.int("putchar", &[u64::from(b'}')]), i64::from(b'}'));
+        probe.m.write_bytes(FORMAT, b"[%d]\0").unwrap();
+        match dll {
+            Dll::Ucrt => {
+                probe.m.write_bytes(0x1400, &7u64.to_le_bytes()).unwrap();
+                probe.int("__stdio_common_vfprintf", &[0, stdout, u64::from(FORMAT), 0, 0x1400]);
+            }
+            Dll::Msvcrt64 | Dll::Msvcrt32 => {
+                let mut slots = vec![0; 32];
+                (slots[0], slots[1]) = (u64::from(FORMAT), 7);
+                probe.int("printf", &slots);
+            }
+        }
+        probe.m.write_bytes(TEXT, b"line\0").unwrap();
+        assert!(probe.int("puts", &[u64::from(TEXT)]) >= 0);
+        probe.int("fputc", &[u64::from(b'.'), stdout]);
+        assert_eq!(probe.waiting(read), 0, "{dll:?}: all of it waits in the buffer");
+        assert_eq!(probe.int("fflush", &[stdout]), 0);
+        let came = crate::win32::crt::read_file(&probe.ctx, &mut probe.m, read, 100).unwrap();
+        assert_eq!(String::from_utf8_lossy(&came), "{}[7]line\r\n.", "{dll:?}");
+    }
+}
+
 /// #1019, probe999.c's `end1019` lines: the last thread's ExitThread
 /// writes the buffers as ExitProcess does (stdout on a file too); a
 /// worker's that is not the last does not.

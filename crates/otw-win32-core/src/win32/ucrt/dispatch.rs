@@ -1717,14 +1717,21 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "puts" => {
             let mut text = cstr(memory, arg(0));
             text.push(b'\n');
-            if fd_write(ctx, memory, 1, &text).is_none() && std_lost(ctx, 1) {
-                set_errno(ctx, memory, EBADF);
+            // (Through stdout's buffer, as printf: past it, it came first
+            // in a pipe or a file, #2878.)
+            let stdout = u64::from(standard_stream(ctx, memory, 1));
+            lost_errno(ctx, memory, stdout);
+            match stream_write(ctx, memory, stdout, &text) {
+                Some(_) => ok(0),
+                None => signed(-1),
             }
-            ok(0)
         }
         "putchar" => {
-            fd_write(ctx, memory, 1, &[p(0) as u8]);
-            ok(p(0) as u64)
+            let stdout = u64::from(standard_stream(ctx, memory, 1));
+            match stream_write(ctx, memory, stdout, &[p(0) as u8]) {
+                Some(_) => ok(p(0) as u64),
+                None => signed(-1),
+            }
         }
         "perror" => {
             let prefix = cstr(memory, arg(0));

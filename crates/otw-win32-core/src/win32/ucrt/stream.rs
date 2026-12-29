@@ -52,7 +52,14 @@ pub(super) fn stream_opened(ctx: &ApiContext, file: u64, mode: &[u8]) {
     with_buffer(ctx, file, |b| *b = streambuf::StreamBuffer { read_only, ..Default::default() });
 }
 
+/// Standard stream `index` of the run-time whose call this is: MSVCRT's
+/// are its `_iob`'s, so that its printf and puts share a buffer with what
+/// the program writes to `stdout` itself (#2878).
 pub(super) fn standard_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, index: u32) -> u32 {
+    if invalid::is_msvcrt(ctx, memory) {
+        let size = if memory.ptr_size() == 8 { 48 } else { 32 };
+        return msvcrt_iob(ctx, memory) + index * size;
+    }
     let key = format!("iob{index}");
     if let Some(va) = state(ctx, |s| s.statics.get(&key).copied()) {
         return va;
