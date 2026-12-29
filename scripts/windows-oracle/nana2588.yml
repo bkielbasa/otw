@@ -27,14 +27,19 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           cl /nologo /W3 /O2 /EHsc /MT nana2588.cpp /link cabinet.lib shell32.lib ole32.lib oleaut32.lib uuid.lib uxtheme.lib user32.lib runtimeobject.lib 2>&1 | Tee-Object out\build.txt
           if ($LASTEXITCODE) { exit 1 }
-          foreach ($s in 'affinity','streams','stream0','stream1','stream2','stream3','compress1','headers','compress2','shell','foreground','winrt','agile','failfast','theme','abort0','abort1','abort2','abort3','abort4','abort5','abort6') {
+          foreach ($s in 'affinity','streams','stream0','stream1','stream2','stream3','compress1','headers','compress2','levels','shell','foreground','winrt','agile','failfast','theme','abort0','abort1','abort2','abort3','abort4','abort5','abort6') {
             "== $s" | Add-Content out\nana2588.txt
             cmd /c ">>out\nana2588.txt 2>&1 nana2588.exe $s"
             ('exit {0} {1:x}' -f $s, $LASTEXITCODE) | Add-Content out\nana2588.txt
           }
           if (Test-Path otw2588) {
+            "== packed" | Add-Content out\nana2588.txt
             cmd /c ">>out\nana2588.txt 2>&1 nana2588.exe packed otw2588"
           }
+          # For OTW: what Windows packs, and this program to run there.
+          New-Item -ItemType Directory -Force out\packed | Out-Null
+          .\nana2588.exe pack out\packed
+          Copy-Item nana2588.exe out
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()

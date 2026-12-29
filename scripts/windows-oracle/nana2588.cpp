@@ -424,6 +424,67 @@ static void from_otw(const char *dir)
     } while (FindNextFileA(h, &fd));
 }
 
+/* What Windows packs, for OTW to unpack. */
+static void to_otw(const char *dir)
+{
+    for (DWORD a = 2; a <= 4; a++)
+        for (int raw = 0; raw < 2; raw++)
+            for (int n = 1; n < 9; n++) {
+                DWORD algorithm = a | (raw ? COMPRESS_RAW : 0), error, done;
+                size_t got = pack(algorithm, 0, plain, input(n, plain), &error);
+                if (error)
+                    continue;
+                char path[MAX_PATH];
+                wsprintfA(path, "%s\\%d.%u.packed", dir, n, algorithm);
+                HANDLE h = CreateFileA(path, GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+                WriteFile(h, packed, (DWORD)got, &done, 0);
+                CloseHandle(h);
+            }
+}
+/* COMPRESS_INFORMATION_CLASS_LEVEL, the one XPRESS has. */
+static void levels()
+{
+    for (DWORD a = 3; a <= 4; a++) {
+        COMPRESSOR_HANDLE c;
+        CreateCompressor(a, 0, &c);
+        for (DWORD k = 0; k < 5; k++) {
+            DWORD value = k == 4 ? 0xffffffff : k, now = 0x77;
+            SIZE_T size = 0, n = input(8, plain);
+            BOOL ok = SetCompressorInformation(c, COMPRESS_INFORMATION_CLASS_LEVEL, &value, 4);
+            DWORD error = error_of(ok);
+            QueryCompressorInformation(c, COMPRESS_INFORMATION_CLASS_LEVEL, &now, 4);
+            ok = Compress(c, plain, n, packed, sizeof packed, &size);
+            line("%s level %d: error=%u now=%u packs=%d", NAMES[a], (int)value, error, now, ok);
+        }
+        u8 bytes[16];
+        for (DWORD size = 0; size <= 8; size++) {
+            memset(bytes, 0, sizeof bytes);
+            DWORD set = error_of(SetCompressorInformation(c, COMPRESS_INFORMATION_CLASS_LEVEL, bytes, size));
+            memset(bytes, 0xEE, sizeof bytes);
+            DWORD got = error_of(QueryCompressorInformation(c, COMPRESS_INFORMATION_CLASS_LEVEL, bytes, size));
+            line("%s level in %u bytes: set=%u query=%u %02x %02x %02x", NAMES[a], size, set, got, bytes[0], bytes[3], bytes[4]);
+        }
+        ResetCompressor(c);
+        CloseCompressor(c);
+        /* Raw data with less room than it has bytes, and with a byte more
+           after it. */
+        DWORD error;
+        SIZE_T n = input(7, plain), got = pack(a | COMPRESS_RAW, 0, plain, n, &error);
+        packed[got] = 0;
+        for (int less = 0; less < 5; less++)
+            for (int more = 0; more < 2; more++) {
+                static u8 back[8192];
+                SIZE_T size = 0x77;
+                DECOMPRESSOR_HANDLE d;
+                CreateDecompressor(a | COMPRESS_RAW, 0, &d);
+                BOOL ok = Decompress(d, packed, got + more, back, n - less, &size);
+                error = error_of(ok);
+                line("%s raw, room %d less, %d more bytes: error=%u same=%d", NAMES[a], less, more, error, ok && !memcmp(back, plain, n - less));
+                CloseDecompressor(d);
+            }
+    }
+}
+
 /* ── An object that says what it is asked for ────────────────────── */
 
 static void guid_text(REFIID iid, char *out)
@@ -696,7 +757,9 @@ int main(int argc, char **argv)
     else if (!strcmp(s, "compress1")) compress1();
     else if (!strcmp(s, "headers")) headers();
     else if (!strcmp(s, "compress2")) compress2();
+    else if (!strcmp(s, "levels")) levels();
     else if (!strcmp(s, "packed") && argc > 2) from_otw(argv[2]);
+    else if (!strcmp(s, "pack") && argc > 2) to_otw(argv[2]);
     else if (!strcmp(s, "shell")) shell();
     else if (!strcmp(s, "foreground")) foreground();
     else if (!strcmp(s, "winrt")) winrt();
