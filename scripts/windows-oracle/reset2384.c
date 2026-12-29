@@ -341,13 +341,154 @@ static void section_low(void) {
     valloc("HIGH a size past the address space", NULL, (BYTE *)0x10000, (SIZE_T)-PAGE, MEM_RESET, PAGE_READWRITE);
 }
 
-int main(void) {
+/* ---- round b: what the first round left open ---- */
+static void file_bytes(const char *what, HANDLE file) {
+    static BYTE bytes[SIZE];
+    DWORD n = 0;
+    SetFilePointer(file, 0, NULL, FILE_BEGIN);
+    ReadFile(file, bytes, SIZE, &n, NULL);
+    contents(what, bytes, 3);
+}
+
+/* A file whose bytes are on the disk, its view discarded and offered. */
+static void section_file(void) {
+    char path[MAX_PATH], name[MAX_PATH];
+    HANDLE file, map;
+    BYTE *p;
+    DWORD n;
+    static BYTE bytes[SIZE];
+    GetTempPathA(sizeof path, path);
+    GetTempFileNameA(path, "rst", 0, name);
+    file = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    fill(bytes, SIZE, 3);
+    WriteFile(file, bytes, SIZE, &n, NULL);
+    FlushFileBuffers(file);
+    map = CreateFileMappingA(file, NULL, PAGE_READWRITE, 0, SIZE, NULL);
+    p = (BYTE *)MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, SIZE);
+    contents("FILE mapped", p, 3);
+    discard("FILE discard", p, SIZE);
+    contents("FILE discard", p, 3);
+    file_bytes("FILE discard, read from the file", file);
+    printf("FILE flush: ret %d %d\n", FlushViewOfFile(p, 0), FlushFileBuffers(file));
+    file_bytes("FILE flush, read from the file", file);
+    fill(p, SIZE, 3);
+    FlushViewOfFile(p, 0);
+    offer("FILE offer", p, SIZE);
+    contents("FILE offer", p, 3);
+    file_bytes("FILE offer, read from the file", file);
+    UnmapViewOfFile(p);
+    CloseHandle(map);
+    CloseHandle(file);
+}
+
+static void section_more(void) {
+    BYTE *p, *w;
+    DWORD old;
+    HANDLE map;
+    BYTE b;
+
+    p = filled(1);
+    offer("OFFER seven", p, SIZE);
+    printf("OFFER seven, protect: ret %d\n", VirtualProtect(p, SIZE, PAGE_READWRITE, &old));
+    contents("OFFER seven, protect", p, 1);
+    reclaim("OFFER seven, protect, reclaim", p, SIZE);
+    undo("OFFER seven, protect, reclaim, undo", p, p, SIZE);
+    contents("OFFER seven, protect, reclaim", p, 1);
+    VirtualFree(p, 0, MEM_RELEASE);
+
+    p = filled(1);
+    offer("OFFER eight", p, SIZE);
+    undo("OFFER eight, undo", p, p, SIZE);
+    undo("OFFER eight, undo again", p, p, SIZE);
+    reclaim("OFFER eight, reclaim", p, SIZE);
+    contents("OFFER eight, reclaim", p, 1);
+    VirtualFree(p, 0, MEM_RELEASE);
+
+    p = filled(1);
+    offer("OFFER nine, the first half", p, 2 * PAGE);
+    undo("OFFER nine, undo all four", p, p, SIZE);
+    reclaim("OFFER nine, reclaim the first half", p, 2 * PAGE);
+    contents("OFFER nine, reclaim the first half", p, 1);
+    VirtualFree(p, 0, MEM_RELEASE);
+
+    p = filled(1);
+    offer("OFFER ten", p, SIZE);
+    undo("OFFER ten, undo", p, p, SIZE);
+    reset("OFFER ten, undo, reset", p, p, SIZE);
+    reclaim("OFFER ten, undo, reset, reclaim", p, SIZE);
+    contents("OFFER ten, undo, reset, reclaim", p, 1);
+    VirtualFree(p, 0, MEM_RELEASE);
+
+    p = filled(1);
+    offer("OFFER eleven", p, SIZE);
+    discard("OFFER eleven, discard", p, SIZE);
+    reclaim("OFFER eleven, reclaim", p, SIZE);
+    contents("OFFER eleven, reclaim", p, 1);
+    VirtualFree(p, 0, MEM_RELEASE);
+
+    map = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, SIZE, NULL);
+    p = (BYTE *)MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, SIZE);
+    w = (BYTE *)MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, SIZE);
+    fill(p, SIZE, 3);
+    reset("SHARED reset", p, p, SIZE);
+    fill(w, SIZE, 9);
+    undo("SHARED written through the other view, undo", p, p, SIZE);
+    contents("SHARED written through the other view, undo", p, 9);
+    reset("SHARED reset, written", p, p, SIZE);
+    fill(p, SIZE, 3);
+    undo("SHARED reset, written, undo", p, p, SIZE);
+    discard("SHARED discard", p, SIZE);
+    b = *(volatile BYTE *)p;
+    *(volatile BYTE *)(p + PAGE) = 0;
+    b = *(volatile BYTE *)(w + 2 * PAGE);
+    undo("SHARED discard, undo page 0 (read)", p, p, PAGE);
+    undo("SHARED discard, undo page 1 (written)", p, p + PAGE, PAGE);
+    undo("SHARED discard, undo page 2 (read through the other view)", p, p + 2 * PAGE, PAGE);
+    undo("SHARED discard, undo page 3 (left alone)", p, p + 3 * PAGE, PAGE);
+    fill(p, SIZE, 3);
+    VirtualProtect(p, SIZE, PAGE_READONLY, &old);
+    reset("SHARED made read-only, reset", p, p, SIZE);
+    undo("SHARED made read-only, undo", p, p, SIZE);
+    VirtualProtect(p, SIZE, PAGE_NOACCESS, &old);
+    reset("SHARED made no access, reset", p, p, SIZE);
+    UnmapViewOfFile(p);
+    p = (BYTE *)MapViewOfFile(map, FILE_MAP_READ, 0, 0, SIZE);
+    VirtualProtect(p, SIZE, PAGE_WRITECOPY, &old);
+    reset("SHARED a read view made copy-on-write, reset", p, p, SIZE);
+    UnmapViewOfFile(p);
+    UnmapViewOfFile(w);
+    CloseHandle(map);
+}
+
+static void section_limits(void) {
+    BYTE *p = filled(1);
+    char what[64];
+    int i;
+    static const DWORD some[] = {0x40000080, 0x40000020, 0x40000140, 0x80000040, 0x20000040, 0x10000040, 0x08000040, 0x40000001, 0x40000002, 0x40000008, 0xC0000040, 0x40000840};
+    for (i = 0; i < (int)(sizeof some / sizeof some[0]); i++) {
+        sprintf(what, "PROTECT some %#lx", some[i]);
+        valloc(what, p, p, SIZE, MEM_RESET, some[i]);
+    }
+#ifdef _WIN64
+    valloc("LIMIT the last page", NULL, (BYTE *)0x7FFFFFFEF000, PAGE, MEM_RESET, PAGE_READWRITE);
+    valloc("LIMIT past the last page", NULL, (BYTE *)0x7FFFFFFEF000, 2 * PAGE, MEM_RESET, PAGE_READWRITE);
+    valloc("LIMIT after the last page", NULL, (BYTE *)0x7FFFFFFF0000, PAGE, MEM_RESET, PAGE_READWRITE);
+#endif
+}
+
+int main(int argc, char **argv) {
     HMODULE k = GetModuleHandleA("kernel32.dll");
     discard_fn = (RangeFn)GetProcAddress(k, "DiscardVirtualMemory");
     reclaim_fn = (RangeFn)GetProcAddress(k, "ReclaimVirtualMemory");
     offer_fn = (OfferFn)GetProcAddress(k, "OfferVirtualMemory");
     setvbuf(stdout, NULL, _IONBF, 0);
     printf("# reset2384 %u-bit\n", (unsigned)(sizeof(void *) * 8));
+    if (argc > 1 && argv[1][0] == 'b') {
+        section_file();
+        section_more();
+        section_limits();
+        return 0;
+    }
     section_offered();
     view_case("paging file", PAGE_READWRITE, FILE_MAP_WRITE, FALSE);
     view_case("paging file read", PAGE_READWRITE, FILE_MAP_READ, FALSE);

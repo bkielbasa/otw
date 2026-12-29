@@ -40,6 +40,10 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\reset2384-x64.exe > out\reset2384-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\reset2384-x64.txt
+          cmd /c "bin\reset2384-x64.exe b > out\reset2384b-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2384b-x64.txt
+          cmd /c "bin\reset2384-x86.exe b > out\reset2384b-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\reset2384b-x86.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

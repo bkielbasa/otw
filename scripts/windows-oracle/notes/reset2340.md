@@ -79,13 +79,9 @@ step of its own that may fail. What they showed:
   nothing. The working set: in after a touch, out after a trim, a
   discard or an offer, in again after a read or a reclaim.
 
-Not measured: which of 0x12345's bits makes the protection
-ERROR_NOT_SUPPORTED (OTW answers 50 for any bit beyond the page
-protections); addresses below 64 KiB; the commit that fails at the
-commit limit (its error code).
+Which bits make the protection ERROR_NOT_SUPPORTED and addresses below
+64 KiB: `reset2384.md`. Not measured: the commit that fails at the commit
+limit (its error code).
 
 What OTW does with it is in `crates/otw-win32-core/src/win32/reset.rs`
-(the module comment lists where it differs: a write does not end the
-reset state, a view of a file is taken, a discard leaves no reset
-state, and the pages are given back at the reset rather than under
-pressure).
+(the module comment lists where it differs).

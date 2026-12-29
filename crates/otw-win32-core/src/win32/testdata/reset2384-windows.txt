@@ -1,0 +1,324 @@
+# What Windows answers to scripts/windows-oracle/reset2384.c (#2384):
+# MEM_RESET, MEM_RESET_UNDO, DiscardVirtualMemory, OfferVirtualMemory and
+# ReclaimVirtualMemory of offered pages and views, what ends the reset
+# state, the protection's bits. OTW's own measurement on GitHub's Windows
+# runners: run 52467402298 (2026-12-29), Windows Server 2025, the x64 build,
+# both rounds; Server 2022 answered the same, and the x86 build but for the
+# HIGH lines (the X86 ones here). Left out: repeats of the PROTECT and LOW
+# lines (every bit with 4 and in an undo, every size below 64 KiB).
+OFFER one: ret 0
+OFFER one, reset: ret base+0 err 0
+OFFER one, reset: query size 0x4000 state 0x1000 protect 0x1 type 0x20000
+OFFER one, reset, reclaim: ret 0
+OFFER one, reset, reclaim: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+OFFER one, reset, reclaim: pages same same same same
+OFFER one, reset, reclaim, undo: ret NULL err 170
+OFFER two: ret 0
+OFFER two, undo alone: ret base+0 err 0
+OFFER two, undo alone: query size 0x4000 state 0x1000 protect 0x1 type 0x20000
+OFFER two, undo alone, reclaim: ret 170
+OFFER two, undo alone, reclaim: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+OFFER two, undo alone, reclaim: pages same same same same
+OFFER three: ret 0
+OFFER three, reset: ret base+0 err 0
+OFFER three, undo: ret base+0 err 0
+OFFER three, undo: query size 0x4000 state 0x1000 protect 0x1 type 0x20000
+OFFER three, undo: pages fault fault fault fault
+OFFER three, undo, offer: ret 87
+OFFER three, undo, reclaim: ret 170
+OFFER three, undo, reclaim: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+OFFER three, undo, reclaim: pages same same same same
+OFFER three, reclaim again: ret 87
+OFFER three, offer again: ret 0
+OFFER three, reclaim of it: ret 0
+OFFER three, reclaim of it: pages same same same same
+OFFER four: ret 0
+OFFER four, reset half: ret base+0 err 0
+OFFER four, undo half: ret base+0 err 0
+OFFER four, undo half: query size 0x4000 state 0x1000 protect 0x1 type 0x20000
+OFFER four, the other half: query size 0x2000 state 0x1000 protect 0x1 type 0x20000
+OFFER four, reclaim all: ret 170
+OFFER four, reclaim all: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+OFFER four, reclaim all: pages same same same same
+OFFER four, reclaim the first half: ret 87
+OFFER four, reclaim the other half: ret 87
+OFFER four, reclaimed: pages same same same same
+OFFER five: ret 0
+OFFER five, reset the last half: ret base+0x2000 err 0
+OFFER five, undo the last half: ret base+0x2000 err 0
+OFFER five, reclaim all: ret 170
+OFFER five, reclaim all: query size 0x4000 state 0x1000 protect 0x4 type 0x20000
+OFFER five, reclaim all: pages same same same same
+OFFER five, reclaim all again: ret 87
+OFFER six: ret 0
+OFFER six, reset: ret base+0 err 0
+OFFER six, undo: ret base+0 err 0
+OFFER six, protect: ret 1
+OFFER six, protect: pages same same same same
+OFFER six, protect, reclaim: ret 87
+OFFER six, protect, reclaim: pages same same same same
+OFFER seven: ret 0
+OFFER seven, protect: ret 1
+OFFER seven, protect: pages same same same same
+OFFER seven, protect, reclaim: ret 87
+OFFER seven, protect, reclaim, undo: ret base+0 err 0
+OFFER seven, protect, reclaim: pages same same same same
+OFFER eight: ret 0
+OFFER eight, undo: ret base+0 err 0
+OFFER eight, undo again: ret NULL err 170
+OFFER eight, reclaim: ret 170
+OFFER eight, reclaim: pages same same same same
+OFFER nine, the first half: ret 0
+OFFER nine, undo all four: ret NULL err 170
+OFFER nine, reclaim the first half: ret 170
+OFFER nine, reclaim the first half: pages same same same same
+OFFER ten: ret 0
+OFFER ten, undo: ret base+0 err 0
+OFFER ten, undo, reset: ret base+0 err 0
+OFFER ten, undo, reset, reclaim: ret 0
+OFFER ten, undo, reset, reclaim: pages same same same same
+OFFER eleven: ret 0
+OFFER eleven, discard: ret 87
+OFFER eleven, reclaim: ret 0
+OFFER eleven, reclaim: pages same same same same
+VIEW paging file, reset: ret base+0 err 0
+VIEW paging file, undo: ret base+0 err 0
+VIEW paging file, reset protect 0: ret NULL err 87
+VIEW paging file, reset inside a page: ret NULL err 487
+VIEW paging file, reset size 0: ret NULL err 87
+VIEW paging file, reset with commit: ret NULL err 87
+VIEW paging file, reset past the end: ret NULL err 487
+VIEW paging file, resets: pages same same same same
+VIEW paging file, discard: ret 0
+VIEW paging file, undo after the discard: ret base+0 err 0
+VIEW paging file, discard: pages zero zero zero zero
+VIEW paging file, discard, the other view: pages zero zero zero zero
+VIEW paging file, offer: ret 0
+VIEW paging file, offer: query size 0x4000 state 0x1000 protect 0x1 type 0x40000
+VIEW paging file, reclaim: ret 0
+VIEW paging file, reclaim: pages same same same same
+VIEW paging file, reset, written through the other view: ret base+0 err 0
+VIEW paging file, undo of it: ret base+0 err 0
+VIEW paging file, reset for the other view: ret base+0 err 0
+VIEW paging file, undo through the other view: ret NULL err 170
+VIEW paging file, undo after it: ret NULL err 170
+VIEW paging file read, reset: ret NULL err 87
+VIEW paging file read, undo: ret NULL err 87
+VIEW paging file read, reset protect 0: ret NULL err 87
+VIEW paging file read, reset inside a page: ret NULL err 487
+VIEW paging file read, reset size 0: ret NULL err 87
+VIEW paging file read, reset with commit: ret NULL err 87
+VIEW paging file read, reset past the end: ret NULL err 487
+VIEW paging file read, resets: pages same same same same
+VIEW paging file read, discard: ret 87
+VIEW paging file read, undo after the discard: ret NULL err 87
+VIEW paging file read, discard: pages same same same same
+VIEW paging file read, discard, the other view: pages same same same same
+VIEW paging file copy, reset: ret base+0 err 0
+VIEW paging file copy, undo: ret base+0 err 0
+VIEW paging file copy, reset protect 0: ret NULL err 87
+VIEW paging file copy, reset inside a page: ret NULL err 487
+VIEW paging file copy, reset size 0: ret NULL err 87
+VIEW paging file copy, reset with commit: ret NULL err 87
+VIEW paging file copy, reset past the end: ret NULL err 487
+VIEW paging file copy, resets: pages same same same same
+VIEW paging file copy, discard: ret 87
+VIEW paging file copy, undo after the discard: ret NULL err 170
+VIEW paging file copy, discard: pages same same same same
+VIEW paging file copy, discard, the other view: pages same same same same
+VIEW file, reset: ret NULL err 1224
+VIEW file, undo: ret NULL err 1224
+VIEW file, reset protect 0: ret NULL err 87
+VIEW file, reset inside a page: ret NULL err 487
+VIEW file, reset size 0: ret NULL err 87
+VIEW file, reset with commit: ret NULL err 87
+VIEW file, reset past the end: ret NULL err 487
+VIEW file, resets: pages same same same same
+VIEW file, discard: ret 1224
+VIEW file, undo after the discard: ret NULL err 1224
+VIEW file, discard: pages zero zero zero zero
+VIEW file, discard, the other view: pages zero zero zero zero
+VIEW file, offer: ret 1224
+VIEW file, offer: query size 0x4000 state 0x1000 protect 0x4 type 0x40000
+VIEW file, reclaim: ret 87
+VIEW file, reclaim: pages same same same same
+VIEW file, reset, written through the other view: ret NULL err 1224
+VIEW file, undo of it: ret NULL err 1224
+VIEW file, reset for the other view: ret NULL err 1224
+VIEW file, undo through the other view: ret NULL err 1224
+VIEW file, undo after it: ret NULL err 1224
+VIEW file read, reset: ret NULL err 1224
+VIEW file read, undo: ret NULL err 1224
+VIEW file read, reset protect 0: ret NULL err 87
+VIEW file read, reset inside a page: ret NULL err 487
+VIEW file read, reset size 0: ret NULL err 87
+VIEW file read, reset with commit: ret NULL err 87
+VIEW file read, reset past the end: ret NULL err 487
+VIEW file read, resets: pages same same same same
+VIEW file read, discard: ret 87
+VIEW file read, undo after the discard: ret NULL err 1224
+VIEW file read, discard: pages same same same same
+VIEW file read, discard, the other view: pages same same same same
+VIEW file copy, reset: ret NULL err 1224
+VIEW file copy, undo: ret NULL err 1224
+VIEW file copy, reset protect 0: ret NULL err 87
+VIEW file copy, reset inside a page: ret NULL err 487
+VIEW file copy, reset size 0: ret NULL err 87
+VIEW file copy, reset with commit: ret NULL err 87
+VIEW file copy, reset past the end: ret NULL err 487
+VIEW file copy, resets: pages same same same same
+VIEW file copy, discard: ret 87
+VIEW file copy, undo after the discard: ret NULL err 1224
+VIEW file copy, discard: pages same same same same
+VIEW file copy, discard, the other view: pages same same same same
+FILE mapped: pages same same same same
+FILE discard: ret 1224
+FILE discard: pages zero zero zero zero
+FILE discard, read from the file: pages zero zero zero zero
+FILE flush: ret 1 1
+FILE flush, read from the file: pages zero zero zero zero
+FILE offer: ret 1224
+FILE offer: pages same same same same
+FILE offer, read from the file: pages same same same same
+SHARED reset: ret base+0 err 0
+SHARED written through the other view, undo: ret base+0 err 0
+SHARED written through the other view, undo: pages same same same same
+SHARED reset, written: ret base+0 err 0
+SHARED reset, written, undo: ret NULL err 170
+SHARED discard: ret 0
+SHARED discard, undo page 0 (read): ret base+0 err 0
+SHARED discard, undo page 1 (written): ret NULL err 170
+SHARED discard, undo page 2 (read through the other view): ret base+0x2000 err 0
+SHARED discard, undo page 3 (left alone): ret base+0x3000 err 0
+SHARED made read-only, reset: ret base+0 err 0
+SHARED made read-only, undo: ret base+0 err 0
+SHARED made no access, reset: ret base+0 err 0
+SHARED a read view made copy-on-write, reset: ret NULL err 87
+WRITE one byte the same: ret base+0 err 0
+WRITE one byte the same, undo page 0: ret NULL err 170
+WRITE one byte the same, undo the others: ret base+0x1000 err 0
+WRITE by the kernel: ret base+0 err 0
+WRITE by the kernel, undo page 1: ret NULL err 170
+WRITE by the kernel, undo page 0: ret base+0 err 0
+WRITE none, noaccess and back: ret base+0 err 0
+WRITE none, noaccess and back, undo: ret base+0 err 0
+WRITE discard: ret 0
+WRITE discard, undo page 0 (left alone): ret base+0 err 0
+WRITE discard, undo page 1 (read): ret NULL err 170
+WRITE discard, undo page 2 (a zero written): ret NULL err 170
+WRITE discard, undo page 3 (read by the kernel): ret NULL err 170
+WRITE discard, reset: ret 0
+WRITE discard, reset: ret base+0 err 0
+WRITE discard, reset, undo: ret base+0 err 0
+WRITE discard, protect: ret 0
+WRITE discard, protect, undo: ret base+0 err 0
+WRITE discard, recommit: ret 0
+WRITE discard, recommit, undo: ret base+0 err 0
+WRITE discard, decommit: ret 0
+WRITE discard, decommit, commit, undo: ret NULL err 170
+WRITE discard, offer: ret 0
+WRITE discard, offer: ret 0
+WRITE discard, offer, reclaim: ret 0
+WRITE discard, offer, reclaim, undo: ret NULL err 170
+WRITE reset, discard half: ret base+0 err 0
+WRITE reset, discard half: ret 0
+WRITE reset, discard half, undo: ret base+0 err 0
+WRITE reset, discard half, undo: pages zero zero same same
+WRITE discard of the heap's pages: ret 0
+WRITE discard of the heap's pages, undo: ret base+0 err 0
+WRITE discard of the heap's pages: pages zero zero zero zero
+PROTECT 0x1: ret base+0 err 0
+PROTECT 0x2: ret base+0 err 0
+PROTECT 0x4: ret base+0 err 0
+PROTECT 0x8: ret base+0 err 0
+PROTECT 0x10: ret base+0 err 0
+PROTECT 0x20: ret base+0 err 0
+PROTECT 0x40: ret base+0 err 0
+PROTECT 0x80: ret base+0 err 0
+PROTECT 0x100: ret NULL err 87
+PROTECT 0x200: ret NULL err 87
+PROTECT 0x400: ret NULL err 87
+PROTECT 0x800: ret NULL err 50
+PROTECT 0x1000: ret NULL err 50
+PROTECT 0x2000: ret NULL err 50
+PROTECT 0x4000: ret NULL err 50
+PROTECT 0x8000: ret NULL err 50
+PROTECT 0x10000: ret NULL err 50
+PROTECT 0x20000: ret NULL err 50
+PROTECT 0x40000: ret NULL err 50
+PROTECT 0x80000: ret NULL err 87
+PROTECT 0x100000: ret NULL err 87
+PROTECT 0x200000: ret NULL err 87
+PROTECT 0x400000: ret NULL err 87
+PROTECT 0x800000: ret NULL err 87
+PROTECT 0x1000000: ret NULL err 87
+PROTECT 0x2000000: ret NULL err 87
+PROTECT 0x4000000: ret NULL err 87
+PROTECT 0x8000000: ret NULL err 87
+PROTECT 0x10000000: ret NULL err 87
+PROTECT 0x20000000: ret NULL err 87
+PROTECT 0x40000000: ret NULL err 87
+PROTECT 0x80000000: ret NULL err 87
+PROTECT some 0x3: ret NULL err 87
+PROTECT some 0x5: ret NULL err 87
+PROTECT some 0x6: ret NULL err 87
+PROTECT some 0xc: ret NULL err 87
+PROTECT some 0xff: ret NULL err 87
+PROTECT some 0x24: ret NULL err 87
+PROTECT some 0x300: ret NULL err 87
+PROTECT some 0x500: ret NULL err 87
+PROTECT some 0x600: ret NULL err 87
+PROTECT some 0x101: ret NULL err 87
+PROTECT some 0x201: ret NULL err 87
+PROTECT some 0x401: ret NULL err 87
+PROTECT some 0x102: ret base+0 err 0
+PROTECT some 0x202: ret base+0 err 0
+PROTECT some 0x402: ret base+0 err 0
+PROTECT some 0x304: ret NULL err 87
+PROTECT some 0x504: ret NULL err 87
+PROTECT some 0x604: ret NULL err 87
+PROTECT some 0x704: ret NULL err 87
+PROTECT some 0x12345: ret NULL err 50
+PROTECT some 0x12344: ret NULL err 50
+PROTECT some 0x12304: ret NULL err 50
+PROTECT some 0x345: ret NULL err 87
+PROTECT some 0x344: ret NULL err 87
+PROTECT some 0x40000040: ret base+0 err 0
+PROTECT some 0x40000010: ret base+0 err 0
+PROTECT some 0x40000004: ret NULL err 87
+PROTECT some 0xffffffff: ret NULL err 50
+PROTECT some 0x40000080: ret base+0 err 0
+PROTECT some 0x40000020: ret base+0 err 0
+PROTECT some 0x40000140: ret base+0 err 0
+PROTECT some 0x80000040: ret NULL err 87
+PROTECT some 0x20000040: ret NULL err 87
+PROTECT some 0x10000040: ret NULL err 87
+PROTECT some 0x8000040: ret NULL err 87
+PROTECT some 0x40000001: ret NULL err 87
+PROTECT some 0x40000002: ret NULL err 87
+PROTECT some 0x40000008: ret NULL err 87
+PROTECT some 0xc0000040: ret NULL err 87
+PROTECT some 0x40000840: ret NULL err 50
+ORDER bad protection, size 0: ret NULL err 50
+ORDER bad protection, null: ret NULL err 50
+ORDER bad protection, with commit: ret NULL err 87
+ORDER protection 0, null: ret NULL err 87
+ORDER bad protection, no whole page: ret NULL err 50
+LOW reset 0 size 0x1: ret NULL err 487
+LOW undo 0 size 0x20000: ret NULL err 487
+LOW reset 0x1 size 0x1: ret NULL err 87
+LOW undo 0x10 size 0x1: ret NULL err 87
+LOW reset 0x1000 size 0x1000: ret NULL err 87
+LOW undo 0x1000 size 0x20000: ret NULL err 87
+LOW reset 0xf000 size 0x2000: ret NULL err 87
+LOW undo 0xffff size 0x1: ret NULL err 87
+LOW reset 0xffff size 0x20000: ret NULL err 87
+HIGH end of the address space: ret NULL err 87
+HIGH past the address space: ret NULL err 87
+HIGH a size past the address space: ret NULL err 87
+X86 HIGH end of the address space: ret NULL err 487
+X86 HIGH past the address space: ret NULL err 487
+X86 HIGH a size past the address space: ret NULL err 487
+LIMIT the last page: ret NULL err 487
+LIMIT past the last page: ret NULL err 87
+LIMIT after the last page: ret NULL err 87
