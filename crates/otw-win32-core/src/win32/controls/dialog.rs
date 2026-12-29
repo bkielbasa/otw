@@ -333,7 +333,8 @@ pub(super) fn dialog_item(ctx: &ApiContext, dialog: u32, id: u32) -> u32 {
         // it: a file dialog's stc1 and its toolbar, #2345. Later
         // children are earlier here.)
         .rev()
-        .find(|w| w.parent == dialog && w.style & WS_CHILD != 0 && w.id == id)
+        // (Not one still in its WM_NCCREATE, #2797.)
+        .find(|w| w.parent == dialog && w.style & WS_CHILD != 0 && w.id == id && !w.unlinked)
         .map(|w| w.hwnd)
         .unwrap_or(0)
 }

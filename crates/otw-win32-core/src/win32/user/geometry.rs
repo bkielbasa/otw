@@ -416,6 +416,14 @@ pub fn children(gui: &GuiState, parent: u32) -> Vec<u32> {
         .collect()
 }
 
+/// The children the window walks find (GetTopWindow, GetWindow,
+/// EnumChildWindows): one still in its WM_NCCREATE is not among them,
+/// though GetParent and IsChild know it (#2797). Bottom to top, as
+/// `children`.
+pub(super) fn linked_children(gui: &GuiState, parent: u32) -> Vec<u32> {
+    children(gui, parent).into_iter().filter(|&hwnd| gui.window(hwnd).is_some_and(|w| !w.unlinked)).collect()
+}
+
 /// The width of a DC on `hwnd`: its client area's, or with `client`
 /// false its whole window's. A mirrored DC (WS_EX_LAYOUTRTL) is mirrored
 /// in it.

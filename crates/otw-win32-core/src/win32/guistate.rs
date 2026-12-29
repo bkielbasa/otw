@@ -30,6 +30,9 @@ pub struct GuestWindow {
     pub combo: bool,
     pub title: String,
     pub parent: u32,
+    /// A child in its WM_NCCREATE: its parent's walks do not find it yet
+    /// (`user::linked_children`, #2797).
+    pub unlinked: bool,
     pub x: i32,
     pub y: i32,
     pub width: i32,

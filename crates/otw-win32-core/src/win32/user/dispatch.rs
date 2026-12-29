@@ -375,7 +375,7 @@ pub(super) fn dispatch_call(
         // The desktop's: the top of the desktop's Z order, of whichever
         // process (#1846).
         "GetTopWindow" if args[0] == 0 || args[0] == DESKTOP_HWND => ok(crate::win32::zorder::order(ctx).into_iter().find(|(_, e)| e.visible).map_or(0, |(_, e)| e.hwnd)),
-        "GetTopWindow" => ok(children(&ctx.shared.borrow().gui, args[0]).last().copied().unwrap_or(0)),
+        "GetTopWindow" => ok(linked_children(&ctx.shared.borrow().gui, args[0]).last().copied().unwrap_or(0)),
         "GetWindow" => {
             // A top-level window's siblings are the desktop's Z order, every
             // process's windows (#1846).
@@ -404,7 +404,7 @@ pub(super) fn dispatch_call(
             let siblings: Vec<u32> = if let Some((order, _)) = desktop {
                 order
             } else if window.style & WS_CHILD != 0 {
-                children(gui, window.parent)
+                linked_children(gui, window.parent)
             } else {
                 gui.windows
                     .iter()
@@ -426,7 +426,7 @@ pub(super) fn dispatch_call(
                     .unwrap_or(0),
                 4 if desktop_child(window) => 0,
                 4 => window.owner,
-                5 => children(gui, args[0]).last().copied().unwrap_or(0),
+                5 => linked_children(gui, args[0]).last().copied().unwrap_or(0),
                 _ => 0,
             })
         }
@@ -473,7 +473,7 @@ pub(super) fn dispatch_call(
                     "EnumChildWindows" => {
                         let mut all = Vec::new();
                         fn walk(gui: &GuiState, hwnd: u32, out: &mut Vec<u32>) {
-                            for child in children(gui, hwnd).into_iter().rev() {
+                            for child in linked_children(gui, hwnd).into_iter().rev() {
                                 out.push(child);
                                 walk(gui, child, out);
                             }

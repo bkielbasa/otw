@@ -389,6 +389,7 @@ pub fn create_window(
                 None => crate::win32::unicode::ansi_to_string(&params.title),
             },
             parent: parent_hwnd,
+            unlinked: child,
             x,
             y,
             width: width.clamp(0, WINDOW_SIZE_LARGEST),
@@ -572,6 +573,11 @@ pub fn create_window(
         destroy_window_record(ctx, hwnd);
         free_scratch(ctx, cs);
         return 0;
+    }
+    // Among its parent's children from here on, not in its WM_NCCREATE
+    // yet (nccreate2797.c, #2797).
+    if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+        window.unlinked = false;
     }
     calc_nc_size(ctx, memory, hwnd);
     if send(ctx, memory, hwnd, WM_CREATE, 0, cs) as i32 == -1 {

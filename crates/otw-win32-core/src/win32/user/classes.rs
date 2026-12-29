@@ -254,7 +254,8 @@ pub fn find_window(gui: &GuiState, parent: u32, after: u32, class: Option<&str>,
         .windows
         .iter()
         .rev()
-        .filter(|w| if parent == 0 { w.style & WS_CHILD == 0 } else { w.parent == parent });
+        // (Not a child still in its WM_NCCREATE, #2797.)
+        .filter(|w| if parent == 0 { w.style & WS_CHILD == 0 } else { w.parent == parent && !w.unlinked });
     if after != 0 {
         // Skip up to and including `after`.
         if !siblings.by_ref().any(|w| w.hwnd == after) {
