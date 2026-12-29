@@ -572,8 +572,9 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         (Class::Toolbar, 6) => Look::new().glyph(Glyph::Separator(false), LINE).text(if state == 4 { INK_DISABLED } else { INK }),
         // TP_DROPDOWNBUTTONGLYPH.
         (Class::Toolbar, 7) => Look::new().glyph(Glyph::Chevron(1), if state == 4 { GLYPH_DISABLED } else { GLYPH }).text(if state == 4 { INK_DISABLED } else { INK }),
-        // The rest of Windows' toolbar parts (8..=40).
-        (Class::Toolbar, 8..=40) => flat_button(state),
+        // The rest of Windows' toolbar parts: the bar's face, in every state
+        // (theme488).
+        (Class::Toolbar, 8..=40) => Look::new().fill(FACE_DISABLED).text(if state == 4 { INK_DISABLED } else { INK }),
 
         // ── REBAR ──
         (Class::Rebar, 0) | (Class::Rebar, 6) => Look::new().fill(FACE_DISABLED),

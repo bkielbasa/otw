@@ -108,6 +108,23 @@ fn a_selected_combo_box_item_has_its_white_text_on_the_accent() {
     }
 }
 
+/// TOOLBAR's parts 8 to 40 are the bar's plain face on Windows whatever
+/// the state (theme488: #F0F0F0, theme488b: #383838 dark), not hot or
+/// checked buttons: a checked one kept its light blue in the dark look,
+/// under light text.
+#[test]
+fn a_toolbars_other_parts_are_its_plain_face_in_every_state() {
+    let level = |c: gfx::Rgb| c >> 8 & 0xFF;
+    for part in [8, 24, 40] {
+        for state in 1..=8 {
+            let light = part_look(Class::Toolbar, part, state).unwrap();
+            assert_eq!((light.fill, light.border), (Some(look::FACE_DISABLED), None), "{part}.{state}");
+            let dark = part_look(named("DarkMode::TOOLBAR"), part, state).unwrap();
+            assert!(level(dark.fill.unwrap()) < 0x60 && level(dark.text) > 0x80, "{part}.{state}: {dark:?}");
+        }
+    }
+}
+
 /// wxWidgets 3.2's notebook asks the TAB body (part 10) for its fill hint
 /// and, refused, colours its pages as the grey dialog, not as the light
 /// pane around them.
