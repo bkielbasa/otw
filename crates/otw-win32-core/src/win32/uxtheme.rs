@@ -21,6 +21,7 @@ pub mod buffered;
 pub mod draw;
 pub mod look;
 pub mod metrics;
+pub mod options;
 pub mod parts;
 pub mod subapps;
 pub mod texture;
@@ -101,6 +102,8 @@ pub struct State {
     /// and sub-id list (None: NULL). A sub-id list stands for the class
     /// list the window's control opens its theme with.
     pub window_names: BTreeMap<u32, (Option<String>, Option<String>)>,
+    /// `SetWindowThemeAttribute`'s WTNCA_* bits of each window ([`options`]).
+    pub caption_options: BTreeMap<u32, u32>,
     /// The buffered paints under way (`BeginBufferedPaint`, #488).
     pub buffered: BTreeMap<u32, buffered::Buffer>,
     /// `EnableThemeDialogTexture`'s flags of each window ([`texture`]).
@@ -542,7 +545,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         | "GetThemeSysBool" => 2,
         "OpenThemeDataEx" | "OpenThemeDataForDpi" | "SetWindowTheme" | "IsThemePartDefined"
         | "IsThemeBackgroundPartiallyTransparent" | "DrawThemeParentBackground" | "GetThemeSysFont" | "GetThemeSysInt" => 3,
-        "DrawThemeParentBackgroundEx" | "GetThemeSysString" | "GetThemeDocumentationProperty" => 4,
+        "DrawThemeParentBackgroundEx" | "GetThemeSysString" | "GetThemeDocumentationProperty" | "SetWindowThemeAttribute" => 4,
         "GetThemeColor" | "GetThemeInt" | "GetThemeBool" | "GetThemeEnumValue" | "GetThemePosition" | "GetThemeRect"
         | "GetThemeIntList" | "GetThemePropertyOrigin" | "GetThemeTextMetrics" => 5,
         "DrawThemeBackground" | "DrawThemeBackgroundEx" | "GetThemeBackgroundContentRect" | "GetThemeBackgroundExtent"
@@ -1085,6 +1088,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let (app, ids) = (name(memory, w(1)), name(memory, w(2)));
             set_window_theme(ctx, memory, args[0], app, ids)
         }
+        "SetWindowThemeAttribute" => options::set(ctx, memory, args[0], args[1], w(2), args[3]),
         // Windows' parts (the state is not looked at).
         "IsThemePartDefined" => u32::from(class().is_some_and(|class| parts::defined(class.name(), int(1)))),
         "IsThemeBackgroundPartiallyTransparent" => {

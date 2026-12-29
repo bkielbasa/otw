@@ -452,6 +452,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     // The caption shows the window's own icon (#875): the one WM_SETICON
     // gave it, else its class's, 16 pixels; else the generic one.
     let own_icon = super::icon_shown::of_window(shared, &window);
+    let (shows_title, shows_icon) = crate::win32::uxtheme::options::caption_shows(shared, hwnd);
     if window.nc_override.is_some() {
         // The program draws its own frame.
         return;
@@ -508,6 +509,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 let icon_y = y + (caption - size) / 2;
                 let own_icon = own_icon.as_ref().map(|(small, large)| if size == small.image.width { small.clone() } else { (if size > small.image.width { large } else { small }).scaled(size) });
                 match &own_icon {
+                    _ if !shows_icon => {}
                     // (By its planes where it has them, #2111.)
                     Some(icon) => super::icon_shown::paint(p, icon, icon_x, icon_y),
                     None => draw_small_icon(p, icon_x, icon_y),
@@ -525,6 +527,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
             let face = window.metrics.caption_face(window.ex_style);
             let text_y = y + (caption - face.height) / 2;
             match caption_line {
+                _ if !shows_title => {}
                 Some(line) => {
                     let width = line.width(face);
                     p.line_in(face, near(text_x, width), text_y, &line, text_color);
