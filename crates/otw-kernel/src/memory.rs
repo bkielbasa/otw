@@ -1383,6 +1383,10 @@ pub trait GuestMemory {
         None
     }
 
+    /// The module with TLS index `index` ([`add_tls`](Self::add_tls)) was
+    /// unloaded: the index may be another's (`tls_templates`).
+    fn remove_tls(&mut self, _index: u32) {}
+
     /// Whether the running guest process uses the ARM64 (`0xAA64`) ABI.
     fn is_arm64(&self) -> bool {
         false
@@ -1816,6 +1820,9 @@ impl<M: GuestMemory + ?Sized> GuestMemory for AsDyn<'_, M> {
     }
     fn add_tls(&mut self, template: &[u8]) -> Option<u32> {
         self.0.add_tls(template)
+    }
+    fn remove_tls(&mut self, index: u32) {
+        self.0.remove_tls(index)
     }
     fn is_arm64(&self) -> bool {
         self.0.is_arm64()

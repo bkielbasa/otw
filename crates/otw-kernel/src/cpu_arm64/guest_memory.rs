@@ -125,14 +125,24 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
 
     fn add_tls(&mut self, template: &[u8]) -> Option<u32> {
         let run = self.run?;
-        let (index, tibs) = {
+        let (added, tibs) = {
             let state = run.borrow();
-            let mut templates = state.process.tls_templates.lock().unwrap_or_else(|p| p.into_inner());
-            templates.push(template.to_vec());
-            let count = templates.len() as u32;
-            drop(templates);
+            let added = state.process.tls_templates.lock().unwrap_or_else(|p| p.into_inner()).add(template);
             let tibs = state.process.tibs().clone();
-            (count - 1, tibs)
+            (added, tibs)
+        };
+        let index = match added {
+            crate::tls_templates::Added::New(index) => index,
+            crate::tls_templates::Added::Again(index, bytes) => {
+                for (_, tib) in tibs {
+                    let array = self.read_ptr(tib + 0x58).unwrap_or(0) as u32;
+                    let block = if array == 0 { 0 } else { self.read_ptr(array + index * 8).unwrap_or(0) as u32 };
+                    if block != 0 {
+                        self.write_bytes(block, &bytes)?;
+                    }
+                }
+                return Some(index);
+            }
         };
         for (_, tib) in tibs {
             let slot = tib + 0x58;
@@ -149,6 +159,12 @@ impl GuestMemory for Arm64GuestMemory<'_, '_, '_, '_> {
             self.write_ptr(slot, array as u64)?;
         }
         Some(index)
+    }
+
+    fn remove_tls(&mut self, index: u32) {
+        if let Some(run) = self.run {
+            run.borrow().process.tls_templates.lock().unwrap_or_else(|p| p.into_inner()).remove(index);
+        }
     }
 
     fn map_exact(&mut self, va: u32, size: u32) -> bool {

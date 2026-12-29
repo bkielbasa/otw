@@ -31,7 +31,7 @@ pub(super) struct ProcessShared {
     pub(super) stacks: Mutex<Vec<(u32, u32, u32)>>,
     next_thread: AtomicU32,
     pub(super) first_thread: AtomicU32,
-    pub(super) tls_templates: Mutex<Vec<Vec<u8>>>,
+    pub(super) tls_templates: Mutex<crate::tls_templates::Templates>,
     pub(super) ending: AtomicBool,
     pub(super) exit_request: Mutex<Option<u32>>,
     pub(super) engines: Mutex<Vec<usize>>,
@@ -51,7 +51,7 @@ impl ProcessShared {
             stacks: Mutex::new(Vec::new()),
             next_thread: AtomicU32::new(2),
             first_thread: AtomicU32::new(1),
-            tls_templates: Mutex::new(Vec::new()),
+            tls_templates: Mutex::new(crate::tls_templates::Templates::new()),
             ending: AtomicBool::new(false),
             exit_request: Mutex::new(None),
             engines: Mutex::new(Vec::new()),
@@ -83,7 +83,7 @@ impl ProcessShared {
     }
 
     pub(super) fn templates(&self) -> Vec<Vec<u8>> {
-        self.tls_templates.lock().unwrap_or_else(|p| p.into_inner()).clone()
+        self.tls_templates.lock().unwrap_or_else(|p| p.into_inner()).list().to_vec()
     }
 
     pub(super) fn first_thread(&self) -> u32 {

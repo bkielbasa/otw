@@ -301,7 +301,7 @@ pub(super) fn build<'a>(
         initial_state.running = vec![first_thread];
     }
     let templates = tls_templates(process, &mut uc);
-    *process_shared.tls_templates.lock().unwrap_or_else(|p| p.into_inner()) = templates.clone();
+    *process_shared.tls_templates.lock().unwrap_or_else(|p| p.into_inner()) = templates.clone().into();
     install_tls(&mut uc, &state, &templates, TIB_BASE, x64)
         .map_err(|error| RunError::Unicorn("setting up thread-local storage", error))?;
     process_shared.tibs().push((first_thread, TIB_BASE));

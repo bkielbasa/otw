@@ -327,7 +327,7 @@ pub(crate) struct Runner {
     /// thread needs back before its call returns).
     in_call: RefCell<Vec<(u32, *const UserRegs)>>,
     /// Each module's TLS template, copied for every thread.
-    tls: RefCell<Vec<Vec<u8>>>,
+    tls: RefCell<otw_vm::kernel::tls_templates::Templates>,
     /// Memory shared between mappings (sections, and an image linked
     /// above 4 GiB with its low alias), by address: size, alias, the
     /// memory.

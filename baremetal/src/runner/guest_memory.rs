@@ -257,6 +257,10 @@ impl GuestMemory for NativeMemory<'_> {
         self.runner.add_tls(template)
     }
 
+    fn remove_tls(&mut self, index: u32) {
+        self.runner.tls.borrow_mut().remove(index);
+    }
+
     fn is_arm64(&self) -> bool {
         self.runner.arm64()
     }

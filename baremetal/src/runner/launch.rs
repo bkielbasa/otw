@@ -159,7 +159,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         parallel,
         workers: RefCell::new(alloc::collections::BTreeMap::new()),
         in_call: RefCell::new(Vec::new()),
-        tls: RefCell::new(Vec::new()),
+        tls: RefCell::default(),
         recent: RefCell::new(alloc::collections::VecDeque::new()),
         unmapped: RefCell::new(alloc::collections::VecDeque::new()),
         shared: RefCell::new(alloc::collections::BTreeMap::new()),
@@ -273,7 +273,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             runner.write(tib + offset as u64, &value.to_le_bytes());
         }
     }
-    *runner.tls.borrow_mut() = tls_templates(image, &runner);
+    *runner.tls.borrow_mut() = tls_templates(image, &runner).into();
     runner.install_tls(tib);
 
     // The entry point, returning to the thread's end.

@@ -6,7 +6,8 @@ impl Runner {
     /// Give a thread its copies of the TLS templates; the range they are
     /// in (as reserved).
     pub(super) fn install_tls(&self, teb: u64) -> Option<(u64, u64)> {
-        let tls = self.tls.borrow();
+        let templates = self.tls.borrow();
+        let tls = templates.list();
         if tls.is_empty() {
             return None;
         }
@@ -45,26 +46,40 @@ impl Runner {
     }
 
     /// A module loaded later has TLS: every thread gets a longer array with
-    /// a block for it. Returns its index.
+    /// a block for it, or its data in the block of an index given back
+    /// (`tls_templates`). Returns its index.
     pub(super) fn add_tls(&self, template: &[u8]) -> Option<u32> {
-        let index = {
-            let mut tls = self.tls.borrow_mut();
-            tls.push(template.to_vec());
-            tls.len() as u64 - 1
-        };
+        use otw_vm::kernel::tls_templates::Added;
+        let added = self.tls.borrow_mut().add(template);
         let width = if self.x64 { 8 } else { 4 };
         let tibs = crate::tls_threads::thread_blocks(
             self.running.borrow().iter().map(|&(_, tib)| tib),
             self.waiting.borrow().iter().map(|t| t.tib),
             self.workers.borrow().values().map(|&(_, tib)| tib),
         );
-        for tib in tibs {
-            let slot = if self.x64 { tib + 0x58 } else { tib + 0x2C };
-            let old = self.read(slot, width as usize).map(|b| {
+        let pointer = |at: u64| {
+            self.read(at, width as usize).map(|b| {
                 let mut v = [0u8; 8];
                 v[..width as usize].copy_from_slice(&b);
                 u64::from_le_bytes(v)
-            })?;
+            })
+        };
+        let index = match added {
+            Added::New(index) => u64::from(index),
+            Added::Again(index, bytes) => {
+                for tib in tibs {
+                    let array = pointer(if self.x64 { tib + 0x58 } else { tib + 0x2C })?;
+                    let block = if array == 0 { 0 } else { pointer(array + u64::from(index) * width)? };
+                    if block != 0 {
+                        self.write(block, &bytes);
+                    }
+                }
+                return Some(index);
+            }
+        };
+        for tib in tibs {
+            let slot = if self.x64 { tib + 0x58 } else { tib + 0x2C };
+            let old = pointer(slot)?;
             let size = (index + 1) * width;
             let total = size + 16 + template.len() as u64;
             let array = self.find_free(0x1000_0000, total)?;
