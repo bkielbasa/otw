@@ -10,8 +10,9 @@
 //! the folders an earlier program's dialog had shown. (Windows keeps how
 //! each folder is viewed, by the folder; that is taken to be why. Two
 //! things the lines do not fit: the user's Documents and its folders
-//! never gave it, and the Desktop folder gave it again when reached as
-//! the shell's Desktop\... instead of by its path.)
+//! never gave it, as `filedlg_bars` has it, and the Desktop folder gave
+//! it again when reached as the shell's Desktop\... instead of by its
+//! path.)
 //!
 //! OTW keeps the folders shown in the user's hive, the latest
 //! `FOLDERS_KEPT` of them.

@@ -180,11 +180,6 @@ fn look_in_is_the_hierarchy_walked() {
         assert_eq!(steps.len(), 31, "the steps kept");
         for step in &steps {
             let what = format!("ptr {ptr}: {}", step.action);
-            // (What Windows does with the user's Documents is not OTW's:
-            // it lists them under the Desktop itself, Up from them goes
-            // to the Desktop, and Up into them never said
-            // CDN_FOLDERCHANGE twice. The rows' number is the same.)
-            let documents = step.action.contains("Documents") || folder(&ctx, hwnd).unwrap().starts_with(&user.documents);
             heard.borrow_mut().clear();
             let acted = act(&ctx, &mut memory, hwnd, &user, step);
             let combo = controls::list_of(&ctx, controls::dialog_item_of(&ctx, hwnd, LOOK_IN_ID));
@@ -196,13 +191,8 @@ fn look_in_is_the_hierarchy_walked() {
             let rows = rows(&ctx, hwnd);
             if let Some((name, index, of)) = step.look {
                 assert_eq!(count, of, "{what}: {rows:?}");
-                if !documents {
-                    assert_eq!(shown, index, "{what}: {rows:?}");
-                    assert!(user.same_row(&rows[shown].0, name), "{what}: {rows:?}");
-                }
-            }
-            if documents {
-                continue;
+                assert_eq!(shown, index, "{what}: {rows:?}");
+                assert!(user.same_row(&rows[shown].0, name), "{what}: {rows:?}");
             }
             if acted {
                 assert_eq!(*heard.borrow(), step.codes, "{what}");
@@ -278,17 +268,15 @@ fn up_into_a_folder_not_shown_before_says_so_twice() {
         let mut inner = 0;
         for step in &steps {
             let what = format!("ptr {ptr}: {}", step.action);
-            // (Not OTW's: the user's Documents, as in group lookin; and
-            // the Desktop's folder gone to a second time, which Windows
-            // reached as the shell's Desktop then - a shorter item ID
-            // list - and took for folders not shown.)
-            let documents = step.action.contains("Documents") || folder(&ctx, hwnd).unwrap().starts_with(&user.documents);
+            // (Not OTW's: the Desktop's folder gone to a second time,
+            // which Windows reached as the shell's Desktop then - a
+            // shorter item ID list - and took for folders not shown.)
             if step.action.starts_with("File name ") {
                 inner = if step.action.contains("fd2408sub\\inner") { inner + 1 } else { inner.min(1) };
             }
             let again = inner == 2 && folder(&ctx, hwnd).unwrap().starts_with(&user.desktop);
             heard.borrow_mut().clear();
-            if !act(&ctx, &mut memory, hwnd, &user, step) || documents || again {
+            if !act(&ctx, &mut memory, hwnd, &user, step) || again {
                 continue;
             }
             assert_eq!(*heard.borrow(), step.codes, "{what}");
@@ -322,6 +310,7 @@ fn the_folders_shown_are_kept_for_the_user() {
 fn a_chain_goes_in_first_under_its_parent() {
     let names = |rows: &[Node]| rows.iter().map(|row| format!("{}{}", row.depth, row.name)).collect::<Vec<_>>().join(" ");
     let mut rows = Vec::new();
+    let chain = |folder: &str| chain(folder, Some("C:\\Users\\Ż\\Dokumenty"));
     assert_eq!(add(&mut rows, chain("C:\\x\\a")), 4);
     assert_eq!(add(&mut rows, chain(shell::HOME)), 1);
     assert_eq!(add(&mut rows, chain("c:\\X\\b\\")), 5);
@@ -331,6 +320,76 @@ fn a_chain_goes_in_first_under_its_parent() {
     let drive = |letter: char| crate::win32::shellfolder::parsing_name(&format!("{letter}:\\"));
     assert_eq!(names(&rows), format!("0Desktop 1Home 1This PC 2{} 2{} 3x 4b 4a", drive('D'), drive('C')));
     assert_eq!(rows[5].target, "C:\\x");
+    // The Documents, without case and whatever their folder is called:
+    // under the Desktop, with what is in them.
+    assert_eq!(add(&mut rows, chain("c:\\users\\ż\\DOKUMENTY\\a\\b")), 3);
+    assert_eq!(names(&rows[..4]), "0Desktop 1Documents 2a 3b");
+    assert_eq!((rows[1].target.as_str(), rows[3].target.as_str()), ("C:\\Users\\Ż\\Dokumenty", "C:\\Users\\Ż\\Dokumenty\\a\\b"));
+    assert_eq!(add(&mut rows, chain("C:\\Users\\Ż\\Dokumenty\\")), 1);
+    // Beside them by name, not in them: by the drive.
+    assert_eq!(chain("C:\\Users\\Ż\\Dokumenty2")[1].name, "This PC");
+}
+
+/// Up goes to the Desktop from the Documents themselves alone; a drive's
+/// root given as Documents is the drive.
+#[test]
+fn up_from_the_documents_goes_to_the_desktop() {
+    let documents = Some("C:\\Users\\u\\Documents");
+    assert_eq!(above("c:\\users\\U\\documents\\", documents).as_deref(), Some(shell::DESKTOP));
+    assert_eq!(above("C:\\Users\\u\\Documents\\a", documents).as_deref(), Some("C:\\Users\\u\\Documents"));
+    assert_eq!(above("C:\\Users\\u", documents).as_deref(), Some("C:\\Users"));
+    assert_eq!(above("C:\\Users\\u\\Documents", None).as_deref(), Some("C:\\Users\\u"));
+    assert_eq!(above("D:\\", Some("D:\\")).as_deref(), Some(shell::THIS_PC));
+    assert_eq!(chain("D:\\a", Some("D:\\"))[1].name, "This PC");
+}
+
+/// A Save As in the Documents, gone to by path: Look in has them under
+/// the Desktop, the program is told real paths (the folder's, the file
+/// chosen), the folders in them are folders as before, and Up leaves for
+/// the Desktop. An item dialog there walks the path as before.
+#[test]
+fn saving_into_the_documents_gives_a_real_path() {
+    const FILE: u64 = 0x2_0000;
+    for ptr in [4, 8] {
+        let (ctx, drive) = context();
+        ctx.shared.borrow_mut().x64 = ptr == 8;
+        let user = User::new(&ctx, &drive);
+        let inner = join(&user.documents, "fd2408doc");
+        let mut memory = Memory::new(ptr);
+        ofn(&mut memory, true, "", &inner, 1);
+        set_flags(&mut memory, 0x8_0024);
+        View::new(&mut memory, &OPENFILENAME, OFN).set(&mut memory, 18, HOOK);
+        memory.hook = Some(Box::new(|_: &mut Memory, _| 0));
+        let request = read_request(&ctx, &mut memory, OFN, true, true);
+        let hwnd = open(&ctx, &mut memory, &request, 0).unwrap().0;
+        let names = |ctx: &ApiContext, hwnd| rows(ctx, hwnd).into_iter().skip_while(|row| row.0 != "Desktop").collect::<Vec<_>>();
+        let row = |name: &str, depth: usize| (name.to_string(), depth);
+        assert_eq!(names(&ctx, hwnd), [row("Desktop", 0), row("Documents", 1), row("fd2408doc", 2)], "ptr {ptr}");
+        super::super::command(&ctx, &mut memory, hwnd, bars::UP, 0);
+        assert_eq!(folder(&ctx, hwnd).unwrap(), user.documents, "ptr {ptr}");
+        let got = custom_message(&ctx, &mut memory, hwnd, CDM_GETFOLDERPATH, 100, BUFFER).unwrap() as usize;
+        assert_eq!((got, read_text_at(&mut memory, u64::from(BUFFER), true)), (user.documents.encode_utf16().count() + 1, user.documents.clone()), "ptr {ptr}");
+        super::super::command(&ctx, &mut memory, hwnd, bars::UP, 0);
+        assert_eq!(folder(&ctx, hwnd).unwrap(), user.desktop, "ptr {ptr}: the Desktop");
+        set_file_name(&ctx, hwnd, &inner);
+        super::super::command(&ctx, &mut memory, hwnd, 1, 0);
+        set_file_name(&ctx, hwnd, "note");
+        super::super::command(&ctx, &mut memory, hwnd, 1, 0);
+        assert_eq!(read_text_at(&mut memory, FILE, true), join(&inner, "note.txt"), "ptr {ptr}");
+        finish(&ctx, hwnd);
+        user::destroy_window(&ctx, &mut memory, hwnd);
+
+        // Without a hook or template: an item dialog (new-style).
+        ofn(&mut memory, true, "", &user.documents, 1);
+        set_flags(&mut memory, 0x8_0000);
+        let request = read_request(&ctx, &mut memory, OFN, true, true);
+        let hwnd = open(&ctx, &mut memory, &request, 0).unwrap().0;
+        assert_eq!(names(&ctx, hwnd)[1], row("This PC", 1), "ptr {ptr}: {:?}", rows(&ctx, hwnd));
+        super::super::command(&ctx, &mut memory, hwnd, bars::UP, 0);
+        assert_eq!(folder(&ctx, hwnd).unwrap(), user.profile, "ptr {ptr}");
+        finish(&ctx, hwnd);
+        user::destroy_window(&ctx, &mut memory, hwnd);
+    }
 }
 
 /// Date modified is the user's short date and short time of the file's

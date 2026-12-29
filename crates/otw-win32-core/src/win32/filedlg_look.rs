@@ -15,11 +15,14 @@
 //!   Nothing is taken out again. Only the drives walked through are
 //!   listed (the others are in This PC).
 //!
+//! * The user's Documents shown by its path is not reached through the
+//!   drive: it is a row under the Desktop itself (the folders in it
+//!   under that row), and Up from it goes to the Desktop (#2428). An item
+//!   dialog's was not measured, and walks the path as for any folder.
+//!
 //! OTW's combo box shows text alone, so a level is three spaces. What
-//! Windows does and OTW not: the user's Documents shown by its path is
-//! listed under the Desktop itself there (OTW's Desktop does not list
-//! it); Recent Items leads to the shell's folder of links, here to the
-//! user's Recent folder when there is one.
+//! Windows does and OTW not: Recent Items leads to the shell's folder of
+//! links there, here to the user's Recent folder when there is one.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -46,9 +49,41 @@ fn same(a: &str, b: &str) -> bool {
     trimmed(a) == trimmed(b)
 }
 
+/// The user's Documents as `dialog` has it apart from the drive it is on
+/// (None for an item dialog, or a user without the folder).
+pub(super) fn documents(ctx: &ApiContext, dialog: u32) -> Option<String> {
+    with_state(ctx, dialog, |s| !s.item).filter(|&explorer| explorer)?;
+    shell::known(ctx, 0x05)
+}
+
+/// The names that lead from `documents` down to `folder` (none: it is
+/// that folder), without case; None: it is not in it. (A drive's root
+/// given as Documents holds nothing apart from the drive.)
+pub(super) fn beneath<'a>(folder: &'a str, documents: &str) -> Option<Vec<&'a str>> {
+    let mut parts = folder.split('\\').filter(|part| !part.is_empty());
+    let mut held = 0;
+    for part in documents.split('\\').filter(|part| !part.is_empty()) {
+        if parts.next()?.to_lowercase() != part.to_lowercase() {
+            return None;
+        }
+        held += 1;
+    }
+    (held > 1).then(|| parts.collect())
+}
+
+/// Where Up goes from `folder`: the Desktop from `documents` itself,
+/// else `shell::above`.
+pub(super) fn above(folder: &str, documents: Option<&str>) -> Option<String> {
+    match documents.and_then(|documents| beneath(folder, documents)) {
+        Some(rest) if rest.is_empty() => Some(shell::DESKTOP.to_string()),
+        _ => shell::above(folder),
+    }
+}
+
 /// What leads to `folder` from the Desktop down, itself last: a place
-/// under the Desktop; a folder of the disk under This PC and its drive.
-pub fn chain(folder: &str) -> Vec<Node> {
+/// under the Desktop; `documents` and what is in it under the Desktop;
+/// another folder of the disk under This PC and its drive.
+pub fn chain(folder: &str, documents: Option<&str>) -> Vec<Node> {
     let mut nodes: Vec<Node> = Vec::new();
     let mut push = |name: &str, target: &str| {
         let depth = nodes.len();
@@ -60,6 +95,16 @@ pub fn chain(folder: &str) -> Vec<Node> {
     }
     if let Some(name) = shell::name(folder) {
         push(name, folder);
+        return nodes;
+    }
+    if let Some((documents, rest)) = documents.and_then(|documents| Some((documents, beneath(folder, documents)?))) {
+        // (By the shell's name, whatever the folder is called.)
+        push("Documents", documents);
+        let mut path = documents.trim_end_matches('\\').to_string();
+        for part in rest {
+            path = format!("{path}\\{part}");
+            push(part, &path);
+        }
         return nodes;
     }
     let trimmed = folder.trim_end_matches('\\');
@@ -113,7 +158,7 @@ fn first(ctx: &ApiContext) -> Vec<Node> {
 pub(super) fn entries(ctx: &ApiContext, dialog: u32, folder: &str) -> (Vec<(String, String)>, usize) {
     let kept = ctx.shared.borrow_mut().gui.ext.get_mut::<Looks>().0.remove(&dialog);
     let mut rows = kept.unwrap_or_else(|| first(ctx));
-    let current = add(&mut rows, chain(folder));
+    let current = add(&mut rows, chain(folder, documents(ctx, dialog).as_deref()));
     let shown = rows.iter().map(|row| (format!("{}{}", "   ".repeat(row.depth), row.name), row.target.clone())).collect();
     ctx.shared.borrow_mut().gui.ext.get_mut::<Looks>().0.insert(dialog, rows);
     (shown, current)

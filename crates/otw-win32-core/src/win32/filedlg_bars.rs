@@ -474,10 +474,13 @@ pub(super) fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
         // the hook hears CDN_SELCHANGE after CDN_FOLDERCHANGE (when the
         // one left is listed there: Home is not on the Desktop), and
         // CDN_FOLDERCHANGE once more when no dialog of the user's had
-        // shown the folder before (`seen`).
+        // shown the folder before (`seen`; into the user's Documents and
+        // its folders never).
         UP => {
-            if let Some(up) = above(&folder) {
-                let first = !seen::known(ctx, &up);
+            let documents = look::documents(ctx, dialog);
+            if let Some(up) = look::above(&folder, documents.as_deref()) {
+                let in_documents = documents.is_some_and(|documents| look::beneath(&up, &documents).is_some());
+                let first = !in_documents && !seen::known(ctx, &up);
                 enter_folder(ctx, memory, dialog, up);
                 let came = with_state(ctx, dialog, |s| s.targets.iter().position(|target| same_folder(target, &folder))).flatten();
                 if let Some(index) = came.filter(|_| with_state(ctx, dialog, |s| s.folder != folder).unwrap_or(false)) {
@@ -520,7 +523,7 @@ pub(super) fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
                 // filedlg2408.c, group lookin - and This PC always with
                 // a drive, its first when it was not above the folder,
                 // filedlg2361.c; the hook hears of it.)
-                let chain = look::chain(&folder);
+                let chain = look::chain(&folder, look::documents(ctx, dialog).as_deref());
                 let child = chain.iter().position(|node| node.target == to).and_then(|at| chain.get(at + 1));
                 let listed = |s: &mut State| {
                     let leading = child.and_then(|child| s.targets.iter().position(|target| same_folder(target, &child.target)));
