@@ -1,0 +1,27 @@
+# What Windows printed for scripts/windows-oracle/leave2655.c (#2655), run
+# 52445631447 (GitHub Actions, 2026-12-29), Windows Server 2025 and 2022,
+# x64 and x86, all four alike but for the order of the two senders' lines in
+# send-queued (and how many threads had ended by then): a thread that ends
+# inside a callback. Numbers and codes only, measured by OTW's own probe.
+# (Notes: scripts/windows-oracle/notes/leave2655.md.)
+#
+# One case a line, its printed lines joined by " | "; "still here" (the
+# program went on) and the exit code its own TerminateProcess gave it are
+# left out. "waited 0" is a signalled handle, "detached" how often a DLL was
+# told DLL_THREAD_DETACH. Codes are hexadecimal, last errors decimal (1234
+# was set before the call).
+ways: ExitThread: waited 0, code 4, detached 1 | _endthreadex: waited 0, code 5, detached 1 | _endthread: waited 0, code 0, detached 1 | FreeLibraryAndExitThread: waited 0, code 6, detached 1 | RtlExitUserThread: waited 0, code 7, detached 1 | TerminateThread: waited 0, code 8, detached 0 | NtTerminateThread: waited 0, code 9, detached 0 | called 7
+send: sent: 0, error 1234 | its thread: waited 0, code 4, detached 1 | a window still: 0
+send-timeout: sent: 1, result 0, error 1234 | its thread: waited 0, code 4, detached 1
+send-reply: sent: 77, error 1234 | its thread: waited 0, code 4, detached 1
+send-queued: sent while the other was carried out: 0, error 1234 | its thread: waited 0, code 4, detached 1 | sent: 0, error 1234
+send-nested: sent: 0, error 1234 | its thread: waited 0, code 4, detached 1
+hook: sent: 0, error 1234 | its thread: waited 0, code 4, detached 1 | unhooked 0, error 1234
+timer: its thread: waited 0, code 4, detached 1
+apc: its thread: waited 0, code 4, detached 1 | called 1
+once: its thread: waited 0, code 4, detached 1 | under way: 1 | InitOnceExecuteOnce does not return
+mutex: its thread: waited 0, code 4, detached 1 | the mutex: 80
+first: the other thread returns | exit code b
+first-alone: exit code a
+first-then-worker: the other thread leaves | exit code c
+first-window: sent to the first thread: 0, error 1234 | a window still: 0 | exit code b
