@@ -214,7 +214,7 @@ fn a_local_path_is_an_error_and_a_success_leaves_no_null_name() {
     for x64 in [true, false] {
         let (ctx, mut m) = process(x64);
         let ptr = m.ptr_size();
-        let mut call = |m: &mut Sparse, name: &str, first: u32, second: u32, buffer: u32, last: u32| {
+        let call = |m: &mut Sparse, name: &str, first: u32, second: u32, buffer: u32, last: u32| {
             super::super::wnet::call(&ctx, m, name, &[first, second, buffer, last].map(u64::from)).unwrap()
         };
         let _ = m.write_u32(SIZE, 1024);
@@ -252,7 +252,7 @@ fn a_64_bit_programs_pointers_above_4_gib_are_whole() {
     let (ctx, _) = process(true);
     let mut m = High::new();
     for (suffix, wide) in [("W", true), ("A", false)] {
-        let mut mpr = |m: &mut High, name: &str, args: [u64; 4]| {
+        let mpr = |m: &mut High, name: &str, args: [u64; 4]| {
             let import = crate::kernel::pe::ImportName::ByName(format!("{name}{suffix}"));
             crate::win32::x64::call(&ctx, m, "mpr.dll", &import, &crate::kernel::syscall::Args::new(args.to_vec(), true), 0).unwrap().value
         };
