@@ -38,7 +38,7 @@ fn an_import_follows_a_forwarder_to_a_dll_loaded_with_it() {
             assert!(loaded.iat.entries.is_empty(), "{is64} {forwarder}");
             let program = &loaded.modules[0];
             let slot = program.image.imports[0].first_thunk_rva as usize;
-            let value = u32::from_le_bytes(program.memory[slot..slot + 4].try_into().unwrap());
+            let value = program.memory.number(slot, 4).unwrap() as u32;
             let target = &loaded.modules[2].image;
             assert_eq!(value, target.image_base + target.export_directory.as_ref().unwrap().rva_for_name("f").unwrap(), "{is64} {forwarder}");
         }
