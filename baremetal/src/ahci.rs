@@ -25,6 +25,8 @@ unsafe impl Send for Port {}
 
 pub struct SataDisk {
     port: SpinLock<Port>,
+    /// 512, or 4096.
+    sector_size: usize,
     sectors: u64,
     name: String,
     serial: String,
@@ -143,7 +145,12 @@ pub fn probe(device: &pci::Device) -> Vec<Arc<dyn Disk>> {
         let word = |w: usize| u16::from_le_bytes([id[w * 2], id[w * 2 + 1]]) as u64;
         let sectors = word(100) | word(101) << 16 | word(102) << 32 | word(103) << 48;
         let (model, serial) = (ata_identify::text(id, ata_identify::MODEL), ata_identify::text(id, ata_identify::SERIAL));
-        disks.push(Arc::new(SataDisk { port: SpinLock::new(port), sectors, name: format!("SATA {model}"), serial }));
+        let sector_size = ata_identify::sector_size(id);
+        if !matches!(sector_size, 512 | 4096) {
+            crate::log!("OTW kernel: SATA {model}: sectors of {sector_size} bytes: not used");
+            continue;
+        }
+        disks.push(Arc::new(SataDisk { port: SpinLock::new(port), sector_size, sectors, name: format!("SATA {model}"), serial }));
     }
     disks
 }
@@ -158,7 +165,7 @@ impl Disk for SataDisk {
     }
 
     fn sector_size(&self) -> usize {
-        512
+        self.sector_size
     }
 
     fn sectors(&self) -> u64 {
@@ -170,8 +177,8 @@ impl Disk for SataDisk {
         let mut done = 0;
         while done < buffer.len() {
             let n = (buffer.len() - done).min(MAX_READ);
-            let count = n.div_ceil(512);
-            port.command(0x25, lba + (done / 512) as u64, count as u16, count * 512, false)?; // READ DMA EXT
+            let count = n.div_ceil(self.sector_size);
+            port.command(0x25, lba + (done / self.sector_size) as u64, count as u16, count * self.sector_size, false)?; // READ DMA EXT
             buffer[done..done + n].copy_from_slice(&port.buffer.slice()[..n]);
             done += n;
         }
@@ -183,10 +190,10 @@ impl Disk for SataDisk {
     }
 
     fn write(&self, lba: u64, data: &[u8]) -> Result<(), &'static str> {
-        if data.len() % 512 != 0 {
+        if data.len() % self.sector_size != 0 {
             return Err("a write of part of a sector");
         }
-        write_on(&mut self.port.lock(), lba, data)
+        write_on(&mut self.port.lock(), self.sector_size, lba, data)
     }
 
     fn flush(&self) -> Result<(), &'static str> {
@@ -194,11 +201,11 @@ impl Disk for SataDisk {
     }
 
     fn write_stopped(&self, lba: u64, data: &[u8]) -> Result<(), &'static str> {
-        if data.len() % 512 != 0 {
+        if data.len() % self.sector_size != 0 {
             return Err("a write of part of a sector");
         }
         let mut port = self.port.lock_within(crate::disk::STOP_SPINS).ok_or("the disk is in use")?;
-        write_on(&mut port, lba, data)
+        write_on(&mut port, self.sector_size, lba, data)
     }
 
     fn flush_stopped(&self) -> Result<(), &'static str> {
@@ -207,12 +214,12 @@ impl Disk for SataDisk {
 }
 
 /// Write whole sectors from `lba`, the port's lock held.
-fn write_on(port: &mut Port, lba: u64, data: &[u8]) -> Result<(), &'static str> {
+fn write_on(port: &mut Port, sector_size: usize, lba: u64, data: &[u8]) -> Result<(), &'static str> {
     let mut done = 0;
     while done < data.len() {
         let n = (data.len() - done).min(MAX_READ);
         unsafe { core::ptr::copy_nonoverlapping(data[done..].as_ptr(), port.buffer.pointer, n) };
-        port.command(0x35, lba + (done / 512) as u64, (n / 512) as u16, n, true)?; // WRITE DMA EXT
+        port.command(0x35, lba + (done / sector_size) as u64, (n / sector_size) as u16, n, true)?; // WRITE DMA EXT
         done += n;
     }
     Ok(())
