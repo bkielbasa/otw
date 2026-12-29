@@ -260,10 +260,16 @@ pub(super) fn install_hooks<'a>(
             }
             let arg_count = if kernel_entry {
                 Some(2)
-            } else if x64 {
-                thunk_calls.arg_count64(&entry.dll, &entry.name)
             } else {
-                thunk_calls.arg_count(&entry.dll, &entry.name)
+                // Asked by name once, then kept (`arg_counts`, #2860).
+                let process = thunk_state.borrow().process.clone();
+                process.arg_counts.of(thunk_index, thunk_slots, || {
+                    if x64 {
+                        thunk_calls.arg_count64(&entry.dll, &entry.name)
+                    } else {
+                        thunk_calls.arg_count(&entry.dll, &entry.name)
+                    }
+                })
             };
             let Some(arg_count) = arg_count else {
                 thunk_calls.missing_called(&entry.dll, &entry.name, return_address);

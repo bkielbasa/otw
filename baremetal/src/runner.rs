@@ -244,6 +244,10 @@ pub(crate) struct Runner {
     /// `GetProcAddress` handed out names its function only then): set
     /// under the lock by the entry's first call, read without it.
     lockless: Vec<core::sync::atomic::AtomicU8>,
+    /// For each entry, how many arguments its function takes: asked of
+    /// the subsystem by name at its first call, under the lock, and kept
+    /// (`otw_kernel::arg_counts`, #2860).
+    arg_counts: otw_vm::kernel::arg_counts::ArgCounts,
     /// The threads waiting for a wake-up on an address (what a wake-up
     /// made without the lock looks at: `win32::lockless::AddressWaiters`).
     address_waiters: alloc::sync::Arc<otw_vm::win32::lockless::AddressWaiters>,
@@ -1098,10 +1102,14 @@ impl Runner {
         }
         let arg_count = if kernel_entry {
             Some(2)
-        } else if x64 {
-            self.syscalls.arg_count64(&entry.dll, &entry.name)
         } else {
-            self.syscalls.arg_count(&entry.dll, &entry.name)
+            self.arg_counts.of(index, self.entries.len(), || {
+                if x64 {
+                    self.syscalls.arg_count64(&entry.dll, &entry.name)
+                } else {
+                    self.syscalls.arg_count(&entry.dll, &entry.name)
+                }
+            })
         };
         let Some(arg_count) = arg_count else {
             // A function OTW lacks: a 64-bit program goes on when the

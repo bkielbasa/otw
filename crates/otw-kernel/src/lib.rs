@@ -33,6 +33,8 @@ use crate::platform::prelude::*;
 pub use ::otw_x86emu as x86emu;
 
 pub mod abi32;
+/// Each import's argument count, asked once (#2860).
+pub mod arg_counts;
 pub mod abi64;
 pub mod contain;
 pub mod crash;

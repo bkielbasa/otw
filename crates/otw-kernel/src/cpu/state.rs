@@ -51,6 +51,8 @@ pub(crate) struct ProcessShared {
     pub(super) dump_due: AtomicBool,
     /// The imports that are calls answered without the lock (#2372).
     pub(super) lockless: super::lockless::Table,
+    /// How many arguments each import takes, asked once (#2860).
+    pub(super) arg_counts: crate::arg_counts::ArgCounts,
 }
 
 impl ProcessShared {
@@ -73,6 +75,7 @@ impl ProcessShared {
             recent: Mutex::new(super::recent::Recent::from_env()),
             dump_due: AtomicBool::new(false),
             lockless: super::lockless::Table::default(),
+            arg_counts: crate::arg_counts::ArgCounts::new(),
         })
     }
 
