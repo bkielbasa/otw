@@ -66,6 +66,7 @@ mod minidump;
 pub(crate) mod mui;
 mod calendar;
 mod cpinfo;
+pub(crate) mod datefmt;
 mod windir;
 pub use minidump::{crash_dump, current_registers, given_context, merged_context, set_thread_context, thread_context, write_context};
 pub mod ctx_state;
@@ -212,6 +213,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| mui::arg_count(name))
         .or_else(|| calendar::arg_count(name))
         .or_else(|| cpinfo::arg_count(name))
+        .or_else(|| datefmt::arg_count(name))
         .or_else(|| windir::arg_count(name))
         .or_else(|| win10::arg_count(name))
         .or_else(|| ui10::arg_count(name))
@@ -289,6 +291,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| mui::call(ctx, memory, name, &a))
         .or_else(|| calendar::call(ctx, memory, name, &a))
         .or_else(|| cpinfo::call(ctx, memory, name, &a))
+        .or_else(|| datefmt::call(ctx, memory, name, &a))
         .or_else(|| windir::call(ctx, memory, name, &a))
         .or_else(|| win10::call(ctx, memory, name, &a))
         .or_else(|| ui10::call(ctx, memory, name, &a))

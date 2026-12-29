@@ -1,0 +1,41 @@
+# GetDateFormat and GetTimeFormat (#2711): date2711.c, x86 and x64, on
+# Server 2025 and Server 2022.
+name: date2711
+on:
+  push:
+    branches: [ci-2711]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, amd64_x86]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT date2711.c /Febin/date2711.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Run
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cmd /c "bin\date2711.exe > out\date2711.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\date2711.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: date2711-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -1,8 +1,7 @@
 //! KERNEL32's first functions of a 64-bit program whose strings and outs
 //! are above 4 GiB (#2028): the lstr*A family reads and writes them whole
 //! and hands the destination back whole; the drive and volume calls,
-//! GetTimeFormatA and GetLocalTime likewise. Nothing is written in the
-//! low 64 KiB.
+//! likewise. Nothing is written in the low 64 KiB.
 
 #[allow(unused_imports)]
 use crate::platform as std;

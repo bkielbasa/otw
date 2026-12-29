@@ -39,9 +39,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "InitOnceComplete" | "ColorAdjustLuma" | "ColorHLSToRGB" | "GetScrollBarInfo" | "SleepConditionVariableCS" => 3,
         "ColorRGBToHLS" | "PathCompactPathExW" | "GetLocaleInfoEx" | "GetLocaleInfoW" | "SetLayeredWindowAttributes" | "ChangeWindowMessageFilterEx" | "NotifyWinEvent" | "GetFinalPathNameByHandleW" | "FindFirstStreamW" | "QueryFullProcessImageNameW" | "GetFileInformationByHandleEx" | "InitOnceBeginInitialize" | "InitOnceExecuteOnce" | "SleepConditionVariableSRW" | "SHOpenFolderAndSelectItems" | "DwmSetWindowAttribute" | "DwmGetWindowAttribute" | "CryptHashData" | "ConvertStringSecurityDescriptorToSecurityDescriptorW" | "LoadIconMetric" | "CertGetCertificateContextProperty" | "GetApplicationRestartSettings" => 4,
         "CompareStringOrdinal" | "GetProductInfo" | "mouse_event" | "CryptAcquireContextW" | "CryptCreateHash" | "CryptGetHashParam" | "LoadIconWithScaleDown" | "SHParseDisplayName" => 5,
-        "CopyFileExW" | "ReplaceFileW" | "GetTimeFormatEx" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
+        "CopyFileExW" | "ReplaceFileW" | "ImmSetCompositionStringW" | "SHGetValueA" | "SHGetValueW" => 6,
         "SystemParametersInfoForDpi" | "SetCoalescableTimer" | "DwmDefWindowProc" => 5,
-        "GetDateFormatEx" | "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" | "RegGetValueA" => 7,
+        "GetTextExtentExPointW" | "GetTextExtentExPointA" | "RegGetValueW" | "RegGetValueA" => 7,
         "ReadDirectoryChangesW" | "GetVolumeInformationByHandleW" => 8,
         "FindFirstChangeNotificationA" => 3,
         "CompareStringEx" | "LCMapStringEx" => 9,
@@ -408,12 +408,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     ok(0)
                 }
             }
-        }
-        // (The time, the format and the buffer handed on whole.)
-        "GetDateFormatEx" | "GetTimeFormatEx" => {
-            let function = if name == "GetDateFormatEx" { "GetDateFormatW" } else { "GetTimeFormatW" };
-            let own = [u64::from(lcid), u64::from(args[1]), whole(2), whole(3), whole(4), u64::from(args[5])];
-            ok(crate::win32::x64::as_call(ctx, &own, || call(ctx, memory, "KERNEL32.dll", function, &[lcid, args[1], args[2], args[3], args[4], args[5]])))
         }
         // (string, count, string, count, ignore case): code units, without
         // case by their simple upper case (RtlUpcaseUnicodeChar: "_" after
@@ -1461,7 +1455,8 @@ pub fn locale_value(lctype: u32) -> Option<String> {
         0x50 => "",
         0x51 => "-",
         0x52 => "3",
-        0x53 | 0x55 | 0x57 | 0x70 | 0x71 | 0x1005 | 0x100B | 0x100D => "0",
+        0x53 | 0x55 | 0x57 | 0x70 | 0x71 | 0x1005 | 0x100D => "0",
+        0x100B => "2",
         0x54 | 0x56 | 0x1009 | 0x100A | 0x1010 | 0x1015 | 0x74 | 0x75 => "1",
         0x59 | 0x6D => "en",
         0x5A => "US",
@@ -1550,6 +1545,9 @@ pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
     let row = crate::win32::nt6::locales::by_lcid(lcid, false);
     if let Some(text) = row.filter(|row| row.lcid != 0x0409).and_then(|row| crate::win32::nt6::locales::value(row, lctype)) {
         return Some(text);
+    }
+    if let Some(text) = row.filter(|row| row.lcid == 0x7F).and_then(|_| crate::win32::nt6::datefmt::invariant_value(lctype)) {
+        return Some(text.into());
     }
     let language = row.map_or_else(|| language_of(lcid), |row| row.lcid & 0xFFFF);
     match lctype {

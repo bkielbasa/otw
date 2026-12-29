@@ -81,8 +81,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
             }
         }
         "GetVolumeInformationA" => 8,
-        "GetLocalTime" => 1,
-        "GetTimeFormatA" | "GetDateFormatA" | "MultiByteToWideChar" => 6,
+        "MultiByteToWideChar" => 6,
         "WriteFile" => 5,
         _ => return None,
     })
@@ -527,19 +526,6 @@ pub(super) fn dispatch(
         }
 
         "GetLocaleInfoA" => ApiOutcome::new(modern::get_locale_info(ctx, memory, args[0], args[1], arg(2), args[3], false), count),
-        "GetTimeFormatA" | "GetDateFormatA" => {
-            if args[5] > 0 && arg(4) != 0 {
-                let _ = write_cstr_at(memory, arg(4), b"12:00");
-            }
-            ApiOutcome::new(5, count)
-        }
-        "GetLocalTime" => {
-            // SYSTEMTIME is eight WORDs; Notepad only formats it on print paths.
-            if arg(0) != 0 {
-                let _ = memory.write_bytes_at(arg(0), &[0u8; 16]);
-            }
-            ApiOutcome::new(0, count)
-        }
 
         "CreateFileA" => {
             let handle = ctx.shared.borrow_mut().stand_in("file").unwrap_or(u32::MAX);

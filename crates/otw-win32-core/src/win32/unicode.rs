@@ -310,8 +310,6 @@ fn plan(name: &str) -> Option<Plan> {
         // (directory, prefix, unique, buffer of MAX_PATH characters)
         "GetTempFileNameW" => Native(4),
         "CopyFileW" => Wrap("CopyFileA", &[Path(0), Path(1)]),
-        "GetDateFormatW" => Wrap("GetDateFormatA", &[In(3), Out(4, 5)]),
-        "GetTimeFormatW" => Wrap("GetTimeFormatA", &[In(3), Out(4, 5)]),
         "GetSystemDirectoryW" => Wrap("GetSystemDirectoryA", &[Out(0, 1)]),
         "GetWindowsDirectoryW" => Wrap("GetWindowsDirectoryA", &[Out(0, 1)]),
         "GetFileAttributesW" => Wrap("GetFileAttributesA", &[Path(0)]),
