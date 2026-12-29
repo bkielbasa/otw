@@ -59,7 +59,7 @@ fn glbindfragdatalocationindexed_names_the_second_colour() {
     let mut m = High::new();
     let thread = m.current_thread();
     crate::win32::opengl::api::make_current(&ctx, thread, Context::new(4, 4));
-    let mut call = |m: &mut High, name: &str, args: &[u64]| {
+    let call = |m: &mut High, name: &str, args: &[u64]| {
         let outcome = crate::win32::opengl::api::call(&ctx, m, name, args, true).unwrap_or_else(|| panic!("{name} not handled"));
         outcome.wide.unwrap_or(u64::from(outcome.value))
     };
