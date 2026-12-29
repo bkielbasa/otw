@@ -1,0 +1,43 @@
+# Which window class a module gets where two modules have one of the same
+# name (#2716): class2716.c, the program and (/DHELPER) its DLL, x64 and
+# x86, Server 2025 and 2022.
+name: class2716
+on:
+  push:
+    branches: [ci-2716]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cd bin
+          echo EXPORTS> class2716dll.def
+          echo dll_reg>> class2716dll.def
+          echo dll_make>> class2716dll.def
+          cl /nologo /W3 /MT /LD /DHELPER ..\class2716.c user32.lib /Feclass2716dll.dll /link /DEF:class2716dll.def || exit /b 1
+          cl /nologo /W3 /MT ..\class2716.c user32.lib /Feclass2716.exe || exit /b 1
+          class2716.exe > ..\out\class2716-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> ..\out\class2716-${{ matrix.arch }}.txt
+          type ..\out\class2716-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: class2716-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
