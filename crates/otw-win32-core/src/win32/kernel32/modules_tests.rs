@@ -36,6 +36,42 @@ fn a_large_address_aware_process_has_its_system_dlls_below_2_gib_and_4_gib_to_us
 }
 
 #[test]
+fn comctl32s_one_handle_is_the_address_of_its_image_and_a_walk_of_its_delay_loads_ends() {
+    // #2911: Notepad3 looks for COMCTL32's delay-loaded import of UXTHEME
+    // ordinal 49 from its handle on; the handle had no memory behind it.
+    use crate::kernel::memory::{system_images32_for, system_images64};
+    for (x64, large) in [(false, false), (false, true), (true, false)] {
+        let (ctx, _) = crate::win32::nt6::testing::x64();
+        let mut memory = crate::win32::nt6::testing::Sparse::new(if x64 { 8 } else { 4 });
+        ctx.shared.borrow_mut().x64 = x64;
+        ctx.shared.borrow_mut().large_address_aware = large;
+        let images = if x64 { system_images64() } else { system_images32_for(large) };
+        for (base, _, headers) in images {
+            memory.write_bytes(base, &headers).unwrap();
+        }
+        let handle = process_module_handle(&ctx, "comctl32.dll").unwrap();
+        // The same one however a program asks, and COMCTL32's.
+        for name in ["comctl32.dll", "COMCTL32", "C:\\WINDOWS\\SYSTEM32\\comctl32.dll"] {
+            memory.write_bytes(0x100, &[name.as_bytes(), b"\0"].concat()).unwrap();
+            for call in ["GetModuleHandleA", "LoadLibraryA"] {
+                assert_eq!(dispatch(&ctx, &mut memory, call, &[0x100, 0, 0]).unwrap().value, handle, "{call} {name}, x64 {x64}, large {large}");
+            }
+        }
+        assert_eq!(process_module_name(&ctx, handle), Some("COMCTL32.dll"));
+        assert!(module_path(&ctx, handle).ends_with(b"\\COMCTL32.dll"));
+        // The walk: the DOS header, the PE header, the delay-load
+        // directory, and its first descriptor's DllNameRVA.
+        assert_eq!(memory.read_bytes(handle, 2).unwrap(), b"MZ");
+        let nt = handle + memory.read_u32(handle + 0x3C).unwrap();
+        assert_eq!(memory.read_u32(nt), Some(0x4550));
+        let directories = nt + 24 + if x64 { 112 } else { 96 };
+        let table = memory.read_u32(directories + 13 * 8).unwrap();
+        assert_ne!(table, 0, "not the DOS header taken for a descriptor");
+        assert_eq!(memory.read_u32(handle + table + 4), Some(0), "x64 {x64}, large {large}");
+    }
+}
+
+#[test]
 fn get_process_version_gives_the_subsystem_version_of_the_program_s_header() {
     // #384: IE5's setup wizard (ie5wzd.exe) calls GetProcessVersion(0)
     // when the install is done; it was not implemented, and the wizard

@@ -140,15 +140,15 @@ pub fn kernel32_headers_for(machine: u16) -> Vec<u8> {
 
 /// The images of the subsystem's DLLs an x64 process has from its
 /// start, each (base, size, headers): NTDLL's, KERNEL32's, KERNELBASE's,
-/// win32u's and USER32's.
-pub fn system_images64() -> [(u32, u32, Vec<u8>); 5] {
+/// win32u's, USER32's and COMCTL32's.
+pub fn system_images64() -> [(u32, u32, Vec<u8>); 6] {
     system_images64_for(super::pe::IMAGE_FILE_MACHINE_AMD64)
 }
 
 /// The images of the subsystem's DLLs a 64-bit process of `machine` has
 /// from its start, each (base, size, headers): NTDLL's, KERNEL32's,
-/// KERNELBASE's, win32u's and USER32's.
-pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 5] {
+/// KERNELBASE's, win32u's, USER32's and COMCTL32's ([`comctl32`]).
+pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 6] {
     let mut kernelbase = image_headers_for(machine, KERNELBASE_HANDLE64, KERNELBASE_SIZE64);
     let mut user32 = image_headers_for(machine, USER32_HANDLE64, USER_IMAGE_SIZE64);
     if machine == super::pe::IMAGE_FILE_MACHINE_AMD64 {
@@ -164,6 +164,11 @@ pub fn system_images64_for(machine: u16) -> [(u32, u32, Vec<u8>); 5] {
         (KERNELBASE_HANDLE64, KERNELBASE_SIZE64, kernelbase),
         (WIN32U_HANDLE64, USER_IMAGE_SIZE64, image_headers_for(machine, WIN32U_HANDLE64, USER_IMAGE_SIZE64)),
         (USER32_HANDLE64, USER_IMAGE_SIZE64, user32),
+        (
+            comctl32::COMCTL32_HANDLE64,
+            comctl32::COMCTL32_SIZE64,
+            comctl32::image(image_headers_for(machine, comctl32::COMCTL32_HANDLE64, comctl32::COMCTL32_SIZE64)),
+        ),
     ]
 }
 
@@ -189,18 +194,19 @@ pub const KERNELBASE_HANDLE32: u32 = 0xBE38_0000;
 pub const SYSTEM_IMAGE32_SIZE: u32 = 0x1_0000;
 
 /// The images of the subsystem's DLLs a 32-bit process has from its start,
-/// each (base, size, headers): NTDLL's, KERNEL32's, KERNELBASE's, win32u's
-/// and USER32's, at the handles GetModuleHandle gives for them. Programs
-/// read a module's headers at its handle: 32-bit Firefox's mozglue checks
-/// NTDLL's `MZ`/`PE` signatures and SizeOfImage before `main` (#172).
-pub fn system_images32() -> [(u32, u32, Vec<u8>); 5] {
+/// each (base, size, headers): NTDLL's, KERNEL32's, KERNELBASE's, win32u's,
+/// USER32's and COMCTL32's ([`comctl32`]), at the handles GetModuleHandle
+/// gives for them. Programs read a module's headers at its handle: 32-bit
+/// Firefox's mozglue checks NTDLL's `MZ`/`PE` signatures and SizeOfImage
+/// before `main` (#172).
+pub fn system_images32() -> [(u32, u32, Vec<u8>); 6] {
     system_images32_for(false)
 }
 
 /// The same for a 32-bit process that is large address aware or not:
 /// its KERNEL32 and KERNELBASE are elsewhere (`system_handle32`).
-pub fn system_images32_for(large_address_aware: bool) -> [(u32, u32, Vec<u8>); 5] {
-    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32, WIN32U_HANDLE32, USER32_HANDLE32].map(|handle| {
+pub fn system_images32_for(large_address_aware: bool) -> [(u32, u32, Vec<u8>); 6] {
+    [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32, WIN32U_HANDLE32, USER32_HANDLE32, comctl32::COMCTL32_HANDLE32].map(|handle| {
         let base = system_handle32(handle, large_address_aware);
         let mut bytes = image_headers32(base, SYSTEM_IMAGE32_SIZE);
         let code: &[u8] = match handle {
@@ -214,6 +220,9 @@ pub fn system_images32_for(large_address_aware: bool) -> [(u32, u32, Vec<u8>); 5
         }
         if handle == USER32_HANDLE32 {
             bytes = user32_image(bytes);
+        }
+        if handle == comctl32::COMCTL32_HANDLE32 {
+            bytes = comctl32::image(bytes);
         }
         (base, SYSTEM_IMAGE32_SIZE, bytes)
     })
@@ -515,6 +524,7 @@ pub struct SharedMemory {
 
 #[cfg(all(feature = "std", unix))]
 pub mod live;
+pub mod comctl32;
 pub mod raise_arm64;
 
 /// How much of the host memory at `pointer` (`size` bytes, a block
@@ -2683,7 +2693,7 @@ mod tests {
         // mozglue reads NTDLL's headers at its module handle and checks
         // MZ, PE, the PE32 magic and SizeOfImage >= 0x138 (#172).
         let bases: Vec<u32> = system_images32().iter().map(|image| image.0).collect();
-        assert_eq!(bases, [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32, WIN32U_HANDLE32, USER32_HANDLE32]);
+        assert_eq!(bases, [NTDLL_HANDLE, KERNEL32_HANDLE32, KERNELBASE_HANDLE32, WIN32U_HANDLE32, USER32_HANDLE32, comctl32::COMCTL32_HANDLE32]);
         for (base, size, headers) in system_images32() {
             let image = super::super::pe::PeImage::parse(headers.clone()).expect("headers parse");
             assert_eq!(image.machine, super::super::pe::IMAGE_FILE_MACHINE_I386);

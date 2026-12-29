@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use crate::kernel::memory::comctl32::{COMCTL32_HANDLE32, COMCTL32_HANDLE64};
 
 /// Synthetic module handles for system DLLs implemented in Rust.
 fn system_module(name: &str) -> Option<u32> {
@@ -15,7 +16,8 @@ fn system_module(name: &str) -> Option<u32> {
         "shlwapi" => 0xBFB8_0000,
         "oleacc" => 0xBFB0_0000,
         "winspool" => 0xBFA8_0000,
-        "comctl32" => 0xBFA0_0000,
+        // An image too, whose imports programs walk (#2911).
+        "comctl32" => COMCTL32_HANDLE32,
         "kernel32" => crate::kernel::memory::KERNEL32_HANDLE32,
         "user32" => crate::kernel::memory::USER32_HANDLE32,
         // The image of the system call stubs USER32's message waits are
@@ -161,7 +163,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBFB8_0000 => "SHLWAPI.dll",
         0xBFB0_0000 => "OLEACC.dll",
         0xBFA8_0000 => "WINSPOOL.DRV",
-        0xBFA0_0000 => "COMCTL32.dll",
+        COMCTL32_HANDLE32 | COMCTL32_HANDLE64 => "COMCTL32.dll",
         0xBF98_0000 => "RPCRT4.dll",
         0xBF90_0000 => "ADVPACK.dll",
         0xBF88_0000 => "VERSION.dll",
@@ -321,6 +323,7 @@ pub fn process_module_handle(ctx: &ApiContext, name: &str) -> Option<u32> {
         // Their images of headers (and stubs, #1602) above KERNELBASE's.
         crate::kernel::memory::USER32_HANDLE32 => crate::kernel::memory::USER32_HANDLE64,
         crate::kernel::memory::WIN32U_HANDLE32 => crate::kernel::memory::WIN32U_HANDLE64,
+        COMCTL32_HANDLE32 => COMCTL32_HANDLE64,
         _ => handle,
     })
 }
