@@ -3584,6 +3584,10 @@ GUARDED |= {
 # SHLWAPI's paths made to fit, WinMerge's and HeidiSQL's (#2540).
 GUARDED |= {"PathCompactPathA", "PathCompactPathW", "PathCompactPathExA"}
 
+# UI Automation's identifiers (#2839), the anycast addresses and the
+# netmasks (#2840).
+GUARDED |= {"UiaLookupId", "GetAnycastIpAddressTable", "ConvertLengthToIpv4Mask", "ConvertIpv4MaskToLength"}
+
 
 if __name__ == "__main__":
     sys.exit(main())

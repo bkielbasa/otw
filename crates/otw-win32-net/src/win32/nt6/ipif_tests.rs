@@ -265,6 +265,66 @@ fn programs_get_the_unicast_addresses() {
     assert_eq!(m.read_u32(table), Some(0));
 }
 
+/// The anycast addresses: a table of none for each family, and the
+/// errors of the others (#2840; Windows Server 2025 and 2022, x64 and x86
+/// alike, `uia2839.c`). DBeaver's Java asks for them with the interfaces.
+#[test]
+fn programs_get_an_empty_table_of_anycast_addresses() {
+    let _drive = netcfg::tests::Drive::new("ipif-anycast");
+    netcfg::set_test_cards(Some(vec![qemu()]));
+    let (ctx, mut m): (ApiContext, Sparse) = x64();
+    for family in [0u64, 2, 23] {
+        let _ = m.write_u64(0x100, 0x1234);
+        assert_eq!(call(&ctx, &mut m, "GetAnycastIpAddressTable", &[family, 0x100]), NO_ERROR);
+        let table = m.read_u64(0x100).unwrap();
+        assert!(table != 0x1234 && table != 0, "a table all the same");
+        assert_eq!(m.read_u32(table as u32), Some(0));
+        assert_eq!(call(&ctx, &mut m, "FreeMibTable", &[table]), NO_ERROR);
+    }
+    let _ = m.write_u64(0x100, 0x1234);
+    for args in [[99u64, 0x100], [1, 0x100], [0, 0], [99, 0]] {
+        assert_eq!(call(&ctx, &mut m, "GetAnycastIpAddressTable", &args), ERROR_INVALID_PARAMETER);
+    }
+    assert_eq!(m.read_u64(0x100), Some(0x1234), "the pointer is left alone");
+    let (ctx, mut m) = x86();
+    assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetAnycastIpAddressTable", &[0, 0x100]), NO_ERROR);
+    let table = m.read_u32(0x100).unwrap();
+    assert_ne!(table, 0);
+    assert_eq!(m.read_u32(table), Some(0));
+    assert_eq!(call32(&ctx, &mut m, "IPHLPAPI.dll", "GetAnycastIpAddressTable", &[99, 0x100]), ERROR_INVALID_PARAMETER);
+}
+
+/// As `mask2840.c` printed on Windows (run 52590436634).
+#[test]
+fn a_netmask_is_made_of_its_length_and_back() {
+    type Call<'a> = &'a mut dyn FnMut(&str, [u32; 2]) -> (u64, [u8; 4]);
+    let check = |call: Call| {
+        for (length, mask) in [(0, 0u32), (1, 0x8000_0000), (9, 0xFF80_0000), (24, 0xFFFF_FF00), (31, 0xFFFF_FFFE), (32, 0xFFFF_FFFF)] {
+            assert_eq!(call("ConvertLengthToIpv4Mask", [length, 0x100]), (NO_ERROR, mask.to_be_bytes()), "{length}");
+            let argument = u32::from_le_bytes(mask.to_be_bytes());
+            assert_eq!(call("ConvertIpv4MaskToLength", [argument, 0x100]), (NO_ERROR, [length as u8, 0xAB, 0xAB, 0xAB]), "{mask:08x}");
+        }
+        for length in [33, 34, 255, 256, 0x8000_0000, u32::MAX] {
+            assert_eq!(call("ConvertLengthToIpv4Mask", [length, 0x100]), (ERROR_INVALID_PARAMETER, [0xFF; 4]), "{length}");
+        }
+        for mask in [[0xFF, 0, 0xFF, 0], [0, 0, 0, 1]] {
+            assert_eq!(call("ConvertIpv4MaskToLength", [u32::from_le_bytes(mask), 0x100]), (ERROR_INVALID_PARAMETER, [0xAB; 4]), "{mask:?}");
+        }
+    };
+    let (ctx, mut m) = x64();
+    check(&mut |name, args| {
+        let _ = m.write_u32(0x100, 0xABAB_ABAB);
+        let ret = call(&ctx, &mut m, name, &args.map(u64::from));
+        (ret, m.read_u32(0x100).unwrap().to_le_bytes())
+    });
+    let (ctx, mut m) = x86();
+    check(&mut |name, args| {
+        let _ = m.write_u32(0x100, 0xABAB_ABAB);
+        let ret = call32(&ctx, &mut m, "IPHLPAPI.dll", name, &args);
+        (ret, m.read_u32(0x100).unwrap().to_le_bytes())
+    });
+}
+
 /// A 32-bit program reaches them too (its import of GetIpInterfaceTable
 /// ended Firefox's 32-bit process), with the same row layout (#1569).
 #[test]

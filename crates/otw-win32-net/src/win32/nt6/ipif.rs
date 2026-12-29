@@ -1,6 +1,6 @@
 //! IP Helper's IP interfaces and unicast addresses (netioapi.h):
 //! GetIpInterfaceTable, GetIpInterfaceEntry, InitializeIpInterfaceEntry
-//! and GetUnicastIpAddressTable, over the same adapters as the rest of IP
+//! and the unicast and anycast address tables, over the same adapters as the rest of IP
 //! Helper (`net::adapters`). OTW's network is IPv4: an interface has an
 //! IPv4 row only, as GetAdaptersAddresses has no IPv6 addresses.
 //!
@@ -38,7 +38,8 @@ pub const TABLE_ROWS: usize = 8;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "GetIpInterfaceEntry" | "InitializeIpInterfaceEntry" => 1,
-        "GetIpInterfaceTable" | "GetUnicastIpAddressTable" => 2,
+        "GetIpInterfaceTable" | "GetUnicastIpAddressTable" | "GetAnycastIpAddressTable" => 2,
+        "ConvertLengthToIpv4Mask" | "ConvertIpv4MaskToLength" => 2,
         // The routes, neighbours and compartments; NTDLL's address text
         // (#1614); the protocol statistics (#1642).
         _ => return super::route::arg_count(name).or_else(|| super::ipaddr::arg_count(name)).or_else(|| super::ipstats::arg_count(name)),
@@ -169,7 +170,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (family, &table): a table the caller frees with FreeMibTable.
         // A family other than AF_UNSPEC, AF_INET and AF_INET6, or no
         // pointer: ERROR_INVALID_PARAMETER, the pointer left as it was.
-        "GetIpInterfaceTable" | "GetUnicastIpAddressTable" => {
+        // No interface has an anycast address, as on a Windows machine
+        // none was given to: an empty table, not ERROR_NOT_FOUND (#2840,
+        // `uia2839.c`; Java lists the interfaces so).
+        "GetIpInterfaceTable" | "GetUnicastIpAddressTable" | "GetAnycastIpAddressTable" => {
             let family = p(0) & 0xFFFF;
             if !matches!(family, AF_UNSPEC | AF_INET | AF_INET6) || a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
@@ -177,6 +181,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let list = by_index();
             let table = if name == "GetIpInterfaceTable" {
                 ip_interface_table(&list, family)
+            } else if name == "GetAnycastIpAddressTable" {
+                vec![0u8; TABLE_ROWS]
             } else {
                 let rows: Vec<Vec<u8>> = if family == AF_INET6 { Vec::new() } else { list.iter().filter_map(unicast_row).collect() };
                 let mut table = vec![0u8; TABLE_ROWS];
@@ -185,6 +191,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 table
             };
             give_table(ctx, memory, a[1], &table)
+        }
+        // (length, &mask): the netmask in network order. Past 32 bits:
+        // ERROR_INVALID_PARAMETER and a mask of all ones (#2840,
+        // `mask2840.c`; Java lists the interfaces so).
+        "ConvertLengthToIpv4Mask" => {
+            let length = p(0);
+            let mask = u32::MAX.checked_shl(32u32.saturating_sub(length)).unwrap_or(0);
+            let _ = memory.write_bytes_at(a[1], &mask.to_be_bytes());
+            if length > 32 { ERROR_INVALID_PARAMETER } else { NO_ERROR }
+        }
+        // (mask, &length): its leading ones, a byte. A mask with a hole:
+        // ERROR_INVALID_PARAMETER, the length left as it was.
+        "ConvertIpv4MaskToLength" => {
+            let mask = u32::from_be_bytes(p(0).to_le_bytes());
+            if mask.leading_ones() + mask.trailing_zeros() < 32 {
+                return Some(ERROR_INVALID_PARAMETER);
+            }
+            let _ = memory.write_bytes_at(a[1], &[mask.leading_ones() as u8]);
+            NO_ERROR
         }
         // (&row): the row of its Family's interface named by its
         // InterfaceLuid, else its InterfaceIndex. Family AF_INET or

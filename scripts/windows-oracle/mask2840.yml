@@ -1,0 +1,36 @@
+# ConvertLengthToIpv4Mask's and ConvertIpv4MaskToLength's answers (#2840).
+name: mask2840
+on:
+  push:
+    branches: [ci-2840]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT mask2840.c iphlpapi.lib ws2_32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "mask2840.exe > out\mask2840.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\mask2840.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mask2840-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
