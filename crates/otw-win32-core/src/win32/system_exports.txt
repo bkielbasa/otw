@@ -4646,6 +4646,8 @@
 6 DllGetActivationFactory
 7 DllGetClassObject
 [mfplat.dll]
+207 MFShutdown
+209 MFStartup
 [mfplay.dll]
 1 DllCanUnloadNow
 2 DllGetClassObject
