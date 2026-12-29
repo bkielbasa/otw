@@ -297,6 +297,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     return ok(0);
                 }
             };
+            crate::win32::sxs::thread_created(ctx, memory.current_thread(), id);
             let handle = create(ctx, None, Object::Thread { id, exit: None });
             ctx.shared.borrow_mut().sync.start_routines.insert(id, args[2]);
             if args[4] & CREATE_SUSPENDED != 0 {
@@ -645,7 +646,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 return ok(0);
             }
             if let Some(error) = probe.refused {
-                eprintln!("[process] CreateProcess {}: no address space holds its image or stack as its header asks (error {error})", String::from_utf8_lossy(&path));
+                let why = if error == crate::win32::sxs::ERROR_SXS_CANT_GEN_ACTCTX { "a side-by-side assembly its manifest depends on is missing" } else { "no address space holds its image or stack as its header asks" };
+                eprintln!("[process] CreateProcess {}: {why} (error {error})", String::from_utf8_lossy(&path));
                 ctx.shared.borrow_mut().last_error = error;
                 return ok(0);
             }

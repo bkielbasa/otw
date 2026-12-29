@@ -191,6 +191,7 @@ pub mod modrefs;
 pub mod unload;
 pub mod dll_notices;
 pub mod module;
+pub mod sxs;
 pub mod mscoree;
 pub mod dlls;
 pub mod ole;

@@ -11,7 +11,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use super::look::Class;
-use super::{handle, tmt, ACTIVATION_CONTEXT, DISPLAY_NAME, E_INVALIDARG, E_PROP_ID_UNSUPPORTED, S_OK, THEME_FILE};
+use super::{handle, tmt, DISPLAY_NAME, E_INVALIDARG, E_PROP_ID_UNSUPPORTED, S_OK, THEME_FILE};
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
 use crate::win32::gfx::Rect;
 use crate::win32::{gdi, nt6::testing::High, ApiContext, GuestMemory, GuestMemoryAt};
@@ -284,7 +284,7 @@ fn an_activation_context_above_4_gib_themes_a_64_bit_program() {
     m.write_u64_at(actctx + 32, 101).unwrap();
     m.write_u64_at(actctx + 48, 0x40_0000).unwrap();
     assert!(!super::themed(&ctx));
-    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", &ImportName::ByName("CreateActCtxW".into()), &[actctx]) as u32, ACTIVATION_CONTEXT);
+    assert_eq!(call(&ctx, &mut m, "KERNEL32.dll", &ImportName::ByName("CreateActCtxW".into()), &[actctx]) as u32, crate::win32::sxs::FIRST_HANDLE);
     assert!(super::themed(&ctx));
     low_half_untouched(&m);
 }

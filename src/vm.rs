@@ -83,14 +83,18 @@ impl Vm {
             let dir = &path[..end.max(3).min(path.len())];
             shared.current_dir = if dir.len() < 3 { b"C:\\".to_vec() } else { dir.to_vec() };
         }
+        drop(shared);
+        // The files of its side-by-side assemblies are there (#2653).
+        win32::sxs::program_starts(&self.api_ctx, self.image.main(), path);
     }
 
     /// Where a DLL mapped at start lives on drive C:, for
-    /// GetModuleFileName.
-    pub fn set_module_path(&self, name: &str, path: &[u8]) {
+    /// GetModuleFileName; `private` when a side-by-side assembly has it.
+    pub fn set_module_path(&self, name: &str, path: &[u8], private: bool) {
         for module in self.api_ctx.modules.borrow_mut().iter_mut() {
             if module.name.eq_ignore_ascii_case(name) {
                 module.path = path.to_vec();
+                module.private = private;
                 // (A native DLL override is no file of the drive.)
                 if !win32::native_dlls::overridden(name) {
                     win32::shares::loaded::started_with(self.api_ctx.shared.borrow().pid, module.image_base, path);
@@ -104,10 +108,11 @@ impl Vm {
     /// the files are found: the runner shows a program's own folder as
     /// drive D: only after it read its DLLs, and python314.dll and
     /// libvlccore.dll look for their files beside themselves, #2659, #2661.)
-    pub fn set_module_files(&self, files: &[(String, PathBuf)]) {
-        for (name, host) in files {
+    /// With each, whether a side-by-side assembly has it (#2653).
+    pub fn set_module_files(&self, files: &[(String, PathBuf, bool)]) {
+        for (name, host, private) in files {
             if let Some(guest) = win32::crt::guest_path_of(host).or_else(|| win32::native_dlls::guest_path_of(host)) {
-                self.set_module_path(name, &guest);
+                self.set_module_path(name, &guest, *private);
             }
         }
     }
@@ -271,9 +276,32 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
 /// searched after the program's: GIMP's plug-ins import libgimp from
 /// GIMP's `bin`, the folder GIMP sets.
 pub fn companion_modules_with(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>) -> Vec<(String, PathBuf, Vec<u8>)> {
+    let modules = start_modules(program, image, dll_directory).unwrap_or_default();
+    modules.into_iter().map(|module| (module.name, module.host, module.bytes)).collect()
+}
+
+/// A DLL a program starts with.
+pub struct StartModule {
+    pub name: String,
+    pub host: PathBuf,
+    pub bytes: Vec<u8>,
+    /// A side-by-side assembly's file (`win32::sxs`, #2653).
+    pub private: bool,
+}
+
+/// [`companion_modules_with`], or why the program cannot start: a
+/// side-by-side assembly its manifest, or a DLL's, depends on is missing.
+/// A file of the DLL's assemblies, or of the program's, is taken before
+/// any other and looked for nowhere else.
+pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>) -> Result<Vec<StartModule>, StartError> {
+    use win32::sxs;
+    let side_by_side = || StartError::Missing(win32::dlls::Missing::SideBySide);
     let Some(directory) = program.parent() else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
+    // Whose assemblies: a folder, and its files from there.
+    type Assemblies = Rc<(PathBuf, sxs::Files)>;
+    let own: Assemblies = Rc::new((directory.to_path_buf(), sxs::of_program(image, program).ok_or_else(side_by_side)?));
     let system_dirs: Vec<PathBuf> =
         win32::module::SYSTEM_FOLDERS.iter().filter_map(|dir| win32::crt::host_path(dir.as_bytes())).collect();
     let find_in = |dir: &Path, wanted: &str| -> Option<PathBuf> {
@@ -284,10 +312,11 @@ pub fn companion_modules_with(program: &Path, image: &PeImage, dll_directory: Op
                     .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(wanted))
         })
     };
-    let mut modules: Vec<(String, PathBuf, Vec<u8>)> = Vec::new();
+    let mut modules: Vec<StartModule> = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    let mut pending: VecDeque<String> = image.imports.iter().map(|dll| dll.dll.clone()).collect();
-    while let Some(dll) = pending.pop_front() {
+    // The DLLs needed, with the assemblies of the DLL that needs each.
+    let mut pending: VecDeque<(String, Assemblies)> = image.imports.iter().map(|dll| (dll.dll.clone(), own.clone())).collect();
+    while let Some((dll, by)) = pending.pop_front() {
         if !seen.insert(dll.to_ascii_lowercase()) {
             continue;
         }
@@ -305,26 +334,47 @@ pub fn companion_modules_with(program: &Path, image: &PeImage, dll_directory: Op
         if !win32::module::subsystem_only(&dll) {
             dirs.extend(system_dirs.iter().cloned());
         }
-        let found = native.or_else(|| dirs.iter().filter_map(|dir| find_in(dir, &dll)).find_map(|path| {
+        // A file of the assemblies its DLL, or the program, depends on.
+        let assemblies = [&by, &own].into_iter().filter(|_| native.is_none() && !win32::module::subsystem_only(&dll));
+        let listed = assemblies.filter_map(|assemblies| Some((&assemblies.0, assemblies.1.find_dll(&dll)?))).next();
+        let private = listed.is_some();
+        let mut files: Box<dyn Iterator<Item = PathBuf>> = match listed {
+            Some((folder, file)) => Box::new(sxs::file_in(folder, &file).into_iter()),
+            None => Box::new(dirs.iter().filter_map(|dir| find_in(dir, &dll))),
+        };
+        let mut needs = by.clone();
+        let mut broken = false;
+        let found = native.or_else(|| files.find_map(|path| {
             let bytes = fs::read(&path).ok()?;
             match PeImage::parse(bytes.clone()) {
                 Ok(parsed) if parsed.is64 != image.is64 || parsed.machine != image.machine => None,
-                Ok(parsed) => Some((path, bytes, parsed.imports.iter().map(|import| import.dll.clone()).collect::<Vec<_>>())),
+                Ok(parsed) => {
+                    match sxs::of_dll(&parsed, &path, false) {
+                        Ok(Some(files)) => needs = Rc::new((path.parent()?.to_path_buf(), files)),
+                        Ok(None) => {}
+                        Err(_) => broken = true,
+                    }
+                    Some((path, bytes, parsed.imports.iter().map(|import| import.dll.clone()).collect::<Vec<_>>()))
+                }
                 Err(_) => Some((path, bytes, Vec::new())),
             }
         }));
-        let Some((path, bytes, imports)) = found else {
+        drop(files);
+        if broken {
+            return Err(side_by_side());
+        }
+        let Some((host, bytes, imports)) = found else {
             continue;
         };
-        pending.extend(imports);
-        let name = path
+        pending.extend(imports.into_iter().map(|dll| (dll, needs.clone())));
+        let name = host
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or(dll);
-        modules.push((name, path, bytes));
+        modules.push(StartModule { name, host, bytes, private });
     }
-    modules.sort_by(|left, right| left.0.cmp(&right.0));
-    modules
+    modules.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(modules)
 }
 
 pub use crate::win32::spawn::{builtin_program, builtin_program_for, stub_program, stub_program_for};
@@ -423,10 +473,10 @@ impl Vm {
         let mut files = Vec::new();
         let dll_directory = win32::smallapi::dll_directory(&ApiContext { shared: shared.clone(), ..ApiContext::default() })
             .and_then(|folder| win32::crt::host_path(String::from_utf16_lossy(&folder).as_bytes()));
-        for (dll, dll_host, bytes) in companion_modules_with(&host, &inputs[0].1, dll_directory) {
+        for StartModule { name: dll, host: dll_host, bytes, private } in start_modules(&host, &inputs[0].1, dll_directory)? {
             match PeImage::parse(bytes) {
                 Ok(image) => {
-                    files.push((dll.clone(), dll_host));
+                    files.push((dll.clone(), dll_host, private));
                     inputs.push((dll, image));
                 }
                 // Said, as the runner says it: the program is then told
@@ -632,6 +682,10 @@ mod dll_directory_tests;
 #[cfg(all(test, feature = "std", unix))]
 #[path = "vm_module_files_tests.rs"]
 mod module_files_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "vm_sxs_tests.rs"]
+mod sxs_tests;
 
 #[cfg(all(test, feature = "std"))]
 #[path = "vm_loaded_tests.rs"]

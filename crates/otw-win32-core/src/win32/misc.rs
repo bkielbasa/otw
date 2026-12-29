@@ -416,28 +416,8 @@ pub fn dispatch(
         "VerifyVersionInfoW" | "VerifyVersionInfoA" => {
             crate::win32::unicode::verify_version(ctx, memory, args, name.ends_with('W'))
         }
-        // Activation contexts (side-by-side manifests): one naming
-        // comctl32 6 turns visual styles on (Windows Forms'
-        // EnableVisualStyles makes one); others fail, as on Windows before
-        // XP, and programs use the system's DLLs.
-        "CreateActCtxW" | "CreateActCtxA" => {
-            match crate::win32::uxtheme::create_activation_context(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), name == "CreateActCtxW") {
-                Some(handle) => handle,
-                None => {
-                    ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
-                    u32::MAX
-                }
-            }
-        }
-        "ActivateActCtx" | "GetCurrentActCtx" => {
-            let out = if name == "ActivateActCtx" { arg(1) } else { arg(0) };
-            if out != 0 {
-                let _ = memory.write_ptr_at(out, 0);
-            }
-            1
-        }
-        "DeactivateActCtx" | "AddRefActCtx" => 1,
-        "ReleaseActCtx" => 0,
+        "CreateActCtxW" | "CreateActCtxA" | "ActivateActCtx" | "GetCurrentActCtx" | "DeactivateActCtx" | "AddRefActCtx"
+        | "ReleaseActCtx" => crate::win32::sxs::call(ctx, memory, name, args),
         // QueryActCtxW(flags, context, subinstance, class, buffer, size,
         // &needed): a module has no activation context of its own.
         "QueryActCtxW" => {

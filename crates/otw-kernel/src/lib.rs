@@ -75,6 +75,7 @@ pub mod space;
 pub mod stack;
 #[cfg(feature = "emulator")]
 pub mod strand;
+pub mod sxs;
 pub mod symbols;
 pub mod syscall;
 pub mod suspend;

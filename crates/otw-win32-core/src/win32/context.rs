@@ -35,6 +35,9 @@ pub struct LoadedModule {
     /// Being unloaded, or unloaded with its memory still there (`unload`):
     /// not one of the process's modules any more, only what lies there.
     pub going: bool,
+    /// A side-by-side assembly's file (`sxs`): only its path, or its name
+    /// where that assembly's context is active, means it.
+    pub private: bool,
 }
 
 impl LoadedModule {
@@ -996,6 +999,7 @@ impl SystemCalls for ApiContext {
     fn thread_exited(&self, _memory: &mut dyn GuestMemory, id: u32, code: u32) {
         sync::thread_exited(self, id, code);
         ucrt::thread_exited(self, id);
+        crate::win32::sxs::thread_exited(self, id);
     }
 
     fn first_thread_ended(&self, memory: &mut dyn GuestMemory, code: u32) -> u32 {

@@ -33,7 +33,7 @@ fn a_dll_of_a_folder_shown_as_a_drive_later_is_on_that_drive() {
         let mut files = Vec::new();
         for (name, path, bytes) in companion_modules(&program, &image()) {
             inputs.push((name.clone(), PeImage::parse(bytes).unwrap()));
-            files.push((name, path));
+            files.push((name, path, false));
         }
         assert_eq!(win32::crt::guest_path_of(&host.join("beside.dll")), None, "on no drive yet");
         test_show_as_drive(b'D', &view, &host);

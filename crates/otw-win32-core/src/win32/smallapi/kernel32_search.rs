@@ -27,8 +27,11 @@
 //!   or when a search without lpPath found nothing. *lpFilePart of a path
 //!   that ends in `\` is the buffer's start.
 //!
-//! Not as Windows: an activation context's DLL (common controls version 6)
-//! is found in System32, OTW having no WinSxS folder.
+//! - Without lpPath a file of a side-by-side assembly is that one, there or
+//!   not (`sxs`, #2653).
+//!
+//! Not as Windows: common controls version 6 is found in System32, OTW
+//! having no WinSxS folder.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -128,10 +131,13 @@ pub(super) fn find(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: Option<
     } else {
         let last = name.rsplit(|&b| is_slash(b)).next().unwrap_or(name);
         let name = if last.contains(&b'.') { name } else { &extended };
-        let folders = path.map_or_else(|| default_folders(ctx), parts);
-        folders.iter().find_map(|folder| {
-            let folder = if folder.is_empty() { b".".as_slice() } else { folder };
-            there(ctx, memory, &[folder, b"\\", name].concat(), false)
+        let private = || crate::win32::sxs::file(ctx, memory.current_thread(), &String::from_utf8_lossy(name)).map(String::into_bytes);
+        path.is_none().then(private).flatten().or_else(|| {
+            let folders = path.map_or_else(|| default_folders(ctx), parts);
+            folders.iter().find_map(|folder| {
+                let folder = if folder.is_empty() { b".".as_slice() } else { folder };
+                there(ctx, memory, &[folder, b"\\", name].concat(), false)
+            })
         })
     };
     ctx.shared.borrow_mut().last_error = error;

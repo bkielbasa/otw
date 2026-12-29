@@ -272,11 +272,15 @@ fn main() -> ExitCode {
         image,
     )];
     let mut module_files = Vec::new();
-    for (name, path, bytes) in otw_vm::vm::companion_modules(Path::new(&source), &inputs[0].1) {
+    let companions = match otw_vm::vm::start_modules(Path::new(&source), &inputs[0].1, None) {
+        Ok(companions) => companions,
+        Err(error) => return cannot_start(&error, &inputs[0].0),
+    };
+    for otw_vm::vm::StartModule { name, host: path, bytes, private } in companions {
         match PeImage::parse(bytes) {
             Ok(dll) => {
                 println!("companion DLL: {name} ({})", path.display());
-                module_files.push((name.clone(), path));
+                module_files.push((name.clone(), path, private));
                 inputs.push((name, dll));
             }
             Err(error) => eprintln!("ignoring {}: {error}", path.display()),
@@ -336,14 +340,7 @@ fn main() -> ExitCode {
     // A DLL it needs is missing (or lacks a function): Windows says so and
     // the program does not start.
     if let Err(error) = otw_vm::vm::check_imports(&inputs) {
-        match error.message(&inputs[0].0) {
-            Some((title, text)) => eprintln!("{title}: {text}"),
-            None => eprintln!("{error}"),
-        }
-        if let otw_vm::vm::StartError::Missing(missing) = &error {
-            println!("guest exited with status {:#010x} after 0 API calls", missing.status());
-        }
-        return ExitCode::FAILURE;
+        return cannot_start(&error, &inputs[0].0);
     }
     let guest_path = otw_vm::win32::crt::guest_path_of(std::path::Path::new(&source));
     // The command line starts with the program, as Windows passes it, also
@@ -440,6 +437,18 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What Windows says of the program `name` that cannot start.
+fn cannot_start(error: &otw_vm::vm::StartError, name: &str) -> ExitCode {
+    match error.message(name) {
+        Some((title, text)) => eprintln!("{title}: {text}"),
+        None => eprintln!("{error}"),
+    }
+    if let otw_vm::vm::StartError::Missing(missing) = error {
+        println!("guest exited with status {:#010x} after 0 API calls", missing.status());
+    }
+    ExitCode::FAILURE
 }
 
 fn run_kernel(explicit_path: Option<PathBuf>) -> ExitCode {

@@ -487,6 +487,19 @@ fn dispatch_call(
             }
             let requested =
                 String::from_utf8_lossy(&crt::read_path_at(ctx, memory, whole(ctx, args, 0))).to_lowercase();
+            // A side-by-side assembly's DLL is another module than one of
+            // the same name found the usual way (`sxs`).
+            let private = crate::win32::sxs::dll(ctx, memory.current_thread(), &requested);
+            if private.is_some() || requested.contains('\\') {
+                let path = private.as_deref().unwrap_or(&requested).as_bytes();
+                let found = ctx.modules.borrow().iter().find(|m| m.path.eq_ignore_ascii_case(path) && (private.is_some() || m.private)).map(|m| m.image_base);
+                if found.is_none() && private.is_some() {
+                    set_error(ctx, 126);
+                }
+                if found.is_some() || private.is_some() {
+                    return ok(found.unwrap_or(0));
+                }
+            }
             // A full path names the module by its file name (hostfxr pins
             // itself by its path).
             let requested = requested.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
@@ -495,7 +508,7 @@ fn dispatch_call(
                 .trim_end_matches(".exe")
                 .to_string();
             // (One without a name is what an unloaded DLL left: `unload`.)
-            let found = ctx.modules.borrow().iter().filter(|m| !m.name.is_empty()).find(|m| {
+            let found = ctx.modules.borrow().iter().filter(|m| !m.name.is_empty() && !m.private).find(|m| {
                 let n = m.name.to_lowercase();
                 let n = std::path::Path::new(&n)
                     .file_name()

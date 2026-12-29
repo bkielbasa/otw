@@ -274,10 +274,10 @@ fn enable_visual_styles_activation_context_themes_the_program() {
         memory.write_u32(actctx + module, 0x40_0000).unwrap();
         assert!(!themed(&ctx));
         let handle = api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxW", &[actctx]);
-        assert_eq!(handle, ACTIVATION_CONTEXT, "x64 {x64}");
+        assert_eq!(handle, crate::win32::sxs::FIRST_HANDLE, "x64 {x64}");
         assert!(themed(&ctx), "x64 {x64}");
     }
-    // Another manifest: no context, and no theme.
+    // Another manifest: a context too, and no theme.
     let ctx = ApiContext::default();
     let mut memory = Sparse::new(4);
     module_with_manifest(&mut memory, 0x40_0000, 2, "<assembly><trustInfo/></assembly>");
@@ -285,7 +285,7 @@ fn enable_visual_styles_activation_context_themes_the_program() {
     memory.write_u32(0x104, 0x88).unwrap();
     memory.write_u32(0x100 + 20, 2).unwrap();
     memory.write_u32(0x100 + 28, 0x40_0000).unwrap();
-    assert_eq!(api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxW", &[0x100]), u32::MAX);
+    assert_eq!(api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxW", &[0x100]), crate::win32::sxs::FIRST_HANDLE);
     assert!(!themed(&ctx));
 }
 
@@ -300,14 +300,15 @@ fn an_activation_context_of_a_manifest_file_themes_the_program() {
     std::fs::write(root.join("other.manifest"), "<assembly><trustInfo/></assembly>").unwrap();
     let ctx = ApiContext::default();
     let mut memory = Sparse::new(4);
-    for (file, themed) in [("C:\\other.manifest", false), ("C:\\missing.manifest", false), ("C:\\app.manifest", true)] {
+    let first = crate::win32::sxs::FIRST_HANDLE;
+    for (file, made, themed) in [("C:\\other.manifest", first, false), ("C:\\missing.manifest", u32::MAX, false), ("C:\\app.manifest", first + 1, true)] {
         memory.write_bytes(0x200, file.as_bytes()).unwrap();
         memory.write_bytes(0x200 + file.len() as u32, &[0]).unwrap();
         memory.write_u32(0x100, 32).unwrap();
         memory.write_u32(0x104, 0).unwrap();
         memory.write_u32(0x108, 0x200).unwrap();
         let handle = api(&ctx, &mut memory, "KERNEL32.dll", "CreateActCtxA", &[0x100]);
-        assert_eq!(handle, if themed { ACTIVATION_CONTEXT } else { u32::MAX }, "{file}");
+        assert_eq!(handle, made, "{file}");
         assert_eq!(super::themed(&ctx), themed, "{file}");
     }
 }

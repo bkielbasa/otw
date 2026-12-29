@@ -233,7 +233,15 @@ pub fn manifest(image: &PeImage) -> Option<String> {
     Some(decode_text(data))
 }
 
-fn decode_text(data: &[u8]) -> String {
+/// The first of the manifests numbered `numbers`, as text.
+pub fn manifest_numbered(image: &PeImage, numbers: std::ops::RangeInclusive<u32>) -> Option<String> {
+    let first = names(image, RT_MANIFEST).into_iter().filter(|name| numbers.contains(name)).min()?;
+    find(image, RT_MANIFEST, Some(first)).map(decode_text)
+}
+
+/// The text of a manifest or a configuration file (UTF-8, or UTF-16 with
+/// its mark).
+pub fn decode_text(data: &[u8]) -> String {
     if let Some(rest) = data.strip_prefix(&[0xFF, 0xFE]) {
         let units: Vec<u16> = rest.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         return String::from_utf16_lossy(&units);
@@ -487,6 +495,39 @@ pub mod testing {
         let mut fixed = vec![0u8; 52];
         fixed[0..4].copy_from_slice(&0xFEEF04BDu32.to_le_bytes());
         version_node("VS_VERSION_INFO", &fixed, false, &[info, var])
+    }
+
+    /// `pe::testing::pe`'s one-section `file` with these manifests (number,
+    /// text) as its resources, in a section of their own.
+    pub fn with_manifests(mut file: Vec<u8>, manifests: &[(u32, String)]) -> Vec<u8> {
+        const OPTIONAL: usize = 0x58;
+        let u32_at = |file: &[u8], at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
+        fn put(file: &mut [u8], at: usize, value: u32) {
+            file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let is64 = file[OPTIONAL + 1] == 2;
+        let list: Vec<_> = manifests.iter().map(|(number, text)| (super::RT_MANIFEST, *number, text.clone().into_bytes())).collect();
+        let mut tree = image_with(is64, &list).split_off(0x200);
+        // `image_with` lays them out for 0x1000, where the code is here.
+        let rva = u32_at(&file, OPTIONAL + 56);
+        for index in 0..list.len() {
+            let entry = 24 + 16 + 8 * list.len() + 40 * index + 24;
+            let at = u32_at(&tree, entry) + rva - 0x1000;
+            put(&mut tree, entry, at);
+        }
+        let (size, raw) = (tree.len() as u32, file.len() as u32);
+        let (directories, sections) = if is64 { (OPTIONAL + 112, OPTIONAL + 240) } else { (OPTIONAL + 96, OPTIONAL + 224) };
+        put(&mut file, directories + 16, rva);
+        put(&mut file, directories + 20, size);
+        file[0x46] = 2;
+        put(&mut file, OPTIONAL + 56, rva + size.next_multiple_of(0x1000));
+        let section = sections + 40;
+        file[section..section + 5].copy_from_slice(b".rsrc");
+        for (at, value) in [(8, size), (12, rva), (16, size), (20, raw), (36, 0x4000_0040)] {
+            put(&mut file, section + at, value);
+        }
+        file.extend(tree);
+        file
     }
 
     /// A minimal PE file (32- or 64-bit) whose only section holds a

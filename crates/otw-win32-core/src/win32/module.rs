@@ -144,18 +144,23 @@ fn load(
     flags: u32,
 ) -> Result<u32, u32> {
     let trimmed = requested.trim();
+    // A file of a side-by-side assembly, whatever the flags: that one.
+    let private = crate::win32::sxs::dll(ctx, memory.current_thread(), trimmed);
     // As a data file: a view of it, nothing loaded (#2420).
     if flags & crate::win32::datafile::FLAGS != 0 {
-        return crate::win32::datafile::load(ctx, memory, trimmed, flags);
+        return crate::win32::datafile::load(ctx, memory, private.as_deref().unwrap_or(trimmed), flags);
+    }
+    if let Some(path) = private {
+        return load_library_from(ctx, memory, &path, flags, true);
     }
     if flags & (WITH_ALTERED_SEARCH_PATH | SEARCH_DLL_LOAD_DIR) == 0 || !trimmed.contains(['\\', '/', ':']) {
-        return load_library_from(ctx, memory, trimmed, flags);
+        return load_library_from(ctx, memory, trimmed, flags, false);
     }
     let path = crt::absolute(ctx, trimmed.as_bytes());
     let folder = path[..path.iter().rposition(|&b| b == b'\\').unwrap_or(0)].to_vec();
     let pid = ctx.shared.borrow().pid;
     altered_folders().entry(pid).or_default().push(folder);
-    let result = load_library_from(ctx, memory, trimmed, flags);
+    let result = load_library_from(ctx, memory, trimmed, flags, false);
     let mut folders = altered_folders();
     if let Some(stack) = folders.get_mut(&pid) {
         stack.pop();
@@ -166,16 +171,19 @@ fn load(
     result
 }
 
+/// `private`: `requested` is the path a side-by-side assembly has the DLL
+/// at (`sxs`).
 fn load_library_from(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     requested: &str,
     flags: u32,
+    private: bool,
 ) -> Result<u32, u32> {
     let requested = requested.trim();
     // An API set Windows hosts in a native DLL override (#2129): that DLL.
     if let Some(host) = crate::win32::native_dlls::api_set_native(&file_name(requested), memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx)) {
-        return load_library_from(ctx, memory, host, flags);
+        return load_library_from(ctx, memory, host, flags, false);
     }
     // An API set name (api-ms-win-*) is its host DLL.
     if let Some(host) = kernel32::api_set_module(&file_name(requested)) {
@@ -184,7 +192,7 @@ fn load_library_from(
         }
     }
     let file = file_name(requested);
-    if let Some(base) = find_loaded(ctx, &file) {
+    if let Some(base) = find_loaded_at(ctx, requested, private) {
         return Ok(base);
     }
     // Asked for by a DLL that is being told it goes, itself or one that
@@ -210,7 +218,8 @@ fn load_library_from(
     let found = native.or_else(|| find_dll(ctx, requested, wanted, &mut |guest| brokered_read(ctx, memory, guest), in_parts));
     let Some(found) = found else {
         // A DLL with Rust handlers but no genuine copy (SHLWAPI, OLEAUT32).
-        return kernel32::process_module_handle(ctx, &file).ok_or(126);
+        // (A file an assembly lists and has not got is nowhere else.)
+        return kernel32::process_module_handle(ctx, &file).filter(|_| !private).ok_or(126);
     };
     // Not while a handle writes the file, or does not share reading it
     // (`image2451.c`, #2451): ERROR_SHARING_VIOLATION.
@@ -228,6 +237,26 @@ fn load_library_from(
     if (image.is64 != (memory.ptr_size() == 8) || image.is_arm64() != memory.is_arm64()) && !nothing_runs {
         return kernel32::process_module_handle(ctx, &file).ok_or(193);
     }
+    // What its own manifest depends on is active while it loads.
+    let own = if nothing_runs || is_native { None } else { crate::win32::sxs::of_dll_at(&image, &found.host, &found.guest, found.file.is_some())? };
+    let own = own.map(|context| crate::win32::sxs::dll_loads(ctx, thread, context));
+    let result = place(ctx, memory, file, found, image, Placed { nothing_runs, is_native, private });
+    if let Some(own) = own {
+        crate::win32::sxs::dll_loaded(ctx, thread, own);
+    }
+    result
+}
+
+/// What [`load_library_from`] knows of the DLL it [`place`]s.
+struct Placed {
+    nothing_runs: bool,
+    is_native: bool,
+    private: bool,
+}
+
+/// Maps the DLL found, with what it needs, and runs its DllMain.
+fn place(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: String, found: FoundDll, image: PeImage, kind: Placed) -> Result<u32, u32> {
+    let Placed { nothing_runs, is_native, private } = kind;
     // Everything it needs is there, or nothing of it is loaded.
     if !nothing_runs {
         if let Some(missing) = missing_dependency(ctx, memory, &image) {
@@ -266,6 +295,7 @@ fn load_library_from(
     }
     let mut module = LoadedModule::at(file.clone(), &image, base);
     module.path = found.guest;
+    module.private = private;
     let native_host = is_native.then(|| found.host.clone());
     if nothing_runs {
         // Nothing of it runs: not even for new threads (an IL-only
@@ -371,9 +401,14 @@ fn load_library_from(
 fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &PeImage) -> Option<dlls::Missing> {
     let x64 = image.is64;
     let wanted = Bitness { x64, arm64: image.is_arm64() };
-    dlls::missing_dependency(image, &mut |dll| {
-        let file = file_name(dll);
-        if let Some(base) = find_loaded(ctx, &file) {
+    let thread = memory.current_thread();
+    // The contexts of the DLLs that come with it, by the number `File` gives
+    // each (1 and up); 0: what is active.
+    let mut contexts: Vec<Option<std::sync::Arc<crate::win32::sxs::Context>>> = vec![None];
+    dlls::missing_dependency(image, &mut |dll, by| {
+        let private = crate::win32::sxs::dll_for(ctx, thread, contexts[by].as_ref(), dll);
+        let dll = private.as_deref().unwrap_or(dll);
+        if let Some(base) = find_loaded_at(ctx, dll, private.is_some()) {
             return Some(dlls::Found::Loaded(Box::new(move |name: &ImportName| {
                 let modules = ctx.modules.borrow();
                 let Some(module) = modules.iter().find(|m| m.image_base == base) else {
@@ -391,7 +426,11 @@ fn missing_dependency(ctx: &ApiContext, memory: &mut dyn GuestMemory, image: &Pe
         // (Its exports and imports only: a big one is read in parts.)
         let dependency = find_dll(ctx, dll, Some(wanted), &mut |guest| brokered_read(ctx, memory, guest), true)?;
         let found = dependency.parse().ok().filter(|found| found.is64 == x64 && found.is_arm64() == image.is_arm64())?;
-        Some(dlls::Found::File(found))
+        let Ok(own) = crate::win32::sxs::of_dll_at(&found, &dependency.host, &dependency.guest, dependency.file.is_some()) else {
+            return Some(dlls::Found::SideBySide);
+        };
+        contexts.push(own.or_else(|| contexts[by].clone()));
+        Some(dlls::Found::File(found, contexts.len() - 1))
     })
 }
 
@@ -446,9 +485,23 @@ pub(crate) fn file_name(requested: &str) -> String {
     }
 }
 
+/// The loaded DLL `file` names, one of no side-by-side assembly.
 pub(crate) fn find_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
+    find_loaded_at(ctx, file, false)
+}
+
+/// The loaded DLL `requested` names: with `private`, the path a
+/// side-by-side assembly has it at. An assembly's DLL is known by its path
+/// alone, others by their last part.
+pub(crate) fn find_loaded_at(ctx: &ApiContext, requested: &str, private: bool) -> Option<u32> {
+    let path = || crt::absolute(ctx, requested.as_bytes());
+    let path = requested.contains(['\\', '/', ':']).then(path).unwrap_or_default();
+    let file = file_name(requested);
+    let named = |m: &LoadedModule| {
+        if private || m.private { m.path.eq_ignore_ascii_case(&path) } else { same_name(&m.name, &file) }
+    };
     // (Not one being unloaded.)
-    ctx.modules.borrow().iter().find(|m| !m.going && same_name(&m.name, file)).map(|m| m.image_base)
+    ctx.modules.borrow().iter().find(|m| !m.going && named(m)).map(|m| m.image_base)
 }
 
 /// Whether two file names or paths name the same module: by their last

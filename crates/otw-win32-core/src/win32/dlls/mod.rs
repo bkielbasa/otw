@@ -112,12 +112,16 @@ pub enum Missing {
     Dll(String),
     /// A DLL on disk that does not export a function needed of it.
     EntryPoint { dll: String, name: String },
+    /// A side-by-side assembly its manifest depends on, or the manifest of
+    /// a DLL it imports (`sxs`).
+    SideBySide,
 }
 
 impl Missing {
     /// The status the process ends with.
     pub fn status(&self) -> u32 {
         match self {
+            Self::SideBySide => crate::win32::sxs::STATUS_SXS_CANT_GEN_ACTCTX,
             Self::Dll(_) => STATUS_DLL_NOT_FOUND,
             Self::EntryPoint { .. } => STATUS_ENTRYPOINT_NOT_FOUND,
         }
@@ -126,6 +130,7 @@ impl Missing {
     /// The Win32 error LoadLibrary sets.
     pub fn error(&self) -> u32 {
         match self {
+            Self::SideBySide => crate::win32::sxs::ERROR_SXS_CANT_GEN_ACTCTX,
             Self::Dll(_) => ERROR_MOD_NOT_FOUND,
             Self::EntryPoint { .. } => ERROR_PROC_NOT_FOUND,
         }
@@ -134,6 +139,7 @@ impl Missing {
     /// The message Windows shows.
     pub fn text(&self) -> String {
         match self {
+            Self::SideBySide => "The application has failed to start because its side-by-side configuration is incorrect.".to_string(),
             Self::Dll(dll) => format!(
                 "The code execution cannot proceed because {dll} was not found. Reinstalling the program may fix this problem."
             ),
@@ -148,6 +154,7 @@ impl Missing {
     pub fn caption(&self, program: &str) -> String {
         let program = program.rsplit(['\\', '/']).next().unwrap_or(program);
         match self {
+            Self::SideBySide => program.to_string(),
             Self::Dll(_) => format!("{program} - System Error"),
             Self::EntryPoint { .. } => format!("{program} - Entry Point Not Found"),
         }
@@ -205,22 +212,25 @@ pub fn missing_import(modules: &[(&str, &PeImage)]) -> Option<Missing> {
 pub enum Found<'a> {
     /// Loaded already: whether it exports a function.
     Loaded(Box<dyn Fn(&ImportName) -> bool + 'a>),
-    /// A file, to be loaded with it.
-    File(PeImage),
+    /// A file, to be loaded with it, and the number `find` knows it by.
+    File(PeImage, usize),
+    /// A file whose own manifest depends on an assembly that is missing.
+    SideBySide,
 }
 
 /// A DLL about to be loaded at run time (LoadLibrary), before anything of
 /// it is mapped: the first DLL it needs (or those need) that is missing,
 /// or the first function one of them lacks. `find` looks for a DLL as the
-/// loader would: loaded already, or a file.
-pub fn missing_dependency<'a>(image: &PeImage, find: &mut dyn FnMut(&str) -> Option<Found<'a>>) -> Option<Missing> {
+/// loader would for the DLL that needs it (0, or the number it gave that
+/// one): loaded already, or a file.
+pub fn missing_dependency<'a>(image: &PeImage, find: &mut dyn FnMut(&str, usize) -> Option<Found<'a>>) -> Option<Missing> {
     let mut seen = HashSet::new();
-    let mut pending: Vec<PeImage> = Vec::new();
-    if let Some(missing) = needs(image, find, &mut seen, &mut pending) {
+    let mut pending: Vec<(PeImage, usize)> = Vec::new();
+    if let Some(missing) = needs(image, 0, find, &mut seen, &mut pending) {
         return Some(missing);
     }
-    while let Some(image) = pending.pop() {
-        if let Some(missing) = needs(&image, find, &mut seen, &mut pending) {
+    while let Some((image, number)) = pending.pop() {
+        if let Some(missing) = needs(&image, number, find, &mut seen, &mut pending) {
             return Some(missing);
         }
     }
@@ -231,9 +241,10 @@ pub fn missing_dependency<'a>(image: &PeImage, find: &mut dyn FnMut(&str) -> Opt
 /// needs go on `pending`.
 fn needs<'a>(
     image: &PeImage,
-    find: &mut dyn FnMut(&str) -> Option<Found<'a>>,
+    number: usize,
+    find: &mut dyn FnMut(&str, usize) -> Option<Found<'a>>,
     seen: &mut HashSet<String>,
-    pending: &mut Vec<PeImage>,
+    pending: &mut Vec<(PeImage, usize)>,
 ) -> Option<Missing> {
     {
         for import in &image.imports {
@@ -248,19 +259,20 @@ fn needs<'a>(
                     .find(|name| !exported(name))
                     .map(|name| Missing::EntryPoint { dll: dll.to_owned(), name: import_text(name) })
             };
-            match find(dll) {
+            match find(dll, number) {
                 None => return Some(Missing::Dll(dll.to_owned())),
+                Some(Found::SideBySide) => return Some(Missing::SideBySide),
                 Some(Found::Loaded(exported)) => {
                     if let Some(missing) = lacking(&*exported) {
                         return Some(missing);
                     }
                 }
-                Some(Found::File(target)) => {
+                Some(Found::File(target, its)) => {
                     if let Some(missing) = lacking(&|name: &ImportName| exports(&target, name)) {
                         return Some(missing);
                     }
                     if seen.insert(stem(dll)) {
-                        pending.push(target);
+                        pending.push((target, its));
                     }
                 }
             }
@@ -424,11 +436,11 @@ mod tests {
         // so (or not) is what it needs, VCRUNTIME140.
         let find = |with_vcruntime: bool, gui_has: &'static str| {
             let (msvcp, vcruntime) = (msvcp.clone(), vcruntime.clone());
-            move |dll: &str| -> Option<Found<'static>> {
+            move |dll: &str, _by: usize| -> Option<Found<'static>> {
                 match dll.to_ascii_lowercase().as_str() {
                     "qt6gui.dll" => Some(Found::Loaded(Box::new(move |name: &ImportName| name.as_str() == Some(gui_has)))),
-                    "msvcp140.dll" => Some(Found::File(msvcp.clone())),
-                    "vcruntime140.dll" if with_vcruntime => Some(Found::File(vcruntime.clone())),
+                    "msvcp140.dll" => Some(Found::File(msvcp.clone(), 1)),
+                    "vcruntime140.dll" if with_vcruntime => Some(Found::File(vcruntime.clone(), 2)),
                     "vcruntime140.dll" => None,
                     other => panic!("{other} looked for"),
                 }
