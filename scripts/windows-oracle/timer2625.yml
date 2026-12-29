@@ -1,0 +1,56 @@
+# What DispatchMessage takes of an exception raised in a timer's procedure
+# (#2625). Built x64 and x86, run on Server 2025 and 2022.
+name: timer2625
+on:
+  push:
+    branches: [ci-2625]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CASES: "raise;noncontinuable;access;divide;break;int3;illegal;overflow;overflow_twice;no_timer;cxx;cxx_caught;cxx_noexcept;handled;continued;in_except;in_filter;in_finally;inner_timer;sent;longjmp;raise off;cxx off;inner_timer off;raise bare;raise bare off;access bare off;break bare off;queued;window;window off;ordinary;uoi"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT /TP /EHsc timer2625.c /Febin/timer2625-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in $env:CASES.Split(';')) {
+            "== $s" | Add-Content out\timer2625-x86.txt
+            cmd /c "bin\timer2625-x86.exe $s >> out\timer2625-x86.txt 2>&1"
+            "exit $s=$('{0:x8}' -f $LASTEXITCODE)" | Add-Content out\timer2625-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT /TP /EHsc timer2625.c /Febin/timer2625-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in $env:CASES.Split(';')) {
+            "== $s" | Add-Content out\timer2625-x64.txt
+            cmd /c "bin\timer2625-x64.exe $s >> out\timer2625-x64.txt 2>&1"
+            "exit $s=$('{0:x8}' -f $LASTEXITCODE)" | Add-Content out\timer2625-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timer2625-${{ matrix.os }}
+          path: scripts/windows-oracle/out

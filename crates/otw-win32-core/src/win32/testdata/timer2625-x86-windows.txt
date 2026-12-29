@@ -1,0 +1,73 @@
+# OTW's own probe scripts/windows-oracle/timer2625.c, x86, on GitHub's
+# windows-2025 runner (run 52430331459; windows-2022 printed the same).
+# Each case's lines, a repeated one once. Kept for tests (#2625).
+== raise
+raise: ret 0 caught 00000000 chain same err 4660 trail v:e0002625/0 f
+exit raise=00000000
+== noncontinuable
+noncontinuable: ret 0 caught 00000000 chain same err 4660 trail v:e0002625/1 f
+exit noncontinuable=00000000
+== access
+access: ret 0 caught 00000000 chain same err 4660 trail v:c0000005/0 f
+exit access=00000000
+== divide
+divide: ret 0 caught 00000000 chain same err 4660 trail v:c0000094/0 f
+exit divide=00000000
+== break
+break: ret 0 caught 00000000 chain same err 4660 trail v:80000003/0 f
+exit break=00000000
+== illegal
+illegal: ret 0 caught 00000000 chain same err 4660 trail v:c000001d/0 f
+exit illegal=00000000
+== overflow
+overflow: ret 0 caught 00000000 chain same err 4660 trail v:c00000fd/0 f
+exit overflow=00000000
+== in_finally
+in_finally: ret 0 caught 00000000 chain same err 4660 trail v:e0002625/0 f v:e0012625/0 f
+exit in_finally=00000000
+== inner_timer
+inner_timer: ret 0 caught 00000000 chain same err 4660 trail v:e0012625/0 inner=0 v:e0002625/0 f
+exit inner_timer=00000000
+== sent
+sent: ret 0 caught 00000000 chain same err 4660 trail v:e0002625/0 f
+exit sent=00000000
+== raise off
+raise: ret -1 caught e0002625 chain same err 4660 trail v:e0002625/0 o:e0002625 f
+exit raise off=00000000
+== inner_timer off
+inner_timer: ret -1 caught e0012625 chain same err 4660 trail v:e0012625/0 o:e0012625 f
+exit inner_timer off=00000000
+== raise bare
+raise: ret 0 caught 00000000 chain same err 4660 trail v:e0002625/0 f
+exit raise bare=00000000
+== raise bare off
+raise: top-level filter, trail v:e0002625/0 u:e0002625
+exit raise bare off=e0002625
+== access bare off
+access: top-level filter, trail v:c0000005/0 u:c0000005
+exit access bare off=c0000005
+== break bare off
+break: top-level filter, trail v:80000003/0 u:80000003
+exit break bare off=80000003
+== window
+window: ret -1 caught e0002625 trail v:e0002625/0 o:e0002625
+exit window=00000000
+== uoi
+uoi get process size 4: ret 0 err 4660 needed 5a5a5a5a out 5a5a5a5a5a
+uoi get station size 4: ret 0 err 4660 needed 5a5a5a5a out 5a5a5a5a5a
+uoi get desktop size 4: ret 0 err 4660 needed 5a5a5a5a out 5a5a5a5a5a
+uoi setW process value 0 size 0: ret 0 err 87
+uoi setW process value 0 size 1: ret 0 err 87
+uoi setW process value 0 size 8: ret 0 err 87
+uoi setW station value 0 size 4: ret 0 err 87
+uoi setW desktop value 0 size 4: ret 0 err 87
+uoi setW no handle value 0 size 4: ret 0 err 87
+raise: ret 0 caught 00000000 chain same err 4660 trail v:e0002625/0 f
+uoi setW process value 0 size 4: ret 1 err 4660
+raise: ret -1 caught e0002625 chain same err 4660 trail v:e0002625/0 o:e0002625 f
+uoi setW process value 1 size 4: ret 1 err 4660
+raise: ret 0 caught 00000000 chain same err 4660 trail v:e0002625/0 f
+uoi setA process value 0 size 4: ret 1 err 4660
+raise: ret -1 caught e0002625 chain same err 4660 trail v:e0002625/0 o:e0002625 f
+uoi setW process value 2 size 4: ret 1 err 4660
+raise: ret 0 caught 00000000 chain same err 4660 trail v:e0002625/0 f
