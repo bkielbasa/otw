@@ -12706,3 +12706,6 @@
 [xinput1_4.dll]
 [xinput9_1_0.dll]
 [xmllite.dll]
+1 CreateXmlReader
+2 CreateXmlReaderInputWithEncodingCodePage
+3 CreateXmlReaderInputWithEncodingName
