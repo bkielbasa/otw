@@ -47,13 +47,38 @@ fn a_program_without_comctl32_6_still_opens_theme_data() {
     assert_eq!(ux(&ctx, &mut memory, "IsAppThemed", &[]), header[3].parse::<u32>().unwrap());
     assert_eq!(ux(&ctx, &mut memory, "IsThemeActive", &[]), header[1].parse::<u32>().unwrap());
     let mut classes = 0;
+    let mut last_theme = 0;
     for line in WINDOWS.lines() {
+        if let Some(rest) = line.strip_prefix("  colours ") {
+            let opened = theme_of(last_theme).unwrap();
+            for item in rest.split(' ') {
+                let (triple, answer) = item.split_once('=').unwrap();
+                let mut nums = triple.split('/').map(|n| n.parse::<u32>().unwrap());
+                let (part, state, property) = (nums.next().unwrap(), nums.next().unwrap(), nums.next().unwrap());
+                let (want_hr, _) = answer.split_once(':').unwrap();
+                // (On Server 2025 DarkMode_Explorer::BUTTON's check box has
+                // white text in state 5; theme1080 was Server 2022, #2713.)
+                if opened.name() == "DarkMode_Explorer::BUTTON" && (part, state, property) == (3, 5, 3803) {
+                    continue;
+                }
+                memory.write_u32(0x300, 0xABCDEF).unwrap();
+                let hr = ux(&ctx, &mut memory, "GetThemeColor", &[last_theme, part, state, property, 0x300]);
+                if want_hr == "00000000" {
+                    assert_eq!(hr, S_OK, "{} {item}", opened.name());
+                } else {
+                    assert_eq!((hr, memory.read_u32(0x300)), (u32::from_str_radix(want_hr, 16).unwrap(), Some(0xABCDEF)), "{} {item}", opened.name());
+                }
+            }
+            continue;
+        }
         let Some((name, rest)) = line.split_once(": null-window ") else { continue };
         let opens = !rest.starts_with("NULL");
         let list = wide(&mut memory, 0x100, name);
+        last_theme = 0;
         for hwnd in [0, 0x50] {
             let theme = ux(&ctx, &mut memory, "OpenThemeData", &[hwnd, list]);
             assert_eq!(theme != 0, opens, "{name} (window {hwnd:#x})");
+            last_theme = theme;
         }
         classes += 1;
     }
@@ -327,7 +352,8 @@ fn parts_states_and_properties_answer_from_the_style() {
     // Colours: COLORREFs.
     assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 4, tmt::TEXTCOLOR, 0x200]), S_OK);
     assert_eq!(memory.read_u32(0x200), Some(gfx::rgb_to_colorref(look::INK_DISABLED)));
-    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 2, tmt::BORDERCOLOR, 0x200]), S_OK);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 2, tmt::BORDERCOLOR, 0x200]), E_PROP_ID_UNSUPPORTED);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[handle(Class::Edit), 1, 3, tmt::BORDERCOLOR, 0x200]), S_OK);
     assert_eq!(memory.read_u32(0x200), Some(gfx::rgb_to_colorref(theme::accent())));
     assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[button, 1, 1, 9999, 0x200]), E_PROP_ID_UNSUPPORTED);
     assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[0x10, 1, 1, tmt::TEXTCOLOR, 0x200]), E_HANDLE);
@@ -796,6 +822,15 @@ fn parts_measure_as_windows() {
             "-".into()
         };
         assert_eq!(got, font_want, "font: {line}");
+        for (property, name) in [(tmt::TEXTCOLOR, "text"), (tmt::FILLCOLOR, "fill"), (tmt::BORDERCOLOR, "border"), (tmt::GLYPHTEXTCOLOR, "glyph")] {
+            memory.write_u32(0x200, 0x12_3456).unwrap();
+            let hr = ux(&ctx, &mut memory, "GetThemeColor", &[theme, part, state, property, 0x200]);
+            if want(name) == "-" {
+                assert_eq!((hr, memory.read_u32(0x200)), (E_PROP_ID_UNSUPPORTED, Some(0x12_3456)), "{name}: {line}");
+            } else {
+                assert_eq!(hr, S_OK, "{name}: {line}");
+            }
+        }
         rows += 1;
     }
     assert_eq!(classes, 41);
@@ -1272,6 +1307,19 @@ fn sub_application_classes_replay_windows() {
                 want => assert_eq!((hr, got.join(",")), (S_OK, want.to_string()), "{key}: {line}"),
             }
         }
+        let opened = theme_of(theme).unwrap();
+        for (property, key) in [(tmt::TEXTCOLOR, "text"), (tmt::FILLCOLOR, "fill"), (tmt::BORDERCOLOR, "border"), (tmt::GLYPHTEXTCOLOR, "glyph")] {
+            if property == tmt::TEXTCOLOR && opened.check_box_in_dark_mode(part as i32) {
+                continue;
+            }
+            memory.write_u32(0x300, 0x12_3456).unwrap();
+            let hr = ux(&ctx, &mut memory, "GetThemeColor", &[theme, part, state, property, 0x300]);
+            if word(rest, key) == "-" {
+                assert_eq!((hr, memory.read_u32(0x300)), (E_PROP_ID_UNSUPPORTED, Some(0x12_3456)), "{key}: {line}");
+            } else {
+                assert_eq!(hr, S_OK, "{key}: {line}");
+            }
+        }
         checked += 1;
     }
     assert_eq!(classes, 62);
@@ -1295,9 +1343,14 @@ fn dark_mode_sub_applications_draw_dark() {
     let dark = { let list = wide(&mut memory, 0x100, "DarkMode_Explorer::Button"); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) };
     let light = handle(Class::Button);
     assert!(level(colour(&mut memory, dark, 1, 1, tmt::TEXTCOLOR)) > 0xC0, "light text");
-    assert!(level(colour(&mut memory, dark, 1, 1, tmt::FILLCOLOR)) < 0x40, "a dark face");
-    assert!(level(colour(&mut memory, dark, 1, 2, tmt::FILLCOLOR)) > level(colour(&mut memory, dark, 1, 1, tmt::FILLCOLOR)), "hot: lighter");
-    assert!(level(colour(&mut memory, light, 1, 1, tmt::FILLCOLOR)) > 0xC0, "the base class's: light");
+    // Windows' push button has no TMT_FILLCOLOR (theme2713.c, #2768);
+    // DarkMode::Toolbar has a dark one, lighter when hot.
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[dark, 1, 1, tmt::FILLCOLOR, 0x300]), E_PROP_ID_UNSUPPORTED);
+    assert_eq!(ux(&ctx, &mut memory, "GetThemeColor", &[light, 1, 1, tmt::FILLCOLOR, 0x300]), E_PROP_ID_UNSUPPORTED);
+    let dark_bar = { let list = wide(&mut memory, 0x100, "DarkMode::Toolbar"); ux(&ctx, &mut memory, "OpenThemeData", &[0, list]) };
+    assert!(level(colour(&mut memory, dark_bar, 1, 1, tmt::FILLCOLOR)) < 0x40, "a dark face");
+    assert!(level(colour(&mut memory, dark_bar, 1, 2, tmt::FILLCOLOR)) > level(colour(&mut memory, dark_bar, 1, 1, tmt::FILLCOLOR)), "hot: lighter");
+    assert!(level(colour(&mut memory, handle(Class::Toolbar), 1, 1, tmt::FILLCOLOR)) > 0xC0, "the base class's: light");
     // Drawn so.
     let (dc, bits) = dib_dc(&ctx, &mut memory);
     gdi::write_rect(&mut memory, 0x400, Rect::new(0, 0, 40, 30));

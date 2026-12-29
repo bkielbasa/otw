@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Make crates/otw-win32-core/src/win32/uxtheme/metrics.rs from what
-theme488.c measured on Windows Server 2022 (#488): for each class
+theme488.c measured on Windows Server 2022 (#488, #2768): for each class
 OpenThemeData opens and each part IsThemePartDefined has (and part 0, the
 class's own), GetThemePartSize's minimum, true and drawn sizes,
-GetThemeMargins' sizing and content margins and GetThemeFont's font, and
-the role of the part's text and fill colours in the classes that are new
-to OTW's style (OTW draws its own colours; the role says which of them). A state gets a row of its own where any of
+GetThemeMargins' sizing and content margins, GetThemeFont's font, and the
+roles of the part's text, fill and border colours (OTW draws in its own
+colours; the roles say which properties Windows' style has and which of
+OTW's colours they take). A state gets a row of its own where any of
 these differs from state 1's. Sub-application classes (Explorer::...) are
 left out there.
 
@@ -32,7 +33,7 @@ SUBAPPS_TARGET = ROOT / "crates/otw-win32-core/src/win32/uxtheme/subapps.rs"
 LINE = re.compile(
     r"\s*(?:part (?P<cls>\S+) (?P<part>\d+) def=(?P<def>\d)|state (?P<state>\d+)) min=(?P<min>\S+) true=(?P<true>\S+) "
     r"draw=(?P<draw>\S+) sizing=(?P<sizing>\S+) content=(?P<content>\S+) font=(?P<font>.+?) text=(?P<text>\S+) "
-    r"fill=(?P<fill>\S+) border=\S+ glyph=\S+ bsize=\S+ bg=\S+(?: drawn=(?P<drawn>\S+))?$"
+    r"fill=(?P<fill>\S+) border=(?P<border>\S+) glyph=\S+ bsize=\S+ bg=\S+(?: drawn=(?P<drawn>\S+))?$"
 )
 
 
@@ -70,10 +71,16 @@ def ink(text):
     return "Ink::Dim"
 
 
-def fill(text):
+def fill(cls, text):
     if text == "-":
         return "Fill::None"
+    if cls.startswith("DarkMode") and luminance(text) < 0x80:
+        return "Fill::Dark"
     return "Fill::Field" if text == "#FFFFFF" else "Fill::Face"
+
+
+def border(text):
+    return "false" if text == "-" else "true"
 
 
 def draw(m):
@@ -90,28 +97,28 @@ def luminance(text):
     return (r * 299 + g * 587 + b * 114) // 1000
 
 
-def variant_fill(cls, m):
-    """A sub-application part's fill role: what it was drawn with in the
-    middle (on magenta: a see-through overlay is a face), else its fill
-    colour; dark where that is dark, in the dark-mode applications only
-    (elsewhere a dark middle is a glyph's)."""
+def drawn_dark(cls, m):
+    """Whether a dark-mode sub-application's part is drawn dark in the
+    middle (on magenta: a see-through overlay is not dark), else has a
+    dark fill colour."""
+    if not cls.startswith("DarkMode"):
+        return "false"
     centre = (m["drawn"] or "").split("/")[1:2]
     colour = centre[0] if centre and centre[0].startswith("#") else m["fill"]
     if colour == "-":
-        return "Fill::None"
+        return "false"
     r, g, b = channels(colour)
     if r - g > 0x40 and b - g > 0x40:
-        return "Fill::Face"
-    if luminance(colour) < 0x80 and cls.startswith("DarkMode"):
-        return "Fill::Dark"
-    return "Fill::Field" if colour == "#FFFFFF" else "Fill::Face"
+        return "false"
+    return "true" if luminance(colour) < 0x80 else "false"
 
 
 def variant_row(cls, part, state, defined, m):
     kind = draw(m) if m["draw"].startswith("8") or m["draw"] == "100x40" or m["draw"] == m["true"] else "Draw::True"
     return (
         f'    r("{cls}", {part}, {state}, {"true" if defined else "false"}, {size(m["min"])}, {size(m["true"])}, {kind}, '
-        f'{margins(m["sizing"])}, {margins(m["content"])}, {font(m["font"])}, {ink(m["text"])}, {variant_fill(cls, m)}),'
+        f'{margins(m["sizing"])}, {margins(m["content"])}, {font(m["font"])}, {ink(m["text"])}, {fill(cls, m["fill"])}, '
+        f'{border(m["border"])}, {drawn_dark(cls, m)}),'
     )
 
 
@@ -169,20 +176,11 @@ def subapps():
     print(f"{len(classes)} sub-application classes, {len(rows)} rows", file=sys.stderr)
 
 
-# The classes OTW's style had before #488: they keep OTW's own looks, so
-# their colours' roles are not kept.
-OWN_LOOKS = {"BUTTON", "EDIT", "SCROLLBAR", "TAB", "PROGRESS", "TOOLBAR", "REBAR", "HEADER", "LISTVIEW", "TREEVIEW",
-             "COMBOBOX", "STATUS", "SPIN", "TRACKBAR", "WINDOW", "TOOLTIP", "LISTBOX"}
-
-
 def row(cls, part, state, defined, m):
-    if cls in OWN_LOOKS:
-        roles = "Ink::None, Fill::None"
-    else:
-        roles = f"{ink(m['text'])}, {fill(m['fill'])}"
     return (
         f'    r("{cls}", {part}, {state}, {"true" if defined else "false"}, {size(m["min"])}, {size(m["true"])}, {draw(m)}, '
-        f'{margins(m["sizing"])}, {margins(m["content"])}, {font(m["font"])}, {roles}),'
+        f'{margins(m["sizing"])}, {margins(m["content"])}, {font(m["font"])}, {ink(m["text"])}, {fill(cls, m["fill"])}, '
+        f'{border(m["border"])}, false),'
     )
 
 

@@ -67,6 +67,10 @@ pub struct Row {
     pub font: Option<(i16, i16, bool)>,
     pub ink: Ink,
     pub fill: Fill,
+    /// GetThemeColor(TMT_BORDERCOLOR): the part has a border colour.
+    pub border: bool,
+    /// A dark-mode sub-application's part Windows draws dark.
+    pub dark: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -83,8 +87,10 @@ pub const fn r(
     font: Option<(i16, i16, bool)>,
     ink: Ink,
     fill: Fill,
+    border: bool,
+    dark: bool,
 ) -> Row {
-    Row { class, part, state, defined, min, size, draw, sizing, content, font, ink, fill }
+    Row { class, part, state, defined, min, size, draw, sizing, content, font, ink, fill, border, dark }
 }
 
 /// The face of every font Windows' style gives.

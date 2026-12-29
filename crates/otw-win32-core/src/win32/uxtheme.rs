@@ -250,7 +250,7 @@ impl Theme {
             return part >= 9 && self.variant.is_some() && self.name().starts_with("DarkMode");
         }
         self.variant.is_some()
-            && parts::find(self.name(), part, state).is_some_and(|row| row.fill == parts::Fill::Dark || (row.ink == parts::Ink::OnDark && self.name().starts_with("DarkMode")))
+            && parts::find(self.name(), part, state).is_some_and(|row| row.dark || (row.ink == parts::Ink::OnDark && self.name().starts_with("DarkMode")))
     }
 
     /// A dark-mode Button's BP_CHECKBOX: on Server 2025 its text is light,
@@ -260,14 +260,11 @@ impl Theme {
         self.class == Class::Button && part == 3 && self.variant.is_some() && self.name().starts_with("DarkMode")
     }
 
-    /// Whether GetThemeColor has a text colour for the part. A dark-mode
-    /// class answers none where Windows has none (label2713.c, #2713): a
-    /// program that looks at the colour alone keeps the one it had, not
-    /// black for its dark ground.
+    /// Whether GetThemeColor has a text colour for the part (label2713.c,
+    /// #2713, #2768): Windows fails with 80070490 where its style has none.
     fn has_text_color(self, part: i32, state: i32) -> bool {
-        !(self.variant.is_some() && self.name().starts_with("DarkMode"))
-            || self.check_box_in_dark_mode(part)
-            || parts::find(self.name(), part, state).is_none_or(|row| row.ink != parts::Ink::None)
+        self.check_box_in_dark_mode(part)
+            || parts::find(self.name(), part, state).is_some_and(|row| row.ink != parts::Ink::None)
     }
 }
 
@@ -550,6 +547,9 @@ fn colorref(rgb: gfx::Rgb) -> u32 {
 /// part of a sub-application variant in OTW's dark look (#1047).
 fn part_look(theme: impl Into<Theme>, part: i32, state: i32) -> Option<Look> {
     let theme = theme.into();
+    if !theme.class.own_look() && theme.class != Class::Menu {
+        return look::role_look(theme.name(), part, state.max(1));
+    }
     let look = look::look(theme.class, part, state.max(1));
     if !theme.dark(part, state) {
         // (A dark-mode check box's label is light, whatever its box is:
@@ -559,10 +559,14 @@ fn part_look(theme: impl Into<Theme>, part: i32, state: i32) -> Option<Look> {
     if theme.class == Class::Menu {
         return look::menu_look(crate::win32::theme::menus(true), part, state.max(1)).or(look);
     }
+    if theme.class == Class::Tooltip {
+        return look::tooltip_look(&crate::win32::theme::DARK, part).or_else(|| Some(look::dark(Look::default())));
+    }
     Some(look::dark(look.unwrap_or_default()))
 }
 
 /// Theme property ids (vssym32.h's TMT_*).
+#[allow(dead_code)]
 mod tmt {
     pub const BORDERCOLOR: u32 = 3801;
     pub const FILLCOLOR: u32 = 3802;
@@ -601,17 +605,24 @@ mod tmt {
     pub const ICONTITLEFONT: u32 = 806;
 }
 
-/// GetThemeColor's answer: a part's colour property.
+/// GetThemeColor's answer: a part's colour property, where Windows' style
+/// has one ([`parts`], #2768).
 pub fn theme_color(class: impl Into<Theme>, part: i32, state: i32, property: u32) -> Option<gfx::Rgb> {
     let class: Theme = class.into();
-    let look = part_look(class, part, state)?;
+    let row = parts::find(class.name(), part, state)?;
     match property {
-        tmt::BORDERCOLOR | tmt::BORDERCOLORHINT => look.border.or(look.fill),
-        tmt::FILLCOLOR | tmt::FILLCOLORHINT => look.fill.or(Some(look::FIELD)),
-        tmt::TEXTCOLOR if !class.has_text_color(part, state) => None,
-        tmt::TEXTCOLOR | tmt::TEXTCOLORHINT => Some(look.text),
-        tmt::GLYPHTEXTCOLOR => Some(look.glyph_color),
-        tmt::ACCENTCOLORHINT => Some(crate::win32::theme::accent()),
+        tmt::BORDERCOLOR if row.border => {
+            Some(part_look(class, part, state).and_then(|look| look.border).unwrap_or(if row.dark { crate::win32::theme::DARK.border } else { look::LINE }))
+        }
+        tmt::FILLCOLOR => match row.fill {
+            parts::Fill::None => None,
+            parts::Fill::Dark => Some(part_look(class, part, state).and_then(|look| look.fill).unwrap_or(crate::win32::theme::DARK.surface)),
+            parts::Fill::Field => Some(look::look(class.class, part, state.max(1)).and_then(|look| look.fill).unwrap_or(look::FIELD)),
+            parts::Fill::Face => Some(look::look(class.class, part, state.max(1)).and_then(|look| look.fill).unwrap_or(look::FACE_DISABLED)),
+        },
+        tmt::TEXTCOLOR if class.has_text_color(part, state) => {
+            Some(part_look(class, part, state).map_or_else(|| look::ink_of(row.ink, class.dark(part, state)), |look| look.text))
+        }
         tmt::EDGELIGHTCOLOR => Some(look::sys_color(22)),
         tmt::EDGEHIGHLIGHTCOLOR => Some(look::sys_color(20)),
         tmt::EDGESHADOWCOLOR => Some(look::sys_color(16)),
@@ -1114,17 +1125,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     return ok(E_FAIL);
                 }
                 let options = field(memory, 4);
-                // DTT_COLORPROP: the part's text colour property. (Windows'
-                // push button has no fill colour, and asked for
-                // TMT_FILLCOLOR draws in its text colour; OTW's parts
-                // answer GetThemeColor's fill for every part, so only text
-                // colours are taken.)
+                // DTT_COLORPROP: the colour property `iColorPropId`, where
+                // the part has it (else the part's text colour, as for a
+                // push button asked for TMT_FILLCOLOR).
                 if options & DTT_COLORPROP != 0 {
-                    let property = field(memory, 40);
-                    if matches!(property, tmt::TEXTCOLOR | tmt::TEXTCOLORHINT | tmt::GLYPHTEXTCOLOR) {
-                        if let Some(c) = theme_color(class, part, state, property) {
-                            color = c;
-                        }
+                    if let Some(c) = theme_color(class, part, state, field(memory, 40)) {
+                        color = c;
                     }
                 }
                 if options & DTT_TEXTCOLOR != 0 {
