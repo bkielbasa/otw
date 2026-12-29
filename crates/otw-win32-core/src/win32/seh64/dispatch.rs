@@ -106,23 +106,10 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
             bytes[20 + index * 4..24 + index * 4].copy_from_slice(&(*value as u32).to_le_bytes());
         }
         let _ = memory.write_bytes_at(record, &bytes);
-        let mut bytes = vec![0u8; eh::CONTEXT_SIZE as usize];
-        let put = |bytes: &mut Vec<u8>, at: u32, value: u32| bytes[at as usize..at as usize + 4].copy_from_slice(&value.to_le_bytes());
-        put(&mut bytes, 0, 0x0001_0007); // CONTEXT_FULL
-        for (at, value) in [
-            (eh::CTX_EDI, registers.edi),
-            (eh::CTX_ESI, registers.esi),
-            (eh::CTX_EBX, registers.ebx),
-            (eh::CTX_EDX, registers.edx),
-            (eh::CTX_ECX, registers.ecx),
-            (eh::CTX_EAX, registers.eax),
-            (eh::CTX_EBP, registers.ebp),
-            (eh::CTX_EIP, eip),
-            (eh::CTX_ESP, esp),
-        ] {
-            put(&mut bytes, at, value);
-        }
+        let frame = crate::kernel::memory::Registers { esp, ..registers };
+        let bytes = eh::exception_context(memory, &frame, eh::RaisedAt { eip, esp, eax: registers.eax });
         let _ = memory.write_bytes_at(context, &bytes);
+        crate::kernel::debugregs::into_context(memory, context, false, code);
         // (A 32-bit process's blocks are below 4 GiB.)
         let _ = memory.write_u32_at(pointers, record as u32);
         let _ = memory.write_u32_at(pointers + 4, context as u32);
@@ -835,7 +822,7 @@ fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &Dispatch, n
                 registers::resume_at(memory, registers::copy(&only.regs));
                 return ApiOutcome::new(0, count);
             }
-            let regs = ctx_read_at(memory, dispatch.context);
+            let regs = ctx_restore_at(memory, dispatch.context);
             // (An x64 thread's debug registers, #2348.)
             if !memory.is_arm64() {
                 crate::kernel::debugregs::from_context(memory, dispatch.context, true);

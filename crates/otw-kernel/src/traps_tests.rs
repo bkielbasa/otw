@@ -113,7 +113,34 @@ fn handlers_run_with_the_direction_flag_clear_and_the_context_has_it() {
         lines += 1;
     }
     assert_eq!(lines, 10);
-    assert_eq!(handler_eflags(0x702), 0x202);
+    assert_eq!(handler_eflags(0x1_0702), 0x202);
+}
+
+#[test]
+fn a_faults_context_has_rf_set_and_a_traps_not() {
+    // cont2348.c (`privileged` and `floating`) and trap2301.c (#2618):
+    // every fault's context has RF (0x10000) set; traps (int3, F1, single
+    // step, int 2Ch, into) have it clear.
+    let mut faults = 0;
+    for file in [include_str!("testdata/cont2348-privileged-windows.txt"), include_str!("testdata/cont2348-floating-windows.txt")] {
+        let mut x64 = false;
+        for text in file.lines() {
+            x64 = (x64 || text == "[x64]") && text != "[x86]";
+            let word = |name: &str| text.split(&format!("{name} ")).nth(1).map(|rest| rest.split(' ').next().unwrap()).map(|hex| u64::from_str_radix(hex, 16).unwrap());
+            let (Some(code), Some(context)) = (word("code"), word("context-flags")) else { continue };
+            assert_eq!(context_eflags(code as u32, 0x202, x64), context, "{text}");
+            faults += 1;
+        }
+    }
+    assert_eq!(faults, 48 + 28);
+    for x64 in [false, true] {
+        for fault in [0xC000_0005, 0xC000_001D, 0xC000_0094, 0xC000_0096, 0xC000_008C, 0x8000_0001, 0x8000_0002] {
+            assert_ne!(context_eflags(fault, 0x202, x64) & crate::debugregs::EFLAGS_RF, 0, "{fault:#x}, x64 {x64}");
+        }
+        for trap in [STATUS_BREAKPOINT, STATUS_SINGLE_STEP, STATUS_ASSERTION_FAILURE, 0xC000_0095] {
+            assert_eq!(context_eflags(trap, 0x1_0202, x64) & crate::debugregs::EFLAGS_RF, 0, "{trap:#x}, x64 {x64}");
+        }
+    }
 }
 
 /// The general protection faults by the probe's names; EAX is 0.

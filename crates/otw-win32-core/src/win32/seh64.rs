@@ -310,6 +310,25 @@ fn ctx_read_at(memory: &mut dyn GuestMemory, va: u64) -> Box<FullRegisters> {
     Box::new(if arm64 { context_arm64::decode(&bytes) } else { context64::decode(&bytes) })
 }
 
+/// [`ctx_read_at`] for resuming a thread from a CONTEXT: if an x64
+/// handler cleared `CONTEXT_FLOATING_POINT` (`0x08`) in `ContextFlags`,
+/// the thread keeps its own `MxCsr`, `XMM` and x87 registers.
+#[inline(never)]
+fn ctx_restore_at(memory: &mut dyn GuestMemory, va: u64) -> Box<FullRegisters> {
+    let mut regs = ctx_read_at(memory, va);
+    if !memory.is_arm64() {
+        let flags = rd32(memory, va + 0x30);
+        if flags != 0 && flags & 0x08 == 0 {
+            if let Some(current) = memory.full_registers() {
+                regs.mxcsr = current.mxcsr;
+                regs.xmm = current.xmm;
+                regs.x87 = current.x87;
+            }
+        }
+    }
+    regs
+}
+
 #[cfg(test)]
 fn ctx_write(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters, unwound_to_call: bool) {
     ctx_write_at(memory, u64::from(va), regs, unwound_to_call);
@@ -323,7 +342,7 @@ fn ctx_write_at(memory: &mut dyn GuestMemory, va: u64, regs: &FullRegisters, unw
             let _ = memory.write_u32_at(va, flags | unwind_arm64::CONTEXT_UNWOUND_TO_CALL);
         }
     } else {
-        let _ = memory.write_bytes_at(va, &context64::encode(regs));
+        let _ = memory.write_bytes_at(va, &context64::encode_exception(regs));
     }
 }
 
@@ -776,7 +795,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         cxx_frame::CATCH_BLOCK => ok(cxx_frame::call_catch_block(ctx, memory, arg(0))),
         "RtlRestoreContext" => {
             let arm64 = memory.is_arm64();
-            let regs = ctx_read_at(memory, arg(0));
+            let regs = if arg(1) == 0 { ctx_restore_at(memory, arg(0)) } else { ctx_read_at(memory, arg(0)) };
             let unwound = arm64 && (rd32(memory, arg(0)) & unwind_arm64::CONTEXT_UNWOUND_TO_CALL != 0);
             if arg(1) != 0 {
                 restore(ctx, memory, regs, unwound, arg(1));

@@ -64,7 +64,7 @@ fn raise_exception(memory: &mut dyn GuestMemory, record: u32) -> ApiOutcome {
         return eh::raise(memory, STATUS_ACCESS_VIOLATION, 0, &[0, record], 1);
     };
     let at = RaisedAt { eip: back, esp: registers.esp + 8, eax: registers.eax };
-    let context = eh::context_at(&registers, at, eh::thread_eflags(memory));
+    let context = eh::exception_context(memory, &registers, at);
     eh::deliver(memory, &bytes, &context, registers.esp, 1)
 }
 
@@ -77,10 +77,15 @@ fn nt_raise_exception(memory: &mut dyn GuestMemory, record: u32, context: u32, f
     if !eh::chain_readable(memory, record) {
         return ApiOutcome::new(STATUS_ACCESS_VIOLATION, 3);
     }
-    let (Some(bytes), Some(registers)) = (
-        memory.read_bytes(record, RECORD_SIZE as usize),
-        memory.read_bytes(context, CONTEXT_SIZE as usize),
-    ) else {
+    let registers = memory.read_bytes(context, CONTEXT_SIZE as usize).or_else(|| {
+        let mut short = memory.read_bytes(context, 0xCC)?;
+        if u32::from_le_bytes(short[..4].try_into().ok()?) & 0x20 != 0 {
+            return None;
+        }
+        short.resize(CONTEXT_SIZE as usize, 0);
+        Some(short)
+    });
+    let (Some(bytes), Some(registers)) = (memory.read_bytes(record, RECORD_SIZE as usize), registers) else {
         return ApiOutcome::new(STATUS_ACCESS_VIOLATION, 3);
     };
     let code = rd(memory, record);

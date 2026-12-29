@@ -12,15 +12,29 @@ pub const CONTEXT_SIZE: u32 = 0x4D0;
 pub const RECORD_SIZE: u32 = 0x98;
 /// CONTEXT_AMD64 | CONTROL | INTEGER | SEGMENTS | FLOATING_POINT.
 pub const CONTEXT_FULL: u32 = 0x10_000F;
+/// An x64 exception's ContextFlags (`CONTEXT_FULL | CONTEXT_XSTATE`,
+/// `trap2301.c`, #2618; a CPU exception's gets `CONTEXT_DEBUG_REGISTERS`
+/// too, `0x10_005F`).
+pub const CONTEXT_EXCEPTION: u32 = 0x10_004F;
 pub const RSP: u32 = 0x98;
 pub const RIP: u32 = 0xF8;
 
-/// The context's bytes for a set of registers.
+/// The context's bytes for a set of registers (`CONTEXT_FULL`).
 pub fn encode(full: &FullRegisters) -> Vec<u8> {
+    encode_with(full, CONTEXT_FULL)
+}
+
+/// An exception's context bytes (`CONTEXT_EXCEPTION`).
+pub fn encode_exception(full: &FullRegisters) -> Vec<u8> {
+    encode_with(full, CONTEXT_EXCEPTION)
+}
+
+fn encode_with(full: &FullRegisters, flags: u32) -> Vec<u8> {
     let mut bytes = vec![0u8; CONTEXT_SIZE as usize];
     let put = |bytes: &mut Vec<u8>, at: usize, value: &[u8]| bytes[at..at + value.len()].copy_from_slice(value);
-    put(&mut bytes, 0x30, &CONTEXT_FULL.to_le_bytes());
-    put(&mut bytes, 0x34, &full.mxcsr.to_le_bytes());
+    let mxcsr = if full.mxcsr == 0 { 0x1F80 } else { full.mxcsr };
+    put(&mut bytes, 0x30, &flags.to_le_bytes());
+    put(&mut bytes, 0x34, &mxcsr.to_le_bytes());
     for (at, selector) in [(0x38, 0x33u16), (0x3A, 0x2B), (0x3C, 0x2B), (0x3E, 0x53), (0x40, 0x2B), (0x42, 0x2B)] {
         put(&mut bytes, at, &selector.to_le_bytes());
     }
@@ -29,10 +43,12 @@ pub fn encode(full: &FullRegisters) -> Vec<u8> {
         put(&mut bytes, 0x78 + index * 8, &value.to_le_bytes());
     }
     put(&mut bytes, RIP as usize, &full.rip.to_le_bytes());
-    // FltSave (XMM_SAVE_AREA32): control word, MXCSR, then the XMM registers.
-    put(&mut bytes, 0x100, &0x27Fu16.to_le_bytes());
-    put(&mut bytes, 0x118, &full.mxcsr.to_le_bytes());
+    // FltSave (XMM_SAVE_AREA32): x87 state, MXCSR, then the XMM registers.
+    let x87 = crate::context32::x87_of(full);
+    put(&mut bytes, 0x100, &x87[..24]);
+    put(&mut bytes, 0x118, &mxcsr.to_le_bytes());
     put(&mut bytes, 0x11C, &0xFFFFu32.to_le_bytes());
+    put(&mut bytes, 0x120, &x87[32..]);
     for (index, xmm) in full.xmm.iter().enumerate() {
         put(&mut bytes, 0x1A0 + index * 16, xmm);
     }
@@ -53,6 +69,12 @@ pub fn decode(bytes: &[u8]) -> FullRegisters {
     }
     for (index, xmm) in full.xmm.iter_mut().enumerate() {
         xmm.copy_from_slice(&bytes[0x1A0 + index * 16..0x1B0 + index * 16]);
+    }
+    if bytes.len() >= 0x1A0 {
+        let mut x87 = [0u8; 160];
+        x87[..24].copy_from_slice(&bytes[0x100..0x118]);
+        x87[32..].copy_from_slice(&bytes[0x120..0x1A0]);
+        full.set_x87_image(&x87);
     }
     full
 }

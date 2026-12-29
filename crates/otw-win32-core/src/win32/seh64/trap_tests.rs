@@ -77,7 +77,7 @@ impl Thread {
         if self.x64 {
             let mut full = self.regs.clone();
             full.rip = raised.pc;
-            full.eflags = 0x202;
+            full.eflags = traps::context_eflags(raised.code, 0x202, true);
             let (rsp, record, context, frame) = abi64::dispatch_frame(raised.code, raised.address, &raised.params, &full);
             self.write_bytes(rsp as u32, &frame).unwrap();
             let sp = std::mem::replace(&mut self.regs.gpr[4], rsp);
@@ -99,7 +99,7 @@ impl Thread {
             esi: 0,
             edi: 0,
             eip: raised.pc as u32,
-            eflags: 0x202,
+            eflags: traps::context_eflags(raised.code, 0x202, false) as u32,
             cs: abi32::CODE_SELECTOR,
             ss: abi32::DATA_SELECTOR,
         };
@@ -116,12 +116,22 @@ impl Thread {
     fn note(&mut self, who: &str, record: u32, context: u32) {
         let word = |t: &mut Thread, at: u32| if t.x64 { t.read_u64(at).unwrap() } else { t.read_u32(at).unwrap().into() };
         let from = |at: u64| at as i64 - AT as i64;
-        let (address, count, params, size, pc) = if self.x64 { (0x10, 0x18, 0x20, 8, 0xF8) } else { (12, 16, 20, 4, 0xB8) };
+        let (address, count, params, size, pc, eflags_at, cf_at, dr_at) = if self.x64 {
+            (0x10, 0x18, 0x20, 8, 0xF8, 0x44, 0x30, 0x48)
+        } else {
+            (12, 16, 20, 4, 0xB8, 0xC0, 0, 4)
+        };
         let (code, flags, count) = (self.read_u32(record).unwrap(), self.read_u32(record + 4).unwrap(), self.read_u32(record + count).unwrap());
         let (address, pc) = (word(self, record + address), word(self, context + pc));
+        let (eflags, cf) = (self.read_u32(context + eflags_at).unwrap(), self.read_u32(context + cf_at).unwrap());
         let mut line = format!("{who} {}: code {code:X} flags {flags:X} addr {:+} pc {:+} params {count}", self.seen.len() + 1, from(address), from(pc));
         for i in 0..count {
             line += &format!(" p {:X}", word(self, record + params + size * i));
+        }
+        line += &format!(" tf {} rf {} cf {cf:X}", u32::from(eflags & 0x100 != 0), u32::from(eflags & 0x1_0000 != 0));
+        if cf & 0x10 != 0 {
+            let [dr0, dr6, dr7] = [0, 4, 5].map(|i| word(self, context + dr_at + size * i));
+            line += &format!(" dr0 {dr0:X} dr6 {dr6:X} dr7 {dr7:X}");
         }
         self.seen.push(line);
     }
@@ -155,6 +165,9 @@ impl GuestMemory for Thread {
     fn full_registers(&mut self) -> Option<FullRegisters> {
         Some(self.regs.clone())
     }
+    fn exception_dispatcher(&self) -> Option<u32> {
+        Some(0x7000_0000)
+    }
     fn resume_pending(&self) -> bool {
         self.went_on.is_some()
     }
@@ -172,6 +185,9 @@ impl GuestMemory for Thread {
             _ if self.x64 => (self.read_u64(args[0] as u32)? as u32, self.read_u64(args[0] as u32 + 8)? as u32),
             _ => (self.read_u32(args[0] as u32)?, self.read_u32(args[0] as u32 + 4)?),
         };
+        if func == FRAME && self.read_u32(record + 4)? & 6 != 0 {
+            return Some(1);
+        }
         let who = match func {
             VEH => "veh",
             FRAME => "frame",
@@ -213,7 +229,7 @@ fn each_handler_sees_a_trap_once_and_in_order_then_the_process_ends_with_its_cod
         for (name, raised) in [("cd01", trap(1, x64)), ("cd2d", trap(0x2D, x64))] {
             let mut thread = Thread::new(x64, 1);
             let exit = thread.raise(&raised, true);
-            let expected: Vec<&str> = windows(x64, &format!("{name} ")).into_iter().map(|line| line.split(" tf ").next().unwrap()).collect();
+            let expected = windows(x64, &format!("{name} "));
             assert_eq!(thread.seen, expected, "{name}, x64 {x64}");
             assert_eq!(expected.len(), 3);
             assert_eq!((exit, thread.went_on), (Some(raised.code), None), "{name}, x64 {x64}");

@@ -25,91 +25,19 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use crate::kernel::context32;
 use crate::kernel::debugregs::{self, DebugRegisters};
 use crate::kernel::memory::FullRegisters;
 
-/// The x87's control word as a thread starts with it.
-pub const FRESH_FCW: u16 = 0x27F;
-/// MXCSR_MASK as an FXSAVE image of OTW's processor gives it.
-const MXCSR_MASK: u32 = 0xFFFF;
+pub use crate::kernel::context32::{apply_float_save, float_save, full_tag_word, x87_of, FRESH_FCW};
 
 /// x64's FltSave and x86's FloatSave and ExtendedRegisters, and both
 /// widths' debug registers, in a CONTEXT.
 const X64_FLTSAVE: usize = 0x100;
-const X86_FLOATSAVE: usize = 0x1C;
-const X86_EXTENDED: usize = 0xCC;
+const X86_FLOATSAVE: usize = context32::FLOATSAVE;
+const X86_EXTENDED: usize = context32::EXTENDED;
 const X64_DR: usize = 0x48;
 const X86_DR: usize = 0x4;
-
-/// `full`'s x87 image, or a fresh thread's where its runner gave none.
-pub fn x87_of(full: &FullRegisters) -> [u8; 160] {
-    if full.has_x87() {
-        return full.x87_image();
-    }
-    let mut image = [0u8; 160];
-    image[0..2].copy_from_slice(&FRESH_FCW.to_le_bytes());
-    image
-}
-
-/// The full tag word of an x87 image: for each physical register (bits
-/// 2i, 2i+1) empty (3) where the abridged tags say so, else classified
-/// from its contents: zero (1), special (2: NaN, infinity, denormal,
-/// unnormal) or valid (0).
-pub fn full_tag_word(image: &[u8; 160]) -> u16 {
-    let top = (u16::from_le_bytes([image[2], image[3]]) >> 11) & 7;
-    (0..8u16).fold(0, |tags, physical| {
-        let tag = if image[4] & (1 << physical) == 0 {
-            3
-        } else {
-            let slot = 32 + 16 * ((physical + 8 - top) & 7) as usize;
-            let mantissa = u64::from_le_bytes(image[slot..slot + 8].try_into().unwrap());
-            let exponent = u16::from_le_bytes([image[slot + 8], image[slot + 9]]) & 0x7FFF;
-            match (exponent, mantissa) {
-                (0x7FFF, _) => 2,
-                (0, 0) => 1,
-                (0, _) => 2,
-                _ if mantissa >> 63 == 0 => 2,
-                _ => 0,
-            }
-        };
-        tags | tag << (2 * physical)
-    })
-}
-
-/// An x86 CONTEXT's FloatSave (FLOATING_SAVE_AREA, 112 bytes) of an x87
-/// image, as Windows fills it.
-pub fn float_save(image: &[u8; 160]) -> [u8; 112] {
-    let mut area = [0u8; 112];
-    let word = |at: usize| u32::from(u16::from_le_bytes([image[at], image[at + 1]]));
-    area[0..4].copy_from_slice(&word(0).to_le_bytes());
-    area[4..8].copy_from_slice(&word(2).to_le_bytes());
-    area[8..12].copy_from_slice(&u32::from(full_tag_word(image)).to_le_bytes());
-    area[12..16].copy_from_slice(&image[8..12]);
-    for st in 0..8 {
-        area[28 + 10 * st..38 + 10 * st].copy_from_slice(&image[32 + 16 * st..42 + 16 * st]);
-    }
-    area
-}
-
-/// The x87 image with a FloatSave put in: the control and status words,
-/// the tags (empty where its tag word says so, full elsewhere), the last
-/// instruction and operand, ST0-ST7.
-pub fn apply_float_save(image: &mut [u8; 160], area: &[u8]) {
-    let dword = |at: usize| u32::from_le_bytes(area[at..at + 4].try_into().unwrap());
-    image[0..2].copy_from_slice(&area[0..2]);
-    image[2..4].copy_from_slice(&area[4..6]);
-    let tags = dword(8);
-    image[4] = (0..8).filter(|i| (tags >> (2 * i)) & 3 != 3).fold(0u8, |bits, i| bits | 1 << i);
-    let selector = dword(16);
-    image[6..8].copy_from_slice(&(((selector >> 16) & 0x7FF) as u16).to_le_bytes());
-    image[8..12].copy_from_slice(&area[12..16]);
-    image[12..14].copy_from_slice(&(selector as u16).to_le_bytes());
-    image[16..20].copy_from_slice(&area[20..24]);
-    image[20..22].copy_from_slice(&area[24..26]);
-    for st in 0..8 {
-        image[32 + 16 * st..42 + 16 * st].copy_from_slice(&area[28 + 10 * st..38 + 10 * st]);
-    }
-}
 
 /// `full`'s x87 state and debug registers into the CONTEXT `bytes` (its
 /// other parts already there: x64's MxCsr and XMM registers).
@@ -117,8 +45,8 @@ pub fn put_state(bytes: &mut [u8], full: &FullRegisters, x64: bool, arm64: bool)
     if arm64 {
         return;
     }
-    let image = x87_of(full);
     if x64 {
+        let image = x87_of(full);
         bytes[X64_FLTSAVE..X64_FLTSAVE + 24].copy_from_slice(&image[..24]);
         bytes[X64_FLTSAVE + 32..X64_FLTSAVE + 160].copy_from_slice(&image[32..]);
         for (i, value) in full.dr.iter().enumerate() {
@@ -126,15 +54,7 @@ pub fn put_state(bytes: &mut [u8], full: &FullRegisters, x64: bool, arm64: bool)
         }
         return;
     }
-    bytes[X86_FLOATSAVE..X86_FLOATSAVE + 112].copy_from_slice(&float_save(&image));
-    let extended = &mut bytes[X86_EXTENDED..X86_EXTENDED + 512];
-    extended[..160].copy_from_slice(&image);
-    let mxcsr = if full.mxcsr == 0 { 0x1F80 } else { full.mxcsr };
-    extended[24..28].copy_from_slice(&mxcsr.to_le_bytes());
-    extended[28..32].copy_from_slice(&MXCSR_MASK.to_le_bytes());
-    for (i, xmm) in full.xmm.iter().take(8).enumerate() {
-        extended[160 + 16 * i..176 + 16 * i].copy_from_slice(xmm);
-    }
+    context32::put_fp(bytes, full);
     for (i, value) in full.dr.iter().enumerate() {
         bytes[X86_DR + 4 * i..X86_DR + 4 * i + 4].copy_from_slice(&(*value as u32).to_le_bytes());
     }

@@ -179,12 +179,76 @@ fn a_64_bit_programs_raise_exception_has_no_debug_registers() {
     debugregs::set(thread.id, registers(AT + 5).kept(true), true);
     thread.handler = Some(|t, context| {
         let flags = t.read_u32(context + 0x30).unwrap();
-        t.seen = vec![format!("{}", flags & FLAGS)];
+        let eflags = t.read_u32(context + 0x44).unwrap();
+        t.seen = vec![format!("rf {} cf {flags:X}", u32::from(eflags & 0x1_0000 != 0))];
     });
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().nt.vectored = vec![(1, 0x5000)];
     call(&ctx, &mut thread, "RaiseException", &[0xE000_2301, 0, 0, 0]).unwrap();
-    assert_eq!(thread.seen, [format!("{}", flags & FLAGS)]);
+    assert_eq!(thread.seen, [format!("rf 0 cf {flags:X}")]);
     assert_ne!(now(&thread), (0, 0, 0), "and going on from it leaves the thread's");
     debugregs::forget(thread.id);
+}
+
+#[test]
+fn a_32_bit_programs_raise_exception_has_windows_context_flags_and_debug_registers() {
+    let kept = include_str!("../testdata/trap2301-2618-windows.txt")
+        .split("[x86]\n")
+        .nth(1)
+        .unwrap()
+        .split("\n[")
+        .next()
+        .unwrap();
+    let veh = kept.lines().find_map(|l| l.strip_prefix("RaiseException veh 1: ")).unwrap();
+    let after_line = kept.lines().find_map(|l| l.strip_prefix("RaiseException after: ")).unwrap();
+    let expected_cf = u32::from_str_radix(veh.split(" cf ").nth(1).unwrap().split(' ').next().unwrap(), 16).unwrap();
+    let mut thread = Thread::new(false, FIRST_THREAD + 0x210);
+    debugregs::set(thread.id, DebugRegisters::default(), true);
+    thread.handler = Some(|t, context| {
+        for index in 0..4 {
+            put(t, context, index, 0x4242_4240 + index);
+        }
+        put(t, context, 5, 0);
+    });
+    let outcome = eh::raise_from_kernelbase(&mut thread, 0xE000_2301, 0, &[], crate::kernel::memory::KERNELBASE_HANDLE32);
+    assert_eq!(outcome.exit_code, None);
+    let esp = thread.went_on; // request_resume sets went_on to DISPATCHER, frame is at SP - ...
+    let _ = esp;
+    // Dispatch the frame eh::raise_from_kernelbase placed below RaiseException's Esp.
+    let raise_esp = (0x0E00_0000u32.wrapping_sub(4).wrapping_sub(88)) & !7;
+    let base = raise_esp.wrapping_sub(0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) & !0xF;
+    let (record, context) = (thread.read_u32(base + 4).unwrap(), thread.read_u32(base + 8).unwrap());
+    thread.went_on = None;
+    let handlers = eh::Vectored { exception: vec![0x5000], ..Default::default() };
+    assert_eq!(eh::dispatcher_with(&mut thread, record, context, &handlers).exit_code, None);
+    assert!(thread.seen[0].ends_with(&format!("tf 0 rf 0 cf {expected_cf:X} dr0 0 dr6 0 dr7 0")), "{}", thread.seen[0]);
+    assert_eq!(now(&thread), line(after_line));
+    debugregs::forget(thread.id);
+}
+
+#[test]
+fn a_fault_at_an_armed_execute_breakpoint_goes_on_past_it_once_without_the_handlers_help() {
+    // Issue #2618: a fault's context has RF set, so a handler that mends
+    // the fault and returns EXCEPTION_CONTINUE_EXECUTION without touching
+    // EFlags lets the execute breakpoint at the faulting instruction
+    // through once; a trap's context has RF clear.
+    for x64 in [false, true] {
+        let mut thread = Thread::new(x64, FIRST_THREAD + 0x400 + u32::from(x64));
+        debugregs::set(thread.id, registers(AT).kept(x64), true);
+        thread.handler = Some(|_, _| {});
+        // Fault at AT (`cd01`): RF is 1 in the context, so the breakpoint
+        // at AT is let through once when the handler continues.
+        thread.went_on = None;
+        assert_eq!(thread.raise(&trap(1, x64), true), None);
+        assert_eq!(thread.went_on, Some(AT));
+        assert!(debugregs::execute_hit(thread.id, AT).is_none(), "x64 {x64}: fault's RF lets AT through once");
+        assert!(debugregs::execute_hit(thread.id, AT).is_some(), "x64 {x64}: armed again for the next visit");
+        // Trap at AT (`cc`): RF is 0 in the context, so the breakpoint is
+        // not bypassed.
+        thread.went_on = None;
+        assert_eq!(thread.raise(&trap(3, x64), true), None);
+        assert_eq!(thread.went_on, Some(AT));
+        assert!(debugregs::execute_hit(thread.id, AT).is_some(), "x64 {x64}: trap has RF clear");
+        debugregs::forget(thread.id);
+    }
 }

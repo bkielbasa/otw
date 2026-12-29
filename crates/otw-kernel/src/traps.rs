@@ -23,7 +23,10 @@
 //! - F1 and the trap flag's step are EXCEPTION_SINGLE_STEP after the
 //!   instruction, without parameters;
 //! - the context's trap flag is off for a single step; an x64 program's is
-//!   as it was for every other exception, a 32-bit one's always off.
+//!   as it was for every other exception, a 32-bit one's always off;
+//! - the context's resume flag (RF, 0x10000) is set for faults and off for
+//!   traps (`int3`, `int 2Ch`, `int 2Dh`, `into`, F1 and a single step,
+//!   #2618).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -35,8 +38,9 @@ use crate::memory::{FullRegisters, EFLAGS_DF, EFLAGS_TF};
 
 pub const STATUS_BREAKPOINT: u32 = 0x8000_0003;
 pub const STATUS_SINGLE_STEP: u32 = 0x8000_0004;
-pub const STATUS_ASSERTION_FAILURE: u32 = 0xC000_0420;
+pub const STATUS_INTEGER_OVERFLOW: u32 = 0xC000_0095;
 pub const STATUS_PRIVILEGED_INSTRUCTION: u32 = 0xC000_0096;
+pub const STATUS_ASSERTION_FAILURE: u32 = 0xC000_0420;
 
 /// `int 2Ch` (`__int2c`, NT_ASSERT) and `int 2Dh` (the debugger's service).
 const ASSERTION: u8 = 0x2C;
@@ -201,24 +205,30 @@ fn privileged(code: &[u8], x64: bool) -> bool {
     }
 }
 
-/// The EFlags the context of an exception `code` has, for a program
-/// stopped with `eflags`. (The dispatcher itself runs without the trap
-/// flag.)
+/// The EFlags the context of a CPU exception `code` has, for a program
+/// stopped with `eflags`: RF set for faults and clear for traps (#2618);
+/// TF clear for a single step and in a 32-bit program. (The dispatcher
+/// itself runs without either.)
 pub fn context_eflags(code: u32, eflags: u64, x64: bool) -> u64 {
-    if x64 && code != STATUS_SINGLE_STEP {
+    let eflags = if x64 && code != STATUS_SINGLE_STEP {
         eflags
     } else {
         eflags & !u64::from(EFLAGS_TF)
+    };
+    if matches!(code, STATUS_BREAKPOINT | STATUS_SINGLE_STEP | STATUS_ASSERTION_FAILURE | STATUS_INTEGER_OVERFLOW) {
+        eflags & !crate::debugregs::EFLAGS_RF
+    } else {
+        eflags | crate::debugregs::EFLAGS_RF
     }
 }
 
 /// The EFlags an exception's dispatcher and handlers run with, for a
-/// program stopped with `eflags`: without the trap flag and with the
-/// direction flag clear, as every function expects it. The context still
-/// says how both were, and a thread that goes on from it has them back
-/// (cont2348.c, "cc 602 ...", #2348).
+/// program stopped with `eflags`: without the trap or resume flags and
+/// with the direction flag clear, as every function expects it. The
+/// context still says how they were, and a thread that goes on from it has
+/// them back (cont2348.c, "cc 602 ...", #2348, #2618).
 pub fn handler_eflags(eflags: u64) -> u64 {
-    eflags & !u64::from(EFLAGS_TF | EFLAGS_DF)
+    eflags & !(u64::from(EFLAGS_TF | EFLAGS_DF) | crate::debugregs::EFLAGS_RF)
 }
 
 #[cfg(test)]

@@ -136,7 +136,7 @@ pub fn dispatch_frame(code: u32, at: u64, params: &[u64], full: &FullRegisters) 
     frame[..8].copy_from_slice(&full.rip.to_le_bytes());
     let record_bytes = context64::record(code, 0, at, params);
     frame[(record - rsp) as usize..(record - rsp) as usize + record_bytes.len()].copy_from_slice(&record_bytes);
-    frame[(context - rsp) as usize..].copy_from_slice(&context64::encode(full));
+    frame[(context - rsp) as usize..].copy_from_slice(&context64::encode_exception(full));
     (rsp, record, context, frame)
 }
 
@@ -247,6 +247,7 @@ mod tests {
         assert_eq!(decoded.gpr, full.gpr);
         assert_eq!((decoded.rip, decoded.mxcsr), (full.rip, 0x1F80));
         assert_eq!((decoded.xmm[0], decoded.xmm[15]), ([0x11; 16], [0xFF; 16]), "XMM0-15");
+        assert_eq!(u32::from_le_bytes(at(context + 0x30, 4).try_into().unwrap()), context64::CONTEXT_EXCEPTION);
         assert_eq!(u16::from_le_bytes(at(context + 0x38, 2).try_into().unwrap()), CODE_SELECTOR);
     }
 }

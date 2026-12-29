@@ -36,6 +36,7 @@ pub mod abi32;
 pub mod abi64;
 pub mod contain;
 pub mod crash;
+pub mod context32;
 pub mod context64;
 pub mod context_arm64;
 pub mod debugregs;

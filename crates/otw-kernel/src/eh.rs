@@ -104,7 +104,7 @@ pub const NESTED_EXCEPTION: u32 = 2;
 pub const COLLIDED_UNWIND: u32 = 3;
 
 pub const RECORD_SIZE: u32 = 80;
-pub const CONTEXT_SIZE: u32 = 0xCC;
+pub const CONTEXT_SIZE: u32 = crate::context32::CONTEXT_SIZE;
 // CONTEXT (i386) register offsets.
 pub const CTX_EDI: u32 = 0x9C;
 pub const CTX_ESI: u32 = 0xA0;
@@ -268,7 +268,7 @@ pub fn raise_at(
     }
     let record = record_of(code, flags, at.eip, params);
     let registers = memory.registers().unwrap_or_default();
-    let context = context_at(&registers, at, thread_eflags(memory));
+    let context = exception_context(memory, &registers, at);
     deliver(memory, &record, &context, registers.esp, arg_count)
 }
 
@@ -316,7 +316,7 @@ pub fn raise_from_kernelbase(memory: &mut dyn GuestMemory, code: u32, flags: u32
     let at = RaisedAt { eip: site, esp: ebp.wrapping_sub(RAISE_EXCEPTION_LOCALS) & !7, eax: registers.eax };
     let frame = crate::memory::Registers { ebp, ..registers };
     let record = record_of(code, flags, site, params);
-    let context = context_at(&frame, at, thread_eflags(memory));
+    let context = exception_context(memory, &frame, at);
     deliver(memory, &record, &context, at.esp, 4)
 }
 
@@ -332,7 +332,24 @@ fn put_context_word(context: &mut [u8], offset: u32, value: u32) {
     }
 }
 
-/// A CONTEXT (CONTEXT_FULL, its integer and control registers) of the
+/// A 32-bit exception's CONTEXT (`CONTEXT_EXCEPTION`, with `FloatSave`,
+/// `ExtendedRegisters` and the WOW64 selectors; `dispatcher_reporting`
+/// adds `CONTEXT_DEBUG_REGISTERS` -> `0x1007F`, `trap2301.c`, #2618) of
+/// the thread at a call into the system, going on at `at`.
+#[inline(never)]
+pub fn exception_context(memory: &mut dyn GuestMemory, registers: &crate::memory::Registers, at: RaisedAt) -> Vec<u8> {
+    let mut full = memory.full_registers().unwrap_or_default();
+    full.gpr[..8].copy_from_slice(
+        &[at.eax, registers.ecx, registers.edx, registers.ebx, at.esp, registers.ebp, registers.esi, registers.edi]
+            .map(u64::from),
+    );
+    full.rip = u64::from(at.eip);
+    full.eflags = u64::from(thread_eflags(memory)) & !crate::debugregs::EFLAGS_RF;
+    crate::context32::encode_exception(&full, crate::abi32::CODE_SELECTOR, crate::abi32::DATA_SELECTOR)
+}
+
+/// A CONTEXT (CONTEXT_FULL, its integer and control registers, as
+/// RtlUnwind gives its handlers) of the
 /// thread at a call into the system, as it goes on at `at`, with its
 /// `eflags` ([`thread_eflags`]): a handler continuing it gives the thread
 /// back the flags it had.
@@ -440,9 +457,17 @@ pub fn continue_at(memory: &mut dyn GuestMemory, context: u32) -> ApiOutcome {
 /// ([`crate::memory::USER_EFLAGS_32`]; the trap flag among them: one
 /// instruction, then EXCEPTION_SINGLE_STEP, #1562). The thread takes the
 /// context's debug registers (`debugregs::from_context`, #2348).
+#[inline(never)]
 pub fn resume_from_context(memory: &mut dyn GuestMemory, context: u32) -> Resume {
     crate::debugregs::from_context(memory, context.into(), false);
-    let control = rd(memory, context) & CONTEXT_CONTROL != 0;
+    let flags = rd(memory, context);
+    if flags & (0x08 | 0x20) != 0 {
+        if let (Some(mut full), Some(bytes)) = (memory.full_registers(), memory.read_bytes(context, CONTEXT_SIZE as usize)) {
+            crate::context32::apply_fp_to_full(&mut full, &bytes, flags);
+            memory.set_full_registers(&full);
+        }
+    }
+    let control = flags & CONTEXT_CONTROL != 0;
     Resume {
         eip: rd(memory, context + CTX_EIP),
         esp: rd(memory, context + CTX_ESP),

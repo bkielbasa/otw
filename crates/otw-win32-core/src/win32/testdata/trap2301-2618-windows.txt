@@ -1,0 +1,30 @@
+# What Windows Server 2025 answered scripts/windows-oracle/trap2301.c, GitHub Actions run 52408664081 (2026-12-28).
+# OTW's own measurement; the ContextFlags (`cf`) and resume flag (`rf`) of CPU traps, CPU faults and RaiseException
+# in both widths. Server 2022 answered the same but for Dr6's bits that read 1.
+[x86]
+across cc veh 1: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+across cd03 veh 1: code 80000003 flags 0 addr +1 pc +1 params 1 p 0 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+across f1 veh 1: code 80000004 flags 0 addr +1 pc +1 params 0 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+across cd01 veh 1: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF tf 0 rf 1 cf 1007F dr0 0 dr6 0 dr7 0
+across cd2c veh 1: code C0000420 flags 0 addr +0 pc +0 params 0 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+across cd2d veh 1: code 80000003 flags 0 addr +3 pc +2 params 1 p 10 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+popf nops veh 1: code 80000004 flags 0 addr +1 pc +1 params 0 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+popf ud2 veh 1: code C000001D flags 0 addr +0 pc +0 params 0 tf 0 rf 1 cf 1007F dr0 0 dr6 0 dr7 0
+armed far, ud2 veh 1: code C000001D flags 0 addr +0 pc +0 params 0 tf 0 rf 1 cf 1007F dr0 42424240 dr6 FFFF0FF0 dr7 1
+armed far, cd01 veh 1: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF tf 0 rf 1 cf 1007F dr0 42424240 dr6 FFFF0FF0 dr7 1
+RaiseException veh 1: code E0002301 flags 0 addr outside pc outside params 0 tf 0 rf 0 cf 1007F dr0 0 dr6 0 dr7 0
+RaiseException after: dr0 42424240 dr1 42424241 dr2 42424242 dr3 42424243 dr6 FFFF0FF0 dr7 100
+[x64]
+across cc veh 1: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+across cd03 veh 1: code 80000003 flags 0 addr +1 pc +1 params 1 p 0 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+across f1 veh 1: code 80000004 flags 0 addr +1 pc +1 params 0 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+across cd01 veh 1: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF tf 0 rf 1 cf 10005F dr0 0 dr6 0 dr7 0
+across cd2c veh 1: code C0000420 flags 0 addr +0 pc +0 params 0 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+across cd2d veh 1: code 80000003 flags 0 addr +3 pc +2 params 1 p 10 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+last cd2d-1 veh 1: code C0000005 flags 0 addr +3 pc +3 params 2 p 8 p +3 tf 0 rf 1 cf 10005F dr0 0 dr6 0 dr7 0
+popf nops veh 1: code 80000004 flags 0 addr +1 pc +1 params 0 tf 0 rf 0 cf 10005F dr0 0 dr6 0 dr7 0
+popf ud2 veh 1: code C000001D flags 0 addr +0 pc +0 params 0 tf 1 rf 1 cf 10005F dr0 0 dr6 0 dr7 0
+armed far, ud2 veh 1: code C000001D flags 0 addr +0 pc +0 params 0 tf 0 rf 1 cf 10005F dr0 42424240 dr6 FFFF0FF0 dr7 401
+armed far, cd01 veh 1: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF tf 0 rf 1 cf 10005F dr0 42424240 dr6 FFFF0FF0 dr7 401
+RaiseException veh 1: code E0002301 flags 80 addr outside pc outside params 0 tf 0 rf 0 cf 10004F
+RaiseException after: dr0 0 dr1 0 dr2 0 dr3 0 dr6 0 dr7 0

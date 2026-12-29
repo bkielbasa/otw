@@ -29,7 +29,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use otw_vm::kernel::abi32::{self, vector, Context32, Stop};
+use otw_vm::kernel::abi32::{self, vector, Stop};
 use otw_vm::kernel::abi64;
 use otw_vm::kernel::eh;
 use otw_vm::kernel::memory::{self, ApiOutcome, FullRegisters, Registers, Resume};
@@ -429,22 +429,17 @@ fn deliver(runner: &Runner, regs: &mut UserRegs, raised: Raised, name: &str, fau
         cpu.rip = runner.dispatcher;
         return UserStep::Resume;
     }
-    let r = |index: usize| r(index) as u32;
-    let context = Context32 {
-        eax: r(reg::EAX),
-        ecx: r(reg::ECX),
-        edx: r(reg::EDX),
-        ebx: r(reg::EBX),
-        esp: r(reg::ESP),
-        ebp: r(reg::EBP),
-        esi: r(reg::ESI),
-        edi: r(reg::EDI),
-        eip: at as u32,
-        eflags: eflags as u32,
-        cs: abi32::CODE_SELECTOR,
-        ss: abi32::DATA_SELECTOR,
-    };
-    let (base, frame) = abi32::dispatch_frame(code, address as u32, &params, &context);
+    let mut full = x86guest::cpu_registers(cpu);
+    full.rip = at & 0xFFFF_FFFF;
+    full.eflags = eflags;
+    let (base, frame) = abi32::dispatch_frame_full(
+        code,
+        address as u32,
+        &params,
+        &full,
+        abi32::CODE_SELECTOR,
+        abi32::DATA_SELECTOR,
+    );
     if !runner.write(base as u64, &frame) {
         return runner.fail_step(format!("{name} at {at:#x} (cannot raise it)"));
     }

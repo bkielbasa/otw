@@ -561,21 +561,17 @@ fn raise_fault(runner: &Runner, regs: &mut UserRegs, vector: u8) -> UserStep {
         regs.rcx = record;
         regs.rdx = context;
     } else {
-        let context = abi32::Context32 {
-            eax: regs.rax as u32,
-            ecx: regs.rcx as u32,
-            edx: regs.rdx as u32,
-            ebx: regs.rbx as u32,
-            esp: regs.rsp as u32,
-            ebp: regs.rbp as u32,
-            esi: regs.rsi as u32,
-            edi: regs.rdi as u32,
-            eip: at as u32,
-            eflags: traps::context_eflags(code, stopped_with, false) as u32,
-            cs: arch::USER_CODE32 as u16,
-            ss: arch::USER_DATA as u16,
-        };
-        let (base, frame) = abi32::dispatch_frame(code, address as u32, &params, &context);
+        let mut full = full_registers(regs);
+        full.rip = at & 0xFFFF_FFFF;
+        full.eflags = traps::context_eflags(code, stopped_with, false);
+        let (base, frame) = abi32::dispatch_frame_full(
+            code,
+            address as u32,
+            &params,
+            &full,
+            arch::USER_CODE32 as u16,
+            arch::USER_DATA as u16,
+        );
         if !runner.write(base as u64, &frame) {
             return runner.fail_step(format!("{} at {at:#x} (cannot raise it)", exception_name(vector)));
         }
