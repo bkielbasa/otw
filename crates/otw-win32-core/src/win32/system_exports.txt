@@ -2864,6 +2864,9 @@
 904 HeapUnlock 897
 905 HeapValidate 898
 906 HeapWalk 899
+907 IdnToAscii 900
+908 IdnToNameprepUnicode 901
+909 IdnToUnicode 902
 911 InitOnceBeginInitialize 904
 912 InitOnceComplete 905
 913 InitOnceExecuteOnce 906
@@ -3915,6 +3918,9 @@
 930 HeapUnlock 933
 931 HeapValidate 934
 932 HeapWalk 935
+933 IdnToAscii 936
+934 IdnToNameprepUnicode 937
+935 IdnToUnicode 938
 937 ImpersonateLoggedOnUser 940
 938 ImpersonateNamedPipeClient 941
 939 ImpersonateSelf 942
@@ -6169,6 +6175,9 @@
 [newdev.dll]
 [ninput.dll]
 [normaliz.dll]
+1 IdnToAscii
+2 IdnToNameprepUnicode
+3 IdnToUnicode
 4 IsNormalizedString
 5 NormalizeString
 [nsi.dll]
@@ -6492,6 +6501,9 @@
 1158 RtlGrowFunctionTable -
 1160 RtlHashUnicodeString 1158
 1162 RtlIdentifierAuthoritySid 1160
+1163 RtlIdnToAscii 1161
+1164 RtlIdnToNameprepUnicode 1162
+1165 RtlIdnToUnicode 1163
 1166 RtlImageDirectoryEntryToData 1164
 1167 RtlImageNtHeader 1165
 1168 RtlImageNtHeaderEx 1166
@@ -6539,6 +6551,7 @@
 1246 RtlIpv6StringToAddressW 1242
 1256 RtlIsDosDeviceName_U 1252
 1270 RtlIsNameLegalDOS8Dot3 1265
+1272 RtlIsNormalizedString 1267
 1282 RtlIsTextUnicode 1277
 1293 RtlLcidToLocaleName 1295
 1294 RtlLeaveCriticalSection 1296
@@ -6553,6 +6566,7 @@
 1328 RtlMoveMemory 1326
 1330 RtlMultiByteToUnicodeN 1328
 1331 RtlMultiByteToUnicodeSize 1329
+1341 RtlNormalizeString 1339
 1345 RtlNtStatusToDosError 1343
 1346 RtlNtStatusToDosErrorNoTeb 1344
 1350 RtlNumberOfClearBits 1347
