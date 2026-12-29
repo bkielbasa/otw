@@ -683,12 +683,13 @@ fn draw_text_lines(
     let Some(rect) = read_rect_at(memory, rect_va) else {
         return (0, Vec::new());
     };
-    // No text, measured by itself over several lines, is no lines: an
-    // empty rectangle and a height of 1 (Windows, #1405).
-    // So too drawn or measured with an ellipsis, and with DT_WORDBREAK
-    // in a rectangle of no width (dtell1496.c, #1496).
+    // No text over several lines is no lines: a height of 1, and an empty
+    // rectangle measured (Windows, #1405; with an ellipsis dtell1496.c,
+    // #1496; drawn, with DT_WORDBREAK and DT_EXTERNALLEADING ctl2261.c,
+    // #2261). So too with DT_WORDBREAK and an ellipsis in a rectangle of
+    // no width.
     let ellipsis = Ellipsis::of(format);
-    if text.is_empty() && (format == DT_CALCRECT || (ellipsis.is_some() && format & DT_SINGLELINE == 0)) {
+    if text.is_empty() && format & DT_SINGLELINE == 0 {
         if format & DT_CALCRECT != 0 {
             let mut empty = rect;
             (empty.right, empty.bottom) = (rect.left, rect.top);
@@ -784,6 +785,18 @@ fn draw_text_lines(
     }
     let (line_height, ascent) = font.cell();
     let total_height = line_height * lines.len().max(1) as i32;
+    // The answer: from the rectangle's top to the text's bottom, which a
+    // single line at the middle or the bottom of the rectangle has further
+    // down (DrawText's documentation; ctl2261.c `draw`, #2261: 33 and 50
+    // of a line 16 high in 50, DT_CALCRECT's rectangle as high).
+    let y = rect.top
+        + match format & (DT_SINGLELINE | DT_VCENTER | DT_BOTTOM) {
+            at if at & DT_SINGLELINE == 0 => 0,
+            at if at & DT_VCENTER != 0 => (rect.height() - line_height) / 2,
+            at if at & DT_BOTTOM != 0 => rect.height() - line_height,
+            _ => 0,
+        };
+    let reached = y - rect.top + total_height;
     if format & DT_CALCRECT != 0 {
         // (A raster font's line is tmOverhang wider than its extent: MS
         // Sans Serif 13's "Hello", 24, is 30 italic, bold 29 is 30,
@@ -795,17 +808,9 @@ fn draw_text_lines(
             .unwrap_or(0);
         let mut out = rect;
         out.right = out.left + width;
-        out.bottom = out.top + total_height;
+        out.bottom = out.top + reached;
         let _ = write_rect_at(memory, rect_va, out);
-        return (total_height, modified);
-    }
-    let mut y = rect.top;
-    if format & DT_SINGLELINE != 0 {
-        if format & DT_VCENTER != 0 {
-            y = rect.top + (rect.height() - line_height) / 2;
-        } else if format & DT_BOTTOM != 0 {
-            y = rect.bottom - line_height;
-        }
+        return (reached, modified);
     }
     // DT_CENTER and DT_RIGHT place a raster font's line by its extent
     // and tmOverhang, as DT_CALCRECT measures it (MS Sans Serif 13 bold's
@@ -859,7 +864,7 @@ fn draw_text_lines(
             }
             line_y += line_height;
         }
-        return (total_height, modified);
+        return (reached, modified);
     }
     let clip = (format & DT_NOCLIP == 0).then_some(rect);
     // (On a mirrored DC a line is the exact mirror image of an unmirrored
@@ -915,7 +920,7 @@ fn draw_text_lines(
         }
         line_y += line_height;
     }
-    (total_height, modified)
+    (reached, modified)
 }
 
 /// The pieces of a DrawText line between its tabs, each with its place

@@ -1905,8 +1905,9 @@ pub(super) fn dispatch_call(
                     .unwrap_or_default()
             };
             // (A count of 0 draws and measures nothing: 0, the rectangle
-            // as it was, as measured on Windows, #1405.)
-            if length == 0 && name == "DrawTextA" {
+            // as it was, as measured on Windows, #1405; DrawTextEx too,
+            // ctl2261.c, #2261.)
+            if length == 0 {
                 return ok(0);
             }
             let wide = crate::win32::unicode::ansi_to_wide(&text);

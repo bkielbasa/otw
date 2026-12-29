@@ -482,6 +482,43 @@ fn a_pattern_brush_has_what_was_written_into_its_dib_section() {
     });
 }
 
+/// DrawText and DrawTextEx of nothing and of little, in 10,10 to 110,60:
+/// the answer and the rectangle.
+#[test]
+fn draw_text_measures_no_text_as_on_windows() {
+    const WHOLE: [u32; 4] = [10, 10, 110, 60];
+    let cases: [(u32, i32, &[u8], u64, [u32; 4]); 12] = [
+        (0x400, -1, b"", 1, [10, 10, 10, 10]),
+        (0x400, 0, b"one two", 0, WHOLE),
+        (0, -1, b"", 1, WHOLE),
+        (0, 0, b"one two", 0, WHOLE),
+        (0x420, -1, b"", 16, [10, 10, 10, 26]),
+        (0x20, -1, b"", 16, WHOLE),
+        (0x428, -1, b"", 50, [10, 10, 10, 60]),
+        (0x424, -1, b"", 33, [10, 10, 10, 43]),
+        (0x24, -1, b"one two", 33, WHOLE),
+        (0x410, -1, b"", 1, [10, 10, 10, 10]),
+        (0x600, -1, b"", 1, [10, 10, 10, 10]),
+        (0x400, -1, b"\n", 32, [10, 10, 10, 42]),
+    ];
+    in_both_widths(|p| {
+        let dc = u64::from(p.gdi("CreateCompatibleDC", &[0]));
+        let mut wrong = Vec::new();
+        for (format, count, text, height, rect) in cases {
+            for name in ["DrawTextA", "DrawTextExA"] {
+                let text = p.put(TEXT, text);
+                p.memory.write_bytes(BUFFER, &WHOLE.map(u32::to_le_bytes).concat()).unwrap();
+                let got = p.call(name, &[dc, text, count as u32 as u64, u64::from(BUFFER), u64::from(format), 0]);
+                let now = [0, 4, 8, 12].map(|at| p.memory.read_u32(BUFFER + at).unwrap());
+                if (got, now) != (height, rect) {
+                    wrong.push(format!("{name} {format:#x} {count}: Windows {height} {rect:?}, OTW {got} {now:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    });
+}
+
 /// The same of comctl32 6's edit, where it does otherwise: the caret after
 /// an undo, Left and Right from a selection, Ctrl+Delete, Ctrl+A, the
 /// password character, a paste into ES_NUMBER.
