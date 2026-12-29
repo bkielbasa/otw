@@ -29,7 +29,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::abi32::Stop;
-use crate::context64;
+use crate::{context64, context_ex};
 use crate::memory::{ApiOutcome, FullRegisters};
 
 /// The selectors an x64 thread has on 64-bit Windows: code, data (and
@@ -127,16 +127,19 @@ pub fn stop_for(exit: crate::x86emu::Exit) -> Stop {
 /// the context's
 /// addresses (RCX and RDX for the dispatcher), and the bytes from RSP:
 /// the return address (that RIP), the EXCEPTION_RECORD at RSP + 0x30, the
-/// CONTEXT (CONTEXT_FULL) 16-byte aligned after it.
+/// CONTEXT (`context64::CONTEXT_EXCEPTION`) 16-byte aligned after it and
+/// its CONTEXT_EX.
 pub fn dispatch_frame(code: u32, at: u64, params: &[u64], full: &FullRegisters) -> (u64, u64, u64, Vec<u8>) {
-    let rsp = full.gpr[4].wrapping_sub(0x200 + (context64::RECORD_SIZE + context64::CONTEXT_SIZE) as u64) & !0xF;
+    let size = context64::RECORD_SIZE + context64::CONTEXT_SIZE + context_ex::ROOM;
+    let rsp = full.gpr[4].wrapping_sub(u64::from(0x200 + size)) & !0xF;
     let record = rsp + 0x30;
     let context = (record + context64::RECORD_SIZE as u64 + 15) & !15;
-    let mut frame = vec![0u8; (context - rsp) as usize + context64::CONTEXT_SIZE as usize];
+    let mut frame = vec![0u8; (context - rsp) as usize];
     frame[..8].copy_from_slice(&full.rip.to_le_bytes());
     let record_bytes = context64::record(code, 0, at, params);
     frame[(record - rsp) as usize..(record - rsp) as usize + record_bytes.len()].copy_from_slice(&record_bytes);
-    frame[(context - rsp) as usize..].copy_from_slice(&context64::encode_exception(full));
+    frame.extend_from_slice(&context64::encode_exception(full));
+    frame.extend_from_slice(&context_ex::after(context, context64::CONTEXT_SIZE));
     (rsp, record, context, frame)
 }
 

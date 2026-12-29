@@ -223,8 +223,8 @@ pub struct Context32 {
 /// exception `code` at `at` (with `params`) of a thread in `context`:
 /// where it goes (the new ESP) and its bytes. At ESP: a return address
 /// (the context's EIP), the record's address, the context's; the EXCEPTION_RECORD and
-/// the CONTEXT after them; 0x40 bytes and more under the thread's ESP,
-/// 16-byte aligned.
+/// the CONTEXT after them with its CONTEXT_EX; 0x40 bytes and more under
+/// the thread's ESP, 16-byte aligned.
 pub fn dispatch_frame(code: u32, at: u32, params: &[u64], context: &Context32) -> (u32, Vec<u8>) {
     let mut full = FullRegisters::default();
     full.gpr[..8].copy_from_slice(
@@ -240,9 +240,9 @@ pub fn dispatch_frame(code: u32, at: u32, params: &[u64], context: &Context32) -
 /// (`trap2301.c`, #2618).
 pub fn dispatch_frame_full(code: u32, at: u32, params: &[u64], full: &FullRegisters, cs: u16, ss: u16) -> (u32, Vec<u8>) {
     let esp = full.gpr[4] as u32;
-    let base = esp.wrapping_sub(0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) & !0xF;
-    let (record, context_at) = (base + 12, base + 12 + eh::RECORD_SIZE);
-    let mut frame = vec![0u8; (12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) as usize];
+    let base = esp.wrapping_sub(0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_ROOM) & !0xF;
+    let (record, context_at) = (base.wrapping_add(12), base.wrapping_add(12 + eh::RECORD_SIZE));
+    let mut frame = vec![0u8; (12 + eh::RECORD_SIZE) as usize];
     let mut put = |offset: u32, value: u32| frame[offset as usize..offset as usize + 4].copy_from_slice(&value.to_le_bytes());
     put(0, full.rip as u32);
     put(4, record);
@@ -254,8 +254,8 @@ pub fn dispatch_frame_full(code: u32, at: u32, params: &[u64], full: &FullRegist
     for (i, p) in params.iter().take(count).enumerate() {
         put(12 + 20 + i as u32 * 4, *p as u32);
     }
-    let c = (12 + eh::RECORD_SIZE) as usize;
-    frame[c..].copy_from_slice(&crate::context32::encode_exception(full, cs, ss));
+    frame.extend_from_slice(&crate::context32::encode_exception(full, cs, ss));
+    frame.extend_from_slice(&crate::context_ex::after(context_at.into(), eh::CONTEXT_SIZE));
     (base, frame)
 }
 

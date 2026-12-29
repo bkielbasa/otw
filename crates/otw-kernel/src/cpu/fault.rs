@@ -69,16 +69,18 @@ pub(super) struct FaultFrame64 {
 }
 
 pub(super) fn fault_frame64(fault: &Fault, mut full: memory::FullRegisters) -> FaultFrame64 {
-    use crate::context64;
+    use crate::{context64, context_ex};
     full.rip = fault.pc;
     let rsp = full.gpr[4];
-    let base = rsp.wrapping_sub((0x200 + context64::RECORD_SIZE + context64::CONTEXT_SIZE) as u64) & !0xF;
+    let size = context64::RECORD_SIZE + context64::CONTEXT_SIZE + context_ex::ROOM;
+    let base = rsp.wrapping_sub(u64::from(0x200 + size)) & !0xF;
     let record = base + 0x30;
     let context = (record + context64::RECORD_SIZE as u64 + 15) & !15;
     let params: Vec<u64> = fault.params.iter().take(fault.param_count as usize).copied().collect();
     let writes = vec![
         (record, context64::record(fault.code, 0, fault.address, &params)),
         (context, context64::encode_exception(&full)),
+        (context + u64::from(context64::CONTEXT_SIZE), context_ex::after(context, context64::CONTEXT_SIZE)),
         (base, fault.pc.to_le_bytes().to_vec()),
     ];
     FaultFrame64 { base, record, context, writes }

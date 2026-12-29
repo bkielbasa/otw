@@ -105,6 +105,8 @@ pub const COLLIDED_UNWIND: u32 = 3;
 
 pub const RECORD_SIZE: u32 = 80;
 pub const CONTEXT_SIZE: u32 = crate::context32::CONTEXT_SIZE;
+/// An exception's CONTEXT with what follows it ([`crate::context_ex`]).
+pub const CONTEXT_ROOM: u32 = CONTEXT_SIZE + crate::context_ex::ROOM;
 // CONTEXT (i386) register offsets.
 pub const CTX_EDI: u32 = 0x9C;
 pub const CTX_ESI: u32 = 0xA0;
@@ -379,6 +381,15 @@ pub fn thread_eflags(memory: &mut dyn GuestMemory) -> u32 {
     memory.full_registers().map_or(0x202, |full| full.eflags as u32)
 }
 
+/// What follows the CONTEXT `bytes` at `at`: a CONTEXT_EX and an XSAVE
+/// area when its ContextFlags have CONTEXT_XSTATE, else nothing.
+fn after_context(bytes: &[u8], at: u32) -> Vec<u8> {
+    if context_word(bytes, 0) & crate::context_ex::CONTEXT_XSTATE == 0 {
+        return Vec::new();
+    }
+    crate::context_ex::after(at.into(), CONTEXT_SIZE)
+}
+
 /// The thread goes on in the dispatcher with a copy of `record`
 /// (RECORD_SIZE bytes) and of `context` (CONTEXT_SIZE bytes), written
 /// under `below` (the stack pointer of the call, or the stack pointer of
@@ -394,7 +405,7 @@ pub fn deliver(memory: &mut dyn GuestMemory, record: &[u8], context: &[u8], belo
     };
     let registers = memory.registers().unwrap_or_default();
     // Below the caller's frame: return address, &record, &context, record, context.
-    let base = below.wrapping_sub(0x40 + 12 + RECORD_SIZE + CONTEXT_SIZE) & !0xF;
+    let base = below.wrapping_sub(0x40 + 12 + RECORD_SIZE + CONTEXT_ROOM) & !0xF;
     let (at_record, at_context) = (base + 12, base + 12 + RECORD_SIZE);
     let mut frame = vec![0u8; (12 + RECORD_SIZE + CONTEXT_SIZE) as usize];
     let eip = context.get(CTX_EIP as usize..CTX_EIP as usize + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap_or([0; 4])));
@@ -406,6 +417,7 @@ pub fn deliver(memory: &mut dyn GuestMemory, record: &[u8], context: &[u8], belo
     let context_len = context.len().min(CONTEXT_SIZE as usize);
     let from = 12 + RECORD_SIZE as usize;
     frame[from..from + context_len].copy_from_slice(&context[..context_len]);
+    frame.extend_from_slice(&after_context(context, at_context));
     let _ = memory.write_bytes(base, &frame);
     memory.request_resume(Resume {
         eip: dispatcher,
@@ -905,7 +917,7 @@ pub fn raise_status_after(memory: &mut dyn GuestMemory, code: u32, record: u32, 
     // where `ret` (NTDLL's code there) enters the dispatcher again with
     // `record` and `context` to go on after `after`; its frame returning
     // into NTDLL.
-    let esp = (new_context + CONTEXT_SIZE + 0x40) & !3;
+    let esp = (new_context + CONTEXT_ROOM + 0x40) & !3;
     let ebp = esp + NTDLL_FRAME32;
     let mut frame = Vec::new();
     for value in [dispatcher, 0, record, context, RESUME_MAGIC, after, RESUME_MAGIC ^ after] {
@@ -917,6 +929,8 @@ pub fn raise_status_after(memory: &mut dyn GuestMemory, code: u32, record: u32, 
     for (offset, value) in [(CTX_EIP, NTDLL_RAISE_SITE32), (CTX_ESP, esp), (CTX_EBP, ebp)] {
         put_context_word(&mut continued, offset, value);
     }
+    let after = after_context(&continued, new_context);
+    continued.extend_from_slice(&after);
     let _ = memory.write_bytes(new_context, &continued);
     if trace() {
         eprintln!("[eh] {code:#010x} raised about {:#010x} at esp {base:#010x}", rd(memory, record));

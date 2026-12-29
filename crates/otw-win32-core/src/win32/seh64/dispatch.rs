@@ -53,9 +53,9 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
         // An x64 RaiseException's record has EXCEPTION_SOFTWARE_ORIGINATE
         // (OutputDebugString raises through it in KERNELBASE; #1446).
         let bytes = context64::record(code, EH_SOFTWARE_ORIGINATE, regs.rip, params);
-        let (record, context) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, ctx_size(false)));
+        let (record, context) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, exception_ctx_size(false)));
         let _ = memory.write_bytes_at(record, &bytes);
-        ctx_write_at(memory, context, &regs, false);
+        ctx_write_exception_at(memory, context, &regs, false);
         if trace() {
             eprintln!("[eh] {code:#010x} to {} vectored handler(s) in guest code {params:x?}", handlers.exception.len());
         }
@@ -82,9 +82,9 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
         };
         // (On ARM64 too: `raise1703.c`'s ods, #1703.)
         let bytes = context64::record(code, EH_SOFTWARE_ORIGINATE, reg_pc(arm64, &regs), params);
-        let (record, context, pointers) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, ctx_size(arm64)), alloc(ctx, 16));
+        let (record, context, pointers) = (alloc(ctx, context64::RECORD_SIZE), alloc(ctx, exception_ctx_size(arm64)), alloc(ctx, 16));
         let _ = memory.write_bytes_at(record, &bytes);
-        ctx_write_at(memory, context, &regs, false);
+        ctx_write_exception_at(memory, context, &regs, false);
         let _ = memory.write_u64_at(pointers, record);
         let _ = memory.write_u64_at(pointers + 8, context);
         (record, context, pointers)
@@ -96,7 +96,7 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
             Some(thunk) => (thunk, registers.esp),
             None => (memory.read_u32(registers.esp).unwrap_or(0), registers.esp.wrapping_add(4)),
         };
-        let (record, context, pointers) = (alloc(ctx, eh::RECORD_SIZE), alloc(ctx, eh::CONTEXT_SIZE), alloc(ctx, 8));
+        let (record, context, pointers) = (alloc(ctx, eh::RECORD_SIZE), alloc(ctx, eh::CONTEXT_ROOM), alloc(ctx, 8));
         let mut bytes = vec![0u8; eh::RECORD_SIZE as usize];
         let count = params.len().min(15);
         for (at, value) in [(0, code), (12, eip), (16, count as u32)] {
@@ -107,7 +107,8 @@ pub fn raise_to_vectored(ctx: &ApiContext, memory: &mut dyn GuestMemory, inside:
         }
         let _ = memory.write_bytes_at(record, &bytes);
         let frame = crate::kernel::memory::Registers { esp, ..registers };
-        let bytes = eh::exception_context(memory, &frame, eh::RaisedAt { eip, esp, eax: registers.eax });
+        let mut bytes = eh::exception_context(memory, &frame, eh::RaisedAt { eip, esp, eax: registers.eax });
+        bytes.extend_from_slice(&context_ex::after(context, eh::CONTEXT_SIZE));
         let _ = memory.write_bytes_at(context, &bytes);
         crate::kernel::debugregs::into_context(memory, context, false, code);
         // (A 32-bit process's blocks are below 4 GiB.)
@@ -556,7 +557,7 @@ fn reraise(ctx: &ApiContext, memory: &mut dyn GuestMemory, dispatch: &mut Dispat
     let context = (record + u64::from(context64::RECORD_SIZE) + 15) & !15;
     let _ = memory.write_bytes_at(record, &bytes);
     let (regs, unwound) = &dispatch.beyond;
-    ctx_write_at(memory, context, regs, *unwound);
+    ctx_write_exception_at(memory, context, regs, *unwound);
     if trace() {
         eprintln!("[eh64] a noncontinuable {:#010x} continued: {STATUS_NONCONTINUABLE_EXCEPTION:#010x} at sp {next_below:#x}", dispatch.code);
     }
@@ -1006,7 +1007,8 @@ pub(super) fn place(
     let record_va = base + 0x30;
     let context_va = (record_va + u64::from(context64::RECORD_SIZE) + 15) & !15;
     let _ = memory.write_bytes_at(record_va, record);
-    ctx_write_at(memory, context_va, regs, unwound_to_call);
+    // (Its CONTEXT_EX goes in the 0x200 bytes kept above it.)
+    ctx_write_exception_at(memory, context_va, regs, unwound_to_call);
     set_reg_sp(arm64, &mut current, base);
     memory.set_full_registers(&current);
     (record_va, context_va)

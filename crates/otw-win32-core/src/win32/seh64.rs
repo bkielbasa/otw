@@ -26,7 +26,7 @@ use std::rc::Rc;
 
 use crate::{
     kernel::{
-        context64, context_arm64, eh,
+        context64, context_arm64, context_ex, eh,
         layout::SENTINEL_BASE,
         memory::FullRegisters,
         unwind_arm64,
@@ -342,8 +342,26 @@ fn ctx_write_at(memory: &mut dyn GuestMemory, va: u64, regs: &FullRegisters, unw
             let _ = memory.write_u32_at(va, flags | unwind_arm64::CONTEXT_UNWOUND_TO_CALL);
         }
     } else {
-        let _ = memory.write_bytes_at(va, &context64::encode_exception(regs));
+        let _ = memory.write_bytes_at(va, &context64::encode(regs));
     }
+}
+
+/// [`ctx_write_at`] for an exception's own CONTEXT, which on x64 has
+/// CONTEXT_XSTATE and so a CONTEXT_EX after it (#2618): `va` has room for
+/// [`exception_ctx_size`] bytes. (An unwind's contexts are
+/// RtlCaptureContext's: CONTEXT_FULL alone, as before.)
+#[inline(never)]
+fn ctx_write_exception_at(memory: &mut dyn GuestMemory, va: u64, regs: &FullRegisters, unwound_to_call: bool) {
+    if memory.is_arm64() {
+        return ctx_write_at(memory, va, regs, unwound_to_call);
+    }
+    let mut bytes = context64::encode_exception(regs);
+    bytes.extend_from_slice(&context_ex::after(va, context64::CONTEXT_SIZE));
+    let _ = memory.write_bytes_at(va, &bytes);
+}
+
+fn exception_ctx_size(arm64: bool) -> u32 {
+    if arm64 { ctx_size(arm64) } else { context64::CONTEXT_SIZE + context_ex::ROOM }
 }
 
 /// RtlVirtualUnwind's x64 answer into the caller's context: the

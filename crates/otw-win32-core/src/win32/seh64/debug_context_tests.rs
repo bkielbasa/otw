@@ -216,7 +216,7 @@ fn a_32_bit_programs_raise_exception_has_windows_context_flags_and_debug_registe
     let _ = esp;
     // Dispatch the frame eh::raise_from_kernelbase placed below RaiseException's Esp.
     let raise_esp = (0x0E00_0000u32.wrapping_sub(4).wrapping_sub(88)) & !7;
-    let base = raise_esp.wrapping_sub(0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE) & !0xF;
+    let base = raise_esp.wrapping_sub(0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_ROOM) & !0xF;
     let (record, context) = (thread.read_u32(base + 4).unwrap(), thread.read_u32(base + 8).unwrap());
     thread.went_on = None;
     let handlers = eh::Vectored { exception: vec![0x5000], ..Default::default() };
@@ -224,6 +224,48 @@ fn a_32_bit_programs_raise_exception_has_windows_context_flags_and_debug_registe
     assert!(thread.seen[0].ends_with(&format!("tf 0 rf 0 cf {expected_cf:X} dr0 0 dr6 0 dr7 0")), "{}", thread.seen[0]);
     assert_eq!(now(&thread), line(after_line));
     debugregs::forget(thread.id);
+}
+
+/// Whether SetThreadContext takes the context a handler was given.
+fn note_whether_it_can_be_set(t: &mut Thread, context: u32) {
+    let flags = t.read_u32(flags_at(t, context)).unwrap();
+    assert_ne!(flags & 0x40, 0, "CONTEXT_XSTATE");
+    let x64 = t.x64;
+    let taken = crate::win32::nt6::thread_ctx::check_flags(t, context.into(), flags, x64, false, false);
+    t.seen = vec![format!("{taken:?}")];
+}
+
+#[test]
+fn an_exceptions_context_can_be_given_to_set_thread_context() {
+    // Its CONTEXT_XSTATE needs a CONTEXT_EX after it: without one the call
+    // fails with ERROR_INVALID_PARAMETER (ctx1108.c, #1105, #2618).
+    for x64 in [false, true] {
+        let mut thread = Thread::new(x64, FIRST_THREAD + 0x500 + u32::from(x64));
+        thread.handler = Some(note_whether_it_can_be_set);
+        assert_eq!(thread.raise(&trap(1, x64), true), None);
+        assert_eq!(thread.seen, ["Ok(())"], "a CPU's exception, x64 {x64}");
+        // A function of the system's raising to the vectored handlers.
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().nt.vectored = vec![(1, 0x5000)];
+        thread.seen.clear();
+        let _ = raise_to_vectored(&ctx, &mut thread, "OutputDebugStringA", 0x4001_0006, &[], [0; 2]);
+        assert_eq!(thread.seen, ["Ok(())"], "raised to the vectored handlers, x64 {x64}");
+    }
+    let mut thread = Thread::new(true, FIRST_THREAD + 0x510);
+    thread.handler = Some(note_whether_it_can_be_set);
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().nt.vectored = vec![(1, 0x5000)];
+    call(&ctx, &mut thread, "RaiseException", &[0xE000_2301, 0, 0, 0]).unwrap();
+    assert_eq!(thread.seen, ["Ok(())"], "RaiseException, x64");
+}
+
+#[test]
+fn an_unwinds_context_names_no_extended_state() {
+    // It has no CONTEXT_EX after it: ContextFlags as RtlCaptureContext's,
+    // where RtlUnwindEx starts from (unwind1874.c).
+    let mut thread = Thread::new(true, FIRST_THREAD + 0x520);
+    ctx_write_at(&mut thread, 0x2_0000, &FullRegisters::default(), false);
+    assert_eq!(thread.read_u32(0x2_0030), Some(0x10_000F));
 }
 
 #[test]

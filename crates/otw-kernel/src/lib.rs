@@ -39,6 +39,7 @@ pub mod crash;
 pub mod context32;
 pub mod context64;
 pub mod context_arm64;
+pub mod context_ex;
 pub mod debugregs;
 pub mod demand_zero;
 pub mod dll_base;

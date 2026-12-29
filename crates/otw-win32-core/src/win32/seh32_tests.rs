@@ -497,7 +497,7 @@ fn run_ntraise(name: &str, first: u32) -> Vec<String> {
     // with the dispatcher's return address and the record's address, a
     // handler on the stack).
     let over = matches!(name, "ntraise1" | "ntraise1v" | "ntraise1nc");
-    let below = if over { FRAMES[1] + 0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_SIZE } else { ESP - 0x400 };
+    let below = if over { FRAMES[1] + 0x40 + 12 + eh::RECORD_SIZE + eh::CONTEXT_ROOM } else { ESP - 0x400 };
     let mut context = vec![0u8; eh::CONTEXT_SIZE as usize];
     for (at, v) in [(0u32, 0x0001_0007u32), (eh::CTX_EAX, 0xA3), (eh::CTX_EIP, LANDING), (eh::CTX_ESP, below)] {
         context[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
