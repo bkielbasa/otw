@@ -267,6 +267,228 @@ fn quadratic_curves_end_on_the_curve_and_close_at_the_start() {
     assert_eq!(curves, vec![(TT_PRIM_LINE, vec![(4.0, 0.0), (4.0, 4.0)]), (TT_PRIM_QSPLINE, vec![(2.0, 6.0), (0.0, 4.0)])]);
 }
 
+/// Walk a serialized GGO_NATIVE / GGO_BEZIER buffer strictly by
+/// TTPOLYGONHEADER.cb and TTPOLYCURVE.cpfx, as a Win32 caller does.
+#[allow(clippy::type_complexity)]
+fn walk_native_polygons(bytes: &[u8]) -> Vec<((i32, i32), Vec<(u16, Vec<(i32, i32)>)>)> {
+    let u16_at = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
+    let i32_at = |at: usize| i32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let u32_at = |at: usize| i32_at(at) as u32;
+    let point_at = |at: usize| (i32_at(at), i32_at(at + 4));
+    let mut polygons = Vec::new();
+    let mut header = 0;
+    while header < bytes.len() {
+        assert!(header + 16 <= bytes.len(), "truncated TTPOLYGONHEADER at {header}");
+        let cb = u32_at(header) as usize;
+        assert!(cb >= 16 && header + cb <= bytes.len(), "bad TTPOLYGONHEADER.cb {cb} at {header} of {}", bytes.len());
+        assert_eq!(u32_at(header + 4), TT_POLYGON_TYPE);
+        let start = point_at(header + 8);
+        let mut curves = Vec::new();
+        let mut at = header + 16;
+        let end = header + cb;
+        while at < end {
+            assert!(at + 4 <= end, "truncated TTPOLYCURVE header at {at}");
+            let kind = u16_at(at);
+            let cpfx = u16_at(at + 2) as usize;
+            match kind {
+                TT_PRIM_LINE => assert!(cpfx >= 1, "TT_PRIM_LINE with cpfx={cpfx}"),
+                TT_PRIM_QSPLINE => assert!(cpfx >= 2, "TT_PRIM_QSPLINE with cpfx={cpfx}"),
+                TT_PRIM_CSPLINE => assert!(cpfx >= 3 && cpfx % 3 == 0, "TT_PRIM_CSPLINE with cpfx={cpfx}"),
+                other => panic!("unexpected TTPOLYCURVE.wType {other} at {at}"),
+            }
+            let points_end = at + 4 + cpfx * 8;
+            assert!(points_end <= end, "TTPOLYCURVE points {points_end} overrun polygon end {end}");
+            let points: Vec<(i32, i32)> = (0..cpfx).map(|i| point_at(at + 4 + i * 8)).collect();
+            curves.push((kind, points));
+            at = points_end;
+        }
+        assert_eq!(at, end);
+        polygons.push((start, curves));
+        header = end;
+    }
+    assert_eq!(header, bytes.len());
+    polygons
+}
+
+/// Expand TT_PRIM_QSPLINE records of one polygon into elementary
+/// quadratic Béziers `(from, control, to)` in 16.16 POINTFX.
+fn expand_qsplines(start: (i32, i32), curves: &[(u16, Vec<(i32, i32)>)]) -> Vec<((i32, i32), (i32, i32), (i32, i32))> {
+    let mut out = Vec::new();
+    let mut pen = start;
+    for (kind, points) in curves {
+        assert_eq!(*kind, TT_PRIM_QSPLINE);
+        for j in 0..points.len() - 2 {
+            let to = ((points[j].0 + points[j + 1].0) / 2, (points[j].1 + points[j + 1].1) / 2);
+            out.push((pen, points[j], to));
+            pen = to;
+        }
+        let (&control, &to) = (&points[points.len() - 2], &points[points.len() - 1]);
+        out.push((pen, control, to));
+        pen = to;
+    }
+    out
+}
+
+#[test]
+fn curves_over_65535_points_are_cut_without_overflowing_their_word_counts() {
+    let fixed = |p: (f32, f32)| ((p.0 * 65536.0).round() as i32, (p.1 * 65536.0).round() as i32);
+    let mid_fx = |a: (i32, i32), b: (i32, i32)| ((a.0 + b.0) / 2, (a.1 + b.1) / 2);
+    let glyph_of = |contour: Vec<(f32, f32, bool)>| GlyphMetrics { contours: vec![contour], ..GlyphMetrics::default() };
+    let off_pt = |i: usize| (((i % 64) * 2) as f32, (((i / 64) % 64) * 2) as f32);
+
+    // 65,535 points (1 on-curve + 65,534 off-curve): fits in one TT_PRIM_QSPLINE of 65,535 points.
+    let mut fits = vec![(0.0, 0.0, true)];
+    fits.extend((1..65_535).map(|i| {
+        let (x, y) = off_pt(i);
+        (x, y, false)
+    }));
+    let polygons = walk_native_polygons(&glyph_of(fits).native(false));
+    assert_eq!(polygons.len(), 1);
+    assert_eq!(polygons[0].1.len(), 1);
+    assert_eq!((polygons[0].1[0].0, polygons[0].1[0].1.len()), (TT_PRIM_QSPLINE, 65_535));
+
+    // 65,536 points, first on-curve and 65,535 off-curve (#2507: was cpfx == 0).
+    let mut one_on = vec![(2.0, 4.0, true)];
+    one_on.extend((1..65_536).map(|i| {
+        let (x, y) = off_pt(i);
+        (x, y, false)
+    }));
+    let m_one_on = glyph_of(one_on.clone());
+    let polygons = walk_native_polygons(&m_one_on.native(false));
+    assert_eq!(polygons.len(), 1);
+    let (start, ref curves) = polygons[0];
+    assert_eq!(start, fixed((2.0, 4.0)));
+    assert_eq!(curves.iter().map(|(k, p)| (*k, p.len())).collect::<Vec<_>>(), vec![(TT_PRIM_QSPLINE, 65_535), (TT_PRIM_QSPLINE, 2)]);
+    // Cut at the implied on-curve midpoint between the 65,534th and 65,535th off-curve points, closing at start.
+    let (c_before, c_after) = (fixed((one_on[65_534].0, one_on[65_534].1)), fixed((one_on[65_535].0, one_on[65_535].1)));
+    assert_eq!(*curves[0].1.last().unwrap(), mid_fx(c_before, c_after));
+    assert_eq!(curves[1].1, vec![c_after, start]);
+    let quads = expand_qsplines(start, curves);
+    assert_eq!(quads.len(), 65_535);
+    assert_eq!((quads[0].0, quads[0].1), (start, fixed((one_on[1].0, one_on[1].1))));
+    assert_eq!(quads[65_533], (mid_fx(fixed((one_on[65_533].0, one_on[65_533].1)), c_before), c_before, mid_fx(c_before, c_after)));
+    assert_eq!(quads[65_534], (mid_fx(c_before, c_after), c_after, start));
+    // GGO_BEZIER on the same contour: 65,535 cubics (196,605 points) = three TT_PRIM_CSPLINEs of 65,535.
+    let bezier = walk_native_polygons(&m_one_on.native(true));
+    assert_eq!(bezier[0].1.iter().map(|(k, p)| (*k, p.len())).collect::<Vec<_>>(), vec![(TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 65_535)]);
+    assert_eq!(*bezier[0].1[2].1.last().unwrap(), start);
+
+    // 65,536 points, none on-curve (#2507: was 65,537 points -> cpfx == 1).
+    let all_off: Vec<(f32, f32, bool)> = (0..65_536)
+        .map(|i| {
+            let (x, y) = off_pt(i + 3);
+            (x, y, false)
+        })
+        .collect();
+    let m_all_off = glyph_of(all_off.clone());
+    let polygons = walk_native_polygons(&m_all_off.native(false));
+    assert_eq!(polygons.len(), 1);
+    let (start, ref curves) = polygons[0];
+    let expected_start = mid_fx(fixed((all_off[65_535].0, all_off[65_535].1)), fixed((all_off[0].0, all_off[0].1)));
+    assert_eq!(start, expected_start);
+    assert_eq!(curves.iter().map(|(k, p)| (*k, p.len())).collect::<Vec<_>>(), vec![(TT_PRIM_QSPLINE, 65_535), (TT_PRIM_QSPLINE, 3)]);
+    let (c_before, c_after, c_last) = (
+        fixed((all_off[65_533].0, all_off[65_533].1)),
+        fixed((all_off[65_534].0, all_off[65_534].1)),
+        fixed((all_off[65_535].0, all_off[65_535].1)),
+    );
+    assert_eq!(*curves[0].1.last().unwrap(), mid_fx(c_before, c_after));
+    assert_eq!(curves[1].1, vec![c_after, c_last, expected_start]);
+    let quads = expand_qsplines(start, curves);
+    assert_eq!(quads.len(), 65_536);
+    assert_eq!(quads[65_533], (mid_fx(fixed((all_off[65_532].0, all_off[65_532].1)), c_before), c_before, mid_fx(c_before, c_after)));
+    assert_eq!(quads[65_534], (mid_fx(c_before, c_after), c_after, mid_fx(c_after, c_last)));
+    assert_eq!(quads[65_535], (mid_fx(c_after, c_last), c_last, expected_start));
+    // GGO_BEZIER on 65,536 off-curve points: 65,536 cubics (196,608 points, was cpfx == 0).
+    let bezier = walk_native_polygons(&m_all_off.native(true));
+    assert_eq!(
+        bezier[0].1.iter().map(|(k, p)| (*k, p.len())).collect::<Vec<_>>(),
+        vec![(TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 3)]
+    );
+    assert_eq!(*bezier[0].1[3].1.last().unwrap(), expected_start);
+
+    // Runs of on-curve lines: 65,536 points -> 65,535 lines; 65,537 points -> 65,535 + 1 lines.
+    let on_65536: Vec<(f32, f32, bool)> = (0..65_536).map(|i| ((i % 97) as f32 + 1.0, ((i / 97) % 97) as f32, true)).collect();
+    let p = walk_native_polygons(&glyph_of(on_65536).native(false));
+    assert_eq!(p[0].1.iter().map(|(k, pts)| (*k, pts.len())).collect::<Vec<_>>(), vec![(TT_PRIM_LINE, 65_535)]);
+    let on_65537: Vec<(f32, f32, bool)> = (0..65_537).map(|i| ((i % 97) as f32 + 1.0, ((i / 97) % 97) as f32, true)).collect();
+    let m_lines = glyph_of(on_65537);
+    for cubic in [false, true] {
+        let p = walk_native_polygons(&m_lines.native(cubic));
+        assert_eq!(p[0].1.iter().map(|(k, pts)| (*k, pts.len())).collect::<Vec<_>>(), vec![(TT_PRIM_LINE, 65_535), (TT_PRIM_LINE, 1)]);
+    }
+}
+
+#[test]
+fn get_glyph_outline_cuts_a_65536_point_truetype_contour() {
+    use crate::win32::fonts::installed::testing;
+
+    // Build a one-contour TrueType glyph ('A', glyph 1) of 65,536 points.
+    let build_ttf = |first_on_curve: bool| {
+        let base = testing::font("Spline2507", "Regular", false, &[]);
+        let be = |values: &[u16]| values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+        // 1 contour, bbox 0..64, endPtsOfContours = [65535], 0 instruction bytes.
+        let mut glyph = be(&[1, 0, 0, 64, 64, 65_535, 0]);
+        // Flags: x-Short (2) | y-Short (4), alternating +/- so points oscillate in (0..=32, 0..=32).
+        for i in 0..65_536usize {
+            let on = u8::from(first_on_curve && i == 0);
+            let sx = if i % 2 == 0 { 0x10 } else { 0 };
+            let sy = if (i / 2) % 2 == 0 { 0x20 } else { 0 };
+            glyph.push(on | 2 | 4 | sx | sy);
+        }
+        // 65,536 1-byte x deltas (16), then 65,536 1-byte y deltas (16).
+        glyph.extend(core::iter::repeat_n(16u8, 65_536 * 2));
+        glyph.resize(glyph.len().next_multiple_of(4), 0);
+        let loca: Vec<u8> = [0u32, 0, glyph.len() as u32].into_iter().flat_map(u32::to_be_bytes).collect();
+        let mut head = testing::table(&base, "head");
+        head[50..52].copy_from_slice(&1u16.to_be_bytes()); // indexToLocFormat = long
+        let mut maxp = testing::table(&base, "maxp");
+        maxp[6..8].copy_from_slice(&65_535u16.to_be_bytes());
+        testing::with_tables(&base, &[("glyf", glyph), ("head", head), ("loca", loca), ("maxp", maxp)])
+    };
+
+    for (first_on, expected_qsplines, expected_csplines) in [
+        (true, vec![(TT_PRIM_QSPLINE, 65_535), (TT_PRIM_QSPLINE, 2)], vec![(TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 65_535)]),
+        (
+            false,
+            vec![(TT_PRIM_QSPLINE, 65_535), (TT_PRIM_QSPLINE, 3)],
+            vec![(TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 65_535), (TT_PRIM_CSPLINE, 3)],
+        ),
+    ] {
+        let ttf = build_ttf(first_on);
+        let ctx = ApiContext::default();
+        let mut memory = Sparse::new(4);
+        let font_va = 0x10_0000;
+        let _ = memory.write_bytes(font_va, &ttf);
+        let handle = gdi(&ctx, &mut memory, "AddFontMemResourceEx", &[font_va, ttf.len() as u32, 0, 0x500]);
+        assert_ne!(handle, 0);
+        let hdc = dc_with_font(&ctx, &mut memory, -64, "Spline2507");
+        let _ = memory.write_bytes(0x300, &IDENTITY_MAT2);
+        let out_va = 0x40_0000;
+        for (format, expected) in [(GGO_NATIVE, &expected_qsplines), (GGO_BEZIER, &expected_csplines)] {
+            let size = gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, 'A' as u32, format, 0x400, 0, 0, 0x300]);
+            assert_ne!(size, GDI_ERROR);
+            assert!(size > 500_000);
+            assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, 'A' as u32, format, 0x400, size - 1, out_va, 0x300]), GDI_ERROR);
+            assert_eq!(gdi(&ctx, &mut memory, "GetGlyphOutlineW", &[hdc, 'A' as u32, format, 0x400, size, out_va, 0x300]), size);
+            let bytes = memory.read_bytes(out_va, size as usize).unwrap();
+            let polygons = walk_native_polygons(&bytes);
+            assert_eq!(polygons.len(), 1);
+            let (start, ref curves) = polygons[0];
+            assert_eq!(&curves.iter().map(|(k, p)| (*k, p.len())).collect::<Vec<_>>(), expected);
+            assert_eq!(*curves.last().unwrap().1.last().unwrap(), start);
+            if format == GGO_NATIVE {
+                let c_before = curves[0].1[65_533];
+                let c_after = curves[1].1[0];
+                assert_eq!(curves[0].1[65_534], ((c_before.0 + c_after.0) / 2, (c_before.1 + c_after.1) / 2));
+                let quads = expand_qsplines(start, curves);
+                assert_eq!(quads.len(), if first_on { 65_535 } else { 65_536 });
+                assert_eq!(quads.last().unwrap().2, start);
+            }
+        }
+    }
+}
+
 #[test]
 fn outline_text_metrics_hold_the_scaled_tables_and_names() {
     if !dejavu_present() {

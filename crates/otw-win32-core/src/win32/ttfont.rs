@@ -1365,13 +1365,16 @@ type Curves = Vec<(u16, Vec<(f32, f32)>)>;
 
 /// A TrueType contour as GGO_NATIVE's curves: runs of lines, and
 /// B-splines of off-curve points each ending on the curve. The line back
-/// to the start is implied; a final spline ends at the start.
+/// to the start is implied; a final spline ends at the start. A run past
+/// the 65,535 points a TTPOLYCURVE's WORD counts is cut (a spline at the
+/// on-curve point implied between two off-curve points, #2507).
 fn quadratic_curves(contour: &[(f32, f32, bool)]) -> ((f32, f32), Curves) {
+    let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
     let n = contour.len();
     let first = contour.iter().position(|p| p.2);
     let (start, begin, rest) = match first {
         Some(i) => ((contour[i].0, contour[i].1), i + 1, n - 1),
-        None => (((contour[n - 1].0 + contour[0].0) / 2.0, (contour[n - 1].1 + contour[0].1) / 2.0), 0, n),
+        None => (mid((contour[n - 1].0, contour[n - 1].1), (contour[0].0, contour[0].1)), 0, n),
     };
     let mut curves: Curves = Vec::new();
     let mut controls: Vec<(f32, f32)> = Vec::new();
@@ -1381,7 +1384,7 @@ fn quadratic_curves(contour: &[(f32, f32, bool)]) -> ((f32, f32), Curves) {
         if p.2 {
             if controls.is_empty() {
                 match curves.last_mut() {
-                    Some((TT_PRIM_LINE, points)) => points.push(at),
+                    Some((TT_PRIM_LINE, points)) if points.len() < 0xFFFF => points.push(at),
                     _ => curves.push((TT_PRIM_LINE, vec![at])),
                 }
             } else {
@@ -1389,6 +1392,10 @@ fn quadratic_curves(contour: &[(f32, f32, bool)]) -> ((f32, f32), Curves) {
                 curves.push((TT_PRIM_QSPLINE, std::mem::take(&mut controls)));
             }
         } else {
+            if let Some(&last) = controls.last().filter(|_| controls.len() == 0xFFFE) {
+                controls.push(mid(last, at));
+                curves.push((TT_PRIM_QSPLINE, std::mem::take(&mut controls)));
+            }
             controls.push(at);
         }
     }
@@ -1485,12 +1492,13 @@ fn cubic_curves(contour: &[(f32, f32, bool)]) -> ((f32, f32), Curves) {
                     continue;
                 }
                 match curves.last_mut() {
-                    Some((TT_PRIM_LINE, points)) => points.push(p),
+                    Some((TT_PRIM_LINE, points)) if points.len() < 0xFFFF => points.push(p),
                     _ => curves.push((TT_PRIM_LINE, vec![p])),
                 }
             }
             Segment::Bezier(a, b, c) => match curves.last_mut() {
-                Some((TT_PRIM_CSPLINE, points)) => points.extend([a, b, c]),
+                // (65,535 is 21,845 threes: a TTPOLYCURVE's WORD, #2507.)
+                Some((TT_PRIM_CSPLINE, points)) if points.len() < 0xFFFF => points.extend([a, b, c]),
                 _ => curves.push((TT_PRIM_CSPLINE, vec![a, b, c])),
             },
         }
