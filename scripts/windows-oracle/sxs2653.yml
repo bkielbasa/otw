@@ -1,0 +1,44 @@
+# Where Windows looks for a private side-by-side assembly, and what its DLLs' names find (#2653).
+name: sxs2653
+on:
+  push:
+    branches: [ci-2653]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: private assemblies
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory -Force out, bin | Out-Null
+          cl /nologo /W3 /MT /LD /DLEAF sxs2653.c /Febin\leaf.dll /link /MANIFEST:NO
+          cl /nologo /W3 /MT /LD /DMID sxs2653.c bin\leaf.lib /Febin\mid.dll /link /MANIFEST:NO
+          cl /nologo /W3 /MT /LD /DINNER sxs2653.c /Febin\inner.dll /link /MANIFEST:NO
+          cl /nologo /W3 /MT /DIMP sxs2653.c bin\leaf.lib /Febin\imp.exe /link /MANIFEST:NO
+          cl /nologo /W3 /MT /DIMPMID sxs2653.c bin\mid.lib /Febin\impmid.exe /link /MANIFEST:NO
+          cl /nologo /W3 /MT /DDYN sxs2653.c /Febin\dyn.exe /link /MANIFEST:NO
+          cl /nologo /W3 /MT sxs2653.c /Febin\sxs2653.exe /link /MANIFEST:NO
+          if ($LASTEXITCODE) { exit 1 }
+          Set-Location bin
+          cmd /c "sxs2653.exe > ..\out\sxs2653.txt 2>&1"
+          "# exit=$LASTEXITCODE" | Add-Content ..\out\sxs2653.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sxs2653-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -1,0 +1,338 @@
+# Private side-by-side assemblies and activation contexts (#2653), as
+# scripts/windows-oracle/sxs2653.c (OTW's own) printed them on GitHub's
+# windows-2025 and windows-2022 runners, x64 and x86, all four the same: a
+# selection of run 52441926722 (2026-12-29), in short words.
+# `~` is the case's folder. {x}: type='win32' name='asm.x' version='1.0.0.0'
+# processorArchitecture= the program's; {y}: asm.y. `#`: the other
+# architecture. {assembly}, {app}: the assembly element of a manifest, and a
+# program's own identity. [needs x y]: a program's manifest that depends on
+# them; [x has FILE...]: asm.x's own.
+# place LANGUAGE ORDER ALONE: which of the places (sxs2653.c, `places`)
+#   asm.x is found in, all there and the found one taken away in turn, and
+#   which with asm.x nowhere else.
+# id NAME ASKED HAS ANSWER: a dependency on ASKED, app\asm.x being HAS.
+# config NAME PRIVATEPATH ANSWER: app\imp.exe.config, with asm.x in app\bin,
+#   bin and app\lib\two.
+# case NAME, its files (leaf, mid, inner: that DLL; asm FOLDER X: the folder
+#   FOLDER\asm.X with leaf.dll and its manifest; text PATH CONTENT; embed
+#   PATH NUMBER MANIFEST), and what its programs said. imp.exe imports
+#   leaf.dll, impmid.exe mid.dll, which imports leaf.dll; inner.dll loads it
+#   in its DllMain; dyn.exe takes steps.
+place	plain	6,7,8,9	6,7,8,9
+place	enus	0,1,2,3	0,1,2,3
+place	star		6,7,8,9
+place	starus	0,1,2,3	0,1,2,3
+place	staren		4,5
+place	neutral	6,7,8,9	6,7,8,9
+place	probing	6,7,8,9,10,11,12,13,14	6,7,8,9,10,11,12,13,14
+id	same	{x}	{x}	~\app\asm.x\leaf.dll
+id	lower	type='win32' name='asm.x' version='1.0.0.1' processorArchitecture='@'	{x}	CreateProcess 14001
+id	higher	{x}	type='win32' name='asm.x' version='1.0.0.1' processorArchitecture='@'	CreateProcess 14001
+id	major	{x}	type='win32' name='asm.x' version='2.0.0.0' processorArchitecture='@'	CreateProcess 14001
+id	archstar	type='win32' name='asm.x' version='1.0.0.0' processorArchitecture='*'	{x}	~\app\asm.x\leaf.dll
+id	archstar2	type='win32' name='asm.x' version='1.0.0.0' processorArchitecture='*'	type='win32' name='asm.x' version='1.0.0.0' processorArchitecture='*'	CreateProcess 14001
+id	archother	type='win32' name='asm.x' version='1.0.0.0' processorArchitecture='#'	type='win32' name='asm.x' version='1.0.0.0' processorArchitecture='#'	~\app\asm.x\leaf.dll
+id	archother2	{x}	type='win32' name='asm.x' version='1.0.0.0' processorArchitecture='#'	CreateProcess 14001
+id	noarch	type='win32' name='asm.x' version='1.0.0.0'	type='win32' name='asm.x' version='1.0.0.0'	~\app\asm.x\leaf.dll
+id	noarch1	type='win32' name='asm.x' version='1.0.0.0'	{x}	CreateProcess 14001
+id	noarch2	{x}	type='win32' name='asm.x' version='1.0.0.0'	CreateProcess 14001
+id	msil	type='win32' name='asm.x' version='1.0.0.0' processorArchitecture='msil'	type='win32' name='asm.x' version='1.0.0.0' processorArchitecture='msil'	~\app\asm.x\leaf.dll
+id	notype	name='asm.x' version='1.0.0.0' processorArchitecture='@'	name='asm.x' version='1.0.0.0' processorArchitecture='@'	~\app\asm.x\leaf.dll
+id	notype1	name='asm.x' version='1.0.0.0' processorArchitecture='@'	{x}	CreateProcess 14001
+id	notype2	{x}	name='asm.x' version='1.0.0.0' processorArchitecture='@'	CreateProcess 14001
+id	nocase	type='win32' name='ASM.X' version='1.0.0.0' processorArchitecture='@'	{x}	~\app\ASM.X\leaf.dll
+id	othername	{x}	{y}	CreateProcess 14001
+id	token	{x} publicKeyToken='0123456789abcdef'	{x} publicKeyToken='0123456789abcdef'	~\app\asm.x\leaf.dll
+id	token1	{x} publicKeyToken='0123456789abcdef'	{x}	CreateProcess 14001
+id	token2	{x}	{x} publicKeyToken='0123456789abcdef'	CreateProcess 14001
+id	noversion	type='win32' name='asm.x' processorArchitecture='@'	{x}	CreateProcess 14001
+id	noversion2	{x}	type='win32' name='asm.x' processorArchitecture='@'	CreateProcess 14001
+id	language2	{x}	{x} language='en-US'	CreateProcess 14001
+id	noname	type='win32' version='1.0.0.0' processorArchitecture='@'	{x}	CreateProcess 14001
+id	noident	{x}	-	~\app\asm.x\leaf.dll
+config	file	'bin'	~\app\bin\asm.x\leaf.dll
+config	up	'..\bin'	~\bin\asm.x\leaf.dll
+config	up2	'..\..\config-up2\bin'	~\bin\asm.x\leaf.dll
+config	two-reversed	'bin'/><probing privatePath='nowhere'	~\app\bin\asm.x\leaf.dll
+config	nine-first	'bin;b;c;d;e;f;g;h;i;j'	CreateProcess 14001
+config	ninth	'a;b;c;d;e;f;g;h;bin'	~\app\bin\asm.x\leaf.dll
+config	up3	'..\..\..\t2653\config-up3\bin'	CreateProcess 14001
+config	rooted	'C:\t2653\config-rooted\bin'	CreateProcess 14001
+config	slash	'lib/two'	~\app\lib\two\asm.x\leaf.dll
+config	blank	' bin ; lib\two '	CreateProcess 14001
+config	runtime	<configuration><runtime><assemblyBinding xmlns='urn:schemas-microsoft-com:asm.v1'><probing privatePath='bin'/></assemblyBinding></runtime></configuration>	CreateProcess 14001
+config	malformed	<configuration><windows>	CreateProcess 14001
+config	two	'nowhere'/><probing privatePath='bin'	~\app\bin\asm.x\leaf.dll
+config	nine	'a;b;c;d;e;f;g;h;i;bin'	CreateProcess 14001
+config	ten	'a;b;c;d;e;f;g;h;i;j;bin'	CreateProcess 14001
+case	embedded-and-file
+text	app\imp.exe.manifest	[needs y]
+embed	app\imp.exe	1	[needs x]
+asm	app	x
+asm	app	y
+run	imp	~\app\asm.x\leaf.dll
+case	embedded-101-and-file
+text	app\imp.exe.manifest	[needs y]
+embed	app\imp.exe	101	[needs x]
+asm	app	x
+asm	app	y
+run	imp	~\app\asm.y\leaf.dll
+case	embedded-2
+embed	app\imp.exe	2	[needs x]
+asm	app	x
+asm	app	y
+run	imp	~\app\asm.x\leaf.dll
+case	both-assemblies
+text	app\imp.exe.manifest	[needs x y]
+asm	app	x
+asm	app	y
+run	imp	CreateProcess 14001
+case	missing
+text	app\imp.exe.manifest	[needs x]
+leaf	app\leaf.dll
+run	imp	CreateProcess 14001
+case	missing-optional
+leaf	app\leaf.dll
+text	app\imp.exe.manifest	{assembly}{app}<dependency optional='yes'><dependentAssembly><assemblyIdentity {x}/></dependentAssembly></dependency></assembly>
+run	imp	~\app\leaf.dll
+case	malformed
+leaf	app\leaf.dll
+text	app\imp.exe.manifest	{assembly}{app}<dependency>
+run	imp	CreateProcess 14001
+case	malformed-assembly
+text	app\imp.exe.manifest	[needs x]
+leaf	app\leaf.dll
+text	app\asm.x.manifest	{assembly}<file
+run	imp	CreateProcess 14001
+case	empty-dependency
+leaf	app\leaf.dll
+text	app\imp.exe.manifest	{assembly}{app}<dependency/></assembly>
+run	imp	~\app\leaf.dll
+case	prefixed
+asm	app	x
+text	app\imp.exe.manifest	<?xml version='1.0' encoding='UTF-8' standalone='yes'?><a:assembly xmlns:a='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'><!-- <a:dependency> --><a:dependency><a:dependentAssembly><a:assemblyIdentity {x}/></a:dependentAssembly></a:dependency></a:assembly>
+run	imp	~\app\asm.x\leaf.dll
+case	commented
+leaf	app\leaf.dll
+text	app\imp.exe.manifest	{assembly}{app}<!-- <dependency><dependentAssembly><assemblyIdentity {x}/></dependentAssembly></dependency> --></assembly>
+run	imp	~\app\leaf.dll
+case	file-gone-but-beside
+text	app\imp.exe.manifest	[needs x]
+leaf	app\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has leaf.dll]
+run	imp	status C0000135
+case	file-not-listed
+text	app\imp.exe.manifest	[needs x]
+leaf	app\asm.x\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has]
+run	imp	status C0000135
+case	file-in-sub
+text	app\dyn.exe.manifest	[needs x]
+leaf	app\asm.x\sub\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has sub\leaf.dll]
+run	dyn	load leaf.dll ; load sub\leaf.dll	error 126 | ~\app\asm.x\sub\leaf.dll
+case	program-files
+leaf	app\sub\leaf.dll
+text	app\imp.exe.manifest	{assembly}{app}<file name='sub\leaf.dll'/></assembly>
+run	imp	status C0000135
+case	beside-both
+text	app\imp.exe.manifest	[needs x]
+leaf	app\leaf.dll
+asm	app	x
+run	imp	~\app\asm.x\leaf.dll
+case	dll-without-manifest
+text	app\imp.exe.manifest	[needs x]
+leaf	app\asm.x\asm.x.dll
+asm	app	x
+run	imp	~\app\asm.x\leaf.dll
+case	dll-manifest-2
+text	app\imp.exe.manifest	[needs x]
+leaf	app\asm.x\asm.x.dll
+embed	app\asm.x\asm.x.dll	2	[x has leaf.dll]
+leaf	app\asm.x\leaf.dll
+run	imp	~\app\asm.x\leaf.dll
+case	wrong-then-right
+text	app\imp.exe.manifest	[needs x]
+text	app\asm.x.manifest	[y has leaf.dll]
+asm	app	x
+run	imp	CreateProcess 14001
+case	nested-0
+text	app\impmid.exe.manifest	[needs x]
+mid	app\asm.x\mid.dll
+text	app\asm.x\asm.x.manifest	{assembly}<assemblyIdentity {x}/><file name='mid.dll'/><dependency><dependentAssembly><assemblyIdentity {y}/></dependentAssembly></dependency></assembly>
+asm	app	y
+run	impmid	~\app\asm.y\leaf.dll
+case	nested-1
+text	app\impmid.exe.manifest	[needs x]
+mid	app\asm.x\mid.dll
+text	app\asm.x\asm.x.manifest	{assembly}<assemblyIdentity {x}/><file name='mid.dll'/><dependency><dependentAssembly><assemblyIdentity {y}/></dependentAssembly></dependency></assembly>
+asm	app\asm.x	y
+run	impmid	CreateProcess 14001
+case	nested-2
+text	app\impmid.exe.manifest	[needs x]
+mid	app\asm.x\mid.dll
+text	app\asm.x\asm.x.manifest	{assembly}<assemblyIdentity {x}/><file name='mid.dll'/><dependency><dependentAssembly><assemblyIdentity {y}/></dependentAssembly></dependency></assembly>
+leaf	app\asm.x\leaf.dll
+text	app\asm.x\asm.y.manifest	[y has leaf.dll]
+run	impmid	CreateProcess 14001
+case	nested-3
+text	app\impmid.exe.manifest	[needs x]
+mid	app\asm.x\mid.dll
+text	app\asm.x\asm.x.manifest	{assembly}<assemblyIdentity {x}/><file name='mid.dll'/><dependency><dependentAssembly><assemblyIdentity {y}/></dependentAssembly></dependency></assembly>
+leaf	app\leaf.dll
+text	app\asm.y.manifest	[y has leaf.dll]
+run	impmid	~\app\leaf.dll
+case	own-imports
+text	app\impmid.exe.manifest	[needs x]
+mid	app\asm.x\mid.dll
+leaf	app\asm.x\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has mid.dll leaf.dll]
+run	impmid	~\app\asm.x\leaf.dll
+case	own-imports-not-listed
+text	app\impmid.exe.manifest	[needs x]
+mid	app\asm.x\mid.dll
+leaf	app\asm.x\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has mid.dll]
+run	impmid	status C0000135
+case	config-embedded
+embed	app\imp.exe	1	[needs x]
+text	app\imp.exe.config	<configuration><windows><assemblyBinding xmlns='urn:schemas-microsoft-com:asm.v1'><probing privatePath='bin'/></assemblyBinding></windows></configuration>
+asm	app\bin	x
+asm	bin	x
+asm	app\lib\two	x
+run	imp	~\app\bin\asm.x\leaf.dll
+case	names
+text	app\dyn.exe.manifest	[needs x]
+leaf	app\asm.x\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has leaf.dll data.txt]
+leaf	app\leaf.dll
+leaf	app\asm.x\data.txt
+run	dyn	load leaf.dll	~\app\asm.x\leaf.dll
+run	dyn	load leaf	~\app\asm.x\leaf.DLL
+run	dyn	load LEAF.DLL	~\app\asm.x\LEAF.DLL
+run	dyn	loadat app\leaf.dll 0	~\app\leaf.dll
+run	dyn	loadx leaf.dll 8	~\app\asm.x\leaf.dll
+run	dyn	loadx leaf.dll 1000	~\app\asm.x\leaf.dll
+run	dyn	loadx leaf.dll 800	~\app\asm.x\leaf.dll
+run	dyn	loadx leaf.dll 200	~\app\asm.x\leaf.dll
+run	dyn	loadx data.txt 2	data
+run	dyn	loadat app\leaf.dll 0 ; load leaf.dll ; get leaf.dll ; get leaf	~\app\leaf.dll | ~\app\asm.x\leaf.dll | ~\app\asm.x\leaf.dll | ~\app\asm.x\leaf.dll
+run	dyn	load leaf.dll ; loadat app\leaf.dll 0 ; get leaf.dll	~\app\asm.x\leaf.dll | ~\app\leaf.dll | ~\app\asm.x\leaf.dll
+run	dyn	actnull ; load leaf.dll ; current ; deact ; load leaf.dll ; current	1 | ~\app\asm.x\leaf.dll | 1 null | 1 | ~\app\asm.x\leaf.dll | 1 null
+case	search
+text	app\dyn.exe.manifest	[needs x]
+leaf	app\asm.x\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has leaf.dll data.txt]
+leaf	app\leaf.dll
+leaf	app\asm.x\data.txt
+leaf	app\data.txt
+leaf	p\leaf.dll
+run	dyn	search leaf.dll - ; search leaf .dll ; search leaf - ; search LEAF.DLL - ; search data.txt - ; search data .txt ; search leaf.dll .txt ; search .\leaf.dll - ; searchin leaf.dll p ; searchin leaf.dll nowhere	~\app\asm.x\leaf.dll | ~\app\asm.x\leaf.dll | error 2 | ~\app\asm.x\LEAF.DLL | ~\app\asm.x\data.txt | ~\app\asm.x\data.txt | ~\app\asm.x\leaf.dll | error 2 | ~\p\leaf.dll | error 2
+case	search-gone
+text	app\dyn.exe.manifest	[needs x]
+text	app\asm.x\asm.x.manifest	[x has leaf.dll]
+leaf	app\leaf.dll
+run	dyn	search leaf.dll - ; load leaf.dll	~\app\asm.x\leaf.dll | error 126
+case	context
+leaf	app\leaf.dll
+leaf	app\asm.x\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has leaf.dll data.txt]
+mid	app\mid.dll
+inner	app\inner.dll
+text	app\x.manifest	[needs x]
+text	app\missing.manifest	[needs y]
+text	app\none.manifest	[needs]
+text	app\bad.manifest	<assembly
+text	other\x.manifest	[needs x]
+asm	other	x
+text	empty\x.manifest	[needs x]
+leaf	app\res.dll
+embed	app\res.dll	2	[needs x]
+embed	app\res.dll	101	[needs x]
+run	dyn	ctx app\x.manifest - ; current ; act ; current ; load leaf.dll ; get leaf.dll ; deact ; current ; get leaf.dll ; load leaf.dll ; get leaf.dll ; release	made | 1 null | 1 | 1 the context | ~\app\asm.x\leaf.dll | ~\app\asm.x\leaf.dll | 1 | 1 null | error 126 | ~\app\leaf.dll | ~\app\leaf.dll | released
+run	dyn	load leaf.dll ; ctx app\x.manifest - ; act ; get leaf.dll ; load leaf.dll ; deact ; load leaf.dll	~\app\leaf.dll | made | 1 | error 126 | ~\app\asm.x\leaf.dll | 1 | ~\app\leaf.dll
+run	dyn	ctx app\x.manifest - ; act ; search leaf.dll - ; deact ; search leaf.dll -	made | 1 | ~\app\asm.x\leaf.dll | 1 | ~\app\leaf.dll
+run	dyn	ctx app\x.manifest - ; act ; thread leaf.dll	made | 1 | ~\app\asm.x\leaf.dll
+run	dyn	ctx app\x.manifest - ; act ; actnull ; load leaf.dll ; deact ; load leaf.dll	made | 1 | 1 | ~\app\leaf.dll | 1 | ~\app\asm.x\leaf.dll
+run	dyn	ctx app\x.manifest - ; act ; load mid.dll ; who mid.dll ; deact ; lazy mid.dll leaf.dll	made | 1 | ~\app\mid.dll | ~\app\asm.x\leaf.dll | 1 | ~\app\leaf.dll
+run	dyn	ctx app\x.manifest - ; act ; load inner.dll ; who inner.dll ; deact ; lazy inner.dll leaf.dll	made | 1 | ~\app\inner.dll | ~\app\asm.x\leaf.dll | 1 | ~\app\leaf.dll
+run	dyn	load mid.dll ; ctx app\x.manifest - ; act ; lazy mid.dll leaf.dll ; who mid.dll	~\app\mid.dll | made | 1 | ~\app\asm.x\leaf.dll | ~\app\leaf.dll
+run	dyn	ctx app\missing.manifest -	error 14001
+run	dyn	ctx app\none.manifest - ; act ; load leaf.dll	made | 1 | ~\app\leaf.dll
+run	dyn	ctx app\bad.manifest -	error 14001
+run	dyn	ctx app\nothing.manifest -	error 2
+run	dyn	ctx other\x.manifest - ; act ; load leaf.dll	made | 1 | ~\other\asm.x\leaf.dll
+run	dyn	ctx empty\x.manifest - ; act ; load leaf.dll	error 14001 | 0 | ~\app\leaf.dll
+run	dyn	ctxdir empty\x.manifest other ; act ; load leaf.dll	made | 1 | ~\other\asm.x\leaf.dll
+run	dyn	ctx app\res.dll 2 ; act ; load leaf.dll	made | 1 | ~\app\asm.x\leaf.dll
+run	dyn	ctx app\res.dll 101 ; act ; load leaf.dll	made | 1 | ~\app\asm.x\leaf.dll
+run	dyn	ctx app\res.dll 3	error 1814
+run	dyn	ctx app\res.dll -	error 1813
+case	context-over-program
+text	app\dyn.exe.manifest	[needs y]
+asm	app	x
+asm	app	y
+text	app\x.manifest	[needs x]
+text	app\none.manifest	[needs]
+run	dyn	load leaf.dll ; ctx app\x.manifest - ; act ; load leaf.dll ; deact ; get leaf.dll	~\app\asm.y\leaf.dll | made | 1 | ~\app\asm.x\leaf.dll | 1 | ~\app\asm.y\leaf.dll
+run	dyn	ctx app\none.manifest - ; act ; load leaf.dll ; search leaf.dll -	made | 1 | ~\app\asm.y\leaf.dll | ~\app\asm.y\leaf.dll
+case	dll-2
+leaf	app\leaf.dll
+mid	app\mid.dll
+embed	app\mid.dll	2	[needs x]
+asm	app	x
+run	dyn	load mid.dll ; who mid.dll ; lazy mid.dll leaf.dll ; load leaf.dll	~\app\mid.dll | ~\app\asm.x\leaf.dll | ~\app\leaf.dll | ~\app\leaf.dll
+run	impmid	~\app\asm.x\leaf.dll
+case	dll-1
+leaf	app\leaf.dll
+mid	app\mid.dll
+embed	app\mid.dll	1	[needs x]
+asm	app	x
+run	dyn	load mid.dll ; who mid.dll	~\app\mid.dll | ~\app\leaf.dll
+run	impmid	~\app\leaf.dll
+case	dll-file
+leaf	app\leaf.dll
+mid	app\mid.dll
+text	app\mid.dll.manifest	[needs x]
+asm	app	x
+run	dyn	load mid.dll ; who mid.dll	~\app\mid.dll | ~\app\leaf.dll
+run	impmid	~\app\leaf.dll
+case	dll-missing
+leaf	app\leaf.dll
+mid	app\mid.dll
+embed	app\mid.dll	2	[needs x]
+run	dyn	load mid.dll	error 14001
+run	impmid	status C0150002
+case	dll-own-folder
+leaf	app\leaf.dll
+mid	plug\mid.dll
+embed	plug\mid.dll	2	[needs x]
+asm	plug	x
+run	dyn	loadat plug\mid.dll 0 ; who mid.dll	~\plug\mid.dll | ~\plug\asm.x\leaf.dll
+case	dll-program-folder
+leaf	app\leaf.dll
+mid	plug\mid.dll
+embed	plug\mid.dll	2	[needs x]
+asm	app	x
+run	dyn	loadat plug\mid.dll 0 ; who mid.dll	error 14001 | no function
+case	dll-config
+leaf	app\leaf.dll
+mid	plug\mid.dll
+embed	plug\mid.dll	2	[needs x]
+asm	plug\bin	x
+text	plug\mid.dll.2.config	<configuration><windows><assemblyBinding xmlns='urn:schemas-microsoft-com:asm.v1'><probing privatePath='bin'/></assemblyBinding></windows></configuration>
+run	dyn	loadat plug\mid.dll 0 ; who mid.dll	~\plug\mid.dll | ~\plug\bin\asm.x\leaf.dll
+case	dll-inner
+leaf	app\leaf.dll
+inner	app\inner.dll
+embed	app\inner.dll	2	[needs x]
+asm	app	x
+run	dyn	load inner.dll ; who inner.dll ; lazy inner.dll leaf.dll	~\app\inner.dll | ~\app\asm.x\leaf.dll | ~\app\leaf.dll
+case	dll-of-assembly
+leaf	app\leaf.dll
+text	app\impmid.exe.manifest	[needs x]
+mid	app\asm.x\mid.dll
+leaf	app\asm.x\leaf.dll
+text	app\asm.x\asm.x.manifest	[x has mid.dll leaf.dll]
+embed	app\asm.x\mid.dll	2	[needs]
+run	impmid	~\app\asm.x\leaf.dll
