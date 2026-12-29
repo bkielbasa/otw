@@ -1,0 +1,41 @@
+pointer 8, block above 4 GiB 1
+exports 1111111111
+config free 8 hash 16 removed 24 buckets 32 max 36 size 40
+create cache: result 1, handle 1, bytes written 8
+create entry 0
+  hash(id) bytes 1
+  result 1, handle 1, bytes written 8
+data of 0: data0
+create entry 1
+  hash(id) bytes 1
+  result 1, handle 1, bytes written 8
+find 0 with data
+  hash(id) bytes 1
+  data0, its entry 1, bytes written 8
+find 1
+  hash(id) bytes 1
+  its entry 1
+find none with data
+  hash(id) bytes 1
+  NULL, entry NULL, bytes written 8
+create entry 2
+  hash(id) bytes 1
+  result 1, handle 1, bytes written 8
+insert 2 with context0: full
+  removed(data1, context0)
+  free(data1)
+remove 2 with context1
+  removed(data2, context1)
+release 2
+  free(data2)
+flush with context2
+  removed(data0, context2)
+  free(data0)
+create entry 3
+  hash(id) bytes 1
+  result 1, handle 1, bytes written 8
+free the cache, flags 1, context2
+  removed(data3, context2)
+release 3
+  free(data3)
+done
