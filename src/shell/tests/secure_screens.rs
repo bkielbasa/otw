@@ -528,6 +528,33 @@ fn queued_shell_message_boxes_stay_until_each_is_answered_and_then_give_the_prog
     b.takes_the_next_keys("second notice");
 }
 
+/// #2718: a program started over the open one asks to go through the
+/// firewall before it has a window. "Allow access" closes the question
+/// and takes the User Account Control screen; agreed to there, the open
+/// program gets its keyboard back, as when it is refused.
+#[test]
+fn a_question_allowed_on_the_uac_screen_gives_the_open_program_its_keyboard_back() {
+    let mut b = Bench::new("notice-2718-uac");
+    with_accounts(&mut b.f);
+    create_first(&mut b.f, "Alice", "secret");
+    b.f.shell.focus_program();
+    b.step();
+    // (The shell started server.exe: the foreground is nobody's.)
+    crate::win32::foreground::set_by_user(0, 0);
+    b.launches += 1;
+    let asked = prompt::post_change("OTW Firewall", "Blocked.", "server.exe", "C:\\SERVER.EXE", ["Allow access", "Keep blocking"]);
+    assert!(b.f.shell.poll_prompts());
+    b.step();
+    assert!(b.f.shell.prompt_shown().is_some() && !b.in_front());
+    b.keys(&[(ENTER, true), (ENTER, false)]);
+    assert!(b.f.shell.elevation_shown().is_some() && !b.in_front(), "not under the screen");
+    b.f.shell.key(Key::Char('y'), Mods::default());
+    b.step();
+    assert_eq!(prompt::take_answer(asked), Some(0));
+    b.takes_the_next_keys("allowed");
+    end_accounts();
+}
+
 /// #2718: a box closed by a key and another shown before the desktop's
 /// step (it takes the keys, then the notices): the program is not
 /// activated under the new box, but when that one closes.

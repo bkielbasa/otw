@@ -278,9 +278,12 @@ impl Shell {
                             prompt::answer(request.id, 1);
                         }
                     }
-                    self.dialog_closed();
                 }
             }
+            // (The dialog that asked, a firewall question, closed before
+            // this screen came: agreed to or not, the program under it
+            // gets the keyboard now, #2718.)
+            self.dialog_closed();
         }
         self.poll_prompts();
     }
