@@ -125,14 +125,36 @@ pub fn first_of_each_program(entries: Vec<Entry>) -> Vec<Entry> {
 }
 
 pub fn match_entry(query: &str, entry: &Entry) -> Option<(i32, Vec<usize>)> {
+    match_text(query, entry).or_else(|| {
+        let stem = exe_stem(query).filter(|_| matches_exe(entry))?;
+        match_text(stem, entry)
+    })
+}
+
+fn match_text(query: &str, entry: &Entry) -> Option<(i32, Vec<usize>)> {
     let title = fuzzy::score(query, &entry.title);
     let keyword = entry.keywords.iter().filter_map(|k| fuzzy::score(query, k)).map(|m| m.score - KEYWORD).max();
     match (title, keyword) {
-        (Some(t), Some(k)) if k > t.score => Some((k, Vec::new())),
+        (Some(t), Some(k)) if k > t.score => {
+            let positions = if t.score >= fuzzy::PREFIX - fuzzy::LOOSE { t.positions } else { Vec::new() };
+            Some((k, positions))
+        }
         (Some(t), _) => Some((t.score, t.positions)),
         (None, Some(k)) => Some((k, Vec::new())),
         (None, None) => None,
     }
+}
+
+/// A `.exe` file name typed (`cmd.exe`, `NOTEPAD.EXE`) without `.exe`.
+fn exe_stem(query: &str) -> Option<&str> {
+    let q = query.trim();
+    let stem = q.get(..q.len().checked_sub(4)?)?;
+    let trimmed = stem.trim();
+    (q[stem.len()..].eq_ignore_ascii_case(".exe") && !trimmed.is_empty()).then_some(trimmed)
+}
+
+fn matches_exe(entry: &Entry) -> bool {
+    entry.kind == Kind::Program || matches!(entry.id.as_str(), "command:taskmgr" | "command:explorer" | "settings:all")
 }
 
 /// Score each entry for `query`; those that match.
@@ -282,6 +304,27 @@ mod tests {
         let dark = score("dark", &[personalise], &history, 0);
         assert_eq!(dark.len(), 1);
         assert!(dark[0].positions.is_empty(), "the title did not match");
+    }
+
+    #[test]
+    fn programs_match_with_exe_and_keep_title_prefix_highlights() {
+        let cmd = entry(Kind::Program, "Command Prompt").keywords(&["cmd", "terminal"]);
+        assert!(match_entry("command", &cmd).is_some());
+        assert!(match_entry("cmd", &cmd).is_some());
+        assert!(match_entry("cmd.exe", &cmd).is_some());
+        assert!(match_entry("CMD.EXE", &cmd).is_some());
+        assert_eq!(match_entry("exe", &cmd), None);
+        assert_eq!(match_entry(".exe", &cmd), None);
+        // A non-program command does not strip `.exe`, except the shell's own
+        // Windows programs (`taskmgr`, `explorer`, `control`).
+        let lock = Entry::new("command:lock", Kind::Command, "Lock", Icon::Art(Art::Program));
+        assert_eq!(match_entry("lock.exe", &lock), None);
+        let taskmgr = Entry::new("command:taskmgr", Kind::Command, "Task Manager", Icon::Art(Art::Program)).keywords(&["taskmgr"]);
+        assert!(match_entry("taskmgr.exe", &taskmgr).is_some());
+        // Prefix of the title keeps its highlighted letters even when a
+        // shorter keyword scores higher.
+        let calc = entry(Kind::Program, "Calculator").keywords(&["calc"]);
+        assert_eq!(match_entry("calc", &calc).unwrap().1, vec![0, 1, 2, 3]);
     }
 
     #[test]

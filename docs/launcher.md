@@ -8,7 +8,7 @@ press **Alt+Space**, type a few letters, press **Enter**. Code in
 
 | Type | Example | Enter | Other actions (Ctrl+K) |
 |---|---|---|---|
-| Programs (Start menu, desktop, drive C:) | `ffx`, `np`, `paint` | Open | Open file location (Ctrl+Enter), Open as administrator (Ctrl+Shift+Enter, through User Account Control as always), Copy path (Ctrl+Shift+C), Uninstall... (Settings, Apps, with the program looked up) |
+| Programs (Start menu, desktop, drive C:) | `ffx`, `np`, `paint`, `command`, `cmd` | Open | Open file location (Ctrl+Enter), Open as administrator (Ctrl+Shift+Enter, through User Account Control as always), Copy path (Ctrl+Shift+C), Uninstall... (Settings, Apps, with the program looked up) |
 | Files and folders in your profile | `packing` | Open | Open file location, Open with... (the programs for its kind), Copy path |
 | Settings pages, by their words | `dark`, `wallpaper`, `time zone`, `uninstall`, `bt` | Open the page | |
 | Running windows | a window's title | Switch to it | Close the window, Close all of a program, Open file location |
@@ -74,7 +74,9 @@ Matching is fuzzy: the whole name, its start, the start of a later word,
 the initials (`vsc`: Visual Studio Code), anywhere, and the letters in
 order (`ffx`: Firefox), best first; shorter names and letters on word
 starts score more. Programs come before settings and commands, those
-before files.
+before files; a program is found by its file's name too (`mspaint`,
+`cmd`), and OTW's built-in ones show by the name on their window
+(`Command Prompt`).
 
 What you pick is learned: a result picked for the same letters (or letters
 that start the same way) moves up, twice is enough to put it first, and

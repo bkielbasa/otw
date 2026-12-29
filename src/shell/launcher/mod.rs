@@ -51,8 +51,8 @@ pub mod view;
 use super::icons::{self, Art};
 use super::popup::Command;
 use super::search::Source;
-use super::volume::{parse_path, path_text, VolPath};
-use super::{Button, Key, Mods, Place, PointerOutcome, Shell};
+use super::volume::{extension, parse_path, path_text, VolPath, Volume};
+use super::{stem, Button, Key, Mods, Place, PointerOutcome, Shell};
 use crate::win32::registry;
 use crate::win32::user::Painter;
 use history::History;
@@ -173,6 +173,19 @@ pub fn clip_keyword(query: &str) -> Option<&str> {
     let q = query.trim_start();
     let (word, rest) = q.split_once(' ').unwrap_or((q, ""));
     word.eq_ignore_ascii_case("clip").then_some(rest.trim())
+}
+
+/// The window name and extra search words of a built-in program file whose
+/// file name differs from what its window shows (#2566).
+pub fn builtin_program(file: &str) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match file.to_ascii_uppercase().as_str() {
+        "CMD.EXE" => ("Command Prompt", &["cmd", "terminal"]),
+        "NOTEPAD.EXE" => ("Notepad", &[]),
+        "CALC.EXE" => ("Calculator", &["calc"]),
+        "MSPAINT.EXE" => ("Paint", &["mspaint"]),
+        "APP-CENTER-GUI.EXE" => ("App Center", &["app-center-gui"]),
+        _ => return None,
+    })
 }
 
 fn now_secs() -> i64 {
@@ -402,13 +415,21 @@ impl Shell {
                 if candidate.source == Source::Shell {
                     continue;
                 }
-                let shown = volume.guest_path(path);
-                // Uninstall: when a program installed goes by this name.
-                let uninstall = installed.iter().find(|n| n.to_ascii_lowercase().contains(&candidate.name.to_ascii_lowercase())).map(String::as_str);
-                let mut entry = Entry::new(format!("program:{}", path_text(path).to_ascii_lowercase()), Kind::Program, candidate.name.clone(), Icon::Path { path: path.clone(), dir: false })
-                    .subtitle(shown.clone());
-                entry.actions = model::file_actions(path, &shown, Kind::Program, uninstall.or(Some(candidate.name.as_str())));
-                out.push(entry);
+                out.push(self.program_entry(volume, &installed, path, &candidate.name));
+            }
+            // OTW's own programs in `C:\WINDOWS` when no shortcut in the
+            // Start Menu already named them (`search` leaves their copies
+            // in the system folders out of `Source::Drive`).
+            for program in crate::win32::apps::PROGRAMS {
+                let leaf = program.files[0].rsplit('/').next().unwrap_or(program.files[0]).to_ascii_uppercase();
+                let found = std::iter::once(leaf.as_str())
+                    .chain(program.files.iter().copied())
+                    .map(|rel| parse_path(&format!("\\WINDOWS\\{}", rel.replace('/', "\\"))))
+                    .find(|p| volume.exists(p));
+                if let Some(path) = found {
+                    let path = volume.canonical(&path);
+                    out.push(self.program_entry(volume, &installed, &path, program.name));
+                }
             }
         }
         let mut out = rank::first_of_each_program(out);
@@ -422,6 +443,46 @@ impl Shell {
         let hidden = self.hidden_parts();
         out.retain(|e| e.id == "settings:launcher" || prefs::Part::of(e.kind).is_none_or(|part| !hidden.contains(&part)));
         out
+    }
+
+    fn program_entry(&self, volume: &Volume, installed: &[String], path: &VolPath, name: &str) -> Entry {
+        let file = path.last().map(String::as_str).unwrap_or("");
+        let (title, target_exe) = if extension(file) == "LNK" {
+            let exe = self
+                .resolve_link(path)
+                .filter(|(_, args)| args.trim().is_empty())
+                .and_then(|(t, _)| t.last().cloned())
+                .filter(|f| extension(f) == "EXE")
+                .filter(|f| builtin_program(f).is_none_or(|(n, _)| name.eq_ignore_ascii_case(n)));
+            (name.to_string(), exe)
+        } else {
+            let title = builtin_program(file).map_or_else(|| name.to_string(), |(n, _)| n.to_string());
+            let exe = (extension(file) == "EXE").then(|| file.to_string());
+            (title, exe)
+        };
+        let mut keywords: Vec<String> = Vec::new();
+        let mut add_keyword = |word: &str| {
+            let lower = word.to_ascii_lowercase();
+            if !lower.is_empty() && !lower.eq_ignore_ascii_case(&title) && !keywords.contains(&lower) {
+                keywords.push(lower);
+            }
+        };
+        if let Some(exe) = target_exe.as_deref() {
+            add_keyword(stem(exe));
+            if let Some((_, extra)) = builtin_program(exe) {
+                for word in extra {
+                    add_keyword(word);
+                }
+            }
+        }
+        let shown = volume.guest_path(path);
+        // Uninstall: when a program installed goes by this name.
+        let uninstall = installed.iter().find(|n| n.to_ascii_lowercase().contains(&title.to_ascii_lowercase())).map(String::as_str);
+        let mut entry = Entry::new(format!("program:{}", path_text(path).to_ascii_lowercase()), Kind::Program, title.clone(), Icon::Path { path: path.clone(), dir: false })
+            .subtitle(shown.clone());
+        entry.keywords = keywords;
+        entry.actions = model::file_actions(path, &shown, Kind::Program, uninstall.or(Some(title.as_str())));
+        entry
     }
 
     /// The running programs' windows (those with a title, shown).
