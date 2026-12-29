@@ -18,7 +18,16 @@ use crate::win32::nt6::testing::Sparse;
 const WINDOWS: &str = include_str!("testdata/fib2152-windows.txt");
 
 /// The functions the programs call, each at a thunk of its own.
-const FUNCTIONS: [&str; 7] = ["ConvertThreadToFiber", "CreateFiber", "SwitchToFiber", "DeleteFiber", "IsThreadAFiber", "ConvertFiberToThread", "CreateFiberEx"];
+const FUNCTIONS: [&str; 8] = [
+    "ConvertThreadToFiber",
+    "CreateFiber",
+    "SwitchToFiber",
+    "DeleteFiber",
+    "IsThreadAFiber",
+    "ConvertFiberToThread",
+    "CreateFiberEx",
+    "ConvertThreadToFiberEx",
+];
 const THUNKS: u64 = 0x7F00_0000;
 const MAIN: u64 = 0x0040_1000;
 const FIBER_B: u64 = 0x0040_2000;
@@ -158,6 +167,7 @@ fn run(ctx: &ApiContext, wide: bool, code: &[(u64, Vec<u8>)]) -> Ran {
     let _ = width;
     let returned = crate::win32::kernel32::dynamic_thunk(ctx, "KERNEL32.dll", RETURNED).map(u64::from).expect("the fiber's return thunk");
     let mut cpu = Cpu::new();
+    cpu.ext.fpu.cw = super::super::ctx_state::FRESH_FCW;
     if wide {
         cpu.mode = Mode::Long64;
         cpu.base[Seg::Gs as usize] = teb;
@@ -190,12 +200,8 @@ fn run(ctx: &ApiContext, wide: bool, code: &[(u64, Vec<u8>)]) -> Ran {
 /// ended.
 fn api(ctx: &ApiContext, run: &mut Run, cpu: &mut Cpu, name: &str) -> Option<u32> {
     let count = arg_count(name).unwrap();
+    run.full = crate::kernel::x86guest::cpu_registers(cpu);
     let args: Vec<u64> = if run.wide {
-        let mut full = FullRegisters { gpr: cpu.gpr, rip: cpu.rip, eflags: u64::from(cpu.eflags), mxcsr: cpu.ext.mxcsr, ..Default::default() };
-        for (slot, value) in full.xmm.iter_mut().zip(cpu.ext.xmm) {
-            *slot = value.to_le_bytes();
-        }
-        run.full = full;
         [reg::ECX, reg::EDX, 8, 9].iter().map(|&r| cpu.gpr[r]).chain([run.read_u64_at(cpu.gpr[reg::ESP] + 0x28).unwrap()]).take(count).collect()
     } else {
         let r = |i: usize| cpu.gpr[i] as u32;
@@ -207,12 +213,7 @@ fn api(ctx: &ApiContext, run: &mut Run, cpu: &mut Cpu, name: &str) -> Option<u32
         return Some(code);
     }
     if let Some(regs) = run.resumed_full.take() {
-        cpu.gpr = regs.gpr;
-        cpu.rip = regs.rip;
-        cpu.ext.mxcsr = regs.mxcsr;
-        for (slot, value) in cpu.ext.xmm.iter_mut().zip(regs.xmm) {
-            *slot = u128::from_le_bytes(value);
-        }
+        crate::kernel::x86guest::set_cpu_registers(cpu, &regs, true);
     } else if let Some(resume) = run.resumed.take() {
         if let Some([eax, ebx, ecx, edx, esi, edi]) = resume.regs {
             for (i, v) in [(reg::EAX, eax), (reg::EBX, ebx), (reg::ECX, ecx), (reg::EDX, edx), (reg::ESI, esi), (reg::EDI, edi)] {
@@ -460,12 +461,12 @@ fn deleting_the_running_fiber_ends_its_thread_with_1() {
     assert_eq!(ran.exit, Some(1));
 }
 
-/// The x86 program, as the x64 one without the floating-point and FLS
-/// parts: data 0 main, 4 B, 8 EBX and 0xC ESI back in main, 0x10
-/// GetCurrentFiber then, 0x14 ExceptionList then, 0x18
+/// The x86 program: data 0 main, 4 B, 8 EBX and 0xC ESI back in main,
+/// 0x10 GetCurrentFiber then, 0x14 ExceptionList then, 0x18
 /// ConvertFiberToThread's result, 0x1C ESP at B's first instruction, 0x20
 /// B's parameter, 0x24 GetFiberData in B, 0x28 B's ExceptionList, 0x2C
-/// EBX in B after it is switched back to.
+/// EBX in B after it is switched back to, 0x30 main's MXCSR, 0x34 B's
+/// MXCSR, 0x38 B's new MXCSR, 0x3C MXCSR back in main.
 fn x86_program() -> Vec<(u64, Vec<u8>)> {
     let main = Asm::default()
         .b(&[0xBF]).imm32(DATA as u32) // mov edi, DATA
@@ -479,6 +480,7 @@ fn x86_program() -> Vec<(u64, Vec<u8>)> {
         .store32(0x04, 0)
         .b(&[0xBB]).imm32(0x1111) // mov ebx, 0x1111
         .b(&[0xBE]).imm32(0x2222) // mov esi, 0x2222
+        .b(&[0x0F, 0xAE, 0x57, 0x30]) // ldmxcsr [edi + 0x30] (0x3F80)
         .b(&[0xFF, 0x77, 0x04]) // push dword [edi + 4]
         .call32("SwitchToFiber")
         .store32(0x08, 3)
@@ -487,6 +489,7 @@ fn x86_program() -> Vec<(u64, Vec<u8>)> {
         .store32(0x10, 0)
         .fs_eax(0)
         .store32(0x14, 0)
+        .b(&[0x0F, 0xAE, 0x5F, 0x3C]) // stmxcsr [edi + 0x3C]
         .b(&[0xFF, 0x77, 0x04]) // push dword [edi + 4]
         .call32("SwitchToFiber")
         .b(&[0xFF, 0x77, 0x04]) // push dword [edi + 4]
@@ -505,6 +508,8 @@ fn x86_program() -> Vec<(u64, Vec<u8>)> {
         .store32(0x24, 0)
         .fs_eax(0)
         .store32(0x28, 0)
+        .b(&[0x0F, 0xAE, 0x5F, 0x34]) // stmxcsr [edi + 0x34]
+        .b(&[0x0F, 0xAE, 0x57, 0x38]) // ldmxcsr [edi + 0x38] (0x5F80)
         .b(&[0xBB]).imm32(0x3333) // mov ebx, 0x3333
         .b(&[0xFF, 0x37]) // push dword [edi]
         .call32("SwitchToFiber")
@@ -513,7 +518,10 @@ fn x86_program() -> Vec<(u64, Vec<u8>)> {
         .call32("SwitchToFiber")
         .b(&[0xCC])
         .done();
-    vec![(MAIN, main), (FIBER_B, fiber_b), (DATA, vec![0; 0x40])]
+    let mut data = vec![0u8; 0x40];
+    data[0x30..0x34].copy_from_slice(&0x3F80u32.to_le_bytes());
+    data[0x38..0x3C].copy_from_slice(&0x5F80u32.to_le_bytes());
+    vec![(MAIN, main), (FIBER_B, fiber_b), (DATA, data)]
 }
 
 #[test]
@@ -531,10 +539,371 @@ fn an_x86_program_switches_between_its_fibers() {
     assert_eq!(ran.d(0x14), 0x0DFF_F000);
     assert_eq!(ran.d(0x28), u32::MAX);
     assert_eq!(ran.d(0x18), 1);
+    // Without FIBER_FLAG_FLOAT_SWITCH, x86 fibers share MXCSR ("x86 fiber
+    // b-mxcsr: 0x3f80", "x86 fiber back-in-main: ... mxcsr 0x5f80").
+    assert_eq!(format!("{:#x}", ran.d(0x34) & 0xFFC0), windows_prefixed("x86 fiber b-mxcsr: "));
+    assert_eq!(format!("{:#x}", ran.d(0x3C) & 0xFFC0), field(&windows_prefixed("x86 fiber back-in-main: "), "mxcsr"));
     // B's stack: its return address (where the thread ends) at [esp].
     let esp = ran.d(0x1C);
     let returned = crate::win32::kernel32::dynamic_thunk(&ctx, "KERNEL32.dll", RETURNED).unwrap();
     assert_eq!(ran.run.read_u32(esp), Some(returned));
+}
+
+fn windows_prefixed(prefix: &str) -> String {
+    WINDOWS
+        .lines()
+        .find_map(|line| line.strip_prefix(prefix))
+        .unwrap_or_else(|| panic!("no {prefix}"))
+        .to_string()
+}
+
+/// `fib2152.c`'s x86 `fiber_float` cases (`testdata/fib2152-windows.txt`):
+/// with ConvertThreadToFiber (no FIBER_FLAG_FLOAT_SWITCH on main), a fiber
+/// made with flags 0 inherits main's MXCSR (0x3F80) and x87 control word,
+/// whereas one made with FIBER_FLAG_FLOAT_SWITCH starts with MXCSR 0x1F80
+/// and FCW 0x027F; switching back to the flags-0 main leaves the child's
+/// MXCSR (0x5F80) on the CPU, and switching into the FIBER_FLAG_FLOAT_SWITCH
+/// child again restores the child's saved FP state (#2184).
+#[test]
+fn x86_fib2152_float_cases_match_windows() {
+    const FLOAT_CHILD: u64 = 0x0040_2800;
+    let mut init = vec![0u8; 0x80];
+    init[0x00..0x04].copy_from_slice(&0x3F80u32.to_le_bytes()); // main MXCSR (_RC_DOWN)
+    init[0x04..0x08].copy_from_slice(&0x5F80u32.to_le_bytes()); // child MXCSR (_RC_UP)
+    init[0x08..0x0C].copy_from_slice(&0x7F80u32.to_le_bytes()); // main second MXCSR (_RC_CHOP)
+    init[0x0C..0x0E].copy_from_slice(&0x067Fu16.to_le_bytes()); // main FCW (_RC_DOWN)
+    init[0x0E..0x10].copy_from_slice(&0x0A7Fu16.to_le_bytes()); // child FCW (_RC_UP)
+
+    let main = Asm::default()
+        .b(&[0xBF]).imm32(DATA as u32) // mov edi, DATA
+        .b(&[0x68]).imm32(0x1234) // push 0x1234
+        .call32("ConvertThreadToFiber")
+        .store32(0x10, 0) // [0x10] = main fiber (flags 0)
+        // Case 1: flags == 0.
+        .b(&[0x0F, 0xAE, 0x57, 0x00]) // ldmxcsr [edi + 0x00] (0x3F80)
+        .b(&[0xD9, 0x6F, 0x0C]) // fldcw [edi + 0x0C] (0x067F)
+        .b(&[0x6A, 0x00]) // push 0 (param)
+        .b(&[0x68]).imm32(FLOAT_CHILD as u32) // push FLOAT_CHILD
+        .b(&[0x6A, 0x00]) // push 0 (flags == 0)
+        .b(&[0x6A, 0x00]) // push 0 (reserve)
+        .b(&[0x6A, 0x00]) // push 0 (commit)
+        .call32("CreateFiberEx")
+        .store32(0x14, 0)
+        .b(&[0xFF, 0x77, 0x14]) // push dword [edi + 0x14]
+        .call32("SwitchToFiber")
+        .b(&[0x0F, 0xAE, 0x5F, 0x20]) // stmxcsr [edi + 0x20] (float-back flags 0)
+        .b(&[0xD9, 0x7F, 0x24]) // fnstcw [edi + 0x24] (x87-back flags 0)
+        .b(&[0xFF, 0x77, 0x14]) // push dword [edi + 0x14]
+        .call32("DeleteFiber")
+        // Case 2: flags == FIBER_FLAG_FLOAT_SWITCH (1).
+        .b(&[0x0F, 0xAE, 0x57, 0x00]) // ldmxcsr [edi + 0x00] (0x3F80)
+        .b(&[0xD9, 0x6F, 0x0C]) // fldcw [edi + 0x0C] (0x067F)
+        .b(&[0x6A, 0x01]) // push 1 (param)
+        .b(&[0x68]).imm32(FLOAT_CHILD as u32) // push FLOAT_CHILD
+        .b(&[0x6A, 0x01]) // push FIBER_FLAG_FLOAT_SWITCH
+        .b(&[0x6A, 0x00]) // push 0 (reserve)
+        .b(&[0x6A, 0x00]) // push 0 (commit)
+        .call32("CreateFiberEx")
+        .store32(0x18, 0)
+        .b(&[0xFF, 0x77, 0x18]) // push dword [edi + 0x18]
+        .call32("SwitchToFiber")
+        .b(&[0x0F, 0xAE, 0x5F, 0x30]) // stmxcsr [edi + 0x30] (float-back flags 1)
+        .b(&[0xD9, 0x7F, 0x34]) // fnstcw [edi + 0x34]
+        // Change main's MXCSR and FCW, then switch back into child (flags 1)
+        // to verify child kept its own 0x5F80 / 0x0A7F.
+        .b(&[0x0F, 0xAE, 0x57, 0x08]) // ldmxcsr [edi + 0x08] (0x7F80)
+        .b(&[0xD9, 0x6F, 0x0C]) // fldcw [edi + 0x0C] (0x067F)
+        .b(&[0xFF, 0x77, 0x18]) // push dword [edi + 0x18]
+        .call32("SwitchToFiber")
+        .b(&[0xFF, 0x77, 0x18]) // push dword [edi + 0x18]
+        .call32("DeleteFiber")
+        .b(&[0xB8]).imm32(DONE as u32).b(&[0xFF, 0xE0])
+        .done();
+
+    // FLOAT_CHILD(param): stores starting MXCSR/FCW at +0x40 (param 0) or
+    // +0x50 (param 1); sets MXCSR to 0x5F80 (and for param 1 FCW to 0x0A7F)
+    // and switches back to main. On a second entry (param 1), stores its
+    // resumed MXCSR/FCW at +0x60 and switches back to main.
+    let child = Asm::default()
+        .b(&[0xBF]).imm32(DATA as u32) // mov edi, DATA
+        .b(&[0x8B, 0x44, 0x24, 0x04]) // mov eax, [esp + 4] (param: 0 or 1)
+        .b(&[0xC1, 0xE0, 0x04]) // shl eax, 4 (0x00 or 0x10)
+        .b(&[0x0F, 0xAE, 0x5C, 0x07, 0x40]) // stmxcsr [edi + eax + 0x40]
+        .b(&[0xD9, 0x7C, 0x07, 0x44]) // fnstcw [edi + eax + 0x44]
+        .b(&[0x0F, 0xAE, 0x57, 0x04]) // ldmxcsr [edi + 0x04] (0x5F80)
+        .b(&[0x85, 0xC0]) // test eax, eax
+        .b(&[0x74, 0x03]) // jz +3 (leave FCW alone when flags == 0, as fib2152.c's fiber_float does)
+        .b(&[0xD9, 0x6F, 0x0E]) // fldcw [edi + 0x0E] (0x0A7F)
+        .b(&[0xFF, 0x77, 0x10]) // push dword [edi + 0x10] (main)
+        .call32("SwitchToFiber")
+        // Second entry into the FIBER_FLAG_FLOAT_SWITCH child:
+        .b(&[0x0F, 0xAE, 0x5F, 0x60]) // stmxcsr [edi + 0x60]
+        .b(&[0xD9, 0x7F, 0x64]) // fnstcw [edi + 0x64]
+        .b(&[0xFF, 0x77, 0x10]) // push dword [edi + 0x10] (main)
+        .call32("SwitchToFiber")
+        .b(&[0xCC])
+        .done();
+
+    let ctx = process(false);
+    let mut ran = run(&ctx, false, &[(MAIN, main), (FLOAT_CHILD, child), (DATA, init)]);
+    assert_eq!(ran.exit, None);
+    // Windows:
+    //   x86 fiber float-start: flags 0 mxcsr 0x3f80
+    //   x86 fiber float-back: flags 0 mxcsr 0x5f80
+    //   x86 fiber x87-back: flags 0 rc 0x300
+    assert_eq!(format!("mxcsr {:#x}", ran.d(0x40) & 0xFFC0), windows_prefixed("x86 fiber float-start: flags 0 "));
+    assert_eq!(ran.d(0x44) as u16, 0x067F, "flags 0 child inherits main's x87 FCW");
+    assert_eq!(format!("mxcsr {:#x}", ran.d(0x20) & 0xFFC0), windows_prefixed("x86 fiber float-back: flags 0 "));
+    assert_eq!(ran.d(0x24) as u16, 0x067F, "flags 0 back in main keeps x87 _RC_DOWN");
+    assert_eq!(windows_prefixed("x86 fiber x87-back: flags 0 "), "rc 0x300");
+
+    // Windows:
+    //   x86 fiber float-start: flags 1 mxcsr 0x1f80
+    //   x86 fiber float-back: flags 1 mxcsr 0x5f80
+    assert_eq!(format!("mxcsr {:#x}", ran.d(0x50) & 0xFFC0), windows_prefixed("x86 fiber float-start: flags 1 "));
+    assert_eq!(ran.d(0x54) as u16, 0x027F, "FIBER_FLAG_FLOAT_SWITCH child starts with Windows' FCW 0x027F");
+    assert_eq!(format!("mxcsr {:#x}", ran.d(0x30) & 0xFFC0), windows_prefixed("x86 fiber float-back: flags 1 "));
+    assert_eq!(ran.d(0x34) as u16, 0x0A7F, "flags 0 main is not restored on switch back");
+    // Switching back into the FIBER_FLAG_FLOAT_SWITCH child restores its saved FP state.
+    assert_eq!(ran.d(0x60) & 0xFFC0, 0x5F80);
+    assert_eq!(ran.d(0x64) as u16, 0x0A7F);
+}
+
+/// When both the main fiber (ConvertThreadToFiberEx) and a child fiber
+/// (CreateFiberEx) are made with FIBER_FLAG_FLOAT_SWITCH on x86, each keeps
+/// its own MXCSR, x87 control word and register stack, and XMM registers
+/// across switches; and switching from that main fiber to a flags-0 fiber
+/// and back still restores main's floating-point state (#2184).
+#[test]
+fn an_x86_fiber_with_float_switch_keeps_its_own_x87_and_sse_state() {
+    const CHILD_FLOAT: u64 = 0x0040_2400;
+    const CHILD_PLAIN: u64 = 0x0040_2800;
+    let mut init = vec![0u8; 0x100];
+    init[0x00..0x04].copy_from_slice(&0x3F80u32.to_le_bytes()); // main MXCSR
+    init[0x04..0x08].copy_from_slice(&0x5F80u32.to_le_bytes()); // float child MXCSR
+    init[0x08..0x0C].copy_from_slice(&0x7F80u32.to_le_bytes()); // plain child MXCSR
+    init[0x0C..0x0E].copy_from_slice(&0x067Fu16.to_le_bytes()); // main FCW
+    init[0x0E..0x10].copy_from_slice(&0x0A7Fu16.to_le_bytes()); // float child FCW
+    init[0x10..0x12].copy_from_slice(&0x0E7Fu16.to_le_bytes()); // plain child FCW
+    init[0x18..0x20].copy_from_slice(&2.5f64.to_bits().to_le_bytes()); // main ST0
+    init[0x20..0x28].copy_from_slice(&7.25f64.to_bits().to_le_bytes()); // child ST0
+    let main_xmm: u128 = 0x1122_3344_5566_7788_99AA_BBCC_DDEE_FF00;
+    let child_xmm: u128 = 0xCAFE_BABE_DEAD_BEEF_0123_4567_89AB_CDEF;
+    init[0x30..0x40].copy_from_slice(&main_xmm.to_le_bytes());
+    init[0x40..0x50].copy_from_slice(&child_xmm.to_le_bytes());
+
+    let main = Asm::default()
+        .b(&[0xBF]).imm32(DATA as u32) // mov edi, DATA
+        // ConvertThreadToFiberEx(0x1234, FIBER_FLAG_FLOAT_SWITCH)
+        .b(&[0x6A, 0x01]) // push FIBER_FLAG_FLOAT_SWITCH
+        .b(&[0x68]).imm32(0x1234) // push 0x1234
+        .call32("ConvertThreadToFiberEx")
+        .store32(0x50, 0) // [0x50] = main
+        // CreateFiberEx(0, 0, FIBER_FLAG_FLOAT_SWITCH, CHILD_FLOAT, 0)
+        .b(&[0x6A, 0x00])
+        .b(&[0x68]).imm32(CHILD_FLOAT as u32)
+        .b(&[0x6A, 0x01]) // FIBER_FLAG_FLOAT_SWITCH
+        .b(&[0x6A, 0x00])
+        .b(&[0x6A, 0x00])
+        .call32("CreateFiberEx")
+        .store32(0x54, 0) // [0x54] = float child
+        // Set main's MXCSR, FCW, ST0 (2.5) and XMM2.
+        .b(&[0x0F, 0xAE, 0x57, 0x00]) // ldmxcsr [edi + 0x00]
+        .b(&[0xD9, 0x6F, 0x0C]) // fldcw [edi + 0x0C]
+        .b(&[0xDD, 0x47, 0x18]) // fld qword [edi + 0x18]
+        .b(&[0x0F, 0x10, 0x57, 0x30]) // movups xmm2, [edi + 0x30]
+        .b(&[0xBB]).imm32(0x1111) // mov ebx, 0x1111
+        .b(&[0xFF, 0x77, 0x54]) // push [edi + 0x54]
+        .call32("SwitchToFiber")
+        // Back in main after first switch: check MXCSR, FCW, XMM2, EBX; keep ST0 for second round or pop after.
+        .b(&[0x0F, 0xAE, 0x5F, 0x60]) // stmxcsr [edi + 0x60]
+        .b(&[0xD9, 0x7F, 0x64]) // fnstcw [edi + 0x64]
+        .b(&[0x0F, 0x11, 0x57, 0x70]) // movups [edi + 0x70], xmm2
+        .store32(0x68, 3) // [0x68] = ebx
+        // Switch back to float child a second time.
+        .b(&[0xFF, 0x77, 0x54]) // push [edi + 0x54]
+        .call32("SwitchToFiber")
+        // Pop main's ST0 into [0xD8].
+        .b(&[0xDD, 0x9F]).imm32(0xD8) // fstp qword [edi + 0xD8]
+        // Now create a plain (flags 0) fiber, switch to it (it clobbers MXCSR & FCW), and back to main.
+        .b(&[0x6A, 0x00])
+        .b(&[0x68]).imm32(CHILD_PLAIN as u32)
+        .b(&[0x6A, 0x00])
+        .call32("CreateFiber")
+        .store32(0x58, 0)
+        .b(&[0xFF, 0x77, 0x58]) // push [edi + 0x58]
+        .call32("SwitchToFiber")
+        .b(&[0x0F, 0xAE, 0x9F]).imm32(0xC0) // stmxcsr [edi + 0xC0]
+        .b(&[0xD9, 0xBF]).imm32(0xC4) // fnstcw [edi + 0xC4]
+        .b(&[0xFF, 0x77, 0x58])
+        .call32("DeleteFiber")
+        .b(&[0xFF, 0x77, 0x54])
+        .call32("DeleteFiber")
+        .call32("ConvertFiberToThread")
+        .b(&[0xB8]).imm32(DONE as u32).b(&[0xFF, 0xE0])
+        .done();
+
+    let float_child = Asm::default()
+        .b(&[0xBF]).imm32(DATA as u32) // mov edi, DATA
+        // Initial state in float child: MXCSR, FCW, FSW (fnstsw ax), XMM2.
+        .b(&[0x0F, 0xAE, 0x9F]).imm32(0x80) // stmxcsr [edi + 0x80]
+        .b(&[0xD9, 0xBF]).imm32(0x84) // fnstcw [edi + 0x84]
+        .b(&[0xDF, 0xE0]) // fnstsw ax
+        .b(&[0x89, 0x87]).imm32(0x88) // mov [edi + 0x88], eax
+        .b(&[0x0F, 0x11, 0x97]).imm32(0x90) // movups [edi + 0x90], xmm2
+        // Modify MXCSR, FCW, push 7.25 onto ST0, set XMM2, EBX = 0x3333.
+        .b(&[0x0F, 0xAE, 0x57, 0x04]) // ldmxcsr [edi + 0x04] (0x5F80)
+        .b(&[0xD9, 0x6F, 0x0E]) // fldcw [edi + 0x0E] (0x0A7F)
+        .b(&[0xDD, 0x47, 0x20]) // fld qword [edi + 0x20] (7.25)
+        .b(&[0x0F, 0x10, 0x57, 0x40]) // movups xmm2, [edi + 0x40]
+        .b(&[0xBB]).imm32(0x3333) // mov ebx, 0x3333
+        .b(&[0xFF, 0x77, 0x50]) // push [edi + 0x50] (main)
+        .call32("SwitchToFiber")
+        // Second entry: verify MXCSR, FCW, ST0, XMM2, EBX were all preserved for float child.
+        .b(&[0x0F, 0xAE, 0x9F]).imm32(0xA0) // stmxcsr [edi + 0xA0]
+        .b(&[0xD9, 0xBF]).imm32(0xA4) // fnstcw [edi + 0xA4]
+        .b(&[0xDD, 0x9F]).imm32(0xA8) // fstp qword [edi + 0xA8]
+        .b(&[0x0F, 0x11, 0x97]).imm32(0xB0) // movups [edi + 0xB0], xmm2
+        .b(&[0x89, 0x9F]).imm32(0xCC) // mov [edi + 0xCC], ebx
+        .b(&[0xFF, 0x77, 0x50]) // push [edi + 0x50] (main)
+        .call32("SwitchToFiber")
+        .b(&[0xCC])
+        .done();
+
+    let plain_child = Asm::default()
+        .b(&[0xBF]).imm32(DATA as u32) // mov edi, DATA
+        .b(&[0x0F, 0xAE, 0x9F]).imm32(0xD0) // stmxcsr [edi + 0xD0] (inherits main's 0x3F80)
+        .b(&[0xD9, 0xBF]).imm32(0xD4) // fnstcw [edi + 0xD4] (inherits main's 0x067F)
+        .b(&[0x0F, 0xAE, 0x57, 0x08]) // ldmxcsr [edi + 0x08] (0x7F80)
+        .b(&[0xD9, 0x6F, 0x10]) // fldcw [edi + 0x10] (0x0E7F)
+        .b(&[0xFF, 0x77, 0x50]) // push [edi + 0x50] (main)
+        .call32("SwitchToFiber")
+        .b(&[0xCC])
+        .done();
+
+    let ctx = process(false);
+    let mut ran = run(&ctx, false, &[(MAIN, main), (CHILD_FLOAT, float_child), (CHILD_PLAIN, plain_child), (DATA, init)]);
+    assert_eq!(ran.exit, None);
+    let u128_at = |ran: &mut Ran, off: u64| u128::from_le_bytes(ran.run.read_bytes_at(DATA + off, 16).unwrap().try_into().unwrap());
+
+    // Float child started with clean FP state (MXCSR 0x1F80, FCW 0x027F, FSW 0, XMM2 0).
+    assert_eq!(ran.d(0x80), 0x1F80, "initial MXCSR in FIBER_FLAG_FLOAT_SWITCH child");
+    assert_eq!(ran.d(0x84) as u16, 0x027F, "initial FCW in FIBER_FLAG_FLOAT_SWITCH child");
+    assert_eq!(ran.d(0x88) as u16, 0, "initial FSW in FIBER_FLAG_FLOAT_SWITCH child");
+    assert_eq!(u128_at(&mut ran, 0x90), 0, "initial XMM2 in FIBER_FLAG_FLOAT_SWITCH child");
+
+    // Main fiber's FP and integer state restored when switching back from float child.
+    assert_eq!(ran.d(0x60), 0x3F80, "main MXCSR restored");
+    assert_eq!(ran.d(0x64) as u16, 0x067F, "main FCW restored");
+    assert_eq!(ran.d(0x68), 0x1111, "main EBX restored");
+    assert_eq!(u128_at(&mut ran, 0x70), main_xmm, "main XMM2 restored");
+    assert_eq!(f64::from_bits(ran.q(0xD8)), 2.5, "main ST0 restored");
+
+    // Float child's FP and integer state restored on second switch into it.
+    assert_eq!(ran.d(0xA0), 0x5F80, "child MXCSR restored");
+    assert_eq!(ran.d(0xA4) as u16, 0x0A7F, "child FCW restored");
+    assert_eq!(f64::from_bits(ran.q(0xA8)), 7.25, "child ST0 restored");
+    assert_eq!(u128_at(&mut ran, 0xB0), child_xmm, "child XMM2 restored");
+    assert_eq!(ran.d(0xCC), 0x3333, "child EBX restored");
+
+    // Plain (flags 0) child inherited main's MXCSR & FCW, and switching back to
+    // FIBER_FLAG_FLOAT_SWITCH main restored main's MXCSR & FCW.
+    assert_eq!(ran.d(0xD0), 0x3F80, "flags-0 child inherited main's MXCSR");
+    assert_eq!(ran.d(0xD4) as u16, 0x067F, "flags-0 child inherited main's FCW");
+    assert_eq!(ran.d(0xC0), 0x3F80, "main MXCSR restored after flags-0 child clobbered it");
+    assert_eq!(ran.d(0xC4) as u16, 0x067F, "main FCW restored after flags-0 child clobbered it");
+}
+
+#[test]
+fn a_float_switch_fiber_keeps_an_all_zero_fcw_and_works_without_full_registers() {
+    // 1. Even an all-zero x87 state (FCW 0, FSW 0, empty stack) in a
+    // FIBER_FLAG_FLOAT_SWITCH fiber is restored over another fiber's 0x0A7F.
+    const CHILD: u64 = 0x0040_2400;
+    let mut init = vec![0u8; 0x40];
+    init[0x00..0x02].copy_from_slice(&0x0000u16.to_le_bytes());
+    init[0x02..0x04].copy_from_slice(&0x0A7Fu16.to_le_bytes());
+    let main = Asm::default()
+        .b(&[0xBF]).imm32(DATA as u32)
+        .b(&[0x6A, 0x01])
+        .b(&[0x6A, 0x00])
+        .call32("ConvertThreadToFiberEx")
+        .store32(0x10, 0)
+        .b(&[0x6A, 0x00])
+        .b(&[0x68]).imm32(CHILD as u32)
+        .b(&[0x6A, 0x01])
+        .b(&[0x6A, 0x00])
+        .b(&[0x6A, 0x00])
+        .call32("CreateFiberEx")
+        .store32(0x14, 0)
+        .b(&[0xD9, 0x6F, 0x00]) // fldcw [edi] (0x0000)
+        .b(&[0xFF, 0x77, 0x14])
+        .call32("SwitchToFiber")
+        .b(&[0xD9, 0x7F, 0x20]) // fnstcw [edi + 0x20]
+        .b(&[0xFF, 0x77, 0x14])
+        .call32("DeleteFiber")
+        .b(&[0xB8]).imm32(DONE as u32).b(&[0xFF, 0xE0])
+        .done();
+    let child = Asm::default()
+        .b(&[0xBF]).imm32(DATA as u32)
+        .b(&[0xD9, 0x6F, 0x02]) // fldcw [edi + 2] (0x0A7F)
+        .b(&[0xFF, 0x77, 0x10])
+        .call32("SwitchToFiber")
+        .b(&[0xCC])
+        .done();
+    let ctx = process(false);
+    let mut ran = run(&ctx, false, &[(MAIN, main), (CHILD, child), (DATA, init)]);
+    assert_eq!(ran.exit, None);
+    assert_eq!(ran.d(0x20) as u16, 0x0000);
+
+    // 2. A minimal 32-bit GuestMemory without `full_registers` still switches
+    // a FIBER_FLAG_FLOAT_SWITCH fiber cleanly with Windows' default FP words.
+    struct Minimal {
+        memory: Sparse,
+        regs: Registers,
+        resumed_full: Option<FullRegisters>,
+        next_region: u32,
+    }
+    impl GuestMemory for Minimal {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn current_tib(&self) -> u32 {
+            TEB
+        }
+        fn registers(&mut self) -> Option<Registers> {
+            Some(self.regs)
+        }
+        fn request_resume_full(&mut self, registers: FullRegisters) {
+            self.resumed_full = Some(registers);
+        }
+        fn map_region(&mut self, _preferred: u32, size: u32) -> Option<u32> {
+            let at = self.next_region;
+            self.next_region += (size + 0xFFFF) & !0xFFFF;
+            Some(at)
+        }
+    }
+    let ctx = process(false);
+    let mut m = Minimal {
+        memory: Sparse::new(4),
+        regs: Registers { esp: 0x0DFE_FF00, ebx: 0x7777, ..Registers::default() },
+        resumed_full: None,
+        next_region: 0x3000_0000,
+    };
+    m.write_u32(0x0DFE_FF00, 0x0040_1234).unwrap();
+    let main_fib = super::super::call(&ctx, &mut m, "ConvertThreadToFiberEx", &[0, 1]).unwrap().value;
+    let child_fib = super::super::call(&ctx, &mut m, "CreateFiberEx", &[0, 0, 1, CHILD, 9]).unwrap().value;
+    super::super::call(&ctx, &mut m, "SwitchToFiber", &[u64::from(child_fib)]).unwrap();
+    let to_child = m.resumed_full.take().expect("resumed child with full registers");
+    assert_eq!((to_child.rip, to_child.mxcsr, &to_child.x87_image()[..2]), (CHILD, 0x1F80, &0x027Fu16.to_le_bytes()[..]));
+    super::super::call(&ctx, &mut m, "SwitchToFiber", &[u64::from(main_fib)]).unwrap();
+    let to_main = m.resumed_full.take().expect("resumed main with full registers");
+    assert_eq!((to_main.rip, to_main.gpr[4], to_main.gpr[3], to_main.mxcsr), (0x0040_1234, 0x0DFE_FF08, 0x7777, 0x1F80));
 }
 
 #[test]
