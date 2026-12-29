@@ -1,0 +1,224 @@
+//! Items made with MF_POPUP or MIIM_SUBMENU and a number, a destroyed menu,
+//! a window, NULL or a menu, against Windows' answers to `popid2720.c`
+//! (testdata/popid2720-windows.txt, part `state`), called as a 32-bit and
+//! as a 64-bit program calls (#2720). What choosing one sends:
+//! `user/popid2720_tests.rs`.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+
+use super::super::iteminfo::{mii, set_mii};
+use crate::win32::gui2261b_lines::{api, both, Sparse};
+use crate::win32::{ApiContext, GuestMemory, GuestWindow};
+
+const ORACLE: &str = include_str!("../testdata/popid2720-windows.txt");
+const WND: u32 = 0x5010;
+const TEXT: u32 = 0x2_0000;
+const INFO: u32 = 0x2_1000;
+const OUT: u32 = 0x2_2000;
+const BY_POSITION: u32 = 0x400;
+
+struct Probe {
+    ctx: ApiContext,
+    memory: Sparse,
+    sub: u32,
+    dead: u32,
+    /// The submenu `fresh` gave its first item (0: none).
+    own: u32,
+}
+
+impl Probe {
+    fn call(&mut self, name: &str, args: &[u32]) -> u32 {
+        api(&self.ctx, &mut self.memory, "USER32.dll", name, args)
+    }
+
+    /// `text` as `name` (an A or a W function) takes it.
+    fn text(&mut self, name: &str, text: &str) -> u32 {
+        let bytes = crate::win32::nt6::testing::guest_string(name, text);
+        self.memory.write_bytes(TEXT, &bytes).unwrap();
+        TEXT
+    }
+
+    fn append(&mut self, menu: u32, flags: u32, id: u32, text: &str) {
+        let text = self.text("AppendMenuW", text);
+        assert_eq!(self.call("AppendMenuW", &[menu, flags, id, text]), 1);
+    }
+
+    fn fresh(&mut self, submenu: bool) -> u32 {
+        let menu = self.call("CreatePopupMenu", &[]);
+        self.own = 0;
+        if submenu {
+            let own = self.call("CreatePopupMenu", &[]);
+            self.append(own, 0, 0x99, "in");
+            self.append(menu, 0x10, own, "old");
+            self.own = own;
+        } else {
+            self.append(menu, 0, 0x77, "old");
+        }
+        self.append(menu, 0, 0x88, "last");
+        menu
+    }
+
+    /// The probe's name of a value; "H": a handle it had no name for.
+    fn say(&self, value: u32) -> String {
+        match value {
+            0 => "0".into(),
+            v if v == self.sub => "SUB".into(),
+            v if v == self.dead => "DEAD".into(),
+            v if v == self.own => "H".into(),
+            WND => "WND".into(),
+            v => format!("{v:x}"),
+        }
+    }
+
+    fn info(&mut self, mask: u32, value: u32) {
+        let size = crate::win32::x64::MENUITEMINFO.size(self.memory.ptr_size() == 8);
+        self.memory.write_bytes(INFO, &[0; 80]).unwrap();
+        for (index, field) in [(0, size), (1, mask), (4, 0x55), (5, value)] {
+            set_mii(&mut self.memory, INFO, index, field);
+        }
+        let text = self.text("W", "new");
+        set_mii(&mut self.memory, INFO, 9, text);
+    }
+
+    fn item(&mut self, menu: u32, at: u32) -> String {
+        let state = self.call("GetMenuState", &[menu, at, BY_POSITION]);
+        let id = self.call("GetMenuItemID", &[menu, at]);
+        let sub = self.call("GetSubMenu", &[menu, at]);
+        self.info(0x2 | 0x4 | 0x100 | 0x1 | 0x40, 0);
+        set_mii(&mut self.memory, INFO, 9, OUT);
+        set_mii(&mut self.memory, INFO, 10, 32);
+        let ok = self.call("GetMenuItemInfoW", &[menu, at, 1, INFO]);
+        let [kind, fstate, wid, hsub] = [2, 3, 4, 5].map(|index| mii(&mut self.memory, INFO, index));
+        let text = crate::win32::nt6::testing::read_wide(&mut self.memory, OUT);
+        format!("  item: state={state:x} id={} sub={} info={ok} type={kind:x} fstate={fstate:x} wid={} hsub={} text={text}", self.say(id), self.say(sub), self.say(wid), self.say(hsub))
+    }
+
+    /// A section: its title without the answer, and the lines printed.
+    fn section(&mut self, title: &str) -> Vec<String> {
+        let (values, value) = [("number 10 grayed+checked ", 0x10), ("number 10 ", 0x10), ("number 12345678 ", 0x1234_5678), ("destroyed ", self.dead), ("window ", WND), ("null ", 0), ("real ", self.sub)]
+            .into_iter()
+            .find(|v| title.starts_with(v.0))
+            .unwrap_or_else(|| panic!("{title}"));
+        let extra = if values.contains("grayed") { 0x9 } else { 0 };
+        let mut words = title[values.len()..].split(' ');
+        let (name, how) = (words.next().unwrap(), words.next().unwrap_or(""));
+        let modifies = name.starts_with("ModifyMenu") || name.starts_with("SetMenuItemInfo");
+        let menu = self.fresh(modifies && how == "submenu");
+        let flags = 0x10 | extra;
+        let mut args = match name {
+            "AppendMenuA" | "AppendMenuW" => vec![menu, flags, value],
+            "InsertMenuA" | "InsertMenuW" | "ModifyMenuA" | "ModifyMenuW" => vec![menu, 0, BY_POSITION | flags, value],
+            _ => vec![menu, 0, 1],
+        };
+        args.push(if name.contains("MenuItem") {
+            let mask = match (how, modifies) {
+                ("id+submenu", _) => 0x2 | 0x4 | 0x40,
+                (_, false) => 0x4 | 0x40,
+                _ => 0x4,
+            };
+            self.info(mask, value);
+            INFO
+        } else {
+            self.text(name, "new")
+        });
+        self.ctx.shared.borrow_mut().last_error = 0;
+        let answer = self.call(name, &args);
+        let error = self.ctx.shared.borrow().last_error;
+        let count = self.call("GetMenuItemCount", &[menu]);
+        let mut lines = vec![format!("## {title} = {answer} err={error} count={count}")];
+        lines.push(self.item(menu, if name.starts_with("AppendMenu") { 2 } else { 0 }));
+        if name == "AppendMenuW" {
+            let [of_value, of_77, of_55] = [value, 0x77, 0x55].map(|id| self.call("GetMenuState", &[menu, id, 0]));
+            lines.push(format!("  by command: state(value)={of_value:x} state(77)={of_77:x} state(55)={of_55:x}"));
+        }
+        lines
+    }
+}
+
+fn probe((ctx, memory): (ApiContext, Sparse)) -> Probe {
+    ctx.shared.borrow_mut().gui.windows.push(GuestWindow { hwnd: WND, ..Default::default() });
+    let mut p = Probe { ctx, memory, sub: 0, dead: 0, own: 0 };
+    p.sub = p.call("CreatePopupMenu", &[]);
+    let sub = p.sub;
+    p.append(sub, 0, 0x31, "leaf");
+    let dead = p.call("CreatePopupMenu", &[]);
+    assert_eq!(p.call("DestroyMenu", &[dead]), 1);
+    p.dead = dead;
+    p
+}
+
+/// A kept line with the handles the probe had no name for (five digits)
+/// as "H".
+fn compared(line: &str) -> String {
+    let word = |w: &str| match w.split_once('=') {
+        Some((key @ ("id" | "sub" | "wid" | "hsub"), v)) if v.len() == 5 && v.bytes().all(|b| b.is_ascii_hexdigit()) => format!("{key}=H"),
+        _ => w.to_string(),
+    };
+    line.split(' ').map(word).collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_number_for_a_submenu_is_a_commands_id_as_on_windows() {
+    let part: Vec<&str> = ORACLE.lines().skip_while(|l| *l != "#### state").skip(1).take_while(|l| !l.starts_with("#### ")).collect();
+    let sections: Vec<&[&str]> = part.chunk_by(|_, next| !next.starts_with("## ")).collect();
+    assert_eq!(sections.len(), 35);
+    let mut wrong = Vec::new();
+    for bits in both() {
+        let mut p = probe(bits);
+        for lines in &sections {
+            let title = lines[0].strip_prefix("## ").unwrap().split(" = ").next().unwrap();
+            let windows: Vec<String> = lines.iter().map(|l| compared(l)).collect();
+            let otw = p.section(title);
+            if otw != windows {
+                wrong.push(format!("{} bytes a pointer\n  OTW:\n{}\n  Windows:\n{}", p.memory.ptr_size(), otw.join("\n"), windows.join("\n")));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// ModifyMenu without MF_POPUP keeps an item's submenu and takes the ID
+/// (popid2720.c, `ModifyMenuW MF_STRING of a submenu's item`: state=110,
+/// wid=66); an item made with a number has none to keep. Such a command is
+/// found by its number: checked, disabled and deleted (`CheckMenuItem
+/// 1234`, state=9).
+#[test]
+fn a_command_made_with_mf_popup_is_a_command_from_then_on() {
+    for bits in both() {
+        let mut p = probe(bits);
+        let menu = p.fresh(true);
+        let text = p.text("W", "newer");
+        assert_eq!(p.call("ModifyMenuW", &[menu, 0, BY_POSITION, 0x66, text]), 1);
+        assert_eq!(p.item(menu, 0), "  item: state=110 id=ffffffff sub=H info=1 type=0 fstate=0 wid=66 hsub=H text=newer");
+        p.append(menu, 0x10, 0x1234, "new");
+        let text = p.text("W", "newer");
+        assert_eq!(p.call("ModifyMenuW", &[menu, 2, BY_POSITION, 0x66, text]), 1);
+        assert_eq!(p.item(menu, 2), "  item: state=0 id=66 sub=0 info=1 type=0 fstate=0 wid=66 hsub=0 text=newer");
+        p.append(menu, 0x10, 0x1234, "new");
+        assert_eq!((p.call("CheckMenuItem", &[menu, 0x1234, 8]), p.call("EnableMenuItem", &[menu, 0x1234, 1])), (0, 0));
+        assert_eq!(p.item(menu, 3), "  item: state=9 id=1234 sub=0 info=1 type=0 fstate=9 wid=1234 hsub=0 text=new");
+        assert_eq!((p.call("DeleteMenu", &[menu, 0x1234, 0]), p.call("GetMenuItemCount", &[menu])), (1, 3));
+    }
+}
+
+/// A popup's ID is its menu's handle now: the window menu's preparation
+/// (which goes by the IDs) leaves its flags, CheckMenuRadioItem passes it
+/// by.
+#[test]
+fn a_popups_id_is_no_command_to_the_window_menu_or_a_radio_group() {
+    for bits in both() {
+        let mut p = probe(bits);
+        p.ctx.shared.borrow_mut().gui.window_mut(WND).unwrap().style = 0x10CF_0000;
+        let system = p.call("GetSystemMenu", &[WND, 0]);
+        let sub = p.sub;
+        p.append(system, 0x10 | 0x1, sub, "More");
+        let last = p.call("GetMenuItemCount", &[system]) - 1;
+        assert!(super::super::prepare_sys_menu(&p.ctx, WND).is_some());
+        assert_eq!(p.call("GetMenuState", &[system, last, BY_POSITION]) & 0xFF, 0x11, "still a disabled popup");
+        assert_eq!(p.call("CheckMenuRadioItem", &[system, 1, 0xEFFF, 1, 0]), 1);
+        assert_eq!(p.call("GetMenuState", &[system, last, BY_POSITION]) & 0xFF, 0x11);
+    }
+}

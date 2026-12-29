@@ -47,7 +47,7 @@ pub(super) fn prepare_sys_menu(ctx: &ApiContext, hwnd: u32) -> Option<(u32, (i32
     };
     if let Some(menu) = shared.gui.menus.get_mut(&menu) {
         for item in &mut menu.items {
-            if item.id != 0 {
+            if item.id != 0 && item.submenu == 0 {
                 item.flags = if enabled(item.id) {
                     item.flags & !(MF_GRAYED | MF_DISABLED)
                 } else {

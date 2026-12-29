@@ -160,6 +160,9 @@ pub(super) fn insert_menu_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, a
     let state = if mask & MIIM_STATE != 0 { mii(memory, info, 3) } else { 0 };
     let id = if mask & MIIM_ID != 0 { mii(memory, info, 4) } else { 0 };
     let submenu = if mask & MIIM_SUBMENU != 0 { mii(memory, info, 5) } else { 0 };
+    if !super::popup_id::submenu_taken(ctx, submenu) {
+        return 0;
+    }
     let data = if mask & MIIM_DATA != 0 { mii_wide(memory, info, 8) } else { 0 };
     let (text, bitmap) = info_text_and_bitmap(ctx, memory, info, mask, kind, wide);
     let bitmap = bitmap.unwrap_or(0);
@@ -196,6 +199,9 @@ pub(super) fn set_menu_item_info(ctx: &ApiContext, memory: &mut dyn GuestMemory,
     let (text, bitmap) = info_text_and_bitmap(ctx, memory, info, mask, kind, wide);
     let by = if args[2] != 0 { MF_BYPOSITION } else { 0 };
     let Some((menu, index)) = locate(ctx, args[0], args[1], by) else { return 0 };
+    if mask & MIIM_SUBMENU != 0 && !super::popup_id::submenu_taken(ctx, submenu) {
+        return 0;
+    }
     let mut shared = ctx.shared.borrow_mut();
     let Some(item) = shared.gui.menus.get_mut(&menu).and_then(|m| m.items.get_mut(index)) else { return 0 };
     if mask & (MIIM_TYPE | MIIM_FTYPE) != 0 {

@@ -23,6 +23,7 @@ mod destroyed;
 mod info;
 mod iteminfo;
 mod layout;
+mod popup_id;
 mod sysmenu;
 mod tracking;
 
@@ -444,17 +445,18 @@ fn translate_accelerator(
     0
 }
 
-/// ModifyMenu's new item for `old`: without MF_POPUP, an item that opens a
-/// submenu keeps it, as Windows changes only the text, type, state and ID
-/// (it sets the item as SetMenuItemInfo does, without MIIM_SUBMENU: Wine's
-/// MENU_mnu2mnuii). Notepad++ names its menu bar's entries in its
-/// language so, `ModifyMenuW(bar, i, MF_BYPOSITION, 0, name)`: replaced
-/// whole, its menus opened nothing (#771).
-fn keep_submenu(old: &MenuItem, mut new: MenuItem) -> MenuItem {
-    if new.flags & MF_POPUP == 0 && old.submenu != 0 {
+/// ModifyMenu's new item for `old`, given `flags`: without MF_POPUP among
+/// them, an item that opens a submenu keeps it, as Windows changes only the
+/// text, type, state and ID (it sets the item as SetMenuItemInfo does,
+/// without MIIM_SUBMENU: Wine's MENU_mnu2mnuii). Notepad++ names its menu
+/// bar's entries in its language so,
+/// `ModifyMenuW(bar, i, MF_BYPOSITION, 0, name)`: replaced whole, its
+/// menus opened nothing (#771). MF_POPUP with a number that is no menu
+/// takes the submenu away (`popup_id`, #2720).
+fn keep_submenu(old: &MenuItem, mut new: MenuItem, flags: u32) -> MenuItem {
+    if flags & MF_POPUP == 0 && old.submenu != 0 {
         new.submenu = old.submenu;
         new.flags |= MF_POPUP;
-        new.id = 0;
     }
     new
 }
@@ -692,6 +694,8 @@ pub fn dispatch(
             for (index, item) in menu.items.iter_mut().enumerate() {
                 let key = if flags & MF_BYPOSITION != 0 {
                     index as u32
+                } else if item.submenu != 0 {
+                    continue; // (its ID is its menu's handle, mostly)
                 } else {
                     item.id
                 };
@@ -722,11 +726,13 @@ pub fn dispatch(
             } else {
                 Vec::new()
             };
+            // (MF_POPUP and no menu: a command, #2720.)
+            let (kept, submenu) = popup_id::popup_or_command(&mut ctx.shared.borrow_mut(), flags, id);
             let item = MenuItem {
-                flags: flags & !(MF_BYPOSITION) & 0xFFFF,
-                id: if flags & MF_POPUP != 0 { 0 } else { id },
+                flags: kept & !(MF_BYPOSITION) & 0xFFFF,
+                id,
                 text,
-                submenu: if flags & MF_POPUP != 0 { id } else { 0 },
+                submenu,
                 bitmap: if flags & MF_BITMAP != 0 { whole } else { 0 },
                 data: if flags & MF_OWNERDRAW != 0 { whole } else { 0 },
             };
@@ -745,7 +751,7 @@ pub fn dispatch(
                 } else {
                     item.data = slot.data;
                 }
-                *slot = keep_submenu(slot, item);
+                *slot = keep_submenu(slot, item, flags);
                 shared.gui.mark_dirty();
                 return ok(1);
             }

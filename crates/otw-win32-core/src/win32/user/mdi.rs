@@ -866,7 +866,7 @@ fn relabel_menu(ctx: &ApiContext, client_hwnd: u32) {
     let Some(record) = shared.gui.menus.get_mut(&menu) else { return };
     let from = record.items.len().saturating_sub(count);
     for item in &mut record.items[from..] {
-        if item.flags & MF_SEPARATOR != 0 || item.id < c.first_id || item.id >= c.first_id + LISTED as u32 {
+        if item.flags & (MF_SEPARATOR | MF_POPUP) != 0 || item.id < c.first_id || item.id >= c.first_id + LISTED as u32 {
             continue;
         }
         match &active {

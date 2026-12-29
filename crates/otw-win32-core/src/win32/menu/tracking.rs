@@ -1119,14 +1119,37 @@ fn let_capture_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32) {
     }
 }
 
-/// Run the modal menu loop. Returns the chosen command id, or 0, and
-/// whether it was chosen in the system menu.
+/// What carrying out an item by Enter or its letter comes to.
+enum Executed {
+    /// It has a submenu to open.
+    Opens,
+    /// Its command, 0 among them.
+    Chosen(u32),
+    /// It is disabled: the menu ends with nothing chosen.
+    Ends,
+}
+
+/// Item `index` of `menu` carried out. (#2720, popid2720.c, run
+/// 52464505930: a disabled command's letter closes the popup, or the bar's
+/// loop, without selecting it, and Enter on one in the bar does too.)
+fn executed(ctx: &ApiContext, menu: u32, index: i32) -> Executed {
+    let popup = ctx.shared.borrow().gui.menus.get(&menu).and_then(|m| m.items.get(index.max(0) as usize)).is_none_or(|i| i.flags & MF_POPUP != 0);
+    match selectable(ctx, menu, index) {
+        _ if popup => Executed::Opens,
+        Some(item) => Executed::Chosen(item.id),
+        None => Executed::Ends,
+    }
+}
+
+/// Run the modal menu loop. Returns the chosen command id (0 is one, as on
+/// Windows: "null" of popid2720.c, #2720), if one was, and whether it was
+/// chosen in the system menu.
 fn run_loop(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     button_down: bool,
-) -> (u32, bool) {
+) -> (Option<u32>, bool) {
     {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.menu_tracking = true;
@@ -1138,7 +1161,7 @@ fn run_loop(
     let result = menu_loop(ctx, memory, tracker, button_down);
     ctx.shared.borrow().gui.shown.set_in_menu(false);
     // (Its owner destroyed meanwhile: nothing chosen, #1651.)
-    let result = if closed(ctx) { (0, false) } else { result };
+    let result = if closed(ctx) { (None, false) } else { result };
     let mut shared = ctx.shared.borrow_mut();
     shared.gui.menu_tracking = false;
     shared.gui.menu_end = false;
@@ -1228,8 +1251,8 @@ fn menu_loop(
     memory: &mut dyn GuestMemory,
     tracker: &mut Tracker,
     mut button_down: bool,
-) -> (u32, bool) {
-    let mut result = 0u32;
+) -> (Option<u32>, bool) {
+    let mut result = None;
     // (WM_ENTERIDLE is due once the menu is up, and again after each
     // input event or posted message taken, #1664.)
     let mut idle_due = true;
@@ -1344,8 +1367,8 @@ fn menu_loop(
                         chosen = Some(item.id);
                     }
                 }
-                if let Some(id) = chosen {
-                    result = id;
+                if chosen.is_some() {
+                    result = chosen;
                     break;
                 }
                 // (The bar's loop followed a held button and it is let go
@@ -1457,6 +1480,19 @@ fn menu_loop(
                         if depth == 0 {
                             if tracker.bar_hot >= 0 || tracker.bar_hot == SYS_HOT {
                                 let index = tracker.bar_hot;
+                                // (A command of the bar's own: chosen, a
+                                // disabled one ends it, popid2720.c, "fre",
+                                // "Clew", "grayed frew".)
+                                if index != SYS_HOT {
+                                    match executed(ctx, tracker.bar_menu, index) {
+                                        Executed::Opens => {}
+                                        Executed::Chosen(id) => {
+                                            result = Some(id);
+                                            break;
+                                        }
+                                        Executed::Ends => break,
+                                    }
+                                }
                                 open_bar_item(ctx, memory, tracker, index);
                                 // ("over A eE".)
                                 if index == SYS_HOT {
@@ -1467,7 +1503,7 @@ fn menu_loop(
                             let popup = &tracker.stack[depth - 1];
                             if let Some(item) = selectable(ctx, popup.menu, popup.hot) {
                                 if item.flags & MF_POPUP == 0 {
-                                    result = item.id;
+                                    result = Some(item.id);
                                     break;
                                 }
                                 enter_submenu(ctx, memory, tracker);
@@ -1497,7 +1533,16 @@ fn menu_loop(
                                     }
                                 }
                                 KeyChoice::Item(index, _) if depth == 0 => {
+                                    // (popid2720.c, "frb", "Clbw".)
+                                    let done = executed(ctx, tracker.bar_menu, index);
+                                    if matches!(done, Executed::Ends) {
+                                        break;
+                                    }
                                     open_bar_item(ctx, memory, tracker, index);
+                                    if let Executed::Chosen(id) = done {
+                                        result = Some(id);
+                                        break;
+                                    }
                                     if !tracker.stack.is_empty() {
                                         let menu = tracker.stack[0].menu;
                                         let hot = step_hot(ctx, menu, -1, 1);
@@ -1505,12 +1550,14 @@ fn menu_loop(
                                     }
                                 }
                                 KeyChoice::Item(index, execute) => {
+                                    let done = if execute { executed(ctx, menu, index) } else { Executed::Opens };
+                                    if matches!(done, Executed::Ends) {
+                                        break;
+                                    }
                                     set_popup_hot(ctx, memory, tracker, depth - 1, index);
-                                    if let Some(item) = selectable(ctx, menu, index).filter(|_| execute) {
-                                        if item.flags & MF_POPUP == 0 {
-                                            result = item.id;
-                                            break;
-                                        }
+                                    if let Executed::Chosen(id) = done {
+                                        result = Some(id);
+                                        break;
                                     }
                                 }
                                 KeyChoice::Close => break,
@@ -1527,7 +1574,7 @@ fn menu_loop(
             _ => {}
         }
     }
-    let chose_sys = result != 0 && tracker.bar_hot == SYS_HOT;
+    let chose_sys = result.is_some() && tracker.bar_hot == SYS_HOT;
     loop_end(ctx, memory, tracker);
     (result, chose_sys)
 }
@@ -1807,7 +1854,20 @@ fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sta
         KeyStart::System => (SYS_HOT, true),
     };
     if open {
+        // (Alt+letter of a command of the bar's own chooses it, with no
+        // loop run; a disabled one's ends it untold: popid2720.c, "bar
+        // number 10 B", "A", "grayed Bw", #2720.)
+        let done = if matches!(start, KeyStart::Char(_)) && index != SYS_HOT { executed(ctx, menu, index) } else { Executed::Opens };
+        if matches!(done, Executed::Ends) {
+            return loop_end(ctx, memory, &mut tracker);
+        }
         open_bar_item(ctx, memory, &mut tracker, index);
+        if let Executed::Chosen(id) = done {
+            // (Its owner destroyed as it was told: nothing chosen, #1651.)
+            let command = (!closed(ctx)).then_some(id);
+            loop_end(ctx, memory, &mut tracker);
+            return post_command(ctx, &tracker, command, false);
+        }
         if !tracker.stack.is_empty() && !mouse {
             let menu = tracker.stack[0].menu;
             let hot = step_hot(ctx, menu, -1, 1);
@@ -1825,10 +1885,8 @@ fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sta
 /// WM_COMMAND for one in an MDI frame's bar that is not its own system
 /// menu's (a maximized child's menu and buttons: DefFrameProc hands them
 /// to the child, #1556, mdi1057 round c).
-fn post_command(ctx: &ApiContext, tracker: &Tracker, command: u32, chose_sys: bool) {
-    if command == 0 {
-        return;
-    }
+fn post_command(ctx: &ApiContext, tracker: &Tracker, command: Option<u32>, chose_sys: bool) {
+    let Some(command) = command else { return };
     let merged = user::mdi::merged_child(&ctx.shared.borrow(), tracker.owner).is_some();
     let message = if command >= 0xF000 && !(merged && !chose_sys) { user::WM_SYSCOMMAND } else { WM_COMMAND };
     user::post(ctx, tracker.owner, message, command, 0);
@@ -1960,12 +2018,12 @@ pub(super) fn track_popup(
 /// meanwhile), the last error 0 either way. As Windows Server 2025 and
 /// 2022 (#1639, ncmouse1600.c rounds r1615 and r1639, runs 51315190811
 /// and 51320944469).
-fn tracked_result(ctx: &ApiContext, owner: u32, flags: u32, command: u32) -> u32 {
+fn tracked_result(ctx: &ApiContext, owner: u32, flags: u32, command: Option<u32>) -> u32 {
     ctx.shared.borrow_mut().last_error = 0;
     if flags & 0x100 != 0 {
-        return command;
+        return command.unwrap_or(0);
     }
-    if command != 0 {
+    if let Some(command) = command {
         user::post(ctx, owner, WM_COMMAND, command, 0);
     }
     1
