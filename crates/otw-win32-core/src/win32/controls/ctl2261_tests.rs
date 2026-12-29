@@ -303,6 +303,13 @@ fn an_edit_answers_and_tells_its_parent_as_on_windows() {
     as_on_windows(include_str!("../testdata/ctl2261-edit-windows.txt"), false);
 }
 
+/// A list box's
+/// anchor.
+#[test]
+fn statics_and_list_boxes_answer_and_tell_their_parent_as_on_windows() {
+    as_on_windows(include_str!("../testdata/ctl2261-controls-windows.txt"), false);
+}
+
 /// The same of comctl32 6's edit, where it does otherwise: the caret after
 /// an undo, Left and Right from a selection, Ctrl+Delete, Ctrl+A, the
 /// password character, a paste into ES_NUMBER.

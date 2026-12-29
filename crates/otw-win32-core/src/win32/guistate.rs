@@ -238,6 +238,8 @@ pub struct ControlState {
     /// COMBOBOX: the height its list may take, what it was made or last
     /// sized with less its closed height then (#861).
     pub drop_height: i32,
+    /// LISTBOX: LB_GETANCHORINDEX's item, one more (0: none), #2261.
+    pub anchor_item: i32,
     /// A combo box's list: the selection it had as the combo dropped
     /// it, which it has again when the drop is cancelled (#861).
     pub drop_selected: i32,

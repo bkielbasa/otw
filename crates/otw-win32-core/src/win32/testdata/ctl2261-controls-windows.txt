@@ -1,0 +1,84 @@
+# Measured by scripts/windows-oracle/ctl2261.c on GitHub's windows-2025 runner, run 52550622773 (#2261); windows-2022 and the 32-bit program printed the same. The program without a manifest; ret=1 and notes=[] are left out.
+# list box's anchor and caret
+new ListBox style=0x1 ex=0 w=100 h=100 text="" |
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=0
+str 0x180 w=0 "item" | ret=0
+str 0x180 w=0 "item" |
+str 0x180 w=0 "item" | ret=2
+str 0x180 w=0 "item" | ret=3
+str 0x180 w=0 "item" | ret=4
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=0
+msg 0x19c w=2 l=0 | ret=0
+msg 0x19d w=0 l=0 | ret=2
+msg 0x19c w=9 l=0 | ret=-1
+msg 0x19d w=0 l=0 | ret=2
+msg 0x19c w=-1 l=0 | ret=0
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19e w=3 l=0 | ret=0
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=3
+msg 0x186 w=1 l=0 |
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 |
+msg 0x185 w=1 l=2 | ret=-1
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 |
+msg 0x19b w=1 l=196609 | ret=-1
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x190 w=0 l=0 | ret=-1
+msg 0x201 w=1 l=327685 | ret=0 notes=[4]
+msg 0x202 w=0 l=327685 | ret=0 notes=[1]
+msg 0x19d w=0 l=0 | ret=0
+msg 0x19f w=0 l=0 | ret=0
+msg 0x100 w=40 l=1 | ret=0 notes=[1]
+msg 0x19d w=0 l=0 |
+msg 0x19f w=0 l=0 |
+msg 0x182 w=0 l=0 | ret=4
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 |
+msg 0x184 w=0 l=0 | ret=0
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=0
+new ListBox style=0x801 ex=0 w=100 h=100 text="" |
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=0
+str 0x180 w=0 "item" | ret=0
+str 0x180 w=0 "item" |
+str 0x180 w=0 "item" | ret=2
+str 0x180 w=0 "item" | ret=3
+str 0x180 w=0 "item" | ret=4
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=0
+msg 0x19c w=2 l=0 | ret=0
+msg 0x19d w=0 l=0 | ret=2
+msg 0x19c w=9 l=0 | ret=-1
+msg 0x19d w=0 l=0 | ret=2
+msg 0x19c w=-1 l=0 | ret=0
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19e w=3 l=0 | ret=0
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=3
+msg 0x186 w=1 l=0 | ret=-1
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=3
+msg 0x185 w=1 l=2 | ret=0
+msg 0x19d w=0 l=0 | ret=2
+msg 0x19f w=0 l=0 | ret=2
+msg 0x19b w=1 l=196609 | ret=0
+msg 0x19d w=0 l=0 | ret=2
+msg 0x190 w=0 l=0 | ret=3
+msg 0x201 w=1 l=327685 | ret=0 notes=[4]
+msg 0x202 w=0 l=327685 | ret=0 notes=[1]
+msg 0x19d w=0 l=0 | ret=0
+msg 0x19f w=0 l=0 | ret=0
+msg 0x100 w=40 l=1 | ret=0 notes=[1]
+msg 0x19d w=0 l=0 |
+msg 0x19f w=0 l=0 |
+msg 0x182 w=0 l=0 | ret=4
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 |
+msg 0x184 w=0 l=0 | ret=0
+msg 0x19d w=0 l=0 | ret=-1
+msg 0x19f w=0 l=0 | ret=0

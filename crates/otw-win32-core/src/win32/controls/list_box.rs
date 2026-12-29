@@ -606,6 +606,7 @@ fn list_message_rest(
             let w = shared.gui.window_mut(hwnd)?;
             if (wparam as usize) < w.control.items.len() {
                 w.control.items.remove(wparam as usize);
+                w.control.anchor_item = 0;
                 if (wparam as usize) < w.control.row_heights.len() {
                     w.control.row_heights.remove(wparam as usize);
                 }
@@ -630,6 +631,7 @@ fn list_message_rest(
                 w.control.items.clear();
                 w.control.row_heights.clear();
                 w.control.selected = -1;
+                w.control.anchor_item = 0;
                 w.control.caret_item = 0;
                 w.control.marked.clear();
                 w.control.top = 0;
@@ -698,6 +700,7 @@ fn list_message_rest(
                     mark_items(w, range, wparam != 0);
                     if lparam as i32 != -1 && wparam != 0 {
                         w.control.selected = lparam as i32;
+                        w.control.anchor_item = lparam as i32 + 1;
                     }
                 } else {
                     // (A single-selection list: LB_ERR, nothing changes,
@@ -759,6 +762,25 @@ fn list_message_rest(
         // is typed in, #861); with an item selected, which is the caret,
         // it answers LB_ERR and changes nothing.
         0x019F => ctx.shared.borrow().gui.window(hwnd).map(|w| lb_caret(w) as u32)?,
+        // LB_SETANCHORINDEX and LB_GETANCHORINDEX: the item a selection
+        // with Shift goes from, -1 for none. A click sets it, the arrows
+        // (not in an LBS_MULTIPLESEL list), and LB_SETSEL selecting an
+        // item; LB_SETCURSEL, LB_SETCARETINDEX and LB_SELITEMRANGE do
+        // not, and an item deleted takes it away. comctl32 6's list does
+        // not take -1 (ctl2261.c, #2261).
+        0x019C => {
+            let mut shared = ctx.shared.borrow_mut();
+            let themed = shared.uxtheme.themed;
+            let w = shared.gui.window_mut(hwnd)?;
+            let index = wparam as i32;
+            if index >= w.control.items.len() as i32 || index < if themed { 0 } else { -1 } {
+                return Some(err);
+            }
+            w.control.anchor_item = index + 1;
+            w.control.anchor = index.max(0) as usize;
+            0
+        }
+        0x019D => ctx.shared.borrow().gui.window(hwnd).map(|w| (w.control.anchor_item - 1) as u32)?,
         // (#1957, lbkeys1957.c, run 51652069868: a list of several
         // selected scrolls to its new caret, and an owner-drawn one draws
         // the focus off the old item and on the new one at once.)
@@ -882,12 +904,8 @@ fn list_message_rest(
             redraw(ctx, hwnd);
             0
         }
-        0x0190 => ctx
-            .shared
-            .borrow()
-            .gui
-            .window(hwnd)
-            .map(|w| if lb_multi(w) { w.control.marked.len() as u32 } else { (w.control.selected >= 0) as u32 })?,
+        // (LB_GETSELCOUNT of a list of single selection: LB_ERR, #2261.)
+        0x0190 => ctx.shared.borrow().gui.window(hwnd).map(|w| if lb_multi(w) { w.control.marked.len() as u32 } else { err })?,
         // LB_GETITEMDATA and LB_SETITEMDATA: the data pointer-sized, a
         // 64-bit program's whole both ways (#2082).
         0x0199 => {
@@ -1136,11 +1154,11 @@ fn lb_multi_click(w: &mut crate::win32::GuestWindow, index: usize, keys: u32) {
         mark_items(w, anchor.min(index)..anchor.max(index) + 1, true);
     } else if w.style & LBS_EXTENDEDSEL != 0 && keys & MK_CONTROL == 0 {
         w.control.marked = vec![index];
-        w.control.anchor = index;
+        (w.control.anchor, w.control.anchor_item) = (index, index as i32 + 1);
     } else {
         let marked = w.control.marked.contains(&index);
         mark_items(w, index..index + 1, !marked);
-        w.control.anchor = index;
+        (w.control.anchor, w.control.anchor_item) = (index, index as i32 + 1);
     }
     w.control.selected = index as i32;
 }
@@ -1296,6 +1314,7 @@ pub(super) fn listbox_proc(
                     redraw(ctx, hwnd);
                 } else {
                     list_message(ctx, memory, hwnd, 0x0186, index as u32, 0, true);
+                    list_message(ctx, memory, hwnd, 0x019C, index as u32, 0, true);
                 }
                 if window_style(ctx, hwnd) & 0x1 != 0 {
                     notify_parent(ctx, memory, hwnd, LBN_SELCHANGE);
@@ -1326,13 +1345,19 @@ pub(super) fn listbox_proc(
             };
             if next != selected && next >= 0 {
                 lb_select(ctx, hwnd, next);
+                list_message(ctx, memory, hwnd, 0x019C, next as u32, 0, true);
                 if window_style(ctx, hwnd) & 0x1 != 0 {
                     notify_parent(ctx, memory, hwnd, LBN_SELCHANGE);
                 }
             }
             0
         }
+        // (LBN_SETFOCUS and LBN_KILLFOCUS, with LBS_NOTIFY; a combo box's
+        // list has no parent to tell.)
         WM_SETFOCUS | WM_KILLFOCUS => {
+            if window_style(ctx, hwnd) & 0x1 != 0 && combo_of(ctx, hwnd) == 0 {
+                notify_parent(ctx, memory, hwnd, if msg == WM_SETFOCUS { LBN_SETFOCUS } else { LBN_KILLFOCUS });
+            }
             redraw(ctx, hwnd);
             0
         }
