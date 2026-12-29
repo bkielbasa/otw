@@ -113,6 +113,8 @@ mod high_trace;
 #[cfg(test)]
 mod slice_high_tests;
 pub mod x86;
+/// The parts of the subsystem a call asks by its DLL and name (#2888).
+pub mod route;
 pub mod clock;
 pub mod collate;
 pub mod netcfg;
@@ -1176,8 +1178,26 @@ pub(crate) fn dispatch_program(
     args: &[u32],
     caller: u32,
 ) -> Option<ApiOutcome> {
+    dispatch_program_routed(ctx, memory, dll, name, args, caller, &route::Route::default())
+}
+
+/// [`dispatch_program`] for an import's call: the parts that said by the
+/// DLL and the name that the import is not theirs are not asked again
+/// (`route`, #2888). The same parts in the same order.
+pub(crate) fn dispatch_program_routed(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    dll: &str,
+    name: &ImportName,
+    args: &[u32],
+    caller: u32,
+    route: &route::Route,
+) -> Option<ApiOutcome> {
+    use route::Stage;
     let dll = api_set_host(dll).unwrap_or(dll);
     let name = ole::import_as_named(dll, name);
+    // Whether a part asked by the DLL and the name may have the call.
+    let may = |stage: Stage| route::open(route, stage, dll, name);
     // (OTW's own call for the thread counts as the thread's, #879.)
     user::made_call(ctx, memory.current_thread(), dll, name);
     // Fault injection for testing error paths: OTW_FAIL_API=Name=value.
@@ -1228,17 +1248,17 @@ pub(crate) fn dispatch_program(
         }
         return mfc::dispatch(ctx, memory, dll, *ordinal, args);
     }
-    if mscoree::is_mscoree(dll) {
+    if may(Stage::Mscoree) {
         let wide: Vec<u64> = args.iter().map(|&arg| u64::from(arg)).collect();
         return mscoree::call(ctx, memory, name, &wide);
     }
-    if crate::win32::ole::arg_count(dll, name).is_some() {
+    if may(Stage::Ole) {
         return crate::win32::ole::dispatch(ctx, memory, dll, name, args);
     }
     if let ImportName::ByName(text) = name {
         // OTW's own FindResource and EnumResource calls are answered as
         // the program's are (`resenum`, #2450, #2483).
-        if resenum::arg_count(text).is_some() {
+        if may(Stage::Resources) {
             let whole: Vec<u64> = (0..args.len()).map(|index| x64::whole_arg(ctx, args, index)).collect();
             if let Some(outcome) = resenum::call(ctx, memory, text, &whole) {
                 return Some(outcome);
@@ -1283,68 +1303,71 @@ pub(crate) fn dispatch_program(
         .and_then(|text| gdi::rtlrun::rewrite(ctx, memory, text, args));
     let args = rewritten.as_ref().map_or(args, |call| call.args.as_slice());
     if let ImportName::ByName(text) = name {
-        if clock::api::arg_count(text).is_some() {
+        if may(Stage::Clock) {
             return clock::api::dispatch(ctx, memory, text, args);
         }
-        if power::arg_count(text).is_some() {
+        if may(Stage::Power) {
             return power::dispatch(ctx, memory, text, args);
         }
-        if sync::arg_count(text).is_some() {
+        if may(Stage::Sync) {
             return sync::dispatch(ctx, memory, text, args);
         }
-        if security::api::arg_count(text).is_some() {
+        if may(Stage::Security) {
             return security::api::dispatch(ctx, memory, text, args);
         }
-        if security::lsa::arg_count(text).is_some() {
+        if may(Stage::Lsa) {
             return security::lsa::dispatch(ctx, memory, text, args);
         }
-        if security::netapi::arg_count(text).is_some() {
+        if may(Stage::NetApi) {
             return security::netapi::dispatch(ctx, memory, text, args);
         }
-        if security::api::authz::arg_count(text).is_some() {
+        if may(Stage::Authz) {
             return security::api::authz::dispatch(ctx, memory, text, args);
         }
-        if services::api::arg_count(text).is_some() {
+        if may(Stage::Services) {
             return services::api::dispatch(ctx, memory, text, args);
         }
-        if apps::arg_count(text).is_some() {
+        if may(Stage::Apps) {
             return apps::dispatch(ctx, memory, text, args);
         }
-        if netcfg::doh::netsh::arg_count(text).is_some() {
+        if may(Stage::Netsh) {
             return netcfg::doh::netsh::dispatch(ctx, memory, text, args);
         }
-        if system_programs::arg_count(text).is_some() {
+        if may(Stage::SystemPrograms) {
             return system_programs::dispatch(ctx, memory, text, args);
         }
         // The leaves' DLLs served by name (GDI+, CABINET, MSI, ADVPACK,
         // CryptoAPI). Each is keyed by its own DLL's name, as RPCRT4 to
         // VERSION below, so asking them here, before those, answers each
-        // call as asking them among them did.
-        if let Some(outcome) = dlls::registry::call32(ctx, &mut *memory, dll, text, args, caller) {
-            return outcome;
+        // call as asking them among them did. (Asked for the call only
+        // when one of them counts its arguments: `Stage::Leaves32`.)
+        if may(Stage::Leaves32) {
+            if let Some(outcome) = dlls::registry::call32(ctx, &mut *memory, dll, text, args, caller) {
+                return outcome;
+            }
         }
-        if dll.eq_ignore_ascii_case("rpcrt4.dll") {
+        if may(Stage::Rpcrt4) {
             return rpcrt4::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case(jobs::DLL) {
+        if may(Stage::Jobs) {
             return jobs::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case(ktm::DLL) {
+        if may(Stage::Ktm) {
             return ktm::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case(rstrtmgr::DLL) {
+        if may(Stage::RestartManager) {
             return rstrtmgr::dispatch(ctx, memory, text, args);
         }
-        if kbddll::is_layout_dll(dll) {
+        if may(Stage::KeyboardLayouts) {
             return kbddll::dispatch(ctx, memory, dll, text);
         }
-        if dll.eq_ignore_ascii_case("version.dll") || version::kernel32_own(dll, text) {
+        if may(Stage::Version) {
             return version::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case("shell32.dll") && shell::arg_count(text).is_some() {
+        if may(Stage::Shell) {
             return shell::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case("advapi32.dll") && registry::arg_count(text).is_some() {
+        if may(Stage::Registry) {
             return registry::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("gdi32.dll") || dll.eq_ignore_ascii_case("user32.dll") {
@@ -1362,10 +1385,10 @@ pub(crate) fn dispatch_program(
                 return Some(outcome);
             }
         }
-        if dll.eq_ignore_ascii_case("gdi32.dll") && emfdc::arg_count(text).is_some() {
+        if may(Stage::EmfDc) {
             return emfdc::dispatch(ctx, memory, text, args);
         }
-        if dll.eq_ignore_ascii_case("gdi32.dll") && wmf::arg_count(text).is_some() {
+        if may(Stage::Wmf) {
             return wmf::dispatch(ctx, memory, text, args);
         }
         if dll.eq_ignore_ascii_case("gdi32.dll") {
@@ -1373,56 +1396,58 @@ pub(crate) fn dispatch_program(
             if let Some(outcome) = gdipath::intercept(ctx, memory, text, args).or_else(|| ttfont::intercept(ctx, memory, text, args)) {
                 return Some(outcome);
             }
-            if ttfont::arg_count(text).is_some() {
+            if may(Stage::TtFont) {
                 return ttfont::dispatch(ctx, memory, text, args);
             }
-            if gdipath::arg_count(text).is_some() {
+            if may(Stage::GdiPath) {
                 return gdipath::dispatch(ctx, memory, text, args);
             }
         }
         // The leaves' functions by name from any DLL (the common
         // controls'), as `own_arg_count` asks them.
-        if let Some(outcome) = dlls::registry::named32_call(ctx, &mut *memory, dll, text, args, caller) {
-            return outcome;
+        if may(Stage::LeavesNamed32) {
+            if let Some(outcome) = dlls::registry::named32_call(ctx, &mut *memory, dll, text, args, caller) {
+                return outcome;
+            }
         }
-        if kbdapi::arg_count(text).is_some() {
+        if may(Stage::KbdApi) {
             return kbdapi::dispatch(ctx, memory, text, args);
         }
-        if xp_user::arg_count(text).is_some() {
+        if may(Stage::XpUser) {
             return xp_user::dispatch(ctx, memory, text, args);
         }
-        if profile::arg_count(text).is_some() {
+        if may(Stage::Profile) {
             return profile::dispatch(ctx, memory, text, args);
         }
-        if unicode::arg_count(dll, text).is_some() {
+        if may(Stage::Unicode) {
             return unicode::dispatch(ctx, memory, dll, text, args, caller);
         }
-        if seh32::arg_count(text).is_some() {
+        if may(Stage::Seh32) {
             if let Some(outcome) = seh32::dispatch(ctx, memory, text, args) {
                 return Some(outcome);
             }
         }
-        if xp::arg_count(text).is_some() {
+        if may(Stage::Xp) {
             return xp::dispatch(ctx, memory, text, args);
         }
-        if comm::arg_count(text).is_some() {
+        if may(Stage::Comm) {
             return comm::dispatch(ctx, memory, text, args);
         }
-        if misc::arg_count(text).is_some() {
+        if may(Stage::Misc) {
             return misc::dispatch(ctx, memory, text, args);
         }
-        if uxtheme::arg_count(text).is_some() {
+        if may(Stage::UxTheme) {
             return uxtheme::dispatch(ctx, memory, text, args);
         }
-        if modern::arg_count(text).is_some() {
+        if may(Stage::Modern) {
             return modern::dispatch(ctx, memory, text, args);
         }
-        if smallapi::arg_count(text).is_some() {
+        if may(Stage::SmallApi) {
             return smallapi::dispatch(ctx, memory, text, args);
         }
     }
     // The leaves' DLLs served last (`registry::fallback32_arg_count`).
-    if let Some(outcome) = name.as_str().and_then(|text| dlls::registry::fallback32_call(ctx, &mut *memory, dll, text, args, caller)) {
+    if let Some(outcome) = name.as_str().filter(|_| may(Stage::LeavesFallback32)).and_then(|text| dlls::registry::fallback32_call(ctx, &mut *memory, dll, text, args, caller)) {
         outcome
     } else if dll.eq_ignore_ascii_case("msvcrt20.dll") {
         msvcrt20::dispatch(ctx, memory, name, args)

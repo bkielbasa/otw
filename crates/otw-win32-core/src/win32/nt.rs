@@ -508,6 +508,13 @@ fn context_status(ctx: &ApiContext, memory: &mut dyn GuestMemory, win32: &str, a
     Some(ApiOutcome::wide(status, outcome.arg_count))
 }
 
+/// Whether [`call`] may answer `name`, by the name alone: every way
+/// into it starts with one of these (a stage of a call's route,
+/// `route::Stage::Nt`).
+pub fn serves(name: &str) -> bool {
+    arg_count(name).is_some() || context_service(name).is_some() || name == "VirtualAlloc"
+}
+
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
     if crate::win32::ntfile::arg_count(name).is_some() {
         return crate::win32::ntfile::call(ctx, memory, name, a);

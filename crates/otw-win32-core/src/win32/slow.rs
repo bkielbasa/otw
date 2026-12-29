@@ -135,10 +135,16 @@ impl Drop for Scope {
     }
 }
 
+/// Whether `name` is one of [`FILE_CALLS`]: by the name alone (a stage
+/// of a call's route, `route::Stage::FileCalls`).
+pub fn is_file_call(name: &str) -> bool {
+    FILE_CALLS.contains(&name)
+}
+
 /// A scope for a call a program made, if it is one of the file calls
 /// whose disk work may run without the process's lock.
 pub fn file_call(name: &str) -> Option<Scope> {
-    FILE_CALLS.contains(&name).then(|| {
+    is_file_call(name).then(|| {
         FILE_CALL.with(|depth| depth.set(depth.get() + 1));
         Scope(())
     })

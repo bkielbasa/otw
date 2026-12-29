@@ -269,10 +269,18 @@ impl ApiContext {
     /// (#394: the slot's DLL and function name were, twice per call: for
     /// its argument count, then for the call).
     fn resolve<'a>(&self, dll: &'a str, name: &'a ImportName) -> Option<Resolved<'a>> {
+        self.resolve_routed(dll, name, &route::Route::default())
+    }
+
+    /// [`ApiContext::resolve`] for an import's call: a function its
+    /// earlier calls found to be the DLL's own is not looked up among
+    /// the others' again (`route`, #2888).
+    fn resolve_routed<'a>(&self, dll: &'a str, name: &'a ImportName, route: &route::Route) -> Option<Resolved<'a>> {
         if dll != DYNAMIC_DLL {
             // A function Windows exports from this DLL too is the DLL's
             // that OTW has it in (`also_exported`, #2486).
-            let dll = name.as_str().and_then(|text| crate::win32::also_exported::owner(dll, text)).unwrap_or(dll);
+            let also = name.as_str().filter(|_| route::open(route, route::Stage::AlsoExported, dll, name));
+            let dll = also.and_then(|text| crate::win32::also_exported::owner(dll, text)).unwrap_or(dll);
             return Some(Resolved::Direct(dll, name));
         }
         let slot = name.as_str()?.strip_prefix("slot")?.parse::<usize>().ok()?;
@@ -460,15 +468,21 @@ impl ApiContext {
         args: &crate::kernel::syscall::Args,
         caller: u32,
     ) -> Option<ApiOutcome> {
+        use route::Stage;
         let (dll_in, name_in) = (dll, name);
-        let resolved = self.resolve(dll, name)?;
+        // What the import's earlier calls heard from the parts asked by
+        // the DLL and the name alone (#2888): those that said no are not
+        // asked again. The others are asked on every call, as before.
+        let route = args.route();
+        let resolved = self.resolve_routed(dll, name, route)?;
         let (dll, name) = (resolved.dll(), resolved.name());
         // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
         let name = ole::import_of_width(dll, name, !args.x64());
+        let may = |stage: Stage| route::open(route, stage, dll, name);
         // Its first call into USER or GDI makes the thread a GUI thread (#879).
         user::made_call(self, memory.current_thread(), dll, name);
         // A file call's disk work may run without the process's lock (`slow`).
-        let _file_call = name.as_str().and_then(slow::file_call);
+        let _file_call = name.as_str().filter(|_| may(Stage::FileCalls)).and_then(slow::file_call);
         // Now and then the process tells the others about itself (`procs`).
         procs::tick(self, memory);
         // What its sound has done since (buffers played, events due): the
@@ -490,7 +504,7 @@ impl ApiContext {
         // Its values of `kobj`'s handed out again: closed no more (#1479).
         crate::win32::handle_values::forget_reissued(self);
         // A DLL's COM entry points and the class objects (#2488).
-        if let Some(answer) = name.as_str().and_then(|text| nt6::classobj::call(self, memory, dll, text, args.all_wide())) {
+        if let Some(answer) = name.as_str().filter(|_| may(Stage::ClassObjects)).and_then(|text| nt6::classobj::call(self, memory, dll, text, args.all_wide())) {
             return answer;
         }
         // A system service (a `syscall` of a 64-bit NTDLL's stubs, a
@@ -505,7 +519,7 @@ impl ApiContext {
         let args = match name.as_str().and_then(|text| crate::win32::no_handle::standard(self, memory, text, args)) {
             Some(crate::win32::no_handle::Standard::Done(value, count)) => return Some(ApiOutcome::wide(value, count)),
             Some(crate::win32::no_handle::Standard::Args(translated)) => {
-                standard_args = translated;
+                standard_args = translated.routed(route.clone());
                 &standard_args
             }
             None => args,
@@ -514,7 +528,7 @@ impl ApiContext {
         let untagged_args;
         let args = match name.as_str().and_then(|text| crate::win32::no_handle::untagged(self, text, args)) {
             Some(untagged) => {
-                untagged_args = untagged;
+                untagged_args = untagged.routed(route.clone());
                 &untagged_args
             }
             None => args,
@@ -537,7 +551,7 @@ impl ApiContext {
         }
         // A window station's or a desktop's handle given to a handle
         // function (#2338).
-        if let Some(text) = name.as_str().filter(|text| sandbox::desktop_handles::serves(text)) {
+        if let Some(text) = name.as_str().filter(|_| may(Stage::DesktopHandles)) {
             if args.x64() {
                 let own = memory.read_u32(memory.current_tib() + native::TEB_LAST_ERROR).unwrap_or(0);
                 self.shared.borrow_mut().last_error = own;
@@ -606,7 +620,7 @@ impl ApiContext {
         // The module calls of a file loaded as a data file (#2420) and
         // the resource lookups and enumerations (#2450), the last error
         // a 64-bit thread's own.
-        if let Some(text) = name.as_str().filter(|text| crate::win32::datafile::answers(text) || crate::win32::resenum::answers(text)) {
+        if let Some(text) = name.as_str().filter(|_| may(Stage::DataFiles)) {
             let teb = memory.current_tib() + native::TEB_LAST_ERROR;
             if args.x64() {
                 let own = memory.read_u32(teb).unwrap_or(0);
@@ -669,30 +683,34 @@ impl ApiContext {
                 return Some(outcome);
             }
         }
-        if let Some(outcome) = name.as_str().and_then(|text| console::call32(self, memory, text, args)) {
+        // (The console's pending events are any call's to handle; its
+        // functions are asked for by name.)
+        if let Some(outcome) = name.as_str().filter(|_| console::has_pending() || may(Stage::Console)).and_then(|text| console::call32(self, memory, text, args)) {
             return Some(outcome);
         }
-        if msvcrt::is_msvcrt(&dll) {
+        if may(Stage::Msvcrt) {
             return msvcrt::call(self, memory, &name, args);
         }
         // The C runtime functions NTDLL exports (#2255).
-        if let Some(text) = name.as_str().filter(|text| crate::win32::ntdll_crt::serves32(&dll, text)) {
+        if let Some(text) = name.as_str().filter(|_| may(Stage::NtdllCrt32)) {
             return crate::win32::ntdll_crt::call32(self, memory, text, args);
         }
         // The Universal C Runtime (ucrtbase, the api-ms-win-crt-* sets):
         // the 64-bit code, through the 32-bit convention (#153).
-        if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
+        if may(Stage::Ucrt) {
             return ucrt::x86::call(self, memory, name.as_str()?, args);
         }
         // The leaves whose 32-bit calls run their 64-bit code: OpenGL, WGL
         // and GLU (floats and doubles on the stack), Direct3D 11 and DXGI
         // (#66) and DirectWrite (#207), whose COM methods pop their own
         // stack slots.
-        if let Some(outcome) = dlls::registry::wide32_call(self, memory, &dll, &name, args) {
-            return outcome;
+        if may(Stage::LeavesWide32) {
+            if let Some(outcome) = dlls::registry::wide32_call(self, memory, &dll, &name, args) {
+                return outcome;
+            }
         }
         // The processes running (toolhelp, PSAPI, NtQuerySystemInformation).
-        if let Some(text) = name.as_str().filter(|text| procs::api::arg_count(text).is_some()) {
+        if let Some(text) = name.as_str().filter(|_| may(Stage::Procs)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             if let Some(outcome) = procs::api::call(self, memory, text, &wide) {
                 return Some(outcome);
@@ -707,17 +725,19 @@ impl ApiContext {
                 return Some(outcome);
             }
         }
-        if let Some(text) = name.as_str().filter(|text| NT_FOR_32_BIT.contains(text)) {
+        if let Some(text) = name.as_str().filter(|_| may(Stage::Nt32)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt::call(self, memory, text, &wide);
         }
         // The leaves whose 32-bit calls run the 64-bit code after the NT
         // functions: the Task Scheduler's objects (#73) and the Windows
         // Runtime (#133), each method popping its own stack slots.
-        if let Some(outcome) = dlls::registry::late32_call(self, memory, &dll, &name, args) {
-            return outcome;
+        if may(Stage::LeavesLate32) {
+            if let Some(outcome) = dlls::registry::late32_call(self, memory, &dll, &name, args) {
+                return outcome;
+            }
         }
-        if let Some(text) = name.as_str().filter(|text| NT6_FOR_32_BIT.contains(text) || dlls::registry::nt6_for_32_bit(text)) {
+        if let Some(text) = name.as_str().filter(|_| may(Stage::Nt632)) {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
             return nt6::call(self, memory, text, &wide);
         }
@@ -744,10 +764,10 @@ impl ApiContext {
         }
         // What only the 64-bit path's modules have: the same code, the
         // 32-bit stack (#166).
-        if let Some(text) = name.as_str().filter(|text| x86::serves(&dll, text) && own_arg_count(&dll, &name).is_none()) {
+        if let Some(text) = name.as_str().filter(|_| may(Stage::X86)) {
             return x86::call(self, memory, &dll, text, args);
         }
-        crate::win32::dispatch_program(self, memory, &dll, &name, args, caller)
+        crate::win32::dispatch_program_routed(self, memory, &dll, &name, args, caller, route)
     }
 }
 

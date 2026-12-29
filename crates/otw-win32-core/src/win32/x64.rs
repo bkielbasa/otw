@@ -1122,8 +1122,13 @@ fn dispatch(
     args: &crate::kernel::syscall::Args,
     caller: u32,
 ) -> Option<ApiOutcome> {
+    use crate::win32::route::{self, Stage};
     let name = crate::win32::ole::import_as_named(dll, name);
     let count = args.len();
+    // What the import's earlier calls heard from the parts asked by the
+    // DLL and the name (#2888): those that said no are not asked again.
+    let route = args.route();
+    let may = |stage: Stage| route::open(route, stage, dll, name);
     let args = args.all_wide();
     // The call's own scope: no whole arguments of a call it is made in
     // (a guest callback inside OTW's call, #2066) until its own are given.
@@ -1141,23 +1146,27 @@ fn dispatch(
             eprintln!("[high] {dll}!{name:?} gets {high:#x} (args {:x?})", &args[..count.min(args.len())]);
         }
     }
-    if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
+    if may(Stage::Ucrt) {
         return crate::win32::ucrt::call64(ctx, memory, by_name(name)?, args);
     }
-    if crate::win32::msvcrt::is_msvcrt(dll) {
+    if may(Stage::Msvcrt) {
         return crate::win32::msvcrt64::call(ctx, memory, by_name(name)?, args);
     }
-    if let Some(text) = by_name(name).filter(|text| crate::win32::ntdll_crt::serves64(dll, text)) {
+    if let Some(text) = by_name(name).filter(|_| may(Stage::NtdllCrt64)) {
         return crate::win32::ntdll_crt::call64(ctx, memory, text, args);
     }
-    if crate::win32::mscoree::is_mscoree(dll) {
+    if may(Stage::Mscoree64) {
         return crate::win32::mscoree::call(ctx, memory, name, args);
     }
     // The leaves (DirectWrite, GDI+, audio, OpenGL, Direct3D 11, the Task
     // Scheduler, the Windows Runtime, ...), an API set's import as its
-    // host's.
-    if let Some(outcome) = crate::win32::dlls::registry::call64(ctx, memory, set_host(dll), name, args) {
-        return outcome;
+    // host's: asked for the call when one of them counts its arguments
+    // (`arg_count`, which asks them at the same place).
+    let host = set_host(dll);
+    if route::open(route, Stage::Leaves64, host, name) {
+        if let Some(outcome) = crate::win32::dlls::registry::call64(ctx, memory, host, name, args) {
+            return outcome;
+        }
     }
     if crate::win32::sync::preempt(ctx, memory) {
         // The thread comes off the CPU; the call is made again when it
@@ -1171,23 +1180,25 @@ fn dispatch(
     // KERNEL32's heap functions go to it straight (`heap_call`).
     let heap = text.is_some_and(|text| heap_call(dll, text));
     if !heap {
-        if let Some(outcome) = text.and_then(|text| crate::win32::console::call_any(ctx, memory, text, args)) {
+        // (The console's pending events are any call's to handle; its
+        // functions are asked for by name.)
+        if let Some(outcome) = text.filter(|_| crate::win32::console::has_pending() || may(Stage::Console)).and_then(|text| crate::win32::console::call_any(ctx, memory, text, args)) {
             return Some(outcome);
         }
         crate::win32::ipc::adopt_files(ctx, &args[..count.min(args.len())]);
-        if let Some(outcome) = text.and_then(|text| crate::win32::procs::api::call(ctx, memory, text, args)) {
+        if let Some(outcome) = text.filter(|_| may(Stage::Procs)).and_then(|text| crate::win32::procs::api::call(ctx, memory, text, args)) {
             return Some(outcome);
         }
         if let Some(outcome) = text.and_then(|text| crate::win32::ipc::call(ctx, memory, text, args)) {
             return Some(outcome);
         }
-        if let Some(outcome) = text.and_then(|text| crate::win32::seh64::call(ctx, memory, text, args)) {
+        if let Some(outcome) = text.filter(|_| may(Stage::Seh64)).and_then(|text| crate::win32::seh64::call(ctx, memory, text, args)) {
             return Some(outcome);
         }
-        if let Some(outcome) = text.and_then(|text| crate::win32::nt::call(ctx, memory, text, args)) {
+        if let Some(outcome) = text.filter(|_| may(Stage::Nt)).and_then(|text| crate::win32::nt::call(ctx, memory, text, args)) {
             return Some(outcome);
         }
-        if let Some(outcome) = text.and_then(|text| crate::win32::nt6::call(ctx, memory, text, args)) {
+        if let Some(outcome) = text.filter(|_| may(Stage::Nt6)).and_then(|text| crate::win32::nt6::call(ctx, memory, text, args)) {
             return Some(outcome);
         }
         if let Some(value) = text.and_then(|text| x64_function(ctx, memory, text, args)) {
@@ -1226,7 +1237,7 @@ fn dispatch(
     let outcome: Option<ApiOutcome> = if heap {
         crate::win32::heap_program(ctx, memory, name, narrow_args)
     } else {
-        crate::win32::dispatch_program(ctx, memory, dll, name, narrow_args, caller)
+        crate::win32::dispatch_program_routed(ctx, memory, dll, name, narrow_args, caller, route)
     };
     scope::program_args(ctx, Vec::new(), &[]);
     delivered(ctx, x64_name, args);
