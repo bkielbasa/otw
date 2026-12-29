@@ -1,0 +1,38 @@
+# Menu items made with MF_POPUP or MIIM_SUBMENU and a number that is no menu:
+# what they are then, and what choosing one sends (#2720).
+name: popid2720
+on:
+  push:
+    branches: [ci-2720]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build and run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT popid2720.c user32.lib gdi32.lib /Febin/popid2720.exe
+          if ($LASTEXITCODE) { exit 1 }
+          $out = "out\popid2720-${{ matrix.os }}-${{ matrix.arch }}.txt"
+          cmd /c "bin\popid2720.exe > $out 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content $out
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: popid2720-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

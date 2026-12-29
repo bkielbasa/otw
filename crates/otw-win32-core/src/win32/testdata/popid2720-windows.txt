@@ -1,0 +1,326 @@
+# scripts/windows-oracle/popid2720.c, run 52464505930 (Windows Server 2025, x64; Server 2022 and x86 the same but for handles): lines of its popid2720-windows-2025-amd64.txt. Menu items made with a number that is no menu, then popups and a menu bar with one, chosen from.
+#### state
+## number 10 AppendMenuW = 1 err=1401 count=3
+  item: state=0 id=10 sub=0 info=1 type=0 fstate=0 wid=10 hsub=0 text=new
+  by command: state(value)=0 state(77)=0 state(55)=ffffffff
+## number 10 AppendMenuA = 1 err=1401 count=3
+  item: state=0 id=10 sub=0 info=1 type=0 fstate=0 wid=10 hsub=0 text=new
+## number 10 InsertMenuW = 1 err=1401 count=3
+  item: state=0 id=10 sub=0 info=1 type=0 fstate=0 wid=10 hsub=0 text=new
+## number 10 InsertMenuA = 1 err=1401 count=3
+  item: state=0 id=10 sub=0 info=1 type=0 fstate=0 wid=10 hsub=0 text=new
+## number 10 ModifyMenuW plain = 1 err=1401 count=2
+  item: state=0 id=10 sub=0 info=1 type=0 fstate=0 wid=10 hsub=0 text=new
+## number 10 ModifyMenuW submenu = 1 err=1401 count=2
+  item: state=0 id=10 sub=0 info=1 type=0 fstate=0 wid=10 hsub=0 text=new
+## number 10 ModifyMenuA submenu = 1 err=1401 count=2
+  item: state=0 id=10 sub=0 info=1 type=0 fstate=0 wid=10 hsub=0 text=new
+## number 10 InsertMenuItemW id+submenu = 0 err=87 count=2
+  item: state=0 id=77 sub=0 info=1 type=0 fstate=0 wid=77 hsub=0 text=old
+## number 10 InsertMenuItemW submenu = 0 err=87 count=2
+  item: state=0 id=77 sub=0 info=1 type=0 fstate=0 wid=77 hsub=0 text=old
+## number 10 SetMenuItemInfoW plain = 0 err=87 count=2
+  item: state=0 id=77 sub=0 info=1 type=0 fstate=0 wid=77 hsub=0 text=old
+## number 10 SetMenuItemInfoA id+submenu = 0 err=87 count=2
+  item: state=0 id=77 sub=0 info=1 type=0 fstate=0 wid=77 hsub=0 text=old
+## number 12345678 AppendMenuW = 1 err=1401 count=3
+  item: state=0 id=12345678 sub=0 info=1 type=0 fstate=0 wid=12345678 hsub=0 text=new
+  by command: state(value)=0 state(77)=0 state(55)=ffffffff
+## destroyed AppendMenuW = 1 err=1401 count=3
+  item: state=0 id=DEAD sub=0 info=1 type=0 fstate=0 wid=DEAD hsub=0 text=new
+  by command: state(value)=0 state(77)=0 state(55)=ffffffff
+## destroyed ModifyMenuW submenu = 1 err=1401 count=2
+  item: state=0 id=DEAD sub=0 info=1 type=0 fstate=0 wid=DEAD hsub=0 text=new
+## destroyed InsertMenuItemW id+submenu = 0 err=87 count=2
+  item: state=0 id=77 sub=0 info=1 type=0 fstate=0 wid=77 hsub=0 text=old
+## destroyed SetMenuItemInfoW plain = 0 err=87 count=2
+  item: state=0 id=77 sub=0 info=1 type=0 fstate=0 wid=77 hsub=0 text=old
+## window InsertMenuW = 1 err=1401 count=3
+  item: state=0 id=WND sub=0 info=1 type=0 fstate=0 wid=WND hsub=0 text=new
+## null AppendMenuW = 1 err=0 count=3
+  item: state=0 id=0 sub=0 info=1 type=0 fstate=0 wid=0 hsub=0 text=new
+  by command: state(value)=0 state(77)=0 state(55)=ffffffff
+## null InsertMenuA = 1 err=0 count=3
+  item: state=0 id=0 sub=0 info=1 type=0 fstate=0 wid=0 hsub=0 text=new
+## null ModifyMenuW submenu = 1 err=0 count=2
+  item: state=0 id=0 sub=0 info=1 type=0 fstate=0 wid=0 hsub=0 text=new
+## null InsertMenuItemW id+submenu = 1 err=0 count=3
+  item: state=0 id=55 sub=0 info=1 type=0 fstate=0 wid=55 hsub=0 text=new
+## null InsertMenuItemW submenu = 1 err=0 count=3
+  item: state=0 id=0 sub=0 info=1 type=0 fstate=0 wid=0 hsub=0 text=new
+## null SetMenuItemInfoW plain = 1 err=0 count=2
+  item: state=0 id=77 sub=0 info=1 type=0 fstate=0 wid=77 hsub=0 text=old
+## null SetMenuItemInfoW submenu = 1 err=0 count=2
+  item: state=0 id=301e4 sub=0 info=1 type=0 fstate=0 wid=301e4 hsub=0 text=old
+## real AppendMenuW = 1 err=0 count=3
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=SUB hsub=SUB text=new
+  by command: state(value)=110 state(77)=0 state(55)=ffffffff
+## real AppendMenuA = 1 err=0 count=3
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=SUB hsub=SUB text=new
+## real InsertMenuW = 1 err=0 count=3
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=SUB hsub=SUB text=new
+## real ModifyMenuW plain = 1 err=0 count=2
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=SUB hsub=SUB text=new
+## real ModifyMenuA submenu = 1 err=0 count=2
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=SUB hsub=SUB text=new
+## real InsertMenuItemW id+submenu = 1 err=0 count=3
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=55 hsub=SUB text=new
+## real InsertMenuItemW submenu = 1 err=0 count=3
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=0 hsub=SUB text=new
+## real SetMenuItemInfoW plain = 1 err=0 count=2
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=77 hsub=SUB text=old
+## real SetMenuItemInfoW submenu = 1 err=0 count=2
+  item: state=110 id=ffffffff sub=SUB info=1 type=0 fstate=0 wid=50026 hsub=SUB text=old
+## number 10 grayed+checked AppendMenuW = 1 err=1401 count=3
+  item: state=9 id=10 sub=0 info=1 type=0 fstate=9 wid=10 hsub=0 text=new
+  by command: state(value)=9 state(77)=0 state(55)=ffffffff
+## number 10 grayed+checked ModifyMenuW submenu = 1 err=1401 count=2
+  item: state=9 id=10 sub=0 info=1 type=0 fstate=9 wid=10 hsub=0 text=new
+#### choose
+## track number 10 flags 100 steps pm
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- right ends: empty empty marked
+-- click item 1
+WM_MENUSELECT 10 flags 8080 tracked
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 10 err=0
+## track number 10 flags 0 steps pm
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- right ends: empty empty marked
+-- click item 1
+WM_MENUSELECT 10 flags 8080 tracked
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 1 err=0
+WM_COMMAND 10 0
+## track number 10 flags 100 steps pdde
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- right ends: empty empty marked
+-- Down
+WM_MENUSELECT 21 flags 80 tracked
+-- Down
+WM_MENUSELECT 10 flags 80 tracked
+-- Enter
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 10 err=0
+## track number 10 flags 0 steps pdde
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- right ends: empty empty marked
+-- Down
+WM_MENUSELECT 21 flags 80 tracked
+-- Down
+WM_MENUSELECT 10 flags 80 tracked
+-- Enter
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 1 err=0
+WM_COMMAND 10 0
+## track number 10 flags 100 steps b
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- B
+WM_MENUSELECT 10 flags 80 tracked
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 10 err=0
+## track number 10 flags 0 steps b
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- B
+WM_MENUSELECT 10 flags 80 tracked
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 1 err=0
+WM_COMMAND 10 0
+## track number 10 flags 100 steps ddrwe
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- Down
+WM_MENUSELECT 21 flags 80 tracked
+-- Down
+WM_MENUSELECT 10 flags 80 tracked
+-- Right
+-- wait, in menu 1
+-- Enter
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 10 err=0
+## track number 10 as foobar2000 flags 1c0 steps pm
+-- right ends: empty empty marked
+-- click item 1
+WM_MENUSELECT 10 flags 8080 tracked
+WM_MENUSELECT 0 flags ffff none
+TrackPopupMenuEx = 10 err=0
+## track number 10 grayed flags 100 steps pbw
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- right ends: empty empty marked
+-- B
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 0 err=0
+## track number 12345678 flags 100 steps b
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- B
+WM_MENUSELECT 5678 flags 80 tracked
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 12345678 err=0
+## track number 12345678 flags 0 steps b
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- B
+WM_MENUSELECT 5678 flags 80 tracked
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 1 err=0
+WM_COMMAND 12345678 0
+## track null flags 100 steps pmw
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- right ends: empty empty marked
+-- click item 1
+WM_MENUSELECT 0 flags 8080 tracked
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 0 err=0
+## track null flags 0 steps b
+WM_ENTERMENULOOP
+WM_INITMENUPOPUP tracked 0
+-- B
+WM_MENUSELECT 0 flags 80 tracked
+WM_UNINITMENUPOPUP tracked
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+TrackPopupMenuEx = 1 err=0
+WM_COMMAND 0 0
+## bar number 10 steps M
+-- click bar item 1
+WM_ENTERMENULOOP
+WM_MENUSELECT 10 flags 8080 bar
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 10 0
+## bar number 10 steps B
+-- Alt+B
+WM_ENTERMENULOOP
+WM_MENUSELECT 10 flags 80 bar
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 10 0
+## bar number 10 steps A
+-- Alt+A
+WM_ENTERMENULOOP
+WM_MENUSELECT 21 flags 80 bar
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 21 0
+## bar number 10 steps fre
+-- F10
+WM_ENTERMENULOOP
+WM_MENUSELECT 21 flags 80 bar
+-- Right
+WM_MENUSELECT 10 flags 80 bar
+-- Enter
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 10 0
+## bar number 10 steps frb
+-- F10
+WM_ENTERMENULOOP
+WM_MENUSELECT 21 flags 80 bar
+-- Right
+WM_MENUSELECT 10 flags 80 bar
+-- B
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 10 0
+## bar number 10 steps frdw
+-- F10
+WM_ENTERMENULOOP
+WM_MENUSELECT 21 flags 80 bar
+-- Right
+WM_MENUSELECT 10 flags 80 bar
+-- Down
+-- wait, in menu 1
+-- left over, Esc
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+## bar number 10 steps Clew
+-- Alt+C
+WM_ENTERMENULOOP
+WM_MENUSELECT 2 flags 90 bar
+WM_INITMENUPOPUP SUB 2
+WM_MENUSELECT 31 flags 80 SUB
+-- Left
+WM_UNINITMENUPOPUP SUB
+WM_MENUSELECT 2 flags 90 bar
+WM_MENUSELECT 10 flags 80 bar
+-- Enter
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 10 0
+-- wait, in menu 0
+## bar number 10 steps Clbw
+-- Alt+C
+WM_ENTERMENULOOP
+WM_MENUSELECT 2 flags 90 bar
+WM_INITMENUPOPUP SUB 2
+WM_MENUSELECT 31 flags 80 SUB
+-- Left
+WM_UNINITMENUPOPUP SUB
+WM_MENUSELECT 2 flags 90 bar
+WM_MENUSELECT 10 flags 80 bar
+-- B
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 10 0
+-- wait, in menu 0
+## bar null steps B
+-- Alt+B
+WM_ENTERMENULOOP
+WM_MENUSELECT 0 flags 80 bar
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 0 0
+## bar null steps M
+-- click bar item 1
+WM_ENTERMENULOOP
+WM_MENUSELECT 0 flags 8080 bar
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+WM_COMMAND 0 0
+## bar number 10 grayed steps Bw
+-- Alt+B
+WM_ENTERMENULOOP
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+-- wait, in menu 0
+## bar number 10 grayed steps frew
+-- F10
+WM_ENTERMENULOOP
+WM_MENUSELECT 21 flags 80 bar
+-- Right
+WM_MENUSELECT 10 flags 81 bar
+-- Enter
+WM_MENUSELECT 0 flags ffff none
+WM_EXITMENULOOP
+-- wait, in menu 0
