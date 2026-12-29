@@ -69,7 +69,7 @@ fn narrow_text(bytes: &[u8]) -> String {
 
 /// Text as an A function gives it: in the code page (a best fit or '?'
 /// for what it lacks, #707), or UTF-8 for OTW's own call.
-fn narrow_bytes(text: &str) -> Vec<u8> {
+pub(super) fn narrow_bytes(text: &str) -> Vec<u8> {
     if A_UTF8.with(|u| u.get()) {
         text.as_bytes().to_vec()
     } else {
@@ -133,7 +133,7 @@ fn write_data(
 
 /// Value data as a caller sees it: strings (kept in UTF-8) in UTF-16 for
 /// `W` functions, in the code page for `A` ones (#728).
-fn visible(kind: u32, data: &[u8], wide: bool) -> Vec<u8> {
+pub(super) fn visible(kind: u32, data: &[u8], wide: bool) -> Vec<u8> {
     if !is_string(kind) {
         return data.to_vec();
     }

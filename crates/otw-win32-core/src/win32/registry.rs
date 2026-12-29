@@ -73,6 +73,7 @@ mod subkeys_tests;
 mod transactions_tests;
 #[cfg(test)]
 mod high_tests;
+mod get_value;
 #[cfg(test)]
 mod get_value_tests;
 mod mui;
@@ -81,7 +82,7 @@ mod mui_tests;
 /// A deleted key's open handles (#2209).
 mod deleted;
 
-pub use self::{transactions::*, hive::*, api::*, broker::*, views::*, deleted::{is_deleted, no_key}};
+pub use self::{transactions::*, hive::*, api::*, broker::*, views::*, get_value::get_value, deleted::{is_deleted, no_key}};
 use self::regedit::*;
 
 const SUCCESS: u32 = 0;
