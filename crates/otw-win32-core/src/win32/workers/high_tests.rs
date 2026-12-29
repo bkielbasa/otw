@@ -85,7 +85,7 @@ fn a_bound_files_callback_gets_the_status_of_an_overlapped_above_4_gib() {
     assert!(io_completion(&ctx, &mut memory, port, 5, FUNCTION, HEAP));
     let shared = ctx.shared.borrow();
     let calls: Vec<_> = shared.timer_queues.pool.calls.values().map(|call| (call.callback, call.args)).collect();
-    assert_eq!(calls, [(FUNCTION, [0xC000_0011, 5, HEAP])]);
+    assert_eq!(calls, [(FUNCTION, [0xC000_0011, 5, HEAP, 0, 0, 0])]);
 }
 
 #[test]
