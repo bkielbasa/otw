@@ -1917,8 +1917,8 @@ pub fn dispatch(
                 // in the DC's mode, but for extents that differ by one:
                 // Windows, #863.)
                 let how = if stretch { gfx::Stretch::Gdi { mode: dctx.attrs.stretch_mode, by_one: false } } else { gfx::Stretch::Nearest };
-                gfx::blit_stretch(target.surface, target.clip, Some(&source), &params, gfx::BlitSelect::All, how);
-                ((), Some(blit_reach(target.clip, params.dest)))
+                let changed = gfx::blit_stretch(target.surface, target.clip, Some(&source), &params, gfx::BlitSelect::All, how);
+                ((), Some(changed.unwrap_or_else(|| blit_reach(target.clip, params.dest))))
             });
             ok(lines as u32)
         }

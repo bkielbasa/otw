@@ -116,8 +116,8 @@ pub(super) fn blit_dcs(
             (Select::Transparent(key), _) => gfx::BlitSelect::Transparent(key),
             _ => gfx::BlitSelect::All,
         };
-        gfx::blit_stretch(surface, clip, src_surface, &params, select, stretch);
-        Some(blit_reach(clip, dest_rect))
+        let changed = gfx::blit_stretch(surface, clip, src_surface, &params, select, stretch);
+        Some(changed.unwrap_or_else(|| blit_reach(clip, dest_rect)))
     })
 }
 

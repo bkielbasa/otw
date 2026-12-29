@@ -51,6 +51,8 @@ mod test_support;
 #[cfg(test)]
 mod drawn_parts_tests;
 #[cfg(test)]
+mod whole_blit_tests;
+#[cfg(test)]
 mod colors_tests;
 #[cfg(test)]
 mod window_from_dc_tests;

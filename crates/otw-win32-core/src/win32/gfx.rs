@@ -1510,7 +1510,7 @@ pub fn blit(
     source: Option<&Surface>,
     params: &BlitParams<'_>,
 ) {
-    blit_select(dest_surface, clip, source, params, BlitSelect::All)
+    blit_select(dest_surface, clip, source, params, BlitSelect::All);
 }
 
 /// [`blit`] with some pixels given another raster operation, or none.
@@ -1521,11 +1521,12 @@ pub fn blit_select(
     params: &BlitParams<'_>,
     select: BlitSelect<'_>,
 ) {
-    blit_stretch(dest_surface, clip, source, params, select, Stretch::Nearest)
+    blit_stretch(dest_surface, clip, source, params, select, Stretch::Nearest);
 }
 
 /// [`blit_select`] with the source's pixels falling on the destination's
-/// as `stretch` says.
+/// as `stretch` says. Some: the pixels that became others are all inside
+/// this rectangle (a straight copy looks, [`copy_rows`]).
 pub fn blit_stretch(
     dest_surface: &mut Surface,
     clip: &Region,
@@ -1533,7 +1534,7 @@ pub fn blit_stretch(
     params: &BlitParams<'_>,
     select: BlitSelect<'_>,
     stretch: Stretch,
-) {
+) -> Option<Rect> {
     let BlitParams {
         dest,
         src_x,
@@ -1552,7 +1553,7 @@ pub fn blit_stretch(
     let dw = dest_n.width();
     let dh = dest_n.height();
     if dw == 0 || dh == 0 {
-        return;
+        return None;
     }
     let (sx0, sw) = if src_width < 0 {
         (src_x + src_width, -src_width)
@@ -1571,27 +1572,8 @@ pub fn blit_stretch(
     // by rows. Pixel by pixel through the raster operation, a 1080p
     // window's BitBlt took milliseconds, under the process's lock (#176).
     if let Some(src) = source.filter(|src| matches!(select, BlitSelect::All) && rop == 0xCC && !src.is_mono() && !dest_mono && sw == dw && sh == dh && !mirror_x && !mirror_y) {
-        let (offset_x, offset_y) = (sx0 - dest_n.left, sy0 - dest_n.top);
-        // (Alpha only from a surface with it into one with it.)
-        let keep = dest_surface.keep() & src.keep();
-        for band in &region.rects {
-            // (GDI clips the transfer to the source: no source, no change.)
-            let left = band.left.max(-offset_x);
-            let right = band.right.min(src.width - offset_x);
-            if left >= right {
-                continue;
-            }
-            let n = (right - left) as usize;
-            for y in band.top.max(-offset_y)..band.bottom.min(src.height - offset_y) {
-                let d = (y * dest_surface.width + left) as usize;
-                let s = ((y + offset_y) * src.width + left + offset_x) as usize;
-                for (to, from) in dest_surface.pixels[d..d + n].iter_mut().zip(&src.pixels[s..s + n]) {
-                    *to = from & keep;
-                }
-                dest_surface.mark_drawn(d..d + n);
-            }
-        }
-        return;
+        // (Only where a pixel became another: `copy_rows`, #1785.)
+        return Some(copy_rows::copy_rows(dest_surface, &region, src, (sx0 - dest_n.left, sy0 - dest_n.top)));
     }
     let other = match select {
         BlitSelect::Mask { background, .. } => background,
@@ -1628,7 +1610,7 @@ pub fn blit_stretch(
             let by_one = by_one && !mirror_x && !mirror_y && (dw - sw).abs() <= 1 && (dh - sh).abs() <= 1;
             Some((StretchAxis::new(sx0, sw, dw, mirror_x, src.width, by_one), StretchAxis::new(sy0, sh, dh, mirror_y, src.height, by_one), mode, src))
         }
-        (Stretch::Gdi { .. }, _) if uses_source => return,
+        (Stretch::Gdi { .. }, _) if uses_source => return None,
         _ => None,
     };
     let centred = match stretch {
@@ -1728,6 +1710,7 @@ pub fn blit_stretch(
             }
         }
     }
+    None
 }
 
 /// `PlgBlt`: the source rectangle `src` (x, y, width, height) onto the
@@ -2115,10 +2098,13 @@ pub fn stretched_face(face: &'static FontFace, along: i32, up: i32, bold: Option
     stretched
 }
 
+pub mod copy_rows;
 pub mod default_glyph;
 pub mod fixed_face;
 #[cfg(test)]
 mod fill_tests;
+#[cfg(test)]
+mod copy_rows_tests;
 
 static FONT_BLOB: &[u8] = include_bytes!("../../../../binaries/fonts/OTWSANS.FNT");
 
