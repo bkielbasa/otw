@@ -1,0 +1,38 @@
+# What a console does with a read whose thread or process ends (#2633).
+name: conread2633
+on:
+  push:
+    branches: [ci-2633]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x86, cl: x86 }
+          - { os: windows-2025, arch: x64, cl: amd64 }
+          - { os: windows-2022, arch: x86, cl: x86 }
+          - { os: windows-2022, arch: x64, cl: amd64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.cl }}
+      - name: Console reads given up
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT conread2633.c user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "conread2633.exe > out\conread2633.txt 2>&1"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conread2633-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
