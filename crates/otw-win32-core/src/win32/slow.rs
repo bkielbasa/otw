@@ -306,9 +306,26 @@ pub fn blocking<R>(ctx: &ApiContext, f: impl FnOnce() -> R + Send) -> R {
         #[cfg(any(test, feature = "testing"))]
         if crate::unit_tests() {
             RELEASED.with(|r| r.borrow_mut().push(!crate::kernel::lock::holding()));
+            if let Some(other) = MEANWHILE.with(|m| m.borrow_mut().take()) {
+                other();
+            }
         }
         f()
     })
+}
+
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    /// What another thread of the process does while the next `blocking`
+    /// work runs.
+    static MEANWHILE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// For tests: `other` runs while the next piece of work `blocking` does
+/// runs, as another thread of the process that got the lock meanwhile.
+#[cfg(any(test, feature = "testing"))]
+pub fn meanwhile(other: impl FnOnce() + 'static) {
+    MEANWHILE.with(|m| *m.borrow_mut() = Some(Box::new(other)));
 }
 
 /// What the process keeps about the call being made, for the thread
@@ -319,25 +336,29 @@ pub struct CallState {
     current_thread: u32,
     last_error: u32,
     in_service: bool,
+    /// The ticket of a 64-bit program's whole arguments, kept aside
+    /// (`x64::keep`; 0: the call has none), #2874.
+    whole: u32,
 }
 
 impl CallState {
     pub fn of(shared: &SharedState) -> Self {
-        Self { current_thread: shared.current_thread, last_error: shared.last_error, in_service: shared.nt.in_service }
+        Self { current_thread: shared.current_thread, last_error: shared.last_error, in_service: shared.nt.in_service, whole: crate::win32::x64::keep(shared) }
     }
 
     pub fn restore(self, shared: &mut SharedState) {
         shared.current_thread = self.current_thread;
         shared.last_error = self.last_error;
         shared.nt.in_service = self.in_service;
+        crate::win32::x64::take_back(shared, self.whole);
     }
 
     fn pack(self) -> crate::kernel::lock::CallState {
-        [self.current_thread, self.last_error, self.in_service as u32]
+        [self.current_thread, self.last_error, self.in_service as u32, self.whole]
     }
 
-    fn unpack([current_thread, last_error, in_service]: crate::kernel::lock::CallState) -> Self {
-        Self { current_thread, last_error, in_service: in_service != 0 }
+    fn unpack([current_thread, last_error, in_service, whole]: crate::kernel::lock::CallState) -> Self {
+        Self { current_thread, last_error, in_service: in_service != 0, whole }
     }
 }
 

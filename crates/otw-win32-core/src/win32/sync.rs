@@ -673,6 +673,8 @@ mod launch_tests;
 #[cfg(test)]
 mod launch_search_tests;
 #[cfg(test)]
+mod launch_crt2874_tests;
+#[cfg(test)]
 mod terminate_tests;
 #[cfg(test)]
 mod leave_tests;

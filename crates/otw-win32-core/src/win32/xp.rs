@@ -56,6 +56,9 @@ pub const SEM_NOGPFAULTERRORBOX: u32 = 0x0002;
 /// What a filter answers to run the `__except` block (and so end the
 /// process, in the C runtime's frame round a thread's start).
 pub const EXCEPTION_EXECUTE_HANDLER: i32 = 1;
+/// What a C runtime ends the program with for an invalid parameter when
+/// it is not told of fast fail.
+pub const STATUS_INVALID_CRUNTIME_PARAMETER: u32 = 0xC000_0417;
 
 /// Whether a debugger is attached to the process. OTW has none (as
 /// IsDebuggerPresent says).
@@ -110,6 +113,12 @@ pub fn unhandled_exception_filter(ctx: &ApiContext, memory: &mut dyn GuestMemory
         let code = read(memory, record) as u32;
         let at = read(memory, record + if wide { 0x10 } else { 0x0C });
         eprintln!("[eh] unhandled exception {code:#010x} at {at:#x}; this program has performed an illegal operation and will be shut down");
+        // The C runtime's invalid parameter: what the process was started
+        // with says whether its start-up was given a block it ends for
+        // (#2874).
+        if code == STATUS_INVALID_CRUNTIME_PARAMETER {
+            eprintln!("{}", crate::win32::sync::startup_note(ctx));
+        }
         // "<program> has stopped working" (#28).
         super::werfault::report(ctx, memory, record, context);
     }

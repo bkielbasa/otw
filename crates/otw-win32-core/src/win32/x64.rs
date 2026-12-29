@@ -539,6 +539,12 @@ pub struct WideData {
     /// A whole value the subsystem returns, with the low half its function
     /// returns in its place.
     result: Option<(u32, u64)>,
+    /// The above of the calls whose threads gave the lock up in the
+    /// middle (a wait, slow work, a callback), by ticket, until each has
+    /// the lock again (`scope::keep`, #2874).
+    kept: core::cell::RefCell<BTreeMap<u32, scope::KeptCall>>,
+    /// The last ticket given.
+    ticket: Cell<u32>,
 }
 
 fn fits(value: u64) -> bool {
@@ -641,6 +647,9 @@ fn laid_out_as_narrow(wide: Vec<u64>, splits: &[usize]) -> Vec<u64> {
 mod scope;
 pub(crate) use scope::own_call;
 pub use scope::{as_call, as_call_in, with_whole};
+pub(crate) use scope::{keep, take_back};
+#[cfg(any(test, feature = "testing"))]
+pub use scope::another_threads_call;
 
 /// A value the subsystem returns whole: its low half, which the 64-bit
 /// call in progress widens back. A value that fits (or that the usual
@@ -2198,6 +2207,9 @@ mod nested_high_tests;
 
 #[cfg(test)]
 mod scope_tests;
+
+#[cfg(test)]
+mod kept_tests;
 
 #[cfg(test)]
 mod heap_route_tests;

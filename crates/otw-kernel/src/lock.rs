@@ -323,8 +323,10 @@ pub fn take_given_back() -> Vec<bool> {
 /// service; the subsystem says what it is: `set_call_state`). While the
 /// thread has given the lock up (it waits, sleeps, or runs program code —
 /// a callback — in the middle of the call), another thread's call sets it
-/// to its own; the thread gets its own back with the lock (#103).
-pub type CallState = [u32; 3];
+/// to its own; the thread gets its own back with the lock (#103). The
+/// fourth word is the subsystem's ticket for what does not fit in words:
+/// a 64-bit program's whole arguments (#2874).
+pub type CallState = [u32; 4];
 
 impl BigLock {
     pub fn new() -> Arc<Self> {
@@ -1869,7 +1871,7 @@ mod tests {
     }
 
     /// A process's call state for the tests: [thread, last error, in a
-    /// service], `None` while "in use".
+    /// service, ticket], `None` while "in use".
     fn save_state(argument: usize) -> Option<CallState> {
         *unsafe { &*(argument as *const Mutex<Option<CallState>>) }.lock().unwrap()
     }
@@ -1880,7 +1882,7 @@ mod tests {
 
     fn lock_keeping_call_state() -> (Arc<BigLock>, &'static Mutex<Option<CallState>>) {
         let lock = BigLock::new();
-        let state: &'static Mutex<Option<CallState>> = Box::leak(Box::new(Mutex::new(Some([7, 32, 0]))));
+        let state: &'static Mutex<Option<CallState>> = Box::leak(Box::new(Mutex::new(Some([7, 32, 0, 0]))));
         // (Never in use: slow work gives it up.)
         lock.set_in_use_check(|_| false, 0);
         lock.set_call_state(save_state, restore_state, state as *const _ as usize);
@@ -1893,7 +1895,7 @@ mod tests {
         let other = lock.clone();
         std::thread::spawn(move || {
             other.acquire();
-            *state.lock().unwrap() = Some([9, 0, 1]);
+            *state.lock().unwrap() = Some([9, 0, 1, 3]);
             other.release();
         })
         .join()
@@ -1907,15 +1909,15 @@ mod tests {
         let (lock, state) = lock_keeping_call_state();
         let hold = Hold::new(&lock);
         unlocked(|| other_call(&lock, state));
-        assert_eq!(*state.lock().unwrap(), Some([7, 32, 0]));
+        assert_eq!(*state.lock().unwrap(), Some([7, 32, 0, 0]));
         // So does slow work, and program code run in the middle of a call
         // (a callback: `release_all`).
-        *state.lock().unwrap() = Some([7, 5, 0]);
+        *state.lock().unwrap() = Some([7, 5, 0, 0]);
         released(|| other_call(&lock, state));
         let depth = lock.release_all();
         other_call(&lock, state);
         lock.reacquire(depth);
-        assert_eq!(*state.lock().unwrap(), Some([7, 5, 0]));
+        assert_eq!(*state.lock().unwrap(), Some([7, 5, 0, 0]));
         drop(hold);
     }
 
@@ -1927,9 +1929,9 @@ mod tests {
         let hold = Hold::new(&lock);
         let depth = lock.release_all();
         lock.reacquire(depth);
-        *state.lock().unwrap() = Some([7, 6, 0]);
+        *state.lock().unwrap() = Some([7, 6, 0, 0]);
         unlocked(|| other_call(&lock, state));
-        assert_eq!(*state.lock().unwrap(), Some([7, 6, 0]));
+        assert_eq!(*state.lock().unwrap(), Some([7, 6, 0, 0]));
         drop(hold);
     }
 
@@ -1939,16 +1941,16 @@ mod tests {
         // host thread with a lock of its own.
         let (outer, outer_state) = lock_keeping_call_state();
         let (inner, inner_state) = lock_keeping_call_state();
-        *inner_state.lock().unwrap() = Some([20, 2, 0]);
+        *inner_state.lock().unwrap() = Some([20, 2, 0, 0]);
         let outer_hold = Hold::new(&outer);
         let depth = outer.release_all();
         other_call(&outer, outer_state);
         let inner_hold = Hold::new(&inner);
         unlocked(|| other_call(&inner, inner_state));
-        assert_eq!(*inner_state.lock().unwrap(), Some([20, 2, 0]));
+        assert_eq!(*inner_state.lock().unwrap(), Some([20, 2, 0, 0]));
         drop(inner_hold);
         outer.reacquire(depth);
-        assert_eq!(*outer_state.lock().unwrap(), Some([7, 32, 0]));
+        assert_eq!(*outer_state.lock().unwrap(), Some([7, 32, 0, 0]));
         drop(outer_hold);
     }
 
@@ -1960,7 +1962,7 @@ mod tests {
         let hold = Hold::new(&lock);
         *state.lock().unwrap() = None;
         unlocked(|| other_call(&lock, state));
-        assert_eq!(*state.lock().unwrap(), Some([9, 0, 1]));
+        assert_eq!(*state.lock().unwrap(), Some([9, 0, 1, 3]));
         drop(hold);
     }
 

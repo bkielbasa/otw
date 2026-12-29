@@ -185,6 +185,80 @@ pub fn as_call_in<R>(shared: &mut SharedState, values: &[u64], f: impl FnOnce(&m
     result
 }
 
+/// The whole arguments of a call whose thread gave the process's lock up
+/// in the middle of it (#2874).
+#[derive(Debug)]
+pub(crate) struct KeptCall {
+    args: Vec<u64>,
+    offered: bool,
+    list: (usize, usize),
+    result: Option<(u32, u64)>,
+}
+
+/// How many calls' arguments are kept at once: more threads than that do
+/// not wait in the middle of a call with a pointer above 4 GiB; beyond,
+/// the oldest (a thread that was ended while it waited) is forgotten.
+const KEPT: usize = 1024;
+
+/// Keep the whole arguments of the call in progress for its thread, which
+/// gives the process's lock up (it waits, sleeps, does slow work without
+/// the lock, or runs program code in the middle of the call): they are
+/// the process's, and another thread's call sets them to its own
+/// meanwhile. CreateProcess looked for its program without the lock and
+/// then read its STARTUPINFO and environment, in Chromium's heap above
+/// 4 GiB, at their low halves: whatever was there the child got as its
+/// STARTUPINFO (#2874). Returns the ticket [`take_back`] takes; 0 for a
+/// call with none (every 32-bit program's, and most of a 64-bit one's).
+pub(crate) fn keep(shared: &SharedState) -> u32 {
+    let data = &shared.wide_data;
+    if data.args.is_empty() && !data.offered.get() && data.list == (0, 0) && data.result.is_none() {
+        return 0;
+    }
+    let ticket = match data.ticket.get().wrapping_add(1) {
+        0 => 1,
+        ticket => ticket,
+    };
+    data.ticket.set(ticket);
+    let mut kept = data.kept.borrow_mut();
+    while kept.len() >= KEPT {
+        kept.pop_first();
+    }
+    kept.insert(ticket, KeptCall { args: data.args.clone(), offered: data.offered.get(), list: data.list, result: data.result });
+    ticket
+}
+
+/// The call's whole arguments back, as [`keep`] found them, now that its
+/// thread has the lock again: whatever other threads' calls left there
+/// goes (they take their own back the same way).
+pub(crate) fn take_back(shared: &mut SharedState, ticket: u32) {
+    let data = &mut shared.wide_data;
+    let call = match ticket {
+        0 => KeptCall { args: Vec::new(), offered: false, list: (0, 0), result: None },
+        // (Taken back already: as it is.)
+        ticket => match data.kept.borrow_mut().remove(&ticket) {
+            Some(call) => call,
+            None => return,
+        },
+    };
+    data.args = call.args;
+    data.offered.set(call.offered);
+    data.list = call.list;
+    data.result = call.result;
+}
+
+/// For tests: another thread of the process is in the middle of a call
+/// of its own with the whole arguments `whole` (it took the lock while
+/// this thread's call had given it up, and waits in its turn).
+#[cfg(any(test, feature = "testing"))]
+pub fn another_threads_call(ctx: &ApiContext, whole: &[u64]) {
+    let mut shared = ctx.shared.borrow_mut();
+    let data = &mut shared.wide_data;
+    data.args = whole.to_vec();
+    data.offered.set(false);
+    // (A list of its own: nothing of this thread's is a part of it.)
+    data.list = (1, whole.len());
+}
+
 /// [`as_call`] for a 64-bit function of OTW's that hands its arguments
 /// (`values` among them) on to the subsystem.
 pub fn with_whole<R>(ctx: &ApiContext, values: &[u64], f: impl FnOnce() -> R) -> R {

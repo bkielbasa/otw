@@ -122,6 +122,46 @@ pub(super) fn startup_crt_block(memory: &mut dyn GuestMemory, info: u64) -> Opti
     memory.read_bytes_at(block, usize::from(size))
 }
 
+/// Whether a C runtime's start-up ends the program for the block it is
+/// given (`crt2874.c`, #2874: the UCRT, in the program or as its DLL,
+/// x86 and x64): a count of 8192 or more, or a negative one, whatever the
+/// block's size; smaller counts beyond the block do not. None for a block
+/// shorter than its count's four bytes: it is read past its end, and ends
+/// the program or not by what follows it.
+pub(crate) fn crt_block_ends_start_up(block: &[u8]) -> Option<bool> {
+    block.first_chunk::<4>().map(|count| !(0..8192).contains(&i32::from_le_bytes(*count)))
+}
+
+/// What the process was started with, in a line: said when its C runtime
+/// ends it for an invalid parameter (0xC0000417), which a block of
+/// lpReserved2 with a count that cannot be does at start-up, right after
+/// GetStartupInfoW (#2874).
+pub(crate) fn startup_note(ctx: &ApiContext) -> String {
+    let shared = ctx.shared.borrow();
+    let block = match &shared.startup_crt_block {
+        None => String::from("no lpReserved2 block"),
+        Some(bytes) => {
+            let first: String = bytes.iter().take(16).map(|byte| format!("{byte:02x}")).collect();
+            let count = bytes.first_chunk::<4>().map_or(String::from("none"), |count| i32::from_le_bytes(*count).to_string());
+            let verdict = match crt_block_ends_start_up(bytes) {
+                Some(true) => ", which ends a C runtime's start-up",
+                Some(false) => "",
+                None => ", read past its end",
+            };
+            format!("an lpReserved2 block of {} bytes, count {count}{verdict}, first bytes {first}", bytes.len())
+        }
+    };
+    format!(
+        "[crt] process {:#x} ({}-bit) was started with {block}; standard handles {:x?}, none {:?}, from STARTUPINFO {}; show {:?}",
+        shared.pid,
+        if shared.x64 { 64 } else { 32 },
+        shared.std_handles,
+        shared.std_none,
+        shared.std_given,
+        shared.startup_show
+    )
+}
+
 /// STARTUPINFO's lpTitle: the title of the console window a program in a
 /// console of its own gets (`start "title" program`).
 pub(super) fn startup_title(memory: &mut dyn GuestMemory, info: u64, wide: bool) -> Option<String> {

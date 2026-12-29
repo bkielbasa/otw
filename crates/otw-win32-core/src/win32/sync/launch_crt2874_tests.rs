@@ -1,0 +1,309 @@
+//! What a child is given as its STARTUPINFO (#2874).
+//!
+//! An Electron renderer ended in its C runtime's start-up with
+//! 0xC0000417 on the bare-metal kernel: right after GetStartupInfoW, with
+//! no GetStdHandle after it. That is the start-up taking a block of
+//! lpReserved2 whose count cannot be (`crt2874.c`, replayed below), and
+//! Chromium gives none: its STARTUPINFOEX is in its heap above 4 GiB, and
+//! CreateProcess read it only after it had looked for the program without
+//! the process's lock. Another thread's call in that time made the call's
+//! whole arguments its own, and the STARTUPINFO, the environment and
+//! PROCESS_INFORMATION were then read and written at their low halves,
+//! where Electron's image is.
+
+#[allow(unused_imports)]
+use crate::platform as std;
+#[allow(unused_imports)]
+use crate::platform::prelude::*;
+use super::*;
+use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use crate::win32::nt6::testing::{High, Sparse};
+use crate::win32::{slow, LaunchOptions, Launcher, LauncherSlot};
+
+const WINDOWS: &str = include_str!("../testdata/crt2874-windows.txt");
+const PID: u32 = 0x7A9;
+
+thread_local! {
+    static GIVEN: std::cell::RefCell<Vec<LaunchOptions>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Records what each program it is asked to start is given.
+struct Recorder;
+
+impl Launcher for Recorder {
+    fn start(&self, _parent: &ApiContext, _path: &[u8], _command_line: &[u8], _directory: &[u8], options: LaunchOptions) -> Result<u32, String> {
+        GIVEN.with(|g| g.borrow_mut().push(options));
+        Ok(PID)
+    }
+}
+
+fn pointer(memory: &mut dyn GuestMemory, at: u64, value: u64) {
+    let bytes = value.to_le_bytes();
+    let _ = memory.write_bytes_at(at, &bytes[..memory.ptr_size() as usize]);
+}
+
+fn wide(memory: &mut dyn GuestMemory, at: u64, text: &str) {
+    let bytes: Vec<u8> = text.encode_utf16().chain(Some(0)).flat_map(u16::to_le_bytes).collect();
+    let _ = memory.write_bytes_at(at, &bytes);
+}
+
+/// STARTUPINFO's fields, for a 64-bit and a 32-bit program.
+struct Layout {
+    flags: u64,
+    block_size: u64,
+    block: u64,
+    std_input: u64,
+    list: u64,
+}
+
+fn layout(x64: bool) -> Layout {
+    if x64 {
+        Layout { flags: 60, block_size: 66, block: 72, std_input: 80, list: 104 }
+    } else {
+        Layout { flags: 44, block_size: 50, block: 52, std_input: 56, list: 68 }
+    }
+}
+
+/// CreateProcessW, or CreateProcessAsUserW with the caller's own token,
+/// of a program whose STARTUPINFOEX, environment, strings and
+/// PROCESS_INFORMATION are where Chromium has them (its heap, above
+/// 4 GiB in a 64-bit program), while another thread makes a call of its
+/// own during the search for the program's file.
+fn starts_with_what_it_was_given(x64: bool, as_user: bool) {
+    let root = crate::win32::crt::TestDir::drive(&format!("crt2874-{}-{as_user}", if x64 { 64 } else { 32 })).kept();
+    let program = crate::win32::crt::host_path(b"C:\\electron\\electron.exe").unwrap();
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(program, b"MZ").unwrap();
+    let ctx = ApiContext::default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.x64 = x64;
+        shared.needs_nt = true;
+        shared.launcher = LauncherSlot(Some(std::rc::Rc::new(Recorder)));
+        shared.program_path = b"C:\\electron\\electron.exe".to_vec();
+        shared.current_dir = b"C:\\electron".to_vec();
+    }
+    let mut memory: Box<dyn GuestMemory> = if x64 { Box::new(High::new()) } else { Box::new(Sparse::new(4)) };
+    let m = memory.as_mut();
+    let width = u64::from(m.ptr_size());
+    let fields = layout(x64);
+    let base: u64 = if x64 { 0x1984_0000_0000 } else { 0x0010_0000 };
+    let (application, line, desktop, info, list, handles, environment, out) =
+        (base + 0x100, base + 0x400, base + 0x800, base + 0x1000, base + 0x2000, base + 0x3000, base + 0x4000, base + 0x5000);
+    wide(m, application, "C:\\electron\\electron.exe");
+    wide(m, line, "\"C:\\electron\\electron.exe\" --type=renderer --enable-sandbox");
+    wide(m, desktop, "WinSta0\\Default");
+    // STARTUPINFOEX: STARTF_FORCEOFFFEEDBACK and STARTF_USESTDHANDLES, no
+    // block of lpReserved2, a list of handles to inherit.
+    let _ = m.write_bytes_at(info, &(fields.list as u32 + width as u32).to_le_bytes());
+    pointer(m, info + 2 * width, desktop);
+    let _ = m.write_bytes_at(info + fields.flags, &0x180u32.to_le_bytes());
+    pointer(m, info + fields.std_input + width, 0x44);
+    pointer(m, info + fields.std_input + 2 * width, 0x48);
+    pointer(m, info + fields.list, list);
+    let _ = m.write_bytes_at(list, &[0x4C57_544Fu32.to_le_bytes(), 1u32.to_le_bytes()].concat());
+    for (offset, value) in [(8, 0x2_0002), (16, handles), (24, 2 * width)] {
+        let _ = m.write_bytes_at(list + offset, &value.to_le_bytes());
+    }
+    pointer(m, handles, 0x44);
+    pointer(m, handles + width, 0x48);
+    wide(m, environment, "A=1");
+    let _ = m.write_bytes_at(environment + 8, &[0, 0]);
+    if x64 {
+        // At the low halves of the STARTUPINFO and the environment: the
+        // image's bytes, which read as a block of 0x40 bytes with a count
+        // no C runtime takes, and as another environment.
+        let _ = m.write_bytes(0x1000 + 66, &0x40u16.to_le_bytes());
+        let _ = m.write_bytes(0x1000 + 72, &0x6000u64.to_le_bytes());
+        let _ = m.write_bytes(0x6000, &[0x7F; 0x40]);
+        wide(m, 0x4000, "B=2");
+        let _ = m.write_bytes(0x4008, &[0, 0]);
+    }
+    // (inherit, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT.)
+    let create = [application, line, 0, 0, 1, 0x8_0400, environment, 0, info, out];
+    let (dll, name, whole): (&str, &str, Vec<u64>) = if as_user {
+        ("ADVAPI32.dll", "CreateProcessAsUserW", [&[0u64][..], &create[..]].concat())
+    } else {
+        ("KERNEL32.dll", "CreateProcessW", create.to_vec())
+    };
+    let narrow: Vec<u32> = whole.iter().map(|&value| value as u32).collect();
+    let args = if x64 { Args::new(whole, true) } else { Args::narrow(&narrow) };
+    // As the bare-metal kernel has the process: a lock, given up for the
+    // search; another thread takes it meanwhile for a call of its own
+    // and is still in that call when this one goes on.
+    let (_hold, _file) = slow::testing::enter(&ctx, name);
+    let ran = std::rc::Rc::new(std::cell::Cell::new(false));
+    let (other, meanwhile) = (ctx.clone(), ran.clone());
+    slow::meanwhile(move || {
+        if x64 {
+            crate::win32::x64::another_threads_call(&other, &[0x7_0000_0000, 0xFFFF_FFFF]);
+        }
+        meanwhile.set(true);
+    });
+    GIVEN.with(|g| g.borrow_mut().clear());
+    let outcome = SystemCalls::call(&ctx, m, dll, &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name} not handled"));
+    assert_eq!(outcome.value, 1, "{name}, last error {}", ctx.shared.borrow().last_error);
+    assert!(ran.get(), "the search ran, and another thread's call in it");
+    assert!(slow::take_released().contains(&true), "without the lock");
+    let options = GIVEN.with(|g| g.borrow_mut().pop()).expect("started");
+    assert_eq!(options.crt_block, None, "{name}: no block of lpReserved2");
+    assert_eq!(options.std_handles, Some([0, 0x44, 0x48]), "{name}");
+    assert_eq!(options.handles, Some(vec![0x44, 0x48]), "{name}");
+    assert_eq!(options.environment, Some(vec![String::from("A=1")]), "{name}");
+    assert_eq!(options.sandbox.desktop.as_deref(), Some("WinSta0\\Default"), "{name}");
+    assert!(options.inherit);
+    // PROCESS_INFORMATION where the program has it: dwProcessId.
+    assert_eq!(m.read_bytes_at(out + 2 * width, 4), Some(PID.to_le_bytes().to_vec()), "{name}");
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn create_process_reads_its_startupinfo_where_it_is_after_work_without_the_lock() {
+    for x64 in [true, false] {
+        for as_user in [false, true] {
+            starts_with_what_it_was_given(x64, as_user);
+        }
+    }
+}
+
+/// A row of `crt2874-windows.txt`.
+struct Row {
+    name: &'static str,
+    /// cbReserved2 as the child finds it: x64, x86.
+    sizes: [u16; 2],
+    /// Its first bytes.
+    bytes: Vec<u8>,
+    /// The child with a C runtime in it, and with the UCRT DLL: `runs:..`
+    /// or what its start-up ended it with.
+    crt: [&'static str; 2],
+    leaf: &'static str,
+}
+
+fn rows() -> Vec<Row> {
+    WINDOWS
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .map(|line| {
+            let fields: Vec<&str> = line.split(" | ").collect();
+            let bytes = match fields[3] {
+                "-" => Vec::new(),
+                hex => (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect(),
+            };
+            Row { name: fields[0], sizes: [fields[1].parse().unwrap(), fields[2].parse().unwrap()], bytes, crt: [fields[5], fields[6]], leaf: fields[7] }
+        })
+        .collect()
+}
+
+/// What the probe's parent gave in a case: the block's size, and whether
+/// a pointer.
+fn given(name: &str, width: u16) -> (u16, bool) {
+    match name {
+        "none" | "std-handles" | "hop-std" => (0, false),
+        "pointer-no-size" => (0, true),
+        "two-bytes" => (2, true),
+        "hop-countmax" => (16, true),
+        name if name.ends_with("-alone") => (4, true),
+        name if name.ends_with("-in16") => (16, true),
+        name if name.ends_with("-in65535") => (65535, true),
+        name if name.contains("fits") => (8 + 4 * width, true),
+        other => panic!("{other}"),
+    }
+}
+
+/// Each kind of block goes to the child as it came, whatever its count
+/// (the child's GetStartupInfoA and W give its size and bytes); a pointer
+/// with no size is none; a child's own child gets none of it; and the
+/// counts that end a C runtime's start-up on Windows are the ones OTW
+/// says do, in the line it logs for a program that ends with 0xC0000417.
+#[test]
+fn a_child_gets_the_block_as_it_came_as_on_windows() {
+    let root = crate::win32::crt::TestDir::drive("crt2874-replay").kept();
+    let rows = rows();
+    assert_eq!(rows.len(), 24);
+    for (index, x64) in [true, false].into_iter().enumerate() {
+        let fields = layout(x64);
+        let width: u16 = if x64 { 8 } else { 4 };
+        let ctx = super::thread_tests::context(x64, true);
+        for row in &rows {
+            let (size, set) = given(row.name, width);
+            // Under WOW64 a block of 65535 bytes whose count fits it comes
+            // out shorter (65535 and four more bytes a handle, cut to 16
+            // bits); OTW gives a 32-bit program's as it gives a 64-bit
+            // one's, whole.
+            let wrapped = !x64 && row.sizes[index] != size;
+            assert!(row.sizes[index] == size || (wrapped && size == 65535), "{}: the block's size", row.name);
+            let mut memory = Sparse::new(u32::from(width));
+            let mut block = row.bytes.clone();
+            block.resize(usize::from(size).max(16), 0);
+            let _ = memory.write_bytes(0x4000, &block);
+            let _ = memory.write_bytes(0x2000 + fields.block_size as u32, &size.to_le_bytes());
+            pointer(&mut memory, 0x2000 + fields.block, if set { 0x4000 } else { 0 });
+            let options = launch_options(&ctx, &mut memory, &[0, 0, 0, 0, 0, 0, 0, 0, 0x2000, 0], true);
+            assert_eq!(options.crt_block.as_deref(), (size != 0).then(|| &block[..usize::from(size)]), "{}", row.name);
+            // On Windows a C runtime's start-up ended the child, or not.
+            let ended = row.crt.map(|crt| crt == "c0000409");
+            if let (Some(block), false) = (&options.crt_block, row.crt.contains(&"varies") || row.crt.contains(&"-")) {
+                assert_eq!(crt_block_ends_start_up(block), Some(ended[0]), "{}", row.name);
+                assert_eq!(ended[0], ended[1], "{}: in the program and as the DLL", row.name);
+            }
+            // The child.
+            let child_options = LaunchOptions { crt_block: options.crt_block.clone(), ..Default::default() };
+            let mut child = crate::win32::spawn::prepare(&ctx, b"C:\\Apps\\tool.exe", b"tool.exe", b"", child_options, false);
+            let child = ApiContext { shared: child.state(), ..ApiContext::default() };
+            child.shared.borrow_mut().x64 = x64;
+            let mut memory = Sparse::new(u32::from(width));
+            for wide in [false, true] {
+                write_startup_info(&child, &mut memory, 0x3000, wide);
+                let found = memory.read_bytes(0x3000 + fields.block_size as u32, 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+                assert_eq!(found, Some(size), "{}: cbReserved2", row.name);
+                let at = memory.read_ptr(0x3000 + fields.block as u32).unwrap();
+                assert_eq!(at != 0, size != 0, "{}: lpReserved2", row.name);
+                if size != 0 {
+                    let shown = row.bytes.len().min(usize::from(size));
+                    assert_eq!(memory.read_bytes(at as u32, shown).as_deref(), Some(&row.bytes[..shown]), "{}", row.name);
+                }
+            }
+            // The line for a program its C runtime ended.
+            let note = startup_note(&child);
+            assert!(note.starts_with(&format!("[crt] process {:#x} ({}-bit) was started with ", child.shared.borrow().pid, if x64 { 64 } else { 32 })), "{note}");
+            assert_eq!(note.contains("no lpReserved2 block"), size == 0, "{note}");
+            let ends = options.crt_block.as_deref().and_then(crt_block_ends_start_up) == Some(true);
+            assert_eq!(note.contains("which ends a C runtime's start-up"), ends, "{}: {note}", row.name);
+            assert_eq!(note.contains("read past its end"), size == 2, "{note}");
+            // Its own child, started with an empty STARTUPINFO.
+            if row.leaf != "-" {
+                assert_eq!(row.leaf, "leaf:0:00000000");
+                let mut memory = Sparse::new(u32::from(width));
+                let options = launch_options(&child, &mut memory, &[0, 0, 0, 0, 0, 0, 0, 0, 0x2000, 0], true);
+                assert_eq!(options.crt_block, None, "{}", row.name);
+            }
+        }
+    }
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The line names the count and the first bytes, the standard handles and
+/// whether STARTUPINFO gave them.
+#[test]
+fn the_line_for_an_ended_c_runtime_says_what_the_process_was_given() {
+    let ctx = ApiContext::default();
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.pid = 0x31A8;
+        shared.x64 = true;
+        shared.startup_crt_block = Some([&0x7F7F_7F7Fu32.to_le_bytes()[..], &[0xAB; 60]].concat());
+        shared.std_handles = [0, 0x44, 0x48];
+        shared.std_none = [true, false, false];
+        shared.std_given = true;
+        shared.startup_show = Some(5);
+    }
+    assert_eq!(
+        startup_note(&ctx),
+        "[crt] process 0x31a8 (64-bit) was started with an lpReserved2 block of 64 bytes, count 2139062143, which ends a C runtime's start-up, \
+         first bytes 7f7f7f7fabababababababababababab; standard handles [0, 44, 48], none [true, false, false], from STARTUPINFO true; show Some(5)"
+    );
+    ctx.shared.borrow_mut().startup_crt_block = Some(vec![4, 0, 0, 0, 0, 0, 0, 1]);
+    assert!(startup_note(&ctx).contains("an lpReserved2 block of 8 bytes, count 4, first bytes 0400000000000001;"));
+}
