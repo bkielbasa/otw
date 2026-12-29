@@ -145,8 +145,85 @@ fn layout_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &Args) -> Resu
     Ok((g, tf, layout, units))
 }
 
+/// A driver string ready to draw or measure.
+struct DriverCall {
+    g: Graphics,
+    font: text::TextFont,
+    glyphs: Vec<text::Placed>,
+    matrix: Option<Matrix>,
+}
+
+/// (graphics, text, length, font, .., positions, flags, matrix, ..): the
+/// positions are the argument `at`, the flags and the matrix after it.
+fn driver_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &Args, at: usize) -> Result<DriverCall, u32> {
+    let g = graphics_of(ctx, a.h(0)).ok_or(INVALID_PARAMETER)?;
+    let Some(Object::Font(font)) = get(ctx, a.h(3)) else { return Err(INVALID_PARAMETER) };
+    let (string, positions, options) = (a.p(1), a.p(at), a.u(at + 1));
+    if string == 0 || positions == 0 {
+        return Err(INVALID_PARAMETER);
+    }
+    let matrix = match a.h(at + 2) {
+        0 => None,
+        handle => Some(matrix_of(ctx, handle).ok_or(INVALID_PARAMETER)?),
+    };
+    let mut codes = read_text(memory, string, a.i(2));
+    codes.truncate(driver::MOST);
+    let points = read_points(memory, positions, driver::positions_of(codes.len(), options) as u32, false);
+    let em = em_world(&font, g.page_factor());
+    let font = text::realize(&ctx.shared.borrow().ttfont, &font.family, font.style, em).ok_or(FONT_FAMILY_NOT_FOUND)?;
+    let glyphs = driver::place(&font, &codes, &points, options);
+    Ok(DriverCall { g, font, glyphs, matrix })
+}
+
+fn fill_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: &Graphics, path: Path, brush: &Brush, clip: Option<RectF>) -> u32 {
+    if let Some(s) = record_on(ctx, g, |rec| rec.fill_within(g, &path, brush, clip)) {
+        return s;
+    }
+    let r = Render::of(g);
+    on_canvas(ctx, memory, r.target, |canvas| {
+        let extra = clip.map(|rc| Region::Rect(rc).mask(&r.raster, canvas.bounds()));
+        r.fill_path(canvas, &path, brush, r.text_smooth, extra.as_ref());
+    })
+}
+
 pub(super) fn strings(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> Option<u32> {
     Some(match name {
+        // (g, text, length, font, brush, positions, flags, matrix)
+        "GdipDrawDriverString" => {
+            let Some(brush) = brush_of(ctx, a.h(4)) else { return Some(INVALID_PARAMETER) };
+            let call = match driver_call(ctx, memory, a, 5) {
+                Ok(v) => v,
+                Err(e) => return Some(e),
+            };
+            let layout = text::Layout { fonts: vec![call.font.base.clone()], glyphs: call.glyphs, ..Default::default() };
+            let mut path = text::outline(&call.font, &layout);
+            if let Some(m) = call.matrix {
+                path.transform(&m);
+            }
+            fill_text(ctx, memory, &call.g, path, &brush, None)
+        }
+        // (g, text, length, font, positions, flags, matrix, &box)
+        "GdipMeasureDriverString" => {
+            let call = match driver_call(ctx, memory, a, 4) {
+                Ok(v) => v,
+                Err(e) => return Some(e),
+            };
+            if a.p(7) == 0 {
+                return Some(INVALID_PARAMETER);
+            }
+            let mut b = driver::bounds(&call.font, &call.glyphs);
+            if let Some(m) = call.matrix {
+                let [first, rest @ ..] = [(b.x, b.y), (b.right(), b.y), (b.x, b.bottom()), (b.right(), b.bottom())].map(|p| m.apply(p));
+                let (mut low, mut high) = (first, first);
+                for p in rest {
+                    low = (low.0.min(p.0), low.1.min(p.1));
+                    high = (high.0.max(p.0), high.1.max(p.1));
+                }
+                b = RectF::new(low.0, low.1, high.0 - low.0, high.1 - low.1);
+            }
+            write_rect(memory, a.p(7), b, false);
+            OK
+        }
         // (g, string, length, font, rect, format, brush)
         "GdipDrawString" => {
             let Some(brush) = brush_of(ctx, a.h(6)) else { return Some(INVALID_PARAMETER) };
@@ -155,14 +232,7 @@ pub(super) fn strings(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
                 Err(e) => return Some(e),
             };
             let path = text::outline(&tf, &layout);
-            if let Some(s) = record_on(ctx, &g, |rec| rec.fill_within(&g, &path, &brush, layout.clip)) {
-                return Some(s);
-            }
-            let r = Render::of(&g);
-            on_canvas(ctx, memory, r.target, |canvas| {
-                let extra = layout.clip.map(|rc| Region::Rect(rc).mask(&r.raster, canvas.bounds()));
-                r.fill_path(canvas, &path, &brush, r.text_smooth, extra.as_ref());
-            })
+            fill_text(ctx, memory, &g, path, &brush, layout.clip)
         }
         // (g, string, length, font, rect, format, &box, &fitted, &lines)
         "GdipMeasureString" => {

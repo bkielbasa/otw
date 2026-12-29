@@ -5,6 +5,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+use super::super::driver;
 use super::*;
 
 #[derive(Clone, Debug)]
@@ -295,18 +296,8 @@ impl Player<'_> {
                 let (options, has_matrix, count) = (u32_at(data, 4), u32_at(data, 8) != 0, (u32_at(data, 12) as usize).min(1 << 16));
                 let at = 16 + 2 * count;
                 let positions = points(data, at, count);
-                let units_per_em = font.base.data.units_per_em.max(1) as f32;
-                let mut glyphs = Vec::with_capacity(count);
-                let mut pen = positions.first().copied().unwrap_or_default();
-                for i in 0..count.min(positions.len()) {
-                    let code = u16_at(data, 16 + 2 * i);
-                    // CmapLookup: characters, not glyph indices.
-                    let glyph = if options & 1 != 0 { font.base.glyph(code as u32) } else { code };
-                    // RealizedAdvance: the first position, then advances.
-                    let at = if options & 4 != 0 { pen } else { positions[i] };
-                    glyphs.push(text::Placed { font: 0, glyph, x: at.0, y: at.1 });
-                    pen.0 = at.0 + font.base.data.horizontal(glyph).0 as f32 * font.em / units_per_em;
-                }
+                let codes: Vec<u16> = (0..count.min(positions.len())).map(|i| u16_at(data, 16 + 2 * i)).collect();
+                let glyphs = driver::place(&font, &codes, &positions, options);
                 let layout = text::Layout { fonts: vec![font.base.clone()], glyphs, ..Default::default() };
                 let mut path = text::outline(&font, &layout);
                 if has_matrix {

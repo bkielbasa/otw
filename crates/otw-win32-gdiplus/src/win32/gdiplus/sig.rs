@@ -105,7 +105,7 @@ pub fn signature(name: &str) -> Option<&'static str> {
         "GdipFillClosedCurve2" | "GdipFillClosedCurve2I" => "ppppfp",
         "GdipDrawString" => "ppppppp",
         "GdipMeasureString" => "ppppppppp",
-        "GdipMeasureCharacterRanges" => "pppppppp",
+        "GdipMeasureCharacterRanges" | "GdipDrawDriverString" | "GdipMeasureDriverString" => "pppppppp",
 
         // ── Brushes ──
         "GdipDeleteBrush" | "GdipResetLineTransform" | "GdipResetTextureTransform" | "GdipResetPathGradientTransform" => "p",

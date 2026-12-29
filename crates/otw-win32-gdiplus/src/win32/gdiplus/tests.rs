@@ -1635,4 +1635,5 @@ fn gdiplus_calls_reach_it_through_the_dll_registry() {
 }
 
 mod api_set;
+mod driver_string;
 mod guest;

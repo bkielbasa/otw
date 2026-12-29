@@ -28,6 +28,7 @@ use crate::{
     },
 };
 
+mod driver;
 pub mod exif;
 pub mod geom;
 pub mod gif;
