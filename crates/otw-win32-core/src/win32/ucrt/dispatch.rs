@@ -1164,22 +1164,6 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         "_read" => {
             let (fd, length) = (p(0) as i32, p(2) as usize);
-            // A pipe with nothing in it yet: off the CPU, the call made
-            // again, as ReadFile's wait (`ipc::read_end`). Waiting in the
-            // call kept every other thread of the process still: CPython's
-            // `communicate` reads standard output and error on threads of
-            // their own, and the thread that writes the child's input never
-            // ran again (#1913).
-            // (Until there is something to read, not every 5 ms, #2231.)
-            if let Some(Fd::File(handle)) = fd_of(ctx, fd) {
-                if is_pipe(ctx, fd)
-                    && state(ctx, |s| s.fd_text.get(&fd).is_none_or(|t| t.ahead.is_none() && !t.ended))
-                    && crate::win32::ipc::pipe_read_waits(ctx, handle)
-                    && crate::win32::ipc::off_cpu_for_read(ctx, memory, handle)
-                {
-                    return ok(0);
-                }
-            }
             // A text-mode read leaves what it read past its text in the
             // buffer, as Windows' does (it translates in place, #942).
             let read = match fd_mode(ctx, fd) {
@@ -1188,8 +1172,10 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             match read {
                 Some((text, raw)) => {
-                    let _ = memory.write_bytes_at(arg(1), &raw[..raw.len().min(length)]);
-                    let _ = memory.write_bytes_at(arg(1), &text);
+                    if !console_read::is_off(ctx, memory) {
+                        let _ = memory.write_bytes_at(arg(1), &raw[..raw.len().min(length)]);
+                        let _ = memory.write_bytes_at(arg(1), &text);
+                    }
                     ok(text.len() as u64)
                 }
                 None => {
@@ -1590,7 +1576,9 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return ok(0);
             }
             let bytes = stream_read(ctx, memory, arg(3), (unit * items) as usize);
-            let _ = memory.write_bytes_at(arg(0), &bytes);
+            if !console_read::is_off(ctx, memory) {
+                let _ = memory.write_bytes_at(arg(0), &bytes);
+            }
             ok(bytes.len() as u64 / unit)
         }
         "fgetwc" => {
@@ -1628,6 +1616,9 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     return ok(u64::from(table.next(&bytes).unit));
                 }
             }
+            if console_read::is_off(ctx, memory) {
+                return ok(0xFFFF);
+            }
             match ctype.character(&bytes) {
                 // (A character past U+FFFF: its first half.)
                 Some((c, _)) => ok(u64::from(c.encode_utf16(&mut [0; 2])[0])),
@@ -1658,7 +1649,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                     break;
                 }
             }
-            if line.is_empty() {
+            if line.is_empty() || console_read::is_off(ctx, memory) {
                 return ok(0);
             }
             put_c(memory, arg(0), &line);

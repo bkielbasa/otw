@@ -500,6 +500,7 @@ pub(super) fn scan_on(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], 
                                 write_units(memory, target, &text[..room - 1], is_wide, false);
                                 write_units(memory, target, &[0], is_wide, false);
                             }
+                            *starved = false;
                             return (assigned, k, true);
                         }
                     }

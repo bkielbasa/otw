@@ -1,11 +1,12 @@
-//! A C library call that reads the console several times (#2633): `scanf`
-//! of numbers on two lines, `fgets` a character at a time, `_cgets_s`.
+//! A C library call that reads the console or a pipe several times (#2633,
+//! #2678): `scanf` of numbers on two lines, `fgets` a character at a time,
+//! `_cgets_s`.
 //!
 //! When its thread comes off the CPU in one of the reads, the whole call
 //! is made again. What the reads before gave is kept here, and the call
-//! made again gets it from here, read by read, before it reads the
-//! console on. The caller puts back what else it changed (the stream's
-//! buffer) when [`whole`] says the thread is off the CPU.
+//! made again gets it from here, read by read, before it reads on. The
+//! caller puts back what else it changed (the stream's buffer) when
+//! [`whole`] says the thread is off the CPU.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -18,7 +19,7 @@ use crate::win32::sync::limits;
 
 /// What one read gave.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Got {
+pub(in crate::win32) enum Got {
     /// The standard input's bytes (none: its end); None: cancelled.
     Bytes(Option<Vec<u8>>),
     /// A key's character; None: there is no more.
@@ -76,7 +77,7 @@ pub fn whole<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
 
 /// What the next read of the calling thread's call gave when the call was
 /// made before, if it did.
-pub(super) fn again(ctx: &ApiContext, thread: u32) -> Option<Got> {
+pub(in crate::win32) fn again(ctx: &ApiContext, thread: u32) -> Option<Got> {
     with(|s| {
         let call = s.calls.get_mut(&(pid(ctx), thread)).filter(|call| call.running)?;
         let got = call.got.get(call.next)?.clone();
@@ -87,7 +88,7 @@ pub(super) fn again(ctx: &ApiContext, thread: u32) -> Option<Got> {
 
 /// A read of the calling thread's call gave `got`: kept in case the call
 /// is made again.
-pub(super) fn took(ctx: &ApiContext, thread: u32, got: Got) {
+pub(in crate::win32) fn took(ctx: &ApiContext, thread: u32, got: Got) {
     with(|s| {
         if let Some(call) = s.calls.get_mut(&(pid(ctx), thread)).filter(|call| call.running) {
             call.got.push(got);

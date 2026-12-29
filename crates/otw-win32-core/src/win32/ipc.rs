@@ -267,6 +267,11 @@ fn pipe_end(ctx: &ApiContext, handle: u32) -> Option<(u64, usize)> {
     })
 }
 
+/// Whether `handle` is an end of a pipe (`CreatePipe` or a named pipe).
+pub fn is_pipe_end(ctx: &ApiContext, handle: u32) -> bool {
+    pipe_end(ctx, handle).is_some()
+}
+
 /// Whether `handle` is the read end of an anonymous pipe (CreatePipe),
 /// which cannot be written or flushed: ERROR_ACCESS_DENIED on Windows
 /// (`std1231.c`, #1231).
