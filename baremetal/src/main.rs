@@ -36,6 +36,7 @@ mod cpu_speed;
 mod desktop;
 mod dhcp_hold;
 mod disk;
+mod disk_device;
 mod disk_stats;
 mod display_mode;
 mod edid;
@@ -63,6 +64,7 @@ mod net_stats;
 mod nic;
 mod nic_irq;
 mod nvme;
+mod nvme_core;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/paging.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/paging.rs")]
 mod paging;

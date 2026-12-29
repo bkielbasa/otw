@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 pub use otw_vm::fat32;
 use otw_vm::install::release::{Gate, Gated};
 
+use crate::disk_device::{Device, Region};
 use crate::lazy_flush::{self, LazyFlush};
 use crate::sync::SpinLock;
 
@@ -427,5 +428,42 @@ impl DmaBuffer {
 
     pub fn slice(&self) -> &[u8] {
         unsafe { core::slice::from_raw_parts(self.pointer, self.size) }
+    }
+}
+
+/// Memory for a disk controller, never given back (a `DmaBuffer` is not
+/// freed): one that was given up may still write to it (#2872).
+pub fn region(size: usize) -> Region {
+    let buffer = DmaBuffer::new(size);
+    Region { pointer: buffer.pointer, address: buffer.address(), size: buffer.size }
+}
+
+/// A disk controller's registers, or one of its ports', mapped at an
+/// address.
+pub struct Registers(pub u64);
+
+impl Device for Registers {
+    fn read32(&self, offset: u64) -> u32 {
+        unsafe { core::ptr::read_volatile((self.0 + offset) as *const u32) }
+    }
+
+    fn write32(&self, offset: u64, value: u32) {
+        unsafe { core::ptr::write_volatile((self.0 + offset) as *mut u32, value) }
+    }
+
+    fn now_us(&self) -> u64 {
+        crate::apic::now_us()
+    }
+
+    fn pause(&self) {
+        core::hint::spin_loop();
+    }
+
+    fn write_barrier(&self) {
+        crate::arch::dma_wmb();
+    }
+
+    fn read_barrier(&self) {
+        crate::arch::dma_rmb();
     }
 }
