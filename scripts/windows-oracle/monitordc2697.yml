@@ -1,0 +1,38 @@
+name: monitordc2697
+on:
+  push:
+    branches: [ci-2697]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Monitor DCs and the default IME window (#2697, #2647)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 monitordc2697.c gdi32.lib user32.lib imm32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "monitordc2697.exe > out\monitordc2697.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\monitordc2697.txt | Select-Object -First 60
+          Write-Host "monitordc2697.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monitordc2697-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

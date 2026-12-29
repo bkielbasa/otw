@@ -138,3 +138,55 @@ fn the_display_is_32_bits_a_pixel_and_its_compatible_bitmaps_keep_alpha() {
     assert_eq!(gdi(&ctx, &mut memory, "GetObjectA", &[mono_bitmap, 24, 0x2000]), 24);
     assert_eq!(memory.read_bytes(0x2000 + 18, 2).unwrap(), [1, 0]);
 }
+
+const MONITORDC: &str = include_str!("../testdata/monitordc2697-windows.txt");
+
+/// #2697: CreateDC and CreateIC of a monitor's device name, "DISPLAY" and
+/// other names in either place, replayed in both widths against what
+/// Windows answered (monitordc2697.c), the last error too.
+#[test]
+fn create_dc_answers_for_device_names_as_windows_does() {
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    use crate::win32::{nt6::testing::High, GuestMemoryAt};
+    // (Above 0xFFFF: an atom's numbers are left as they are by the W
+    // wrappers.)
+    const AT: [u64; 3] = [0x2_0000, 0x2_1000, 0x2_2000];
+    for x64 in [false, true] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = x64;
+        let mut seen = 0;
+        for line in MONITORDC.lines().filter_map(|l| l.strip_prefix("CreateDCW driver=")) {
+            let (asked, answer) = line.split_once(" -> ").unwrap();
+            let (driver, rest) = asked.split_once(" device=").unwrap();
+            let (device, port) = rest.split_once(" port=").unwrap_or((rest, "NULL"));
+            for name in ["CreateDCA", "CreateDCW", "CreateICA", "CreateICW"] {
+                // (Fresh: a 64-bit thread's last error is in its memory.)
+                let mut memory = High::new();
+                let mut args = vec![0u64; 4];
+                for (i, text) in [driver, device, port].into_iter().enumerate() {
+                    if text == "NULL" {
+                        continue;
+                    }
+                    let text = if text == "\"\"" { "" } else { text };
+                    let bytes: Vec<u8> = if name.ends_with('W') {
+                        text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+                    } else {
+                        text.bytes().chain([0]).collect()
+                    };
+                    memory.write_bytes_at(AT[i], &bytes).unwrap();
+                    args[i] = AT[i];
+                }
+                ctx.shared.borrow_mut().last_error = 0;
+                let dc = SystemCalls::call(&ctx, &mut memory, "GDI32.dll", &ImportName::ByName(name.into()), &Args::new(args, x64), 0).unwrap().value;
+                // (The probe's 0xDEADBEEF: left alone.)
+                let error = match ctx.shared.borrow().last_error {
+                    0 => 0xDEAD_BEEF,
+                    set => set,
+                };
+                assert_eq!(format!("{} error={error}", u32::from(dc != 0)), answer, "{name} {asked}, x64 {x64}");
+            }
+            seen += 1;
+        }
+        assert!(seen > 60, "{seen} lines");
+    }
+}

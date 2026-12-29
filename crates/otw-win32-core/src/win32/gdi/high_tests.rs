@@ -42,19 +42,19 @@ fn low_half_untouched(m: &High) {
     assert!(written.is_empty(), "written at the low halves: {written:x?}");
 }
 
-/// CreateDCA's driver name at an address with a low half of 0 is a name,
-/// not NULL (#2123): with a display device it is answered as the same
-/// name elsewhere, not as no driver (the screen).
+/// CreateDCA's names at an address with a low half of 0 are names, not
+/// NULL (#2123): "DISPLAY" there is the screen (with no name at all there
+/// is no DC, #2697), and a second name there that is no device's leaves
+/// ERROR_INVALID_PRINTER_NAME.
 #[test]
 fn create_dc_takes_a_driver_whose_low_half_is_0_as_a_name() {
     let (ctx, mut m) = x64();
-    let device = put(&mut m, HEAP + 0x100, b"\\\\.\\DISPLAY1\0");
-    let zero_low = put(&mut m, HEAP, b"WINSPOOL\0");
-    let elsewhere = put(&mut m, HEAP + 0x200, b"WINSPOOL\0");
-    let named = gdi32(&ctx, &mut m, "CreateDCA", &[elsewhere, device, 0, 0]);
-    assert_eq!(gdi32(&ctx, &mut m, "CreateDCA", &[zero_low, device, 0, 0]), named, "the name read whole");
-    assert_eq!(gdi32(&ctx, &mut m, "CreateICA", &[zero_low, device, 0, 0]), named);
-    assert_ne!(gdi32(&ctx, &mut m, "CreateDCA", &[0, device, 0, 0]), 0, "no driver: the display");
+    let zero_low = put(&mut m, HEAP, b"DISPLAY\0");
+    assert_ne!(gdi32(&ctx, &mut m, "CreateDCA", &[zero_low, 0, 0, 0]), 0, "the name read whole");
+    assert_ne!(gdi32(&ctx, &mut m, "CreateICA", &[zero_low, 0, 0, 0]), 0);
+    assert_eq!(gdi32(&ctx, &mut m, "CreateDCA", &[0, 0, 0, 0]), 0, "no names");
+    assert_eq!(gdi32(&ctx, &mut m, "CreateDCA", &[0, zero_low, 0, 0]), 0, "no such printer");
+    assert_eq!(ctx.shared.borrow().last_error, 1801);
     low_half_untouched(&m);
 }
 
