@@ -94,6 +94,7 @@ mod ui10;
 pub mod wer;
 pub mod win10;
 pub mod xcall;
+pub mod appmodel;
 // What VS Code's Code.exe imported and OTW lacked (#2197).
 mod currency;
 mod heapwalk;
@@ -216,6 +217,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| datefmt::arg_count(name))
         .or_else(|| windir::arg_count(name))
         .or_else(|| win10::arg_count(name))
+        .or_else(|| appmodel::arg_count(name))
         .or_else(|| ui10::arg_count(name))
         .or_else(|| minidump::arg_count(name))
         .or_else(|| wer::arg_count(name))
@@ -306,6 +308,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| loaderlock::call(ctx, memory, name, &a))
         .or_else(|| currency::call(ctx, memory, name, &a))
         .or_else(|| packages::call(ctx, memory, name, &a))
+        .or_else(|| appmodel::call(ctx, memory, name, &a))
         .or_else(|| remotethread::call(ctx, memory, name, &a))?;
     Some(ApiOutcome::wide(value, count))
 }

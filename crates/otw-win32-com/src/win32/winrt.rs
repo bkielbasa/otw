@@ -14,8 +14,12 @@
 //!
 //! `Windows.Security.Credentials.KeyCredentialManager` (`keycred`) says
 //! Windows Hello is not there, through an IAsyncOperation<bool>.
+//!
+//! `Windows.Storage.ApplicationData` and the other classes that describe
+//! the running package (`package`) say that there is none.
 
 mod keycred;
+mod package;
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -31,7 +35,7 @@ const E_NOINTERFACE: u64 = 0x8000_4002;
 const E_INVALIDARG: u64 = 0x8007_0057;
 const REGDB_E_CLASSNOTREG: u64 = 0x8004_0154;
 
-/// The one class served.
+/// The system's colours and settings.
 pub const UI_SETTINGS: &str = "Windows.UI.ViewManagement.UISettings";
 
 /// Windows Hello's key credentials (`keycred`): KeePassXC 2.8 asks
@@ -50,9 +54,16 @@ enum Kind {
     /// An IAsyncOperation<bool> already completed, and its IAsyncInfo.
     AsyncBool,
     AsyncInfo,
+    /// The activation factories and statics of the package's classes.
+    AppDataFactory,
+    AppDataStatics,
+    PackageFactory,
+    PackageStatics,
+    AppInfoFactory,
+    AppInfoStatics,
 }
 
-const KINDS: [Kind; 8] = [
+const KINDS: [Kind; 14] = [
     Kind::Factory,
     Kind::Settings,
     Kind::Settings2,
@@ -61,7 +72,18 @@ const KINDS: [Kind; 8] = [
     Kind::CredStatics,
     Kind::AsyncBool,
     Kind::AsyncInfo,
+    Kind::AppDataFactory,
+    Kind::AppDataStatics,
+    Kind::PackageFactory,
+    Kind::PackageStatics,
+    Kind::AppInfoFactory,
+    Kind::AppInfoStatics,
 ];
+
+/// Whether `class` is one of the classes served here.
+pub fn is_class(class: &str) -> bool {
+    class == UI_SETTINGS || class == KEY_CREDENTIAL_MANAGER || package::is_class(class)
+}
 
 const INSPECTABLE: [&str; 6] = ["QueryInterface", "AddRef", "Release", "GetIids", "GetRuntimeClassName", "GetTrustLevel"];
 
@@ -85,7 +107,8 @@ fn methods(kind: Kind) -> &'static [&'static str] {
         ],
         Kind::Settings2 => &["TextScaleFactor", "AddTextScaleFactorChanged", "RemoveTextScaleFactorChanged"],
         Kind::Settings3 => &["GetColorValue", "AddColorValuesChanged", "RemoveColorValuesChanged"],
-        Kind::CredFactory => &["ActivateInstance"],
+        Kind::CredFactory | Kind::AppDataFactory | Kind::PackageFactory | Kind::AppInfoFactory => &["ActivateInstance"],
+        Kind::AppDataStatics | Kind::PackageStatics | Kind::AppInfoStatics => package::STATICS,
         Kind::CredStatics => keycred::STATICS,
         Kind::AsyncBool => keycred::OPERATION,
         Kind::AsyncInfo => keycred::INFO,
@@ -100,7 +123,10 @@ fn iid(kind: Kind) -> &'static str {
         Kind::Settings => "85361600-1c63-4627-bcb1-3a89e0bc9c55",
         Kind::Settings2 => "bad82401-2721-44f9-bb91-2bb228be442f",
         Kind::Settings3 => "03021be4-5254-4781-8194-5168f7d06d7b",
-        Kind::CredFactory => "00000035-0000-0000-c000-000000000046",
+        Kind::CredFactory | Kind::AppDataFactory | Kind::PackageFactory | Kind::AppInfoFactory => "00000035-0000-0000-c000-000000000046",
+        Kind::AppDataStatics => package::APPLICATION_DATA_IID,
+        Kind::PackageStatics => package::PACKAGE_IID,
+        Kind::AppInfoStatics => package::APP_INFO_IID,
         Kind::CredStatics => keycred::STATICS_IID,
         Kind::AsyncBool => keycred::OPERATION_IID,
         Kind::AsyncInfo => keycred::INFO_IID,
@@ -222,6 +248,8 @@ pub struct State {
     next_token: u64,
     /// The asynchronous operations handed out, by object.
     operations: HashMap<u32, keycred::Operation>,
+    /// The package's classes' factories, one object a class.
+    factories: HashMap<Kind, u32>,
 }
 
 fn vtable(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind) -> u32 {
@@ -278,6 +306,11 @@ pub fn activation_factory(ctx: &ApiContext, memory: &mut dyn GuestMemory, class:
         put_ptr(memory, out, va as u64);
         return S_OK;
     }
+    if package::is_class(class) {
+        let va = package::factory(ctx, memory, class, &wanted);
+        put_ptr(memory, out, u64::from(va.unwrap_or(0)));
+        return if va.is_some() { S_OK } else { E_NOINTERFACE };
+    }
     if class != UI_SETTINGS {
         put_ptr(memory, out, 0);
         return REGDB_E_CLASSNOTREG;
@@ -309,6 +342,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     if let Some(value) = keycred::call(ctx, memory, object, kind, method, a) {
         return ok(value);
     }
+    if let Some(value) = package::call(memory, kind, method, arg(1)) {
+        return ok(value);
+    }
     match method {
         "QueryInterface" => {
             let wanted = memory.read_bytes_at(arg(1), 16).unwrap_or_default();
@@ -316,7 +352,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 Kind::Factory => [IUNKNOWN, IINSPECTABLE, IAGILEOBJECT, self::iid(Kind::Factory)].iter().any(|g| wanted == guid_bytes(g)).then_some(Kind::Factory),
                 Kind::CredFactory | Kind::CredStatics => cred_interface(&wanted),
                 Kind::AsyncBool | Kind::AsyncInfo => operation_interface(&wanted),
-                _ => settings_interface(&wanted),
+                Kind::Settings | Kind::Settings2 | Kind::Settings3 => settings_interface(&wanted),
+                _ => package::query(kind, &wanted),
             };
             match found {
                 Some(found) => {

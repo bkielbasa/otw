@@ -1147,6 +1147,10 @@ GUARDED = {
     # WS2_32's rarer calls (#2265).
     "WSAAccept", "WSAConnectByNameA", "WSAAsyncGetServByName", "WSAAsyncGetServByPort", "WSAProviderConfigChange",
     "WSASendDisconnect", "WSARecvDisconnect", "WSAEnumNameSpaceProvidersA", "WSAEnumNameSpaceProvidersW",
+    # A program's package: the length and the buffer (#2738).
+    "GetCurrentPackageFullName", "GetCurrentApplicationUserModelId", "GetCurrentPackagePath2", "GetCurrentPackageInfo2",
+    "GetCurrentPackageInfo3", "GetPackageFullNameFromToken", "GetPackageFamilyNameFromToken",
+    "GetApplicationUserModelIdFromToken",
 }
 
 # Where they are answered (the 32-bit subsystem's Win32 layer, and the

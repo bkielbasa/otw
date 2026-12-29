@@ -77,7 +77,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 /// Whether `handle` names a token: a pseudo token
 /// (GetCurrentProcessToken, GetCurrentThreadToken,
 /// GetCurrentThreadEffectiveToken) or a token handle of the process's.
-fn is_token(ctx: &ApiContext, handle: u32) -> bool {
+pub fn is_token(ctx: &ApiContext, handle: u32) -> bool {
     if matches!(handle, 0xFFFF_FFFC | 0xFFFF_FFFB | 0xFFFF_FFFA) {
         return true;
     }

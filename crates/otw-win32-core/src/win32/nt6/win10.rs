@@ -1,16 +1,16 @@
 //! KERNEL32 functions of Windows 8 and 10 that current programs look up
 //! with GetProcAddress at start (Firefox among them, #108), and fall back
-//! from when they are missing: packaged apps, API set presence, DEP and
-//! CET, the interrupt clock, prefetching, the thread's stack, process
-//! information classes, and the thread start routine.
+//! from when they are missing: API set presence, DEP and CET, the
+//! interrupt clock, prefetching, the thread's stack, process information
+//! classes, and the thread start routine. (Packaged apps: `appmodel`.)
 //!
-//! Each answers for OTW's machine: no program runs as a packaged app, the
-//! API sets are those the loader serves (an API set resolves to its host
-//! DLL), a 64-bit process always has DEP (a 32-bit one has it as the
-//! system policy and its image say, and may set it as on Windows), no
-//! process has CET shadow stacks, and OTW maps memory whole (there is
-//! nothing to prefetch). 32-bit processes get these too (#116), but the
-//! thread start routine, which is x64 code.
+//! Each answers for OTW's machine: the API sets are those the loader
+//! serves (an API set resolves to its host DLL), a 64-bit process always
+//! has DEP (a 32-bit one has it as the system policy and its image say,
+//! and may set it as on Windows), no process has CET shadow stacks, and
+//! OTW maps memory whole (there is nothing to prefetch). 32-bit
+//! processes get these too (#116), but the thread start routine, which is
+//! x64 code.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -27,8 +27,8 @@ const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_BAD_LENGTH: u32 = 24;
 const ERROR_NOT_SUPPORTED: u32 = 50;
 const ERROR_INVALID_PARAMETER: u32 = 87;
-/// The process is not running as a packaged app.
-pub const APPMODEL_ERROR_NO_PACKAGE: u64 = 15700;
+#[cfg(test)]
+use super::appmodel::APPMODEL_ERROR_NO_PACKAGE;
 
 const STATUS_SUCCESS: u64 = 0;
 const STATUS_INVALID_PARAMETER: u64 = 0xC000_000D;
@@ -57,10 +57,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "GetSystemDEPPolicy" => 0,
         "IsUserCetAvailableInEnvironment" | "SetProcessDEPPolicy" | "QueryInterruptTime" | "QueryInterruptTimePrecise"
         | "IsApiSetImplemented" => 1,
-        "GetCurrentPackageId" | "GetCurrentPackageFamilyName" | "GetCurrentPackagePath" | "GetCurrentThreadStackLimits"
-        | "ApiSetQueryApiSetPresence" => 2,
+        "GetCurrentThreadStackLimits" | "ApiSetQueryApiSetPresence" => 2,
         "ApiSetQueryApiSetPresenceEx" | "GetProcessDEPPolicy" | "BaseThreadInitThunk" => 3,
-        "GetCurrentPackageInfo" | "PrefetchVirtualMemory" | "SetProcessInformation" | "GetProcessInformation" => 4,
+        "PrefetchVirtualMemory" | "SetProcessInformation" | "GetProcessInformation" => 4,
         "VirtualAlloc2" => 7,
         _ => return None,
     })
@@ -69,24 +68,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     let p = |i: usize| a[i] as u32;
     Some(match name {
-        // ── Packaged apps: OTW runs none ──
-        // (&length, buffer), (flags, &length, buffer, &count): what a
-        // program not run from a package gets.
-        "GetCurrentPackageId" | "GetCurrentPackageFamilyName" | "GetCurrentPackagePath" => {
-            // (The length's out whole: one at an address whose low half
-            // is 0 is no NULL, #2028.)
-            if a[0] == 0 {
-                return Some(ERROR_INVALID_PARAMETER as u64);
-            }
-            APPMODEL_ERROR_NO_PACKAGE
-        }
-        "GetCurrentPackageInfo" => {
-            if a[1] == 0 {
-                return Some(ERROR_INVALID_PARAMETER as u64);
-            }
-            APPMODEL_ERROR_NO_PACKAGE
-        }
-
         // ── API sets ──
         // (&namespace, &present): NTSTATUS. Present when the loader would
         // load it: an api-ms-win-/ext-ms-win- set it has a host for.

@@ -86,6 +86,7 @@ mod shell32_high_tests;
 #[cfg(test)]
 mod advapi32_high_tests;
 
+pub(in crate::win32) use kernel32::is_token;
 pub use kernel32_watch::refused as write_watch_refused;
 pub use kernel32_state::{dll_directory, inherit_dll_directory, set_dll_directory, set_thread_error_mode};
 

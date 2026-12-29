@@ -906,10 +906,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // A thread in the calling process; another's stays refused
         // (`nt6::remotethread`, #2197).
         "CreateRemoteThread" => ok(crate::win32::nt6::remotethread::create(ctx, memory, a, false)),
-        "GetCurrentPackageFullName" => ok(15700), // APPMODEL_ERROR_NO_PACKAGE
-        // (&length, id): a program not run as a packaged app has no
-        // application user model ID of its own (Firefox's uninstall task).
-        "GetCurrentApplicationUserModelId" => ok(15703), // APPMODEL_ERROR_NO_APPLICATION
+        // (&length, buffer): a program not run as a packaged app has no
+        // package and no application user model ID of its own (Firefox's
+        // uninstall task).
+        "GetCurrentPackageFullName" | "GetCurrentApplicationUserModelId" => ok(crate::win32::nt6::appmodel::call(ctx, memory, name, a)?),
         "GetUserDefaultLocaleName" => {
             let name: Vec<u16> = "en-US".encode_utf16().collect();
             if (arg(1) as usize) <= name.len() {
