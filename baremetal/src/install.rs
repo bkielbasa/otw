@@ -236,10 +236,11 @@ pub fn start(plan: Plan) -> Result<(), String> {
         return Err("An install is running already.".into());
     }
     // The disk's partitions that are drives of the running system (D:
-    // and on) are let go of first: only those the plan names, and none
-    // while a program has a file open there (#2275).
+    // and on) are let go of first where the whole disk is erased: only
+    // those the plan names, and none while a program has a file open
+    // there (#2275). Beside them, in the free space, they stay (#15).
     let mounted = disk::drives_on(&disk);
-    if let Err(kept) = release::release(&Drives(disk.clone()), &mounted, &plan.closes) {
+    if let Err(kept) = release::release_for(&plan, &Drives(disk.clone()), &mounted) {
         RUNNING.store(false, Ordering::SeqCst);
         let why = kept.text();
         crate::log!("OTW kernel: OTW is not installed on {}: {why}", disk.name());

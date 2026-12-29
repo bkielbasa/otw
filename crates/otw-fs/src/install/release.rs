@@ -24,7 +24,7 @@ use crate::platform::prelude::*;
 use alloc::{string::String, sync::Arc, vec::Vec};
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use super::plan::drives_text;
+use super::plan::{drives_text, Mode, Plan};
 use crate::fat32::{Fat32Error, Volume};
 
 /// A file on a drive that something has open.
@@ -134,6 +134,17 @@ impl Kept {
             }
             Self::Disk(why) => format!("The disk could not be flushed before its drives were closed ({why}). Nothing was written."),
         }
+    }
+}
+
+/// What `plan` asks for before its first write to a disk whose partitions
+/// are open as `mounted`: an install into the free space touches no
+/// partition that is there, so the drives stay as they are; one of the
+/// whole disk lets go of them all ([`release`]).
+pub fn release_for(plan: &Plan, drives: &dyn Drives, mounted: &[u8]) -> Result<(), Kept> {
+    match plan.mode {
+        Mode::FreeSpace => Ok(()),
+        Mode::WholeDisk => release(drives, mounted, &plan.closes),
     }
 }
 

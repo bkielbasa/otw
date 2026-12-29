@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use super::plan::drives_text;
+use super::gpt::{Backup, Layout};
+use super::plan::{drives_text, plan, Disk, Mode};
+use super::plan_tests::{counting, disk, windows_table, NEEDS};
 use super::release::*;
 use crate::fat32::{self, Fat32FileSystem, MemoryVolume, Volume};
 
@@ -100,6 +102,23 @@ fn a_drive_the_user_was_not_asked_about_stops_everything_before_anything_is_done
     assert!(kernel.done().is_empty());
     assert_eq!(kept.text(), "This disk holds drives D: and F: of the running OTW, which the summary did not say. Nothing was written: choose the disk again.");
     assert_eq!(release(&kernel, b"D", b"").unwrap_err(), Kept::NotAgreed(b"D".to_vec()));
+}
+
+#[test]
+fn an_install_beside_the_drives_leaves_them_open_and_one_of_the_whole_disk_closes_them() {
+    // (#15: the install into the free space of a disk with an NTFS
+    // volume was refused, as the plan rightly named no drive to close.)
+    let sectors = 64 << 21;
+    let mounted = Disk { drives: b"D".to_vec(), ..disk(sectors, Layout::Gpt(windows_table(sectors, 20 << 21), Backup::Sound)) };
+    let planned = |mode| plan(&[mounted.clone()], 0, mode, &NEEDS, &mut counting()).unwrap();
+    let kernel = Fake { open: vec![(b'D', open("NOTEPAD.EXE", "D:\\todo.txt"))], ..Fake::default() };
+    assert_eq!(release_for(&planned(Mode::FreeSpace), &kernel, b"D"), Ok(()));
+    assert!(kernel.done().is_empty(), "nothing is hidden, asked or closed");
+    let kernel = Fake::default();
+    assert_eq!(release_for(&planned(Mode::WholeDisk), &kernel, b"D"), Ok(()));
+    assert_eq!(kernel.done(), ["write back", "hide D", "ask D", "flush", "close D", "flush"]);
+    // A drive that came after the plan was made is not the user's word.
+    assert_eq!(release_for(&planned(Mode::WholeDisk), &Fake::default(), b"DE"), Err(Kept::NotAgreed(b"E".to_vec())));
 }
 
 #[test]
