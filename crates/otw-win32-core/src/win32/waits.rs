@@ -135,13 +135,21 @@ impl HandleException {
 /// and the unhandled-exception filter seeing it first), and a vectored
 /// handler that continues it lets the call return `result`.
 pub fn raise_in_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, raised: HandleException, result: u32, count: usize) -> crate::win32::ApiOutcome {
+    let params = raised.params(memory.ptr_size() == 8);
+    raise_code_in_call(ctx, memory, STATUS_THREADPOOL_HANDLE_EXCEPTION, NONCONTINUABLE, &params, result, count)
+}
+
+/// [`raise_in_call`] of any exception `code` (`flags`: a 32-bit process's
+/// record's), as the thread pool raises them (CreateThreadpoolIo's
+/// STATUS_INVALID_PARAMETER, #2705).
+pub fn raise_code_in_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, flags: u32, params: &[u64], result: u32, count: usize) -> crate::win32::ApiOutcome {
     if memory.ptr_size() == 8 {
-        let params = raised.params(true);
-        crate::win32::seh64::raise_from_call(ctx, memory, STATUS_THREADPOOL_HANDLE_EXCEPTION, NONCONTINUABLE | SOFTWARE_ORIGINATE, &params, u64::from(result), count)
+        crate::win32::seh64::raise_from_call(ctx, memory, code, flags | SOFTWARE_ORIGINATE, params, u64::from(result), count)
     } else {
         let registers = memory.registers().unwrap_or_default();
         let at = crate::kernel::eh::RaisedAt { eip: memory.read_u32(registers.esp).unwrap_or(0), esp: registers.esp + 4 + 4 * count as u32, eax: result };
-        raise_32(memory, raised, at, count)
+        let narrow: Vec<u32> = params.iter().map(|&p| p as u32).collect();
+        crate::kernel::eh::raise_at(memory, code, flags, &narrow, at, count)
     }
 }
 

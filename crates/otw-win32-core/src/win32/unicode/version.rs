@@ -104,23 +104,29 @@ pub fn lowered_version(real: OsVersion, supported: Option<crate::kernel::resourc
 
 /// Fills the OSVERSIONINFO at `info` (its size field already set by the
 /// caller) with `version`: major, minor, build, platform, an empty CSD
-/// string (128 characters for the A form, 256 for W), and, when the size
-/// says it is the Ex form (OSVERSIONINFOEX, RTL_OSVERSIONINFOEXW), the
-/// service pack, an empty suite mask and VER_NT_WORKSTATION.
+/// string, and, when the size says it is the Ex form (OSVERSIONINFOEX,
+/// RTL_OSVERSIONINFOEXW), the service pack, an empty suite mask and
+/// VER_NT_WORKSTATION, with `reserved` the byte after it too (GetVersionEx,
+/// not RtlGetVersion).
+/// Of the string (128 bytes for the A form, 256 for W) only the terminator
+/// is written (`verinfo2705.c`, #2705): RtlGetVersion does not look at the
+/// size before it, and Avalonia hands it a structure of 148 bytes, whose
+/// stack the 256 bytes went over.
 /// GetVersionEx and ntdll's RtlGetVersion share it (the layout; the
 /// version GetVersionEx tells may be lowered: `compat_version`, #43, #131).
 /// (`info` whole: a 64-bit program's may be above 4 GiB, #2080.)
-pub fn write_version_info(memory: &mut dyn GuestMemory, info: u64, version: &OsVersion, wide: bool) {
+pub fn write_version_info(memory: &mut dyn GuestMemory, info: u64, version: &OsVersion, wide: bool, reserved: bool) {
     let size = memory.read_u32_at(info).unwrap_or(0);
     for (offset, value) in [(4, version.major), (8, version.minor), (12, version.build), (16, version.platform)] {
         let _ = memory.write_u32_at(info + offset, value);
     }
     let csd_size: u32 = if wide { 256 } else { 128 };
-    let _ = memory.write_bytes_at(info + 20, &vec![0u8; csd_size as usize]);
+    let _ = memory.write_bytes_at(info + 20, if wide { &[0, 0] } else { &[0] });
     if size >= 20 + csd_size + 8 {
         // wServicePackMajor, wServicePackMinor, wSuiteMask, wProductType
         // (VER_NT_WORKSTATION), wReserved.
-        let _ = memory.write_bytes_at(info + 20 + u64::from(csd_size), &[version.service_pack as u8, 0, 0, 0, 0, 0, 1, 0]);
+        let more = [version.service_pack as u8, 0, 0, 0, 0, 0, 1, 0];
+        let _ = memory.write_bytes_at(info + 20 + u64::from(csd_size), &more[..if reserved { 8 } else { 7 }]);
     }
 }
 

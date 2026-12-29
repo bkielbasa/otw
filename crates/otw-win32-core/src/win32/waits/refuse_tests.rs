@@ -372,6 +372,25 @@ fn a_32_bit_program_gets_the_same_exception_and_ends_with_it() {
     }
 }
 
+/// CreateThreadpoolIo without a file or a callback raises too, as
+/// `tpio2705.c` saw it (#2705).
+#[test]
+fn an_io_object_without_a_file_or_a_callback_raises_in_the_caller() {
+    let lines = include_str!("../testdata/tpio2705-windows.txt");
+    for wide in [false, true] {
+        let mut p = Probe::new(wide);
+        p.handlers();
+        for (case, file, callback) in [("make-null", 0, CALLBACK), ("null-callback", 0x44, 0)] {
+            p.m.flags.clear();
+            let outcome = p.outcome("KERNEL32.dll", "CreateThreadpoolIo", &[file, callback, 0, 0]);
+            assert_eq!(outcome.exit_code, Some(0xC000_000D), "{case}: unhandled, the process ends with it");
+            // (A 32-bit process's handlers are not called through here.)
+            assert_eq!(p.m.flags.first(), wide.then_some(&0x80), "{case}");
+            assert!(lines.contains(&format!("{case} raises 0xc000000d flags=80 parameters=0")));
+        }
+    }
+}
+
 #[test]
 fn the_records_parameters_are_the_reason_the_handle_the_wait_0_and_the_callback() {
     let raised = super::HandleException { status: 0xC000_00F1, handle: 0x44, wait: 0x100, callback: 0x0040_1000 };

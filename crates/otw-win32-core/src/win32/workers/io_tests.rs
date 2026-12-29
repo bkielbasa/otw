@@ -13,6 +13,10 @@ use super::*;
 use crate::kernel::syscall::{Args, SystemCalls};
 use crate::win32::own_code::testing::Noting;
 
+/// The I/O objects (`pool_io`), in the same process.
+#[path = "pool_io_tests.rs"]
+mod pool_io_tests;
+
 /// `bind1246.c`'s output on Windows Server 2025, 64-bit, but for its
 /// pointer size and exit code (Server 2022's and the 32-bit builds' are
 /// the same; runs in the notes).

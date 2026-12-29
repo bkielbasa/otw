@@ -43,7 +43,7 @@ pub struct Running {
 }
 
 /// How far below the thread's start a call's frame goes: the 64-bit
-/// return address, shadow space and a fifth argument fit, and the frame
+/// return address, shadow space and two more arguments fit, and the frame
 /// keeps the stack's alignment (RSP = 8 mod 16 at a function's entry).
 const FRAME: u64 = 0x40;
 
@@ -59,7 +59,7 @@ pub fn start(memory: &mut dyn GuestMemory) -> Option<Start> {
     Some(Start { sp: u64::from(sp), end })
 }
 
-/// Go on in `function` with `args` (at most five on x64, eight on x86 and
+/// Go on in `function` with `args` (at most six on x64, eight on x86 and
 /// ARM64: a 32-bit sink's method takes a GUID by value in four words), passed as the program's calling convention passes them, with
 /// `back` as its return address. False where the runner cannot say where
 /// the thread is.
@@ -77,14 +77,14 @@ pub fn enter(memory: &mut dyn GuestMemory, start: Start, function: u64, args: &[
         full.arm64_sp = start.sp;
         memory.request_resume_full(full);
     } else if memory.ptr_size() == 8 {
-        // RCX, RDX, R8, R9, the fifth above the shadow space.
+        // RCX, RDX, R8, R9, the fifth and sixth above the shadow space.
         let Some(mut full) = memory.full_registers() else { return false };
         let rsp = start.sp - FRAME;
         if memory.write_u64(rsp as u32, back).is_none() {
             return false;
         }
-        if args.len() > 4 {
-            let _ = memory.write_u64(rsp as u32 + 0x28, arg(4));
+        for i in 4..args.len().min(6) {
+            let _ = memory.write_u64(rsp as u32 + 8 + 8 * i as u32, arg(i));
         }
         full.rip = function;
         full.gpr[4] = rsp;
@@ -344,7 +344,7 @@ mod tests {
         memory.at_entry(0x6ad0_ff38, 0x7000_0010);
         let start = start(&mut memory).unwrap();
         assert_eq!(start, Start { sp: 0x6ad0_ff38, end: 0x7000_0010 });
-        assert!(enter(&mut memory, start, 0x1234_5000, &[1, 2, 3, 4, 5], 0x7000_0400));
+        assert!(enter(&mut memory, start, 0x1234_5000, &[1, 2, 3, 4, 5, 6], 0x7000_0400));
         let full = memory.resumed_full.clone().unwrap();
         assert_eq!(full.rip, 0x1234_5000);
         assert_eq!((full.gpr[1], full.gpr[2], full.gpr[8], full.gpr[9]), (1, 2, 3, 4));
@@ -353,6 +353,7 @@ mod tests {
         assert_eq!(rsp % 16, 8, "RSP = 8 mod 16 at a function's entry");
         assert_eq!(memory.read_u64(rsp as u32), Some(0x7000_0400), "returns to `back`");
         assert_eq!(memory.read_u64(rsp as u32 + 0x28), Some(5), "the fifth above the shadow space");
+        assert_eq!(memory.read_u64(rsp as u32 + 0x30), Some(6), "and the sixth");
         assert_eq!(memory.read_u64(0x6ad0_ff38), Some(0x7000_0010), "the thread's end stays");
         // Back in the entry: the value, then the thread ends there.
         memory.returned(0xABCD);
