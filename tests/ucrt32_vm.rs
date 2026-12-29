@@ -13,6 +13,10 @@
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 use std::fs;
 
@@ -30,8 +34,7 @@ fn a_32_bit_program_on_the_universal_c_runtime_runs_its_checks() {
         .env("OTW_HOST_CLIPBOARD", "0")
         .env_remove("OTW_IDLE_EXIT")
         .env_remove("OTW_INPUT")
-        .output()
-        .expect("otw-vm runs");
+        .output_in_time();
     let _ = fs::remove_dir_all(&drive);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);

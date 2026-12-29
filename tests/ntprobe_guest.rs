@@ -16,6 +16,10 @@
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 use std::path::Path;
 
@@ -58,8 +62,7 @@ fn run_entry(drive: &Path, dll: &str, entry: &str) -> String {
         .env("OTW_HOST_CLIPBOARD", "0")
         .env_remove("OTW_IDLE_EXIT")
         .env_remove("OTW_INPUT")
-        .output()
-        .expect("otw-vm runs");
+        .output_in_time();
     let report = std::fs::read_to_string(drive.join("OTW").join(format!("{dll}.TXT"))).unwrap_or_default();
     format!(
         "{report}\n----\n{dll},{entry}\nstdout:\n{}\nstderr:\n{}",

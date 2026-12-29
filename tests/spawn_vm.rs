@@ -13,6 +13,10 @@ use otw_vm::{
 
 #[path = "common/drive.rs"]
 mod drive;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 const SPAWN_EXE: &[u8] = include_bytes!("../binaries/guests/SPAWN.EXE");
 
@@ -157,7 +161,7 @@ fn headless(tag: &str, input: Option<&str>, options: &[&str]) -> String {
         Some(input) => command.env("OTW_INPUT", input),
         None => command.env_remove("OTW_INPUT"),
     };
-    let output = command.output().expect("otw-vm runs");
+    let output = command.output_in_time();
     let _ = fs::remove_dir_all(&drive);
     assert!(output.status.success(), "otw-vm failed: {}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8_lossy(&output.stdout).into_owned()
@@ -208,8 +212,7 @@ fn a_block_a_child_cannot_have_ends_the_child_not_the_run() {
         .env("OTW_TEST_NO_MEMORY", "WriteFile")
         .env_remove("OTW_INPUT")
         .env_remove("OTW_IDLE_EXIT")
-        .output()
-        .expect("otw-vm runs");
+        .output_in_time();
     let _ = fs::remove_dir_all(&drive);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -237,8 +240,7 @@ fn a_panic_in_a_childs_call_ends_the_child_not_the_run() {
         .env("OTW_TEST_PANIC", "WriteFile")
         .env_remove("OTW_INPUT")
         .env_remove("OTW_IDLE_EXIT")
-        .output()
-        .expect("otw-vm runs");
+        .output_in_time();
     let _ = fs::remove_dir_all(&drive);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -271,8 +273,7 @@ fn a_program_ends_a_child_that_never_ends_of_itself() {
         .env("OTW_HOST_CLIPBOARD", "0")
         .env_remove("OTW_INPUT")
         .env_remove("OTW_IDLE_EXIT")
-        .output()
-        .expect("otw-vm runs");
+        .output_in_time();
     let elapsed = started.elapsed();
     let _ = fs::remove_dir_all(&drive);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -305,8 +306,7 @@ fn run_mode_output(tag: &str, mode: &str, env: &[(&str, &str)]) -> (u32, std::ti
         .envs(env.iter().copied())
         .env_remove("OTW_INPUT")
         .env_remove("OTW_IDLE_EXIT")
-        .output()
-        .expect("otw-vm runs");
+        .output_in_time();
     let elapsed = started.elapsed();
     let _ = fs::remove_dir_all(&drive);
     let stdout = String::from_utf8_lossy(&output.stdout);

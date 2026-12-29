@@ -17,6 +17,10 @@
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 use std::{
     io::{BufRead, BufReader, Read, Write},
@@ -263,8 +267,7 @@ fn a_program_fetches_pages_synchronously_and_asynchronously_directly_and_through
             .env("OTW_TRACE_NET", "1")
             .env_remove("OTW_IDLE_EXIT")
             .env_remove("OTW_INPUT")
-            .output()
-            .expect("otw-vm runs");
+            .output_in_time();
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{stderr}");

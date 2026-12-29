@@ -13,6 +13,10 @@ use std::{fs, time::Instant};
 
 #[path = "common/drive.rs"]
 mod drive;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 const GUESTS: [(&str, &[u8]); 3] = [
     ("SUSPEND.EXE", include_bytes!("../binaries/guests/SUSPEND.EXE")),
@@ -37,8 +41,7 @@ fn run(program: &str, bytes: &[u8], checks: &str, env: &[(&str, &str)]) -> (u32,
         .envs(env.iter().copied())
         .env_remove("OTW_INPUT")
         .env_remove("OTW_IDLE_EXIT")
-        .output()
-        .expect("otw-vm runs");
+        .output_in_time();
     let _ = fs::remove_dir_all(&drive);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr);

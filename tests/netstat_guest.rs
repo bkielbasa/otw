@@ -13,6 +13,10 @@
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 const NETSTAT_EXE: &[u8] = include_bytes!("../binaries/guests/NETSTAT.EXE");
 const NETSTAT32_EXE: &[u8] = include_bytes!("../binaries/guests/NETSTAT32.EXE");
@@ -33,8 +37,7 @@ fn run(exe: &str, bytes: &[u8], args: &str) {
         .env("OTW_TRACE_NET", "1")
         .env_remove("OTW_IDLE_EXIT")
         .env_remove("OTW_INPUT")
-        .output()
-        .expect("otw-vm runs");
+        .output_in_time();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let context = format!("{exe} {args}\nstdout:\n{stdout}\nstderr:\n{stderr}");

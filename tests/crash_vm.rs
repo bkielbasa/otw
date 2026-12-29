@@ -17,6 +17,10 @@ use otw_vm::{
 
 #[path = "common/drive.rs"]
 mod drive;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 const CRASH_EXE: &[u8] = include_bytes!("../binaries/guests/CRASH.EXE");
 const CRASH32_EXE: &[u8] = include_bytes!("../binaries/guests/CRASH32.EXE");
@@ -113,8 +117,7 @@ fn a_crash_nobody_handles_is_reported_with_a_minidump_unless_the_program_took_it
             .env("OTW_PARALLEL_THREADS", parallel)
             .env_remove("OTW_INPUT")
             .env_remove("OTW_IDLE_EXIT")
-            .output()
-            .expect("otw-vm runs");
+            .output_in_time();
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
         assert!(stdout.contains("guest exited with status 0xc0000005"), "{program} (parallel {parallel}): {stdout}");
         let address = stdout

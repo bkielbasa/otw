@@ -9,6 +9,10 @@
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 use std::path::Path;
 
@@ -38,7 +42,7 @@ fn run(drive: &Path, user: &str, elevated: bool, args: &str) -> String {
     } else {
         command.env("OTW_UNELEVATED", "1");
     }
-    let output = command.output().expect("otw-vm runs");
+    let output = command.output_in_time();
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(stdout.contains("guest exited with status"), "{user}: {args}\nstdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&output.stderr));
     stdout

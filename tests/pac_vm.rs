@@ -9,6 +9,10 @@
 
 #[path = "common/test_dir.rs"]
 mod test_dir;
+#[path = "common/limited.rs"]
+mod limited;
+
+use limited::Limited;
 
 use std::{
     io::{BufRead, BufReader, Write},
@@ -88,8 +92,7 @@ fn programs_get_the_proxy_a_script_picks_and_go_through_it() {
             .env("OTW_TRACE_NET", "1")
             .env_remove("OTW_IDLE_EXIT")
             .env_remove("OTW_INPUT")
-            .output()
-            .expect("otw-vm runs");
+            .output_in_time();
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{stderr}");
@@ -128,8 +131,7 @@ fn programs_ask_dhcps_client_for_each_cards_options() {
             .env("OTW_HOST_CLIPBOARD", "0")
             .env_remove("OTW_IDLE_EXIT")
             .env_remove("OTW_INPUT")
-            .output()
-            .expect("otw-vm runs");
+            .output_in_time();
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         let context = format!("{exe}\nstdout:\n{stdout}\nstderr:\n{stderr}");
