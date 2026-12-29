@@ -120,6 +120,47 @@ fn a_disk_of_zeros_is_empty_and_one_with_other_bytes_is_unknown() {
 }
 
 #[test]
+fn a_disk_with_zeros_only_in_its_first_sectors_is_not_empty() {
+    // ext4's superblock (1 KiB in), RAID's (4 KiB), Btrfs' (64 KiB), a
+    // first partition whose table was wiped (1 MiB), RAID's at the end,
+    // and something in the middle.
+    let sectors = 1u64 << 27; // 64 GiB
+    let middle = sectors / 66 * 30 / 2048 * 2048;
+    for lba in [2, 8, 128, 2048, 8191, middle, middle + 7, sectors - 128, sectors - 2] {
+        let disk = MemDisk::new(sectors, 512);
+        assert_eq!(inspect(&disk), Layout::Empty);
+        disk.put_bytes(lba, &[0, 0, 0x53, 0xEF]);
+        assert_eq!(inspect(&disk), Layout::Unknown, "sector {lba}");
+    }
+    // One that cannot be looked at is not said to be empty.
+    let disk = MemDisk::new(sectors, 512);
+    disk.fail_read(128);
+    assert_eq!(inspect(&disk), Layout::Damaged(Damage::Unreadable));
+    // The smallest disk looked at is read within its bounds.
+    assert_eq!(inspect(&MemDisk::new(8192, 512)), Layout::Empty);
+    assert_eq!(inspect(&MemDisk::new(1024, 4096)), Layout::Empty);
+}
+
+#[test]
+fn a_volume_over_the_whole_disk_is_not_an_mbr_with_partitions() {
+    let boot_sector = |at: usize, name: &[u8]| {
+        let disk = MemDisk::new(SECTORS_64_MIB, 512);
+        let mut sector = [0u8; 512];
+        sector[at..at + name.len()].copy_from_slice(name);
+        // Its messages, where an MBR has its entries.
+        sector[440..500].copy_from_slice(&b"Disk error, press any key to restart. ".repeat(2)[..60]);
+        sector[510..512].copy_from_slice(&[0x55, 0xAA]);
+        disk.put(0, &sector);
+        inspect(&disk)
+    };
+    for (at, name) in [(3, &b"NTFS    "[..]), (3, b"EXFAT   "), (54, b"FAT16   "), (82, b"FAT32   ")] {
+        assert_eq!(boot_sector(at, name), Layout::Unknown, "{}", String::from_utf8_lossy(name));
+    }
+    // Without a volume's name it is an MBR, whatever its entries say.
+    assert!(matches!(boot_sector(3, b"MBRBOOT "), Layout::Mbr(_)));
+}
+
+#[test]
 fn an_mbr_disk_is_its_primary_partitions() {
     let disk = MemDisk::new(SECTORS_64_MIB, 512);
     let mut mbr = [0u8; 512];

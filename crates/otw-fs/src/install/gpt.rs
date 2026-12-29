@@ -274,7 +274,7 @@ pub enum Backup {
 /// What a disk holds, as far as its first and last sectors say.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Layout {
-    /// Nothing: its first two sectors are zeros.
+    /// Nothing: zeros wherever it was looked at (`blank`).
     Empty,
     /// No partition table, but not empty: a file system over the whole
     /// disk, or something OTW does not know.
@@ -401,14 +401,43 @@ pub fn inspect(device: &dyn BlockDevice) -> Layout {
     if backup || protective {
         return Layout::Damaged(Damage::PrimaryMissing);
     }
-    if !mbr.is_empty() {
+    // A volume over the whole disk: its boot code read as an MBR's
+    // entries gives partitions that are not there.
+    let on_disk = mbr.iter().all(|e| e.start + e.count <= sectors);
+    if !mbr.is_empty() && (on_disk || !volume_boot_sector(&sector0)) {
         return Layout::Mbr(mbr);
     }
-    if sector0.iter().chain(&sector1).all(|&b| b == 0) {
-        Layout::Empty
-    } else {
-        Layout::Unknown
+    if !mbr.is_empty() || sector0.iter().chain(&sector1).any(|&b| b != 0) {
+        return Layout::Unknown;
     }
+    match blank(device) {
+        Ok(true) => Layout::Empty,
+        Ok(false) => Layout::Unknown,
+        Err(damage) => Layout::Damaged(damage),
+    }
+}
+
+/// Whether sector 0 is a FAT, exFAT or NTFS volume's boot sector.
+fn volume_boot_sector(sector: &[u8]) -> bool {
+    [(3, &b"NTFS    "[..]), (3, b"EXFAT   "), (54, b"FAT1"), (82, b"FAT32")].into_iter().any(|(at, name)| sector[at..].starts_with(name))
+}
+
+/// Whether nothing is found on a disk whose first two sectors are zeros:
+/// nor are they on a disk that is one ext4 (its superblock is 1 KiB in),
+/// Btrfs (64 KiB) or RAID member (4 KiB, or at the end) without a
+/// partition table, or whose table alone was wiped. The first 4 MiB, the
+/// last MiB and 4 KiB at each of 64 places between are looked at.
+fn blank(device: &dyn BlockDevice) -> Result<bool, Damage> {
+    let sectors = device.sectors();
+    let of = |bytes: u64| bytes / device.sector_size() as u64;
+    let mib = of(1 << 20);
+    let places = (0..4).map(|i| (i * mib, mib)).chain([(sectors - mib, mib)]).chain((1..=64).map(|i| (sectors / 66 * i / mib * mib, of(4096))));
+    for (lba, count) in places {
+        if read(device, lba, count)?.iter().any(|&b| b != 0) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The table a firmware would go by on `device` — the primary copy when

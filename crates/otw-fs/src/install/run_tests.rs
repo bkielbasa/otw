@@ -289,8 +289,12 @@ fn an_install_that_does_not_finish_leaves_no_request_where_otw_runs() {
     let stopped = install(disk.clone(), &plan, &running.source(), (1, 2), &uncached, &mut |progress| progress.stage != Stage::CopyingDriveC);
     assert_eq!(stopped, Err(Failure::Copy(CopyError::Cancelled)));
     assert!(running.esp.entry(boot_entry::REQUEST_FILE).is_err());
+    // (What was copied is on it: no longer an empty disk.)
+    assert_eq!(run(&disk, &plan, &running), Err(Failure::Changed));
+    let plan = planned(&disk, Mode::WholeDisk, &running);
+    assert!(plan.typed_confirmation);
     disk.fail_write(1);
-    assert!(run(&disk, &plan, &running).is_err());
+    assert_eq!(run(&disk, &plan, &running), Err(Failure::Disk("a sector cannot be written")));
     assert!(running.esp.entry(boot_entry::REQUEST_FILE).is_err(), "a request for a partition no table names");
 }
 
