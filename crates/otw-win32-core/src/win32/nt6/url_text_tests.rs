@@ -445,6 +445,21 @@ fn everything_may_be_above_4_gib() {
     }
 }
 
+/// URL_ESCAPE_SPACES_ONLY with URL_DONT_ESCAPE_EXTRA_INFO leaves the query
+/// and fragment (`inet2642.c`'s `shlcanon` lines, run 52439701907, #2642).
+#[test]
+fn spaces_alone_are_not_escaped_in_the_extra_info_when_asked() {
+    let wide = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+    for (url, flags, expected) in [
+        ("http://h/a b?c d#e f", 0x0400_0000, "http://h/a%20b?c%20d#e%20f"),
+        ("http://h/a b?c d#e f", 0x0600_0000, "http://h/a%20b?c d#e f"),
+        ("http://h/a b?c d#e f", 0x1600_0000, "http://h/a%20b?c d#e f"),
+        ("?a b", 0x0600_0000, "?a b"),
+    ] {
+        assert_eq!(string(&canonicalize(&wide(url), flags)), expected, "{flags:#x}");
+    }
+}
+
 /// What clr.dll's assembly loader makes of an application's base and turns
 /// back into the path, for a folder of any name.
 #[test]

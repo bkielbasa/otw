@@ -338,8 +338,7 @@ impl Url {
 /// UrlEscape.
 pub fn escape(url: &[u16], flags: u32) -> Vec<u16> {
     if flags & URL_ESCAPE_SPACES_ONLY != 0 {
-        let end = if flags & URL_DONT_ESCAPE_EXTRA_INFO != 0 { find(url, &[QUERY, HASH]) } else { url.len() };
-        return [spaces_escaped(&url[..end]), url[end..].to_vec()].concat();
+        return spaces_escaped_up_to_extra(url, flags);
     }
     let (kind, after) = scheme(url);
     if flags & URL_ESCAPE_SEGMENT_ONLY != 0 && kind != Kind::Opaque {
@@ -357,6 +356,13 @@ fn spaces_escaped(url: &[u16]) -> Vec<u16> {
         if unit == SPACE { out.extend(text("%20")) } else { out.push(unit) }
     }
     out
+}
+
+/// The spaces escaped; with URL_DONT_ESCAPE_EXTRA_INFO not those of the
+/// query and fragment.
+fn spaces_escaped_up_to_extra(url: &[u16], flags: u32) -> Vec<u16> {
+    let end = if flags & URL_DONT_ESCAPE_EXTRA_INFO != 0 { find(url, &[QUERY, HASH]) } else { url.len() };
+    [spaces_escaped(&url[..end]), url[end..].to_vec()].concat()
 }
 
 /// The `%XX` at `at`.
@@ -528,7 +534,12 @@ fn path_url(url: &[u16], flags: u32) -> Option<Vec<u16>> {
     if flags & URL_DONT_SIMPLIFY == 0 {
         parsed.simplify(false);
     }
-    if !itself && flags & (URL_ESCAPE_UNSAFE | URL_UNESCAPE) == URL_ESCAPE_UNSAFE {
+    // (With URL_UNESCAPE unescaped first; with URL_ESCAPE_SPACES_ONLY
+    // [`finished`] does the escaping. #2642.)
+    if !itself && flags & (URL_ESCAPE_UNSAFE | URL_ESCAPE_SPACES_ONLY) == URL_ESCAPE_UNSAFE {
+        if flags & URL_UNESCAPE != 0 {
+            parsed.segments.iter_mut().for_each(|segment| *segment = unescape(segment, 0));
+        }
         parsed.escape_path(flags & URL_ESCAPE_PERCENT);
     }
     let mut out = text("file://");
@@ -646,7 +657,7 @@ fn finished(url: Vec<u16>, flags: u32, of_path: bool) -> Vec<u16> {
             plain.pop();
         }
         return if spaces {
-            spaces_escaped(&plain)
+            spaces_escaped_up_to_extra(&plain, flags)
         } else if flags & URL_ESCAPE_UNSAFE != 0 {
             escape(&plain[..find(&plain, &[0])], if kind.known() { how & URL_ESCAPE_PERCENT } else { how })
         } else {
@@ -654,7 +665,7 @@ fn finished(url: Vec<u16>, flags: u32, of_path: bool) -> Vec<u16> {
         };
     }
     if spaces {
-        return if of_path || kind == Kind::Opaque { url } else { spaces_escaped(&url) };
+        return if of_path || kind == Kind::Opaque { url } else { spaces_escaped_up_to_extra(&url, flags) };
     }
     if flags & URL_ESCAPE_UNSAFE == 0 {
         return url;
