@@ -17,7 +17,7 @@ use crate::kernel::{
 const ORACLE: &str = include_str!("testdata/bmclick2723-windows.txt");
 /// The messages of a button that are compared: not the ones OTW's button
 /// leaves out (it does not tell itself WM_CAPTURECHANGED at the release).
-const COMPARED: [&str; 9] = ["SETFOCUS", "KILLFOCUS", "LBUTTONDOWN", "LBUTTONUP", "KEYDOWN", "KEYUP", "CLICK", "SETCHECK", "SETSTATE"];
+const COMPARED: [&str; 10] = ["GETCHECK", "SETFOCUS", "KILLFOCUS", "LBUTTONDOWN", "LBUTTONUP", "KEYDOWN", "KEYUP", "CLICK", "SETCHECK", "SETSTATE"];
 
 const TOP: u32 = 0x20;
 const OTHER_TOP: u32 = 0x21;
@@ -425,6 +425,15 @@ fn bm_click_clicks_a_group_box() {
 #[test]
 fn bm_click_clicks_a_split_button_with_its_part_at_the_left() {
     replay(true, &["split-left", "split-left-mouse"]);
+}
+
+/// The new state of an auto check box is worked out from the button's own,
+/// not from a subclass's answer to BM_GETCHECK.
+#[test]
+fn a_check_box_does_not_ask_itself_bm_getcheck() {
+    for themed in [false, true] {
+        replay(themed, &["eat-getcheck"]);
+    }
 }
 
 /// The capture gone while the focus moves, or later: the button is not

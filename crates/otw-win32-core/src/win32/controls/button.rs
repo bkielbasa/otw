@@ -612,20 +612,22 @@ fn send_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u
 }
 
 fn button_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    let (style, parent) = ctx
+    let (style, parent, check) = ctx
         .shared
         .borrow()
         .gui
         .window(hwnd)
-        .map(|w| (w.style, w.parent))
-        .unwrap_or((0, 0));
+        .map(|w| (w.style, w.parent, w.control.check & 3))
+        .unwrap_or((0, 0, 0));
     match style & 0xF {
         3 => {
-            let next = u32::from(send_button(ctx, memory, hwnd, BM_GETCHECK, 0, 0) == 0);
+            // (The button's own state: it sends itself no BM_GETCHECK,
+            // `bmclick2723.c`.)
+            let next = u32::from(check == 0);
             send_button(ctx, memory, hwnd, BM_SETCHECK, next, 0);
         }
         6 => {
-            let next = (send_button(ctx, memory, hwnd, BM_GETCHECK, 0, 0) + 1) % 3;
+            let next = (check + 1) % 3;
             send_button(ctx, memory, hwnd, BM_SETCHECK, next, 0);
         }
         9 => {
