@@ -178,7 +178,7 @@ pub fn bstr_release(ctx: &ApiContext, bstr: u64) -> bool {
 
 /// SysFreeString(bstr) and the frees like it: one reference let go, the
 /// string freed with the last.
-fn free_bstr(ctx: &ApiContext, bstr: u64) {
+pub fn free_bstr(ctx: &ApiContext, bstr: u64) {
     if bstr >= 4 && bstr < 1 << 32 && bstr_release(ctx, bstr) {
         ctx.shared.borrow_mut().heap.free(bstr as u32 - 4);
     }

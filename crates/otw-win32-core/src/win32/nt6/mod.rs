@@ -37,6 +37,7 @@ pub mod display;
 pub mod dispconfig;
 mod geo;
 pub mod agile;
+pub mod rterror;
 pub mod git;
 mod guidstr;
 pub mod marshal;
@@ -191,6 +192,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         .or_else(|| proxymgr::arg_count(name))
         .or_else(|| git::arg_count(name))
         .or_else(|| agile::arg_count(name))
+        .or_else(|| rterror::arg_count(name))
         .or_else(|| oledata::arg_count(name))
         .or_else(|| mkparse::arg_count(name))
         .or_else(|| moniker::arg_count(name))
@@ -267,6 +269,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         .or_else(|| proxymgr::call(ctx, memory, name, &a))
         .or_else(|| git::call(ctx, memory, name, &a))
         .or_else(|| agile::call(ctx, memory, name, &a))
+        .or_else(|| rterror::call(ctx, memory, name, &a))
         .or_else(|| oledata::call(ctx, memory, name, &a))
         .or_else(|| mkparse::call(ctx, memory, name, &a))
         .or_else(|| moniker::call(ctx, memory, name, &a))

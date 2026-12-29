@@ -2982,6 +2982,13 @@ GUARDED |= {
     "RoGetAgileReference", "CoAllowSetForegroundWindow", "AgileRef_QueryInterface", "AgileRef_Resolve",
 }
 
+# The errors threads keep for the Windows Runtime (#2683).
+GUARDED |= {
+    "GetRestrictedErrorInfo", "SetRestrictedErrorInfo", "RoOriginateError", "RoOriginateErrorW",
+    "RoOriginateLanguageException", "RoTransformError", "RoTransformErrorW", "RoGetMatchingRestrictedErrorInfo",
+    "RoResolveRestrictedErrorInfoReference", "RoGetErrorReportingFlags",
+}
+
 
 if __name__ == "__main__":
     sys.exit(main())

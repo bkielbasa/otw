@@ -350,6 +350,8 @@ pub fn uninitialize(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         }
     }
     let Some(kind) = ctx.shared.borrow_mut().nt.apartments.remove(&me) else { return };
+    // The thread's error object goes with it (#2683).
+    super::com::replace(ctx, memory, 0);
     let apartment = if kind == 0 { me } else { MTA };
     if apartment == MTA && mta_alive(ctx) {
         return;

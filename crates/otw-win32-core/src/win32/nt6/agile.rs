@@ -1,19 +1,13 @@
 //! What Windows Runtime programs (C++/WinRT) ask of COM besides their
-//! classes (#2588): RoGetAgileReference, the error functions
-//! RoOriginateLanguageException, RoTransformError and
-//! RoFailFastWithErrorContext, and OLE32's CoAllowSetForegroundWindow, as
-//! measured (nana2588.cpp `foreground`, `winrt`, `agile` and `failfast`,
-//! Server 2025 and 2022, x64 and x86).
+//! classes (#2588): RoGetAgileReference, RoFailFastWithErrorContext and
+//! OLE32's CoAllowSetForegroundWindow, as measured (nana2588.cpp
+//! `foreground`, `agile` and `failfast`, Server 2025 and 2022, x64 and
+//! x86). The other error functions are `rterror`'s.
 //!
 //! An agile reference holds the object for any apartment: IAgileReference's
 //! Resolve gives the interface asked, of the object itself where it is
 //! agile (IAgileObject) or the caller is in the apartment it came from,
 //! else a proxy, through the global interface table (`git`).
-//!
-//! The error functions say whether the error was taken (TRUE: a failure
-//! for RoOriginateLanguageException, two different HRESULTs for
-//! RoTransformError). The error's text and exception are not kept: OTW has
-//! no GetRestrictedErrorInfo to give them back.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -59,7 +53,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "AgileRef_AddRef" | "AgileRef_Release" | "RoFailFastWithErrorContext" => 1,
         "CoAllowSetForegroundWindow" => 2,
-        "AgileRef_QueryInterface" | "AgileRef_Resolve" | "RoOriginateLanguageException" | "RoTransformError" => 3,
+        "AgileRef_QueryInterface" | "AgileRef_Resolve" => 3,
         "RoGetAgileReference" => 4,
         _ => return None,
     })
@@ -74,10 +68,6 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
     arg_count(name)?;
     let (first, second) = (a[0] as u32, a.get(1).copied().unwrap_or(0));
     Some(match name {
-        // (HRESULT, text, the language's exception)
-        "RoOriginateLanguageException" => u64::from(first & 0x8000_0000 != 0),
-        // (the HRESULT before, the one after, text)
-        "RoTransformError" => u64::from(first != second as u32),
         "RoGetAgileReference" => reference(ctx, memory, first, second, a[2], a[3]),
         "CoAllowSetForegroundWindow" => allow_foreground(ctx, memory, a[0], second),
         "AgileRef_QueryInterface" => {

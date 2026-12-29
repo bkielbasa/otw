@@ -1,7 +1,7 @@
-//! Agile references, the Windows Runtime's error functions and
-//! CoAllowSetForegroundWindow as Windows answered (nana2588.cpp `winrt`,
-//! `agile`, `foreground` and `failfast`, run 52408905041), in 64-bit and
-//! 32-bit processes.
+//! Agile references, RoFailFastWithErrorContext and
+//! CoAllowSetForegroundWindow as Windows answered (nana2588.cpp `agile`,
+//! `foreground` and `failfast`, run 52408905041), in 64-bit and 32-bit
+//! processes. (The other error functions: `rterror_tests`.)
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -25,8 +25,6 @@ fn agile(w: &mut World, kind: u64, slot: u64, args: &[u64]) -> Option<u64> {
 #[test]
 fn both_widths_have_them() {
     for (name, count) in [
-        ("RoOriginateLanguageException", 3),
-        ("RoTransformError", 3),
         ("RoFailFastWithErrorContext", 1),
         ("RoGetAgileReference", 4),
         ("CoAllowSetForegroundWindow", 2),
@@ -106,17 +104,10 @@ fn what_has_no_agile_reference() {
 }
 
 #[test]
-fn errors_are_taken_when_they_are_ones() {
-    let (e_fail, denied) = (0x8000_4005, 0x8007_0005);
+fn failing_fast_ends_the_process() {
     for ptr_size in [8, 4] {
         let mut w = World::new(ptr_size);
-        for (error, taken) in [(e_fail, 1), (denied, 1), (0, 0)] {
-            assert_eq!(w.api("RoOriginateLanguageException", &[error, 0, 0]), taken, "{error:x}");
-        }
-        for (before, after, taken) in [(e_fail, denied, 1), (e_fail, e_fail, 0), (e_fail, 0, 1), (0, e_fail, 1)] {
-            assert_eq!(w.api("RoTransformError", &[before, after, 0]), taken, "{before:x} to {after:x}");
-        }
-        assert_eq!(w.outcome("RoFailFastWithErrorContext", &[denied]).exit_code, Some(0xC000_027B));
+        assert_eq!(w.outcome("RoFailFastWithErrorContext", &[0x8007_0005]).exit_code, Some(0xC000_027B));
     }
 }
 

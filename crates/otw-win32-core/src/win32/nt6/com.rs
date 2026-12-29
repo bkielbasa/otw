@@ -24,19 +24,38 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// Call IUnknown method `slot` (1 AddRef, 2 Release) of an object, its
-/// vtable and method at their whole addresses (a 64-bit program's object
-/// may be above 4 GiB, #1637).
-fn unknown_call(memory: &mut dyn GuestMemory, object: u64, slot: u64) {
-    if object == 0 {
+/// A reference of an object more (`by` 1) or less (-1), its vtable and
+/// method at their whole addresses (a 64-bit program's object may be above
+/// 4 GiB, #1637). OTW's own error objects (`rterror`) are counted here.
+pub(super) fn reference(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, by: i32) {
+    if object == 0 || super::rterror::count(ctx, memory, object, by).is_some() {
         return;
     }
+    let slot = if by > 0 { 1 } else { 2 };
     let size = u64::from(memory.ptr_size());
     let vtable = read_ptr(memory, object);
     let method = if vtable != 0 { read_ptr(memory, vtable + slot * size) } else { 0 };
     if method != 0 {
         let _ = memory.call_guest_at(method, &[object]);
     }
+}
+
+/// The running thread's error object taken from it, its reference with it
+/// (0: none).
+pub(super) fn take(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
+    let thread = memory.current_thread();
+    ctx.shared.borrow_mut().nt6.error_info.remove(&thread).unwrap_or(0)
+}
+
+/// The running thread's error object from now (0: none), whose reference
+/// is given with it; the one before is let go.
+pub(super) fn replace(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64) {
+    let before = take(ctx, memory);
+    if object != 0 {
+        let thread = memory.current_thread();
+        ctx.shared.borrow_mut().nt6.error_info.insert(thread, object);
+    }
+    reference(ctx, memory, before, -1);
 }
 
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
@@ -57,26 +76,17 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(0) != 0 || a[1] == 0 {
                 return Some(E_INVALIDARG);
             }
-            let thread = memory.current_thread();
-            let object = ctx.shared.borrow_mut().nt6.error_info.remove(&thread);
-            write_ptr(memory, a[1], object.unwrap_or(0));
-            if object.is_some() { S_OK } else { S_FALSE }
+            let object = take(ctx, memory);
+            write_ptr(memory, a[1], object);
+            if object != 0 { S_OK } else { S_FALSE }
         }
         // (reserved, error object): the thread's from now, kept.
         "SetErrorInfo" => {
             if p(0) != 0 {
                 return Some(E_INVALIDARG);
             }
-            let thread = memory.current_thread();
-            unknown_call(memory, p(1), 1);
-            let before = if p(1) != 0 {
-                ctx.shared.borrow_mut().nt6.error_info.insert(thread, p(1))
-            } else {
-                ctx.shared.borrow_mut().nt6.error_info.remove(&thread)
-            };
-            if let Some(before) = before {
-                unknown_call(memory, before, 2);
-            }
+            reference(ctx, memory, p(1), 1);
+            replace(ctx, memory, p(1));
             S_OK
         }
         _ => return None,

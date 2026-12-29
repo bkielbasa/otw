@@ -1,0 +1,742 @@
+# 0
+init 1 = 00000000
+factory My.Class2683 = 80040154 null
+restricted = 00000001 null
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 3
+init 1 = 00000000
+factory My.Class2683 = 80040154 null
+other restricted = 00000001 null
+other errorinfo = 00000001 null
+restricted = 00000001 null
+# 5
+init 1 = 00000000
+originate 80004005 my-first = 1
+factory My.Class2683 = 80040154 null
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+restricted = 00000001 null
+# 6
+init 1 = 00000000
+putinfo own = 00000000
+factory My.Class2683 = 80040154 null
+restricted = 00000001 null
+errorinfo = 00000001 null
+own = 1
+# 7
+init 1 = 00000000
+activate My.Class2683 = 80040154 null
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 12
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+query a unknown = 00000000 another
+query a errorinfo = 00000000 another
+query a restricted = 00000000 same
+query a language = 00000000 another
+query a language2 = 00000000 another
+query a agile = 80004002 null
+query a marshal = 00000000 another
+query a nomarshal = 80004002 null
+query a inspectable = 80004002 null
+query a support = 80004002 null
+query a create = 80004002 null
+release a = 0
+# 13
+init 1 = 00000000
+originate 80004005 my-first = 1
+takeinfo a = 00000000 some
+query a unknown = 00000000 another
+query a errorinfo = 00000000 same
+query a restricted = 00000000 another
+query a language = 00000000 another
+query a language2 = 00000000 another
+release a = 0
+# 14
+init 1 = 00000000
+originate 80004005 my-first = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 15
+init 1 = 00000000
+originate 80004005 my-first = 1
+errorinfo = 00000000 guid 00000000 00000000 source 00000000 null description 00000000 system+ help 00000000 null context 00000000 0 left 0
+errorinfo = 00000001 null
+restricted = 00000001 null
+# 16
+originate 80004005 my-first = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+errorinfo = 00000001 null
+# 17
+init 1 = 00000000
+originate 80004005 my-first = 1
+originate 80070005 my-second = 1
+restricted = 00000000 00000000 error 80070005 description system+ text my-second sid null left 0
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 19
+init 1 = 00000000
+originate 80004005 - = 1
+restricted = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+errorinfo = 00000001 null
+# 21
+init 1 = 00000000
+originate 81234567 my-first = 1
+restricted = 00000000 00000000 error 81234567 description other(62) text my-first sid null left 0
+# 22
+init 1 = 00000000
+originate 81234567 - = 1
+restricted = 00000000 00000000 error 81234567 description other(62) text other(62) sid null left 0
+# 23
+init 1 = 00000000
+originate 0 my-first = 0
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 24
+init 1 = 00000000
+originate 1 my-first = 0
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 26
+init 1 = 00000000
+originate 80004005 my-first = 1
+originate 0 my-second = 0
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 28
+init 1 = 00000000
+originate 80004005 my*512 = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my*512 sid null left 0
+# 29
+init 1 = 00000000
+originate 80004005 my*600 = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my*512 sid null left 0
+# 30
+init 1 = 00000000
+originatew 80004005 0 my-first = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 31
+init 1 = 00000000
+originatew 80004005 4 my-first = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-f sid null left 0
+# 33
+init 1 = 00000000
+originatew 80004005 100 my-first = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 36
+init 1 = 00000000
+originatew 80004005 1000 my*600 = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my*512 sid null left 0
+# 37
+init 1 = 00000000
+originatew 80004005 0 my*600 = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my*512 sid null left 0
+# 39
+init 1 = 00000000
+originatew 80004005 5 - = 1
+restricted = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+errorinfo = 00000001 null
+# 40
+init 1 = 00000000
+originatew 0 0 my-first = 0
+restricted = 00000001 null
+# 41
+init 1 = 00000000
+originate 80004005 my-first = 1
+other restricted = 00000001 null
+other originate 80070005 my-second = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+other restricted = 00000000 00000000 error 80070005 description system+ text my-second sid null left 0
+other restricted = 00000001 null
+# 42
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+query a language = 00000000 another
+exception a = 00000000 null
+chain a = previous 00000000 null head 00000000 null captured 00000000 previous 00000000 null head 00000000 some
+info a = guid 00000000 00000000 source 00000000 null description 00000000 system+ help 00000000 null context 00000000 0
+reference a = 00000000 null
+details a = 00000000 error 80004005 description system+ text my-first sid null
+details a = 00000000 error 80004005 description system+ text my-first sid null
+release a = 0
+# 43
+init 1 = 00000000
+originate 80004005 my-first = 1
+uninit = done
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 44
+init 1 = 00000000
+language 80004005 my-first own = 1
+own = 2
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+own = 1
+restricted = 00000001 null
+# 45
+init 1 = 00000000
+language 80004005 my-first own = 1
+take a = 00000000 some
+exception a = 00000000 own
+chain a = previous 00000000 null head 00000000 null captured 00000000 previous 00000000 null head 00000000 some
+own = 2
+release a = 0
+own = 1
+# 47
+init 1 = 00000000
+language 0 my-first own = 0
+own = 1
+restricted = 00000001 null
+# 48
+init 1 = 00000000
+language 80004005 - own = 1
+restricted = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+own = 1
+# 49
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+put a = 00000000
+take b = 00000000 some
+same a b = yes
+restricted = 00000001 null
+release b = 1
+details a = 00000000 error 80004005 description system+ text my-first sid null
+release a = 0
+# 50
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+put a = 00000000
+put a = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 1
+restricted = 00000001 null
+release a = 0
+# 51
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+putinfo a = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 1
+errorinfo = 00000001 null
+release a = 0
+# 52
+init 1 = 00000000
+originate 80004005 my-first = 1
+takeinfo a = 00000000 some
+put a = 00000000
+take b = 00000000 some
+same a b = yes
+release b = 1
+release a = 0
+# 53
+init 1 = 00000000
+originate 80004005 my-first = 1
+takeinfo a = 00000000 some
+putinfo a = 00000000
+take b = 00000000 some
+same a b = yes
+release b = 1
+release a = 0
+# 54
+init 1 = 00000000
+originate 80004005 my-first = 1
+put none = 00000000
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 55
+init 1 = 00000000
+originate 80004005 my-first = 1
+putinfo none = 00000000
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 57
+init 1 = 00000000
+originate 80004005 my-first = 1
+putinfo own = 00000000
+own = 2
+restricted = 00000001 null
+own = 1
+errorinfo = 00000001 null
+own = 1
+# 59
+init 1 = 00000000
+put own = 80070057
+own = 1
+restricted = 00000000 00000000 error 80070057 description system+ text other(20) sid null left 0
+errorinfo = 00000001 null
+own = 1
+# 60
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+originate 80070005 my-second = 1
+put a = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 1
+restricted = 00000001 null
+release a = 0
+# 61
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+other put a = 00000000
+restricted = 00000001 null
+other restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 1
+other restricted = 00000001 null
+release a = 0
+# 64
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+put a = 00000000
+originate 80004005 my-second = 1
+details a = 00000000 error 80004005 description system+ text my-first sid null
+restricted = 00000000 00000000 error 80004005 description system+ text my-second sid null left 0
+restricted = 00000001 null
+release a = 0
+# 65
+init 1 = 00000000
+transform 80004005 80070005 my-first = 1
+restricted = 00000000 00000000 error 80070005 description system+ text my-first sid null left 0
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 66
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 80004005 80070005 my-second = 1
+restricted = 00000000 00000000 error 80070005 description system+ text my-second sid null left 0
+restricted = 00000001 null
+# 67
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 80004005 80070005 - = 1
+restricted = 00000000 00000000 error 80070005 description system+ text system+ sid null left 0
+restricted = 00000001 null
+# 68
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 80004005 0 my-second = 1
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 69
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 80004005 80004005 my-second = 0
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 70
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 8000FFFF 80070005 my-second = 1
+restricted = 00000000 00000000 error 80070005 description system+ text my-second sid null left 0
+# 71
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 0 80070005 my-second = 1
+restricted = 00000000 00000000 error 80070005 description system+ text my-second sid null left 0
+# 72
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 1 0 my-second = 0
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 73
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 0 1 my-second = 0
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 74
+init 1 = 00000000
+transform 80004005 0 my-first = 1
+restricted = 00000001 null
+# 76
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+put a = 00000000
+transform 80004005 80070005 my-second = 1
+details a = 00000000 error 80004005 description system+ text my-first sid null
+take b = 00000000 some
+same a b = no
+details b = 00000000 error 80070005 description system+ text my-second sid null
+release b = 0
+release a = 0
+# 77
+init 1 = 00000000
+language 80004005 my-first own = 1
+transform 80004005 80070005 my-second = 1
+take a = 00000000 some
+exception a = 00000000 null
+own = 2
+release a = 0
+own = 1
+# 78
+init 1 = 00000000
+originate 80004005 my-first = 1
+transformw 80004005 80070005 0 my-second = 1
+restricted = 00000000 00000000 error 80070005 description system+ text my-second sid null left 0
+# 79
+init 1 = 00000000
+originate 80004005 my-first = 1
+transformw 80004005 80070005 4 my-second = 1
+restricted = 00000000 00000000 error 80070005 description system+ text my-s sid null left 0
+# 80
+init 1 = 00000000
+originate 80004005 my-first = 1
+transformw 80004005 80070005 0 - = 1
+restricted = 00000000 00000000 error 80070005 description system+ text system+ sid null left 0
+# 81
+init 1 = 00000000
+originate 80004005 my-first = 1
+transformw 80004005 80004005 0 my-second = 0
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 83
+init 1 = 00000000
+match 80004005 = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+originate 80004005 my-first = 1
+match 80004005 = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+match 80004005 = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+restricted = 00000001 null
+# 84
+init 1 = 00000000
+originate 80004005 my-first = 1
+match 80070005 = 00000000 00000000 error 80070005 description system+ text system+ sid null left 0
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 85
+init 1 = 00000000
+putinfo own = 00000000
+match 80004005 = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+errorinfo = 00000001 null
+own = 1
+# 86
+init 1 = 00000000
+match 0 = 8000ffff null
+originate 80004005 my-first = 1
+match 0 = 8000ffff null
+restricted = 00000001 null
+# 88
+init 1 = 00000000
+putinfo own = 00000000
+clear = done
+errorinfo = 00000001 null
+own = 1
+# 89
+init 1 = 00000000
+capture 80004005 = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 90
+init 1 = 00000000
+originate 80004005 my-first = 1
+capture 80004005 = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+restricted = 00000001 null
+# 91
+init 1 = 00000000
+originate 80004005 my-first = 1
+capture 80070005 = 00000000
+restricted = 00000000 00000000 error 80070005 description system+ text system+ sid null left 0
+restricted = 00000001 null
+# 92
+init 1 = 00000000
+originate 80004005 my-first = 1
+capture 0 = 80070057
+restricted = 00000001 null
+# 95
+init 1 = 00000000
+setflags 0 = 00000000
+originate 80004005 my-first = 1
+restricted = 00000001 null
+factory My.Class2683 = 80040154 null
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 99
+init 1 = 00000000
+setflags 4 = 00000000
+originate 80004005 my-first = 1
+setflags 2 = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+other flags = 00000000 2
+# 100
+init 1 = 00000000
+resolve my-first = 80070002 null
+restricted = 00000001 null
+# 102
+init 1 = 00000000
+originate 80004005 my-first = 1
+nullinfo = 80070057
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 104
+init 1 = 00000000
+nullflags = 80004003
+# 107
+init 1 = 00000000
+language 80004005 my-first own = 1
+take a = 00000000 some
+headof a b = 00000000 null
+push a none = 00000000
+headof a b = 00000000 some
+same a b = no
+details b = 00000000 error 80004005 description system+ text my-first sid null
+exception b = 00000000 null
+previousof b c = 00000000 null
+release b = 1
+release a = 0
+own = 1
+# 108
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+push a own = 00000000
+own = 2
+headof a b = 00000000 some
+exception b = 00000000 own
+previousof b c = 00000000 null
+exception a = 00000000 null
+release b = 1
+release a = 0
+own = 1
+# 109
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+push a own = 00000000
+push a none = 00000000
+headof a b = 00000000 some
+exception b = 00000000 null
+previousof b c = 00000000 some
+exception c = 00000000 own
+same a c = no
+release c = 1
+release b = 1
+previousof a c = 00000000 null
+release a = 0
+own = 1
+# 111
+setflags 3 = 00000000
+flags = 00000000 3
+setflags 5 = 00000000
+flags = 00000000 5
+setflags 6 = 00000000
+flags = 00000000 6
+setflags C = 00000000
+flags = 00000000 c
+setflags F = 00000000
+flags = 00000000 f
+setflags 10 = 80070057
+flags = 00000000 f
+setflags 1F = 80070057
+flags = 00000000 f
+setflags 20 = 80070057
+flags = 00000000 f
+# 112
+init 1 = 00000000
+setflags 1 = 00000000
+originate 80004005 my-first = 1
+restricted = 00000001 null
+language 80004005 my-first own = 1
+own = 1
+transform 80004005 80070005 my-second = 1
+restricted = 00000001 null
+capture 80004005 = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+# 113
+init 1 = 00000000
+setflags 5 = 00000000
+originate 80004005 my-first = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 114
+init 1 = 00000000
+setflags 8 = 00000000
+originate 80004005 my-first = 1
+restricted = 00000001 null
+language 80004005 my-first own = 1
+own = 1
+transform 80004005 80070005 my-second = 1
+restricted = 00000001 null
+capture 80004005 = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+match 80004005 = 8000ffff null
+# 115
+init 1 = 00000000
+setflags C = 00000000
+originate 80004005 my-first = 1
+restricted = 00000001 null
+# 117
+init 1 = 00000000
+originate 80004005 my-first = 1
+setflags 0 = 00000000
+transform 80004005 80070005 my-second = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 118
+init 1 = 00000000
+originate 80004005 my-first = 1
+setflags 0 = 00000000
+transform 80004005 0 my-second = 1
+restricted = 00000001 null
+# 119
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+setflags 0 = 00000000
+put a = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 1
+putinfo a = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 1
+release a = 0
+# 120
+init 1 = 00000000
+init 1 = 00000001
+originate 80004005 my-first = 1
+uninit = done
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+originate 80004005 my-first = 1
+uninit = done
+restricted = 00000001 null
+originate 80004005 my-first = 1
+restricted = 00000000 00000000 error 80004005 description system+ text my-first sid null left 0
+# 121
+init 1 = 00000000
+putinfo own = 00000000
+own = 2
+uninit = done
+own = 1
+# 123
+init 1 = 00000000
+originate 80004005 my-first = 1
+put own = 80070057
+restricted = 00000000 00000000 error 80070057 description system+ text other(20) sid null left 0
+# 125
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+put a = 00000000
+match 80004005 = 00000000 00000000 error 80004005 description system+ text my-first sid null left 1
+release a = 0
+# 126
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+put a = 00000000
+capture 80004005 = 00000000
+take b = 00000000 some
+same a b = yes
+release b = 1
+release a = 0
+# 127
+init 1 = 00000000
+setflags 0 = 00000000
+capture 80004005 = 00000000
+restricted = 00000000 00000000 error 80004005 description system+ text system+ sid null left 0
+match 80004005 = 8000ffff null
+restricted = 00000001 null
+# 128
+iid restricted = {82BA7092-4C88-427D-A7BC-16DD93FEB67E}
+iid errorinfo = {1CF2B120-547D-101B-8E65-08002B2BD119}
+iid language = {04A2DBF3-DF83-116C-0946-0812ABF6E07D}
+iid language2 = {5746E5C4-5B97-424C-B620-2822915734DD}
+# 129
+init 1 = 00000000
+language 80004005 my-first own = 1
+transform 80004005 80070005 my-second = 1
+take a = 00000000 some
+headof a c = 00000000 null
+previousof a b = 00000000 some
+details b = 00000000 error 80004005 description system+ text my-first sid null
+exception b = 00000000 own
+own = 2
+release b = 1
+release a = 0
+own = 1
+# 130
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 8000FFFF 80070005 my-second = 1
+take a = 00000000 some
+headof a c = 00000000 null
+previousof a b = 00000000 null
+details b = nothing
+release b = nothing
+release a = 0
+# 131
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 80004005 80070005 my-second = 1
+transform 80070005 8000FFFF my-third = 1
+take a = 00000000 some
+previousof a b = 00000000 some
+details b = 00000000 error 80070005 description system+ text my-second sid null
+previousof b c = 00000000 some
+details c = 00000000 error 80004005 description system+ text my-first sid null
+release c = 1
+release b = 1
+release a = 0
+# 132
+init 1 = 00000000
+originate 80004005 my-first = 1
+take a = 00000000 some
+put a = 00000000
+transform 80004005 80070005 my-second = 1
+take b = 00000000 some
+previousof b c = 00000000 some
+same a c = yes
+release c = 2
+release b = 0
+release a = 0
+# 134
+init 1 = 00000000
+putinfo own = 00000000
+transform 80004005 80070005 my-first = 1
+own = 1
+take a = 00000000 some
+own = 1
+previousof a b = 00000000 null
+headof a c = 00000000 null
+release a = 0
+own = 1
+# 135
+init 1 = 00000000
+language 80004005 my-first own = 1
+originate 80004005 my-second = 1
+own = 1
+take a = 00000000 some
+own = 1
+headof a c = 00000000 null
+previousof a b = 00000000 null
+details b = nothing
+release b = nothing
+release a = 0
+own = 1
+# 140
+init 1 = 00000000
+language 80004005 my-first own = 1
+capture 80004005 = 00000000
+own = 2
+take a = 00000000 some
+headof a c = 00000000 null
+previousof a b = 00000000 null
+exception c = nothing
+release c = nothing
+release a = 0
+own = 1
+# 142
+init 1 = 00000000
+language 80004005 my-first own = 1
+transform 80004005 0 my-second = 1
+own = 1
+# 143
+init 1 = 00000000
+originate 80004005 my-first = 1
+transform 80004005 80070005 my-second = 1
+take a = 00000000 some
+push a none = 00000000
+headof a b = 00000000 some
+previousof b c = 00000000 null
+release c = nothing
+release b = 1
+previousof a c = 00000000 some
+details c = 00000000 error 80004005 description system+ text my-first sid null
+release c = 1
+release a = 0
