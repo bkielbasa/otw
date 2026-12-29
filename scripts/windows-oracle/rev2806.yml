@@ -1,0 +1,53 @@
+# Fibers' floating-point state, window-less timers of two threads, thread
+# descriptions, menus, SHGetFileInfo of an empty path (#2184, #2624, #2122,
+# #2726, #2057, #2156). Built x86 and x64, run on Server 2025 and 2022.
+name: rev2806
+on:
+  push:
+    branches: [ci-2806]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT rev2806.c /Febin/rev2806-x86.exe user32.lib shell32.lib ole32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'fpu','timers','threaddesc','menus','separators','shfi','power') {
+            cmd /c "bin\rev2806-x86.exe $s >> out\rev2806-x86.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\rev2806-x86.txt
+          }
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT rev2806.c /Febin/rev2806-x64.exe user32.lib shell32.lib ole32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'fpu','timers','threaddesc','menus','separators','shfi','power') {
+            cmd /c "bin\rev2806-x64.exe $s >> out\rev2806-x64.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content out\rev2806-x64.txt
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rev2806-${{ matrix.os }}
+          path: scripts/windows-oracle/out

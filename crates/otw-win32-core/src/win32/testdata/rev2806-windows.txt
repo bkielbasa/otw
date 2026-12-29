@@ -1,0 +1,102 @@
+# Measured by scripts/windows-oracle/rev2806.c on GitHub's windows-2025 runner, 32-bit program, run 52566876319, the lines but `separators` also in run 52565147415 (#2184, #2624, #2122, #2726, #2057, #2156). windows-2022 printed the same, and so did the 64-bit program but for `fpu`, which is x86's alone. The shfi lines are those of attrs=0080; attrs=0010 and attrs=0000 gave the same.
+fpu main 0 child 0 child-start: cw 067f sw 3820 tags 80 st0 2.5 mxcsr 3f80 xmm2 11111111
+fpu main 0 child 0 main-back: cw 0a7f sw 3020 tags c0 st0 7.25 mxcsr 5f80 xmm2 22222222
+fpu main 0 child 0 child-again: cw 0e7f sw 3020 tags c0 st0 7.25 mxcsr 7f80 xmm2 33333333
+fpu main 0 child 0 main-back-again: cw 0e7f sw 3020 tags c0 st0 7.25 mxcsr 7f80 xmm2 33333333
+fpu main 0 child 1 child-start: cw 027f sw 0000 tags 00 st0 0 mxcsr 1f80 xmm2 11111111
+fpu main 0 child 1 main-back: cw 0a7f sw 3800 tags 80 st0 7.25 mxcsr 5f80 xmm2 22222222
+fpu main 0 child 1 child-again: cw 0a7f sw 3800 tags 00 st0 0 mxcsr 5f80 xmm2 33333333
+fpu main 0 child 1 main-back-again: cw 0a7f sw 3800 tags 00 st0 0 mxcsr 5f80 xmm2 33333333
+fpu main 1 child 0 child-start: cw 067f sw 3820 tags 80 st0 2.5 mxcsr 3f80 xmm2 11111111
+fpu main 1 child 0 main-back: cw 067f sw 3820 tags 00 st0 0 mxcsr 3f80 xmm2 22222222
+fpu main 1 child 0 child-again: cw 0e7f sw 3820 tags 00 st0 0 mxcsr 7f80 xmm2 33333333
+fpu main 1 child 0 main-back-again: cw 0e7f sw 3820 tags 00 st0 0 mxcsr 7f80 xmm2 33333333
+fpu main 1 child 1 child-start: cw 027f sw 0000 tags 00 st0 0 mxcsr 1f80 xmm2 11111111
+fpu main 1 child 1 main-back: cw 067f sw 3820 tags 00 st0 0 mxcsr 3f80 xmm2 22222222
+fpu main 1 child 1 child-again: cw 0a7f sw 3800 tags 00 st0 0 mxcsr 5f80 xmm2 33333333
+fpu main 1 child 1 main-back-again: cw 0e7f sw 3820 tags 00 st0 0 mxcsr 7f80 xmm2 33333333
+timers another thread sets the id: the same 1
+timers the first thread's still fires: 0
+timers the first thread kills it: ret 0
+timers another thread kills the id: ret 1 err 4660
+threaddesc get before any: 10000000 err 4660 out 0 units
+threaddesc set a text: 10000000 err 4660
+threaddesc get a text: 10000000 err 4660 out 3 units
+threaddesc set NULL: 10000000 err 4660
+threaddesc get after NULL: 10000000 err 4660 out 0 units
+threaddesc set 32766 units: 10000000 err 4660
+threaddesc get 32766 units: 10000000 err 4660 out 32766 units
+threaddesc set 32767 units: d0000106 err 4660
+threaddesc get after 32767 units: 10000000 err 4660 out 32766 units
+threaddesc set 70000 units: d0000106 err 4660
+threaddesc get after 70000 units: 10000000 err 4660 out 32766 units
+threaddesc set a NULL handle: d0000008 err 4660
+threaddesc get a NULL handle: d0000008 err 4660 out null
+threaddesc set a value never given: d0000008 err 4660
+threaddesc get a value never given: d0000008 err 4660 out null
+threaddesc set a closed handle: d0000008 err 4660
+threaddesc get a closed handle: d0000008 err 4660 out null
+threaddesc set an event: d0000024 err 4660
+threaddesc get an event: d0000024 err 4660 out null
+threaddesc set the process: d0000024 err 4660
+threaddesc get the process: d0000024 err 4660 out null
+threaddesc set with right 400: 10000000 err 4660
+threaddesc get with right 400: d0000022 err 4660 out null
+threaddesc set with right 20: 10000000 err 4660
+threaddesc get with right 20: d0000022 err 4660 out null
+threaddesc set with right 800: d0000022 err 4660
+threaddesc get with right 800: 10000000 err 4660 out 5 units
+threaddesc set with right 40: d0000022 err 4660
+threaddesc get with right 40: 10000000 err 4660 out 5 units
+threaddesc get the ended thread: 10000000 err 4660 out 4 units
+threaddesc set the ended thread: 10000000 err 4660
+threaddesc get the ended thread again: 10000000 err 4660 out 5 units
+threaddesc get into NULL: raises c0000005
+menus popup with an ID: by the ID 110, by its menu ffffffff
+menus and a command of the ID after it: 8
+menus InsertMenuItem separators: FTYPE 803 TYPE 803 nothing to show 803
+menus the item's own menu by command from the bar: ret 1 err 0 sub new
+menus the bar by command into its submenu: ret 0 err 0 sub none
+separators appended, STRING: 803 ret 1 803 text again 3
+separators appended, FTYPE and STRING: 803 ret 1 3 text again 3
+separators appended, TYPE string: 803 ret 1 3 text again 3
+separators appended, FTYPE string: 803 ret 1 803 text again 3
+separators appended, FTYPE separator: 803 ret 1 803 text again 3
+separators appended, TYPE separator: 803 ret 1 803 text again 3
+separators inserted, STRING: 803 ret 1 803 text again 3
+separators inserted, FTYPE and STRING: 803 ret 1 3 text again 3
+separators inserted, TYPE string: 803 ret 1 3 text again 3
+separators inserted, FTYPE string: 803 ret 1 803 text again 3
+separators inserted, FTYPE separator: 803 ret 1 803 text again 3
+separators inserted, TYPE separator: 803 ret 1 803 text again 3
+separators nothing to show, STRING: 803 ret 1 803 text again 3
+separators nothing to show, FTYPE and STRING: 803 ret 1 3 text again 3
+separators nothing to show, TYPE string: 803 ret 1 3 text again 3
+separators nothing to show, FTYPE string: 803 ret 1 803 text again 3
+separators nothing to show, FTYPE separator: 803 ret 1 803 text again 3
+separators nothing to show, TYPE separator: 803 ret 1 803 text again 3
+separators a string, STRING: 0 ret 1 0 text again 0
+separators a string, FTYPE and STRING: 0 ret 1 0 text again 0
+separators a string, TYPE string: 0 ret 1 0 text again 0
+separators a string, FTYPE string: 0 ret 1 0 text again 0
+separators a string, FTYPE separator: 0 ret 1 803 text again 3
+separators a string, TYPE separator: 0 ret 1 803 text again 3
+separators a string checked, STRING: 8 ret 1 8 text again 8
+separators a string checked, FTYPE and STRING: 8 ret 1 8 text again 8
+separators a string checked, TYPE string: 8 ret 1 8 text again 8
+separators a string checked, FTYPE string: 8 ret 1 8 text again 8
+separators a string checked, FTYPE separator: 8 ret 1 80b text again b
+separators a string checked, TYPE separator: 8 ret 1 80b text again b
+shfi empty attrs=0080 flags=0110 ret=1 iIcon=own dwAttributes=00000000 hIcon=icon display="" type=""
+shfi empty attrs=0080 flags=4010 ret=list iIcon=own dwAttributes=00000000 hIcon=null display="" type=""
+shfi empty attrs=0080 flags=4011 ret=list iIcon=own dwAttributes=00000000 hIcon=null display="" type=""
+shfi empty attrs=0080 flags=0410 ret=1 iIcon=left dwAttributes=00000000 hIcon=null display="" type="Local Disk"
+shfi empty attrs=0080 flags=0210 ret=1 iIcon=left dwAttributes=00000000 hIcon=null display="Windows (C:)" type=""
+shfi empty attrs=0080 flags=0810 ret=1 iIcon=left dwAttributes=f080015d hIcon=null display="" type=""
+shfi empty attrs=0080 flags=0910 ret=1 iIcon=own dwAttributes=f080015d hIcon=icon display="" type=""
+shfi empty attrs=0080 flags=1010 ret=1 iIcon=-36 dwAttributes=00000000 hIcon=null display="C:\Windows\system32\imageres.dll" type=""
+shfi empty attrs=0080 flags=2010 ret=1 iIcon=left dwAttributes=cccccccc hIcon=null display="" type=""
+shfi empty attrs=0080 flags=8110 ret=1 iIcon=own dwAttributes=00000000 hIcon=icon display="" type=""
+shfi empty attrs=0080 flags=0710 ret=1 iIcon=own dwAttributes=00000000 hIcon=icon display="Windows (C:)" type="Local Disk"
+shfi empty attrs=0080 flags=0010 ret=1 iIcon=left dwAttributes=cccccccc hIcon=null display="" type=""
+power unregister 0: ret 0 err 87
