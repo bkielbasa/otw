@@ -1,0 +1,58 @@
+# Measured by scripts/windows-oracle/rm1866.c (rm1866.exe noshares, net) on
+# Windows Server 2022 and 2025, x86 and x64 alike, GitHub Actions run
+# 52584006432: numbers and codes, texts by their length but the built-in names.
+NetShareEnum no shares level=0 room=-1 st=0 buf=NULL read=0 total=0
+NetShareEnum no shares level=1 room=-1 st=0 buf=NULL read=0 total=0 resume=0
+NetShareEnum no shares level=2 room=-1 st=0 buf=NULL read=0 total=0
+NetShareEnum no shares level=502 room=-1 st=0 buf=NULL read=0 total=0
+NetShareEnum no shares level=503 room=-1 st=0 buf=NULL read=0 total=0
+NetShareEnum no shares level=501 room=-1 st=0 buf=NULL read=0 total=0
+NetShareEnum no shares level=1 room=40 st=0 buf=NULL read=0 total=0
+NetShareEnum no shares level=1 room=0 st=0 buf=NULL read=0 total=0
+NetShareEnum NULL level=3 room=-1 st=124 buf=NULL read=0 total=0
+NetShareEnum NULL level=99 room=-1 st=124 buf=NULL read=0 total=0
+NetShareEnum \\nosuchhost level=1 room=-1 st=53 buf=NULL read=0 total=0
+NetShareEnum \\nosuchhost level=99 room=-1 st=124 buf=NULL read=0 total=0
+NetUserEnum NULL level=4 filter=0x0 room=-1 st=124 buf=NULL read=0 total=0
+NetUserEnum NULL level=23 filter=0x0 room=-1 st=124 buf=NULL read=0 total=0
+NetUserEnum NULL level=99 filter=0x0 room=-1 st=124 buf=NULL read=0 total=0
+NetUserEnum NULL level=0 filter=0x1 room=-1 st=0 buf=NULL read=0 total=0
+NetUserEnum NULL level=0 filter=0x8 room=-1 st=0 buf=NULL read=0 total=0
+NetUserEnum NULL level=0 filter=0x10 room=-1 st=0 buf=NULL read=0 total=0
+NetUserEnum NULL level=0 filter=0x20 room=-1 st=0 buf=NULL read=0 total=0
+NetUserEnum \\nosuchhost level=0 filter=0x2 room=-1 st=1722 buf=NULL read=0 total=0
+NetUserEnum \\nosuchhost level=99 filter=0x2 room=-1 st=1722 buf=NULL read=0 total=0
+NetGroupEnum NULL level=0 room=-1 st=0 buf=set read=1 total=1
+ [0] name=in:4:None
+NetGroupEnum NULL level=1 room=-1 st=0 buf=set read=1 total=1
+ [0] name=in:4:None comment=in:14
+NetGroupEnum NULL level=2 room=-1 st=0 buf=set read=1 total=1
+ [0] name=in:4:None comment=in:14 id=513 attributes=0x7
+NetGroupEnum NULL level=3 room=-1 st=124 buf=NULL read=0 total=0
+NetGroupEnum NULL level=4 room=-1 st=124 buf=NULL read=0 total=0
+NetGroupEnum resumed level=1 room=-1 st=0 buf=set read=1 total=1 resume=0
+ [0] name=in:4:None comment=in:14
+NetGroupEnum room 0 level=0 room=0 st=2123 buf=NULL read=0 total=0
+NetGroupEnum room 1 level=0 room=1 st=2123 buf=NULL read=0 total=0
+NetGroupEnum \\nosuchhost level=0 room=-1 st=1722 buf=NULL read=0 total=0
+NetGroupEnum \\nosuchhost level=99 room=-1 st=1722 buf=NULL read=0 total=0
+NetGroupGetInfo None level=0 st=0 buf=set
+ [0] name=in:4:None
+NetGroupGetInfo None level=1 st=0 buf=set
+ [0] name=in:4:None comment=in:14
+NetGroupGetInfo None level=2 st=0 buf=set
+ [0] name=in:4:None comment=in:14 id=513 attributes=0x7
+NetGroupGetInfo None level=3 st=0 buf=set
+ [0] name=in:4:None comment=in:14 subs=5 rid=513 attributes=0x7
+NetGroupGetInfo None level=4 st=124 buf=untouched
+NetGroupGetInfo none level=1 st=0 buf=set
+ [0] name=in:4:None comment=in:14
+NetGroupGetInfo None level=1002 st=124 buf=untouched
+NetGroupGetInfo None level=1005 st=124 buf=untouched
+NetGroupGetInfo unknown level=1 st=2220 buf=untouched
+NetGroupGetInfo unknown level=99 st=2220 buf=untouched
+NetGroupGetInfo a local group level=1 st=2220 buf=untouched
+NetGroupGetInfo a user level=1 st=2220 buf=untouched
+NetGroupGetInfo empty level=1 st=2220 buf=untouched
+NetGroupGetInfo NULL name level=1 st=2202 buf=untouched
+NetGroupGetInfo \\nosuchhost level=1 st=1722 buf=untouched

@@ -2,9 +2,10 @@
 //! MSYS2 (Cygwin) runtime makes for the current user (#1988; MinGit's
 //! `msys-2.0.dll` takes a function its autoloader cannot find as fatal):
 //! NetUserGetInfo, NetLocalGroupGetInfo, NetUserGetLocalGroups,
-//! NetUserGetGroups, the NetApiBuffer* calls, and the domain calls a
-//! computer in a workgroup answers with an error (DsGetDcName,
-//! NetGetDCName, NetGetAnyDCName, DsEnumerateDomainTrusts). As measured
+//! NetUserGetGroups, the lists of shares, users and groups ([`lists`]),
+//! the NetApiBuffer* calls, and the domain calls a computer in a workgroup
+//! answers with an error (DsGetDcName, NetGetDCName, NetGetAnyDCName,
+//! DsEnumerateDomainTrusts). As measured
 //! (`scripts/windows-oracle/netapi1988.c`, Server 2025, a workgroup
 //! machine, 32- and 64-bit alike):
 //!
@@ -31,6 +32,8 @@ use crate::platform::prelude::*;
 
 use super::sid::Sid;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
+
+mod lists;
 
 const NERR_SUCCESS: u32 = 0;
 const ERROR_NOT_ENOUGH_MEMORY: u32 = 8;
@@ -72,7 +75,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "DsGetDcNameW" | "DsGetDcNameA" => 6,
         "NetUserGetGroups" => 7,
         "NetUserGetLocalGroups" => 8,
-        _ => return None,
+        _ => return lists::arg_count(name),
     })
 }
 
@@ -463,7 +466,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_u32_at(w(3), 0);
             RPC_S_SERVER_UNAVAILABLE
         }
-        _ => return None,
+        _ => lists::call(ctx, memory, name, &w)?,
     };
     Some(ApiOutcome::new(status, count))
 }
