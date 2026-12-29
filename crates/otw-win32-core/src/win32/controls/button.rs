@@ -594,7 +594,24 @@ pub(super) fn focus_rect(p: &mut Painter<'_>, rect: Rect) {
     }
 }
 
-pub(super) fn button_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+const BM_GETCHECK: u32 = 0x00F0;
+const BM_SETCHECK: u32 = 0x00F1;
+const BM_GETSTATE: u32 = 0x00F2;
+const BM_SETSTATE: u32 = 0x00F3;
+const BM_SETSTYLE: u32 = 0x00F4;
+const BM_CLICK: u32 = 0x00F5;
+
+/// Send a message to `hwnd`, or call `button_proc` when a test made the
+/// window without a procedure.
+fn send_button(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> u32 {
+    if ctx.shared.borrow().gui.wndproc_for(hwnd).is_some() {
+        send(ctx, memory, hwnd, msg, wparam, lparam)
+    } else {
+        button_proc(ctx, memory, hwnd, msg, wparam, lparam)
+    }
+}
+
+fn button_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (style, parent) = ctx
         .shared
         .borrow()
@@ -604,25 +621,26 @@ pub(super) fn button_click(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
         .unwrap_or((0, 0));
     match style & 0xF {
         3 => {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.check = if w.control.check & 3 == 0 { 1 } else { 0 };
-            }
+            let next = u32::from(send_button(ctx, memory, hwnd, BM_GETCHECK, 0, 0) == 0);
+            send_button(ctx, memory, hwnd, BM_SETCHECK, next, 0);
         }
         6 => {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.check = (w.control.check + 1) % 3;
-            }
+            let next = (send_button(ctx, memory, hwnd, BM_GETCHECK, 0, 0) + 1) % 3;
+            send_button(ctx, memory, hwnd, BM_SETCHECK, next, 0);
         }
         9 => {
-            // Uncheck the other auto radio buttons of the group.
-            let group = radio_group(ctx, parent, hwnd);
-            for other in group {
-                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(other) {
-                    if w.style & 0xF == 9 {
-                        w.control.check = (other == hwnd) as u32;
-                    }
+            send_button(ctx, memory, hwnd, BM_SETCHECK, 1, 0);
+            // Uncheck the other radio buttons of the group.
+            for other in radio_group(ctx, parent, hwnd) {
+                let radio = other != hwnd
+                    && if ctx.shared.borrow().gui.wndproc_for(other).is_some() {
+                        send(ctx, memory, other, WM_GETDLGCODE, 0, 0) & 0x40 != 0
+                    } else {
+                        ctx.shared.borrow().gui.window(other).is_some_and(|w| w.class.eq_ignore_ascii_case("button") && matches!(w.style & 0xF, 4 | 9))
+                    };
+                if radio {
+                    send_button(ctx, memory, other, BM_SETCHECK, 0, 0);
                 }
-                redraw(ctx, other);
             }
         }
         _ => {}
@@ -1256,10 +1274,7 @@ pub(super) fn button_proc(
             }
             ctx.shared.borrow_mut().gui.capture = hwnd;
             focus_by_mouse(ctx, memory, hwnd);
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.pressed = true;
-            }
-            redraw(ctx, hwnd);
+            send_button(ctx, memory, hwnd, BM_SETSTATE, 1, 0);
             0
         }
         WM_MOUSEMOVE => {
@@ -1275,15 +1290,9 @@ pub(super) fn button_proc(
                 .map(client_size)
                 .unwrap_or((0, 0));
             let inside = Rect::new(0, 0, cw, ch).contains(lo(lparam), hi(lparam));
-            let changed = {
-                let mut shared = ctx.shared.borrow_mut();
-                let w = shared.gui.window_mut(hwnd).unwrap();
-                let changed = w.control.pressed != inside;
-                w.control.pressed = inside;
-                changed
-            };
-            if changed {
-                redraw(ctx, hwnd);
+            let pressed = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.pressed);
+            if pressed != inside {
+                send_button(ctx, memory, hwnd, BM_SETSTATE, u32::from(inside), 0);
             }
             0
         }
@@ -1297,29 +1306,25 @@ pub(super) fn button_proc(
                 .borrow()
                 .gui
                 .window(hwnd)
-                .map(|w| w.control.pressed)
-                .unwrap_or(false);
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.pressed = false;
-            }
-            redraw(ctx, hwnd);
+                .is_some_and(|w| w.control.pressed);
             if pressed {
+                send_button(ctx, memory, hwnd, BM_SETSTATE, 0, 0);
                 button_click(ctx, memory, hwnd);
             }
             0
         }
         WM_KEYDOWN if wparam == 0x20 => {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.pressed = true;
+            if ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| !w.control.pressed) {
+                send_button(ctx, memory, hwnd, BM_SETSTATE, 1, 0);
             }
-            redraw(ctx, hwnd);
             0
         }
         WM_KEYUP if wparam == 0x20 => {
-            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                w.control.pressed = false;
+            let pressed = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.control.pressed);
+            if pressed {
+                send_button(ctx, memory, hwnd, BM_SETSTATE, 0, 0);
+                button_click(ctx, memory, hwnd);
             }
-            button_click(ctx, memory, hwnd);
             0
         }
         WM_SETFOCUS | WM_KILLFOCUS => {
@@ -1358,21 +1363,21 @@ pub(super) fn button_proc(
             7 => 0x100,
             _ => 0x2000,
         },
-        0x00F0 => ctx
+        BM_GETCHECK => ctx
             .shared
             .borrow()
             .gui
             .window(hwnd)
             .map(|w| w.control.check & 3)
             .unwrap_or(0),
-        0x00F1 => {
+        BM_SETCHECK => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.check = (w.control.check & !3) | (wparam & 3);
             }
             redraw(ctx, hwnd);
             0
         }
-        0x00F2 => ctx
+        BM_GETSTATE => ctx
             .shared
             .borrow()
             .gui
@@ -1384,14 +1389,14 @@ pub(super) fn button_proc(
                     | if w.control.button.dropdown { split_button::BST_DROPDOWNPUSHED } else { 0 }
             })
             .unwrap_or(0),
-        0x00F3 => {
+        BM_SETSTATE => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.pressed = wparam != 0;
             }
             redraw(ctx, hwnd);
             0
         }
-        0x00F4 => {
+        BM_SETSTYLE => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.style = (w.style & !0xFFFF) | (wparam & 0xFFFF);
             }
@@ -1400,8 +1405,23 @@ pub(super) fn button_proc(
             }
             0
         }
-        0x00F5 => {
-            button_click(ctx, memory, hwnd);
+        BM_CLICK => {
+            // BM_CLICK presses and releases the button with the mouse
+            // messages, taking the focus on the way (`radio2717.c`, #2723).
+            let already = ctx
+                .shared
+                .borrow_mut()
+                .gui
+                .window_mut(hwnd)
+                .map(|w| core::mem::replace(&mut w.control.button.clicking, true))
+                .unwrap_or(true);
+            if !already {
+                send_button(ctx, memory, hwnd, WM_LBUTTONDOWN, 0, 0);
+                send_button(ctx, memory, hwnd, WM_LBUTTONUP, 0, 0);
+                if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                    w.control.button.clicking = false;
+                }
+            }
             0
         }
         WM_SETTEXT => {

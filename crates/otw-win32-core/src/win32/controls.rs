@@ -641,6 +641,9 @@ mod ctrla2136_tests;
 mod radio2717_tests;
 
 #[cfg(test)]
+mod bm_click_tests;
+
+#[cfg(test)]
 mod unicode_tests;
 
 #[cfg(test)]
