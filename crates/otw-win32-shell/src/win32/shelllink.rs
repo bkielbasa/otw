@@ -399,15 +399,16 @@ impl crate::win32::dlls::Dll for Shell {
     }
 
     fn entry_points(&self, entries: &mut Vec<(String, String)>) {
-        use crate::win32::{appassoc, filedialog, taskbar, webbrowser};
-        let names = SHELL_LINK_METHODS.iter().chain(filedialog::methods()).chain(webbrowser::methods()).copied().chain(appassoc::methods()).chain(taskbar::methods()).chain(crate::win32::assocapi::methods());
+        use crate::win32::{appassoc, filedialog, progressdlg, taskbar, webbrowser};
+        let names = SHELL_LINK_METHODS.iter().chain(filedialog::methods()).chain(webbrowser::methods()).copied().chain(appassoc::methods()).chain(taskbar::methods()).chain(crate::win32::assocapi::methods()).chain(progressdlg::methods());
         entries.extend(names.map(|name| ("OLE32.dll".to_owned(), name.to_owned())));
     }
 
     fn ole_arg_count(&self, dll: &str, name: &str) -> Option<usize> {
-        use crate::win32::{appassoc, filedialog, taskbar, webbrowser};
+        use crate::win32::{appassoc, filedialog, progressdlg, taskbar, webbrowser};
         match dll {
             "ole32.dll" => arg_count(name)
+                .or_else(|| progressdlg::arg_count(name))
                 .or_else(|| filedialog::arg_count(name))
                 .or_else(|| webbrowser::arg_count(name))
                 .or_else(|| appassoc::arg_count(name))
@@ -420,8 +421,9 @@ impl crate::win32::dlls::Dll for Shell {
     }
 
     fn ole_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], count: usize) -> crate::win32::dlls::Answer<ApiOutcome> {
-        use crate::win32::{appassoc, commdlg, filedialog, taskbar, webbrowser};
+        use crate::win32::{appassoc, commdlg, filedialog, progressdlg, taskbar, webbrowser};
         match dll {
+            "ole32.dll" if progressdlg::arg_count(name).is_some() => Some(progressdlg::dispatch(ctx, memory, name, args)),
             "ole32.dll" if taskbar::arg_count(name).is_some() => Some(taskbar::dispatch(ctx, memory, name, args)),
             "ole32.dll" if arg_count(name).is_some() => Some(dispatch(ctx, memory, name, args)),
             "ole32.dll" if filedialog::arg_count(name).is_some() => Some(filedialog::dispatch(ctx, memory, name, args)),
@@ -444,6 +446,7 @@ impl crate::win32::dlls::Dll for Shell {
             Class::new(guid(appassoc::CLSID), "windows.storage.dll"),
             Class::new(guid(appassoc::CLSID_UI), "sud.dll"),
             Class::new(guid(taskbar::CLSID), "explorerframe.dll"),
+            Class::new(guid(crate::win32::progressdlg::CLSID), "shell32.dll"),
             Class::new(CLSID_SHELL_LINK, "windows.storage.dll"),
             Class::new(filedialog::CLSID_FILE_OPEN_DIALOG, "comdlg32.dll"),
             Class::new(filedialog::CLSID_FILE_SAVE_DIALOG, "comdlg32.dll"),
@@ -471,6 +474,7 @@ impl crate::win32::dlls::Dll for Shell {
         let save = clsid == filedialog::CLSID_FILE_SAVE_DIALOG.as_slice();
         let known = appassoc::is_class(clsid)
             || crate::win32::taskbar::is_class(clsid)
+            || crate::win32::progressdlg::is_class(clsid)
             || clsid == CLSID_SHELL_LINK.as_slice()
             || save
             || clsid == filedialog::CLSID_FILE_OPEN_DIALOG.as_slice();
@@ -489,6 +493,9 @@ impl crate::win32::dlls::Dll for Shell {
         }
         if crate::win32::taskbar::is_class(clsid) {
             return Some(crate::win32::taskbar::create(ctx, memory, &iid, out));
+        }
+        if crate::win32::progressdlg::is_class(clsid) {
+            return Some(crate::win32::progressdlg::create(ctx, memory, &iid, out));
         }
         if clsid == CLSID_SHELL_LINK.as_slice() {
             return Some(create(ctx, memory, &iid, out));
@@ -538,7 +545,7 @@ impl crate::win32::dlls::Dll for Shell {
 
     fn dialog_command(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: u32, code: u32) -> bool {
         if !crate::win32::commdlg::is_color_dialog(ctx, dialog) {
-            return false;
+            return crate::win32::progressdlg::command(ctx, dialog, id);
         }
         crate::win32::commdlg::color_command(ctx, memory, dialog, id, code);
         true
@@ -546,6 +553,7 @@ impl crate::win32::dlls::Dll for Shell {
 
     fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
         shared.ext.reset::<ColorDialog>();
+        shared.ext.reset::<crate::win32::progressdlg::Dialogs>();
     }
 }
 

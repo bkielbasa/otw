@@ -1035,7 +1035,7 @@ pub(super) fn run_modal(
 /// A message a dialog's modal loop took: the thread's message filter
 /// hooks first (MSGF_DIALOGBOX, as IsDialogMessage asks them, #802), then
 /// the dialog's keys, else translated and dispatched.
-pub(crate) fn dialog_loop_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, message: GuestMessage) {
+pub fn dialog_loop_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, message: GuestMessage) {
     if crate::win32::inputhook::filter_message(ctx, memory, crate::win32::inputhook::MSGF_DIALOGBOX, message) {
         return;
     }

@@ -1,4 +1,4 @@
-//! The shell's APIs: IShellLink (`shelllink`), the common dialogs (`filedialog`, `commdlg`), the WebBrowser control (`webbrowser`) and associations (`appassoc`).
+//! The shell's APIs: IShellLink (`shelllink`), the common dialogs (`filedialog`, `commdlg`), the progress dialog (`progressdlg`), the WebBrowser control (`webbrowser`) and associations (`appassoc`).
 //!
 //! A DLL family outside the Win32 core (#405): it registers with the core
 //! (`win32::dlls::registry`), which never names it. Its modules keep the
@@ -46,6 +46,7 @@ pub mod win32 {
     pub mod appassoc;
     pub mod assocapi;
     pub mod taskbar;
+    pub mod progressdlg;
 
     // What the core's `win32` imports for its children (`super::...`).
     #[allow(unused_imports)]

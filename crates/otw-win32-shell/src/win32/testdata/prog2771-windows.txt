@@ -1,0 +1,74 @@
+# What the shell's progress dialog answered on Windows Server 2025 and
+# Server 2022 (#2771): lines of scripts/windows-oracle/prog2771.cpp, GitHub
+# Actions run 52568287034 (2026-12-29), both servers and both widths the
+# same. A mineN is the probe's own text, a lenN one of Windows'.
+states before IOleWindow=00000000 GetWindow=80004005 window=none
+states before Stop=00000000
+states before SetTitle=00000000 null=00000000
+states before SetLine 0=00000000 1=00000000 2=00000000 3=00000000 4=00000000 null=00000000
+states before SetCancelMsg=00000000 null=00000000
+states before SetAnimation none=00000000 bad=00000000
+states before SetProgress=00000001 zero=00000001 over=00000001 SetProgress64=00000001 zero=00000001
+states before Timer reset=00000000 pause=00000000 resume=00000000 other=80004001
+states before HasUserCancelled=0
+states Start=00000000
+states started IOleWindow=00000000 GetWindow=00000000 window=some
+states refs while up=3
+states Start again=00000000
+states started again IOleWindow=00000000 GetWindow=00000000 window=some
+states same window=1
+states up SetTitle=00000000 null=00000000
+states up SetLine 0=00000000 1=00000000 2=00000000 3=00000000 4=00000000 null=00000000
+states up SetCancelMsg=00000000 null=00000000
+states up SetAnimation none=00000000 bad=00000000
+states up SetProgress=00000001 zero=00000001 over=00000001 SetProgress64=00000001 zero=00000001
+states up Timer reset=00000000 pause=00000000 resume=00000000 other=80004001
+states up HasUserCancelled=0
+states Stop=00000000
+states stopped IOleWindow=00000000 GetWindow=80004005 window=none
+states stopped SetTitle=00000000 null=00000000
+states stopped SetLine 0=00000000 1=00000000 2=00000000 3=00000000 4=00000000 null=00000000
+states stopped SetCancelMsg=00000000 null=00000000
+states stopped SetAnimation none=00000000 bad=00000000
+states stopped SetProgress=00000001 zero=00000001 over=00000001 SetProgress64=00000001 zero=00000001
+states stopped Timer reset=00000000 pause=00000000 resume=00000000 other=80004001
+states stopped HasUserCancelled=0
+states Stop again=00000000
+states Start after Stop=8000ffff
+states Stop of that=00000000
+flags normal at once class=#32770 mythread=0 mypid=1 visible=0 enabled=1 owner=owner parent=desktop ownerenabled=1 style=84ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags normal at 3/4 of 16 GiB class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=owner parent=desktop ownerenabled=1 style=94ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags normal   child class=Button id=0 style=50000001 ex=00000000 visible=1 enabled=1 at=303,129 size=75x25 text=len6
+flags normal   child class=msctls_progress32 id=0 style=50000000 ex=00000000 visible=1 enabled=1 at=22,90 size=355x15 text=len0 bar pos=750 low=0 high=1000
+flags noowner at once class=#32770 mythread=0 mypid=1 visible=0 enabled=1 owner=none parent=desktop ownerenabled=1 style=84ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags noowner at 3/4 of 16 GiB class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=none parent=desktop ownerenabled=1 style=94ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags noowner   child class=Button id=0 style=50000001 ex=00000000 visible=1 enabled=1 at=303,129 size=75x25 text=len6
+flags noowner   child class=msctls_progress32 id=0 style=50000000 ex=00000000 visible=1 enabled=1 at=22,90 size=355x15 text=len0 bar pos=750 low=0 high=1000
+flags modal at once class=#32770 mythread=0 mypid=1 visible=0 enabled=1 owner=owner parent=desktop ownerenabled=1 style=84c809cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags modal at 3/4 of 16 GiB class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=owner parent=desktop ownerenabled=0 style=94c809cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags modal   child class=Button id=0 style=50000001 ex=00000000 visible=1 enabled=1 at=303,129 size=75x25 text=len6
+flags modal   child class=msctls_progress32 id=0 style=50000000 ex=00000000 visible=1 enabled=1 at=22,90 size=355x15 text=len0 bar pos=750 low=0 high=1000
+flags nominimize at once class=#32770 mythread=0 mypid=1 visible=0 enabled=1 owner=owner parent=desktop ownerenabled=1 style=84c809cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags nominimize at 3/4 of 16 GiB class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=owner parent=desktop ownerenabled=1 style=94c809cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags nominimize   child class=Button id=0 style=50000001 ex=00000000 visible=1 enabled=1 at=303,129 size=75x25 text=len6
+flags nominimize   child class=msctls_progress32 id=0 style=50000000 ex=00000000 visible=1 enabled=1 at=22,90 size=355x15 text=len0 bar pos=750 low=0 high=1000
+flags marquee at once class=#32770 mythread=0 mypid=1 visible=0 enabled=1 owner=owner parent=desktop ownerenabled=1 style=84ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags marquee at 3/4 of 16 GiB class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=owner parent=desktop ownerenabled=1 style=94ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags marquee   child class=Button id=0 style=50000001 ex=00000000 visible=1 enabled=1 at=303,129 size=75x25 text=len6
+flags marquee   child class=msctls_progress32 id=0 style=50000008 ex=00000000 visible=1 enabled=1 at=22,90 size=355x15 text=len0 bar pos=0 low=0 high=1000
+flags nocancel at once class=#32770 mythread=0 mypid=1 visible=0 enabled=1 owner=owner parent=desktop ownerenabled=1 style=84ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags nocancel at 3/4 of 16 GiB class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=owner parent=desktop ownerenabled=1 style=94ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+flags nocancel   child class=Button id=0 style=50000001 ex=00000000 visible=0 enabled=1 at=303,129 size=75x25 text=len6
+flags nocancel   child class=msctls_progress32 id=0 style=50000000 ex=00000000 visible=1 enabled=1 at=22,90 size=355x15 text=len0 bar pos=750 low=0 high=1000
+cancel command before=0
+cancel command sent=1 cancelled as it returns=1
+cancel command after class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=owner parent=desktop ownerenabled=1 style=94ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine4
+cancel command   child class=Button id=0 style=58000001 ex=00000000 visible=1 enabled=0 at=303,129 size=75x25 text=len6
+cancel command   child class=msctls_progress32 id=0 style=50000008 ex=00000000 visible=1 enabled=1 at=22,90 size=355x15 text=len0 bar pos=0 low=0 high=1000
+cancel command set after class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=owner parent=desktop ownerenabled=1 style=94ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine1
+cancel command Stop=00000000 cancelled=1
+cancel command cancelled once gone=1
+cancel nocancel before=0
+cancel nocancel sent=1 cancelled as it returns=0
+cancel nocancel after class=#32770 mythread=0 mypid=1 visible=1 enabled=1 owner=owner parent=desktop ownerenabled=1 style=94ca09cc ex=00050101 size=416x202 client=400x163 answers=1 text=mine0
+round3 server=shell32.dll model=Both
