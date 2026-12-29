@@ -168,7 +168,7 @@ fn a_window_without_scroll_information_answers_error_no_scrollbars() {
 }
 
 #[test]
-fn scroll_styles_and_setters_give_scroll_information_and_sb_both_false_clears_it() {
+fn scroll_styles_and_setters_give_scroll_information_and_hiding_keeps_it() {
     let ctx = context();
     let mut p = Prog::new(&ctx, 8);
     // Created with WS_HSCROLL or WS_VSCROLL: pSBInfo starts at 0..100, page 0, pos 0.
