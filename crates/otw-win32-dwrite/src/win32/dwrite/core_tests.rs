@@ -389,8 +389,9 @@ fn directwrite_calls_reach_it_through_the_dll_registry() {
     assert_eq!(call32(&ctx, &mut m, "DWriteCreateFactory", &[0, 0x50, 0x100]), (OK, 3));
     assert_ne!(m.read_u32(0x100), Some(0));
     assert_eq!(ctx.shared.borrow().ext.get::<State>().objects.len(), 1, "the factory, in the leaf's state");
-    // Not one of its functions by name: nothing, as before.
-    assert_eq!(crate::win32::arg_count("DWrite.dll", &ImportName::Ordinal(1)), None);
+    // Its one export by its ordinal too (#2714), and no other.
+    assert_eq!(crate::win32::arg_count("DWrite.dll", &ImportName::Ordinal(1)), Some(3));
+    assert_eq!(crate::win32::arg_count("DWrite.dll", &ImportName::Ordinal(2)), None);
     assert!(crate::win32::dlls::registry::native32("DWRITE.DLL", "DW_Params_GetGamma").is_some_and(|native| native.is_some()));
     assert_eq!(crate::win32::dlls::registry::native32("DWrite.dll", "DW_Params_GetPixelGeometry").map(|native| native.is_some()), Some(false));
     assert!(crate::win32::dlls::registry::native32("gdi32.dll", "DW_Params_GetGamma").is_none());

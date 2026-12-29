@@ -956,7 +956,7 @@ fn set_host(dll: &str) -> &str {
 /// The x64 argument count of an import.
 pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize> {
     // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
-    let name = crate::win32::ole::import_as_named(dll, name);
+    let name = crate::win32::ole::import_of_width(dll, name, false);
     // Asked before every call, so KERNEL32's heap functions are not looked
     // for in every module (`heap_call`).
     if let Some(text) = by_name(name).filter(|text| heap_call(dll, text)) {

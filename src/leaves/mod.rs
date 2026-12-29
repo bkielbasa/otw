@@ -51,6 +51,9 @@ mod system_exports_tests;
 mod oleaut_ordinals_tests;
 
 #[cfg(test)]
+mod named_ordinals_tests;
+
+#[cfg(test)]
 mod also_exported_tests;
 
 #[cfg(test)]

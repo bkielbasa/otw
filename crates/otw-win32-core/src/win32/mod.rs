@@ -674,7 +674,7 @@ fn ipc_for_32_bit(name: &str, args: &[u32]) -> bool {
 /// functions written for the 64-bit path (`x86`, #166).
 pub fn arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
-    let name = ole::import_as_named(dll, name);
+    let name = ole::import_of_width(dll, name, true);
     // A DLL's COM entry points and the class objects (#2488).
     if let Some(count) = name.as_str().and_then(|text| nt6::classobj::arg_count(dll, text, true)) {
         return count;

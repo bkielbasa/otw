@@ -463,7 +463,7 @@ impl ApiContext {
         let resolved = self.resolve(dll, name)?;
         let (dll, name) = (resolved.dll(), resolved.name());
         // OLEAUT32's functions OTW has by name, imported by ordinal (#681).
-        let name = ole::import_as_named(dll, name);
+        let name = ole::import_of_width(dll, name, !args.x64());
         // Its first call into USER or GDI makes the thread a GUI thread (#879).
         user::made_call(self, memory.current_thread(), dll, name);
         // A file call's disk work may run without the process's lock (`slow`).

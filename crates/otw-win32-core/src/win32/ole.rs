@@ -273,6 +273,18 @@ pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
     }
 }
 
+/// [`import_as_named`] for a program of one width: the graphics DLLs' and
+/// WINSPOOL's functions too, whose ordinals may differ between the 32-bit
+/// (`pe32`) and the 64-bit DLL (#2714).
+pub fn import_of_width<'a>(dll: &str, name: &'a ImportName, pe32: bool) -> &'a ImportName {
+    if let ImportName::Ordinal(ordinal) = name {
+        if let Some(named) = crate::win32::system_exports::named_at(dll, *ordinal, pe32) {
+            return ImportName::named(named);
+        }
+    }
+    import_as_named(dll, name)
+}
+
 fn oleaut32_args(ordinal: u16) -> Option<usize> {
     Some(match ordinal {
         2 | 6 | 7 | 8 | 9 | 16 | 17 | 18 | 21 | 22 | 24 | 37 | 38 | 39 | 149 => 1,

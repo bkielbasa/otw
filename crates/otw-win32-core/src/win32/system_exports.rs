@@ -95,6 +95,22 @@ pub fn has(dll: &str, name: &str, pe32: bool) -> bool {
     listed(dll, pe32).iter().any(|(_, export)| *export == Some(name))
 }
 
+/// The DLLs whose named functions are served by their ordinals too, from
+/// the list: import libraries bind some of them so. `d2d1.lib` has
+/// `D2D1CreateFactory` as ordinal 1 and `winspool.lib`
+/// `GetDefaultPrinterW` as 203 (LibreOffice, #2714).
+const BY_ORDINAL: &[&str] = &["d2d1.dll", "dwrite.dll", "d3d11.dll", "dxgi.dll", "winspool.drv"];
+
+/// The function a [`BY_ORDINAL`] DLL has at `ordinal`, if OTW serves it:
+/// in the 64-bit DLL or (`pe32`) the 32-bit one, which for DXGI's
+/// factories differ (CreateDXGIFactory is 10 in one and 12 in the other).
+pub fn named_at(dll: &str, ordinal: u16, pe32: bool) -> Option<&'static str> {
+    if !BY_ORDINAL.iter().any(|known| known.eq_ignore_ascii_case(dll)) {
+        return None;
+    }
+    listed(dll, pe32).into_iter().find(|(at, _)| *at == ordinal)?.1
+}
+
 /// What OTW's 64-bit file of `dll` exports: nothing for a DLL Windows
 /// has not, or one OTW has no function of.
 pub fn of(dll: &str) -> Vec<Export> {
