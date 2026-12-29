@@ -217,6 +217,22 @@ fn list_measure_rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
     }
 }
 
+/// The horizontal bar of a list box made with WS_HSCROLL: 0..0 with a
+/// page of 1 and not shown (LBS_DISABLENOSCROLL: shown, unavailable), as
+/// Windows' is until LB_SETHORIZONTALEXTENT makes it wider than the list
+/// (`bars2012.c`, run 52549077183, #2012). OTW's list scrolls only up
+/// and down.
+fn no_horizontal_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let kept = {
+        let mut shared = ctx.shared.borrow_mut();
+        let Some(w) = shared.gui.window_mut(hwnd).filter(|w| w.style & user::WS_HSCROLL != 0) else { return };
+        w.ensure_scroll_info();
+        w.scroll[0] = (0, 0, 0, 1);
+        w.style & LBS_DISABLENOSCROLL != 0
+    };
+    user::show_scroll_bar(ctx, memory, hwnd, 0, kept);
+}
+
 /// A list box made with WS_VSCROLL shows its scroll bar only while its
 /// items do not fit (LBS_DISABLENOSCROLL: always), as Windows does; the
 /// bar's range is the items, its page the rows that show.
@@ -1159,6 +1175,7 @@ pub(super) fn listbox_proc(
                 w.control.wants_vscroll = w.style & user::WS_VSCROLL != 0;
             }
             list_measure_rows(ctx, memory, hwnd);
+            no_horizontal_scroll(ctx, memory, hwnd);
             fit_list_scroll_bar(ctx, memory, hwnd);
             0
         }

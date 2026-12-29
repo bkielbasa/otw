@@ -312,6 +312,56 @@ fn hidden_bars_keep_their_ranges_and_positions() {
     assert_eq!(replayed, 10);
 }
 
+/// The bars of multi-line edits and of list boxes made with WS_HSCROLL
+/// (#2012, `bars2012.c`): which show and which parts of them are
+/// unavailable, as on Windows, and the horizontal range 0..0 with a page
+/// of 1 wherever Windows has it (an edit with short lines has their width
+/// there, OTW's none; a list box with both bars has 0..100, hidden, until
+/// its vertical one shows).
+#[test]
+fn a_horizontal_bar_with_nothing_to_scroll_is_not_live() {
+    let mut compared = 0;
+    for (ptr_size, info) in [(4, INFO), (8, HIGH_INFO)] {
+        for (class, kind) in [("Edit", "edit "), ("ListBox", "list ")] {
+            for (title, lines) in bar_sections(kind) {
+                let ctx = context();
+                let mut p = Prog::new(&ctx, ptr_size);
+                let top = p.make(CLASS, WS_POPUP, 0);
+                let mut style = WS_CHILD | WS_VISIBLE | WS_HSCROLL;
+                style |= if title.starts_with("HV") { WS_VSCROLL } else { 0 };
+                style |= if class == "Edit" { 0x4 } else { 0 };
+                style |= if title.ends_with("auto") { 0xC0 } else { 0 };
+                style |= if title.ends_with("always") { 0x1000 } else { 0 };
+                let hwnd = p.make(class, style, top);
+                for line in lines {
+                    let (what, wanted) = line.split_once(": ").unwrap();
+                    match what {
+                        "two short lines" => {
+                            let text = p.text("one\r\ntwo");
+                            send(&ctx, &mut p, hwnd, WM_SETTEXT, 0, text);
+                        }
+                        "one item" | "41 items" => {
+                            for _ in 0..if what == "one item" { 1 } else { 40 } {
+                                let text = p.text("one");
+                                send(&ctx, &mut p, hwnd, 0x0180, 0, text);
+                            }
+                        }
+                        _ => {}
+                    }
+                    let ours = p.bars(info, hwnd);
+                    let states = |line: &str| -> Vec<String> { line.split(" | ").map(|bar| bar.split_once("states").map_or(bar, |b| b.1).to_owned()).collect() };
+                    assert_eq!(states(&ours), states(wanted), "{kind}{title}, {what}, {ptr_size}: {ours}");
+                    if wanted.contains("horz 0..0 ") {
+                        assert!(ours.contains("| horz 0..0 page 1 pos 0 track 0 "), "{kind}{title}, {what}, {ptr_size}: {ours}");
+                    }
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(compared, 36);
+}
+
 #[test]
 fn a_scrollbar_control_answers_sb_ctl_and_lacks_standard_scrollbars() {
     let ctx = context();

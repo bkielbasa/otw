@@ -21,7 +21,10 @@ pub(super) fn line_of(lines: &[(usize, usize)], index: usize) -> usize {
 }
 
 /// Keeps a multiline edit's first shown line in range and its vertical
-/// scroll bar (WS_VSCROLL) in step with it.
+/// scroll bar (WS_VSCROLL) in step with it. Its horizontal one
+/// (WS_HSCROLL) is 0..0 with a page of 1, unavailable, as Windows' is
+/// while the widest line fits (#2012, `bars2012.c`): OTW's edit follows
+/// the caret and has nothing for that bar to scroll.
 fn edit_sync_scroll(ctx: &ApiContext, hwnd: u32) {
     let mut shared = ctx.shared.borrow_mut();
     let Some(w) = shared.gui.window(hwnd) else {
@@ -36,12 +39,14 @@ fn edit_sync_scroll(ctx: &ApiContext, hwnd: u32) {
         return;
     };
     w.control.scroll_line = w.control.scroll_line.clamp(0, (count - visible).max(0));
-    if w.style & 0x0020_0000 != 0 {
-        w.ensure_scroll_info();
-        let bar = (0, count - 1, w.control.scroll_line, visible as u32);
-        if w.scroll[1] != bar {
-            w.scroll[1] = bar;
-            w.nc_dirty = true;
+    let bars = [(user::WS_HSCROLL, (0, 0, 0, 1)), (user::WS_VSCROLL, (0, count - 1, w.control.scroll_line, visible as u32))];
+    for (index, (style, bar)) in bars.into_iter().enumerate() {
+        if w.style & style != 0 {
+            w.ensure_scroll_info();
+            if w.scroll[index] != bar {
+                w.scroll[index] = bar;
+                w.nc_dirty = true;
+            }
         }
     }
 }
@@ -574,8 +579,10 @@ fn edit_window_proc(
         user::WM_NCCREATE => {
             let result = def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
             let given = ctx.shared.borrow().gui.window(hwnd).filter(|w| !w.class.eq_ignore_ascii_case("edit")).map(|w| w.title.encode_utf16().collect());
-            if let Some(units) = given {
-                edit_set_text(ctx, hwnd, units);
+            match given {
+                Some(units) => edit_set_text(ctx, hwnd, units),
+                // (Its bars' ranges, before anything is painted.)
+                None => edit_sync_scroll(ctx, hwnd),
             }
             result
         }
