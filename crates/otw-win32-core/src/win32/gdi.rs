@@ -30,6 +30,7 @@ mod colors;
 mod compose;
 pub mod drawn_parts;
 mod dib;
+mod dib_rows;
 mod dib_view;
 mod font;
 mod enum_fonts;
@@ -52,6 +53,8 @@ mod test_support;
 mod drawn_parts_tests;
 #[cfg(test)]
 mod whole_blit_tests;
+#[cfg(test)]
+mod dib_rows_tests;
 #[cfg(test)]
 mod colors_tests;
 #[cfg(test)]

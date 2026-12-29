@@ -207,7 +207,7 @@ fn with_two_surfaces_drawing(
     let src_dc = src_dc.unwrap_or(0);
     // A source that is a DIB section of its own: its rows read and decoded
     // first, without the lock (#212).
-    let decoded = uses_source
+    let mut decoded = uses_source
         .then(|| {
             let shared = ctx.shared.borrow();
             let dst = resolve(&shared, hdc)?;
@@ -248,7 +248,7 @@ fn with_two_surfaces_drawing(
             let (top, bottom) = source_rows(sy, sh);
             let height = shared.gdi.bitmap_surface(handle).map_or(0, |s| s.height);
             let wanted = (handle, top.clamp(0, height), bottom.clamp(0, height));
-            let done = decoded.as_ref().is_some_and(|rows| (rows.handle, rows.top, rows.bottom) == wanted && put_decoded_rows(shared, rows));
+            let done = decoded.as_mut().is_some_and(|rows| (rows.handle, rows.top, rows.bottom) == wanted && dib_rows::give_decoded_rows(shared, rows).is_some());
             if !done {
                 sync_in_rows(memory, shared, handle, top, bottom);
             }

@@ -661,6 +661,13 @@ pub(super) fn sync_in_rows_unlocked(ctx: &ApiContext, memory: &mut dyn GuestMemo
     let first = if info.height > 0 { height - bottom } else { top } as usize;
     let pixels = crate::win32::slow::rendering(ctx, || {
         let data = memory.read_bytes_unlocked(bits + (first * stride) as u32, lines * stride)?;
+        // (32-bit rows as they are, into a buffer not zeroed first, #1785.)
+        if info.bpp == 32 && bpp.0 != 1 && info.masks.is_none_or(|masks| masks == STANDARD_MASKS) {
+            let keep = if bpp.1 { u32::MAX } else { 0xFF_FFFF };
+            if let Some(pixels) = dib_rows::plain_rows(&data, info.width.unsigned_abs() as usize, lines, info.height > 0, keep) {
+                return Some(pixels);
+            }
+        }
         // The rows as a section of their own, `lines` high: its row 0 is
         // the surface's row `top`, bottom-up or top-down alike.
         let mut part_info = info.clone();
