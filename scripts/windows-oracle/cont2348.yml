@@ -1,0 +1,56 @@
+# The flags an exception's handlers run with, the alignment check, and what
+# contexts leave behind (#2348). Built x86 and x64, run on Server 2025 and
+# 2022; each section in a process of its own that ends itself if a case does
+# not come back.
+name: cont2348
+on:
+  push:
+    branches: [ci-2348]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT cont2348.c /Febin/cont2348-x86.exe /link /SAFESEH:NO
+          exit $LASTEXITCODE
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: build x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT cont2348.c /Febin/cont2348-x64.exe
+          exit $LASTEXITCODE
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          foreach ($arch in 'x86','x64') {
+            foreach ($s in 'flags','frame','uef','align','unwind','suspended','restore','selectors','privileged','prefixes','floating') {
+              ("[{0}]" -f $s) | Add-Content out\cont2348-$arch.txt
+              cmd /c "bin\cont2348-$arch.exe $s >> out\cont2348-$arch.txt 2>&1"
+              ("exit {0}={1:X8}" -f $s, $LASTEXITCODE) | Add-Content out\cont2348-$arch.txt
+            }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cont2348-${{ matrix.os }}
+          path: scripts/windows-oracle/out

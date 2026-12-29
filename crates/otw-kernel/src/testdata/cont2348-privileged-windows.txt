@@ -1,0 +1,54 @@
+# What scripts/windows-oracle/cont2348.c printed on Windows Server 2022,
+# GitHub Actions runs 52454166340 (the section `privileged`) and 52458150063
+# (`prefixes`: the names that end in a number of 66 prefixes), 2026-12-29: a
+# selection of their lines. Numbers and codes of OTW's own probe.
+[x86]
+cli-1 veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+cli-2 veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF handler-flags 246 context-flags 10202
+wbinvd-2 veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF handler-flags 246 context-flags 10202
+cli veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+sti veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+hlt veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+in-al-imm veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+in-eax-dx veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+out-dx-al veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+insb veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+outsd veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+four-prefixes-cli veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+14-prefixes-cli veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF handler-flags 246 context-flags 10202
+wbinvd veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+rdmsr veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+mov-eax-cr0 veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+mov-dr7-eax veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+lgdt veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+lmsw veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+invlpg veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+xsetbv veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF handler-flags 246 context-flags 10202
+ltr veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 10202
+mov-ss-0 veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFF handler-flags 246 context-flags 10202
+[x64]
+cli-1 veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 206 context-flags 10202
+cli-2 veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF handler-flags 206 context-flags 10202
+wbinvd-2 veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF handler-flags 206 context-flags 10202
+cli veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+sti veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+hlt veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+in-al-imm veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+in-eax-dx veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+out-dx-al veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+insb veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+outsd veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+four-prefixes-cli veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+14-prefixes-cli veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF handler-flags 202 context-flags 10202
+rex-cli veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+wbinvd veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+rdmsr veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+mov-eax-cr0 veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+mov-dr7-eax veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+lgdt veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+lmsw veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+invlpg veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+swapgs veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+xsetbv veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF handler-flags 202 context-flags 10202
+ltr veh: code C0000096 flags 0 addr +0 pc +0 params 0 handler-flags 202 context-flags 10202
+mov-ss-0 veh: code C0000005 flags 0 addr +0 pc +0 params 2 p 0 p FFFFFFFFFFFFFFFF handler-flags 202 context-flags 10202

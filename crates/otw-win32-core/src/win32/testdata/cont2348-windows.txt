@@ -1,0 +1,33 @@
+# What scripts/windows-oracle/cont2348.c printed on Windows Server 2022,
+# GitHub Actions run 52450967070 (2026-12-29), the sections `unwind`,
+# `suspended` and `restore`: a selection of their lines. Numbers and codes
+# of OTW's own probe.
+[x86]
+eax handler: code C0000027 flags 2 cf 10007 eax 77 ebx 0 ecx-kept 0 edx-kept 0 esi 0 edi 0
+eax after: eax 78 ebx 0 ecx 0 edx 0 esi 0 edi 0 ebp +0 elsewhere 0 cf 0
+ebx after: eax 77 ebx 1 ecx 0 edx 0 esi 0 edi 0 ebp +0 elsewhere 0 cf 0
+ecx after: eax 77 ebx 0 ecx C2 edx 0 esi 0 edi 0 ebp +0 elsewhere 0 cf 0
+edx after: eax 77 ebx 0 ecx 0 edx D2 esi 0 edi 0 ebp +0 elsewhere 0 cf 0
+esi after: eax 77 ebx 0 ecx 0 edx 0 esi 1 edi 0 ebp +0 elsewhere 0 cf 0
+edi after: eax 77 ebx 0 ecx 0 edx 0 esi 0 edi 1 ebp +0 elsewhere 0 cf 0
+eflags after: eax 77 ebx 0 ecx 0 edx 0 esi 0 edi 0 ebp +0 elsewhere 0 cf 1
+eip after: eax 77 ebx 0 ecx 0 edx 0 esi 0 edi 0 ebp +0 elsewhere 1 cf 0
+same: get 1 entry-is-start 1 argument 7 flags 202
+same: set 1 error 0 resume 1
+debug get 1 dr0 +2 dr1 1234 dr6 0 dr7 1 cf 10010
+entry: wait 0 exit 2 ran 207 hits 0
+argument: wait 0 exit 1 ran 109 hits 0
+ntcontinue get 1 dr0 +2 dr1 0 dr6 FFFF0FF0 dr7 1 cf 10010
+ntcontinue no-flag get 1 dr0 0 dr1 0 dr6 0 dr7 0 cf 10010
+restore get 1 dr0 +2 dr1 0 dr6 FFFF0FF0 dr7 1 cf 10010
+restore no-flag get 1 dr0 0 dr1 0 dr6 0 dr7 0 cf 10010
+[x64]
+same: get 1 entry-is-start 1 argument 7 flags 200
+same: set 1 error 0 resume 1
+debug get 1 dr0 +2 dr1 1234 dr6 0 dr7 1 cf 100010
+entry: wait 0 exit 2 ran 207 hits 0
+argument: wait 0 exit 1 ran 109 hits 0
+ntcontinue get 1 dr0 +2 dr1 0 dr6 FFFF0FF0 dr7 401 cf 100010
+ntcontinue no-flag get 1 dr0 0 dr1 0 dr6 0 dr7 0 cf 100010
+restore get 1 dr0 +2 dr1 0 dr6 FFFF0FF0 dr7 401 cf 100010
+restore no-flag get 1 dr0 0 dr1 0 dr6 0 dr7 0 cf 100010

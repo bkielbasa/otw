@@ -1,0 +1,33 @@
+# What scripts/windows-oracle/cont2348.c printed on Windows Server 2022,
+# GitHub Actions run 52458150063 (2026-12-29), the section `floating`: a
+# selection of its lines. Numbers and codes of OTW's own probe.
+[x86]
+fsw B084 mxcsr 1F80 x87-zero veh: code C000008E flags 0 addr +2 pc +2 params 1 p 0 handler-flags 206 context-flags 10202
+fsw B081 mxcsr 1F80 x87-invalid veh: code C0000090 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 206 context-flags 10202
+fsw 80C1 mxcsr 1F80 x87-stack-under veh: code C0000092 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 206 context-flags 10202
+fsw 82C1 mxcsr 1F80 x87-stack-over veh: code C0000092 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 206 context-flags 10202
+fsw B882 mxcsr 1F80 x87-denormal veh: code C0000090 flags 0 addr +4 pc +4 params 1 p 0 handler-flags 206 context-flags 10202
+fsw B088 mxcsr 1F80 x87-over veh: code C0000091 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 206 context-flags 10202
+fsw B090 mxcsr 1F80 x87-under veh: code C0000093 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 206 context-flags 10202
+fsw BAA0 mxcsr 1F80 x87-inexact veh: code C000008F flags 0 addr +4 pc +4 params 1 p 0 handler-flags 206 context-flags 10202
+fsw 0 mxcsr 1D84 sse-zero veh: code C00002B5 flags 0 addr +0 pc +0 params 2 p 0 p 1D84 handler-flags 206 context-flags 10202
+fsw 0 mxcsr 1F01 sse-invalid veh: code C00002B5 flags 0 addr +0 pc +0 params 2 p 0 p 1F01 handler-flags 206 context-flags 10202
+fsw 0 mxcsr 1E82 sse-denormal veh: code C00002B5 flags 0 addr +0 pc +0 params 2 p 0 p 1E82 handler-flags 206 context-flags 10202
+fsw 0 mxcsr 1B88 sse-over veh: code C00002B4 flags 0 addr +0 pc +0 params 2 p 0 p 1B88 handler-flags 206 context-flags 10202
+fsw 0 mxcsr 1790 sse-under veh: code C00002B4 flags 0 addr +0 pc +0 params 2 p 0 p 1790 handler-flags 206 context-flags 10202
+fsw 0 mxcsr FA0 sse-inexact veh: code C00002B4 flags 0 addr +0 pc +0 params 2 p 0 p FA0 handler-flags 206 context-flags 10202
+[x64]
+fsw B084 mxcsr 1F80 x87-zero veh: code C000008E flags 0 addr +2 pc +2 params 1 p 0 handler-flags 202 context-flags 10202
+fsw B081 mxcsr 1F80 x87-invalid veh: code C0000090 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 202 context-flags 10202
+fsw 80C1 mxcsr 1F80 x87-stack-under veh: code C0000092 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 202 context-flags 10202
+fsw 82C1 mxcsr 1F80 x87-stack-over veh: code C0000092 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 202 context-flags 10202
+fsw B882 mxcsr 1F80 x87-denormal veh: code C0000090 flags 0 addr +4 pc +4 params 1 p 0 handler-flags 202 context-flags 10202
+fsw B088 mxcsr 1F80 x87-over veh: code C0000091 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 202 context-flags 10202
+fsw B090 mxcsr 1F80 x87-under veh: code C0000093 flags 0 addr +2 pc +2 params 1 p 0 handler-flags 202 context-flags 10202
+fsw BAA0 mxcsr 1F80 x87-inexact veh: code C000008F flags 0 addr +4 pc +4 params 1 p 0 handler-flags 202 context-flags 10202
+fsw 0 mxcsr 1D84 sse-zero veh: code C000008E flags 0 addr +0 pc +0 params 2 p 0 p 1D84 handler-flags 202 context-flags 10202
+fsw 0 mxcsr 1F01 sse-invalid veh: code C0000090 flags 0 addr +0 pc +0 params 2 p 0 p 1F01 handler-flags 202 context-flags 10202
+fsw 0 mxcsr 1E82 sse-denormal veh: code C0000090 flags 0 addr +0 pc +0 params 2 p 0 p 1E82 handler-flags 202 context-flags 10202
+fsw 0 mxcsr 1B88 sse-over veh: code C0000091 flags 0 addr +0 pc +0 params 2 p 0 p 1B88 handler-flags 202 context-flags 10202
+fsw 0 mxcsr 1790 sse-under veh: code C0000093 flags 0 addr +0 pc +0 params 2 p 0 p 1790 handler-flags 202 context-flags 10202
+fsw 0 mxcsr FA0 sse-inexact veh: code C000008F flags 0 addr +0 pc +0 params 2 p 0 p FA0 handler-flags 202 context-flags 10202

@@ -1,0 +1,23 @@
+# What scripts/windows-oracle/cont2348.c printed on Windows Server 2022,
+# GitHub Actions run 52450967070 (2026-12-29), the section `flags`: a
+# selection of its lines. Numbers and codes of OTW's own probe.
+[x86]
+cc 202 unchanged veh: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 handler-flags 246 context-flags 202
+cc 602 unchanged veh: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 handler-flags 246 context-flags 602
+cc 602 unchanged after: 602
+cc 602 cleared after: 202
+cc ED7 unchanged veh: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 handler-flags 246 context-flags ED7
+f1 602 unchanged veh: code 80000004 flags 0 addr +1 pc +1 params 0 handler-flags 246 context-flags 602
+f1 602 unchanged after: 602
+cd2c 602 unchanged veh: code C0000420 flags 0 addr +0 pc +0 params 0 handler-flags 246 context-flags 602
+cd2c 602 unchanged after: 602
+[x64]
+cc 202 unchanged veh: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 handler-flags 206 context-flags 202
+cc 602 unchanged veh: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 handler-flags 206 context-flags 602
+cc 602 unchanged after: 602
+cc 602 cleared after: 202
+cc ED7 unchanged veh: code 80000003 flags 0 addr +0 pc +0 params 1 p 0 handler-flags 206 context-flags ED7
+f1 602 unchanged veh: code 80000004 flags 0 addr +1 pc +1 params 0 handler-flags 206 context-flags 602
+f1 602 unchanged after: 602
+cd2c 602 unchanged veh: code C0000420 flags 0 addr +0 pc +0 params 0 handler-flags 206 context-flags 602
+cd2c 602 unchanged after: 602
