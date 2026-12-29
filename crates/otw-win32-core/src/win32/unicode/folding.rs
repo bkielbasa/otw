@@ -75,7 +75,7 @@ fn mapped(text: &[u16], runs: &[Run], long: &[Sequence]) -> Vec<u16> {
     out
 }
 
-fn units(codes: &[u32]) -> Vec<u16> {
+pub(super) fn units(codes: &[u32]) -> Vec<u16> {
     let mut out = Vec::with_capacity(codes.len());
     for &code in codes {
         match code.checked_sub(0x1_0000) {
@@ -103,7 +103,7 @@ fn class(code: u32) -> u8 {
     }
 }
 
-fn take_apart(code: u32, out: &mut Vec<u32>) {
+pub(super) fn take_apart(code: u32, out: &mut Vec<u32>) {
     if let Some(syllable) = code.checked_sub(SYLLABLES).filter(|&s| s < LEADINGS * VOWELS * TRAILINGS) {
         out.extend([LEADING + syllable / (VOWELS * TRAILINGS), VOWEL + syllable % (VOWELS * TRAILINGS) / TRAILINGS]);
         if syllable % TRAILINGS != 0 {
@@ -133,14 +133,29 @@ fn decomposed(text: &[u16]) -> Result<Vec<u32>, u32> {
         }
         take_apart(code, &mut out);
     }
-    // The marks after a letter by their class, those of one as they came.
+    order_marks(&mut out);
+    Ok(out)
+}
+
+/// The marks after a letter by their class, those of one as they came.
+pub(super) fn order_marks(codes: &mut [u32]) {
     let mut start = 0;
-    while start < out.len() {
-        let end = out[start..].iter().position(|&code| class(code) == 0).map_or(out.len(), |length| start + length);
-        out[start..end].sort_by_key(|&code| class(code));
+    while start < codes.len() {
+        let end = codes[start..].iter().position(|&code| class(code) == 0).map_or(codes.len(), |length| start + length);
+        codes[start..end].sort_by_key(|&code| class(code));
         start = end + 1;
     }
-    Ok(out)
+}
+
+/// Whether what comes before `code` may still change with it there: a mark,
+/// which may move before it, or (composing) what joins with a letter.
+pub(super) fn follows(code: u32, composing: bool) -> bool {
+    class(code) != 0
+        || composing
+            && code >= 0x300
+            && ((VOWEL..VOWEL + VOWELS).contains(&code)
+                || (TRAILING + 1..TRAILING + TRAILINGS).contains(&code)
+                || fold::TOGETHER.iter().any(|&index| fold::APART[usize::from(index)].2 == code))
 }
 
 fn pair(first: u32, second: u32) -> Option<u32> {
@@ -161,7 +176,7 @@ fn pair(first: u32, second: u32) -> Option<u32> {
 }
 
 /// The canonical composition of a decomposed text (form C of form D).
-fn composed(codes: &[u32]) -> Vec<u32> {
+pub(super) fn composed(codes: &[u32]) -> Vec<u32> {
     let mut out: Vec<u32> = Vec::with_capacity(codes.len());
     // The last letter's place in `out`, and the class of what came after.
     let mut letter: Option<usize> = None;

@@ -3,11 +3,13 @@
 FoldString makes of each character, as measured on real Windows, and
 Unicode's canonical (de)compositions and combining classes (#2260).
 
-    scripts/gen-fold.py --measured FILE [--dir DIR] [--out FILE]
+    scripts/gen-fold.py --measured FILE --normalize MAP [--dir DIR] [--out FILE]
 
-FILE is the output of `kern2260 fold` (scripts/windows-oracle/kern2260.c,
-an artifact of the kern2260 workflow). Its "fold digits", "fold zone" and
-"fold ligatures" lines are the whole of MAP_FOLDDIGITS, MAP_FOLDCZONE and
+MAP is the output of `norm2572 map` (scripts/windows-oracle/norm2572.c,
+#2572), which says what Windows has above the BMP. FILE is the output of
+`kern2260 fold` (scripts/windows-oracle/kern2260.c, an artifact of the
+kern2260 workflow). Its "fold digits", "fold zone" and "fold ligatures"
+lines are the whole of MAP_FOLDDIGITS, MAP_FOLDCZONE and
 MAP_EXPAND_LIGATURES, a character or a run of them at a time:
 
     FROM-LAST=TO   each becomes TO
@@ -153,6 +155,32 @@ def check(lines, classes, direct, excluded):
         sys.exit(f"the marks' order is not Unicode's: {levels}")
 
 
+def above_the_bmp(lines, classes, direct):
+    """Drop the decompositions and marks above the BMP that Windows does not
+    have either, by `norm2572 map`'s lines: every one NormalizeString's form
+    D takes apart or orders (FoldString has the same ones). Those in the BMP
+    must be what the fold lines left."""
+    apart, marks = set(), set()
+    for line in lines:
+        fields = line.split()
+        if len(fields) == 3 and fields[:2] == ["map", "d"]:
+            apart.add(int(fields[2].split(":")[0], 16))
+        elif len(fields) == 2 and fields[0] == "order":
+            first, _, last = fields[1].split("=")[0].partition("-")
+            marks.update(range(int(first, 16), int(last, 16) + 1))
+    if not apart or not marks:
+        sys.exit("no map or order lines")
+    wrong = {c for c in apart ^ set(direct) if c <= 0xFFFF} | {c for c in marks ^ {c for c in classes if c not in direct} if c <= 0xFFFF}
+    wrong |= apart - set(direct) | marks - set(classes)
+    if wrong:
+        sys.exit(f"NormalizeString and FoldString differ: {[hex(c) for c in sorted(wrong)][:20]}")
+    for code in [c for c in direct if c not in apart]:
+        del direct[code]
+        classes.pop(code, None)
+    for code in [c for c in classes if c > 0xFFFF and c not in marks]:
+        del classes[code]
+
+
 def rows(items, per_line, fmt):
     return "\n".join("    " + " ".join(fmt(item) for item in items[i:i + per_line]) for i in range(0, len(items), per_line))
 
@@ -170,6 +198,7 @@ def class_ranges(classes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--measured", required=True, help="the output of `kern2260 fold` on Windows")
+    parser.add_argument("--normalize", required=True, help="the output of `norm2572 map` on Windows")
     parser.add_argument("--dir", help="read the Unicode files from here instead of downloading them")
     parser.add_argument("--out", default=OUT)
     args = parser.parse_args()
@@ -180,6 +209,8 @@ def main():
              for name in ("UnicodeData.txt", "CompositionExclusions.txt")]
     classes, direct, excluded = unicode_tables(*files)
     check(lines, classes, direct, excluded)
+    with open(args.normalize, encoding="latin-1") as f:
+        above_the_bmp(f.read().splitlines(), classes, direct)
 
     apart = sorted(direct)
     together = sorted((index for index, code in enumerate(apart) if code not in excluded), key=lambda index: direct[apart[index]])
@@ -232,8 +263,8 @@ def main():
         rows(together, 20, lambda index: f"{index},"),
         "];",
         "/// The combining classes that are not 0: ranges of characters, in order.",
-        "/// Without the BMP's marks of Unicode 12 and later, which Windows does",
-        "/// not know.",
+        "/// Without the marks (and, above, the decompositions) of Unicode 12 and",
+        "/// later, which Windows does not know (run 52420898237 above the BMP).",
         "pub(super) static CLASSES: &[(u32, u32, u8)] = &[",
         rows(class_ranges(classes), 7, lambda e: f"(0x{e[0]:X}, 0x{e[1]:X}, {e[2]}),"),
         "];",

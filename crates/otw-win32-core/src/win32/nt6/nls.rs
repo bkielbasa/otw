@@ -223,22 +223,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let value = units(memory, w(3), p(4) as i32);
             find(&source, &value, p(0), p(5) != 0).map_or(u32::MAX as u64, |at| at as u64)
         }
-        // Text is kept as it comes: what OTW shows is composed already.
-        "IsNormalizedString" | "IsNLSDefinedString" => 1,
-        "NormalizeString" => {
-            // (form, source, length, destination, length)
-            let text = units(memory, w(1), p(2) as i32);
-            let terminated = (p(2) as i32) < 0;
-            let needed = text.len() as u32 + u32::from(terminated);
-            if p(4) == 0 {
-                return Some(needed as u64);
-            }
-            if p(4) < needed {
-                return Some(fail(ctx, 122));
-            }
-            crate::win32::unicode::write_wide_at(memory, w(3), &text, terminated);
-            needed as u64
-        }
+        "IsNLSDefinedString" => 1,
+        "NormalizeString" => normalizing::normalize_string(ctx, memory, a),
+        "IsNormalizedString" => normalizing::is_normalized_string(ctx, memory, a),
         "ResolveLocaleName" => {
             // (name, buffer, length): the specific locale of the longest
             // start of the name Windows knows (`locales`, #2298).
@@ -374,6 +361,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 
 #[cfg(test)]
 mod high_tests;
+mod normalizing;
 
 #[cfg(test)]
 mod tests {
@@ -457,7 +445,7 @@ mod tests {
         assert_eq!(call(&ctx, &mut m, "ResolveLocaleName", &[0x100, 0x200, 85]), 6);
         assert_eq!(read_wide(&mut m, 0x200), "en-US");
         let _ = m.write_bytes(0x300, &wide("café"));
-        assert_eq!(call(&ctx, &mut m, "NormalizeString", &[1, 0x300, u32::MAX as u64, 0, 0]), 5);
+        assert_eq!(call(&ctx, &mut m, "NormalizeString", &[1, 0x300, u32::MAX as u64, 0, 0]), 15);
         assert_eq!(call(&ctx, &mut m, "NormalizeString", &[1, 0x300, u32::MAX as u64, 0x400, 5]), 5);
         assert_eq!(read_wide(&mut m, 0x400), "café");
     }

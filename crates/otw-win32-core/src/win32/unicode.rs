@@ -26,6 +26,8 @@ mod dbcs;
 mod dbcs_tables;
 mod fold;
 mod folding;
+mod compat;
+mod normalize;
 mod oem;
 mod oem_bestfit;
 mod multibyte;
@@ -57,6 +59,7 @@ mod native_high_tests;
 
 pub use dbcs::{dbcs, Dbcs};
 pub use folding::fold_string;
+pub use normalize::{is_normalized, normalize_into, Failure, Form};
 pub use self::{multibyte::*, codepage::*, text::*, chars::*, messages::*, counts::*, native::*, version::*};
 
 use crate::{

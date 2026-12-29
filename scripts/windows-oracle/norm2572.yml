@@ -1,0 +1,42 @@
+# NormalizeString and IsNormalizedString (#2572): chosen calls, every code
+# point in each form, and the Unicode normalization test. Server 2025 and
+# 2022.
+name: norm2572
+on:
+  push:
+    branches: [ci-2572]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          foreach ($f in 'UnicodeData.txt','NormalizationTest.txt') {
+            Invoke-WebRequest "https://www.unicode.org/Public/16.0.0/ucd/$f" -OutFile $f
+          }
+          cl /nologo /W3 /MT norm2572.c /Febin/norm2572.exe Normaliz.lib
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($s in 'cases','map','test','more') {
+            cmd /c "bin\norm2572.exe $s > out\$s.txt 2>&1"
+            "exit $s=$LASTEXITCODE" | Add-Content "out\$s.txt"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: norm2572-${{ matrix.os }}
+          path: scripts/windows-oracle/out
