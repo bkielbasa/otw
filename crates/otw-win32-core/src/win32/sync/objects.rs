@@ -123,7 +123,7 @@ pub(super) fn sweep(ctx: &ApiContext) {
             .values()
             .chain(sync.resumed.values())
             .flat_map(|wait| wait.handles.iter().copied())
-            .chain(sync.active.values().flat_map(|active| active.handles.iter().copied()))
+            .chain(sync.active.iter().flat_map(|(_, active)| active.handles.iter().copied()))
             .collect();
         let zombies: Vec<u32> = sync.zombies.iter().copied().filter(|h| !held.contains(h)).collect();
         let mut gone_shared = Vec::new();
@@ -477,6 +477,8 @@ pub fn share(ctx: &ApiContext, handle: u32) -> bool {
     drop(shared);
     // And its access, for the processes it goes to (#1380).
     super::access::move_to_kept(ctx, handle);
+    // The waits under way on it are other processes' to end too (#2632).
+    super::settle::now_shared(ctx, handle);
     true
 }
 
@@ -572,7 +574,7 @@ pub(super) fn signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
 }
 
 /// Whether this process's own object `handle` is signalled for `thread`.
-fn local_signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
+pub(super) fn local_signaled(sync: &SyncState, handle: u32, thread: u32) -> bool {
     match sync.objects.get(&handle) {
         Some(Object::Event { signaled, .. }) => *signaled,
         Some(Object::Mutex { owner, .. }) => *owner == 0 || *owner == thread,
@@ -650,6 +652,8 @@ pub fn open_timer(ctx: &ApiContext, name: Option<String>, inherit: bool) -> u32 
 /// SetWaitableTimer: due in `delay` milliseconds, then every `period`.
 pub fn set_timer(ctx: &ApiContext, handle: u32, delay: u64, period: u64) -> bool {
     adopt(ctx, handle);
+    // (It came due, and its waiters have yet to look, #2632.)
+    super::settle::signalled(ctx, handle);
     let mut shared = ctx.shared.borrow_mut();
     let now = shared.ticks();
     if let Some(&pid) = shared.sync.shared.get(&handle) {
@@ -722,13 +726,28 @@ pub(super) fn try_wait(sync: &mut SyncState, wait: &Wait, thread: u32) -> Option
     if wait.handles.is_empty() {
         return None;
     }
+    debug_assert!(wait.ended.is_none(), "over already");
     // Consoles' input is looked at first (not under the kernel objects'
     // lock).
     let inputs: Vec<(u32, bool)> = wait.inputs.iter().map(|&(h, console)| (h, crate::win32::console::input_waiting(console))).collect();
     if wait.handles.iter().any(|h| sync.shared.contains_key(h) || sync.files.pipe_of(*h).is_some()) {
         // Objects shared with other processes are looked at and taken
         // under one lock: another process cannot take one in between.
-        crate::win32::kobj::with(|k| take_if_set(sync, Some(k), wait, &inputs, thread))
+        // (Under that lock too it is said whether the wait is over: by
+        // another process before this look, or by this one; if by
+        // neither, who signals one of them ends it, #2632.)
+        crate::win32::kobj::with(|k| {
+            let Some(under_way) = &wait.shared else { return take_if_set(sync, Some(k), wait, &inputs, thread) };
+            if let Some(result) = under_way.result() {
+                return Some(result);
+            }
+            let over = take_if_set(sync, Some(&mut *k), wait, &inputs, thread);
+            match over {
+                Some(_) => under_way.over(k),
+                None => k.file(under_way, |handle| sync.shared.contains_key(&handle)),
+            }
+            over
+        })
     } else {
         // This process's own: no lock but its own (VLC's threads wait
         // here thousands of times a second).
@@ -769,12 +788,21 @@ fn take_if_set(sync: &mut SyncState, mut kernel: Option<&mut crate::win32::kobj:
 
 /// Wake the threads of this process waiting for `key` (kobj::KEY_*).
 pub fn wake_key(ctx: &ApiContext, key: u64) {
-    let pid = ctx.shared.borrow().pid;
+    use crate::win32::kobj::KEY_APC;
+    let pid = {
+        let shared = ctx.shared.borrow();
+        if key >> 56 == KEY_APC >> 56 {
+            super::settle::called(&shared.sync, (key ^ KEY_APC) as u32, true);
+        }
+        shared.pid
+    };
     crate::win32::kobj::wake(pid, key);
 }
 
-/// Wake the threads waiting on a handle.
+/// Object `handle` may have been signalled: end the waits it ends
+/// (`settle`), and wake the threads waiting on it.
 pub fn wake_handle(ctx: &ApiContext, handle: u32) {
+    super::settle::signalled(ctx, handle);
     wake_key(ctx, crate::win32::kobj::KEY_HANDLE | handle as u64);
 }
 

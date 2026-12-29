@@ -23,7 +23,7 @@ use crate::kernel::memory::SharedMemory;
 pub mod directory;
 pub mod exported;
 mod pipe;
-pub mod pulses;
+pub mod waiting;
 pub use pipe::{FileEvent, Flush, Pipe, Reader, Stalled};
 
 /// Handles to shared objects start here (a process's own handles stay
@@ -251,7 +251,7 @@ pub struct Kernel {
     /// completion routine belongs to the setting that gave it (#330).
     timer_sets: HashMap<u64, u64>,
     next_timer_set: u64,
-    pulses: pulses::Pulses,
+    waits: waiting::Waits,
     /// Handles another process closed with DUPLICATE_CLOSE_SOURCE, kept
     /// (`revoke`) until their own process closes them too (#335).
     revoked: std::collections::HashSet<(u32, u32)>,
@@ -751,7 +751,7 @@ impl Kernel {
             return;
         };
         self.timer_sets.remove(&id);
-        self.pulses.forget(id);
+        self.waits.forget(id);
         self.names.retain(|_, named| *named != id);
         // Its security, once the lock is let go (`with`).
         self.gone.push(id);
@@ -1140,10 +1140,10 @@ impl Kernel {
         process.ended_at = crate::win32::clock::now_us();
         let terminated = process.terminated;
         crate::win32::tid::process_ended(pid);
+        self.waits.forget_process(pid);
         // The threads of every process waiting on a handle to it here
-        // (#1403: one another process gave theirs) are woken, once the
-        // lock is let go.
-        // (And on a handle to one of its threads, #1400: they ended too.)
+        // (#1403: one another process gave theirs), or to one of its
+        // threads (#1400), are woken, once the lock is let go.
         let handles_to_it: Vec<u64> = self.objects.iter().filter(|(_, o)| matches!(o, Object::Process { pid: p } | Object::Thread { pid: p, .. } if *p == pid)).map(|(&id, _)| id).collect();
         for id in handles_to_it {
             self.wake_waiters(id);
@@ -1500,9 +1500,9 @@ impl Kernel {
     /// ms) or CancelWaitableTimer (`due` None) on `pid`'s shared timer;
     /// its waiters in every process look again. Whether it is one.
     pub fn set_timer(&mut self, pid: u32, handle: u32, due: Option<u64>, period: u64) -> bool {
-        let Some(&id) = self.handles.get(&(pid, handle)) else {
-            return false;
-        };
+        let Some(&id) = self.handles.get(&(pid, handle)) else { return false };
+        // (It came due, and its waiters have yet to look.)
+        self.satisfy(id);
         let Some(Object::Timer { due: at, period: every, .. }) = self.objects.get_mut(&id) else {
             return false;
         };
@@ -1656,11 +1656,11 @@ impl Kernel {
         }
     }
 
-    /// Wake the threads of every process that wait on a handle to object
-    /// `id` (once the lock is let go).
+    /// Object `id` is signalled: end the waits it ends (`waiting`), and
+    /// wake every process's threads that wait on it, once the lock is let go.
     fn wake_waiters(&mut self, id: u64) {
-        let waiters: Vec<(u32, u64)> = self.handles.iter().filter(|(_, &o)| o == id).map(|(&(p, h), _)| (p, KEY_HANDLE | h as u64)).collect();
-        self.woken.extend(waiters);
+        self.satisfy(id);
+        self.woken.extend(self.handles.iter().filter(|(_, &o)| o == id).map(|(&(p, h), _)| (p, KEY_HANDLE | h as u64)));
     }
 
     /// SetEvent or ResetEvent on `pid`'s shared event; set, the threads

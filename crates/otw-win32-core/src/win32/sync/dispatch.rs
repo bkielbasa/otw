@@ -838,7 +838,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if !suspend {
                 let before = crate::kernel::suspend::resume(id);
                 if before == 1 {
-                    // It goes on: a wait it is in looks again.
+                    // It goes on: a wait it is in looks again, behind
+                    // those that wait already.
+                    super::settle::begins_again(ctx, id);
                     wake_thread(ctx, id);
                 }
                 return ok(before);

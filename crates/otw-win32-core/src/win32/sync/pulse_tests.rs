@@ -13,6 +13,10 @@ use crate::platform::prelude::*;
 use super::super::*;
 use crate::win32::kobj;
 
+/// Every other call that signals an object (#2632).
+#[path = "settle_tests.rs"]
+mod signalled;
+
 const WINDOWS: &str = include_str!("../testdata/pulse2536-windows.txt");
 /// Where each waiter has its handles.
 const HANDLES: u32 = 0x100;
@@ -73,6 +77,14 @@ impl Waiter {
             if !self.ctx.shared.borrow().sync.waits.contains_key(&self.memory.id) {
                 self.result = Some(value);
             }
+        }
+    }
+
+    /// The mutex its wait gave it is free again.
+    fn lets_go(&mut self) {
+        let mutex = if self.call == "WaitForSingleObjectEx" { self.args[0] } else { self.memory.read_u32(HANDLES + self.memory.ptr).unwrap() };
+        if self.result.is_some_and(|result| result < 258) && object_kind(&self.ctx, mutex) == Some(ObjectKind::Mutex) {
+            assert_eq!(dispatch(&self.ctx, &mut self.memory, "ReleaseMutex", &[mutex]).unwrap().value, 1);
         }
     }
 }
@@ -214,6 +226,7 @@ impl Round {
     fn finish(mut self) -> String {
         if let Some(mut child) = self.child.take() {
             child.runs();
+            child.lets_go();
             self.say("child");
             self.say(&child.result.unwrap_or(258).to_string());
         }
@@ -223,6 +236,7 @@ impl Round {
             let goes = can_go(&self.ctx, &mut waiter.memory, id, 0, false);
             waiter.runs();
             assert_eq!(goes, waiter.result.is_some(), "it goes on when its wait is over");
+            waiter.lets_go();
             self.say(&waiter.result.unwrap_or(258).to_string());
             // (Out of the way of the states.)
             thread_exited(&self.ctx, id, 0);
@@ -438,25 +452,11 @@ fn case(name: &str, mut r: Round) -> String {
     r.finish()
 }
 
-/// What OTW answers otherwise, and why.
-fn otherwise(name: &str) -> Option<&'static str> {
-    match name {
-        // SetEvent and ResetEvent right after it: the waiters have not
-        // looked yet (#2632).
-        "manual_set_reset" | "auto_set_reset" => Some("258 258 | a0 b0"),
-        // The process's own waiter before another's that came earlier
-        // (`pulse`).
-        "child_auto_first" => Some("child 258 0 | a0 b0"),
-        _ => None,
-    }
-}
-
 #[test]
 fn a_pulse_ends_the_waits_it_ends_on_windows() {
     let mut replayed = 0;
     for line in WINDOWS.lines().filter(|line| !line.starts_with('#')) {
-        let (name, answer) = line.split_once(" = ").unwrap();
-        let expected = otherwise(name).unwrap_or(answer);
+        let (name, expected) = line.split_once(" = ").unwrap();
         for (ptr, shared) in [(4, false), (8, false), (4, true), (8, true)] {
             assert_eq!(case(name, Round::new(ptr, shared)), expected, "{name}, {ptr}-byte pointers, shared {shared}");
             replayed += 1;

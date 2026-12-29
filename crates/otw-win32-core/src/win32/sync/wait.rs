@@ -284,24 +284,21 @@ pub(super) fn wait_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait:
     for handle in &mut wait.handles {
         *handle = crate::win32::no_handle::untag(ctx, *handle);
     }
-    if !wait.handles.is_empty() {
-        super::pulse::enter(&mut ctx.shared.borrow_mut().sync, thread, &mut wait);
-    }
-    let outcome = {
+    let on_objects = !wait.handles.is_empty();
+    let outer = if on_objects { super::settle::enter(&mut ctx.shared.borrow_mut().sync, thread, &mut wait) } else { None };
+    let mut outcome = {
         let _waiting = idle::waiting(ctx, &*memory);
         wait_holding(ctx, memory, wait, timeout)
     };
+    if on_objects {
+        outcome = super::settle::leaves(ctx, thread, outcome, outer);
+    }
     // (Moved by SetThreadContext meanwhile, it goes on there as the call
     // returns, #1570.)
     if !matches!(outcome, Outcome::Suspended) {
         super::asleep::wait_ended(&*memory, thread);
     }
-    let zombies = {
-        let mut shared = ctx.shared.borrow_mut();
-        shared.sync.active.remove(&thread);
-        !shared.sync.zombies.is_empty()
-    };
-    if zombies {
+    if !ctx.shared.borrow().sync.zombies.is_empty() {
         sweep(ctx);
     }
     outcome
@@ -370,16 +367,16 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             leave(&mut shared.sync, over.wake_key, thread);
         }
         let previous = before.filter(same);
-        if !wait.handles.is_empty() {
-            super::pulse::goes_on(&mut shared.sync, thread, &mut wait, previous.as_ref());
+        if let Some(previous) = previous.as_ref().filter(|p| !p.handles.is_empty()) {
+            super::settle::goes_on(&mut shared.sync, thread, &mut wait, previous);
         }
         previous
     };
     wait.timeout = timeout;
-    // A pulse of an event ended it while it was off the CPU, before
-    // whatever came since (#2536).
+    // One of its objects ended it while it was off the CPU, before
+    // whatever came since (#2536, #2632).
     if previous.is_some() && !wait.handles.is_empty() && !crate::kernel::suspend::asked(thread) {
-        if let Some(outcome) = pulsed(ctx, thread, &wait) {
+        if let Some(outcome) = ended_before(ctx, thread, &wait) {
             return outcome;
         }
     }
@@ -518,7 +515,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // (Where Windows has it: in NTDLL's stub of the wait, #1570.)
             super::asleep::note_parked(ctx, memory, thread, &wait);
             if memory.suspend_thread() {
-                super::pulse::comes_off(&mut ctx.shared.borrow_mut().sync, thread, wait);
+                super::settle::comes_off(&mut ctx.shared.borrow_mut().sync, thread, wait);
                 return Outcome::Suspended;
             }
             // (Inside a callback: off the CPU where it is, #489.)
@@ -615,10 +612,10 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             end_if_ended_by_another(ctx, memory);
             return give_way();
         }
-        // A pulse of an event it waits for ended it as it was made: before
-        // all that came since (#2536).
+        // The call that signalled one of its objects ended it: before all
+        // that came since (#2536, #2632).
         if !wait.handles.is_empty() {
-            if let Some(outcome) = pulsed(ctx, thread, &wait) {
+            if let Some(outcome) = ended_before(ctx, thread, &wait) {
                 return outcome;
             }
         }
@@ -635,6 +632,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             found(&wait, "a completion routine");
             return Outcome::Alerted;
         }
+        if wait.alertable {
+            super::settle::called(&ctx.shared.borrow().sync, thread, false);
+        }
         // How many of the started programs it waits for were running at
         // this look (see below, before it sleeps).
         let running_at_look = running_programs(ctx, &wait);
@@ -643,7 +643,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         if !both || had_input {
             let mut shared = ctx.shared.borrow_mut();
             shared.sync.now = shared.ticks();
-            if let Some((index, abandoned)) = try_wait(&mut shared.sync, &wait, thread) {
+            if let Some((index, abandoned)) = super::settle::look(&mut shared.sync, &mut wait, thread, pid) {
                 let now = shared.sync.now;
                 drop(shared);
                 idle::found_own(ctx, thread, &wait, idle::timer_harmless(ctx, &wait, index, timer_known, now), "an object");
@@ -700,7 +700,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // (Its frames as Windows' while it is off the CPU, #1602.)
         super::asleep::frame(ctx, memory, thread, &wait);
         if memory.suspend_thread() {
-            super::pulse::comes_off(&mut ctx.shared.borrow_mut().sync, thread, wait);
+            super::settle::comes_off(&mut ctx.shared.borrow_mut().sync, thread, wait);
             return Outcome::Suspended;
         }
         // Inside a callback (a window procedure, an APC, a `__finally`)
@@ -868,10 +868,11 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     }
 }
 
-/// How `thread`'s `wait` ended if a pulse of an event ended it (`pulse`).
-fn pulsed(ctx: &ApiContext, thread: u32, wait: &Wait) -> Option<Outcome> {
-    let (index, abandoned) = super::pulse::ended(ctx, thread, wait, true)?;
-    idle::found_own(ctx, thread, wait, None, "a pulse of its event");
+/// How `thread`'s `wait` ended if a call that signalled one of its objects
+/// ended it (`settle`).
+fn ended_before(ctx: &ApiContext, thread: u32, wait: &Wait) -> Option<Outcome> {
+    let (index, abandoned) = super::settle::ended(ctx, thread, wait)?;
+    idle::found_own(ctx, thread, wait, None, "an object signalled meanwhile");
     Some(if abandoned { Outcome::Abandoned(index) } else { Outcome::Signaled(index) })
 }
 

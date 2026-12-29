@@ -8,6 +8,10 @@ use super::super::run_tests::Flat;
 use super::*;
 use crate::win32::kobj;
 
+/// Every other call that signals an object (#2632).
+#[path = "asleep_settle_tests.rs"]
+mod signalled;
+
 const HANDLES: u32 = 0x1000;
 const TIMEOUT: u32 = 0x102;
 

@@ -31,7 +31,7 @@ pub(crate) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32
             Some(wait) => wait.clone(),
         }
     };
-    if wait.until_resumed || (!wait.handles.is_empty() && super::pulse::ended(ctx, thread, &wait, false).is_some()) {
+    if wait.until_resumed || (!wait.handles.is_empty() && super::settle::ended(ctx, thread, &wait).is_some()) {
         return true;
     }
     if wait.deadline.is_some_and(|deadline| now >= deadline) {
@@ -274,7 +274,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         shared.sync.own_code.remove(&thread);
         // (Ended inside a callback: the stack it was lent, #2595.)
         shared.callback_stacks.ended(thread);
-        shared.sync.active.remove(&thread);
+        shared.sync.active.remove(thread);
         shared.sync.apcs.forget_thread(thread);
     }
     crate::win32::dll_notices::thread_ended(ctx, thread);
@@ -292,6 +292,8 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
 pub fn seen_ended(ctx: &ApiContext, thread: u32, code: u32) {
     {
         let mut shared = ctx.shared.borrow_mut();
+        // (Its own wait, if it was ended in one, takes nothing more.)
+        shared.sync.active.remove(thread);
         if let Some(exit) = shared.sync.threads.get_mut(&thread) {
             *exit = Some(code);
         }
@@ -328,7 +330,10 @@ pub fn seen_ended(ctx: &ApiContext, thread: u32, code: u32) {
     }
     // So are the ones other processes share that it held (their waiters,
     // in every process, are woken).
-    crate::win32::kobj::with(|k| k.abandon(|owner, _| owner == thread));
+    crate::win32::kobj::with(|k| {
+        k.waits_no_more(thread);
+        k.abandon(|owner, _| owner == thread);
+    });
 }
 
 /// How long the first thread, ended while others remain, waits at a time
