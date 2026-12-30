@@ -38,6 +38,7 @@ const CERT_INFO_HEAD: &[F] = &[F::D, F::Align, F::D, F::P, F::P, F::D, F::P, F::
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CertFreeCRLContext" | "CertFreeCTLContext" => 1,
+        "CertEnumCRLsInStore" => 2,
         "CertGetSubjectCertificateFromStore" => 3,
         "CertFindChainInStore" => 6,
         _ => return None,
@@ -213,6 +214,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // OTW makes no CRL or CTL contexts: TRUE, NULL too, the last error
         // left.
         "CertFreeCRLContext" | "CertFreeCTLContext" => 1,
+        // No store holds a CRL: none to enumerate. GnuTLS reads them as
+        // it loads the system's certificates, and VLC ended there (#2984).
+        "CertEnumCRLsInStore" => fail(ctx, CRYPT_E_NOT_FOUND),
         _ => return None,
     })
 }

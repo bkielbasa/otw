@@ -358,3 +358,13 @@ fn the_functions_are_there_for_32_bit_programs() {
     assert_eq!(super::super::testing::call32(&ctx, &mut m, "CRYPT32.dll", "CertFindChainInStore", &[0, 1, 0, 2, 0, 0]), 0);
     assert_eq!(ctx.shared.borrow().last_error, 0x8007_0057);
 }
+
+/// GnuTLS walks a system store's CRLs after its certificates (VLC's TLS,
+/// #2984): there are none, and the loop ends.
+#[test]
+fn a_store_has_no_crls_to_enumerate() {
+    assert!(crate::win32::dlls::registry::nt6_for_32_bit("CertEnumCRLsInStore"));
+    let (ctx, mut m) = super::super::testing::x86();
+    assert_eq!(super::super::testing::call32(&ctx, &mut m, "CRYPT32.dll", "CertEnumCRLsInStore", &[0x10, 0]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, 0x8009_2004);
+}
