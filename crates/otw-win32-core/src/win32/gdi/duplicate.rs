@@ -129,6 +129,12 @@ impl Changed {
     pub fn is_empty(&self) -> bool {
         self.boxes.is_empty()
     }
+
+    /// Whether any of it may be inside `rect` (the rectangles kept have
+    /// some more than what changed).
+    pub fn touches(&self, rect: &Rect) -> bool {
+        self.boxes.iter().any(|changed| !changed.intersect(rect).is_empty())
+    }
 }
 
 /// What is known of the screen's frames beside its pixels.

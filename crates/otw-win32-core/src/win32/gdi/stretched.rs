@@ -25,7 +25,8 @@ use crate::win32::dpi;
 use crate::win32::gfx::{Rect, Region, Surface};
 use crate::win32::virtualized::to_physical;
 
-use super::WindowShot;
+use super::dress::changed_box;
+use super::{Changed, WindowShot};
 
 #[cfg(test)]
 #[path = "stretched_tests.rs"]
@@ -56,6 +57,23 @@ struct Pictures {
     /// The caret is in them.
     caret: bool,
     seen: bool,
+    /// The program drew in the window while nothing of it was composed:
+    /// they are to be made again before they are shown.
+    stale: bool,
+}
+
+/// Where the pixels `changed` of a window's surface show in its picture
+/// stretched by `dpi`: those whose samples read them, one more on each
+/// side.
+fn reaches(changed: &Rect, dpi: u32) -> Rect {
+    Rect::new(dpi::scale(changed.left - 1, dpi), dpi::scale(changed.top - 1, dpi), dpi::scale(changed.right + 1, dpi), dpi::scale(changed.bottom + 1, dpi))
+}
+
+/// The part of the screen that changes with `part` of the surface of a
+/// window stretched by `dpi`, its corner at physical `at` (#2995).
+pub fn part_on_screen(part: &Region, at: (i32, i32), dpi: u32) -> Region {
+    // (Two parts next to each other reach over one another.)
+    part.rects.iter().filter(|r| !r.is_empty()).fold(Region::empty(), |all, rect| all.union_rect(&reaches(rect, dpi).offset(at.0, at.1)))
 }
 
 /// The desktop's stretched windows, by (program, window).
@@ -77,22 +95,42 @@ impl StretchedWindows {
         self.show(program, hwnd, frame, (x, y), place);
     }
 
-    /// Compose a [`plain`](WindowShot::plain) window, stretched
-    /// (`stretch`) or not, only inside `within` (the frame's
-    /// coordinates): the pixels there are what a whole frame gives them.
-    /// `copied`: its surface may have changed since the last frame; else
-    /// a stretched one's picture is used as it is (#2517). How many
-    /// pixels it copied.
+    /// Compose a window, stretched (`stretch`; then a
+    /// [`plain`](WindowShot::plain) one) or not, only inside `within` (the
+    /// frame's coordinates): the pixels there are what a whole frame gives
+    /// them. `changed`: what of its surface did since the last frame: a
+    /// stretched one's picture is used as it is (#2517), or that part of
+    /// it stretched again (#2995). How many pixels it copied.
     #[allow(clippy::too_many_arguments)]
-    pub fn compose_within(&mut self, program: u64, hwnd: u32, shot: &WindowShot, surface: &Surface, copied: bool, frame: &mut Surface, at: (i32, i32), stretch: Option<u32>, place: &[Rect], within: &Region) -> usize {
+    pub fn compose_within(&mut self, program: u64, hwnd: u32, shot: &WindowShot, surface: &Surface, changed: &Changed, frame: &mut Surface, at: (i32, i32), stretch: Option<u32>, place: &[Rect], within: &Region) -> usize {
         let Some(dpi) = stretch else {
             return shot.compose_within(surface, frame, at.0, at.1, within);
         };
-        match self.windows.get_mut(&(program, hwnd)) {
-            Some(kept) if !copied && !kept.caret && !shot.has_caret() && kept.dpi == dpi && (kept.logical.width, kept.logical.height) == (surface.width, surface.height) => kept.seen = true,
+        let part = Region { rects: place.to_vec() }.intersect(within);
+        let kept = self.windows.get_mut(&(program, hwnd));
+        if part.is_empty() {
+            // (Not shown there: only remembered.)
+            if let Some(kept) = kept {
+                kept.seen = true;
+                kept.stale |= changed.any();
+            }
+            return 0;
+        }
+        let fits = |kept: &Pictures| !kept.stale && !kept.caret && !shot.has_caret() && kept.dpi == dpi && (kept.logical.width, kept.logical.height) == (surface.width, surface.height);
+        match (kept.filter(|kept| fits(kept)), changed) {
+            (Some(kept), Changed::Nothing) => kept.seen = true,
+            (Some(kept), Changed::Part(drawn)) => {
+                kept.seen = true;
+                shot.compose_within(surface, &mut kept.logical, 0, 0, drawn);
+                for rect in &drawn.rects {
+                    let dest = reaches(rect, dpi).intersect(&kept.stretched.bounds());
+                    stretch_into(&kept.logical, &mut kept.stretched, dest);
+                    self.filtered += (dest.width().max(0) as u64) * (dest.height().max(0) as u64);
+                }
+            }
             _ => self.picture(program, hwnd, shot.clone(), surface, frame, at, dpi),
         }
-        self.show(program, hwnd, frame, at, &Region { rects: place.to_vec() }.intersect(within).rects)
+        self.show(program, hwnd, frame, at, &part.rects)
     }
 
     /// Bring window `hwnd`'s pictures up to date with `shot` (and with
@@ -121,19 +159,16 @@ impl StretchedWindows {
         }
         let _ = shot.compose(surface, &mut logical, 0, 0, false);
         let (sw, sh) = (dpi::scale(w, dpi), dpi::scale(h, dpi));
-        let pictures = self.windows.entry((program, hwnd)).or_insert_with(|| Pictures { logical: Surface::new(0, 0, 24), stretched: Surface::new(0, 0, 24), dpi, caret, seen: true });
-        (pictures.seen, pictures.caret) = (true, caret);
+        let pictures = self.windows.entry((program, hwnd)).or_insert_with(|| Pictures { logical: Surface::new(0, 0, 24), stretched: Surface::new(0, 0, 24), dpi, caret, seen: true, stale: false });
+        (pictures.seen, pictures.caret, pictures.stale) = (true, caret, false);
         let same_size = (pictures.logical.width, pictures.logical.height) == (w, h) && pictures.dpi == dpi && (pictures.stretched.width, pictures.stretched.height) == (sw, sh);
-        let changed = if same_size { changed_box(&pictures.logical, &logical) } else { Some(Rect::new(0, 0, w, h)) };
+        let changed = if same_size { changed_box(&pictures.logical.pixels, &logical.pixels, w.max(0) as usize) } else { Some(Rect::new(0, 0, w, h)) };
         if !same_size {
             pictures.stretched = Surface::new(sw, sh, 24);
             pictures.dpi = dpi;
         }
         if let Some(changed) = changed {
-            // (The physical pixels whose samples read the logical ones
-            // that changed: one more on each side.)
-            let dest = Rect::new(dpi::scale(changed.left - 1, dpi), dpi::scale(changed.top - 1, dpi), dpi::scale(changed.right + 1, dpi), dpi::scale(changed.bottom + 1, dpi))
-                .intersect(&Rect::new(0, 0, sw, sh));
+            let dest = reaches(&changed, dpi).intersect(&Rect::new(0, 0, sw, sh));
             stretch_into(&logical, &mut pictures.stretched, dest);
             self.filtered += (dest.width().max(0) as u64) * (dest.height().max(0) as u64);
         }
@@ -171,28 +206,6 @@ impl StretchedWindows {
     pub fn take_filtered(&mut self) -> u64 {
         core::mem::take(&mut self.filtered)
     }
-}
-
-/// The box of the pixels of `new` that differ from `old` (of its size);
-/// None: none.
-fn changed_box(old: &Surface, new: &Surface) -> Option<Rect> {
-    let w = new.width as usize;
-    let (mut top, mut bottom, mut left, mut right) = (None, 0, w, 0);
-    for y in 0..new.height as usize {
-        let (a, b) = (&old.pixels[y * w..][..w], &new.pixels[y * w..][..w]);
-        if a == b {
-            continue;
-        }
-        if top.is_none() {
-            top = Some(y);
-        }
-        bottom = y + 1;
-        let first = a.iter().zip(b).position(|(p, q)| p != q).unwrap_or(0);
-        let last = w - a.iter().zip(b).rev().position(|(p, q)| p != q).unwrap_or(0);
-        left = left.min(first);
-        right = right.max(last);
-    }
-    top.map(|top| Rect::new(left as i32, top as i32, right as i32, bottom as i32))
 }
 
 /// Where physical pixel `d` (of `to` pixels stretched from `from`)

@@ -46,6 +46,8 @@ pub struct GlLayer {
     /// over its window's own pixels, in any window (#338), as the DWM
     /// composes a child's DirectComposition visual over its parent.
     pub translucent: bool,
+    /// What each of its last frames changed (#2995).
+    pub changes: dress::LayerChanges,
 }
 
 impl GlLayer {
@@ -69,8 +71,28 @@ impl GlLayer {
             region: self.clip.intersect_rect(&dest.intersect(&within)),
             alpha: self.alpha,
             translucent: self.translucent,
+            changes: self.changes.clone(),
         }
     }
+
+    /// `back` is its next frame, shown now; the one shown so far is the
+    /// buffer the one after it goes into, unless the desktop is drawing it
+    /// just now (that one then makes a buffer of its own). `part`: where
+    /// the two differ.
+    fn turn(&mut self, back: Vec<u32>, part: Rect) {
+        let shown = core::mem::replace(&mut self.front, std::sync::Arc::new(back));
+        self.back = std::sync::Arc::try_unwrap(shown).ok();
+        self.changes.frame(part);
+    }
+}
+
+/// Where a layer's frame `new` differs from the one before, `old`, both
+/// `width` x `height` (all of it when `old` was of another size).
+fn frame_part(old: &[u32], new: &[u32], width: i32, height: i32) -> Rect {
+    if old.len() != new.len() {
+        return Rect::new(0, 0, width, height);
+    }
+    dress::changed_box(old, new, width.max(0) as usize).unwrap_or_default()
 }
 
 /// A GL layer's frame as the desktop shows it (`GlLayer::shot`): taken
@@ -89,6 +111,7 @@ pub struct LayerShot {
     pub(super) alpha: bool,
     /// Some of its pixels are not opaque: composed over what is under it.
     pub(super) translucent: bool,
+    pub(super) changes: dress::LayerChanges,
 }
 
 impl LayerShot {
@@ -96,12 +119,19 @@ impl LayerShot {
     /// it), except where `hidden` (in `surface`'s coordinates: windows in
     /// front of it).
     pub fn draw_on(&self, surface: &mut Surface, ox: i32, oy: i32, hidden: &Region) {
+        let mut hidden = hidden.clone();
+        hidden.offset(-ox, -oy);
+        self.draw_in(surface, ox, oy, &self.region.subtract(&hidden));
+    }
+
+    /// Draw `part` of what it shows (its top-level window's coordinates)
+    /// at `(ox, oy)` of `surface`.
+    fn draw_in(&self, surface: &mut Surface, ox: i32, oy: i32, part: &Region) {
         if self.pixels.len() < (self.width.max(0) as usize) * (self.height.max(0) as usize) {
             return;
         }
-        let mut clip = self.region.clone();
+        let mut clip = part.clone();
         clip.offset(ox, oy);
-        let clip = clip.subtract(hidden);
         if self.translucent {
             // Over the window's own pixels, put there by compose_window
             // (#338).
@@ -130,9 +160,10 @@ impl LayerShot {
     }
 
     /// Compose it at `(ox, oy)` of `frame` (the window's place) over what
-    /// is there, as a see-through window's (`look`, #288) layer.
-    pub fn blend_on(&self, frame: &mut Surface, ox: i32, oy: i32, look: &crate::win32::see_through::Look) {
-        let mut clip = self.region.clone();
+    /// is there, as a see-through window's (`look`, #288) layer, inside
+    /// `within` (the window's coordinates).
+    fn blend_on(&self, frame: &mut Surface, ox: i32, oy: i32, look: &crate::win32::see_through::Look, within: &Region) {
+        let mut clip = self.region.intersect(within);
         clip.offset(ox, oy);
         crate::win32::see_through::blend_frame(frame, &clip, self.x + ox, self.y + oy, self.width, self.height, &self.pixels, self.alpha, look);
     }
@@ -195,10 +226,10 @@ pub fn shoot_window_at(shared: &SharedState, top: u32, now_us: u64) -> Option<Wi
 /// surface's pixels ([`WindowShot::compose`]).
 #[derive(Clone, Debug)]
 pub struct WindowShot {
-    look: crate::win32::see_through::Look,
+    pub(super) look: crate::win32::see_through::Look,
     /// Its window region (SetWindowRgn), in its surface's coordinates.
     shape: Option<Region>,
-    layer: Option<LayerShot>,
+    pub(super) layer: Option<LayerShot>,
     /// The system caret, when it is in this window and in its blink's on
     /// phase (#630).
     caret: Option<crate::win32::caret::Shot>,
@@ -206,7 +237,7 @@ pub struct WindowShot {
     /// blink).
     caret_due: Option<u64>,
     /// The caption buttons the DWM draws over its glass (#2004).
-    dwm: Option<crate::win32::dwmcaption::Shot>,
+    pub(super) dwm: Option<crate::win32::dwmcaption::Shot>,
     /// What of it captures of the screen show black (#2754).
     masked: Option<Rect>,
 }
@@ -258,9 +289,8 @@ impl WindowShot {
 
     /// Whether composing it is copying its surface (inside its window
     /// region), and XORing the caret over it: opaque, with no layer and
-    /// no caption buttons of the DWM's. Such a window can be composed in a
-    /// part of the frame alone ([`compose_within`](Self::compose_within),
-    /// #1770).
+    /// no caption buttons of the DWM's. The stretched picture of such a
+    /// window can be brought up to date in part (`stretched`).
     pub fn plain(&self) -> bool {
         self.look.is_opaque() && self.layer.is_none() && self.dwm.is_none()
     }
@@ -275,11 +305,13 @@ impl WindowShot {
         self.caret.as_ref()
     }
 
-    /// Compose a [`plain`](Self::plain) window with `surface` at `(x, y)`
-    /// of `frame`, only inside `within` (the frame's coordinates, none of
-    /// its rectangles over another): the pixels there are what
-    /// [`compose`](Self::compose) gives them, the caret's too. How many
-    /// pixels it copied.
+    /// Compose it with `surface` at `(x, y)` of `frame`, only inside
+    /// `within` (the frame's coordinates, none of its rectangles over
+    /// another): the pixels there are what [`compose`](Self::compose), with
+    /// its layer drawn over it, gives them, the caret's too. What is behind
+    /// a window that shows it is in `frame` there already, composed for
+    /// this frame. How many pixels it composed, the layer's among them
+    /// (#1770, #2995).
     pub fn compose_within(&self, surface: &Surface, frame: &mut Surface, x: i32, y: i32, within: &Region) -> usize {
         let whole = match &self.shape {
             Some(region) => region.intersect_rect(&surface.bounds()),
@@ -288,11 +320,39 @@ impl WindowShot {
         let mut inside = within.intersect_rect(&frame.bounds());
         inside.offset(-x, -y);
         let part = whole.intersect(&inside);
-        blit_surface(frame, surface, x, y, &part);
-        if let Some(caret) = &self.caret {
-            caret.draw_within(frame, x, y, within);
+        let pixels = |region: &Region| -> usize { region.rects.iter().map(|r| (r.width() * r.height()) as usize).sum() };
+        let mut on_screen = part.clone();
+        on_screen.offset(x, y);
+        let draw_caret = |frame: &mut Surface| {
+            if let Some(caret) = &self.caret {
+                caret.draw_within(frame, x, y, &on_screen);
+            }
+        };
+        if !self.look.is_opaque() {
+            crate::win32::see_through::blend_surface(frame, surface, x, y, &part, &self.look);
+            let mut composed = pixels(&part);
+            if let Some(layer) = &self.layer {
+                layer.blend_on(frame, x, y, &self.look, &part);
+                composed += pixels(&layer.region.intersect(&part));
+            }
+            if let Some(buttons) = &self.dwm {
+                buttons.draw_within(frame, x, y, &on_screen);
+            }
+            draw_caret(frame);
+            return composed;
         }
-        part.rects.iter().map(|r| (r.width() * r.height()) as usize).sum()
+        let Some(layer) = &self.layer else {
+            blit_surface(frame, surface, x, y, &part);
+            draw_caret(frame);
+            return pixels(&part);
+        };
+        // (Under a layer that is not opaque the surface shows.)
+        let under = if layer.translucent { part.clone() } else { part.subtract(&layer.region) };
+        blit_surface(frame, surface, x, y, &under);
+        draw_caret(frame);
+        let over = layer.region.intersect(&part);
+        layer.draw_in(frame, x, y, &over);
+        pixels(&under) + pixels(&over)
     }
 
     /// Compose it with `surface` (its pixels: the window's surface, or
@@ -313,7 +373,7 @@ impl WindowShot {
         if !look.is_opaque() {
             crate::win32::see_through::blend_surface(frame, surface, x, y, &whole, &look);
             if let Some(shot) = layer {
-                shot.blend_on(frame, x, y, &look);
+                shot.blend_on(frame, x, y, &look, &shot.region);
             }
             if let Some(buttons) = &dwm {
                 buttons.draw_on(frame, x, y);
@@ -362,6 +422,9 @@ pub struct SurfaceCopies {
     pub(super) kept: u64,
     /// Pixels copied since the last [`take_pixels`](Self::take_pixels).
     pub(super) pixels: u64,
+    /// A surface was copied whole only because its copy was
+    /// [`SURFACE_COPY_US`] old, since the last [`take_aged`](Self::take_aged).
+    pub(super) aged: bool,
 }
 
 /// What bringing the desktop's copy of a surface up to date changed in it
@@ -420,17 +483,22 @@ impl SurfaceCopies {
             surface: Surface::new(0, 0, 24),
         });
         copy.seen = true;
-        let good = now_us.saturating_sub(copy.at_us) < SURFACE_COPY_US && format(&copy.surface) == format(surface) && reads.subtract(&copy.valid).is_empty();
+        let fits = format(&copy.surface) == format(surface) && reads.subtract(&copy.valid).is_empty();
+        let good = fits && now_us.saturating_sub(copy.at_us) < SURFACE_COPY_US;
         if good && copy.drawn == drawn {
             self.kept += 1;
             return Changed::Nothing;
         }
-        if let Some(part) = parts.since(hwnd, copy.drawn, drawn).filter(|_| good) {
-            let part = part.intersect(&copy.valid);
-            self.pixels += copy_part(&mut copy.surface, surface, &part);
-            copy.drawn = drawn;
-            self.copied += 1;
-            return Changed::Part(part);
+        let part = if fits { parts.since(hwnd, copy.drawn, drawn) } else { None };
+        if let Some(part) = part {
+            if good {
+                let part = part.intersect(&copy.valid);
+                self.pixels += copy_part(&mut copy.surface, surface, &part);
+                copy.drawn = drawn;
+                self.copied += 1;
+                return Changed::Part(part);
+            }
+            self.aged = true;
         }
         if format(&copy.surface) != format(surface) {
             copy.surface = Surface { pixels: vec![0; surface.pixels.len()], drawn: None, ..Surface::new(0, 0, surface.bits_per_pixel) };
@@ -469,6 +537,13 @@ impl SurfaceCopies {
     /// last call.
     pub fn take_counts(&mut self) -> (u64, u64) {
         (core::mem::take(&mut self.copied), core::mem::take(&mut self.kept))
+    }
+
+    /// Whether a surface was copied whole since the last call for its
+    /// copy's age alone: once a second for each window, however often
+    /// frames come (#2995).
+    pub fn take_aged(&mut self) -> bool {
+        core::mem::take(&mut self.aged)
     }
 
     /// How many pixels were copied since the last call.
@@ -617,7 +692,7 @@ pub fn present_layer(ctx: &ApiContext, _memory: &mut dyn GuestMemory, hdc: u32, 
     if count < LAYER_PIXELS || pixels.len() < count {
         return None;
     }
-    let (top, window, x, y, clip, mut back) = {
+    let (top, window, x, y, clip, back) = {
         let mut shared = ctx.shared.borrow_mut();
         let shared = &mut *shared;
         let window = window_of_dc(shared, hdc)?;
@@ -629,12 +704,19 @@ pub fn present_layer(ctx: &ApiContext, _memory: &mut dyn GuestMemory, hdc: u32, 
         let (x, y) = resolved.ctx.pt(0, 0);
         // The buffer the frame before last was in (taken out: another
         // thread presenting meanwhile makes one of its own).
-        let back = shared.gdi.layers.get_mut(&top).and_then(|layer| layer.back.take()).unwrap_or_default();
-        (top, window, x, y, resolved.clip, back)
+        let layer = shared.gdi.layers.get_mut(&top);
+        let before = layer.as_ref().map(|layer| (layer.changes.now(), layer.front.clone()));
+        let back = layer.and_then(|layer| layer.back.take()).unwrap_or_default();
+        (top, window, x, y, resolved.clip, (back, before))
     };
+    let (mut back, before) = back;
+    let (mut part, mut follows) = (Rect::new(0, 0, width, height), 0);
     crate::win32::slow::rendering(ctx, || {
         back.resize(count, 0);
         copy_pixels(&mut back, &pixels[..count], 0xFF_FFFF);
+        if let Some((frame, front)) = before {
+            (part, follows) = (frame_part(&front, &back, width, height), frame);
+        }
     });
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
@@ -643,10 +725,8 @@ pub fn present_layer(ctx: &ApiContext, _memory: &mut dyn GuestMemory, hdc: u32, 
         return Some(false);
     }
     let layer = shared.gdi.layers.entry(top).or_default();
-    let shown = core::mem::replace(&mut layer.front, std::sync::Arc::new(back));
-    // (Unless the desktop is drawing it just now: the next frame then
-    // makes a buffer of its own.)
-    layer.back = std::sync::Arc::try_unwrap(shown).ok();
+    // (Another thread's frame came between: compared with an older one.)
+    layer.turn(back, if layer.changes.now() == follows { part } else { Rect::new(0, 0, width, height) });
     (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, 0, x, y, width, height, clip);
     layer.alpha = false;
     layer.translucent = false;
@@ -839,8 +919,8 @@ pub fn show_hosted(shared: &mut SharedState, top: u32, window: u32, hosted: u32,
     let mut back = layer.back.take().unwrap_or_default();
     back.resize(count, 0);
     let opaque = copy_pixels(&mut back, &pixels[..count], if alpha { u32::MAX } else { 0xFF_FFFF });
-    let shown = core::mem::replace(&mut layer.front, std::sync::Arc::new(back));
-    layer.back = std::sync::Arc::try_unwrap(shown).ok();
+    let part = frame_part(&layer.front, &back, width, height);
+    layer.turn(back, part);
     (layer.window, layer.hosted, layer.x, layer.y, layer.width, layer.height, layer.clip) = (window, hosted, x, y, width, height, clip);
     layer.alpha = alpha;
     // (Opaque throughout: copied over the window as before, #338.)

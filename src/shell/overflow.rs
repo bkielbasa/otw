@@ -691,6 +691,12 @@ impl Shell {
 
     /// Over everything else: the icon being dragged, under the pointer,
     /// and the first-run hint.
+    /// Whether something of it is over the screen above the taskbar: its
+    /// grid, an icon dragged, the first-run hint.
+    pub(super) fn overflow_above(&self) -> bool {
+        self.overflow.open.is_some() || self.overflow.drag.is_some() || self.overflow.hint.is_some()
+    }
+
     pub(super) fn paint_overflow_over(&self, p: &mut Painter<'_>) {
         if let Some(drag) = &self.overflow.drag {
             self.paint_program_icon(p, drag.index, drag.at.0 - 8, drag.at.1 - 8, 16);

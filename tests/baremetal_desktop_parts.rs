@@ -118,28 +118,17 @@ impl Desk {
             let surface = &shared.gdi.surfaces[&TOP];
             let drawn = shared.gui.drawn();
             let changed = self.copies.update(id as u64, TOP, &shared.gdi.drawn_parts, drawn, self.now_us, surface, &shot.reads(surface.bounds(), true));
-            windows.push(damage::Seen {
-                window: (id as u64, TOP),
-                at: *at,
-                place: place.clone(),
-                drawn,
-                copied: changed.any(),
-                part: damage::part_of(&changed, *at, false),
-                plain: damage::copied_only(shot, false),
-                stretched: false,
-                caret: shot.caret().cloned(),
-            });
+            windows.push(damage::Seen::of((id as u64, TOP), *at, place, drawn, &changed, shot, None, None));
         }
         self.copies.sweep();
         self.tracker.only_programs(true);
         let part = self.tracker.plan(self.now_us, damage::Scene { screen: SCREEN, windows, exact: true });
         let within = part.clone().unwrap_or_else(|| Region::from_rect(self.frame.bounds()));
-        let covered: Vec<Rect> = pieces.iter().flat_map(|(_, place, _)| place.iter().copied()).collect();
-        let mut composed = 0;
-        for (id, (at, _, shot)) in pieces.iter().enumerate() {
-            composed += shot.compose_within(self.copies.get(id as u64, TOP).unwrap(), &mut self.frame, at.0, at.1, &within);
+        let (parts, open) = self.tracker.layout(&within);
+        let mut composed = damage::copy_background(&mut self.frame, &self.background, &open);
+        for (id, ((at, _, shot), part)) in pieces.iter().zip(&parts).enumerate() {
+            composed += shot.compose_within(self.copies.get(id as u64, TOP).unwrap(), &mut self.frame, at.0, at.1, part);
         }
-        composed += damage::copy_uncovered_within(&mut self.frame, &self.background, &covered, &within);
         let sent = match &part {
             Some(part) => self.screen.show_within(&self.frame, part, NO_POINTER, Shape::Arrow.into()),
             None => self.screen.show(&self.frame, NO_POINTER, Shape::Arrow.into()),
@@ -179,11 +168,10 @@ fn a_small_picture_costs_its_own_pixels_at_every_stage() {
     let mut desk = Desk::new();
     let spinner = Rect::sized(100, 100, 64, 64);
     // Drawing that does not say where, as all did before: the window
-    // copied whole, and (over 70 % of the screen) a whole frame.
+    // copied whole, and composed where Notepad does not cover it.
     desk.draw(BROWSER, spinner, false);
     let before = desk.frame();
-    assert_eq!((before.copied, before.compared, before.sent), (BROWSERS, WHOLE, SMALL));
-    assert_eq!(before.composed, WHOLE + 800 * 600);
+    assert_eq!(before, Cost { copied: BROWSERS, composed: BROWSERS - 800 * 600, compared: BROWSERS - 800 * 600, sent: SMALL });
     for _ in 0..5 {
         desk.draw(BROWSER, spinner, true);
         assert_eq!(desk.frame(), Cost { copied: SMALL, composed: SMALL, compared: SMALL, sent: SMALL });
@@ -214,14 +202,13 @@ fn a_caret_in_the_window_in_front_costs_its_blinks_not_the_window() {
     let mut desk = Desk::new();
     let caret = 2 * 16;
     desk.caret(desk.now_us);
-    // (The browser under Notepad is composed there too.)
-    assert_eq!(desk.frame(), Cost { composed: 2 * caret, compared: caret, sent: caret, ..Cost::default() }, "it comes");
+    assert_eq!(desk.frame(), Cost { composed: caret, compared: caret, sent: caret, ..Cost::default() }, "it comes");
     // An animation behind, the caret on and off every 200 ms: 24 frames.
     let mut blinks = 0;
     for _ in 0..24 {
         desk.draw(BROWSER, Rect::sized(100, 100, 64, 64), true);
         let cost = desk.frame();
-        assert!(cost.composed == SMALL || cost.composed == SMALL + 2 * caret, "{cost:?}");
+        assert!(cost.composed == SMALL || cost.composed == SMALL + caret, "{cost:?}");
         blinks += usize::from(cost.composed != SMALL);
     }
     assert!((3..=5).contains(&blinks), "{blinks} blinks in 0.8 s");

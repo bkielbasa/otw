@@ -326,6 +326,7 @@ mod notice_banners;
 mod fonts;
 mod open_with;
 mod own_programs;
+mod painted_parts;
 mod picture_viewer;
 mod power_and_windows;
 mod run_dialog;

@@ -30,6 +30,8 @@ impl Kept {
         }
         for shot in &mut shots {
             shot.hung = published::kept_window_hung(beat, &self.threads, shot.hwnd, now);
+            // (Nothing copied for this frame: what the last one showed.)
+            shot.changed = otw_vm::win32::gdi::Changed::Nothing;
         }
         (self.view.clone(), tasks, shots)
     }

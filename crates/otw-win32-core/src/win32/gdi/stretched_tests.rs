@@ -121,9 +121,12 @@ fn in_part_it_has_a_whole_frames_pixels_and_its_picture_is_kept() {
     let mut shared = program(0x10, -4, 6, surface);
     let within = Region { rects: vec![Rect::new(0, 0, 30, 20), Rect::new(12, 25, 200, 31)] };
     let mut windows = StretchedWindows::default();
-    // The first time, moved, and drawn in (`copied`).
-    for (step, copied) in [(0, true), (1, false), (2, false), (3, true)] {
+    // The first time, moved, and drawn in: all of it told of, or the part
+    // (#2995).
+    let dot = Changed::Part(Region::from_rect(Rect::sized(10, 10, 1, 1)));
+    for (step, changed) in [(0, Changed::All), (1, Changed::Nothing), (2, Changed::Nothing), (3, Changed::All), (4, dot.clone()), (5, dot)] {
         shared.gui.windows[0].x += 3;
+        let copied = changed.any();
         if copied {
             shared.gdi.surfaces.get_mut(&0x10).unwrap().pixels[10 * 60 + 10] ^= 0xFF_FFFF;
         }
@@ -133,7 +136,7 @@ fn in_part_it_has_a_whole_frames_pixels_and_its_picture_is_kept() {
         let (at, place) = place(window.x, window.y, &crate::win32::user::shown_rects(window, surface.width, surface.height), 120);
         let shot = super::super::shoot_window_at(&shared, 0x10, 0).unwrap();
         let mut frame = filled(100, 80, 0xDE_AD00);
-        let count = windows.compose_within(1, 0x10, &shot, surface, copied, &mut frame, at, Some(120), &place, &within);
+        let count = windows.compose_within(1, 0x10, &shot, surface, &changed, &mut frame, at, Some(120), &place, &within);
         windows.sweep();
         assert_eq!(windows.take_filtered() > 0, copied, "step {step}");
         let mut shown = 0;
@@ -147,6 +150,37 @@ fn in_part_it_has_a_whole_frames_pixels_and_its_picture_is_kept() {
         }
         assert_eq!(count, shown, "step {step}");
     }
+}
+
+/// A window drawn in while nothing of it is composed (another covers it) is
+/// stretched again only when it shows, then with all it missed (#2995).
+#[test]
+fn drawn_in_while_covered_it_is_stretched_when_it_shows() {
+    let mut shared = program(0x10, 0, 0, filled(60, 40, 0x10_2030));
+    let mut windows = StretchedWindows::default();
+    let mut frame = Surface::new(75, 50, 24);
+    let all = Region::from_rect(frame.bounds());
+    let mut go = |shared: &SharedState, changed: Changed, within: &Region| {
+        let (window, surface) = (&shared.gui.windows[0], &shared.gdi.surfaces[&0x10]);
+        let (at, place) = place(0, 0, &crate::win32::user::shown_rects(window, surface.width, surface.height), 120);
+        let shot = super::super::shoot_window_at(shared, 0x10, 0).unwrap();
+        let count = windows.compose_within(1, 0x10, &shot, surface, &changed, &mut frame, at, Some(120), &place, within);
+        windows.sweep();
+        (count, windows.take_filtered(), frame.pixels.clone())
+    };
+    assert_eq!(go(&shared, Changed::All, &all).1, 75 * 50);
+    for x in [5, 40] {
+        shared.gdi.surfaces.get_mut(&0x10).unwrap().pixels[20 * 60 + x] = 0xFF_FFFF;
+        let part = Changed::Part(Region::from_rect(Rect::sized(x as i32, 20, 1, 1)));
+        let (count, filtered, _) = go(&shared, part, &Region::empty());
+        assert_eq!((count, filtered), (0, 0));
+    }
+    let (count, filtered, pixels) = go(&shared, Changed::Nothing, &all);
+    assert_eq!(count, 75 * 50);
+    assert!(filtered > 0);
+    let mut whole = Surface::new(75, 50, 24);
+    compose(&mut StretchedWindows::default(), &shared, 0x10, &mut whole, 120);
+    assert!(pixels == whole.pixels);
 }
 
 /// A menu or a combo box's list of the program, placed at its logical

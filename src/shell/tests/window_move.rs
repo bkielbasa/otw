@@ -45,7 +45,8 @@ impl Cost {
     /// what is left is not theirs (the taskbar's clock).
     fn assert_drawn_once(&self, name: &str) {
         println!("{name}: glyphs a frame {:?}, in full {:?}", self.glyphs, self.in_full);
-        assert_eq!(self.glyphs[0], self.in_full[0], "{name}: drawn for the first frame");
+        // (The clock only where the part reaches the taskbar, #2995.)
+        assert!(self.glyphs[0] <= self.in_full[0] && self.glyphs[0] + CLOCK > self.in_full[0], "{name}: drawn for the first frame");
         assert!(self.glyphs[1..].iter().all(|&n| n <= CLOCK), "{name}: {self:?}");
         assert!(self.in_full.iter().all(|&n| n > CLOCK), "{name}: {self:?}");
     }
@@ -141,7 +142,8 @@ fn settings_dragged_and_sized_changes_only_where_it_was_and_is() {
     f.shell.open_settings_home();
     let r = settings_rect(&f.shell);
     let sized = dragged("Settings' border", &mut f.shell, (r.right - 1, r.bottom - 1), &[(-14, -9), (6, 3)], settings_rect);
-    assert_eq!(sized.glyphs, sized.in_full, "drawn for each size");
+    // (But for the clock: the part does not reach the taskbar, #2995.)
+    assert!(sized.glyphs.iter().zip(&sized.in_full).all(|(n, full)| n <= full && n + CLOCK > *full), "drawn for each size: {sized:?}");
 }
 
 /// The page the owner's numbers come from, at the scales a laptop has: a

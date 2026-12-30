@@ -34,7 +34,11 @@ pub const INPUT_AFTER_US: u64 = 600_000;
 /// more.
 pub const CHEAP_LOCKS_US: u64 = 250;
 /// The longest a cheap frame takes from its first phase to the screen,
-/// microseconds: 60 of them a second are 6 % of one processor.
+/// microseconds: 60 of them a second are 6 % of one processor. A frame's
+/// work is in proportion to what changed (`damage`, #2995), so this is a
+/// limit on that: a spinner's few thousand pixels are far below it, a page
+/// scrolled or a video in a whole window far above, on a fast processor or
+/// a slow one.
 pub const CHEAP_FRAME_US: u64 = 1_000;
 /// How many frames on end were cheap before the next ones come at the
 /// display's rate: one dear frame, and the next this many come at half.
@@ -63,8 +67,15 @@ impl Rate {
     }
 
     /// A frame was shown that held the programs' locks for `locks_us` and
-    /// took `whole_us` in all.
-    pub fn frame(&mut self, locks_us: u64, whole_us: u64) {
+    /// took `whole_us` in all. One of `upkeep` (all of the screen composed,
+    /// or a surface copied, because a second had passed since) counts as
+    /// neither cheap nor dear: there is one a second at either rate, and
+    /// counted as dear it brought the eight after it to half the rate,
+    /// every second (#2995).
+    pub fn frame(&mut self, locks_us: u64, whole_us: u64, upkeep: bool) {
+        if upkeep {
+            return;
+        }
         if locks_us <= CHEAP_LOCKS_US && whole_us <= CHEAP_FRAME_US {
             self.cheap = (self.cheap + 1).min(CHEAP_RUN);
         } else {

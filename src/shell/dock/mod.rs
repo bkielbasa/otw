@@ -349,6 +349,12 @@ impl Shell {
         }
     }
 
+    /// Whether the pointer or the keyboard is on a button, which may show a
+    /// tip over the taskbar.
+    pub(super) fn dock_tip_wanted(&self) -> bool {
+        self.dock.hover.is_some() || self.dock.focus.is_some()
+    }
+
     /// The tip of what the pointer (or the keyboard) is on, unless its
     /// menu is open: its text and the button it is over.
     fn dock_tip_of(&self, groups: &[Group], layout: &layout::Layout) -> Option<(String, Rect)> {

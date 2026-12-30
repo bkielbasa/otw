@@ -164,10 +164,10 @@ fn moves_between_two_frames_are_one_from_the_first_place_to_the_last() {
     tracker.only_programs(false);
     assert_eq!(tracker.plan(52_000, scene()), None);
     assert!(!tracker.window_waits());
-    // Most of the screen: whole.
-    tracker.window_moved(Rect::sized(0, 0, 700, 600), Rect::sized(50, 0, 700, 600));
+    // Most of the screen: that much of it, nothing outside.
+    tracker.window_moved(Rect::sized(0, 0, 700, 700), Rect::sized(50, 0, 700, 700));
     tracker.only_programs(true);
-    assert_eq!(tracker.plan(69_000, scene()), None);
+    assert_eq!(damage::area(&tracker.plan(69_000, scene()).unwrap()), 750 * 600);
 }
 
 /// The Settings window dragged across a 1920x1080 screen: each frame
@@ -191,7 +191,7 @@ fn a_shell_window_dragged_costs_its_two_rectangles_a_frame() {
     shell.paint(&mut background, Layer::Background, &[]);
     let whole = Region::from_rect(background.bounds());
     let compose = |shell: &Shell, frame: &mut Surface, within: &Region| {
-        let copied = damage::copy_uncovered_within(frame, &background, &[], within);
+        let copied = damage::copy_background(frame, &background, within);
         shell.paint_within(frame, Layer::Foreground, &[], within.clone());
         shell.paint_within(frame, Layer::Top, &[], within.clone());
         copied

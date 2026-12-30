@@ -425,7 +425,28 @@ fn pixel(look: &Look, dst: u32, src: u32, x: i32, y: i32) -> u32 {
 /// `surface` at (`x`, `y`) of `frame`, over what `frame` has there.
 pub fn blend_surface(frame: &mut Surface, surface: &Surface, x: i32, y: i32, region: &Region, look: &Look) {
     let screen = frame.bounds();
-    for rect in &region.rects {
+    // The part of a glass window that is not glass is copied: all of a
+    // browser's page, whose glass is a band at the top (#2995).
+    let mut blended = region.clone();
+    if let Look::Glass { client, inner, .. } = look {
+        let mut glass = Region::from_rect(*client);
+        if let Some(inner) = inner {
+            glass = glass.subtract_rect(inner);
+        }
+        blended = region.intersect(&glass);
+        for rect in region.subtract(&glass).rects {
+            let to = rect.offset(x, y).intersect(&screen);
+            let n = to.width().max(0) as usize;
+            for dy in to.top..to.bottom {
+                let source = ((dy - y) * surface.width + to.left - x) as usize;
+                let target = (dy * frame.width + to.left) as usize;
+                for (d, s) in frame.pixels[target..target + n].iter_mut().zip(&surface.pixels[source..source + n]) {
+                    *d = s & 0xFF_FFFF;
+                }
+            }
+        }
+    }
+    for rect in &blended.rects {
         let to = rect.offset(x, y).intersect(&screen);
         if to.is_empty() {
             continue;
@@ -645,6 +666,35 @@ mod tests {
         blend_surface(&mut frame, &surface, 0, 0, &Region::from_rect(surface.bounds()), &look);
         assert_eq!(frame.pixels[..4], [0x22_4466; 4], "the band: GDI's colour added to what is behind");
         assert_eq!(frame.pixels[4..], [0x12_3456; 8], "below it: opaque");
+    }
+
+    #[test]
+    fn a_glass_window_s_pixels_are_what_each_alone_is_wherever_the_glass_is() {
+        // (#2995: what is not glass is copied by rows.) Glass in bands, one
+        // margin or all, an inner part turned inside out by margins wider
+        // than the client area, a sheet; partly off the screen.
+        let mut surface = Surface::with_alpha(12, 10);
+        for (i, p) in surface.pixels.iter_mut().enumerate() {
+            *p = (i as u32 + 1).wrapping_mul(0x9E37_79B1);
+        }
+        let client = Rect::new(1, 2, 11, 9);
+        let inners = [None, Some(Rect::new(1, 5, 11, 9)), Some(Rect::new(3, 4, 8, 7)), Some(Rect::new(9, 4, 4, 7)), Some(client)];
+        for inner in inners {
+            for backdrop in [None, Some(0x1B_1B1F)] {
+                let look = Look::Glass { client, inner, backdrop };
+                for (x, y) in [(0, 0), (-4, 3), (6, -5)] {
+                    let mut frame = Surface::new(14, 12, 24);
+                    frame.pixels.fill(0x40_6080);
+                    let region = Region { rects: vec![Rect::new(0, 0, 12, 4), Rect::new(2, 4, 12, 10)] };
+                    blend_surface(&mut frame, &surface, x, y, &region, &look);
+                    for (i, &got) in frame.pixels.iter().enumerate() {
+                        let (sx, sy) = (i as i32 % 14 - x, i as i32 / 14 - y);
+                        let want = if region.contains(sx, sy) { pixel(&look, 0x40_6080, surface.pixels[(sy * 12 + sx) as usize], sx, sy) } else { 0x40_6080 };
+                        assert_eq!(got, want, "{look:?} at ({x}, {y}): ({sx}, {sy})");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

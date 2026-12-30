@@ -82,8 +82,10 @@ impl Shell {
                     viewer(&mut p);
                     markup(&mut p);
                 }
-                self.paint_dock(&mut p, tasks);
-                self.paint_tray(&mut p);
+                if !self.taskbar_untouched(&p.clip) {
+                    self.paint_dock(&mut p, tasks);
+                    self.paint_tray(&mut p);
+                }
                 self.paint_panel(&mut p);
                 self.paint_centre(&mut p);
                 self.paint_notice(&mut p);
@@ -118,6 +120,15 @@ impl Shell {
                 self.paint_switcher(&mut p);
             }
         }
+    }
+
+    /// Whether a paint inside `clip` has nothing of the taskbar's to draw:
+    /// `clip` is off it, and nothing of it is over the screen above it (a
+    /// tip, the hidden icons, an icon dragged). Drawing all of it into
+    /// nothing took longer than a small animation's own pixels (#2995).
+    pub(super) fn taskbar_untouched(&self, clip: &Region) -> bool {
+        let bar = Rect::new(0, self.screen.1 - taskbar_height(), self.screen.0, self.screen.1);
+        !clip.intersects_rect(&bar) && self.hover.is_none() && self.tray_focus.is_none() && !self.dock_tip_wanted() && !self.overflow_above()
     }
 
     fn paint_shell_window(&self, p: &mut Painter<'_>, window: ShellWindow) {

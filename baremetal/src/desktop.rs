@@ -1120,16 +1120,16 @@ impl Desktop {
         let interactive = self.rate.fast(now, self.input.pointer != pointer_before, self.input.buttons != 0);
         let caret_due = self.caret_due.is_some_and(|due| otw_vm::win32::caret::now_us() >= due);
         // (A frame for the programs alone composes only what they changed;
-        // with the shell's caret blinking in it, all. One for a window of
-        // the shell's that moved: where it was and is, and the caret.)
+        // one for a window of the shell's that moved: where it was and is.
+        // And the shell's caret, which blinks in the frame.)
         if self.dirty { self.shell.window_changed() }
         let window_waits = self.damage.window_waits();
-        self.damage.only_programs(!self.dirty && (self.shell_caret.is_none() || window_waits));
+        self.damage.only_programs(!self.dirty);
         if running && frames::program_frame_due(now, self.last_frame, interactive, self.shell.secure_shown(), || programs_changed() || caret_due) {
             self.dirty = true;
         }
         self.dirty |= frames::window_frame_due(now, self.last_frame, window_waits);
-        if let (true, true, Some(caret)) = (self.dirty, window_waits, &self.shell_caret) {
+        if let (true, Some(caret)) = (self.dirty, &self.shell_caret) {
             self.damage.also(caret.rect());
         }
         let programs_drawn = self.dirty && running;
@@ -1383,7 +1383,8 @@ impl Desktop {
         let mut active_hwnd: Option<(u64, u32)> = None;
         // Whether the frame is the background, the shell and the windows
         // as their programs have them now, nothing else (`damage::Scene`).
-        let mut exact = !hidden && picture_room.is_none() && !self.shell.capturing();
+        // (Of a program whose lock is busy: as the last frame had them.)
+        let exact = !hidden && picture_room.is_none() && !self.shell.capturing();
         if !hidden {
             let running = RUNNING.lock().unwrap();
             let front = if self.activation.held() { None } else { running.0.iter().filter(|r| on_screen(r)).last().map(|r| r.id) };
@@ -1396,7 +1397,6 @@ impl Desktop {
                     if r.lock.abandoned() {
                         continue;
                     }
-                    exact = false;
                     if let Some(last) = kept.get(&r.id) {
                         let (view, its_tasks, its_shots) = last.shown(otw_vm::win32::procs::heartbeat_of(r.pid).as_deref(), now);
                         views.push(view);
@@ -1515,26 +1515,19 @@ impl Desktop {
         self.targets = targets;
         self.active_target = active_target;
         self.screen.cover(masked::region(&shots), hidden);
-        // A frame only the programs changed, all its windows plain ones:
-        // only where the windows that moved or drew were and are is
-        // composed and shown (a window dragged: itself and what it
-        // uncovers, not the screen, #1770). The windows there back to
-        // front, then the background where none is; the shell's layers
-        // follow, clipped to the part.
+        // A frame only the programs changed: only where the windows that
+        // moved or drew were and are is composed and shown (a window
+        // dragged: itself and what it uncovers, not the screen, #1770).
+        // The background where no window hides it, then the windows there
+        // back to front, each where none in front hides it (#2995); the
+        // shell's layers follow, clipped to the part.
         let scene = damage::Scene {
             screen: (screen_w, screen_h),
             windows: shots
                 .iter()
-                .map(|s| damage::Seen {
-                    window: (s.program, s.hwnd),
-                    at: (s.x, s.y),
-                    place: s.place.clone(),
-                    drawn: s.drawn,
-                    copied: s.changed.any(),
-                    part: damage::part_of(&s.changed, (s.x, s.y), s.stretch.is_some()),
-                    plain: damage::copied_only(&s.shot, s.hung),
-                    stretched: s.stretch.is_some(),
-                    caret: s.shot.caret().cloned(),
+                .map(|s| {
+                    let washed = s.hung.then(|| Rect::sized(s.x, s.y, s.ghost.width, s.ghost.height));
+                    damage::Seen::of((s.program, s.hwnd), (s.x, s.y), &s.place, s.drawn, &s.changed, &s.shot, s.stretch, washed)
                 })
                 .collect(),
             exact: exact && inks.is_empty() && tasks == self.tasks,
@@ -1542,13 +1535,13 @@ impl Desktop {
         let within = self.damage.plan(started, scene);
         let stretched = &mut self.stretched;
         if let Some(part) = &within {
-            for s in shots.drain(..) {
+            let (parts, open) = self.damage.layout(part);
+            damage::copy_background(frame, background, &open);
+            for (s, part) in shots.drain(..).zip(&parts) {
                 if let Some(surface) = copies.get(s.program, s.hwnd) {
-                    stretched.compose_within(s.program, s.hwnd, &s.shot, surface, s.changed.any(), frame, (s.x, s.y), s.stretch, &s.place, part);
-                    drawn.extend(s.place);
+                    stretched.compose_within(s.program, s.hwnd, &s.shot, surface, &s.changed, frame, (s.x, s.y), s.stretch, &s.place, part);
                 }
             }
-            damage::copy_uncovered_within(frame, background, &drawn, part);
         }
         // Then (a whole frame), without the locks, the windows back to front.
         for Shot { program, hwnd, x, y, place, shot, ghost, hung, stretch, .. } in shots {
@@ -1653,17 +1646,17 @@ impl Desktop {
                 None => self.screen.show(&self.frame, self.input.pointer, shape),
             }
         };
-        let (rows, pixels) = (sent.rows, sent.pixels);
         if self.stats.frames == 0 {
             log!("OTW kernel: desktop on the screen ({} ms since start)", crate::ms_since_start());
         }
         let shown = apic::now_us();
-        self.stats.add(painted - started, shown - painted, rows);
+        self.stats.add(painted - started, shown - painted, sent, || self.damage.take_whole());
         // (Input: from the step's start, what it did before drawing.)
         let phases = [started.saturating_sub(self.last_step), t1 - started, t_locks - t1, t2 - t_locks, t3 - t2, painted - t3, shown - painted];
         let mut counters = FRAMES.lock().unwrap();
-        counters.frame(shown, phases, pixels);
-        self.rate.frame(phases[2], shown - started);
+        counters.frame(shown, phases, sent.pixels);
+        // (Whole for the second that passed, or a surface copied for it.)
+        self.rate.frame(phases[2], shown - started, self.copies.take_aged() | self.damage.upkeep());
         if within.is_some() {
             counters.part_frame();
         }

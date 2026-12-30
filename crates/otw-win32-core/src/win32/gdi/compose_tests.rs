@@ -20,7 +20,7 @@ fn what_is_behind_a_see_through_window_goes_in_before_it() {
     let mut frame = Surface::new(6, 1, 24);
     frame.pixels.fill(0xDE_AD00); // last frame's
     let back = Rect::new(0, 0, 4, 1);
-    let layer = LayerShot { pixels: std::sync::Arc::new(vec![0x0000_00AA; 4]), x: 0, y: 0, width: 4, height: 1, region: Region::from_rect(Rect::new(0, 0, 4, 1)), alpha: false, translucent: false };
+    let layer = LayerShot { pixels: std::sync::Arc::new(vec![0x0000_00AA; 4]), x: 0, y: 0, width: 4, height: 1, region: Region::from_rect(Rect::new(0, 0, 4, 1)), alpha: false, translucent: false, changes: Default::default() };
     let drawn = vec![back];
     let mut layers = vec![(layer, 0, 0, drawn.len())];
     let popup = [Rect::new(2, 0, 6, 1)];
@@ -201,7 +201,7 @@ fn what_a_window_shows_at_a_point_is_its_layers_where_one_shows() {
     assert_eq!(at(20 + w - 1, 10 + h - 1), (w * h - 1) as u32);
     assert_eq!((at(19, 10), at(20, 9), at(20 + w, 10), at(20, 10 + h)), (0x12_3456, 0x12_3456, 0x12_3456, 0x12_3456));
     // A layer that is not opaque is over the surface: half of each.
-    let shot = LayerShot { pixels: std::sync::Arc::new(vec![0x8080_0000; 4]), x: 0, y: 0, width: 2, height: 2, region: Region::from_rect(Rect::new(0, 0, 2, 1)), alpha: true, translucent: true };
+    let shot = LayerShot { pixels: std::sync::Arc::new(vec![0x8080_0000; 4]), x: 0, y: 0, width: 2, height: 2, region: Region::from_rect(Rect::new(0, 0, 2, 1)), alpha: true, translucent: true, changes: Default::default() };
     assert_eq!(shot.over(1, 0, 0x0000_00FF), 0x80_007F);
     assert_eq!(shot.over(1, 1, 0xFF00_00FF), 0x00_00FF, "outside where it shows");
 }

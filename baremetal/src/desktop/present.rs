@@ -60,6 +60,8 @@ pub struct Sent {
     pub rows: usize,
     pub pixels: usize,
     pub compared: usize,
+    /// The pointer was drawn again: it moved, or what is under it changed.
+    pub pointer: bool,
 }
 
 /// What is on the screen (without the pointer), so that a frame writes only
@@ -119,12 +121,20 @@ impl ScreenCopy {
         (self.masked, self.secure) = (masked, secure);
     }
 
-    /// The frame is on the screen but for the pointer.
-    fn finish(&mut self, shown: &mut Shown, pointer: (i32, i32), shape: Pointer) {
+    /// The frame is on the screen but for the pointer, which is drawn again
+    /// where it moved or the frame went over it, else left alone (it does
+    /// not flicker over an animation elsewhere, #2995). Whether it was.
+    fn finish(&mut self, shown: &mut Shown, pointer: (i32, i32), shape: Pointer) -> bool {
         let now = otw_vm::win32::clock::uptime_us();
-        shown.feed.frame(core::mem::take(&mut self.changed), self.masked.clone(), self.secure, now);
+        let changed = core::mem::take(&mut self.changed);
+        let (left, top, right, bottom) = self.pointer_now.bounds(self.pointer);
+        let again = pointer != self.pointer || shape != self.pointer_now || changed.touches(&Rect::new(left, top, right, bottom));
+        shown.feed.frame(changed, self.masked.clone(), self.secure, now);
         shown.feed.pointer(&shape, pointer, now);
-        self.move_pointer_over(&shown.pixels, pointer, shape);
+        if again {
+            self.move_pointer_over(&shown.pixels, pointer, shape);
+        }
+        again
     }
 
     /// Night light's strength on the screen (0: off).
@@ -180,7 +190,7 @@ impl ScreenCopy {
             self.send(&mut shown.pixels, frame, y, 0, width, &mut sent);
         }
         // The rows under the old pointer may not have changed: restore them.
-        self.finish(&mut shown, pointer, shape);
+        sent.pointer = self.finish(&mut shown, pointer, shape);
         sent
     }
 
@@ -199,7 +209,7 @@ impl ScreenCopy {
                 self.send(&mut shown.pixels, frame, y as usize, rect.left as usize, rect.right as usize, &mut sent);
             }
         }
-        self.finish(&mut shown, pointer, shape);
+        sent.pointer = self.finish(&mut shown, pointer, shape);
         sent
     }
 

@@ -231,9 +231,17 @@ impl Shot {
     /// what its glass shows there (the DWM draws them over the program's
     /// pixels).
     pub fn draw_on(&self, frame: &mut Surface, x: i32, y: i32) {
+        self.draw_within(frame, x, y, &Region::from_rect(frame.bounds()));
+    }
+
+    /// [`draw_on`](Self::draw_on) only inside `within` (of `frame`).
+    pub fn draw_within(&self, frame: &mut Surface, x: i32, y: i32, within: &Region) {
         let mut clip = self.glass.clone();
         clip.offset(x, y);
-        let clip = clip.intersect_rect(&frame.bounds());
+        let clip = clip.intersect(within).intersect_rect(&frame.bounds());
+        if clip.is_empty() {
+            return;
+        }
         let mut p = crate::win32::user::Painter { surface: frame, clip, ox: x, oy: y, mirror: None, zoom: Default::default() };
         for &(rect, glyph) in &self.buttons {
             crate::win32::theme::caption_button(&mut p, rect, glyph, self.active, false);

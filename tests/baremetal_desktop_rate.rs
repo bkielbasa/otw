@@ -131,7 +131,7 @@ impl Desk {
                 let (locks, whole) = cost(shown.frames.len());
                 shown.frames.push(now);
                 shown.locks += locks;
-                self.rate.frame(locks, whole);
+                self.rate.frame(locks, whole, false);
                 self.last_frame = frames::frame_slot(now, self.last_frame, fast);
                 shown.late = shown.late.max(now - self.last_frame);
                 self.now += whole;
@@ -266,6 +266,29 @@ fn one_dear_frame_and_the_next_eight_come_at_half_the_rate() {
 }
 
 #[test]
+fn the_whole_frame_of_each_second_does_not_slow_a_cheap_animation() {
+    // (#2995.) Ten seconds of a spinner: one dear frame a second counted as
+    // any other brings the eight after it to half the rate; told apart it
+    // does not, and hides no frame that is dear for another reason.
+    let frames = |told: bool, dear_every: usize| {
+        let mut rate = Rate::new();
+        let (mut now, mut shown, mut second) = (0, 0, 0);
+        while now < 10 * SECOND {
+            let upkeep = now / SECOND != second;
+            second = now / SECOND;
+            let cost = if upkeep || (dear_every > 0 && shown % dear_every == 0) { DEAR } else { CHEAP };
+            rate.frame(cost.0, cost.1, upkeep && told);
+            shown += 1;
+            now += if rate.fast(now, false, false) { frames::INTERACTIVE_PERIOD_US } else { frames::IDLE_PERIOD_US };
+        }
+        shown
+    };
+    assert!((520..=530).contains(&frames(false, 0)), "{}", frames(false, 0));
+    assert!((590..=595).contains(&frames(true, 0)), "{}", frames(true, 0));
+    assert!(frames(true, 5) <= 304, "dear ones often: half the rate");
+}
+
+#[test]
 fn an_idle_desktop_draws_only_its_heartbeat() {
     // Ten seconds in which no program draws: a frame a second, as before,
     // whatever the frames cost and whatever was typed.
@@ -333,21 +356,21 @@ fn what_counts_as_cheap() {
     assert!(!rate.cheap(), "nothing known of the frames yet");
     for n in 1..=CHEAP_RUN {
         assert!(!rate.cheap());
-        rate.frame(CHEAP_LOCKS_US, CHEAP_FRAME_US);
+        rate.frame(CHEAP_LOCKS_US, CHEAP_FRAME_US, false);
         assert_eq!(rate.cheap(), n == CHEAP_RUN);
     }
     assert!(rate.fast(1_000_000, false, false), "with no input");
     // The locks held too long, or the frame too long: dear.
     for dear in [(CHEAP_LOCKS_US + 1, 0), (0, CHEAP_FRAME_US + 1)] {
         for _ in 0..100 {
-            rate.frame(0, 0);
+            rate.frame(0, 0, false);
         }
         assert!(rate.cheap());
-        rate.frame(dear.0, dear.1);
+        rate.frame(dear.0, dear.1, false);
         assert!(!rate.cheap());
         assert!(!rate.fast(1_000_000, false, false));
         for _ in 1..CHEAP_RUN {
-            rate.frame(0, 0);
+            rate.frame(0, 0, false);
         }
         assert!(!rate.cheap(), "{} cheap ones after it", CHEAP_RUN - 1);
     }

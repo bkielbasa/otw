@@ -164,15 +164,13 @@ impl Desk {
 
     /// The part `within` of a frame, as the desktop composes it.
     fn compose_part(&mut self, pieces: &[Piece], within: &Region) -> usize {
-        let mut covered = Vec::new();
-        let mut composed = 0;
-        for piece in pieces {
+        let (parts, open) = self.tracker.layout(within);
+        let mut composed = damage::copy_background(&mut self.frame, &self.background, &open);
+        for (piece, part) in pieces.iter().zip(&parts) {
             let surface = self.copies.get(piece.program, TOP).unwrap();
-            composed += self.stretched.compose_within(piece.program, TOP, &piece.shot, surface, piece.changed.any(), &mut self.frame, piece.at, piece.stretch, &piece.place, within);
-            covered.extend(piece.place.iter().copied());
+            composed += self.stretched.compose_within(piece.program, TOP, &piece.shot, surface, &piece.changed, &mut self.frame, piece.at, piece.stretch, &piece.place, part);
         }
         self.stretched.sweep();
-        composed += damage::copy_uncovered_within(&mut self.frame, &self.background, &covered, within);
         self.shell.paint_within(&mut self.frame, Layer::Foreground, &self.tasks, within.clone());
         self.shell.paint_within(&mut self.frame, Layer::Top, &self.tasks, within.clone());
         composed
@@ -188,7 +186,7 @@ impl Desk {
             screen: SCREEN,
             windows: pieces
                 .iter()
-                .map(|p| damage::Seen { window: (p.program, TOP), at: p.at, place: p.place.clone(), drawn: p.drawn, copied: p.changed.any(), part: damage::part_of(&p.changed, p.at, p.stretch.is_some()), plain: damage::copied_only(&p.shot, false), stretched: p.stretch.is_some(), caret: p.shot.caret().cloned() })
+                .map(|p| damage::Seen::of((p.program, TOP), p.at, &p.place, p.drawn, &p.changed, &p.shot, p.stretch, None))
                 .collect(),
             exact: true,
         };
@@ -254,8 +252,8 @@ fn a_drag_step_composes_and_sends_only_where_the_window_was_and_is() {
         let limit = (800 + 14) * (600 + 5);
         assert!(cost.sent.compared <= limit, "step {step}: {} pixels looked at", cost.sent.compared);
         assert!(cost.sent.pixels <= cost.sent.compared && cost.sent.pixels > 400_000, "step {step}: {} pixels sent", cost.sent.pixels);
-        // (Where two windows overlap inside the part, both are copied.)
-        assert!(cost.composed >= cost.sent.compared && cost.composed <= limit * 3 / 2, "step {step}: {} pixels composed", cost.composed);
+        // (Where two windows overlap inside the part, the one in front is.)
+        assert_eq!(cost.composed, cost.sent.compared, "step {step}: each pixel once");
         assert!(cost.composed * 3 < whole, "step {step}: under a third of the screen");
         desk.assert_as_whole(step);
     }
@@ -367,7 +365,7 @@ fn the_shell_s_layers_painted_in_a_part_are_as_painted_whole() {
 }
 
 fn seen(window: u32, x: i32, drawn: u64) -> damage::Seen {
-    damage::Seen { window: (1, window), at: (x, 10), place: vec![Rect::sized(x, 10, 100, 50)], drawn, copied: false, part: None, plain: true, stretched: false, caret: None }
+    damage::Seen { window: (1, window), at: (x, 10), place: vec![Rect::sized(x, 10, 100, 50)], drawn, copied: false, part: None, solid: true, hung: false, in_parts: true, stretched: false, caret: None, dress: Default::default() }
 }
 
 /// A caret 2 by 12 at (5, 6) of its window's surface.
@@ -410,19 +408,26 @@ fn only_what_the_programs_moved_or_drew_is_a_part_and_anything_else_is_whole() {
     // Off the screen's edge: only what is on it.
     let edge = planned(scene(two()), scene(vec![seen(1, 20, 7), seen(2, 750, 8)])).unwrap();
     assert_eq!(edge.bounds(), Rect::new(300, 10, 800, 60));
-    // Whole: a window came, went or changed places; one that is not
-    // simply copied (see-through, a video's layer, washed out), before or
-    // now; a frame with more than the windows in it; another screen.
+    // Whole: a window came, went or changed places; the part touches one
+    // that is only composed whole (washed out); a frame with more than the
+    // windows in it; another screen.
     assert_eq!(planned(scene(two()), scene(vec![seen(1, 20, 7)])), None);
     assert_eq!(planned(scene(two()), scene(vec![seen(2, 300, 7), seen(1, 20, 7)])), None);
-    assert_eq!(planned(scene(two()), scene(vec![damage::Seen { plain: false, ..seen(1, 20, 7) }, seen(2, 300, 7)])), None);
-    assert_eq!(planned(scene(vec![damage::Seen { plain: false, ..seen(1, 20, 7) }, seen(2, 300, 7)]), scene(two())), None);
+    let washed = |x: i32| damage::Seen { hung: true, solid: false, in_parts: false, ..seen(1, x, 7) };
+    assert_eq!(planned(scene(two()), scene(vec![washed(20), seen(2, 300, 7)])), None);
+    // It answers again: where it is; and one that stays washed out leaves
+    // the others theirs, over it and beside it.
+    assert_eq!(planned(scene(vec![washed(20), seen(2, 300, 7)]), scene(two())).unwrap().bounds(), Rect::sized(20, 10, 100, 50));
+    for x in [20, 300] {
+        assert_eq!(planned(scene(vec![washed(x), seen(2, 300, 7)]), scene(vec![washed(x), seen(2, 300, 8)])).unwrap().bounds(), Rect::sized(300, 10, 100, 50));
+    }
+    assert_eq!(planned(scene(vec![washed(250), seen(2, 300, 7)]), scene(vec![washed(250), seen(2, 310, 8)])), None, "uncovered");
     assert_eq!(planned(damage::Scene { exact: false, ..scene(two()) }, scene(two())), None);
     assert_eq!(planned(scene(two()), damage::Scene { exact: false, ..scene(two()) }), None);
     assert_eq!(planned(scene(two()), damage::Scene { screen: (1024, 768), ..scene(two()) }), None);
-    // Most of the screen: whole.
+    // Most of the screen: that much of it.
     let big = |x: i32| damage::Seen { place: vec![Rect::sized(x, 0, 700, 600)], ..seen(1, x, x as u64) };
-    assert_eq!(planned(scene(vec![big(0)]), scene(vec![big(40)])), None);
+    assert_eq!(damage::area(&planned(scene(vec![big(0)]), scene(vec![big(40)])).unwrap()), 740 * 600);
 }
 
 #[test]

@@ -28,6 +28,7 @@ pub mod screen;
 pub mod stretched;
 mod colors;
 mod compose;
+pub mod dress;
 pub mod drawn_parts;
 mod dib;
 mod dib_part;

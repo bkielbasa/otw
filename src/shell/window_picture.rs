@@ -88,16 +88,18 @@ impl Shell {
 
     /// Paint one of the shell's windows (`draw` draws it where it is):
     /// from its picture while a window is only moved, made now if there is
-    /// none.
+    /// none. Not at all where the painter's clip leaves nothing of it (a
+    /// program's animation beside it, #2995).
     pub(super) fn paint_window(&self, p: &mut Painter<'_>, window: Held, draw: impl Fn(&mut Painter<'_>)) {
-        if !self.pictures.borrow().only_moved {
-            return draw(p);
-        }
-        let Some(rect) = self.place_of(window) else {
+        let only_moved = self.pictures.borrow().only_moved;
+        let Some(rect) = self.place_of(window).filter(|_| only_moved || self.menu.is_none()) else {
             return draw(p);
         };
-        if p.clip.intersect_rect(&rect).is_empty() {
+        if !p.clip.intersects_rect(&rect) {
             return;
+        }
+        if !only_moved {
+            return draw(p);
         }
         let looks = self.looks(window, rect);
         let kept = {
