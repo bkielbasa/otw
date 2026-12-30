@@ -98,8 +98,13 @@ opt-level = 1
 # but not full debuginfo: with it, the lib test build peaked at 14.4 GB
 # in one process; with line tables only, 7.9 GB (#156). `cargo build`
 # (the dev profile) keeps full debuginfo for debuggers.
+# No LTO between a crate's codegen units: with it (rustc's default from
+# opt-level 1 up, in incremental builds too) a one-line edit of the core
+# optimised most of it again, 1,050 CPU seconds instead of 151 (#2999;
+# `scripts/edit-cost.py` measures it).
 [profile.test]
 debug = "line-tables-only"
+lto = "off"
 
 [profile.release]
 opt-level = 2
