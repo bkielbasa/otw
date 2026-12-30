@@ -280,6 +280,32 @@ fn buffered_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, fd: 
     true
 }
 
+/// The next byte of stream `file` when it is at hand: one pushed back
+/// (ungetc), or the next of its buffer's fill with nothing waiting to be
+/// written. None: `stream_read` has to get it (a fill, the file's end, a
+/// standard stream, a pipe or the console). What `fgetc` and `fgets` take
+/// a byte at a time (#3007: Visual C++'s `std::ifstream` reads a file
+/// with one `fgetc` and one `ungetc` for each character; 1.1 million
+/// `fgetc` for LibreOffice's English dictionary), without the copies of
+/// the stream's state a read of any length makes.
+pub(super) fn ready_byte(ctx: &ApiContext, file: u64) -> Option<u8> {
+    let key = heap_block(file)?;
+    state(ctx, |s| {
+        let stream = s.streams.get_mut(&key)?;
+        if stream.fd <= 2 {
+            return None;
+        }
+        if let Some(byte) = stream.pushed.pop() {
+            return Some(byte);
+        }
+        let buffer = s.buffers.get_mut(&key)?;
+        if !buffer.write.is_empty() {
+            return None;
+        }
+        buffer.take(1).first().copied()
+    })
+}
+
 pub(super) fn stream_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, length: usize) -> Vec<u8> {
     let Some(stream) = stream(ctx, file) else { return Vec::new() };
     if buffered(ctx, file, &stream) {

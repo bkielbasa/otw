@@ -1643,6 +1643,9 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
         }
         "fgetc" => {
+            if let Some(byte) = ready_byte(ctx, arg(0)) {
+                return ok(u64::from(byte));
+            }
             let bytes = stream_read(ctx, memory, arg(0), 1);
             match bytes.first() {
                 Some(&b) => ok(b as u64),
@@ -1656,8 +1659,13 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // fgets(buffer, size, stream)
             let mut line = Vec::new();
             while (line.len() as u64) + 1 < arg(1) {
-                let byte = stream_read(ctx, memory, arg(2), 1);
-                let Some(&b) = byte.first() else { break };
+                let b = match ready_byte(ctx, arg(2)) {
+                    Some(b) => b,
+                    None => match stream_read(ctx, memory, arg(2), 1).first() {
+                        Some(&b) => b,
+                        None => break,
+                    },
+                };
                 line.push(b);
                 if b == b'\n' {
                     break;

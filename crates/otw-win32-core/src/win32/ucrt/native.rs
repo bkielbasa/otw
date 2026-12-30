@@ -187,14 +187,15 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
         // The floating-point control and status functions: the processor's
         // own words stored for the function and loaded as it left them.
         name if super::fpenv::is(name.strip_prefix("_o_").unwrap_or(name)) => &super::fpenv::STUB_X64,
-        _ => return None,
+        // The character classes of one bit, the two cases and strpbrk (#3007).
+        name => return super::native_ctype::native_x64(name),
     })
 }
 
 /// Whether `name`'s machine code (`native_x64`) ends with a jump to its
 /// own system call (`Native::slow`), for what it does not do itself.
 pub fn native_x64_slow(name: &str) -> bool {
-    matches!(name, "bsearch" | "qsort" | "_lock_locales" | "_unlock_locales") || super::fpenv::is(name.strip_prefix("_o_").unwrap_or(name))
+    matches!(name, "bsearch" | "qsort" | "_lock_locales" | "_unlock_locales") || super::fpenv::is(name.strip_prefix("_o_").unwrap_or(name)) || super::native_ctype::slow(name)
 }
 
 /// Where a [`native_x64`] code's RUNTIME_FUNCTION lies, as an offset into

@@ -49,12 +49,15 @@ mod fd;
 mod format;
 mod math;
 mod native;
+mod native_ctype;
 #[cfg(all(test, feature = "std", target_arch = "x86_64", target_os = "linux"))]
 mod native_tests;
 mod parse;
 mod stream;
 #[cfg(test)]
 mod stream_tests;
+#[cfg(test)]
+mod stream3007_tests;
 // `_lock_file`, `_lock` and each stdio call's own (#2480).
 mod stream_lock;
 #[cfg(test)]
