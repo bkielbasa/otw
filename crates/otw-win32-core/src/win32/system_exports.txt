@@ -2378,6 +2378,9 @@
 38 AreFileApisANSI 41
 40 AssignProcessToJobObject 43
 41 AttachConsole 44
+42 BackupRead 45
+44 BackupSeek 47
+45 BackupWrite 48
 74 BaseThreadInitThunk 1
 117 Beep 119
 118 BeginUpdateResourceA 120
@@ -8064,10 +8067,14 @@
 1287 NdrOleFree 1281
 1537 RpcStringFreeA 1532
 1538 RpcStringFreeW 1533
+1546 UuidCompare 1541
 1547 UuidCreate 1542
+1548 UuidCreateNil 1543
 1549 UuidCreateSequential 1544
+1550 UuidEqual 1545
 1551 UuidFromStringA 1546
 1552 UuidFromStringW 1547
+1554 UuidIsNil 1549
 1555 UuidToStringA 1550
 1556 UuidToStringW 1551
 [rsaenh.dll]
