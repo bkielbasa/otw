@@ -25,8 +25,12 @@ const NT_ONLY: &[&str] = &[
 ];
 
 /// Whether a 32-bit program needs Windows NT: it says so in its header
-/// (subsystem version 5 or later: Windows 2000 and up), or it imports
-/// functions that only NT has (`NT_ONLY`).
+/// (subsystem version 5 or later: Windows 2000 and up), it imports
+/// functions that only NT has (`NT_ONLY`), or its manifest has what only
+/// Windows Vista and later read: an execution level or the versions of
+/// Windows it supports. An ANSI NSIS installer has only the last:
+/// OpenSCAD's, of a 64-bit program, was told of no WOW64 and ended with
+/// "your machine is 32 bits" (#3004).
 pub fn needs_nt(image: &crate::kernel::pe::PeImage) -> bool {
     let header = |offset: usize| -> Option<u16> {
         let pe = u32::from_le_bytes(image.bytes.get(0x3C..0x40)?.try_into().ok()?) as usize;
@@ -37,10 +41,11 @@ pub fn needs_nt(image: &crate::kernel::pe::PeImage) -> bool {
     if header(48).is_some_and(|major| major >= 5) {
         return true;
     }
-    image.imports.iter().any(|dll| {
+    let imports = image.imports.iter().any(|dll| {
         let system = ["kernel32.dll", "user32.dll"].iter().any(|n| dll.dll.eq_ignore_ascii_case(n));
         system && dll.names.iter().any(|name| name.as_str().is_some_and(|n| NT_ONLY.contains(&n)))
-    })
+    });
+    imports || image.requests_execution_level() || !image.supported_os().is_empty()
 }
 
 /// Whether an image calls NTDLL's native system calls (`Nt*`), which

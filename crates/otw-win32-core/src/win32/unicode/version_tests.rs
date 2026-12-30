@@ -75,6 +75,21 @@ fn unicode_programs_need_nt() {
 }
 
 #[test]
+fn a_manifest_for_vista_and_later_needs_nt() {
+    let with = |manifest: &str| {
+        let mut file = crate::kernel::pe::testing::pe(false, false, &[], &[]);
+        // Subsystem version 4.0, as NSIS writes it.
+        file[0x58 + 48] = 4;
+        let file = crate::kernel::resources::testing::with_manifests(file, &[(1, manifest.into())]);
+        needs_nt(&crate::kernel::pe::PeImage::parse(file).unwrap())
+    };
+    assert!(with(r#"<assembly><trustInfo><security><requestedPrivileges><requestedExecutionLevel level="requireAdministrator" uiAccess="false"/></requestedPrivileges></security></trustInfo></assembly>"#));
+    assert!(with(r#"<assembly><compatibility><application><supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}"/></application></compatibility></assembly>"#));
+    // Common Controls 6 alone: Windows XP's, and no reason to say so.
+    assert!(!with(r#"<assembly><dependency><dependentAssembly/></dependency></assembly>"#));
+}
+
+#[test]
 fn a_dll_making_native_calls_needs_nt() {
     // msys-2.0.dll (#1894): NtCreateEvent and the like.
     assert!(imports_native_calls(&importing("ntdll.dll", "NtCreateEvent")));
