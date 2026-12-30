@@ -1,0 +1,49 @@
+# What a rich edit control keeps of the line ends of a text, and what SF_RTF
+# does with plain text (#2936). Built x64 and x86, run on Server 2025 and
+# 2022. Throwaway branch ci-2936 only; the workflow is never merged.
+name: riched2936
+on:
+  push:
+    branches: [ci-2936]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT riched2936.c /Febin/riched2936-x86.exe user32.lib gdi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\riched2936-x86.exe > out\riched2936-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\riched2936-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT riched2936.c /Febin/riched2936-x64.exe user32.lib gdi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\riched2936-x64.exe > out\riched2936-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\riched2936-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: riched2936-${{ matrix.os }}
+          path: scripts/windows-oracle/out

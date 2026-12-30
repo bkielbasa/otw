@@ -22,6 +22,7 @@ pub(crate) fn rich_edit_proc(
 ) -> u32 {
     const EM_EXGETSEL: u32 = 0x434;
     const EM_STREAMIN: u32 = 0x449;
+    const EM_SETTEXTEX: u32 = 0x461;
     const EM_SETBKGNDCOLOR: u32 = 0x443;
     // (A CHARRANGE or POINTL pointer whole: a 64-bit program's may be
     // above 4 GiB, #2082.)
@@ -53,12 +54,42 @@ pub(crate) fn rich_edit_proc(
                 data.extend(memory.read_bytes(buffer, read as usize).unwrap_or_default());
             }
             ctx.shared.borrow_mut().heap.free(buffer);
-            let text = streamed_text(wparam, data);
-            let copy = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 1).unwrap_or(0);
-            let _ = memory.write_bytes(copy, &[text.as_slice(), &[0]].concat());
-            edit_proc(ctx, memory, hwnd, WM_SETTEXT, 0, copy);
-            ctx.shared.borrow_mut().heap.free(copy);
+            // Text that is no RTF given as RTF fails, with -16 in the
+            // stream's error and nothing inserted; the caller then streams
+            // it as SF_TEXT (Inno Setup's information page, #2936).
+            if refuses_rtf(wparam, &data) {
+                let _ = memory.write_bytes_at(wide_l + u64::from(memory.ptr_size()), &RTF_REFUSED.to_le_bytes());
+                return 0;
+            }
+            let text = rich_lines(&streamed_text(wparam, data), is_wide(ctx, hwnd));
+            rich_set_text(ctx, memory, hwnd, &text);
             text.len() as u32
+        }
+        WM_SETTEXT => {
+            let text = crate::kernel::memory::read_long_cstr_at(memory, crate::win32::x64::message_lparam(ctx, msg, wparam, lparam));
+            rich_set_text(ctx, memory, hwnd, &rich_lines(&text, is_wide(ctx, hwnd)));
+            1
+        }
+        // SETTEXTEX { flags, codepage } and the text: UTF-16 for code page
+        // 1200, else ANSI (#2936).
+        EM_SETTEXTEX => {
+            let codepage = memory.read_bytes_at(wide_w, 8).map_or(0, |b| u32::from_le_bytes([b[4], b[5], b[6], b[7]]));
+            let text = if codepage == 1200 {
+                let mut units = Vec::new();
+                let mut at = wide_l;
+                while let Some(unit) = memory.read_bytes_at(at, 2).map(|b| u16::from_le_bytes([b[0], b[1]])).filter(|unit| *unit != 0) {
+                    units.push(unit);
+                    at += 2;
+                    if units.len() > 1 << 20 {
+                        break;
+                    }
+                }
+                crate::win32::unicode::wide_to_ansi(&units)
+            } else {
+                crate::kernel::memory::read_long_cstr_at(memory, wide_l)
+            };
+            rich_set_text(ctx, memory, hwnd, &rich_lines(&text, is_wide(ctx, hwnd)));
+            1
         }
         EM_EXGETSEL => {
             if wide_l != 0 {
@@ -132,11 +163,66 @@ pub(super) fn rich_background(w: &crate::win32::GuestWindow) -> Option<gfx::Rgb>
     w.props.iter().find(|(name, _)| name == RICH_BACKGROUND).map(|(_, color)| *color)
 }
 
+const SF_RTF: u32 = 2;
+
+/// The error (the DWORD after the cookie) of an SF_RTF stream that is no
+/// RTF: -16, as Windows' rich edit gives it (#2936).
+pub(super) const RTF_REFUSED: u32 = 0xFFFF_FFF0;
+
+/// Whether an EM_STREAMIN with `format` refuses its `data`: an SF_RTF
+/// stream that does not begin with an RTF group (#2936; plain text is
+/// streamed as SF_TEXT then).
+pub(super) fn refuses_rtf(format: u32, data: &[u8]) -> bool {
+    format & SF_RTF != 0 && !data.starts_with(b"{\\rtf")
+}
+
+/// Whether the rich edit control was created as a wide one (RICHEDIT50W).
+fn is_wide(ctx: &ApiContext, hwnd: u32) -> bool {
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.wide_created)
+}
+
+/// Sets a rich edit control's text, as a plain edit's WM_SETTEXT does.
+fn rich_set_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, text: &[u8]) {
+    let copy = ctx.shared.borrow_mut().heap.alloc(text.len() as u32 + 1).unwrap_or(0);
+    let _ = memory.write_bytes(copy, &[text, &[0]].concat());
+    edit_proc(ctx, memory, hwnd, WM_SETTEXT, 0, copy);
+    ctx.shared.borrow_mut().heap.free(copy);
+}
+
+/// The line ends of a text given whole to a rich edit control, as the
+/// control keeps them (#2936; windows-oracle `riched2936.c`, run
+/// 52639741139: WM_SETTEXT, EM_SETTEXTEX and EM_STREAMIN with SF_TEXT, in
+/// RichEdit20A and in RICHEDIT50W, the same for both but CR CR LF). A LF
+/// or a CR alone, and a CR LF, is a line end: CR LF. CR CR LF is a space
+/// in an ANSI control and nothing in a wide one.
+pub(super) fn rich_lines(text: &[u8], wide: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() + 8);
+    let mut at = 0;
+    while at < text.len() {
+        match text[at] {
+            b'\r' if text.get(at + 1) == Some(&b'\r') && text.get(at + 2) == Some(&b'\n') => {
+                if !wide {
+                    out.push(b' ');
+                }
+                at += 3;
+            }
+            b'\r' | b'\n' => {
+                out.extend_from_slice(b"\r\n");
+                at += if text[at] == b'\r' && text.get(at + 1) == Some(&b'\n') { 2 } else { 1 };
+            }
+            byte => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
 /// The text an EM_STREAMIN gave a rich edit control, as the control's ANSI
 /// text: RTF reduced to its words, and UTF-16 (SF_UNICODE, or a
 /// byte-order mark) converted.
 pub(super) fn streamed_text(format: u32, data: Vec<u8>) -> Vec<u8> {
-    const SF_RTF: u32 = 2;
     const SF_UNICODE: u32 = 0x10;
     if format & SF_RTF != 0 || data.starts_with(b"{\\rtf") {
         return rtf_text(&data);

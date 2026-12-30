@@ -703,6 +703,8 @@ mod sent_text_high_tests;
 
 #[cfg(test)]
 mod range_high_tests;
+#[cfg(test)]
+mod rich2936_tests;
 
 #[cfg(test)]
 mod edit2717_tests;
