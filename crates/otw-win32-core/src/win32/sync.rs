@@ -41,6 +41,7 @@ mod remote_threads;
 mod unstarted;
 mod files;
 mod quoted_program;
+mod batch_file;
 pub mod asleep;
 pub mod idle;
 mod sound_keeper;

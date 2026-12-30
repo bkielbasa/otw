@@ -618,17 +618,24 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             // (A program for Windows NT gets System32's 64-bit kind, #535.)
             let by_nt = { let shared = ctx.shared.borrow(); shared.x64 || shared.needs_nt };
+            // (What runs a batch file, #2963.)
+            let (interpreter, interpreters) = super::batch_file::interpreter(ctx);
             let found = crate::win32::slow::blocking(ctx, move || {
                 let path = first_program(candidates)?;
+                let batch = super::batch_file::is_batch(&path).then(|| path.clone());
+                let path = if batch.is_some() { first_program(interpreters)? } else { path };
                 let probe = crate::win32::spawn::probe(&path, elevation, &probe_line, &probe_directory, by_nt);
-                Some((path, probe))
+                Some((path, probe, batch))
             });
             ctx.shared.borrow_mut().pending_token = pending;
-            let Some((path, probe)) = found else {
+            let Some((path, probe, batch)) = found else {
                 ctx.shared.borrow_mut().last_error = 2; // ERROR_FILE_NOT_FOUND
                 return ok(0);
             };
-            let command_line = if command_line.is_empty() {
+            let command_line = if let Some(batch) = &batch {
+                let line = super::quoted_program::for_child(ctx, &application, command_line, batch);
+                super::batch_file::command_line(&interpreter, &line, batch)
+            } else if command_line.is_empty() {
                 [b"\"".as_slice(), &path, b"\""].concat()
             } else {
                 super::quoted_program::for_child(ctx, &application, command_line, &path)
