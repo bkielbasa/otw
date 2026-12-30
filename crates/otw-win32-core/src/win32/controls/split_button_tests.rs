@@ -134,6 +134,13 @@ fn split_info_starts_as_windows_and_keeps_what_is_set() {
     assert_eq!(button_proc(&ctx, &mut p, BUTTON, WM_GETDLGCODE, 0, 0), 0x2021, "split");
     ctx.shared.borrow_mut().gui.window_mut(BUTTON).unwrap().style |= 0xD;
     assert_eq!(button_proc(&ctx, &mut p, BUTTON, WM_GETDLGCODE, 0, 0), 0x2011, "default split");
+    // Command links (`eraseflag3004.c`, #3004).
+    for (style, code) in [(0xE, 0x2020), (0xF, 0x2010)] {
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(BUTTON) {
+            window.style = window.style & !0xF | style;
+        }
+        assert_eq!(button_proc(&ctx, &mut p, BUTTON, WM_GETDLGCODE, 0, 0), code, "command link {style:#x}");
+    }
 }
 
 #[test]

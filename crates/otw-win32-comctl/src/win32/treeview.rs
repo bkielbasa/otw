@@ -1032,7 +1032,10 @@ pub fn treeview_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             focus::tell_focus(ctx, memory, hwnd, msg == user::WM_SETFOCUS);
             0
         }
-        user::WM_GETDLGCODE => 0x1 | 0x4, // DLGC_WANTARROWS | DLGC_WANTCHARS
+        // DLGC_WANTARROWS | DLGC_WANTCHARS (`eraseflag3004.c`, run
+        // 52709329470). Not DLGC_WANTALLKEYS: Enter is the dialog's, and
+        // presses "Install" on NSIS's components page (#3004).
+        user::WM_GETDLGCODE => 0x1 | 0x80,
         // (The parent told of every item, the roots in turn and an
         // item's children before it: tv2222, "destroy tree: notify tree
         // TVN_DELETEITEMA old b ..., old a ..., old c ..."; #2235.)

@@ -89,6 +89,7 @@ mod list_2845;
 mod combo_ex_images;
 // What a ComboBoxEx32 draws of its ComboBox's items (#2423).
 mod combo_ex_draw;
+mod dlg_code;
 mod lparam_high;
 mod handle_high;
 // The A or W notifications a control's parent asked for (#2240).

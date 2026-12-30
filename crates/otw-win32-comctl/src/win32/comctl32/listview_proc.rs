@@ -1806,8 +1806,9 @@ fn listview_proc_inner(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             0
         }
-        // WM_GETDLGCODE: the arrow keys belong to the list.
-        0x0087 => 0x1,
+        // WM_GETDLGCODE: the arrow keys and the characters belong to the
+        // list (`eraseflag3004.c`, run 52709329470).
+        0x0087 => 0x1 | 0x80,
         // WM_CHAR: the type-ahead (#2377), by the message's time.
         0x0102 => {
             let now = ctx.shared.borrow().gui.message_time;
