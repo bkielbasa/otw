@@ -258,6 +258,9 @@ pub struct SyncState {
     /// The time limits of the calls threads are off the CPU in
     /// (`limits::limited`), by thread.
     limits: limits::Limits,
+    /// The last error each I/O call was made with that its thread came
+    /// off the CPU in (`overlapped_error::MadeWith`, #2968).
+    pub(crate) made_with: crate::win32::overlapped_error::MadeWith,
     /// The wake-ups of each address threads wait on.
     wakes: HashMap<u64, wakes::Wakes>,
     /// Thread-local storage of threads other than the first, by (thread, slot).

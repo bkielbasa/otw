@@ -116,6 +116,44 @@ pub(super) fn trace_io_path(path: &[u8], what: core::fmt::Arguments<'_>) {
     }
 }
 
+thread_local! {
+    /// The ByteOffset of the NtReadFile or NtWriteFile this thread is in
+    /// (`nt_transfer_at`).
+    static NT_AT: core::cell::Cell<Option<u64>> = const { core::cell::Cell::new(None) };
+}
+
+/// NtReadFile and NtWriteFile with a ByteOffset say so around the
+/// ReadFile or WriteFile they are done by (None after it): the transfer is
+/// at that offset, wherever another thread has moved the handle's position
+/// since (#2968).
+pub(crate) fn nt_transfer_at(at: Option<u64>) {
+    NT_AT.with(|kept| kept.set(at));
+}
+
+/// Where in the file a ReadFile or WriteFile with an OVERLAPPED (or an
+/// NtReadFile, NtWriteFile with a ByteOffset) transfers: the offset it was
+/// given, the file's end for FILE_WRITE_TO_END_OF_FILE. None without one:
+/// at the handle's position.
+///
+/// Taken from the call's own arguments, never read back from the handle's
+/// position after moving it there: a file call does its disk work without
+/// the process's lock, so another thread's read or write through the same
+/// handle ends, and leaves the position past its own bytes, between any
+/// two steps of this call. A write whose place was read back so went where
+/// the other thread's had ended (#2968: a piece qBittorrent wrote was not
+/// in the file).
+pub(super) fn transfer_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, overlapped: u64) -> Option<u64> {
+    if overlapped == 0 {
+        return NT_AT.with(core::cell::Cell::get);
+    }
+    // (The OVERLAPPED whole: a 64-bit program's may be above 4 GiB, #1961.)
+    let offset = memory.read_u64_at(overlapped + 2 * u64::from(memory.ptr_size())).unwrap_or(0);
+    if offset == u64::MAX {
+        return crate::win32::crt::file_size(ctx, file);
+    }
+    Some(offset)
+}
+
 pub(super) fn seek_to_overlapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, overlapped: u64) {
     if overlapped == 0 {
         return;

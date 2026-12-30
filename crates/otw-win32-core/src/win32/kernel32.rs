@@ -976,7 +976,11 @@ fn dispatch_call(
             if args[2] != 0 {
                 seek_to_overlapped(ctx, memory, args[0], overlapped);
             }
-            if crate::win32::nt::io_blocked(ctx, args[0], u64::from(args[2]), false) {
+            // Where the read is: the call's own offset, whatever another
+            // thread does to the handle's position from here on (#2968).
+            let taken = if args[2] != 0 { transfer_at(ctx, memory, args[0], overlapped) } else { None };
+            crate::win32::interleave::point("ReadFile: offset taken");
+            if crate::win32::nt::io_blocked_at(ctx, args[0], taken, u64::from(args[2]), false) {
                 // Another handle's exclusive lock is on the range (#1126).
                 if pending {
                     // (A packet for its port too, #1238.)
@@ -990,14 +994,14 @@ fn dispatch_call(
                 set_error(ctx, crate::win32::locks::ERROR_LOCK_VIOLATION);
                 return ok(if name == "ReadFile" { 0 } else { INVALID });
             }
-            let at = crt::seek_file(ctx, args[0], 0, 1);
+            let at = taken.or_else(|| crt::seek_file(ctx, args[0], 0, 1));
             if let Some(at) = at {
                 // What a view of the file wrote there is read (#1369).
                 crate::win32::mapped_file::before_io(ctx, memory, args[0], at, u64::from(args[2]));
             }
-            // (From the OVERLAPPED's offset in the read's own step: the
-            // read may run without the process's lock, #1825.)
-            let bytes = crt::read_file_at(ctx, memory, args[0], args[2] as usize, at.filter(|_| overlapped != 0));
+            // (From the call's offset in the read's own step: the read
+            // may run without the process's lock, #1825.)
+            let bytes = crt::read_file_at(ctx, memory, args[0], args[2] as usize, taken);
             trace_io(ctx, args[0], format_args!("read {} at {at:?}: {:?}", args[2], bytes.as_ref().map(Vec::len)));
             // An OVERLAPPED read of some bytes that starts at or past the
             // end of a file fails with ERROR_HANDLE_EOF, and the OVERLAPPED
@@ -1087,8 +1091,12 @@ fn dispatch_call(
             if !bytes.is_empty() {
                 seek_to_overlapped(ctx, memory, args[0], overlapped);
             }
-            trace_io(ctx, args[0], format_args!("write {} at {:?}", bytes.len(), crt::seek_file(ctx, args[0], 0, 1)));
-            if crate::win32::nt::io_blocked(ctx, args[0], bytes.len() as u64, true) {
+            // Where the write is: the call's own offset, whatever another
+            // thread does to the handle's position from here on (#2968).
+            let taken = if bytes.is_empty() { None } else { transfer_at(ctx, memory, args[0], overlapped) };
+            crate::win32::interleave::point("WriteFile: offset taken");
+            trace_io(ctx, args[0], format_args!("write {} at {:?}", bytes.len(), taken.or_else(|| crt::seek_file(ctx, args[0], 0, 1))));
+            if crate::win32::nt::io_blocked_at(ctx, args[0], taken, bytes.len() as u64, true) {
                 // A lock is on the range: another handle's, or a shared
                 // one (this handle's own too) (#1126). A handle that
                 // appends was refused at the end of the file, and is left
@@ -1122,17 +1130,19 @@ fn dispatch_call(
                 // wrote there goes first, what it wrote is in them after.
                 let views = crate::win32::mapped_file::has_views(ctx);
                 if views {
-                    let at = if crt::appends(ctx, args[0]) { crt::file_size(ctx, args[0]) } else { crt::seek_file(ctx, args[0], 0, 1) };
+                    let at = if crt::appends(ctx, args[0]) { crt::file_size(ctx, args[0]) } else { taken.or_else(|| crt::seek_file(ctx, args[0], 0, 1)) };
                     if let Some(at) = at {
                         crate::win32::mapped_file::before_io(ctx, memory, args[0], at, bytes.len() as u64);
                     }
                 }
-                // (At the OVERLAPPED's offset in the write's own step, #1825.)
-                let at = if overlapped != 0 && !bytes.is_empty() { crt::seek_file(ctx, args[0], 0, 1) } else { None };
-                let written = crt::write_file_at(ctx, memory, args[0], &bytes, at).map_err(|code| refused = code).ok();
+                // (At the call's offset in the write's own step, #1825.)
+                let written = crt::write_file_at(ctx, memory, args[0], &bytes, taken).map_err(|code| refused = code).ok();
                 if let Some(count) = written.filter(|_| views) {
-                    let end = crt::seek_file(ctx, args[0], 0, 1).unwrap_or(0);
-                    crate::win32::mapped_file::after_write(ctx, memory, args[0], end.saturating_sub(count as u64), &bytes[..count]);
+                    let started = match taken.filter(|_| !crt::appends(ctx, args[0])) {
+                        Some(at) => at,
+                        None => crt::seek_file(ctx, args[0], 0, 1).unwrap_or(0).saturating_sub(count as u64),
+                    };
+                    crate::win32::mapped_file::after_write(ctx, memory, args[0], started, &bytes[..count]);
                 }
                 written
             };

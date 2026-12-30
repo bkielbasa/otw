@@ -80,6 +80,54 @@ pub fn succeeded(name: &str, value: u32) -> bool {
     }
 }
 
+/// The last error each call of [`keeps`] was made with, by thread, kept
+/// while the thread is off the CPU in the call (#2968).
+///
+/// A thread that comes off the CPU in a wait makes its whole call again
+/// when it runs next, and the first try may have set the last error on its
+/// way out (GetQueuedCompletionStatus with no packet yet: WAIT_TIMEOUT).
+/// The call made again that succeeds leaves the last error the program
+/// made the call with, not what that first try left: Asio reads
+/// GetLastError after a GetQueuedCompletionStatus that returned TRUE and
+/// takes what it finds for the operation's result, so a receive that
+/// ended while its thread waited for the packet "failed" with error 258,
+/// its bytes thrown away with the connection.
+#[derive(Debug, Default)]
+pub struct MadeWith(std::collections::BTreeMap<u32, Vec<(String, u32)>>);
+
+/// The last error `thread`'s call of `name` was made with: `now`, or the
+/// first call's if this is that call made again.
+pub fn made_with(shared: &mut crate::win32::SharedState, thread: u32, name: &str, now: u32) -> u32 {
+    let in_a_call = crate::win32::sync::limits::in_a_call(&shared.sync, thread);
+    let kept = &mut shared.sync.made_with;
+    if !in_a_call {
+        // (Off the CPU in a call it never made again.)
+        kept.0.remove(&thread);
+        return now;
+    }
+    let Some(calls) = kept.0.get_mut(&thread) else {
+        return now;
+    };
+    match calls.iter().position(|(call, _)| call == name) {
+        Some(at) => calls.swap_remove(at).1,
+        None => now,
+    }
+}
+
+/// Whether `thread` came off the CPU in its call of `name`, made with the
+/// last error `before`: the call is not over, and is made again.
+pub fn waits_on(shared: &mut crate::win32::SharedState, thread: u32, name: &str, before: u32) -> bool {
+    let waits = shared.sync.waits_for_thread(thread);
+    if waits {
+        shared.sync.made_with.0.entry(thread).or_default().push((String::from(name), before));
+    }
+    waits
+}
+
 #[cfg(all(test, feature = "std"))]
 #[path = "overlapped_error_tests.rs"]
 mod tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "overlapped_error_again_tests.rs"]
+mod again_tests;

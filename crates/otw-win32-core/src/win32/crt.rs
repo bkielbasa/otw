@@ -31,6 +31,8 @@ mod files;
 pub(crate) mod text;
 #[cfg(test)]
 mod text_tests;
+#[cfg(feature = "std")]
+pub(crate) mod positioned;
 mod fonts_folder;
 #[cfg(test)]
 mod fonts_folder_tests;

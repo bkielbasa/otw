@@ -109,6 +109,12 @@ pub fn limited<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &'static
     result
 }
 
+/// Whether `thread` is off the CPU in a call, or back on it and about to
+/// make that call again.
+pub(crate) fn in_a_call(sync: &SyncState, thread: u32) -> bool {
+    sync.waits.contains_key(&thread) || sync.resumed.contains_key(&thread)
+}
+
 /// The limit of `thread`'s `call(args)`, off the CPU, becomes `ms`: a test
 /// tells it so from one worked out anew.
 #[cfg(any(test, feature = "testing"))]

@@ -909,10 +909,19 @@ impl SystemCalls for ApiContext {
         let _code_page = crt::PathText::code_page(self, memory.current_thread());
         // An I/O call that succeeds leaves the last error as it was
         // (`overlapped_error`, #2336).
-        let kept = name.as_str().filter(|text| crate::win32::overlapped_error::keeps(text)).map(|_| self.thread_error(memory, args.x64()));
+        // (As it was when the program made the call: a call made again
+        // after its thread came off the CPU in it finds what its first
+        // try left, GetQueuedCompletionStatus's WAIT_TIMEOUT, #2968.)
+        let thread = memory.current_thread();
+        let kept = name.as_str().filter(|text| crate::win32::overlapped_error::keeps(text)).map(|text| {
+            let now = self.thread_error(memory, args.x64());
+            crate::win32::overlapped_error::made_with(&mut self.shared.borrow_mut(), thread, text, now)
+        });
         let outcome = self.call_subsystem(memory, dll, name, args, caller);
         if let (Some(before), Some(outcome), Some(text)) = (kept, &outcome, name.as_str()) {
-            if crate::win32::overlapped_error::succeeded(text, outcome.value) {
+            if crate::win32::overlapped_error::waits_on(&mut self.shared.borrow_mut(), thread, text, before) {
+                // (Off the CPU in it: the call is not over.)
+            } else if crate::win32::overlapped_error::succeeded(text, outcome.value) {
                 self.set_thread_error(memory, args.x64(), before);
             }
         }

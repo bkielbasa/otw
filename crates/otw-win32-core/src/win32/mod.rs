@@ -100,6 +100,7 @@ pub mod ktm;
 pub mod rstrtmgr;
 pub mod waits;
 pub mod workers;
+pub mod interleave;
 pub mod io_routines;
 pub mod dirwatch;
 pub mod modern;
@@ -262,6 +263,8 @@ pub mod shellfolder;
 pub mod shfileinfo;
 pub mod spawn;
 pub mod mapped_file;
+#[cfg(all(test, feature = "std"))]
+mod file_model_tests;
 pub mod uia_ids;
 pub mod xp;
 pub mod xp_user;

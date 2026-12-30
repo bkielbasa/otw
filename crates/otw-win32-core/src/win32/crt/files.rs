@@ -312,12 +312,23 @@ fn read_from(file: &std::fs::File, at: Option<u64>, length: usize) -> Option<Vec
     file.read_from(at, length.min(64 << 20)).ok()
 }
 
-/// (Hosted: the process keeps its lock, `slow::io`.)
+/// (Hosted: a read at `at` is one step of the host's, whatever another
+/// thread does to the position meanwhile, #2968: `positioned`.)
 #[cfg(feature = "std")]
 fn read_from(file: &std::fs::File, at: Option<u64>, length: usize) -> Option<Vec<u8>> {
     let mut file = file;
+    crate::win32::interleave::point("read: placed");
     if let Some(at) = at {
-        file.seek(SeekFrom::Start(at)).ok()?;
+        let left = match file.metadata() {
+            Ok(metadata) if metadata.is_file() => metadata.len().saturating_sub(at) as usize,
+            _ => length,
+        };
+        let mut buffer = vec![0u8; length.min(left).min(64 << 20)];
+        let filled = positioned::read_at(file, &mut buffer, at).ok()?;
+        buffer.truncate(filled);
+        crate::win32::interleave::point("read: moved");
+        file.seek(SeekFrom::Start(at + filled as u64)).ok()?;
+        return Some(buffer);
     }
     // No more than the file has left: a program reading a small file with
     // a big buffer does not have that much memory cleared for nothing.
@@ -351,6 +362,16 @@ fn write_to(file: &std::fs::File, at: Option<u64>, bytes: &[u8]) -> Result<(), u
 #[cfg(feature = "std")]
 fn write_to(file: &std::fs::File, at: Option<u64>, bytes: &[u8]) -> Result<(), u32> {
     let mut file = file;
+    crate::win32::interleave::point("write: placed");
+    // At `at` in one step of the host's, whatever another thread does to
+    // the position meanwhile (#2968: `positioned`). (A handle that
+    // appends writes at the end wherever it is told to.)
+    if let Some(at) = at.filter(|_| !host_appends(file)) {
+        positioned::write_at(file, bytes, at).map_err(|error| write_error(&error))?;
+        crate::win32::interleave::point("write: moved");
+        file.seek(SeekFrom::Start(at + bytes.len() as u64)).map_err(|_| 0u32)?;
+        return Ok(());
+    }
     if let Some(at) = at {
         file.seek(SeekFrom::Start(at)).map_err(|_| 0u32)?;
     }

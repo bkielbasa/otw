@@ -220,6 +220,13 @@ pub fn file_key(ctx: &ApiContext, file: u32) -> Option<String> {
 /// or an OVERLAPPED's offset says (#1179, lock1179.c). No bytes meet no
 /// lock; the whole length asked is checked, past the end of the file too.
 pub fn io_blocked(ctx: &ApiContext, file: u32, length: u64, write: bool) -> bool {
+    io_blocked_at(ctx, file, None, length, write)
+}
+
+/// [`io_blocked`] of a read or write at `at` (an OVERLAPPED's offset; the
+/// handle's position without one: another thread may have moved it since
+/// the call took its offset, #2968).
+pub fn io_blocked_at(ctx: &ApiContext, file: u32, at: Option<u64>, length: u64, write: bool) -> bool {
     // (Nearly every read and write: no file is locked.)
     if length == 0 || crate::win32::locks::with(|locks| locks.is_empty()) {
         return false;
@@ -228,7 +235,7 @@ pub fn io_blocked(ctx: &ApiContext, file: u32, length: u64, write: bool) -> bool
     let start = if write && crate::win32::crt::appends(ctx, file) {
         crate::win32::crt::file_size(ctx, file)
     } else {
-        crate::win32::crt::seek_file(ctx, file, 0, 1)
+        at.or_else(|| crate::win32::crt::seek_file(ctx, file, 0, 1))
     };
     let Some(start) = start else { return false };
     crate::win32::locks::with(|locks| locks.blocks(&key, owner, start, length, write))
@@ -2091,12 +2098,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_u32(done, 0);
             let function = if write { "WriteFile" } else { "ReadFile" };
             let whole = [arg(0), arg(5), u64::from(p(6)), u64::from(done), 0];
+            // The transfer is at the ByteOffset itself, whatever another
+            // thread does to the position after it was moved there
+            // (#2968).
+            if offset >= 0 && p(6) != 0 {
+                crate::win32::kernel32::nt_transfer_at(Some(offset as u64));
+            }
             // (A pipe's end is `ipc`'s: KERNEL32's plain ReadFile read it
             // as an empty file, STATUS_END_OF_FILE, #2131.)
             let succeeded = crate::win32::x64::with_whole(ctx, &whole, || match crate::win32::ipc::call(ctx, memory, function, &whole) {
                 Some(outcome) => outcome.wide.map_or(outcome.value, |w| w as u32),
                 None => win32(ctx, memory, "KERNEL32.dll", function, &[p(0), p(5), p(6), done, 0]),
             }) != 0;
+            crate::win32::kernel32::nt_transfer_at(None);
             let count = memory.read_u32(done).unwrap_or(0);
             ctx.shared.borrow_mut().heap.free(done);
             let status = match (succeeded, write) {

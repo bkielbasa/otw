@@ -849,10 +849,19 @@ impl crate::kernel::pe::ReadAt for FileInParts {
     fn len(&self) -> u64 {
         self.len
     }
+    // (On a host a copy of a handle shares its position with the program's
+    // handle, which reads and writes without the process's lock: never
+    // moved, #2968.)
+    #[cfg(feature = "std")]
+    fn read_at(&self, offset: u64, buffer: &mut [u8]) -> usize {
+        let file = self.file.lock().unwrap_or_else(|p| p.into_inner());
+        crate::win32::crt::positioned::read_at(&file, buffer, offset).unwrap_or(0)
+    }
+    #[cfg(not(feature = "std"))]
     fn read_at(&self, offset: u64, buffer: &mut [u8]) -> usize {
         use std::io::{Read, Seek, SeekFrom};
         let mut file = self.file.lock().unwrap_or_else(|p| p.into_inner());
-        // (On a host a copy of a handle shares its position: left as it was.)
+        // (A handle of its own: its own position.)
         let position = file.stream_position().unwrap_or(0);
         let mut done = 0;
         if file.seek(SeekFrom::Start(offset)).is_ok() {

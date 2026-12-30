@@ -172,6 +172,7 @@ impl Cache {
                         continue;
                     }
                     let bytes = piece.memory.read(page * PAGE as usize, PAGE as usize);
+                    crate::win32::interleave::point("cache: page copied");
                     let now = hash(&bytes);
                     if now == *kept {
                         continue;
@@ -202,7 +203,18 @@ impl Cache {
     }
 
     /// `bytes` were written to the file at `at`: they are in the pieces
-    /// read so far (each page's hash taken again: the page is the file's).
+    /// read so far.
+    ///
+    /// A page's hash is of the page as the file has it, so it is worked
+    /// out from the bytes that went to the file, never from the page read
+    /// again after: the program's threads run on CPUs of their own, and a
+    /// store through a view into the same page, beside the write, at any
+    /// moment of this, is not in the file yet. A hash of the page read
+    /// again took that store for the file's, and it never got there
+    /// (#2968). So: a page that holds what the file had (its hash is the
+    /// one kept) gets the hash of that with the new bytes laid over; a
+    /// page a view wrote since it was last written back keeps its hash,
+    /// and goes to the file whole the next time.
     pub fn take_in(&self, at: u64, bytes: &[u8]) {
         let to = at + bytes.len() as u64;
         if bytes.is_empty() {
@@ -212,9 +224,18 @@ impl Cache {
         for (&index, piece) in pieces.range_mut(at / PIECE..=(to - 1) / PIECE) {
             let base = index * PIECE;
             let (from, until) = (at.max(base), to.min(base + PIECE));
-            piece.memory.write_at((from - base) as usize, &bytes[(from - at) as usize..(until - at) as usize]);
             for page in ((from - base) / PAGE) as usize..((until - base).div_ceil(PAGE)) as usize {
-                piece.kept[page] = hash(&piece.memory.read(page * PAGE as usize, PAGE as usize));
+                let start = base + page as u64 * PAGE;
+                let (first, last) = (from.max(start), until.min(start + PAGE));
+                let new = &bytes[(first - at) as usize..(last - at) as usize];
+                let mut held = piece.memory.read(page * PAGE as usize, PAGE as usize);
+                crate::win32::interleave::point("cache: before take in");
+                piece.memory.write_at((first - base) as usize, new);
+                crate::win32::interleave::point("cache: taken in");
+                if hash(&held) == piece.kept[page] {
+                    held[(first - start) as usize..(last - start) as usize].copy_from_slice(new);
+                    piece.kept[page] = hash(&held);
+                }
             }
         }
     }
@@ -466,7 +487,17 @@ impl Section {
 }
 
 /// Write `bytes` at `at` of an open file, its handles' positions left as
-/// they were (on a host a copy of a handle shares its position).
+/// they were. On a host a copy of a handle shares its position with the
+/// program's handle, whose reads and writes run without the process's
+/// lock: the position is never moved here, not even to be put back
+/// (#2968, `crt::positioned`).
+#[cfg(feature = "std")]
+fn write_at(file: &std::fs::File, at: u64, bytes: &[u8]) {
+    let _ = crate::win32::crt::positioned::write_at(file, bytes, at);
+}
+
+/// (Bare metal: the mapping's handle has a position of its own.)
+#[cfg(not(feature = "std"))]
 fn write_at(file: &std::fs::File, at: u64, bytes: &[u8]) {
     use std::io::{Seek, SeekFrom, Write};
     let mut file = file;
@@ -477,7 +508,29 @@ fn write_at(file: &std::fs::File, at: u64, bytes: &[u8]) {
     let _ = file.seek(SeekFrom::Start(position));
 }
 
+/// `Section::read` of an open file. (On a host its position is never
+/// moved: [`write_at`].)
+#[cfg(feature = "std")]
+pub fn read_from(file: &std::fs::File, offset: u64, length: u32, out: &mut dyn FnMut(usize, &[u8]) -> bool) -> bool {
+    const PART: usize = 1 << 20;
+    let mut part = vec![0u8; PART.min(length as usize)];
+    let mut done = 0;
+    while done < length as usize {
+        let want = (length as usize - done).min(PART);
+        let read = crate::win32::crt::positioned::read_at(file, &mut part[..want], offset + done as u64).unwrap_or(0);
+        if read == 0 {
+            break;
+        }
+        if !out(done, &part[..read]) {
+            return false;
+        }
+        done += read;
+    }
+    true
+}
+
 /// `Section::read` of an open file.
+#[cfg(not(feature = "std"))]
 pub fn read_from(file: &std::fs::File, offset: u64, length: u32, out: &mut dyn FnMut(usize, &[u8]) -> bool) -> bool {
     use std::io::{Read, Seek, SeekFrom};
     const PART: usize = 1 << 20;
@@ -842,6 +895,15 @@ pub fn is_mapped(ctx: &ApiContext, file: u32) -> bool {
     let name = name_of(ctx, file);
     let mut key = None;
     sections.iter().any(|section| same_file(ctx, section, file, &name, &mut key))
+}
+
+/// (Tests: the memory of the 64 KiB piece `index` of the cache of the
+/// file named `name`, as a store through a view on another CPU reaches
+/// it, `file_model_tests`.)
+#[cfg(all(test, feature = "std"))]
+pub(crate) fn unit_of(name: &[u8], index: u64) -> Option<Arc<SharedMemory>> {
+    let cache = caches().iter().find(|c| c.name == name).cloned()?;
+    cache.piece(index)
 }
 
 #[cfg(all(test, feature = "std"))]
