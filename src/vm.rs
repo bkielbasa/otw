@@ -204,6 +204,7 @@ impl Vm {
             cpu::run(&self.image, syscalls, None)
         };
         win32::registry::flush();
+        win32::security::kept_writer::flush();
         if first {
             end_run(leftovers);
         }
@@ -225,6 +226,7 @@ impl Vm {
             }
         });
         win32::registry::flush();
+        win32::security::kept_writer::flush();
         if first {
             end_run(leftovers);
         }

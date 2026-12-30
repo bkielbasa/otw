@@ -37,6 +37,11 @@
 //! whole file with the higher generation is read. So a crash leaves the
 //! last table written, or the one before it, never a mix; a table that is
 //! not whole in either is reported and not used.
+//!
+//! The whole table is written seldom (#3047): a change is a line added to
+//! the journal next to it, `DESCRIPTORS.LOG` (`kept_log`), and what is
+//! kept is the table with the journal's lines of its generation done to
+//! it in their order.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -45,6 +50,7 @@ use crate::platform::prelude::*;
 
 use std::path::{Path, PathBuf};
 
+use super::kept_log::Op;
 use super::object_acl::{Label, Object, Stored, Table};
 use super::sha256;
 use super::sid::Sid;
@@ -53,6 +59,8 @@ use super::sid::Sid;
 pub const FILE: &str = "C:\\WINDOWS\\system32\\config\\DESCRIPTORS";
 /// What a write goes to first.
 pub const NEW: &str = "C:\\WINDOWS\\system32\\config\\DESCRIPTORS.NEW";
+/// The journal of the changes since the table was written (`kept_log`).
+pub const LOG: &str = "C:\\WINDOWS\\system32\\config\\DESCRIPTORS.LOG";
 
 const HEAD: &str = "OTW security descriptors 1";
 
@@ -107,31 +115,82 @@ fn object_fields(object: &Object) -> Option<(&'static str, &[String])> {
     }
 }
 
+/// `object` as a line ends with it: its kind (`F`, `K`) and its path's
+/// parts; None for one that is not kept on the drive.
+pub(super) fn named(object: &Object) -> Option<String> {
+    let (kind, parts) = object_fields(object).filter(|_| persists(object))?;
+    Some(format!("{kind}\t{}", parts.iter().map(|p| escape(p)).collect::<Vec<_>>().join("\t")))
+}
+
+/// The object [`named`] by `fields` (its kind, then its path's parts).
+pub(super) fn object_named(fields: &[&str]) -> Option<Object> {
+    let (kind, parts) = fields.split_first()?;
+    let parts = parts.iter().map(|p| unescape(p)).collect::<Option<Vec<String>>>()?;
+    if parts.is_empty() {
+        return None;
+    }
+    match *kind {
+        "F" => Some(Object::File(parts)),
+        "K" => Some(Object::Key(parts)),
+        _ => None,
+    }
+}
+
+/// The line of `object`'s DACL.
+pub(super) fn dacl_line(object: &Object, stored: &Stored) -> Option<String> {
+    let (kind, path) = named(object)?.split_once('\t').map(|(kind, path)| (kind.to_string(), path.to_string()))?;
+    let dacl = stored.dacl.as_deref().map_or_else(|| "null".to_string(), sha256::hex);
+    // `0` or `1` (protected) when its control is the usual one for
+    // that, else `<0|1>/<control in hex>` (#452).
+    let flags = if stored.control == super::object_acl::default_control(stored.protected) {
+        u8::from(stored.protected).to_string()
+    } else {
+        format!("{}/{:x}", u8::from(stored.protected), stored.control)
+    };
+    Some(format!("dacl\t{kind}\t{flags}\t{dacl}\t{path}"))
+}
+
+/// The line of `object`'s label.
+pub(super) fn label_line(object: &Object, label: &Label) -> Option<String> {
+    let (kind, path) = named(object)?.split_once('\t').map(|(kind, path)| (kind.to_string(), path.to_string()))?;
+    Some(format!("label\t{kind}\t{}\t{}\t{path}", label.rid, label.policy))
+}
+
+/// The line of `object`'s owner.
+pub(super) fn owner_line(object: &Object, owner: &Sid) -> Option<String> {
+    let (kind, path) = named(object)?.split_once('\t').map(|(kind, path)| (kind.to_string(), path.to_string()))?;
+    Some(format!("owner\t{kind}\t{owner}\t{path}"))
+}
+
+/// What a `dacl`, `label` or `owner` line's fields say.
+pub(super) fn entry(fields: &[&str]) -> Option<Op> {
+    let (what, kind) = (*fields.first()?, *fields.get(1)?);
+    let fixed = match what {
+        "dacl" | "label" => 4,
+        "owner" => 3,
+        _ => return None,
+    };
+    let object = object_named(&[&[kind], fields.get(fixed..)?].concat())?;
+    Some(match what {
+        "dacl" => {
+            let (protected, control) = match fields[2].split_once('/') {
+                Some((protected, control)) => (protected == "1", u16::from_str_radix(control, 16).ok()?),
+                None => (fields[2] == "1", super::object_acl::default_control(fields[2] == "1")),
+            };
+            let dacl = if fields[3] == "null" { None } else { Some(sha256::unhex(fields[3])?) };
+            Op::Dacl(object, Stored { dacl, protected, control })
+        }
+        "label" => Op::Label(object, Label { rid: fields[2].parse().ok()?, policy: fields[3].parse().ok()? }),
+        _ => Op::Owner(object, Sid::parse(fields[2])?),
+    })
+}
+
 /// The table's lines (what persists of it), sorted so that the same table
 /// is the same text.
 fn lines(table: &Table) -> Vec<String> {
-    let path = |parts: &[String]| parts.iter().map(|p| escape(p)).collect::<Vec<_>>().join("\t");
-    let mut lines = Vec::new();
-    for (object, stored) in &table.stored {
-        let Some((kind, parts)) = object_fields(object).filter(|_| persists(object)) else { continue };
-        let dacl = stored.dacl.as_deref().map_or_else(|| "null".to_string(), sha256::hex);
-        // `0` or `1` (protected) when its control is the usual one for
-        // that, else `<0|1>/<control in hex>` (#452).
-        let flags = if stored.control == super::object_acl::default_control(stored.protected) {
-            u8::from(stored.protected).to_string()
-        } else {
-            format!("{}/{:x}", u8::from(stored.protected), stored.control)
-        };
-        lines.push(format!("dacl\t{kind}\t{flags}\t{dacl}\t{}", path(parts)));
-    }
-    for (object, label) in &table.labels {
-        let Some((kind, parts)) = object_fields(object).filter(|_| persists(object)) else { continue };
-        lines.push(format!("label\t{kind}\t{}\t{}\t{}", label.rid, label.policy, path(parts)));
-    }
-    for (object, owner) in &table.owners {
-        let Some((kind, parts)) = object_fields(object).filter(|_| persists(object)) else { continue };
-        lines.push(format!("owner\t{kind}\t{owner}\t{}", path(parts)));
-    }
+    let mut lines: Vec<String> = table.stored.iter().filter_map(|(object, stored)| dacl_line(object, stored)).collect();
+    lines.extend(table.labels.iter().filter_map(|(object, label)| label_line(object, label)));
+    lines.extend(table.owners.iter().filter_map(|(object, owner)| owner_line(object, owner)));
     lines.sort();
     lines
 }
@@ -171,101 +230,131 @@ pub fn parse(text: &str) -> Option<(Table, u64)> {
     let mut table = Table::default();
     for line in lines {
         let fields: Vec<&str> = line.split('\t').collect();
-        let (what, kind) = (*fields.first()?, *fields.get(1)?);
-        let fixed = match what {
-            "dacl" | "label" => 4,
-            "owner" => 3,
-            _ => return None,
-        };
-        let parts = fields.get(fixed..)?.iter().map(|p| unescape(p)).collect::<Option<Vec<String>>>()?;
-        if parts.is_empty() {
-            return None;
-        }
-        let object = match kind {
-            "F" => Object::File(parts),
-            "K" => Object::Key(parts),
-            _ => return None,
-        };
-        match what {
-            "dacl" => {
-                let (protected, control) = match fields[2].split_once('/') {
-                    Some((protected, control)) => (protected == "1", u16::from_str_radix(control, 16).ok()?),
-                    None => (fields[2] == "1", super::object_acl::default_control(fields[2] == "1")),
-                };
-                let dacl = if fields[3] == "null" { None } else { Some(sha256::unhex(fields[3])?) };
-                table.stored.insert(object, Stored { dacl, protected, control });
-            }
-            "label" => {
-                table.labels.insert(object, Label { rid: fields[2].parse().ok()?, policy: fields[3].parse().ok()? });
-            }
-            _ => {
-                table.owners.insert(object, Sid::parse(fields[2])?);
-            }
-        }
+        table.apply(&entry(&fields)?);
     }
     Some((table, generation))
 }
 
-/// The host files of [`FILE`] and [`NEW`] on the drive at `root`; None
-/// when the drive is not there (a test's, removed: it is not made again,
-/// #190).
-fn files(root: &Path) -> Option<(PathBuf, PathBuf)> {
+/// The host files of [`FILE`], [`NEW`] and [`LOG`] on the drive at `root`
+/// (the running thread's drive C:); None when the drive is not there (a
+/// test's, removed: it is not made again, #190).
+pub fn files(root: &Path) -> Option<Host> {
     if !root.is_dir() || crate::win32::crt::drive_root().as_path() != root {
         return None;
     }
-    Some((crate::win32::crt::host_path(FILE.as_bytes())?, crate::win32::crt::host_path(NEW.as_bytes())?))
+    let host = |name: &str| crate::win32::crt::host_path(name.as_bytes());
+    Some(Host { file: host(FILE)?, new: host(NEW)?, log: host(LOG)? })
 }
 
-/// What the drive at `root` keeps (the running thread's drive C:), and its
-/// generation: the whole one of [`FILE`] and [`NEW`] with the higher
-/// generation; an empty table when there is none.
-pub fn load(root: &Path) -> (Table, u64) {
-    let Some((file, new)) = files(root) else {
-        return (Table::default(), 0);
-    };
-    load_from(&file, &new)
+/// The whole one of the texts of [`FILE`] and [`NEW`] with the higher
+/// generation: its table, its generation, whether it is NEW's, and how
+/// long it is. None when there is none; a FILE that is not whole is
+/// reported.
+pub fn choose(file: Option<&[u8]>, new: Option<&[u8]>) -> Option<(Table, u64, bool, usize)> {
+    let read = |bytes: Option<&[u8]>| bytes.and_then(|bytes| parse(&String::from_utf8_lossy(bytes)).map(|(table, generation)| (table, generation, bytes.len())));
+    let (of_file, of_new) = (read(file), read(new));
+    // A torn NEW is the write a crash stopped: the other one stands.
+    if file.is_some() && of_file.is_none() {
+        eprintln!("OTW: {FILE} is not whole; {}", if of_new.is_some() { "using the copy written next to it" } else { "no file or folder security descriptors kept" });
+    }
+    match (of_file, of_new) {
+        (Some(file), Some(new)) if file.1 >= new.1 => Some((file.0, file.1, false, file.2)),
+        (_, Some(new)) => Some((new.0, new.1, true, new.2)),
+        (Some(file), None) => Some((file.0, file.1, false, file.2)),
+        (None, None) => None,
+    }
 }
 
-/// [`load`] from the two files.
-pub fn load_from(file: &Path, new: &Path) -> (Table, u64) {
-    let read = |path: &Path| std::fs::read(path).ok().map(|bytes| (parse(&String::from_utf8_lossy(&bytes)), path.to_path_buf()));
-    let found: Vec<_> = [read(file), read(new)].into_iter().flatten().collect();
-    let best = found.iter().filter_map(|(table, _)| table.as_ref()).max_by_key(|(_, generation)| *generation).cloned();
-    for (table, path) in &found {
-        // A torn NEW is the write a crash stopped: the other one stands.
-        if table.is_none() && path.as_path() == file {
-            eprintln!("OTW: {} is not whole; {}", file.display(), if best.is_some() { "using the copy written next to it" } else { "no file or folder security descriptors kept" });
+/// The three files on a drive (the host's, or the kernel's own).
+pub struct Host {
+    pub file: PathBuf,
+    pub new: PathBuf,
+    pub log: PathBuf,
+}
+
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    /// What this thread's [`Host`]s wrote: (journal writes, whole tables,
+    /// bytes).
+    pub static WRITES: core::cell::Cell<(u32, u32, u64)> = const { core::cell::Cell::new((0, 0, 0)) };
+}
+
+fn wrote(_journal: bool, _bytes: usize) {
+    #[cfg(any(test, feature = "testing"))]
+    WRITES.with(|w| {
+        let (journal, tables, bytes) = w.get();
+        w.set((journal + u32::from(_journal), tables + u32::from(!_journal), bytes + _bytes as u64));
+    });
+}
+
+impl super::kept_log::Files for Host {
+    fn read(&self, which: super::kept_log::Which) -> Option<Vec<u8>> {
+        std::fs::read(match which {
+            super::kept_log::Which::File => &self.file,
+            super::kept_log::Which::New => &self.new,
+            super::kept_log::Which::Log => &self.log,
+        })
+        .ok()
+    }
+
+    /// NEW written whole and flushed.
+    fn write_new(&mut self, text: &[u8]) -> Result<(), String> {
+        use std::io::Write;
+        if let Some(parent) = self.new.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
+        let mut out = std::fs::File::create(&self.new).map_err(|e| e.to_string())?;
+        out.write_all(text).map_err(|e| e.to_string())?;
+        out.sync_all().map_err(|e| e.to_string())?;
+        wrote(false, text.len());
+        Ok(())
     }
-    best.unwrap_or_default()
+
+    /// NEW renamed over FILE.
+    fn promote(&mut self) -> Result<(), String> {
+        if std::fs::rename(&self.new, &self.file).is_err() {
+            // A file system that does not replace on rename: the old one goes
+            // first (NEW is whole, and is read if the rename does not happen).
+            let _ = std::fs::remove_file(&self.file);
+            std::fs::rename(&self.new, &self.file).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// `text` at the journal's end (`afresh`: as all of it), flushed.
+    fn write_log(&mut self, text: &[u8], afresh: bool) -> Result<(), String> {
+        use std::io::Write;
+        let mut out = if afresh {
+            if let Some(parent) = self.log.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::File::create(&self.log)
+        } else {
+            std::fs::OpenOptions::new().append(true).open(&self.log)
+        }
+        .map_err(|e| e.to_string())?;
+        out.write_all(text).map_err(|e| e.to_string())?;
+        out.sync_all().map_err(|e| e.to_string())?;
+        wrote(true, text.len());
+        Ok(())
+    }
 }
 
-/// Write `table` as generation `generation` to the drive at `root` (the
-/// running thread's drive C:).
-pub fn save(root: &Path, table: &Table, generation: u64) -> Result<(), String> {
-    let (file, new) = files(root).ok_or("no drive C:")?;
-    save_to(&file, &new, table, generation)
+/// The table two files keep, and its generation (the tests').
+#[cfg(test)]
+pub fn load_from(file: &Path, new: &Path) -> (Table, u64) {
+    let (file, new) = (std::fs::read(file).ok(), std::fs::read(new).ok());
+    choose(file.as_deref(), new.as_deref()).map(|(table, generation, _, _)| (table, generation)).unwrap_or_default()
 }
 
-/// [`save`] to the two files: `new` written whole and flushed, then
-/// renamed over `file`.
+/// `table` written to `new` whole and flushed, then renamed over `file`
+/// (the tests').
+#[cfg(test)]
 pub fn save_to(file: &Path, new: &Path, table: &Table, generation: u64) -> Result<(), String> {
-    use std::io::Write;
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let text = format(table, generation);
-    let mut out = std::fs::File::create(new).map_err(|e| e.to_string())?;
-    out.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-    out.sync_all().map_err(|e| e.to_string())?;
-    drop(out);
-    if std::fs::rename(new, file).is_err() {
-        // A file system that does not replace on rename: the old one goes
-        // first (NEW is whole, and is read if the rename does not happen).
-        let _ = std::fs::remove_file(file);
-        std::fs::rename(new, file).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    use super::kept_log::Files;
+    let mut host = Host { file: file.to_path_buf(), new: new.to_path_buf(), log: file.with_extension("LOG") };
+    host.write_new(format(table, generation).as_bytes())?;
+    host.promote()
 }
 
 #[cfg(test)]

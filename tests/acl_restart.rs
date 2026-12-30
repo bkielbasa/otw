@@ -67,13 +67,13 @@ fn a_folder_for_administrators_stays_theirs_after_a_restart_and_a_rename() {
     let made = run(&drive, "admin", true, r"mkdir C:\ProgramData\Otw536 write C:\ProgramData\Otw536\setup.exe");
     assert!(made.contains(r"mkdir C:\ProgramData\Otw536: ok"), "{made}");
     assert!(made.contains(r"write C:\ProgramData\Otw536\setup.exe: ok"), "{made}");
-    assert!(drive.join("WINDOWS/system32/config/DESCRIPTORS").is_file(), "kept on drive C:");
+    assert!(drive.join("WINDOWS/system32/config/DESCRIPTORS.LOG").is_file(), "kept on drive C:");
 
     // OTW starts again: a standard user's program may not put a program
     // there, replace or read the one there; nor may the administrator's
     // unelevated one, nor anyone read what OTW keeps.
-    let tried = run(&drive, "bob", false, r"write C:\ProgramData\Otw536\evil.exe write C:\ProgramData\Otw536\setup.exe read C:\ProgramData\Otw536\setup.exe read C:\WINDOWS\system32\config\DESCRIPTORS");
-    for line in [r"write C:\ProgramData\Otw536\evil.exe: error 5", r"write C:\ProgramData\Otw536\setup.exe: error 5", r"read C:\ProgramData\Otw536\setup.exe: error 5", r"read C:\WINDOWS\system32\config\DESCRIPTORS: error 5"] {
+    let tried = run(&drive, "bob", false, r"write C:\ProgramData\Otw536\evil.exe write C:\ProgramData\Otw536\setup.exe read C:\ProgramData\Otw536\setup.exe read C:\WINDOWS\system32\config\DESCRIPTORS.LOG");
+    for line in [r"write C:\ProgramData\Otw536\evil.exe: error 5", r"write C:\ProgramData\Otw536\setup.exe: error 5", r"read C:\ProgramData\Otw536\setup.exe: error 5", r"read C:\WINDOWS\system32\config\DESCRIPTORS.LOG: error 5"] {
         assert!(tried.contains(line), "{line}\n{tried}");
     }
     let tried = run(&drive, "admin", false, r"write C:\ProgramData\Otw536\evil.exe");

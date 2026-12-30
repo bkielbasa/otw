@@ -15,6 +15,14 @@ pub mod acl;
 pub mod elevation;
 pub mod handles;
 pub mod kept;
+/// The journal of their changes (#3047).
+pub mod kept_log;
+#[cfg(test)]
+mod kept_log_tests;
+/// When the changes go to the drive (#3047).
+pub mod kept_writer;
+#[cfg(test)]
+mod kept_writer_tests;
 pub mod lsa;
 pub mod lsa_lookup;
 pub mod netapi;

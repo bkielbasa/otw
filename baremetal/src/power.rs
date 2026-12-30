@@ -443,6 +443,12 @@ fn check_drive(drive: &otw_vm::fat32::Fat32FileSystem) {
 /// Put the file systems away and flush the disks: what open files' handles
 /// changed and still hold written back first (#1826).
 fn put_disks_away() {
+    // The access lists' changes still waiting for their journal (#3047);
+    // not once the kernel has stopped for a fault (what is in memory may
+    // be half changed then: the drive keeps what was written before).
+    if !crate::crash::STOPPED.load(Ordering::SeqCst) {
+        otw_vm::win32::security::kept_writer::flush();
+    }
     let written = otw_vm::platform::fs::write_back_held(true);
     if written > 0 {
         log!("OTW kernel: {written} open files' changes written back");

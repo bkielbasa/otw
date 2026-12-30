@@ -76,8 +76,9 @@
 //!
 //! Where they are kept (#536): a file's, a folder's or a key's DACL,
 //! label and owner on drive C: (`kept`, `C:\WINDOWS\system32\config\
-//! DESCRIPTORS`, read when the drive is first asked about and written as
-//! they change), so a folder an elevated program made for administrators
+//! DESCRIPTORS`, read when the drive is first asked about; a change is a
+//! line in the journal next to it, written as the call that made it ends,
+//! `kept_log`, `kept_writer`, #3047), so a folder an elevated program made for administrators
 //! only stays shut after a restart, as Windows keeps them with the file
 //! and the key. They are named by path: a move or rename carries them
 //! (`moved`, and a file moved within its drive keeps what it inherited
@@ -98,6 +99,7 @@ use std::{
 };
 
 use super::acl::{self, Ace, ACCESS_ALLOWED, ACCESS_DENIED};
+use super::kept_log::{Kept, Op};
 use super::sid::{self, Sid};
 use super::token::Token;
 
@@ -250,7 +252,7 @@ impl Table {
 
     /// Forget `object` and everything below it. Whether a DACL or a label
     /// went (not only owners).
-    fn forget_tree(&mut self, object: &Object) -> bool {
+    pub(super) fn forget_tree(&mut self, object: &Object) -> bool {
         let (dacls, labels) = (self.stored.len(), self.labels.len());
         self.stored.retain(|o, _| !under(object, o));
         self.labels.retain(|o, _| !under(object, o));
@@ -260,14 +262,14 @@ impl Table {
 
     /// What is kept for `from` and below it is `to`'s and below it now.
     /// Whether a DACL or a label moved.
-    fn move_tree(&mut self, from: &Object, to: &Object) -> bool {
+    pub(super) fn move_tree(&mut self, from: &Object, to: &Object) -> bool {
         fn take<V>(map: &mut HashMap<Object, V>, from: &Object, to: &Object) -> usize {
             let keys: Vec<Object> = map.keys().filter(|o| under(from, o)).cloned().collect();
-            for key in &keys {
-                if let Some(value) = map.remove(key) {
-                    map.insert(renamed(from, to, key), value);
-                }
-            }
+            // (All taken out before any is put back: the same whatever
+            // order the map gives them in, as the journal's line is done
+            // again to a table read from the drive, #3047.)
+            let taken: Vec<(Object, V)> = keys.iter().filter_map(|key| map.remove(key).map(|value| (renamed(from, to, key), value))).collect();
+            map.extend(taken);
             keys.len()
         }
         let moved = take(&mut self.stored, from, to) + take(&mut self.labels, from, to);
@@ -276,18 +278,12 @@ impl Table {
     }
 }
 
-/// A drive C:'s table, and how it stands with its file on the drive
-/// (`kept`).
-struct Drive {
+/// A drive C:'s table, and how it stands with its files on the drive
+/// (`kept`, `kept_log`).
+pub(super) struct Drive {
     /// The host folder that is the drive.
-    root: std::path::PathBuf,
-    table: Table,
-    /// The generation of the file last read or written (each write the
-    /// next).
-    generation: u64,
-    /// Changed since it was last written.
-    dirty: bool,
-    saved: Option<std::time::Instant>,
+    pub(super) root: std::path::PathBuf,
+    pub(super) kept: Kept,
 }
 
 /// Everything kept: the kernel's named objects (for as long as OTW runs),
@@ -295,12 +291,12 @@ struct Drive {
 /// drive (`kept`, #536). The unit tests give each test thread a drive of
 /// its own; OTW itself has one.
 #[derive(Default)]
-struct State {
+pub(super) struct State {
     kernel: Table,
-    drives: Vec<Drive>,
+    pub(super) drives: Vec<Drive>,
 }
 
-fn state() -> MutexGuard<'static, State> {
+pub(super) fn state() -> MutexGuard<'static, State> {
     static STATE: OnceLock<Mutex<State>> = OnceLock::new();
     STATE.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -313,14 +309,14 @@ impl State {
         if let Some(index) = self.drives.iter().position(|d| d.root == root) {
             return &mut self.drives[index];
         }
-        let (table, generation) = super::kept::load(&root);
-        if table.has(true) {
+        let kept = Kept::load(super::kept::files(&root).as_mut().map(|files| files as &mut dyn super::kept_log::Files));
+        if kept.table.has(true) {
             ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        if table.has(false) {
+        if kept.table.has(false) {
             ANY_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        self.drives.push(Drive { root, table, generation, dirty: false, saved: None });
+        self.drives.push(Drive { root, kept });
         self.drives.last_mut().expect("just pushed")
     }
 
@@ -328,7 +324,7 @@ impl State {
     fn table(&mut self, object: &Object) -> &mut Table {
         match object {
             Object::Kernel(_) => &mut self.kernel,
-            _ => &mut self.drive().table,
+            _ => &mut self.drive().kept.table,
         }
     }
 }
@@ -338,66 +334,35 @@ fn with<R>(object: &Object, f: impl FnOnce(&Table) -> R) -> R {
     f(state().table(object))
 }
 
-/// How soon a change must be on the drive.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Urgency {
-    /// A DACL or a label: now, before the call that made it returns.
-    Now,
-    /// Only owners: within a couple of seconds, or when the process exits
-    /// (`flush`); one lost to a crash leaves its file as files OTW knows
-    /// no owner of are (`access::may_change_data`).
-    Soon,
-}
-
-/// Change what is kept for `object`'s kind and place (`f` says whether a
-/// DACL or label changed), and write the drive's file as soon as the
-/// change needs.
-fn change<R>(object: &Object, f: impl FnOnce(&mut Table) -> (R, bool)) -> R {
+/// Change what is kept for `object`'s kind and place: `f` looks at it and
+/// says what changes. It is so at once, for every process; when it is on
+/// the drive is `kept_writer`'s business.
+fn change<R>(object: &Object, f: impl FnOnce(&Table) -> (R, Vec<Op>)) -> R {
     let mut state = state();
     if matches!(object, Object::Kernel(_)) {
-        return f(&mut state.kernel).0;
+        let (result, ops) = f(&state.kernel);
+        for op in &ops {
+            state.kernel.apply(op);
+        }
+        return result;
     }
     let drive = state.drive();
-    let (result, security) = f(&mut drive.table);
-    drive.dirty = true;
-    if drive.table.has(true) {
+    let (result, ops) = f(&drive.kept.table);
+    for op in ops {
+        drive.kept.change(op);
+    }
+    // (Asked only until it is so: the table is looked through, #3047.)
+    if !ANY_FILE.load(std::sync::atomic::Ordering::Relaxed) && drive.kept.table.has(true) {
         ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    if drive.table.has(false) {
+    if !ANY_KEY.load(std::sync::atomic::Ordering::Relaxed) && drive.kept.table.has(false) {
         ANY_KEY.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    let urgency = if security { Urgency::Now } else { Urgency::Soon };
-    if urgency == Urgency::Now || drive.saved.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(2)) {
-        save(drive);
-    }
+    super::kept_writer::changed(drive.kept.urgent(), drive.kept.waiting());
     result
 }
 
-fn save(drive: &mut Drive) {
-    if !drive.dirty {
-        return;
-    }
-    let generation = drive.generation + 1;
-    if super::kept::save(&drive.root, &drive.table, generation).is_ok() {
-        drive.generation = generation;
-        drive.dirty = false;
-    }
-    drive.saved = Some(std::time::Instant::now());
-}
-
-/// Write what is kept for the running thread's drive C: to it, if a
-/// change is not there yet (a process exits).
-pub fn flush() {
-    let mut state = state();
-    if state.drives.is_empty() && !any_kept() {
-        return;
-    }
-    save(state.drive());
-}
-
-fn any_kept() -> bool {
-    ANY_FILE.load(std::sync::atomic::Ordering::Relaxed) || ANY_KEY.load(std::sync::atomic::Ordering::Relaxed)
-}
+pub use super::kept_writer::{flush, settle};
 
 /// Whether a DACL, label or owner is kept for a file or folder on some
 /// drive: until one is, the file layer's checks need not look (most runs
@@ -453,10 +418,7 @@ pub fn set_owner(object: Object, owner: Sid) {
         return;
     }
     let key = object.clone();
-    change(&key, |t| {
-        t.owners.insert(object, owner);
-        ((), false)
-    });
+    change(&key, |_| ((), vec![Op::Owner(object, owner)]));
 }
 
 /// Whether OTW knows `owner` as `object`'s owner already.
@@ -488,7 +450,7 @@ pub fn forget_tree(object: &Object) {
     }
     let found = with(object, |t| t.stored.keys().chain(t.labels.keys()).chain(t.owners.keys()).any(|o| under(object, o)));
     if found {
-        change(object, |t| ((), t.forget_tree(object)));
+        change(object, |_| ((), vec![Op::Prune(object.clone())]));
     }
 }
 
@@ -512,17 +474,9 @@ pub fn moved(from: &Object, to: &Object, folder: bool) {
     };
     change(from, |t| {
         let stamp = if same_drive && matches!(from, Object::File(_)) { carried(t, from, folder) } else { None };
-        let mut security = t.forget_tree(to);
-        if same_drive {
-            security |= t.move_tree(from, to);
-        } else {
-            security |= t.forget_tree(from);
-        }
-        if let Some(stamp) = stamp {
-            t.stored.insert(to.clone(), stamp);
-            security = true;
-        }
-        ((), security)
+        let mut ops = vec![Op::Prune(to.clone()), if same_drive { Op::Move(from.clone(), to.clone()) } else { Op::Prune(from.clone()) }];
+        ops.extend(stamp.map(|stamp| Op::Dacl(to.clone(), stamp)));
+        ((), ops)
     });
 }
 
@@ -741,12 +695,10 @@ pub fn kept_below(object: &Object) -> Vec<Object> {
 /// drive.
 #[cfg(any(test, feature = "testing"))]
 pub fn restart() {
+    flush();
     let mut state = state();
     let root = crate::win32::crt::drive_root();
-    if let Some(index) = state.drives.iter().position(|d| d.root == root) {
-        let mut drive = state.drives.remove(index);
-        save(&mut drive);
-    }
+    state.drives.retain(|d| d.root != root);
 }
 
 /// ERROR_INVALID_ACL.
@@ -773,10 +725,7 @@ pub fn set_shown(object: Object, dacl: Option<&[u8]>, protected: bool, control: 
         eprintln!("[access] DACL set on {object:?}{}: {}", if protected { " (protected)" } else { "" }, if dacl.is_none() { "NULL".to_string() } else { entries.join(", ") });
     }
     let key = object.clone();
-    change(&key, |t| {
-        t.stored.insert(object, Stored { dacl: dacl.map(<[u8]>::to_vec), protected, control });
-        ((), true)
-    });
+    change(&key, |_| ((), vec![Op::Dacl(object, Stored { dacl: dacl.map(<[u8]>::to_vec), protected, control })]));
     Ok(())
 }
 
@@ -804,11 +753,7 @@ pub fn forget(object: &Object) {
     if !any_for(object) {
         return;
     }
-    change(object, |t| {
-        let security = t.stored.remove(object).is_some() | t.labels.remove(object).is_some();
-        t.owners.remove(object);
-        ((), security)
-    });
+    change(object, |_| ((), vec![Op::Forget(object.clone())]));
 }
 
 fn trace() -> bool {
@@ -1339,10 +1284,7 @@ pub fn label_of(sacl: &[u8]) -> Option<Label> {
 /// (#438).
 pub fn set_label(object: Object, label: Label) {
     let key = object.clone();
-    change(&key, |t| {
-        t.labels.insert(object, label);
-        ((), true)
-    });
+    change(&key, |_| ((), vec![Op::Label(object, label)]));
 }
 
 /// Take `object`'s own mandatory label away (LABEL_SECURITY_INFORMATION
@@ -1352,7 +1294,7 @@ pub fn remove_label(object: &Object) {
     if !any_for(object) || with(object, |t| !t.labels.contains_key(object)) {
         return;
     }
-    change(object, |t| ((), t.labels.remove(object).is_some()));
+    change(object, |_| ((), vec![Op::Unlabel(object.clone())]));
 }
 
 /// `object`'s mandatory label, if it was given one or a folder or key
@@ -1586,7 +1528,7 @@ mod tests {
     }
 
     fn forget_label(object: &Object) {
-        change(object, |t| ((), t.labels.remove(object).is_some()));
+        change(object, |_| ((), vec![Op::Unlabel(object.clone())]));
     }
 
     fn lowbox(moniker: &str, capabilities: &[&str], lpac: bool) -> Token {
@@ -2591,8 +2533,9 @@ mod tests {
         set_owner(inside.clone(), admins.clone());
         set_label(low.clone(), Label { rid: super::super::token::LOW, policy: NO_WRITE_UP });
         set(machine.clone(), None, false).unwrap();
-        // A DACL is on the drive as soon as it is set.
-        assert!(drive.join("WINDOWS/system32/config/DESCRIPTORS").is_file());
+        // A DACL is on the drive as the call that set it ends (#3047).
+        settle();
+        assert!(drive.join("WINDOWS/system32/config/DESCRIPTORS.LOG").is_file());
         restart();
         assert_eq!(dacl(&folder), Some(Some(admins_only())));
         assert!(protected(&folder));

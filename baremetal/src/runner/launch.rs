@@ -500,5 +500,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     // The functions OTW lacks that it called (stubbed), in the log.
     runner.syscalls.ended();
     otw_vm::win32::registry::flush();
+    // (However it ended: what its access lists' journal still waits for.)
+    otw_vm::win32::security::kept_writer::flush();
     (ended, runner.state.clone())
 }

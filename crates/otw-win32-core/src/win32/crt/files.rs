@@ -542,7 +542,13 @@ pub fn flush_file(ctx: &ApiContext, handle: u32) -> Result<(), u32> {
         return Err(5);
     }
     // (Hosted: the host file's data on its disk, `fdatasync`.)
-    crate::win32::slow::io(ctx, move || file.sync_data()).map_err(|_| 1117)
+    // (And the access lists' changes still waiting for their journal,
+    // #3047.)
+    crate::win32::slow::io(ctx, move || {
+        crate::win32::security::kept_writer::flush();
+        file.sync_data()
+    })
+    .map_err(|_| 1117)
 }
 
 /// Whether every write of `handle` goes to the end of the file, wherever

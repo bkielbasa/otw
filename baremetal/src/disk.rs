@@ -214,6 +214,9 @@ fn start_writer() {
     }
     crate::sched::spawn(|| loop {
         crate::sched::sleep_us(lazy_flush::PERIOD_US / 4);
+        // (Owners of files changed, waiting for the access lists' journal:
+        // #3047. A DACL's change does not wait for this.)
+        otw_vm::win32::security::kept_writer::flush();
         otw_vm::platform::fs::write_back_held(false);
         let now = crate::apic::now_us();
         let due: Vec<Arc<dyn Disk>> = WRITTEN.lock().iter().filter(|(_, f)| f.due(now) && f.take()).map(|(d, _)| d.clone()).collect();

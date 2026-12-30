@@ -922,6 +922,9 @@ impl SystemCalls for ApiContext {
             crate::win32::overlapped_error::made_with(&mut self.shared.borrow_mut(), thread, text, now)
         });
         let outcome = self.call_subsystem(memory, dll, name, args, caller);
+        // An access list it changed is on the drive before it is answered,
+        // written without the process's lock (#3047).
+        crate::win32::security::kept_writer::settle();
         if let (Some(before), Some(outcome), Some(text)) = (kept, &outcome, name.as_str()) {
             if crate::win32::overlapped_error::waits_on(&mut self.shared.borrow_mut(), thread, text, before) {
                 // (Off the CPU in it: the call is not over.)
