@@ -24,7 +24,6 @@ use crate::kernel::pe::ImportName;
 use crate::win32::{dlls::Answer, winrt::guid_bytes, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 const FILE: &str = "dinput8.dll";
-const CREATE: &str = "DirectInput8Create";
 
 const S_OK: u64 = 0;
 const E_NOTIMPL: u64 = 0x8000_4001;
@@ -78,11 +77,13 @@ pub fn entry_names() -> Vec<String> {
 /// The arguments of `name`, a method's `this` first: as many stack slots in
 /// a 32-bit program.
 pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
-    if name == CREATE {
-        return dll.eq_ignore_ascii_case(FILE).then_some(5);
+    match name {
+        "DirectInput8Create" => dll.eq_ignore_ascii_case(FILE).then_some(5),
+        _ => {
+            let method = name.strip_prefix("DI8_")?;
+            METHODS.iter().find(|(m, _)| *m == method).map(|(_, count)| 1 + count)
+        }
     }
-    let method = name.strip_prefix("DI8_")?;
-    METHODS.iter().find(|(m, _)| *m == method).map(|(_, count)| 1 + count)
 }
 
 #[derive(Default, Debug)]
@@ -171,10 +172,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let count = arg_count(FILE, name)?;
     let mut a = args.to_vec();
     a.resize(count, 0);
-    if name == CREATE {
-        return Some(ApiOutcome::wide(create(ctx, memory, &a), count));
-    }
-    let method = name.strip_prefix("DI8_")?;
+    let method = match name {
+        "DirectInput8Create" => return Some(ApiOutcome::wide(create(ctx, memory, &a), count)),
+        _ => name.strip_prefix("DI8_")?,
+    };
     if std::env::var_os("OTW_TRACE_COM").is_some() {
         eprintln!("[dinput8] IDirectInput8.{method}");
     }

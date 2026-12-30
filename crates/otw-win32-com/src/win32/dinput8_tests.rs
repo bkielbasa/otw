@@ -11,6 +11,7 @@ use crate::win32::nt6::testing::{High, Sparse};
 
 const WINDOWS: &str = include_str!("testdata/dinput2928-windows.txt");
 
+const CREATE: &str = "DirectInput8Create";
 const MODULE: u64 = 0x40_0000;
 const GUID: u64 = 0x9100;
 const OUT: u64 = 0x9200;
