@@ -257,6 +257,8 @@ mod vis2303_tests;
 #[cfg(test)]
 mod redraw2901_tests;
 #[cfg(test)]
+mod eraseflag3004_tests;
+#[cfg(test)]
 mod hide2392_tests;
 #[cfg(test)]
 mod nccreate2797_tests;

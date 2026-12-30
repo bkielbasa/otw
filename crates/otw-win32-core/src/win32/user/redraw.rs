@@ -83,8 +83,13 @@ fn drop_updates(gui: &mut GuiState, hwnd: u32) {
             continue;
         }
         if let Some(window) = gui.window_mut(window) {
+            // (The erase it asked for stays pending: InvalidateRect
+            // without one then still brings WM_ERASEBKGND, where after
+            // ValidateRect it does not; eraseflag3004.c, run 52706773852.
+            // NSIS destroys its welcome page, turns redraw off and on and
+            // invalidates its window so: the page's picture stayed round
+            // every later one, #3004.)
             window.update = Default::default();
-            window.erase = false;
         }
     }
 }

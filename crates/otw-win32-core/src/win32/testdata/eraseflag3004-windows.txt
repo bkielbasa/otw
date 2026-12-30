@@ -1,0 +1,22 @@
+# OTW's own measurement: scripts/windows-oracle/eraseflag3004.c, run
+# 52706773852, Windows Server 2025 and 2022 alike. Per case its steps:
+# I InvalidateRect without erase, E with, V ValidateRect, N RedrawWindow
+# RDW_VALIDATE | RDW_NOERASE, 0 and 1 WM_SETREDRAW, P the messages, D the
+# child destroyed, H hidden; then the update region and what the parent got.
+I: update 0 0 200 100; paint 1 erase 0
+E: update 0 0 200 100; paint 1 erase 1
+EI: update 0 0 200 100; paint 1 erase 1
+EV: update 0 0 0 0; paint 0 erase 0
+EVI: update 0 0 200 100; paint 1 erase 0
+E0: update 0 0 0 0; paint 0 erase 0
+E01: update 0 0 0 0; paint 0 erase 0
+E01I: update 0 0 200 100; paint 1 erase 1
+E0P1I: update 0 0 200 100; paint 1 erase 1
+0E1I: update 0 0 200 100; paint 1 erase 0
+01I: update 0 0 200 100; paint 1 erase 0
+D: update 0 0 150 80; paint 1 erase 1
+DI: update 0 0 200 100; paint 1 erase 1
+D01I: update 0 0 200 100; paint 1 erase 1
+D0P1I: update 0 0 200 100; paint 1 erase 1
+H: update 0 0 150 80; paint 1 erase 1
+H01I: update 0 0 200 100; paint 1 erase 1
