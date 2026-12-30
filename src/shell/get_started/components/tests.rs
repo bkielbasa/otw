@@ -274,6 +274,16 @@ fn opened_again_the_page_shows_what_is_still_missing() {
     assert_eq!(states(&model)[1], RowState::NotInstalled);
 }
 
+/// The page opened for a program that lacks something does not say what
+/// became of an Install before it (seen in a VM, #2969).
+#[test]
+fn a_row_asked_for_clears_what_the_last_install_said() {
+    let mut model = ready(&mut Fake::default(), crate::shell::now());
+    model.message = Some("You did not allow the changes, so nothing was installed.".into());
+    model.want("firefox");
+    assert_eq!((model.message.as_deref(), ticked(&model)), (None, vec!["firefox"]));
+}
+
 #[test]
 fn a_refused_request_installs_nothing_says_so_and_keeps_the_ticks() {
     let now = crate::shell::now();

@@ -190,6 +190,8 @@ impl Model {
         if self.busy() && self.installing() {
             return;
         }
+        // (What the last Install said is about something else.)
+        self.message = None;
         for row in &mut self.rows {
             row.selected = row.id == id && row.installable();
         }
