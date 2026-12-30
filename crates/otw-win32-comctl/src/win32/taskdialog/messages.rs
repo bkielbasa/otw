@@ -491,6 +491,16 @@ pub fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) -> (u32
     (task.radio, task.verified)
 }
 
+/// The button the dialog opens with the focus on: the default one, or
+/// the next one that is not turned off (`entkey3022.c`, #3022; 0: none).
+pub(super) fn start_focus(ctx: &ApiContext, dialog: u32, default: u32) -> u32 {
+    let buttons = with_task(ctx, dialog, |t| t.buttons.clone()).unwrap_or_default();
+    let Some(at) = buttons.iter().position(|b| b.0 == default) else { return 0 };
+    let shared = ctx.shared.borrow();
+    let on = |control: &u32| shared.gui.window(*control).is_some_and(|w| !w.disabled);
+    buttons.iter().cycle().skip(at).take(buttons.len()).map(|b| b.1).find(on).unwrap_or(0)
+}
+
 /// Show the dialog and wait for it: the button it ended with, its radio
 /// button and its verification box. Where nobody can press a button
 /// (headless) it is answered with its defaults.
@@ -505,7 +515,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> (u
         return (default, 0, false);
     }
     user::show_window(ctx, memory, dialog, 5);
-    let focus = with_task(ctx, dialog, |t| t.buttons.iter().find(|b| b.0 == default).map_or(0, |b| b.1)).unwrap_or(0);
+    let focus = start_focus(ctx, dialog, default);
     if focus != 0 {
         user::set_focus(ctx, memory, focus);
     }

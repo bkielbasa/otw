@@ -1,0 +1,15 @@
+# What Enter presses in a dialog with command links:
+# scripts/windows-oracle/entkey3022.c, run 52708108121 (Windows Server 2025
+# and 2022, the same on both). Buttons: 101 a command link, 102 the default
+# command link (in `nodefault` cases a plain one), 103 and 104 split
+# buttons, 105 a check box, 106 an edit. `case command: id=N`: the
+# WM_COMMAND Enter sent.
+plain-focus-linkb command: id=102 code=0 from=102
+plain-focus-check command: id=102 code=0 from=102
+plain-focus-edit command: id=102 code=0 from=102
+plain-tab1 command: id=102 code=0 from=102
+plain-tab2 command: id=103 code=0 from=103
+plain-nodefault-check command: id=1 code=0 from=1
+plain-nodefault-linka command: id=101 code=0 from=101
+plain-setdefid-linka command: id=101 code=0 from=101
+plain-setdefid-over-link command: id=101 code=0 from=101

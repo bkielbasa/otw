@@ -56,6 +56,8 @@ mod layout_tests;
 mod scroll_tests;
 #[cfg(test)]
 mod messages_tests;
+#[cfg(test)]
+mod enter_tests;
 pub use self::{layout::*, build::*, messages::*};
 
 pub const S_OK: u32 = 0;

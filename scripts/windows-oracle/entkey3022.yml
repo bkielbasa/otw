@@ -1,0 +1,37 @@
+# What Enter presses in a task dialog and in a dialog with command links
+# (#3022). Run on Server 2025 and 2022.
+name: entkey3022
+on:
+  push:
+    branches: [ci-3022]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Enter in dialogs (#3022)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 entkey3022.c user32.lib comctl32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "entkey3022.exe > out\entkey3022.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\entkey3022.txt
+          Get-Content out\entkey3022.txt | Select-Object -Last 5
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: entkey3022-${{ matrix.os }}
+          path: scripts/windows-oracle/out

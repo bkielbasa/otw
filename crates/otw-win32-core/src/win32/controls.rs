@@ -627,6 +627,9 @@ mod combo_tests;
 mod dialog_tests;
 
 #[cfg(test)]
+mod enter3022_tests;
+
+#[cfg(test)]
 mod shell_dlg_tests;
 
 #[cfg(test)]

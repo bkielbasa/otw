@@ -1413,6 +1413,10 @@ pub(super) fn button_proc(
             // drops their part down; `split1867.c`, #1867).
             0xD => 0x2000 | 0x10 | 0x1,
             0xC => 0x2000 | 0x20 | 0x1,
+            // Command links are push buttons too: Enter presses the
+            // focused one (`entkey3022.c`, #3022).
+            0xF => 0x2000 | 0x10,
+            0xE => 0x2000 | 0x20,
             4 | 9 => 0x2000 | 0x40,
             7 => 0x100,
             _ => 0x2000,

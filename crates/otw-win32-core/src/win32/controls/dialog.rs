@@ -239,10 +239,10 @@ pub fn def_dlg_proc(
             // The new default push button looks it; the old one no more.
             let old = default_id(ctx, hwnd);
             let mut shared = ctx.shared.borrow_mut();
-            for (id, kind) in [(old, 0), (wparam, 1)] {
+            for (id, on) in [(old, false), (wparam, true)] {
                 let control = shared.gui.windows.iter().find(|w| w.parent == hwnd && w.style & WS_CHILD != 0 && w.id == id).map(|w| w.hwnd);
                 if let Some(w) = control.and_then(|c| shared.gui.window_mut(c)) {
-                    if w.class.eq_ignore_ascii_case("Button") && w.style & 0xF <= 1 {
+                    if let Some(kind) = push_kind(w.style, on).filter(|_| w.class.eq_ignore_ascii_case("Button")) {
                         w.style = w.style & !0xF | kind;
                     }
                 }
@@ -299,9 +299,23 @@ pub fn def_dlg_proc(
     }
 }
 
+/// The style kind of the push button `style` is, as the default one
+/// (`on`) or not: a plain push button, a split button or a command link;
+/// None for the other kinds of button.
+fn push_kind(style: u32, on: bool) -> Option<u32> {
+    let plain = match style & 0xF {
+        0 | 1 => 0x0,
+        0xC | 0xD => 0xC,
+        0xE | 0xF => 0xE,
+        _ => return None,
+    };
+    Some(plain | u32::from(on))
+}
+
 /// The id of a dialog's default push button: the one DM_SETDEFID named,
-/// else the BS_DEFPUSHBUTTON among its controls, else IDOK (as Windows
-/// starts every dialog).
+/// else the default push button, split button or command link among its
+/// controls (`entkey3022.c`, #3022), else IDOK (as Windows starts every
+/// dialog).
 fn default_id(ctx: &ApiContext, dialog: u32) -> u32 {
     let shared = ctx.shared.borrow();
     if let Some(id) = shared.gui.window(dialog).and_then(|w| w.props.iter().find(|(k, _)| k == "otw_defid").map(|(_, v)| *v)) {
@@ -311,7 +325,7 @@ fn default_id(ctx: &ApiContext, dialog: u32) -> u32 {
         .into_iter()
         .rev()
         .filter_map(|h| shared.gui.window(h))
-        .find(|w| w.class.eq_ignore_ascii_case("Button") && w.style & 0xF == 1)
+        .find(|w| w.class.eq_ignore_ascii_case("Button") && push_kind(w.style, true) == Some(w.style & 0xF))
         .map(|w| w.id)
         .unwrap_or(1)
 }
