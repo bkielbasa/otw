@@ -2196,6 +2196,7 @@
 601 GdipVectorTransformMatrixPoints
 602 GdipVectorTransformMatrixPointsI
 604 GdipWidenPath
+605 GdipWindingModeOutline
 606 GdiplusNotificationHook
 607 GdiplusNotificationUnhook
 608 GdiplusShutdown
@@ -12501,6 +12502,17 @@
 182 waveOutWrite 192
 [winnsi.dll]
 [winscard.dll]
+12 SCardBeginTransaction
+14 SCardConnectA
+17 SCardDisconnect
+18 SCardEndTransaction
+19 SCardEstablishContext
+47 SCardIsValidContext
+54 SCardListReadersA
+64 SCardReconnect
+65 SCardReleaseContext
+73 SCardStatusA
+75 SCardTransmit
 [winspool.drv]
 144 ClosePrinter
 185 DeviceCapabilitiesA
