@@ -129,7 +129,9 @@ fn a_question_asked_in_the_query_holds_the_shutdown() {
     assert!(!m.sent.iter().any(|s| s.1 == WM_ENDSESSION), "nobody was told that the session ends");
     session.cancel(&mut m);
     assert_eq!(session.step(&mut m), Progress::Cancelled);
-    assert_eq!(m.sent.last(), Some(&(PICTURE, WM_ENDSESSION, 0)));
+    // The one that asked hears it too: LibreOffice asks no second time,
+    // and loses the text at the next shutdown, until it does.
+    assert_eq!(m.sent[2..], [(EDIT, WM_ENDSESSION, 0), (PICTURE, WM_ENDSESSION, 0)]);
 }
 
 #[test]

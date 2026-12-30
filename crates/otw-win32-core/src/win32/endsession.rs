@@ -187,12 +187,9 @@ impl EndSession {
         let now = m.now_ms();
         let event = if self.lparam & ENDSESSION_LOGOFF != 0 { CTRL_LOGOFF_EVENT } else { CTRL_SHUTDOWN_EVENT };
         for state in &mut self.states {
-            // Going back: only the programs that agreed are told (the
-            // others never thought the session was ending).
-            let agreed = state.queries.iter().all(|a| *a == Answer::Yes);
-            if !ending && !agreed {
-                continue;
-            }
+            // (Going back, those that refused or still ask are told too, as
+            // Windows does: measured, rm1866. LibreOffice asks about
+            // unsaved work only once until it hears the session goes on.)
             if !m.alive(state.program.pid) {
                 continue;
             }
@@ -377,8 +374,8 @@ impl EndSession {
         }
     }
 
-    /// "Cancel": the session goes on; the programs that agreed to end are
-    /// told it does not (WM_ENDSESSION with FALSE).
+    /// "Cancel": the session goes on; every program that was asked is told
+    /// it does not end (WM_ENDSESSION with FALSE).
     ///
     /// Once WM_ENDSESSION is out it cannot be taken back: going back while
     /// a program is still busy with it (asking whether to save) leaves the
@@ -548,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn cancel_tells_those_that_agreed_the_session_goes_on() {
+    fn cancel_tells_every_program_the_session_goes_on() {
         let mut fake = Fake::default();
         fake.query.insert(0x20, Some(0));
         let mut session = EndSession::start(programs(), false, false, false, &mut fake);
@@ -556,8 +553,8 @@ mod tests {
         session.cancel(&mut fake);
         assert_eq!(session.step(&mut fake), Progress::Cancelled);
         let ends: Vec<_> = fake.sent.iter().filter(|s| s.1 == WM_ENDSESSION).map(|s| (s.0, s.2)).collect();
-        // Notepad agreed: told FALSE; Paint refused: told nothing.
-        assert_eq!(ends, [(0x10, 0), (0x11, 0)]);
+        // Notepad agreed, Paint refused: both hear it.
+        assert_eq!(ends, [(0x10, 0), (0x11, 0), (0x20, 0)]);
     }
 
     #[test]
