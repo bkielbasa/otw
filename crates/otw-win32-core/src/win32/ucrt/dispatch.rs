@@ -940,25 +940,41 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "___mb_cur_max_l_func" => ok(u64::from(ctype_of(ctx, memory, arg(0)).max_bytes())),
         "___lc_locale_name_func" => ok(static_block(ctx, memory, "lc_names", size * 6) as u64),
         "localeconv" => {
-            if let Some(va) = state(ctx, |s| s.statics.get("lconv").copied()) {
+            // The numbers of the locale setlocale chose (#2924): one block
+            // per set of numbers, made the first time it is asked for.
+            let numeric = crt_numeric(ctx, memory);
+            let key = format!("lconv:{}:{}:{}", numeric.decimal, numeric.thousands, numeric.grouping);
+            if let Some(va) = state(ctx, |s| s.statics.get(&key).copied()) {
                 return ok(va as u64);
             }
-            // lconv: 10 char*, 8 chars, 4 more chars, 6 wchar_t*.
+            // lconv: 10 char* (decimal point, thousands separator,
+            // grouping, then the monetary ones), 8 chars, 4 more chars,
+            // 6 wchar_t* (the wide decimal point and separator first).
             let block = alloc(ctx, size as u64 * 18 + 16);
             let _ = memory.write_bytes(block, &vec![0u8; size as usize * 18 + 16]);
             let empty = static_cstr(ctx, memory, b"");
-            let dot = static_cstr(ctx, memory, b".");
+            let decimal = static_cstr(ctx, memory, &[numeric.decimal]);
+            let thousands = if numeric.thousands == 0 { empty } else { static_cstr(ctx, memory, &[numeric.thousands]) };
+            let grouping = if numeric.grouping == 0 { empty } else { static_cstr(ctx, memory, &[numeric.grouping]) };
+            let pointers = [decimal, thousands, grouping];
             for index in 0..10 {
-                let _ = memory.write_ptr(block + index * size, if index == 0 { dot } else { empty } as u64);
+                let value = pointers.get(index as usize).copied().unwrap_or(empty);
+                let _ = memory.write_ptr(block + index * size, value as u64);
             }
             let _ = memory.write_bytes(block + 10 * size, &[127u8; 8]);
             let wide_at = block + 10 * size + 8 + (size - 8 % size) % size;
             let wempty = static_wstr(ctx, memory, &[]);
-            let wdot = static_wstr(ctx, memory, &ascii("."));
+            let wdecimal = static_wstr(ctx, memory, &[u16::from(numeric.decimal)]);
+            let wthousands = if numeric.thousands == 0 { wempty } else { static_wstr(ctx, memory, &[u16::from(numeric.thousands)]) };
             for index in 0..6 {
-                let _ = memory.write_ptr(wide_at + index * size, if index == 0 { wdot } else { wempty } as u64);
+                let value = match index {
+                    0 => wdecimal,
+                    1 => wthousands,
+                    _ => wempty,
+                };
+                let _ = memory.write_ptr(wide_at + index * size, value as u64);
             }
-            state(ctx, |s| s.statics.insert("lconv".into(), block));
+            state(ctx, |s| s.statics.insert(key, block));
             ok(block as u64)
         }
         "_Getdays" | "_Getmonths" => {

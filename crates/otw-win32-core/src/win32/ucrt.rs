@@ -132,6 +132,8 @@ mod threadlocale;
 pub(crate) use threadlocale::{msvcrt_gave, msvcrt_takes};
 #[cfg(test)]
 mod loc2390_tests;
+#[cfg(test)]
+mod locale2924_tests;
 // The runtime's own environment (#2329).
 mod environ;
 #[cfg(test)]
@@ -807,6 +809,12 @@ pub(crate) const MSVCRT_STREAM: u64 = 1 << 62;
 pub(crate) fn crt_ctype(ctx: &ApiContext, memory: &dyn GuestMemory) -> locale::Ctype {
     let thread = memory.current_thread();
     state(ctx, |s| s.locales.of(thread).ctype())
+}
+
+/// How the locale setlocale chose writes its numbers (localeconv, #2924).
+pub(crate) fn crt_numeric(ctx: &ApiContext, memory: &dyn GuestMemory) -> locale::Numeric {
+    let thread = memory.current_thread();
+    state(ctx, |s| s.locales.of(thread).numeric())
 }
 
 /// `tolower(c)` and `toupper(c)` in the locale setlocale chose.

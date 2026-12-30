@@ -392,6 +392,12 @@ pub fn msvcrt_takes(name: &str) -> bool {
             .filter(|part| !part.is_empty())
             .all(|part| part.split_once('=').is_none_or(|(_, value)| !value.contains('=') && msvcrt_takes(value)));
     }
+    // (The names #2924 measured for the UCRT alone: MSVCRT keeps refusing
+    // them, as it did.)
+    let whole_language = name.rsplit_once('.').map_or(name, |(language, _)| language);
+    if iso_shaped(whole_language) || whole_language.eq_ignore_ascii_case("eng") || whole_language.contains("United Kingdom") {
+        return false;
+    }
     let Some((language, code_page)) = name.rsplit_once('.') else {
         return !name.contains('-');
     };
@@ -404,17 +410,19 @@ pub fn msvcrt_takes(name: &str) -> bool {
 /// The categories, LC_COLLATE (1) to LC_TIME (5); LC_ALL is 0.
 const CATEGORIES: [&str; 5] = ["LC_COLLATE", "LC_CTYPE", "LC_MONETARY", "LC_NUMERIC", "LC_TIME"];
 const LC_CTYPE: usize = 2;
+const LC_NUMERIC: usize = 4;
 
 /// The locale of each category, by the name setlocale gives back.
 #[derive(Clone, Debug)]
 pub struct Locales {
     names: [String; 5],
     ctype: Ctype,
+    numeric: Numeric,
 }
 
 impl Default for Locales {
     fn default() -> Self {
-        Self { names: core::array::from_fn(|_| "C".to_string()), ctype: Ctype::C }
+        Self { names: core::array::from_fn(|_| "C".to_string()), ctype: Ctype::C, numeric: Numeric::C }
     }
 }
 
@@ -422,6 +430,8 @@ impl Default for Locales {
 /// their ISO codes and their LANGIDs (which give their code pages).
 const LANGUAGES: &[(&str, &str, &str, u32)] = &[
     ("English", "United States", "en-US", 0x0409),
+    // (#2924: "English_United Kingdom.1252", "en_GB", "en-GB" and "eng".)
+    ("English", "United Kingdom", "en-GB", 0x0809),
     ("Polish", "Poland", "pl-PL", 0x0415),
     ("Russian", "Russia", "ru-RU", 0x0419),
     ("German", "Germany", "de-DE", 0x0407),
@@ -434,38 +444,86 @@ const LANGUAGES: &[(&str, &str, &str, u32)] = &[
     ("Greek", "Greece", "el-GR", 0x0408),
 ];
 
-/// A locale name as setlocale takes it: the name it gives back and how
-/// it converts; None: a name it does not know (setlocale gives NULL).
-pub fn parse(name: &str) -> Option<(String, Ctype)> {
+/// How a locale's numbers are written (localeconv's decimal point and
+/// separators): the bytes of the locale's code page, 0 for none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Numeric {
+    pub decimal: u8,
+    pub thousands: u8,
+    /// The size of the groups of digits (repeated).
+    pub grouping: u8,
+}
+
+impl Numeric {
+    /// The "C" locale's: a point and nothing else.
+    pub const C: Numeric = Numeric { decimal: b'.', thousands: 0, grouping: 0 };
+}
+
+/// The numbers of the locales measured on Windows (#2924, the UCRT's
+/// localeconv for each name): en-US, en-GB, ja-JP a point and a comma in
+/// threes; pl-PL and fr-FR a comma and a no-break space; de-DE and el-GR
+/// a comma and a point. Others are not measured and keep the "C" ones.
+fn numeric_of(iso: &str) -> Numeric {
+    match iso {
+        "en-US" | "en-GB" | "ja-JP" => Numeric { decimal: b'.', thousands: b',', grouping: 3 },
+        "pl-PL" | "fr-FR" => Numeric { decimal: b',', thousands: 0xA0, grouping: 3 },
+        "de-DE" | "el-GR" => Numeric { decimal: b',', thousands: b'.', grouping: 3 },
+        _ => Numeric::C,
+    }
+}
+
+/// Whether a language is written as ISO gives it: "en-GB" or "en_GB"
+/// (#2924; "en" alone is not taken as one here).
+fn iso_shaped(language: &str) -> bool {
+    let b = language.as_bytes();
+    b.len() == 5 && b[..2].iter().all(u8::is_ascii_alphabetic) && (b[2] == b'-' || b[2] == b'_') && b[3..].iter().all(u8::is_ascii_alphabetic)
+}
+
+/// A locale name as setlocale takes it: the name it gives back, how it
+/// converts and its numbers; None: a name it does not know (setlocale
+/// gives NULL).
+pub fn parse(name: &str) -> Option<(String, Ctype, Numeric)> {
     if name == "C" {
-        return Some(("C".into(), Ctype::C));
+        return Some(("C".into(), Ctype::C, Numeric::C));
     }
     let (language, code_page) = match name.rsplit_once('.') {
         Some((language, code_page)) => (language, Some(code_page)),
         None => (name, None),
     };
+    // (#2924: an ISO name ("en_GB", "pl-PL") takes no numeric code page,
+    // and is given back as it was typed, with "" or UTF-8 after it.)
+    let iso_form = iso_shaped(language);
+    if iso_form && code_page.is_some_and(|c| c.parse::<u32>().is_ok()) {
+        return None;
+    }
+    let as_typed = iso_form && matches!(code_page.map(str::to_ascii_lowercase).as_deref(), None | Some("" | "utf8" | "utf-8"));
     // (The user's language for "" and ".ACP": English (United States).)
-    let (english, country, _, langid) = if language.is_empty() {
+    let (english, country, iso, langid) = if language.is_empty() {
         LANGUAGES[0]
     } else {
         let lower = language.to_ascii_lowercase();
+        let iso_lower = lower.replace('_', "-");
         let found = LANGUAGES.iter().find(|(english, country, iso, _)| {
             let english = english.to_ascii_lowercase();
             lower == english
                 || lower == format!("{english}_{}", country.to_ascii_lowercase())
-                || lower == iso.to_ascii_lowercase()
+                || iso_lower == iso.to_ascii_lowercase()
                 || lower == iso[..2]
+                || (lower == "eng" && *iso == "en-GB")
         })?;
         *found
     };
+    let numeric = numeric_of(iso);
+    let default = Ctype::CodePage(match langid {
+        0x0411 => 932,
+        0x0408 => 1253,
+        _ => unicode::code_page_of_language(langid),
+    });
     let ctype = match code_page.map(str::to_ascii_lowercase).as_deref() {
         // (Japanese's code page is 932, Greek's 1253; their OEM ones,
         // 932 and 737, OTW does not take here.)
-        None | Some("acp") => Ctype::CodePage(match langid {
-            0x0411 => 932,
-            0x0408 => 1253,
-            _ => unicode::code_page_of_language(langid),
-        }),
+        None | Some("acp") => default,
+        Some("") if iso_form => default,
         Some("ocp") if matches!(langid, 0x0411 | 0x0408) => return None,
         Some("ocp") => Ctype::CodePage(unicode::oem_code_page_of_language(langid)),
         Some("utf8" | "utf-8") => Ctype::Utf8,
@@ -479,18 +537,19 @@ pub fn parse(name: &str) -> Option<(String, Ctype)> {
         Ctype::CodePage(cp) => cp.to_string(),
         _ => "utf8".into(),
     };
-    // A name like "pl-PL" comes back as it was given (with ".utf8" if
-    // asked for), the others in Windows' long form.
-    let given_iso = !language.is_empty() && language.contains('-');
-    let text = if given_iso {
+    // A name like "pl-PL" comes back as it was given (with its code
+    // page as given if it has one), the others in Windows' long form.
+    let text = if as_typed {
         match code_page {
-            Some(_) => format!("{language}.{suffix}"),
+            Some(given) => format!("{language}.{given}"),
             None => language.to_string(),
         }
+    } else if iso_form {
+        format!("{language}.{suffix}")
     } else {
         format!("{english}_{country}.{suffix}")
     };
-    Some((text, ctype))
+    Some((text, ctype, numeric))
 }
 
 /// The LANGID of the language a locale's name (as setlocale gives it
@@ -509,6 +568,11 @@ impl Locales {
     /// How LC_CTYPE converts.
     pub fn ctype(&self) -> Ctype {
         self.ctype
+    }
+
+    /// How LC_NUMERIC writes its numbers (localeconv).
+    pub fn numeric(&self) -> Numeric {
+        self.numeric
     }
 
     /// setlocale(category, locale): the locale's name, or the category's
@@ -533,12 +597,15 @@ impl Locales {
             *self = next;
             return Some(self.name(0));
         }
-        let (name, ctype) = parse(locale)?;
+        let (name, ctype, numeric) = parse(locale)?;
         let range = if category == 0 { 0..5 } else { category as usize - 1..category as usize };
         for index in range {
             self.names[index] = name.clone();
             if index == LC_CTYPE - 1 {
                 self.ctype = ctype;
+            }
+            if index == LC_NUMERIC - 1 {
+                self.numeric = numeric;
             }
         }
         Some(self.name(category))
