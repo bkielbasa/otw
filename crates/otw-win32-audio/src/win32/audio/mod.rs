@@ -99,6 +99,15 @@ impl Stem {
     }
 }
 
+/// The function an import names: by its name, or by its ordinal where
+/// programs import these DLLs so (DSOUND's).
+fn function_of<'a>(dll: &str, name: &'a ImportName) -> Option<&'a str> {
+    match name {
+        ImportName::Ordinal(ordinal) => dsound::ordinal_name(*ordinal).filter(|_| stem(dll).as_str() == "dsound"),
+        named => named.as_str(),
+    }
+}
+
 /// The functions here, by DLL: their argument counts.
 pub fn arg_count(dll: &str, name: &str) -> Option<usize> {
     match stem(dll).as_str() {
@@ -282,21 +291,21 @@ impl crate::win32::dlls::Dll for Audio {
     }
 
     fn wide32_arg_count(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
-        Some(Some(arg_count(dll, name.as_str()?)?))
+        Some(Some(arg_count(dll, function_of(dll, name)?)?))
     }
 
     fn wide32_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u32]) -> crate::win32::dlls::Answer<ApiOutcome> {
-        let text = name.as_str().filter(|text| arg_count(dll, text).is_some())?;
+        let text = function_of(dll, name).filter(|text| arg_count(dll, text).is_some())?;
         let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
         Some(call(ctx, memory, dll, text, &wide))
     }
 
     fn arg_count64(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
-        Some(Some(arg_count(dll, name.as_str()?)?))
+        Some(Some(arg_count(dll, function_of(dll, name)?)?))
     }
 
     fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
-        let text = name.as_str().filter(|text| arg_count(dll, text).is_some())?;
+        let text = function_of(dll, name).filter(|text| arg_count(dll, text).is_some())?;
         Some(call(ctx, memory, dll, text, args))
     }
 
@@ -385,6 +394,11 @@ pub static TEST_MIXER: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 #[path = "drain_tests.rs"]
 mod drain_tests;
+
+/// DSOUND's functions imported by ordinal (#2976).
+#[cfg(test)]
+#[path = "dsound_ordinal_tests.rs"]
+mod dsound_ordinal_tests;
 
 #[cfg(test)]
 mod tests {

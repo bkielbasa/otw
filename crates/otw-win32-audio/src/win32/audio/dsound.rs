@@ -173,6 +173,26 @@ pub fn arg_count(name: &str) -> Option<usize> {
     }
 }
 
+/// The function `dsound.dll` exports as `ordinal`, of those here (as
+/// Windows Server 2025's x64 and x86 DLLs have them: run 51298802261,
+/// `scripts/api-inventory/exports/x64/dsound.dll.txt`). Microsoft's import
+/// library names them by ordinal alone: JavaFX's media library asks for
+/// #1 when PDFsam plays its sound at the end of a merge (#2976).
+pub fn ordinal_name(ordinal: u16) -> Option<&'static str> {
+    Some(match ordinal {
+        1 => "DirectSoundCreate",
+        2 => "DirectSoundEnumerateA",
+        3 => "DirectSoundEnumerateW",
+        6 => "DirectSoundCaptureCreate",
+        7 => "DirectSoundCaptureEnumerateA",
+        8 => "DirectSoundCaptureEnumerateW",
+        9 => "GetDeviceID",
+        11 => "DirectSoundCreate8",
+        12 => "DirectSoundCaptureCreate8",
+        _ => return None,
+    })
+}
+
 /// `dsound.dll`'s own functions.
 pub fn dll_arg_count(name: &str) -> Option<usize> {
     Some(match name {
