@@ -1,0 +1,36 @@
+# SHFileOperation with wildcards (#3004).
+name: shfilewild3004
+on:
+  push:
+    branches: [ci-3004]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT shfilewild3004.c /Febin/shfilewild3004.exe shell32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\shfilewild3004.exe > out\shfilewild3004.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\shfilewild3004.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shfilewild3004-${{ matrix.os }}
+          path: scripts/windows-oracle/out

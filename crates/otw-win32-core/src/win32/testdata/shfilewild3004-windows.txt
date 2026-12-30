@@ -1,0 +1,37 @@
+# OTW's own measurement: scripts/windows-oracle/shfilewild3004.c, run
+# 52718989088, Windows Server 2025 and 2022 alike. SHFileOperation with
+# wildcards: the operation, pFrom (| between names) > pTo, the flags more
+# than the quiet ones; its answer; then everything on the disk, NAME=text
+# for a file and NAME\ for a folder. Before each: src with a.txt, b.dat,
+# noext, empty\ and sub\c.txt, and dst with an older a.txt.
+copy src\* > dst flags 0: 0 aborted 0; dst\ dst\a.txt=A dst\b.dat=B dst\empty\ dst\noext=N dst\sub\ dst\sub\c.txt=C src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\* > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ new\a.txt=A new\b.dat=B new\empty\ new\noext=N new\sub\ new\sub\c.txt=C src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\*.* > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ new\a.txt=A new\b.dat=B new\empty\ new\noext=N new\sub\ new\sub\c.txt=C src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\* > new\deep flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ new\deep\ new\deep\a.txt=A new\deep\b.dat=B new\deep\empty\ new\deep\noext=N new\deep\sub\ new\deep\sub\c.txt=C src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\* > dst flags 80: 0 aborted 0; dst\ dst\a.txt=A dst\b.dat=B dst\noext=N src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\*.txt > dst flags 0: 0 aborted 0; dst\ dst\a.txt=A src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\*.txt > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ new\a.txt=A src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\*.none > dst flags 0: 0 aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\*.none > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy none\* > dst flags 0: 0x7c aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\empty\* > dst flags 0: 0 aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\?.txt > dst flags 0: 0 aborted 0; dst\ dst\a.txt=A src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\*. > dst flags 0: 0 aborted 0; dst\ dst\a.txt=A dst\b.dat=B dst\empty\ dst\noext=N dst\sub\ dst\sub\c.txt=C src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy s*\a.txt > new flags 0: 0x7c aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\b.dat > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new=B src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\a.txt|src\b.dat > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ new\a.txt=A new\b.dat=B src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src\*.dat|src\*.txt > dst flags 0: 0 aborted 0; dst\ dst\a.txt=A dst\b.dat=B src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+copy src > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ new\a.txt=A new\b.dat=B new\empty\ new\noext=N new\sub\ new\sub\c.txt=C src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+move src\* > dst flags 0: 0 aborted 0; dst\ dst\a.txt=A dst\b.dat=B dst\empty\ dst\noext=N dst\sub\ dst\sub\c.txt=C src\
+move src\* > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ new\a.txt=A new\b.dat=B new\empty\ new\noext=N new\sub\ new\sub\c.txt=C src\
+move src\*.txt > new flags 0: 0 aborted 0; dst\ dst\a.txt=old new\ new\a.txt=A src\ src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+move src\*.none > dst flags 0: 0 aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+move src\* > dst flags 80: 0 aborted 0; dst\ dst\a.txt=A dst\b.dat=B dst\noext=N src\ src\empty\ src\sub\ src\sub\c.txt=C
+delete src\* > - flags 0: 0 aborted 0; dst\ dst\a.txt=old src\
+delete src\*.* > - flags 0: 0 aborted 0; dst\ dst\a.txt=old src\
+delete src\*.txt > - flags 0: 0 aborted 0; dst\ dst\a.txt=old src\ src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+delete src\*.none > - flags 0: 0 aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+delete none\* > - flags 0: 0x7c aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+delete src\* > - flags 80: 0 aborted 0; dst\ dst\a.txt=old src\ src\empty\ src\sub\ src\sub\c.txt=C
+rename src\*.txt > src\z.txt flags 0: 0x72 aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C
+rename src\* > dst flags 0: 0x72 aborted 0; dst\ dst\a.txt=old src\ src\a.txt=A src\b.dat=B src\empty\ src\noext=N src\sub\ src\sub\c.txt=C

@@ -689,10 +689,19 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()
     }
 }
 
-/// SHFileOperation's move, copy, delete and rename on drive C:.
-fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u8>]) -> u32 {
-    for (index, source) in from.iter().enumerate() {
-        let source_op = if function == 2 { FileOp::Read } else { FileOp::Delete };
+/// SHFileOperation's move, copy, delete and rename on drive C:, its
+/// wildcards those of `fileop_names`.
+fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u8>], files_only: bool) -> u32 {
+    use crate::win32::fileop_names;
+    let sources = match fileop_names::sources(ctx, function, from, files_only) {
+        Ok(sources) => sources,
+        Err(code) => return code,
+    };
+    if let Err(code) = fileop_names::make_destination(ctx, function, from, to) {
+        return code;
+    }
+    for (index, source) in &sources {
+        let source_op =if function == 2 { FileOp::Read } else { FileOp::Delete };
         let source_host = match crt::resolve(ctx, source, source_op) {
             Ok(host) => host,
             Err(5) => return 0x78, // DE_ACCESSDENIEDSRC
@@ -713,7 +722,7 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
                 removed
             }
             1 | 2 | 4 => {
-                let target = to.get(index).or(to.first()).cloned().unwrap_or_default();
+                let target = to.get(*index).or(to.first()).cloned().unwrap_or_default();
                 // Into an existing folder unless renaming one item.
                 let mut target = target;
                 if function != 4 && crt::host_path_in(ctx, &target).is_some_and(|host| host.is_dir()) {
@@ -1163,7 +1172,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let to_va = op.get(memory, 3);
             let from = file_list(ctx, memory, from_va, wide);
             let to = file_list(ctx, memory, to_va, wide);
-            let result = file_operation(ctx, function, &from, &to);
+            let files_only = op.get32(memory, 4) & 0x80 != 0; // FOF_FILESONLY
+            let result = file_operation(ctx, function, &from, &to, files_only);
             // fAnyOperationsAborted: at 36 in a 64-bit program's, at 18 in
             // a 32-bit one's, which shellapi.h packs to bytes (#2125).
             let aborted = if memory.ptr_size() == 8 { op.at_whole(5) } else { whole(0) + crate::win32::x64::SHFILEOPSTRUCT32_ABORTED };
@@ -1867,6 +1877,9 @@ mod high_tests;
 #[cfg(test)]
 #[path = "xp_user_icon_high_tests.rs"]
 mod icon_high_tests;
+#[cfg(test)]
+#[path = "xp_user_fileop_tests.rs"]
+mod fileop_tests;
 #[cfg(test)]
 #[path = "xp_user_icon_missing_tests.rs"]
 mod icon_missing_tests;

@@ -149,6 +149,7 @@ mod printdlg_testing;
 pub mod printdlg_ui;
 pub mod filedlg_kept;
 pub mod filedlg_place;
+pub mod fileop_names;
 pub mod fileattr;
 pub mod file_errors;
 pub mod overlapped_error;
