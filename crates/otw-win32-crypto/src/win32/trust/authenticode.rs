@@ -213,13 +213,25 @@ pub fn chain_error(error: &webpki::Error) -> u32 {
 
 /// Build the chain from `leaf` through `certificates` to one of `anchors`,
 /// for `usage`, at `time`; the chain without the root.
+///
+/// The usage (#2969): the end certificate must name it in its
+/// extendedKeyUsage (a signer's: code signing; a time stamper's, RFC 3161
+/// 2.3: time stamping). A CA above it that has the extension must name it
+/// too, and one without the extension restricts nothing (RFC 5280
+/// 4.2.1.12 puts the extension on end certificates; the CAs of real
+/// publishers, Microsoft's "Code Signing PCA" among them, have none).
+/// webpki's `required` asks every certificate of the path for the
+/// extension, which refused those with CERT_E_WRONG_USAGE.
 fn chain(leaf: &[u8], certificates: &[&[u8]], anchors: &[TrustAnchor<'_>], time: i64, usage: &'static [u8]) -> Result<Vec<Vec<u8>>, u32> {
     let leaf_der = CertificateDer::from(leaf);
     let entity = webpki::EndEntityCert::try_from(&leaf_der).map_err(|e| chain_error(&e))?;
+    if !super::x509::extensions(leaf).usages.is_some_and(|named| named.iter().any(|oid| oid == usage)) {
+        return Err(codes::CERT_E_WRONG_USAGE);
+    }
     let intermediates: Vec<CertificateDer<'_>> = certificates.iter().filter(|c| **c != leaf).map(|c| CertificateDer::from(*c)).collect();
     let when = UnixTime::since_unix_epoch(core::time::Duration::from_secs(time.max(0) as u64));
     let path = entity
-        .verify_for_usage(algorithms(), anchors, &intermediates, when, webpki::KeyUsage::required(usage), None, None)
+        .verify_for_usage(algorithms(), anchors, &intermediates, when, webpki::KeyUsage::required_if_present(usage), None, None)
         .map_err(|e| chain_error(&e))?;
     let mut out = vec![leaf.to_vec()];
     out.extend(path.intermediate_certificates().map(|c| c.der().as_ref().to_vec()));
@@ -319,6 +331,10 @@ pub fn signer_certificate<'a>(signed: &SignedData<'a>) -> Option<Certificate<'a>
     let signer = signed.signers.first()?;
     Certificate::parse(signed.signer_certificate(&signer.id)?)
 }
+
+#[cfg(test)]
+#[path = "authenticode_chains_tests.rs"]
+mod chains_tests;
 
 #[cfg(test)]
 mod tests {
