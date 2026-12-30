@@ -131,16 +131,8 @@ pub fn def_dlg_proc(
         .window(hwnd)
         .map(|w| w.props.iter().any(|(k, _)| k == "otw_msgbox"))
         .unwrap_or(false);
-    // WM_NOTIFY: what a file dialog's bars and folder view tell it (the
-    // views button's menu, the tooltips, the list's selection, #2361).
-    if msg == 0x004E && crate::win32::filedlg::is_file_dialog(ctx, hwnd) {
-        let header = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam).1;
-        if let Some(answer) = crate::win32::filedlg::notified(ctx, memory, hwnd, header) {
-            return answer;
-        }
-    }
-    // The Find, Replace, Print and Page Setup dialogs (#2643).
-    if let Some(answer) = crate::win32::printdlg::dialog_message(ctx, memory, hwnd, msg, wparam, lparam) {
+    // Common dialogs (`filedlg`, `fontdlg`, `printdlg`, #2821).
+    if let Some(answer) = crate::win32::dlls::registry::def_dlg_message(ctx, &mut *memory, hwnd, msg, wparam, lparam) {
         return answer;
     }
     // A leaf's dialog (SHBrowseForFolder's): its tree's notifications and
@@ -159,40 +151,6 @@ pub fn def_dlg_proc(
         }
         // A leaf's dialog (the color dialog).
         WM_COMMAND if crate::win32::dlls::registry::dialog_command(ctx, &mut *memory, hwnd, lo(wparam) as u32, hi(wparam) as u32) => 0,
-        // WM_SIZE: a sizable file dialog places its controls anew.
-        0x0005 if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
-            crate::win32::filedlg::resized(ctx, memory, hwnd, wparam);
-            0
-        }
-        // WM_GETMINMAXINFO: how small and large it can be sized.
-        0x0024 if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
-            let info = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam).1;
-            crate::win32::filedlg::min_max(ctx, memory, hwnd, info);
-            0
-        }
-        // CDM_*: a file dialog's hook asks it.
-        0x0464..=0x046A if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
-            crate::win32::filedlg::custom_message(ctx, memory, hwnd, msg, wparam, lparam).unwrap_or(0)
-        }
-        // The Font dialog (#2466): its controls, what a hook asks it
-        // (WM_CHOOSEFONT_*, the LOGFONT whole), the sample's colour.
-        WM_COMMAND if crate::win32::fontdlg::is_font_dialog(ctx, hwnd) => {
-            crate::win32::fontdlg::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
-            0
-        }
-        0x0401 | 0x0465 | 0x0466 if crate::win32::fontdlg::is_font_dialog(ctx, hwnd) => {
-            let whole = crate::win32::x64::message_params(ctx, hwnd, msg, wparam, lparam).1;
-            crate::win32::fontdlg::message(ctx, memory, hwnd, msg, whole)
-        }
-        WM_CTLCOLORSTATIC if crate::win32::fontdlg::is_font_dialog(ctx, hwnd) => {
-            let brush = def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
-            crate::win32::fontdlg::colour_sample(ctx, hwnd, wparam, lparam);
-            brush
-        }
-        WM_COMMAND if crate::win32::filedlg::is_file_dialog(ctx, hwnd) => {
-            crate::win32::filedlg::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
-            0
-        }
         // The MDI "More Windows..." dialog (#1554).
         WM_COMMAND if crate::win32::user::mdi_more::is_dialog(ctx, hwnd) => {
             crate::win32::user::mdi_more::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);

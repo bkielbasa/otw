@@ -434,6 +434,91 @@ pub trait Dll: Sync {
     fn file_object(&self, _ctx: &ApiContext, _handle: u32) -> Option<(u32, bool)> {
         None
     }
+
+    /// Built-in programs (`apps`: `OTW_Notepad`, `OTW_Calc`, #2821): the
+    /// argument count of `name`, if the leaf serves it.
+    fn apps_arg_count(&self, _name: &str) -> Option<usize> {
+        None
+    }
+
+    /// The call of [`Dll::apps_arg_count`].
+    fn apps_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u32]) -> Option<ApiOutcome> {
+        None
+    }
+
+    /// COMDLG32's functions served by DLL name (`comdlg32.dll`, #2821):
+    /// the argument count of `name`.
+    fn comdlg_arg_count(&self, _name: &str) -> Option<usize> {
+        None
+    }
+
+    /// The call of [`Dll::comdlg_arg_count`].
+    fn comdlg_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &ImportName, _args: &[u32]) -> Option<ApiOutcome> {
+        None
+    }
+
+    /// Common dialog functions served by name from any DLL at
+    /// `Stage::XpUser` (`GetOpenFileNameW`, `GetSaveFileNameW`,
+    /// `ChooseFontW`, #2821).
+    fn xp_dialog_arg_count(&self, _name: &str) -> Option<usize> {
+        None
+    }
+
+    /// The call of [`Dll::xp_dialog_arg_count`].
+    fn xp_dialog_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u32]) -> Option<ApiOutcome> {
+        None
+    }
+
+    /// Default dialog-procedure message handling for one of the leaf's
+    /// common dialogs (`filedlg`, `fontdlg`, `printdlg`, #2821).
+    fn def_dlg_message(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _dialog: u32, _msg: u32, _wparam: u32, _lparam: u32) -> Option<u32> {
+        None
+    }
+
+    /// Install the leaf's built-in programs on drive C: (`root`).
+    fn install_drive(&self, _root: &std::path::Path) {}
+}
+
+/// The first leaf's answer at [`Dll::apps_arg_count`].
+pub fn apps_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.apps_arg_count(name))
+}
+
+/// The first leaf's answer at [`Dll::apps_call`].
+pub fn apps_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.apps_call(ctx, memory, name, args))
+}
+
+/// The first leaf's answer at [`Dll::comdlg_arg_count`].
+pub fn comdlg_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.comdlg_arg_count(name))
+}
+
+/// The first leaf's answer at [`Dll::comdlg_call`].
+pub fn comdlg_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.comdlg_call(ctx, memory, name, args))
+}
+
+/// The first leaf's answer at [`Dll::xp_dialog_arg_count`].
+pub fn xp_dialog_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.xp_dialog_arg_count(name))
+}
+
+/// The first leaf's answer at [`Dll::xp_dialog_call`].
+pub fn xp_dialog_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.xp_dialog_call(ctx, memory, name, args))
+}
+
+/// The first leaf's answer at [`Dll::def_dlg_message`].
+pub fn def_dlg_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+    dlls().iter().find_map(|leaf| leaf.def_dlg_message(ctx, memory, dialog, msg, wparam, lparam))
+}
+
+/// Each leaf's [`Dll::install_drive`].
+pub fn install_drives(root: &std::path::Path) {
+    for leaf in dlls() {
+        leaf.install_drive(root);
+    }
 }
 
 /// [`Dll::file_object`] of the leaf whose `handle` is.

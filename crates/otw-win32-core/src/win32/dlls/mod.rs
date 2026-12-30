@@ -26,6 +26,8 @@ use crate::kernel::pe::{ImportName, PeImage};
 
 pub mod registry;
 pub mod state;
+#[cfg(test)]
+mod dialogs_hooks_tests;
 
 pub use registry::{bind_to_port, bound_to_port, dlls, port_elsewhere, register, Answer, Dll};
 pub use state::Ext;

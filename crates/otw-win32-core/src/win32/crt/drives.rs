@@ -211,7 +211,7 @@ pub fn prepare_drive() {
         }
     }
     // OTW's own programs: Notepad (#2412).
-    crate::win32::apps::install(&root);
+    crate::win32::dlls::registry::install_drives(&root);
     // Those with a version that programs ask about (#2741).
     crate::win32::system_programs::install(&root);
 }

@@ -840,7 +840,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = services::api::arg_count(name) {
         return Some(count);
     }
-    if let Some(count) = apps::arg_count(name) {
+    if let Some(count) = dlls::registry::apps_arg_count(name) {
         return Some(count);
     }
     if let Some(count) = netcfg::doh::netsh::arg_count(name) {
@@ -925,7 +925,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     } else if dll.eq_ignore_ascii_case("shlwapi.dll") {
         shlwapi::arg_count(name)
     } else if dll.eq_ignore_ascii_case("comdlg32.dll") {
-        comdlg32::arg_count(name)
+        dlls::registry::comdlg_arg_count(name)
     } else {
         None
     }
@@ -1349,7 +1349,7 @@ pub(crate) fn dispatch_program_routed(
             return services::api::dispatch(ctx, memory, text, args);
         }
         if may(Stage::Apps) {
-            return apps::dispatch(ctx, memory, text, args);
+            return dlls::registry::apps_call(ctx, &mut *memory, text, args);
         }
         if may(Stage::Netsh) {
             return netcfg::doh::netsh::dispatch(ctx, memory, text, args);
@@ -1486,7 +1486,7 @@ pub(crate) fn dispatch_program_routed(
     } else if dll.eq_ignore_ascii_case("shlwapi.dll") {
         shlwapi::dispatch(ctx, memory, name, args)
     } else if dll.eq_ignore_ascii_case("comdlg32.dll") {
-        comdlg32::dispatch(ctx, memory, name, args)
+        dlls::registry::comdlg_call(ctx, &mut *memory, name, args)
     } else {
         None
     }
@@ -1562,7 +1562,7 @@ mod shlwapi;
 
 // ── COMDLG32 ───────────────────────────────────────────────────────────────
 
-mod comdlg32;
+pub mod comdlg32;
 
 /// The messaging calls that reach a window of another process (see
 /// `xmsg`): None for this process's own windows.

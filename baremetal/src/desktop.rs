@@ -359,6 +359,7 @@ pub fn run(system: &System) -> ! {
     otw_vm::win32::console::enable_windows();
     // SendInput's events come here, routed as the hardware's (#803).
     llhook::set_desktop();
+    otw_vm::leaves::register();
     otw_vm::win32::crt::prepare_drive();
     let mut shell = Shell::new(Some(Volume::drive_c()), Vec::new());
     // Alt+Tab's switcher shows the windows as the desktop draws them.

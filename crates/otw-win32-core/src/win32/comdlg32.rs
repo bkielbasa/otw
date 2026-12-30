@@ -9,7 +9,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use super::*;
 
-pub(super) fn arg_count(name: &str) -> Option<usize> {
+pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "CommDlgExtendedError" => 0,
         "GetSaveFileNameA" | "GetOpenFileNameA" | "ChooseFontA" => 1,
@@ -20,7 +20,7 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-pub(super) fn dispatch(
+pub fn dispatch(
     _ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     name: &ImportName,

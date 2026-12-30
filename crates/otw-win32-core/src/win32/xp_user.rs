@@ -80,11 +80,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "RegisterHotKey" | "SendNotifyMessageW" | "SendNotifyMessageA" | "GetMenuItemRect" | "GetMenuBarInfo" | "MenuItemFromPoint"
         | "DrawFrameControl" | "GetSystemPaletteEntries"
         | "DragQueryFileW" | "DragQueryFileA" | "MessageBoxW" => 4,
-        "GetOpenFileNameW" | "GetSaveFileNameW" | "ChooseFontW" => 1,
         "DialogBoxParamW" | "CreateDialogParamW" | "SHGetDataFromIDListW"
         | "SHGetFileInfoW" | "SHGetFileInfoA" | "SHGetFileInfo" => 5,
         "SendMessageCallbackW" | "SendMessageCallbackA" => 6,
-        _ => return None,
+        _ => return crate::win32::dlls::registry::xp_dialog_arg_count(name),
     })
 }
 
@@ -862,11 +861,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             unicode::write_wide_at(memory, arg(0), &units, true);
             Some(ApiOutcome::new(units.len() as u32, if name == "wvsprintfW" { 3 } else { 0 }))
         }
-        // The dialog is Unicode: the path comes back whole (#714), the
-        // OPENFILENAME at its whole address (#2143).
-        "GetOpenFileNameW" | "GetSaveFileNameW" => {
-            ok(crate::win32::filedlg::get_file_name_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), name == "GetSaveFileNameW", true))
-        }
         // The text and caption whole (#714), not through the code page, at
         // their whole addresses (a .NET program's strings are in its GC
         // heap above 4 GiB, #1995).
@@ -875,8 +869,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let caption = unicode::read_wstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 2));
             ok(crate::win32::controls::message_box_wide(ctx, memory, args[0], &text, &caption, args[3], true))
         }
-        // The Font dialog, its CHOOSEFONT at its whole address (#2466).
-        "ChooseFontW" => ok(crate::win32::fontdlg::choose_font_at(ctx, memory, crate::win32::x64::whole_arg(ctx, args, 0), true)),
         // ── Dialogs: the dialog procedure speaks Unicode ──
         "DialogBoxParamW" | "CreateDialogParamW" => {
             unicode::mark_unicode(ctx, args[3]);
@@ -1420,7 +1412,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(u32::from(unicode))
         }
-        _ => None,
+        _ => crate::win32::dlls::registry::xp_dialog_call(ctx, &mut *memory, name, args),
     }
 }
 
