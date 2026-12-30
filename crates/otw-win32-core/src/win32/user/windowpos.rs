@@ -330,6 +330,7 @@ const SWP_NOACTIVATE: u32 = 0x10;
 const SWP_FRAMECHANGED: u32 = 0x20;
 const SWP_SHOWWINDOW: u32 = 0x40;
 const SWP_HIDEWINDOW: u32 = 0x80;
+const SWP_NOSENDCHANGING: u32 = 0x400;
 const SWP_DEFERERASE: u32 = 0x2000;
 
 /// A window as it was before a placement: seen, and what of it was seen
@@ -421,7 +422,12 @@ fn begin_placing(
     let wp = scratch(ctx, 48);
     let wp_view = crate::win32::x64::View::new(memory, &crate::win32::x64::WINDOWPOS, wp);
     write_wp(memory, wp, hwnd, after, (x, y, cx, cy), flags);
-    send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+    // (Not with SWP_NOSENDCHANGING, as documented: a wxWidgets status bar
+    // answers it with the place it has and moves itself past its own
+    // answer so, #2899.)
+    if flags & SWP_NOSENDCHANGING == 0 {
+        send(ctx, memory, hwnd, WM_WINDOWPOSCHANGING, 0, wp);
+    }
     let v = |memory: &mut dyn GuestMemory, index: usize| wp_view.get32(memory, index) as i32;
     let (x, y, cx, cy) = (v(memory, 2), v(memory, 3), v(memory, 4), v(memory, 5));
     let placed = wp_view.get32(memory, 6) & (SWP_NOMOVE | SWP_NOSIZE);

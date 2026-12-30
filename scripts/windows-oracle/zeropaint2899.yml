@@ -1,0 +1,35 @@
+# Whether a window with nothing of it to see gets WM_PAINT (#2899).
+name: zeropaint2899
+on:
+  push:
+    branches: [ci-2899]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT zeropaint2899.c /Febin/zeropaint2899.exe user32.lib gdi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\zeropaint2899.exe > out\zeropaint2899.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\zeropaint2899.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zeropaint2899-${{ matrix.os }}
+          path: scripts/windows-oracle/out

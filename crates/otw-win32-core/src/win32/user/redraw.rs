@@ -121,7 +121,12 @@ pub(super) fn set_redraw(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
         return 0;
     };
     if !on {
-        // (Only a window that has the bit loses it; it stays drawn.)
+        // (Only a window that has the bit loses it; it stays drawn.) What
+        // was still to be painted is dropped, and turning redraw on
+        // does not bring it back (#2899; zeropaint2899.c, run
+        // 52635491280: GetUpdateRect none and no WM_PAINT). wxMaxima
+        // moves an invalid rich edit out of its panel and turns redraw
+        // off and on: a WM_PAINT then asked for a bitmap of no height.
         window.redraw_off = window.visible;
         drop_updates(&mut shared.gui, hwnd);
         return 0;

@@ -1,0 +1,32 @@
+# scripts/windows-oracle/zeropaint2899.c, runs 52629588605 and, for the
+# "window:" cases (WM_SETREDRAW), 52635491280; Windows Server 2022 and
+# 2025 (both printed the same). The plain style's lines: a top window
+# (client 384 x 261), P at 10,10 (20 x 20) in it, C in P.
+case window: invalid, then off:
+  then update: top none; P none; C none;
+  pumped sent: top paint 0 erase 0 nc 0; P paint 0 erase 0 nc 0; C paint 0 erase 0 nc 0;
+case window: invalid, then off and on:
+  then update: top none; P none; C none;
+  pumped sent: top paint 0 erase 0 nc 0; P paint 0 erase 0 nc 0; C paint 0 erase 0 nc 0;
+case window: invalid, then moved outside, off and on, redraw:
+  then update: top none; P 5 5 15 15; C none;
+  pumped sent: top paint 0 erase 0 nc 0; P paint 1 erase 1 nc 0; C paint 0 erase 0 nc 1;
+case no height:
+  invalidated update: top none; P none; C none;
+  pumped sent: top paint 0 erase 0 nc 0; P paint 0 erase 0 nc 0; C paint 0 erase 0 nc 0;
+case no width:
+  invalidated update: top none; P none; C none;
+  pumped sent: top paint 0 erase 0 nc 0; P paint 0 erase 0 nc 0; C paint 0 erase 0 nc 0;
+case wholly outside the parent:
+  invalidated update: top none; P none; C none;
+  pumped sent: top paint 0 erase 0 nc 0; P paint 0 erase 0 nc 0; C paint 0 erase 0 nc 0;
+case partly outside the parent:
+  invalidated update: top none; P none; C 0 0 5 8;
+case inside the parent:
+  invalidated update: top none; P none; C 0 0 10 10;
+case grandchild of a window outside:
+  invalidated update: top none; P none; C none; G none;
+case internal paint with no height:
+  RDW_INTERNALPAINT sent: top paint 0 erase 0 nc 0; P paint 0 erase 0 nc 0; C paint 1 erase 0 nc 0;
+case internal paint outside:
+  RDW_INTERNALPAINT sent: top paint 0 erase 0 nc 0; P paint 0 erase 0 nc 0; C paint 1 erase 0 nc 0;

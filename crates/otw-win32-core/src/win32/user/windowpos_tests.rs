@@ -162,6 +162,21 @@ fn set_window_pos_says_what_it_was_given_and_then_what_changed() {
     assert!(!ctx.shared.borrow().gui.window(0x20).unwrap().visible);
 }
 
+/// #2899: with SWP_NOSENDCHANGING the window gets no
+/// WM_WINDOWPOSCHANGING. A wxWidgets status bar answers that message with
+/// the place it has; wxMaxima's stayed where the window was made.
+#[test]
+fn swp_nosendchanging_sends_no_changing_message() {
+    let ctx = ApiContext::default();
+    let mut program = pos_program(&ctx, true);
+    set_window_pos(&ctx, &mut program, 0x20, 0, 12, 40, 90, 24, 0x714);
+    let sent: Vec<u32> = program.seen.iter().map(|s| s.0).collect();
+    assert_eq!(sent, [WM_WINDOWPOSCHANGED, WM_MOVE]);
+    let shared = ctx.shared.borrow();
+    let placed = shared.gui.window(0x20).unwrap();
+    assert_eq!((placed.x, placed.y, placed.width, placed.height), (12, 40, 90, 24));
+}
+
 /// #844 (run 50324295889): ShowWindow of a child sends
 /// WM_WINDOWPOSCHANGING with zeros and flags 0x57, then
 /// WM_WINDOWPOSCHANGED with its rectangle and 0x1857 (hidden: 0x97

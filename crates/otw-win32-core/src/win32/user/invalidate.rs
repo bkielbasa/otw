@@ -19,9 +19,38 @@ pub(super) fn device_rect(gui: &GuiState, hwnd: u32, rect: Option<Rect>) -> Opti
     }
 }
 
+/// The part of `hwnd`'s client area (client coordinates) that lies in
+/// the client areas of all the windows it is a child of: empty for a
+/// window with no width or height, or wholly outside its parent's or a
+/// grandparent's client area.
+fn shown_client(gui: &GuiState, hwnd: u32) -> Rect {
+    let Some(mut window) = gui.window(hwnd) else { return Rect::new(0, 0, 0, 0) };
+    let (width, height) = client_size(window);
+    let mut shown = Rect::new(0, 0, width, height);
+    // From `hwnd`'s client coordinates to the current window's.
+    let (mut dx, mut dy) = (0, 0);
+    for _ in 0..32 {
+        if window.style & WS_CHILD == 0 {
+            break;
+        }
+        let Some(parent) = gui.window(window.parent) else { break };
+        let (l, t, _, _) = nc_insets(window);
+        dx += rtl::child_left(parent, window) + l;
+        dy += window.y + t;
+        let (width, height) = client_size(parent);
+        shown = shown.intersect(&Rect::new(-dx, -dy, width - dx, height - dy));
+        window = parent;
+    }
+    shown
+}
+
 /// Add `rect` (client coordinates, `None` = whole client) to the update
 /// region. Children overlapping the area are invalidated too unless the
-/// window clips its children.
+/// window clips its children. Only what [`shown_client`] leaves of it
+/// goes in: a window with nothing to see gets no update region and so no
+/// WM_PAINT (#2899; zeropaint2899.c, run 52629588605, Windows Server
+/// 2022 and 2025). A region already pending stays when the window is
+/// shrunk or moved out of sight, as there.
 pub fn invalidate(
     gui: &mut GuiState,
     hwnd: u32,
@@ -36,11 +65,10 @@ pub fn invalidate(
     if super::redraw::redraw_is_off(gui, hwnd) {
         return;
     }
-    let (cw, ch) = client_size(window);
-    let client = Rect::new(0, 0, cw, ch);
+    let shown = shown_client(gui, hwnd);
     let area = rect
-        .map(|r| r.normalized().intersect(&client))
-        .unwrap_or(client);
+        .map(|r| r.normalized().intersect(&shown))
+        .unwrap_or(shown);
     let clip_children = window.style & WS_CLIPCHILDREN != 0;
     if !area.is_empty() {
         super::queuestatus::to_paint(gui, hwnd);
@@ -462,3 +490,7 @@ pub fn update_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
 #[cfg(test)]
 #[path = "invalidate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "invalidate_shown_tests.rs"]
+mod shown_tests;
