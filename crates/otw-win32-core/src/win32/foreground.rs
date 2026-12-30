@@ -191,7 +191,10 @@ impl Kernel {
             return;
         }
         let left = if asked { fg.kept.left } else { fg.left };
-        let may = list.contains(&parent) || descends(self, parent, over) || (left != 0 && descends(self, parent, left));
+        // (Or `parent` started the one whose window went, and starts
+        // another: LibreOffice's launcher starts it a second time when it
+        // set itself up, its first window gone meanwhile.)
+        let may = list.contains(&parent) || descends(self, parent, over) || (left != 0 && (descends(self, parent, left) || descends(self, left, parent)));
         if may {
             listed(if asked { &mut self.foreground.kept.from_console } else { &mut self.foreground.from_console }, child);
         }

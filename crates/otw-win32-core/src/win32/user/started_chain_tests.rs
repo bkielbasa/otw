@@ -240,3 +240,34 @@ fn ancestors_are_the_parents_up_the_chain() {
         end_process(ctx);
     }
 }
+
+/// LibreOffice's first start: its launcher, which shows nothing, starts
+/// it, it shows a window, ends and is started again by the launcher. The
+/// second one was started since the user's last key too, so its window
+/// takes the foreground; OTW left it behind the program used before,
+/// which got the user's keys. A key in between ends it (a process started
+/// before that key: `w-grandchild-key-after`).
+#[test]
+fn a_launcher_starting_its_program_again_brings_it_up_in_front() {
+    for key in [false, true] {
+        let (x, x_window) = in_use(&format!("OTW_Again_X{key}"));
+        // Started from OTW's launcher.
+        foreground::set_by_user(0, 0);
+        let launcher = another_process();
+        let (first, window) = start(&launcher, "OTW_Again_First");
+        show(&first, window);
+        assert_eq!(front(), window);
+        call(&first, "ShowWindow", &[window, 0]);
+        end_process(&first);
+        assert!(kobj::with(|k| k.take_foreground(pid(&x), x_window)), "the one before has it");
+        let (second, window) = start(&launcher, "OTW_Again_Second");
+        if key {
+            press(&x);
+        }
+        show(&second, window);
+        assert_eq!(front(), if key { x_window } else { window }, "key {key}");
+        for ctx in [&second, &launcher, &x] {
+            end_process(ctx);
+        }
+    }
+}
