@@ -333,11 +333,11 @@ pub fn create_window(
         (0, parent)
     } else {
         let owner = if parent != 0 {
-            ctx.shared
-                .borrow()
-                .gui
-                .top_level_for(parent)
-                .unwrap_or(parent)
+            let own = ctx.shared.borrow().gui.top_level_for(parent);
+            // Another process's child window: the window it is in, as with
+            // one of ours (Firefox's file dialogs are given a hidden child
+            // of its window, #3080).
+            own.unwrap_or_else(|| crate::win32::kobj::with(|k| k.embed.root(parent)))
         } else {
             0
         };

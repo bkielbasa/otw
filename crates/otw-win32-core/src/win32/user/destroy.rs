@@ -572,6 +572,9 @@ pub(super) fn activate_next(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
         let shared = ctx.shared.borrow();
         crate::win32::foreground::next_after(&shared.gui, shared.pid, hwnd, owner, foreground)
     };
+    if foreground && std::env::var_os("OTW_TRACE_INPUT").is_some() {
+        eprintln!("[input] foreground window {hwnd:#x} (owner {owner:#x}) went: next {next:x?}");
+    }
     match next {
         Some(crate::win32::foreground::Next::Own(next)) => activate_told(ctx, memory, next, 1, told),
         Some(crate::win32::foreground::Next::Other { pid, hwnd: window }) => {

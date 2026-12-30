@@ -9,7 +9,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use super::activation_tests::history_program;
-use super::screen_tests::{another_process, end_process};
+use super::message_tests::Sparse;
+use super::screen_tests::{another_process, end_process, process_with_window};
 use super::*;
 use crate::win32::foreground;
 use crate::win32::kobj;
@@ -163,4 +164,35 @@ fn a_disabled_owner_of_this_process_is_activated_when_its_popup_goes() {
         assert_eq!(ctx.shared.borrow().gui.active_hwnd, expected, "owned: {owned}");
         assert_eq!(foreground::current().hwnd, expected, "owned: {owned}");
     }
+}
+
+/// Firefox names a hidden child of its window as its file dialogs' parent
+/// (its ScopedRtlShimWindow): the dialog's owner is the window that child
+/// is in, in another process as in one, so that window has the foreground
+/// when the dialog goes. OTW kept the child as the owner.
+#[test]
+fn a_child_window_of_another_process_named_as_parent_gives_its_top_level_window_as_owner() {
+    const SHIM: u32 = 0x58;
+    let (browser, browser_pid) = program_with(BROWSER, "MozillaWindowClass");
+    let (console, console_pid) = program_with(CONSOLE, "ConsoleWindowClass");
+    kobj::with(|k| {
+        k.embed.note_parent(browser_pid, SHIM, BROWSER);
+        k.set_foreground(console_pid, CONSOLE);
+        k.set_foreground(browser_pid, BROWSER);
+    });
+    disable(&browser, BROWSER, true);
+    let (ctx, dialog) = process_with_window("OTW_Shim_Dialog", WS_POPUP | WS_CAPTION, SHIM, "");
+    assert_eq!(ctx.shared.borrow().gui.window(dialog).map(|w| w.owner), Some(BROWSER));
+    let pid = ctx.shared.borrow().pid;
+    let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid));
+    foreground::set_by_user(pid, dialog);
+    show_window(&ctx, &mut memory, dialog, 5);
+    activate(&ctx, &mut memory, dialog, 1);
+    assert_eq!(foreground::current().hwnd, dialog);
+    destroy_window(&ctx, &mut memory, dialog);
+    assert_eq!(asked(&browser), Some(BROWSER));
+    assert_eq!(asked(&console), None);
+    end_process(&browser);
+    end_process(&console);
+    end_process(&ctx);
 }

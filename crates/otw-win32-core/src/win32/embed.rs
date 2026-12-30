@@ -130,6 +130,18 @@ impl Shared {
         None
     }
 
+    /// The top-level window `hwnd` is in or is.
+    pub fn root(&self, hwnd: u32) -> u32 {
+        let mut at = hwnd;
+        for _ in 0..32 {
+            match self.parents.get(&at) {
+                Some(&(_, parent)) => at = parent,
+                None => break,
+            }
+        }
+        at
+    }
+
     /// `parent`'s process made `child` (another process's window) its
     /// child; parent 0 ends it.
     pub fn host(&mut self, child: u32, parent: u32) {
