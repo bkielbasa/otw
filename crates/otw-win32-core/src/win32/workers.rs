@@ -267,6 +267,9 @@ struct PoolObject {
     env: Env,
     /// Which of the process's objects it was to be made.
     made: u32,
+    /// A wait's: what was said of the callback its object's signal
+    /// queued, before its thread got to it (`queued`, #3021).
+    queued: queued::Queued,
 }
 
 /// A callback submitted, made by a thread of its own.
@@ -569,7 +572,10 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let mut was_set = false;
             if is_pool(ctx, memory, wait, Kind::PoolWait) { // guard: values (OTW's own block, under 4 GiB)
-                was_set = handle(memory, wait, 2) != 0; // guard: values (OTW's own block)
+                // (Signalled, its thread not there yet: the callback is
+                // queued and stays, the wait waits no more, #3021.)
+                let queued = queued::set(ctx, memory, wait); // guard: values (OTW's own block)
+                was_set = handle(memory, wait, 2) != 0 && !queued; // guard: values (OTW's own block)
                 let due_at = if p(1) == 0 { IDLE } else { due_at(ctx, memory, arg(2)) };
                 set_handle(memory, wait, 2, p(1)); // guard: values (OTW's own block)
                 pin_wait(ctx, wait, p(1));
@@ -584,6 +590,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(1) != 0 {
                 cancel_pending(ctx, memory, p(0)); // guard: values (OTW's own block, under 4 GiB)
             }
+            // (A wait signalled whose thread is not there yet, #3021.)
+            queued::wait_for(ctx, memory, p(0), p(1) != 0); // guard: values (OTW's own block, under 4 GiB)
             wait_idle(ctx, memory, p(0));
             ok(0)
         }
@@ -888,6 +896,10 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
         // when it is due.
         let count = if object != 0 { 3 } else { 2 };
         let result = win32(ctx, memory, "WaitForMultipleObjects", &[count, block + HANDLES, 0, remaining]);
+        // (Not its object after all: no callback of it is queued, #3021.)
+        if kind == Kind::PoolWait && result != 2 {
+            queued::not_made(ctx, memory, block);
+        }
         match result {
             // Its handle closed under the wait: on Windows the wait goes on
             // until its time is out, then the pool raises instead of
@@ -922,11 +934,13 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
             }
             // Changed: wait for the new due time.
             1 => continue,
-            // A thread-pool wait's object: one callback, then set again.
+            // A thread-pool wait's object: one callback, then set again;
+            // none if the wait was closed, or waited for dropping it,
+            // since the signal (`queued`, #3021).
             2 => {
-                clear_wait(ctx, memory, block);
-                let _ = memory.write_u64(block + DUE_AT, IDLE);
-                return Next::Fire(0);
+                if queued::signalled(ctx, memory, block) {
+                    return Next::Fire(0);
+                }
             }
             0 if ctx.shared.borrow().sync.waits_for_thread(memory.current_thread()) => return Next::OffCpu,
             0 => return Next::Stop,
@@ -1053,13 +1067,18 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 // In a pool of the program's: one of its workers makes the
                 // call when its turn comes (#2834).
                 if pools::fired(ctx, memory, block, |memory| callback_args(memory, block, result, 0)) {
+                    queued::not_made(ctx, memory, block);
                     continue;
                 }
                 let library = ctx.shared.borrow().timer_queues.pool.objects.get(&block).map_or(0, |object| object.env.library);
                 if !pools::take_library(ctx, library) {
+                    queued::not_made(ctx, memory, block);
                     continue;
                 }
-                busy(ctx, memory, block);
+                // (Counted already by who waited for it, #3021.)
+                if !queued::made(ctx, block) {
+                    busy(ctx, memory, block);
+                }
                 let pooled = matches!(kind_of(memory, block), Kind::PoolTimer | Kind::PoolWait);
                 let instance = if pooled { new_instance(ctx, memory, block, library) } else { 0 };
                 let args = callback_args(memory, block, result, instance);
@@ -1096,7 +1115,7 @@ fn new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, callback:
     let mut shared = ctx.shared.borrow_mut();
     let pool = &mut shared.timer_queues.pool;
     pool.made += 1;
-    let object = PoolObject { callback, context, outstanding: 0, idle, closed: false, work, set: false, env, made: pool.made };
+    let object = PoolObject { callback, context, outstanding: 0, idle, closed: false, work, set: false, env, made: pool.made, queued: Default::default() };
     pool.objects.insert(at, object);
 }
 
@@ -1374,6 +1393,7 @@ fn end_instance(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> bool
 mod mmtimer;
 mod pool_io;
 mod pools;
+mod queued;
 
 use pools::Env;
 pub use pools::POOL_WORKER;
@@ -1386,3 +1406,5 @@ mod pools_tests;
 mod io_tests;
 #[cfg(test)]
 mod high_tests;
+#[cfg(test)]
+mod queued_tests;

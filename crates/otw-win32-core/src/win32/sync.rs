@@ -49,6 +49,7 @@ pub use self::idle::wait_in_place;
 pub use self::leave::{first_thread_ended, leaving};
 pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*, files::*};
 pub(crate) use self::launch::*;
+pub(crate) use self::settle::released;
 
 const WAIT_OBJECT_0: u32 = 0;
 const WAIT_TIMEOUT: u32 = 0x102;

@@ -182,6 +182,23 @@ pub(super) fn ended(ctx: &ApiContext, thread: u32, wait: &Wait) -> Option<(u32, 
     sync.active.get(thread).and_then(|active| active.ended.or_else(|| elsewhere(&active.shared)))
 }
 
+/// The wait a call has ended for the thread `handle` names, which that
+/// thread has not taken up yet (it is asleep still, or on its way back
+/// to the CPU): the wait's handles and the index of the one that ended
+/// it. A thread-pool wait's callback is queued from then on (`workers`,
+/// #3021).
+pub(crate) fn released(ctx: &ApiContext, handle: u32) -> Option<(Vec<u32>, u32)> {
+    let elsewhere = |shared: &Option<Arc<SharedWait>>| shared.as_ref().and_then(|shared| shared.result());
+    let shared = ctx.shared.borrow();
+    let sync = &shared.sync;
+    let Some(&Object::Thread { id, .. }) = sync.objects.get(&handle) else { return None };
+    if let Some(active) = sync.active.get(id) {
+        return active.ended.or_else(|| elsewhere(&active.shared)).map(|(index, _)| (active.handles.clone(), index));
+    }
+    let wait = sync.waits.get(&id).or_else(|| sync.resumed.get(&id))?;
+    wait.ended.or_else(|| elsewhere(&wait.shared)).map(|(index, _)| (wait.handles.clone(), index))
+}
+
 /// `thread` leaves its wait, which came to `outcome`: that, unless one of
 /// its objects had ended it before (its time ran out, or a call was
 /// queued to it, once it was released). `outer`: the wait it is still in.
