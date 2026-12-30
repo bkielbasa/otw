@@ -3,7 +3,7 @@
 //! as blocks (or changed since) is encoded, into memory or a pixel pack
 //! buffer. The encoder's blocks are computed by hand.
 
-use super::compress::{encode, texels_hash};
+use super::compress::{decode, encode, texels_hash};
 use super::context::{GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE};
 use super::tests_packing::{Gl, GL_TEXTURE_2D, OUT, PIXELS};
 use crate::win32::d3d11::bc;
@@ -132,6 +132,33 @@ fn a_hash_counts_the_size_and_every_texel() {
     assert_ne!(texels_hash(2, 1, &[1, 2]), texels_hash(1, 2, &[1, 2]));
     assert_ne!(texels_hash(2, 1, &[1, 2]), texels_hash(2, 1, &[2, 1]));
     assert_eq!(texels_hash(2, 1, &[1, 2]), texels_hash(2, 1, &[1, 2]));
+    // Any one texel of an odd number of them, the last one too.
+    let texels = [7u32; 5];
+    for i in 0..5 {
+        for bit in [0, 31] {
+            let mut other = texels;
+            other[i] ^= 1 << bit;
+            assert_ne!(texels_hash(5, 1, &texels), texels_hash(5, 1, &other), "texel {i}, bit {bit}");
+        }
+    }
+}
+
+#[test]
+fn texels_decoded_in_parts_are_those_of_the_whole_image() {
+    let formats = [DXT1, DXT1_RGBA, DXT3, DXT5, SRGB_DXT1, RGTC1, 0x8DBC, RGTC2, 0x8DBE, BPTC];
+    // Small ones, cut blocks at the edges, layers, and one split over the
+    // processors; the last with data that stops short.
+    for (size, short) in [([1, 1, 1], 0), ([6, 5, 1], 0), ([9, 7, 3], 0), ([301, 261, 1], 0), ([10, 9, 1], 21)] {
+        for internal in formats {
+            let bytes = super::proxy::compressed_image_size(internal, size[0], size[1], size[2]).unwrap() as usize;
+            let data = &odd_blocks(bytes / 8)[..bytes - if bytes > short { short } else { 0 }];
+            let floats = super::textures::decode_compressed(internal, data, size[0], size[1], size[2]).unwrap();
+            let want: Vec<u32> = floats.iter().map(|f| crate::win32::raster::pack_argb(*f)).collect();
+            assert!(decode(internal, data, size).unwrap() == want, "{internal:#x} {size:?}");
+        }
+    }
+    assert!(decode(0x1908, &[0; 16], [4, 4, 1]).is_none());
+    assert!(decode(DXT5, &[], [8192, 8192, 1]).unwrap().is_empty());
 }
 
 // Through opengl32.
@@ -194,6 +221,22 @@ fn a_compressed_sub_image_patches_its_blocks() {
     let mut want = data.clone();
     want[8..16].copy_from_slice(&block);
     assert_eq!(gl.get_compressed(GL_TEXTURE_2D, 0, OUT, 32), (0, want));
+}
+
+#[test]
+fn a_sub_image_of_a_whole_empty_level_is_its_blocks() {
+    // As PrusaSlicer gives its print bed's texture: each level made
+    // without data, then all of it given.
+    let mut gl = Gl::new();
+    let blocks = odd_blocks(8);
+    for (level, side) in [(0, 8), (1, 4)] {
+        gl.call("glTexImage2D", &[GL_TEXTURE_2D, level, DXT5, side, side, 0, 0x1908, 0x1401, 0].map(u64::from));
+        let bytes = (side * side) as usize;
+        gl.memory.write_bytes(PIXELS, &blocks[..bytes]).unwrap();
+        gl.call("glCompressedTexSubImage2D", &[GL_TEXTURE_2D, level, 0, 0, side, side, DXT5, bytes as u32, PIXELS].map(u64::from));
+        assert_eq!(gl.error(), 0);
+        assert_eq!(gl.get_compressed(GL_TEXTURE_2D, level as i32, OUT, bytes), (0, blocks[..bytes].to_vec()));
+    }
 }
 
 #[test]

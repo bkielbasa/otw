@@ -1730,13 +1730,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 }
             };
             cur(ctx, thread, |c, _| {
-                let Some(floats) = super::textures::decode_compressed(internal, &raw, size[0], size[1], size[2]) else {
+                let Some(texels) = super::compress::decode(internal, &raw, size) else {
                     return set_error(c, gl::GL_INVALID_ENUM);
                 };
-                let texels = floats.iter().map(|f| crate::win32::raster::pack_argb(*f)).collect();
                 let up = super::textures::TexUpload { target, level, internal, size, offset, texels, floats: None, border: 0, stencil: None };
                 // The blocks as given, for glGetCompressedTexImage (#328).
-                let before = offset.map(|o| c.blocks_before(target, level, o, size[2])).unwrap_or_default();
+                let before = offset.map(|o| c.blocks_before(target, level, o, size)).unwrap_or_default();
                 c.command(Cmd::TexUpload(Box::new(up)));
                 c.keep_compressed(target, level, internal, size, offset, &raw, before);
             });

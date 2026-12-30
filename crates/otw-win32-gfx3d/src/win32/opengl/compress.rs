@@ -15,7 +15,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::context::{Context, Texture, GL_INVALID_OPERATION, GL_INVALID_VALUE};
-use crate::win32::d3d11::bc::*;
+use crate::win32::d3d11::bc::{self, *};
 use crate::win32::raster;
 
 /// A layer of a level's blocks as they were given, with what tells
@@ -30,21 +30,18 @@ pub struct KeptBlocks {
     pub data: Vec<u8>,
 }
 
-/// A hash (FNV-1a, 64 bits) of a layer's texels and its size.
+/// A hash of a layer's texels and its size (as FNV-1a, but two texels a
+/// step, their product's high bits folded in: a 4096x4096 level has 64
+/// million bytes).
 pub fn texels_hash(width: u32, height: u32, texels: &[u32]) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    let mut eat = |v: u32| {
-        for b in v.to_le_bytes() {
-            h ^= u64::from(b);
-            h = h.wrapping_mul(0x0000_0100_0000_01B3);
-        }
+    let step = |h: u64, a: u32, b: u32| {
+        let h = (h ^ (u64::from(a) | u64::from(b) << 32)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        h ^ (h >> 32)
     };
-    eat(width);
-    eat(height);
-    for &t in texels {
-        eat(t);
-    }
-    h
+    let pairs = texels.chunks_exact(2);
+    let last = pairs.remainder().first().copied().unwrap_or(0);
+    let h = pairs.fold(step(0xcbf2_9ce4_8422_2325, width, height), |h, pair| step(h, pair[0], pair[1]));
+    step(h, last, texels.len() as u32)
 }
 
 impl Texture {
@@ -80,6 +77,58 @@ impl Texture {
             None => encode(internal, texels, w, h),
         }
     }
+}
+
+/// Images of fewer texels are decoded on one thread.
+const WORTH_SPLITTING: usize = 1 << 16;
+
+/// The texels of block-compressed `data`, a `size` image of `internal`:
+/// what `textures::decode_compressed` gives, packed, without the floats
+/// of the whole image between (16 bytes a texel), and on the processors
+/// when it is big. None for a format that is not one of blocks.
+pub fn decode(internal: u32, data: &[u8], size: [u32; 3]) -> Option<Vec<u32>> {
+    let (format, opaque) = super::textures::compressed_format(internal)?;
+    let block = block_bytes(format)?;
+    let [w, h, d] = size.map(|n| n.max(1) as usize);
+    let count = w.saturating_mul(h).saturating_mul(d);
+    if count > DECODED_TEXELS_LARGEST {
+        return Some(Vec::new());
+    }
+    // One channel (RGTC1) reads as red; two (RGTC2) as red and green.
+    let packed = |[r, g, b, a]: [f32; 4]| {
+        raster::pack_argb(match internal {
+            0x8DBB | 0x8DBC => [r, 0.0, 0.0, 1.0],
+            0x8DBD | 0x8DBE => [r, g, 0.0, 1.0],
+            _ => [r, g, b, if opaque { 1.0 } else { a }],
+        })
+    };
+    // Blocks the data does not reach are zeros.
+    let mut out = vec![packed([0.0; 4]); count];
+    let row_bytes = w.div_ceil(4) * block;
+    // A row of blocks of a layer (the last one may be cut short): its
+    // place in the data, and its rows of texels.
+    let rows = |(at, texels): (usize, &mut [u32])| {
+        for (bx, bytes) in data.get(at * row_bytes..).unwrap_or_default().chunks_exact(block).take(w.div_ceil(4)).enumerate() {
+            let decoded = bc::decode(format, bytes);
+            for (y, row) in texels.chunks_mut(w).enumerate() {
+                for (x, texel) in row.iter_mut().skip(4 * bx).take(4).enumerate() {
+                    *texel = packed(decoded[x + 4 * y]);
+                }
+            }
+        }
+    };
+    let parts = out.chunks_mut(w * h).flat_map(|layer| layer.chunks_mut(4 * w)).enumerate();
+    if count < WORTH_SPLITTING {
+        parts.for_each(rows);
+    } else {
+        let parts: Vec<std::sync::Mutex<Option<(usize, &mut [u32])>>> = parts.map(|part| std::sync::Mutex::new(Some(part))).collect();
+        crate::platform::parallel::run(parts.len(), &|i| {
+            if let Some(part) = parts[i].lock().unwrap_or_else(|p| p.into_inner()).take() {
+                rows(part);
+            }
+        });
+    }
+    Some(out)
 }
 
 /// The layer a compressed upload to `target` goes to when it is one
@@ -123,10 +172,14 @@ impl Context {
     }
 
     /// Before glCompressedTexSubImage of `target`'s level `level`: the
-    /// blocks of each layer it changes (`depth` of them from the
+    /// blocks of each layer it changes (as many as `size` is deep from the
     /// offset's z, or a cube map's face) as they are
-    /// (`Texture::layer_blocks`), for `keep_compressed` to patch.
-    pub fn blocks_before(&self, target: u32, level: u32, offset: [i32; 3], depth: u32) -> Vec<Option<Vec<u8>>> {
+    /// (`Texture::layer_blocks`), for `keep_compressed` to patch. A layer
+    /// all of whose blocks it gives is not encoded for that (#2981:
+    /// PrusaSlicer makes its print bed's levels empty and then gives each
+    /// whole): zeros stand for them.
+    pub fn blocks_before(&self, target: u32, level: u32, offset: [i32; 3], size: [u32; 3]) -> Vec<Option<Vec<u8>>> {
+        let [width, height, depth] = size;
         let (name, face) = upload_texture(self, target);
         let Some(t) = self.textures.get(&name) else { return Vec::new() };
         let Some(internal) = t.level_image(level as usize).map(|i| i.internal) else { return Vec::new() };
@@ -134,7 +187,9 @@ impl Context {
             Some(face) => vec![face],
             None => (0..depth.max(1)).map(|i| offset[2].max(0) as u32 + i).collect(),
         };
-        layers.into_iter().map(|layer| t.layer_blocks(level, layer, internal)).collect()
+        let whole = |layer: u32| offset[0] == 0 && offset[1] == 0 && t.layer_texels(level as usize, layer).is_some_and(|(w, h, _)| (w, h) == (width, height));
+        let bytes = super::proxy::compressed_image_size(internal, width, height, 1).unwrap_or(0) as usize;
+        layers.into_iter().map(|layer| if whole(layer) { Some(vec![0; bytes]) } else { t.layer_blocks(level, layer, internal) }).collect()
     }
 
     /// After glCompressedTexImage (`offset` None) or glCompressedTexSubImage
