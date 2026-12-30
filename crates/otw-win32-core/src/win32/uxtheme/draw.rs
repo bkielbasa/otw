@@ -30,7 +30,12 @@ pub fn draw(p: &mut Painter<'_>, look: &Look, rect: Rect) {
     if look.round {
         circle(p, look, rect);
     } else if let (true, Some(fill)) = (look.through, look.fill) {
+        // (Its border and glyph are opaque, on a surface with alpha too.)
+        let opaque = |colour: Rgb| colour | 0xFF00_0000;
+        let over = Look { fill: None, border: look.border.map(opaque), glyph_color: opaque(look.glyph_color), ..*look };
         see_through(p, look.radius, fill, rect);
+        face(p, &over, rect);
+        return glyph(p, &over, rect);
     } else {
         face(p, look, rect);
     }
@@ -374,7 +379,8 @@ mod tests {
         let normal = part(Class::Toolbar, 1, 1, 24, 22);
         assert_eq!(normal.get(12, 11), Some(BACK));
         let hot = part(Class::Toolbar, 1, 2, 24, 22);
-        assert_eq!(hot.get(12, 11), Some(look::FACE_HOT));
+        // (It lets the ground through: bar_tests has it on white, #2953.)
+        assert_eq!((hot.get(12, 11), hot.get(0, 11)), (Some(0x11_3762), Some(0xA9_C4F5)));
         let separator = part(Class::Toolbar, 5, 1, 6, 22);
         assert_eq!(separator.get(3, 11), Some(look::LINE));
     }

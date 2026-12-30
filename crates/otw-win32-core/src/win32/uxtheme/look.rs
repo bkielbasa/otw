@@ -579,10 +579,14 @@ pub fn look(class: Class, part: i32, state: i32) -> Option<Look> {
         // TP_BUTTON, TP_DROPDOWNBUTTON, TP_SPLITBUTTON,
         // TP_SPLITBUTTONDROPDOWN: normal, hot, pressed, disabled, checked,
         // hot checked, near hot, other side hot.
-        (Class::Toolbar, 1..=3) => flat_button(state),
+        // They let the bar through: LibreOffice draws them on its own dark
+        // toolbar under light icons (lo2953-office.ps1's pictures: a
+        // checked one is 262626 on 191919 on Server 2025, 19354c on 202020
+        // on 2022), and opaque light ones hid the icon (#2953).
+        (Class::Toolbar, 1..=3) => flat_button(state).through(),
         (Class::Toolbar, 4) => {
             let color = if state == 4 { GLYPH_DISABLED } else { GLYPH };
-            flat_button(state).glyph(Glyph::Chevron(1), color)
+            flat_button(state).through().glyph(Glyph::Chevron(1), color)
         }
         // TP_SEPARATOR, TP_SEPARATORVERT.
         (Class::Toolbar, 5) => Look::new().glyph(Glyph::Separator(true), LINE).text(if state == 4 { INK_DISABLED } else { INK }),
@@ -889,6 +893,7 @@ pub fn dark(look: Look) -> Look {
         border: look.border.map(line),
         glyph_color: ink(look.glyph_color),
         text: ink(look.text),
+        through: false,
         ..look
     }
 }

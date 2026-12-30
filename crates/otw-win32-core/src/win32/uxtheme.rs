@@ -778,7 +778,7 @@ fn draw_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, loo
         // radio buttons so, into its backing store or a cleared buffer
         // whose alpha it then reads (#1970, OBS Studio's wizard).
         // (A part that lets the ground through blends its alpha itself.)
-        let alpha = opaque && target.surface.alpha && !look.through;
+        let alpha = opaque && target.surface.alpha && !(look.through && look.fill.is_some());
         let earlier = if alpha { target.surface.drawn.replace(vec![0; target.surface.pixels.len().div_ceil(64)]) } else { None };
         let mut painter = Painter { surface: target.surface, clip: region, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         draw::draw(&mut painter, look, device);

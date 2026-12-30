@@ -13,16 +13,41 @@ use super::*;
 use crate::win32::gfx::{Region, Surface};
 use crate::win32::theme::LIGHT;
 
-/// The middle pixel of part 8 in `state` drawn over `ground`.
-fn over(ground: u32, state: i32, alpha: bool) -> u32 {
+/// `look` drawn over `ground`, 24 x 16.
+fn drawn(ground: u32, look: &Look, alpha: bool) -> Vec<u32> {
     let mut surface = Surface::try_new(24, 16, 32).unwrap();
     surface.alpha = alpha;
     surface.pixels.fill(ground);
-    let look = part_look(Theme::variant("DarkMode", look::Class::Menu).unwrap(), 8, state).unwrap();
     let rect = Rect::new(0, 0, 24, 16);
     let mut painter = Painter { surface: &mut surface, clip: Region { rects: vec![rect] }, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
-    draw::draw(&mut painter, &look, rect);
-    surface.pixels[8 * 24 + 12]
+    draw::draw(&mut painter, look, rect);
+    surface.pixels
+}
+
+/// The middle pixel of part 8 in `state` drawn over `ground`.
+fn over(ground: u32, state: i32, alpha: bool) -> u32 {
+    let look = part_look(Theme::variant("DarkMode", look::Class::Menu).unwrap(), 8, state).unwrap();
+    drawn(ground, &look, alpha)[8 * 24 + 12]
+}
+
+/// A toolbar's hot, pressed and checked buttons as well: their fill as it
+/// was on white, dark on a dark bar with the border whole, which is
+/// opaque on a surface with alpha.
+#[test]
+fn a_toolbars_buttons_let_a_dark_bar_through_inside_their_border() {
+    for state in [2, 3, 5, 6] {
+        let look = part_look(look::Class::Toolbar, 1, state).unwrap();
+        let (fill, border) = (look.fill.unwrap(), look.border.unwrap());
+        let at = |ground: u32, alpha: bool| {
+            let pixels = drawn(ground, &look, alpha);
+            (pixels[8 * 24 + 12], pixels[8 * 24])
+        };
+        assert_eq!(at(0xFF_FFFF, false), (fill, border), "{state}");
+        let (inside, side) = at(0x19_1919, false);
+        assert!(brightest(inside) < 0x50, "{state}: {inside:06x}");
+        assert_eq!(side, border, "{state}");
+        assert_eq!(at(0, true).1, border | 0xFF00_0000, "{state}");
+    }
 }
 
 fn brightest(colour: u32) -> u32 {
