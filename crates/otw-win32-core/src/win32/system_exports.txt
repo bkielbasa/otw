@@ -690,6 +690,7 @@
 1056 CertDuplicateCertificateChain 1068
 1057 CertDuplicateCertificateContext 1069
 1058 CertDuplicateStore 1070
+1060 CertEnumCRLsInStore 1072
 1063 CertEnumCertificateContextProperties 1075
 1064 CertEnumCertificatesInStore 1076
 1073 CertFindCertificateInStore 1085
