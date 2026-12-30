@@ -2221,7 +2221,7 @@ pub(super) fn dispatch_call(
                     ch.to_ascii_lowercase()
                 } as u32);
             }
-            let text = read_cstr_at(memory, arg(0));
+            let text = crate::kernel::memory::read_long_cstr_at(memory, arg(0));
             let converted = if name == "CharUpperA" {
                 text.to_ascii_uppercase()
             } else {

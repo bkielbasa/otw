@@ -521,7 +521,7 @@ pub(super) fn dispatch(
         // NULL before every string (#700).
         "lstrcmpA" | "lstrcmpiA" => {
             let flags = if name == "lstrcmpiA" { collate::nls::NORM_IGNORECASE } else { 0 };
-            let read = |va: u64| unicode::ansi_to_wide(&read_cstr_at(memory, va));
+            let read = |va: u64| unicode::ansi_to_wide(&crate::kernel::memory::read_long_cstr_at(memory, va));
             ApiOutcome::new(unicode::lstrcmp(arg(0), arg(1), read, flags), count)
         }
 

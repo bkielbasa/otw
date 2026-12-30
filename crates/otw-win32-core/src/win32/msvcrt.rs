@@ -421,8 +421,9 @@ fn own(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
     }
 }
 
+/// (Of any length, #2963.)
 fn read_wide(memory: &mut dyn GuestMemory, va: u32) -> Vec<u16> {
-    crate::win32::unicode::read_wstr(memory, va)
+    ucrt::wstr(memory, va.into())
 }
 
 fn write_wide(memory: &mut dyn GuestMemory, va: u32, units: &[u16]) {
@@ -441,15 +442,16 @@ fn wide_string(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
             text.windows(part.len()).position(|w| w == part.as_slice()).map_or(0, |i| args[0] + 2 * i as u32)
         }
         "wcschr" | "wcsrchr" => {
-            let text = read_wide(memory, args[0]);
             let unit = args[1] as u16;
-            // The terminating zero is part of the string.
+            // The terminating zero is part of the string; the text only as
+            // far as the answer.
             let found = if unit == 0 {
-                Some(text.len())
+                Some(ucrt::scan_units(memory, args[0].into(), true, usize::MAX, |_| false).0)
             } else if name == "wcschr" {
-                text.iter().position(|&u| u == unit)
+                let (at, unit) = ucrt::scan_units(memory, args[0].into(), true, usize::MAX, |u| u == unit);
+                unit.map(|_| at)
             } else {
-                text.iter().rposition(|&u| u == unit)
+                read_wide(memory, args[0]).iter().rposition(|&u| u == unit)
             };
             found.map_or(0, |i| args[0] + 2 * i as u32)
         }
@@ -460,9 +462,9 @@ fn wide_string(memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
             args[0]
         }
         "wcsspn" | "wcscspn" => {
-            let (text, set) = (read_wide(memory, args[0]), read_wide(memory, args[1]));
+            let set = read_wide(memory, args[1]);
             let inside = name == "wcsspn";
-            text.iter().position(|u| set.contains(u) != inside).unwrap_or(text.len()) as u32
+            ucrt::scan_units(memory, args[0].into(), true, usize::MAX, |u| set.contains(&u) != inside).0 as u32
         }
         "_wcsupr" => {
             let text: Vec<u16> = read_wide(memory, args[0])

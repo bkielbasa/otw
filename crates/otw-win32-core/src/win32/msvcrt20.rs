@@ -62,10 +62,6 @@ fn ensure_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> CrtGlobals 
     globals
 }
 
-fn bounded_len(length: u32) -> usize {
-    (length as usize).min(16 * 1024 * 1024)
-}
-
 fn parse_int(bytes: &[u8]) -> i32 {
     let mut index = 0;
     while index < bytes.len() && bytes[index].is_ascii_whitespace() {
@@ -250,55 +246,10 @@ pub(super) fn dispatch(
             ApiOutcome::cdecl(args[1])
         }
 
-        // (The addresses whole, as everywhere a 64-bit program's may be
-        // above 4 GiB, #2007.)
-        "memcpy" => {
-            let length = bounded_len(args[2]);
-            let (to, from) = (x64::whole_arg(ctx, args, 0), x64::whole_arg(ctx, args, 1));
-            if let Some(bytes) = memory.read_bytes_at(from, length) {
-                let _ = memory.write_bytes_at(to, &bytes);
-            }
-            ApiOutcome::cdecl(args[0])
-        }
-        "memset" => {
-            let length = bounded_len(args[2]);
-            let bytes = vec![args[1] as u8; length];
-            let _ = memory.write_bytes(args[0], &bytes);
-            ApiOutcome::cdecl(args[0])
-        }
-        "memcmp" => {
-            let length = bounded_len(args[2]);
-            let left = memory.read_bytes_at(x64::whole_arg(ctx, args, 0), length).unwrap_or_default();
-            let right = memory.read_bytes_at(x64::whole_arg(ctx, args, 1), length).unwrap_or_default();
-            let mut result = 0i32;
-            for index in 0..length.max(left.len()).max(right.len()) {
-                let a = left.get(index).copied().unwrap_or(0);
-                let b = right.get(index).copied().unwrap_or(0);
-                if a != b {
-                    result = i32::from(a) - i32::from(b);
-                    break;
-                }
-            }
-            ApiOutcome::cdecl(result as u32)
-        }
-        "strncpy" => {
-            let limit = bounded_len(args[2]);
-            let source = read_cstr(memory, args[1]);
-            let mut copy = source;
-            copy.truncate(limit);
-            copy.resize(limit, 0);
-            let _ = memory.write_bytes(args[0], &copy);
-            ApiOutcome::cdecl(args[0])
-        }
-        "_mbscmp" => {
-            let left = read_cstr(memory, args[0]);
-            let right = read_cstr(memory, args[1]);
-            ApiOutcome::cdecl(cstr_cmp(&left, &right) as u32)
-        }
-        "_mbsicmp" => {
-            let left = read_cstr(memory, args[0]).to_ascii_lowercase();
-            let right = read_cstr(memory, args[1]).to_ascii_lowercase();
-            ApiOutcome::cdecl(cstr_cmp(&left, &right) as u32)
+        // Blocks and strings of any length (#2963), the addresses whole,
+        // as everywhere a 64-bit program's may be above 4 GiB (#2007).
+        "memcpy" | "memset" | "memcmp" | "strncpy" | "_mbscmp" | "_mbsicmp" => {
+            ApiOutcome::cdecl(crate::win32::crt::text::call(memory, name, &x64::whole_args(ctx, args))? as u32)
         }
 
         "_mkdir" => ApiOutcome::cdecl(0),
@@ -325,7 +276,7 @@ pub(super) fn dispatch(
         "_splitpath" => split_path(ctx, memory, args),
 
         "??2@YAPAXI@Z" => {
-            let address = ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0);
+            let address = crate::win32::vmem::heap_alloc(ctx, memory, args[0]).unwrap_or(0);
             ApiOutcome::cdecl(address)
         }
         "??3@YAXPAX@Z" | "free" => {

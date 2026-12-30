@@ -53,7 +53,7 @@ pub(crate) fn counted_units(memory: &mut dyn GuestMemory, va: u64, count: u64, w
 /// is read in a short piece, then a page at a time, and no further than
 /// the scan goes: GIMP 3's strspn calls over long texts read the whole
 /// text each time, 51 µs a call, seven seconds of its start (#2196).
-pub(super) fn scan_units(memory: &mut dyn GuestMemory, va: u64, wide: bool, limit: usize, mut stop: impl FnMut(u16) -> bool) -> (usize, Option<u16>) {
+pub(crate) fn scan_units(memory: &mut dyn GuestMemory, va: u64, wide: bool, limit: usize, mut stop: impl FnMut(u16) -> bool) -> (usize, Option<u16>) {
     let unit = if wide { 2 } else { 1 };
     let mut index = 0usize;
     if va == 0 {

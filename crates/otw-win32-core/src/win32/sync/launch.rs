@@ -26,7 +26,9 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
                 at += 2 * (units.len() as u64 + 1);
                 String::from_utf16_lossy(&units)
             } else {
-                let bytes = crate::win32::read_cstr_at(memory, at);
+                // (Whole: PATH may be over 4096 bytes, and the next string
+                // starts at this one's end, #2963.)
+                let bytes = crate::kernel::memory::read_long_cstr_at(memory, at);
                 at += bytes.len() as u64 + 1;
                 // (In the code page for the program's call, #726.)
                 String::from_utf8_lossy(&crate::win32::crt::path_in(ctx, memory, bytes)).into_owned()

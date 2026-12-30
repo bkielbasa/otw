@@ -550,7 +550,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 } else if wide {
                     crate::win32::crt::wide_path(&crate::win32::unicode::read_wstr_at(memory, va))
                 } else {
-                    let bytes = crate::win32::read_cstr_at(memory, va);
+                    // (gcc's for its linker is over 4096 bytes with a
+                    // few dozen objects and libraries, #2963.)
+                    let bytes = crate::kernel::memory::read_long_cstr_at(memory, va);
                     crate::win32::crt::path_in(ctx, memory, bytes)
                 }
             };

@@ -229,7 +229,7 @@ mod timemore;
 mod crt2256_tests;
 // NTDLL's printf and scanf functions, which are none of a runtime's.
 pub(crate) mod ntdll_text;
-pub(crate) use strings::counted_units;
+pub(crate) use strings::{counted_units, scan_units};
 #[cfg(test)]
 mod ntcrt2489_tests;
 // MSVCRT's printf and scanf functions by their parts, and more of the

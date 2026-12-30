@@ -320,7 +320,8 @@ pub(super) fn native(
                 if wide {
                     String::from_utf16_lossy(&read_wstr_at(memory, va))
                 } else {
-                    let bytes = crate::win32::read_cstr_at(memory, va);
+                    // (A value of any length, #2963.)
+                    let bytes = crate::kernel::memory::read_long_cstr_at(memory, va);
                     crate::win32::crt::text_in(ctx, memory, &bytes)
                 }
             };
@@ -376,7 +377,7 @@ pub(super) fn native(
             // The ANSI forms over the wide implementations (Latin-1).
             let narrow = |memory: &mut dyn GuestMemory, va: u64, count: u32| -> Vec<u16> {
                 let bytes = if count as i32 == -1 {
-                    crate::win32::read_cstr_at(memory, va)
+                    crate::kernel::memory::read_long_cstr_at(memory, va)
                 } else {
                     memory.read_bytes_at(va, count as usize).unwrap_or_default()
                 };

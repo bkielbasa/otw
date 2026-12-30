@@ -141,6 +141,30 @@ fn create_process_a_takes_its_command_line_in_the_code_page() {
     });
 }
 
+/// A linker's command line with many objects, and a PATH, are longer than
+/// 4096 bytes: neither is cut (#2963).
+#[test]
+fn create_process_a_takes_long_command_lines_and_environments_whole() {
+    both(|x64| {
+        let mut p = Program::new("cpl", x64);
+        std::fs::write(p.root.join("ld.exe"), b"MZ").unwrap();
+        p.launches();
+        let line = format!("C:\\ld.exe{}", " C:\\objects\\file.o".repeat(600));
+        let _ = p.memory.write_bytes(ARG, format!("{line}\0").as_bytes());
+        assert_eq!(p.call("KERNEL32.dll", "CreateProcessA", &[0, ARG, 0, 0, 0, 0, 0, 0, OUT + 0x100, OUT]), 1);
+        assert_eq!(started()[0].1, line);
+        let path = "C:\\folder;".repeat(1000);
+        let _ = p.memory.write_bytes(ARG, b"LONGPATH\0");
+        let _ = p.memory.write_bytes(ARG2, format!("{path}\0").as_bytes());
+        assert_eq!(p.call("KERNEL32.dll", "SetEnvironmentVariableA", &[ARG, ARG2]), 1);
+        assert_eq!(crate::win32::env::get(&p.ctx, "LONGPATH").as_deref(), Some(path.as_str()));
+        // The block a child is given: the string after a long one is there.
+        let _ = p.memory.write_bytes(NARROW, format!("A={path}\0B=2\0\0").as_bytes());
+        let options = super::launch::launch_options(&p.ctx, &mut p.memory, &[0, 0, 0, 0, 0, 0, NARROW, 0, 0, 0], false);
+        assert_eq!(options.environment, Some(vec![format!("A={path}"), "B=2".to_string()]));
+    });
+}
+
 #[test]
 fn shell_execute_w_passes_its_parameters_whole() {
     both(|x64| {

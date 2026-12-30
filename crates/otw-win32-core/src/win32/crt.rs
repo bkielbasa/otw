@@ -18,6 +18,7 @@ use std::{
 };
 
 use crate::win32::security::{access, Decision, FileOp, Token};
+use crate::win32::vmem::heap_alloc;
 use crate::win32::{read_cstr, write_cstr, ApiContext, ApiOutcome, GuestMemory};
 
 mod dos_devices;
@@ -27,6 +28,9 @@ mod labels;
 mod shown;
 mod paths;
 mod files;
+pub(crate) mod text;
+#[cfg(test)]
+mod text_tests;
 mod fonts_folder;
 #[cfg(test)]
 mod fonts_folder_tests;
@@ -336,12 +340,17 @@ pub fn dispatch(
     if args.len() < count {
         return None;
     }
+    // Strings and blocks of any length (#2963).
+    if let Some(value) = text::call(memory, name, &crate::win32::x64::whole_args(ctx, args)) {
+        return cdecl(value as u32);
+    }
     let t = tables(ctx, memory);
     match name {
-        "malloc" => cdecl(ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0)),
+        // (The heap grows when it is full, #2963.)
+        "malloc" => cdecl(heap_alloc(ctx, memory, args[0]).unwrap_or(0)),
         "calloc" => {
             let size = args[0].saturating_mul(args[1]);
-            let address = ctx.shared.borrow_mut().heap.alloc(size).unwrap_or(0);
+            let address = heap_alloc(ctx, memory, size).unwrap_or(0);
             if address != 0 {
                 let _ = memory.fill_bytes(address, 0, size as usize);
             }
@@ -349,7 +358,7 @@ pub fn dispatch(
         }
         "realloc" => {
             if args[0] == 0 {
-                return cdecl(ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0));
+                return cdecl(heap_alloc(ctx, memory, args[1]).unwrap_or(0));
             }
             if args[1] == 0 {
                 ctx.shared.borrow_mut().heap.free(args[0]);
@@ -359,7 +368,7 @@ pub fn dispatch(
             if ctx.shared.borrow().heap.resize_in_place(args[0], args[1]) {
                 return cdecl(args[0]);
             }
-            let address = ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0);
+            let address = heap_alloc(ctx, memory, args[1]).unwrap_or(0);
             if address != 0 {
                 if let Some(bytes) = memory.read_bytes(args[0], old_size.min(args[1]) as usize) {
                     let _ = memory.write_bytes(address, &bytes);
@@ -374,156 +383,19 @@ pub fn dispatch(
             if args[0] == 0 {
                 return cdecl(0);
             }
-            let text = read_cstr(memory, args[0]);
-            let address = ctx
-                .shared
-                .borrow_mut()
-                .heap
-                .alloc(text.len() as u32 + 1)
-                .unwrap_or(0);
-            let _ = write_cstr(memory, address, &text);
+            let text = text::whole(memory, args[0].into());
+            let address = heap_alloc(ctx, memory, text.len() as u32 + 1).unwrap_or(0);
+            if address != 0 {
+                let _ = write_cstr(memory, address, &text);
+            }
             cdecl(address)
         }
-        "strlen" => cdecl(read_cstr(memory, args[0]).len() as u32),
-        "wcslen" => {
-            let mut length = 0u32;
-            while let Some(bytes) = memory.read_bytes(args[0] + length * 2, 2) {
-                if bytes == [0, 0] || length > 1 << 20 {
-                    break;
-                }
-                length += 1;
-            }
-            cdecl(length)
-        }
-        "memmove" => {
-            // (Both addresses whole for a 64-bit program, #2007.)
-            let (to, from) = (crate::win32::x64::whole_arg(ctx, args, 0), crate::win32::x64::whole_arg(ctx, args, 1));
-            if let Some(bytes) = memory.read_bytes_at(from, (args[2] as usize).min(64 << 20)) {
-                let _ = memory.write_bytes_at(to, &bytes);
-            }
-            cdecl(args[0])
-        }
-        "memchr" => {
-            let bytes = memory
-                .read_bytes(args[0], args[2] as usize)
-                .unwrap_or_default();
-            cdecl(
-                bytes
-                    .iter()
-                    .position(|b| *b == args[1] as u8)
-                    .map(|p| args[0] + p as u32)
-                    .unwrap_or(0),
-            )
-        }
-        "strcmp" | "_stricmp" | "_strcmpi" => {
-            let mut a = read_cstr(memory, args[0]);
-            let mut b = read_cstr(memory, args[1]);
-            if name != "strcmp" {
-                a.make_ascii_lowercase();
-                b.make_ascii_lowercase();
-            }
-            cdecl(crate::win32::cstr_cmp(&a, &b).signum() as u32)
-        }
-        "strncmp" | "_strnicmp" | "_mbsncmp" | "_mbsnicmp" | "_mbsnbicmp" => {
-            let mut a = read_cstr(memory, args[0]);
-            let mut b = read_cstr(memory, args[1]);
-            a.truncate(args[2] as usize);
-            b.truncate(args[2] as usize);
-            if name.contains('i') && name != "strncmp" {
-                a.make_ascii_lowercase();
-                b.make_ascii_lowercase();
-            }
-            cdecl(crate::win32::cstr_cmp(&a, &b).signum() as u32)
-        }
-        "strcpy" | "_mbscpy" => {
-            let text = read_cstr(memory, args[1]);
-            let _ = write_cstr(memory, args[0], &text);
-            cdecl(args[0])
-        }
-        "strcat" | "_mbscat" | "strncat" => {
-            let mut text = read_cstr(memory, args[0]);
-            let mut tail = read_cstr(memory, args[1]);
-            if name == "strncat" {
-                tail.truncate(args[2] as usize);
-            }
-            text.extend_from_slice(&tail);
-            let _ = write_cstr(memory, args[0], &text);
-            cdecl(args[0])
-        }
-        "_mbsncpy" | "_mbsnbcpy" => {
-            let mut text = read_cstr(memory, args[1]);
-            text.truncate(args[2] as usize);
-            // Zeros up to the count written in place (#348).
-            let _ = memory.write_bytes(args[0], &text);
-            let _ = memory.fill_bytes(args[0].wrapping_add(text.len() as u32), 0, (args[2] as usize).saturating_sub(text.len()));
-            cdecl(args[0])
-        }
-        "strchr" | "_mbschr" | "strrchr" | "_mbsrchr" => {
-            let text = read_cstr(memory, args[0]);
-            let ch = args[1] as u8;
-            if ch == 0 {
-                return cdecl(args[0] + text.len() as u32);
-            }
-            let found = if name.contains('r') && name != "strchr" && name != "_mbschr" {
-                text.iter().rposition(|b| *b == ch)
-            } else {
-                text.iter().position(|b| *b == ch)
-            };
-            cdecl(found.map(|p| args[0] + p as u32).unwrap_or(0))
-        }
-        "strstr" | "_mbsstr" => {
-            let hay = read_cstr(memory, args[0]);
-            let needle = read_cstr(memory, args[1]);
-            if needle.is_empty() {
-                return cdecl(args[0]);
-            }
-            cdecl(
-                hay.windows(needle.len())
-                    .position(|w| w == needle.as_slice())
-                    .map(|p| args[0] + p as u32)
-                    .unwrap_or(0),
-            )
-        }
-        "strspn" | "_mbsspn" | "strcspn" | "_mbscspn" | "strpbrk" | "_mbspbrk" => {
-            let text = read_cstr(memory, args[0]);
-            let set = read_cstr(memory, args[1]);
-            let accept = name.ends_with("spn") && !name.contains('c');
-            let position = text.iter().position(|b| set.contains(b) != accept);
-            if name.ends_with("pbrk") {
-                let p = text.iter().position(|b| set.contains(b));
-                return cdecl(p.map(|p| args[0] + p as u32).unwrap_or(0));
-            }
-            cdecl(position.unwrap_or(text.len()) as u32)
-        }
         "strtok" | "_mbstok" => {
-            let saved = memory.read_u32(t.strtok).unwrap_or(0);
-            let start = if args[0] != 0 { args[0] } else { saved };
+            let start = if args[0] != 0 { args[0] } else { memory.read_u32(t.strtok).unwrap_or(0) };
             if start == 0 {
                 return cdecl(0);
             }
-            let text = read_cstr(memory, start);
-            let delims = read_cstr(memory, args[1]);
-            // (The place stays at the text's end once it is used up: a
-            // 32-bit MSVCRT's `_mbstok` goes on from the same place,
-            // #2425.)
-            let Some(begin) = text.iter().position(|b| !delims.contains(b)) else {
-                let _ = memory.write_u32(t.strtok, start + text.len() as u32);
-                return cdecl(0);
-            };
-            let end = text[begin..]
-                .iter()
-                .position(|b| delims.contains(b))
-                .map(|p| p + begin);
-            match end {
-                Some(end) => {
-                    let _ = memory.write_bytes(start + end as u32, &[0]);
-                    let _ = memory.write_u32(t.strtok, start + end as u32 + 1);
-                }
-                None => {
-                    let _ = memory.write_u32(t.strtok, start + text.len() as u32);
-                }
-            }
-            cdecl(start + begin as u32)
+            cdecl(text::token(memory, start.into(), args[1].into(), t.strtok) as u32)
         }
         "_mbsinc" => cdecl(args[0] + 1),
         "_mbsdec" => cdecl(if args[1] > args[0] { args[1] - 1 } else { 0 }),
@@ -536,16 +408,6 @@ pub fn dispatch(
         "toupper" | "tolower" => cdecl(crate::win32::ucrt::changed_case(ctx, memory, args[0], name == "tolower")),
         "isalpha" | "isdigit" | "isspace" | "isalnum" | "isupper" | "islower" | "isxdigit" => {
             cdecl(crate::win32::ucrt::chartypes::narrow(ctx, memory, name, args[0]).unwrap_or(0))
-        }
-        "_strupr" | "_mbsupr" | "_strlwr" | "_mbslwr" => {
-            let text = read_cstr(memory, args[0]);
-            let converted = if name.contains("upr") {
-                text.to_ascii_uppercase()
-            } else {
-                text.to_ascii_lowercase()
-            };
-            let _ = memory.write_bytes(args[0], &converted);
-            cdecl(args[0])
         }
         "__p___mb_cur_max" => cdecl(t.mb_cur_max),
         "__p__mbctype" => cdecl(t.mbctype),
