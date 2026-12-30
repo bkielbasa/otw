@@ -561,7 +561,7 @@ pub fn encode_dib(info: &DibInfo, surface: &Surface, start: usize, lines: usize)
     out
 }
 
-fn dib_section_info(section: &DibSection) -> DibInfo {
+pub(super) fn dib_section_info(section: &DibSection) -> DibInfo {
     DibInfo {
         width: section.width,
         height: section.height,
@@ -757,7 +757,7 @@ pub(super) fn track_drawing(shared: &mut SharedState, handle: u32) {
 /// 8 bits a channel: 16-bit ones (the bit 555 leaves over) and 32-bit ones
 /// with masks other than 888 (fields longer than 8 bits, bits no field
 /// has). Not BI_RGB's 32 bits, which go as they are.
-fn lossy_fields(section: &DibSection) -> Option<Fields> {
+pub(super) fn lossy_fields(section: &DibSection) -> Option<Fields> {
     let standard = section.masks.is_none_or(|masks| masks == STANDARD_MASKS);
     (section.bpp == 16 || (section.bpp == 32 && !standard)).then(|| Fields::of(masks_of(section.bpp, section.masks)))
 }

@@ -210,7 +210,7 @@ fn ole_get(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u64, cf: u32,
             eprintln!("[clipboard] GetData cf={cf} tymed={got} handle={handle:#x}");
         }
         entry = match (cf, got) {
-            (CF_BITMAP, TYMED_GDI) => bitmap_surface(ctx, handle).map(|s| (ClipFormat::Standard(CF_DIB), surface_to_dib(&s))),
+            (CF_BITMAP, TYMED_GDI) => bitmap_surface(ctx, memory, handle).map(|s| (ClipFormat::Standard(CF_DIB), surface_to_dib(&s))),
             (CF_METAFILEPICT, TYMED_MFPICT) => picture_bytes(ctx, memory, handle).map(|b| (ClipFormat::Standard(CF_METAFILEPICT), b)),
             (CF_ENHMETAFILE, TYMED_ENHMF) => crate::win32::emfdc::clipboard_bytes(ctx, handle).map(|b| (ClipFormat::Standard(CF_ENHMETAFILE), b)),
             (CF_TEXT | CF_OEMTEXT, TYMED_HGLOBAL) => global_bytes(ctx, memory, handle).map(|b| (ClipFormat::Standard(CF_TEXT), text_of(&b))),

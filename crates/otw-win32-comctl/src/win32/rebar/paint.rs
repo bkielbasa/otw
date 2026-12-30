@@ -61,12 +61,15 @@ pub(super) fn erase(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, h
     let rebar = with_rebar(ctx, hwnd, |r| r.clone());
     let themed = ctx.shared.borrow().uxtheme.window_themed(hwnd);
     let placed = placed(&rebar);
-    let parts = {
-        let shared = ctx.shared.borrow();
-        let mut parts = background(&rebar, &placed, (width, height), themed, &|bitmap| shared.gdi.bitmap_surface(bitmap).map(bitmap_fill));
-        parts.extend(separators(&rebar, &placed, rebar.calc.0, themed).into_iter().map(|(r, c)| (r, Fill::Solid(c), (0, 0))));
-        parts
-    };
+    // (Each bitmap once, a DIB section's as the program's bits are now.)
+    let mut fills: Vec<(u32, Fill)> = Vec::new();
+    for bitmap in rebar.bands.iter().map(|band| band.bitmap).filter(|&bitmap| bitmap != 0) {
+        if fills.iter().all(|(known, _)| *known != bitmap) {
+            fills.extend(crate::win32::gdi::bitmap_argb(ctx, memory, bitmap).map(|surface| (bitmap, bitmap_fill(&surface))));
+        }
+    }
+    let mut parts = background(&rebar, &placed, (width, height), themed, &|bitmap| fills.iter().find(|(known, _)| *known == bitmap).map(|(_, fill)| fill.clone()));
+    parts.extend(separators(&rebar, &placed, rebar.calc.0, themed).into_iter().map(|(r, c)| (r, Fill::Solid(c), (0, 0))));
     let drawn = crate::win32::gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         for (rect, fill, origin) in &parts {
             let (ox, oy) = dctx.pt(origin.0, origin.1);

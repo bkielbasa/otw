@@ -119,8 +119,9 @@ pub fn dib_to_surface(bytes: &[u8]) -> Option<Surface> {
     Some(surface)
 }
 
-pub(super) fn bitmap_surface(ctx: &ApiContext, handle: u32) -> Option<Surface> {
-    ctx.shared.borrow().gdi.bitmap_surface(handle).cloned()
+/// A bitmap's pixels, a DIB section's as the program's bits are now.
+pub(super) fn bitmap_surface(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) -> Option<Surface> {
+    gdi::bitmap_argb(ctx, memory, handle)
 }
 
 /// Bytes of a global memory block: a fixed one's own, a moveable one's
@@ -216,7 +217,7 @@ pub fn set_data(
         return true;
     }
     let (format, bytes) = match cf {
-        CF_BITMAP => match bitmap_surface(ctx, handle) {
+        CF_BITMAP => match bitmap_surface(ctx, memory, handle) {
             Some(surface) => (ClipFormat::Standard(CF_DIB), surface_to_dib(&surface)),
             None => return false,
         },

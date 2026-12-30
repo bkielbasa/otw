@@ -57,7 +57,7 @@ fn draw_button_image(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, w
         }
         return;
     }
-    let Some(source) = ctx.shared.borrow().gdi.bitmap_surface(handle).cloned() else { return };
+    let Some(source) = gdi::bitmap_argb(ctx, memory, handle) else { return };
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
         let params = gfx::BlitParams {
             dest: dctx.rect(x, y, x + source.width, y + source.height),

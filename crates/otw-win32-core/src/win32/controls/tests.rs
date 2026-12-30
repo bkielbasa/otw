@@ -451,6 +451,14 @@ fn bitmap_statics_show_the_image_they_are_given() {
     (stretched.width, stretched.height) = (4, 3);
     paint_static_bitmap(&ctx, &mut memory, &stretched, hdc);
     assert_eq!(pixels(&ctx)[4], Some(0xFFFFFF));
+    // A DIB section's picture is the bits the program wrote (#2986).
+    memory.write_bytes(0x7000, &[0x12, 0x34, 0x56, 0].repeat(4));
+    let section = gdi::DibSection { bits: 0x7000, bpp: 32, width: 2, height: 2, colors: Vec::new(), masks: None };
+    let written = ctx.shared.borrow_mut().gdi.insert(gdi::GdiObject::Bitmap(gdi::Bitmap { surface: gfx::Surface::new(2, 2, 24), dib: Some(section) }));
+    let mut window = window;
+    window.control.check = written;
+    paint_static_bitmap(&ctx, &mut memory, &window, hdc);
+    assert_eq!(pixels(&ctx)[..4], [Some(0x563412); 4]);
 }
 
 #[test]

@@ -33,49 +33,14 @@ pub(super) fn blit_dcs(
     let uses_source = gfx::rop_uses_source(rop)
         || matches!(select, Select::Transparent(_))
         || matches!(select, Select::Mask { background, .. } if gfx::rop_uses_source(background));
-    with_two_surfaces_drawing(ctx, memory, hdc, uses_source.then_some(src_dc), src, |surface, clip, dst, source| {
+    let place = |dst: &DrawCtx, source: Option<&DrawCtx>| blit_rects(dst, source, dest, src, bit_blt, matches!(select, Select::All));
+    let reach = |dst: &DrawCtx, source: Option<&DrawCtx>| Some(place(dst, source).0);
+    with_two_surfaces_drawing(ctx, memory, hdc, uses_source.then_some(src_dc), src, reach, |surface, clip, dst, source| {
         let (x, y, w, h) = dest;
-        // (Each extent from the mapped corners, signed; a source's from
-        // its own DC's mapping, so a BitBlt between DCs that map its
-        // size differently stretches: Windows, #1035.)
-        let (dw, dh) = dst.extent(x, y, w, h);
-        // (On a mirrored DC, mirrored and the picture reflected, #805;
-        // kept as it is with LAYOUT_BITMAPORIENTATIONPRESERVED, which
-        // BitBlt from a mirrored DC ignores and StretchBlt does not: as
-        // Windows, #828.)
-        let source_mirrored = bit_blt && source.as_ref().is_some_and(|(_, info)| info.attrs.mirrored());
-        let mut dest_rect = dst.blit_dest(x, y, dw, dh, source_mirrored);
-        let flipped = match &source {
-            Some((_, info)) if bit_blt && matches!(select, Select::All) => dst.flipped_bit_blt(info, (x, y, w, h), (src.0, src.1)),
-            _ => None,
-        };
-        let (src_surface, src_x, src_y, src_w, src_h, src_bk) = match source {
-            Some((surface, info)) if flipped.is_some() => {
-                let (to, from) = flipped.unwrap_or_default();
-                dest_rect = to;
-                (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
-            }
-            // StretchBlt (and the calls that stretch as it does): where
-            // Windows puts extents of either sign (#842). BitBlt between
-            // a mirrored DC and an unmirrored one goes the same way, its
-            // source as wide as its destination (#863: to 18, -8 of a
-            // mirrored DC from an unmirrored one's 0 is that one's first
-            // pixel alone).
-            Some((surface, info)) if !bit_blt || info.attrs.mirrored() != dst.attrs.mirrored() || info.extent(src.0, src.1, src.2, src.3) != (dw, dh) => {
-                let (sw, sh) = info.extent(src.0, src.1, src.2, src.3);
-                let (to, from) = mirror::stretch_rects(dst.device_extent(x, y, dw, dh, true), info.device_extent(src.0, src.1, sw, sh, false));
-                dest_rect = to;
-                (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
-            }
-            Some((surface, info)) => {
-                let from = info.blit_rect(src.0, src.1, dw, dh);
-                (Some(surface), from.left, from.top, from.width(), from.height(), info.mono.background)
-            }
-            None => {
-                dest_rect = dest_rect.normalized();
-                (None, 0, 0, dest_rect.width(), dest_rect.height(), 0xFFFFFF)
-            }
-        };
+        let (dest_rect, from) = place(dst, source.as_ref().map(|(_, info)| *info));
+        let (src_x, src_y, src_w, src_h) = (from.left, from.top, from.width(), from.height());
+        let src_bk = source.as_ref().map_or(0xFF_FFFF, |(_, info)| info.mono.background);
+        let src_surface = source.map(|(surface, _)| surface);
         // Which source pixels make each destination pixel: Windows' own
         // rules for BitBlt and StretchBlt (#863), in the destination's
         // SetStretchBltMode; TransparentBlt's own (gfx::Stretch::Centre).
@@ -119,6 +84,43 @@ pub(super) fn blit_dcs(
         let changed = gfx::blit_stretch(surface, clip, src_surface, &params, select, stretch);
         Some(changed.unwrap_or_else(|| blit_reach(clip, dest_rect)))
     })
+}
+
+/// Where a blit of `dest` (logical units of `dst`) from `src` (of
+/// `source`, None for a blit without one) goes on the destination's
+/// surface, and the source's pixels it takes: rectangles whose right is
+/// left of their left (or bottom above their top) go backwards. `all`:
+/// without a mask or a transparent colour.
+fn blit_rects(dst: &DrawCtx, source: Option<&DrawCtx>, dest: (i32, i32, i32, i32), src: (i32, i32, i32, i32), bit_blt: bool, all: bool) -> (Rect, Rect) {
+    let (x, y, w, h) = dest;
+    // (Each extent from the mapped corners, signed; a source's from
+    // its own DC's mapping, so a BitBlt between DCs that map its
+    // size differently stretches: Windows, #1035.)
+    let (dw, dh) = dst.extent(x, y, w, h);
+    // (On a mirrored DC, mirrored and the picture reflected, #805;
+    // kept as it is with LAYOUT_BITMAPORIENTATIONPRESERVED, which
+    // BitBlt from a mirrored DC ignores and StretchBlt does not: as
+    // Windows, #828.)
+    let source_mirrored = bit_blt && source.is_some_and(|info| info.attrs.mirrored());
+    let dest_rect = dst.blit_dest(x, y, dw, dh, source_mirrored);
+    let Some(info) = source else {
+        let dest_rect = dest_rect.normalized();
+        return (dest_rect, Rect::sized(0, 0, dest_rect.width(), dest_rect.height()));
+    };
+    if let Some(flipped) = (bit_blt && all).then(|| dst.flipped_bit_blt(info, dest, (src.0, src.1))).flatten() {
+        return flipped;
+    }
+    let (sw, sh) = info.extent(src.0, src.1, src.2, src.3);
+    // StretchBlt (and the calls that stretch as it does): where
+    // Windows puts extents of either sign (#842). BitBlt between
+    // a mirrored DC and an unmirrored one goes the same way, its
+    // source as wide as its destination (#863: to 18, -8 of a
+    // mirrored DC from an unmirrored one's 0 is that one's first
+    // pixel alone).
+    if !bit_blt || info.attrs.mirrored() != dst.attrs.mirrored() || (sw, sh) != (dw, dh) {
+        return mirror::stretch_rects(dst.device_extent(x, y, dw, dh, true), info.device_extent(src.0, src.1, sw, sh, false));
+    }
+    (dest_rect, info.blit_rect(src.0, src.1, dw, dh))
 }
 
 /// Where a blit to `dest` (its extents of either sign) inside `clip`
@@ -187,20 +189,25 @@ pub(super) fn with_two_surfaces(
     src: (i32, i32, i32, i32),
     draw: impl FnOnce(&mut Surface, &Region, &DrawCtx, Option<(&Surface, &DrawCtx)>),
 ) -> bool {
-    with_two_surfaces_drawing(ctx, memory, hdc, src_dc, src, |surface, clip, dst, source| {
+    with_two_surfaces_drawing(ctx, memory, hdc, src_dc, src, |_, _| None, |surface, clip, dst, source| {
         draw(surface, clip, dst, source);
         None
     })
 }
 
 /// [`with_two_surfaces`] of a `draw` that says which rectangle of the
-/// destination it drew inside (None: anywhere).
+/// destination it drew inside (None: anywhere), and whose `reach` tells
+/// from the two DCs' states, before anything is read, the rectangle
+/// (extents of either sign) it will draw nowhere outside of (None: not
+/// known): of a DIB section only that part is decoded and written back
+/// ([`dib_part`]).
 fn with_two_surfaces_drawing(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hdc: u32,
     src_dc: Option<u32>,
     src: (i32, i32, i32, i32),
+    reach: impl FnOnce(&DrawCtx, Option<&DrawCtx>) -> Option<Rect>,
     draw: impl FnOnce(&mut Surface, &Region, &DrawCtx, Option<(&Surface, &DrawCtx)>) -> Option<Rect>,
 ) -> bool {
     let uses_source = src_dc.is_some();
@@ -235,9 +242,17 @@ fn with_two_surfaces_drawing(
     if uses_source && source_info.is_none() {
         return false;
     }
-    if let Some(handle) = dst.dib {
-        sync_in(memory, shared, handle);
-        track_drawing(shared, handle);
+    let part = dst.dib.and_then(|handle| {
+        let reached = reach(&dst.ctx, source_info.as_ref().map(|s| &s.ctx))?;
+        dib_part::part_of(shared, handle, blit_reach(&dst.clip, reached))
+    });
+    match (dst.dib, part) {
+        (Some(handle), Some(part)) => dib_part::sync_in_part(memory, shared, handle, part),
+        (Some(handle), None) => {
+            sync_in(memory, shared, handle);
+            track_drawing(shared, handle);
+        }
+        (None, _) => {}
     }
     // Of a source that is another surface than the destination's, only
     // the rows the blit reads.
@@ -278,8 +293,10 @@ fn with_two_surfaces_drawing(
         put_back_surface(shared, info.key, source);
     }
     drawn_on_screen(shared, before);
-    if let Some(handle) = dst.dib {
-        sync_out(memory, shared, handle);
+    match (dst.dib, part) {
+        (Some(handle), Some(part)) => dib_part::sync_out_part(memory, shared, handle, part),
+        (Some(handle), None) => sync_out(memory, shared, handle),
+        (None, _) => {}
     }
     true
 }

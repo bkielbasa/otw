@@ -1719,6 +1719,8 @@ pub(super) fn dispatch_call(
 
         // ── Caret ──
         "CreateCaret" => {
+            // (A DIB section's look is the program's bits as they are now.)
+            gdi::sync_in(memory, &mut ctx.shared.borrow_mut(), args[1]);
             create_caret(ctx, args[0], args[1], a(2), a(3));
             ok(1)
         }

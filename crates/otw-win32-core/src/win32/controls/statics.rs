@@ -249,13 +249,7 @@ pub(super) fn paint_static_bitmap(
     window: &crate::win32::GuestWindow,
     hdc: u32,
 ) {
-    let Some(source) = ctx
-        .shared
-        .borrow()
-        .gdi
-        .bitmap_surface(window.control.check)
-        .cloned()
-    else {
+    let Some(source) = gdi::bitmap_argb(ctx, memory, window.control.check) else {
         return;
     };
     let (cw, ch) = client_size(window);
