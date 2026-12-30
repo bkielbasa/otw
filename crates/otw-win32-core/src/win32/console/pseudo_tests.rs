@@ -3,7 +3,7 @@
 
 use super::super::input::ENABLE_VIRTUAL_TERMINAL_INPUT;
 use super::super::*;
-use super::{close, show};
+use super::{close, close_made_by, show};
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
@@ -369,6 +369,26 @@ fn closing_it_ends_its_program_and_the_output() {
     // (Asked with a call that cannot wait.)
     assert_eq!(call(&terminal.ctx, &mut terminal.memory, "PeekNamedPipe", &[terminal.reads, 0, 0, 0, OUT, 0]), 0);
     assert_eq!(terminal.ctx.shared.borrow().last_error, 109, "ERROR_BROKEN_PIPE");
+}
+
+/// #2914: the maker's end closes what it left open.
+#[test]
+fn the_end_of_its_maker_closes_it_too() {
+    let windows = include_str!("testdata/conpty2914-windows.txt");
+    for case in ["case exit, client none:", "case killed, client none:"] {
+        assert!(windows.contains(&format!("{case}\n  client ended C000013A, at once\n")), "{case}");
+    }
+    let mut terminal = Terminal::started(80, 25);
+    let maker = terminal.ctx.shared.borrow().pid;
+    // Another process's end is not its maker's.
+    close_made_by(terminal.pid());
+    assert_eq!(take_event_list(&terminal.program), Vec::<u32>::new());
+    process_ended(maker);
+    assert_eq!(take_event_list(&terminal.program), [CTRL_CLOSE_EVENT]);
+    with(|s| assert!(s.consoles[&terminal.console()].pseudo.is_none()));
+    // Once: a ClosePseudoConsole after it finds nothing to close.
+    assert_eq!(call(&terminal.ctx, &mut terminal.memory, "ClosePseudoConsole", &[terminal.hpcon]), 0);
+    assert_eq!(take_event_list(&terminal.program), Vec::<u32>::new());
 }
 
 #[test]

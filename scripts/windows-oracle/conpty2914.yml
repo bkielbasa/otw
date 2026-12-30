@@ -1,0 +1,35 @@
+# The programs in a pseudoconsole whose maker ends without closing it (#2914).
+name: conpty2914
+on:
+  push:
+    branches: [ci-2914]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT conpty2914.c /Febin/conpty2914.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\conpty2914.exe > out\conpty2914.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\conpty2914.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conpty2914-${{ matrix.os }}
+          path: scripts/windows-oracle/out

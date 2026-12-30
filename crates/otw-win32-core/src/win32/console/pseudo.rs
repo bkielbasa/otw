@@ -420,6 +420,22 @@ pub(super) fn close(console: u32) {
     kobj::notify();
 }
 
+/// Process `pid` ended: the pseudoconsoles it made and did not close are
+/// closed, their programs told as by ClosePseudoConsole (#2914;
+/// conpty2914.c, run 52665074076, Windows Server 2022 and 2025: after the
+/// maker's ExitProcess or TerminateProcess each ends with 0xC000013A at
+/// once, its handler told CTRL_CLOSE_EVENT). Alacritty leaves its own so
+/// when its window is closed, and its cmd.exe ran on.
+pub fn close_made_by(pid: u32) {
+    if ACTIVE.load(Ordering::Relaxed) == 0 {
+        return;
+    }
+    let made: Vec<u32> = with(|s| s.consoles.values().filter(|c| c.pseudo.as_ref().is_some_and(|p| p.owner == pid)).map(|c| c.id).collect());
+    for console in made {
+        close(console);
+    }
+}
+
 // ── Input ──
 
 /// Bytes were written into side `side` of `pipe`: when a pseudoconsole

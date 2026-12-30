@@ -572,6 +572,9 @@ fn end_run(leftovers: win32::spawn::Leftovers) {
         return;
     }
     if leftovers == Leftovers::Wait {
+        // (The first program is not ended as those it starts are; its
+        // pseudoconsoles close with it all the same, #2914.)
+        win32::console::pseudo::close_made_by(win32::tid::first_program());
         spawn::wait_for_descendants(poll);
     }
     let stopped = spawn::stop_leftovers();

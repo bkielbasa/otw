@@ -1,0 +1,17 @@
+# scripts/windows-oracle/conpty2914.c, run 52665074076, Windows Server 2022
+# and 2025 (both printed the same for these).
+case exit, client none:
+  client ended C000013A, at once
+  handler not called
+case exit, client true:
+  client ended C000013A, at once
+  handler event 2
+case exit, client cmd:
+  client ended C000013A, at once
+  handler not called
+case killed, client none:
+  client ended C000013A, at once
+  handler not called
+case killed, client true:
+  client ended C000013A, at once
+  handler event 2

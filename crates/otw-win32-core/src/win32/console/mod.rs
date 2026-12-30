@@ -620,6 +620,7 @@ fn pid(ctx: &ApiContext) -> u32 {
 
 /// Process `pid` ended: it leaves its console.
 pub fn process_ended(pid: u32) {
+    pseudo::close_made_by(pid);
     with(|s| {
         s.detach(pid);
         s.calls.retain(|&(owner, _), _| owner != pid);
