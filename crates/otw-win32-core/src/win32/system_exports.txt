@@ -2281,6 +2281,12 @@
 43 gluSphere
 52 gluUnProject
 [hid.dll]
+2 HidD_FreePreparsedData
+3 HidD_GetAttributes
+6 HidD_GetHidGuid
+13 HidD_GetPreparsedData
+20 HidD_SetOutputReport
+23 HidP_GetCaps
 [hlink.dll]
 13 DllCanUnloadNow
 17 DllGetClassObject
