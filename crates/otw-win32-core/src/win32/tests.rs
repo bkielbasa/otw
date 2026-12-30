@@ -44,6 +44,44 @@ fn a_heap_block_is_the_size_asked_for_and_takes_16_byte_units() {
 }
 
 #[test]
+fn a_heap_block_takes_the_shortest_free_range_it_fits_in() {
+    // #2981: the shortest, the lowest of equals; the holes a program left
+    // are filled before the rest of the heap is cut.
+    let heap = crate::win32::GuestHeap::default();
+    let blocks: Vec<u32> = [64, 16, 32, 16, 48, 16, 32, 16].iter().map(|&size| heap.alloc(size).unwrap()).collect();
+    for hole in [0, 2, 4, 6] {
+        assert!(heap.free(blocks[hole]));
+    }
+    assert_eq!(heap.alloc(30), Some(blocks[2]), "32 bytes fit exactly, twice: the lower");
+    assert_eq!(heap.alloc(32), Some(blocks[6]));
+    assert_eq!(heap.alloc(33), Some(blocks[4]));
+    assert_eq!(heap.alloc(16), Some(blocks[0]), "a longer one is cut");
+    assert_eq!(heap.alloc(48), Some(blocks[0] + 16), "and its rest is free");
+    // Freed neighbours are one range again.
+    for block in [blocks[1], blocks[2], blocks[3]] {
+        assert!(heap.free(block));
+    }
+    assert_eq!(heap.alloc(64), Some(blocks[1]));
+}
+
+#[test]
+fn a_heap_with_many_small_holes_finds_a_larger_block_at_once() {
+    // #2981: every malloc walked all the holes before the first that was
+    // long enough; so many of them took PrusaSlicer's main thread minutes.
+    let heap = crate::win32::GuestHeap::default();
+    let blocks: Vec<u32> = (0..100_000).map(|_| heap.alloc(16).unwrap()).collect();
+    for block in blocks.iter().step_by(2) {
+        assert!(heap.free(*block));
+    }
+    let last = *blocks.last().unwrap();
+    for i in 0..50_000 {
+        assert_eq!(heap.alloc(32), Some(last + 16 + 32 * i));
+    }
+    assert!(heap.free(blocks[1]));
+    assert_eq!(heap.alloc(48), Some(blocks[0]), "three joined");
+}
+
+#[test]
 fn the_runner_tells_a_program_of_the_host_processors_its_threads_run_on() {
     use super::{runner_processors, RUNNER_MOST_PROCESSORS};
     // OTW_PARALLEL_THREADS=1: each guest thread on a host thread of its

@@ -1,4 +1,4 @@
-//! The guest heap: first-fit blocks, moveable memory and the C runtime's per-heap facts.
+//! The guest heap: best-fit blocks, moveable memory and the C runtime's per-heap facts.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -7,7 +7,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-/// First-fit guest heap with coalescing free blocks. Block bookkeeping lives
+/// Best-fit guest heap with coalescing free blocks. Block bookkeeping lives
 /// on the host, so guest overruns cannot corrupt the allocator itself.
 ///
 /// It has a lock of its own, as a heap does on Windows (`HeapAlloc`
@@ -18,9 +18,54 @@ use super::*;
 /// the same heap, a clone a copy of it.
 pub struct GuestHeap(std::sync::Arc<std::sync::Mutex<HeapBlocks>>);
 
+/// The free ranges, by address (what a freed block joins) and by length
+/// (which one a new block takes). Looking through them in address order
+/// for the first that is long enough cost a program with a long list of
+/// small holes a walk of all of them for each `malloc`: PrusaSlicer's main
+/// thread stood in it for minutes (#2981).
+#[derive(Clone, Debug, Default)]
+struct FreeSpace {
+    by_address: std::collections::BTreeMap<u32, u32>,
+    by_length: std::collections::BTreeSet<(u32, u32)>,
+}
+
+impl FreeSpace {
+    fn insert(&mut self, start: u32, length: u32) {
+        self.remove(start);
+        self.by_address.insert(start, length);
+        self.by_length.insert((length, start));
+    }
+
+    /// Takes the range at `start` out: its length, if there is one.
+    fn remove(&mut self, start: u32) -> Option<u32> {
+        let length = self.by_address.remove(&start)?;
+        self.by_length.remove(&(length, start));
+        Some(length)
+    }
+
+    /// The shortest range of at least `length` bytes, the lowest of equals.
+    fn best(&self, length: u32) -> Option<(u32, u32)> {
+        self.by_length.range((length, 0)..).next().map(|&(length, start)| (start, length))
+    }
+
+    /// The range that starts before `address`, the nearest one.
+    fn before(&self, address: u32) -> Option<(u32, u32)> {
+        self.by_address.range(..address).next_back().map(|(&start, &length)| (start, length))
+    }
+
+    /// Address and length of each, in address order.
+    fn iter(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.by_address.iter().map(|(&start, &length)| (start, length))
+    }
+
+    fn largest(&self) -> u32 {
+        self.by_length.last().map_or(0, |&(length, _)| length)
+    }
+}
+
 #[derive(Clone, Debug)]
 struct HeapBlocks {
-    free: std::collections::BTreeMap<u32, u32>,
+    free: FreeSpace,
     /// Each block in use: how much of the heap it takes (its size rounded
     /// up to 16 bytes) and the size the program asked for, which is what
     /// `HeapSize`, `GlobalSize` and `_msize` answer (#656).
@@ -62,7 +107,7 @@ pub struct Moveable {
 
 impl Default for HeapBlocks {
     fn default() -> Self {
-        let mut free = std::collections::BTreeMap::new();
+        let mut free = FreeSpace::default();
         // Keep the first page unused so a null-adjacent pointer never aliases.
         free.insert(HEAP_BASE + 0x1000, HEAP_SIZE - 0x1000);
         Self {
@@ -119,8 +164,8 @@ impl GuestHeap {
     pub fn alloc(&self, size: u32) -> Option<u32> {
         let extent = size.max(1).checked_add(15)? & !15;
         let mut blocks = self.blocks_now();
-        let (&start, &length) = blocks.free.iter().find(|(_, length)| **length >= extent)?;
-        blocks.free.remove(&start);
+        let (start, length) = blocks.free.best(extent)?;
+        blocks.free.remove(start);
         if length > extent {
             blocks.free.insert(start + extent, length - extent);
         }
@@ -142,15 +187,14 @@ impl GuestHeap {
         };
         let mut start = address;
         let mut length = size;
-        if let Some((&prev, &prev_len)) = blocks.free.range(..start).next_back() {
+        if let Some((prev, prev_len)) = blocks.free.before(start) {
             if prev + prev_len == start {
-                blocks.free.remove(&prev);
+                blocks.free.remove(prev);
                 start = prev;
                 length += prev_len;
             }
         }
-        if let Some(&next_len) = blocks.free.get(&(start + length)) {
-            blocks.free.remove(&(start + length));
+        if let Some(next_len) = blocks.free.remove(start + length) {
             length += next_len;
         }
         blocks.free.insert(start, length);
@@ -164,11 +208,10 @@ impl GuestHeap {
         let overlapping: Vec<(u32, u32)> = blocks
             .free
             .iter()
-            .filter(|(&block, &length)| block < end && block + length > start)
-            .map(|(&block, &length)| (block, length))
+            .filter(|&(block, length)| block < end && block + length > start)
             .collect();
         for (block, length) in overlapping {
-            blocks.free.remove(&block);
+            blocks.free.remove(block);
             if block < start {
                 blocks.free.insert(block, start - block);
             }
@@ -189,7 +232,7 @@ impl GuestHeap {
     pub fn entries(&self) -> Vec<(u32, u32, Option<u32>)> {
         let blocks = self.blocks_now();
         let mut all: Vec<(u32, u32, Option<u32>)> = blocks.used.iter().map(|(&a, &(extent, size))| (a, extent, Some(size))).collect();
-        all.extend(blocks.free.iter().map(|(&a, &length)| (a, length, None)));
+        all.extend(blocks.free.iter().map(|(a, length)| (a, length, None)));
         all.sort_unstable_by_key(|&(a, _, _)| a);
         all
     }
@@ -202,7 +245,7 @@ impl GuestHeap {
 
     /// The largest free range of the heap's (`HeapCompact`, #2152).
     pub fn largest_free(&self) -> u32 {
-        self.blocks_now().free.values().copied().max().unwrap_or(0)
+        self.blocks_now().free.largest()
     }
 
     /// How much of the heap a block takes: its size rounded up to 16
