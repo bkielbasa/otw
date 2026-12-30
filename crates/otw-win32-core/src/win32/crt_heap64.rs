@@ -30,7 +30,14 @@ pub fn serves(dll: &str, name: &str) -> bool {
     matches!(name, "malloc" | "free" | "calloc" | "realloc" | "_errno") && universal_crt(dll)
 }
 
-fn universal_crt(dll: &str) -> bool {
+/// What a C++ stream reading numbers calls besides (#2981: PrusaSlicer's
+/// profiles): they look at the locale and the text, and set errno at most.
+/// None waits for the locale lock on Windows either (`loclock2981.c`).
+fn reads_text(name: &str) -> bool {
+    matches!(name, "localeconv" | "strtod" | "tolower" | "toupper" | "isspace" | "isdigit" | "isalpha" | "isalnum")
+}
+
+pub(super) fn universal_crt(dll: &str) -> bool {
     dll.get(..15).is_some_and(|start| start.eq_ignore_ascii_case("api-ms-win-crt-")) || dll.eq_ignore_ascii_case("ucrtbase.dll")
 }
 
@@ -40,7 +47,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &Im
     if !args.x64() {
         return None;
     }
-    let name = name.as_str().filter(|name| serves(dll, name))?;
+    let name = name.as_str().filter(|name| serves(dll, name) || (reads_text(name) && universal_crt(dll)))?;
+    // (strtod(NULL): the invalid parameter handler, the usual way.)
+    if name == "strtod" && args.all_wide().first().is_none_or(|&text| text == 0) {
+        return None;
+    }
     // (Each thread has its own errno.)
     ctx.shared.borrow_mut().current_thread = memory.current_thread();
     crate::win32::ucrt::call(ctx, memory, name, args.all_wide())

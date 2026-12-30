@@ -124,6 +124,31 @@ fn each_thread_has_its_own_errno_the_one_the_other_calls_set() {
 }
 
 #[test]
+fn reading_a_number_takes_the_short_way_too() {
+    // (#2981.) Each answers as the usual way, which ucrt::call is.
+    const CONVERT: &str = "api-ms-win-crt-convert-l1-1-0.dll";
+    let (ctx, mut memory) = program();
+    memory.write_bytes(0x1000, b"1.5x\0").unwrap();
+    memory.write_bytes(0x1100, b"1e999\0").unwrap();
+    for (name, args) in [("tolower", [0x41]), ("tolower", [0x141]), ("toupper", [0x7A]), ("isspace", [0x0B]), ("isspace", [0x41]), ("isdigit", [0x39]), ("localeconv", [0])] {
+        let usual = crate::win32::ucrt::call(&ctx, &mut memory, name, &args).and_then(|o| o.wide);
+        assert!(usual.is_some());
+        assert_eq!(short(&ctx, &mut memory, CONVERT, name, &args, true), usual, "{name}({args:x?})");
+        // Not another runtime's, nor a 32-bit program's.
+        assert_eq!(short(&ctx, &mut memory, "msvcrt.dll", name, &args, true), None);
+        assert_eq!(short(&ctx, &mut memory, CONVERT, name, &args, false), None);
+    }
+    let errno = call(&ctx, &mut memory, RUNTIME, "_errno", &[]) as u32;
+    assert!(short(&ctx, &mut memory, CONVERT, "strtod", &[0x1000, 0x1200], true).is_some());
+    assert_eq!((memory.read_u32(0x1200), memory.read_u32(errno)), (Some(0x1003), Some(0)));
+    // Out of range: errno, the running thread's.
+    assert!(short(&ctx, &mut memory, CONVERT, "strtod", &[0x1100, 0x1200], true).is_some());
+    assert_eq!((memory.read_u32(0x1200), memory.read_u32(errno)), (Some(0x1105), Some(34)));
+    // No text: the invalid parameter handler's, the usual way.
+    assert_eq!(short(&ctx, &mut memory, CONVERT, "strtod", &[0, 0], true), None);
+}
+
+#[test]
 fn a_heap_call_leaves_the_threads_last_error_alone() {
     let (ctx, mut memory) = program();
     let teb = memory.current_tib();

@@ -110,8 +110,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(before.into())
         }
         "_set_app_type" | "__setusermatherr" | "_register_thread_local_exe_atexit_callback"
-        | "_lock_locales" | "_unlock_locales" | "_tzset" | "srand" | "_c_exit"
-        | "_resetstkoflw" => {
+        | "_tzset" | "srand" | "_c_exit" | "_resetstkoflw" => {
             if name == "srand" {
                 state(ctx, |s| s.seed = p(0));
             }
@@ -1456,6 +1455,10 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         // ── Streams ──
+        "_lock_locales" | "_unlock_locales" => {
+            stream_lock::lock_locales(ctx, memory, name == "_lock_locales");
+            ok(0)
+        }
         "_lock_file" | "_unlock_file" => {
             stream_lock::lock_file(ctx, memory, arg(0), name == "_lock_file");
             ok(0)

@@ -161,6 +161,10 @@ mod crt_heap64_tests;
 mod crt_math64;
 #[cfg(test)]
 mod crt_math64_tests;
+/// `fgetc` of a disk file, the short way (#2981).
+mod crt_getc;
+#[cfg(test)]
+mod crt_getc_tests;
 pub mod cursor;
 pub mod cxx;
 mod dbghelp;

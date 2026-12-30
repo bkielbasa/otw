@@ -1,0 +1,36 @@
+# Whom _lock_locales keeps out (#2981).
+name: loclock2981
+on:
+  push:
+    branches: [ci-2981]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 4
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT loclock2981.c /Febin/loclock2981.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\loclock2981.exe > out\loclock2981.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\loclock2981.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: loclock2981-${{ matrix.os }}
+          path: scripts/windows-oracle/out

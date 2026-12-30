@@ -62,6 +62,13 @@ mod stream_lock_tests;
 pub(crate) use stream_lock::msvcrt_lock;
 #[cfg(test)]
 pub(crate) use stream_lock::times_held;
+// `_lock_locales` (#2981).
+mod locale_lock;
+#[cfg(test)]
+mod locale_lock_tests;
+// `fgetc` of a character that waits in the buffer (#2981).
+mod stream_short;
+pub(crate) use stream_short::waiting_character;
 mod strings;
 // A stream's buffer in the program's memory (#2987).
 pub(crate) mod window;

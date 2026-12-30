@@ -182,6 +182,8 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
         ],
         "bsearch" => &BSEARCH_X64,
         "qsort" => &QSORT_X64,
+        "_lock_locales" => &super::locale_lock::LOCK_X64,
+        "_unlock_locales" => &super::locale_lock::UNLOCK_X64,
         // The floating-point control and status functions: the processor's
         // own words stored for the function and loaded as it left them.
         name if super::fpenv::is(name.strip_prefix("_o_").unwrap_or(name)) => &super::fpenv::STUB_X64,
@@ -192,7 +194,7 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
 /// Whether `name`'s machine code (`native_x64`) ends with a jump to its
 /// own system call (`Native::slow`), for what it does not do itself.
 pub fn native_x64_slow(name: &str) -> bool {
-    matches!(name, "bsearch" | "qsort") || super::fpenv::is(name.strip_prefix("_o_").unwrap_or(name))
+    matches!(name, "bsearch" | "qsort" | "_lock_locales" | "_unlock_locales") || super::fpenv::is(name.strip_prefix("_o_").unwrap_or(name))
 }
 
 /// Where a [`native_x64`] code's RUNTIME_FUNCTION lies, as an offset into

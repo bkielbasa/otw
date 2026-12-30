@@ -84,8 +84,14 @@ fn numbered(ctx: &ApiContext, memory: &mut dyn GuestMemory, number: u32) -> Opti
 fn of_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) -> Option<Lock> {
     match stream(ctx, file)?.standard {
         Some(index) => numbered(ctx, memory, STREAM_LOCKS + index),
-        None => Some(Lock { section: file + if memory.ptr_size() == 8 { 48 } else { 32 }, stderr: false }),
+        None => Some(Lock { section: behind(file, memory.ptr_size()), stderr: false }),
     }
+}
+
+/// The critical section behind the `FILE` at `file`: the lock of a stream
+/// that is not one of the standard three.
+pub(super) fn behind(file: u64, ptr_size: u32) -> u64 {
+    file + if ptr_size == 8 { 48 } else { 32 }
 }
 
 /// Take `lock`, waiting while another thread has it. False: the thread
@@ -128,6 +134,10 @@ pub(super) fn holds_stderr(ctx: &ApiContext, memory: &mut dyn GuestMemory, file:
 /// (`Some(None)`: it needs none). None: the thread came off the CPU
 /// waiting for it, nothing done; the call is made again.
 pub(super) fn begin(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<Option<Lock>> {
+    if locale_lock::holds(name) && !invalid::is_msvcrt(ctx, memory) {
+        let lock = Lock { section: locale_lock::section(ctx, memory), stderr: false };
+        return enter(ctx, memory, lock).then_some(Some(lock));
+    }
     let Some(of) = stream_of(name, a) else { return Some(None) };
     let lock = match of {
         Of::File(file) | Of::Closing(file) => of_file(ctx, memory, file),
@@ -156,6 +166,13 @@ pub(super) fn end(ctx: &ApiContext, memory: &mut dyn GuestMemory, held: Option<L
 pub(super) fn lock_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, take: bool) {
     let lock = of_file(ctx, memory, file);
     set(ctx, memory, lock, take);
+}
+
+/// `_lock_locales()` and `_unlock_locales()` (`take` false), when the
+/// program's own code could not do it alone (`locale_lock`).
+pub(super) fn lock_locales(ctx: &ApiContext, memory: &mut dyn GuestMemory, take: bool) {
+    let lock = Lock { section: locale_lock::section(ctx, memory), stderr: false };
+    set(ctx, memory, Some(lock), take);
 }
 
 /// MSVCRT's `_lock(number)` and `_unlock(number)` (`take` false).
