@@ -139,30 +139,39 @@ fn place_data_imports(
         };
         put(memory, &bytes)
     };
+    // A variable is one for the process (#2901): TDM-GCC's gcc.exe and its
+    // libiconv both import `_iob`, and each had a block of its own, only the
+    // last of which was the runtime's streams.
+    let mut placed: Vec<(&ImportName, u32)> = Vec::new();
     for (entry, data) in wanted {
-        let value = match data {
-            DataImport::ProgramPath => program_va(&mut main.memory, &mut put, false),
-            DataImport::WideProgramPath => program_va(&mut main.memory, &mut put, true),
-            DataImport::Value(value) => value,
-            DataImport::CommandLine => command_line_va,
-            DataImport::WideCommandLine => wide_va,
-            DataImport::Arguments => argument_list(&mut main.memory, &mut put, false),
-            DataImport::WideArguments => argument_list(&mut main.memory, &mut put, true),
-            DataImport::ArgumentCount => arguments.len() as u32,
-            DataImport::EmptyList => list(&mut main.memory, &mut put, &[]),
-            DataImport::Strings(strings) => {
-                let mut bytes = Vec::new();
-                for text in strings {
-                    let at = put(&mut main.memory, &text.bytes().chain([0]).collect::<Vec<u8>>());
-                    bytes.extend(word(at));
+        let known = placed.iter().find(|(name, _)| **name == entry.name).map(|&(_, at)| at);
+        let variable = known.unwrap_or_else(|| {
+            let value = match data {
+                DataImport::ProgramPath => program_va(&mut main.memory, &mut put, false),
+                DataImport::WideProgramPath => program_va(&mut main.memory, &mut put, true),
+                DataImport::Value(value) => value,
+                DataImport::CommandLine => command_line_va,
+                DataImport::WideCommandLine => wide_va,
+                DataImport::Arguments => argument_list(&mut main.memory, &mut put, false),
+                DataImport::WideArguments => argument_list(&mut main.memory, &mut put, true),
+                DataImport::ArgumentCount => arguments.len() as u32,
+                DataImport::EmptyList => list(&mut main.memory, &mut put, &[]),
+                DataImport::Strings(strings) => {
+                    let mut bytes = Vec::new();
+                    for text in strings {
+                        let at = put(&mut main.memory, &text.bytes().chain([0]).collect::<Vec<u8>>());
+                        bytes.extend(word(at));
+                    }
+                    put(&mut main.memory, &bytes)
                 }
-                put(&mut main.memory, &bytes)
-            }
-            DataImport::Zeroed { before, size } => put(&mut main.memory, &vec![0; (before + size) as usize]) + before,
-        };
-        // An array (`_sys_errlist`) and a block are the variable itself;
-        // the others are one value.
-        let variable = if let DataImport::Strings(_) | DataImport::Zeroed { .. } = data { value } else { put(&mut main.memory, &word(value)) };
+                DataImport::Zeroed { before, size } => put(&mut main.memory, &vec![0; (before + size) as usize]) + before,
+            };
+            // An array (`_sys_errlist`) and a block are the variable itself;
+            // the others are one value.
+            let variable = if let DataImport::Strings(_) | DataImport::Zeroed { .. } = data { value } else { put(&mut main.memory, &word(value)) };
+            placed.push((&entry.name, variable));
+            variable
+        });
         // The slot, in whichever module imports it (a DLL's as well: VLC's
         // libvlccore indexes `_sys_errlist` itself).
         let within = |module: &MappedModule| {
@@ -522,6 +531,37 @@ mod tests {
         assert!(at >= 8 && m.len() >= at + 257);
         assert!(m[at - 8..at + 257].iter().all(|&b| b == 0));
         assert!(block > program, "after what was placed before it");
+    }
+
+    /// A program and a DLL of its that import a variable get the same one
+    /// (#2901: gcc.exe and libiconv both import `_iob`).
+    #[test]
+    fn a_variable_two_modules_import_is_one_variable() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../binaries/guests/HELLO.EXE")).unwrap();
+        let image = PeImage::parse(bytes).unwrap();
+        let memory = ImageMemory::of("HELLO.EXE", &image).unwrap();
+        let base = image.image_base;
+        let mut main = MappedModule { name: "HELLO.EXE".into(), image, memory };
+        let entry = |dll: &str, name: &str, slot: u32| IatEntry {
+            dll: dll.into(),
+            name: ImportName::ByName(name.into()),
+            slot_va: base + slot,
+            thunk_va: 0,
+        };
+        let entries = [
+            entry("MSVCRT.dll", "_mbctype", 0x100),
+            entry("MSVCRT.dll", "_sys_nerr", 0x104),
+            entry("MSVCRT.dll", "_mbctype", 0x108),
+            entry("MSVCRT.dll", "_sys_nerr", 0x10C),
+        ];
+        let command_line_va = base + main.memory.len() as u32;
+        main.memory.grow(main.memory.len() + 2).unwrap();
+        place_data_imports(std::slice::from_mut(&mut main), &entries, &Variables, command_line_va, "a").unwrap();
+        let m = &bytes_of(&main.memory);
+        let slot = |at: u32| read(m, base, base + at);
+        assert_eq!(slot(0x100), slot(0x108));
+        assert_eq!(slot(0x104), slot(0x10C));
+        assert_ne!(slot(0x100), slot(0x104));
     }
 
     /// The command line is kept whole for the wide (UTF-16) readers and in
