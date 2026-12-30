@@ -720,7 +720,12 @@ pub struct Owed {
     /// The pointer left its windows for the shell or another program
     /// (`user::pointer_left_program`, #699).
     pub left: AtomicBool,
+    /// The user switched to a window of it at the shell (`owed_switch`).
+    switch: std::sync::Mutex<Option<u32>>,
 }
+
+#[path = "owed_switch.rs"]
+mod owed_switch;
 
 impl Owed {
     fn queue(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<crate::win32::RawInput>> {
@@ -767,7 +772,7 @@ impl Owed {
 
     /// Whether anything waits for it.
     pub fn any(&self) -> bool {
-        self.has_input() || self.screen.load(Ordering::Acquire) || self.deactivate.load(Ordering::Acquire) || self.left.load(Ordering::Acquire)
+        self.has_input() || self.screen.load(Ordering::Acquire) || self.deactivate.load(Ordering::Acquire) || self.left.load(Ordering::Acquire) || self.switch_waits()
     }
 
     /// The input owed, oldest first (it is the program's now).

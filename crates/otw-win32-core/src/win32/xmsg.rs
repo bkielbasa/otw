@@ -222,8 +222,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                 let can = shared.gui.window(message.hwnd).is_some_and(|w| crate::win32::user::can_take_activation(w, 0) && !w.minimized);
                 let free = kobj::with(|k| k.foreground.hwnd == 0 || !k.running(k.foreground.pid));
                 if can && free {
-                    shared.gui.pending_activate = Some(message.hwnd);
-                    shared.gui.pending_restore = false;
+                    crate::win32::user::activate_plainly(&mut shared.gui, message.hwnd);
                     shared.gui.arrived();
                     shared.gui.mark_dirty();
                 } else if free {
@@ -243,8 +242,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                 }
                 match crate::win32::foreground::top_that_can_take(&shared.gui, 0) {
                     Some(top) => {
-                        shared.gui.pending_activate = Some(top);
-                        shared.gui.pending_restore = false;
+                        crate::win32::user::activate_plainly(&mut shared.gui, top);
                         shared.gui.arrived();
                         shared.gui.mark_dirty();
                     }
@@ -256,8 +254,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                 if message.wparam != 0 {
                     // SetForegroundWindow activates a minimized window
                     // without restoring it (#698).
-                    shared.gui.pending_activate = Some(top);
-                    shared.gui.pending_restore = false;
+                    crate::win32::user::activate_plainly(&mut shared.gui, top);
                     shared.gui.arrived();
                 } else if !shared.gui.flashing.contains(&top) && shared.gui.active_hwnd != top {
                     shared.gui.flashing.push(top);

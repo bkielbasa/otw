@@ -208,6 +208,9 @@ mod owned_order_tests;
 #[path = "user/last_popup_tests.rs"]
 mod last_popup_tests;
 #[cfg(test)]
+#[path = "user/shell_switch_tests.rs"]
+mod shell_switch_tests;
+#[cfg(test)]
 mod started_front_tests;
 #[cfg(test)]
 mod setparent_tests;

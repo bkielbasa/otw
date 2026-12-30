@@ -68,6 +68,38 @@ pub fn shell_target(gui: &GuiState, hwnd: u32) -> u32 {
     switch_target(gui, hwnd, last_active_popup(gui, hwnd))
 }
 
+/// The shell switches to window `hwnd` of this program (0: its first on
+/// the taskbar), whichever way the user chose it: its taskbar button, a
+/// grouped button's list, Win+number, Alt+Tab, "Switch to it". The
+/// program's own thread brings it back if minimized and activates it, or
+/// its last active popup (`fetch_message`). The window that is then in
+/// front, for the foreground to name.
+///
+/// One function for every way (#3027): LibreOffice does not disable its
+/// main window under a dialog, so a way that activated the window named
+/// lit the main window's title and left the dialog, and the keyboard, dead
+/// (seen in the runner: LibreOffice 26.8.3, Tools > Options).
+pub fn shell_switch(gui: &mut GuiState, hwnd: u32) -> u32 {
+    let hwnd = if hwnd != 0 { hwnd } else { taskbar_windows(gui).next().map_or(0, |w| w.hwnd) };
+    let target = shell_target(gui, hwnd);
+    activate_from_taskbar(gui, hwnd);
+    target
+}
+
+/// Somebody but the user at the shell asks for `hwnd` to be activated as
+/// it is (another process's SetForegroundWindow, the foreground handed
+/// on, the shell's dialog over it closed). The shell's switch to the same
+/// window that its thread has not taken yet stays: the user's choice goes
+/// to its last active popup, and this one would put the window itself in
+/// front of an open dialog.
+pub fn activate_plainly(gui: &mut GuiState, hwnd: u32) {
+    if gui.pending_restore && gui.pending_activate == Some(hwnd) {
+        return;
+    }
+    gui.pending_activate = Some(hwnd);
+    gui.pending_restore = false;
+}
+
 /// The window whose taskbar button stands for the active window: itself,
 /// or the nearest of its owners that has one.
 pub fn active_task(gui: &GuiState) -> u32 {

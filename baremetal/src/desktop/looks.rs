@@ -152,8 +152,8 @@ pub(super) fn look_state_mut(r: &Running, why: Look) -> Option<LookedMut<'_, Sha
 
 /// Give programs what the desktop owes them from looks that could not
 /// have their locks (#563): the screen's new size, their windows made
-/// inactive, the input meant for them, in order. (`screen`: the
-/// screen's size now.)
+/// inactive, the window the user switched to, the input meant for them,
+/// in order. (`screen`: the screen's size now.)
 pub(super) fn settle_owed(screen: (i32, i32)) {
     let running = RUNNING.lock().unwrap();
     for r in running.0.iter().filter(|r| r.owed.any()) {
@@ -165,8 +165,10 @@ pub(super) fn settle_owed(screen: (i32, i32)) {
         if deactivated {
             shared.gui.pending_deactivate = true;
         }
+        // (The user's switch to it, before the keys typed after it, #3027.)
+        let switched = super::switching::settle_switch(r, &mut shared);
         let input = r.owed.take_input();
-        let mut any = !input.is_empty() || deactivated;
+        let mut any = !input.is_empty() || deactivated || switched;
         for event in input {
             otw_vm::win32::virtualized::route(&mut shared, event, true);
         }

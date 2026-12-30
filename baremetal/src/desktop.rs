@@ -39,6 +39,7 @@ mod moves;
 mod present;
 mod rate;
 mod stacking;
+mod switching;
 mod tray;
 mod wake_rules;
 pub mod wakeup;
@@ -1066,64 +1067,6 @@ impl Desktop {
         }
     }
 
-    /// The taskbar button `index` (of `tasks`) was clicked: its program
-    /// comes to the front, and its window is brought back and activated.
-    fn activate_task(&self, index: usize) {
-        let mut running = RUNNING.lock().unwrap();
-        let list = &mut running.0;
-        let mut seen = 0;
-        for at in 0..list.len() {
-            let r = &list[at];
-            if !on_screen(r) {
-                continue;
-            }
-            let Some(mut shared) = look_state_mut(r, Look::Act) else {
-                // Busy (#563): its buttons as the taskbar shows them; its
-                // windows, as they last were, come to the front.
-                let count = self.kept.get(&r.id).map_or(0, |k| k.tasks.len());
-                if index - seen < count {
-                    otw_vm::win32::foreground::set_by_user(r.pid, 0);
-                    stacking::follow(list);
-                    return;
-                }
-                seen += count;
-                continue;
-            };
-            let hwnd = otw_vm::win32::user::taskbar_windows(&shared.gui).nth(index - seen).map(|w| w.hwnd);
-            match hwnd {
-                Some(hwnd) => {
-                    otw_vm::win32::foreground::set_by_user(shared.pid, otw_vm::win32::user::shell_target(&shared.gui, hwnd));
-                    otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
-                    drop(shared);
-                    stacking::follow(list);
-                    return;
-                }
-                None => seen += otw_vm::win32::user::taskbar_windows(&shared.gui).count(),
-            }
-        }
-    }
-
-    /// Bring window `hwnd` of process `pid` to the front and activate it
-    /// (the launcher's "Switch to it"), as its taskbar button does.
-    fn switch_to(&self, pid: u32, hwnd: u32) {
-        let mut running = RUNNING.lock().unwrap();
-        let list = &mut running.0;
-        let Some(at) = list.iter().position(|r| r.pid == pid && on_screen(r)) else {
-            return;
-        };
-        match look_state_mut(&list[at], Look::Act) {
-            Some(mut shared) => {
-                // No window named (the microphone's panel names a program,
-                // #501): its first on the taskbar.
-                let hwnd = if hwnd != 0 { hwnd } else { otw_vm::win32::user::taskbar_windows(&shared.gui).next().map_or(0, |w| w.hwnd) };
-                otw_vm::win32::foreground::set_by_user(pid, otw_vm::win32::user::shell_target(&shared.gui, hwnd));
-                otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
-            }
-            None => otw_vm::win32::foreground::set_by_user(pid, hwnd),
-        }
-        stacking::follow(list);
-    }
-
     /// A dialog of the shell's over window `hwnd` of process `pid` closed:
     /// the window is activated again, unless it was minimized meanwhile
     /// (Windows never brings a minimized window back by activating it:
@@ -2087,7 +2030,7 @@ impl Desktop {
                 log!("OTW kernel: [input] {button:?} {} at {x},{y} over {over}: {outcome:?}, menu {}, focus {}", if now { "down" } else { "up" }, self.shell.menu_open(), self.shell.has_focus());
             }
             if let (PointerOutcome::Task(index), true) = (outcome, now) {
-                self.activate_task(index);
+                self.activate_task(&tasks, index);
             }
             if let PointerOutcome::Tray(index, event) = outcome {
                 self.tray_click(index, event, (x, y));

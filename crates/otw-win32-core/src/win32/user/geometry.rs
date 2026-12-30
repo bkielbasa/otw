@@ -579,8 +579,7 @@ pub fn activate_again(gui: &mut GuiState, hwnd: u32) -> bool {
     if gui.window(hwnd).is_none_or(|w| w.minimized || !w.visible) {
         return false;
     }
-    gui.pending_activate = Some(hwnd);
-    gui.pending_restore = false;
+    activate_plainly(gui, hwnd);
     gui.arrived();
     gui.mark_dirty();
     true
