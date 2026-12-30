@@ -237,6 +237,31 @@ fn a_small_buffer_gets_what_fits_and_its_end() {
     }
 }
 
+/// LosslessCut's notification puts its activator's CLSID in a shortcut so
+/// (#3020).
+#[test]
+fn a_clsid_becomes_a_value_with_its_own_copy() {
+    let guid: Vec<u8> = (1..=16).collect();
+    for ptr in [8, 4] {
+        let mut p = Program::new(ptr);
+        let clsid = p.mem().alloc(16);
+        p.mem().write(clsid, &guid);
+        p.mem().write(VARIANT, &[0xCC; 32]);
+        assert_eq!(p.call("InitPropVariantFromCLSID", &[clsid, VARIANT]), S_OK);
+        let size = 8 + 2 * ptr as usize;
+        let made = p.mem().read(VARIANT, 32);
+        assert_eq!(made[..8], [VT_CLSID as u8, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(made[8 + ptr as usize..size].iter().all(|&b| b == 0));
+        assert!(made[size..].iter().all(|&b| b == 0xCC), "only the structure is written");
+        // The caller's GUID may go: the value has a copy.
+        p.mem().write(clsid, &[0; 16]);
+        assert_eq!(p.call("PropVariantToGUID", &[VARIANT, OUT]), S_OK);
+        assert_eq!(p.mem().read(OUT, 16), guid);
+        assert_eq!(p.call("InitPropVariantFromCLSID", &[0, VARIANT]), E_INVALIDARG);
+        assert_eq!(p.call("InitPropVariantFromCLSID", &[clsid, 0]), E_INVALIDARG);
+    }
+}
+
 #[test]
 fn a_blob_is_its_own_bytes_in_hex_and_null_pointers_are_refused() {
     for ptr in [8, 4] {

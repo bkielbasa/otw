@@ -3616,6 +3616,8 @@ GUARDED |= {"BackupRead", "BackupSeek", "BackupWrite"}
 GUARDED |= {"DirectInput8Create"}
 # HID.DLL without a device, PPSSPP's (#2946).
 GUARDED |= {"HidD_GetHidGuid", "HidD_GetAttributes", "HidD_GetPreparsedData", "HidD_FreePreparsedData", "HidD_SetOutputReport", "HidP_GetCaps"}
+# What the everyday programs of #3020 lacked.
+GUARDED |= {"InitPropVariantFromCLSID"}
 
 
 if __name__ == "__main__":

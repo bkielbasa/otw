@@ -3,6 +3,8 @@
 //! `PropVariantToUInt32` (#2773). Telegram Desktop reads a property of the
 //! default audio device with the first as it starts; Shotcut and Wireshark
 //! import the others. A property key as text (`key`, #2885).
+//! `InitPropVariantFromCLSID` makes one: LosslessCut's notification that an
+//! export is done calls it (#3020).
 //!
 //! As measured (`scripts/windows-oracle/propv2773.cpp`, Server 2025 and
 //! 2022, x64 and x86; `propsys/testdata/propv2773-windows.txt`):
@@ -39,6 +41,7 @@ use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 const S_OK: u32 = 0;
 const E_FAIL: u32 = 0x8000_4005;
 const E_INVALIDARG: u32 = 0x8007_0057;
+const E_OUTOFMEMORY: u32 = 0x8007_000E;
 const INSUFFICIENT_BUFFER: u32 = 0x8007_007A;
 const ARITHMETIC_OVERFLOW: u32 = 0x8007_0216;
 const DISP_E_OVERFLOW: u32 = 0x8002_000A;
@@ -62,6 +65,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "PropVariantToString" => 3,
         "PropVariantToStringAlloc" | "PropVariantToGUID" | "PropVariantToUInt32" | "PSPropertyKeyFromString" => 2,
         "PSStringFromPropertyKey" => 3,
+        "InitPropVariantFromCLSID" => 2,
         _ => return None,
     })
 }
@@ -353,6 +357,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         return Some(E_INVALIDARG);
     }
     Some(match name {
+        "InitPropVariantFromCLSID" => from_clsid(&mut mem, from, out),
         "PropVariantToString" => to_string(&mut mem, from, out, arg(2) as u32),
         "PropVariantToStringAlloc" => {
             mem.put_ptr(out, 0);
@@ -374,6 +379,25 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             result.err().unwrap_or(S_OK)
         }
     })
+}
+
+/// The PROPVARIANT at `out` made a VT_CLSID holding its own copy of the
+/// GUID at `clsid`, the caller's to clear (#3020). No GUID is refused.
+fn from_clsid(mem: &mut Mem, clsid: u64, out: u64) -> u32 {
+    if clsid == 0 {
+        return E_INVALIDARG;
+    }
+    let guid = guid_at(mem, clsid);
+    let size = 8 + 2 * mem.ptr as usize;
+    mem.write(out, &vec![0; size]);
+    let copy = mem.alloc(16);
+    if copy == 0 {
+        return E_OUTOFMEMORY;
+    }
+    mem.write(copy, &guid);
+    mem.put_u16(out, VT_CLSID);
+    mem.put_ptr(out + 8, copy);
+    S_OK
 }
 
 /// `text` and its end at `at` (0: nowhere).
