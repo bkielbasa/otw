@@ -59,6 +59,42 @@ function ShowFile([string]$name) {
     if (Test-Path $name) { Dump "F" ([IO.File]::ReadAllBytes((Join-Path $work $name))) } else { "(none)" }
 }
 
+if ($args[0] -eq "more") {
+    $k = 'HKCU\Software\OtwReg'
+    reg delete $k /f 2>&1 | Out-Null
+    "#### more"
+    $long = "0123456789abcdef" * 8
+    RunReg "add $k\Deep\Er /v long /t REG_BINARY /d $long /f"
+    RunReg "add $k\Deep /v longtext /d $long /f"
+    RunReg "add $k\Deep /v multi /t REG_MULTI_SZ /d alpha\0beta /f"
+    RunReg "export $k out.reg /y"
+    ShowFile out.reg
+    RunReg "query $k"
+    RunReg "query $k /s"
+    RunReg "query $k /ve"
+    RunReg "query $k /s /f Deep"
+    RunReg "query $k\Deep /f multi"
+    RunReg "query $k /s /f beta /d"
+    RunReg "query $k /s /f `"alpha\0beta`" /d /e"
+    RunReg "query $k /s /f Default /v"
+    RunReg "query $k /s /f Er /k /e"
+    RunReg "query $k /s /t REG_BINARY,REG_MULTI_SZ"
+    RunReg "query $k /t REG_MULTI_SZ /v multi /s"
+    RunReg "copy $k ${k}Copy /s /f"
+    RunReg "compare $k\Deep ${k}Copy\Deep /ve"
+    RunReg "add $k\Deep /d setdefault"
+    RunReg "add $k\Deep /ve"
+    RunReg "delete $k\Deep\Er /v long"
+    RunReg "query `"$k\Deep`" /v `"`""
+    [IO.File]::WriteAllText("$work\short.reg", "Windows Registry Editor Version 5.00`r`n`r`n[HKCU\Software\OtwReg\Short]`r`n`"ok`"=`"1`"`r`n`r`n[HKEY_CURRENT_USER\Software\OtwReg\Long]`r`n  `"sp`" = `"1`"`r`n`"trail`"=`"2`"   `r`n;c`r`n", [Text.Encoding]::Unicode)
+    RunReg "import short.reg"
+    RunReg "query $k /s /f o"
+    RunReg "delete $k /f"
+    RunReg "delete ${k}Copy /f"
+    "done"
+    return
+}
+
 "#### help and bad command lines"
 RunReg ''
 RunReg '/?'
