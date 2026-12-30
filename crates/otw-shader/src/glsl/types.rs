@@ -39,12 +39,16 @@ pub enum SamplerKind {
     Ms,
     MsArray,
     MsInteger,
+    /// samplerBuffer; isamplerBuffer and usamplerBuffer: a buffer's
+    /// elements, read by texelFetch with one index.
+    Buffer,
+    BufferInteger,
 }
 
 impl SamplerKind {
     /// Whether its texels are integers.
     pub fn integer(self) -> bool {
-        matches!(self, SamplerKind::Integer | SamplerKind::MsInteger)
+        matches!(self, SamplerKind::Integer | SamplerKind::MsInteger | SamplerKind::BufferInteger)
     }
 
     /// Whether it reads a multisample texture.
@@ -185,6 +189,8 @@ impl Type {
             Type::Sampler(SamplerKind::Ms) => "sampler2DMS".into(),
             Type::Sampler(SamplerKind::MsArray) => "sampler2DMSArray".into(),
             Type::Sampler(SamplerKind::MsInteger) => "isampler2DMS".into(),
+            Type::Sampler(SamplerKind::Buffer) => "samplerBuffer".into(),
+            Type::Sampler(SamplerKind::BufferInteger) => "isamplerBuffer".into(),
             Type::Sampler(_) => "sampler2D".into(),
             Type::Struct(s) => s.name.clone(),
             Type::Array(t, n) => format!("{}[{n}]", t.name()),
@@ -218,6 +224,8 @@ impl Type {
             Type::Sampler(SamplerKind::Ms) => 0x9108,
             Type::Sampler(SamplerKind::MsInteger) => 0x9109,
             Type::Sampler(SamplerKind::MsArray) => 0x910B,
+            Type::Sampler(SamplerKind::Buffer) => 0x8DC2,
+            Type::Sampler(SamplerKind::BufferInteger) => 0x8DD0,
             Type::Sampler(_) => 0x8B5E,
             Type::Array(t, _) => t.gl_enum(),
             _ => 0,
@@ -255,6 +263,8 @@ pub fn basic(name: &str) -> Option<Type> {
         "mat3x4" => Type::Mat(3, 4),
         "mat4x2" => Type::Mat(4, 2),
         "mat4x3" => Type::Mat(4, 3),
+        "samplerBuffer" => Type::Sampler(SamplerKind::Buffer),
+        "isamplerBuffer" | "usamplerBuffer" => Type::Sampler(SamplerKind::BufferInteger),
         "samplerCube" => Type::Sampler(SamplerKind::Cube),
         "isamplerCube" | "usamplerCube" => Type::Sampler(SamplerKind::Cube),
         "sampler1DShadow"

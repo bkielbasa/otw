@@ -339,6 +339,40 @@ fn steps(lines: &[String]) -> Vec<Vec<String>> {
     steps
 }
 
+/// A child hidden by ShowWindow while WM_SETREDRAW FALSE holds its bit
+/// leaves the screen (its parent paints there, #2962) with no message and
+/// the answer 0, and WM_SETREDRAW TRUE brings it back as any hidden
+/// window; a top-level window stays drawn.
+#[test]
+fn a_child_hidden_while_its_redraw_is_off_leaves_the_screen() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().gui.screen = (1024, 768);
+    let mut p = Probe { ctx: &ctx, memory: Sparse::new(4), out: Vec::new(), quiet: true, named: Vec::new(), making: None };
+    p.memory.write_bytes(NAME, b"vis2303\0").unwrap();
+    let class = View::new(&p.memory, &WNDCLASS, CLASS);
+    class.set(&mut p, 1, PROC);
+    class.set(&mut p, 9, NAME);
+    assert_ne!(p.api("RegisterClassA", &[CLASS]), 0);
+    let top = p.create(WS_OVERLAPPEDWINDOW | WS_VISIBLE, (40, 40, 300, 200), 0);
+    let child = p.create(WS_CHILD | WS_VISIBLE, (10, 10, 100, 60), top);
+    let on_screen = |hwnd: u32| ctx.shared.borrow().gui.window(hwnd).unwrap().visible;
+
+    p.api("SendMessageA", &[child, WM_SETREDRAW, 0, 0]);
+    assert!(on_screen(child));
+    p.quiet = false;
+    assert_eq!(p.api("ShowWindow", &[child, SW_HIDE]), 0);
+    assert!(p.out.is_empty(), "{:?}", p.out);
+    assert!(!on_screen(child));
+    assert_eq!(p.api("IsWindowVisible", &[child]), 0);
+    p.api("SendMessageA", &[child, WM_SETREDRAW, 1, 0]);
+    assert!(on_screen(child));
+    assert_ne!(p.api("IsWindowVisible", &[child]), 0);
+
+    p.api("SendMessageA", &[top, WM_SETREDRAW, 0, 0]);
+    assert_eq!(p.api("ShowWindow", &[top, SW_HIDE]), 0);
+    assert!(on_screen(top));
+}
+
 /// Windows' lines after the attribution and the `sizeof` line.
 fn windows() -> Vec<String> {
     WINDOWS.lines().filter(|l| !l.starts_with('#')).skip(1).map(str::to_string).collect()

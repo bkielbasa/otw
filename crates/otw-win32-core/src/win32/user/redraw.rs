@@ -89,6 +89,30 @@ fn drop_updates(gui: &mut GuiState, hwnd: u32) {
     }
 }
 
+/// ShowWindow(SW_HIDE) of a child whose bit WM_SETREDRAW took: Windows
+/// does nothing and sends nothing, and the child is a hidden one from then
+/// on, which its parent paints over (a window without WS_VISIBLE is not
+/// clipped out of its parent and gets no WM_PAINT). A program that hides
+/// a child while it is frozen and never thaws it counts on that: wxWidgets
+/// sends WM_SETREDRAW TRUE to shown windows only, and PrusaSlicer hides
+/// its "Export G-code" row so (#2962). OTW takes the child off the screen
+/// at once: nothing would else draw over it. A top-level window is left
+/// as it is.
+pub(super) fn hide_child_with_redraw_off(ctx: &ApiContext, hwnd: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    let Some(window) = shared.gui.window_mut(hwnd) else {
+        return;
+    };
+    if !(window.visible && window.redraw_off && window.style & WS_CHILD != 0) {
+        return;
+    }
+    window.visible = false;
+    window.redraw_off = false;
+    let (parent, rect) = (window.parent, Rect::sized(window.x, window.y, window.width, window.height));
+    invalidate_parent_area(&mut shared.gui, parent, rect);
+    shared.gui.mark_dirty();
+}
+
 /// DefWindowProc's WM_SETREDRAW: `on` gives the window WS_VISIBLE, else
 /// it is taken. Answers 0.
 pub(super) fn set_redraw(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {

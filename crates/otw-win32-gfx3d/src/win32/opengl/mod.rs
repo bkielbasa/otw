@@ -45,6 +45,7 @@ pub mod replay;
 pub mod select;
 pub mod shading;
 pub mod swizzle;
+pub mod texbuffer;
 pub mod textures;
 mod glu;
 
@@ -118,3 +119,5 @@ mod tests_blit;
 mod tests_high;
 #[cfg(test)]
 mod tests_swizzle;
+#[cfg(test)]
+mod tests_geometry;

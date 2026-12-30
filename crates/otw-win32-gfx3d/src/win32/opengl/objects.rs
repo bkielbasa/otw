@@ -13,6 +13,7 @@ use super::glsl::{self, Base, Linked, StageKind, Type};
 
 pub const GL_FRAGMENT_SHADER: u32 = 0x8B30;
 pub const GL_VERTEX_SHADER: u32 = 0x8B31;
+pub const GL_GEOMETRY_SHADER: u32 = 0x8DD9;
 
 #[derive(Clone, Debug, Default)]
 pub struct Buffer {
@@ -85,10 +86,10 @@ pub struct ShaderObject {
 
 impl ShaderObject {
     pub fn stage(&self) -> StageKind {
-        if self.kind == GL_VERTEX_SHADER {
-            StageKind::Vertex
-        } else {
-            StageKind::Fragment
+        match self.kind {
+            GL_VERTEX_SHADER => StageKind::Vertex,
+            GL_GEOMETRY_SHADER => StageKind::Geometry,
+            _ => StageKind::Fragment,
         }
     }
 
@@ -181,10 +182,11 @@ impl ProgramObject {
         let result = (|| {
             let vs = pick(StageKind::Vertex)?;
             let fs = pick(StageKind::Fragment)?;
+            let gs = pick(StageKind::Geometry)?;
             if vs.is_none() && fs.is_none() {
                 return Err("no shaders attached".to_string());
             }
-            glsl::link(vs, fs, &self.frag_bindings)
+            glsl::link_stages(vs, gs, fs, &self.frag_bindings)
         })();
         match result {
             Ok(linked) => {
@@ -511,6 +513,9 @@ pub struct Objects {
     /// Sampler objects (glGenSamplers) and queries (glGenQueries).
     pub samplers: HashMap<u32, super::textures::SamplerParams>,
     pub queries: HashMap<u32, Query>,
+    /// The buffer glTexBuffer attached to each buffer texture, by the
+    /// texture's name (`texbuffer`).
+    pub texture_buffers: HashMap<u32, super::texbuffer::Attached>,
     pub next_sampler: u32,
     pub next_query: u32,
     /// The last GL_TIMESTAMP handed out.

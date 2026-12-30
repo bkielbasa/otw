@@ -150,7 +150,7 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glWindowPos2iv" | "glWindowPos2fv" | "glWindowPos2dv" | "glWindowPos3iv" | "glWindowPos3fv" | "glWindowPos3dv"
         | "glSecondaryColor3fv" | "glSecondaryColor3ubv" | "glFogCoordfv" => "i",
         "glWindowPos2i" | "glVertexAttribI1i" => "ii",
-        "glWindowPos3i" => "iii",
+        "glWindowPos3i" | "glTexBuffer" => "iii",
         "glWindowPos2d" => "dd",
         "glWindowPos3d" => "ddd",
         "glClientWaitSync" | "glWaitSync" => "iiq",
@@ -606,7 +606,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         // ── Shaders and programs ────────────────────────────────────
         "glCreateShader" => {
             let kind = a.u(0);
-            if kind != GL_VERTEX_SHADER && kind != GL_FRAGMENT_SHADER {
+            if kind != GL_VERTEX_SHADER && kind != GL_FRAGMENT_SHADER && kind != super::objects::GL_GEOMETRY_SHADER {
                 cur(ctx, thread, |c, _| set_error(c, gl::GL_INVALID_ENUM));
                 return Some(0);
             }
@@ -632,7 +632,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 let p = if wide { memory.read_u64_at(strings + i * 8).unwrap_or(0) } else { u64::from(memory.read_u32_at(strings + i * 4).unwrap_or(0)) };
                 let length = if lengths != 0 { memory.read_u32_at(lengths + i * 4).unwrap_or(u32::MAX) as i32 } else { -1 };
                 let bytes = if length < 0 {
-                    crate::kernel::memory::read_cstr_at(memory, p)
+                    // (However long: libvgcode's segment shader is 6 kB
+                    // in one string, and lost its end, #2962.)
+                    crate::kernel::memory::read_long_cstr_at(memory, p)
                 } else {
                     memory.read_bytes_at(p, length as usize).unwrap_or_default()
                 };
@@ -1550,6 +1552,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glIsQuery" => u64::from(cur(ctx, thread, |c, _| c.objects.queries.contains_key(&a.u(0)))),
         "glIsSampler" => u64::from(cur(ctx, thread, |c, _| c.objects.samplers.contains_key(&a.u(0)))),
+        "glTexBuffer" => {
+            cur(ctx, thread, |c, _| super::texbuffer::tex_buffer(c, a.u(0), a.u(1), a.u(2)));
+            0
+        }
         "glBindSampler" => {
             cur(ctx, thread, |c, _| match c.unit_samplers.get_mut(a.u(0) as usize) {
                 Some(slot) if a.u(1) == 0 || c.objects.samplers.contains_key(&a.u(1)) => *slot = a.u(1),
@@ -2080,24 +2086,30 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
         }
         return Cmd::Draw(mode, vertices);
     }
-    for instance in 0..instances {
-        let vertices: Vec<ShadedVertex> = list
-            .iter()
-            .map(|&index| {
-                let mut g = plan.current_generic;
-                for (i, s, divisor) in &generic {
-                    let e = if *divisor > 0 { instance / divisor } else { index };
-                    g[*i] = s.element(e);
-                }
-                // Generic attribute 0 stands for gl_Vertex without a
-                // vertex array (compatibility profiles alias them).
-                let mut vertex = fixed_vertex(index);
-                if fixed[0].is_none() && generic.iter().any(|(i, _, _)| *i == 0) {
-                    vertex.position = g[0].map(f32::from_bits);
-                }
-                ShadedVertex { fixed: vertex, generic: g, id: index, instance }
-            })
-            .collect();
+    let shaded = |index: u32, instance: u32| {
+        let mut g = plan.current_generic;
+        for (i, s, divisor) in &generic {
+            let e = if *divisor > 0 { instance / divisor } else { index };
+            g[*i] = s.element(e);
+        }
+        // Generic attribute 0 stands for gl_Vertex without a
+        // vertex array (compatibility profiles alias them).
+        let mut vertex = fixed_vertex(index);
+        if fixed[0].is_none() && generic.iter().any(|(i, _, _)| *i == 0) {
+            vertex.position = g[0].map(f32::from_bits);
+        }
+        ShadedVertex { fixed: vertex, generic: g, id: index, instance }
+    };
+    // Instances of a list of whole primitives are one longer list, drawn
+    // in passes of many instances each (#2962: PrusaSlicer's G-code
+    // preview draws a segment an instance, thousands a frame, and a pass
+    // each took most of the frame's time).
+    let together = instances_together(mode, list.len());
+    let mut instance = 0;
+    while instance < instances {
+        let upto = instance.saturating_add(together).min(instances);
+        let vertices: Vec<ShadedVertex> = (instance..upto).flat_map(|instance| list.iter().map(move |&index| (index, instance))).map(|(index, instance)| shaded(index, instance)).collect();
+        instance = upto;
         // The fragments are shaded without the process's lock (#161): a
         // frame of a 1080p video took seconds, and the desktop, which looks
         // at every program's windows, and the program's other threads
@@ -2119,6 +2131,24 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
         }
     }
     Cmd::Nop
+}
+
+/// How many instances of a draw of `count` vertices as `mode` go into one
+/// pass: many when the instances' vertices one after another are the same
+/// primitives (a list of whole points, lines or triangles), up to about
+/// 2^16 vertices a pass; else one (a strip, a fan or a loop joins its
+/// vertices, and would join two instances).
+pub(super) fn instances_together(mode: u32, count: usize) -> u32 {
+    let per = match mode {
+        gl::GL_POINTS => 1,
+        gl::GL_LINES => 2,
+        gl::GL_TRIANGLES => 3,
+        _ => return 1,
+    };
+    if count == 0 || count % per != 0 {
+        return 1;
+    }
+    ((1usize << 16) / count).max(1) as u32
 }
 
 /// glGetIntegerv and friends for state past 1.1; None when not one.
@@ -2174,6 +2204,11 @@ pub fn get_values(c: &Context, pname: u32) -> Option<Vec<f64>> {
         0x84F8 => one(super::proxy::MAX_TEXTURE_SIZE), // GL_MAX_RECTANGLE_TEXTURE_SIZE
         0x88FF => one(super::proxy::MAX_ARRAY_TEXTURE_LAYERS), // GL_MAX_ARRAY_TEXTURE_LAYERS
         0x8B8B => one(0x1101),                      // GL_FRAGMENT_SHADER_DERIVATIVE_HINT
+        super::texbuffer::GL_MAX_TEXTURE_BUFFER_SIZE => one(super::texbuffer::MAX_ELEMENTS),
+        super::texbuffer::GL_TEXTURE_BINDING_BUFFER => one(c.bound_to(super::texbuffer::GL_TEXTURE_BUFFER)),
+        super::texbuffer::GL_TEXTURE_BUFFER_DATA_STORE_BINDING => {
+            one(c.objects.texture_buffers.get(&c.bound_to(super::texbuffer::GL_TEXTURE_BUFFER)).map_or(0, |a| a.buffer))
+        }
         0x8DF8 => one(0),                           // GL_SHADER_BINARY_FORMATS
         0x0D3B => one(super::attrib::MAX_ATTRIB_DEPTH as u32), // GL_MAX_CLIENT_ATTRIB_STACK_DEPTH
         0x8B8C => None,

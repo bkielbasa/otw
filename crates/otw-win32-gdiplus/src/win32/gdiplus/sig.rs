@@ -245,6 +245,34 @@ pub fn signature(name: &str) -> Option<&'static str> {
         | "GdipSetStringFormatMeasurableCharacterRanges" => "ppp",
         "GdipSetStringFormatTabStops" => "pfpp",
         "GdipGetStringFormatTabStops" => "pppp",
+
+        // ── Named, not done: each answers NotImplemented ──
+        // (A program that binds the whole flat API by name before its
+        // first drawing gives GDI+ up when one name is missing: wxWidgets'
+        // wxGraphicsContext resolves 603 names, and PrusaSlicer 2.9.8 then
+        // reads through the context it did not get, #2962.)
+        "GdipDeletePathIter" | "GdipPathIterRewind" | "GdipResetPageTransform" | "GdipDeleteCachedBitmap" => "p",
+        "GdipCreatePathIter" | "GdipPathIterGetCount" | "GdipPathIterGetSubpathCount" | "GdipPathIterIsValid"
+        | "GdipPathIterHasCurve" | "GdipGetRegionDataSize" | "GdipGetPathGradientPath" | "GdipSetPathGradientPath"
+        | "GdipGetPathGradientBlendCount" | "GdipGetPathGradientPresetBlendCount"
+        | "GdipCreateBitmapFromDirectDrawSurface" | "GdipSetImageAttributesToIdentity" | "GdipGetMetafileHeaderFromEmf"
+        | "GdipGetHemfFromMetafile" | "GdipSetImageAttributesCachedBackground" | "GdipTestControl"
+        | "GdipSetImageAttributesICMMode" => "pp",
+        "GdipPathIterNextMarkerPath" | "GdipCreateRegionRgnData" | "GdipCreateBitmapFromGdiDib"
+        | "GdipGetImageAttributesAdjustedPalette" | "GdipCreateStreamOnFile" | "GdipCreateMetafileFromEmf"
+        | "GdipCreateMetafileFromWmfFile" | "GdipComment" | "GdipCreateCachedBitmap" | "GdipFontCollectionEnumerable" => "ppp",
+        "GdipPathIterNextSubpathPath" | "GdipPathIterNextMarker" | "GdipGetRegionData" | "GdipGetPathGradientBlend"
+        | "GdipGetPathGradientPresetBlend" | "GdipSetImageAttributesOutputChannelColorProfile"
+        | "GdipCreateMetafileFromWmf" | "GdipDrawCachedBitmap" => "pppp",
+        "GdipPathIterNextSubpath" | "GdipPathIterNextPathType" | "GdipPathIterEnumerate" | "GdipPlayMetafileRecord"
+        | "GdipFontCollectionEnumerate" => "ppppp",
+        "GdipPathIterCopyData" | "GdipEnumerateMetafileDestPoint" | "GdipEnumerateMetafileDestPointI"
+        | "GdipEnumerateMetafileDestRect" | "GdipEnumerateMetafileDestRectI" => "pppppp",
+        "GdipEnumerateMetafileDestPoints" | "GdipEnumerateMetafileDestPointsI" => "ppppppp",
+        "GdipEnumerateMetafileSrcRectDestPoint" | "GdipEnumerateMetafileSrcRectDestPointI"
+        | "GdipEnumerateMetafileSrcRectDestRect" | "GdipEnumerateMetafileSrcRectDestRectI" => "pppppppp",
+        "GdipEnumerateMetafileSrcRectDestPoints" | "GdipEnumerateMetafileSrcRectDestPointsI" => "ppppppppp",
+        "GdipWarpPath" => "ppppffffpf",
         _ => return None,
     })
 }
@@ -315,5 +343,10 @@ mod tests {
         }
         assert_eq!(signature("GdipDrawImageRectRect").unwrap().len(), 14);
         assert!(signature("GdipNoSuchThing").is_none());
+        // (Names a program binds without calling them, #2962.)
+        assert_eq!(signature("GdipWindingModeOutline"), Some("ppf"));
+        assert_eq!(signature("GdipWarpPath").map(str::len), Some(10));
+        assert_eq!(signature("GdipPathIterNextSubpath").map(str::len), Some(5));
+        assert_eq!(signature("GdipEnumerateMetafileSrcRectDestPointsI").map(str::len), Some(9));
     }
 }

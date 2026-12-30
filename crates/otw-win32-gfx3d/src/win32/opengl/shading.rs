@@ -13,6 +13,7 @@ use crate::platform::prelude::*;
 
 use std::{collections::HashMap, rc::Rc};
 
+pub(super) mod geometry;
 pub(super) mod lanes;
 mod plain;
 pub(super) mod rect;
@@ -169,11 +170,20 @@ pub(super) struct Bound<'a> {
     /// The first sampler slots' textures when they are plain 2D ones
     /// (`plain::Plain`, `with_plain`).
     plain: [Option<plain::Plain<'a>>; 4],
+    /// What the slots' buffer samplers read (`texbuffer::views`; empty
+    /// without one).
+    buffers: Vec<Option<super::texbuffer::View<'a>>>,
 }
 
 impl<'a> Bound<'a> {
     fn new(constants: &'a [[u32; 4]], textures: &'a HashMap<u32, Texture>, units: &'a [u32; 16], sampler_units: &'a [u32]) -> Self {
-        Bound { constants, textures, units, sampler_units, plain: [None; 4] }
+        Bound { constants, textures, units, sampler_units, plain: [None; 4], buffers: Vec::new() }
+    }
+
+    /// With the buffers its buffer samplers read.
+    fn with_buffers(mut self, buffers: Vec<Option<super::texbuffer::View<'a>>>) -> Self {
+        self.buffers = buffers;
+        self
     }
 
     /// With its plain textures resolved (once for many samples: a quad's),
@@ -237,6 +247,10 @@ impl Bindings for Bound<'_> {
     }
 
     fn load(&self, texture: u32, coord: [i32; 4], offset: [i32; 3]) -> [u32; 4] {
+        // A buffer texture's element (one index, no level).
+        if let Some(Some(view)) = self.buffers.get(texture as usize) {
+            return view.fetch(coord[0]);
+        }
         let Some(t) = self.texture(texture) else { return [0; 4] };
         // texelFetchOffset's offset (0 otherwise; an array's layer has none).
         let coord = [coord[0].wrapping_add(offset[0]), coord[1].wrapping_add(offset[1]), coord[2].wrapping_add(offset[2]), coord[3]];
@@ -248,6 +262,9 @@ impl Bindings for Bound<'_> {
     }
 
     fn resinfo(&self, texture: u32, mip: u32) -> [f32; 4] {
+        if let Some(Some(view)) = self.buffers.get(texture as usize) {
+            return [view.len() as f32, 1.0, 1.0, 1.0];
+        }
         let Some(t) = self.texture(texture) else { return [0.0; 4] };
         t.size_of(mip as usize)
     }
@@ -498,7 +515,7 @@ impl Context {
                 let textures = core::mem::take(&mut self.textures);
                 let mut out = Vec::with_capacity(vertices.len());
                 {
-                    let bound = Bound::new(&constants, &textures, &units, &sampler_units);
+                    let bound = Bound::new(&constants, &textures, &units, &sampler_units).with_buffers(super::texbuffer::views(&self.objects, &linked, &units));
                     let mut lanes = lanes::VertexLanes::of(&vs.shader, &bound, vertices.len());
                     let mut ran = false;
                     for (i, v) in vertices.iter().enumerate() {
@@ -567,13 +584,51 @@ impl Context {
                 })
                 .collect(),
         };
+        // The geometry stage: its primitives are what is drawn, their
+        // vertices' values its outputs.
+        let geometry = linked.geometry.as_ref().zip(linked.vertex.as_ref()).filter(|_| linked.fragment.is_some());
+        let (mode, transformed) = match geometry {
+            Some((gs, vs)) => {
+                let bound = Bound::new(&constants, &self.textures, &units, &sampler_units).with_buffers(super::texbuffer::views(&self.objects, &linked, &units));
+                let (mode, emitted) = geometry::run(gs, vs, mode, &transformed, &bound, self.provoking_first);
+                let register = |name: &str| gs.outputs.iter().find(|o| o.name == name).map(|o| o.reg as usize * 4);
+                let size = register("gl_PointSize").filter(|_| self.is_enabled(GL_VERTEX_PROGRAM_POINT_SIZE));
+                sizes = emitted.iter().map(|v| size.and_then(|at| v.values.get(at).copied()).unwrap_or(self.point_size)).collect();
+                if planes != 0 {
+                    let clip_distance = register("gl_ClipDistance");
+                    distances = emitted
+                        .iter()
+                        .map(|v| {
+                            core::array::from_fn(|i| match clip_distance {
+                                _ if planes & (1 << i) == 0 => 0.0,
+                                Some(at) => v.values.get(at + 4 * i).copied().unwrap_or(0.0),
+                                None => (0..4).map(|c| clip_space_planes[i][c] * v.position[c]).sum(),
+                            })
+                        })
+                        .collect();
+                }
+                flat.clear();
+                for o in &gs.outputs {
+                    let at = o.reg as usize * 4;
+                    let end = at + o.ty.regs() as usize * 4;
+                    if flat.len() < end {
+                        flat.resize(end, false);
+                    }
+                    flat[at..end].fill(o.flat);
+                }
+                (mode, emitted)
+            }
+            None => (mode, transformed),
+        };
         if linked.vertex.is_none() || linked.fragment.is_none() {
             // The fixed function's layout on one side: its colour first,
             // flat by glShadeModel (a back colour follows it, `clip`).
             flat = if self.shade_flat { vec![true; 4] } else { Vec::new() };
         }
-        // The fragment stage.
-        let fragment = linked.fragment.as_ref().map(|fs| self.fragment_program(&linked, fs, linked.vertex.as_ref(), constants, sampler_units, units, &sampler_objects));
+        // The fragment stage: its inputs are the outputs of the stage
+        // before it.
+        let before = geometry.map(|(gs, _)| gs).or(linked.vertex.as_ref());
+        let fragment = linked.fragment.as_ref().map(|fs| self.fragment_program(&linked, fs, before, constants, sampler_units, units, &sampler_objects));
         let mut setup = self.setup_public();
         setup.flat = flat;
         let program = fragment.map(Box::new);
@@ -582,6 +637,11 @@ impl Context {
         if let Some(vs) = &linked.vertex {
             extras.distances = distances;
             (extras.two_side, extras.back) = program_back_colours(vs, linked.fragment.is_some(), self.is_enabled(GL_VERTEX_PROGRAM_TWO_SIDE));
+        }
+        if geometry.is_some() {
+            // (Edge flags and back colours are the vertex stage's.)
+            extras.edges = Vec::new();
+            (extras.two_side, extras.back) = (false, Vec::new());
         }
         self.begin_pass(mode, transformed, sizes, setup, program, extras)
     }
@@ -720,6 +780,7 @@ impl Context {
                 K::Array2 => &[GL_TEXTURE_2D_ARRAY],
                 K::Ms | K::MsInteger => &[GL_TEXTURE_2D_MULTISAMPLE, GL_TEXTURE_2D_MULTISAMPLE_ARRAY],
                 K::MsArray => &[GL_TEXTURE_2D_MULTISAMPLE_ARRAY],
+                K::Buffer | K::BufferInteger => &[super::texbuffer::GL_TEXTURE_BUFFER],
                 // Integer and shadow samplers of any shape: the first
                 // bound, 2D first.
                 _ => &[GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_RECTANGLE, GL_TEXTURE_1D, GL_TEXTURE_1D_ARRAY],

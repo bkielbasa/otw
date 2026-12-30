@@ -119,6 +119,7 @@ pub fn is_target(target: u32) -> bool {
             | GL_TEXTURE_2D_ARRAY
             | GL_TEXTURE_2D_MULTISAMPLE
             | GL_TEXTURE_2D_MULTISAMPLE_ARRAY
+            | super::texbuffer::GL_TEXTURE_BUFFER
     )
 }
 

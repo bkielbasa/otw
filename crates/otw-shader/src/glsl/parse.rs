@@ -74,6 +74,9 @@ pub struct Qualifiers {
     pub index: Option<i64>,
     pub binding: Option<i64>,
     pub centroid: bool,
+    /// Every name of `layout(...)` with its value (`lines`,
+    /// `max_vertices = 4`): a geometry shader's primitives.
+    pub layout: Vec<(String, Option<i64>)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -137,6 +140,8 @@ pub enum External {
     Function(Function),
     Struct(String, Vec<Field>),
     Block(Block),
+    /// `layout(lines) in;`: a layout for a whole interface.
+    Layout(Qualifiers),
 }
 
 /// The basic type names.
@@ -150,7 +155,7 @@ pub fn is_basic_type(name: &str) -> bool {
             | "mat4x3" | "mat4x4"
             | "sampler1D" | "sampler2D" | "sampler3D" | "samplerCube" | "sampler2DRect" | "sampler1DShadow"
             | "sampler2DShadow" | "samplerCubeShadow" | "sampler2DArray" | "sampler2DArrayShadow" | "sampler2DMS"
-            | "samplerBuffer" | "isampler2D" | "usampler2D" | "isampler3D" | "usampler3D" | "isamplerCube"
+            | "samplerBuffer" | "isamplerBuffer" | "usamplerBuffer" | "isampler2D" | "usampler2D" | "isampler3D" | "usampler3D" | "isamplerCube"
             | "usamplerCube" | "sampler2DRectShadow" | "sampler2DMSArray" | "isampler2DMS" | "usampler2DMS"
             | "isampler2DMSArray" | "usampler2DMSArray"
     )
@@ -313,6 +318,7 @@ impl<'a> Parser<'a> {
                             "binding" => q.binding = value,
                             _ => {}
                         }
+                        q.layout.push((name, value));
                         if !self.eat(",") {
                             break;
                         }
@@ -426,6 +432,11 @@ impl<'a> Parser<'a> {
                 while !self.eat(";") {
                     self.at += 1;
                 }
+                continue;
+            }
+            // `layout(triangle_strip, max_vertices = 4) out;`
+            if !qualifiers.layout.is_empty() && self.eat(";") {
+                out.push(External::Layout(qualifiers));
                 continue;
             }
             // A block: `uniform Name { ... } instance;`

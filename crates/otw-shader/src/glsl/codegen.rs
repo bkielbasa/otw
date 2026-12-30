@@ -36,7 +36,11 @@ const REGS_LARGEST: u32 = 1 << 16;
 pub enum StageKind {
     Vertex,
     Fragment,
+    /// Between the two (GLSL 1.50): `codegen::geometry`.
+    Geometry,
 }
+
+mod geometry;
 
 /// A stage's input or output: a vertex attribute, a varying, a fragment
 /// output, by name, in registers from `reg`.
@@ -235,6 +239,8 @@ struct Gen<'a> {
     broadcast: bool,
     writes_depth: bool,
     uses_discard: bool,
+    /// A geometry shader's primitives.
+    primitives: geometry::Primitives,
 }
 
 fn operand(file: u8, dims: u8, index: [u32; 3]) -> Operand {
@@ -899,7 +905,8 @@ impl<'a> Gen<'a> {
                 self.inputs.push(Interface { name: d.name.clone(), ty: ty.clone(), reg, flat, location: q.location.map(|l| l as u32) });
                 (Val::at(ty, file::INPUT, reg), false)
             }
-            (Storage::Varying, StageKind::Vertex) | (Storage::Out, StageKind::Vertex) => {
+            (Storage::Varying | Storage::In, StageKind::Geometry) => (self.geometry_input(&d.name, ty, q.flat)?, false),
+            (Storage::Varying, StageKind::Vertex) | (Storage::Out, StageKind::Vertex | StageKind::Geometry) => {
                 let reg = self.next_output;
                 self.next_output += ty.regs();
                 let flat = q.flat || ty.base().is_some_and(|b| b != Base::Float);
@@ -973,6 +980,11 @@ impl<'a> Gen<'a> {
         let rw = |val: Val| Some(Var { val, writable: true });
         if let Some(v) = builtin_constant(name) {
             return Ok(ro(Val::int(v as i32)));
+        }
+        if self.stage == StageKind::Geometry {
+            if let Some(var) = self.geometry_builtin(name)? {
+                return Ok(Some(var));
+            }
         }
         Ok(match (self.stage, name) {
             (_, "gl_ModelViewMatrix" | "gl_ProjectionMatrix" | "gl_ModelViewProjectionMatrix" | "gl_ModelViewMatrixInverse"
@@ -1467,6 +1479,9 @@ impl<'a> Gen<'a> {
         }
         if self.functions.iter().any(|f| f.name == t.name) {
             return self.call_user(&t.name, args);
+        }
+        if let Some(done) = self.geometry_call(&t.name, args.len()) {
+            return done;
         }
         let mut values = Vec::with_capacity(args.len());
         for a in args {
@@ -2283,7 +2298,7 @@ impl<'a> Gen<'a> {
         // textureSize of a multisample or rectangle sampler has no level.
         let coord = match args.get(1) {
             Some(c) => c.clone(),
-            None if name == "textureSize" && (kind.multisample() || kind == SamplerKind::Rect) => Val::int(0),
+            None if name == "textureSize" && (kind.multisample() || matches!(kind, SamplerKind::Rect | SamplerKind::Buffer | SamplerKind::BufferInteger)) => Val::int(0),
             None => return Err(format!("'{name}': no coordinates")),
         };
         match name {
@@ -2478,7 +2493,7 @@ impl<'a> Gen<'a> {
             "textureSize" => {
                 // ivec2 mostly; int for 1D, ivec3 for 3D and 2D arrays.
                 let n: u8 = match kind {
-                    SamplerKind::D1 => 1,
+                    SamplerKind::D1 | SamplerKind::Buffer | SamplerKind::BufferInteger => 1,
                     SamplerKind::D3 | SamplerKind::Array2 | SamplerKind::MsArray => 3,
                     _ => 2,
                 };
@@ -2706,13 +2721,23 @@ pub fn translate(
         inputs: Vec::new(),
         outputs: Vec::new(),
         next_input: 0,
-        // A vertex shader's o0 is gl_Position.
-        next_output: u32::from(stage == StageKind::Vertex),
+        // A vertex or geometry shader's o0 is gl_Position.
+        next_output: u32::from(stage != StageKind::Fragment),
         broadcast: false,
         writes_depth: false,
         uses_discard: false,
+        primitives: geometry::Primitives::default(),
     };
     let _ = g.version;
+    // A geometry shader's primitives size its inputs: first.
+    if stage == StageKind::Geometry {
+        for ext in unit {
+            if let External::Layout(q) = ext {
+                g.primitives.declare(q);
+            }
+        }
+        g.primitives.check()?;
+    }
     // Globals first (their initializers run before main), then main.
     for ext in unit {
         match ext {
@@ -2735,6 +2760,7 @@ pub fn translate(
             }
             External::Block(b) => g.declare_block(b)?,
             External::Function(f) => g.functions.push(f.clone()),
+            External::Layout(_) => {}
         }
     }
     let main = g
@@ -2773,7 +2799,19 @@ pub fn translate(
         && program.instructions.iter().any(|i| {
             matches!(i.opcode, op::DERIV_RTX | op::DERIV_RTY | op::DERIV_RTX_COARSE..=op::DERIV_RTY_FINE | op::SAMPLE | op::SAMPLE_C | op::SAMPLE_B | op::LOD)
         });
-    let shader = Shader::assemble(if stage == StageKind::Vertex { Stage::Vertex } else { Stage::Pixel }, program)?;
+    if stage == StageKind::Geometry {
+        program.input_primitive = g.primitives.input;
+        program.output_topology = g.primitives.output;
+        program.max_output_vertices = g.primitives.max_vertices;
+    }
+    let shader = Shader::assemble(
+        match stage {
+            StageKind::Vertex => Stage::Vertex,
+            StageKind::Fragment => Stage::Pixel,
+            StageKind::Geometry => Stage::Geometry,
+        },
+        program,
+    )?;
     Ok(StageCode {
         stage,
         shader,

@@ -248,6 +248,9 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
     let nothing_to_show = cmd == 5 && was_visible && !minimized;
     let activating = show && !child && !matches!(cmd, 4 | 7 | 8) && !(already_active && !was_visible) && !nothing_to_show;
     let mut activated = false;
+    if !show && redraw_off {
+        redraw::hide_child_with_redraw_off(ctx, hwnd);
+    }
     if show != was_visible {
         // (ShowWindow's alone: SetWindowPos's SWP_SHOWWINDOW and
         // SWP_HIDEWINDOW send no WM_SHOWWINDOW. #860: run 50366315121.)
