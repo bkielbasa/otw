@@ -112,13 +112,19 @@ impl Painter<'_> {
     /// (0x00RRGGBB; black off the surface): what an icon's XOR and alpha
     /// pixels draw over (#2111).
     pub fn under(&self, x: i32, y: i32) -> Rgb {
+        self.under_whole(x, y) & 0xFF_FFFF
+    }
+
+    /// [`under`](Self::under) with the pixel's top byte, its alpha on a
+    /// surface that has one.
+    pub fn under_whole(&self, x: i32, y: i32) -> Rgb {
         let (x, y) = if self.zoom.active() {
             let rect = self.device(Rect::sized(x, y, 1, 1));
             (rect.left, rect.top)
         } else {
             (self.place(x, 1) + self.ox, y + self.oy)
         };
-        self.surface.get(x, y).unwrap_or(0) & 0xFF_FFFF
+        self.surface.get(x, y).unwrap_or(0)
     }
 
     pub fn hline(&mut self, x0: i32, x1: i32, y: i32, color: Rgb) {

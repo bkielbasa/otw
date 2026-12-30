@@ -214,6 +214,9 @@ pub struct Look {
     pub glyph_color: Rgb,
     /// A circle instead of a box (radio buttons).
     pub round: bool,
+    /// The fill lets the ground through ([`Look::overlay`]): it is the
+    /// colour the part has on white.
+    pub through: bool,
     pub text: Rgb,
 }
 
@@ -227,8 +230,22 @@ impl Look {
             glyph: Glyph::None,
             glyph_color: GLYPH,
             round: false,
+            through: false,
             text: INK,
         }
+    }
+
+    /// The fill as what goes over the ground: the thinnest premultiplied
+    /// colour, and its alpha, that makes `fill` of white. On a dark
+    /// ground it hardly shows, as the menu bar's parts on Windows.
+    pub fn overlay(fill: Rgb) -> (Rgb, u8) {
+        let least = [16, 8, 0].map(|shift| fill >> shift & 0xFF).into_iter().min().unwrap_or(0);
+        (fill - least * 0x01_0101, 255 - least as u8)
+    }
+
+    fn through(mut self) -> Look {
+        self.through = true;
+        self
     }
 
     fn fill(mut self, color: Rgb) -> Look {
@@ -270,7 +287,7 @@ impl Look {
     /// Whether the part leaves some of its rectangle undrawn (what is
     /// behind shows through): no fill, rounded corners, a circle.
     pub fn partly_transparent(&self) -> bool {
-        self.fill.is_none() || self.radius > 0 || self.round
+        self.fill.is_none() || self.radius > 0 || self.round || self.through
     }
 }
 
@@ -789,8 +806,11 @@ pub fn menu_look(palette: &theme::Palette, part: i32, state: i32) -> Option<Look
         // MENU_BARBACKGROUND, MENU_POPUPBACKGROUND.
         7 | 9 => Look::new().fill(palette.surface).text(palette.text),
         // MENU_BARITEM: normal, hot, pushed, disabled, disabled hot,
-        // disabled pushed.
-        8 => item(matches!(state, 2 | 3)).text(ink(state >= 4)),
+        // disabled pushed. The highlight lets the bar through (lo2953.c,
+        // group bar: 5 of 255 darker on white, nothing on black):
+        // LibreOffice draws it on its own dark bar, under its own light
+        // text (#2953).
+        8 => item(matches!(state, 2 | 3)).through().text(ink(state >= 4)),
         // MENU_POPUPBORDERS.
         10 => Look::new().border(palette.border).text(palette.text),
         // MENU_POPUPCHECK: a check mark or a bullet, normal or disabled.

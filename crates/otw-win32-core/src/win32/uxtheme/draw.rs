@@ -9,7 +9,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::look::{Glyph, Look};
-use crate::win32::gfx::{Rect, Rgb};
+use crate::win32::gfx::{self, Rect, Rgb};
 use crate::win32::theme;
 use crate::win32::user::Painter;
 
@@ -29,10 +29,28 @@ pub fn draw(p: &mut Painter<'_>, look: &Look, rect: Rect) {
     }
     if look.round {
         circle(p, look, rect);
+    } else if let (true, Some(fill)) = (look.through, look.fill) {
+        see_through(p, look.radius, fill, rect);
     } else {
         face(p, look, rect);
     }
     glyph(p, look, rect);
+}
+
+/// A box with cut corners that lets the ground through: `fill` is what it
+/// makes of white ([`Look::overlay`]). A pixel's alpha, where the surface
+/// has one, is blended with it.
+fn see_through(p: &mut Painter<'_>, radius: i32, fill: Rgb, rect: Rect) {
+    let (colour, alpha) = Look::overlay(fill);
+    let blend = gfx::Blend { constant: 255, per_pixel: true };
+    for row in 0..rect.height() {
+        let inset = theme::corner_inset(radius, row.min(rect.height() - 1 - row));
+        for x in rect.left + inset..rect.right - inset {
+            let below = p.under_whole(x, rect.top + row);
+            let (mixed, whole) = gfx::blend_pixel(below & 0xFF_FFFF, (below >> 24) as u8, colour, alpha, blend);
+            p.pixel(x, rect.top + row, mixed | u32::from(whole) << 24);
+        }
+    }
 }
 
 /// A box: fill, then the border on its sides (rounded corners when it has

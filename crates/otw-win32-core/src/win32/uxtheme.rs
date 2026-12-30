@@ -777,7 +777,8 @@ fn draw_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, loo
         // one), not with GDI's alpha 0: Qt's windowsvista style draws its
         // radio buttons so, into its backing store or a cleared buffer
         // whose alpha it then reads (#1970, OBS Studio's wizard).
-        let alpha = opaque && target.surface.alpha;
+        // (A part that lets the ground through blends its alpha itself.)
+        let alpha = opaque && target.surface.alpha && !look.through;
         let earlier = if alpha { target.surface.drawn.replace(vec![0; target.surface.pixels.len().div_ceil(64)]) } else { None };
         let mut painter = Painter { surface: target.surface, clip: region, ox: 0, oy: 0, mirror: None, zoom: Default::default() };
         draw::draw(&mut painter, look, device);
@@ -829,6 +830,7 @@ fn draw_edge(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, rect: Rec
         glyph: look::Glyph::None,
         glyph_color: color,
         round: false,
+        through: false,
         text: look::INK,
     };
     if lines > 0 {
@@ -1440,5 +1442,7 @@ mod high_tests;
 mod dark_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod bar_tests;
 #[cfg(test)]
 mod colour_tests;
