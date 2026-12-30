@@ -33,6 +33,9 @@ mod edit;
 mod edit_change;
 mod edit_keys;
 mod list_box;
+mod list_keys;
+#[cfg(test)]
+mod list_keys_tests;
 mod dir_list;
 mod dlg_dir;
 mod combo_ex;

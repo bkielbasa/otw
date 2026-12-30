@@ -999,6 +999,41 @@ pub(super) fn combo_list_tracks(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
 
 
 
+/// A key or a character moved the selection to item `next`.
+///
+/// Windows (#861, run 50479193008): the parent hears CBN_SELCHANGE of a
+/// dropped list's item, which a cancelled drop then keeps; with the list
+/// closed, CBN_SELENDOK first (and the list 0x01AF). The edit shows the
+/// item after the parent heard of it (GetWindowText in CBN_SELCHANGE is
+/// the old text; a CBS_DROPDOWNLIST's is the item's).
+fn combo_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, next: i32) {
+    let (list, edit, dropped) = (list_of(ctx, hwnd), edit_of(ctx, hwnd), combo_dropped(ctx, hwnd));
+    part_send(ctx, memory, list, 0x0186, next as u32, 0);
+    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(list) {
+        w.control.drop_selected = w.control.selected;
+    }
+    if edit == 0 {
+        combo_show_selected(ctx, memory, hwnd);
+    }
+    if !dropped {
+        notify_parent(ctx, memory, hwnd, CBN_SELENDOK);
+        part_send(ctx, memory, list, LBCB_ENDTRACK, 1, 0);
+    }
+    notify_parent(ctx, memory, hwnd, CBN_SELCHANGE);
+    if edit != 0 && user::is_window(ctx, edit) {
+        combo_show_selected(ctx, memory, hwnd);
+        part_send(ctx, memory, edit, 0x00B1, 0, u32::MAX);
+    }
+}
+
+/// The character `unit` typed in a drop-down list at `now` (milliseconds):
+/// the parent hears of an item found, the one selected too.
+pub(super) fn combo_char(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, unit: u16, now: u64) {
+    if let Some(item) = list_keys::typed_item(ctx, list_of(ctx, hwnd), unit, now) {
+        combo_go(ctx, memory, hwnd, item);
+    }
+}
+
 pub(super) fn combo_proc(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
@@ -1173,10 +1208,14 @@ pub(super) fn combo_proc(
             }
             0
         }
-        // Typing is its edit's (#861).
+        // Typing is its edit's (#861); a drop-down list goes to the item
+        // that begins with what is typed (#2953).
         WM_CHAR => {
             if edit != 0 {
                 part_send(ctx, memory, edit, msg, wparam, lparam);
+            } else {
+                let (unit, now) = (edit_layout::char_unit(ctx, hwnd, wparam), ctx.shared.borrow().ticks());
+                combo_char(ctx, memory, hwnd, unit, now);
             }
             0
         }
@@ -1196,30 +1235,15 @@ pub(super) fn combo_proc(
                         .map(|w| (w.control.selected, w.control.items.len() as i32))
                         .unwrap_or((-1, 0));
                     let next = (selected + if wparam == 0x26 { -1 } else { 1 }).clamp(0, count - 1);
-                    // Windows (#861, run 50479193008): the parent hears
-                    // CBN_SELCHANGE of a dropped list's item, which a
-                    // cancelled drop then keeps; with the list closed,
-                    // CBN_SELENDOK first (and the list 0x01AF).
-                    // The edit shows the item after the parent heard of
-                    // it (GetWindowText in CBN_SELCHANGE is the old
-                    // text; a CBS_DROPDOWNLIST's is the item's).
                     if next != selected && count > 0 {
-                        part_send(ctx, memory, list, 0x0186, next as u32, 0);
-                        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(list) {
-                            w.control.drop_selected = w.control.selected;
-                        }
-                        if edit == 0 {
-                            combo_show_selected(ctx, memory, hwnd);
-                        }
-                        if !dropped {
-                            notify_parent(ctx, memory, hwnd, CBN_SELENDOK);
-                            part_send(ctx, memory, list, LBCB_ENDTRACK, 1, 0);
-                        }
-                        notify_parent(ctx, memory, hwnd, CBN_SELCHANGE);
-                        if edit != 0 && user::is_window(ctx, edit) {
-                            combo_show_selected(ctx, memory, hwnd);
-                            part_send(ctx, memory, edit, 0x00B1, 0, u32::MAX);
-                        }
+                        combo_go(ctx, memory, hwnd, next);
+                    }
+                }
+                // (With an edit field the other keys are the edit's.)
+                _ if edit == 0 => {
+                    let (selected, next) = ctx.shared.borrow().gui.window(list).map_or((-1, None), |w| (w.control.selected, list_keys::key_target(w, wparam)));
+                    if let Some(next) = next.filter(|&next| next != selected) {
+                        combo_go(ctx, memory, hwnd, next);
                     }
                 }
                 _ => {}

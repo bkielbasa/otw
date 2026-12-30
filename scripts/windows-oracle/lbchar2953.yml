@@ -1,0 +1,38 @@
+# What typed characters and page keys do to list boxes and drop-down lists (#2953).
+name: lbchar2953
+on:
+  push:
+    branches: [ci-2953]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Typing in lists (#2953)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 14
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT lbchar2953.c user32.lib gdi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DV6 /Felbchar2953v6.exe lbchar2953.c user32.lib gdi32.lib comctl32.lib /link /manifest:embed
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "lbchar2953.exe > out\lbchar2953.txt 2>&1"
+          cmd /c "lbchar2953v6.exe > out\lbchar2953v6.txt 2>&1"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lbchar2953-${{ matrix.os }}
+          path: scripts/windows-oracle/out

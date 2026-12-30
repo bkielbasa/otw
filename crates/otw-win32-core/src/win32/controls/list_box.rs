@@ -999,7 +999,7 @@ pub(super) const LBS_EXTENDEDSEL: u32 = 0x800;
 /// of several selected: the one it last moved to), else where the caret
 /// was left (#939: LB_SETCURSEL -1 leaves it on the item that was
 /// selected; LB_SETCARETINDEX moves it while nothing is selected).
-fn lb_caret(w: &crate::win32::GuestWindow) -> i32 {
+pub(super) fn lb_caret(w: &crate::win32::GuestWindow) -> i32 {
     if w.control.selected >= 0 {
         w.control.selected
     } else {
@@ -1011,7 +1011,7 @@ fn lb_caret(w: &crate::win32::GuestWindow) -> i32 {
 /// item with the keys: `index` selected (-1: none; the caret stays where
 /// the selection was) and scrolled to. LB_ERR for none or an item that
 /// is not there.
-fn lb_select(ctx: &ApiContext, hwnd: u32, index: i32) -> Option<u32> {
+pub(super) fn lb_select(ctx: &ApiContext, hwnd: u32, index: i32) -> Option<u32> {
     {
         let mut shared = ctx.shared.borrow_mut();
         let w = shared.gui.window_mut(hwnd)?;
@@ -1055,8 +1055,8 @@ fn multiple_sel_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, k
         let caret = lb_caret(w);
         let page = lb_rows_shown(w);
         let next = match key {
-            0x26 => caret - 1,
-            0x28 => caret + 1,
+            0x25 | 0x26 => caret - 1,
+            0x27 | 0x28 => caret + 1,
             0x21 => caret - (page - 1).max(1),
             0x22 => caret + (page - 1).max(1),
             0x24 => 0,
@@ -1325,25 +1325,26 @@ pub(super) fn listbox_proc(
             }
             0
         }
+        // (Typing over a combo box's list is the combo's.)
+        WM_CHAR => {
+            if combo_of(ctx, hwnd) == 0 {
+                let (unit, now) = (edit_layout::char_unit(ctx, hwnd, wparam), ctx.shared.borrow().ticks());
+                list_keys::list_char(ctx, memory, hwnd, unit, now);
+            }
+            0
+        }
         WM_KEYDOWN => {
-            let (selected, count) = ctx
-                .shared
-                .borrow()
-                .gui
-                .window(hwnd)
-                .map(|w| (w.control.selected, w.control.items.len() as i32))
-                .unwrap_or((-1, 0));
+            let selected = ctx.shared.borrow().gui.window(hwnd).map_or(-1, |w| w.control.selected);
             if window_style(ctx, hwnd) & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL) == LBS_MULTIPLESEL && ctx.shared.borrow().gui.window(hwnd).is_some_and(lb_multi) {
                 return multiple_sel_key(ctx, memory, hwnd, wparam);
             }
-            let next = match wparam {
-                0x26 => (selected - 1).max(0),
-                0x28 => (selected + 1).min(count - 1),
-                0x24 => 0,
-                0x23 => count - 1,
+            // (A list of several selected says LBN_SELCHANGE at its ends
+            // too, #2953.)
+            let (next, multi) = match ctx.shared.borrow().gui.window(hwnd).map(|w| (list_keys::key_target(w, wparam), lb_multi(w))) {
+                Some((Some(next), multi)) => (next, multi),
                 _ => return 0,
             };
-            if next != selected && next >= 0 {
+            if next != selected || multi {
                 lb_select(ctx, hwnd, next);
                 list_message(ctx, memory, hwnd, 0x019C, next as u32, 0, true);
                 if window_style(ctx, hwnd) & 0x1 != 0 {
