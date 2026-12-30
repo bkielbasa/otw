@@ -36,6 +36,7 @@ pub mod hbitmap;
 pub mod image;
 pub mod jpegenc;
 pub mod metafile;
+pub mod outline;
 pub mod paint;
 pub mod raster;
 pub mod region;

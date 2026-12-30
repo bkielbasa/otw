@@ -187,7 +187,7 @@ pub fn signature(name: &str) -> Option<&'static str> {
         "GdipAddPathCurve2" | "GdipAddPathCurve2I" | "GdipAddPathClosedCurve2" | "GdipAddPathClosedCurve2I" => "pppf",
         "GdipAddPathCurve3" | "GdipAddPathCurve3I" => "pppppf",
         "GdipAddPathString" | "GdipAddPathStringI" => "pppppfpp",
-        "GdipFlattenPath" => "ppf",
+        "GdipFlattenPath" | "GdipWindingModeOutline" => "ppf",
         "GdipWidenPath" => "pppf",
         "GdipGetPathWorldBounds" | "GdipGetPathWorldBoundsI" => "pppp",
         "GdipIsVisiblePathPoint" => "pffpp",

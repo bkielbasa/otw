@@ -1,0 +1,126 @@
+# outline2954.cpp on Windows Server 2025, x64 (run 52655473884, #2954); Server 2022 the same.
+one rectangle: status 0 fill 0 count 4
+  10.000 20.000 type 00
+  110.000 20.000 type 01
+  110.000 70.000 type 01
+  10.000 70.000 type 81
+two stacked, touching: status 0 fill 0 count 9
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  100.000 20.000 type 01
+  80.000 20.000 type 01
+  0.000 20.000 type 81
+  0.000 20.000 type 00
+  80.000 20.000 type 01
+  80.000 40.000 type 01
+  0.000 40.000 type 81
+three lines, touching: status 0 fill 0 count 14
+  0.000 0.000 type 00
+  200.000 0.000 type 01
+  200.000 16.000 type 01
+  150.000 16.000 type 01
+  0.000 16.000 type 81
+  0.000 16.000 type 00
+  150.000 16.000 type 01
+  150.000 32.000 type 01
+  0.000 32.000 type 81
+  0.000 32.000 type 00
+  150.000 32.000 type 01
+  180.000 32.000 type 01
+  180.000 48.000 type 01
+  0.000 48.000 type 81
+two lines, overlapping: status 0 fill 0 count 8
+  0.000 0.000 type 00
+  200.000 0.000 type 01
+  200.000 18.000 type 01
+  150.000 18.000 type 01
+  150.000 34.000 type 01
+  0.000 34.000 type 01
+  0.000 18.000 type 01
+  -0.000 16.000 type 81
+two overlapping at a corner: status 0 fill 0 count 8
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  100.000 50.000 type 01
+  150.000 50.000 type 01
+  150.000 150.000 type 01
+  50.000 150.000 type 01
+  50.000 100.000 type 01
+  0.000 100.000 type 81
+two overlapping at a corner, alternate: status 0 fill 0 count 8
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  100.000 50.000 type 01
+  150.000 50.000 type 01
+  150.000 150.000 type 01
+  50.000 150.000 type 01
+  50.000 100.000 type 01
+  0.000 100.000 type 81
+nested: status 0 fill 0 count 4
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  100.000 100.000 type 01
+  0.000 100.000 type 81
+nested, alternate: status 0 fill 0 count 4
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  100.000 100.000 type 01
+  0.000 100.000 type 81
+two apart: status 0 fill 0 count 8
+  0.000 0.000 type 00
+  10.000 0.000 type 01
+  10.000 10.000 type 01
+  0.000 10.000 type 81
+  20.000 0.000 type 00
+  30.000 0.000 type 01
+  30.000 10.000 type 01
+  20.000 10.000 type 81
+the same twice: status 0 fill 0 count 4
+  0.000 0.000 type 00
+  10.000 0.000 type 01
+  10.000 10.000 type 01
+  0.000 10.000 type 81
+two stacked, matrix 2 2 +5 +7: status 0 fill 0 count 9
+  5.000 7.000 type 00
+  205.000 7.000 type 01
+  205.000 47.000 type 01
+  165.000 47.000 type 01
+  5.000 47.000 type 81
+  5.000 47.000 type 00
+  165.000 47.000 type 01
+  165.000 87.000 type 01
+  5.000 87.000 type 81
+two stacked, flatness 0: status 0 fill 0 count 9
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  100.000 20.000 type 01
+  80.000 20.000 type 01
+  0.000 20.000 type 81
+  0.000 20.000 type 00
+  80.000 20.000 type 01
+  80.000 40.000 type 01
+  0.000 40.000 type 81
+a hole: status 0 fill 0 count 8
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  100.000 100.000 type 01
+  0.000 100.000 type 81
+  25.000 25.000 type 00
+  25.000 75.000 type 01
+  75.000 75.000 type 01
+  75.000 25.000 type 81
+empty: status 0 fill 1 count 0
+an open figure of two lines: status 0 fill 0 count 3
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  100.000 100.000 type 81
+a triangle and a rectangle across it: status 0 fill 0 count 7
+  0.000 0.000 type 00
+  100.000 0.000 type 01
+  87.500 20.000 type 01
+  140.000 20.000 type 01
+  140.000 40.000 type 01
+  75.000 40.000 type 01
+  50.000 80.000 type 81
+an ellipse: status 0 fill 0 count 52 beziers 0 bounds 0.000 0.000 100.000 50.000
+exit=0

@@ -1,0 +1,41 @@
+# scard2954.c on Windows Server 2025, x64, the Smart Card service as the runner has it (stopped, started by hand: state 1, start type 3) and no reader (run 52650584457, #2954).
+# Server 2022 the same; x86 the same but for "pointer size 4"; with the service stopped by the workflow the same; with it started (state 4) the same but for the two service lines.
+service SCardSvr: state 1 start type 3
+pointer size 8, sizeof(SCARD_IO_REQUEST) 8
+g_rgSCardT0Pci: protocol=0x1 length=0x8
+g_rgSCardT1Pci: protocol=0x2 length=0x8
+g_rgSCardRawPci: protocol=0x10000 length=0x8
+SCardIsValidContext(0) = 0x00000006
+SCardListReadersA(0, NULL, NULL, &len=0xdead) = 0x00000000 len=0x1
+SCardListReadersA(0, NULL, buffer, &len=512) = 0x00000000 len=0x1 buffer[0]=0x78 buffer[1]=0x78
+SCardListReadersA(0, NULL, &pointer, &len=AUTOALLOCATE) = 0x00000000 len=0x1 pointer=set
+SCardListReadersA(0, NULL, NULL, NULL) = 0x80100004
+SCardConnectA(0, "No Such Reader 0", SHARED, T0|T1) = 0x00000006 card=zero protocol=0xdead
+SCardConnectA(0, "", SHARED, T0|T1) = 0x00000006 card=zero protocol=0xdead
+SCardReleaseContext(0) = 0x00000006
+SCardIsValidContext(0x1234) = 0x00000006
+SCardListReadersA(0x1234, NULL, NULL, &len=0xdead) = 0x00000006 len=0xdead
+SCardListReadersA(0x1234, NULL, buffer, &len=512) = 0x00000006 len=0x200 buffer[0]=0x78 buffer[1]=0x78
+SCardListReadersA(0x1234, NULL, &pointer, &len=AUTOALLOCATE) = 0x00000006 len=0xffffffff pointer=NULL
+SCardListReadersA(0x1234, NULL, NULL, NULL) = 0x00000006
+SCardConnectA(0x1234, "No Such Reader 0", SHARED, T0|T1) = 0x00000006 card=zero protocol=0xdead
+SCardConnectA(0x1234, "", SHARED, T0|T1) = 0x00000006 card=zero protocol=0xdead
+SCardReleaseContext(0x1234) = 0x00000006
+SCardStatusA(0) = 0x00000006 name_len=0x40 state=0xdead protocol=0xdead atr_len=0x40
+SCardBeginTransaction(0) = 0x00000006
+SCardTransmit(0, T1, 5 bytes) = 0x00000006 received=0x40
+SCardEndTransaction(0, LEAVE) = 0x00000006
+SCardReconnect(0, SHARED, T0|T1, RESET) = 0x00000006 protocol=0xdead
+SCardDisconnect(0, LEAVE) = 0x00000006
+SCardStatusA(0x1234) = 0x00000006 name_len=0x40 state=0xdead protocol=0xdead atr_len=0x40
+SCardBeginTransaction(0x1234) = 0x00000006
+SCardTransmit(0x1234, T1, 5 bytes) = 0x00000006 received=0x40
+SCardEndTransaction(0x1234, LEAVE) = 0x00000006
+SCardReconnect(0x1234, SHARED, T0|T1, RESET) = 0x00000006 protocol=0xdead
+SCardDisconnect(0x1234, LEAVE) = 0x00000006
+SCardEstablishContext(SYSTEM, out NULL) = 0x80100004
+SCardEstablishContext(scope 7, out NULL) = 0x80100011
+SCardEstablishContext(USER) = 0x8010001D context=zero
+SCardEstablishContext(SYSTEM) = 0x8010001D context=zero
+service SCardSvr: state 1 start type 3
+exit=0

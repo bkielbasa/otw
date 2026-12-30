@@ -851,7 +851,9 @@ CRATES = [
                           "win32::nt6::schannel_high_tests",
                           # VS Code's certificate calls (#2197).
                           "win32::nt6::certverify", "win32::nt6::certverify_tests",
-                          "win32::nt6::pfx", "win32::nt6::pfx_tests"]),
+                          "win32::nt6::pfx", "win32::nt6::pfx_tests",
+                          # WinSCard with no reader (#2954).
+                          "win32::nt6::scard", "win32::nt6::scard_tests"]),
     ("otw-win32-comctl", ["win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips", "win32::helpers"]),
     ("otw-win32-shell", ["win32::shelllink", "win32::filedialog", "win32::commdlg", "win32::webbrowser",
                          "win32::appassoc", "win32::itemlist", "win32::itemlist_tests",
@@ -955,7 +957,8 @@ DLL_CRATES = {
     "msdelta.dll": "otw-win32-msi",
     "advpack.dll": "otw-win32-msi", "wininet.dll": "otw-win32-net", "winhttp.dll": "otw-win32-net",
     "ws2_32.dll": "otw-win32-net", "wsock32.dll": "otw-win32-net", "winsock.dll": "otw-win32-net",
-    "crypt32.dll": "otw-win32-crypto", "wintrust.dll": "otw-win32-crypto", "taskschd.dll": "otw-win32-com",
+    "crypt32.dll": "otw-win32-crypto", "wintrust.dll": "otw-win32-crypto", "winscard.dll": "otw-win32-crypto",
+    "taskschd.dll": "otw-win32-com",
     "msxml3.dll": "otw-win32-com", "msxml6.dll": "otw-win32-com",
 }
 

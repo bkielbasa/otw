@@ -178,6 +178,12 @@ pub(super) fn paths(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
             let tolerance = if a.f(2) > 0.0 { a.f(2) } else { 0.25 };
             edit_path(ctx, h, |p| *p = p.flattened(&m, tolerance))
         }
+        // (path, matrix, flatness): the border of what its figures cover.
+        "GdipWindingModeOutline" => {
+            let m = matrix_of(ctx, a.h(1)).unwrap_or(IDENTITY);
+            let tolerance = if a.f(2) > 0.0 { a.f(2) } else { 0.25 };
+            edit_path(ctx, h, |p| *p = super::super::outline::outlined(p, &m, tolerance))
+        }
         // (path, pen, matrix, flatness)
         "GdipWidenPath" => {
             let Some(pen) = pen_of(ctx, a.h(1)) else { return Some(INVALID_PARAMETER) };

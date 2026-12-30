@@ -86,6 +86,8 @@ pub mod win32 {
         pub mod certverify;
         // PKCS #12 files (#2634).
         pub mod pfx;
+        // WinSCard with no reader (#2954).
+        pub mod scard;
 
         // What the core's `nt6` imports for its children (`super::...`).
         #[allow(unused_imports)]

@@ -1,0 +1,43 @@
+# What WinSCard answers on a computer with no smart card reader (#2954).
+name: scard2954
+on:
+  push:
+    branches: [ci-2954]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, amd64_x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT scard2954.c winscard.lib advapi32.lib /Febin/scard2954.exe
+          if ($LASTEXITCODE) { exit 1 }
+          # The service as the runner has it, then stopped, then started.
+          cmd /c "bin\scard2954.exe > out\scard2954-found.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\scard2954-found.txt
+          Stop-Service SCardSvr -Force -ErrorAction SilentlyContinue
+          cmd /c "bin\scard2954.exe > out\scard2954-stopped.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\scard2954-stopped.txt
+          Start-Service SCardSvr -ErrorAction SilentlyContinue
+          cmd /c "bin\scard2954.exe > out\scard2954-started.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\scard2954-started.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scard2954-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

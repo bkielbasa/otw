@@ -1,0 +1,35 @@
+# What GdipWindingModeOutline makes of a path (#2954).
+name: outline2954
+on:
+  push:
+    branches: [ci-2954]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /EHsc /MT outline2954.cpp gdiplus.lib /Febin/outline2954.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\outline2954.exe > out\outline2954.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\outline2954.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: outline2954-${{ matrix.os }}
+          path: scripts/windows-oracle/out
