@@ -36,7 +36,7 @@ impl Probe {
             let params = CreateParams { class: "OTW_Owners".into(), style: WS_OVERLAPPEDWINDOW | WS_VISIBLE, width: 300, height: 200, ..CreateParams::default() };
             windows.push(create_window(&ctx, &mut memory, params));
         }
-        let mut probe = Probe { ctx, memory, windows };
+        let probe = Probe { ctx, memory, windows };
         for (owned, owner) in [("D", "O"), ("E", "O"), ("G", "D")] {
             let (owned, owner) = (probe.window(owned), probe.window(owner));
             probe.ctx.shared.borrow_mut().gui.window_mut(owned).unwrap().owner = owner;
