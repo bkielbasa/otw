@@ -38,6 +38,34 @@ fn dialogs_inside_dialogs_have_no_caption() {
     assert_eq!(ex & user::WS_EX_DLGMODALFRAME, user::WS_EX_DLGMODALFRAME);
 }
 
+/// #3036: which dialogs have WS_EX_CONTROLPARENT, as Windows gives it
+/// (dlgex3036.c's templates, made again here).
+#[test]
+fn a_dialog_that_is_not_a_child_has_control_parent() {
+    const FRAME: u32 = 0x86c8_0080; // WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN | DS_MODALFRAME
+    let cases: [(&str, u32, u32); 12] = [
+        ("wx", FRAME, 0),
+        ("wx-unowned", FRAME, 0),
+        ("wx-items", FRAME, 0),
+        ("wxex", FRAME, 0),
+        ("caption", 0x80c0_0000, 0),
+        ("popup", 0x8000_0000, 0),
+        ("overlapped", 0x00cf_0000, 0),
+        ("toolwindow", FRAME, 0x80),
+        ("child", 0x4000_0000, 0),
+        ("child-caption", 0x40c0_0000, 0),
+        ("child-control", 0x4000_0400, 0),
+        ("popup-control", FRAME | 0x400, 0),
+    ];
+    let windows = include_str!("testdata/dlgex3036-windows.txt");
+    for (name, style, ex) in cases {
+        let line = windows.lines().find(|l| l.split_whitespace().nth(1) == Some(name)).unwrap();
+        let init = line.split_whitespace().find_map(|w| w.strip_prefix("init=")).unwrap();
+        let init = u32::from_str_radix(init, 16).unwrap();
+        assert_eq!(dialog_styles(style, ex).1 & 0x0001_0000, init & 0x0001_0000, "{name}");
+    }
+}
+
 fn key(hwnd: u32, message: u32, wparam: u32) -> GuestMessage {
     GuestMessage { hwnd, message, wparam, lparam: user::key_lparam(wparam & 0xFF) | 1 << 29 }
 }

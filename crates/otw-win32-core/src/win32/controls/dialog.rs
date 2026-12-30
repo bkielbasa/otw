@@ -729,7 +729,8 @@ pub fn create_dialog_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance
 /// The window styles of a dialog made from a template with `style` and
 /// `ex_style`: DS_MODALFRAME adds a dialog frame; DS_CONTROL (a dialog
 /// inside another, like a wizard page) loses its caption and system menu
-/// and lets the parent tab into it.
+/// and lets the parent tab into it. A dialog that is not a child has
+/// WS_EX_CONTROLPARENT as well.
 pub(super) fn dialog_styles(style: u32, ex_style: u32) -> (u32, u32) {
     const DS_MODALFRAME: u32 = 0x80;
     const DS_CONTROL: u32 = 0x400;
@@ -743,6 +744,12 @@ pub(super) fn dialog_styles(style: u32, ex_style: u32) -> (u32, u32) {
     }
     if style & DS_CONTROL != 0 {
         window_style &= !(user::WS_CAPTION | WS_SYSMENU);
+    }
+    // Every dialog that is not a child has it too, asked for or not
+    // (measured, scripts/windows-oracle dlgex3036, #3036): wxWidgets calls
+    // IsDialogMessage only for a window with it, so without it a wxWidgets
+    // dialog took neither Tab nor Enter.
+    if style & DS_CONTROL != 0 || style & WS_CHILD == 0 {
         ex |= WS_EX_CONTROLPARENT;
     }
     (window_style, ex)

@@ -1,0 +1,16 @@
+# Windows Server 2025 x64 (scripts/windows-oracle/dlgex3036.c, run
+# 52759064811); Server 2022 and x86 printed the same. init: GWL_EXSTYLE at
+# WM_INITDIALOG.
+case wx style=96c80084 init=00010101 made=00010101 child=00010101 shown=00010101 cleared=00000101 again=00000101 tab=201 tab-cleared=201
+case wx-unowned style=96c80084 init=00010101 made=00010101 child=00010101 shown=00010101 cleared=00000101 again=00000101 tab=201 tab-cleared=201
+case wx-items style=96c80084 init=00010101 made=00010101 child=00010101 shown=00010101 cleared=00000101 again=00000101 tab=201 tab-cleared=201
+case wxex style=96c80084 init=00010101 made=00010101 child=00010101 shown=00010101 cleared=00000101 again=00000101 tab=201 tab-cleared=201
+case caption style=94c00004 init=00010100 made=00010100 child=00010100 shown=00010100 cleared=00000100 again=00000100 tab=201 tab-cleared=201
+case popup style=94000004 init=00010000 made=00010000 child=00010000 shown=00010000 cleared=00000000 again=00000000 tab=201 tab-cleared=201
+case overlapped style=14cf0004 init=00010100 made=00010100 child=00010100 shown=00010100 cleared=00000100 again=00000100 tab=201 tab-cleared=201
+case toolwindow style=96c80084 init=00010181 made=00010181 child=00010181 shown=00010181 cleared=00000181 again=00000181 tab=201 tab-cleared=201
+case child style=50000004 init=00000000 made=00000000 child=00000000 shown=00000000 cleared=00000000 again=00000000 tab=201 tab-cleared=201
+case child-caption style=50c00004 init=00000100 made=00000100 child=00000100 shown=00000100 cleared=00000100 again=00000100 tab=201 tab-cleared=201
+case child-control style=50000404 init=00010000 made=00010000 child=00010000 shown=00010000 cleared=00000000 again=00000000 tab=201 tab-cleared=201
+case popup-control style=96000484 init=00010101 made=00010101 child=00010101 shown=00010101 cleared=00000101 again=00000101 tab=201 tab-cleared=201
+case window-32770 style=94c00000 init=ffffffff made=00000100 child=00000100 shown=00000100 cleared=00000100 again=00000100 tab=201 tab-cleared=201
