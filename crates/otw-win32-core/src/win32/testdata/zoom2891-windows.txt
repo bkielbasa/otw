@@ -1,0 +1,166 @@
+active
+ ShowWindow 3
+  changing flags=8020 after=1 zoomed=1 iconic=0
+  changed flags=8024 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ ShowWindow 3
+  now zoomed=1 iconic=0
+ ShowWindow 9
+  changing flags=8020 after=1 zoomed=0 iconic=0
+  changed flags=8024 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+ ShowWindow 3
+  changing flags=8020 after=1 zoomed=1 iconic=0
+  changed flags=8024 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ ShowWindow 1
+  changing flags=8020 after=1 zoomed=0 iconic=0
+  changed flags=8024 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+ ShowWindow 6
+  changing flags=8170 after=1 zoomed=0 iconic=1
+  changed flags=8130 after=1 zoomed=0 iconic=1
+  size 1
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  now zoomed=0 iconic=1
+ ShowWindow 9
+  changing flags=8120 after=1 zoomed=0 iconic=0
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  changed flags=8120 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+ ShowWindow 2
+  changing flags=8160 after=1 zoomed=0 iconic=1
+  changed flags=8124 after=1 zoomed=0 iconic=1
+  size 1
+  now zoomed=0 iconic=1
+ ShowWindow 1
+  changing flags=8120 after=1 zoomed=0 iconic=0
+  changed flags=8124 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+ ShowWindow 7
+  changing flags=8170 after=1 zoomed=0 iconic=1
+  changed flags=8130 after=1 zoomed=0 iconic=1
+  size 1
+  now zoomed=0 iconic=1
+ ShowWindow 4
+  changing flags=8130 after=1 zoomed=0 iconic=0
+  changed flags=8130 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+ ShowWindow 3
+  changing flags=8020 after=1 zoomed=1 iconic=0
+  changed flags=8024 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ ShowWindow 6
+  changing flags=8170 after=1 zoomed=0 iconic=1
+  changed flags=8130 after=1 zoomed=0 iconic=1
+  size 1
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  now zoomed=0 iconic=1
+ ShowWindow 9
+  changing flags=8120 after=1 zoomed=1 iconic=0
+  changing flags=0003 after=1 zoomed=1 iconic=0
+  changed flags=8120 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ ShowWindow 6
+  changing flags=8170 after=1 zoomed=0 iconic=1
+  changed flags=8130 after=1 zoomed=0 iconic=1
+  size 1
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  now zoomed=0 iconic=1
+ ShowWindow 1
+  changing flags=8120 after=1 zoomed=0 iconic=0
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  changed flags=8120 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+syscommand
+ WM_SYSCOMMAND f030
+  changing flags=8020 after=1 zoomed=1 iconic=0
+  changed flags=8024 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ WM_SYSCOMMAND f120
+  changing flags=8020 after=1 zoomed=0 iconic=0
+  changed flags=8024 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+ WM_SYSCOMMAND f020
+  changing flags=8170 after=1 zoomed=0 iconic=1
+  changed flags=8130 after=1 zoomed=0 iconic=1
+  size 1
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  now zoomed=0 iconic=1
+ WM_SYSCOMMAND f120
+  changing flags=8120 after=1 zoomed=0 iconic=0
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  changed flags=8120 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+behind
+ ShowWindow 3
+  changing flags=8020 after=1 zoomed=1 iconic=0
+  changing flags=0003 after=1 zoomed=1 iconic=0
+  changed flags=8020 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ ShowWindow 9
+  changing flags=8020 after=1 zoomed=0 iconic=0
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  changed flags=8020 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+placed while maximized
+ ShowWindow 3
+  changing flags=8020 after=1 zoomed=1 iconic=0
+  changed flags=8024 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ SetWindowPos moved and sized
+  changing flags=0014 after=0 zoomed=1 iconic=0
+  changed flags=0014 after=0 zoomed=1 iconic=0
+  size 2
+  rect as asked: position 1 size 1
+  now zoomed=1 iconic=0
+ ShowWindow 9
+  changing flags=8020 after=1 zoomed=0 iconic=0
+  changed flags=8024 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+never shown
+ ShowWindow 3
+  changing flags=8060 after=1 zoomed=1 iconic=0
+  changing flags=0003 after=1 zoomed=1 iconic=0
+  changed flags=10008064 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ ShowWindow 9
+  changing flags=8020 after=1 zoomed=0 iconic=0
+  changed flags=8024 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+wider than the screen
+ ShowWindow 1
+  changing flags=0043 after=1 zoomed=0 iconic=0
+  changing flags=0003 after=1 zoomed=0 iconic=0
+  changed flags=10001847 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0
+ ShowWindow 3
+  changing flags=8020 after=1 zoomed=1 iconic=0
+  changed flags=8024 after=1 zoomed=1 iconic=0
+  size 2
+  now zoomed=1 iconic=0
+ ShowWindow 9
+  changing flags=8020 after=1 zoomed=0 iconic=0
+  changed flags=8024 after=1 zoomed=0 iconic=0
+  size 0
+  now zoomed=0 iconic=0

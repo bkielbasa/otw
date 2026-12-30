@@ -237,6 +237,8 @@ mod minimize_tests;
 #[cfg(test)]
 mod minmax1855_tests;
 #[cfg(test)]
+mod zoom2891_tests;
+#[cfg(test)]
 mod vis2303_tests;
 #[cfg(test)]
 mod redraw2901_tests;

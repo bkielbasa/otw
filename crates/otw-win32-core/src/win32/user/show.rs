@@ -8,8 +8,9 @@ use crate::platform::prelude::*;
 use super::*;
 
 /// The SetWindowPos flags of a minimize or a restore in place:
-/// SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED.
-const MIN_MAX_SWP: u32 = 0x0001 | 0x0002 | 0x0004 | 0x0020;
+/// SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED |
+/// SWP_STATECHANGED.
+const MIN_MAX_SWP: u32 = 0x0001 | 0x0002 | 0x0004 | 0x0020 | SWP_STATECHANGED;
 
 /// `ShowWindow`. Returns whether the window was previously visible.
 /// A window shown or hidden gets WM_WINDOWPOSCHANGING (zeros and
@@ -26,7 +27,10 @@ pub(super) fn show_window_quietly(ctx: &ApiContext, memory: &mut dyn GuestMemory
 }
 
 /// SWP_STATECHANGED: a placement that maximizes, minimizes or restores
-/// the window (WM_WINDOWPOSCHANGING says it, #996).
+/// the window (WM_WINDOWPOSCHANGING says it, #996). A top-level window's
+/// WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED both say it, and GDK
+/// learns from it alone that its window is maximized (#2891: Windows
+/// Server 2025 and 2022, `zoom2891.c`, run 52649805126).
 pub(super) const SWP_STATECHANGED: u32 = 0x8000;
 
 /// Where SW_RESTORE puts a maximized window back: where it was as it was
@@ -148,7 +152,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                 info.max_position.1,
                 info.max_size.0,
                 info.max_size.1,
-                if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
+                SWP_STATECHANGED | 0x0020 | if child { 0 } else { 0x0004 },
             );
             ctx.shared.borrow_mut().gui.fit_maximized = 0;
             mdi::maximized(ctx, memory, hwnd);
@@ -440,7 +444,7 @@ fn restore_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, chi
             lo(pos),
             hi(size),
             lo(size),
-            if child { SWP_STATECHANGED | 0x0020 } else { 0x0004 | 0x0020 },
+            SWP_STATECHANGED | 0x0020 | if child { 0 } else { 0x0004 },
         );
         mdi::restored(ctx, memory, hwnd);
     } else {
