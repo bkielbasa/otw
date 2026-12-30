@@ -21,6 +21,11 @@
 //! * a program in the console in the foreground started it, and the user
 //!   has not typed or clicked since ([`Foreground::from_console`]: the
 //!   console's window is the console host's, not its parent's),
+//! * a process that may by having been started (the two rules above, and
+//!   the one before them) started it, itself ended meanwhile or not, and
+//!   the user has not typed or clicked since ([`Kernel::process_started`];
+//!   an answer to OTW's own question over the foreground program is no
+//!   such key or click, [`Foreground::kept`]),
 //! * the user clicked one of its windows or picked it on the taskbar
 //!   ([`set_by_user`]).
 //!
@@ -67,7 +72,19 @@ pub struct Foreground {
     /// the console too, and when the user turns to another program. (Of
     /// one a console behind another program's window starts, Windows lets
     /// the window up as well; OTW does not: the user works in the other.)
+    ///
+    /// And the processes started by one that may take the foreground by
+    /// having been started (a child of the foreground process, one of
+    /// these, one that comes back), itself ended meanwhile or not
+    /// ([`Kernel::process_started`]): Firefox, started from a console,
+    /// starts itself again after an update and ends (#3081; measured,
+    /// notes/fgpass3081.md: on Windows a process started since the user's
+    /// last key or click may take the foreground, whoever started it).
     pub from_console: [u32; FROM_CONSOLE],
+    /// What the program in the foreground had when OTW's own shell took
+    /// the foreground over it: given back with the foreground when the
+    /// shell's question over it is answered ([`Kernel::given_back`]).
+    pub kept: Kept,
     /// Counts changes of process (the desktop follows them).
     pub generation: u64,
     /// The windows that had it, the one active last at the end (process,
@@ -79,8 +96,34 @@ pub struct Foreground {
 /// How many windows that had the foreground are remembered.
 pub const RECENT: usize = 16;
 
-/// How many processes started from the console are remembered.
-pub const FROM_CONSOLE: usize = 16;
+/// How many processes started from the console are remembered (a browser
+/// starts a dozen helpers before its window comes).
+pub const FROM_CONSOLE: usize = 32;
+
+/// The foreground program's rights while OTW's shell has the foreground
+/// over it (an elevation question, a message of the shell's): the user's
+/// answer is input to the question, not to another program, so it ends
+/// none of them (#3081: Firefox asked for elevation to update, and
+/// started again after the answer, came up without the keys).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// The process that had the foreground (0: nothing is kept), and its
+    /// window.
+    pub pid: u32,
+    pub hwnd: u32,
+    /// [`Foreground::left`] and [`Foreground::from_console`] then, and
+    /// what was started since.
+    pub left: u32,
+    pub from_console: [u32; FROM_CONSOLE],
+}
+
+/// `pid` joins `list`, the oldest going when it is full.
+fn listed(list: &mut [u32; FROM_CONSOLE], pid: u32) {
+    if pid != 0 && !list.contains(&pid) {
+        list.rotate_left(1);
+        list[FROM_CONSOLE - 1] = pid;
+    }
+}
 
 /// The window that gets the foreground when the foreground window goes:
 /// one of the same process (its own thread activates it at once) or of
@@ -128,10 +171,47 @@ impl Kernel {
             return;
         }
         for &pid in core::iter::once(&host).chain(pids) {
-            if !fg.from_console.contains(&pid) {
-                fg.from_console.rotate_left(1);
-                fg.from_console[FROM_CONSOLE - 1] = pid;
-            }
+            listed(&mut fg.from_console, pid);
+        }
+    }
+
+    /// Process `parent` started `child`: if `parent` may take the
+    /// foreground by having been started (it descends from the foreground
+    /// process, is one of [`Foreground::from_console`] or comes back),
+    /// `child` may too, `parent` ended meanwhile or not, until the user's
+    /// next key or click. With OTW's own question over the foreground
+    /// program it is that program's rights that count and grow
+    /// ([`Foreground::kept`]).
+    pub fn process_started(&mut self, parent: u32, child: u32) {
+        let fg = self.foreground;
+        let asked = fg.pid == 0 && fg.kept.pid != 0;
+        let (over, list) = if asked { (fg.kept.pid, fg.kept.from_console) } else { (fg.pid, fg.from_console) };
+        // (The foreground process's own child may anyway.)
+        if over == 0 || parent == 0 || parent == over || !self.running(over) {
+            return;
+        }
+        let left = if asked { fg.kept.left } else { fg.left };
+        let may = list.contains(&parent) || descends(self, parent, over) || (left != 0 && descends(self, parent, left));
+        if may {
+            listed(if asked { &mut self.foreground.kept.from_console } else { &mut self.foreground.from_console }, child);
+        }
+    }
+
+    /// OTW's shell gives the foreground back to `hwnd` of `pid`, which had
+    /// it when the shell's question came up over it: with what the
+    /// program had then ([`Foreground::kept`]), if it is that window and
+    /// the user gave no program a key or a click meanwhile. (Not after
+    /// Task Manager or another window of the shell's whose closing hands
+    /// the foreground on, `shell_window_gone`: that is turning to another
+    /// program. The desktop gives back the same way after the folder
+    /// window over the program closed, which it does not tell from a
+    /// question. The elevation question takes no foreground at all.)
+    pub fn given_back(&mut self, pid: u32, hwnd: u32) {
+        let kept = self.foreground.kept;
+        self.set_foreground(pid, hwnd);
+        if pid != 0 && (kept.pid, kept.hwnd) == (pid, hwnd) {
+            self.foreground.left = kept.left;
+            self.foreground.from_console = kept.from_console;
         }
     }
 
@@ -147,6 +227,7 @@ impl Kernel {
     /// foreground back, nor may what a console started take it.
     pub fn user_input(&mut self, pid: u32) {
         self.foreground.from_console = [0; FROM_CONSOLE];
+        self.foreground.kept = Kept::default();
         if self.foreground.left != pid {
             self.foreground.left = 0;
         }
@@ -212,6 +293,13 @@ impl Kernel {
             fg.generation += 1;
             fg.allowed = None;
         }
+        // (The shell takes it over a program: what that one had is kept
+        // for `given_back`, until a program has the foreground again.)
+        fg.kept = match (pid, fg.pid) {
+            (0, 0) => fg.kept,
+            (0, _) if fg.hwnd != 0 => Kept { pid: fg.pid, hwnd: fg.hwnd, left: fg.left, from_console: fg.from_console },
+            _ => Kept::default(),
+        };
         fg.pid = pid;
         fg.hwnd = hwnd;
         fg.left = 0;
@@ -402,6 +490,16 @@ pub fn set_by_user(pid: u32, hwnd: u32) {
     kobj::with(|k| k.set_foreground(pid, hwnd));
 }
 
+/// See [`Kernel::given_back`].
+pub fn given_back(pid: u32, hwnd: u32) {
+    kobj::with(|k| k.given_back(pid, hwnd));
+}
+
+/// See [`Kernel::process_started`].
+pub fn process_started(parent: u32, child: u32) {
+    kobj::with(|k| k.process_started(parent, child));
+}
+
 /// See [`Kernel::shell_allows`].
 pub fn shell_allows(pid: u32) {
     kobj::with(|k| k.shell_allows(pid));
@@ -556,6 +654,21 @@ pub fn keyboard_program(programs: &[(u32, bool)], fg: Foreground) -> Option<usiz
         }
     }
     programs.iter().rposition(|&(_, shows)| shows).or_else(|| programs.len().checked_sub(1))
+}
+
+/// The processes `pid` descends from, the nearest first, as far as the
+/// kernel still knows them.
+pub fn ancestors(k: &Kernel, pid: u32) -> Vec<u32> {
+    let mut found = Vec::new();
+    let mut at = pid;
+    for _ in 0..16 {
+        match k.processes.get(&at) {
+            Some(process) if process.parent != 0 && process.parent != at && !found.contains(&process.parent) => at = process.parent,
+            _ => break,
+        }
+        found.push(at);
+    }
+    found
 }
 
 /// Whether `pid`, a process started by `ancestor` or one of its children,

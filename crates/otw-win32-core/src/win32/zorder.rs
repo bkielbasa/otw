@@ -497,6 +497,21 @@ pub fn lower_under(hwnd: u32, other: u32) {
     kobj::with(|k| k.stack.lower_under(hwnd, other));
 }
 
+/// Process `pid`'s window on show was activated and refused the
+/// foreground: Windows puts it right under the foreground window
+/// (measured, notes/fgpass3081.md: `[ S M1 X ]`, `[ X M2 CONSOLE ]`), so
+/// its program goes right under the foreground program, wherever it was:
+/// a program not stacked yet comes in at the front, and lay over the
+/// window the keys went to (#3081).
+pub fn refused_under_foreground(pid: u32) {
+    kobj::with(|k| {
+        let fg = k.foreground.pid;
+        if fg != 0 && fg != pid && k.running(fg) {
+            k.stack.place_under(pid, fg);
+        }
+    });
+}
+
 /// SetWindowPos(HWND_TOP) or BringWindowToTop of process `pid`'s window
 /// on show when `pid` may not take the foreground: Windows puts it right
 /// under the foreground window (measured, notes/zorder1858.md:

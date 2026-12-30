@@ -426,12 +426,15 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     // an active frame, #1057.)
     let active = super::mdi::caption_active(shared, &window).unwrap_or_else(|| {
         let top = shared.gui.top_level_for(hwnd).unwrap_or(hwnd);
-        shared.gui.active_hwnd == top
-            || shared
-                .gui
-                .windows
-                .iter()
-                .any(|w| w.hwnd == shared.gui.active_hwnd && w.owner == top)
+        // (The active window of a program refused the foreground looks
+        // inactive: WM_NCACTIVATE 0, #3081.)
+        shared.gui.refused_active != shared.gui.active_hwnd
+            && (shared.gui.active_hwnd == top
+                || shared
+                    .gui
+                    .windows
+                    .iter()
+                    .any(|w| w.hwnd == shared.gui.active_hwnd && w.owner == top))
     });
     let menu_items = if has_menu_bar(&window) {
         shared

@@ -711,6 +711,13 @@ pub fn child_created(parent: u32, child: u32, flags: u32, hidden: bool, title: O
         s.starting.insert(child, Starting { parent_console, flags, hidden, title, pseudo: None });
         s.consoles.get(&parent_console?)?.host
     });
+    // (A window program that a program in a console started has no
+    // console: what it starts comes from that console all the same,
+    // #3081, fgpass3081.c `c-grandchild-key-between`.)
+    let host = host.or_else(|| {
+        let ancestors = crate::win32::kobj::with(|k| crate::win32::foreground::ancestors(k, parent));
+        with(|s| ancestors.iter().find_map(|&ancestor| s.consoles.get(&s.console_of(ancestor)?)?.host))
+    });
     // The console's window is its host's: with the foreground, the child's
     // window may take it, as if its parent had it (#2552).
     if let Some(host) = host {

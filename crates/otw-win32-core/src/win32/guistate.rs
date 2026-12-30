@@ -1029,6 +1029,10 @@ pub struct GuiState {
     /// `SetForegroundWindow` the foreground rules refused) until they are
     /// activated.
     pub flashing: Vec<u32>,
+    /// The active window, when it was activated without the foreground
+    /// (the rules refused it; 0: none): its frame looks inactive until it
+    /// has the foreground (#3081).
+    pub refused_active: u32,
     /// The screen changed size (`user::screen_changed`): these top-level
     /// windows are yet to hear of it, each from its own thread.
     pub display_pending: Vec<u32>,
@@ -1217,6 +1221,7 @@ impl Default for GuiState {
             display_pending: Vec::new(),
             pending_deactivate: false,
             flashing: Vec::new(),
+            refused_active: 0,
             icons: HashMap::new(),
             tray: Vec::new(),
             tray_requests: Default::default(),

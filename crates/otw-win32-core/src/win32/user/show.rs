@@ -629,15 +629,31 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             }
         }
     }
-    {
-        let flashing = &mut ctx.shared.borrow_mut().gui.flashing;
-        flashing.retain(|&w| w != top);
+    let was_refused = {
+        let gui = &mut ctx.shared.borrow_mut().gui;
+        gui.flashing.retain(|&w| w != top);
         if refused {
-            flashing.push(top);
+            gui.flashing.push(top);
         }
-    }
+        let was_refused = gui.refused_active == top && gui.active_hwnd == top;
+        gui.refused_active = if refused { top } else { 0 };
+        was_refused
+    };
     raise(&mut ctx.shared.borrow_mut().gui, top);
+    // Refused, it lies right under the foreground window, not on top of
+    // it (#3081; measured, notes/fgpass3081.md: `[ S M1 X ]`).
+    if refused {
+        crate::win32::zorder::refused_under_foreground(pid);
+    }
     if previous == top {
+        // The active window, refused the foreground until now, has it:
+        // its frame is told, and nothing else (`w-child-key-click`).
+        if was_refused && !refused && visible {
+            dwm_drawn::send_nc_activate(ctx, memory, top, true);
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(top) {
+                window.nc_dirty = true;
+            }
+        }
         return;
     }
     if previous != 0 && is_window(ctx, previous) {
@@ -674,7 +690,10 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     if previous == 0 {
         send(ctx, memory, top, WM_ACTIVATEAPP, 1, 0);
     }
-    dwm_drawn::send_nc_activate(ctx, memory, top, true);
+    // (Refused the foreground it is its thread's active window and has
+    // the focus, but its frame is told to look inactive: WM_NCACTIVATE 0,
+    // then WM_ACTIVATE 1 and WM_SETFOCUS, `w-child-key`.)
+    dwm_drawn::send_nc_activate(ctx, memory, top, !refused);
     let minimized = ctx
         .shared
         .borrow()

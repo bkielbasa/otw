@@ -78,11 +78,15 @@ the dialog.
 
 ## OTW
 
-`foreground::Foreground::from_console` (what a program that may take the
-foreground starts may too, until the user's next key or click),
-`Foreground::kept` (OTW's own question over the program is no input to the
-program), `user::show` (the refused window's frame and place),
-`user::owner_can_take_activation` and `foreground::HAND_ON_OWNER` (the
-disabled owner). It differs on purpose where confg2552 and launchfg2516
-say so, and in `w-child-key`: a child of the foreground process may take
-the foreground whatever the user typed since.
+`foreground::Kernel::process_started` and `Foreground::from_console` (what
+a program that may take the foreground by having been started starts may
+too, until the user's next key or click; what a window program started
+from a console starts comes from that console), `Foreground::kept` (the
+answer to a dialog of OTW's own shell over the program is no input to the
+program), `user::show` and `zorder::refused_under_foreground` (the refused
+window's frame and place), `user::owner_can_take_activation` and
+`foreground::HAND_ON_OWNER` (the disabled owner). It differs on purpose
+where confg2552 and launchfg2516 say so (a program started by one that
+may not take the foreground itself stays behind), and in `w-child-key`: a
+child of the foreground process may take the foreground whatever the user
+typed since.

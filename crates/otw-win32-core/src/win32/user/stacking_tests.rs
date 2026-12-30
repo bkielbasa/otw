@@ -33,6 +33,10 @@ fn program(class: &str, places: &[(i32, i32)]) -> (ApiContext, Vec<u32>) {
         (window.x, window.y, window.width, window.height) = (x, y, 100, 100);
     }
     call(&ctx, "PeekMessageA", &[0x7000, 0, 0, 0, 0]);
+    // (In front, with the foreground or not: these tests are of the
+    // order, and a program refused the foreground comes in right under
+    // the foreground program, #3081.)
+    crate::win32::kobj::with(|k| k.stack.raise(pid));
     (ctx, hwnds)
 }
 

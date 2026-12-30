@@ -252,6 +252,10 @@ mod activation_tests;
 #[cfg(test)]
 mod handed_owner_tests;
 #[cfg(test)]
+mod started_chain_tests;
+#[cfg(test)]
+mod refused_front_tests;
+#[cfg(test)]
 mod minimize_tests;
 #[cfg(test)]
 mod minmax1855_tests;

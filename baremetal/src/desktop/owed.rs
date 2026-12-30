@@ -62,7 +62,7 @@ impl Desktop {
         if !again {
             return;
         }
-        otw_vm::win32::foreground::set_by_user(pid, hwnd);
+        otw_vm::win32::foreground::given_back(pid, hwnd);
         stacking::follow(list);
     }
 }
