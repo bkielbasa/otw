@@ -250,7 +250,7 @@ fn load_library_from(
     };
     // OTW's own DLL, for a search that found no file of the name.
     let own_dll = || {
-        let handle = kernel32::process_module_handle(ctx, &file).filter(|_| has_ext && !private)?;
+        let handle = kernel32::process_module_handle(ctx, &file).filter(|_| has_ext && !private && !crate::win32::modrefs::hidden(ctx, &file))?;
         if by_name {
             crate::win32::modrefs::builtin_given(ctx, &file, handle);
         }
@@ -437,7 +437,15 @@ fn place(
                     crate::win32::modrefs::needs_builtin(ctx, base, &file_name(&dll.dll));
                     None
                 }
-                Err(_) => None,
+                // (One a search does not find is there for this import.)
+                Err(_) => {
+                    let file = file_name(&dll.dll);
+                    if let Some(own) = kernel32::process_module_handle(ctx, &file).filter(|_| crate::win32::modrefs::hidden(ctx, &file)) {
+                        crate::win32::modrefs::builtin_given(ctx, &file, own);
+                        crate::win32::modrefs::needs_builtin(ctx, base, &file);
+                    }
+                    None
+                }
             }
         };
         for (index, name) in dll.names.iter().enumerate() {
@@ -1165,6 +1173,10 @@ pub fn module_path(ctx: &ApiContext, handle: u32) -> Option<Vec<u8>> {
 #[cfg(all(test, feature = "std"))]
 #[path = "module_known_dll_tests.rs"]
 mod known_dll_tests;
+
+#[cfg(all(test, feature = "std"))]
+#[path = "module_imports_only_tests.rs"]
+mod imports_only_tests;
 #[cfg(all(test, feature = "std"))]
 #[path = "module_search_tests.rs"]
 mod search_tests;

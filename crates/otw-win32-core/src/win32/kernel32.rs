@@ -512,7 +512,7 @@ fn dispatch_call(
             };
             match found {
                 Some(base) => ok(base),
-                None => match has_ext.then(|| process_module_handle(ctx, &file).or_else(api_set)).flatten() {
+                None => match (has_ext && !crate::win32::modrefs::hidden(ctx, &file)).then(|| process_module_handle(ctx, &file).or_else(api_set)).flatten() {
                     Some(handle) => {
                         if matches!(crate::kernel::memory::system_handle32_of(handle, ctx.shared.borrow().large_address_aware), crate::kernel::memory::NTDLL_HANDLE | crate::kernel::memory::KERNEL32_HANDLE64 | crate::kernel::memory::KERNEL32_HANDLE32) {
                             crate::win32::nt::ntdll_exports(ctx, memory);

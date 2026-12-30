@@ -63,6 +63,11 @@ impl State {
         }
     }
 
+    /// Whether the process started with an import of a function of `dll`.
+    pub fn imports_dll(&self, dll: &str) -> bool {
+        self.thunks.contains_key(&dll.to_ascii_lowercase())
+    }
+
     /// The thunk an import slot of the program has for `dll!name`.
     pub fn thunk(&self, dll: &str, name: &str) -> Option<u32> {
         if self.thunks.is_empty() {

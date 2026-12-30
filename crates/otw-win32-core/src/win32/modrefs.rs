@@ -196,6 +196,18 @@ pub fn builtin_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
     (counted || !importers.is_empty()).then_some(*handle)
 }
 
+/// Whether OTW's own DLL `file` is not there for this process: one there
+/// for the programs that import it, not for a search at run time, and
+/// this process neither started with an import of it nor has a loaded DLL
+/// that imports it. That is icuin.dll (#2877): .NET takes it, with
+/// icuuc.dll, for the whole of ICU, which OTW has not got, and ends when
+/// it lacks a function (`pal_icushim.c`); without it, it uses NLS.
+pub fn hidden(ctx: &ApiContext, file: &str) -> bool {
+    file.eq_ignore_ascii_case("icuin.dll")
+        && !ctx.shared.borrow().sysaddr.imports_dll(file)
+        && builtin_loaded(ctx, file).is_none()
+}
+
 /// GetModuleHandleEx with `flags` gave `handle`.
 pub fn handle_given(ctx: &ApiContext, handle: u32, flags: u32) {
     if flags & PIN != 0 {
