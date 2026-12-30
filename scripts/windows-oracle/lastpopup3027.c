@@ -76,8 +76,10 @@ static const char *name(HWND h)
 
 static void grab(HWND h)
 {
-    keybd_event(VK_MENU, 0, 0, 0);
-    keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
+    /* (Input of its own, for the right to the foreground: F24, as a tap of
+     * Alt opens the window's menu loop, which never returns.) */
+    keybd_event(VK_F24, 0, 0, 0);
+    keybd_event(VK_F24, 0, KEYEVENTF_KEYUP, 0);
     SetForegroundWindow(h);
     pump(80);
 }
@@ -334,6 +336,8 @@ int main(int argc, char **argv)
             /* The app pumps: its activation is its own thread's work. */
             if (p && pump_until(p))
                 GetExitCodeProcess(p, &code);
+            else if (p)
+                TerminateProcess(p, 3);
             printf("%s %s fg=%s enabled=%d,%d,%d visible=%d,%d,%d iconic=%d glap=%s\n", cases[i], ways[j],
                    code == 1 ? "no-rights" : code == 2 ? "X" : code == 3 ? "failed" : name((HWND)(ULONG_PTR)code),
                    yes(M, IsWindowEnabled), yes(D, IsWindowEnabled), yes(E, IsWindowEnabled),
