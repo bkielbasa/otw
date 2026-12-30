@@ -29,7 +29,7 @@ use std::{
     process::ExitCode,
 };
 
-use otw_vm::{fat32::Fat32FileSystem, kernel::iat, kernel::pe::PeImage, machine, vm::Vm, win32};
+use otw_vm::{fat32::Fat32FileSystem, kernel::pe::PeImage, machine, vm::Vm, win32};
 
 #[cfg(not(feature = "embedded-target"))]
 const DEFAULT_TARGET: &str = "binaries/win95/NOTEPAD.EXE";
