@@ -341,7 +341,11 @@ fn presses_and_keys_reach_the_parts_that_can_be_used_now() {
     };
     // Rows that can be installed have a tick and a button; the installed
     // one has neither.
-    assert_eq!(window.targets(&model), [Target::Check(0), Target::Button(0), Target::Check(2), Target::Button(2), Target::InstallAll, Target::Skip]);
+    assert_eq!(window.targets(&model), [Target::Check(0), Target::Button(0), Target::Check(2), Target::Button(2), Target::Components, Target::InstallAll, Target::Skip]);
+    // "Components..." leads to the page of what programs need (#3051).
+    let (x, y) = at(&window, window.components_rect());
+    assert_eq!(window.click(x, y, &model), Outcome::Components);
+    assert!(apart(window.components_rect(), window.install_all_rect()) && inside(window.body(), window.components_rect()));
     let (x, y) = at(&window, window.button_rect(1));
     assert_eq!(window.hit(x, y, &model), None);
     assert_eq!(window.click(x, y, &model), Outcome::Nothing);
@@ -387,18 +391,18 @@ fn presses_and_keys_reach_the_parts_that_can_be_used_now() {
     // main button again, and nothing ticked leaves only Skip.
     window.focus = Some(Target::Button(0));
     model.install_selected();
-    assert_eq!(window.targets(&model), [Target::Skip]);
+    assert_eq!(window.targets(&model), [Target::Components, Target::Skip]);
     assert_eq!(window.focused(&model), Target::Skip);
     // The catalogue could not be read: Retry, then Skip.
     let mut failed = Model::new(TEST_PICKS);
     helper.refuse = Some("no".into());
     failed.ask(&mut helper, now);
-    assert_eq!(window.targets(&failed), [Target::Retry, Target::Skip]);
+    assert_eq!(window.targets(&failed), [Target::Retry, Target::Components, Target::Skip]);
     assert_eq!(window.key(Key::Enter, Mods::default(), &failed), Outcome::Retry);
     let (x, y) = at(&window, window.retry_rect());
     assert_eq!(window.click(x, y, &failed), Outcome::Retry);
     // Still asking: only Skip.
-    assert_eq!(window.targets(&Model::new(TEST_PICKS)), [Target::Skip]);
+    assert_eq!(window.targets(&Model::new(TEST_PICKS)), [Target::Components, Target::Skip]);
 }
 
 fn painted(window: &Window, model: &Model, screen: (i32, i32)) -> Surface {

@@ -26,6 +26,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod components;
 pub mod model;
 pub mod picks;
 pub mod status;
@@ -83,7 +84,7 @@ pub fn is_helper(command_line: &str) -> bool {
     let Some((program, arguments)) = command_line.trim_start().split_once(".exe") else { return false };
     let name = program.rsplit(['\\', '"']).next().unwrap_or(program);
     let argument = arguments.trim_start_matches('"').split_whitespace().next();
-    pins::APP_CENTER.rsplit('\\').next().and_then(|n| n.strip_suffix(".exe")).is_some_and(|n| n.eq_ignore_ascii_case(name)) && argument == Some(HELPER_ARGUMENT)
+    pins::APP_CENTER.rsplit('\\').next().and_then(|n| n.strip_suffix(".exe")).is_some_and(|n| n.eq_ignore_ascii_case(name)) && matches!(argument, Some(HELPER_ARGUMENT | components::HELPER_ARGUMENT))
 }
 
 /// The App Center's helper as the shell runs it: started as the user's
@@ -93,16 +94,22 @@ struct ShellHelper<'a> {
     volume: Option<&'a Volume>,
     launches: &'a mut VecDeque<LaunchRequest>,
     status: String,
+    /// What makes the App Center this helper.
+    argument: &'static str,
 }
 
 impl<'a> ShellHelper<'a> {
     fn new(volume: Option<&'a Volume>, launches: &'a mut VecDeque<LaunchRequest>, user: Option<&Token>) -> Self {
-        let folders = security::profile::Folders::of(&user.cloned().unwrap_or_else(Token::legacy));
-        Self { volume, launches, status: format!("{}\\{STATUS}", folders.local) }
+        Self::of(volume, launches, user, STATUS, HELPER_ARGUMENT)
     }
-}
 
-impl model::Helper for ShellHelper<'_> {
+    /// The helper started with `argument`, whose status file is `file` in
+    /// the user's local application data.
+    fn of(volume: Option<&'a Volume>, launches: &'a mut VecDeque<LaunchRequest>, user: Option<&Token>, file: &str, argument: &'static str) -> Self {
+        let folders = security::profile::Folders::of(&user.cloned().unwrap_or_else(Token::legacy));
+        Self { volume, launches, status: format!("{}\\{file}", folders.local), argument }
+    }
+
     fn start(&mut self, run: u64, job: &str) -> Result<(), String> {
         let program = volume::from_guest(pins::APP_CENTER);
         if !self.volume.is_some_and(|v| v.exists(&program)) {
@@ -111,7 +118,7 @@ impl model::Helper for ShellHelper<'_> {
         self.launches.push_back(LaunchRequest {
             name: program.last().cloned().unwrap_or_default(),
             path: path_text(&program),
-            arguments: arguments(&self.status, run, job),
+            arguments: format!("{} \"{}\" {run} {job}", self.argument, self.status),
             token: None,
             start: Default::default(),
         });
@@ -124,6 +131,26 @@ impl model::Helper for ShellHelper<'_> {
     }
 }
 
+impl model::Helper for ShellHelper<'_> {
+    fn start(&mut self, run: u64, job: &str) -> Result<(), String> {
+        ShellHelper::start(self, run, job)
+    }
+
+    fn status(&self) -> Option<String> {
+        ShellHelper::status(self)
+    }
+}
+
+/// Which of the window's pages shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shown {
+    /// The programs most people need (#2439).
+    #[default]
+    Programs,
+    /// The components many programs need (#3051).
+    Components,
+}
+
 /// Get started's state in the shell.
 pub struct State {
     pub window: Option<Window>,
@@ -131,11 +158,14 @@ pub struct State {
     pub model: Model,
     /// When the helper's status file was last read.
     read: Option<Instant>,
+    /// The page the window shows, and the Components page's state.
+    pub shown: Shown,
+    pub components: components::State,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { window: None, model: Model::new(picks::PICKS), read: None }
+        Self { window: None, model: Model::new(picks::PICKS), read: None, shown: Shown::Programs, components: components::State::default() }
     }
 }
 
@@ -154,9 +184,10 @@ impl Shell {
     /// Open Get started (or bring it back): it takes the keyboard, and
     /// asks the catalogue what it lists unless something is installing.
     pub fn open_get_started(&mut self) {
-        if self.get_started.window.is_none() {
+        if self.get_started.window.is_none() || self.get_started.shown != Shown::Programs {
             self.get_started.window = Some(Window::new(self.screen, self.panel_scale(), picks::PICKS.len()));
         }
+        self.get_started.shown = Shown::Programs;
         self.menu = None;
         self.commit_rename();
         self.use_window(ShellWindow::GetStarted);
@@ -179,11 +210,21 @@ impl Shell {
     pub(super) fn get_started_logged_on(&mut self) {
         let Some(user) = self.user.as_ref().filter(|u| !u.is_legacy()) else { return };
         let hkcu = user.hkcu().join("\\");
-        if self.accounts.is_none() || !self.app_center_installed() || shown(&hkcu) {
+        if self.accounts.is_none() || !self.app_center_installed() {
             return;
         }
-        set_shown(&hkcu);
-        self.open_get_started();
+        // The components first, once (#3051); its Skip goes on to the
+        // programs where those were not shown yet.
+        let programs = !shown(&hkcu);
+        if programs {
+            set_shown(&hkcu);
+        }
+        if !components::shown(&hkcu) {
+            components::set_shown(&hkcu);
+            self.show_components(if programs { components::Then::Programs } else { components::Then::Close });
+        } else if programs {
+            self.open_get_started();
+        }
     }
 
     /// The user logged off: the window and what it knew go with the
@@ -195,6 +236,11 @@ impl Shell {
     /// Time passed: what the App Center's helper says now. Whether the
     /// window changed.
     pub(super) fn tick_get_started(&mut self) -> bool {
+        let components = self.tick_components();
+        components | self.tick_programs()
+    }
+
+    fn tick_programs(&mut self) -> bool {
         let state = &mut self.get_started;
         if !state.model.busy() || self.login.is_some() {
             return false;
@@ -205,12 +251,15 @@ impl Shell {
         }
         state.read = Some(now);
         let mut helper = ShellHelper::new(self.volume.as_ref(), &mut self.task_launches, self.user.as_ref());
-        state.model.tick(&mut helper, now) && state.window.is_some()
+        state.model.tick(&mut helper, now) && state.window.is_some() && state.shown == Shown::Programs
     }
 
     /// A press in the window: it is the one in use.
     pub(super) fn get_started_down(&mut self, x: i32, y: i32, button: Button) {
         self.use_window(ShellWindow::GetStarted);
+        if self.get_started.shown == Shown::Components {
+            return self.components_down(x, y, button);
+        }
         let state = &mut self.get_started;
         if let (Some(window), Button::Left) = (state.window.as_mut(), button) {
             let outcome = window.click(x, y, &state.model);
@@ -220,6 +269,9 @@ impl Shell {
 
     /// A key while Get started has the keyboard.
     pub(super) fn get_started_key(&mut self, key: Key, mods: Mods) -> bool {
+        if self.get_started.shown == Shown::Components {
+            return self.components_key(key, mods);
+        }
         let state = &mut self.get_started;
         let Some(window) = state.window.as_mut() else {
             return false;
@@ -233,6 +285,7 @@ impl Shell {
         match outcome {
             Outcome::Nothing | Outcome::Redraw => {}
             Outcome::Close => self.close_get_started(),
+            Outcome::Components => self.show_components(components::Then::Programs),
             Outcome::Toggle(index) => {
                 self.get_started.model.toggle(index);
             }
@@ -250,6 +303,9 @@ impl Shell {
     }
 
     pub(super) fn paint_get_started(&self, p: &mut Painter<'_>) {
+        if self.get_started.shown == Shown::Components {
+            return self.paint_components(p);
+        }
         if let Some(window) = &self.get_started.window {
             window.paint(p, &self.get_started.model, self.get_started_focused());
         }

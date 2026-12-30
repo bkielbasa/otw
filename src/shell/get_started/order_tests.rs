@@ -6,7 +6,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::get_started_page::{app_center, on_screen, paint_layer, says};
+use super::get_started_page::{app_center, on_screen, paint_layer, past_components, says};
 use super::*;
 use crate::shell::activation::{Activation, Change};
 use crate::shell::dock::{group::Mark, pins};
@@ -18,6 +18,7 @@ fn signed_in(tag: &str) -> Fixture {
     app_center(&f);
     with_accounts(&mut f);
     create_first(&mut f, "Alice", "secret");
+    past_components(&mut f);
     f
 }
 
@@ -69,6 +70,9 @@ fn only_the_app_centers_helper_mode_runs_in_the_background() {
         "app-center-gui.exe --starter \"C:\\Users\\A B\\s.txt\" 1 offer X.Y",
         "\"C:\\Program Files\\App Center\\app-center-gui.exe\" --starter s 1 install X.Y",
         "APP-CENTER-GUI.exe  --starter s 1 offer X.Y",
+        // The Components page's (#3051).
+        "app-center-gui.exe --components \"C:\\Users\\A B\\c.txt\" 1 look",
+        "\"C:\\Program Files\\App Center\\app-center-gui.exe\" --components c 2 install vcredist-x64 firefox",
     ] {
         assert!(get_started::is_helper(helper), "{helper}");
     }

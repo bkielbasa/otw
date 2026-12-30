@@ -42,7 +42,6 @@ pub fn download_cancellable(
     progress: &mut dyn FnMut(u64, Option<u64>),
     cancel: Option<&AtomicBool>,
 ) -> Result<Downloaded> {
-    let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     let expected = hash::normalize(&installer.sha256).ok_or_else(|| {
         Error::format(format!(
             "the manifest has no valid InstallerSha256 for {}; refusing to download unverified",
@@ -55,10 +54,56 @@ pub fn download_cancellable(
     part_name.push(".part");
     let part = dir.join(part_name);
 
+    let streamed = stream(
+        fetch,
+        &installer.url,
+        &part,
+        installer.size.map(|size| (size, "its signed index gives")),
+        progress,
+        cancel,
+    )
+    .and_then(|streamed| {
+        hash::verify(&installer.url, &expected, &streamed.sha256).map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            e
+        })?;
+        Ok(streamed)
+    })?;
+    std::fs::rename(&part, &path)?;
+    Ok(Downloaded {
+        path,
+        sha256: streamed.sha256,
+        size: streamed.size,
+    })
+}
+
+/// What [`stream`] wrote.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Streamed {
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// The one loop every download goes through: `url`'s bytes into the new
+/// file `part`, hashed as they pass, and synced. `limit` is the most
+/// bytes it may be and who says so; `progress` hears the bytes so far and
+/// the total, when known; once `cancel` is set it stops with
+/// [`Error::Cancelled`]. On any error `part` is deleted. What the bytes
+/// must be (a SHA-256, a signature) is the caller's check, made before
+/// the file gets its real name or runs.
+pub fn stream(
+    fetch: &dyn Fetch,
+    url: &str,
+    part: &Path,
+    limit: Option<(u64, &str)>,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+    cancel: Option<&AtomicBool>,
+) -> Result<Streamed> {
+    let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     let result = (|| {
-        let response = fetch.open(&installer.url)?;
+        let response = fetch.open(url)?;
         let mut body = response.body;
-        let mut out = HashingWriter::new(BufWriter::new(File::create(&part)?));
+        let mut out = HashingWriter::new(BufWriter::new(File::create(part)?));
         let mut buf = vec![0u8; 64 * 1024];
         progress(0, response.length);
         loop {
@@ -67,40 +112,30 @@ pub fn download_cancellable(
             }
             let n = body
                 .read(&mut buf)
-                .map_err(|e| crate::source::read_error(&installer.url, e))?;
+                .map_err(|e| crate::source::read_error(url, e))?;
             if n == 0 {
                 break;
             }
             out.write_all(&buf[..n])?;
-            if installer.size.is_some_and(|size| out.written() > size) {
+            if let Some((most, who)) = limit.filter(|(most, _)| out.written() > *most) {
                 return Err(Error::Untrusted(format!(
-                    "{} is larger than the {} bytes its signed index gives",
-                    installer.url,
-                    installer.size.unwrap_or(0)
+                    "{url} is larger than the {most} bytes {who}"
                 )));
             }
             progress(out.written(), response.length);
         }
         let size = out.written();
-        let (writer, actual) = out.finish();
+        let (writer, sha256) = out.finish();
         writer
             .into_inner()
             .map_err(|e| e.into_error())?
             .sync_all()?;
-        hash::verify(&installer.url, &expected, &actual)?;
-        Ok((actual, size))
+        Ok(Streamed { sha256, size })
     })();
-
-    match result {
-        Ok((sha256, size)) => {
-            std::fs::rename(&part, &path)?;
-            Ok(Downloaded { path, sha256, size })
-        }
-        Err(e) => {
-            let _ = std::fs::remove_file(&part);
-            Err(e)
-        }
+    if result.is_err() {
+        let _ = std::fs::remove_file(part);
     }
+    result
 }
 
 #[cfg(test)]

@@ -28,6 +28,17 @@ pub(super) fn says(f: &mut Fixture, text: &str) {
     f.shell.poll_prompts();
 }
 
+/// Past the Components page, which a first sign-in shows first (#3051):
+/// its helper asked what is installed, and Skip (where the keyboard is
+/// until it answers) leads on to the programs.
+pub(super) fn past_components(f: &mut Fixture) {
+    assert!(f.shell.components_open(), "the Components page shows first");
+    let asked = f.shell.take_launch().expect("its helper is started");
+    assert!(asked.arguments.starts_with("--components ") && asked.arguments.ends_with(" look"), "{}", asked.arguments);
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.get_started().is_some() && !f.shell.components_open());
+}
+
 pub(super) fn paint_layer(shell: &Shell, layer: Layer) -> Surface {
     let mut surface = Surface::new(1024, 700, 24);
     shell.paint(&mut surface, layer, &[]);
@@ -48,6 +59,7 @@ fn get_started_shows_once_after_each_users_first_sign_in() {
     create_first(&mut f, "Alice", "secret");
     assert!(f.shell.get_started().is_some() && f.shell.get_started_focused() && f.shell.wants_keyboard());
     assert!(get_started::shown(&f.shell.user_key()));
+    past_components(&mut f);
     // The App Center is asked what its catalogue lists, as her program.
     let asked = f.shell.take_launch().expect("the helper is started");
     assert!(asked.path.eq_ignore_ascii_case("\\Program Files\\App Center\\app-center-gui.exe"), "{}", asked.path);
@@ -67,6 +79,7 @@ fn get_started_shows_once_after_each_users_first_sign_in() {
     log_on_as(&mut f, 1, "pw");
     assert_eq!(f.shell.user().unwrap().user.name, "Bob");
     assert!(f.shell.get_started().is_some() && f.shell.get_started_focused());
+    past_components(&mut f);
     assert!(f.shell.take_launch().unwrap().arguments.contains("\\Users\\Bob\\AppData\\Local\\AppCenter\\get-started.txt\" 1 offer "));
     // Escape skips too; logging off takes the window with the session.
     press(&mut f.shell, Key::Escape);
@@ -153,6 +166,7 @@ fn get_started_installs_through_the_app_center_and_says_how_it_goes() {
     app_center(&f);
     with_accounts(&mut f);
     create_first(&mut f, "Alice", "secret");
+    past_components(&mut f);
     assert!(f.shell.take_launch().unwrap().arguments.contains(" 1 offer "));
     assert_eq!(f.shell.get_started.model.catalogue, Catalogue::Asking);
     // No network: the helper says so; the window offers Retry (Enter).

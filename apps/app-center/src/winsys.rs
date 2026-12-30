@@ -434,6 +434,10 @@ pub fn helper_main() -> Option<i32> {
     Some(run_batch_helper(&helper).min(i32::MAX as u32) as i32)
 }
 
+/// The components' helpers (#3051).
+#[path = "winsys_components.rs"]
+pub mod components;
+
 /// This machine.
 pub struct Windows;
 

@@ -842,9 +842,13 @@ impl Shell {
                 }
                 Section::Install => self.install_click(x, y),
                 Section::About => {
-                    // Its scroll bar (#1843); its Get started row (#2439).
-                    if window.about.as_mut().is_some_and(|page| !page.click(x, y) && page.row_at(x, y).is_some_and(|row| page.rows[row].0 == super::get_started::window::TITLE)) {
-                        self.open_get_started();
+                    // Its scroll bar (#1843); its Get started row (#2439)
+                    // and its Components row (#3051).
+                    let row = window.about.as_mut().and_then(|page| if page.click(x, y) { None } else { page.row_at(x, y).map(|row| page.rows[row].0.clone()) });
+                    match row.as_deref() {
+                        Some(super::get_started::window::TITLE) => self.open_get_started(),
+                        Some(super::get_started::components::page::ROW_TITLE) => self.open_components(),
+                        _ => {}
                     }
                 }
             },
@@ -1134,6 +1138,7 @@ impl Shell {
             rows.push(("Logged on".into(), format!("{} ({kind})", user.user.name)));
         }
         rows.extend(self.app_center_installed().then(|| (super::get_started::window::TITLE.into(), "Install the usual programs: press here".into())));
+        rows.extend(self.app_center_installed().then(|| (super::get_started::components::page::ROW_TITLE.into(), "Install what many programs need: press here".into())));
         let window = self.settings.as_mut().expect("open");
         window.about = Some(about::Page::new(window.content_rect(), rows));
     }

@@ -18,6 +18,7 @@
 pub mod arp_version;
 pub mod batch;
 pub mod catalog;
+pub mod components;
 pub mod cli;
 pub mod details;
 pub mod download;

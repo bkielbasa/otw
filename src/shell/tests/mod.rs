@@ -322,6 +322,8 @@ mod drag_and_drop;
 mod get_started_page;
 #[path = "../get_started/order_tests.rs"]
 mod get_started_order;
+#[path = "../get_started/components/shell_tests.rs"]
+mod components_page;
 mod install_otw;
 mod job_under;
 mod logon_startup;

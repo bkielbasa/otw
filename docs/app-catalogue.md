@@ -119,6 +119,71 @@ The window asks and installs through the App Center, started out of sight
 as `app-center-gui --starter` (`apps/app-center/src/starter.rs`): the same
 signature and SHA-256 checks, elevation and record as `app-center install`.
 
+### The Components page
+
+The same window has a second page (#3051), shown once after a user's first
+sign-in before the programs, and later from Get started's "Components..."
+button and Settings > About: the runtimes many programs need, to install in
+advance instead of when a program fails to start.
+
+| Row (id) | Ticked at first | Downloaded from | Found installed by |
+|---|---|---|---|
+| Visual C++ Redistributable x64 (`vcredist-x64`) | yes | `aka.ms/vc14/vc_redist.x64.exe` | `Version` under `...\VisualStudio\14.0\VC\Runtimes\x64` |
+| Visual C++ Redistributable x86 (`vcredist-x86`) | yes | `aka.ms/vc14/vc_redist.x86.exe` | the same, `x86` |
+| .NET Desktop Runtime 10, x64 (`dotnet-desktop`) | no | `aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe` | a `10.*` folder in `Program Files\dotnet\shared\Microsoft.WindowsDesktop.App` |
+| Edge WebView2 Runtime (`webview2`) | no | the Evergreen Bootstrapper's `go.microsoft.com` link | `pv` under `...\EdgeUpdate\Clients\{F3017226-...}` |
+| Firefox (`firefox`) | no | `download.mozilla.org` (latest release, win64, en-US) | `CurrentVersion` under `SOFTWARE\Mozilla\Mozilla Firefox` |
+
+The table is `COMPONENTS` in `apps/app-center/src/components.rs`; the page
+(`src/shell/get_started/components/`) only shows what the App Center's
+helper (`app-center-gui --components`) lists. OTW ships none of the files:
+each is fetched on the user's machine, after Install was pressed on a page
+that shows where it comes from and its publisher's terms, and nothing is
+kept afterwards.
+
+These addresses are the publishers' permanent links, whose content changes
+with every update, so they cannot be pinned by a SHA-256 in the catalogue.
+The check is the file's Authenticode signature instead: a good chain to a
+root OTW trusts for code signing, and the publisher's name as the signer.
+
+```mermaid
+sequenceDiagram
+  participant S as Shell (the page)
+  participant H as app-center-gui --components (the user's)
+  participant E as app-center-gui --run-components (elevated)
+  participant P as Publisher's site
+  S->>H: look
+  H-->>S: rows, what is installed, free room (no network)
+  S->>H: install id... (Install pressed)
+  H->>E: one request for an administrator's rights, ids only
+  loop each component
+    E->>P: its own table's address
+    P-->>E: the installer, into a folder only administrators can write
+    E->>E: open it (nobody can write, rename or delete it), check the signature of that held file
+    E->>E: run it with the publisher's silent options, then delete it
+    E-->>H: downloading / checking / installed / failed / refused
+    H-->>S: status file
+  end
+```
+
+A file that fails the check is deleted and never run. Cancel (the page
+writes the run's number to `<status file>.cancel`) stops a download at
+once, lets an installer that is running end, and starts no more. Nothing
+is kept between runs: after a cancel, a failure or a power cut the next
+look shows what is missing and Install fetches it again.
+
+Trying it without the publishers' sites: an administrator sets the text
+value `Source` under `HKEY_LOCAL_MACHINE\SOFTWARE\OTW\Components` to a
+local server's address; each file is then asked for as
+`<address>/<file name>` (`vc_redist.x64.exe`, `vc_redist.x86.exe`,
+`windowsdesktop-runtime-win-x64.exe`, `MicrosoftEdgeWebview2Setup.exe`,
+`firefox-setup.exe`). The signature check is the same, so only the
+publishers' real installers pass.
+
+Another part of OTW opens the page with one row ticked through
+`Shell::open_components_with(id)` (a program that would not start for lack
+of a runtime, #2969).
+
 ## Refreshing
 
 ```sh

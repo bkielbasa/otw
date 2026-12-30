@@ -35,6 +35,11 @@ fn main() {
     if let Some(code) = app_center::starter::main() {
         std::process::exit(code);
     }
+    // Started by OTW's Components page, or by itself, elevated, to
+    // install what the page asked for (app_center::components): no window.
+    if let Some(code) = app_center::winsys::components::main() {
+        std::process::exit(code);
+    }
     use app_center::update_check::{mode, Mode};
     match mode(std::env::args().skip(1)) {
         // At log-on: the daily check for app updates, out of sight.

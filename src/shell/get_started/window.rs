@@ -43,6 +43,8 @@ pub enum Target {
     Retry,
     InstallAll,
     Skip,
+    /// On to the Components page (#3051).
+    Components,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +56,7 @@ pub enum Outcome {
     Install(usize),
     InstallAll,
     Retry,
+    Components,
 }
 
 pub struct Window {
@@ -104,10 +107,17 @@ impl Window {
     /// In the middle of a screen of `screen`, with room for `rows` rows.
     pub fn new(screen: (i32, i32), scale: Scale, rows: usize) -> Self {
         let height = 3 + CAPTION + INTRO + rows as i32 * ROW + BOTTOM + 3;
-        let (w, h) = (scale.px(WIDTH).min(screen.0), scale.px(height).min(screen.1 - taskbar_height()));
+        Self { rows, ..Self::sized(screen, scale, WIDTH, height) }
+    }
+
+    /// In the middle of a screen of `screen`, `width` by `height` at
+    /// 100 % or as much of that as the screen has (the Components page's
+    /// frame, #3051).
+    pub fn sized(screen: (i32, i32), scale: Scale, width: i32, height: i32) -> Self {
+        let (w, h) = (scale.px(width).min(screen.0), scale.px(height).min(screen.1 - taskbar_height()));
         let x = ((screen.0 - w) / 2).max(0);
         let y = ((screen.1 - taskbar_height() - h) / 2).max(0);
-        Self { rect: Rect::sized(x, y, w, h), scale, drag: None, focus: None, rows }
+        Self { rect: Rect::sized(x, y, w, h), scale, drag: None, focus: None, rows: 0 }
     }
 
     /// The window as it is laid out, at 100 % (#1802).
@@ -181,6 +191,12 @@ impl Window {
         Rect::sized(skip.left - 8 - 150, skip.top, 150, BUTTON_H)
     }
 
+    /// "Components...", at the bottom's other end.
+    pub fn components_rect(&self) -> Rect {
+        let b = self.body();
+        Rect::sized(b.left + MARGIN, self.skip_rect().top, 110, BUTTON_H)
+    }
+
     fn target_rect(&self, target: Target) -> Rect {
         match target {
             Target::Close => self.close_rect(),
@@ -190,6 +206,7 @@ impl Window {
             Target::Retry => self.retry_rect(),
             Target::InstallAll => self.install_all_rect(),
             Target::Skip => self.skip_rect(),
+            Target::Components => self.components_rect(),
         }
     }
 
@@ -200,18 +217,19 @@ impl Window {
     pub fn targets(&self, model: &Model) -> Vec<Target> {
         let mut out = Vec::new();
         match model.catalogue {
-            Catalogue::Failed(_) => out.push(Target::Retry),
+            Catalogue::Failed(_) => out.extend([Target::Retry, Target::Components]),
             Catalogue::Ready => {
                 for (i, row) in model.rows.iter().enumerate().take(self.rows) {
                     if row.installable() {
                         out.extend([Target::Check(i), Target::Button(i)]);
                     }
                 }
+                out.push(Target::Components);
                 if !model.selected().is_empty() {
                     out.push(Target::InstallAll);
                 }
             }
-            Catalogue::NotAsked | Catalogue::Asking => {}
+            Catalogue::NotAsked | Catalogue::Asking => out.push(Target::Components),
         }
         out.push(Target::Skip);
         out
@@ -236,6 +254,7 @@ impl Window {
             Target::Button(i) => Outcome::Install(i),
             Target::Retry => Outcome::Retry,
             Target::InstallAll => Outcome::InstallAll,
+            Target::Components => Outcome::Components,
         }
     }
 
@@ -336,6 +355,7 @@ impl Window {
             form::button(p, self.install_all_rect(), "Install all selected", true, !model.selected().is_empty());
         }
         form::button(p, self.skip_rect(), if model.started() { "Close" } else { "Skip" }, false, true);
+        form::button(p, self.components_rect(), "Components...", false, true);
         if let Some(focus) = focus {
             let r = self.target_rect(focus);
             theme::outline(p, Rect::new(r.left - 2, r.top - 2, r.right + 2, r.bottom + 2), theme::accent_strong());
