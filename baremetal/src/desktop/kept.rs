@@ -18,6 +18,32 @@ pub(super) fn threads(gui: &otw_vm::win32::GuiState) -> Vec<(u32, u32)> {
 }
 
 impl Kept {
+    /// The window its program's move loop moves went on while the lock
+    /// is busy (`Shown::moved`, #3037): it is drawn (and pointed at) where
+    /// the loop last put it, with what it showed before, as a move changes
+    /// nothing in it. Not a stretched program's (its place is scaled
+    /// under its lock).
+    pub(super) fn follow_moved(&mut self) {
+        if self.view.stretch.is_some() {
+            return;
+        }
+        // (Only a place told after this was taken: the one told before
+        // may be older than what the look saw under the lock.)
+        let told = self.view.shown.moved();
+        if core::mem::replace(&mut self.moved, told) == told {
+            return;
+        }
+        let Some((hwnd, x, y)) = told else { return };
+        let Some((dx, dy)) = self.view.follow_moved(hwnd, x, y) else { return };
+        for shot in self.shots.iter_mut().filter(|s| s.hwnd == hwnd) {
+            (shot.x, shot.y) = (shot.x + dx, shot.y + dy);
+            (shot.ghost.x, shot.ghost.y) = (shot.ghost.x + dx, shot.ghost.y + dy);
+            for rect in &mut shot.place {
+                *rect = rect.offset(dx, dy);
+            }
+        }
+    }
+
     /// As a frame shows it while its program keeps its lock, at `now`
     /// (`procs::now`): a window whose thread does not answer washed out,
     /// its button saying so; one whose thread answers again as it is.

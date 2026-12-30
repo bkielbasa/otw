@@ -734,6 +734,13 @@ impl BigLock {
         self.begun.load(std::sync::atomic::Ordering::Acquire)
     }
 
+    /// Whether some thread holds it now, read without waiting for anything
+    /// (one word): what the desktop asks of a program a frame left out,
+    /// every step, until it is free (#3037).
+    pub fn taken(&self) -> bool {
+        self.busy.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// The thread holding it (none: free).
     pub fn holder(&self) -> Option<ThreadId> {
         self.owner.lock().unwrap_or_else(|p| p.into_inner()).thread

@@ -221,6 +221,13 @@ impl MoveSize {
         if !self.outline && left != self.current {
             set_window_pos(ctx, memory, self.hwnd, 0, left.left, left.top, left.width(), left.height(), 0x4 | 0x10 | 0x200);
             flush_paints(ctx, memory);
+            // (Where it is now, for a frame that cannot have the lock, #3037.)
+            if self.moving {
+                let shared = ctx.shared.borrow();
+                if let Some(w) = shared.gui.window(self.hwnd) {
+                    shared.gui.shown.window_moved(self.hwnd, w.x, w.y);
+                }
+            }
         }
         if self.outline && left != self.drawn.unwrap_or(self.start) {
             if let Some(drawn) = self.drawn {

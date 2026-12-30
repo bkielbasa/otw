@@ -66,6 +66,10 @@ pub struct Shown {
     /// ahead of the window dragged, onto another program's), and the
     /// release. The desktop asks nothing else of a report then.
     moving: AtomicBool,
+    /// Where that loop last put the window it moves: the window, and its
+    /// place on the screen ([`pack_moved`]; 0: none). The desktop draws
+    /// the window there while the program's lock is busy (#3037).
+    moved: AtomicU64,
     /// Its keyboard layout (an HKL; 0: the system's, `kbdlayout::current`):
     /// what keys type for it, and what `GetKeyboardLayout` answers (#505).
     /// The desktop sets it as it asks the program to switch (so keys typed
@@ -137,6 +141,12 @@ impl Shown {
         self.moving.load(Ordering::Acquire)
     }
 
+    /// The window its move loop moves and where the loop last put it on
+    /// the screen, in the program's own units (see `moved`).
+    pub fn moved(&self) -> Option<(u32, i32, i32)> {
+        unpack_moved(self.moved.load(Ordering::Acquire))
+    }
+
     /// The pointer's shape the program asks for.
     pub fn cursor(&self) -> Shape {
         if self.cursor_count.load(Ordering::Acquire) < 0 {
@@ -170,7 +180,19 @@ pub struct MovingWindow(Arc<Shown>);
 impl Drop for MovingWindow {
     fn drop(&mut self) {
         self.0.moving.store(false, Ordering::Release);
+        self.0.moved.store(0, Ordering::Release);
     }
+}
+
+/// A window and its place in one word (0: none): the handle, then x and
+/// y as 16 bits each. A place that does not fit is not told (None).
+fn pack_moved(hwnd: u32, x: i32, y: i32) -> Option<u64> {
+    let (x, y) = (i16::try_from(x).ok()?, i16::try_from(y).ok()?);
+    (hwnd != 0).then(|| u64::from(hwnd) << 32 | u64::from(x as u16) << 16 | u64::from(y as u16))
+}
+
+fn unpack_moved(word: u64) -> Option<(u32, i32, i32)> {
+    (word != 0).then(|| ((word >> 32) as u32, i32::from((word >> 16) as u16 as i16), i32::from(word as u16 as i16)))
 }
 
 impl Default for Published {
@@ -185,6 +207,7 @@ impl Default for Published {
             menu: AtomicBool::new(false),
             drag: AtomicBool::new(false),
             moving: AtomicBool::new(false),
+            moved: AtomicU64::new(0),
             layout: AtomicU32::new(0),
             cursor_image: Mutex::new(None),
             drag_image: Mutex::new(None),
@@ -205,6 +228,7 @@ impl Clone for Published {
             drag: AtomicBool::new(self.0.drag.load(Ordering::Acquire)),
             // (Its loop's end is told to the state it began in.)
             moving: AtomicBool::new(false),
+            moved: AtomicU64::new(0),
             layout: AtomicU32::new(self.0.layout.load(Ordering::Acquire)),
             cursor_image: Mutex::new(self.0.cursor_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
             drag_image: Mutex::new(self.0.drag_image.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
@@ -271,6 +295,16 @@ impl Published {
     pub fn moving_window(&self) -> MovingWindow {
         self.0.moving.store(true, Ordering::Release);
         MovingWindow(self.0.clone())
+    }
+
+    /// That loop put top-level window `hwnd` at (x, y): the desktop draws
+    /// it there at once, also while this program's lock is busy (#3037).
+    /// Nothing outside a move loop (the place is then the frame's to read
+    /// under the lock, as ever).
+    pub fn window_moved(&self, hwnd: u32, x: i32, y: i32) {
+        if self.0.moving.load(Ordering::Acquire) {
+            self.0.moved.store(pack_moved(hwnd, x, y).unwrap_or(0), Ordering::Release);
+        }
     }
 
     /// Only a layer over a window changed (a GL frame, another process's
@@ -401,6 +435,22 @@ impl View {
         Self { shown: gui.shown.share(), background, windows, through, has_window: shows_a_window(gui), pid: 0, hwnds, stretch, bands }
     }
 
+    /// Its window `hwnd` is at (x, y) now, though this view was taken
+    /// before (its move loop put it there while the desktop could not have
+    /// its lock, [`Shown::moved`]): how far it went from where the view
+    /// has it, the view following. None: not a window of the view, or
+    /// there already.
+    pub fn follow_moved(&mut self, hwnd: u32, x: i32, y: i32) -> Option<(i32, i32)> {
+        let index = self.hwnds.iter().position(|h| *h == hwnd)?;
+        let rect = &mut self.windows.get_mut(index)?.0;
+        let by = (x - rect.left, y - rect.top);
+        if by == (0, 0) {
+            return None;
+        }
+        *rect = Rect::offset(rect, by.0, by.1);
+        Some(by)
+    }
+
     /// The band of its window on top at (x, y), if one is there.
     pub fn band_at(&self, x: i32, y: i32) -> Option<u8> {
         self.window_at(x, y).map(|index| self.band(index))
@@ -488,17 +538,32 @@ pub fn pointer(views: &[View], at: Option<(i32, i32)>) -> Option<Pointer> {
 /// How long the desktop waits for a program's lock at most while the
 /// program gives it up as programs do (a call holds it for microseconds,
 /// a slow one for milliseconds): past that the program is busy, and the
-/// desktop draws it as it last took it (#563).
-pub const LOOK_WAIT_US: u64 = 50_000;
+/// desktop draws it as it last took it (#563). A millisecond: the wait is
+/// urgent (the desktop has the lock at its next release), so the calls
+/// that hold it for microseconds are all waited out, and a frame or a
+/// move of the mouse never stands still for one program's slow call
+/// (#3037: it was 50 ms, three frames of a display that the pointer and
+/// every window dragged stood still, each time a program was first found
+/// in a long call).
+pub const LOOK_WAIT_US: u64 = 1_000;
 
-/// How long a frame's look waits for a busy program's lock: a program
-/// that gives it up now and then (any call ends) is drawn anew, as the
-/// desktop's wait is urgent (it takes the lock at its next release).
-pub const BUSY_LOOK_WAIT_US: u64 = 10_000;
+/// How long a look for one act of the user's waits (a click on a taskbar
+/// button, the window a closed dialog gives the keyboard back to, the
+/// session's end): once an act, not once a frame, and the act is done to
+/// the window meant only with the lock.
+pub const ACT_WAIT_US: u64 = 50_000;
 
-/// How long a program may be busy before looks no longer wait for it at
-/// all (it keeps its lock: a loop inside one call).
-pub const STUCK_AFTER_US: u64 = 1_000_000;
+/// What the desktop takes a program's lock for ([`Answering::wait_us`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// To draw its windows into a frame.
+    Frame,
+    /// What every step may do: input for it, what the pointer is over,
+    /// its tray icons, the screen's size.
+    Step,
+    /// One act of the user's ([`ACT_WAIT_US`]).
+    Act,
+}
 
 /// Whether a program lets the desktop have its lock, as the desktop's
 /// looks find (#563). The desktop never waits for a program's lock
@@ -547,16 +612,20 @@ pub enum Turn {
 }
 
 impl Answering {
-    /// How long a look may wait for the lock, in microseconds: a frame's
-    /// look (`compose`) or another (input, the foreground, the screen's
-    /// size). While the program keeps its lock the desktop does not wait
-    /// for it, but for one frame's short wait for the first second: it
-    /// draws (and points at) what it last took of the program.
-    pub fn wait_us(&self, compose: bool, now_us: u64) -> u64 {
-        match self.busy_since() {
-            None => LOOK_WAIT_US,
-            Some(since) if compose && now_us.saturating_sub(since) < STUCK_AFTER_US => BUSY_LOOK_WAIT_US,
-            Some(_) => 0,
+    /// How long a look may wait for the lock, in microseconds (`hold`:
+    /// the lock's `BigLock::holds_begun` now). A program that answers is
+    /// waited for a moment ([`LOOK_WAIT_US`], an act [`ACT_WAIT_US`]).
+    /// One found busy is not waited for again in the hold it was found in
+    /// (the desktop draws and points at what it last took of it, and
+    /// looks once its lock is free, [`Missed`]); a frame waits that
+    /// moment again once the lock was given up and taken anew, since a
+    /// lock that changes hands is had at its next release (#3037).
+    pub fn wait_us(&self, why: Why, hold: u64) -> u64 {
+        match (self.busy_since(), why) {
+            (None, Why::Act) => ACT_WAIT_US,
+            (None, Why::Frame | Why::Step) => LOOK_WAIT_US,
+            (Some(_), Why::Frame) if self.hold.load(Ordering::Acquire) != hold => LOOK_WAIT_US,
+            (Some(_), _) => 0,
         }
     }
 
@@ -707,9 +776,17 @@ impl Owed {
     }
 }
 
+#[path = "published_missed.rs"]
+mod missed;
+pub use missed::{Missed, Slow, SlowLook};
+
 #[cfg(test)]
 #[path = "answering_tests.rs"]
 mod answering_tests;
+
+#[cfg(test)]
+#[path = "frame_look_tests.rs"]
+mod frame_look_tests;
 
 #[cfg(test)]
 #[path = "published_change_tests.rs"]
@@ -903,22 +980,21 @@ mod tests {
     }
 
     /// #563: the desktop's looks at a program that keeps its lock. The
-    /// first look waits [`LOOK_WAIT_US`]; while it is busy a frame's look
-    /// waits a little for a second, then none; after five seconds it does
+    /// first look waits [`LOOK_WAIT_US`]; while it is busy in that hold no
+    /// look waits (#3037: `frame_look_tests`); after five seconds it does
     /// not respond, once; a look that has the lock again says it answers.
     #[test]
     fn a_program_that_keeps_its_lock_is_busy_then_not_responding() {
         let hung = crate::win32::procs::HUNG_AFTER_US;
         let a = Answering::default();
-        assert_eq!(a.wait_us(true, 5), LOOK_WAIT_US);
-        assert_eq!(a.wait_us(false, 5), LOOK_WAIT_US);
+        assert_eq!(a.wait_us(Why::Frame, 6), LOOK_WAIT_US);
+        assert_eq!(a.wait_us(Why::Step, 6), LOOK_WAIT_US);
         // (One hold, the lock's 7th, all along.)
         assert_eq!(a.looked(true, 6, 10), Turn::Same);
         assert_eq!(a.looked(false, 7, 1_000), Turn::Busy);
         assert_eq!(a.busy_since(), Some(1_000));
-        assert_eq!(a.wait_us(true, 2_000), BUSY_LOOK_WAIT_US, "a frame's look waits a little");
-        assert_eq!(a.wait_us(false, 2_000), 0, "input does not wait");
-        assert_eq!(a.wait_us(true, 1_000 + STUCK_AFTER_US), 0, "kept for a second: no wait at all");
+        assert_eq!(a.wait_us(Why::Frame, 7), 0, "a frame does not wait for the hold it was found in");
+        assert_eq!(a.wait_us(Why::Step, 7), 0, "input does not wait");
         assert_eq!(a.looked(false, 7, 1_000 + hung - 1), Turn::Same);
         assert!(!a.unanswered());
         assert_eq!(a.looked(false, 7, 1_000 + hung), Turn::Unanswered);
@@ -927,7 +1003,7 @@ mod tests {
         assert_eq!(a.looked(true, 8, 1_000 + 3 * hung), Turn::Answered);
         assert!(!a.unanswered());
         assert_eq!(a.busy_since(), None);
-        assert_eq!(a.wait_us(true, 0), LOOK_WAIT_US);
+        assert_eq!(a.wait_us(Why::Frame, 8), LOOK_WAIT_US);
         // Busy for a moment (a slow call), then had again: never said.
         assert_eq!(a.looked(false, 9, 0), Turn::Busy, "busy at time 0 still counts");
         assert_eq!(a.busy_since(), Some(1));
