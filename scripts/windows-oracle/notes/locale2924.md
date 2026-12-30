@@ -1,47 +1,67 @@
 ---
-program: locale2924.c
+program: locale2924.c locale2924n.cpp
 issues: [2924]
-prints: "What the UCRT's setlocale and _wsetlocale give back for 63 names (the name given, NULL for a refused one), and what localeconv's decimal point and thousands separator, _getmbcp, printf's %.2f, strtod of 1234,5 and of 1234.5 then read"
-kept_as: []
+prints: "What setlocale and _wsetlocale give back for locale names and what localeconv then holds, and which functions of the UCRT, the C++ library and MSVCRT.DLL read and write floating-point numbers with LC_NUMERIC's decimal point (printf, scanf, strtod and their _l forms, _gcvt, _ecvt, std::to_string, iostreams)"
+kept_as:
+  - crates/otw-win32-core/src/win32/ucrt/testdata/locale2924-windows.txt
 ---
 
-# locale2924: `locale2924.c`
+# locale2924: `locale2924.c`, `locale2924n.cpp`
 
-`cl /nologo /W3 /MT locale2924.c`, x64 and x86, workflow `locale2924.yml`,
-Server 2025 and Server 2022, from the throwaway branch `ci-2924` (deleted
-after the run). Output lines: `A [name] ret=[...] after=[...]` for
-setlocale, `W [name] ...` for _wsetlocale, then `mbcp dp ts grp fmt comma
-dot` (hex bytes for the separators, `-` for none).
+`cl /nologo /W3 /MT` (`/EHsc` for the .cpp), x64 and x86, workflow
+`locale2924.yml` (add the two `cl` steps of `locale2924n.cpp` to it), from
+the throwaway branch `ci-2924` (deleted after each run). `locale2924.c`
+prints `A [name] ret=[...] after=[...]` for setlocale and `W [name] ...` for
+_wsetlocale, then localeconv's fields (hex bytes for the narrow separators,
+`-` for none). `locale2924n.cpp` prints one line per function, locale and
+input; doubles as their bits.
 
 ## Runs
 
-- 52638645648 (2026-12-30): every job success. Server 2025 and Server
-  2022 gave the same lines, x64 and x86 the same but for the header; the
-  W lines are the A lines' again.
+- 52638645648 (2026-12-30, `locale2924.c`, 63 names): every job success,
+  Server 2025 and 2022 the same.
+- 52643929694 (2026-12-30, both): every job success. `locale2924n.cpp` gave
+  the same lines on both servers, x64 and x86. `locale2924.c` differs
+  between them in one thing: fr-FR's wide thousands separator is U+202F on
+  Server 2025 and U+00A0 on Server 2022.
+- 52644373407 (2026-12-30, `locale2924n.cpp` with its `S`, `N` and
+  `C loc=x+y` lines, Server 2022).
 
-## What it found
+## What it found: names and localeconv
 
-- The names UCRT takes that OTW refused: `en_GB`, `en-GB`, `en-gb`,
-  `English_United Kingdom[.1252|.utf8|.UTF-8|.65001|.437|.850|.1250]`,
-  `English_United Kingdom`, `eng` (= English_United Kingdom.1252),
-  `en_GB.UTF-8`, `en_GB.`, `en_US.UTF-8`, `ja_JP`, `de_DE`, `fr_FR`, `pl_PL`.
-- An ISO name with a numeric code page is refused: `en_GB.1252`,
-  `en_US.1252`, `fr-FR.1252`, `ja-JP.932`, `xx-YY.1252`, `en_GB.9999`.
-- ISO names are given back as typed (`en_GB`, `en-gb`, `pl-PL`), the others
-  in the long form (`English` = English_United States.1252, `.1252`, `""`).
-- Refused: `C.UTF-8`, `POSIX`, `Klingon`, `English_Nowhere.1252`,
-  `English_United_Kingdom.1252`, ` en_GB`, `English_United Kingdom.abc`.
-- Accepted and not taken here (OTW does not match them yet): `en` alone
-  given back as `en`, `pl` as `pl`, `xx_YY` as `xx_YY`,
-  `English_United Kingdom.1252 ` (trailing space) given back without it,
-  `English_United Kingdom.65001` as the UTF-8 name.
-- Numbers (decimal point, thousands separator, grouping):
-  - en-US, en-GB, ja-JP: `.` `,` and 3; `xx_YY` also `.` `,` 3.
-  - pl-PL, fr-FR: `,` U+00A0 (byte A0 in the code page) and 3.
-  - de-DE, el-GR (Greek_Greece.1253): `,` `.` and 3.
-  - C: `.`, no separator, no grouping.
-  - `printf("%.2f", 1234567.891)` and `strtod("1234,5")` follow the
-    locale's point: `1234567,89` and `1234,5` in pl-PL; `1234567.89` and
-    `1234` in en-GB. So a program's formatting and parsing are the
-    locale's, and not only localeconv's.
+- The UCRT takes `en_GB`, `en-GB`, `en-gb`, `English_United Kingdom` with
+  any code page or none, `eng`, ISO names with `.UTF-8` or a trailing point,
+  and the two letters alone (`en`, `pl`, `de`, `fr`, `ru`, `cs`, `ja`,
+  `el`, `xx_YY`), given back as typed; `uk` is the United Kingdom and comes
+  back in the long form. `English_United Kingdom.65001` and
+  `Russian_Russia.65001` come back with `.utf8`.
+- Refused: a numeric code page after an ISO or two-letter name
+  (`en_GB.1252`, `en.1252`, `en_GB.65001`), `C.UTF-8`, `POSIX`, `Klingon`,
+  `English_Nowhere.1252`, `English_United_Kingdom.1252`, ` en_GB`,
+  `Czech_Czech Republic.1250`.
+- MSVCRT.DLL refuses `pl`, `en`, `de`, `fr`, `ru`, `ru-RU`, `uk-UA` and
+  `English_United Kingdom.65001`; it takes `uk`.
+- Numbers (decimal point, thousands separator, grouping 3): en-US, en-GB,
+  ja-JP `.` `,`; pl-PL, fr-FR, ru-RU, cs-CZ, uk-UA `,` U+00A0; de-DE, el-GR
+  `,` `.`; C `.` and none.
+- The narrow thousands separator is converted in LC_CTYPE's conversion,
+  whatever named LC_NUMERIC: A0 in "C" and 1250, FF in 852, C2 A0 in UTF-8.
 - `_getmbcp()` is 0 in every locale measured.
+
+## What it found: the decimal point
+
+- Every `%f %e %g %a` of the printf families (narrow, wide, `_s`, `_p`,
+  stream, MSVCRT's) writes LC_NUMERIC's point. No grouping. `inf` and `nan`
+  are unaffected.
+- `strtod`, `wcstod`, `strtof`, `strtold` and the wide ones, `atof`,
+  `_wtof`, `_atodbl`, `_atoflt`, `_atoldbl`, `scanf`'s floating-point
+  fields and MSVCRT's take it in place of `.`, which is then no part of a
+  number: German "1.5" is 1, "0x1,8p1" is 3. Separators are never read.
+- `_gcvt` and `_gcvt_s` write it; `_ecvt` and `_fcvt` write no point.
+- `_l` functions use their locale's (made with LC_ALL or LC_NUMERIC; a
+  LC_CTYPE one has "C"'s); NULL is the current one. `_get_current_locale`
+  keeps the point it was made with.
+- `std::to_string` and `std::stod` follow the C locale; iostreams of the
+  classic locale do not.
+- A thread's own locale (`_configthreadlocale`) has its own point.
+- A scan whose input ends after a sign, the point or both answers -1.

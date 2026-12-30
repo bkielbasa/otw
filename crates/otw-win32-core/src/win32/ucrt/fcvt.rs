@@ -121,7 +121,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         }
         "_atodbl" => {
             let text: Vec<u16> = cstr(memory, arg(1)).into_iter().map(u16::from).collect();
-            let (value, _, out_of_range) = parse_float_ranged(&text);
+            let point = numtext::point(ctx, memory);
+            let (value, _, out_of_range) = parse_float_ranged(&numtext::as_c(&text, point));
             let _ = memory.write_bytes_at(arg(0), &value.to_bits().to_le_bytes());
             match (out_of_range, value.is_infinite()) {
                 (true, true) => 3,

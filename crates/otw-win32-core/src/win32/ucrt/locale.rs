@@ -28,6 +28,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use crate::win32::unicode;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 /// How LC_CTYPE converts wide text to narrow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -371,6 +372,11 @@ pub enum First {
 /// LC_CTYPE change the conversions. None: a category or a name it does
 /// not take (NULL comes back).
 pub fn create(category: u32, name: &str) -> Option<Ctype> {
+    made(category, name).map(|made| made.ctype())
+}
+
+/// The locales of a `_locale_t` `_create_locale(category, name)` makes.
+pub fn made(category: u32, name: &str) -> Option<Locales> {
     // (".65001" is UTF-8 as ".UTF8" is.)
     let name = match name.rsplit_once('.') {
         Some((language, "65001")) => format!("{language}.utf8"),
@@ -378,7 +384,7 @@ pub fn create(category: u32, name: &str) -> Option<Ctype> {
     };
     let mut made = Locales::default();
     made.set(category, Some(&name))?;
-    Some(made.ctype())
+    Some(made)
 }
 
 /// Whether MSVCRT.DLL's `setlocale` and `_create_locale` take a name the
@@ -393,9 +399,10 @@ pub fn msvcrt_takes(name: &str) -> bool {
             .all(|part| part.split_once('=').is_none_or(|(_, value)| !value.contains('=') && msvcrt_takes(value)));
     }
     // (The names #2924 measured for the UCRT alone: MSVCRT keeps refusing
-    // them, as it did.)
+    // them, as it did. Nor does it know two letters alone, but "uk".)
     let whole_language = name.rsplit_once('.').map_or(name, |(language, _)| language);
-    if iso_shaped(whole_language) || whole_language.eq_ignore_ascii_case("eng") || whole_language.contains("United Kingdom") {
+    if (whole_language.len() == 2 && !whole_language.eq_ignore_ascii_case("uk"))
+        || iso_shaped(whole_language) || whole_language.eq_ignore_ascii_case("eng") || whole_language.contains("United Kingdom") {
         return false;
     }
     let Some((language, code_page)) = name.rsplit_once('.') else {
@@ -445,11 +452,13 @@ const LANGUAGES: &[(&str, &str, &str, u32)] = &[
 ];
 
 /// How a locale's numbers are written (localeconv's decimal point and
-/// separators): the bytes of the locale's code page, 0 for none.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// separators).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Numeric {
+    /// An ASCII character, the same narrow and wide.
     pub decimal: u8,
-    pub thousands: u8,
+    /// The wide thousands separator, 0 for none.
+    pub thousands: u16,
     /// The size of the groups of digits (repeated).
     pub grouping: u8,
 }
@@ -457,23 +466,60 @@ pub struct Numeric {
 impl Numeric {
     /// The "C" locale's: a point and nothing else.
     pub const C: Numeric = Numeric { decimal: b'.', thousands: 0, grouping: 0 };
+
+    /// localeconv's narrow thousands separator, in LC_CTYPE's conversion
+    /// whatever named the numbers: a no-break space is A0 in "C" and 1250,
+    /// FF in 852 and C2 A0 in UTF-8.
+    pub fn thousands_bytes(self, ctype: Ctype) -> Vec<u8> {
+        match self.thousands {
+            0 => Vec::new(),
+            unit => ctype.narrow(&[unit]).unwrap_or_default(),
+        }
+    }
+}
+
+impl Default for Numeric {
+    fn default() -> Self {
+        Numeric::C
+    }
+}
+
+/// Set once any locale with a decimal point of its own was made, in any
+/// program: until then no number's reader or writer looks a locale up.
+static COMMA: AtomicBool = AtomicBool::new(false);
+
+/// Whether a decimal point other than '.' can be in force anywhere.
+pub fn comma_chosen() -> bool {
+    COMMA.load(Ordering::Relaxed)
 }
 
 /// The numbers of the locales measured on Windows (#2924, the UCRT's
 /// localeconv for each name): en-US, en-GB, ja-JP a point and a comma in
-/// threes; pl-PL and fr-FR a comma and a no-break space; de-DE and el-GR
-/// a comma and a point. Others are not measured and keep the "C" ones.
+/// threes; pl-PL, fr-FR, ru-RU, cs-CZ and uk-UA a comma and a no-break
+/// space (Server 2025 gives fr-FR's wide one as U+202F, Server 2022 as
+/// U+00A0, kept here); de-DE and el-GR a comma and a point.
 fn numeric_of(iso: &str) -> Numeric {
-    match iso {
-        "en-US" | "en-GB" | "ja-JP" => Numeric { decimal: b'.', thousands: b',', grouping: 3 },
-        "pl-PL" | "fr-FR" => Numeric { decimal: b',', thousands: 0xA0, grouping: 3 },
-        "de-DE" | "el-GR" => Numeric { decimal: b',', thousands: b'.', grouping: 3 },
-        _ => Numeric::C,
+    let (decimal, thousands) = match iso {
+        "en-US" | "en-GB" | "ja-JP" => (b'.', b',' as u16),
+        "pl-PL" | "fr-FR" | "ru-RU" | "cs-CZ" | "uk-UA" => (b',', 0xA0),
+        "de-DE" | "el-GR" => (b',', b'.' as u16),
+        _ => return Numeric::C,
+    };
+    Numeric { decimal, thousands, grouping: 3 }
+}
+
+/// Whether `language` (in small letters) is the two letters of `iso`
+/// that setlocale takes alone: "pl", "de". "uk" is the United Kingdom,
+/// not Ukraine (#2924).
+fn short_name_of(language: &str, iso: &str) -> bool {
+    match language {
+        "uk" => iso == "en-GB",
+        _ => language == &iso[..2],
     }
 }
 
 /// Whether a language is written as ISO gives it: "en-GB" or "en_GB"
-/// (#2924; "en" alone is not taken as one here).
+/// (#2924).
 fn iso_shaped(language: &str) -> bool {
     let b = language.as_bytes();
     b.len() == 5 && b[..2].iter().all(u8::is_ascii_alphabetic) && (b[2] == b'-' || b[2] == b'_') && b[3..].iter().all(u8::is_ascii_alphabetic)
@@ -492,7 +538,9 @@ pub fn parse(name: &str) -> Option<(String, Ctype, Numeric)> {
     };
     // (#2924: an ISO name ("en_GB", "pl-PL") takes no numeric code page,
     // and is given back as it was typed, with "" or UTF-8 after it.)
-    let iso_form = iso_shaped(language);
+    let lowered = language.to_ascii_lowercase();
+    // (The two letters alone, "pl", are an ISO name too.)
+    let iso_form = iso_shaped(language) || (language.len() == 2 && LANGUAGES.iter().any(|l| short_name_of(&lowered, l.2)) && lowered != "uk");
     if iso_form && code_page.is_some_and(|c| c.parse::<u32>().is_ok()) {
         return None;
     }
@@ -508,12 +556,11 @@ pub fn parse(name: &str) -> Option<(String, Ctype, Numeric)> {
             lower == english
                 || lower == format!("{english}_{}", country.to_ascii_lowercase())
                 || iso_lower == iso.to_ascii_lowercase()
-                || lower == iso[..2]
+                || short_name_of(&lower, iso)
                 || (lower == "eng" && *iso == "en-GB")
         })?;
         *found
     };
-    let numeric = numeric_of(iso);
     let default = Ctype::CodePage(match langid {
         0x0411 => 932,
         0x0408 => 1253,
@@ -526,7 +573,7 @@ pub fn parse(name: &str) -> Option<(String, Ctype, Numeric)> {
         Some("") if iso_form => default,
         Some("ocp") if matches!(langid, 0x0411 | 0x0408) => return None,
         Some("ocp") => Ctype::CodePage(unicode::oem_code_page_of_language(langid)),
-        Some("utf8" | "utf-8") => Ctype::Utf8,
+        Some("utf8" | "utf-8" | "65001") => Ctype::Utf8,
         Some(number) => Ctype::CodePage(number.parse().ok()?),
     };
     match ctype {
@@ -549,14 +596,20 @@ pub fn parse(name: &str) -> Option<(String, Ctype, Numeric)> {
     } else {
         format!("{english}_{country}.{suffix}")
     };
-    Some((text, ctype, numeric))
+    Some((text, ctype, numeric_of(iso)))
 }
 
 /// The LANGID of the language a locale's name (as setlocale gives it
 /// back) is of; None for "C".
 pub fn langid_of(name: &str) -> Option<u32> {
     let language = name.split(['_', '.']).next()?;
-    LANGUAGES.iter().find(|(english, _, iso, _)| language.eq_ignore_ascii_case(english) || name.eq_ignore_ascii_case(iso)).map(|l| l.3)
+    let whole = name.split('.').next()?.replace('_', "-");
+    let short = language.to_ascii_lowercase();
+    LANGUAGES
+        .iter()
+        .find(|(english, _, iso, _)| language.eq_ignore_ascii_case(english) || whole.eq_ignore_ascii_case(iso))
+        .or_else(|| LANGUAGES.iter().find(|l| short_name_of(&short, l.2)))
+        .map(|l| l.3)
 }
 
 impl Locales {
@@ -606,6 +659,9 @@ impl Locales {
             }
             if index == LC_NUMERIC - 1 {
                 self.numeric = numeric;
+                if numeric.decimal != b'.' {
+                    COMMA.store(true, Ordering::Relaxed);
+                }
             }
         }
         Some(self.name(category))

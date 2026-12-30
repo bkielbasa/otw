@@ -564,7 +564,10 @@ pub fn dispatch(
             })
         }
         "strtod" | "atof" => {
-            let text = read_cstr(memory, args[0]);
+            let mut text = read_cstr(memory, args[0]);
+            // (In the locale's decimal point, #2924.)
+            let point = crate::win32::ucrt::decimal_point(ctx, memory);
+            crate::win32::ucrt::read_as_c(&mut text, point);
             let (value, used) = parse_double(&text);
             if name == "strtod" && args[1] != 0 {
                 let _ = memory.write_u32(args[1], args[0] + used as u32);
@@ -582,6 +585,7 @@ pub fn dispatch(
                     text.pop();
                 }
             }
+            let text = text.replace('.', char::from(crate::win32::ucrt::decimal_point(ctx, memory)).encode_utf8(&mut [0; 4]));
             let _ = write_cstr(memory, args[3.min(args.len() - 1)], text.as_bytes());
             cdecl(args[2])
         }

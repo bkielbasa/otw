@@ -38,6 +38,7 @@ const MULTIBYTE: u32 = 544;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Made {
     ctype: locale::Ctype,
+    numeric: locale::Numeric,
     /// The blocks that go with it.
     own: Vec<u32>,
     /// MSVCRT's shared blocks that count it among their users (their
@@ -52,6 +53,12 @@ pub(super) fn ctype_at(ctx: &ApiContext, at: u64) -> Option<locale::Ctype> {
     state(ctx, |s| s.created.get(&block).map(|made| made.ctype))
 }
 
+/// How the locale at `at` writes its numbers, as `ctype_at`.
+pub(super) fn numeric_at(ctx: &ApiContext, at: u64) -> Option<locale::Numeric> {
+    let block = heap_block(at)?;
+    state(ctx, |s| s.created.get(&block).map(|made| made.numeric))
+}
+
 /// The three fields of a `locinfo`.
 fn data(ptr_size: u32, types: u64, ctype: locale::Ctype) -> Vec<u8> {
     let mut bytes = types.to_le_bytes()[..ptr_size as usize].to_vec();
@@ -62,9 +69,9 @@ fn data(ptr_size: u32, types: u64, ctype: locale::Ctype) -> Vec<u8> {
 }
 
 /// `_get_current_locale()` (`current`) and `_create_locale`: an object of
-/// a locale that converts as `ctype`; 0 when there is no memory for it.
+/// a locale that converts as `ctype` and writes numbers as `numeric`; 0 when there is no memory for it.
 /// (MSVCRT's points where `locinfo` makes it.)
-pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, ctype: locale::Ctype, current: bool) -> u32 {
+pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, ctype: locale::Ctype, numeric: locale::Numeric, current: bool) -> u32 {
     let object = alloc(ctx, 64);
     if object == 0 {
         return 0;
@@ -95,7 +102,7 @@ pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, ctype: locale
         let _ = memory.write_ptr(object, u64::from(info));
         let _ = memory.write_ptr(object + size, u64::from(multibyte));
     }
-    state(ctx, |s| s.created.insert(object, Made { ctype, own, counted: Vec::new() }));
+    state(ctx, |s| s.created.insert(object, Made { ctype, numeric, own, counted: Vec::new() }));
     object
 }
 

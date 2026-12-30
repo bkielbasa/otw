@@ -585,6 +585,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                     return Some(ApiOutcome::wide(0, count));
                 }
             }
+            // (In the locale given, #2924.)
+            if locale::comma_chosen() && arg(0) != 0 {
+                let point = numtext::point_of(ctx, memory, arg(1));
+                numtext::read(ctx, memory, numtext::Read { wide: false, float: false, atof: true }, arg(0), 0, point);
+                return Some(ApiOutcome::wide(0, count));
+            }
             return super::call(ctx, memory, "atof", &[arg(0)]).map(|outcome| ApiOutcome::wide(outcome.wide.unwrap_or(0), count));
         }
         "_logb" | "logb" => {

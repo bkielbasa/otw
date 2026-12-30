@@ -234,7 +234,7 @@ fn text(memory: &mut dyn GuestMemory, fmt: &[u16], list: u64, wide: bool, secure
                 let width = if width == 0 { String::new() } else { width.to_string() };
                 let precision = precision.map_or_else(String::new, |p| format!(".{p}"));
                 let one = ascii(&format!("%{flags}{width}{precision}{length}{}", char::from(conversion)));
-                let made = format_from(memory, &one, args.at, wide, true, locale::Ctype::C, &mut false, false);
+                let made = format_from(memory, &one, args.at, wide, true, locale::Ctype::C, b'.', &mut false, false);
                 out.extend(made.unwrap_or_else(|before| before));
                 args.next(memory, if conversion == b'p' { slot } else { size });
             }
@@ -293,7 +293,7 @@ fn scanned(memory: &mut dyn GuestMemory, f: Form, from: u64, most: u64, fmt: &[u
     }
     let mut input = read_format(memory, from, f.wide);
     input.truncate(usize::try_from(most).unwrap_or(usize::MAX));
-    let (assigned, ..) = parse::scan(memory, &input, &without_floats(fmt), list, f.wide, f.place != Place::Text);
+    let (assigned, ..) = parse::scan(memory, &input, &without_floats(fmt), list, f.wide, f.place != Place::Text, b'.');
     // (No text at all: -1 of the narrow functions alone.)
     if f.wide { assigned.max(0) } else { assigned }
 }

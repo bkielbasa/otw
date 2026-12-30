@@ -3,9 +3,10 @@
 //! answered `crt2256.c` (testdata/crt2256-windows.txt).
 //!
 //! - A number's and a string's form is the function itself: OTW's
-//!   runtime has the "C" locale's numbers, order and letters whatever
-//!   `setlocale` named, and so have these whatever locale they are given
-//!   (#1898). (A character's class is in `chartypes`.)
+//!   runtime has the "C" locale's order and letters whatever `setlocale`
+//!   named, and so have these whatever locale they are given (#1898).
+//!   The forms that read a double take the given locale's decimal point
+//!   (#2924). (A character's class is in `chartypes`.)
 //! - A multibyte form (`_mbs*_l`, `_mbc*_l`, `_mbb*_l`, `_ismb*_l`) reads
 //!   the characters of the locale's code page in place of the one
 //!   `_setmbcp` set; NULL is that one.
@@ -55,6 +56,15 @@ pub(super) fn base(name: &str) -> &str {
     if super::arg_count(whole).is_some() { whole } else { whole.strip_prefix('_').unwrap_or(whole) }
 }
 
+/// Whether `name` is a form that reads a double, and from wide text.
+fn reads_a_double(name: &str) -> Option<bool> {
+    match name {
+        "_strtold_l" => Some(false),
+        "_wcstold_l" | "_wtof_l" => Some(true),
+        _ => None,
+    }
+}
+
 /// The multibyte code page a `_locale_t` has: 0 for one with none, and
 /// `_setmbcp`'s for a NULL one.
 pub(super) fn page_of(ctx: &ApiContext, locale: u64) -> u32 {
@@ -85,6 +95,12 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     } else if let Some(refusal) = invalid::is_msvcrt(ctx, memory).then(|| invalid_rules::refusal(ctx, memory, base, own)).flatten() {
         // (MSVCRT's forms refuse what the UCRT's functions do.)
         return Some(ApiOutcome::wide(invalid_rules::refuse(ctx, memory, &refusal, own), count));
+    } else if let Some(wide) = reads_a_double(name).filter(|_| locale::comma_chosen() && a.first().is_some_and(|&text| text != 0)) {
+        // In the decimal point of the locale given (#2924).
+        let point = numtext::point_of(ctx, memory, a.get(count - 1).copied().unwrap_or(0));
+        let end = if count == 3 { a.get(1).copied().unwrap_or(0) } else { 0 };
+        numtext::read(ctx, memory, numtext::Read { wide, float: false, atof: count == 2 }, a[0], end, point);
+        return Some(ApiOutcome::wide(0, count));
     } else {
         super::call(ctx, memory, base, own)
     };

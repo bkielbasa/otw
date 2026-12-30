@@ -27,6 +27,12 @@ static const char *names[] = {
     "English_Nowhere.1252", "xx_YY", "xx-YY.1252", "Klingon", "en_GB.9999",
     " en_GB", "english_united kingdom.1252", "English_United_Kingdom.1252",
     "en-gb", "English_United Kingdom.1252 ",
+    "ru-RU", "cs-CZ", "uk-UA", "ru_RU", "cs_CZ", "uk_UA", "Russian", "Czech",
+    "Ukrainian", "Russian_Russia.1251", "Czech_Czechia.1250",
+    "Czech_Czech Republic.1250", "Ukrainian_Ukraine.1251", "de", "fr", "ru",
+    "cs", "uk", "ja", "el", "pl-PL.UTF-8", "Polish_Poland.852",
+    "Polish_Poland.UTF-8", "ru-RU.UTF-8", "en.UTF-8", "en.1252", "pl.UTF-8",
+    "en_GB.65001", "Russian_Russia.65001",
 };
 #define N (sizeof names / sizeof names[0])
 
@@ -75,8 +81,9 @@ static void readings(void)
     snprintf(f, sizeof f, "%.2f", 1234567.891);
     snprintf(comma, sizeof comma, "%.17g/%d", a, (int)(e1 - c1));
     snprintf(dot, sizeof dot, "%.17g/%d", b, (int)(e2 - c2));
-    printf(" mbcp=%u dp=%s ts=%s grp=%s fmt=%s comma=%s dot=%s\n",
-           _getmbcp(), dp, ts, grp, f, comma, dot);
+    printf(" mbcp=%u dp=%s ts=%s grp=%s wdp=%04X wts=%04X fmt=%s comma=%s dot=%s\n",
+           _getmbcp(), dp, ts, grp, (unsigned)lc->_W_decimal_point[0],
+           (unsigned)lc->_W_thousands_sep[0], f, comma, dot);
 }
 
 static void widen(const char *s, wchar_t *d)

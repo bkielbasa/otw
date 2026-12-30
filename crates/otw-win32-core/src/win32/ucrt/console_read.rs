@@ -136,14 +136,14 @@ pub(super) fn whole(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
 /// assigned, and whether a buffer was too small. It reads on for as long
 /// as the format asks for more, and what it does not use is the next
 /// read's. None: the thread came off the CPU.
-pub(super) fn scanned(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, fmt: &[u16], list: u64, wide: bool, sized: bool) -> Option<(i32, bool)> {
+pub(super) fn scanned(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, fmt: &[u16], list: u64, wide: bool, sized: bool, point: u8) -> Option<(i32, bool)> {
     let on_console = stream(ctx, file).is_some_and(|s| is_console(ctx, s.fd));
     let mut input: Vec<u16> = Vec::new();
     update_stream(ctx, file, |s| input.extend(core::mem::take(&mut s.pushed).iter().rev().map(|&b| u16::from(b))));
     let mut ended = false;
     loop {
         let mut starved = false;
-        let (assigned, used, full) = parse::scan_on(memory, &input, fmt, list, wide, sized, &mut starved);
+        let (assigned, used, full) = parse::scan_on(memory, &input, fmt, list, wide, sized, point, &mut starved);
         if !starved || ended {
             let rest = &input[used.min(input.len())..];
             update_stream(ctx, file, |s| {

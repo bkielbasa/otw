@@ -75,6 +75,33 @@ const MEASURED: &[(&str, Option<&str>, u8, u8)] = &[
     ("english_united kingdom.1252", Some("English_United Kingdom.1252"), b'.', b','),
     ("English_United_Kingdom.1252", None, 0, 0),
     ("en-gb", Some("en-gb"), b'.', b','),
+    // (Run 52643929694: the names of two letters come back as typed, "uk"
+    // is the United Kingdom; 65001 is UTF-8 after a long name alone.)
+    ("en", Some("en"), b'.', b','),
+    ("pl", Some("pl"), b',', 0xA0),
+    ("de", Some("de"), b',', b'.'),
+    ("fr", Some("fr"), b',', 0xA0),
+    ("ru", Some("ru"), b',', 0xA0),
+    ("cs", Some("cs"), b',', 0xA0),
+    ("ja", Some("ja"), b'.', b','),
+    ("el", Some("el"), b',', b'.'),
+    ("uk", Some("English_United Kingdom.1252"), b'.', b','),
+    ("en.UTF-8", Some("en.UTF-8"), b'.', b','),
+    ("pl.UTF-8", Some("pl.UTF-8"), b',', 0xA0),
+    ("en.1252", None, 0, 0),
+    ("en_GB.65001", None, 0, 0),
+    ("English_United Kingdom.65001", Some("English_United Kingdom.utf8"), b'.', b','),
+    ("Russian_Russia.65001", Some("Russian_Russia.utf8"), b',', 0xA0),
+    ("ru-RU", Some("ru-RU"), b',', 0xA0),
+    ("cs-CZ", Some("cs-CZ"), b',', 0xA0),
+    ("uk-UA", Some("uk-UA"), b',', 0xA0),
+    ("ru_RU", Some("ru_RU"), b',', 0xA0),
+    ("pl-PL.UTF-8", Some("pl-PL.UTF-8"), b',', 0xA0),
+    ("Russian", Some("Russian_Russia.1251"), b',', 0xA0),
+    ("Czech", Some("Czech_Czechia.1250"), b',', 0xA0),
+    ("Ukrainian", Some("Ukrainian_Ukraine.1251"), b',', 0xA0),
+    ("Polish_Poland.852", Some("Polish_Poland.852"), b',', 0xA0),
+    ("Czech_Czech Republic.1250", None, 0, 0),
 ];
 
 #[test]
@@ -84,7 +111,7 @@ fn the_names_windows_takes_are_taken_and_the_others_refused() {
             (None, None) => {}
             (Some((text, _, numeric)), Some(expected)) => {
                 assert_eq!(text, expected, "setlocale({name:?})");
-                let want = Numeric { decimal, thousands, grouping: if thousands == NONE { 0 } else { 3 } };
+                let want = Numeric { decimal, thousands: thousands.into(), grouping: if thousands == NONE { 0 } else { 3 } };
                 if name != "C" {
                     assert_eq!(numeric, want, "the numbers of {name:?}");
                 }

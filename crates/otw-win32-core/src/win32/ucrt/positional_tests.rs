@@ -19,7 +19,7 @@ const OUT: u32 = 0x3000;
 
 fn text(memory: &mut Sparse, fmt: &str, positional: bool) -> String {
     let units: Vec<u16> = fmt.encode_utf16().collect();
-    let out = format_from(memory, &units, VA, false, false, locale::Ctype::C, &mut false, positional).unwrap();
+    let out = format_from(memory, &units, VA, false, false, locale::Ctype::C, b'.', &mut false, positional).unwrap();
     String::from_utf16_lossy(&out)
 }
 

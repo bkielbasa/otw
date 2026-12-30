@@ -754,24 +754,16 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             };
             ok(if bits == 32 && !unsigned { result as i32 as i64 as u64 } else { result })
         }
-        // The `_l` forms (#1884) take a locale: read in the C locale's way
-        // (its decimal point the only one OTW knows), as `_wcstod_l` with
-        // the C locale, or NULL, reads (`api1884.c` `wcstod-l-*`).
+        // In the decimal point of the locale (#2924); the `_l` forms
+        // (#1884) of the locale given, the current one for NULL.
         "strtod" | "strtof" | "wcstod" | "wcstof" | "atof" | "_strtod_l" | "_strtof_l" | "_wcstod_l" | "_wcstof_l" => {
-            let wide = name.contains("wcs");
-            let text = units_at(memory, arg(0), wide);
-            let (value, used, range) = parse::parse_float_ranged(&text);
-            if range && name != "atof" {
-                set_errno(ctx, memory, ERANGE);
-            }
-            if name != "atof" && arg(1) != 0 {
-                let _ = memory.write_ptr_at(arg(1), arg(0) + used as u64 * if wide { 2 } else { 1 });
-            }
-            if name.trim_end_matches("_l").ends_with('f') && name != "atof" {
-                memory.set_xmm0((value as f32).to_bits() as u64);
-            } else {
-                memory.set_xmm0(value.to_bits());
-            }
+            let point = if name.ends_with("_l") { numtext::point_of(ctx, memory, arg(2)) } else { numtext::point(ctx, memory) };
+            let kind = numtext::Read {
+                wide: name.contains("wcs"),
+                float: name.trim_end_matches("_l").ends_with('f') && name != "atof",
+                atof: name == "atof",
+            };
+            numtext::read(ctx, memory, kind, arg(0), arg(1), point);
             ok(0)
         }
         "_i64toa" | "_ui64toa" => {
@@ -924,14 +916,15 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // convert in it, whatever setlocale's is then. NULL for a
         // category or a name setlocale would not take, and for no name.
         "_create_locale" | "_wcreate_locale" | "_get_current_locale" => {
-            let ctype = match name {
-                "_get_current_locale" => Some(crt_ctype(ctx, memory)),
+            let of = |made: locale::Locales| (made.ctype(), made.numeric());
+            let made = match name {
+                "_get_current_locale" => Some((crt_ctype(ctx, memory), crt_numeric(ctx, memory))),
                 _ if arg(1) == 0 => None,
-                "_wcreate_locale" => locale::create(p(0), &String::from_utf16_lossy(&wstr(memory, arg(1)))),
-                _ => locale::create(p(0), &String::from_utf8_lossy(&cstr(memory, arg(1)))),
+                "_wcreate_locale" => locale::made(p(0), &String::from_utf16_lossy(&wstr(memory, arg(1)))).map(of),
+                _ => locale::made(p(0), &String::from_utf8_lossy(&cstr(memory, arg(1)))).map(of),
             };
-            let Some(ctype) = ctype else { return ok(0) };
-            ok(localedata::make(ctx, memory, ctype, name == "_get_current_locale").into())
+            let Some((ctype, numeric)) = made else { return ok(0) };
+            ok(localedata::make(ctx, memory, ctype, numeric, name == "_get_current_locale").into())
         }
         "_free_locale" => {
             localedata::free(ctx, memory, arg(0));
@@ -943,7 +936,8 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // The numbers of the locale setlocale chose (#2924): one block
             // per set of numbers, made the first time it is asked for.
             let numeric = crt_numeric(ctx, memory);
-            let key = format!("lconv:{}:{}:{}", numeric.decimal, numeric.thousands, numeric.grouping);
+            let separator = numeric.thousands_bytes(crt_ctype(ctx, memory));
+            let key = format!("lconv:{}:{}:{}:{separator:?}", numeric.decimal, numeric.thousands, numeric.grouping);
             if let Some(va) = state(ctx, |s| s.statics.get(&key).copied()) {
                 return ok(va as u64);
             }
@@ -954,7 +948,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let _ = memory.write_bytes(block, &vec![0u8; size as usize * 18 + 16]);
             let empty = static_cstr(ctx, memory, b"");
             let decimal = static_cstr(ctx, memory, &[numeric.decimal]);
-            let thousands = if numeric.thousands == 0 { empty } else { static_cstr(ctx, memory, &[numeric.thousands]) };
+            let thousands = if separator.is_empty() { empty } else { static_cstr(ctx, memory, &separator) };
             let grouping = if numeric.grouping == 0 { empty } else { static_cstr(ctx, memory, &[numeric.grouping]) };
             let pointers = [decimal, thousands, grouping];
             for index in 0..10 {
@@ -965,7 +959,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let wide_at = block + 10 * size + 8 + (size - 8 % size) % size;
             let wempty = static_wstr(ctx, memory, &[]);
             let wdecimal = static_wstr(ctx, memory, &[u16::from(numeric.decimal)]);
-            let wthousands = if numeric.thousands == 0 { wempty } else { static_wstr(ctx, memory, &[u16::from(numeric.thousands)]) };
+            let wthousands = if numeric.thousands == 0 { wempty } else { static_wstr(ctx, memory, &[numeric.thousands]) };
             for index in 0..6 {
                 let value = match index {
                     0 => wdecimal,
@@ -1836,8 +1830,9 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             //   fit left out, and errno EILSEQ.
             let msvcrt = arg(0) & MSVCRT_STREAM != 0;
             let ctype = ctype_of(ctx, memory, arg(3));
+            let point = numtext::point_of(ctx, memory, arg(3));
             let mut lost = false;
-            let (text, failed) = match format_noting(memory, &fmt, arg(4), wide, arg(0) & 4 != 0, ctype, &mut lost) {
+            let (text, failed) = match format_noting(memory, &fmt, arg(4), wide, arg(0) & 4 != 0, ctype, point, &mut lost) {
                 Ok(text) => (text, false),
                 Err(before) => (before, true),
             };
@@ -1882,7 +1877,8 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let fmt = read_format(memory, arg(3), wide);
             // (_CRT_INTERNAL_SCANF_SECURECRT is 1.)
-            let (assigned, _, full) = scan(memory, &input, &fmt, arg(5), wide, arg(0) & 1 != 0);
+            let point = numtext::point_of(ctx, memory, arg(4));
+            let (assigned, _, full) = scan(memory, &input, &fmt, arg(5), wide, arg(0) & 1 != 0, point);
             if full {
                 set_errno(ctx, memory, ENOMEM);
             }
@@ -1892,10 +1888,11 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // Scan what is left of the stream, then give back the rest.
             let wide = name.contains("vfw");
             let Some(stream_state) = stream(ctx, arg(1)) else { return signed(-1) };
+            let point = numtext::point_of(ctx, memory, arg(3));
             if console_read::source(ctx, memory, name, a).is_some() {
                 let fmt = read_format(memory, arg(2), wide);
                 // (Off the CPU: the call is made again.)
-                let Some((assigned, full)) = console_read::scanned(ctx, memory, arg(1), &fmt, arg(4), wide, arg(0) & 1 != 0) else { return ok(0) };
+                let Some((assigned, full)) = console_read::scanned(ctx, memory, arg(1), &fmt, arg(4), wide, arg(0) & 1 != 0, point) else { return ok(0) };
                 if full {
                     set_errno(ctx, memory, ENOMEM);
                 }
@@ -1905,7 +1902,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let (va, sized) = (arg(4), arg(0) & 1 != 0);
             // A file's buffer keeps what the scan leaves (`stream_scan`).
             if buffered(ctx, arg(1), &stream_state) && matches!(fd_of(ctx, stream_state.fd), Some(Fd::File(_))) && !is_pipe(ctx, stream_state.fd) {
-                let (assigned, full) = stream_scan::scan_buffered(ctx, memory, arg(1), |memory, input| scan(memory, input, &fmt, va, wide, sized));
+                let (assigned, full) = stream_scan::scan_buffered(ctx, memory, arg(1), |memory, input| scan(memory, input, &fmt, va, wide, sized, point));
                 if full {
                     set_errno(ctx, memory, ENOMEM);
                 }
@@ -1913,7 +1910,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             let rest = stream_read(ctx, memory, arg(1), 1 << 20);
             let input: Vec<u16> = rest.iter().map(|&b| b as u16).collect();
-            let (assigned, used, full) = scan(memory, &input, &fmt, va, wide, sized);
+            let (assigned, used, full) = scan(memory, &input, &fmt, va, wide, sized, point);
             if full {
                 set_errno(ctx, memory, ENOMEM);
             }

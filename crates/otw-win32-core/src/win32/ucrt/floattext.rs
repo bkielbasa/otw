@@ -105,7 +105,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 fail(memory, EINVAL);
                 0
             } else {
-                let (written, cut, extra) = gcvt(value, digits);
+                let (mut written, mut cut, extra) = gcvt(value, digits);
+                let point = numtext::point(ctx, memory);
+                numtext::pointed(&mut written, point);
+                numtext::pointed(&mut cut, point);
                 put_c(memory, buffer, &written);
                 if extra {
                     let _ = memory.write_bytes_at(buffer + written.len() as u64 + 1, &[0]);
@@ -121,7 +124,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 return Some(ApiOutcome::wide(fail(memory, EINVAL), count));
             }
             let _ = memory.write_bytes_at(buffer, &[0]);
-            let (written, cut, extra) = gcvt(value, digits.max(0));
+            let (mut written, mut cut, extra) = gcvt(value, digits.max(0));
+            let point = numtext::point(ctx, memory);
+            numtext::pointed(&mut written, point);
+            numtext::pointed(&mut cut, point);
             if digits < 0 || digits as u64 >= size || (written.len() + 1 + usize::from(extra)) as u64 > size {
                 fail(memory, ERANGE)
             } else {

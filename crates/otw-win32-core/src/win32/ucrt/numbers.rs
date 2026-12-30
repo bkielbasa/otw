@@ -110,7 +110,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         "_wtoi64" => answer(ctx, memory, "wcstoll", &[arg(0), 0, 10]),
         "_wtof" => {
             // (A value out of range is infinity or 0 with no errno.)
-            let (value, _) = parse_float(&wstr(memory, arg(0)));
+            let point = numtext::point(ctx, memory);
+            let (value, _) = parse_float(&numtext::as_c(&wstr(memory, arg(0)), point));
             memory.set_xmm0(value.to_bits());
             0
         }

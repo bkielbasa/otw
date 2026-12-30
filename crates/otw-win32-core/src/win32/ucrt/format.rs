@@ -169,7 +169,7 @@ pub(super) const FLOAT_PRECISION_LARGEST: usize = u16::MAX as usize;
 /// them.
 #[cfg(test)]
 pub(super) fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u64, wide: bool, legacy_wide: bool, ctype: locale::Ctype) -> Result<Vec<u16>, Vec<u16>> {
-    format_noting(memory, fmt, va, wide, legacy_wide, ctype, &mut false)
+    format_noting(memory, fmt, va, wide, legacy_wide, ctype, b'.', &mut false)
 }
 
 /// `format`, telling in `lost` of a single character (`%lc`, `%hc`) the
@@ -183,9 +183,10 @@ pub(super) fn format_noting(
     wide: bool,
     legacy_wide: bool,
     ctype: locale::Ctype,
+    point: u8,
     lost: &mut bool,
 ) -> Result<Vec<u16>, Vec<u16>> {
-    format_from(memory, fmt, va, wide, legacy_wide, ctype, lost, false)
+    format_from(memory, fmt, va, wide, legacy_wide, ctype, point, lost, false)
 }
 
 /// The number of a positional parameter (`2$` of `%2$s` or `*2$`) at
@@ -278,7 +279,8 @@ fn positions(fmt: &[u16], slot: u32) -> Option<Vec<u32>> {
     Some(offsets)
 }
 
-/// [`format_noting`]; `positional`: the `printf_p` family's, whose format
+/// [`format_noting`]; `point`: the decimal point of the locale's numbers;
+/// `positional`: the `printf_p` family's, whose format
 /// may number its parameters ([`positions`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn format_from(
@@ -288,6 +290,7 @@ pub(super) fn format_from(
     wide: bool,
     legacy_wide: bool,
     ctype: locale::Ctype,
+    point: u8,
     lost: &mut bool,
     positional: bool,
 ) -> Result<Vec<u16>, Vec<u16>> {
@@ -474,6 +477,12 @@ pub(super) fn format_from(
             b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => {
                 let value = f64::from_bits(args.next(memory, 8));
                 let mut text = format_float(value, conversion, precision, alternate);
+                // (The locale's decimal point, in %a too, #2924.)
+                if point != b'.' {
+                    if let Some(dot) = text.find('.') {
+                        text.replace_range(dot..=dot, char::from(point).encode_utf8(&mut [0; 4]));
+                    }
+                }
                 if !text.starts_with('-') {
                     if plus {
                         text.insert(0, '+');

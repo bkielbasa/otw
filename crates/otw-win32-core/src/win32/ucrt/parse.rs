@@ -306,8 +306,20 @@ fn parse_float_text(text: &[u16]) -> (f64, usize) {
 /// text that does not fit ends the scan: what fitted is left behind an
 /// emptied first character, and the last answer is true (ENOMEM,
 /// testdata/crt2256-windows.txt).
-pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool, sized: bool) -> (i32, usize, bool) {
-    scan_on(memory, input, fmt, va, wide, sized, &mut false)
+///
+/// `point`: the decimal point the floating-point fields are read with.
+pub(super) fn scan(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool, sized: bool, point: u8) -> (i32, usize, bool) {
+    scan_on(memory, input, fmt, va, wide, sized, point, &mut false)
+}
+
+/// Whether `text` is no more than what may stand before a number's first
+/// digit: a sign, the decimal point or both.
+fn starts_a_number(text: &[u16]) -> bool {
+    let after_sign = match text.first() {
+        Some(&c) if c == u16::from(b'+') || c == u16::from(b'-') => &text[1..],
+        _ => text,
+    };
+    !text.is_empty() && matches!(after_sign, [] | [0x2E])
 }
 
 /// Whether a number read as `text[..used]` may go on with what comes after
@@ -327,7 +339,7 @@ fn number_may_go_on(text: &[u16], used: usize) -> bool {
 /// [`scan`]; `starved`: whether it came to the end of `input` where more of
 /// it would be read on (white space, the rest of a number or a word, the
 /// next field), so that what it answers holds only at the input's end.
-pub(super) fn scan_on(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool, sized: bool, starved: &mut bool) -> (i32, usize, bool) {
+pub(super) fn scan_on(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], va: impl Into<u64>, wide: bool, sized: bool, point: u8, starved: &mut bool) -> (i32, usize, bool) {
     // (The list and each place it points at whole: a 64-bit program's
     // may be above 4 GiB, #2247.)
     let slot = memory.ptr_size();
@@ -434,9 +446,15 @@ pub(super) fn scan_on(memory: &mut dyn GuestMemory, input: &[u16], fmt: &[u16], 
                 }
             }
             b'e' | b'E' | b'f' | b'g' | b'G' | b'a' => {
+                let rest = &*numtext::as_c(rest, point);
                 let (value, used) = parse_float(rest);
                 *starved |= rest.len() < limit && number_may_go_on(rest, used);
                 if used == 0 {
+                    // (A sign or the decimal point and then the end is the
+                    // end of the input, not a mismatch: `locale2924n.cpp`.)
+                    if !any_input && k + rest.len() == input.len() && starts_a_number(rest) {
+                        return (-1, input.len(), false);
+                    }
                     break;
                 }
                 k += used;

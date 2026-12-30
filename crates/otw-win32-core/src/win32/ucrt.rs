@@ -134,6 +134,8 @@ pub(crate) use threadlocale::{msvcrt_gave, msvcrt_takes};
 mod loc2390_tests;
 #[cfg(test)]
 mod locale2924_tests;
+#[cfg(test)]
+mod numtext2924_tests;
 // The runtime's own environment (#2329).
 mod environ;
 #[cfg(test)]
@@ -217,6 +219,8 @@ mod convmore;
 mod errtext;
 mod integers;
 mod locale_forms;
+// Numbers in the locale's decimal point (#2924).
+mod numtext;
 mod mbclass;
 mod mbtext;
 mod textfill;
@@ -816,6 +820,8 @@ pub(crate) fn crt_numeric(ctx: &ApiContext, memory: &dyn GuestMemory) -> locale:
     let thread = memory.current_thread();
     state(ctx, |s| s.locales.of(thread).numeric())
 }
+
+pub(crate) use numtext::{point as decimal_point, read_as_c};
 
 /// `tolower(c)` and `toupper(c)` in the locale setlocale chose.
 pub(crate) fn changed_case(ctx: &ApiContext, memory: &dyn GuestMemory, c: u32, lower: bool) -> u32 {
