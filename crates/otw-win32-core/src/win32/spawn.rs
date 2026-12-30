@@ -1195,6 +1195,8 @@ fn builtin_stub(file: &str) -> Option<(&'static str, u16)> {
         // The process lists and the ending of them (`proctools`, #3053).
         "TASKLIST.EXE" => (crate::win32::proctools::api::TASKLIST, 3),
         "TASKKILL.EXE" => (crate::win32::proctools::api::TASKKILL, 3),
+        // The registry from the command line (`registry::reg_exe`, #2848).
+        "REG.EXE" => ("OTW_Reg", 3),
         // The service control manager at boot: the automatic services
         // started (`services::boot`); no console, no window.
         "SERVICES.EXE" => ("OTW_Services", 2),
@@ -1286,7 +1288,7 @@ fn loads_dll_for_nt(file: &str, command_line: &[u8], directory: &[u8]) -> bool {
 /// The built-in programs that 64-bit Windows' System32 has as 64-bit
 /// programs, for a caller for Windows NT (#535): file name, the function
 /// their stub runs, subsystem.
-const X64_BUILTINS: [(&str, &str, u16); 4] = [("CMD.EXE", "OTW_Cmd", 3), ("RUNDLL32.EXE", "OTW_RunDll32", 2), ("MSIEXEC.EXE", "OTW_MsiExec", 2), ("OPENWITH.EXE", "OTW_OpenWith", 2)];
+const X64_BUILTINS: [(&str, &str, u16); 5] = [("CMD.EXE", "OTW_Cmd", 3), ("REG.EXE", "OTW_Reg", 3), ("RUNDLL32.EXE", "OTW_RunDll32", 2), ("MSIEXEC.EXE", "OTW_MsiExec", 2), ("OPENWITH.EXE", "OTW_OpenWith", 2)];
 
 /// Whether `path` names a file in SysWOW64 itself (not further down).
 pub fn in_syswow64(path: &[u8]) -> bool {

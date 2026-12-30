@@ -42,6 +42,8 @@ use crate::win32::read_cstr;
 mod transactions;
 mod hive;
 mod regedit;
+/// REG.EXE on the registry (#2848).
+pub mod reg_exe;
 mod api;
 pub mod connect;
 mod broker;

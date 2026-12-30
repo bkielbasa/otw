@@ -269,7 +269,7 @@ fn value_data(memory: &mut dyn GuestMemory, kind: u32, va: u64, size: u32, wide:
 /// stays). Programs told they run on Windows 95 get the same: most are
 /// NT's too (subsystem 4.0: NSIS, Visual C++ 6), and their uninstallers
 /// must not take a user's keys with them.
-fn delete_key_at(token: &Token, path: &[String], tree: bool) -> u32 {
+pub(super) fn delete_key_at(token: &Token, path: &[String], tree: bool) -> u32 {
     let target = match write_target(token, path) {
         Ok(target) => target,
         Err(code) => return code,
@@ -302,7 +302,7 @@ fn delete_key_at(token: &Token, path: &[String], tree: bool) -> u32 {
 
 /// Take everything under the key at `path` and its values away (the key
 /// stays), as `token` may.
-fn clear_key_at(token: &Token, path: &[String]) -> u32 {
+pub(super) fn clear_key_at(token: &Token, path: &[String]) -> u32 {
     let target = match write_target(token, path) {
         Ok(target) => target,
         Err(code) => return code,
@@ -324,7 +324,7 @@ fn clear_key_at(token: &Token, path: &[String]) -> u32 {
 }
 
 /// Delete one value of the key at `path`, as `token` may.
-fn delete_value_at(token: &Token, path: &[String], value: &str) -> u32 {
+pub(super) fn delete_value_at(token: &Token, path: &[String], value: &str) -> u32 {
     let target = match write_target(token, path) {
         Ok(target) => target,
         Err(code) => return code,

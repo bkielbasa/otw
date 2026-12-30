@@ -1,5 +1,6 @@
 //! Programs of Windows' system folder that programs ask about and OTW
-//! does not carry out (#2741): bcdboot.exe.
+//! does not carry out (#2741): bcdboot.exe. And reg.exe's start (#2848),
+//! which it does (`reg`, `registry::reg_exe`).
 //!
 //! Rufus 4.16 asks the version of `System32\bcdboot.exe` as it starts and
 //! reads through the null pointer it gets without one. So the system
@@ -17,8 +18,13 @@ use crate::platform::prelude::*;
 use crate::win32::unicode::OsVersion;
 use crate::win32::{system_files, ApiContext, ApiOutcome, GuestMemory, ImportName};
 
+mod reg;
+
 /// The function bcdboot.exe's stub runs.
 pub const BCDBOOT: &str = "OTW_BcdBoot";
+
+/// The function reg.exe's stub runs.
+const REG: &str = "OTW_Reg";
 
 /// The programs, by file name.
 pub const PROGRAMS: [&str; 1] = ["bcdboot.exe"];
@@ -57,13 +63,17 @@ pub fn install(root: &std::path::Path) {
 }
 
 pub fn arg_count(name: &str) -> Option<usize> {
-    (name == BCDBOOT).then_some(0)
+    (name == BCDBOOT || name == REG).then_some(0)
 }
 
-/// A program's entry: the refusal on its standard error, and its exit
-/// code.
+/// A program's entry: reg.exe's run, or the refusal on its standard error
+/// and its exit code.
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, _args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
+    if name == REG {
+        let code = reg::run(ctx, memory);
+        return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) });
+    }
     let call = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
         crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(function.into()), args, 0).map_or(0, |o| o.value)
     };

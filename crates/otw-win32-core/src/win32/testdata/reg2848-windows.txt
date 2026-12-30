@@ -1,0 +1,1044 @@
+# reg.exe on Windows Server 2025 (scripts/windows-oracle/reg2848.ps1),
+# GitHub Actions runs 52715326474 (first round) and 52717167719 (more).
+# "==== COMMAND LINE", "stdin TEXT", "exit N", then "O|" each line of the
+# standard output of query and compare without the messages, and "F|" each
+# line of an exported file. Messages, prompts and help are left out.
+#### round 1
+==== frob HKCU\Software
+exit 1
+==== query
+exit 1
+==== query HKXX\Software
+exit 1
+==== query HKCU\Software /bogus
+exit 1
+==== add
+exit 1
+==== query HKCU\Software\OtwReg\NoSuch
+exit 1
+==== add HKCU\Software\OtwReg /f
+exit 0
+==== add HKCU\Software\OtwReg /v s /d "hello world" /f
+exit 0
+==== add HKCU\Software\OtwReg /v e /t REG_EXPAND_SZ /d %TEMP%\x /f
+exit 0
+==== add HKCU\Software\OtwReg /v m /t REG_MULTI_SZ /d a\0bb\0c /f
+exit 0
+==== add HKCU\Software\OtwReg /v m2 /t REG_MULTI_SZ /s # /d a#b /f
+exit 0
+==== add HKCU\Software\OtwReg /v mempty /t REG_MULTI_SZ /f
+exit 0
+==== add HKCU\Software\OtwReg /v mbad /t REG_MULTI_SZ /d a\0\0b /f
+exit 1
+==== add HKCU\Software\OtwReg /v mend /t REG_MULTI_SZ /d a\0b\0 /f
+exit 0
+==== add HKCU\Software\OtwReg /v dw /t REG_DWORD /d 42 /f
+exit 0
+==== add HKCU\Software\OtwReg /v dwx /t reg_dword /d 0x2A /f
+exit 0
+==== add HKCU\Software\OtwReg /v dwm /t REG_DWORD /d 4294967295 /f
+exit 0
+==== add HKCU\Software\OtwReg /v dwn /t REG_DWORD /d -1 /f
+exit 1
+==== add HKCU\Software\OtwReg /v dwbig /t REG_DWORD /d 4294967296 /f
+exit 1
+==== add HKCU\Software\OtwReg /v dwbad /t REG_DWORD /d 12abc /f
+exit 1
+==== add HKCU\Software\OtwReg /v dwempty /t REG_DWORD /f
+exit 1
+==== add HKCU\Software\OtwReg /v dwle /t REG_DWORD_LITTLE_ENDIAN /d 1 /f
+exit 0
+==== add HKCU\Software\OtwReg /v dwbe /t REG_DWORD_BIG_ENDIAN /d 1 /f
+exit 0
+==== add HKCU\Software\OtwReg /v q /t REG_QWORD /d 0x123456789 /f
+exit 0
+==== add HKCU\Software\OtwReg /v b /t REG_BINARY /d 0102ABff /f
+exit 0
+==== add HKCU\Software\OtwReg /v bodd /t REG_BINARY /d 012 /f
+exit 0
+==== add HKCU\Software\OtwReg /v bbad /t REG_BINARY /d zz /f
+exit 1
+==== add HKCU\Software\OtwReg /v bempty /t REG_BINARY /f
+exit 0
+==== add HKCU\Software\OtwReg /v n /t REG_NONE /f
+exit 0
+==== add HKCU\Software\OtwReg /v nd /t REG_NONE /d 0102 /f
+exit 0
+==== add HKCU\Software\OtwReg /v link /t REG_LINK /d x /f
+exit 1
+==== add HKCU\Software\OtwReg /v num /t 1 /d x /f
+exit 0
+==== add HKCU\Software\OtwReg /v badtype /t REG_FOO /d x /f
+exit 1
+==== add HKCU\Software\OtwReg /v empty /f
+exit 0
+==== add HKCU\Software\OtwReg /ve /d "the default" /f
+exit 0
+==== add HKCU\Software\OtwReg /v "sp ace" /d "q\"uote" /f
+exit 0
+==== add HKCU\Software\OtwReg /v uni /d "zażółć © 中" /f
+exit 0
+==== add HKCU\Software\OtwReg /v nl /d a\nb /f
+exit 0
+==== add HKCU\Software\OtwReg /v s /ve /d x /f
+exit 1
+==== add HKCU\Software\OtwReg /d datawithoutname /t REG_SZ /f /v
+exit 1
+==== add HKCU\Software\OtwReg /v s /d changed
+stdin n\r\n
+exit 0
+==== add HKCU\Software\OtwReg /v s /d changed
+stdin y\r\n
+exit 0
+==== add HKCU\Software\OtwReg /v s /d changed2
+stdin maybe\r\nYes\r\n
+exit 0
+==== add HKCU\Software\OtwReg /v brandnew /d 1
+exit 0
+==== add "HKCU\Software\OtwReg\Sub Key\Deeper" /v d /d deep /f
+exit 0
+==== add HKCU\Software\OtwReg\Empty /f
+exit 0
+==== add HKCU\Software\OtwReg\Sub2 /v s /d hello /f
+exit 0
+==== add HKCU\Software\OtwReg\ /v trail /d 1 /f
+exit 0
+==== add HKCU /v OtwReg2848 /d 1 /f
+exit 0
+==== delete HKCU /v OtwReg2848 /f
+exit 0
+==== query HKCU\Software\OtwReg
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    (Default)    REG_SZ    the default
+O|    s    REG_SZ    changed2
+O|    e    REG_EXPAND_SZ    %TEMP%\x
+O|    m    REG_MULTI_SZ    a\0bb\0c
+O|    m2    REG_MULTI_SZ    a\0b
+O|    mempty    REG_MULTI_SZ    
+O|    mend    REG_MULTI_SZ    a\0b
+O|    dw    REG_DWORD    0x2a
+O|    dwx    REG_DWORD    0x2a
+O|    dwm    REG_DWORD    0xffffffff
+O|    dwle    REG_DWORD    0x1
+O|    dwbe    REG_DWORD_BIG_ENDIAN    0x1
+O|    q    REG_QWORD    0x123456789
+O|    b    REG_BINARY    0102ABFF
+O|    bodd    REG_BINARY    0012
+O|    bempty    REG_BINARY    
+O|    n    REG_NONE    0000
+O|    nd    REG_NONE    30003100300032000000
+O|    num    REG_SZ    x
+O|    empty    REG_SZ    
+O|    sp ace    REG_SZ    q"uote
+O|    uni    REG_SZ    zażółć © 中
+O|    nl    REG_SZ    a\nb
+O|    brandnew    REG_SZ    1
+O|    trail    REG_SZ    1
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+==== query hkcu\software\otwreg /v S
+exit 0
+O|
+O|HKEY_CURRENT_USER\software\otwreg
+O|    S    REG_SZ    changed2
+O|
+==== query HKCU\Software\OtwReg\ /v s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    s    REG_SZ    changed2
+O|
+==== query HKEY_CURRENT_USER\Software\OtwReg /v dw
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    dw    REG_DWORD    0x2a
+O|
+==== query HKCU\Software\OtwReg /ve
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    (Default)    REG_SZ    the default
+O|
+==== query HKCU\Software\OtwReg\Sub2 /ve
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    (Default)    REG_SZ    (value not set)
+O|
+==== query HKCU\Software\OtwReg\Empty
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|    (Default)    REG_SZ    
+O|
+==== query HKCU\Software\OtwReg\Empty /ve
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|    (Default)    REG_SZ    
+O|
+==== query HKCU\Software\OtwReg\Empty /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|    (Default)    REG_SZ    
+O|
+==== query "HKCU\Software\OtwReg\Sub Key"
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+==== query HKCU\Software\OtwReg /v nosuch
+exit 1
+O|
+O|
+==== query HKCU\Software\OtwReg /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    (Default)    REG_SZ    the default
+O|    s    REG_SZ    changed2
+O|    e    REG_EXPAND_SZ    %TEMP%\x
+O|    m    REG_MULTI_SZ    a\0bb\0c
+O|    m2    REG_MULTI_SZ    a\0b
+O|    mempty    REG_MULTI_SZ    
+O|    mend    REG_MULTI_SZ    a\0b
+O|    dw    REG_DWORD    0x2a
+O|    dwx    REG_DWORD    0x2a
+O|    dwm    REG_DWORD    0xffffffff
+O|    dwle    REG_DWORD    0x1
+O|    dwbe    REG_DWORD_BIG_ENDIAN    0x1
+O|    q    REG_QWORD    0x123456789
+O|    b    REG_BINARY    0102ABFF
+O|    bodd    REG_BINARY    0012
+O|    bempty    REG_BINARY    
+O|    n    REG_NONE    0000
+O|    nd    REG_NONE    30003100300032000000
+O|    num    REG_SZ    x
+O|    empty    REG_SZ    
+O|    sp ace    REG_SZ    q"uote
+O|    uni    REG_SZ    zażółć © 中
+O|    nl    REG_SZ    a\nb
+O|    brandnew    REG_SZ    1
+O|    trail    REG_SZ    1
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|    (Default)    REG_SZ    
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|    d    REG_SZ    deep
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ    hello
+O|
+==== query HKCU\Software\OtwReg /s /v s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    s    REG_SZ    changed2
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ    hello
+O|
+O|End of search: 2 match(es) found.
+==== query HKCU\Software\OtwReg /s /v d
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|    d    REG_SZ    deep
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /s /ve
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    (Default)    REG_SZ    the default
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|    (Default)    REG_SZ    
+O|
+O|End of search: 2 match(es) found.
+==== query HKCU\Software\OtwReg /s /v nosuch
+exit 1
+O|
+O|End of search: 0 match(es) found.
+==== query HKCU\Software\OtwReg /t REG_DWORD
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    dw    REG_DWORD    0x2a
+O|    dwx    REG_DWORD    0x2a
+O|    dwm    REG_DWORD    0xffffffff
+O|    dwle    REG_DWORD    0x1
+O|
+O|End of search: 4 match(es) found.
+==== query HKCU\Software\OtwReg /t REG_SZ /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    (Default)    REG_SZ    the default
+O|    s    REG_SZ    changed2
+O|    num    REG_SZ    x
+O|    empty    REG_SZ    
+O|    sp ace    REG_SZ    q"uote
+O|    uni    REG_SZ    zażółć © 中
+O|    nl    REG_SZ    a\nb
+O|    brandnew    REG_SZ    1
+O|    trail    REG_SZ    1
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|    (Default)    REG_SZ    
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|    d    REG_SZ    deep
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ    hello
+O|
+O|End of search: 12 match(es) found.
+==== query HKCU\Software\OtwReg /v s /t REG_DWORD
+exit 1
+O|
+O|End of search: 0 match(es) found.
+==== query HKCU\Software\OtwReg /f hello
+exit 1
+O|
+O|End of search: 0 match(es) found.
+==== query HKCU\Software\OtwReg /f hello /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ    hello
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /f HELLO /s /c
+exit 1
+O|
+O|End of search: 0 match(es) found.
+==== query HKCU\Software\OtwReg /f hello /s /e
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ    hello
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /f "hello world" /s /e
+exit 1
+O|
+O|End of search: 0 match(es) found.
+==== query HKCU\Software\OtwReg /f Sub /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|
+O|End of search: 2 match(es) found.
+==== query HKCU\Software\OtwReg /f Sub /s /k
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|End of search: 2 match(es) found.
+==== query HKCU\Software\OtwReg /f dw /s /v
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    dw    REG_DWORD    0x2a
+O|    dwx    REG_DWORD    0x2a
+O|    dwm    REG_DWORD    0xffffffff
+O|    dwle    REG_DWORD    0x1
+O|    dwbe    REG_DWORD_BIG_ENDIAN    0x1
+O|
+O|End of search: 5 match(es) found.
+==== query HKCU\Software\OtwReg /f hello /s /d
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ    hello
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /f h?llo* /s /d
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ    hello
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /f * /s /k
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|End of search: 4 match(es) found.
+==== query HKCU\Software\OtwReg /f zzzz /s
+exit 1
+O|
+O|End of search: 0 match(es) found.
+==== query HKCU\Software\OtwReg /f 42 /s /d
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    dw    REG_DWORD    0x2a
+O|    dwx    REG_DWORD    0x2a
+O|
+O|End of search: 2 match(es) found.
+==== query HKCU\Software\OtwReg /f 2a /s /d
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    b    REG_BINARY    0102ABFF
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /v m /se #
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    m    REG_MULTI_SZ    a#bb#c
+O|
+==== query HKCU\Software\OtwReg /v m2 /se ";"
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    m2    REG_MULTI_SZ    a;b
+O|
+==== query HKCU\Software\OtwReg /v s /z
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    s    REG_SZ (1)    changed2
+O|
+==== query HKCU\Software\OtwReg /v dw /z
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    dw    REG_DWORD (4)    0x2a
+O|
+==== query HKCU\Software\OtwReg /v q /z
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    q    REG_QWORD (11)    0x123456789
+O|
+==== query HKCU\Software\OtwReg /s /v s /z
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    s    REG_SZ (1)    changed2
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ (1)    hello
+O|
+O|End of search: 2 match(es) found.
+==== query HKCU\Software\OtwReg /v s /v dw
+exit 1
+==== query HKCU\Software\OtwReg /k
+exit 1
+==== query HKCU\Software\OtwReg /c
+exit 1
+==== query HKCU\Software\OtwReg /e
+exit 1
+==== add HKLM\SOFTWARE\OtwReg /v where /d native /f
+exit 0
+==== add HKLM\SOFTWARE\OtwReg /v where /d narrow /f /reg:32
+exit 0
+==== query HKLM\SOFTWARE\OtwReg
+exit 0
+O|
+O|HKEY_LOCAL_MACHINE\SOFTWARE\OtwReg
+O|    where    REG_SZ    native
+O|
+==== query HKLM\software\otwreg /reg:32
+exit 0
+O|
+O|HKEY_LOCAL_MACHINE\software\otwreg
+O|    where    REG_SZ    narrow
+O|
+==== query HKEY_LOCAL_MACHINE\SOFTWARE\OtwReg /reg:64
+exit 0
+O|
+O|HKEY_LOCAL_MACHINE\SOFTWARE\OtwReg
+O|    where    REG_SZ    native
+O|
+==== query HKLM\SOFTWARE\WOW6432Node\OtwReg
+exit 0
+O|
+O|HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\OtwReg
+O|    where    REG_SZ    narrow
+O|
+==== query HKLM\SOFTWARE\OtwReg /reg:16
+exit 1
+==== query HKLM\SOFTWARE\OtwReg /reg:32 /reg:64
+exit 1
+==== query \\localhost\HKLM\SOFTWARE\OtwReg
+exit 0
+O|
+O|HKEY_LOCAL_MACHINE\SOFTWARE\OtwReg
+O|    where    REG_SZ    native
+O|
+==== copy HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s /f
+exit 0
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy
+exit 0
+O|
+O|Result Compared:  Identical
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s
+exit 0
+O|
+O|Result Compared:  Identical
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s /oa
+exit 0
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  (Default) REG_SZ the default
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  s REG_SZ changed2
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  e REG_EXPAND_SZ %TEMP%\x
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  m REG_MULTI_SZ a\0bb\0c
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  m2 REG_MULTI_SZ a\0b
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  mempty REG_MULTI_SZ 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  mend REG_MULTI_SZ a\0b
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dw REG_DWORD 0x2a
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwx REG_DWORD 0x2a
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwm REG_DWORD 0xffffffff
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwle REG_DWORD 0x1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwbe REG_DWORD_BIG_ENDIAN 0x1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  q REG_QWORD 0x123456789
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  b REG_BINARY 0102ABFF
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  bodd REG_BINARY 0012
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  bempty REG_BINARY 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  n REG_NONE 0000
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  nd REG_NONE 30003100300032000000
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  num REG_SZ x
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  empty REG_SZ 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  sp ace REG_SZ q"uote
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  uni REG_SZ zażółć © 中
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  nl REG_SZ a\nb
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  brandnew REG_SZ 1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  trail REG_SZ 1
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Empty  (Default) REG_SZ 
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper  d REG_SZ deep
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Sub2  s REG_SZ hello
+O|
+O|Result Compared:  Identical
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s /os
+exit 0
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  (Default) REG_SZ the default
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  s REG_SZ changed2
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  e REG_EXPAND_SZ %TEMP%\x
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  m REG_MULTI_SZ a\0bb\0c
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  m2 REG_MULTI_SZ a\0b
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  mempty REG_MULTI_SZ 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  mend REG_MULTI_SZ a\0b
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dw REG_DWORD 0x2a
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwx REG_DWORD 0x2a
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwm REG_DWORD 0xffffffff
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwle REG_DWORD 0x1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwbe REG_DWORD_BIG_ENDIAN 0x1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  q REG_QWORD 0x123456789
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  b REG_BINARY 0102ABFF
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  bodd REG_BINARY 0012
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  bempty REG_BINARY 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  n REG_NONE 0000
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  nd REG_NONE 30003100300032000000
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  num REG_SZ x
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  empty REG_SZ 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  sp ace REG_SZ q"uote
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  uni REG_SZ zażółć © 中
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  nl REG_SZ a\nb
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  brandnew REG_SZ 1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  trail REG_SZ 1
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Empty  (Default) REG_SZ 
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper  d REG_SZ deep
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Sub2  s REG_SZ hello
+O|
+O|Result Compared:  Identical
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s /on
+exit 0
+O|
+O|Result Compared:  Identical
+==== add HKCU\Software\OtwRegCopy /v s /d other /f
+exit 0
+==== add HKCU\Software\OtwRegCopy /v only2 /d 2 /f
+exit 0
+==== delete HKCU\Software\OtwRegCopy /v dw /f
+exit 0
+==== add HKCU\Software\OtwRegCopy\Only2 /v x /d 1 /f
+exit 0
+==== delete HKCU\Software\OtwRegCopy\Empty /f
+exit 0
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy
+exit 2
+O|< Value: HKEY_CURRENT_USER\Software\OtwReg  s REG_SZ changed2
+O|> Value: HKEY_CURRENT_USER\Software\OtwRegCopy  s REG_SZ other
+O|< Value: HKEY_CURRENT_USER\Software\OtwReg  dw REG_DWORD 0x2a
+O|> Value: HKEY_CURRENT_USER\Software\OtwRegCopy  only2 REG_SZ 2
+O|
+O|Result Compared:  Different
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s
+exit 2
+O|< Value: HKEY_CURRENT_USER\Software\OtwReg  s REG_SZ changed2
+O|> Value: HKEY_CURRENT_USER\Software\OtwRegCopy  s REG_SZ other
+O|< Value: HKEY_CURRENT_USER\Software\OtwReg  dw REG_DWORD 0x2a
+O|> Value: HKEY_CURRENT_USER\Software\OtwRegCopy  only2 REG_SZ 2
+O|< Key: HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|> Key: HKEY_CURRENT_USER\Software\OtwRegCopy\Only2
+O|
+O|Result Compared:  Different
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s /oa
+exit 2
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  (Default) REG_SZ the default
+O|< Value: HKEY_CURRENT_USER\Software\OtwReg  s REG_SZ changed2
+O|> Value: HKEY_CURRENT_USER\Software\OtwRegCopy  s REG_SZ other
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  e REG_EXPAND_SZ %TEMP%\x
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  m REG_MULTI_SZ a\0bb\0c
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  m2 REG_MULTI_SZ a\0b
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  mempty REG_MULTI_SZ 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  mend REG_MULTI_SZ a\0b
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwx REG_DWORD 0x2a
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwm REG_DWORD 0xffffffff
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwle REG_DWORD 0x1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwbe REG_DWORD_BIG_ENDIAN 0x1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  q REG_QWORD 0x123456789
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  b REG_BINARY 0102ABFF
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  bodd REG_BINARY 0012
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  bempty REG_BINARY 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  n REG_NONE 0000
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  nd REG_NONE 30003100300032000000
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  num REG_SZ x
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  empty REG_SZ 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  sp ace REG_SZ q"uote
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  uni REG_SZ zażółć © 中
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  nl REG_SZ a\nb
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  brandnew REG_SZ 1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  trail REG_SZ 1
+O|< Value: HKEY_CURRENT_USER\Software\OtwReg  dw REG_DWORD 0x2a
+O|> Value: HKEY_CURRENT_USER\Software\OtwRegCopy  only2 REG_SZ 2
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper  d REG_SZ deep
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Sub2  s REG_SZ hello
+O|< Key: HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|> Key: HKEY_CURRENT_USER\Software\OtwRegCopy\Only2
+O|
+O|Result Compared:  Different
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s /os
+exit 2
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  (Default) REG_SZ the default
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  e REG_EXPAND_SZ %TEMP%\x
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  m REG_MULTI_SZ a\0bb\0c
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  m2 REG_MULTI_SZ a\0b
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  mempty REG_MULTI_SZ 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  mend REG_MULTI_SZ a\0b
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwx REG_DWORD 0x2a
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwm REG_DWORD 0xffffffff
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwle REG_DWORD 0x1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  dwbe REG_DWORD_BIG_ENDIAN 0x1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  q REG_QWORD 0x123456789
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  b REG_BINARY 0102ABFF
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  bodd REG_BINARY 0012
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  bempty REG_BINARY 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  n REG_NONE 0000
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  nd REG_NONE 30003100300032000000
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  num REG_SZ x
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  empty REG_SZ 
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  sp ace REG_SZ q"uote
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  uni REG_SZ zażółć © 中
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  nl REG_SZ a\nb
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  brandnew REG_SZ 1
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg  trail REG_SZ 1
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper  d REG_SZ deep
+O|= Key: HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|= Value: HKEY_CURRENT_USER\Software\OtwReg\Sub2  s REG_SZ hello
+O|
+O|Result Compared:  Different
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s /on
+exit 2
+O|
+O|Result Compared:  Different
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /v s
+exit 2
+O|< Value: HKEY_CURRENT_USER\Software\OtwReg  s REG_SZ changed2
+O|> Value: HKEY_CURRENT_USER\Software\OtwRegCopy  s REG_SZ other
+O|
+O|Result Compared:  Different
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /ve
+exit 0
+O|
+O|Result Compared:  Identical
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /v nosuch
+exit 1
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwRegNoSuch
+exit 1
+==== compare HKCU\Software\OtwReg HKCU\Software\OtwReg
+exit 1
+==== copy HKCU\Software\OtwReg HKCU\Software\OtwRegShallow /f
+exit 0
+==== query HKCU\Software\OtwRegShallow /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwRegShallow
+O|    (Default)    REG_SZ    the default
+O|    s    REG_SZ    changed2
+O|    e    REG_EXPAND_SZ    %TEMP%\x
+O|    m    REG_MULTI_SZ    a\0bb\0c
+O|    m2    REG_MULTI_SZ    a\0b
+O|    mempty    REG_MULTI_SZ    
+O|    mend    REG_MULTI_SZ    a\0b
+O|    dw    REG_DWORD    0x2a
+O|    dwx    REG_DWORD    0x2a
+O|    dwm    REG_DWORD    0xffffffff
+O|    dwle    REG_DWORD    0x1
+O|    dwbe    REG_DWORD_BIG_ENDIAN    0x1
+O|    q    REG_QWORD    0x123456789
+O|    b    REG_BINARY    0102ABFF
+O|    bodd    REG_BINARY    0012
+O|    bempty    REG_BINARY    
+O|    n    REG_NONE    0000
+O|    nd    REG_NONE    30003100300032000000
+O|    num    REG_SZ    x
+O|    empty    REG_SZ    
+O|    sp ace    REG_SZ    q"uote
+O|    uni    REG_SZ    zażółć © 中
+O|    nl    REG_SZ    a\nb
+O|    brandnew    REG_SZ    1
+O|    trail    REG_SZ    1
+O|
+==== copy HKCU\Software\OtwReg HKCU\Software\OtwRegShallow /s
+stdin y\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\ny\r\n
+exit 0
+==== copy HKCU\Software\OtwRegNoSuch HKCU\Software\OtwRegCopy2 /s /f
+exit 1
+==== copy HKCU\Software\OtwReg HKCU\Software\OtwReg /f
+exit 1
+==== export HKCU\Software\OtwReg out.reg
+exit 0
+---- file out.reg
+F|Windows Registry Editor Version 5.00
+F|
+F|[HKEY_CURRENT_USER\Software\OtwReg]
+F|@="the default"
+F|"s"="changed2"
+F|"e"=hex(2):25,00,54,00,45,00,4d,00,50,00,25,00,5c,00,78,00,00,00
+F|"m"=hex(7):61,00,00,00,62,00,62,00,00,00,63,00,00,00,00,00
+F|"m2"=hex(7):61,00,00,00,62,00,00,00,00,00
+F|"mempty"=hex(7):00,00
+F|"mend"=hex(7):61,00,00,00,62,00,00,00,00,00
+F|"dw"=dword:0000002a
+F|"dwx"=dword:0000002a
+F|"dwm"=dword:ffffffff
+F|"dwle"=dword:00000001
+F|"dwbe"=hex(5):01,00,00,00
+F|"q"=hex(b):89,67,45,23,01,00,00,00
+F|"b"=hex:01,02,ab,ff
+F|"bodd"=hex:00,12
+F|"bempty"=hex:
+F|"n"=hex(0):00,00
+F|"nd"=hex(0):30,00,31,00,30,00,32,00,00,00
+F|"num"="x"
+F|"empty"=""
+F|"sp ace"="q\"uote"
+F|"uni"="zażółć © 中"
+F|"nl"="a\\nb"
+F|"brandnew"="1"
+F|"trail"="1"
+F|
+F|[HKEY_CURRENT_USER\Software\OtwReg\Empty]
+F|@=""
+F|
+F|[HKEY_CURRENT_USER\Software\OtwReg\Sub Key]
+F|
+F|[HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper]
+F|"d"="deep"
+F|
+F|[HKEY_CURRENT_USER\Software\OtwReg\Sub2]
+F|"s"="hello"
+F|
+==== export HKCU\Software\OtwReg out.reg
+stdin n\r\n
+exit 0
+==== export HKCU\Software\OtwReg out.reg /y
+exit 0
+==== export HKCU\Software\OtwRegNoSuch none.reg /y
+exit 1
+---- file none.reg
+==== export HKLM\SOFTWARE\OtwReg hklm.reg /y /reg:32
+exit 0
+---- file hklm.reg
+F|Windows Registry Editor Version 5.00
+F|
+F|[HKEY_LOCAL_MACHINE\SOFTWARE\OtwReg]
+F|"where"="narrow"
+F|
+==== delete HKCU\Software\OtwReg /f
+exit 0
+==== import out.reg
+exit 0
+==== query HKCU\Software\OtwReg /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    (Default)    REG_SZ    the default
+O|    s    REG_SZ    changed2
+O|    e    REG_EXPAND_SZ    %TEMP%\x
+O|    m    REG_MULTI_SZ    a\0bb\0c
+O|    m2    REG_MULTI_SZ    a\0b
+O|    mempty    REG_MULTI_SZ    
+O|    mend    REG_MULTI_SZ    a\0b
+O|    dw    REG_DWORD    0x2a
+O|    dwx    REG_DWORD    0x2a
+O|    dwm    REG_DWORD    0xffffffff
+O|    dwle    REG_DWORD    0x1
+O|    dwbe    REG_DWORD_BIG_ENDIAN    0x1
+O|    q    REG_QWORD    0x123456789
+O|    b    REG_BINARY    0102ABFF
+O|    bodd    REG_BINARY    0012
+O|    bempty    REG_BINARY    
+O|    n    REG_NONE    0000
+O|    nd    REG_NONE    30003100300032000000
+O|    num    REG_SZ    x
+O|    empty    REG_SZ    
+O|    sp ace    REG_SZ    q"uote
+O|    uni    REG_SZ    zażółć © 中
+O|    nl    REG_SZ    a\nb
+O|    brandnew    REG_SZ    1
+O|    trail    REG_SZ    1
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Empty
+O|    (Default)    REG_SZ    
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub Key\Deeper
+O|    d    REG_SZ    deep
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Sub2
+O|    s    REG_SZ    hello
+O|
+==== import nosuch.reg
+exit 1
+==== import v5.reg
+exit 0
+==== query HKCU\Software\OtwReg\Imp /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Imp
+O|    (Default)    REG_SZ    def
+O|    s    REG_SZ    a\b"c
+O|    d    REG_DWORD    0x2a
+O|    b    REG_BINARY    010203
+O|    e    REG_EXPAND_SZ    %A%
+O|    m    REG_MULTI_SZ    a\0b
+O|    q    REG_QWORD    0x1
+O|    odd    REG_NONE    01
+O|
+==== import v4.reg
+exit 0
+==== query HKCU\Software\OtwReg\Imp4
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Imp4
+O|    s    REG_SZ    four
+O|    e    REG_EXPAND_SZ    %A%
+O|    m    REG_MULTI_SZ    a\0b
+O|
+==== import noheader.reg
+exit 1
+==== import v5ansi.reg
+exit 0
+==== query HKCU\Software\OtwReg\V5Ansi
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\V5Ansi
+O|    s    REG_SZ    x
+O|
+==== import bad.reg
+exit 0
+==== query HKCU\Software\OtwReg\Bad
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Bad
+O|    ok    REG_SZ    1
+O|    ok2    REG_SZ    2
+O|
+==== import short.reg
+exit 0
+==== query HKCU\Software\OtwReg\Short
+exit 1
+==== delete HKCU\Software\OtwReg\Imp /v s
+stdin n\r\n
+exit 1
+==== delete HKCU\Software\OtwReg\Imp /v s
+stdin y\r\n
+exit 0
+==== delete HKCU\Software\OtwReg\Imp /v s /f
+exit 1
+==== delete HKCU\Software\OtwReg\Imp /ve /f
+exit 0
+==== delete HKCU\Software\OtwReg\Imp /ve /f
+exit 1
+==== delete HKCU\Software\OtwReg\Imp /va
+stdin n\r\n
+exit 1
+==== delete HKCU\Software\OtwReg\Imp /va /f
+exit 0
+==== query HKCU\Software\OtwReg\Imp /s
+exit 0
+O|
+==== delete HKCU\Software\OtwReg\Imp
+stdin n\r\n
+exit 0
+==== delete HKCU\Software\OtwReg\Imp
+stdin y\r\n
+exit 0
+==== delete HKCU\Software\OtwReg\Imp /f
+exit 1
+==== delete HKCU /f
+exit 1
+==== delete HKLM\SOFTWARE\OtwReg /f /reg:32
+exit 0
+==== delete HKLM\SOFTWARE\OtwReg /f
+exit 0
+#### round 2
+==== add HKCU\Software\OtwReg\Deep\Er /v long /t REG_BINARY /d 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef /f
+exit 0
+==== add HKCU\Software\OtwReg\Deep /v longtext /d 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef /f
+exit 0
+==== add HKCU\Software\OtwReg\Deep /v multi /t REG_MULTI_SZ /d alpha\0beta /f
+exit 0
+==== export HKCU\Software\OtwReg out.reg /y
+exit 0
+---- file out.reg
+F|Windows Registry Editor Version 5.00
+F|
+F|[HKEY_CURRENT_USER\Software\OtwReg]
+F|
+F|[HKEY_CURRENT_USER\Software\OtwReg\Deep]
+F|"longtext"="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+F|"multi"=hex(7):61,00,6c,00,70,00,68,00,61,00,00,00,62,00,65,00,74,00,61,00,00,\
+F|  00,00,00
+F|
+F|[HKEY_CURRENT_USER\Software\OtwReg\Deep\Er]
+F|"long"=hex:01,23,45,67,89,ab,cd,ef,01,23,45,67,89,ab,cd,ef,01,23,45,67,89,ab,\
+F|  cd,ef,01,23,45,67,89,ab,cd,ef,01,23,45,67,89,ab,cd,ef,01,23,45,67,89,ab,cd,\
+F|  ef,01,23,45,67,89,ab,cd,ef,01,23,45,67,89,ab,cd,ef
+F|
+==== query HKCU\Software\OtwReg
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+==== query HKCU\Software\OtwReg /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|    longtext    REG_SZ    0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+O|    multi    REG_MULTI_SZ    alpha\0beta
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep\Er
+O|    long    REG_BINARY    0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF
+O|
+==== query HKCU\Software\OtwReg /ve
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg
+O|    (Default)    REG_SZ    (value not set)
+O|
+==== query HKCU\Software\OtwReg /s /f Deep
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg\Deep /f multi
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|    multi    REG_MULTI_SZ    alpha\0beta
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /s /f beta /d
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|    multi    REG_MULTI_SZ    alpha\0beta
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /s /f "alpha\0beta" /d /e
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|    multi    REG_MULTI_SZ    alpha\0beta
+O|
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /s /f Default /v
+exit 1
+O|
+O|End of search: 0 match(es) found.
+==== query HKCU\Software\OtwReg /s /f Er /k /e
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep\Er
+O|End of search: 1 match(es) found.
+==== query HKCU\Software\OtwReg /s /t REG_BINARY,REG_MULTI_SZ
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|    multi    REG_MULTI_SZ    alpha\0beta
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep\Er
+O|    long    REG_BINARY    0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF
+O|
+O|End of search: 2 match(es) found.
+==== query HKCU\Software\OtwReg /t REG_MULTI_SZ /v multi /s
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|    multi    REG_MULTI_SZ    alpha\0beta
+O|
+O|End of search: 1 match(es) found.
+==== copy HKCU\Software\OtwReg HKCU\Software\OtwRegCopy /s /f
+exit 0
+==== compare HKCU\Software\OtwReg\Deep HKCU\Software\OtwRegCopy\Deep /ve
+exit 1
+==== add HKCU\Software\OtwReg\Deep /d setdefault
+exit 0
+==== query "HKCU\Software\OtwReg\Deep" /v ""
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|    (Default)    REG_SZ    setdefault
+O|
+==== import short.reg
+exit 0
+==== query HKCU\Software\OtwReg /s /f o
+exit 0
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep
+O|    longtext    REG_SZ    0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Deep\Er
+O|    long    REG_BINARY    0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF
+O|
+O|HKEY_CURRENT_USER\Software\OtwReg\Long
+O|
+O|End of search: 3 match(es) found.
+==== delete HKCU\Software\OtwReg /f
+exit 0
+==== delete HKCU\Software\OtwRegCopy /f
+exit 0
