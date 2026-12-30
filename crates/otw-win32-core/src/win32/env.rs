@@ -12,7 +12,7 @@ use crate::platform::prelude::*;
 
 use crate::win32::ApiContext;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct State {
     vars: Option<Vec<(String, String)>>,
     /// The NT variables a 64-bit process has were added to the ones its

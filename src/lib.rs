@@ -40,6 +40,8 @@ pub mod session;
 pub mod shell;
 /// A runnable program: a kernel process bound to the Win32 subsystem.
 pub mod vm;
+/// The offer to install the Visual C++ runtime a program came with.
+pub mod vc_runtime;
 /// The system's list of the DLL families outside the Win32 core, which
 /// it registers with the core (#401).
 pub mod leaves;

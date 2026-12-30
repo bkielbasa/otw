@@ -318,6 +318,10 @@ pub struct Child {
     clipboard: crate::win32::clipboard::SystemClipboard,
     /// Its parent is a program for Windows NT (`SharedState::started_by_nt`).
     started_by_nt: bool,
+    /// A service's, or started by one (`dlls::StartQuestions`, #2969).
+    unattended: bool,
+    /// Its parent's SEM_FAILCRITICALERRORS.
+    error_mode: u32,
 }
 
 /// Whether the program at `path` (on drive C:) is a 64-bit one; an error
@@ -761,6 +765,10 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     let kernel_frontier = state.kernel_handles.frontier();
     // (A service's process is started by the service control manager.)
     let started_by_nt = !options.service && (state.x64 || state.needs_nt);
+    let unattended = options.service || state.start.unattended;
+    // SEM_FAILCRITICALERRORS goes to the child, unless CreateProcess's
+    // CREATE_DEFAULT_ERROR_MODE asks for the default.
+    let error_mode = if options.creation_flags & 0x0400_0000 != 0 { 0 } else { state.error_mode & 1 };
     // It runs as its parent (or elevated, as the user agreed).
     let token = state.pending_token.take().unwrap_or_else(|| state.token.clone());
     // In an AppContainer (SECURITY_CAPABILITIES), as its lowbox token.
@@ -831,6 +839,8 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         objects,
         own_inheritable,
         started_by_nt,
+        unattended,
+        error_mode,
     }
 }
 
@@ -877,6 +887,8 @@ impl Child {
             }
             state.kernel_handles.reserve_through(self.kernel_frontier);
             state.started_by_nt = self.started_by_nt;
+            state.start.unattended = self.unattended;
+            state.error_mode = self.error_mode;
             for &handle in &self.sync_handles {
                 state.sync.inherited(self.pid, handle);
             }
@@ -1571,3 +1583,7 @@ mod script_back_tests;
 #[cfg(test)]
 #[path = "spawn3007_tests.rs"]
 mod keys3007_tests;
+
+#[cfg(test)]
+#[path = "spawn2969_tests.rs"]
+mod start_questions_tests;

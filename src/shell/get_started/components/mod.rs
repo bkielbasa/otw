@@ -25,6 +25,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+mod asked;
 pub mod model;
 pub mod page;
 pub mod status;
@@ -40,6 +41,7 @@ use crate::shell::volume;
 use crate::shell::{Button, Key, Mods, Shell, ShellWindow};
 use crate::win32::registry;
 use crate::win32::user::Painter;
+pub use asked::ask_for;
 use model::Model;
 use page::{Outcome, Page};
 
@@ -169,6 +171,9 @@ impl Shell {
     /// Time passed: what the App Center's helper says now. Whether the
     /// window changed.
     pub(super) fn tick_components(&mut self) -> bool {
+        if self.open_asked_components() {
+            return true;
+        }
         let state = &mut self.get_started.components;
         if !state.model.busy() || self.login.is_some() {
             return false;

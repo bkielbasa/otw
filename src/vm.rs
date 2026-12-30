@@ -538,7 +538,10 @@ impl Vm {
                 Err(error) => eprintln!("ignoring {}: {error}", dll_host.display()),
             }
         }
-        check_imports(&inputs)?;
+        if let Err(error) = check_imports(&inputs) {
+            crate::vc_runtime::note_missing(&inputs, path, &shared);
+            return Err(error);
+        }
         let vm = Self::with_modules_shared(inputs, shared, String::from_utf8_lossy(command_line).into_owned())?;
         vm.set_program_path(path);
         vm.set_module_files(&files);

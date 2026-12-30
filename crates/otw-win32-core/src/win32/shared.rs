@@ -251,6 +251,8 @@ pub struct SharedState {
     /// The process's error mode (SetErrorMode): SEM_NOGPFAULTERRORBOX
     /// keeps UnhandledExceptionFilter from reporting a crash (#310).
     pub error_mode: u32,
+    /// What may be asked of the user if it cannot start (#2969).
+    pub start: crate::win32::dlls::StartQuestions,
     /// The program's own guest path (GetModuleFileName), when known.
     pub program_path: Vec<u8>,
     /// Its AppUserModelID (`SetCurrentProcessExplicitAppUserModelID`).
@@ -544,6 +546,7 @@ impl Default for SharedState {
             wide_strings: HashMap::new(),
             unhandled_filter: 0,
             error_mode: 0,
+            start: Default::default(),
             current_dir: b"C:\\".to_vec(),
             process_parameters: procparams::State::default(),
             shell_folders: HashMap::new(),

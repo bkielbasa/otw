@@ -126,7 +126,10 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     }
     let vm = match Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()) {
         Ok(vm) => vm,
-        Err(otw_vm::vm::StartError::Missing(missing)) => return (Ended::Missing(missing), shared),
+        Err(otw_vm::vm::StartError::Missing(missing)) => {
+            let offered = super::runtime::offer(&missing, path, command_line, directory, &shared);
+            return (offered.unwrap_or(Ended::Missing(missing)), shared);
+        }
         Err(error @ otw_vm::vm::StartError::Conflicting(_)) => {
             log!("OTW kernel: {path}: {error}");
             if let Some((title, text)) = error.message(path) {

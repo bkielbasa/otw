@@ -339,10 +339,15 @@ fn main() -> ExitCode {
     }
     // A DLL it needs is missing (or lacks a function): Windows says so and
     // the program does not start.
+    let guest_path = otw_vm::win32::crt::guest_path_of(std::path::Path::new(&source));
     if let Err(error) = otw_vm::vm::check_imports(&inputs) {
+        // (No desktop here to offer the runtime's setup on: only said under
+        // OTW_TRACE_MODULES, #2969.)
+        if let Some(path) = &guest_path {
+            otw_vm::vc_runtime::note_missing(&inputs, path, &Default::default());
+        }
         return cannot_start(&error, &inputs[0].0);
     }
-    let guest_path = otw_vm::win32::crt::guest_path_of(std::path::Path::new(&source));
     // The command line starts with the program, as Windows passes it, also
     // with no arguments: GLib names its log lines after argv[0] (#2003).
     let program = guest_path

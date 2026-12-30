@@ -387,12 +387,11 @@ pub fn version_strings(image: &PeImage) -> Vec<(String, String)> {
     find(image, RT_VERSION, None).map(parse_version_strings).unwrap_or_default()
 }
 
-/// One node of a version resource: its key, its value's bytes (text in
-/// UTF-16 when `text`), its children's bytes.
+/// One node of a version resource: its key, its value's bytes, its
+/// children's bytes.
 struct Node<'a> {
     key: String,
     value: &'a [u8],
-    text: bool,
     children: &'a [u8],
 }
 
@@ -418,7 +417,7 @@ fn node(bytes: &[u8]) -> Option<(Node<'_>, usize)> {
     let value_end = (value_at + value_bytes).min(block.len());
     let value = block.get(value_at.min(value_end)..value_end).unwrap_or(&[]);
     let children_at = ((value_at + value_bytes + 3) & !3).min(block.len());
-    Some((Node { key: String::from_utf16_lossy(&key), value, text, children: &block[children_at..] }, length))
+    Some((Node { key: String::from_utf16_lossy(&key), value, children: &block[children_at..] }, length))
 }
 
 fn nodes(mut bytes: &[u8]) -> Vec<Node<'_>> {
@@ -446,12 +445,11 @@ pub fn parse_version_strings(block: &[u8]) -> Vec<(String, String)> {
     for info in nodes(root.children).into_iter().filter(|n| n.key.eq_ignore_ascii_case("StringFileInfo")) {
         for table in nodes(info.children) {
             for string in nodes(table.children) {
-                let value = if string.text {
-                    let units: Vec<u16> = string.value.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-                    String::from_utf16_lossy(&units).trim_end_matches('\0').to_string()
-                } else {
-                    String::from_utf8_lossy(string.value).trim_end_matches('\0').to_string()
-                };
+                // (A string is UTF-16 whatever the node's type says:
+                // WiX's bundles, Microsoft's runtime setup among them,
+                // call theirs binary, with the length in bytes, #2969.)
+                let units: Vec<u16> = string.value.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let value = String::from_utf16_lossy(&units).trim_end_matches('\0').to_string();
                 strings.push((string.key, value));
             }
         }
@@ -468,7 +466,7 @@ pub mod testing {
     #[allow(unused_imports)]
     use crate::platform::prelude::*;
 
-    fn wide(text: &str) -> Vec<u8> {
+    pub(super) fn wide(text: &str) -> Vec<u8> {
         text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
     }
 
@@ -479,7 +477,7 @@ pub mod testing {
     }
 
     /// A version-resource node: header, key, value, children.
-    fn version_node(key: &str, value: &[u8], text: bool, children: &[Vec<u8>]) -> Vec<u8> {
+    pub(super) fn version_node(key: &str, value: &[u8], text: bool, children: &[Vec<u8>]) -> Vec<u8> {
         let mut bytes = vec![0; 6];
         bytes.extend(wide(key));
         pad(&mut bytes);
@@ -864,6 +862,17 @@ mod tests {
         let image = PeImage::parse(image_with(false, &[(RT_VERSION, 1, block)])).unwrap();
         assert_eq!(version_strings(&image).len(), 3);
         assert!(parse_version_strings(&[1, 2, 3]).is_empty());
+    }
+
+    /// #2969: WiX's bundles give their strings the type "binary", the
+    /// length in bytes; they are UTF-16 all the same.
+    #[test]
+    fn a_version_string_typed_binary_is_still_utf_16() {
+        let entry = version_node("ProductName", &wide("Runtime (x64)"), false, &[]);
+        let table = version_node("040904B0", &[], true, &[entry]);
+        let info = version_node("StringFileInfo", &[], true, &[table]);
+        let block = version_node("VS_VERSION_INFO", &[0; 52], false, &[info]);
+        assert_eq!(parse_version_strings(&block), vec![("ProductName".to_string(), "Runtime (x64)".to_string())]);
     }
 
     #[test]

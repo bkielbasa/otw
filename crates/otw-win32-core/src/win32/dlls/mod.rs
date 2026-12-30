@@ -39,6 +39,19 @@ pub const ERROR_MOD_NOT_FOUND: u32 = 126;
 /// `ERROR_PROC_NOT_FOUND`, for a DLL that lacks an imported function.
 pub const ERROR_PROC_NOT_FOUND: u32 = 127;
 
+/// What may be asked of the user when a process cannot start (#2969).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StartQuestions {
+    /// A service's process, or one such a process started: nobody is
+    /// there to ask.
+    pub unattended: bool,
+    /// Started again after a setup: it is not offered a second time.
+    pub asked: bool,
+    /// It did not start, and every DLL it lacks is the Visual C++
+    /// runtime's: the program's machine type.
+    pub missing_runtime: Option<u16>,
+}
+
 /// The file name's stem, lower case: `C:\X\MSVCP140.dll` is `msvcp140`.
 fn stem(dll: &str) -> String {
     let name = dll.rsplit(['\\', '/']).next().unwrap_or(dll).to_ascii_lowercase();

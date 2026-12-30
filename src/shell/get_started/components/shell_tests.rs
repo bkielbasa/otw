@@ -232,3 +232,34 @@ fn a_program_that_lacks_a_component_opens_the_page_with_its_row_ticked() {
     assert!(f.shell.take_launch().is_none());
     end_accounts();
 }
+
+/// #2969: the kernel asks for the row of the runtime a program lacks; the
+/// shell opens the page at its next look, once.
+#[test]
+fn a_row_asked_for_from_outside_the_shell_opens_the_page_once() {
+    let mut f = signed_in("components-asked");
+    press(&mut f.shell, Key::Escape);
+    f.shell.take_launch();
+    says(&mut f, 1, LOOK);
+    components::ask_for(components::VC_X64);
+    components::ask_for(components::VC_X86);
+    assert!(!f.shell.components_open(), "not before the shell looks");
+    assert!(f.shell.poll_prompts());
+    assert!(f.shell.components_open() && f.shell.get_started_focused());
+    assert_eq!(ticked(&f), ["vcredist-x86"], "the last one asked for");
+    assert!(f.shell.take_launch().unwrap().arguments.ends_with(" 2 look"));
+    // Closed: it does not come back by itself.
+    press(&mut f.shell, Key::Escape);
+    f.shell.poll_prompts();
+    assert!(!f.shell.components_open());
+    assert!(f.shell.take_launch().is_none());
+    // Behind the log-on screen it waits for a user.
+    components::ask_for(components::VC_X64);
+    f.shell.log_off();
+    f.shell.poll_prompts();
+    assert!(!f.shell.components_open());
+    assert_eq!(crate::vc_runtime::component(crate::vc_runtime::Arch::X64), Some(components::VC_X64));
+    assert_eq!(crate::vc_runtime::component(crate::vc_runtime::Arch::X86), Some(components::VC_X86));
+    assert_eq!(crate::vc_runtime::component(crate::vc_runtime::Arch::Arm64), None);
+    end_accounts();
+}

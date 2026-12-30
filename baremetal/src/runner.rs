@@ -40,6 +40,7 @@ mod guest_memory;
 mod demand_zero;
 mod ending;
 mod launch;
+mod runtime;
 
 pub(crate) use self::demand_zero::commit_charge;
 pub use self::{diagnostics::*, ending::*};
