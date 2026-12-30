@@ -1,0 +1,18 @@
+# muse3054.c `windows` (scripts/windows-oracle), Windows Server 2025, run
+# 52763099750 (#3054): what each window of the program was sent by RmShutdown
+# (message, wParam, the window's answer, its title), in the order they came.
+# Its windows, the topmost first: "thread 2 hidden", "disabled", "hidden",
+# "owned hidden" and "owned visible" (both owned by "visible"), "visible",
+# and its two threads' default IME windows; and a message-only one.
+0011 0 1 to "thread 2 hidden"
+0011 0 1 to "disabled"
+0011 0 1 to "hidden"
+0011 0 1 to "visible"
+0016 1 1 to "thread 2 hidden"
+0016 1 1 to "disabled"
+0016 1 1 to "hidden"
+0016 1 1 to "visible"
+0010 0 0 to "thread 2 hidden"
+0010 0 0 to "disabled"
+0010 0 0 to "hidden"
+0010 0 0 to "visible"
