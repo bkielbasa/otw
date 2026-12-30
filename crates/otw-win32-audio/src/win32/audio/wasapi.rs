@@ -1710,6 +1710,50 @@ fn due(signalled: u64, now: u64) -> bool {
     signalled == 0 || now.saturating_sub(signalled) >= DEFAULT_PERIOD / 10
 }
 
+/// The moment an event found due at `now` counts as set at: the last
+/// device period's begin, on the periods counted from its first setting,
+/// not `now`. The look that finds it due comes a little after the period
+/// ended, and counting the next period from the look made every period
+/// that much longer: SDL's WASAPI output (Shotcut) writes one period per
+/// event, so its sound, and the picture that follows it, ran that much
+/// slow, with a gap in every period (#2929). Periods nobody looked in
+/// are lost, as an event set twice wakes once.
+fn set_at(signalled: u64, now: u64) -> u64 {
+    let period = DEFAULT_PERIOD / 10;
+    if signalled == 0 {
+        return now.max(1);
+    }
+    signalled + now.saturating_sub(signalled) / period * period
+}
+
+/// For the profiler (#2929): events set for event-driven clients, the
+/// sum and the most of how late after the period's end the look that set
+/// one came (microseconds), and the periods lost (nobody looked).
+pub static EVENTS: [core::sync::atomic::AtomicU64; 4] = [const { core::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// How late the look at `now` that sets an event last set at `signalled`
+/// comes: microseconds after the end of the period it is set for, and
+/// the periods lost before that one. (None: its first setting.)
+fn lateness(signalled: u64, now: u64) -> Option<(u64, u64)> {
+    let period = DEFAULT_PERIOD / 10;
+    let late = now.checked_sub(signalled + period).filter(|_| signalled != 0)?;
+    Some((late % period, late / period))
+}
+
+fn note_event(signalled: u64, now: u64) {
+    use core::sync::atomic::Ordering::Relaxed;
+    EVENTS[0].fetch_add(1, Relaxed);
+    if let Some((late, lost)) = lateness(signalled, now) {
+        EVENTS[1].fetch_add(late, Relaxed);
+        EVENTS[2].fetch_max(late, Relaxed);
+        EVENTS[3].fetch_add(lost, Relaxed);
+    }
+}
+
+#[cfg(test)]
+#[path = "wasapi_event_tests.rs"]
+mod event_tests;
+
 // ── IMMNotificationClient: telling programs what changed (#501) ──
 
 /// The notification clients a process registered, and how far into the
@@ -1906,7 +1950,12 @@ pub fn poll(ctx: &ApiContext, _memory: &mut dyn GuestMemory) {
             continue;
         }
         if due(c.signalled, now) {
-            c.signalled = now.max(1);
+            note_event(c.signalled, now);
+            if super::tracing() {
+                let (late, lost) = lateness(c.signalled, now).unwrap_or_default();
+                eprintln!("[audio] event {:#x} set t={now} late={late} lost={lost}", c.event);
+            }
+            c.signalled = set_at(c.signalled, now);
             notices.push(super::Notice::Event(c.event));
         }
     }

@@ -108,6 +108,27 @@ fn a_thread_that_does_not_look_for_its_process_is_not_woken_to_watch() {
 }
 
 #[test]
+fn a_thread_that_leaves_wakes_another_of_its_process_that_waits_never_itself() {
+    // (The sound's keeper as its wait ends, #2929.)
+    let pid = crate::win32::tid::next_id();
+    let own = interest(pid, &[KEY_THREAD | 1]);
+    look_begins();
+    // It alone waits: nobody to wake.
+    let elsewhere = crate::win32::tid::next_id();
+    let stranger = sleeper(elsewhere, vec![KEY_THREAD | 1]);
+    wake_watcher(pid);
+    assert!(!woken_now());
+    assert!(stranger.try_recv().is_err(), "another process's thread sleeps on");
+    let other = sleeper(pid, vec![KEY_THREAD | 2]);
+    wake_watcher(pid);
+    assert!(woken(&other));
+    assert!(!woken_now());
+    drop(own);
+    wake(elsewhere, KEY_THREAD | 1);
+    assert!(woken(&stranger));
+}
+
+#[test]
 fn a_wake_sent_as_the_sleep_ran_out_is_known_to_have_come() {
     let (pid, key) = (crate::win32::tid::next_id(), KEY_THREAD | 1);
     let keys = [key];

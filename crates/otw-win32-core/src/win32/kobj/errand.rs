@@ -175,6 +175,24 @@ pub fn watch(pid: u32, key: u64) {
     count(2, n as u64);
 }
 
+/// One of process `pid`'s waiting threads other than this one is woken to
+/// look, if any waits: the thread that looked at something for the
+/// process time after time (its sound playing, #2929) has left its wait.
+pub fn wake_watcher(pid: u32) {
+    let me = PARKER.with(Arc::clone);
+    let n = unpark_picked(|registry, unpark| {
+        let watcher = registry
+            .iter()
+            .filter(|((p, _), _)| *p == pid)
+            .flat_map(|(_, parkers)| parkers)
+            .find(|parker| !Arc::ptr_eq(parker, &me) && parker.watches.load(Ordering::SeqCst));
+        if let Some(parker) = watcher {
+            unpark(parker);
+        }
+    });
+    count(2, n as u64);
+}
+
 /// Whether a wake has reached this thread since its last sleep ended.
 /// After a sleep that ran out: the wake was held up until its maker let
 /// the process's lock go (which this thread took back only then), or was

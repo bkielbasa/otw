@@ -43,6 +43,7 @@ mod files;
 mod quoted_program;
 pub mod asleep;
 pub mod idle;
+mod sound_keeper;
 pub use self::idle::wait_in_place;
 pub use self::leave::{first_thread_ended, leaving};
 pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*, files::*};
@@ -227,6 +228,9 @@ pub struct SyncState {
     pub address_waiters: std::sync::Arc<crate::win32::lockless::AddressWaiters>,
     /// The time waits are checked at (VM ticks), for timers.
     now: u64,
+    /// The waiting thread that looks at the sound playing, and the tick
+    /// its time as that runs out (`sound_keeper`, #2929).
+    sound_keeper: Option<(u32, u64)>,
     /// Waits of threads that are off the CPU.
     pub(crate) waits: HashMap<u32, Wait>,
     /// Threads asleep in a wait on a CPU of their own (without the

@@ -260,12 +260,13 @@ pub(super) struct Waiting<'a> {
     /// The threads have CPUs of their own (taking turns, nobody else
     /// sleeps).
     parallel: bool,
+    thread: u32,
     errands: Option<kobj::errand::Errands>,
 }
 
 pub(super) fn waiting<'a>(ctx: &'a ApiContext, memory: &dyn GuestMemory) -> Waiting<'a> {
     let pid = ctx.shared.borrow().pid;
-    Waiting { ctx, parallel: memory.others_running(), errands: Some(kobj::errand::errands(pid)) }
+    Waiting { ctx, parallel: memory.others_running(), thread: memory.current_thread(), errands: Some(kobj::errand::errands(pid)) }
 }
 
 impl Drop for Waiting<'_> {
@@ -276,6 +277,15 @@ impl Drop for Waiting<'_> {
             // (What another process asked, this thread woken for it as
             // its wait ended: another's that sleeps, #1545.)
             crate::win32::remote::hand_on(self.ctx);
+            // (The sound's keeper: another waiting thread looks at it
+            // from now, #2929.)
+            let (left, pid) = match self.ctx.shared.try_borrow_mut() {
+                Ok(mut shared) => (super::sound_keeper::leaves(&mut shared.sync, self.thread), shared.pid),
+                Err(_) => (false, 0),
+            };
+            if left && crate::win32::dlls::registry::busy(self.ctx) {
+                kobj::errand::wake_watcher(pid);
+            }
         }
     }
 }
@@ -287,6 +297,9 @@ pub(super) fn do_errands(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     crate::win32::remote::serve_synced(ctx, memory);
     if kobj::errand::has_errand() {
         kobj::errand::look_begins();
+        crate::win32::dlls::registry::poll(ctx, memory);
+    } else if super::sound_keeper::kept_by(&ctx.shared.borrow().sync, memory.current_thread()) {
+        // (The one thread that looks at the sound playing, #2929.)
         crate::win32::dlls::registry::poll(ctx, memory);
     }
 }
@@ -387,8 +400,9 @@ pub(super) fn others_due(ctx: &ApiContext, memory: &dyn GuestMemory, now: u64) -
 /// How long the running thread may sleep: `ms`, which is the fallback's
 /// limit (`fallback`) or its own deadline, shortened to the first
 /// deadline of the threads it runs, to a counted round of the headless
-/// runner, and to the leaves' work under way (sound playing). With
-/// whether the result is still the fallback's.
+/// runner, and to the leaves' work under way (sound playing: for the one
+/// thread that looks at it, `sound_keeper`). With whether the result is
+/// still the fallback's.
 pub(super) fn limit(ctx: &ApiContext, memory: &dyn GuestMemory, now: u64, ms: u64, fallback: bool) -> (u64, bool) {
     // (A limit up to `slack` after the sleep's end makes it no slow look:
     // the thread found then had its deadline.)
@@ -401,8 +415,8 @@ pub(super) fn limit(ctx: &ApiContext, memory: &dyn GuestMemory, now: u64, ms: u6
             limit = shorten(limit, due.saturating_sub(now), ROUND_MS);
         }
     }
-    if crate::win32::dlls::registry::busy(ctx) {
-        limit = shorten(limit, 3, 0);
+    if crate::win32::dlls::registry::busy(ctx) && super::sound_keeper::keeps(&mut ctx.shared.borrow_mut().sync, memory.current_thread(), now, memory.others_running()) {
+        limit = shorten(limit, super::sound_keeper::LOOK_MS, 0);
     }
     limit
 }
