@@ -87,7 +87,9 @@ impl Desktop {
                 changed |= !horizontal && self.shell.wheel(x, y, notches);
             } else if !self.shell_owns_screen() && self.over_program(x, y) && !self.shell.top_window_at(x, y) {
                 // (The shell's windows on top of the programs', the
-                // picture viewer and the markup window, take it there.)
+                // picture viewer and the markup window, take it there. The
+                // page it scrolls is shown at the display's rate, #2940.)
+                self.rate.input(apic::now_us());
                 self.to_program(RawInput::Wheel { x, y, delta: notches * WHEEL_DELTA, horizontal });
             } else if !horizontal {
                 changed |= self.shell.wheel(x, y, notches);

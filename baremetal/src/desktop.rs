@@ -36,6 +36,7 @@ mod kept;
 mod masked;
 mod moves;
 mod present;
+mod rate;
 mod stacking;
 mod tray;
 mod wake_rules;
@@ -396,9 +397,9 @@ pub struct Desktop {
     /// last step, and the program it goes back to after a dialog (#654).
     activation: otw_vm::shell::activation::Activation,
     last_frame: u64,
-    /// When the pointer last moved (frames at the display's rate after it,
-    /// #1770).
-    pointer_moved_at: u64,
+    /// Whether the programs' changes are shown at the display's rate: the
+    /// input lately and what the last frames cost (#1770, #2940).
+    rate: rate::Rate,
     /// When a program's caret shown in the last frame next blinks
     /// (`otw_vm::win32::caret::now_us`'s clock, #630): a frame is due then.
     caret_due: Option<u64>,
@@ -548,7 +549,7 @@ pub fn run(system: &System) -> ! {
         had_programs: false,
         activation: Default::default(),
         last_frame: 0,
-        pointer_moved_at: 0,
+        rate: rate::Rate::new(),
         caret_due: None,
         shell_caret: None,
         mode_generation: otw_vm::win32::adapter::generation(),
@@ -1111,15 +1112,12 @@ impl Desktop {
         }
         // Programs draw into their windows at any time: with any running,
         // the screen follows when one changed what it shows (at the
-        // display's rate while the user moves the pointer or holds a
-        // button: a window dragged follows the pointer, #1770; else at most
-        // 30 times a second; only the changed part of each row reaches it),
-        // and once a second in any case.
+        // display's rate while the user moves the pointer, holds a button,
+        // scrolls or types, #1770, and while the frames are cheap, #2940,
+        // `rate`; else at most 30 times a second; only the changed part of
+        // each row reaches it), and once a second in any case.
         let now = apic::now_us();
-        if self.input.pointer != pointer_before {
-            self.pointer_moved_at = now;
-        }
-        let interactive = self.input.buttons != 0 || now.saturating_sub(self.pointer_moved_at) < frames::INTERACTIVE_AFTER_US;
+        let interactive = self.rate.fast(now, self.input.pointer != pointer_before, self.input.buttons != 0);
         let caret_due = self.caret_due.is_some_and(|due| otw_vm::win32::caret::now_us() >= due);
         // (A frame for the programs alone composes only what they changed;
         // with the shell's caret blinking in it, all. One for a window of
@@ -1665,6 +1663,7 @@ impl Desktop {
         let phases = [started.saturating_sub(self.last_step), t1 - started, t_locks - t1, t2 - t_locks, t3 - t2, painted - t3, shown - painted];
         let mut counters = FRAMES.lock().unwrap();
         counters.frame(shown, phases, pixels);
+        self.rate.frame(phases[2], shown - started);
         if within.is_some() {
             counters.part_frame();
         }
@@ -1998,6 +1997,7 @@ impl Desktop {
                 // back, Enter leaves it where it is.)
                 let moved = self.carry_moves();
                 self.input.events += 1;
+                self.rate.input(apic::now_us());
                 moved | self.key(code)
             }
         }

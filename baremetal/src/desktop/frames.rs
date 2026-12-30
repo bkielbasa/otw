@@ -19,23 +19,21 @@ pub const PHASES: [&str; 7] = ["input", "background", "programs", "windows", "un
 const SECOND: u64 = 1_000_000;
 
 /// How often a program's change reaches the screen while the user is
-/// moving something (the pointer moved or a button is held since the last
-/// frame): every refresh of a 60 Hz panel. A firmware framebuffer says
-/// nothing of its refresh; 60 Hz is what laptop panels run at.
+/// moving something, scrolls or types, or while the frames are cheap
+/// (`rate::Rate::fast`): every refresh of a 60 Hz panel. A firmware
+/// framebuffer says nothing of its refresh; 60 Hz is what laptop panels
+/// run at.
 pub const INTERACTIVE_PERIOD_US: u64 = 16_667;
-/// How long after the pointer last moved the user counts as moving it
-/// (a mouse reports every 8 to 10 ms while it moves).
-pub const INTERACTIVE_AFTER_US: u64 = 100_000;
-/// Otherwise (a program animating by itself: a video, a progress bar), at
-/// most 30 frames a second, so that the desktop holds the programs' locks
-/// less often (#219, #270).
+/// Otherwise (a program animating by itself whose frames are dear: a
+/// video, a large picture), at most 30 frames a second, so that the
+/// desktop holds the programs' locks less often (#219, #270).
 pub const IDLE_PERIOD_US: u64 = 33_000;
 /// With programs running, a frame once a second in any case.
 pub const HEARTBEAT_US: u64 = 1_000_000;
 
 /// Whether a frame is due for the programs at `now`, the last one shown at
-/// `last_frame`: `interactive` when the user moved the pointer or holds a
-/// button since then (a window dragged follows at the display's rate),
+/// `last_frame`: `interactive` when they are shown at the display's rate
+/// (`rate::Rate::fast`: a window dragged, a page scrolled, cheap frames),
 /// `changed` when a program changed what it shows (asked only when the
 /// period has passed: asking clears it). None while `hidden`: a secure
 /// screen (log-on, locked, User Account Control) covers every program, so
@@ -57,10 +55,13 @@ pub fn window_frame_due(now: u64, last_frame: u64, waits: bool) -> bool {
     waits && now.saturating_sub(last_frame) >= INTERACTIVE_PERIOD_US
 }
 
-/// When the desktop looks for a frame next while the user moves something
-/// (`interactive`): when one may be due. None: it waits for none.
+/// When the desktop looks for a frame next: when one may be due, at the
+/// display's rate (`interactive`) or at half of it. (At half of it too,
+/// #2940: a sleep of a whole tick begun before a frame was due ended a
+/// tick after it, and a program's change waited up to 35 ms, not 33.)
 pub fn next_due(last_frame: u64, interactive: bool) -> Option<u64> {
-    interactive.then(|| last_frame.saturating_add(INTERACTIVE_PERIOD_US))
+    let period = if interactive { INTERACTIVE_PERIOD_US } else { IDLE_PERIOD_US };
+    Some(last_frame.saturating_add(period))
 }
 
 /// What a frame drawn at `now` counts as drawn at, for when the next is
