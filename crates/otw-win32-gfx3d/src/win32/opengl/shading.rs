@@ -15,6 +15,7 @@ use std::{collections::HashMap, rc::Rc};
 
 pub(super) mod geometry;
 pub(super) mod lanes;
+pub(super) mod many;
 mod plain;
 pub(super) mod rect;
 pub(super) mod spans;
@@ -458,6 +459,13 @@ impl Context {
     /// Run the vertex stage of a draw with the current program, and take
     /// the rest of it out of the context (`begin_pass`).
     pub(super) fn begin_program(&mut self, mode: u32, vertices: &[ShadedVertex]) -> Option<Pass> {
+        self.begin_ordered(mode, vertices, Vec::new())
+    }
+
+    /// `begin_program` for a draw some of whose vertices are the same one:
+    /// `vertices` are the distinct ones, each shaded once, and `order`
+    /// which one each vertex of the draw is (empty: each its own).
+    pub(super) fn begin_ordered(&mut self, mode: u32, vertices: &[ShadedVertex], mut order: Vec<u32>) -> Option<Pass> {
         let _timer = super::profile::Timer::start(super::profile::Counter::VertexUs);
         super::profile::add(super::profile::Counter::Draws, 1);
         super::profile::add(super::profile::Counter::Vertices, vertices.len() as u64);
@@ -491,7 +499,7 @@ impl Context {
                 core::array::from_fn(|column| (0..4).map(|row| p[row] * inverse[column * 4 + row]).sum())
             })
         };
-        let transformed: Vec<Vertex> = match &linked.vertex {
+        let mut transformed: Vec<Vertex> = match &linked.vertex {
             Some(vs) => {
                 let sources = vertex_sources(vs, &attributes);
                 let mut inv = Invocation::new(&vs.shader);
@@ -518,12 +526,17 @@ impl Context {
                     let bound = Bound::new(&constants, &textures, &units, &sampler_units).with_buffers(super::texbuffer::views(&self.objects, &linked, &units));
                     let mut lanes = lanes::VertexLanes::of(&vs.shader, &bound, vertices.len());
                     let mut ran = false;
+                    // Many: on the processors, before the rest (`many`).
+                    let shaded = many::outputs(&vs.shader, &bound, &sources, lanes.as_ref(), vertices);
+                    let registers = inv.outputs.len();
                     for (i, v) in vertices.iter().enumerate() {
                         // Four vertices at a time, else one (`lanes`).
-                        if let (0, Some(lanes)) = (i % 4, lanes.as_mut()) {
+                        if let (0, Some(lanes), None) = (i % 4, lanes.as_mut(), &shaded) {
                             ran = lanes.run(&vs.shader, &bound, &sources, &vertices[i..(i + 4).min(vertices.len())]);
                         }
-                        if let (true, Some(lanes)) = (ran, lanes.as_ref()) {
+                        if let Some(shaded) = &shaded {
+                            inv.outputs.copy_from_slice(&shaded[i * registers..(i + 1) * registers]);
+                        } else if let (true, Some(lanes)) = (ran, lanes.as_ref()) {
                             for (o, given) in inv.outputs.iter_mut().zip(lanes.outputs(i % 4)) {
                                 *o = *given;
                             }
@@ -587,6 +600,18 @@ impl Context {
         // The geometry stage: its primitives are what is drawn, their
         // vertices' values its outputs.
         let geometry = linked.geometry.as_ref().zip(linked.vertex.as_ref()).filter(|_| linked.fragment.is_some());
+        // The primitives name the distinct vertices by `order`, where all
+        // that follows goes by the primitives; else each vertex of the
+        // draw has its own from here on.
+        let expanded = (!order.is_empty() && (geometry.is_some() || !self.takes_order(vertices))).then(|| core::mem::take(&mut order));
+        if let Some(order) = &expanded {
+            let each = |i: &u32| *i as usize;
+            transformed = order.iter().map(|i| transformed[each(i)].clone()).collect();
+            sizes = order.iter().map(|i| sizes[each(i)]).collect();
+            if !distances.is_empty() {
+                distances = order.iter().map(|i| distances[each(i)]).collect();
+            }
+        }
         let (mode, transformed) = match geometry {
             Some((gs, vs)) => {
                 let bound = Bound::new(&constants, &self.textures, &units, &sampler_units).with_buffers(super::texbuffer::views(&self.objects, &linked, &units));
@@ -632,8 +657,14 @@ impl Context {
         let mut setup = self.setup_public();
         setup.flat = flat;
         let program = fragment.map(Box::new);
-        let fixed: Vec<GlVertex> = vertices.iter().map(|v| v.fixed).collect();
+        let fixed: Vec<GlVertex> = match &expanded {
+            Some(order) => order.iter().map(|&i| vertices[i as usize].fixed).collect(),
+            // (Nothing the extras read: `takes_order`.)
+            None if !order.is_empty() => Vec::new(),
+            None => vertices.iter().map(|v| v.fixed).collect(),
+        };
         let mut extras = self.fixed_extras(&fixed);
+        extras.order = order;
         if let Some(vs) = &linked.vertex {
             extras.distances = distances;
             (extras.two_side, extras.back) = program_back_colours(vs, linked.fragment.is_some(), self.is_enabled(GL_VERTEX_PROGRAM_TWO_SIDE));
@@ -644,6 +675,20 @@ impl Context {
             (extras.two_side, extras.back) = (false, Vec::new());
         }
         self.begin_pass(mode, transformed, sizes, setup, program, extras)
+    }
+
+    /// Whether a draw with the current program goes on by the order of its
+    /// distinct `vertices` after its vertex stage: its primitives are
+    /// drawn as `begin_pass` lists them, filled, with nothing kept for
+    /// each vertex of the draw (clip distances, edge flags, back colours)
+    /// and nothing picked instead of drawn.
+    fn takes_order(&self, vertices: &[ShadedVertex]) -> bool {
+        self.clip_planes_enabled() == 0
+            && self.polygon_mode == [GL_FILL, GL_FILL]
+            && !self.is_enabled(GL_VERTEX_PROGRAM_TWO_SIDE)
+            && !self.two_sided_lighting()
+            && !self.picking()
+            && vertices.iter().all(|v| v.fixed.edge)
     }
 
     /// The fragment stage of a draw with program `linked`'s fragment
@@ -1022,6 +1067,12 @@ impl<'a> QuadShading<'a> {
     /// kept, and whether the quad's other pixels ran as helpers.
     pub(super) fn shade(&self, quad: &mut dxbc::Quad, pending: &raster::quads::Quads, lanes: [u32; 4], plane: Option<&raster::Plane>, flat: &[bool], scratch: &mut Vec<f32>) -> (u8, bool) {
         self.shade_with(&self.bound(), quad, pending, lanes, plane, flat, scratch)
+    }
+
+    /// Whether a quad's pixels outside the triangle run as helpers: only
+    /// then is the triangle's plane read.
+    pub(super) fn takes_derivatives(&self) -> bool {
+        self.derivatives
     }
 
     /// What its quads sample and read, resolved once for many quads (a

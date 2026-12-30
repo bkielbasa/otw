@@ -16,6 +16,7 @@ use super::{
     framebuffer::GL_FRAMEBUFFER_COMPLETE,
     glsl::Base,
     objects::{decode_attrib, type_size, Attachment, Attrib, ProgramObject, ShaderObject, GL_FRAGMENT_SHADER, GL_VERTEX_SHADER, MAX_ATTRIBS},
+    order::Order,
     shading::ShadedVertex,
 };
 use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
@@ -1987,6 +1988,8 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
     // function's (vertex, colour, texture coordinates, normal).
     struct Plan {
         program: bool,
+        /// Its vertex shader reads gl_VertexID.
+        numbered: bool,
         generic: Vec<(usize, Attrib, Option<Vec<u8>>)>,
         fixed: [(Attrib, Option<Vec<u8>>); 5],
         current: GlVertex,
@@ -2025,7 +2028,9 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
             let bytes = if at.enabled { array_bytes(c, &at, lo, hi) } else { None };
             (at, bytes)
         });
-        Plan { program, generic, fixed, current: c.current, current_generic: c.generic }
+        let linked = c.objects.programs.get(&c.program).and_then(|p| p.linked.as_ref());
+        let numbered = linked.and_then(|l| l.vertex.as_ref()).is_some_and(|vs| vs.inputs.iter().any(|input| input.name == "gl_VertexID"));
+        Plan { program, numbered, generic, fixed, current: c.current, current_generic: c.generic }
     });
     let Some(plan) = plan else { return Cmd::Nop };
     // Arrays in the program's memory are read now.
@@ -2104,16 +2109,33 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
     // preview draws a segment an instance, thousands a frame, and a pass
     // each took most of the frame's time).
     let together = instances_together(mode, list.len());
+    // The list's vertices that are the same one are shaded once (#2979):
+    // an element named again, and in a draw of many instances, vertices
+    // whose arrays hold the same (unless the shader tells them apart by
+    // gl_VertexID).
+    let order = if instances > 1 && !plan.numbered {
+        let arrays = || generic.iter().filter(|(_, _, divisor)| *divisor == 0).map(|(_, s, _)| s).chain(fixed.iter().flatten());
+        Order::by(list.iter().map(|&index| arrays().map(|s| s.element(index)).collect::<Vec<_>>()))
+    } else if let Indices::Elements(..) = indices {
+        Order::by_index(&list, lo, hi)
+    } else {
+        None
+    };
+    let distinct: Vec<u32> = match &order {
+        Some(order) => order.distinct.iter().map(|&at| list[at]).collect(),
+        None => list,
+    };
     let mut instance = 0;
     while instance < instances {
         let upto = instance.saturating_add(together).min(instances);
-        let vertices: Vec<ShadedVertex> = (instance..upto).flat_map(|instance| list.iter().map(move |&index| (index, instance))).map(|(index, instance)| shaded(index, instance)).collect();
+        let vertices: Vec<ShadedVertex> = (instance..upto).flat_map(|instance| distinct.iter().map(move |&index| (index, instance))).map(|(index, instance)| shaded(index, instance)).collect();
+        let named = order.as_ref().map_or(Vec::new(), |order| order.repeated(upto - instance));
         instance = upto;
         // The fragments are shaded without the process's lock (#161): a
         // frame of a 1080p video took seconds, and the desktop, which looks
         // at every program's windows, and the program's other threads
         // waited for the lock all that time.
-        let Some(mut pass) = with_current(ctx, thread, |c, _| c.begin_program(mode, &vertices)).flatten() else { continue };
+        let Some(mut pass) = with_current(ctx, thread, |c, _| c.begin_ordered(mode, &vertices, named)).flatten() else { continue };
         // Headless, a big one is shaded with the thread off the CPU, so
         // the process's other threads run meanwhile (#168); the call is
         // made again, and takes it back above.

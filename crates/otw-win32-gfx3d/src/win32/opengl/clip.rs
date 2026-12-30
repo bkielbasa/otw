@@ -231,9 +231,28 @@ pub struct Extras {
     /// back-facing polygon copies back over front. Empty: the last four
     /// over the first four (the fixed function's layout).
     pub back: Vec<(usize, usize)>,
+    /// Which of the vertices given each vertex of the draw is (#2979);
+    /// empty: each its own. Set only when nothing above is.
+    pub order: Vec<u32>,
 }
 
 impl Extras {
+    /// How many vertices the draw has, `given` of them different.
+    pub fn count(&self, given: usize) -> usize {
+        if self.order.is_empty() { given } else { self.order.len() }
+    }
+
+    /// Primitives of the draw's vertices as ones of the vertices given.
+    pub fn name(&self, triangles: &mut [(usize, usize, usize, usize)], lines: &mut [(usize, usize)], points: &mut [usize]) {
+        if self.order.is_empty() {
+            return;
+        }
+        let of = |i: usize| self.order[i] as usize;
+        triangles.iter_mut().for_each(|t| *t = (of(t.0), of(t.1), of(t.2), of(t.3)));
+        lines.iter_mut().for_each(|l| *l = (of(l.0), of(l.1)));
+        points.iter_mut().for_each(|p| *p = of(*p));
+    }
+
     /// The (front, back) colour offsets of vertices of `n` values, when
     /// back faces take their back colours.
     pub fn back_colours(&self, n: usize) -> Vec<(usize, usize)> {

@@ -23,7 +23,9 @@ thread_local! {
     pub(in crate::win32::opengl) static VERTICES: core::cell::Cell<u32> = const { core::cell::Cell::new(0) };
 }
 
-/// The registers of four vertices at once, for one draw.
+/// The registers of four vertices at once, for one draw (a copy for each
+/// part of one shaded on several processors, `many`).
+#[derive(Clone)]
 pub(super) struct VertexLanes {
     quad: Quad,
     straight: Option<Straight>,

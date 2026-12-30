@@ -2004,7 +2004,7 @@ impl Context {
         let modelview = self.modelview.last().unwrap_or(&IDENTITY);
         let distances = if planes != 0 { vertices.iter().map(|v| self.eye_distances(planes, transform(modelview, v.position))).collect() } else { Vec::new() };
         let edges = if vertices.iter().any(|v| !v.edge) { vertices.iter().map(|v| v.edge).collect() } else { Vec::new() };
-        super::clip::Extras { planes, distances, edges, two_side: self.two_sided_lighting(), back: Vec::new() }
+        super::clip::Extras { planes, distances, edges, two_side: self.two_sided_lighting(), back: Vec::new(), order: Vec::new() }
     }
 
     /// Assemble `mode`'s primitives from transformed vertices and draw
@@ -2021,11 +2021,10 @@ impl Context {
     /// process's lock (#161); `Pass::finish` puts the result back. None
     /// for a mode that is not one (GL_INVALID_ENUM).
     pub(super) fn begin_pass(&mut self, mode: u32, mut transformed: Vec<Vertex>, mut sizes: Vec<f32>, mut setup: Setup, program: Option<Box<FragmentProgram>>, extras: super::clip::Extras) -> Option<Pass> {
-        let n = transformed.len();
-        // Triangles as (a, b, c, provoking): the provoking vertex by
-        // glProvokingVertex (GL_QUADS_FOLLOW_PROVOKING_VERTEX_CONVENTION
-        // is true: quads follow it too; a polygon's is its first either
-        // way).
+        let n = extras.count(transformed.len());
+        // Triangles as (a, b, c, provoking): the provoking vertex by glProvokingVertex
+        // (GL_QUADS_FOLLOW_PROVOKING_VERTEX_CONVENTION is true: quads follow it too; a
+        // polygon's is its first either way).
         let first = self.provoking_first;
         let pick = |f: usize, l: usize| if first { f } else { l };
         let mut triangles: Vec<(usize, usize, usize, usize)> = Vec::new();
@@ -2084,6 +2083,7 @@ impl Context {
             return None;
         }
         self.count_primitives((triangles.len() + lines.len() + points.len()) as u64);
+        extras.name(&mut triangles, &mut lines, &mut points);
         // User clip planes, and polygons drawn as their edges or
         // vertices: the primitives taken whole and clipped here.
         // Two-sided lighting too: a polygon's colour by its facing.
@@ -2484,7 +2484,7 @@ impl Pass {
             alpha_to_coverage,
             alpha_to_one,
         } = target;
-        if texture.is_some() || depth_test.is_some() || *depth_write || extra.is_some() || samples.is_some() || transformed.len() > 64 {
+        if texture.is_some() || depth_test.is_some() || *depth_write || extra.is_some() || samples.is_some() || transformed.len() > 64 || triangles.len() > 64 {
             return None;
         }
         let program = program.as_ref()?;

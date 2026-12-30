@@ -38,6 +38,12 @@ fn unsplit() {
 /// colour and depth buffers, the quads run, and the bands of the last
 /// draw.
 fn draw(fs: &str, how: Split) -> (Vec<u32>, Vec<f32>, (u32, u32, u32), usize) {
+    let (c, quads, bands) = draw_with(fs, how, &|_| {});
+    (c.color, c.depth, quads, bands)
+}
+
+/// `draw` in the state `state` changes: the context after it.
+fn draw_with(fs: &str, how: Split, state: &dyn Fn(&mut Context)) -> (Context, (u32, u32, u32), usize) {
     let (w, h) = (45, 37);
     split(how);
     QUADS.with(|n| n.set((0, 0, 0)));
@@ -45,6 +51,7 @@ fn draw(fs: &str, how: Split) -> (Vec<u32>, Vec<f32>, (u32, u32, u32), usize) {
     mipmapped(&mut c, 32, 0x2703);
     c.command(Cmd::Enable(GL_TEXTURE_2D, true));
     use_program(&mut c, fs);
+    state(&mut c);
     c.command(Cmd::ClearDepth(1.0));
     c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
     c.command(Cmd::Enable(GL_DEPTH_TEST, true));
@@ -81,7 +88,34 @@ fn draw(fs: &str, how: Split) -> (Vec<u32>, Vec<f32>, (u32, u32, u32), usize) {
     c.command(Cmd::End);
     let bands = LAST_BANDS.with(core::cell::Cell::get);
     unsplit();
-    (c.color, c.depth, QUADS.with(core::cell::Cell::get), bands)
+    (c, QUADS.with(core::cell::Cell::get), bands)
+}
+
+#[test]
+fn every_sample_of_a_draw_in_bands_is_as_one_thread_draws_it() {
+    // PrusaSlicer's window has four samples a pixel (#2979).
+    let to_coverage: &dyn Fn(&mut Context) = &|c| {
+        c.set_window_samples(4);
+        c.command(Cmd::Enable(GL_SAMPLE_ALPHA_TO_COVERAGE, true));
+        c.command(Cmd::Enable(GL_SAMPLE_ALPHA_TO_ONE, true));
+    };
+    let masked: &dyn Fn(&mut Context) = &|c| {
+        c.set_window_samples(4);
+        c.command(Cmd::Enable(GL_SAMPLE_MASK, true));
+        c.sample_mask = 0b1010;
+    };
+    let states: [(&str, &dyn Fn(&mut Context)); 4] = [("two", &|c| c.set_window_samples(2)), ("four", &|c| c.set_window_samples(4)), ("alpha to coverage", to_coverage), ("a mask", masked)];
+    for (name, state) in states {
+        for (i, (fs, _)) in PROGRAMS.iter().enumerate() {
+            let ((bands, quads, n), (one, one_quads, none)) = (draw_with(fs, Split::Bands, state), draw_with(fs, Split::One, state));
+            assert!(n >= 3 && none == 0, "{name}, program {i}: {n} bands");
+            assert!(bands.color == one.color && bands.depth == one.depth, "{name}, program {i}: the first sample");
+            let planes = bands.sample_buffers.as_ref().unwrap();
+            assert!(!planes.planes.is_empty() && planes.planes[0].color.iter().filter(|&&p| p != 0).count() > 100, "{name}, program {i}");
+            assert!(bands.sample_buffers == one.sample_buffers, "{name}, program {i}: the others");
+            assert_eq!(quads, one_quads, "{name}, program {i}");
+        }
+    }
 }
 
 #[test]
@@ -99,6 +133,42 @@ fn a_draw_in_bands_is_the_picture_one_thread_draws() {
         assert_eq!(depth, one_depth, "program {i}: depth");
         // The same quads, helper lanes and pixel lanes.
         assert_eq!(quads, one_quads, "program {i}");
+    }
+}
+
+#[test]
+fn many_small_triangles_on_few_pixels_draw_as_one_after_another() {
+    // As PrusaSlicer's preview (#2979): 2,000 triangles of about a pixel,
+    // over each other at different depths, back faces culled, in a corner
+    // of 24 by 24 pixels of the window; not asked to be split.
+    let draw = |one: bool, samples: u32| {
+        if one {
+            split(Split::One);
+        }
+        let mut c = context(64, 64);
+        c.set_window_samples(samples);
+        use_program(&mut c, "void main() { gl_FragColor = vec4(gl_Color.rgb * gl_FragCoord.z, 1.0); }");
+        c.command(Cmd::ClearDepth(1.0));
+        c.command(Cmd::Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
+        c.command(Cmd::Enable(GL_DEPTH_TEST, true));
+        c.command(Cmd::Enable(GL_CULL_FACE, true));
+        c.command(Cmd::Begin(GL_TRIANGLES));
+        for i in 0..6000u32 {
+            let (n, corner) = (i / 3, i % 3);
+            let (x, y) = ((n * 37 % 211) as f32 * 0.107, (n * 53 % 199) as f32 * 0.113);
+            // Every other one turned the other way.
+            let (dx, dy) = [(0.0, 0.0), (1.9, 0.3), (0.4, 1.7)][if n % 2 == 0 { corner } else { 2 - corner } as usize];
+            c.command(Cmd::Color([(n % 7) as f32 / 6.0, (n % 5) as f32 / 4.0, corner as f32 / 2.0, 1.0]));
+            c.command(Cmd::Vertex([x + dx, y + dy, (n % 97) as f32 / 97.0 - 0.5, 1.0]));
+        }
+        c.command(Cmd::End);
+        unsplit();
+        (c.color, c.depth, c.sample_buffers)
+    };
+    for samples in [1, 4] {
+        let few = draw(false, samples);
+        assert!(few.0.iter().filter(|&&p| p & 0xFF_FFFF != 0).count() > 300);
+        assert!(few == draw(true, samples), "{samples} samples");
     }
 }
 

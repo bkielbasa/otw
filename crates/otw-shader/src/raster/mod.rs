@@ -17,6 +17,9 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
+pub mod extent;
+#[cfg(test)]
+mod extent_tests;
 pub mod quads;
 pub mod spans;
 pub mod texture;

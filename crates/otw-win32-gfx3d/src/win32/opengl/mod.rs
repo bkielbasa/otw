@@ -37,6 +37,7 @@ pub mod framebuffer;
 pub use otw_shader::glsl;
 pub mod modern;
 pub mod objects;
+pub mod order;
 pub mod packing;
 pub mod pixels;
 pub mod profile;
@@ -121,3 +122,5 @@ mod tests_high;
 mod tests_swizzle;
 #[cfg(test)]
 mod tests_geometry;
+#[cfg(test)]
+mod tests_order;
