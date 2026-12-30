@@ -927,56 +927,7 @@ pub(super) fn dispatch_call(
             }
             ok(1)
         }
-        "SetWindowPlacement" => {
-            let show = memory.read_u32_at(arg(1) + 8).unwrap_or(1);
-            let hidden = ctx.shared.borrow().gui.window(args[0]).is_some_and(|w| !w.visible);
-            if placement_shows_first(hidden, show) {
-                show_window(ctx, memory, args[0], show);
-            }
-            let rect = gdi::read_rect_at(memory, arg(1) + 28).unwrap_or_default();
-            // USER keeps restored placements on the work area: a rectangle
-            // that would be off screen keeps the current position.
-            let (sw, sh) = ctx.shared.borrow().gui.screen;
-            let work = work_area(&ctx.shared.borrow().gui);
-            let current = ctx
-                .shared
-                .borrow()
-                .gui
-                .window(args[0])
-                .map(|w| Rect::sized(w.x, w.y, w.width, w.height));
-            if let Some(current) = current {
-                let sane_size = rect.width() > 0
-                    && rect.height() > 0
-                    && rect.width() <= 4 * sw
-                    && rect.height() <= 4 * sh;
-                let (width, height) = if sane_size {
-                    (rect.width().min(sw), rect.height().min(work.height()))
-                } else {
-                    (current.width(), current.height())
-                };
-                let visible =
-                    rect.intersect(&work).width() >= 32 && rect.intersect(&work).height() >= 16;
-                let (x, y) = if visible && sane_size {
-                    (rect.left, rect.top)
-                } else {
-                    (current.left, current.top)
-                };
-                let x = x.clamp(work.left, (work.right - width).max(work.left));
-                let y = y.clamp(work.top, (work.bottom - height).max(work.top));
-                set_window_pos(ctx, memory, args[0], 0, x, y, width, height, 0x4 | 0x10);
-            }
-            let visible = ctx
-                .shared
-                .borrow()
-                .gui
-                .window(args[0])
-                .map(|w| w.visible)
-                .unwrap_or(false);
-            if visible || show != 0 {
-                show_window(ctx, memory, args[0], show);
-            }
-            ok(1)
-        }
+        "SetWindowPlacement" => ok(placement::set_window_placement(ctx, memory, args[0], arg(1))),
         "AdjustWindowRect" | "AdjustWindowRectEx" => {
             let ex = if name == "AdjustWindowRectEx" {
                 args[3]

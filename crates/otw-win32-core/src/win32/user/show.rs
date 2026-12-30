@@ -117,15 +117,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                 if let Some(window) = shared.gui.window_mut(hwnd) {
                     window.maximized = true;
                     window.minimized = false;
-                    window.props.retain(|(name, _)| name != "OTW_RESTORE" && name != "OTW_RESTORE_SIZE");
-                    window.props.push((
-                        "OTW_RESTORE".into(),
-                        ((rect.left as u32 & 0xFFFF) << 16) | (rect.top as u32 & 0xFFFF),
-                    ));
-                    window.props.push((
-                        "OTW_RESTORE_SIZE".into(),
-                        ((rect.width() as u32 & 0xFFFF) << 16) | (rect.height() as u32 & 0xFFFF),
-                    ));
+                    placement::set_restore_rect(window, rect);
                 }
             }
             // (#954, run 50496517569: WM_GETMINMAXINFO, every window

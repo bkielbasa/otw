@@ -101,6 +101,9 @@ mod destroy;
 mod show;
 mod owned_order;
 mod last_popup;
+mod placement;
+#[cfg(test)]
+mod placement_tests;
 mod redraw;
 pub use redraw::{style_visible, WM_SETREDRAW};
 mod focus;
