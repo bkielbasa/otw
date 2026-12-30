@@ -1,0 +1,46 @@
+# What BackupRead, BackupSeek and BackupWrite answer (#2926): backup2926.c,
+# x64 and x86, Server 2025 and 2022, on NTFS and on a FAT32 volume.
+name: backup2926
+on:
+  push:
+    branches: [ci-2926]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        timeout-minutes: 8
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          mkdir ntfs
+          cl /nologo /W3 /MT backup2926.c advapi32.lib /Febin\p.exe || exit /b 1
+          (echo create vdisk file=C:\fat2926.vhd maximum=200 type=expandable& echo select vdisk file=C:\fat2926.vhd& echo attach vdisk& echo create partition primary& echo format fs=fat32 quick& echo assign letter=T) > bin\d.txt
+          diskpart /s bin\d.txt
+          set OUT=%CD%\out\backup2926-${{ matrix.arch }}.txt
+          set P=%CD%\bin\p.exe
+          cd ntfs
+          "%P%" ntfs > "%OUT%" 2>&1
+          echo exit=%ERRORLEVEL%>> "%OUT%"
+          T: && "%P%" fat32 >> "%OUT%" 2>&1
+          echo exit=%ERRORLEVEL%>> "%OUT%"
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backup2926-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

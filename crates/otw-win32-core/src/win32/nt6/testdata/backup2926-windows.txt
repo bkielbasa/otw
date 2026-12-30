@@ -1,0 +1,71 @@
+# What Windows answered scripts/windows-oracle/backup2926.c (#2926) on a FAT32 volume, in order: run 52637274398, Windows Server 2025 and 2022, x64 and x86 alike.
+fat32 whole: ret 1 err 43981 n 31 ctx some pos 11 data 01000000000000000b000000000000000000000068656c6c6f203132333435
+fat32 whole again: ret 1 err 5 n 0 ctx some pos 11
+fat32 whole thrice: ret 1 err 43981 n 0 ctx some pos 11
+fat32 abort kept: ret 1 err 5 n 30583 ctx some pos 11
+fat32 after the abort: ret 1 err 43981 n 0 ctx some pos 11
+fat32 abort: ret 1 err 43981 n 30583 ctx 0 pos 11
+fat32 moved first: ret 1 err 43981 n 31 ctx some pos 11 data 01000000000000000b000000000000000000000068656c6c6f203132333435
+fat32 abort: ret 1 err 5 n 30583 ctx some pos 11
+fat32 pieces 7: ret 1 err 43981 n 7 ctx some pos 0 data 01000000000000
+fat32 pieces 13: ret 1 err 43981 n 13 ctx some pos 0 data 000b0000000000000000000000
+fat32 pieces 0: ret 1 err 43981 n 0 ctx some pos 0
+fat32 pieces 4: ret 1 err 43981 n 4 ctx some pos 4 data 68656c6c
+fat32 pieces 4 more: ret 1 err 43981 n 4 ctx some pos 8 data 6f203132
+fat32 pieces 4 last: ret 1 err 43981 n 3 ctx some pos 11 data 333435
+fat32 pieces end: ret 1 err 5 n 0 ctx some pos 11
+fat32 abort: ret 1 err 5 n 30583 ctx some pos 11
+fat32 across 25: ret 1 err 43981 n 25 ctx some pos 5 data 01000000000000000b000000000000000000000068656c6c6f
+fat32 across the rest: ret 1 err 43981 n 6 ctx some pos 11 data 203132333435
+fat32 abort: ret 1 err 5 n 30583 ctx some pos 11
+fat32 empty: ret 1 err 5 n 0 ctx some pos 0
+fat32 abort: ret 1 err 5 n 30583 ctx some pos 0
+fat32 folder: ret 1 err 5 n 0 ctx some pos 0
+fat32 abort: ret 1 err 5 n 30583 ctx some pos 0
+fat32 walk plain 0: ret 1 err 0 n 20 id 1 attr 0 size 11 name 0 skip ret 0 err 25 moved size
+fat32 walk plain 1: ret 1 err 5 n 0
+fat32 walk plain security 0: ret 1 err 0 n 20 id 3 attr 2 size some name 0 skip ret 0 err 25 moved -
+fat32 walk plain security 1: ret 1 err 0 n 20 id 1 attr 0 size 11 name 0 skip ret 0 err 25 moved size
+fat32 walk plain security 2: ret 1 err 5 n 0
+fat32 walk empty security 0: ret 1 err 0 n 20 id 3 attr 2 size some name 0 skip ret 0 err 25 moved -
+fat32 walk empty security 1: ret 1 err 5 n 0
+fat32 walk folder 0: ret 1 err 5 n 0
+fat32 walk folder security 0: ret 1 err 0 n 20 id 3 attr 2 size some name 0 skip ret 0 err 25 moved -
+fat32 walk folder security 1: ret 1 err 5 n 0
+fat32 seek without a read: ret 0 err 43981 low 0 high 0 ctx 0
+fat32 seek header: ret 1 err 43981 n 20 ctx some pos 0 data 01000000000000000b0000000000000000000000
+fat32 seek 4: ret 1 err 43981 low 4 high 0 ctx some
+fat32 seek 3 bytes: ret 1 err 43981 n 3 ctx some pos 7 data 6f2031
+fat32 seek 4 to the end: ret 1 err 43981 low 4 high 0 ctx some
+fat32 seek 1 at the end: ret 0 err 43981 low 0 high 0 ctx some
+fat32 seek end: ret 1 err 5 n 0 ctx some pos 11
+fat32 abort: ret 1 err 5 n 30583 ctx some pos 11
+fat32 seek 7 of the header: ret 1 err 43981 n 7 ctx some pos 0 data 01000000000000
+fat32 seek in the header: ret 0 err 43981 low 0 high 0 ctx some
+fat32 seek after it: ret 1 err 43981 n 24 ctx some pos 11 data 000b000000000000000000000068656c6c6f203132333435
+fat32 abort: ret 1 err 5 n 30583 ctx some pos 11
+fat32 no handle: ret 0 err 6 n 0 ctx 0
+fat32 bad handle: ret 0 err 6 n 0 ctx 0
+fat32 a handle without read: ret 0 err 5 n 20 ctx some pos 0
+fat32 abort: ret 1 err 43981 n 30583 ctx some pos 0
+fat32 write whole: ret 1 err 43981 n 27 ctx some pos 7
+fat32 write abort: ret 1 err 43981 n 30583 ctx some pos 7
+fat32 w1 holds: 7 [written]
+fat32 write a shorter one: ret 1 err 43981 n 23 ctx some pos 3
+fat32 write abort: ret 1 err 43981 n 30583 ctx some pos 3
+fat32 w1 after the shorter one holds: 3 [abc]
+fat32 write pieces 7: ret 1 err 43981 n 7 ctx some pos 0
+fat32 write pieces 16: ret 1 err 43981 n 16 ctx some pos 3
+fat32 write pieces rest: ret 1 err 43981 n 6 ctx some pos 9
+fat32 write a named stream: ret 1 err 43981 n 50 ctx some pos 9
+fat32 write abort: ret 1 err 43981 n 30583 ctx some pos 9
+fat32 w2 holds: 9 [in pieces]
+fat32 write an unknown stream: ret 0 err 13 n 20 ctx some pos 0
+fat32 write abort: ret 1 err 43981 n 30583 ctx some pos 0
+fat32 write an empty stream and data: ret 0 err 13 n 20 ctx some pos 0
+fat32 write abort: ret 1 err 43981 n 30583 ctx some pos 0
+fat32 w3 holds: 0 []
+fat32 write without write: ret 0 err 5 n 20 ctx some pos 0
+fat32 write abort: ret 1 err 43981 n 30583 ctx some pos 0
+fat32 write bad handle: ret 0 err 6 n 20 ctx some pos -1
+fat32 write bad handle abort: ret 1 err 43981 n 30583 ctx 0 pos -1

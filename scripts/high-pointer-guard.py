@@ -3610,6 +3610,8 @@ GUARDED |= {"SetWindowCompositionAttribute", "StrFormatByteSizeEx"}
 
 # RPCRT4's small UUID functions, OpenMPT's (#2927).
 GUARDED |= {"UuidIsNil", "UuidEqual", "UuidCompare", "UuidCreateNil", "UuidFromStringA", "UuidFromStringW"}
+# A file's streams, gVim's (#2926).
+GUARDED |= {"BackupRead", "BackupSeek", "BackupWrite"}
 
 
 if __name__ == "__main__":

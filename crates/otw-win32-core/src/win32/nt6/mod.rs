@@ -95,6 +95,7 @@ pub mod wer;
 pub mod win10;
 pub mod xcall;
 pub mod appmodel;
+mod backup;
 // What VS Code's Code.exe imported and OTW lacked (#2197).
 pub(in crate::win32) mod currency;
 mod heapwalk;
@@ -226,6 +227,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         // What VS Code's Code.exe imported and OTW lacked (#2197).
         .or_else(|| memlock::arg_count(name))
         .or_else(|| iocount::arg_count(name))
+        .or_else(|| backup::arg_count(name))
         .or_else(|| powerreq::arg_count(name))
         .or_else(|| heapwalk::arg_count(name))
         .or_else(|| loaderlock::arg_count(name))
@@ -304,6 +306,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         // What VS Code's Code.exe imported and OTW lacked (#2197).
         .or_else(|| memlock::call(ctx, memory, name, &a))
         .or_else(|| iocount::call(ctx, memory, name, &a))
+        .or_else(|| backup::call(ctx, memory, name, &a))
         .or_else(|| powerreq::call(ctx, memory, name, &a))
         .or_else(|| heapwalk::call(ctx, memory, name, &a))
         .or_else(|| loaderlock::call(ctx, memory, name, &a))
