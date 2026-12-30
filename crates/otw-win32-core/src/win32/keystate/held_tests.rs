@@ -33,6 +33,26 @@ fn the_keyboard_is_unknown_until_told_and_keeps_each_sides_key() {
     assert_eq!(now().unwrap().keys[0x12] & 0x80, 0);
 }
 
+/// #3012: a key held says so with each press after its first, until it is
+/// let go; another key pressed meanwhile is its own first press.
+#[test]
+fn a_key_that_goes_down_again_without_coming_up_repeats() {
+    let _keyboard = keyboard();
+    let repeats = || now().unwrap().repeats();
+    pressed(0x0D, true);
+    assert!(!repeats(), "the first press");
+    pressed(0x0D, true);
+    assert!(repeats());
+    pressed(0x09, true);
+    assert!(!repeats(), "Tab with Enter held");
+    pressed(0x0D, true);
+    assert!(repeats(), "Enter still held");
+    pressed(0x0D, false);
+    assert!(!repeats(), "let go");
+    pressed(0x0D, true);
+    assert!(!repeats(), "pressed afresh");
+}
+
 /// keys2058.c round 2077 (Windows Server 2025 and 2022): Alt's release is
 /// a system key's (WM_SYSKEYUP) only with no other key down since Alt
 /// went down; a key held before it (Shift) does not count, Ctrl or a

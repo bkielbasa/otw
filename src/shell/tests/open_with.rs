@@ -118,10 +118,25 @@ fn without_always_the_program_opens_the_file_this_once() {
     let cancel = f.shell.dialog_button_rect("Cancel").unwrap();
     click(&mut f.shell, center(cancel));
     assert!(f.shell.dialog.is_none() && f.shell.take_launch().is_none());
-    f.shell.open_path(plan, 0);
+    f.shell.open_path(plan.clone(), 0);
     press(&mut f.shell, Key::Escape);
     assert!(f.shell.dialog.is_none() && f.shell.take_launch().is_none());
+    // Tab chooses Cancel, which Enter and Space then press; Up and Down
+    // stay the list's (#3012).
+    for answer in [Key::Enter, Key::Char(' ')] {
+        f.shell.open_path(plan.clone(), 0);
+        press(&mut f.shell, Key::Tab);
+        press(&mut f.shell, Key::Down);
+        press(&mut f.shell, answer);
+        assert!(f.shell.dialog.is_none() && f.shell.take_launch().is_none(), "{answer:?} is Cancel");
+    }
     assert!(assoc_defaults::current(".yyy", &hkcu).is_none());
+    f.shell.open_path(plan, 0);
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Left);
+    highlight(&mut f, EDITOR);
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.take_launch().is_some(), "back on OK");
 }
 
 #[test]

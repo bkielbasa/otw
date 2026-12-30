@@ -59,6 +59,9 @@ pub struct Screen {
     /// The button Enter presses (consent); No to start with, the safe one.
     pub focus: Button,
     pub error: Option<String>,
+    /// Whether it was looked at and takes keys and presses (#3012; the
+    /// shell asks it before [`Self::key`] and [`Self::click`]).
+    pub(super) guard: super::question::Guard,
 }
 
 const CARD_WIDTH: i32 = 460;
@@ -95,6 +98,7 @@ impl Screen {
             password: Edit::secret(),
             focus: Button::No,
             error: None,
+            guard: super::question::Guard::new(),
         }
     }
 

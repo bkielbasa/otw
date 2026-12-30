@@ -206,10 +206,12 @@ impl Shell {
         Dialog {
             title: title.into(),
             lines,
+            chosen: kind.first_choice(),
             kind,
             rect: Rect::sized(x, y, width, height),
             scale,
             drag: None,
+            guard: question::Guard::new(),
         }
     }
 

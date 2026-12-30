@@ -92,7 +92,10 @@ fn center(rect: Rect) -> (i32, i32) {
     (rect.left + rect.width() / 2, rect.top + rect.height() / 2)
 }
 
+/// A click by a user who has looked at the security question that is up,
+/// if one is (`question`'s tests are about one who has not).
 fn click(shell: &mut Shell, (x, y): (i32, i32)) {
+    shell.question_looked_at();
     shell.pointer_move(x, y);
     shell.pointer_down(x, y, Button::Left, false, &[]);
     shell.pointer_up(x, y, Button::Left, false);
@@ -118,7 +121,9 @@ fn click_item(shell: &mut Shell, label: &str) {
     click(shell, center(rect));
 }
 
+/// A key, pressed as [`click`] clicks.
 fn press(shell: &mut Shell, key: Key) {
+    shell.question_looked_at();
     shell.key(key, Mods::default());
 }
 
@@ -329,6 +334,7 @@ mod own_programs;
 mod painted_parts;
 mod picture_viewer;
 mod power_and_windows;
+mod question_keys;
 mod run_dialog;
 mod run_names;
 mod scaling;

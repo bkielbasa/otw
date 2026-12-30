@@ -76,7 +76,7 @@ impl Shell {
                 self.captured = true;
                 return PointerOutcome::Handled;
             }
-            if button == Button::Left {
+            if button == Button::Left && self.elevation.as_ref().is_some_and(|screen| screen.takes_press()) {
                 let screen = self.screen;
                 let request = self.elevation.as_mut().expect("shown").click(x, y, screen);
                 self.elevation_request(request);
@@ -164,7 +164,9 @@ impl Shell {
             }
         }
         if let Some(dialog) = &self.dialog {
-            if button == Button::Left && dialog.area().contains(x, y) {
+            // (A press meant for the program below as a security question
+            // came up is not its answer, #3012.)
+            if button == Button::Left && dialog.takes_press() && dialog.area().contains(x, y) {
                 if let Some((choice, _)) = Self::dialog_buttons(dialog)
                     .into_iter()
                     .find(|(_, r)| r.contains(x, y))

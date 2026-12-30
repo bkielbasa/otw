@@ -87,8 +87,10 @@ pub struct Held {
     /// took the keys at this count has nothing new to take (`before_reading`).
     pub changes: u64,
     /// How many times each key went down since it was last up: more than
-    /// once, it repeats (`before`).
+    /// once, it repeats (`before`, `repeats`).
     presses: [u8; 256],
+    /// The key or button that went down or up last.
+    last: u8,
 }
 
 /// `vk`, Shift, Ctrl and Alt without a side as the left one (as
@@ -99,7 +101,14 @@ fn one_side(vk: u32) -> u32 {
 
 impl Held {
     const fn new() -> Self {
-        Self { keys: [0; 256], alt_with_key: false, mouse: false, recent: [false; 256], changes: 0, presses: [0; 256] }
+        Self { keys: [0; 256], alt_with_key: false, mouse: false, recent: [false; 256], changes: 0, presses: [0; 256], last: 0 }
+    }
+
+    /// Whether what the keyboard told last is a key that was down already
+    /// going down: one held, that repeats. (A box of the shell's asks,
+    /// #3012: a key held since before it came is no answer to it.)
+    pub fn repeats(&self) -> bool {
+        self.presses[self.last as usize] > 1
     }
 
     /// The keyboard before `waiting` (keys and buttons that went down or
@@ -145,7 +154,8 @@ impl Held {
         let before = self.keys;
         self.changes += 1;
         super::change(&mut self.keys, vk, down, true);
-        let presses = &mut self.presses[one_side(vk) as usize];
+        self.last = one_side(vk) as u8;
+        let presses = &mut self.presses[self.last as usize];
         *presses = if down { presses.saturating_add(1) } else { 0 };
         if down {
             self.recent[vk as usize & 0xFF] = true;

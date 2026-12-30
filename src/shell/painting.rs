@@ -42,6 +42,7 @@ impl Shell {
             // Over everything, programs' windows too.
             if layer == Layer::Top {
                 screen.paint(&mut p, self.screen);
+                screen.guard.painted();
                 self.paint_field_menu(&mut p);
             }
             return;
@@ -105,6 +106,7 @@ impl Shell {
                 }
                 if let Some(dialog) = &self.dialog {
                     self.paint_window(&mut p, Held::Dialog, |p| self.paint_dialog(p, dialog));
+                    dialog.guard.painted();
                 }
                 // The launcher, over everything.
                 self.paint_launcher(&mut p);
@@ -722,10 +724,10 @@ impl Shell {
         for (index, (button, rect)) in Self::dialog_buttons(dialog).into_iter().enumerate() {
             let label = Self::button_label(dialog, button);
             let label = label.as_str();
-            // The default button is the accent; the others are quiet (a
+            // The chosen button is the accent; the others are quiet (a
             // Continue that waits for choices, greyed).
             let waiting = matches!(&dialog.kind, DialogKind::Conflict(ask) if button == DialogButton::Ok && !ask.can_continue());
-            let default = index == 0 && !matches!(&dialog.kind, DialogKind::Conflict(ask) if ask.compare.is_none());
+            let default = index == dialog.chosen && !matches!(&dialog.kind, DialogKind::Conflict(ask) if ask.compare.is_none());
             let (fill, text) = if waiting {
                 (theme::raised(), theme::text_disabled())
             } else if default {

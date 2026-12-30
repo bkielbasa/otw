@@ -51,10 +51,15 @@ impl Shell {
     }
 
     /// After a key or a press: with the Menu closed and no dialog up, the
-    /// dialog on top of those that wait is the shell's dialog again.
+    /// dialog on top of those that wait is the shell's dialog again. (A
+    /// security question is looked at afresh: what closed the box over it
+    /// does not answer it, #3012.)
     pub(super) fn dialog_settle(&mut self) {
         if self.dialog.is_none() && !self.grid_open() {
             self.dialog = self.dialogs_under.pop();
+            if let Some(dialog) = &self.dialog {
+                dialog.guard.restart();
+            }
         }
     }
 
@@ -66,7 +71,10 @@ impl Shell {
         let over = self.menu_over_dialog() || (self.grid_open() && self.job_shown());
         if over &&!self.grid.as_ref().is_some_and(|panel| panel.layout.rect.contains(x, y)) && !self.menu.as_ref().is_some_and(|m| m.menu.contains(x, y)) {
             self.close_grid();
-            self.dialog_settle();
+            // (Not looked at afresh: it is the box that was pressed.)
+            if self.dialog.is_none() {
+                self.dialog = self.dialogs_under.pop();
+            }
         }
     }
 

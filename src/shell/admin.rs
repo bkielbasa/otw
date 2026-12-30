@@ -253,6 +253,10 @@ impl Shell {
         let Some(screen) = self.elevation.take() else {
             return;
         };
+        // (A question under it is looked at afresh, #3012.)
+        if let Some(dialog) = &self.dialog {
+            dialog.guard.restart();
+        }
         prompt::answer_elevation(screen.id, &answer);
         if let Some(at) = self.pending.iter().position(|(id, _)| *id == screen.id) {
             let (_, action) = self.pending.remove(at);

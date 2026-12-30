@@ -77,6 +77,7 @@ pub mod personalise;
 mod pointer;
 pub mod popup;
 pub mod power;
+mod question;
 pub mod quick;
 pub mod recycle;
 pub mod run;
@@ -531,6 +532,11 @@ struct Dialog {
     scale: panel::Scale,
     /// Held by its caption (`dialog_move`): where in it, from its corner.
     drag: Option<(i32, i32)>,
+    /// The chosen button (`question`, #3012): its place among the
+    /// dialog's, drawn in the accent, the one Enter and Space press.
+    chosen: usize,
+    /// Whether a system prompt was looked at and takes keys and presses.
+    guard: question::Guard,
 }
 
 impl Dialog {

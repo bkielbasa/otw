@@ -395,7 +395,7 @@ fn the_uac_prompt_leaves_the_program_its_keyboard() {
     assert!(b.f.shell.poll_prompts());
     b.step();
     assert!(b.f.shell.elevation_shown().is_some() && b.in_front());
-    b.f.shell.key(Key::Tab, Mods::default());
+    press(&mut b.f.shell, Key::Tab);
     b.keys(&[(ENTER, true), (ENTER, false)]);
     assert_eq!(prompt::take_elevation(asked), Some(elevation::Answer::consent()));
     assert!(b.f.shell.elevation_shown().is_none());
@@ -546,9 +546,10 @@ fn a_question_allowed_on_the_uac_screen_gives_the_open_program_its_keyboard_back
     assert!(b.f.shell.poll_prompts());
     b.step();
     assert!(b.f.shell.prompt_shown().is_some() && !b.in_front());
+    b.f.shell.question_looked_at();
     b.keys(&[(ENTER, true), (ENTER, false)]);
     assert!(b.f.shell.elevation_shown().is_some() && !b.in_front(), "not under the screen");
-    b.f.shell.key(Key::Char('y'), Mods::default());
+    press(&mut b.f.shell, Key::Char('y'));
     b.step();
     assert_eq!(prompt::take_answer(asked), Some(0));
     b.takes_the_next_keys("allowed");
