@@ -56,6 +56,8 @@ pub struct Quads {
     fragments: Vec<Waiting>,
     values: Vec<f32>,
     stride: usize,
+    /// How long the shading has had its processor (`clear` steps aside).
+    spell: std::parallel::Spell,
 }
 
 impl Quads {
@@ -75,6 +77,7 @@ impl Quads {
             fragments: Vec::new(),
             values: Vec::new(),
             stride: 0,
+            spell: std::parallel::Spell::begin(),
         };
         quads.reset(clip);
         quads
@@ -221,6 +224,11 @@ impl Quads {
         self.rows.clear();
         self.fragments.clear();
         self.values.clear();
+        // The quads that waited were shaded: a pair of rows' work, or a
+        // spanning gatherer's fill. Kernel code keeps its processor until
+        // it gives way, and a band of a dear shader is many milliseconds
+        // (#2929): the other ready tasks are let in once a millisecond.
+        self.spell.step();
     }
 }
 

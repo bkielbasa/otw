@@ -23,6 +23,9 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use super::sync::{Condvar, Mutex};
 
+mod spell;
+pub use spell::{Spell, SPELL_US};
+
 /// The most helpers made.
 const MOST: usize = 31;
 

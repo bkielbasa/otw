@@ -208,8 +208,8 @@ pub fn profile_report() {
         let e: Vec<u64> = otw_vm::win32::audio::wasapi::EVENTS.iter().map(|c| c.swap(0, core::sync::atomic::Ordering::Relaxed)).collect();
         if e[0] > 0 {
             log!(
-                "OTW kernel: [profile] sound: {} events set for event-driven clients; the look that set one came {} us after its period's end on average, {} us at most; {} periods lost (nobody looked)",
-                e[0], e[1] / e[0], e[2], e[3]
+                "OTW kernel: [profile] sound: {} events set for event-driven clients; the look that set one came {} us after its period's end on average, {} us at most; {} periods lost (nobody looked); they wrote {} times, {} ms of sound",
+                e[0], e[1] / e[0], e[2], e[3], e[4], e[5] / 1000
             );
         }
     }

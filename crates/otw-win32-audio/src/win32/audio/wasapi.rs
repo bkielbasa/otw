@@ -1144,6 +1144,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                         crate::audio::format::decode(&data, &format)
                     };
                     mixer::with(|m| m.write(c.stream, &frames));
+                    if c.event != 0 && arg(1) != 0 {
+                        note_write(u64::from(arg(1)), format.rate);
+                    }
                     with_client(ctx, owner, |c| c.pending = None);
                     S_OK
                 }
@@ -1728,8 +1731,23 @@ fn set_at(signalled: u64, now: u64) -> u64 {
 
 /// For the profiler (#2929): events set for event-driven clients, the
 /// sum and the most of how late after the period's end the look that set
-/// one came (microseconds), and the periods lost (nobody looked).
-pub static EVENTS: [core::sync::atomic::AtomicU64; 4] = [const { core::sync::atomic::AtomicU64::new(0) }; 4];
+/// one came (microseconds), and the periods lost (nobody looked); then
+/// what the event-driven clients wrote: the writes and the sound's
+/// length (microseconds). A program that writes a period per event
+/// (SDL's) plays in real time only if that is as long as the time gone.
+pub static EVENTS: [core::sync::atomic::AtomicU64; 6] = [const { core::sync::atomic::AtomicU64::new(0) }; 6];
+
+/// How long `frames` at `rate` a second play (microseconds).
+fn length_us(frames: u64, rate: u32) -> u64 {
+    frames * 1_000_000 / u64::from(rate.max(1))
+}
+
+/// An event-driven client wrote `frames` at `rate` (ReleaseBuffer).
+fn note_write(frames: u64, rate: u32) {
+    use core::sync::atomic::Ordering::Relaxed;
+    EVENTS[4].fetch_add(1, Relaxed);
+    EVENTS[5].fetch_add(length_us(frames, rate), Relaxed);
+}
 
 /// How late the look at `now` that sets an event last set at `signalled`
 /// comes: microseconds after the end of the period it is set for, and

@@ -67,6 +67,15 @@ fn the_event_counts_as_set_at_its_periods_begin() {
 }
 
 #[test]
+fn what_a_client_wrote_is_counted_by_its_length() {
+    // A device period at 48 kHz and at 44.1 kHz: 10 ms.
+    assert_eq!(super::length_us(480, 48_000), 10_000);
+    assert_eq!(super::length_us(441, 44_100), 10_000);
+    assert_eq!(super::length_us(48_000 * 7, 48_000), 7_000_000);
+    assert_eq!(super::length_us(480, 0), 480_000_000, "no rate: not a division by zero");
+}
+
+#[test]
 fn how_late_a_look_came_is_counted_for_the_profiler() {
     assert_eq!(lateness(0, 5_000), None, "its first setting");
     assert_eq!(lateness(5_000, 15_000), Some((0, 0)));
