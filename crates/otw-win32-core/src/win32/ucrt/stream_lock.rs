@@ -71,6 +71,18 @@ fn stream_of(name: &str, a: &[u64]) -> Option<Of> {
     }
 }
 
+/// The stream the call `name` is given and works on, if it is given one
+/// that stays open (`getc_window`).
+pub(super) fn file_of(name: &str, a: &[u64]) -> Option<u64> {
+    match name {
+        "_lock_file" | "_unlock_file" => a.first().copied(),
+        _ => match stream_of(name, a)? {
+            Of::File(file) => Some(file),
+            Of::Standard(_) | Of::Closing(_) => None,
+        },
+    }
+}
+
 /// Numbered lock `number` (None: there is none).
 fn numbered(ctx: &ApiContext, memory: &mut dyn GuestMemory, number: u32) -> Option<Lock> {
     if number >= LOCKS {

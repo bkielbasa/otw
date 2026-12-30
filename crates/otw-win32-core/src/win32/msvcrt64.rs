@@ -187,6 +187,9 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
         || own_arg_count(name).is_some()
         || alias(name).is_some()
         || ucrt::runtime::locale_printf(name).is_some()
+        // (MSVCRT's standard streams are 48 bytes each in `_iob`, with no
+        // room for what `fgetc`'s own code reads behind a `FILE`, #3030.)
+        || ucrt::getc_native::is(name)
     {
         return None;
     }

@@ -186,6 +186,8 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
         "_unlock_locales" => &super::locale_lock::UNLOCK_X64,
         // A small block from the thread's own list and back onto it (#3028).
         name if super::heap_native::native_x64(name).is_some() => super::heap_native::native_x64(name)?,
+        // A character of the fill the stream's `FILE` shows (#3030).
+        name if super::getc_native::is(name) => super::getc_native::native_x64(name)?,
         // The floating-point control and status functions: the processor's
         // own words stored for the function and loaded as it left them.
         name if super::fpenv::is(name.strip_prefix("_o_").unwrap_or(name)) => &super::fpenv::STUB_X64,
@@ -199,6 +201,7 @@ pub fn native_x64(name: &str) -> Option<&'static [u8]> {
 pub fn native_x64_slow(name: &str) -> bool {
     matches!(name, "bsearch" | "qsort" | "_lock_locales" | "_unlock_locales")
         || super::heap_native::native_x64(name).is_some()
+        || super::getc_native::is(name)
         || super::fpenv::is(name.strip_prefix("_o_").unwrap_or(name))
         || super::native_ctype::slow(name)
 }

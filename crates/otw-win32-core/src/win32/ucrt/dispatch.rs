@@ -48,6 +48,10 @@ fn lost_errno(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) {
 fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], locks: bool) -> Option<ApiOutcome> {
     let name = alias(name.strip_prefix("_o_").unwrap_or(name));
     let count = arg_count(name)?;
+    // What the program's own `fgetc` took from the stream's buffer is put
+    // down first, and the stream is shown to it again afterwards (#3030).
+    getc_window::take_back(ctx, memory);
+    getc_window::asked(ctx, name, a);
     // The arguments the UCRT refuses before it works (#2424; MSVCRT
     // answers them itself, quietly).
     if !invalid::is_msvcrt(ctx, memory) {

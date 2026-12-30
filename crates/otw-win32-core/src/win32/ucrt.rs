@@ -74,6 +74,13 @@ mod locale_lock_tests;
 // `fgetc` of a character that waits in the buffer (#2981).
 mod stream_short;
 pub(crate) use stream_short::waiting_character;
+// `fgetc` and `ungetc` in a 64-bit program's own code (#3030).
+pub(crate) mod getc_native;
+pub(crate) mod getc_window;
+#[cfg(test)]
+mod getc_window_tests;
+#[cfg(test)]
+mod getc_native_emu_tests;
 mod strings;
 // A stream's buffer in the program's memory (#2987).
 pub(crate) mod window;
@@ -493,6 +500,8 @@ pub struct State {
     buffers: HashMap<u32, streambuf::StreamBuffer>,
     /// Those shown in the program's memory (`window`).
     windows: HashMap<u32, window::Window>,
+    /// The fills a 64-bit program's own `fgetc` reads (`getc_window`).
+    getc: getc_window::Windows,
     fds: HashMap<i32, Fd>,
     /// The descriptors' translation modes (#942); one not here is text.
     fd_text: HashMap<i32, FdText>,

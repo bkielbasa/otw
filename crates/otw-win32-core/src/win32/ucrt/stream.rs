@@ -34,8 +34,9 @@ pub(super) fn mode_flags(mode: &[u8]) -> Option<u32> {
 /// A stream on `fd` (its translation mode is the descriptor's). Its lock
 /// is in the block, behind the FILE (`stream_lock`).
 pub(super) fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32) -> u32 {
-    let file = alloc(ctx, 0x60);
-    let _ = memory.write_bytes(file, &[0u8; 0x60]);
+    let file = alloc(ctx, u64::from(getc_window::FILE_BYTES));
+    let _ = memory.write_bytes(file, &[0u8; getc_window::FILE_BYTES as usize]);
+    getc_window::new_file(ctx, memory, file);
     // _file at the C library's offset, for code that peeks.
     let _ = memory.write_u32(file + if memory.ptr_size() == 8 { 0x18 } else { 0x10 }, fd as u32);
     window::forget(ctx, file);
@@ -52,6 +53,7 @@ pub(super) fn stream_opened(ctx: &ApiContext, file: u64, mode: &[u8]) {
     let read_only = mode.first() == Some(&b'r') && !mode.contains(&b'+');
     if let Some(file) = heap_block(file) {
         window::forget(ctx, file);
+        getc_window::forget(ctx, file);
     }
     with_buffer(ctx, file, |b| *b = streambuf::StreamBuffer { read_only, ..Default::default() });
 }

@@ -1,0 +1,36 @@
+# Where a stream is after ungetc (#3030).
+name: getc3030
+on:
+  push:
+    branches: [ci-3030]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: probe
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 4
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MD getc3030.c /Febin/getc3030.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\getc3030.exe > out\getc3030.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\getc3030.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: getc3030-${{ matrix.os }}
+          path: scripts/windows-oracle/out

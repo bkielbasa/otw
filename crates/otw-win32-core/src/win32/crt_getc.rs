@@ -48,6 +48,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &Im
     }
     let file = args.all_wide().first().copied()?;
     let character = u64::from(crate::win32::ucrt::waiting_character(ctx, memory, file)?);
+    // (The program's own code reads on from there, #3030.)
+    crate::win32::ucrt::getc_window::asked_file(ctx, file);
     #[cfg(test)]
     TAKEN.with(|n| n.set(n.get() + 1));
     // (A 32-bit caller removes the argument itself: cdecl.)

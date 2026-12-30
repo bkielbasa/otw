@@ -1,0 +1,29 @@
+# What Windows answered scripts/windows-oracle/getc3030.c (#3030): its x64
+# output, unchanged (ucrtbase.dll, `cl /MD`). Windows Server 2025 and 2022,
+# the same on both, run 52802935746. The file is "ab\r\ncd\r\nef".
+text read: fgetc=97 ftell=1 fgetc=98 ftell=2 fgetc=10 ftell=4 fgetc=99 ftell=5
+text same-letter: fgetc=97 fgetc=98 ungetc(98)=98 ftell=1 fgetc=98 ftell=2
+text same-newline: fgetc=97 fgetc=98 fgetc=10 ungetc(10)=10 ftell=2 fgetc=10 ftell=4 fgetc=99 ftell=5
+text other: fgetc=97 fgetc=98 ungetc(120)=120 ftell=1 fgetc=120 ftell=2 fgetc=10 ftell=4
+text other-for-newline: fgetc=97 fgetc=98 fgetc=10 ungetc(120)=120 ftell=3 fgetc=120 ftell=4 fgetc=99 ftell=5
+text at-open: ungetc(113)=113 ftell=0 fgetc=113 fgetc=97 ftell=1
+text after-fseek: fgetc=97 fgetc=98 fseek=0 ungetc(113)=113 ftell=0 fgetc=113 fgetc=97 ftell=1
+text first: fgetc=97 ungetc(97)=97 ftell=0 fgetc=97 ftell=1
+text eof-value: fgetc=97 ungetc(-1)=-1 ftell=1 fgetc=98
+text wide-value: fgetc=97 fgetc=98 ungetc(354)=98 ftell=1 fgetc=98 ftell=2
+text two: fgetc=97 fgetc=98 fgetc=10 ungetc(10)=10 ungetc(98)=98 ftell=1 fgetc=98 fgetc=10 fgetc=99 ftell=5
+text at-end: read=8 feof=1 ftell=10 ungetc(102)=102 feof=0 ftell=9 fgetc=102 feof=0 fgetc=-1 feof=1
+text seek-cur: fgetc=97 fgetc=98 fgetc=10 ungetc(10)=10 fseek=0 ftell=2 fgetc=10 fgetc=99 ftell=5
+binary read: fgetc=97 ftell=1 fgetc=98 ftell=2 fgetc=13 ftell=3 fgetc=10 ftell=4
+binary same-letter: fgetc=97 fgetc=98 ungetc(98)=98 ftell=1 fgetc=98 ftell=2
+binary same-newline: fgetc=97 fgetc=98 fgetc=13 ungetc(10)=10 ftell=2 fgetc=10 ftell=3 fgetc=10 ftell=4
+binary other: fgetc=97 fgetc=98 ungetc(120)=120 ftell=1 fgetc=120 ftell=2 fgetc=13 ftell=3
+binary other-for-newline: fgetc=97 fgetc=98 fgetc=13 ungetc(120)=120 ftell=2 fgetc=120 ftell=3 fgetc=10 ftell=4
+binary at-open: ungetc(113)=113 ftell=0 fgetc=113 fgetc=97 ftell=1
+binary after-fseek: fgetc=97 fgetc=98 fseek=0 ungetc(113)=-1 ftell=0 fgetc=97 fgetc=98 ftell=2
+binary first: fgetc=97 ungetc(97)=97 ftell=0 fgetc=97 ftell=1
+binary eof-value: fgetc=97 ungetc(-1)=-1 ftell=1 fgetc=98
+binary wide-value: fgetc=97 fgetc=98 ungetc(354)=98 ftell=1 fgetc=98 ftell=2
+binary two: fgetc=97 fgetc=98 fgetc=13 ungetc(10)=10 ungetc(98)=98 ftell=1 fgetc=98 fgetc=10 fgetc=10 ftell=4
+binary at-end: read=10 feof=1 ftell=10 ungetc(102)=102 feof=0 ftell=9 fgetc=102 feof=0 fgetc=-1 feof=1
+binary seek-cur: fgetc=97 fgetc=98 fgetc=13 ungetc(10)=10 fseek=0 ftell=2 fgetc=10 fgetc=10 ftell=4

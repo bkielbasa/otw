@@ -890,6 +890,9 @@ impl SystemCalls for ApiContext {
         // A 64-bit program's C heap calls need none of what follows (#2196).
         // Nor do its maths calls (#2860), nor any program's `fgetc` of a
         // character that is there (#2981).
+        // (First of all: what the program's own `fgetc` took from a stream's
+        // buffer is OTW's again while a call runs, #3030.)
+        ucrt::getc_window::take_back(self, memory);
         if let Some(outcome) = crt_heap64::call(self, memory, dll, name, args)
             .or_else(|| crt_math64::call(memory, dll, name, args))
             .or_else(|| crt_getc::call(self, memory, dll, name, args))
@@ -897,8 +900,10 @@ impl SystemCalls for ApiContext {
             if console::reads::any_off_cpu() {
                 console::reads::after_call(self, memory, None);
             }
+            ucrt::getc_window::call_over(self, memory, false);
             return Some(outcome);
         }
+        let runtime = ucrt::getc_window::runtime_call(self, dll);
         if console::reads::any_off_cpu() {
             self.shared.borrow_mut().sync.preempted = false;
         }
@@ -953,6 +958,7 @@ impl SystemCalls for ApiContext {
         // returns, as with ExitProcess, its program code run no more
         // (#770).
         if sync::end_if_ended_by_another(self, memory) {
+            ucrt::getc_window::call_over(self, memory, runtime);
             return outcome;
         }
         // An alertable wait that ended for calls has them made on its way
@@ -975,6 +981,7 @@ impl SystemCalls for ApiContext {
         if console::reads::any_off_cpu() && !core::mem::take(&mut self.shared.borrow_mut().sync.preempted) {
             console::reads::after_call(self, memory, name.as_str());
         }
+        ucrt::getc_window::call_over(self, memory, runtime);
         outcome
     }
 
