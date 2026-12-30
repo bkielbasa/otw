@@ -354,8 +354,18 @@ const KERNELBASE_ONLY: &[&str] =
 
 /// Whether GetProcAddress finds `name` in the subsystem's DLL `dll`
 /// (as `system_module_name` names it): not KERNELBASE's own functions in
-/// KERNEL32.
+/// KERNEL32, nor KERNEL32's in USER32.
 pub fn exports(dll: &str, name: &str) -> bool {
+    // OTW counts a function's arguments by its name alone, so USER32 seemed
+    // to have KERNEL32's (#1605). A program that asks one DLL after the
+    // other for a function got a thunk that did nothing: AutoHotkey asks
+    // USER32 first, and its setup took no path, as USER32's
+    // GetFullPathNameW answered 0 (#3004).
+    if dll.eq_ignore_ascii_case("USER32.dll") {
+        use crate::win32::system_exports::has;
+        let in_either = |dll: &str| has(dll, name, false) || has(dll, name, true);
+        return !in_either("kernel32.dll") || in_either("user32.dll");
+    }
     if crate::win32::mscoree::is_mscoree(dll) {
         return crate::win32::mscoree::exports(name);
     }

@@ -138,6 +138,22 @@ fn a_loaded_module_is_found_by_its_full_path() {
 }
 
 #[test]
+fn user32_has_none_of_kernel32s_functions() {
+    // The names as Windows' export lists have them
+    // (`scripts/api-inventory/exports`). AutoHotkey asks USER32 before
+    // KERNEL32 (#3004).
+    for name in ["GetFullPathNameW", "GetFileAttributesW", "CreateFileW", "Sleep"] {
+        assert!(!exports("USER32.dll", name), "{name}");
+        assert!(exports("KERNEL32.dll", name), "{name}");
+    }
+    for name in ["MessageBoxW", "GetWindowTextW", "wsprintfW", "CharUpperW"] {
+        assert!(exports("USER32.dll", name), "{name}");
+    }
+    // One neither list has is asked of the calls themselves.
+    assert!(exports("USER32.dll", "NoSuchFunction3004"));
+}
+
+#[test]
 fn mswsock_exports_acceptex_by_name_not_the_extension_functions_wsaioctl_alone_hands_out() {
     // `bind1246.c ex1531` (#1531): GetProcAddress(mswsock.dll, ...) finds
     // AcceptEx, GetAcceptExSockaddrs and TransmitFile, not ConnectEx,
