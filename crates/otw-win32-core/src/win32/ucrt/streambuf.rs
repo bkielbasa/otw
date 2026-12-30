@@ -51,6 +51,8 @@ pub struct StreamBuffer {
     pub ctrlz: bool,
     /// The last fill ended with a CR and read the LF after it.
     pub cr_read: bool,
+    /// How many fills it has had.
+    pub fills: u32,
 }
 
 /// Where a standard stream's descriptor goes (#1019).
@@ -137,6 +139,7 @@ impl StreamBuffer {
         }
         self.read = text;
         self.taken = 0;
+        self.fills = self.fills.wrapping_add(1).max(1);
     }
 
     /// Forget the fill (fseek): the next read fills anew.

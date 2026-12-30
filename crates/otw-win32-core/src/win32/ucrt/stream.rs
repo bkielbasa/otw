@@ -38,6 +38,7 @@ pub(super) fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32
     let _ = memory.write_bytes(file, &[0u8; 0x60]);
     // _file at the C library's offset, for code that peeks.
     let _ = memory.write_u32(file + if memory.ptr_size() == 8 { 0x18 } else { 0x10 }, fd as u32);
+    window::forget(ctx, file);
     state(ctx, |s| {
         s.streams.insert(file, Stream { fd, ..Stream::default() });
         s.buffers.remove(&file);
@@ -49,6 +50,9 @@ pub(super) fn new_stream(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32
 /// whether it is for reading alone (#999).
 pub(super) fn stream_opened(ctx: &ApiContext, file: u64, mode: &[u8]) {
     let read_only = mode.first() == Some(&b'r') && !mode.contains(&b'+');
+    if let Some(file) = heap_block(file) {
+        window::forget(ctx, file);
+    }
     with_buffer(ctx, file, |b| *b = streambuf::StreamBuffer { read_only, ..Default::default() });
 }
 
@@ -380,13 +384,9 @@ pub(super) fn stream_tell(ctx: &ApiContext, file: u64) -> Option<u64> {
     fd_positioned(ctx, stream.fd);
     if buffered(ctx, file, &stream) {
         let text = fd_mode(ctx, stream.fd) == textmode::Mode::Text;
-        let buffer = state(ctx, |s| s.buffers.get(&(file as u32)).cloned()).unwrap_or_default();
-        let position = if buffer.write.is_empty() {
-            let end = crt::file_size(ctx, handle).unwrap_or(position);
-            buffer.read_position(position, end, text)
-        } else {
-            buffer.write_position(position, text)
-        };
+        // (Asked first: the buffer is looked at where it is, not copied.)
+        let end = crt::file_size(ctx, handle).unwrap_or(position);
+        let position = with_buffer(ctx, file, |b| if b.write.is_empty() { b.read_position(position, end, text) } else { b.write_position(position, text) });
         return Some(position.saturating_sub(stream.pushed.len() as u64));
     }
     Some(position.saturating_sub(stream.pushed.len() as u64))

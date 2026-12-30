@@ -63,6 +63,10 @@ pub(crate) use stream_lock::msvcrt_lock;
 #[cfg(test)]
 pub(crate) use stream_lock::times_held;
 mod strings;
+// A stream's buffer in the program's memory (#2987).
+pub(crate) mod window;
+#[cfg(test)]
+mod window_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -475,6 +479,8 @@ pub struct State {
     streams: HashMap<u32, Stream>,
     /// The streams' buffers (#999), by stream; one not here is empty.
     buffers: HashMap<u32, streambuf::StreamBuffer>,
+    /// Those shown in the program's memory (`window`).
+    windows: HashMap<u32, window::Window>,
     fds: HashMap<i32, Fd>,
     /// The descriptors' translation modes (#942); one not here is text.
     fd_text: HashMap<i32, FdText>,

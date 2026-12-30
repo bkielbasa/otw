@@ -34,6 +34,9 @@ use crate::{
 // The maths and scanf functions of 32-bit MSVCRT (#2256).
 mod x86_more;
 pub use x86_more::x87_native;
+// The memory and string functions as machine code (#2987).
+mod x86_leaf;
+pub use x86_leaf::leaf_native;
 // More of its variables (#2256).
 mod vars;
 pub(crate) use vars::get_environ;
@@ -227,6 +230,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
     if text == "_mbstok" {
         return mbstok(ctx, memory, args);
     }
+    // (What `fread`'s own code took from the streams given, #2987.)
+    ucrt::window::absorb(ctx, memory, args);
     let outcome = if let Some(length) = arg_count(text).and_then(|_| ucrt::runtime::msvcrt_length(ctx, memory, text, &wide_args)) {
         Some(ApiOutcome::cdecl(length as u32))
     } else if ucrt::fpenv::is(text) {
@@ -252,6 +257,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
     } else {
         None
     }?;
+    ucrt::window::show(ctx, memory, args);
     // (`__pioinfo`, where the program reads it, #2329.)
     ucrt::sync_pioinfo(ctx, memory);
     // cdecl: the caller removes the arguments.
