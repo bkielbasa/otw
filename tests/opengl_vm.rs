@@ -144,7 +144,7 @@ fn opengl_programs_draw_into_their_windows() {
 }
 
 #[test]
-fn glsl_shaders_draw_in_an_opengl_2_1_context() {
+fn glsl_1_shaders_draw_in_a_plain_context() {
     run("GLSL2.EXE", GLSL2_EXE, "GLSL2", GLSL2_COLOURS);
     run("GLSL232.EXE", GLSL232_EXE, "GLSL2", GLSL2_COLOURS);
 }

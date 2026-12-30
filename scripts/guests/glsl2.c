@@ -208,7 +208,9 @@ void start(void) {
     if (!rc || !wglMakeCurrent(dc, rc)) ExitProcess(101);
     const char *version = glGetString(GL_VERSION);
     const char *glsl = glGetString(GL_SHADING_LANGUAGE_VERSION);
-    if (!version || version[0] != '2' || !glsl || glsl[0] != '1') ExitProcess(102);
+    /* 2.1 at least: wglCreateContext gives a driver's newest version, whose
+       compatibility profile still takes GLSL 1.x (#2890). */
+    if (!version || version[0] < '2' || !glsl || glsl[0] < '1') ExitProcess(102);
     load_gl2();
     if (missing) ExitProcess(103);
     p_buffer = program(vs_buffer, fs_buffer, "position");
