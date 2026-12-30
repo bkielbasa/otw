@@ -1,0 +1,27 @@
+# Real Windows as the oracle for #2848 (reg.exe): reg2848.ps1 on Windows
+# Server 2025. See README.md.
+name: windows-oracle-reg2848
+on:
+  push:
+    branches: [ci-2848]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: The probe
+        continue-on-error: true
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $ErrorActionPreference = 'Continue'
+          ./reg2848.ps1 *> out/reg2848.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reg2848
+          path: scripts/windows-oracle/out
