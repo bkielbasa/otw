@@ -159,6 +159,9 @@ pub mod crt;
 pub mod crt_heap64;
 #[cfg(test)]
 mod crt_heap64_tests;
+/// The heap's small blocks that a program's own code takes and gives back
+/// (#3028).
+pub mod crt_pool;
 /// Its maths calls, the short way (#2860).
 mod crt_math64;
 #[cfg(test)]

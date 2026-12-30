@@ -64,6 +64,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
                 invalid::parameter(ctx, memory, EINVAL);
                 return Some(ApiOutcome::wide(0, count));
             };
+            crate::win32::crt_pool::settle(ctx, memory, block);
             let fits = u32::try_from(arg(1)).is_ok_and(|bytes| ctx.shared.borrow().heap.resize_in_place(block, bytes));
             if fits {
                 u64::from(block)

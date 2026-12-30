@@ -311,10 +311,12 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         // ── Heap ──
-        "malloc" | "_malloc_base" => ok(alloc_grow(ctx, memory, arg(0)) as u64),
+        // (A small block of a 64-bit program: one its own code can free
+        // and give out again, `crt_pool`, #3028.)
+        "malloc" | "_malloc_base" => ok(small_or_grow(ctx, memory, arg(0)) as u64),
         "calloc" | "_calloc_base" => {
             let bytes = arg(0).saturating_mul(arg(1));
-            let block = alloc_grow(ctx, memory, bytes);
+            let block = small_or_grow(ctx, memory, bytes);
             if block != 0 {
                 let _ = memory.fill_bytes(block, 0, bytes as usize);
             }
@@ -324,8 +326,8 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // them, though its low half may be one, which it must not free or
         // move, #2028.)
         "free" | "_free_base" => {
-            if let Some(block) = heap_block(arg(0)) {
-                release(ctx, block);
+            if let Some(block) = heap_block(arg(0)).filter(|&block| block != 0) {
+                crate::win32::crt_pool::free(ctx, memory, block);
             }
             ok(0)
         }
@@ -333,16 +335,19 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let Some(old) = heap_block(arg(0)) else { return ok(0) };
             let bytes = if name == "realloc" { arg(1) } else { arg(1).saturating_mul(arg(2)) };
             if old == 0 {
-                let block = alloc_grow(ctx, memory, bytes);
+                let block = small_or_grow(ctx, memory, bytes);
                 if name == "_recalloc" && block != 0 {
                     let _ = memory.fill_bytes(block, 0, bytes as usize);
                 }
                 return ok(block as u64);
             }
             if bytes == 0 && name == "realloc" {
-                release(ctx, old);
+                crate::win32::crt_pool::free(ctx, memory, old);
                 return ok(0);
             }
+            // (One of the pool's blocks is a block like any other from
+            // here on.)
+            crate::win32::crt_pool::settle(ctx, memory, old);
             let old_size = ctx.shared.borrow().heap.size_of(old).unwrap_or(0) as u64;
             // (In place while it fits in what the block takes, #656.)
             if u32::try_from(bytes).is_ok_and(|bytes| ctx.shared.borrow().heap.resize_in_place(old, bytes)) {
@@ -351,13 +356,13 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
                 return ok(old as u64);
             }
-            let block = alloc_grow(ctx, memory, bytes);
+            let block = small_or_grow(ctx, memory, bytes);
             if block == 0 {
                 return ok(0);
             }
-            let contents = memory.read_bytes(old, old_size as usize).unwrap_or_default();
+            let contents = memory.read_bytes(old, old_size.min(bytes) as usize).unwrap_or_default();
             let _ = memory.write_bytes(block, &contents);
-            if name == "_recalloc" {
+            if name == "_recalloc" && bytes > old_size {
                 let _ = memory.fill_bytes(block + old_size as u32, 0, (bytes - old_size) as usize);
             }
             release(ctx, old);
@@ -1080,7 +1085,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(0)
         }
         // A heap block's size; -1 for what is not one.
-        "_msize" => ok(heap_block(arg(0)).and_then(|block| ctx.shared.borrow().heap.size_of(block)).map_or(u64::MAX >> (64 - 8 * size), u64::from)),
+        "_msize" => ok(heap_block(arg(0)).and_then(|block| crate::win32::crt_pool::size_of(ctx, memory, block)).map_or(u64::MAX >> (64 - 8 * size), u64::from)),
         "__timezone" | "__daylight" | "__dstbias" | "__tzname" => {
             set_zone_variables(ctx, memory);
             ok(static_block(ctx, memory, if name == "__tzname" { "tzname" } else { name }, 8) as u64)

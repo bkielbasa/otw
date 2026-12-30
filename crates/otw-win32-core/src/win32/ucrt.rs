@@ -50,6 +50,8 @@ mod format;
 mod math;
 mod native;
 mod native_ctype;
+// `malloc` and `free` of a small block in the program's own code (#3028).
+mod heap_native;
 #[cfg(all(test, feature = "std", target_arch = "x86_64", target_os = "linux"))]
 mod native_tests;
 mod parse;
@@ -732,6 +734,15 @@ fn alloc_grow(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u64) -> u32 
         return 0;
     }
     crate::win32::vmem::heap_alloc(ctx, memory, size as u32).unwrap_or(0)
+}
+
+/// `malloc`'s block: a small one of a 64-bit program from the lists its
+/// own code takes from and frees to (`crt_pool`, #3028), else `alloc_grow`.
+fn small_or_grow(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u64) -> u32 {
+    match crate::win32::crt_pool::alloc(ctx, memory, size) {
+        Some(block) => block,
+        None => alloc_grow(ctx, memory, size),
+    }
 }
 
 /// A program's pointer as one of the heap's blocks, which are all below

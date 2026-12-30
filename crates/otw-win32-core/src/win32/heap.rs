@@ -89,6 +89,9 @@ struct HeapBlocks {
     moveable: HashMap<u32, Moveable>,
     /// Their data blocks: the handle each belongs to (`GlobalHandle`).
     moveable_data: HashMap<u32, u32>,
+    /// The small blocks a 64-bit program's own code takes and gives back
+    /// (`heap_pool`, #3028).
+    pool: pool::Pool,
 }
 
 /// A moveable block's handle: its data block (0 while it is discarded),
@@ -119,7 +122,41 @@ impl Default for HeapBlocks {
             log_stream: (0, 0),
             moveable: HashMap::new(),
             moveable_data: HashMap::new(),
+            pool: pool::Pool::default(),
         }
+    }
+}
+
+impl HeapBlocks {
+    fn alloc(&mut self, size: u32) -> Option<u32> {
+        let extent = size.max(1).checked_add(15)? & !15;
+        let (start, length) = self.free.best(extent)?;
+        self.free.remove(start);
+        if length > extent {
+            self.free.insert(start + extent, length - extent);
+        }
+        self.used.insert(start, (extent, size));
+        Some(start)
+    }
+
+    fn free(&mut self, address: u32) -> bool {
+        let Some((size, _)) = self.used.remove(&address) else {
+            return false;
+        };
+        let mut start = address;
+        let mut length = size;
+        if let Some((prev, prev_len)) = self.free.before(start) {
+            if prev + prev_len == start {
+                self.free.remove(prev);
+                start = prev;
+                length += prev_len;
+            }
+        }
+        if let Some(next_len) = self.free.remove(start + length) {
+            length += next_len;
+        }
+        self.free.insert(start, length);
+        true
     }
 }
 
@@ -162,15 +199,7 @@ impl GuestHeap {
     /// A block of `size` bytes (0 too: a block of its own, as Windows
     /// gives), taking `size` rounded up to 16 bytes of the heap.
     pub fn alloc(&self, size: u32) -> Option<u32> {
-        let extent = size.max(1).checked_add(15)? & !15;
-        let mut blocks = self.blocks_now();
-        let (start, length) = blocks.free.best(extent)?;
-        blocks.free.remove(start);
-        if length > extent {
-            blocks.free.insert(start + extent, length - extent);
-        }
-        blocks.used.insert(start, (extent, size));
-        Some(start)
+        self.blocks_now().alloc(size)
     }
 
     /// The blocks in use: address and how much of the heap each takes.
@@ -180,25 +209,18 @@ impl GuestHeap {
         blocks
     }
 
+    /// (A block the program's own code takes and gives back, `heap_pool`:
+    /// nothing here says whether the program has it now or one of its
+    /// threads keeps it for the next `malloc`. The next heap call that
+    /// can look frees it, if the program has it: `pool_free` is the call
+    /// for a pointer a program gives.)
     pub fn free(&self, address: u32) -> bool {
         let mut blocks = self.blocks_now();
-        let Some((size, _)) = blocks.used.remove(&address) else {
-            return false;
-        };
-        let mut start = address;
-        let mut length = size;
-        if let Some((prev, prev_len)) = blocks.free.before(start) {
-            if prev + prev_len == start {
-                blocks.free.remove(prev);
-                start = prev;
-                length += prev_len;
-            }
+        if blocks.pool.holds(address) {
+            blocks.pool.free_later(address);
+            return true;
         }
-        if let Some(next_len) = blocks.free.remove(start + length) {
-            length += next_len;
-        }
-        blocks.free.insert(start, length);
-        true
+        blocks.free(address)
     }
 
     /// Take `[start, end)` out of the free space (a program image mapped
@@ -258,7 +280,12 @@ impl GuestHeap {
     /// fits in the heap the block takes: false (nothing done) if it does
     /// not, or `address` is no block.
     pub fn resize_in_place(&self, address: u32, size: u32) -> bool {
-        match self.blocks_now().used.get_mut(&address) {
+        let mut blocks = self.blocks_now();
+        // (Its size is in the program's memory: `pool_settle` first.)
+        if blocks.pool.holds(address) {
+            return false;
+        }
+        match blocks.used.get_mut(&address) {
             Some((extent, requested)) if size <= *extent => {
                 *requested = size;
                 true
@@ -440,6 +467,10 @@ impl GuestHeap {
             .map(|(start, _)| *start)
     }
 }
+
+#[path = "heap_pool.rs"]
+mod pool;
+pub use pool::{PoolMemory, PoolState, Pooled, POOL_CAP, POOL_CLASSES_AT, POOL_CLASS_BYTES, POOL_SMALL_MAX, POOL_TEB_CACHE};
 
 pub(super) struct NoGuestMemory;
 

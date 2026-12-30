@@ -1060,7 +1060,9 @@ impl SystemCalls for ApiContext {
         crate::kernel::terminate::forget_process(self.shared.borrow().pid);
     }
 
-    fn thread_exited(&self, _memory: &mut dyn GuestMemory, id: u32, code: u32) {
+    fn thread_exited(&self, memory: &mut dyn GuestMemory, id: u32, code: u32) {
+        // (The small blocks it kept for its next `malloc`, #3028.)
+        crate::win32::crt_pool::thread_exited(self, memory, id);
         sync::thread_exited(self, id, code);
         ucrt::thread_exited(self, id);
         crate::win32::sxs::thread_exited(self, id);

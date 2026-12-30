@@ -234,6 +234,41 @@ pub fn wake_by_address(name: &str, args: &[u64], waiters: &AddressWaiters) -> Op
 /// `_aligned_malloc` and `_aligned_free`, `_errno` of a `thread` that has
 /// its block already, and `getenv` of a name asked for before, while the
 /// environment has not changed since (`GuestHeap::forget_getenv`).
+///
+/// With `teb`, the TEB of the calling thread of a 64-bit x86 program:
+/// its small blocks are the pool's, which the program's own code takes
+/// from the thread's lists and frees onto them (`heap_pool`, #3028).
+/// What reaches this is an empty list to fill, a full one to give half
+/// back of, or a block that is not the pool's; what the pool cannot do
+/// with the memory that is there (its first block, a new table) goes the
+/// usual way.
+pub fn heap_call_of(name: &str, args: &[u64], heap: &crate::win32::GuestHeap, thread: u32, teb: Option<u32>, memory: &mut dyn Memory) -> Option<u64> {
+    use crate::win32::{crt_pool::Present, PoolState, Pooled};
+    let small = |i: usize| args.get(i).copied().and_then(|v| u32::try_from(v).ok());
+    let Some(teb) = teb.filter(|_| crate::win32::crt_pool::enabled()) else { return heap_call(name, args, heap, thread, memory) };
+    match name {
+        "malloc" => match heap.pool_alloc(&mut Present(memory), thread, teb, small(0)?) {
+            Pooled::Block(block) => return Some(u64::from(block)),
+            Pooled::Refused => return None,
+            Pooled::Unavailable => {}
+        },
+        "free" if small(0)? != 0 => match heap.pool_free(&mut Present(memory), thread, small(0)?) {
+            PoolState::InUse(_) => return Some(0),
+            PoolState::NotInUse | PoolState::Refused => return None,
+            PoolState::NotPooled => {}
+        },
+        "realloc" if small(0)? != 0 => {
+            if matches!(heap.pool_settle(&mut Present(memory), small(0)?), PoolState::NotInUse | PoolState::Refused) {
+                return None;
+            }
+        }
+        _ => {}
+    }
+    heap_call(name, args, heap, thread, memory)
+}
+
+/// `heap_call_of` by the heap's own books alone (a process without the
+/// pool, a block that is not the pool's).
 pub fn heap_call(name: &str, args: &[u64], heap: &crate::win32::GuestHeap, thread: u32, memory: &mut dyn Memory) -> Option<u64> {
     let arg = |i: usize| args.get(i).copied();
     let small = |i: usize| arg(i).and_then(|v| u32::try_from(v).ok());

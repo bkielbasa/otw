@@ -89,7 +89,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 return Some(0);
             }
             let block = arg(2);
-            u64::from(block == 0 || u32::try_from(block).ok().and_then(|block| ctx.shared.borrow().heap.size_of(block)).is_some())
+            u64::from(block == 0 || u32::try_from(block).ok().and_then(|block| crate::win32::crt_pool::size_of(ctx, memory, block)).is_some())
         }
         "HeapCompact" => {
             if arg(0) == 0 {

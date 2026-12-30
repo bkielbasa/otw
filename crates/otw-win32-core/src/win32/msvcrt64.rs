@@ -661,17 +661,23 @@ mod tests {
             assert_eq!(native_x64(name), crate::win32::ucrt::native_x64(name), "{name}");
             assert!(native_x64(name).is_some(), "{name}");
         }
-        // MSVCRT's own forms, and what has state (the heap, streams): the
-        // system call.
-        for name in ["printf", "_strtoi64", "_lock", "malloc", "fputc", "_flsbuf"] {
+        // MSVCRT's own forms, and what has state (streams): the system call.
+        for name in ["printf", "_strtoi64", "_lock", "fputc", "_flsbuf"] {
             assert_eq!(native_x64(name), None, "{name}");
+        }
+        // The heap's small blocks come from the thread's lists, with the
+        // system call for the rest (#3028).
+        for name in ["malloc", "free", "calloc"] {
+            assert_eq!(native_x64(name), crate::win32::ucrt::native_x64(name), "{name}");
+            assert!(native_x64(name).is_some() && crate::win32::ucrt::native_x64_slow(name), "{name}");
         }
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = true;
         let import = |dll: &str, name: &str| crate::kernel::syscall::SystemCalls::native_x64(&ctx, dll, &crate::kernel::pe::ImportName::ByName(name.into()));
         assert!(import("msvcrt.dll", "strcmp").is_some_and(|n| !n.slow));
         assert!(import("MSVCRT.DLL", "memcpy").is_some());
-        assert!(import("msvcrt.dll", "malloc").is_none());
+        assert!(import("msvcrt.dll", "malloc").is_some_and(|n| n.slow));
+        assert!(import("msvcrt.dll", "realloc").is_none());
         // bsearch, which calls the program back, goes to its system call
         // for the arguments the C runtime refuses (#256).
         assert!(import("msvcrt.dll", "bsearch").is_some_and(|n| n.slow));

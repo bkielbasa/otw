@@ -421,8 +421,10 @@ fn dispatch_call(
             let heap = ctx.shared.borrow().heap.same();
             // (A moveable block's data is not a block of the heap's on
             // Windows: GlobalFree of its handle frees it.)
+            // (A block `malloc` gave is one of this heap's, on Windows
+            // too: `crt_pool`, #3028.)
             if address != 0 && heap.moveable_of_data(address).is_none() {
-                heap.free(address);
+                crate::win32::crt_pool::free(ctx, memory, address);
             }
             ok(1)
         }
@@ -430,6 +432,7 @@ fn dispatch_call(
         // for what is no block (a moveable block's data among them).
         "LocalFree" | "GlobalFree" => {
             let handle = args[0];
+            crate::win32::crt_pool::settle(ctx, memory, handle);
             if handle == 0 || ctx.shared.borrow().heap.global_free(handle) {
                 return ok(0);
             }
@@ -440,7 +443,7 @@ fn dispatch_call(
         // bytes the heap rounds it to: CreateStreamOnHGlobal makes its
         // stream this long, #656). HeapSize of what is no block is
         // (SIZE_T)-1; GlobalSize of one, or of a discarded block, 0.
-        "HeapSize" => ok(ctx.shared.borrow().heap.size_of(heap_arg(ctx, args, 2)).unwrap_or(u32::MAX)),
+        "HeapSize" => ok(crate::win32::crt_pool::size_of(ctx, memory, heap_arg(ctx, args, 2)).unwrap_or(u32::MAX)),
         "LocalSize" | "GlobalSize" => {
             let handle = args[0];
             let heap = ctx.shared.borrow().heap.same();
@@ -463,6 +466,7 @@ fn dispatch_call(
         "HeapReAlloc" => {
             // (HEAP_ZERO_MEMORY and HEAP_REALLOC_IN_PLACE_ONLY.)
             let (handle, size, zero, in_place) = (heap_arg(ctx, args, 2), args[3], args[1] & 0x8 != 0, args[1] & 0x10 != 0);
+            crate::win32::crt_pool::settle(ctx, memory, handle);
             match resize_block(ctx, memory, handle, size, zero, !in_place) {
                 Some(address) => ok(address),
                 None => {

@@ -206,7 +206,9 @@ impl Runner {
         } else if name.starts_with("OutputDebugString") {
             otw_vm::win32::lockless::debug_string(name, args, &self.vectored_handlers, &mut memory)
         } else if otw_vm::win32::lockless::heap_function(name) {
-            otw_vm::win32::lockless::heap_call(name, args, &self.heap, thread, &mut memory)
+            // (An x86 program's small blocks are the pool's, #3028.)
+            let pool_teb = u32::try_from(teb).ok().filter(|_| !self.arm64());
+            otw_vm::win32::lockless::heap_call_of(name, args, &self.heap, thread, pool_teb, &mut memory)
         } else {
             otw_vm::win32::lockless::call(name, args, &mut memory)
         };
