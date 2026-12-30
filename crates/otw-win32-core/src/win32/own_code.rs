@@ -196,6 +196,8 @@ pub mod testing {
         pub thread: u32,
         pub suspends: bool,
         pub suspended: bool,
+        /// The process's other threads, off the CPU.
+        pub others: Vec<u32>,
         /// Memory above 4 GiB (a 64-bit program's heap, #1963).
         pub high: std::collections::BTreeMap<u64, u8>,
     }
@@ -217,6 +219,7 @@ pub mod testing {
                 thread: 7,
                 suspends: false,
                 suspended: false,
+                others: Vec::new(),
                 high: Default::default(),
             }
         }
@@ -312,6 +315,9 @@ pub mod testing {
             self.regions.remove(index);
             self.room += size;
             true
+        }
+        fn waiting_threads(&self) -> Vec<u32> {
+            self.others.clone()
         }
         fn suspend_thread(&mut self) -> bool {
             self.suspended = self.suspends;

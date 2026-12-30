@@ -29,7 +29,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{busy, clear_wait, done, handle, is_pool, Kind, DUE_AT, IDLE};
-use crate::win32::waits::THREAD;
+use crate::win32::waits::{is_over, THREAD};
 use crate::win32::{ApiContext, GuestMemory};
 
 /// What the wait's calls have said of its queued callback.
@@ -48,7 +48,8 @@ pub(super) struct Queued {
 /// Whether the wait `block`'s object was signalled for its thread, which
 /// has yet to go on from its wait: stop event, change event, object.
 pub(super) fn pending(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> bool {
-    if !is_pool(ctx, memory, block, Kind::PoolWait) {
+    // (Over, its thread and stop event are another's.)
+    if !is_pool(ctx, memory, block, Kind::PoolWait) || is_over(memory, block) {
         return false;
     }
     let thread = memory.read_u64(block + THREAD).unwrap_or(0) as u32;

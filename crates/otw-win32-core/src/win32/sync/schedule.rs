@@ -311,6 +311,8 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
         shared.sync.own_code.remove(&thread);
         // (Ended inside a callback: the stack it was lent, #2595.)
         shared.callback_stacks.ended(thread);
+        // (Kept for the next timer, #3031.)
+        shared.timer_queues.thread_ended(thread);
         shared.sync.active.remove(thread);
         shared.sync.apcs.forget_thread(thread);
     }
@@ -544,6 +546,17 @@ pub(super) fn time_slice() -> std::time::Duration {
 #[cfg(test)]
 pub(crate) fn use_up_slice(ctx: &ApiContext) {
     ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+}
+
+/// `thread`, off the CPU in a wait, is run again: the call it makes again
+/// goes on with that wait and its time, as [`give_turns`] has it.
+#[cfg(test)]
+pub(crate) fn runs_again(ctx: &ApiContext, thread: u32) {
+    let mut shared = ctx.shared.borrow_mut();
+    if let Some(wait) = shared.sync.waits.remove(&thread) {
+        shared.sync.resumed.insert(thread, wait);
+        shared.sync.remaking.insert(thread);
+    }
 }
 
 /// The running thread's time slice does not end during its next API call,

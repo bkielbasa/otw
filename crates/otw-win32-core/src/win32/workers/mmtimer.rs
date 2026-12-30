@@ -107,6 +107,26 @@ impl Timers {
         }
         Some((id, timer))
     }
+
+    /// The thread that calls the timers back while none is set (nor
+    /// called): it does not keep the process (`kept`, #3031).
+    pub(super) fn idle_thread(&self) -> Option<u32> {
+        (self.block != 0 && self.set.is_empty() && self.calling.is_none()).then_some(self.thread)
+    }
+}
+
+/// The timers' thread is let go as the process ends: it ends.
+pub(super) fn let_go(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let (block, idle) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let timers = &mut shared.timer_queues.mm;
+        timers.thread = 0;
+        (std::mem::take(&mut timers.block), std::mem::take(&mut timers.idle))
+    };
+    if block != 0 {
+        crate::win32::waits::unregister(ctx, memory, block, 0);
+        win32(ctx, memory, "CloseHandle", &[idle]);
+    }
 }
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {

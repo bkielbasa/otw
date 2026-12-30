@@ -302,7 +302,7 @@ fn thread_leaves(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
 
 /// The process's threads other than the running one that have not ended,
 /// nor are about to with all told of it.
-fn others(ctx: &ApiContext, memory: &dyn GuestMemory) -> BTreeSet<u32> {
+pub(super) fn others(ctx: &ApiContext, memory: &dyn GuestMemory) -> BTreeSet<u32> {
     let mut threads: BTreeSet<u32> = memory.waiting_threads().into_iter().chain(memory.threads_beneath()).collect();
     let shared = ctx.shared.borrow();
     threads.extend(sync::live_threads(&shared.sync));
@@ -335,6 +335,10 @@ pub fn thread_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) ->
         // in it.)
         (shared.main_thread == me, notices.left.contains(&me))
     };
+    // (Threads kept for the next timer do not keep the process, #3031.)
+    if !crate::win32::workers::gone_before(ctx, memory) {
+        return Leave::Again;
+    }
     if !told && (first || !others(ctx, memory).is_empty()) {
         thread_leaves(ctx, memory);
     }

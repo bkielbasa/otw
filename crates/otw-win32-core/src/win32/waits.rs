@@ -42,15 +42,26 @@ pub(crate) const CONTEXT: u32 = 0x18;
 /// ... a registered wait's timeout (ms) and WT_* flags, ...
 pub(crate) const TIMEOUT: u32 = 0x20;
 pub(crate) const FLAGS: u32 = 0x24;
-/// ... the thread's handle (for UnregisterWaitEx to wait for it), ...
+/// ... the thread's handle, ...
 pub(crate) const THREAD: u32 = 0x30;
-/// ... and UnregisterWaitEx's completion event (32 bits), for the thread
-/// to set on its way out; [`EXITED`] once the thread is on its way out.
+/// ... UnregisterWaitEx's completion event (32 bits), for the thread to
+/// set when it is done with the wait; [`EXITED`] once it is, ...
 pub(crate) const COMPLETION: u32 = 0x38;
-pub(crate) const BLOCK_SIZE: u32 = 0x48;
+/// ... and what an UnregisterWaitEx that waits for that waits on: two
+/// handles, pointer-sized and side by side, an event the thread sets then
+/// (0: nobody waits) and the thread.
+pub(crate) const GONE: u32 = 0x40;
+pub(crate) const BLOCK_SIZE: u32 = 0x50;
 
-/// What the thread leaves in `COMPLETION` on its way out (not a handle).
+/// What the thread leaves in `COMPLETION` once it is done with the wait
+/// (not a handle). The block's stop event and thread are another wait's
+/// from then on (`workers::kept`, #3031), or none's.
 pub(crate) const EXITED: u32 = 1;
+
+/// Whether the thread of `wait` is done with it.
+pub(crate) fn is_over(memory: &mut dyn GuestMemory, wait: u32) -> bool {
+    memory.read_u32(wait + COMPLETION) == Some(EXITED)
+}
 
 fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
@@ -212,8 +223,10 @@ pub fn unregister(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: u32, com
         // and the event is set here.
         let event = completion != u32::MAX && completion != 0;
         let handed = event && matches!(memory.compare_exchange_u32(wait + COMPLETION, 0, completion), Some(Ok(_)));
-        let stop = memory.read_u64(wait + STOP).unwrap_or(0) as u32;
-        call(ctx, memory, "SetEvent", &[stop]);
+        if !is_over(memory, wait) {
+            let stop = memory.read_u64(wait + STOP).unwrap_or(0) as u32;
+            call(ctx, memory, "SetEvent", &[stop]);
+        }
         if event && !handed {
             call(ctx, memory, "SetEvent", &[completion]);
         }
@@ -224,17 +237,42 @@ pub fn unregister(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: u32, com
         ctx.shared.borrow().sync.objects.get(&thread),
         Some(crate::win32::sync::Object::Thread { id, .. }) if *id == memory.current_thread()
     );
-    if (completion == u32::MAX || again) && !own {
+    // (Made again it goes on with the wait it came off the CPU in, though
+    // that is over by now.)
+    if !own && (again || (completion == u32::MAX && !is_over(memory, wait))) {
         ctx.shared.borrow_mut().waits_stopping.insert(wait);
-        let result = call(ctx, memory, "WaitForSingleObject", &[thread, u32::MAX]);
-        // WAIT_OBJECT_0 with the thread still running: the caller came off
-        // the CPU, and makes the call again.
-        let off_cpu = result == 0 && !crate::win32::sync::thread_handle_ended(ctx, thread);
-        if !off_cpu {
-            ctx.shared.borrow_mut().waits_stopping.remove(&wait);
+        wait_until_over(ctx, memory, wait, thread);
+        // The thread still in the callback: the caller came off the CPU,
+        // and makes the call again. (One that ended in the callback says
+        // nothing in the block.)
+        if !is_over(memory, wait) && !crate::win32::sync::thread_handle_ended(ctx, thread) {
+            return true;
         }
+        // (Nobody else has the block's memory until here.)
+        if ctx.shared.borrow_mut().waits_stopping.remove(&wait) {
+            let gone = memory.read_ptr(wait + GONE).unwrap_or(0) as u32;
+            call(ctx, memory, "CloseHandle", &[gone]);
+            crate::win32::workers::forget_block(ctx, memory, wait);
+        }
+    } else {
+        crate::win32::workers::forget_block(ctx, memory, wait);
     }
     true
+}
+
+/// Wait until the thread of `wait` is done with it: it then sets an event
+/// made here, as it may go on with another one rather than end (#3031). Or
+/// until it ends, in the callback.
+fn wait_until_over(ctx: &ApiContext, memory: &mut dyn GuestMemory, wait: u32, thread: u32) {
+    let size = memory.ptr_size();
+    if memory.read_ptr(wait + GONE).unwrap_or(0) == 0 {
+        let error = ctx.shared.borrow().last_error;
+        let gone = call(ctx, memory, "CreateEventW", &[0, 1, 0, 0]);
+        ctx.shared.borrow_mut().last_error = error;
+        let _ = memory.write_ptr(wait + GONE, u64::from(gone));
+        let _ = memory.write_ptr(wait + GONE + size, u64::from(thread));
+    }
+    call(ctx, memory, "WaitForMultipleObjects", &[2, wait + GONE, 0, u32::MAX]);
 }
 
 #[cfg(test)]

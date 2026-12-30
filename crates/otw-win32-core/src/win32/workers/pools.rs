@@ -51,8 +51,9 @@ pub const POOL_WORKER: &str = "OTW_ThreadpoolWorker";
 
 const STATUS_INVALID_PARAMETER: u32 = 0xC000_000D;
 const STACK_SIZE_PARAM_IS_A_RESERVATION: u32 = 0x1_0000;
-/// How long a worker above the minimum waits for a callback before it ends.
-const IDLE_MS: u32 = 30_000;
+/// How long a worker above the minimum, or a timer's thread kept for the
+/// next one (`kept`), waits for something to do before it ends.
+pub(super) const IDLE_MS: u32 = 30_000;
 /// A worker's state (`own_code::Running`) while it waits for a callback;
 /// else the key of the call it is in, or 0.
 const WAITING: u64 = u64::MAX;

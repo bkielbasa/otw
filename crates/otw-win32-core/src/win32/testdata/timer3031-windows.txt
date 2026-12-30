@@ -1,0 +1,24 @@
+# The threads of timer-queue timers, thread-pool timers and registered waits
+# (#3031): measured by scripts/windows-oracle/timer3031.c on GitHub Actions'
+# Windows runners, run 52718177526 (2026-12-30), Windows Server 2025 and
+# 2022, x86 and x64: of some lines, the parts all four printed alike. "ids":
+# 20 one-shot ones one after another, how many threads called back. "state after N":
+# what the second callback on a thread finds when the first set its last
+# error (0), a TLS value (1, 32-bit: fewer digits) or its priority (2),
+# or impersonated (12). "idle": the process's threads, 29 s after six
+# callbacks at once were done. "leaveN": the first thread calls ExitThread(5)
+# with no timer made (0), one that fired and was deleted (1) or not (2).
+ids default calls=20 distinct=1
+ids intimer calls=20 distinct=1
+ids persistent calls=20 distinct=1
+ids once calls=20 distinct=1
+ids pool calls=20 distinct=1
+ids wait calls=20 distinct=1
+state after 0 error=0
+state after 2 error=0 priority=2
+state after 12 error=0 token=0
+idle at=0 threads=8
+idle at=29 threads=5
+leave0 wait=0 seconds=0 code=5
+leave1 wait=0 seconds=0 code=5
+leave2 wait=0 seconds=0 code=5
