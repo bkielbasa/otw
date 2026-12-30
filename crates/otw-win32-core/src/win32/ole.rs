@@ -863,9 +863,18 @@ pub fn dispatch(
                     crate::win32::clipboard::release_medium(ctx, memory, w[0]);
                     ok(0)
                 }
+                // Itself, and nothing it is not: CoMarshalInterface asks
+                // for IMarshal, and took the clipboard's data object at
+                // its word (LibreOffice hands it to another thread for
+                // each paste, #2953).
                 "DataObj_QueryInterface" | "EnumFmt_QueryInterface" => {
-                    out(memory, w[2], args[0]);
-                    ok(S_OK)
+                    // IDataObject, IEnumFORMATETC.
+                    let mut own = IID_IUNKNOWN;
+                    own[0..2].copy_from_slice(&if name == "DataObj_QueryInterface" { [0x0E, 1] } else { [0x03, 1] });
+                    let iid = memory.read_bytes_at(w[1], 16).unwrap_or_default();
+                    let found = iid == IID_IUNKNOWN || iid == own;
+                    out(memory, w[2], if found { args[0] } else { 0 });
+                    ok(if found { S_OK } else { E_NOINTERFACE })
                 }
                 "DataObj_AddRef" | "DataObj_Release" | "EnumFmt_AddRef" | "EnumFmt_Release" => {
                     ok(1)

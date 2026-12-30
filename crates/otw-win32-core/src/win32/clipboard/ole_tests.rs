@@ -41,6 +41,42 @@ fn a_64_bit_program_gets_and_gives_the_clipboard_through_ole() {
 }
 
 #[test]
+fn the_clipboards_objects_are_only_what_they_are() {
+    // CoMarshalInterface asks an object for IMarshal: told "yes" by the
+    // clipboard's, it called GetData for GetUnmarshalClass and gave up,
+    // and nothing of another program could be pasted in LibreOffice,
+    // which hands the object to its main thread (#2953).
+    const E_NOINTERFACE: u32 = 0x8000_4002;
+    let interface = |first: u16| {
+        let mut iid = [0u8; 16];
+        iid[..2].copy_from_slice(&first.to_le_bytes());
+        iid[8] = 0xC0;
+        iid[15] = 0x46;
+        iid
+    };
+    let (unknown, imarshal, enum_formats, data) = (0, 0x03, 0x103, 0x10E);
+    for ptr_size in [4, 8] {
+        let ctx = ApiContext::default();
+        let mut memory = Bytes(Default::default(), ptr_size);
+        set_unicode_text(&ctx, &mut memory, 0, &"text".encode_utf16().collect::<Vec<_>>());
+        assert_eq!(ole(&ctx, &mut memory, "OleGetClipboard", &[0x100]), 0);
+        let object = memory.read_ptr(0x100).unwrap() as u32;
+        assert_eq!(ole(&ctx, &mut memory, "DataObj_EnumFormatEtc", &[object, 1, 0x100]), 0);
+        let formats = memory.read_ptr(0x100).unwrap() as u32;
+        for (name, this, own) in [("DataObj_QueryInterface", object, data), ("EnumFmt_QueryInterface", formats, enum_formats)] {
+            for first in [unknown, imarshal, enum_formats, data] {
+                memory.write_bytes(0x200, &interface(first)).unwrap();
+                memory.write_ptr(0x300, 0x5555).unwrap();
+                let answer = ole(&ctx, &mut memory, name, &[this, 0x200, 0x300]);
+                let there = memory.read_ptr(0x300).unwrap() as u32;
+                let expected = if first == unknown || first == own { (0, this) } else { (E_NOINTERFACE, 0) };
+                assert_eq!((answer, there), expected, "{name} {first:#x}, pointers of {ptr_size}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_64_bit_programs_data_object_is_read_with_64_bit_layouts() {
     // OleSetClipboard of a 64-bit program's IDataObject: its methods
     // through 64-bit vtable entries, its formats and media as 64-bit
