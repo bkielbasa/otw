@@ -1221,6 +1221,7 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "_isatty" => ok(isatty(ctx, p(0) as i32)),
         "_dup" => match fd_of(ctx, p(0) as i32) {
             Some(fd) => {
+                let fd = io::duplicate(ctx, memory, fd);
                 let copy = new_fd(ctx, fd);
                 set_fd_mode(ctx, copy, fd_mode(ctx, p(0) as i32));
                 ok(copy as u64)

@@ -191,9 +191,9 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if from == to {
                 return ok(0);
             }
-            let copy = duplicate(ctx, fd);
+            let copy = duplicate(ctx, memory, fd);
             if state(ctx, |s| s.fds.contains_key(&to)) {
-                close_fd(ctx, to);
+                close_fd_handle(ctx, memory, to);
             }
             state(ctx, |s| s.fds.insert(to, copy));
             // In its mode, appending if it did; inheritable (#2145).
@@ -491,26 +491,25 @@ fn set_max_streams(ctx: &ApiContext, limit: i32) -> Result<u32, Option<u32>> {
     Ok(limit as u32)
 }
 
-/// Another descriptor for what `fd` is: its own handle to an open file.
-fn duplicate(ctx: &ApiContext, fd: Fd) -> Fd {
+/// What another descriptor for `fd` has: a handle of its own to the same
+/// file or pipe, as DuplicateHandle makes it. Closing the one leaves the
+/// other: GCC's driver hands each program it starts copies of its standard
+/// output and error and closes them, and with one handle for both a pipe
+/// was gone after the first: an IDE never saw the linker's errors (#2963).
+/// (Inheritable, as the C runtime duplicates it: a child it starts gets
+/// the descriptor, #2145.)
+pub(super) fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: Fd) -> Fd {
     let Fd::File(handle) = fd else { return fd };
-    if crt::is_null_handle(ctx, handle) {
-        return crt::open_file(ctx, b"NUL", true, true, false, false, false).map_or(fd, Fd::File);
-    }
-    let mut shared = ctx.shared.borrow_mut();
-    // The same host file (#1500), as DuplicateHandle's copy.
-    match shared.files.get(&handle).cloned() {
-        Some(file) => {
-            // (Every handle value in use, #1466: the same handle.)
-            let Some(copy) = shared.alloc_kernel_handle() else { return fd };
-            shared.files.insert(copy, file);
-            // (Inheritable, as the C runtime duplicates it: a child it
-            // starts gets the descriptor, #2145.)
-            shared.own_inheritable.insert(copy);
-            Fd::File(copy)
-        }
-        // A pipe: the same handle.
-        None => fd,
+    let out = static_block(ctx, memory, "duplicate", 8);
+    let args = [u32::MAX, handle, u32::MAX, out, 0, 1, 2];
+    let made = match crate::win32::ipc::call(ctx, memory, "DuplicateHandle", &args.map(u64::from)) {
+        Some(outcome) => outcome.value,
+        None => win32(ctx, memory, "KERNEL32.dll", "DuplicateHandle", &args),
+    };
+    // (Every handle value in use, #1466: the same handle.)
+    match memory.read_u32(out) {
+        Some(copy) if made != 0 && copy != 0 => Fd::File(copy),
+        _ => fd,
     }
 }
 

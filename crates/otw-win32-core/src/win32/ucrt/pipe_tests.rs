@@ -68,6 +68,49 @@ fn a_pipe_is_two_descriptors_and_carries_what_is_written() {
     assert_eq!(call(&ctx, &mut m, "_close", &[u64::from(read)]), 0);
 }
 
+/// GCC's driver, its standard output and error one pipe an IDE reads,
+/// hands each program it starts a `_dup` of them and closes the copies
+/// after: the pipe stays for the linker's errors (#2963).
+#[test]
+fn closing_a_copy_of_a_standard_descriptor_leaves_the_pipe() {
+    let (ctx, mut m) = process();
+    assert_ne!(kernel(&ctx, &mut m, "CreatePipe", &[FDS, FDS + 4, 0, 0]), 0);
+    let (read, write) = (m.read_u32(FDS).unwrap(), m.read_u32(FDS + 4).unwrap());
+    ctx.shared.borrow_mut().std_handles[1] = write;
+    ctx.shared.borrow_mut().std_handles[2] = write;
+    m.write_bytes(BUF, b"error").unwrap();
+    for _child in ["cc1", "as", "collect2"] {
+        let copies = [1, 2].map(|fd| call(&ctx, &mut m, "_dup", &[fd]));
+        let handles = copies.map(|fd| call(&ctx, &mut m, "_get_osfhandle", &[fd]) as u32);
+        assert!(handles[0] != handles[1] && !handles.contains(&write), "{handles:?} {write}");
+        assert!(copies.iter().all(|&fd| inherited(&ctx, &mut m, fd as u32)));
+        assert_eq!(call(&ctx, &mut m, "_write", &[copies[1], u64::from(BUF), 5]), 5);
+        for fd in copies {
+            assert_eq!(call(&ctx, &mut m, "_close", &[fd]), 0);
+        }
+        assert_eq!(crate::win32::ipc::pipe_write(&ctx, handles[1], b"x"), None, "the copy is closed");
+    }
+    assert_eq!(call(&ctx, &mut m, "_write", &[2, u64::from(BUF), 5]), 5);
+    let reader = call(&ctx, &mut m, "_open_osfhandle", &[u64::from(read), O_BINARY]);
+    assert_eq!(call(&ctx, &mut m, "_read", &[reader, u64::from(BUF), 64]), 20);
+}
+
+/// Standard output put on a pipe for a while and back (`_dup`, `_dup2`,
+/// `_dup2`): the pipe's reader then sees its end.
+#[test]
+fn a_descriptor_put_back_closes_the_pipe_it_had() {
+    let (ctx, mut m) = process();
+    let (_, [read, write]) = pipe(&ctx, &mut m, O_BINARY);
+    let saved = call(&ctx, &mut m, "_dup", &[1]);
+    assert_eq!(call(&ctx, &mut m, "_dup2", &[u64::from(write), 1]), 0);
+    assert_eq!(call(&ctx, &mut m, "_close", &[u64::from(write)]), 0);
+    m.write_bytes(BUF, b"out").unwrap();
+    assert_eq!(call(&ctx, &mut m, "_write", &[1, u64::from(BUF), 3]), 3);
+    assert_eq!(call(&ctx, &mut m, "_dup2", &[saved, 1]), 0);
+    assert_eq!(call(&ctx, &mut m, "_read", &[u64::from(read), u64::from(BUF), 64]), 3);
+    assert_eq!(call(&ctx, &mut m, "_read", &[u64::from(read), u64::from(BUF), 64]), 0, "the end");
+}
+
 #[test]
 fn a_pipes_handles_are_inherited_unless_noinherit() {
     let (ctx, mut m) = process();
