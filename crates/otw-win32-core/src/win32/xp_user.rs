@@ -65,7 +65,9 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ExtractAssociatedIconExW" | "ExtractAssociatedIconExA" => 4,
         "GetShortPathNameW" | "GetShortPathNameA" | "GetLongPathNameW" | "GetLongPathNameA" => 3,
         // cdecl: the caller pops; the count bounds the arguments read.
-        "wsprintfW" => 8,
+        // (buffer, format, ...): as many values as a format may use (#2958:
+        // 8 gave a status bar's last four values zero).
+        "wsprintfW" => 2 + crate::win32::controls::WSPRINTF_VALUES,
         "wvsprintfW" => 3,
         "ShowCursor" | "GetWindowContextHelpId" | "TrackMouseEvent" | "CloseWindow" | "OpenIcon"
         | "SHGetMalloc" | "SHGetDesktopFolder" | "ShellExecuteExW"

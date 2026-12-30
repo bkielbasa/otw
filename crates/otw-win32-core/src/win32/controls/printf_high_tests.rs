@@ -71,7 +71,8 @@ fn wsprintfw_takes_a_64_bit_programs_slots_and_strings_whole() {
     let out = HEAP + 0x100;
     let mut args = vec![out, format];
     args.extend_from_slice(&values);
-    args.resize(8, 0);
+    // (As many slots as the call reads: the buffer, the format, 16.)
+    args.resize(18, 0);
     assert_eq!(user32(&ctx, &mut m, "wsprintfW", &args), (expected.len() / 2 - 1) as u64);
     assert_eq!(m.read_bytes_at(out, expected.len()), Some(expected.clone()));
     let list = HEAP + 0x400;

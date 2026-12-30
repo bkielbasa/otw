@@ -59,6 +59,13 @@ pub fn format_printf_slots(
     format_slots(memory, format, args, va_list, unicode, x64, false)
 }
 
+/// How many values a cdecl wsprintf-family call reads after its format (the
+/// caller pops them; a caller's frame beyond the ones its format uses is
+/// read, not used). Notepad4's status bar passes ten after its format (the
+/// stack words past the fourth, #2958): a shorter bound hands the last of
+/// them zero, which printed as "(null)".
+pub const WSPRINTF_VALUES: usize = 16;
+
 /// USER32's wsprintfA/W and wvsprintfA/W: `format_printf_slots` with the
 /// size prefixes and %p as Windows formats them (wsp2063, #2075): %p is
 /// its whole slot as 16 upper-case digits in a 64-bit process (8 in a
@@ -381,3 +388,7 @@ mod high_tests;
 #[cfg(test)]
 #[path = "printf_windows_tests.rs"]
 mod windows_tests;
+
+#[cfg(test)]
+#[path = "printf_count_tests.rs"]
+mod count_tests;

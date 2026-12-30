@@ -275,8 +275,8 @@ pub(super) fn builtin_proc(
 }
 
 pub const WM_DISPLAYCHANGE: u32 = 0x007E;
-/// How many values wsprintfA reads after its format.
-pub(super) const WSPRINTF_VALUES: usize = 16;
+/// How many values wsprintfA reads after its format (in controls).
+pub(super) use crate::win32::controls::WSPRINTF_VALUES;
 
 /// The host changed the screen's size to `width` x `height`: the program
 /// sees the new size at once (GetSystemMetrics, the work area), and each

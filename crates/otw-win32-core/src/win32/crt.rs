@@ -296,8 +296,12 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "strtol" | "strtoul" | "fgets" | "fseek" | "_gcvt" | "vsprintf" | "memmove" | "memchr"
         | "strncmp" | "_strnicmp" | "strncat" | "_mbsncpy" | "_mbsnbcpy" | "_mbsncmp"
         | "_mbsnicmp" | "_mbsnbicmp" | "_read" | "_write" | "_lseek" | "_vsnprintf" => 3,
-        "fread" | "fwrite" | "strftime" | "_snprintf" => 4,
-        "sprintf" | "_beginthread" => 8,
+        "fread" | "fwrite" | "strftime" => 4,
+        // (The printf family's values follow the fixed arguments: as many as
+        // a format may use, not the count of the old fixed ones (#2958).)
+        "sprintf" => 2 + crate::win32::controls::WSPRINTF_VALUES,
+        "_snprintf" => 3 + crate::win32::controls::WSPRINTF_VALUES,
+        "_beginthread" => 8,
         "_beginthreadex" => 6,
         _ => return None,
     })
