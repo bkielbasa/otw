@@ -1150,8 +1150,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // not, with flags of DWM_BB_ENABLE, DWM_BB_BLURREGION and
         // DWM_BB_TRANSITIONONMAXIMIZED; E_INVALIDARG for no flags or others,
         // no structure, and no window, a child, the desktop (`api1884.c`
-        // `dwm-*`, #1884). Nothing is blurred: the window is drawn as it
-        // was.
+        // `dwm-*`, #1884). DWM_BB_ENABLE's fEnable: the window is composed
+        // with its pixels' alpha (`dcomp3020.c`, #3020); nothing is blurred.
         "DwmEnableBlurBehindWindow" => {
             let flags = if whole(1) == 0 { 0 } else { memory.read_u32_at(whole(1)).unwrap_or(0) };
             let window = args[0] != 0 && call(ctx, memory, "USER32.dll", "IsWindow", &[args[0]]) != 0;
@@ -1159,6 +1159,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let desktop = args[0] == call(ctx, memory, "USER32.dll", "GetDesktopWindow", &[]);
             if flags == 0 || flags & !0x7 != 0 || !window || child || desktop {
                 return ok(E_INVALIDARG);
+            }
+            if flags & 1 != 0 {
+                let enable = memory.read_u32_at(whole(1) + 4).unwrap_or(0) != 0;
+                crate::win32::see_through::blur_behind(&mut ctx.shared.borrow_mut(), args[0], enable);
             }
             ok(S_OK)
         }

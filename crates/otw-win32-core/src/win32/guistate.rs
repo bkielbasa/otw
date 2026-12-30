@@ -156,6 +156,9 @@ pub struct GuestWindow {
     /// DwmExtendFrameIntoClientArea's margins: its client area (or bands
     /// of it) is glass, composed with its pixels' alpha (#288, #338).
     pub glass: Option<see_through::Glass>,
+    /// DwmEnableBlurBehindWindow's fEnable: composed with its pixels'
+    /// alpha, as a sheet of glass is (#3020).
+    pub blur_behind: bool,
     /// Where a layered window lets the mouse through (its key colour,
     /// alpha 0 per pixel), found when it is painted or updated (#337).
     pub holes: Option<std::sync::Arc<see_through::Holes>>,

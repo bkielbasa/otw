@@ -50,6 +50,9 @@ pub enum Kind {
     /// IDCompositionDesktopDevice (and IDCompositionDevice2, whose
     /// methods come first): DirectComposition's device (#206).
     DcompDevice,
+    /// IDCompositionDevice, Windows 8's: its methods in another order,
+    /// and an object of its own (#3020; Qt Quick asks for it).
+    DcompFirstDevice,
     /// IDCompositionTarget: a window's composition.
     DcompTarget,
     /// IDCompositionVisual2.
@@ -111,7 +114,7 @@ pub enum Kind {
     Duplication,
 }
 
-pub const KINDS: [Kind; 66] = [
+pub const KINDS: [Kind; 67] = [
     Kind::Factory,
     Kind::Adapter,
     Kind::Output,
@@ -146,6 +149,7 @@ pub const KINDS: [Kind; 66] = [
     Kind::KeyedMutex,
     Kind::Multithread,
     Kind::DcompDevice,
+    Kind::DcompFirstDevice,
     Kind::DcompTarget,
     Kind::DcompVisual,
     Kind::DcompClip,
@@ -603,6 +607,32 @@ pub fn methods(kind: Kind) -> Vec<&'static str> {
             "CreateSurfaceFromHandle",
             "CreateSurfaceFromHwnd",
         ],
+        Kind::DcompFirstDevice => vec![
+            "Commit",
+            "WaitForCommitCompletion",
+            "GetFrameStatistics",
+            "CreateTargetForHwnd",
+            "CreateVisual",
+            "CreateSurface",
+            "CreateVirtualSurface",
+            "CreateSurfaceFromHandle",
+            "CreateSurfaceFromHwnd",
+            "CreateTranslateTransform",
+            "CreateScaleTransform",
+            "CreateRotateTransform",
+            "CreateSkewTransform",
+            "CreateMatrixTransform",
+            "CreateTransformGroup",
+            "CreateTranslateTransform3D",
+            "CreateScaleTransform3D",
+            "CreateRotateTransform3D",
+            "CreateMatrixTransform3D",
+            "CreateTransform3DGroup",
+            "CreateEffectGroup",
+            "CreateRectangleClip",
+            "CreateAnimation",
+            "CheckDeviceState",
+        ],
         Kind::DcompTarget => vec!["SetRoot"],
         // Overloads sit in the vtable in reverse order of their
         // declaration in dcomp.h: the IDCompositionAnimation* (or
@@ -859,6 +889,7 @@ pub fn arg_count(kind: Kind, method: &str) -> Option<usize> {
     if matches!(
         kind,
         Kind::DcompDevice
+            | Kind::DcompFirstDevice
             | Kind::DcompTarget
             | Kind::DcompVisual
             | Kind::DcompClip
@@ -1174,6 +1205,7 @@ pub const IDXGIRESOURCE1: &str = "30961379-4609-4a41-998e-54fe567ee0c1";
 pub const ID3D11DEVICE1: &str = "a04bfb29-08ef-43d6-a49c-a9bdbdcbe686";
 pub const IDXGIKEYEDMUTEX: &str = "9d8e1289-d7b3-465f-8126-250e349af85d";
 pub const ID3D10MULTITHREAD: &str = "9b7e4e00-342c-4106-a19f-4f2704f689f0";
+pub const IDCOMPOSITIONDEVICE: &str = "c37ea93a-e7aa-450d-b16f-9746cb0407f3";
 pub const IDCOMPOSITIONDEVICE2: &str = "75f6468d-1b8e-447c-9bc6-75fea80b5b25";
 pub const IDCOMPOSITIONDESKTOPDEVICE: &str = "5f4633fe-1e08-4cb8-8c75-ce24333f5602";
 pub const IDCOMPOSITIONSURFACE: &str = "bb8a4953-2c99-4f5a-96f5-4819027fa3ac";
@@ -1262,6 +1294,7 @@ pub fn interfaces(kind: Kind) -> &'static [&'static str] {
         Kind::KeyedMutex => &[IDXGIOBJECT, IDXGIDEVICESUBOBJECT, IDXGIKEYEDMUTEX],
         Kind::Multithread => &[ID3D10MULTITHREAD],
         Kind::DcompDevice => &[IDCOMPOSITIONDEVICE2, IDCOMPOSITIONDESKTOPDEVICE],
+        Kind::DcompFirstDevice => &[IDCOMPOSITIONDEVICE],
         Kind::DcompTarget => &["eacdd04c-117e-4e17-88f4-d1b12b0e3d89"],
         Kind::DcompVisual => &["4d93059d-097b-4651-9a60-f0f25116e2f3", "e8de1639-4331-4b26-bc5f-6a321d347a85"],
         Kind::DcompClip => &["64ac3703-9d3f-45ec-a109-7cac0e7a13a7", "9842ad7d-d9cf-4908-aed7-48b51da5e7c2"],
@@ -1417,6 +1450,8 @@ mod tests {
         assert_eq!(total(Kind::Multithread), 7);
         // IDCompositionDesktopDevice: IDCompositionDevice2's 24 and 3.
         assert_eq!(total(Kind::DcompDevice), 27);
+        // dcomp.h's IDCompositionDevice (#3020).
+        assert_eq!(total(Kind::DcompFirstDevice), 27);
         assert_eq!(total(Kind::DcompTarget), 4);
         // IDCompositionVisual's 20 and IDCompositionVisual2's 2.
         assert_eq!(total(Kind::DcompVisual), 22);

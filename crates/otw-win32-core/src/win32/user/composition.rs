@@ -12,8 +12,8 @@
 //!   ERROR_INVALID_HANDLE. No structure is ERROR_NOACCESS.
 //! - Of the other attributes some can be set and some can not, by number,
 //!   an accent (19) of 16 bytes among those that can. OTW answers as
-//!   Windows and changes nothing for them: the window is drawn as it was,
-//!   as with DwmEnableBlurBehindWindow. Above 26 is Server 2022's answer.
+//!   Windows and changes nothing for them: the window is drawn as it was.
+//!   Above 26 is Server 2022's answer.
 
 #[allow(unused_imports)]
 use crate::platform as std;

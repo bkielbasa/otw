@@ -68,18 +68,28 @@ fn surface_format(format: u32) -> bool {
 /// DCompositionCreateDevice(2, 3)(rendering device, iid, &device). The
 /// rendering device (an IDXGIDevice or ID3D11Device, or none) is not
 /// needed: composition reads the swap chains' pictures on the CPU. The
-/// IID and the out at whole addresses (#2028).
-pub(super) fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, rendering: u32, iid: u64, out: u64) -> u64 {
+/// IID and the out at whole addresses (#2028). Each makes an
+/// IDCompositionDevice, and all but the first (`first`) an
+/// IDCompositionDesktopDevice; asked for any other interface, IUnknown
+/// and IDCompositionDevice2 too, they answer E_NOINTERFACE
+/// (`dcomp3020.c`, #3020).
+pub(super) fn create_device(ctx: &ApiContext, memory: &mut dyn GuestMemory, first: bool, rendering: u32, iid: u64, out: u64) -> u64 {
     if out == 0 {
         return E_POINTER;
+    }
+    let asked = bytes_at(memory, iid, 16);
+    let old = asked == com::guid_bytes(com::IDCOMPOSITIONDEVICE);
+    if !old && (first || asked != com::guid_bytes(com::IDCOMPOSITIONDESKTOPDEVICE)) {
+        put_ptr_at(memory, out, 0);
+        return E_NOINTERFACE;
     }
     // Surfaces hand out textures of this device to draw in: ANGLE takes
     // only its own device's (EGL_D3D_TEXTURE_ANGLE).
     let rendering = if rendering == 0 { 0 } else { device_of(ctx, rendering).unwrap_or(0) };
-    let va = new_object(ctx, memory, Object::DcompDevice { rendering });
-    let hr = query_at(ctx, memory, va, iid, out);
-    release(ctx, va);
-    hr
+    let made = if old { Object::DcompFirstDevice { rendering } } else { Object::DcompDevice { rendering } };
+    let va = new_object(ctx, memory, made);
+    put_ptr_at(memory, out, va);
+    S_OK
 }
 
 /// DCompositionCreateSurfaceHandle(access, security attributes,
@@ -263,7 +273,7 @@ fn with_visual<R>(ctx: &ApiContext, va: u32, f: impl FnOnce(&mut Visual) -> R) -
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, method: &str, this: u32, a: &[u64]) -> u64 {
     let p = |i: usize| a.get(i).copied().unwrap_or(0) as u32;
     match kind {
-        Kind::DcompDevice => device_call(ctx, memory, method, this, a),
+        Kind::DcompDevice | Kind::DcompFirstDevice => device_call(ctx, memory, method, this, a),
         Kind::DcompTarget => match method {
             "SetRoot" => {
                 let root = p(1);
@@ -465,6 +475,14 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
             S_OK
         }
         "WaitForCommitCompletion" => S_OK,
+        // (&valid): the device is never lost.
+        "CheckDeviceState" => {
+            if w(1) == 0 {
+                return E_INVALIDARG;
+            }
+            let _ = memory.write_u32_at(w(1), 1);
+            S_OK
+        }
         // DCOMPOSITION_FRAME_STATISTICS: five 8-byte fields.
         "GetFrameStatistics" => {
             let _ = memory.write_bytes_at(w(1), &[0; 40]);
@@ -548,7 +566,7 @@ fn device_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, method: &str, thi
         }
         "CreateSurface" | "CreateVirtualSurface" => {
             let rendering = match object(ctx, this) {
-                Some(Object::DcompDevice { rendering }) => rendering,
+                Some(Object::DcompDevice { rendering } | Object::DcompFirstDevice { rendering }) => rendering,
                 _ => 0,
             };
             create_surface(ctx, memory, rendering, method == "CreateVirtualSurface", a)
@@ -1274,6 +1292,8 @@ fn compose(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32) {
     show(ctx, memory, hwnd, width as i32, height as i32, &picture, true);
 }
 
+#[cfg(test)]
+mod first_device_tests;
 #[cfg(test)]
 mod high_tests;
 

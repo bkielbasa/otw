@@ -109,8 +109,10 @@ enum Object {
     /// context), and whether it is protected.
     Multithread { device: u32, protected: bool },
     /// A DirectComposition device, over the Direct3D device `rendering`
-    /// (0: none) whose textures its surfaces hand out to draw in.
+    /// (0: none) whose textures its surfaces hand out to draw in; the
+    /// second as Windows 8's IDCompositionDevice (#3020).
     DcompDevice { rendering: u32 },
+    DcompFirstDevice { rendering: u32 },
     /// A composition target: `hwnd`'s, made by the DirectComposition
     /// device `device`, showing the visual `root`.
     DcompTarget { device: u32, hwnd: u32, root: u32 },
@@ -189,6 +191,7 @@ impl Object {
             Object::KeyedMutex { .. } => Kind::KeyedMutex,
             Object::Multithread { .. } => Kind::Multithread,
             Object::DcompDevice { .. } => Kind::DcompDevice,
+            Object::DcompFirstDevice { .. } => Kind::DcompFirstDevice,
             Object::DcompTarget { .. } => Kind::DcompTarget,
             Object::DcompVisual(_) => Kind::DcompVisual,
             Object::DcompClip(_) => Kind::DcompClip,
@@ -895,7 +898,7 @@ fn export(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
         }
         _ if com::COMPILER_EXPORTS.contains(&name) => compiler_export(ctx, memory, name, a),
         "DCompositionCreateSurfaceHandle" => composition::create_surface_handle(ctx, memory, w(2)),
-        _ if com::DCOMP_EXPORTS.contains(&name) => composition::create_device(ctx, memory, p(0), w(1), w(2)),
+        _ if com::DCOMP_EXPORTS.contains(&name) => composition::create_device(ctx, memory, name == "DCompositionCreateDevice", p(0), w(1), w(2)),
         _ => E_NOTIMPL,
     }
 }
@@ -1162,6 +1165,7 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: Kind, metho
         Kind::Device => making(ctx, Some(this), || device(ctx, memory, method, this, a)),
         Kind::Context => context(ctx, memory, method, this, a),
         Kind::DcompDevice
+        | Kind::DcompFirstDevice
         | Kind::DcompTarget
         | Kind::DcompVisual
         | Kind::DcompClip

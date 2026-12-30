@@ -15,7 +15,8 @@
 //!   compositor window, a premultiplied swap chain) is composed over it with
 //!   its own alpha. Firefox's popups (menus, panels) are such windows: black
 //!   under a WebRender picture whose rounded corners and shadow margin have
-//!   alpha 0.
+//!   alpha 0. `DwmEnableBlurBehindWindow` does the same to the whole window
+//!   (Qt Quick's popups, #3020).
 //!
 //! OTW composes opaque windows by copying them (`gdi::compose_window`); only
 //! windows that ask for it are blended here, over what the desktop (or a
@@ -220,7 +221,7 @@ pub fn look(window: &GuestWindow) -> Look {
             Some(_) => {}
         }
     }
-    if let Some(glass) = window.glass {
+    if let Some(glass) = if window.blur_behind { Some(Glass::Sheet) } else { window.glass } {
         let (l, t, r, b) = crate::win32::user::nc_insets(window);
         let client = Rect::new(l, t, (window.width - r).max(l), (window.height - b).max(t));
         let inner = match glass {
@@ -231,6 +232,23 @@ pub fn look(window: &GuestWindow) -> Look {
         return Look::Glass { client, inner, backdrop };
     }
     Look::Opaque
+}
+
+/// DwmEnableBlurBehindWindow switched on or off for top-level window
+/// `hwnd`. On, the whole window is composed with its pixels' alpha,
+/// whatever blur region was given (GDI's have none: added to what is
+/// behind); off, it is opaque again. Qt and GLFW make a window
+/// see-through so, with an empty region (#3020, `dcomp3020.c` on Windows
+/// Server 2025 and 2022). Windows also blurs and dims what is behind the
+/// region; OTW does not.
+pub fn blur_behind(shared: &mut crate::win32::SharedState, hwnd: u32, enable: bool) {
+    let Some(window) = shared.gui.window_mut(hwnd) else { return };
+    if window.blur_behind == enable {
+        return;
+    }
+    window.blur_behind = enable;
+    crate::win32::user::sync_surface_alpha(shared, hwnd);
+    shared.gui.mark_dirty();
 }
 
 /// Whether `window`'s surface keeps an alpha byte: a glass window's, or a
@@ -504,6 +522,10 @@ pub fn blend_frame(frame: &mut Surface, clip: &Region, x: i32, y: i32, width: i3
         }
     }
 }
+
+#[cfg(test)]
+#[path = "see_through_blur_tests.rs"]
+mod blur_tests;
 
 #[cfg(test)]
 mod tests {
