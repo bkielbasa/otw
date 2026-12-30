@@ -1,0 +1,66 @@
+open file good: 1 error=2012
+get file size-only: 0 error=122 size=132 untouched
+get file short: 0 error=122 size=132 untouched
+get file exact: 1 error=57005 size=132 same
+get file long: 1 error=57005 size=132 same
+get file no-size: 0 error=87 size=0 untouched
+close file: 1 error=57005
+close file again: 0 error=87
+get closed: 0 error=87 size=512 untouched
+close null: 0 error=87
+close junk: exception 0xc0000005
+get null: 0 error=87 size=512 untouched
+get junk: exception 0xc0000005
+open file zeros: 0 error=2011
+close zeros: 0 error=87
+open file empty: 0 error=2011
+close empty: 0 error=87
+open file missing: 0 error=2
+open file missing-name: 0 error=2
+open file null-name: 0 error=87
+open file size-0: 0 error=87
+close size-0: 0 error=87
+open file size-2: 0 error=2
+close size-2: 0 error=87
+open file access-0: 0 error=87
+close access-0: 0 error=87
+open file access-3: 0 error=87
+close access-3: 0 error=87
+open file readwrite: 1 error=2012
+close readwrite: 1 error=57005
+open file mode-0: 0 error=87
+close mode-0: 0 error=87
+open file create-new: 0 error=80
+close create-new: 0 error=87
+open file open-always: 1 error=2012
+close open-always: 1 error=57005
+open file installed-name: 1 error=2012
+close installed-name: 1 error=57005
+open file installed-path: 1 error=2012
+close installed-path: 1 error=57005
+open file current-folder-name: 0 error=2
+close current-folder-name: 0 error=87
+open file current-folder-path: 1 error=2012
+close current-folder-path: 1 error=57005
+open memory good: 1 error=2012
+get memory size-only: 0 error=122 size=132 untouched
+get memory exact: 1 error=57005 size=132 same
+close memory: 1 error=57005
+open memory longer: 1 error=2012
+get memory longer: 1 error=57005 size=132 same
+close memory longer: 1 error=57005
+open memory zeros: 0 error=2011
+close memory zeros: 0 error=87
+open memory short: 0 error=2011
+close memory short: 0 error=87
+open memory empty: 1 error=2012
+close memory empty: 1 error=57005
+open memory null: 0 error=87
+close memory null: 0 error=87
+open memory mode-0: 1 error=2012
+close memory mode-0: 1 error=57005
+open null-profile: 0 error=87
+open type-0: 0 error=87
+close type-0: 0 error=87
+open type-3: 0 error=87
+close type-3: 0 error=87

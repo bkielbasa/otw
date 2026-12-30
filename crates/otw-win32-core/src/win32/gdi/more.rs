@@ -86,6 +86,8 @@ pub struct GdiMore {
     pub color_spaces: HashMap<u32, ColorSpace>,
     /// The default colour space's handle (0: not asked for yet).
     pub default_space: u32,
+    /// The colour profiles OpenColorProfile opened, by handle.
+    pub profiles: HashMap<u32, Vec<u8>>,
     /// SetDeviceGammaRamp's ramp: 3 * 256 values (none: the straight one).
     pub gamma: Option<Vec<u16>>,
     /// The open adapter handles D3DKMT gave, each with its adapter's index
@@ -121,6 +123,12 @@ impl GdiState {
     pub fn insert_color_space(&mut self, space: ColorSpace) -> u32 {
         let handle = self.alloc();
         self.more.color_spaces.insert(handle, space);
+        handle
+    }
+
+    pub fn insert_profile(&mut self, data: Vec<u8>) -> u32 {
+        let handle = self.alloc();
+        self.more.profiles.insert(handle, data);
         handle
     }
 }

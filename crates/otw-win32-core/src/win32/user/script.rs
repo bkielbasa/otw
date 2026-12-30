@@ -258,7 +258,8 @@ pub(crate) fn out_of_time(gui: &mut GuiState, command: &str, fail_fast: bool, fa
 /// `m 100 120; d; m 200 220; u; k 65 a; w 2; s /tmp/shot.ppm`:
 /// `t n` waits n seconds (and goes on even while the program is busy),
 /// `m x y` move (`m #id x y`: to x, y in the foreground window's
-/// control with that id, as [`control_point`] finds it), `d`/`u` left button, `rd`/`ru` right button, `k vk [ch]`
+/// control with that id, as [`control_point`] finds it), `d`/`u` left button, `rd`/`ru` right button,
+/// `mw delta [h]` the wheel (120 a notch), `k vk [ch]`
 /// key press and release, `w n` wait n idle rounds, `s path` screenshot,
 /// `f text [n]` wait (up to n seconds, 30 if not given) until the
 /// foreground window has the class `text` or a title that starts so
@@ -408,6 +409,9 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
             button: 1,
             down: false,
         }),
+        // `mw DELTA [h]`: the wheel turned where the pointer is, 120 a
+        // notch, away from the user; `h`: the horizontal one (#2955).
+        "mw" => shared.gui.input.push_back(RawInput::Wheel { x, y, delta: num(1), horizontal: parts.get(2) == Some(&"h") }),
         "kd" | "ku" | "k" => {
             let vk = num(1) as u32;
             let ch = parts.get(2).and_then(|c| match c.strip_prefix('#') {

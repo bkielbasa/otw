@@ -209,6 +209,26 @@ fn the_script_pointer_is_its_last_queued_pointer_event() {
     assert_eq!(script_pointer(&gui), (9, 10));
 }
 
+/// #2955: GIMP's canvas is scrolled and zoomed by the wheel: `mw` turns
+/// it where the script's pointer is.
+#[test]
+fn a_scripted_wheel_turns_where_the_pointer_is() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().gui.script = Some(["m 30 41", "mw -240", "mw 120 h"].map(String::from).into());
+    for _ in 0..3 {
+        assert!(feed_script(&ctx));
+    }
+    let shared = ctx.shared.borrow();
+    let queued: Vec<RawInput> = shared.gui.input.iter().copied().skip(1).collect();
+    assert_eq!(
+        queued,
+        [
+            RawInput::Wheel { x: 30, y: 41, delta: -240, horizontal: false },
+            RawInput::Wheel { x: 30, y: 41, delta: 120, horizontal: true },
+        ]
+    );
+}
+
 /// #492: the script runs ahead of the program. ILSpy's File menu
 /// opened on the click's down at 30, 41 while its up was still
 /// queued; the script went on to the toolbar's magnifier (`m 630 70;

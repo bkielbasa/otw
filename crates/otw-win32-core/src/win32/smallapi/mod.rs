@@ -61,6 +61,7 @@ mod gdi32_font;
 mod gdi32_icm;
 mod gdi32_kmt;
 mod mscms;
+mod mscms_open;
 mod mfplat;
 mod hid;
 mod user32_state;
@@ -148,6 +149,7 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| user32_lookup::arg_count(name))
         // The display's colour profile (#2310).
         .or_else(|| mscms::arg_count(name))
+        .or_else(|| mscms_open::arg_count(name))
         // The adapter by its LUID, as OBS Studio asks (#2696).
         .or_else(|| gdi32_kmt::arg_count(name))
         // Media Foundation's start and stop (#2799).
@@ -183,6 +185,7 @@ fn conformance_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, 
         .or_else(|| user32_monitor::call(ctx, memory, name, args))
         .or_else(|| user32_lookup::call(ctx, memory, name, args))
         .or_else(|| mscms::call(ctx, memory, name, args))
+        .or_else(|| mscms_open::call(ctx, memory, name, args, &whole_all(ctx, args)))
         .or_else(|| gdi32_kmt::call(ctx, memory, name, args))
         .or_else(|| mfplat::call(name, args))
 }
