@@ -1,0 +1,54 @@
+# Windows' ICU calendar functions (#2877): the whole probe once for each
+# word size, then the machine's zone set to several (each read by a process
+# of its own: ICU reads it once) in two regions.
+name: icu2877
+on:
+  push:
+    branches: [ci-2877]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT icu2877.c /Febin/icu2877-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\icu2877-x86.exe > out\icu2877-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\icu2877-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT icu2877.c /Febin/icu2877-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\icu2877-x64.exe > out\icu2877-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\icu2877-x64.txt
+          foreach ($geo in 244, 191, 176, 94) {
+            Set-WinHomeLocation -GeoId $geo
+            foreach ($zone in (tzutil /l | Where-Object { $_ -match '^\S' -and $_ -notmatch '^\(' })) {
+              tzutil /s "$zone"
+              cmd /c "bin\icu2877-x64.exe zone ""$zone"" >> out\icu2877-zones.txt 2>&1"
+            }
+          }
+          Set-WinHomeLocation -GeoId 244
+          foreach ($zone in 'Central European Standard Time_dstoff', 'Eastern Standard Time_dstoff', 'India Standard Time_dstoff') {
+            tzutil /s "$zone"
+            cmd /c "bin\icu2877-x64.exe zone ""$zone"" >> out\icu2877-zones.txt 2>&1"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: icu2877
+          path: scripts/windows-oracle/out

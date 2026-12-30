@@ -1,7 +1,7 @@
-//! Windows' own ICU (`icuuc.dll`, and `icu.dll`, which has the same C
-//! functions): the converter API, `ucnv_*`, which Qt 6 built against the
-//! system ICU imports (qBittorrent 5.3.1 does not start without it,
-//! #1875). The functions are ICU's unversioned C API, cdecl in a 32-bit
+//! Windows' own ICU: of `icuuc.dll` the converter API, `ucnv_*`, which Qt 6
+//! built against the system ICU imports (qBittorrent 5.3.1 does not start
+//! without it, #1875), and of `icuin.dll` the calendar functions the
+//! MariaDB 11.4 server imports (`calendar`, #2877). The functions are ICU's unversioned C API, cdecl in a 32-bit
 //! process; ICU's documentation is the reference, Windows' answers the
 //! measure (`scripts/windows-oracle/icu1875.c`, testdata/icu1875-windows.txt).
 //!
@@ -22,9 +22,11 @@ use crate::platform::prelude::*;
 use crate::kernel::pe::ImportName;
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
+pub mod calendar;
 pub mod codec;
 pub mod convert;
 pub mod names;
+pub mod zones;
 
 use names::{Encoding, ENCODINGS};
 
@@ -281,7 +283,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "ucnv_setToUCallBack" | "ucnv_setFromUCallBack" | "UCNV_TO_U_CALLBACK_SUBSTITUTE" | "UCNV_TO_U_CALLBACK_SKIP" | "UCNV_TO_U_CALLBACK_STOP" => 6,
         "UCNV_FROM_U_CALLBACK_SUBSTITUTE" | "UCNV_FROM_U_CALLBACK_SKIP" | "UCNV_FROM_U_CALLBACK_STOP" => 7,
         "ucnv_toUnicode" | "ucnv_fromUnicode" => 8,
-        _ => return None,
+        _ => return calendar::common_arg_count(name),
     })
 }
 
@@ -319,7 +321,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
     let count = arg_count(name)?;
     let mut a = args.to_vec();
     a.resize(count.max(8), 0);
-    if let Some(value) = convert::call(memory, name, &a) {
+    if let Some(value) = convert::call(memory, name, &a).or_else(|| calendar::common(ctx, memory, name, &a)) {
         return Some(value);
     }
     let byte = |v: u64| v as u8;
@@ -560,9 +562,31 @@ pub static DLL: Icu = Icu;
 /// loads it when it is there and then wants all of ICU (u_charsToUChars and
 /// the rest), which OTW does not have; without it .NET uses NLS.
 pub fn is_icu(dll: &str) -> bool {
+    stem(dll).eq_ignore_ascii_case("icuuc")
+}
+
+/// icuin.dll, which on Windows exports none of icuuc.dll's functions, nor
+/// that one its.
+pub fn is_icuin(dll: &str) -> bool {
+    stem(dll).eq_ignore_ascii_case("icuin")
+}
+
+fn stem(dll: &str) -> &str {
     let stem = dll.rsplit(['\\', '/']).next().unwrap_or(dll);
-    let stem = stem.strip_suffix(".dll").or_else(|| stem.strip_suffix(".DLL")).unwrap_or(stem);
-    stem.eq_ignore_ascii_case("icuuc")
+    stem.strip_suffix(".dll").or_else(|| stem.strip_suffix(".DLL")).unwrap_or(stem)
+}
+
+/// The arguments of `dll`'s function (None: not ICU's DLL).
+fn arguments(dll: &str, name: Option<&str>, wide: bool) -> Option<Option<usize>> {
+    if is_icu(dll) {
+        Some(name.and_then(arg_count))
+    } else {
+        is_icuin(dll).then(|| name.and_then(|name| calendar::arg_count(name, wide)))
+    }
+}
+
+fn call_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u64]) -> Option<u64> {
+    if is_icuin(dll) { calendar::call(ctx, memory, name, args) } else { call(ctx, memory, name, args) }
 }
 
 impl crate::win32::dlls::Dll for Icu {
@@ -575,26 +599,25 @@ impl crate::win32::dlls::Dll for Icu {
     }
 
     fn arg_count32(&self, dll: &str, name: &str) -> crate::win32::dlls::Answer<usize> {
-        is_icu(dll).then(|| arg_count(name))
+        arguments(dll, Some(name), false)
     }
 
     /// cdecl: the caller removes the arguments.
     fn call32(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32], _caller: u32) -> crate::win32::dlls::Answer<ApiOutcome> {
-        is_icu(dll).then(|| {
+        arguments(dll, Some(name), false).map(|_| {
             let wide: Vec<u64> = args.iter().map(|&a| u64::from(a)).collect();
-            call(ctx, memory, name, &wide).map(|value| ApiOutcome::wide(value, 0))
+            call_of(ctx, memory, dll, name, &wide).map(|value| ApiOutcome::wide(value, 0))
         })
     }
 
     fn arg_count64(&self, dll: &str, name: &ImportName) -> crate::win32::dlls::Answer<usize> {
-        is_icu(dll).then(|| name.as_str().and_then(arg_count))
+        arguments(dll, name.as_str(), true)
     }
 
     fn call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &[u64]) -> crate::win32::dlls::Answer<ApiOutcome> {
-        is_icu(dll).then(|| {
-            let text = name.as_str()?;
-            let count = arg_count(text)?;
-            call(ctx, memory, text, args).map(|value| ApiOutcome::wide(value, count))
+        arguments(dll, name.as_str(), true).map(|count| {
+            let value = call_of(ctx, memory, dll, name.as_str()?, args)?;
+            count.map(|count| ApiOutcome::wide(value, count))
         })
     }
 }
@@ -605,3 +628,6 @@ pub(crate) mod test_support;
 #[cfg(test)]
 #[path = "icu/tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "icu/calendar_tests.rs"]
+mod calendar_tests;

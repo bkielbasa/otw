@@ -116,6 +116,8 @@ fn system_module(name: &str) -> Option<u32> {
         // family's crate): icuuc.dll (#1875); not the combined icu.dll,
         // which .NET would take for the whole of ICU.
         "icuuc" => 0xBE2C_0000,
+        // ICU's calendars (`icu::calendar`, the MariaDB server, #2877).
+        "icuin" => 0xBE18_0000,
         // The debugger engine (DebugCreate, `dbghelp::debug`, #1875).
         "dbgeng" => 0xBE24_0000,
         // The IDN and normalization functions KERNEL32 has too (#2622).
@@ -250,6 +252,7 @@ pub fn system_module_name(handle: u32) -> Option<&'static str> {
         0xBE64_0000 => "AUTHZ.dll",
         0xBE68_0000 => "RstrtMgr.DLL",
         0xBE1C_0000 => "xmllite.dll",
+        0xBE18_0000 => "icuin.dll",
         _ => return crate::win32::kbddll::module_name(handle),
     })
 }

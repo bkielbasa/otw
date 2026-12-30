@@ -1,0 +1,278 @@
+# What Windows Server 2025's ICU answered to scripts/windows-oracle/icu2877.c
+# (#2877, run 52715041899, 2026-12-30): a choice of its lines, the names in
+# words and the "open=0 set=0" of the F lines left out.
+E icu.dll loaded: ucal_open=1 ucal_close=1 ucal_get=1 ucal_setMillis=1 ucal_getDefaultTimeZone=1 ucal_setDefaultTimeZone=1 ucal_getDSTSavings=1 ucal_getTimeZoneDisplayName=1 ucal_openTimeZoneIDEnumeration=1 uenum_next=1 uenum_close=1 u_uastrncpy=1 u_austrncpy=1 ucnv_open=1 udat_open=1
+E icuuc.dll loaded: ucal_open=0 ucal_close=0 ucal_get=0 ucal_setMillis=0 ucal_getDefaultTimeZone=0 ucal_setDefaultTimeZone=0 ucal_getDSTSavings=0 ucal_getTimeZoneDisplayName=0 ucal_openTimeZoneIDEnumeration=0 uenum_next=1 uenum_close=1 u_uastrncpy=1 u_austrncpy=1 ucnv_open=1 udat_open=0
+E icuin.dll loaded: ucal_open=1 ucal_close=1 ucal_get=1 ucal_setMillis=1 ucal_getDefaultTimeZone=1 ucal_setDefaultTimeZone=1 ucal_getDSTSavings=1 ucal_getTimeZoneDisplayName=1 ucal_openTimeZoneIDEnumeration=1 uenum_next=0 uenum_close=0 u_uastrncpy=0 u_austrncpy=0 ucnv_open=0 udat_open=1
+D cap=-1 len=7 err=15 "~~~~~~~~~~~~~~~~"
+D cap=6 len=7 err=15 "~~~~~~~~~~~~~~~~"
+D cap=7 len=7 err=-124 "Etc/UTC~~~~~~~~~"
+D cap=8 len=7 err=0 "Etc/UTC\0000~~~~~~~~"
+SD America/New_York err=0 D cap=32 len=16 err=0 "America/New_York"
+SD Europe/Warsaw err=0 D cap=32 len=13 err=0 "Europe/Warsaw\0000~~"
+D cap=12 len=13 err=15 "~~~~~~~~~~~~~~~~"
+D cap=13 len=13 err=-124 "Europe/Warsaw~~~"
+D cap=14 len=13 err=0 "Europe/Warsaw\0000~~"
+SD Nowhere/Zone err=0 D cap=32 len=11 err=0 "Etc/Unknown\0000~~~~"
+SD europe/warsaw err=0 D cap=32 len=11 err=0 "Etc/Unknown\0000~~~~"
+SD GMT+2 err=0 D cap=32 len=9 err=0 "GMT+02:00\0000~~~~~~"
+SD Asia/Calcutta err=0 D cap=32 len=13 err=0 "Asia/Calcutta\0000~~"
+SD  err=0 D cap=32 len=11 err=0 "Etc/Unknown\0000~~~~"
+S Europe/Warsaw 3600000 err=0
+S Europe/Berlin 3600000 err=0
+S Europe/London 3600000 err=0
+S Europe/Dublin 3600000 err=0
+S Europe/Moscow 0 err=0
+S America/New_York 3600000 err=0
+S America/Chicago 3600000 err=0
+S America/Denver 3600000 err=0
+S America/Phoenix 0 err=0
+S America/Los_Angeles 3600000 err=0
+S America/Anchorage 3600000 err=0
+S America/Adak 3600000 err=0
+S Pacific/Honolulu 0 err=0
+S America/Halifax 3600000 err=0
+S America/St_Johns 3600000 err=0
+S America/Sao_Paulo 0 err=0
+S Asia/Tokyo 0 err=0
+S Asia/Kolkata 0 err=0
+S Asia/Kathmandu 0 err=0
+S Asia/Shanghai 0 err=0
+S Australia/Sydney 3600000 err=0
+S Australia/Lord_Howe 1800000 err=0
+S Pacific/Chatham 3600000 err=0
+S Africa/Casablanca 3600000 err=0
+S Africa/Abidjan 0 err=0
+S Atlantic/Reykjavik 0 err=0
+S UTC 0 err=0
+S Etc/UTC 0 err=0
+S GMT 0 err=0
+S Etc/GMT+12 0 err=0
+S Etc/GMT-14 0 err=0
+S EST5EDT 3600000 err=0
+S CET 3600000 err=0
+S GMT+02:30 3600000 err=0
+S GMT-5 3600000 err=0
+S Nowhere/Zone 3600000 err=0
+S europe/warsaw 3600000 err=0
+N Europe/Warsaw en_US 1="GMT+1" 3="GMT+2"
+N Europe/Berlin en_US 1="GMT+1" 3="GMT+2"
+N Europe/London en_US 1="GMT" 3="GMT+1"
+N Europe/Dublin en_US 1="GMT" 3="GMT+1"
+N Europe/Moscow en_US 1="GMT+3" 3="GMT+3"
+N America/New_York en_US 1="EST" 3="EDT"
+N America/Chicago en_US 1="CST" 3="CDT"
+N America/Denver en_US 1="MST" 3="MDT"
+N America/Phoenix en_US 1="MST" 3="MDT"
+N America/Los_Angeles en_US 1="PST" 3="PDT"
+N America/Anchorage en_US 1="AKST" 3="AKDT"
+N America/Adak en_US 1="HAST" 3="HADT"
+N Pacific/Honolulu en_US 1="HST" 3="HDT"
+N America/Halifax en_US 1="AST" 3="ADT"
+N America/St_Johns en_US 1="GMT-3:30" 3="GMT-2:30"
+N America/Sao_Paulo en_US 1="GMT-3" 3="GMT-3"
+N Asia/Tokyo en_US 1="GMT+9" 3="GMT+9"
+N Asia/Kolkata en_US 1="GMT+5:30" 3="GMT+5:30"
+N Asia/Kathmandu en_US 1="GMT+5:45" 3="GMT+5:45"
+N Asia/Shanghai en_US 1="GMT+8" 3="GMT+8"
+N Australia/Sydney en_US 1="GMT+10" 3="GMT+11"
+N Australia/Lord_Howe en_US 1="GMT+10:30" 3="GMT+11"
+N Pacific/Chatham en_US 1="GMT+12:45" 3="GMT+13:45"
+N Africa/Casablanca en_US 1="GMT" 3="GMT+1"
+N Africa/Abidjan en_US 1="GMT" 3="GMT"
+N Atlantic/Reykjavik en_US 1="GMT" 3="GMT"
+N UTC en_US 1="UTC" 3="GMT"
+N Etc/UTC en_US 1="UTC" 3="GMT"
+N GMT en_US 1="GMT" 3="GMT"
+N Etc/GMT+12 en_US 1="GMT-12" 3="GMT-12"
+N Etc/GMT-14 en_US 1="GMT+14" 3="GMT+14"
+N EST5EDT en_US 1="EST" 3="EDT"
+N CET en_US 1="GMT+1" 3="GMT+2"
+N GMT+02:30 en_US 1="GMT+2:30" 3="GMT+2:30"
+N GMT-5 en_US 1="GMT-5" 3="GMT-5"
+N Nowhere/Zone en_US 1="GMT" 3="GMT"
+N europe/warsaw en_US 1="GMT" 3="GMT"
+N Europe/Warsaw en 1="GMT+1" 3="GMT+2"
+N America/New_York en 1="EST" 3="EDT"
+N Europe/London en 1="GMT" 3="GMT+1"
+N Europe/Warsaw C 1="GMT+1" 3="GMT+2"
+N America/New_York C 1="EST" 3="EDT"
+N Europe/London C 1="GMT" 3="GMT+1"
+N Europe/Warsaw  1="GMT+1" 3="GMT+2"
+N America/New_York  1="GMT-5" 3="GMT-4"
+N Europe/London  1="GMT" 3="GMT+1"
+L region type=0 region=PL offset=- open=0 enum Europe/Warsaw Poland end=-7,0 count=2
+L region type=0 region=pl offset=- open=0 enum Europe/Warsaw Poland end=-7,0 count=2
+L region type=0 region=XQ offset=- open=0 enum end=-7,0 count=0
+L offset type=1 region=(null) offset=19800000 open=0 enum Asia/Calcutta Asia/Colombo end=-7,0 count=2
+L offset type=1 region=(null) offset=12345 open=0 enum end=-7,0 count=0
+L region type=1 region=PL offset=- open=0 enum Europe/Warsaw end=-7,0 count=1
+L region type=1 region=US offset=-18000000 open=0 enum America/Detroit America/Indiana/Marengo America/Indiana/Petersburg America/Indiana/Vevay America/Indiana/Vincennes America/Indiana/Winamac America/Indianapolis America/Kentucky/Monticello America/Louisville America/New_York end=-7,0 count=10
+L region type=1 region=pl offset=- open=0 enum Europe/Warsaw end=-7,0 count=1
+L region type=1 region=XQ offset=- open=0 enum end=-7,0 count=0
+L region type=2 region=PL offset=- open=0 enum Europe/Warsaw end=-7,0 count=1
+L region type=2 region=pl offset=- open=0 enum Europe/Warsaw end=-7,0 count=1
+L region type=2 region=XQ offset=- open=0 enum end=-7,0 count=0
+L bad-type type=3 region=(null) offset=- open=1 NULL
+W high n=0 same=1 cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc
+B high n=0 same=1 cc cc cc cc cc cc cc cc cc cc cc cc
+W high n=1 same=1 0041 cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc
+B high n=1 same=1 41 cc cc cc cc cc cc cc cc cc cc cc
+W high n=3 same=1 0041 20ac 00e9 cccc cccc cccc cccc cccc cccc cccc cccc cccc
+B high n=3 same=1 41 80 e9 cc cc cc cc cc cc cc cc cc
+W high n=5 same=1 0041 20ac 00e9 0081 00ff cccc cccc cccc cccc cccc cccc cccc
+B high n=5 same=1 41 80 e9 1a 1a cc cc cc cc cc cc cc
+W Europe n=6 same=1 0045 0075 0072 006f 0070 0065 cccc cccc cccc cccc cccc cccc
+W high n=6 same=1 0041 20ac 00e9 0081 00ff 007a cccc cccc cccc cccc cccc cccc
+B Europe n=6 same=1 45 75 72 6f 70 65 cc cc cc cc cc cc
+B high n=6 same=1 41 80 e9 1a 1a 00 cc cc cc cc cc cc
+W high n=7 same=1 0041 20ac 00e9 0081 00ff 007a 0000 cccc cccc cccc cccc cccc
+B high n=7 same=1 41 80 e9 1a 1a 7a 00 cc cc cc cc cc
+W high n=8 same=1 0041 20ac 00e9 0081 00ff 007a 0000 cccc cccc cccc cccc cccc
+B high n=8 same=1 41 80 e9 1a 1a 7a 00 cc cc cc cc cc
+W high n=12 same=1 0041 20ac 00e9 0081 00ff 007a 0000 cccc cccc cccc cccc cccc
+B high n=12 same=1 41 80 e9 1a 1a 7a 00 cc cc cc cc cc
+W high n=-1 same=1 0000 cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc cccc
+B high n=-1 same=1 00 cc cc cc cc cc cc cc cc cc cc cc
+A open failed-before NULL err=5
+A open len=13 cal err=0
+A name cap=3 5 err=15
+A name cap=0 5 err=15
+A name cap=5 5 err=-124
+A name failed-before -1 err=5
+A get failed-before -1 err=5
+A savings empty 3600000 err=0
+A default failed-before 0 err=5
+A enum failed-before NULL err=5
+A millis 1e300 err=0 year=5828963 err=0
+A closed NULL
+F Europe/Warsaw en_US 1 1736942400000 1 2025 0 3 3 15 15 4 3 1 1 13 0 0 0 3600000 0 2025 4 2025 2460691 46800000 0
+F Europe/Warsaw en_US 1 1752580800000 1 2025 6 29 3 15 196 3 3 1 2 14 0 0 0 3600000 3600000 2025 3 2025 2460872 50400000 0
+F America/New_York en_US 1 1736942400000 1 2025 0 3 3 15 15 4 3 0 7 7 0 0 0 -18000000 0 2025 4 2025 2460691 25200000 0
+F America/New_York en_US 1 1752580800000 1 2025 6 29 3 15 196 3 3 0 8 8 0 0 0 -18000000 3600000 2025 3 2025 2460872 28800000 0
+F Asia/Kathmandu en_US 1 1736942400000 1 2025 0 3 3 15 15 4 3 1 5 17 45 0 0 20700000 0 2025 4 2025 2460691 63900000 0
+F Asia/Kathmandu en_US 1 1752580800000 1 2025 6 29 3 15 196 3 3 1 5 17 45 0 0 20700000 0 2025 3 2025 2460872 63900000 0
+F Australia/Lord_Howe en_US 1 1736942400000 1 2025 0 3 3 15 15 4 3 1 11 23 0 0 0 37800000 1800000 2025 4 2025 2460691 82800000 0
+F Australia/Lord_Howe en_US 1 1752580800000 1 2025 6 29 3 15 196 3 3 1 10 22 30 0 0 37800000 0 2025 3 2025 2460872 81000000 0
+F Pacific/Chatham en_US 1 1736942400000 1 2025 0 3 3 16 16 5 3 0 1 1 45 0 0 45900000 3600000 2025 5 2025 2460692 6300000 0
+F Pacific/Chatham en_US 1 1752580800000 1 2025 6 29 3 16 197 4 3 0 0 0 45 0 0 45900000 0 2025 4 2025 2460873 2700000 0
+F Africa/Casablanca en_US 1 1736942400000 1 2025 0 3 3 15 15 4 3 1 1 13 0 0 0 0 3600000 2025 4 2025 2460691 46800000 0
+F Africa/Casablanca en_US 1 1752580800000 1 2025 6 29 3 15 196 3 3 1 1 13 0 0 0 0 3600000 2025 3 2025 2460872 46800000 0
+F UTC en_US 1 1736942400000 1 2025 0 3 3 15 15 4 3 1 0 12 0 0 0 0 0 2025 4 2025 2460691 43200000 0
+F UTC en_US 1 1752580800000 1 2025 6 29 3 15 196 3 3 1 0 12 0 0 0 0 0 2025 3 2025 2460872 43200000 0
+F Etc/GMT+12 en_US 1 1736942400000 1 2025 0 3 3 15 15 4 3 0 0 0 0 0 0 -43200000 0 2025 4 2025 2460691 0 0
+F Etc/GMT+12 en_US 1 1752580800000 1 2025 6 29 3 15 196 3 3 0 0 0 0 0 0 -43200000 0 2025 3 2025 2460872 0 0
+F GMT+02:30 en_US 1 1736942400000 1 2025 0 3 3 15 15 4 3 1 2 14 30 0 0 9000000 0 2025 4 2025 2460691 52200000 0
+F GMT+02:30 en_US 1 1752580800000 1 2025 6 29 3 15 196 3 3 1 2 14 30 0 0 9000000 0 2025 3 2025 2460872 52200000 0
+F Europe/Warsaw en_US 1 1735689599999 1 2025 0 1 1 1 1 4 1 0 0 0 59 59 999 3600000 0 2025 4 2025 2460677 3599999 0
+F Europe/Warsaw en 1 1735689599999 1 2025 0 1 1 1 1 4 1 0 0 0 59 59 999 3600000 0 2025 4 2025 2460677 3599999 0
+F Europe/Warsaw en_GB 1 1735689599999 1 2025 0 1 1 1 1 4 1 0 0 0 59 59 999 3600000 0 2025 3 2025 2460677 3599999 0
+F Europe/Warsaw pl_PL 1 1735689599999 1 2025 0 1 1 1 1 4 1 0 0 0 59 59 999 3600000 0 2025 3 2025 2460677 3599999 0
+F Europe/Warsaw de_DE 1 1735689599999 1 2025 0 1 1 1 1 4 1 0 0 0 59 59 999 3600000 0 2025 3 2025 2460677 3599999 0
+F Europe/Warsaw C 1 1735689599999 1 2025 0 1 1 1 1 4 1 0 0 0 59 59 999 3600000 0 2025 3 2025 2460677 3599999 0
+F Europe/Warsaw  1 1735689599999 1 2025 0 1 1 1 1 4 1 0 0 0 59 59 999 3600000 0 2025 4 2025 2460677 3599999 0
+F Europe/Warsaw en_US 1 0 1 1970 0 1 1 1 1 5 1 0 1 1 0 0 0 3600000 0 1970 5 1970 2440588 3600000 0
+F America/New_York en_US 1 0 1 1969 11 1 5 31 365 4 5 1 7 19 0 0 0 -18000000 0 1970 4 1969 2440587 68400000 0
+F Europe/Warsaw de_DE 1 0 1 1970 0 1 1 1 1 5 1 0 1 1 0 0 0 3600000 0 1970 4 1970 2440588 3600000 0
+F UTC en_US 0 0 1 1970 0 1 1 1 1 5 1 0 0 0 0 0 0 0 0 1970 5 1970 2440588 0 0
+F Europe/Warsaw en_US 1 -1 1 1970 0 1 1 1 1 5 1 0 0 0 59 59 999 3600000 0 1970 5 1970 2440588 3599999 0
+F America/New_York en_US 1 -1 1 1969 11 1 5 31 365 4 5 1 6 18 59 59 999 -18000000 0 1970 4 1969 2440587 68399999 0
+F Europe/Warsaw de_DE 1 -1 1 1970 0 1 1 1 1 5 1 0 0 0 59 59 999 3600000 0 1970 4 1970 2440588 3599999 0
+F UTC en_US 0 -1 1 1969 11 1 5 31 365 4 5 1 11 23 59 59 999 0 0 1970 4 1969 2440587 86399999 0
+F Europe/Warsaw de_DE 1 1736942400000 1 2025 0 3 3 15 15 4 3 1 1 13 0 0 0 3600000 0 2025 3 2025 2460691 46800000 0
+F Europe/Warsaw de_DE 1 1752580800000 1 2025 6 29 3 15 196 3 3 1 2 14 0 0 0 3600000 3600000 2025 2 2025 2460872 50400000 0
+F America/New_York en_US 1 1735689599999 1 2024 11 1 5 31 366 3 5 1 6 18 59 59 999 -18000000 0 2025 3 2024 2460676 68399999 0
+F UTC en_US 0 1735689599999 1 2024 11 1 5 31 366 3 5 1 11 23 59 59 999 0 0 2025 3 2024 2460676 86399999 0
+F Europe/Warsaw en_US 1 1767225600123 1 2026 0 1 1 1 1 5 1 0 1 1 0 0 123 3600000 0 2026 5 2026 2461042 3600123 0
+F America/New_York en_US 1 1767225600123 1 2025 11 1 5 31 365 4 5 1 7 19 0 0 123 -18000000 0 2026 4 2025 2461041 68400123 0
+F Europe/Warsaw de_DE 1 1767225600123 1 2026 0 1 1 1 1 5 1 0 1 1 0 0 123 3600000 0 2026 4 2026 2461042 3600123 0
+F UTC en_US 0 1767225600123 1 2026 0 1 1 1 1 5 1 0 0 0 0 0 123 0 0 2026 5 2026 2461042 123 0
+F Europe/Warsaw en_US 1 1743296399999 1 2025 2 14 6 30 89 1 5 0 1 1 59 59 999 3600000 0 2025 1 2025 2460765 7199999 0
+F America/New_York en_US 1 1743296399999 1 2025 2 13 5 29 88 7 5 1 8 20 59 59 999 -18000000 3600000 2025 7 2025 2460764 75599999 0
+F Europe/Warsaw de_DE 1 1743296399999 1 2025 2 13 4 30 89 1 5 0 1 1 59 59 999 3600000 0 2025 7 2025 2460765 7199999 0
+F Europe/Warsaw en_US 1 1743296400000 1 2025 2 14 6 30 89 1 5 0 3 3 0 0 0 3600000 3600000 2025 1 2025 2460765 10800000 0
+F Europe/Warsaw de_DE 1 1743296400000 1 2025 2 13 4 30 89 1 5 0 3 3 0 0 0 3600000 3600000 2025 7 2025 2460765 10800000 0
+F Europe/Warsaw en_US 1 1761440399999 1 2025 9 44 5 26 299 1 4 0 2 2 59 59 999 3600000 3600000 2025 1 2025 2460975 10799999 0
+F America/New_York en_US 1 1761440399999 1 2025 9 43 4 25 298 7 4 1 8 20 59 59 999 -18000000 3600000 2025 7 2025 2460974 75599999 0
+F Europe/Warsaw de_DE 1 1761440399999 1 2025 9 43 4 26 299 1 4 0 2 2 59 59 999 3600000 3600000 2025 7 2025 2460975 10799999 0
+F Europe/Warsaw en_US 1 1761440400000 1 2025 9 44 5 26 299 1 4 0 2 2 0 0 0 3600000 0 2025 1 2025 2460975 7200000 0
+F Europe/Warsaw de_DE 1 1761440400000 1 2025 9 43 4 26 299 1 4 0 2 2 0 0 0 3600000 0 2025 7 2025 2460975 7200000 0
+F UTC en_US 0 -12219292800001 1 1582 9 40 1 4 277 5 1 1 11 23 59 59 999 0 0 1582 5 1582 2299160 86399999 0
+F UTC en_US 0 -12219292800000 1 1582 9 40 3 15 278 6 3 0 0 0 0 0 0 0 0 1582 6 1582 2299161 0 0
+F UTC en_US 0 -62135769600001 0 1 11 1 5 31 366 6 5 1 11 23 59 59 999 0 0 1 6 0 1721423 86399999 0
+F Europe/Warsaw en_US 1 253402300800000 1 10000 0 1 1 1 1 7 1 0 1 1 0 0 0 3600000 0 10000 7 10000 5373485 3600000 0
+F America/New_York en_US 1 253402300800000 1 9999 11 1 5 31 365 6 5 1 7 19 0 0 0 -18000000 0 10000 6 9999 5373484 68400000 0
+F Europe/Warsaw de_DE 1 253402300800000 1 10000 0 52 0 1 1 7 1 0 1 1 0 0 0 3600000 0 9999 6 10000 5373485 3600000 0
+F UTC en_US 0 253402300800000 1 10000 0 1 1 1 1 7 1 0 0 0 0 0 0 0 0 10000 7 10000 5373485 0 0
+F Europe/Warsaw en_US 1 1709208000000 1 2024 1 9 5 29 60 5 5 1 1 13 0 0 0 3600000 0 2024 5 2024 2460370 46800000 0
+F Europe/Warsaw de_DE 1 1709208000000 1 2024 1 9 5 29 60 5 5 1 1 13 0 0 0 3600000 0 2024 4 2024 2460370 46800000 0
+F UTC en_US 1 1703894400000 1 2023 11 52 5 30 364 7 5 0 0 0 0 0 0 0 0 2023 7 2023 2460309 0 0
+F UTC de_DE 1 1703980800000 1 2023 11 52 4 31 365 1 5 0 0 0 0 0 0 0 0 2023 7 2023 2460310 0 0
+F UTC en_US 1 1704153600000 1 2024 0 1 1 2 2 3 1 0 0 0 0 0 0 0 0 2024 3 2024 2460312 0 0
+F UTC de_DE 1 1704240000000 1 2024 0 1 1 3 3 4 1 0 0 0 0 0 0 0 0 2024 3 2024 2460313 0 0
+F UTC en_US 1 1735344000000 1 2024 11 52 4 28 363 7 4 0 0 0 0 0 0 0 0 2024 7 2024 2460673 0 0
+F UTC de_DE 1 1735430400000 1 2024 11 52 4 29 364 1 5 0 0 0 0 0 0 0 0 2024 7 2024 2460674 0 0
+F UTC en_US 1 1735603200000 1 2024 11 1 5 31 366 3 5 0 0 0 0 0 0 0 0 2025 3 2024 2460676 0 0
+F UTC de_DE 1 1735689600000 1 2025 0 1 1 1 1 4 1 0 0 0 0 0 0 0 0 2025 3 2025 2460677 0 0
+F UTC en_US 1 1735862400000 1 2025 0 1 1 3 3 6 1 0 0 0 0 0 0 0 0 2025 6 2025 2460679 0 0
+F UTC de_DE 1 1766966400000 1 2025 11 1 5 29 363 2 5 0 0 0 0 0 0 0 0 2026 1 2025 2461039 0 0
+F UTC en_US 1 1767139200000 1 2025 11 1 5 31 365 4 5 0 0 0 0 0 0 0 0 2026 4 2025 2461041 0 0
+F UTC de_DE 1 1767225600000 1 2026 0 1 1 1 1 5 1 0 0 0 0 0 0 0 0 2026 4 2026 2461042 0 0
+F UTC en_US 1 1767398400000 1 2026 0 1 1 3 3 7 1 0 0 0 0 0 0 0 0 2026 7 2026 2461044 0 0
+F UTC de_DE 1 1767484800000 1 2026 0 1 1 4 4 1 1 0 0 0 0 0 0 0 0 2026 7 2026 2461045 0 0
+Z UTC-11: "Etc/GMT+11" 0 -39600000+0 -39600000+0
+Z Aleutian Standard Time: "America/Adak" 3600000 -36000000+0 -36000000+3600000
+Z Alaskan Standard Time: "America/Anchorage" 3600000 -32400000+0 -32400000+3600000
+Z UTC-09: "Etc/GMT+9" 0 -32400000+0 -32400000+0
+Z British Columbia Standard Time: "Etc/Unknown" 0 0+0 0+0
+Z Pacific Standard Time (Mexico): "America/Tijuana" 3600000 -28800000+0 -28800000+3600000
+Z UTC-08: "Etc/GMT+8" 0 -28800000+0 -28800000+0
+Z Pacific Standard Time: "America/Los_Angeles" 3600000 -28800000+0 -28800000+3600000
+Z Alberta Standard Time: "Etc/Unknown" 0 0+0 0+0
+Z US Mountain Standard Time: "America/Phoenix" 0 -25200000+0 -25200000+0
+Z Mountain Standard Time (Mexico): "America/Chihuahua" 0 -21600000+0 -21600000+0
+Z Mountain Standard Time: "America/Denver" 3600000 -25200000+0 -25200000+3600000
+Z Yukon Standard Time: "America/Whitehorse" 0 -25200000+0 -25200000+0
+Z Manitoba Standard Time: "Etc/Unknown" 0 0+0 0+0
+Z Central Standard Time: "America/Chicago" 3600000 -21600000+0 -21600000+3600000
+Z Easter Island Standard Time: "Pacific/Easter" 3600000 -21600000+3600000 -21600000+0
+Z Eastern Standard Time: "America/New_York" 3600000 -18000000+0 -18000000+3600000
+Z Haiti Standard Time: "America/Port-au-Prince" 3600000 -18000000+0 -18000000+3600000
+Z Cuba Standard Time: "America/Havana" 3600000 -18000000+0 -18000000+3600000
+Z US Eastern Standard Time: "America/Indianapolis" 3600000 -18000000+0 -18000000+3600000
+Z Turks And Caicos Standard Time: "America/Grand_Turk" 3600000 -18000000+0 -18000000+3600000
+Z Atlantic Standard Time: "America/Halifax" 3600000 -14400000+0 -14400000+3600000
+Z Pacific SA Standard Time: "America/Santiago" 3600000 -14400000+3600000 -14400000+0
+Z Newfoundland Standard Time: "America/St_Johns" 3600000 -12600000+0 -12600000+3600000
+Z Paraguay Standard Time: "America/Asuncion" 3600000 -14400000+3600000 -14400000+0
+Z Saint Pierre Standard Time: "America/Miquelon" 3600000 -10800000+0 -10800000+3600000
+Z UTC-02: "Etc/GMT+2" 0 -7200000+0 -7200000+0
+Z Azores Standard Time: "Atlantic/Azores" 3600000 -3600000+0 -3600000+3600000
+Z UTC: "Etc/UTC" 0 0+0 0+0
+Z Morocco Standard Time: "Africa/Casablanca" 3600000 0+3600000 0+3600000
+Z GMT Standard Time: "Europe/London" 3600000 0+0 0+3600000
+Z W. Europe Standard Time: "Europe/Berlin" 3600000 3600000+0 3600000+3600000
+Z Central Europe Standard Time: "Europe/Budapest" 3600000 3600000+0 3600000+3600000
+Z Romance Standard Time: "Europe/Paris" 3600000 3600000+0 3600000+3600000
+Z Central European Standard Time: "Europe/Warsaw" 3600000 3600000+0 3600000+3600000
+Z GTB Standard Time: "Europe/Bucharest" 3600000 7200000+0 7200000+3600000
+Z Middle East Standard Time: "Asia/Beirut" 3600000 7200000+0 7200000+3600000
+Z E. Europe Standard Time: "Europe/Chisinau" 3600000 7200000+0 7200000+3600000
+Z West Bank Standard Time: "Asia/Hebron" 3600000 7200000+0 7200000+3600000
+Z FLE Standard Time: "Europe/Kiev" 3600000 7200000+0 7200000+3600000
+Z Israel Standard Time: "Asia/Jerusalem" 3600000 7200000+0 7200000+3600000
+Z India Standard Time: "Asia/Calcutta" 0 19800000+0 19800000+0
+Z Nepal Standard Time: "Asia/Katmandu" 0 20700000+0 20700000+0
+Z Central Asia Standard Time: "Asia/Almaty" 0 21600000+0 21600000+0
+Z Cen. Australia Standard Time: "Australia/Adelaide" 3600000 34200000+3600000 34200000+0
+Z AUS Eastern Standard Time: "Australia/Sydney" 3600000 36000000+3600000 36000000+0
+Z Tasmania Standard Time: "Australia/Hobart" 3600000 36000000+3600000 36000000+0
+Z Lord Howe Standard Time: "Australia/Lord_Howe" 1800000 37800000+1800000 37800000+0
+Z Norfolk Standard Time: "Pacific/Norfolk" 3600000 39600000+3600000 39600000+0
+Z New Zealand Standard Time: "Pacific/Auckland" 3600000 43200000+3600000 43200000+0
+Z UTC+12: "Etc/GMT-12" 0 43200000+0 43200000+0
+Z Chatham Islands Standard Time: "Pacific/Chatham" 3600000 45900000+3600000 45900000+0
+Z UTC+13: "Etc/GMT-13" 0 46800000+0 46800000+0
+Z Central European Standard Time_dstoff: "Etc/GMT-1" 0 3600000+0 3600000+0
+Z Eastern Standard Time_dstoff: "Etc/GMT+5" 0 -18000000+0 -18000000+0
+Z India Standard Time_dstoff: "Asia/Calcutta" 0 19800000+0 19800000+0

@@ -951,7 +951,7 @@ DLL_CRATES = {
     "opengl32.dll": "otw-win32-gfx3d", "glu32.dll": "otw-win32-gfx3d",
     "d3dcompiler_47.dll": "otw-win32-d3dcompiler", "d3dcompiler_43.dll": "otw-win32-d3dcompiler",
     "dwrite.dll": "otw-win32-dwrite", "usp10.dll": "otw-win32-dwrite", "gdiplus.dll": "otw-win32-gdiplus",
-    "icuuc.dll": "otw-win32-dwrite", "icu.dll": "otw-win32-dwrite",
+    "icuuc.dll": "otw-win32-dwrite", "icuin.dll": "otw-win32-dwrite", "icu.dll": "otw-win32-dwrite",
     "windowscodecs.dll": "otw-win32-gdiplus",
     "dsound.dll": "otw-win32-audio", "msi.dll": "otw-win32-msi", "cabinet.dll": "otw-win32-msi",
     "msdelta.dll": "otw-win32-msi",

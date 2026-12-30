@@ -346,10 +346,11 @@ mod tests {
 
     /// #1875: qBittorrent 5.3.1 (Qt 6 built against Windows' ICU) imports
     /// icuuc.dll and dbgeng.dll, both in System32 of Windows 10 and later
-    /// (icu.dll is the combined ICU of 1903 on).
+    /// (icu.dll is the combined ICU of 1903 on). The MariaDB 11.4 server
+    /// imports icuin.dll too (#2877).
     #[test]
     fn windows_icu_and_the_debugger_engine_are_the_systems() {
-        for dll in ["icuuc.dll", "ICUUC.DLL", "dbgeng.dll"] {
+        for dll in ["icuuc.dll", "ICUUC.DLL", "icuin.dll", "dbgeng.dll"] {
             assert!(builtin_dll(dll), "{dll}");
         }
         assert!(!builtin_dll("icu.dll"), ".NET would take a partial icu.dll for the whole of ICU");
