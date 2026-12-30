@@ -1,0 +1,37 @@
+# IFileSaveDialog's File name and the file it gives, on Windows Server 2025
+# and 2022 alike: scripts/windows-oracle/lo2953.c, group names, run
+# 52657612578. Types 1 (*.lodt) and 2 (*.lodx), registered by the probe;
+# nobody registered .loqq. Of each round its first line, the name at the
+# OnTypeChange of type 2, and what the dialog gave.
+round bare-1: name "n" type 1 default extension lodt
+  result: C:\lo2953\n.lodt
+round own-1: name "n.lodt" type 1 default extension lodt
+  result: C:\lo2953\n.lodt
+round other-1: name "n.lodx" type 1 default extension lodt
+  result: C:\lo2953\n.lodx
+round txt-1: name "n.txt" type 1 default extension lodt
+  result: C:\lo2953\n.txt
+round nobody-1: name "n.loqq" type 1 default extension lodt
+  result: C:\lo2953\n.loqq.lodt
+round bare-2: name "n" type 2 default extension lodt
+  result: C:\lo2953\n.lodx
+round bare-2x: name "n" type 2 default extension lodx
+  result: C:\lo2953\n.lodx
+round other-2: name "n.lodt" type 2 default extension lodx
+  result: C:\lo2953\n.lodt
+round none-1: name "n" type 1 default extension none
+  result: C:\lo2953\n
+round none-other: name "n.lodx" type 1 default extension none
+  result: C:\lo2953\n.lodx
+round change-stay: name "n.lodt" type 1 default extension lodt, type 2 chosen, the extension stays
+  OnTypeChange: name "n.lodx" type 2
+  result: C:\lo2953\n.lodx
+round change-follow: name "n.lodt" type 1 default extension lodt, type 2 chosen, the extension follows
+  OnTypeChange: name "n.lodt" type 2
+  result: C:\lo2953\n.lodt
+round change-bare: name "n" type 1 default extension lodt, type 2 chosen, the extension follows
+  OnTypeChange: name "n.lodt" type 2
+  result: C:\lo2953\n.lodt
+round change-none: name "n" type 1 default extension none, type 2 chosen, the extension stays
+  OnTypeChange: name "n" type 2
+  result: C:\lo2953\n

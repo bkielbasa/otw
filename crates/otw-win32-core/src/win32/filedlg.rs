@@ -324,6 +324,9 @@ struct State {
     /// Patterns the user typed in File name (`*.txt`), over the type's.
     typed_patterns: Option<String>,
     default_ext: Option<String>,
+    /// Whether the program set `default_ext` while the dialog was up: the
+    /// name no longer follows the type (`extension`).
+    own_extension: bool,
     /// The list's entries, as its items are: (name, a folder).
     entries: Vec<(String, bool)>,
     /// Where each entry leads: its whole path, or a place (an old-style
@@ -852,9 +855,7 @@ fn patterns(state: &State) -> Vec<String> {
 fn extension_to_add(state: &State) -> Option<String> {
     let default = state.default_ext.as_ref()?;
     let patterns = type_patterns(state);
-    let first = patterns.split(';').next().unwrap_or("");
-    let from_type = first.find('.').map(|dot| &first[dot + 1..]).filter(|e| !e.is_empty() && !e.contains(['*', '?']));
-    let ext = from_type.unwrap_or(default.as_str());
+    let ext = extension::of_patterns(&patterns).unwrap_or(default.as_str());
     (!ext.is_empty()).then(|| ext.to_string())
 }
 
@@ -2036,12 +2037,14 @@ pub fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, id: 
             let types = controls::dialog_item_of(ctx, dialog, TYPE_ID);
             let index = user::send(ctx, memory, types, CB_GETCURSEL, 0, 0);
             if index != u32::MAX {
-                let (ofn, out) = with_state(ctx, dialog, |s| {
+                let (ofn, out, before) = with_state(ctx, dialog, |s| {
+                    let before = type_patterns(s);
                     s.filter_index = index + 1;
                     s.typed_patterns = None;
-                    (s.ofn, filter_index_out(s))
+                    (s.ofn, filter_index_out(s), before)
                 })
-                .unwrap_or((0, None));
+                .unwrap_or_default();
+                extension::type_chosen(ctx, dialog, &before);
                 fill_list(ctx, memory, dialog);
                 // The hook reads the new type in nFilterIndex.
                 if let (true, Some(out)) = (ofn != 0, out) {
@@ -2167,9 +2170,10 @@ pub fn accept(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32) {
         return;
     }
     // A name without an extension gets the type's or lpstrDefExt's (an
-    // Open of a file there without it keeps none).
+    // Open of a file there without it keeps none); so does a name whose
+    // extension nobody knows in the item Save As dialog (#2953).
     let mut extension_different = false;
-    if extension_of(&path).is_none() {
+    if extension::lacks(ctx, &state, &path) {
         if let Some(ext) = extension_to_add(&state) {
             let with = format!("{path}.{ext}");
             if save || exists(ctx, &with) || !exists(ctx, &path) {
@@ -2236,6 +2240,11 @@ fn in_use(ctx: &ApiContext, path: &str, save: bool) -> bool {
 /// answering OFN_SHARENOWARN or OFN_SHAREFALLTHROUGH) or the listener
 /// does (OnShareViolation: FDESVR_ACCEPT; FDESVR_REFUSE keeps the
 /// dialog up without a word). Else the dialog stays up.
+///
+/// The item Save As dialog does not look: a file the program holds open,
+/// however it shares it, only gets the question whether to replace it
+/// (lo2953.c, group open). LibreOffice keeps its document open, and Save
+/// As over it said the file was in use (#2953).
 fn may_take(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, state: &State, path: &str) -> bool {
     let name = file_part(path);
     if state.flags & OFN_NOREADONLYRETURN != 0 && read_only(ctx, path) {
@@ -2243,7 +2252,7 @@ fn may_take(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, state: 
         ask(ctx, memory, dialog, &text, MB_OK_WARNING);
         return false;
     }
-    if state.flags & OFN_SHAREAWARE != 0 || !in_use(ctx, path, state.save) {
+    if state.flags & OFN_SHAREAWARE != 0 || extension::item_save(state) || !in_use(ctx, path, state.save) {
         return true;
     }
     let answer = if state.listener.is_some() {
@@ -2493,6 +2502,14 @@ mod naming;
 /// The folders the user's dialogs have shown (#2408).
 #[path = "filedlg_seen.rs"]
 mod seen;
+
+/// The extension of the name in the item Save As dialog (#2953).
+#[path = "filedlg_ext.rs"]
+pub mod extension;
+
+#[cfg(test)]
+#[path = "filedlg_ext_tests.rs"]
+mod ext_tests;
 
 #[cfg(test)]
 #[path = "filedlg_tests.rs"]

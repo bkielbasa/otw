@@ -1,0 +1,44 @@
+# What IFileSaveDialog makes of a typed name and of a file that is open,
+# and LibreOffice itself in the dark app mode (#2953).
+name: lo2953
+on:
+  push:
+    branches: [ci-2953]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: The save dialog's names and files in use (#2953)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 16
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT lo2953.c user32.lib ole32.lib uuid.lib shell32.lib advapi32.lib gdi32.lib uxtheme.lib /link /manifest:embed
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($part in "names", "open", "bar") {
+            cmd /c "lo2953.exe $part > out\lo2953-$part.txt 2>&1"
+            Write-Host "$part exited with $LASTEXITCODE"
+          }
+          exit 0
+      - name: LibreOffice itself
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 20
+        run: ./lo2953-office.ps1 -Out out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lo2953-${{ matrix.os }}
+          path: scripts/windows-oracle/out

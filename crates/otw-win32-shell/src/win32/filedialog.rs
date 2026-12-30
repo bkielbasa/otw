@@ -952,6 +952,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 if method == "SetFileName" && dialog.hwnd != 0 {
                     crate::win32::filedlg::name_file(ctx, memory, dialog.hwnd, &text);
                 }
+                if method == "SetDefaultExtension" && dialog.hwnd != 0 {
+                    crate::win32::filedlg::extension::set_default(ctx, dialog.hwnd, &text);
+                }
                 match method {
                     "SetFileName" => edit(&|d| d.file_name = text.clone()),
                     "SetTitle" => edit(&|d| d.title = text.clone()),
