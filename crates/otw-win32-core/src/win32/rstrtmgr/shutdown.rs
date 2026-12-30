@@ -71,7 +71,7 @@ impl Messenger for Link<'_> {
         if let Some(reply) = xmsg::take_answer(id) {
             self.sent.remove(&id);
             // (A window that went meanwhile is in nobody's way.)
-            return Some(if reply.gone { 1 } else { reply.result });
+            return Some(crate::win32::endsession::asked::answer(&reply));
         }
         let &(pid, hwnd) = self.sent.get(&id)?;
         if kobj::window_process(hwnd) == Some(pid) {
@@ -153,11 +153,7 @@ pub fn shutdown(ctx: &ApiContext, memory: &mut dyn GuestMemory, session: &Shared
             tell_to(memory, callback, &mut told, ASKING);
             let targets = running
                 .iter()
-                .map(|app| {
-                    let mut windows = kobj::with(|k| k.top_levels_of(app.pid));
-                    windows.reverse();
-                    Target { pid: app.pid, windows }
-                })
+                .map(|app| Target { pid: app.pid, windows: kobj::with(|k| k.top_levels_of(app.pid)) })
                 .collect();
             let mut sent = BTreeMap::new();
             let closing = Closing::start(targets, flags & FORCE != 0, &mut Link { ctx, me, thread, sent: &mut sent });

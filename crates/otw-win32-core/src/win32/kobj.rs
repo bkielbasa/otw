@@ -1319,10 +1319,10 @@ impl Kernel {
         self.top_levels.push(window);
     }
 
-    /// The top-level windows of process `pid` that are not message-only,
-    /// oldest first: what the end of the session asks (#51).
+    /// The windows of process `pid` the end of the session asks, the newest
+    /// first (`endsession::asked`, #51, #3054): top-level, owned by none.
     pub fn top_levels_of(&self, pid: u32) -> Vec<u32> {
-        self.top_levels.iter().filter(|w| w.pid == pid && !w.message_only).map(|w| w.hwnd).collect()
+        crate::win32::endsession::asked::of_top_levels(self.top_levels.iter().filter(|w| w.pid == pid))
     }
 
     /// The windows of the processes other than `me` that a broadcast
@@ -2270,7 +2270,7 @@ mod tests {
         k.add_top_level(top(0x20, 2, false));
         k.add_top_level(top(0x11, 1, true));
         k.add_top_level(top(0x12, 1, false));
-        assert_eq!(k.top_levels_of(1), [0x10, 0x12], "its own, not message-only, oldest first");
+        assert_eq!(k.top_levels_of(1), [0x12, 0x10], "its own, not message-only, newest first");
         k.remove_window(0x10);
         assert_eq!(k.top_levels_of(1), [0x12]);
         assert!(k.top_levels_of(3).is_empty());

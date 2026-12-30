@@ -35,7 +35,7 @@ impl Messenger for Desk<'_> {
         xmsg::deliver_to(pid, message)
     }
     fn answer(&mut self, id: u64) -> Option<u32> {
-        xmsg::take_answer(id).map(|reply| reply.result)
+        xmsg::take_answer(id).map(|reply| otw_vm::win32::endsession::asked::answer(&reply))
     }
     fn alive(&mut self, pid: u32) -> bool {
         self.session.programs().iter().any(|p| p.shared.borrow().pid == pid)
@@ -57,7 +57,7 @@ fn start(session: &Rc<Session>, command_line: &str) -> Program {
     }
     let program = session.program(pid).expect("running");
     let shared = program.shared.borrow();
-    let windows: Vec<u32> = shared.gui.windows.iter().filter(|w| w.style & otw_vm::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect();
+    let windows: Vec<u32> = otw_vm::win32::endsession::asked::of_process(&shared.gui.windows);
     assert_eq!(windows.len(), 1, "one top-level window");
     // The process's own id (the one messages are addressed to).
     Program { pid: shared.pid, name: command_line.into(), windows }

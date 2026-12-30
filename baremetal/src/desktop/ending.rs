@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 use otw_vm::acpi::Event;
 use otw_vm::shell::power::{Choice, Ending, Holding, Screen};
-use otw_vm::win32::endsession::{EndSession, Holdup, Messenger, Program, Progress};
+use otw_vm::win32::endsession::{asked, EndSession, Holdup, Messenger, Program, Progress};
 use otw_vm::win32::power::{self as win32_power, Action};
 use otw_vm::win32::{kobj, procs, xmsg};
 
@@ -50,7 +50,8 @@ impl Messenger for Desk {
     }
 
     fn answer(&mut self, id: u64) -> Option<u32> {
-        xmsg::take_answer(id).map(|reply| reply.result)
+        // (A window that went before it answered has not said no, #3054.)
+        xmsg::take_answer(id).map(|reply| asked::answer(&reply))
     }
 
     fn abandon(&mut self, pid: u32, id: u64) {
@@ -78,28 +79,39 @@ impl Messenger for Desk {
     }
 }
 
-/// The programs running, with their top-level windows; with `only` (a log
-/// off), just those of that user.
+/// The programs running, with the windows of theirs that are asked
+/// (`endsession::asked`: the top-level ones no window owns, not the
+/// message-only ones, the topmost first, #3054); with `only` (a log off),
+/// just those of that user.
 fn programs(only: Option<&otw_vm::win32::security::Token>) -> Vec<Program> {
     // Services are not the session's: the service control manager shuts
     // them down after it (`services::shutdown_begin`).
     let services = otw_vm::win32::services::service_pids();
     let running = RUNNING.lock().unwrap();
     let mut out: Vec<Program> = Vec::new();
+    // Those that keep their locks (#563).
+    let mut busy: Vec<u32> = Vec::new();
     for r in &running.0 {
         // (Not a program given up: its state is no one's to look at.)
         if r.lock.abandoned() || only.is_some_and(|user| r.user != user.user.sid) || services.contains(&r.pid) {
             continue;
         }
-        // Its windows; of one that keeps its lock (#563), as it last told
-        // the other processes of them.
-        let windows = match super::look_state(r, super::Look::Other) {
-            Some(shared) => shared.gui.windows.iter().filter(|w| w.style & otw_vm::win32::user::WS_CHILD == 0).map(|w| w.hwnd).collect(),
-            None => otw_vm::win32::procs::find(r.pid).map_or_else(Vec::new, |info| info.windows.iter().map(|w| w.hwnd).collect()),
-        };
-        if !out.iter().any(|p| p.pid == r.pid) {
-            out.push(Program { pid: r.pid, name: r.name.clone(), windows });
+        if out.iter().any(|p| p.pid == r.pid) {
+            continue;
         }
+        let windows = match super::look_state(r, super::Look::Other) {
+            Some(shared) => asked::of_process(&shared.gui.windows),
+            None => {
+                busy.push(r.pid);
+                Vec::new()
+            }
+        };
+        out.push(Program { pid: r.pid, name: r.name.clone(), windows });
+    }
+    drop(running);
+    // Of one that keeps its lock, the windows the other processes know.
+    for program in out.iter_mut().filter(|p| busy.contains(&p.pid)) {
+        program.windows = kobj::with(|k| k.top_levels_of(program.pid));
     }
     out
 }

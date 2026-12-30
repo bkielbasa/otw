@@ -48,7 +48,7 @@ const HUNG_MS: u64 = 1_000;
 pub struct Program {
     pub pid: u32,
     pub name: String,
-    /// Its top-level windows.
+    /// Its windows that are asked ([`asked`]), in the order they are.
     pub windows: Vec<u32>,
 }
 
@@ -399,6 +399,9 @@ impl EndSession {
     }
 }
 
+pub mod asked;
+#[cfg(test)]
+mod asked_tests;
 #[cfg(test)]
 mod question_tests;
 
