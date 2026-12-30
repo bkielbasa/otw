@@ -203,62 +203,66 @@ pub(crate) extern "C" fn stop_interrupted() -> ! {
 /// for its lock, and the process never went (its CPU, its memory, its
 /// entry in Task Manager). Such a process is given up as `contain` gives
 /// one up, and the looping thread stops where the timer next finds it.
+/// So is one whose threads give the lock up, but have not stopped long
+/// after its end was settled (#2860: `contain::late`).
 pub fn start_watch() {
     crate::sched::spawn(|| {
-        // Ended from outside, and exiting of themselves.
-        let mut ended = otw_vm::kernel::contain::Ending::new(otw_vm::kernel::contain::ENDING_GRACE_US);
-        let mut exiting = otw_vm::kernel::contain::Ending::new(otw_vm::kernel::contain::EXITING_GRACE_US);
-        // Whose lock a thread TerminateThread ended keeps in a call (#582):
-        // a call may hold it a while as it ends, so only far longer counts.
-        let mut stuck = otw_vm::kernel::contain::Ending::new(otw_vm::kernel::contain::EXITING_GRACE_US);
+        let mut watch = otw_vm::kernel::contain::late::Watch::new();
         loop {
             crate::sched::sleep_us(50_000);
-            watch_ending(&mut ended, &mut exiting, &mut stuck);
+            watch_ending(&mut watch);
         }
     });
 }
 
-fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_vm::kernel::contain::Ending, stuck: &mut otw_vm::kernel::contain::Ending) {
+fn watch_ending(watch: &mut otw_vm::kernel::contain::late::Watch) {
+    use otw_vm::kernel::contain::late::{Late, Seen};
     // Seen without their locks (the process table looked at with the list
     // of runners given back): whether each exits (or a thread of it asked
     // to, #583), and the code TerminateThread gave the thread that holds
     // its lock, if it did (#582).
-    let listed: Vec<(u32, bool, Option<u32>)> = {
+    let mut listed: Vec<Seen> = {
         let runners = RUNNERS.lock().unwrap();
         runners
             .iter()
             .map(|&r| unsafe { &*(r as *const Runner) })
             .filter(|r| r.pid != 0 && !r.lock.abandoned())
-            .map(|r| {
-                let flagged = r.ended_flag.load(core::sync::atomic::Ordering::Acquire) || r.exit_asked.load(core::sync::atomic::Ordering::Acquire);
-                (r.pid, flagged, holder_terminated(r))
+            .map(|r| Seen {
+                pid: r.pid,
+                terminated: false,
+                ended: r.ended_flag.load(core::sync::atomic::Ordering::Acquire),
+                exit_asked: r.exit_asked.load(core::sync::atomic::Ordering::Acquire),
+                stuck: holder_terminated(r).is_some(),
             })
             .collect()
     };
-    let (mut seen_ended, mut seen_exiting, mut seen_stuck) = (Vec::new(), Vec::new(), Vec::new());
-    for (pid, flagged, terminated) in listed {
-        if kobj::terminated(pid) {
-            seen_ended.push(pid);
-        } else if flagged {
-            seen_exiting.push(pid);
-        } else if terminated.is_some() {
-            seen_stuck.push(pid);
-        }
+    for seen in &mut listed {
+        seen.terminated = kobj::terminated(seen.pid);
     }
-    let now = apic::now_us();
-    let mut overdue = ended.overdue(now, &seen_ended);
-    overdue.extend(exiting.overdue(now, &seen_exiting));
-    overdue.extend(stuck.overdue(now, &seen_stuck));
-    for pid in overdue {
+    for (pid, late) in watch.overdue(apic::now_us(), &listed) {
         let runners = RUNNERS.lock().unwrap();
         let Some(&runner_at) = runners.iter().find(|&&r| unsafe { &*(r as *const Runner) }.pid == pid) else { continue };
         let runner = unsafe { &*(runner_at as *const Runner) };
+        if late == Late::Lingers {
+            let since = watch.since(pid).map_or(0, |since| apic::now_us().saturating_sub(since) / 1000);
+            log!(
+                "OTW kernel: {} (process {pid:#x}) is given up {since} ms after it began to end: {} of its threads have not stopped (its lock is {})",
+                runner.name,
+                runner.threads.left(),
+                runner.lock.holder_said()
+            );
+            let code = kobj::exit_code(pid).unwrap_or(runner.exit.load(core::sync::atomic::Ordering::Acquire));
+            pin(runner_at, pid);
+            drop(runners);
+            // (No notice: the program did all it had to.)
+            let_go(runner_at, pid, code, None);
+            watch.forget(pid);
+            continue;
+        }
         let holder = match otw_vm::kernel::lock::Hold::look_within(&runner.lock, core::time::Duration::from_millis(50)) {
             // It gives its lock up: it ends the usual way.
             otw_vm::kernel::lock::Seen::Got(_) | otw_vm::kernel::lock::Seen::Gone => {
-                ended.forget(pid);
-                exiting.forget(pid);
-                stuck.forget(pid);
+                watch.answered(pid);
                 continue;
             }
             otw_vm::kernel::lock::Seen::Busy => runner.lock.holder(),
@@ -279,16 +283,14 @@ fn watch_ending(ended: &mut otw_vm::kernel::contain::Ending, exiting: &mut otw_v
             "it exits"
         };
         let why = alloc::format!("{how}, but kept its lock in {} for good", call.as_deref().unwrap_or("OTW's code"));
-        let since = ended.since(pid).or_else(|| exiting.since(pid)).map_or(0, |since| apic::now_us().saturating_sub(since) / 1000);
+        let since = watch.since(pid).map_or(0, |since| apic::now_us().saturating_sub(since) / 1000);
         log!("OTW kernel: {} (process {pid:#x}) is given up {since} ms after it began to end: {why} (its lock is {})", runner.name, runner.lock.holder_said());
         pin(runner_at, pid);
         drop(runners);
         // Ended by the user or another program: it ends as asked, with no
         // notice. Exiting of itself, it did not end as it should have.
         let_go(runner_at, pid, code, (!terminated).then_some(why.as_str()));
-        ended.forget(pid);
-        exiting.forget(pid);
-        stuck.forget(pid);
+        watch.forget(pid);
     }
 }
 

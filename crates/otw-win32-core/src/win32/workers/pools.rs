@@ -42,7 +42,7 @@ use crate::platform::prelude::*;
 
 use std::collections::{HashMap, VecDeque};
 
-use super::{begin, call_back, call_returned, cancel_calls, close, own_code, pool_io, set_error, submit_in, win32, Call};
+use super::{begin, call_back, call_returned, cancel_calls, close, ends, own_code, pool_io, set_error, submit_in, win32, Call};
 use super::{ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, INFINITE, WAIT_TIMEOUT};
 use crate::win32::{modrefs, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
@@ -508,6 +508,11 @@ fn worker(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> u32 {
     }
     let mut idle = false;
     loop {
+        // (One of the pool's least number of threads waits again each time
+        // its wait is over: for good, in a process that ends, #2860.)
+        if ends(ctx, memory) {
+            return 0;
+        }
         // (Made again out of its wait, it goes on with that first.)
         if !waiting {
             match step(ctx, id, idle) {

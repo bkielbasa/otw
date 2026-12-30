@@ -32,6 +32,8 @@ use crate::platform::prelude::*;
 /// The headless runner's side (#366).
 #[cfg(feature = "std")]
 pub mod host;
+/// Which processes are too long about ending (#572, #2860).
+pub mod late;
 
 /// Blocks asked for until the guard goes may be refused: the caller copes
 /// (it fails the call). The headless runner's allocator leaves such a

@@ -166,6 +166,112 @@ fn a_synchronous_kill_from_another_thread_waits_for_the_function_under_way() {
     assert_eq!(kill(&ctx, &mut memory, id), 97);
 }
 
+/// Shotcut's end (#2860): its process ends while the timers' thread waits
+/// for the next one due. A wait then says at once that its time is out;
+/// no timer was due, so the thread waited again, and again, and its
+/// process waited for it for good.
+#[test]
+fn the_timers_thread_leaves_as_its_process_ends() {
+    // (No timer set any more, one due later, and one that sets an event.)
+    for left in [None, Some((HIGH, TIME_PERIODIC)), Some((0x44, TIME_PERIODIC | 0x10))] {
+        let (ctx, mut memory) = timer_ctx(true);
+        let (first, block) = set(&ctx, &mut memory, 1000, HIGH, TIME_PERIODIC);
+        run(&ctx, &mut memory, block);
+        assert!(waits(&memory));
+        if let Some((callback, flags)) = left {
+            set(&ctx, &mut memory, 1000, callback, flags);
+        }
+        assert_eq!(kill(&ctx, &mut memory, first), 0);
+        // As on a CPU of its own, where a wait does not come off it.
+        memory.suspends = false;
+        memory.ends = Some(std::cell::Cell::new(100));
+        run(&ctx, &mut memory, block);
+        assert!(waits(&memory), "back to its runner, which ends it: no call");
+    }
+}
+
+/// A DLL told that the process ends kills its timer, whose function was
+/// under way as the timers' thread was stopped for good: it never returns,
+/// and is not waited for.
+#[test]
+fn a_synchronous_kill_does_not_wait_for_a_thread_that_is_gone() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let (id, block) = set(&ctx, &mut memory, 10, HIGH, TIME_PERIODIC | 0x100);
+    let (waited, _) = set(&ctx, &mut memory, 1000, HIGH, TIME_PERIODIC | 0x100);
+    crate::win32::clock::pass(10);
+    run(&ctx, &mut memory, block);
+    assert_eq!(went_to(&memory).0, HIGH);
+    let timers = memory.thread;
+    crate::win32::sync::seen_ended(&ctx, timers, 0);
+    memory.thread = timers + 1;
+    for timer in [id, waited] {
+        assert_eq!(kill(&ctx, &mut memory, timer), 0);
+        assert!(!ctx.shared.borrow().sync.waits_for_thread(timers + 1), "it does not wait");
+    }
+    assert_eq!(kill(&ctx, &mut memory, id), 97);
+}
+
+/// A timer due each millisecond beside the one killed: the killer goes on
+/// although the thread is in the other's function by the time it looks.
+#[test]
+fn a_synchronous_kill_ends_though_another_timer_calls_all_the_time() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let (id, block) = set(&ctx, &mut memory, 1, HIGH, TIME_PERIODIC | 0x100);
+    let (other, _) = set(&ctx, &mut memory, 1, HIGH + 0x100, TIME_PERIODIC | 0x100);
+    crate::win32::clock::pass(1);
+    run(&ctx, &mut memory, block);
+    assert_eq!(went_to(&memory).1, u64::from(id));
+    let timers = memory.thread;
+    let killer = timers + 1;
+    memory.thread = killer;
+    assert_eq!(kill(&ctx, &mut memory, id), 0);
+    let waiting = |ctx: &ApiContext| ctx.shared.borrow().sync.waits_for_thread(killer);
+    assert!(waiting(&ctx), "for the function under way");
+    // It returns, and the thread is in the other timer's at once, and
+    // again each millisecond, before the killer has the CPU.
+    memory.thread = timers;
+    for _ in 0..5 {
+        run(&ctx, &mut memory, block);
+        if waits(&memory) {
+            crate::win32::clock::pass(1);
+            run(&ctx, &mut memory, block);
+        }
+        assert_eq!(went_to(&memory).1, u64::from(other));
+    }
+    memory.thread = killer;
+    assert_eq!(kill(&ctx, &mut memory, id), 0);
+    assert!(!waiting(&ctx), "the kill is done");
+    assert_eq!(kill(&ctx, &mut memory, id), 97);
+}
+
+/// A 1 ms timer: one call, then one wait, each millisecond; and run a tick
+/// early (woken for something else), the thread waits on.
+#[test]
+fn the_thread_waits_once_for_each_call() {
+    crate::win32::clock::hold_uptime();
+    let (ctx, mut memory) = timer_ctx(true);
+    let (id, block) = set(&ctx, &mut memory, 2, HIGH, TIME_PERIODIC);
+    let begun = |ctx: &ApiContext| ctx.shared.borrow().sync.waits_begun();
+    run(&ctx, &mut memory, block);
+    assert!(waits(&memory));
+    for _ in 0..50 {
+        crate::win32::clock::pass(1);
+        let before = begun(&ctx);
+        run(&ctx, &mut memory, block);
+        assert!(waits(&memory), "a tick early");
+        assert_eq!(begun(&ctx) - before, 1);
+        crate::win32::clock::pass(1);
+        let before = begun(&ctx);
+        run(&ctx, &mut memory, block);
+        assert_eq!(went_to(&memory).1, u64::from(id));
+        assert_eq!(begun(&ctx) - before, 1, "one turn of the thread for the call");
+        let before = begun(&ctx);
+        run(&ctx, &mut memory, block);
+        assert!(waits(&memory), "one call a period");
+        assert_eq!(begun(&ctx) - before, 1);
+    }
+}
+
 fn signaled(ctx: &ApiContext, event: u32) -> bool {
     matches!(ctx.shared.borrow().sync.objects.get(&event), Some(Object::Event { signaled: true, .. }))
 }

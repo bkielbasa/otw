@@ -1054,6 +1054,15 @@ fn returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, instance
     }
 }
 
+/// Whether the running thread ends, with its process or alone
+/// (TerminateThread): its call returns, and its runner ends it there. A
+/// wait then says at once that its time is out (`sync::ending`), so a
+/// thread that goes round for the next timer when none is due after all
+/// went round for good, and its process never ended (#2860: Shotcut).
+fn ends(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    crate::win32::sync::end_if_ended_by_another(ctx, memory) || memory.stopping()
+}
+
 /// `OTW_TimerQueueTimer(block)`, `OTW_WaitThread(block)`: a timer's or a
 /// registered wait's thread, at its start and each time its callback
 /// returns into it. It goes on in the callback as its own code, returning
@@ -1089,6 +1098,9 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
         }
     }
     loop {
+        if ends(ctx, memory) {
+            return Ok(0);
+        }
         if is_kept {
             match kept::wait(ctx, memory) {
                 kept::Step::OffCpu => return Ok(0),

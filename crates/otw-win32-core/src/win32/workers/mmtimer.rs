@@ -199,9 +199,19 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if id == 0 {
                 return ok(TIMERR_NOERROR);
             }
+            // The thread is gone (the process ends, and a DLL told so kills
+            // its timer): the function it was in never returns.
+            let thread = ctx.shared.borrow().timer_queues.mm.thread;
+            let gone = thread != 0 && !crate::win32::sync::thread_exists(ctx, thread);
             let idle = {
                 let mut shared = ctx.shared.borrow_mut();
                 let timers = &mut shared.timer_queues.mm;
+                if gone {
+                    timers.calling = None;
+                    if timers.killing.remove(&id) {
+                        return ok(TIMERR_NOERROR);
+                    }
+                }
                 if !timers.killing.contains(&id) {
                     // (A one-shot timer that made its call is gone.)
                     let Some(timer) = timers.set.remove(&id) else {

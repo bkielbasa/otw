@@ -446,6 +446,12 @@ impl SyncState {
         }
     }
 
+    /// How many waits on objects were begun so far.
+    #[cfg(test)]
+    pub(crate) fn waits_begun(&self) -> u64 {
+        self.waits_begun
+    }
+
     /// The timeout of the wait `thread` is off the CPU in.
     pub fn wait_timeout_of(&self, thread: u32) -> Option<u32> {
         self.waits.get(&thread).map(|w| w.timeout)

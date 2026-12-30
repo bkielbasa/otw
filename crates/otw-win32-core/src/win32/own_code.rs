@@ -200,6 +200,9 @@ pub mod testing {
         pub others: Vec<u32>,
         /// Memory above 4 GiB (a 64-bit program's heap, #1963).
         pub high: std::collections::BTreeMap<u64, u8>,
+        /// The process ends: how often a call may look whether it does
+        /// (more: it went round for good). None: it does not end.
+        pub ends: Option<std::cell::Cell<u32>>,
     }
 
     impl Noting {
@@ -221,6 +224,7 @@ pub mod testing {
                 suspended: false,
                 others: Vec::new(),
                 high: Default::default(),
+                ends: None,
             }
         }
 
@@ -318,6 +322,12 @@ pub mod testing {
         }
         fn waiting_threads(&self) -> Vec<u32> {
             self.others.clone()
+        }
+        fn stopping(&self) -> bool {
+            let Some(looks) = &self.ends else { return false };
+            assert_ne!(looks.get(), 0, "the call never left its loop while the process ended");
+            looks.set(looks.get() - 1);
+            true
         }
         fn suspend_thread(&mut self) -> bool {
             self.suspended = self.suspends;

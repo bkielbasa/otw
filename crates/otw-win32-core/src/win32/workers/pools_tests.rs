@@ -1033,6 +1033,25 @@ fn a_pools_threads_have_the_stack_it_was_given() {
     });
 }
 
+/// A pool's least number of threads wait again each time their wait is
+/// over, and in a process that ends every wait is over at once (#2860).
+#[test]
+fn a_pools_waiting_thread_leaves_as_its_process_ends() {
+    both(|w| {
+        let pool = w.pool_of(1);
+        assert_eq!(w.call("SetThreadpoolThreadMinimum", &[pool, 1]), 1);
+        w.settle();
+        let index = w.threads.iter().position(|thread| thread.entry == POOL_WORKER).expect("the pool's one thread");
+        assert_eq!(w.threads[index].at, At::Waits);
+        // As on a CPU of its own, where a wait does not come off it.
+        w.m.suspends = false;
+        w.m.ends = Some(std::cell::Cell::new(100));
+        w.m.thread = w.threads[index].id;
+        let param = u64::from(w.threads[index].param);
+        crate::win32::nt::call(&w.ctx, &mut w.m, POOL_WORKER, &[param]).expect("back to its runner, which ends it");
+    });
+}
+
 #[test]
 fn a_callback_no_thread_can_be_made_for_is_refused() {
     let mut w = World::new(true);
