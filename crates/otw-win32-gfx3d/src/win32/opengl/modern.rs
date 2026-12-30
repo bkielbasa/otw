@@ -84,7 +84,7 @@ fn own_signature(name: &str) -> Option<&'static str> {
         | "glUniform1fv" | "glUniform2fv" | "glUniform3fv" | "glUniform4fv" | "glUniform1iv" | "glUniform2iv"
         | "glUniform3iv" | "glUniform4iv" | "glUniform1uiv" | "glUniform2uiv" | "glUniform3uiv" | "glUniform4uiv"
         | "glGetUniformfv" | "glGetUniformiv" | "glGetUniformuiv" | "glGetVertexAttribiv" | "glGetVertexAttribfv"
-        | "glGetVertexAttribPointerv" | "glUniformBlockBinding" | "glBindBufferBase" | "glGetRenderbufferParameteriv"
+        | "glGetVertexAttribdv" | "glGetVertexAttribPointerv" | "glUniformBlockBinding" | "glBindBufferBase" | "glGetRenderbufferParameteriv"
         | "glFlushMappedBufferRange" | "glClearBufferfv" | "glClearBufferiv" | "glClearBufferuiv" | "glGetIntegeri_v"
         | "glGetBooleani_v" | "glGetQueryObjectiv" | "glGetQueryObjectuiv" | "glGetQueryObjecti64v"
         | "glGetQueryObjectui64v" | "glGetQueryiv" | "glSamplerParameteri" | "glSamplerParameteriv"
@@ -136,7 +136,7 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glVertexAttrib2d" | "glMultiTexCoord2d" => "idd",
         "glVertexAttrib3d" | "glMultiTexCoord3d" => "iddd",
         "glVertexAttrib4d" | "glMultiTexCoord4d" => "idddd",
-        "glVertexAttrib4Nub" | "glVertexAttribI4i" | "glVertexAttribI4ui" | "glVertexAttrib4s_" | "glMultiTexCoord4i"
+        "glVertexAttrib4Nub" | "glVertexAttribI4i" | "glVertexAttribI4ui" | "glVertexAttrib4s" | "glMultiTexCoord4i"
         | "glMultiTexCoord4s" => "iiiii",
         "glVertexAttrib2s" | "glMultiTexCoord3i_" => "iii",
         "glVertexAttrib3s" | "glMultiTexCoord3i" | "glMultiTexCoord3s" | "glSecondaryColor3ub_x" => "iiii",
@@ -550,7 +550,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             });
             0
         }
-        "glGetVertexAttribiv" | "glGetVertexAttribfv" => {
+        "glGetVertexAttribiv" | "glGetVertexAttribfv" | "glGetVertexAttribdv" => {
             let (index, pname, out) = (a.u(0), a.u(1), a.p(2));
             let values: Vec<f32> = cur(ctx, thread, |c, _| {
                 let Some(at) = vao(c).attribs.get(index as usize).copied() else { return Vec::new() };
@@ -568,6 +568,10 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 }
             });
             for (i, v) in values.iter().enumerate() {
+                if name == "glGetVertexAttribdv" {
+                    let _ = memory.write_u64_at(out + 8 * i as u64, f64::from(*v).to_bits());
+                    continue;
+                }
                 let bits = if name == "glGetVertexAttribfv" { v.to_bits() } else { *v as i32 as u32 };
                 let _ = memory.write_u32_at(out + 4 * i as u64, bits);
             }

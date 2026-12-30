@@ -3618,6 +3618,8 @@ GUARDED |= {"DirectInput8Create"}
 GUARDED |= {"HidD_GetHidGuid", "HidD_GetAttributes", "HidD_GetPreparsedData", "HidD_FreePreparsedData", "HidD_SetOutputReport", "HidP_GetCaps"}
 # What the everyday programs of #3020 lacked.
 GUARDED |= {"InitPropVariantFromCLSID"}
+# The double form of glGetVertexAttrib*, which GLEW looks for (#3004).
+GUARDED |= {"glGetVertexAttribdv"}
 
 
 if __name__ == "__main__":

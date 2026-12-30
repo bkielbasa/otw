@@ -83,6 +83,8 @@ mod tests_clip;
 #[cfg(test)]
 mod tests_getters;
 #[cfg(test)]
+mod tests_gl20;
+#[cfg(test)]
 mod tests_multisample;
 #[cfg(test)]
 mod tests_packing;
