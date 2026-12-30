@@ -340,6 +340,8 @@ pub struct Kernel {
     pub script_holders: std::collections::BTreeSet<u32>,
     /// Who handed the scripted input to each process (`spawn::hand_over`).
     pub script_givers: std::collections::BTreeMap<u32, u32>,
+    /// The processes with steps of it left to play (`note_script`).
+    pub script_playing: std::collections::BTreeSet<u32>,
     /// The tokens threads impersonate (SetThreadToken), by (process,
     /// thread): a parent sets its suspended child's first.
     pub thread_tokens: HashMap<(u32, u32), crate::win32::security::Token>,
@@ -1371,8 +1373,6 @@ impl Kernel {
             .unwrap_or(0)
     }
 
-    /// Whether process `pid` runs (the Linux runner's first program, 1,
-    /// is not among the processes started).
     /// Whether a program the first one started (or one of theirs) still
     /// runs with the scripted input it was lent (see `spawn`).
     pub fn script_held(&self) -> bool {

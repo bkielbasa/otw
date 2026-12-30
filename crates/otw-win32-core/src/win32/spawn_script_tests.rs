@@ -204,6 +204,48 @@ fn lent_input_still_goes_back_to_the_parent() {
     assert_eq!(given(&k, giver), Some(steps(&["q"])));
 }
 
+/// Thunderbird shows its save dialog from a helper process, which is lent
+/// no input: the dialog was cancelled before it came up. It waits while
+/// the program above it has steps left, and no longer (#2939).
+#[test]
+fn a_helpers_dialog_is_answered_while_the_program_above_has_input_left() {
+    let (ctx, child, state) = two(&["w 0", "w 0"], true);
+    let helper = ApiContext { shared: state.clone(), ..Default::default() };
+    let memory = crate::win32::nt6::testing::Sparse::new(8);
+    let me = ctx.shared.borrow().pid;
+    assert!(!crate::win32::user::interactive(&helper, &memory), "the program has not begun its script");
+    assert!(crate::win32::user::feed_script(&ctx));
+    assert!(crate::win32::user::interactive(&helper, &memory), "a step is left");
+    assert!(!kobj::with(|k| k.script_above(me)), "the program itself has nobody above");
+    assert!(crate::win32::user::feed_script(&ctx));
+    assert!(!crate::win32::user::interactive(&helper, &memory), "played out: nobody is left to answer");
+    assert!(kobj::with(|k| k.running(child)));
+}
+
+/// What counts is input left with a running process above, played by it
+/// or waiting for it; one beside or below, or ended, does not answer.
+#[test]
+fn only_a_running_process_above_has_input_for_a_helper() {
+    let (mut k, first, above, beside) = kernel();
+    let helper = k.new_pid(above, false);
+    assert!(!k.script_above(helper));
+    k.note_script(beside, true);
+    k.note_script(helper, true);
+    assert!(!k.script_above(helper), "beside it, and its own");
+    k.note_script(above, true);
+    assert!(k.script_above(helper));
+    k.note_script(above, false);
+    assert!(!k.script_above(helper));
+    k.scripts.insert(first, Script::default());
+    assert!(!k.script_above(helper), "nothing in it");
+    k.scripts.insert(first, script(&["q"]));
+    assert!(k.script_above(helper), "waiting for its grandparent");
+    k.scripts.clear();
+    k.note_script(above, true);
+    k.end(above, 0);
+    assert!(!k.script_above(helper), "it ended");
+}
+
 /// A script played out unblocks both who may wait for it.
 #[test]
 fn an_empty_script_is_told_to_the_giver_and_the_parent() {

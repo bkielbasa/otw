@@ -286,7 +286,12 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     };
     // Input goes to the foreground window's process (#134).
     let pid = shared.pid;
-    if let Some(to) = crate::win32::kobj::with(|k| crate::win32::spawn::script_destination(k, pid, &command)) {
+    let left = shared.gui.script.as_ref().is_some_and(|steps| !steps.is_empty());
+    let to = crate::win32::kobj::with(|k| {
+        k.note_script(pid, left);
+        crate::win32::spawn::script_destination(k, pid, &command)
+    });
+    if let Some(to) = to {
         drop(shared);
         crate::win32::spawn::hand_over(ctx, to, command);
         return true;

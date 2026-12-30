@@ -81,6 +81,7 @@ fn new_run_in(k: &mut kobj::Kernel) {
     let first = crate::win32::tid::first_program();
     k.scripts.remove(&first);
     k.script_givers.remove(&first);
+    k.note_script(first, false);
     for(&pid, process) in k.processes.iter_mut() {
         if pid != first && process.parent == first {
             process.parent = 0;
@@ -795,7 +796,10 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
         eprintln!("[process] {pid:#x} takes the input from {parent_pid:#x}: {:?} (waits {})", script.commands, script.wait);
     }
     if script.as_ref().is_some_and(Script::has_input) {
-        kobj::with(|k| k.script_holders.insert(pid));
+        kobj::with(|k| {
+            k.script_holders.insert(pid);
+            k.note_script(parent_pid, false);
+        });
     }
     Child {
         clipboard: state.clipboard.system.clone(),
@@ -957,6 +961,7 @@ pub fn ended_pid(pid: u32, code: u32, script: Option<Script>) {
     crate::win32::security::handles::process_ended(pid);
     crate::win32::remote::close(pid);
     kobj::with(|k| {
+        k.note_script(pid, false);
         let waiting = k.scripts.remove(&pid);
         let lost = || k.script_givers.contains_key(&pid).then(Script::default);
         if let Some(script) = script.or(waiting).or_else(lost) {
@@ -1062,6 +1067,7 @@ pub fn hand_over(ctx: &ApiContext, to: u32, command: String) {
         eprintln!("[process] {me:#x} hands the input to {to:#x}, whose window is the foreground one: {:?}", script.commands);
     }
     kobj::with(|k| {
+        k.note_script(me, false);
         // Ended since it was chosen: this one takes it up again.
         let to = if k.running(to) { to } else { me };
         if to != me {
@@ -1148,6 +1154,7 @@ fn take_back(shared: &mut SharedState, script: Script) {
     commands.extend(later);
     shared.gui.script_wait = script.wait;
     shared.gui.script_until = script.until;
+    kobj::with(|k| k.note_script(shared.pid, true));
 }
 
 /// A minimal Windows program whose entry point jumps to the subsystem

@@ -568,7 +568,10 @@ pub fn interactive(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
         None => std::env::var_os("OTW_INPUT").is_some(),
     };
     // Lent to a program this one started, it comes back when that ends.
-    pending || shared.gui.script_lent || !shared.gui.input.is_empty()
+    // A helper is lent none, but what a process above it has left goes to
+    // the helper's dialog once that is in front (#2939: Thunderbird's save
+    // dialog, in a process of its own, was cancelled before it came up).
+    pending || shared.gui.script_lent || !shared.gui.input.is_empty() || crate::win32::kobj::with(|k| k.script_above(shared.pid))
 }
 
 /// What a thread that waits for its messages does after a round of the

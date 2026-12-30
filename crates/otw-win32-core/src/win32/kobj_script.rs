@@ -7,6 +7,10 @@
 //! process with the foreground window (`super::hand_over`) goes back to a
 //! process that has windows (#2309): the one that handed it over need not
 //! be the parent, and the one that ends may be a helper (a GIMP plug-in).
+//!
+//! A helper is lent none, but its dialog can be answered while a process
+//! above it has steps left: they go to the foreground window's process
+//! (`super::script_destination`). [`Kernel::script_above`] says so.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -17,6 +21,25 @@ use crate::win32::kobj::{Kernel, KEY_MESSAGES};
 use crate::win32::spawn::Script;
 
 impl Kernel {
+    /// Process `pid` has steps of the scripted input `left` to play, or
+    /// none.
+    pub fn note_script(&mut self, pid: u32, left: bool) {
+        if left {
+            self.script_playing.insert(pid);
+        } else {
+            self.script_playing.remove(&pid);
+        }
+    }
+
+    /// Whether a running process that started `pid` (directly or not) has
+    /// scripted input left, its own or waiting for it (#2939).
+    pub fn script_above(&self, pid: u32) -> bool {
+        let waiting = self.scripts.iter().filter(|(_, script)| script.has_input()).map(|(&to, _)| to);
+        waiting
+            .chain(self.script_playing.iter().copied())
+            .any(|to| to != pid && self.running(to) && crate::win32::foreground::descends(self, pid, to))
+    }
+
     /// Process `pid` ended with what is left of the scripted input it had:
     /// it goes on to another process (see above; none: it is dropped). An
     /// empty one only says so to who waits for it.
