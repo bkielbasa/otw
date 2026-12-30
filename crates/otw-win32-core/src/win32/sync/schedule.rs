@@ -103,6 +103,26 @@ pub fn alone(memory: &dyn GuestMemory) -> bool {
 /// Give the CPU in turn to the threads that can go on. Returns whether any
 /// ran.
 pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    give_turns(ctx, memory) != Turns::Nobody
+}
+
+/// What [`give_turns`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turns {
+    /// No other thread could go on.
+    Nobody,
+    /// Others ran, over this one.
+    Ran,
+    /// This thread gave its own turn away and has it again. It says
+    /// nothing about the others: they may all be asleep.
+    GaveAway,
+}
+
+/// [`run_ready_threads`], saying which way the CPU was given. A loop that
+/// does something only once the program is idle must not wait for
+/// `Nobody` alone: a thread with a host stack of its own never gets it
+/// (#2976).
+pub fn give_turns(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Turns {
     // A thread with a host stack of its own to wait on (#489: on the
     // headless runner every thread but the first) does not run the others
     // over itself: it gives the CPU back, where it stands, to the thread
@@ -112,7 +132,7 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
     // and one it waited for never did.
     let me = memory.current_thread();
     if park_for(ctx, memory, me, Some(Wait { deadline: Some(deadline_after(1)), timeout: 1, ..Wait::default() })) {
-        return true;
+        return Turns::GaveAway;
     }
     let mut ran = false;
     // Pipe reads whose data came from another process.
@@ -190,7 +210,11 @@ pub fn run_ready_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool
             None => {}
         }
     }
-    ran
+    if ran {
+        Turns::Ran
+    } else {
+        Turns::Nobody
+    }
 }
 
 /// The running thread gives the CPU up where it is, in the middle of its

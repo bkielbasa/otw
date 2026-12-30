@@ -31,6 +31,27 @@ pub(super) fn advance_timed_script(ctx: &ApiContext, memory: &dyn GuestMemory) {
     }
 }
 
+/// A thread that waits for its messages with none there lets the others
+/// run; whether it is to look again at once. The headless runner's script
+/// goes on when nobody else can run, but a thread with a host stack of
+/// its own (every one but the first) never learns that: it gives its turn
+/// away and has it back (`Turns::GaveAway`). Such a thread takes the next
+/// step here, when it is due, as one in MsgWaitForMultipleObjects does.
+/// JavaFX's user interface runs on such a thread: with PDFsam's file
+/// dialog up the script stood still for good, and the program looked
+/// frozen (#2976).
+pub(super) fn run_others_or_script(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
+    use crate::win32::sync::Turns;
+    let turns = crate::win32::sync::give_turns(ctx, memory);
+    if turns == Turns::GaveAway && !memory.has_host() {
+        let due = ctx.shared.borrow().gui.script_until.is_none_or(|until| std::time::Instant::now() >= until);
+        if due {
+            feed_script(ctx);
+        }
+    }
+    turns != Turns::Nobody
+}
+
 /// Whether a script (`OTW_INPUT`) begins with a timed wait (`t n`).
 pub(crate) fn starts_with_timed_wait(script: &str) -> bool {
     let first = script.split(';').map(str::trim).find(|c| !c.is_empty()).unwrap_or("");

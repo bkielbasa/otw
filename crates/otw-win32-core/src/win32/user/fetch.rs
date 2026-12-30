@@ -532,7 +532,7 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         }
         // Nothing to do: other threads of the program run, then wait for
         // host input or the next timer.
-        if crate::win32::sync::run_ready_threads(ctx, memory) {
+        if run_others_or_script(ctx, memory) {
             idle_rounds = 0;
             continue;
         }

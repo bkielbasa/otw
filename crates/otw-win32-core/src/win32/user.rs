@@ -187,6 +187,9 @@ mod layered_tests;
 /// RegisterSuspendResumeNotification and RegisterPointerDeviceNotifications (#2132).
 #[cfg(test)]
 mod powernotify_tests;
+/// The script goes on in a modal loop of a second thread (#2976).
+#[cfg(test)]
+mod modal_script_tests;
 #[cfg(test)]
 mod find_tests;
 #[cfg(test)]

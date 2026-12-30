@@ -1269,7 +1269,7 @@ pub(super) fn dispatch_call(
                     break;
                 }
                 // Other threads of the program run while this one waits.
-                if crate::win32::sync::run_ready_threads(ctx, memory) {
+                if run_others_or_script(ctx, memory) {
                     continue;
                 }
                 // A thread with another under it comes off the CPU until a
