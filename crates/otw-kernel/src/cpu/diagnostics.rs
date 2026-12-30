@@ -7,56 +7,8 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-/// OTW_STATS=1: how long API calls take, by function (including the guest
-/// code they call back and their waits), printed now and then.
-pub(super) mod api_stats {
-    #[allow(unused_imports)]
-    use crate::platform as std;
-    #[allow(unused_imports)]
-    use crate::platform::prelude::*;
-    use std::{cell::RefCell, collections::HashMap, time::{Duration, Instant}};
-
-    thread_local! {
-        static STATS: RefCell<(HashMap<String, (u64, Duration)>, Option<Instant>, Option<Instant>)> =
-            RefCell::new((HashMap::new(), None, None));
-    }
-
-    pub fn enabled() -> bool {
-        thread_local! {
-            static ON: bool = std::env::var_os("OTW_STATS").is_some();
-        }
-        ON.with(|on| *on)
-    }
-
-    pub fn record(name: &str, took: Duration) {
-        STATS.with(|stats| {
-            let mut stats = stats.borrow_mut();
-            let entry = stats.0.entry(name.to_string()).or_default();
-            entry.0 += 1;
-            entry.1 += took;
-            let begun = *stats.2.get_or_insert_with(Instant::now);
-            let last = *stats.1.get_or_insert_with(Instant::now);
-            if last.elapsed() >= Duration::from_secs(15) {
-                stats.1 = Some(Instant::now());
-                let mut rows: Vec<(&String, &(u64, Duration))> = stats.0.iter().collect();
-                if std::env::var_os("OTW_STATS_BY_COUNT").is_some() {
-                    rows.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
-                } else {
-                    rows.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
-                }
-                let calls: u64 = stats.0.values().map(|v| v.0).sum();
-                eprintln!(
-                    "[stats] {} after {:.0?}: {calls} calls",
-                    std::thread::current().name().unwrap_or("main"),
-                    begun.elapsed()
-                );
-                for (name, (count, total)) in rows.into_iter().take(20) {
-                    eprintln!("[stats]   {name:<36} {count:>9} calls {total:>10.2?}");
-                }
-            }
-        });
-    }
-}
+/// OTW_STATS=1: how long API calls take, by function.
+pub(super) mod api_stats;
 
 /// The words on the stack that look like return addresses into mapped
 /// code (a rough backtrace for diagnostics).

@@ -370,7 +370,12 @@ pub(super) fn install_hooks<'a>(
                     (thread, recent.begin(thread, what))
                 })
             };
-            let stats_started = api_stats::enabled().then(std::time::Instant::now);
+            // (And what the process's lock is held for.)
+            let stats_started = api_stats::begin().map(|begun| {
+                let name = thunk_calls.describe(&entry.dll, &entry.name);
+                thunk_lock.note_doing(api_stats::tag(&name));
+                (begun, name)
+            });
             // A block this call cannot have ends only a nested process (#366).
             let _serving = super::contain::host::serving(thunk_calls.process_id(), &thunk_lock, &entry.dll, &entry.name);
             if super::contain::host::test_no_memory(&entry.name) {
@@ -412,8 +417,8 @@ pub(super) fn install_hooks<'a>(
                     outcome
                 }
             };
-            if let Some(started) = stats_started {
-                api_stats::record(&thunk_calls.describe(&entry.dll, &entry.name), started.elapsed());
+            if let Some((started, name)) = stats_started {
+                api_stats::record(&name, started, Some(&thunk_lock));
             }
             if let Some((thread, number)) = recorded {
                 let state = thunk_state.borrow();

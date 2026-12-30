@@ -170,10 +170,14 @@ pub(super) fn answered(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>
             let Ok(value) = value else { return false };
             *slot = value;
         }
-        let started = api_stats::enabled().then(std::time::Instant::now);
-        let Some(answer) = calls.answer(code, x64, &args[..count], &mut Engine { uc: &mut *uc, state }) else { return false };
+        let started = api_stats::begin();
+        let Some(answer) = calls.answer(code, x64, &args[..count], &mut Engine { uc: &mut *uc, state }) else {
+            // (Counted when it is made the long way.)
+            api_stats::forget(started);
+            return false;
+        };
         if let Some(started) = started {
-            api_stats::record(&format!("(no lock) {}", calls.name(code).unwrap_or("?")), started.elapsed());
+            api_stats::record(&format!("(no lock) {}", calls.name(code).unwrap_or("?")), started, None);
         }
         // As the hook returns from a call: x64, the caller pops; stdcall
         // pops the arguments, a 64-bit result in EDX:EAX.

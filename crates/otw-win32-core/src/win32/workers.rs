@@ -129,8 +129,9 @@ enum Kind {
     /// time the object is signalled or the timeout runs out, until
     /// unregistered (or once, with WT_EXECUTEONLYONCE).
     RegisteredWait = 3,
-    /// timeSetEvent (#1884): `callback(id, 0, user, 0, 0)`, or its event
-    /// set or pulsed (`mmtimer`); ends after its one call if one-shot.
+    /// timeSetEvent (#1884): the one thread of a process's timers, which
+    /// calls the one due, `callback(id, 0, user, 0, 0)`, or sets or pulses
+    /// its event (`mmtimer`); it is kept.
     MmTimer = 4,
 }
 
@@ -170,10 +171,8 @@ pub struct Queues {
     ios: pool_io::Ios,
     /// The program's own pools and its cleanup groups (`pools`, #2834).
     pools: pools::Pools,
-    /// The timeSetEvent timers, by id (their blocks), and the last id
-    /// given (`mmtimer`, #1884).
-    mm_timers: HashMap<u32, u32>,
-    last_mm_id: u32,
+    /// The timeSetEvent timers and their one thread (`mmtimer`, #1884).
+    mm: mmtimer::Timers,
 }
 
 /// The program's functions the timers, waits and work not yet closed or
@@ -182,9 +181,9 @@ pub(crate) fn callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u
     let (blocks, mut found) = {
         let shared = ctx.shared.borrow();
         let queues = &shared.timer_queues;
-        let blocks: Vec<u32> = queues.timers.keys().chain(queues.mm_timers.values()).chain(queues.pins.keys()).copied().collect();
+        let blocks: Vec<u32> = queues.timers.keys().chain(queues.pins.keys()).copied().collect();
         let objects = queues.pool.objects.values().flat_map(|object| [object.callback, object.env.cancel]);
-        (blocks, objects.chain(queues.pool.calls.values().map(|call| call.callback)).filter(|&at| at != 0).collect::<Vec<u64>>())
+        (blocks, objects.chain(queues.pool.calls.values().map(|call| call.callback)).chain(queues.mm.callbacks()).filter(|&at| at != 0).collect::<Vec<u64>>())
     };
     found.extend(blocks.into_iter().filter_map(|block| memory.read_u64(block + CALLBACK))); // guard: values (OTW's own block, under 4 GiB)
     found
@@ -921,8 +920,10 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
                     clear_wait(ctx, memory, block);
                     IDLE
                 } else if period == 0 {
-                    // A thread-pool timer waits to be set again.
-                    if kind == Kind::PoolTimer { IDLE } else { NEVER }
+                    // A thread-pool timer waits to be set again; the
+                    // timeSetEvent timers' thread for the next of them
+                    // (`mmtimer::take_due`).
+                    if matches!(kind, Kind::PoolTimer | Kind::MmTimer) { IDLE } else { NEVER }
                 } else {
                     // Periods missed are not made up for.
                     let now = ctx.shared.borrow().ticks();
@@ -1003,6 +1004,9 @@ fn callback_args(memory: &mut dyn GuestMemory, block: u32, result: u32, instance
 /// thread-pool timer's or wait's), and one less is under way; a registered
 /// wait waits again, for its whole timeout.
 fn returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, instance: u32) {
+    if kind_of(memory, block) == Kind::MmTimer {
+        mmtimer::returned(ctx, memory);
+    }
     if instance <= 1 || end_instance(ctx, memory, instance) {
         done(ctx, memory, block);
     }
@@ -1058,6 +1062,11 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 return Err(crate::win32::waits::raise_in_thread(ctx, memory, start, raised));
             }
             Next::Fire(result) => {
+                // The timeSetEvent timers' thread: the one of them due.
+                let mm = kind_of(memory, block) == Kind::MmTimer;
+                if mm && !mmtimer::take_due(ctx, memory, block) {
+                    continue;
+                }
                 let callback = memory.read_u64(block + CALLBACK).unwrap_or(0);
                 // A timeSetEvent timer's event, or no function: nothing of
                 // the program's runs (#1884).
@@ -1074,6 +1083,9 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 if !pools::take_library(ctx, library) {
                     queued::not_made(ctx, memory, block);
                     continue;
+                }
+                if mm {
+                    mmtimer::calls(ctx, memory, block);
                 }
                 // (Counted already by who waited for it, #3021.)
                 if !queued::made(ctx, block) {

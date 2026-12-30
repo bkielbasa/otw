@@ -31,7 +31,9 @@ fn api(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64])
 fn timer_ctx(wide: bool) -> (ApiContext, Noting) {
     let (ctx, _) = if wide { x64() } else { x86() };
     let ctx = ApiContext { builtin: std::rc::Rc::new([(TIMER_THREAD.to_string(), ENTRY)].into_iter().collect()), ..ctx };
-    (ctx, Noting::new(wide))
+    // (A thread that waits comes off the CPU: the timers' thread with no
+    // timer due, a synchronous kill made by another thread.)
+    (ctx, Noting { suspends: true, ..Noting::new(wide) })
 }
 
 /// timeSetEvent: its id, and the block its thread was started with.
@@ -61,6 +63,109 @@ fn went_to(memory: &Noting) -> (u64, u64, u64, u64, u64) {
     (full.rip, full.gpr[1], full.gpr[2], full.gpr[8], full.gpr[9])
 }
 
+/// The timers' thread went nowhere: it waits for the next timer due (it
+/// neither calls a function nor ends).
+fn waits(memory: &Noting) -> bool {
+    memory.resumed_full.is_none() && memory.resumed.is_none()
+}
+
+/// How many kernel objects the process has (events, threads).
+fn objects(ctx: &ApiContext) -> usize {
+    ctx.shared.borrow().sync.objects.len()
+}
+
+/// MuseScore 4.7.8 (Qt 6.2) set 1,946 timers before its window was drawn
+/// and killed all but one, each for a precise `QTimer` started and
+/// stopped; each was a thread, two events and a block of its own, none
+/// given back (#2860). Windows calls every timer back on one thread
+/// (`tse-two same_thread=1 both=1`).
+#[test]
+fn a_thousand_timers_set_and_killed_make_one_thread_and_no_more_objects() {
+    assert!(WINDOWS.lines().any(|line| line == "tse-two same_thread=1 both=1"));
+    let (ctx, mut memory) = timer_ctx(true);
+    let (first, block) = set(&ctx, &mut memory, 16, HIGH, TIME_PERIODIC | 0x100);
+    assert_eq!(kill(&ctx, &mut memory, first), 0);
+    let blocks = |ctx: &ApiContext| ctx.shared.borrow().heap.blocks().len();
+    let (threads, kept, heap) = (memory.threads.len(), objects(&ctx), blocks(&ctx));
+    assert_eq!(threads, 1);
+    for _ in 0..1000 {
+        let (id, same) = set(&ctx, &mut memory, 16, HIGH, TIME_PERIODIC | 0x100);
+        assert_eq!(same, block, "the one thread's");
+        assert_eq!(kill(&ctx, &mut memory, id), 0);
+    }
+    assert_eq!(memory.threads.len(), threads, "no thread for a timer");
+    assert_eq!(objects(&ctx), kept, "no event or thread handle for a timer");
+    assert_eq!(blocks(&ctx), heap, "no block for a timer");
+}
+
+/// `tse-two same_thread=1 both=1`: two timers due together are called one
+/// after the other by the one thread, the one set first first.
+#[test]
+fn two_timers_due_together_are_called_in_turn_by_the_one_thread() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let (a, block) = set(&ctx, &mut memory, 10, HIGH, 0);
+    let (b, same) = set(&ctx, &mut memory, 10, HIGH + 0x100, 0);
+    assert_eq!(block, same);
+    crate::win32::clock::pass(10);
+    run(&ctx, &mut memory, block);
+    assert_eq!(went_to(&memory), (HIGH, u64::from(a), 0, USER, 0));
+    run(&ctx, &mut memory, block);
+    assert_eq!(went_to(&memory), (HIGH + 0x100, u64::from(b), 0, USER, 0));
+    run(&ctx, &mut memory, block);
+    assert!(waits(&memory), "both made their one call");
+    assert_eq!((kill(&ctx, &mut memory, a), kill(&ctx, &mut memory, b)), (97, 97));
+}
+
+/// A timer set while the thread waits for a later one is called when it
+/// is due, not when the later one is; a periodic one goes on beside it.
+#[test]
+fn a_timer_set_later_and_due_sooner_is_called_first() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let (slow, block) = set(&ctx, &mut memory, 100, HIGH, TIME_PERIODIC);
+    run(&ctx, &mut memory, block);
+    assert!(waits(&memory));
+    let (fast, _) = set(&ctx, &mut memory, 10, HIGH + 0x100, 0);
+    crate::win32::clock::pass(10);
+    run(&ctx, &mut memory, block);
+    assert_eq!(went_to(&memory), (HIGH + 0x100, u64::from(fast), 0, USER, 0));
+    run(&ctx, &mut memory, block);
+    assert!(waits(&memory), "the periodic one is not due yet");
+    crate::win32::clock::pass(90);
+    run(&ctx, &mut memory, block);
+    assert_eq!(went_to(&memory), (HIGH, u64::from(slow), 0, USER, 0));
+    assert_eq!(kill(&ctx, &mut memory, slow), 0);
+}
+
+/// TIME_KILL_SYNCHRONOUS from another thread while the timer's function
+/// is under way: the timer is gone at once, and its killer is done only
+/// when the function has returned.
+#[test]
+fn a_synchronous_kill_from_another_thread_waits_for_the_function_under_way() {
+    let (ctx, mut memory) = timer_ctx(true);
+    let (id, block) = set(&ctx, &mut memory, 10, HIGH, TIME_PERIODIC | 0x100);
+    crate::win32::clock::pass(10);
+    run(&ctx, &mut memory, block);
+    assert_eq!(went_to(&memory).0, HIGH);
+    let killing = |ctx: &ApiContext| ctx.shared.borrow().timer_queues.mm.killing.contains(&id);
+    // Another thread's kill: it waits (the call is made again later).
+    let timers = memory.thread;
+    memory.thread = timers + 1;
+    assert_eq!(kill(&ctx, &mut memory, id), 0);
+    assert!(killing(&ctx), "waiting for the function");
+    assert_eq!(kill(&ctx, &mut memory, id), 0, "made again: still waiting");
+    assert!(killing(&ctx));
+    // The function returns; the timer makes no more calls.
+    memory.thread = timers;
+    crate::win32::clock::pass(10);
+    run(&ctx, &mut memory, block);
+    assert!(waits(&memory));
+    // The kill made again is done; the id is no timer's now.
+    memory.thread = timers + 1;
+    assert_eq!(kill(&ctx, &mut memory, id), 0);
+    assert!(!killing(&ctx));
+    assert_eq!(kill(&ctx, &mut memory, id), 97);
+}
+
 fn signaled(ctx: &ApiContext, event: u32) -> bool {
     matches!(ctx.shared.borrow().sync.objects.get(&event), Some(Object::Event { signaled: true, .. }))
 }
@@ -84,10 +189,10 @@ fn a_periodic_timer_calls_back_each_period_with_its_id_and_user_value_until_kill
     }
     assert_eq!(kill(&ctx, &mut memory, id), 0);
     assert_eq!(kill(&ctx, &mut memory, id), 97, "killed already");
-    // Back from its callback: no call after the kill, the thread ends.
+    // Back from its callback: no call after the kill.
     crate::win32::clock::pass(10);
     run(&ctx, &mut memory, block);
-    assert_eq!(went_to(&memory).0, END);
+    assert!(waits(&memory));
 }
 
 #[test]
@@ -98,7 +203,7 @@ fn a_one_shot_timer_calls_once_and_is_then_gone() {
     run(&ctx, &mut memory, block);
     assert_eq!(went_to(&memory).0, HIGH);
     run(&ctx, &mut memory, block);
-    assert_eq!(went_to(&memory).0, END);
+    assert!(waits(&memory));
     // `tse-oneshot-fired kill ret=97`.
     assert_eq!(kill(&ctx, &mut memory, id), 97);
 }
@@ -110,7 +215,7 @@ fn a_one_shot_timer_killed_before_it_is_due_never_calls() {
     assert_eq!(kill(&ctx, &mut memory, id), 0);
     crate::win32::clock::pass(50);
     run(&ctx, &mut memory, block);
-    assert_eq!(went_to(&memory).0, END);
+    assert!(waits(&memory));
 }
 
 #[test]
@@ -150,7 +255,7 @@ fn a_timer_killed_from_its_own_callback_calls_no_more() {
         assert_eq!(kill(&ctx, &mut memory, id), 0, "{flags:#x}");
         crate::win32::clock::pass(10);
         run(&ctx, &mut memory, block);
-        assert_eq!(went_to(&memory).0, END);
+        assert!(waits(&memory));
         assert_eq!(kill(&ctx, &mut memory, id), 97, "`tse-kill after-self`");
     }
 }
@@ -177,7 +282,7 @@ fn the_event_flags_set_or_pulse_the_event_and_call_nothing() {
         let (_, block) = set(&ctx, &mut memory, 10, u64::from(e), flags);
         crate::win32::clock::pass(10);
         run(&ctx, &mut memory, block);
-        assert_eq!(went_to(&memory).0, END, "{flags:#x}: no call, the one-shot thread ends");
+        assert!(waits(&memory), "{flags:#x}: no call");
         assert_eq!(signaled(&ctx, e), after, "{flags:#x} manual={manual}");
     }
     assert!(WINDOWS.contains("tse-event-pulse"));

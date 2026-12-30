@@ -1,7 +1,6 @@
 //! WINMM's timers (#1884): `timeSetEvent(delay, resolution, callback,
-//! user, flags)` and `timeKillEvent(id)`. Each is a timer thread of
-//! `workers` (`Kind::MmTimer`): after `delay` ms, and with TIME_PERIODIC
-//! every `delay` ms from then until killed, it calls
+//! user, flags)` and `timeKillEvent(id)`. After `delay` ms, and with
+//! TIME_PERIODIC every `delay` ms from then until killed, a timer calls
 //! `callback(id, 0, user, 0, 0)`, or with TIME_CALLBACK_EVENT_SET or
 //! TIME_CALLBACK_EVENT_PULSE sets or pulses the event `callback` names.
 //! As Windows answers (`api1884.c` round `tse-*`, Server 2025 and 2022,
@@ -21,8 +20,13 @@
 //!   its own callback, and for 0; TIMERR_NOCANDO (97) for an id killed
 //!   already, a one-shot timer that has made its call, or none.
 //!
-//! (Windows calls every timer back on one thread of its own; here each
-//! timer has its own, as the timer queues' timers do.)
+//! As on Windows, one thread of the process's calls every timer back
+//! (#2860): a timer thread of `workers` (`Kind::MmTimer`) made with the
+//! first timer and kept, due when the earliest of the timers set is. A
+//! thread, two events and a block for each timer, none of them given
+//! back, were what a Qt program's start cost most: Qt 6.2 sets a timer for
+//! every precise `QTimer` and kills it when the timer stops, MuseScore
+//! 4.7.8 1,946 of them before its window is drawn.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -44,12 +48,94 @@ pub(crate) const MAX_DELAY: u32 = 1_000_000;
 const TIMERR_NOERROR: u64 = 0;
 const TIMERR_NOCANDO: u64 = 97;
 
+/// A timer set.
+#[derive(Clone, Copy, Debug)]
+struct Timer {
+    /// The function called, or the event set or pulsed.
+    callback: u64,
+    user: u64,
+    /// Its period (ms; 0: once).
+    period: u32,
+    flags: u32,
+    /// When it is next due (ticks).
+    due_at: u64,
+}
+
+/// A process's timeSetEvent timers and the thread that calls them back.
+#[derive(Debug, Default)]
+pub(super) struct Timers {
+    /// The timers set, by id.
+    set: HashMap<u32, Timer>,
+    /// The last id given.
+    last_id: u32,
+    /// The block of the thread that calls them back (0: none set yet),
+    /// and that thread.
+    block: u32,
+    thread: u32,
+    /// The timer whose function the thread is in.
+    calling: Option<u32>,
+    /// An event that is set while the thread is in no timer's function.
+    idle: u32,
+    /// The timers killed with TIME_KILL_SYNCHRONOUS whose killer waits for
+    /// their function to return.
+    killing: HashSet<u32>,
+}
+
+impl Timers {
+    /// The functions the timers set call.
+    pub(super) fn callbacks(&self) -> impl Iterator<Item = u64> + '_ {
+        self.set.values().map(|timer| timer.callback)
+    }
+
+    /// When the earliest of the timers set is due (IDLE: none is set).
+    fn due(&self) -> u64 {
+        self.set.values().map(|timer| timer.due_at).min().unwrap_or(IDLE)
+    }
+
+    /// The timer due at `now` that has been due longest (the one set
+    /// first, of two due together): taken for its call, a periodic one due
+    /// again a period on (periods missed are not made up for), a one-shot
+    /// one gone.
+    fn take_due(&mut self, now: u64) -> Option<(u32, Timer)> {
+        let id = self.set.iter().filter(|(_, timer)| timer.due_at <= now).min_by_key(|(id, timer)| (timer.due_at, **id)).map(|(id, _)| *id)?;
+        let timer = *self.set.get(&id)?;
+        if timer.period == 0 {
+            self.set.remove(&id);
+        } else if let Some(kept) = self.set.get_mut(&id) {
+            let next = timer.due_at + u64::from(timer.period);
+            kept.due_at = if next <= now { now + u64::from(timer.period) } else { next };
+        }
+        Some((id, timer))
+    }
+}
+
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     match name {
         "timeSetEvent" => Some(5),
         "timeKillEvent" => Some(1),
         _ => None,
     }
+}
+
+/// The block of the thread that calls the timers back, made with the
+/// first timer.
+fn thread_block(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<u32> {
+    let block = ctx.shared.borrow().timer_queues.mm.block;
+    if block != 0 {
+        return Some(block);
+    }
+    let block = create_block(ctx, memory, Block::new(Kind::MmTimer, 0, 0, IDLE))?;
+    // (Manual reset, set: the thread is in no timer's function.)
+    let idle = win32(ctx, memory, "CreateEventW", &[0, 1, 1, 0]);
+    let handle = memory.read_u64(block + THREAD).unwrap_or(0) as u32;
+    let mut shared = ctx.shared.borrow_mut();
+    let thread = match shared.sync.objects.get(&handle) {
+        Some(crate::win32::sync::Object::Thread { id, .. }) => *id,
+        _ => 0,
+    };
+    let timers = &mut shared.timer_queues.mm;
+    (timers.block, timers.thread, timers.idle) = (block, thread, idle);
+    Some(block)
 }
 
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
@@ -64,50 +150,105 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             if delay == 0 || delay > MAX_DELAY || flags & !FLAGS_KNOWN != 0 {
                 return ok(0);
             }
-            let period = if flags & TIME_PERIODIC != 0 { delay } else { 0 };
-            let due_at = ctx.shared.borrow().ticks() + u64::from(delay);
-            let Some(block) = create_block(ctx, memory, Block { period, flags, ..Block::new(Kind::MmTimer, arg(2), arg(3), due_at) }) else {
+            let Some(block) = thread_block(ctx, memory) else {
                 return ok(0);
             };
-            let id = {
+            let period = if flags & TIME_PERIODIC != 0 { delay } else { 0 };
+            let due_at = ctx.shared.borrow().ticks() + u64::from(delay);
+            let (id, due) = {
                 let mut shared = ctx.shared.borrow_mut();
-                let queues = &mut shared.timer_queues;
+                let timers = &mut shared.timer_queues.mm;
                 loop {
-                    queues.last_mm_id = queues.last_mm_id.wrapping_add(1).max(1);
-                    if !queues.mm_timers.contains_key(&queues.last_mm_id) {
+                    timers.last_id = timers.last_id.wrapping_add(1).max(1);
+                    if !timers.set.contains_key(&timers.last_id) && !timers.killing.contains(&timers.last_id) {
                         break;
                     }
                 }
-                queues.mm_timers.insert(queues.last_mm_id, block);
-                queues.last_mm_id
+                timers.set.insert(timers.last_id, Timer { callback: arg(2), user: arg(3), period, flags, due_at });
+                (timers.last_id, timers.due())
             };
-            let _ = memory.write_u32(block + MM_ID, id);
+            // The thread waits for the earliest: told when that is another.
+            if memory.read_u64(block + DUE_AT) != Some(due) {
+                set_due(ctx, memory, block, due, 0);
+            }
             ok(u64::from(id))
         }
         // (id)
         "timeKillEvent" => {
-            if p(0) == 0 {
+            let id = p(0);
+            if id == 0 {
                 return ok(TIMERR_NOERROR);
             }
-            let Some(block) = ctx.shared.borrow().timer_queues.mm_timers.get(&p(0)).copied() else {
-                return ok(TIMERR_NOCANDO);
+            let idle = {
+                let mut shared = ctx.shared.borrow_mut();
+                let timers = &mut shared.timer_queues.mm;
+                if !timers.killing.contains(&id) {
+                    // (A one-shot timer that made its call is gone.)
+                    let Some(timer) = timers.set.remove(&id) else {
+                        return ok(TIMERR_NOCANDO);
+                    };
+                    // Its function under way is waited for, but not by itself.
+                    let own = timers.thread == memory.current_thread();
+                    if timer.flags & TIME_KILL_SYNCHRONOUS != 0 && timers.calling == Some(id) && !own {
+                        timers.killing.insert(id);
+                    }
+                }
+                timers.killing.contains(&id).then_some(timers.idle)
             };
-            // A one-shot timer that made its call is gone.
-            if memory.read_u64(block + DUE_AT) == Some(NEVER) && !ctx.shared.borrow().waits_stopping.contains(&block) {
-                ctx.shared.borrow_mut().timer_queues.mm_timers.remove(&p(0));
-                return ok(TIMERR_NOCANDO);
+            if let Some(idle) = idle {
+                win32(ctx, memory, "WaitForSingleObject", &[idle, INFINITE]);
+                let mut shared = ctx.shared.borrow_mut();
+                let timers = &mut shared.timer_queues.mm;
+                if timers.calling != Some(id) {
+                    timers.killing.remove(&id);
+                }
+                // (Else off the CPU waiting for the function: made again.)
             }
-            let synchronous = memory.read_u32(block + FLAGS).unwrap_or(0) & TIME_KILL_SYNCHRONOUS != 0;
-            crate::win32::waits::unregister(ctx, memory, block, if synchronous { u32::MAX } else { 0 });
-            if ctx.shared.borrow().waits_stopping.contains(&block) {
-                // (Off the CPU waiting for its callback: made again.)
-                return ok(TIMERR_NOERROR);
-            }
-            ctx.shared.borrow_mut().timer_queues.mm_timers.remove(&p(0));
             ok(TIMERR_NOERROR)
         }
         _ => None,
     }
+}
+
+/// The timers' thread found a timer due: the one whose turn it is, its
+/// function (or event), user value, flags and id put in the thread's
+/// `block` for the call, and the thread due when the next timer is. False
+/// when none is due after all (killed meanwhile).
+pub(super) fn take_due(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> bool {
+    let (taken, due) = {
+        let mut shared = ctx.shared.borrow_mut();
+        let now = shared.ticks();
+        let timers = &mut shared.timer_queues.mm;
+        (timers.take_due(now), timers.due())
+    };
+    let _ = memory.write_u64(block + DUE_AT, due);
+    let Some((id, timer)) = taken else { return false };
+    let _ = memory.write_u64(block + CALLBACK, timer.callback);
+    let _ = memory.write_u64(block + CONTEXT, timer.user);
+    let _ = memory.write_u32(block + FLAGS, timer.flags);
+    let _ = memory.write_u32(block + MM_ID, id);
+    true
+}
+
+/// The timers' thread goes into the function of the timer in its `block`.
+pub(super) fn calls(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) {
+    let id = memory.read_u32(block + MM_ID).unwrap_or(0);
+    let idle = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.timer_queues.mm.calling = Some(id);
+        shared.timer_queues.mm.idle
+    };
+    win32(ctx, memory, "ResetEvent", &[idle]);
+}
+
+/// The timer's function returned: who waited for that to kill it goes on.
+pub(super) fn returned(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let idle = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.timer_queues.mm.calling = None;
+        shared.timer_queues.mm.idle
+    };
+    win32(ctx, memory, "SetEvent", &[idle]);
 }
 
 /// Timer `block` is due: if it is a timeSetEvent timer that sets or
