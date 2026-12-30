@@ -26,7 +26,7 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           cl /nologo /W3 /MT lastpopup3027.c user32.lib
           if ($LASTEXITCODE) { exit 1 }
-          ./lastpopup3027.exe | Out-File -Encoding ascii out/lastpopup3027.txt
+          cmd /c "lastpopup3027.exe > out\lastpopup3027.txt"
           Get-Content out/lastpopup3027.txt
       - uses: actions/upload-artifact@v4
         if: always()

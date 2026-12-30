@@ -288,6 +288,15 @@ static void build(const char *c)
     }
 }
 
+/* Five minutes at most. */
+static DWORD WINAPI watchdog(LPVOID unused)
+{
+    Sleep(300000);
+    printf("watchdog\n");
+    ExitProcess(9);
+    return 0;
+}
+
 static int yes(HWND h, BOOL (WINAPI *f)(HWND))
 {
     return h ? f(h) != 0 : 0;
@@ -302,11 +311,17 @@ int main(int argc, char **argv)
         return popup_main((HWND)(ULONG_PTR)strtoul(argv[2], NULL, 10));
     if (argc == 4 && !strcmp(argv[1], "shell"))
         return shell_main(argv[2], (HWND)(ULONG_PTR)strtoul(argv[3], NULL, 10));
-    SystemParametersInfoA(SPI_SETFOREGROUNDLOCKTIMEOUT, 0, NULL, SPIF_SENDCHANGE);
+    /* Unbuffered: what was printed stays when a call never returns. */
+    setvbuf(stdout, NULL, _IONBF, 0);
+    CreateThread(NULL, 0, watchdog, NULL, 0, NULL);
+    printf("start\n");
+    /* (No SPIF_SENDCHANGE: a broadcast waits for every window.) */
+    SystemParametersInfoA(SPI_SETFOREGROUNDLOCKTIMEOUT, 0, NULL, 0);
     register_class();
     stop = CreateEventA(NULL, TRUE, FALSE, "lastpopup3027-stop");
     printf("tray=%d\n", FindWindowA("Shell_TrayWnd", NULL) != NULL);
     for (i = 0; i < (int)(sizeof cases / sizeof *cases); i++) {
+        printf("case %s\n", cases[i]);
         build(cases[i]);
         printf("%s glap M=%s D=%s setup-fg=%s\n", cases[i], name(GetLastActivePopup(M)), D ? name(GetLastActivePopup(D)) : "-", name(GetForegroundWindow()));
         for (j = 0; j < 4; j++) {
