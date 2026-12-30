@@ -492,15 +492,26 @@ pub fn shown_title(title: &str, hung: bool) -> String {
 /// Whether the window `hwnd` of process `pid` does not answer (for
 /// another process: as it last told of its windows).
 pub fn window_hung(pid: u32, hwnd: u32, now: u64) -> bool {
-    let (thread, beat) = {
-        let table = table();
-        let Some(entry) = table.get(&pid) else {
-            return false;
-        };
-        let thread = entry.info.windows.iter().find(|w| w.hwnd == hwnd).map_or(0, |w| w.thread);
-        (thread, entry.heartbeat.clone())
-    };
-    beat.hung(thread, now)
+    window_beat(pid, hwnd).is_some_and(|(thread, beat)| beat.hung(thread, now))
+}
+
+/// Whether the thread of window `hwnd` of process `pid` takes its messages:
+/// it has looked for them (one that never did only starts) and does not
+/// count as hung.
+pub fn window_takes_messages(pid: u32, hwnd: u32, now: u64) -> bool {
+    window_beat(pid, hwnd).is_some_and(|(thread, beat)| {
+        let looked = if thread == 0 { !beat.pumps().is_empty() } else { beat.pump(thread).is_some() };
+        looked && !beat.hung(thread, now)
+    })
+}
+
+/// The thread of window `hwnd` of process `pid` (0: any) and the process's
+/// heartbeat.
+fn window_beat(pid: u32, hwnd: u32) -> Option<(u32, Arc<Heartbeat>)> {
+    let table = table();
+    let entry = table.get(&pid)?;
+    let thread = entry.info.windows.iter().find(|w| w.hwnd == hwnd).map_or(0, |w| w.thread);
+    Some((thread, entry.heartbeat.clone()))
 }
 
 // ── A process's own side ─────────────────────────────────────────────────

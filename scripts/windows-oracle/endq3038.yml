@@ -1,0 +1,30 @@
+# What programs with unsaved text answer when a session ends, and whether they ask or end (#3038). No shutdown.
+name: endq3038
+on:
+  push:
+    branches: [ci-3038]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: programs
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /GS- /O1 endq3038.c /Febin/endq3038.exe /link /nodefaultlib /entry:entry /subsystem:console kernel32.lib user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          ./endq3038.ps1 -Out out -Probe bin\endq3038.exe -Only devcpp
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: endq3038-windows-2025
+          path: scripts/windows-oracle/out

@@ -202,6 +202,26 @@ fn a_process_that_keeps_its_lock_from_the_desktop_does_not_answer() {
     ended(info.pid);
 }
 
+/// #3038: what tells a program that asks the user something, inside a
+/// message it has not answered, from a hung one.
+#[test]
+fn a_window_takes_messages_while_its_thread_looks_or_waits_for_them() {
+    let info = other("EDITOR.EXE", user("ann", 1001, false, false), 0);
+    let hwnd = info.windows[0].hwnd;
+    let takes = |now: u64| window_takes_messages(info.pid, hwnd, now);
+    let beat = heartbeat_of(info.pid).unwrap();
+    assert!(!takes(1_000), "it never looked: nothing asked yet");
+    beat.pumped(2, 1_000);
+    assert!(!takes(1_000), "another thread's look");
+    beat.pumped(1, 1_000);
+    assert!(takes(1_000 + HUNG_AFTER_US - 1));
+    assert!(!takes(1_000 + HUNG_AFTER_US));
+    beat.waits(1, 1_000);
+    assert!(takes(1_000 + 10 * HUNG_AFTER_US), "a question nobody answers");
+    ended(info.pid);
+    assert!(!takes(1_000));
+}
+
 #[test]
 fn is_hung_app_window_follows_the_message_loop_of_this_and_other_processes() {
     let (ctx, mut memory) = process(true, "C:\\APP.EXE", "App");

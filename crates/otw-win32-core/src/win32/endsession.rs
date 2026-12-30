@@ -12,6 +12,11 @@
 //! programs that are still running and may go back; ended at once, its
 //! unsaved work would be lost unasked.
 //!
+//! Forced if hung (the power button, a shutdown a program starts), only a
+//! program that is hung is ended without the user's word: one whose window
+//! has not answered but still takes its messages is asking the user
+//! something, and holds the session up (#3038).
+//!
 //! Console programs (a program with no windows of its own, on a console)
 //! get no messages: as Windows' console host tells them, they get
 //! CTRL_LOGOFF_EVENT (a log off) or CTRL_SHUTDOWN_EVENT once the session
@@ -32,6 +37,11 @@ use crate::win32::power::{ENDSESSION_CRITICAL, ENDSESSION_LOGOFF, WM_ENDSESSION,
 /// How long a program has to answer WM_QUERYENDSESSION (Windows'
 /// HungAppTimeout) and WM_ENDSESSION (WaitToKillAppTimeout).
 pub const ANSWER_MS: u64 = 5_000;
+
+/// How much longer it has when hung programs are not waited for: one that
+/// hangs over the message took it a moment after it was sent, and counts as
+/// hung only 5 s after that ([`Messenger::asking`]).
+const HUNG_MS: u64 = 1_000;
 
 /// A program with windows, as the session sees it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,6 +68,12 @@ pub trait Messenger {
     }
     /// Whether the process still runs.
     fn alive(&mut self, pid: u32) -> bool;
+    /// Whether the thread of a window that has not answered still takes
+    /// its messages: it has a question of its own on the screen, and is not
+    /// hung.
+    fn asking(&mut self, _pid: u32, _hwnd: u32) -> bool {
+        true
+    }
     fn now_ms(&mut self) -> u64;
 }
 
@@ -78,10 +94,22 @@ struct State {
     /// A console program told the session ends: it is given the time to
     /// end by itself.
     console: bool,
-    /// It held the session up and the user chose to end it anyway: its
-    /// WM_ENDSESSION is not waited for past the timeout (a hung program
-    /// would hold the session up a second time).
+    /// It held the session up and the user chose to end it anyway, or it is
+    /// hung and hung programs are not waited for: its WM_ENDSESSION is not
+    /// waited for past the timeout (a hung program would hold the session
+    /// up a second time).
     given_up: bool,
+}
+
+impl State {
+    /// Whether a window that has not answered has the program's own
+    /// question behind it.
+    fn asking(&self, answers: &[Answer], m: &mut dyn Messenger) -> bool {
+        answers
+            .iter()
+            .zip(&self.program.windows)
+            .any(|(answer, &hwnd)| matches!(answer, Answer::Waiting(_) | Answer::Silent) && m.asking(self.program.pid, hwnd))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +148,7 @@ pub struct EndSession {
     states: Vec<State>,
     phase: Phase,
     lparam: u32,
-    /// Programs that do not answer are not waited for.
+    /// Programs that are hung are not waited for.
     force_if_hung: bool,
     /// EWX_FORCE: programs are neither asked nor waited for.
     forced: bool,
@@ -212,17 +240,29 @@ impl EndSession {
         all
     }
 
+    /// Whether the programs' time to answer, from `since`, is out.
+    fn timed_out(&self, since: u64, now: u64) -> bool {
+        let wait = if self.force_if_hung { ANSWER_MS + HUNG_MS } else { ANSWER_MS };
+        now.saturating_sub(since) >= wait
+    }
+
     /// Look at the answers so far.
     pub fn step(&mut self, m: &mut dyn Messenger) -> Progress {
         let now = m.now_ms();
         match self.phase {
             Phase::Asking { since } => {
-                let timed_out = now.saturating_sub(since) >= ANSWER_MS;
+                let timed_out = self.timed_out(since, now);
                 if !Self::collect(&mut self.states, false, timed_out, true, m) {
                     return Progress::Asking;
                 }
+                if self.force_if_hung {
+                    // Told once: a program that is busy saving after its
+                    // question was answered is not ended for it.
+                    for state in &mut self.states {
+                        state.given_up = state.queries.contains(&Answer::Silent) && !state.asking(&state.queries, m);
+                    }
+                }
                 let holding = self.holding();
-                let holding: Vec<_> = holding.into_iter().filter(|(_, _, why)| !(self.force_if_hung && *why == Holdup::NotResponding)).collect();
                 if holding.is_empty() {
                     self.send_end(true, m);
                     return Progress::Ending;
@@ -240,13 +280,18 @@ impl EndSession {
                 Progress::Blocked(holding)
             }
             Phase::Ending { since } => {
-                let timed_out = now.saturating_sub(since) >= ANSWER_MS;
+                let timed_out = self.timed_out(since, now);
                 // Unless it is forced (or the user chose to end it
-                // already), a program still busy with WM_ENDSESSION is
-                // not given up on: it holds the session up (it may be
-                // asking whether to save).
-                let give_up = self.forced || self.force_if_hung;
-                if !Self::collect(&mut self.states, true, timed_out, give_up, m) {
+                // already, or it is hung and those are not waited for), a
+                // program still busy with WM_ENDSESSION is not given up
+                // on: it holds the session up (it may be asking whether to
+                // save).
+                if timed_out && self.force_if_hung {
+                    for state in &mut self.states {
+                        state.given_up |= !state.asking(&state.ends, m);
+                    }
+                }
+                if !Self::collect(&mut self.states, true, timed_out, self.forced, m) {
                     if timed_out {
                         self.phase = Phase::EndingBlocked;
                         return self.step(m);
@@ -275,13 +320,14 @@ impl EndSession {
         }
     }
 
-    /// The programs that said no or did not answer.
+    /// The programs that said no or did not answer (but for the hung ones
+    /// not waited for).
     fn holding(&self) -> Vec<(u32, String, Holdup)> {
         let mut out = Vec::new();
         for state in &self.states {
             let why = if state.queries.contains(&Answer::No) {
                 Holdup::Refused
-            } else if state.queries.contains(&Answer::Silent) {
+            } else if state.queries.contains(&Answer::Silent) && !state.given_up {
                 Holdup::NotResponding
             } else {
                 continue;
@@ -319,7 +365,7 @@ impl EndSession {
             Phase::Blocked => {
                 let holding: Vec<u32> = self.holding().iter().map(|(pid, _, _)| *pid).collect();
                 for state in &mut self.states {
-                    state.given_up = holding.contains(&state.program.pid);
+                    state.given_up |= holding.contains(&state.program.pid);
                 }
                 self.send_end(true, m);
             }
@@ -352,6 +398,9 @@ impl EndSession {
         }
     }
 }
+
+#[cfg(test)]
+mod question_tests;
 
 #[cfg(test)]
 mod tests {
@@ -528,16 +577,6 @@ mod tests {
     }
 
     #[test]
-    fn forced_if_hung_does_not_wait_for_the_silent() {
-        let mut fake = Fake::default();
-        fake.query.insert(0x20, None);
-        let mut session = EndSession::start(programs(), false, false, true, &mut fake);
-        fake.now = ANSWER_MS;
-        assert_eq!(session.step(&mut fake), Progress::Ending);
-        assert_eq!(session.step(&mut fake), Progress::Finished(vec![1, 2]));
-    }
-
-    #[test]
     fn forced_programs_are_not_asked() {
         let mut fake = Fake::default();
         fake.query.insert(0x20, Some(0));
@@ -586,13 +625,6 @@ mod tests {
         session.force(&mut stuck);
         assert_eq!(session.step(&mut stuck), Progress::Finished(vec![1, 2]));
         assert_eq!(stuck.0.abandoned.len(), 3, "each window's WM_ENDSESSION given up on");
-
-        // Forced if hung (the power button), it is not waited for long.
-        let mut stuck = Stuck(Fake::default());
-        let mut session = EndSession::start(programs(), false, false, true, &mut stuck);
-        assert_eq!(session.step(&mut stuck), Progress::Ending);
-        stuck.0.now = ANSWER_MS;
-        assert_eq!(session.step(&mut stuck), Progress::Finished(vec![1, 2]));
     }
 
     /// As NotepadNext (Qt 6) does: it agrees to WM_QUERYENDSESSION, then,

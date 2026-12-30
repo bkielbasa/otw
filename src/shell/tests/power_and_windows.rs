@@ -51,13 +51,15 @@ fn ctrl_alt_del_offers_lock_sleep_restart_and_shut_down() {
 #[test]
 fn blocked_screen_hands_the_choice_to_the_host() {
     let mut f = fixture("blocked");
-    let blocked = power::Screen::Blocked { ending: power::Ending::ShutDown, programs: vec![("NOTEPAD.EXE".into(), power::Holding::Refused)] };
+    let blocked = power::Screen::blocked(power::Ending::ShutDown, vec![("NOTEPAD.EXE".into(), power::Holding::Refused)]);
     f.shell.show_power(Some(blocked.clone()));
     assert!(f.shell.secure_shown());
     press(&mut f.shell, Key::Escape);
     assert_eq!(f.shell.take_power_choice(), Some(power::Choice::Cancel));
     // The host closes the screen when it is done.
     assert_eq!(f.shell.power_screen(), Some(&blocked));
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(f.shell.take_power_choice(), None, "from Cancel to the other button");
     press(&mut f.shell, Key::Enter);
     assert_eq!(f.shell.take_power_choice(), Some(power::Choice::Force));
     f.shell.show_power(None);

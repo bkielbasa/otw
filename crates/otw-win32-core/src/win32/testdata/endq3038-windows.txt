@@ -1,0 +1,12 @@
+# What programs with unsaved work answered on Windows Server 2025 as a session's end asks and tells them (OTW's own
+# measurement, scripts/windows-oracle/endq3038.c, runs 52721444385 and 52750629394). PROGRAM WINDOW CLASS, then the answers
+# to WM_QUERYENDSESSION and WM_ENDSESSION: a number, "silent" after 5 s with a question on the screen, "-" not sent.
+# The windows left out answered 1 and 0, or were gone by WM_ENDSESSION.
+devcpp 9 TMainForm 1 0
+devcpp 10 TApplication 1 0
+treesheets 4 wxWindowNR silent -
+npp 4 Notepad++ 1 0
+notepadnext 1 Qt653QWindowIcon 1 silent
+naps2 1 WindowsForms10.Window.8.app.0.5c39d4_r3_ad1 1 0
+libreoffice 2 SALSUBFRAME silent -
+libreoffice 10 SALFRAME 1 -

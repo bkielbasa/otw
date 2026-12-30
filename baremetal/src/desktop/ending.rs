@@ -12,7 +12,7 @@ use otw_vm::acpi::Event;
 use otw_vm::shell::power::{Choice, Ending, Holding, Screen};
 use otw_vm::win32::endsession::{EndSession, Holdup, Messenger, Program, Progress};
 use otw_vm::win32::power::{self as win32_power, Action};
-use otw_vm::win32::{kobj, xmsg};
+use otw_vm::win32::{kobj, procs, xmsg};
 
 use super::{Desktop, RUNNING};
 use crate::{apic, log};
@@ -67,6 +67,10 @@ impl Messenger for Desk {
 
     fn alive(&mut self, pid: u32) -> bool {
         kobj::with(|k| k.processes.get(&pid).is_some_and(|p| p.exit.is_none() && !p.terminated))
+    }
+
+    fn asking(&mut self, pid: u32, hwnd: u32) -> bool {
+        procs::window_takes_messages(pid, hwnd, procs::now())
     }
 
     fn now_ms(&mut self) -> u64 {
@@ -172,7 +176,7 @@ impl Desktop {
                     let programs = holding.iter().map(|(_, name, why)| (name.clone(), if *why == Holdup::Refused { Holding::Refused } else { Holding::NotResponding })).collect();
                     let ending = flow.ending;
                     flow.shown = Some(holding);
-                    self.shell.show_power(Some(Screen::Blocked { ending, programs }));
+                    self.shell.show_power(Some(Screen::blocked(ending, programs)));
                     self.dirty = true;
                 }
             }

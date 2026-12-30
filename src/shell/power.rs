@@ -60,8 +60,8 @@ pub enum Screen {
     Options { sleep: bool, user: bool, focus: usize },
     /// The session ends: programs are being closed.
     Ending { ending: Ending, programs: usize },
-    /// Programs hold it up.
-    Blocked { ending: Ending, programs: Vec<(String, Holding)> },
+    /// Programs hold it up; `focus` as the security screen's.
+    Blocked { ending: Ending, programs: Vec<(String, Holding)>, focus: usize },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,19 +87,31 @@ impl Screen {
     /// The security screen, its Cancel the default button (Enter on it
     /// closes the screen).
     pub fn options(sleep: bool, user: bool) -> Self {
-        let mut screen = Screen::Options { sleep, user, focus: 0 };
-        let cancel = screen.buttons().len() - 1;
-        if let Screen::Options { focus, .. } = &mut screen {
+        Screen::Options { sleep, user, focus: 0 }.on_cancel()
+    }
+
+    /// The screen of programs that hold the session up, its Cancel the
+    /// default button. It comes up over a program's own question, maybe as
+    /// the user presses Enter on that: the key must not end the program and
+    /// lose what it was about to save (#3038).
+    pub fn blocked(ending: Ending, programs: Vec<(String, Holding)>) -> Self {
+        Screen::Blocked { ending, programs, focus: 0 }.on_cancel()
+    }
+
+    /// With the focus on the last button, Cancel.
+    fn on_cancel(mut self) -> Self {
+        let cancel = self.buttons().len() - 1;
+        if let Screen::Options { focus, .. } | Screen::Blocked { focus, .. } = &mut self {
             *focus = cancel;
         }
-        screen
+        self
     }
 
     /// The button with the keyboard focus, if the screen has one.
     pub fn focused(&self) -> Option<usize> {
         match self {
-            Screen::Options { focus, .. } => Some(*focus),
-            _ => None,
+            Screen::Options { focus, .. } | Screen::Blocked { focus, .. } => Some(*focus),
+            Screen::Ending { .. } => None,
         }
     }
 
@@ -183,7 +195,7 @@ impl Screen {
 
     pub fn key(&mut self, key: Key, mods: Mods) -> Choice {
         let count = self.buttons().len();
-        if let Screen::Options { focus, .. } = self {
+        if let Screen::Options { focus, .. } | Screen::Blocked { focus, .. } = self {
             // Tab and the arrows move the focus round the buttons; Enter
             // and Space press the one that has it.
             let step = match key {
@@ -204,7 +216,6 @@ impl Screen {
         match (&*self, key) {
             (Screen::Ending { .. }, _) => Choice::Nothing,
             (_, Key::Escape) => Choice::Cancel,
-            (Screen::Blocked { .. }, Key::Enter) => Choice::Force,
             (Screen::Options { user: true, .. }, Key::Char('l' | 'L')) => Choice::Lock,
             (Screen::Options { user: true, .. }, Key::Char('o' | 'O')) => Choice::LogOff,
             (Screen::Options { .. }, Key::Char('r' | 'R')) => Choice::Restart,
@@ -302,9 +313,26 @@ mod tests {
         assert_eq!(screen.key(Key::Enter, none), Choice::ShutDown);
         // The letters still choose whatever has the focus.
         assert_eq!(screen.key(Key::Char('r'), none), Choice::Restart);
-        // The other screens have no focus to move.
-        let mut blocked = Screen::Blocked { ending: Ending::LogOff, programs: Vec::new() };
-        assert_eq!((blocked.focused(), blocked.key(Key::Tab, none)), (None, Choice::Nothing));
+        // The screen shown while programs close has no focus to move.
+        let mut ending = Screen::Ending { ending: Ending::LogOff, programs: 1 };
+        assert_eq!((ending.focused(), ending.key(Key::Tab, none)), (None, Choice::Nothing));
+    }
+
+    /// #3038: the screen came up over a program's "Save changes?" as the
+    /// user pressed Enter on it, and Enter was "Shut down anyway".
+    #[test]
+    fn a_key_meant_for_the_programs_question_does_not_end_the_program() {
+        let none = Mods::default();
+        let mut screen = Screen::blocked(Ending::ShutDown, vec![("Editor".into(), Holding::NotResponding)]);
+        for key in [Key::Enter, Key::Char(' '), Key::Escape] {
+            assert_eq!(screen.key(key, none), Choice::Cancel, "{key:?}");
+        }
+        for letter in "ynsadu".chars() {
+            assert_eq!(screen.key(Key::Char(letter), none), Choice::Nothing, "{letter}");
+        }
+        // To end it the user goes to that button first.
+        assert_eq!(screen.key(Key::Up, none), Choice::Redraw);
+        assert_eq!(screen.key(Key::Enter, none), Choice::Force);
     }
 
     /// The focus ring: drawn round the focused button only, in the
@@ -354,7 +382,7 @@ mod tests {
 
     #[test]
     fn blocked_names_the_programs() {
-        let mut screen = Screen::Blocked { ending: Ending::Restart, programs: vec![("Notepad".into(), Holding::Refused), ("Hung".into(), Holding::NotResponding)] };
+        let screen = Screen::blocked(Ending::Restart, vec![("Notepad".into(), Holding::Refused), ("Hung".into(), Holding::NotResponding)]);
         let (title, lines) = screen.lines();
         assert_eq!(title, "Programs are still running");
         assert!(lines[0].contains("These 2 programs"));
@@ -363,7 +391,6 @@ mod tests {
         assert_eq!(screen.click(rects[0].left + 1, rects[0].top + 1, (800, 600)), Choice::Force);
         assert_eq!(screen.click(rects[1].left + 1, rects[1].top + 1, (800, 600)), Choice::Cancel);
         assert_eq!(screen.buttons()[0].0, "Restart anyway");
-        assert_eq!(screen.key(Key::Enter, Mods::default()), Choice::Force);
         // While programs close, nothing to press.
         let mut ending = Screen::Ending { ending: Ending::ShutDown, programs: 2 };
         assert_eq!(ending.key(Key::Escape, Mods::default()), Choice::Nothing);

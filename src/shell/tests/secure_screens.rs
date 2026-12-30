@@ -339,7 +339,7 @@ fn ctrl_alt_del_lock_then_unlock_gives_the_program_its_keyboard_back() {
 #[test]
 fn a_shut_down_cancelled_gives_the_program_its_keyboard_back() {
     let mut b = Bench::new("sas-shutdown");
-    b.f.shell.show_power(Some(power::Screen::Blocked { ending: power::Ending::ShutDown, programs: vec![("PROGRAM.EXE".into(), power::Holding::Refused)] }));
+    b.f.shell.show_power(Some(power::Screen::blocked(power::Ending::ShutDown, vec![("PROGRAM.EXE".into(), power::Holding::Refused)])));
     b.step();
     assert!(!b.in_front(), "the screen took the foreground");
     b.keys(&[(ESC, true)]);
