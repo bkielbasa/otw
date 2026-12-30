@@ -1,7 +1,7 @@
 ---
 program: place3020.c
 issues: [3020]
-prints: "for a window that is normal, maximized, minimized (from normal and from maximized), hidden, or hidden and maximized, and for each show command with WINDOWPLACEMENT's flags 0 and 2: where SetWindowPlacement leaves it, its IsWindowVisible, IsIconic and IsZoomed, GetWindowPlacement's answer, and where SW_RESTORE and SW_SHOWNORMAL put it after that"
+prints: "for a window that is normal, maximized, minimized (from normal and from maximized), hidden, or hidden and maximized, and for each show command with WINDOWPLACEMENT's flags 0 and 2: where SetWindowPlacement leaves it, its IsWindowVisible, IsIconic and IsZoomed, GetWindowPlacement's answer, and where SW_RESTORE and SW_SHOWNORMAL put it after that; and the state and place a window has in each message of being maximized"
 kept_as: []
 ---
 
@@ -18,6 +18,22 @@ with flags 2 maximized it. The answers are the table in
 Why: Qt shows a window maximized and then calls SetWindowPlacement with the
 place it has when restored; OTW moved the maximized window there.
 
+Run 52737631525 (2026-12-30) added the "ask" lines, the same on both but
+for the work area's height. In its table Server 2022 had two odd lines of
+the same kind (a minimized window with flags 2 restored as an icon's
+rectangle), Server 2025 none.
+
+- A window being maximized is not maximized yet while it handles the first
+  WM_GETMINMAXINFO: IsZoomed 0, no WS_MAXIMIZE, GetWindowPlacement's show 1
+  (2 and iconic for a minimized one). From WM_WINDOWPOSCHANGING on, and in
+  the WM_GETMINMAXINFO DefWindowProc sends out of it, it is, and
+  GetWindowRect is still the old place. Audacity 4 answers
+  WM_GETMINMAXINFO with its own place as ptMaxPosition, but only when it is
+  maximized already; so the answer is never used on Windows.
+- A WS_POPUP window with a caption, a sizing frame and both boxes fills the
+  work area as an overlapped one does, its frame outside.
+- SetWindowPlacement of a normal window to maximized places it at the
+  rectangle first, then maximizes it.
 - rcNormalPosition is where the window goes when restored, whatever it is
   now. A maximized window does not move.
 - SW_HIDE, SW_SHOW and SW_SHOWNA leave a maximized window maximized and a

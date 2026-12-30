@@ -1,6 +1,6 @@
 //! SetWindowPlacement (#3020): the normal place and the show state of a
 //! window in one call, as `place3020.c` measured it on Windows Server 2025
-//! and 2022 (`testdata/place3020-windows.txt`).
+//! and 2022 (the table in `placement_tests.rs`).
 //!
 //! The rectangle is the window's normal place and nothing else: a window
 //! that is maximized, or becomes so, is at its maximized place, and at the
@@ -57,6 +57,15 @@ fn on_screen(gui: &GuiState, rect: Rect, current: Rect) -> Rect {
     let x = x.clamp(work.left, (work.right - width).max(work.left));
     let y = y.clamp(work.top, (work.bottom - height).max(work.top));
     Rect::sized(x, y, width, height)
+}
+
+/// Whether a top-level window of `style`, maximized as large as the
+/// screen, fills the work area and leaves the taskbar free: one that is
+/// not WS_POPUP (#954), and a WS_POPUP one with a caption, a sizing frame
+/// and a maximize box, as Qt's frameless windows have (#3020).
+pub(super) fn fits_work_area(style: u32) -> bool {
+    const WHOLE: u32 = WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZEBOX;
+    style & WS_CHILD == 0 && (style & WS_POPUP == 0 || style & WHOLE == WHOLE)
 }
 
 /// Where a maximized window (or one minimized from there) goes back to.

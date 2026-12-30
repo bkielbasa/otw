@@ -180,15 +180,19 @@ pub fn hit(window: &GuestWindow, x: i32, y: i32) -> Option<i32> {
 
 /// The DWM's buttons `window` shows over its glass: the glyphs to draw
 /// (`theme::GLYPH_*`) and where, clipped to the glass by the caller.
-/// None when its glass reaches none of them.
+/// None when its glass reaches none of them: no glyph, that is. A band of
+/// one pixel round the client area, as frameless programs ask for to have
+/// a shadow, shows none (Audacity maximized, #3020).
 pub fn shown(window: &GuestWindow) -> Option<Vec<(Rect, u8)>> {
     window.glass?;
+    /// From a button's middle to the top of its glyph, 10 pixels high.
+    const GLYPH: i32 = 5;
     let b = buttons(window);
     let maximize = if b.maximized { crate::win32::theme::GLYPH_RESTORE } else { crate::win32::theme::GLYPH_MAXIMIZE };
     let list: Vec<(Rect, u8)> = [(b.minimize, crate::win32::theme::GLYPH_MINIMIZE), (b.maximize, maximize), (b.close, crate::win32::theme::GLYPH_CLOSE)]
         .into_iter()
         .filter_map(|(rect, glyph)| rect.map(|r| (r, glyph)))
-        .filter(|(r, _)| on_glass(window, r.left + r.width() / 2, r.top))
+        .filter(|(r, _)| on_glass(window, r.left + r.width() / 2, r.top + r.height() / 2 - GLYPH))
         .collect();
     (!list.is_empty()).then_some(list)
 }

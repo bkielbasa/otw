@@ -126,6 +126,10 @@ fn only_buttons_on_glass_are_drawn() {
     // Maximized: the restore glyph.
     let max = GuestWindow { width: 1040, height: 736, maximized: true, ..three.clone() };
     assert_eq!(super::shown(&max).unwrap()[1].1, crate::win32::theme::GLYPH_RESTORE);
+    // Audacity 4 maximized: its client area is the work area, with a pixel
+    // of glass round it. That is no button to see (#3020).
+    let rim = GuestWindow { style: 0x96cf_0000, width: 1040, height: 736, maximized: true, nc_override: Some((8, 8, 8, 8)), glass: Some(Glass::Margins { left: 1, right: 1, top: 1, bottom: 1 }), ..Default::default() };
+    assert_eq!(super::shown(&rim), None);
     // A click tracks the DWM's button where it shows, DefWindowProc's
     // own on a standard caption.
     assert_eq!(pressed_buttons(&three).0, Some(Rect::new(449, 1, 496, 31)));

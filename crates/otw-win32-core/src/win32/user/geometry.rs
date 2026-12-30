@@ -212,14 +212,15 @@ pub fn fitted_bars(window: &GuestWindow, style: u32) -> u32 {
 }
 
 /// Ask a 64-bit program's top-level window for its client area
-/// (WM_NCCALCSIZE with the window rectangle): a program may claim the
-/// caption for itself. The standard frame is what DefWindowProc gives. (A
-/// child, a 32-bit program's too: `ncinside`.)
+/// (WM_NCCALCSIZE with the window rectangle, on the screen): a program may
+/// claim the caption for itself, or, maximized, answer the monitor's work
+/// area (Audacity, #3020). The standard frame is what DefWindowProc gives.
+/// (A child, a 32-bit program's too: `ncinside`.)
 pub fn calc_nc_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if !ctx.shared.borrow().x64 {
         return;
     }
-    let Some((width, height, style)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.width, w.height, w.style)) else {
+    let Some((x, y, width, height, style)) = ctx.shared.borrow().gui.window(hwnd).map(|w| (w.x, w.y, w.width, w.height, w.style)) else {
         return;
     };
     if style & WS_CHILD != 0 {
@@ -231,14 +232,14 @@ pub fn calc_nc_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let pos = params + 56;
     let mut bytes = Vec::new();
     for _ in 0..3 {
-        for value in [0, 0, width, height] {
+        for value in [x, y, x + width, y + height] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
     }
     bytes.extend_from_slice(&(pos as u64).to_le_bytes());
     bytes.extend_from_slice(&(hwnd as u64).to_le_bytes());
     bytes.extend_from_slice(&0u64.to_le_bytes());
-    for value in [0, 0, width, height, 0] {
+    for value in [x, y, width, height, 0] {
         bytes.extend_from_slice(&value.to_le_bytes());
     }
     bytes.resize(128, 0);
@@ -254,7 +255,7 @@ pub fn calc_nc_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     if rect.len() != 4 {
         return;
     }
-    let insets = (rect[0], rect[1], width - rect[2], height - rect[3]);
+    let insets = (rect[0] - x, rect[1] - y, x + width - rect[2], y + height - rect[3]);
     let mut shared = ctx.shared.borrow_mut();
     if let Some(window) = shared.gui.window_mut(hwnd) {
         let standard = standard_insets(window);

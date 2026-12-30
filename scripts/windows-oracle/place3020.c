@@ -10,7 +10,13 @@
  * 100 100, 500 x 300), what the call answered; then where the window is
  * ("max" for the place it has when maximized), its states, what
  * GetWindowPlacement says, and where SW_RESTORE and then SW_SHOWNORMAL put
- * it. */
+ * it.
+ *
+ * Then, in lines that begin with "ask": what a window is said to be while
+ * it handles the messages of being maximized (IsZoomed, WS_MAXIMIZE,
+ * GetWindowPlacement's show command, GetWindowRect), and where a window
+ * without a frame ends that answers WM_GETMINMAXINFO only once it is said
+ * to be maximized, with its own place as ptMaxPosition, as Audacity 4 does. */
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
@@ -46,6 +52,71 @@ static HWND make(int state) {
     }
     spin();
     return hwnd;
+}
+
+static int asking, answers;
+
+static LRESULT CALLBACK asked(HWND hwnd, UINT message, WPARAM wp, LPARAM lp) {
+    const char *name = message == WM_GETMINMAXINFO ? "minmaxinfo" : message == WM_WINDOWPOSCHANGING ? "changing" : message == WM_NCCALCSIZE ? "nccalcsize"
+                     : message == WM_WINDOWPOSCHANGED ? "changed" : message == WM_SIZE ? "size" : 0;
+    if (asking && name) {
+        WINDOWPLACEMENT p = {sizeof p};
+        RECT r;
+        GetWindowPlacement(hwnd, &p);
+        GetWindowRect(hwnd, &r);
+        printf("ask   %s zoomed %d style %d iconic %d placement %u flags %u rect %ld,%ld,%ld,%ld\n", name, IsZoomed(hwnd),
+               (GetWindowLongA(hwnd, GWL_STYLE) & WS_MAXIMIZE) != 0, IsIconic(hwnd), p.showCmd, p.flags, r.left, r.top, r.right, r.bottom);
+        if (answers && message == WM_GETMINMAXINFO && p.showCmd == SW_SHOWMAXIMIZED) {
+            MINMAXINFO *m = (MINMAXINFO *)lp;
+            RECT work;
+            SystemParametersInfoA(SPI_GETWORKAREA, 0, &work, 0);
+            m->ptMaxSize.x = m->ptMinTrackSize.x = work.right - work.left;
+            m->ptMaxSize.y = m->ptMinTrackSize.y = work.bottom - work.top;
+            m->ptMaxPosition.x = r.left < 0 ? -r.left : r.left;
+            m->ptMaxPosition.y = r.top < 0 ? -r.top : r.top;
+            return 0;
+        }
+    }
+    if (answers && message == WM_NCCALCSIZE)
+        return 0;
+    return DefWindowProcA(hwnd, message, wp, lp);
+}
+
+static void ask(const char *what, DWORD style, int first, int by_placement) {
+    HWND hwnd = CreateWindowExA(0, "Ask3020", "", style, 40, 30, 500, 300, 0, 0, GetModuleHandleA(0), 0);
+    WINDOWPLACEMENT p = {sizeof p};
+    RECT r, work;
+    if (first >= 0)
+        ShowWindow(hwnd, first);
+    spin();
+    printf("ask %s answers %d\n", what, answers);
+    asking = 1;
+    if (by_placement) {
+        p.showCmd = SW_SHOWMAXIMIZED;
+        SetRect(&p.rcNormalPosition, 60, 50, 560, 350);
+        SetWindowPlacement(hwnd, &p);
+    } else
+        ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+    asking = 0;
+    spin();
+    GetWindowRect(hwnd, &r);
+    SystemParametersInfoA(SPI_GETWORKAREA, 0, &work, 0);
+    printf("ask   ends at %ld,%ld,%ld,%ld work %ld,%ld,%ld,%ld frame %d\n", r.left, r.top, r.right, r.bottom, work.left, work.top, work.right, work.bottom,
+           GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER));
+    DestroyWindow(hwnd);
+}
+
+static void asks(void) {
+    static const DWORD popup = WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+    for (answers = 0; answers < 2; answers++) {
+        ask("overlapped normal", WS_OVERLAPPEDWINDOW, SW_SHOWNORMAL, 0);
+        ask("overlapped hidden", WS_OVERLAPPEDWINDOW, -1, 0);
+        ask("overlapped minimized", WS_OVERLAPPEDWINDOW, SW_SHOWMINIMIZED, 0);
+        ask("overlapped placement", WS_OVERLAPPEDWINDOW, SW_SHOWNORMAL, 1);
+        ask("popup normal", popup, SW_SHOWNORMAL, 0);
+        ask("popup hidden", popup, -1, 0);
+        ask("popup placement", popup, SW_SHOWNORMAL, 1);
+    }
 }
 
 int main(void) {
@@ -89,5 +160,9 @@ int main(void) {
                 printf("\n");
                 DestroyWindow(hwnd);
             }
+    wc.lpfnWndProc = asked;
+    wc.lpszClassName = "Ask3020";
+    RegisterClassA(&wc);
+    asks();
     return 0;
 }

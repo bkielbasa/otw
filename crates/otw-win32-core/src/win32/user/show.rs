@@ -112,14 +112,6 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
         // the parent is resized, and SW_RESTORE puts it back).
         3 if !maximized => {
             let (sw, sh) = ctx.shared.borrow().gui.screen;
-            {
-                let mut shared = ctx.shared.borrow_mut();
-                if let Some(window) = shared.gui.window_mut(hwnd) {
-                    window.maximized = true;
-                    window.minimized = false;
-                    placement::set_restore_rect(window, rect);
-                }
-            }
             // (#954, run 50496517569: WM_GETMINMAXINFO, every window
             // asked; it is placed at the ptMaxPosition and ptMaxSize it
             // left, held at WM_WINDOWPOSCHANGING as any placement; a
@@ -133,7 +125,15 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
                 min_track: (0, 0),
                 max_track: (0, 0),
             });
-            if style & (WS_POPUP | WS_CHILD) == 0 {
+            // (Only now, before WM_WINDOWPOSCHANGING, is it maximized:
+            // Audacity's window answers the message above with its own
+            // place if it is already, #3020, `place3020.c`.)
+            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                window.maximized = true;
+                window.minimized = false;
+                placement::set_restore_rect(window, rect);
+            }
+            if placement::fits_work_area(style) {
                 ctx.shared.borrow_mut().gui.fit_maximized = hwnd;
             }
             set_window_pos(
