@@ -144,7 +144,7 @@ pub const COMPONENTS: &[Component] = &[
         signers: MICROSOFT,
         terms: "https://aka.ms/VCRedistLicense",
         silent: "/install /quiet /norestart",
-        download: 25 * MIB,
+        download: 18 * MIB,
         needs: 90 * MIB,
         ticked: true,
         detect: Detect::Value {
@@ -162,7 +162,7 @@ pub const COMPONENTS: &[Component] = &[
         signers: MICROSOFT,
         terms: "https://aka.ms/VCRedistLicense",
         silent: "/install /quiet /norestart",
-        download: 14 * MIB,
+        download: 7 * MIB,
         needs: 60 * MIB,
         ticked: true,
         detect: Detect::Value {
@@ -180,7 +180,7 @@ pub const COMPONENTS: &[Component] = &[
         signers: MICROSOFT,
         terms: "https://github.com/dotnet/core/blob/main/license-information.md",
         silent: "/install /quiet /norestart",
-        download: 60 * MIB,
+        download: 58 * MIB,
         needs: 300 * MIB,
         ticked: false,
         detect: Detect::Folder {
@@ -215,7 +215,7 @@ pub const COMPONENTS: &[Component] = &[
         signers: &["Mozilla Corporation"],
         terms: "https://www.mozilla.org/about/legal/terms/firefox/",
         silent: "/S",
-        download: 75 * MIB,
+        download: 93 * MIB,
         needs: 350 * MIB,
         ticked: false,
         detect: Detect::Value {

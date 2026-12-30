@@ -346,7 +346,7 @@ fn look_lists_every_row_with_its_site_sizes_terms_and_the_free_room_without_the_
     assert!(text.starts_with("run=3\nstate=done\nfree=5368709120\n") && text.ends_with("end\n"), "{text}");
     let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("component=")).collect();
     assert_eq!(lines.len(), 5);
-    assert_eq!(lines[0], "component=vcredist-x64\tMicrosoft Visual C++ Redistributable (x64)\taka.ms (Microsoft)\t26214400\t94371840\thttps://aka.ms/VCRedistLicense\t1\t0");
+    assert_eq!(lines[0], "component=vcredist-x64\tMicrosoft Visual C++ Redistributable (x64)\taka.ms (Microsoft)\t18874368\t94371840\thttps://aka.ms/VCRedistLicense\t1\t0");
     assert!(lines[1].ends_with("\t1\t1") && lines[4].ends_with("https://www.mozilla.org/about/legal/terms/firefox/\t0\t0"), "{lines:?}");
     assert!(!text.contains("row=") && !text.contains("beat="));
     assert!(fetch.requests.borrow().is_empty() && elevate.asked == 0, "looking asks nobody");
