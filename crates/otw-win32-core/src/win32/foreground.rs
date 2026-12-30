@@ -96,6 +96,10 @@ pub enum Next {
 /// is asked (`hand_on`).
 pub const HAND_ON: u32 = 2;
 
+/// [`HAND_ON`] for the window that owned the one that went: it is
+/// activated disabled too (`user::owner_can_take_activation`, #3080).
+pub const HAND_ON_OWNER: u32 = 4;
+
 impl Kernel {
     /// Whether process `pid` may take the foreground now (see the module's
     /// rules; the user's own choice is [`Kernel::set_foreground`]).
@@ -251,6 +255,33 @@ impl Kernel {
                     .find(|&(p, e)| (p != pid || hwnd != 0) && e.hwnd != hwnd && e.activatable && e.activated && !e.minimized)
                     .map(|(p, e)| (p, e.hwnd))
             });
+        let Some((target, window)) = next else {
+            return false;
+        };
+        crate::win32::xmsg::queue_activate(self, target, window, HAND_ON);
+        true
+    }
+
+    /// Process `pid`'s `hwnd` was asked to take the foreground ([`HAND_ON`])
+    /// and cannot now (hidden, disabled or minimized meanwhile): the window
+    /// that had it before that one is asked, as Windows passes such a
+    /// window over (notes/sendmsg-1812.md: history-before-*). It stays
+    /// remembered where it was: enabled or shown again, it is the next to
+    /// have the foreground when the window that got it instead goes
+    /// (#3080: Firefox's window, disabled when asked, was forgotten, and
+    /// the console's closing brought an older program's window up). With
+    /// none before it, the top window in the desktop's Z order that was
+    /// active once and is not one of those remembered. Whether one was
+    /// asked.
+    pub fn hand_past(&mut self, pid: u32, hwnd: u32) -> bool {
+        let recent = self.foreground.recent;
+        let at = recent.iter().position(|&entry| entry == (pid, hwnd)).unwrap_or(RECENT);
+        let next = recent[..at].iter().rev().copied().find(|&(p, h)| h != 0 && (p, h) != (pid, hwnd) && self.running(p)).or_else(|| {
+            self.desktop_order()
+                .into_iter()
+                .find(|&(p, e)| e.hwnd != hwnd && e.activatable && e.activated && !e.minimized && !recent.contains(&(p, e.hwnd)))
+                .map(|(p, e)| (p, e.hwnd))
+        });
         let Some((target, window)) = next else {
             return false;
         };
@@ -434,7 +465,9 @@ pub fn next_after(gui: &crate::win32::GuiState, pid: u32, hwnd: u32, owner: u32,
     let recent = kobj::with(|k| k.recent_but(pid, hwnd));
     for (p, h) in recent {
         if p == pid {
-            if gui.window(h).is_some_and(|w| crate::win32::user::can_take_activation(w, hwnd) && !w.minimized) {
+            // (Its owner disabled too: `user::owner_can_take_activation`.)
+            let can = |w: &crate::win32::GuestWindow| if h == owner { crate::win32::user::owner_can_take_activation(w, hwnd) } else { crate::win32::user::can_take_activation(w, hwnd) };
+            if gui.window(h).is_some_and(|w| can(w) && !w.minimized) {
                 return Some(Next::Own(h));
             }
         } else if foreground {

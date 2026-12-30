@@ -549,8 +549,19 @@ pub fn was_activated(w: &GuestWindow) -> bool {
 /// Whether window `w` can be activated in place of `hwnd`, which goes: a
 /// top-level window on show and enabled, not WS_EX_NOACTIVATE nor a menu.
 pub fn can_take_activation(w: &GuestWindow, hwnd: u32) -> bool {
+    !w.disabled && owner_can_take_activation(w, hwnd)
+}
+
+/// [`can_take_activation`] for the window that owns `hwnd`, which goes: it
+/// is activated disabled too. A program that disables its window itself
+/// while another process shows a dialog owned by it (Firefox, whose
+/// dialogs are its utility process's) enables it only after the dialog
+/// went: Windows gives it the activation, the focus and the foreground
+/// all the same (#3080; measured, notes/fgpass3081.md: pre-msgbox,
+/// pre-box, pre-file).
+pub fn owner_can_take_activation(w: &GuestWindow, hwnd: u32) -> bool {
     const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
-    w.hwnd != hwnd && (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && !w.disabled && w.ex_style & WS_EX_NOACTIVATE == 0 && w.class != "#32768"
+    w.hwnd != hwnd && (w.parent == 0 || w.style & WS_CHILD == 0) && w.visible && w.ex_style & WS_EX_NOACTIVATE == 0 && w.class != "#32768"
 }
 
 /// The active window `hwnd` (owned by `owner`) went, `foreground`: it had
@@ -565,7 +576,9 @@ pub(super) fn activate_next(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
         Some(crate::win32::foreground::Next::Own(next)) => activate_told(ctx, memory, next, 1, told),
         Some(crate::win32::foreground::Next::Other { pid, hwnd: window }) => {
             ctx.shared.borrow_mut().gui.active_hwnd = 0;
-            crate::win32::kobj::with(|k| crate::win32::xmsg::queue_activate(k, pid, window, crate::win32::foreground::HAND_ON));
+            // (Its owner is told so: it takes the foreground disabled too.)
+            let how = if window == owner { crate::win32::foreground::HAND_ON_OWNER } else { crate::win32::foreground::HAND_ON };
+            crate::win32::kobj::with(|k| crate::win32::xmsg::queue_activate(k, pid, window, how));
         }
         None => ctx.shared.borrow_mut().gui.active_hwnd = 0,
     }

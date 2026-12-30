@@ -218,8 +218,10 @@ pub fn take(ctx: &ApiContext) -> bool {
             // The window that had the foreground went, and this one had it
             // before (#1812): activated if it still can be and nobody took
             // the foreground meanwhile; else the one before it is asked.
-            Kind::Activate if message.wparam == crate::win32::foreground::HAND_ON => {
-                let can = shared.gui.window(message.hwnd).is_some_and(|w| crate::win32::user::can_take_activation(w, 0) && !w.minimized);
+            // (The owner of the one that went: disabled too, #3080.)
+            Kind::Activate if matches!(message.wparam, crate::win32::foreground::HAND_ON | crate::win32::foreground::HAND_ON_OWNER) => {
+                let owner = message.wparam == crate::win32::foreground::HAND_ON_OWNER;
+                let can = shared.gui.window(message.hwnd).is_some_and(|w| if owner { crate::win32::user::owner_can_take_activation(w, 0) } else { crate::win32::user::can_take_activation(w, 0) } && !w.minimized);
                 let free = kobj::with(|k| k.foreground.hwnd == 0 || !k.running(k.foreground.pid));
                 if can && free {
                     crate::win32::user::activate_plainly(&mut shared.gui, message.hwnd);
@@ -228,7 +230,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                 } else if free {
                     crate::win32::zorder::publish_state(&mut shared);
                     let me = shared.pid;
-                    kobj::with(|k| k.hand_on(me, message.hwnd));
+                    kobj::with(|k| k.hand_past(me, message.hwnd));
                 }
             }
             // The window above this program's was minimized (#1832): its
