@@ -66,3 +66,26 @@ fn a_child_of_a_parent_with_a_dll_directory_starts() {
     let error = start(Some("C:\\GIMP\\bin"));
     assert!(!matches!(error, Some(StartError::Missing(_))), "{error:?}");
 }
+
+/// MinGW-w64's gdb.exe puts Python's folder on the PATH and starts the
+/// real gdb, which imports libpython (#2963). The current folder comes
+/// before the PATH, and a folder on it may be relative.
+#[test]
+fn an_import_is_found_in_the_current_folder_and_on_the_path() {
+    let _drive = drive("path");
+    let path = b"C:\\GIMP\\lib\\gimp\\3.0\\plug-ins\\sphere\\sphere.exe";
+    let found = |current: &str, on_path: &str| {
+        let shared = Rc::new(RefCell::new(SharedState::default()));
+        shared.borrow_mut().current_dir = current.into();
+        crate::win32::env::set_all(&mut shared.borrow_mut().env, &[format!("Path={on_path}")]);
+        match Vm::from_drive(path, b"sphere.exe", shared) {
+            Err(StartError::Missing(_)) => false,
+            Err(error) => panic!("{error:?}"),
+            Ok(_) => true,
+        }
+    };
+    assert!(!found("C:\\", "C:\\WINDOWS;C:\\nowhere"));
+    assert!(found("C:\\", "C:\\nowhere; C:\\GIMP\\lib\\..\\bin\\ ;"));
+    assert!(found("C:\\GIMP\\bin", ""));
+    assert!(found("C:\\GIMP", "bin"));
+}

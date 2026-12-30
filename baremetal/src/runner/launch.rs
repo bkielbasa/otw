@@ -120,6 +120,10 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     shared.borrow_mut().processors = processors;
     // The registry's NUMBER_OF_PROCESSORS says the same (#435).
     otw_vm::win32::set_machine_processors(processors);
+    // The DLLs it imports are searched for there too (#2963).
+    if !directory.is_empty() {
+        shared.borrow_mut().current_dir = directory.to_vec();
+    }
     let vm = match Vm::from_drive(path.as_bytes(), command_line.as_bytes(), shared.clone()) {
         Ok(vm) => vm,
         Err(otw_vm::vm::StartError::Missing(missing)) => return (Ended::Missing(missing), shared),

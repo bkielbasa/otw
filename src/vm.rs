@@ -282,7 +282,7 @@ pub fn companion_modules(program: &Path, image: &PeImage) -> Vec<(String, PathBu
 /// searched after the program's: GIMP's plug-ins import libgimp from
 /// GIMP's `bin`, the folder GIMP sets.
 pub fn companion_modules_with(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>) -> Vec<(String, PathBuf, Vec<u8>)> {
-    let modules = start_modules(program, image, dll_directory).unwrap_or_default();
+    let modules = start_modules(program, image, dll_directory, &[]).unwrap_or_default();
     // (A file that is no DLL has none.)
     let bytes = |module: &StartModule| match module.image.as_ref().ok()? {
         image if image.parts.is_some() => fs::read(&module.host).ok(),
@@ -304,8 +304,9 @@ pub struct StartModule {
 /// [`companion_modules_with`], or why the program cannot start: a
 /// side-by-side assembly its manifest, or a DLL's, depends on is missing.
 /// A file of the DLL's assemblies, or of the program's, is taken before
-/// any other and looked for nowhere else.
-pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>) -> Result<Vec<StartModule>, StartError> {
+/// any other and looked for nowhere else. `last`: the folders searched
+/// after the system's, the current one and those on the PATH (#2963).
+pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<PathBuf>, last: &[PathBuf]) -> Result<Vec<StartModule>, StartError> {
     use win32::{program_file::{self, Unread}, sxs};
     let side_by_side = || StartError::Missing(win32::dlls::Missing::SideBySide);
     let Some(directory) = program.parent() else {
@@ -345,7 +346,7 @@ pub fn start_modules(program: &Path, image: &PeImage, dll_directory: Option<Path
         let mut dirs = vec![directory.to_path_buf()];
         dirs.extend(dll_directory.iter().cloned());
         if !win32::module::subsystem_only(&dll) {
-            dirs.extend(system_dirs.iter().cloned());
+            dirs.extend(system_dirs.iter().chain(last).cloned());
         }
         // A file of the assemblies its DLL, or the program, depends on.
         let assemblies = [&by, &own].into_iter().filter(|_| native.is_none() && !win32::module::subsystem_only(&dll));
@@ -516,7 +517,15 @@ impl Vm {
         let mut files = Vec::new();
         let dll_directory = win32::smallapi::dll_directory(&ApiContext { shared: shared.clone(), ..ApiContext::default() })
             .and_then(|folder| win32::crt::host_path(String::from_utf16_lossy(&folder).as_bytes()));
-        for StartModule { name: dll, host: dll_host, image, private } in start_modules(&host, &inputs[0].1, dll_directory)? {
+        // The current folder, then the PATH the program is given: MinGW-w64's
+        // gdb.exe starts the real one with Python's folder on it (#2963).
+        let on_path = win32::env::path_at_start(&shared.borrow(), &String::from_utf8_lossy(path));
+        let on_path = on_path.split(';').map(str::trim).filter(|folder| !folder.is_empty());
+        let last: Vec<PathBuf> = std::iter::once(directory.clone())
+            .chain(on_path.map(|folder| win32::crt::absolute_in(&directory, folder.as_bytes())))
+            .filter_map(|folder| win32::crt::host_path(&folder))
+            .collect();
+        for StartModule { name: dll, host: dll_host, image, private } in start_modules(&host, &inputs[0].1, dll_directory, &last)? {
             match image {
                 Ok(image) => {
                     files.push((dll.clone(), dll_host, private));
@@ -657,6 +666,10 @@ impl Launcher for NestedLauncher {
                 }
                 let shared = child.state();
                 NestedLauncher::new().install(&shared);
+                // The DLLs it imports are searched for there too (#2963).
+                if !child.directory.is_empty() {
+                    shared.borrow_mut().current_dir = child.directory.clone();
+                }
                 let code = match Vm::from_drive(&child.path, &child.command_line, shared.clone()) {
                     Ok(vm) => {
                         if !child.directory.is_empty() {

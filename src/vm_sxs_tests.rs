@@ -17,14 +17,14 @@ use crate::win32::sxs::{self, testing::{cases, Folder}};
 fn started(root: &Path, host: &Path) -> String {
     let image = PeImage::parse(fs::read(host).unwrap()).unwrap();
     if let Some(error) = sxs::refused(&image,image.is64, host) {
-        assert!(start_modules(host, &image, None).is_err());
+        assert!(start_modules(host, &image, None, &[]).is_err());
         return format!("CreateProcess {error}");
     }
     let status = |error: StartError| match error {
         StartError::Missing(missing) => format!("status {:08X}", missing.status()),
         StartError::Conflicting(error) | StartError::NoMemory(error) | StartError::Other(error) => error,
     };
-    let modules = match start_modules(host, &image, None) {
+    let modules = match start_modules(host, &image, None, &[]) {
         Ok(modules) => modules,
         Err(error) => return status(error),
     };

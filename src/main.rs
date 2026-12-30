@@ -272,7 +272,7 @@ fn main() -> ExitCode {
         image,
     )];
     let mut module_files = Vec::new();
-    let companions = match otw_vm::vm::start_modules(Path::new(&source), &inputs[0].1, None) {
+    let companions = match otw_vm::vm::start_modules(Path::new(&source), &inputs[0].1, None, &[]) {
         Ok(companions) => companions,
         Err(error) => return cannot_start(&error, &inputs[0].0),
     };

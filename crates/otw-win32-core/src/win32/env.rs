@@ -352,6 +352,17 @@ pub fn get_for_crt(ctx: &ApiContext, name: &str) -> Option<String> {
     get(ctx, name)
 }
 
+/// The PATH `program` (a full path) starts with, for finding the DLLs it
+/// imports: the one its parent gave it, else the shell's with its App
+/// Paths folders first. The environment is not made by asking: what kind
+/// of program it is (`Kind`) is not known before its DLLs are.
+pub fn path_at_start(shared: &crate::win32::SharedState, program: &str) -> String {
+    match &shared.env.vars {
+        Some(vars) => vars.iter().find(|(k, _)| k.eq_ignore_ascii_case("PATH")).map(|(_, v)| v.clone()).unwrap_or_default(),
+        None => crate::win32::assoc::app_path_env(program, PATH_NT, &shared.token.hkcu().join("\\")),
+    }
+}
+
 /// Whether the process's environment is made yet (it is on its first use).
 pub fn is_made(state: &State) -> bool {
     state.vars.is_some()
