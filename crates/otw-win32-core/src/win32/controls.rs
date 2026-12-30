@@ -640,6 +640,8 @@ mod tests;
 
 #[cfg(test)]
 mod static_icon_tests;
+#[cfg(test)]
+mod static_bitmap_tests;
 
 #[cfg(test)]
 mod edit_tests;

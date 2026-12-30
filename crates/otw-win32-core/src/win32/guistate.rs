@@ -175,6 +175,9 @@ pub struct GuestWindow {
 pub struct ControlState {
     /// Button check state (BST_*), static icon handle, etc.
     pub check: u32,
+    /// STATIC: the premultiplied copy it made of the bitmap with alpha it
+    /// was given (`check` then names it), or 0 (#2994).
+    pub static_copy: u32,
     pub pressed: bool,
     /// BUTTON in a themed program: the pointer is over it (PBS_HOT,
     /// CBS_*HOT) until WM_MOUSELEAVE.

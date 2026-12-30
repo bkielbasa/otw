@@ -1,0 +1,67 @@
+# proof2994.c on Windows Server 2025, run 52703870376: one line of black text
+# on white by face, height and lfQuality (2022 has its own pixels, the same
+# qualities alike).
+system smoothing 1 type 2
+"Segoe UI" h -12 q 0 grey 0 colored 616 hash 245e99b9deb03c4e same
+"Segoe UI" h -12 q 1 grey 0 colored 616 hash 245e99b9deb03c4e same 0
+"Segoe UI" h -12 q 2 grey 0 colored 616 hash 245e99b9deb03c4e same 0 1
+"Segoe UI" h -12 q 3 grey 0 colored 0 hash e809297829f25e46 same
+"Segoe UI" h -12 q 4 grey 307 colored 0 hash a410036bc4c154e5 same
+"Segoe UI" h -12 q 5 grey 0 colored 616 hash 245e99b9deb03c4e same 0 1 2
+"Segoe UI" h -12 q 6 grey 0 colored 563 hash ab9790f585ad63ec same
+"Segoe UI" h -13 q 0 grey 0 colored 731 hash 34ca52fac8f3685e same
+"Segoe UI" h -13 q 1 grey 0 colored 731 hash 34ca52fac8f3685e same 0
+"Segoe UI" h -13 q 2 grey 0 colored 731 hash 34ca52fac8f3685e same 0 1
+"Segoe UI" h -13 q 3 grey 0 colored 0 hash 7c6f01df87eece7c same
+"Segoe UI" h -13 q 4 grey 370 colored 0 hash 3936c244a02373c6 same
+"Segoe UI" h -13 q 5 grey 0 colored 731 hash 34ca52fac8f3685e same 0 1 2
+"Segoe UI" h -13 q 6 grey 1 colored 672 hash 0b2c7639d348ccc3 same
+"Segoe UI" h -16 q 0 grey 0 colored 802 hash 33d6d83ec6b0fb29 same
+"Segoe UI" h -16 q 1 grey 0 colored 802 hash 33d6d83ec6b0fb29 same 0
+"Segoe UI" h -16 q 2 grey 0 colored 802 hash 33d6d83ec6b0fb29 same 0 1
+"Segoe UI" h -16 q 3 grey 0 colored 0 hash 67d73ce8f74c3460 same
+"Segoe UI" h -16 q 4 grey 507 colored 0 hash 80777eab1d263b22 same
+"Segoe UI" h -16 q 5 grey 0 colored 802 hash 33d6d83ec6b0fb29 same 0 1 2
+"Segoe UI" h -16 q 6 grey 1 colored 792 hash 3af427602ec3d4bf same
+"Arial" h -12 q 0 grey 1 colored 740 hash 4090fa5e756b3f11 same
+"Arial" h -12 q 1 grey 1 colored 740 hash 4090fa5e756b3f11 same 0
+"Arial" h -12 q 2 grey 1 colored 740 hash 4090fa5e756b3f11 same 0 1
+"Arial" h -12 q 3 grey 0 colored 0 hash 29378f0c4c51a62e same
+"Arial" h -12 q 4 grey 0 colored 0 hash 29378f0c4c51a62e same 3
+"Arial" h -12 q 5 grey 1 colored 740 hash 4090fa5e756b3f11 same 0 1 2
+"Arial" h -12 q 6 grey 0 colored 747 hash 8db02ef0f931a406 same
+"Arial" h -13 q 0 grey 0 colored 774 hash 52490152c7c5f939 same
+"Arial" h -13 q 1 grey 0 colored 774 hash 52490152c7c5f939 same 0
+"Arial" h -13 q 2 grey 0 colored 774 hash 52490152c7c5f939 same 0 1
+"Arial" h -13 q 3 grey 0 colored 0 hash 836f742b1e3fb4ea same
+"Arial" h -13 q 4 grey 0 colored 0 hash 836f742b1e3fb4ea same 3
+"Arial" h -13 q 5 grey 0 colored 774 hash 52490152c7c5f939 same 0 1 2
+"Arial" h -13 q 6 grey 0 colored 762 hash 5b25b125ff88d8bd same
+"Arial" h -16 q 0 grey 1 colored 961 hash cefd6939f0b7d665 same
+"Arial" h -16 q 1 grey 1 colored 961 hash cefd6939f0b7d665 same 0
+"Arial" h -16 q 2 grey 1 colored 961 hash cefd6939f0b7d665 same 0 1
+"Arial" h -16 q 3 grey 0 colored 0 hash d13da4117c4ba5a6 same
+"Arial" h -16 q 4 grey 0 colored 0 hash d13da4117c4ba5a6 same 3
+"Arial" h -16 q 5 grey 1 colored 961 hash cefd6939f0b7d665 same 0 1 2
+"Arial" h -16 q 6 grey 2 colored 971 hash ff8e4fe69e3cd14d same
+"Tahoma" h -12 q 0 grey 0 colored 704 hash 11b9be05aee147ce same
+"Tahoma" h -12 q 1 grey 0 colored 704 hash 11b9be05aee147ce same 0
+"Tahoma" h -12 q 2 grey 0 colored 704 hash 11b9be05aee147ce same 0 1
+"Tahoma" h -12 q 3 grey 0 colored 0 hash 87d1bfef9f5cda2d same
+"Tahoma" h -12 q 4 grey 0 colored 0 hash 87d1bfef9f5cda2d same 3
+"Tahoma" h -12 q 5 grey 0 colored 704 hash 11b9be05aee147ce same 0 1 2
+"Tahoma" h -12 q 6 grey 0 colored 735 hash f37e28ac0d5db825 same
+"Tahoma" h -13 q 0 grey 0 colored 747 hash 69cc1472005fd690 same
+"Tahoma" h -13 q 1 grey 0 colored 747 hash 69cc1472005fd690 same 0
+"Tahoma" h -13 q 2 grey 0 colored 747 hash 69cc1472005fd690 same 0 1
+"Tahoma" h -13 q 3 grey 0 colored 0 hash 9590468d779ab64d same
+"Tahoma" h -13 q 4 grey 0 colored 0 hash 9590468d779ab64d same 3
+"Tahoma" h -13 q 5 grey 0 colored 747 hash 69cc1472005fd690 same 0 1 2
+"Tahoma" h -13 q 6 grey 0 colored 737 hash ae4deae2824f82e2 same
+"Tahoma" h -16 q 0 grey 0 colored 995 hash e93086a6c86a1f41 same
+"Tahoma" h -16 q 1 grey 0 colored 995 hash e93086a6c86a1f41 same 0
+"Tahoma" h -16 q 2 grey 0 colored 995 hash e93086a6c86a1f41 same 0 1
+"Tahoma" h -16 q 3 grey 0 colored 0 hash 4b8f8ffea0bf83e8 same
+"Tahoma" h -16 q 4 grey 0 colored 0 hash 4b8f8ffea0bf83e8 same 3
+"Tahoma" h -16 q 5 grey 0 colored 995 hash e93086a6c86a1f41 same 0 1 2
+"Tahoma" h -16 q 6 grey 3 colored 988 hash 1c9475357e590d63 same

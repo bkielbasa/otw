@@ -1,0 +1,35 @@
+# Which smoothing each lfQuality's text has (#2994).
+name: proof2994
+on:
+  push:
+    branches: [ci-2994]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT proof2994.c user32.lib gdi32.lib /Febin/proof2994.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\proof2994.exe > out\proof2994.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\proof2994.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof2994-${{ matrix.os }}
+          path: scripts/windows-oracle/out

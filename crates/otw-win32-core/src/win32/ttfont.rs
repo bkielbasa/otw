@@ -481,10 +481,12 @@ impl Font {
         let unhinted = [b"fpgm", b"prep"].iter().all(|tag| font.data.table(tag).map_or(true, |t| t.is_empty()));
         font.fit = unhinted && segoe_ui::stands_in(fonts::substitute(name.trim()), &font.face);
         // ClearType in DEFAULT_QUALITY and CLEARTYPE_QUALITY (#1766,
-        // #1775): every face with programs and, of those without, Selawik
+        // #1775), and in DRAFT_QUALITY and PROOF_QUALITY (wxWidgets'
+        // message text), which draw the same pixels (proof2994.c, #2994):
+        // every face with programs and, of those without, Selawik
         // and Wine's Tahoma, as measured (`subpixel`); the symbol fonts
         // and Noto Emoji, not measured, keep standard smoothing.
-        font.subpixel = matches!(lf.quality, 0 | 5) && (!unhinted || matches!(font.face.family.as_str(), "Selawik" | "Tahoma"));
+        font.subpixel = matches!(lf.quality, 0 | 1 | 2 | 5) && (!unhinted || matches!(font.face.family.as_str(), "Selawik" | "Tahoma"));
         font.oblique = lf.italic && font.face.style == 0;
         // Made bold two hundred or more lighter than asked, but a bold
         // face (700) never: Selawik at 600 and Selawik Light at 500,

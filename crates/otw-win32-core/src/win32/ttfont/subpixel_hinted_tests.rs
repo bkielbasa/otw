@@ -188,7 +188,8 @@ fn cleartype_stems_are_windows() {
 }
 
 /// ClearType in DEFAULT_QUALITY and CLEARTYPE_QUALITY for every face the
-/// round drew (DEFAULT_QUALITY's pixels were CLEARTYPE_QUALITY's in all),
+/// round drew (DEFAULT_QUALITY's pixels were CLEARTYPE_QUALITY's in all)
+/// and in DRAFT_QUALITY and PROOF_QUALITY (the same pixels, proof2994.c),
 /// standard smoothing or none in the other qualities; up the page
 /// smoothed where the face has no programs or its `gasp` asks for
 /// symmetric smoothing.
@@ -199,7 +200,7 @@ fn which_qualities_and_faces_draw_by_subpixels() {
     }
     let db = fonts::db();
     for face in faces().values() {
-        for (quality, subpixel) in [(0u8, true), (5, true), (4, false), (3, false), (6, false), (2, false)] {
+        for (quality, subpixel) in [(0u8, true), (1, true), (2, true), (5, true), (4, false), (3, false), (6, false)] {
             assert_eq!(Font::realize_in(db, &State::default(), &logfont(face, -13, quality)).unwrap().subpixel, subpixel, "{face:?} lfQuality {quality}");
         }
         let font = Font::realize_in(db, &State::default(), &logfont(face, -13, 5)).unwrap();

@@ -162,15 +162,20 @@ pub(super) fn static_proc(
             def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         // STM_SETICON, and STM_SETIMAGE of a bitmap or an icon: keep the
-        // image, answer the one it replaces.
+        // image (a bitmap with alpha as a copy of its own), answer the one
+        // it replaces.
         STM_SETICON | STM_SETIMAGE if msg == STM_SETICON || wparam <= 1 => {
             let image = if msg == STM_SETICON { wparam } else { lparam };
+            let copy = if msg == STM_SETIMAGE && wparam == 0 { premultiplied_copy(ctx, memory, hwnd, image) } else { None };
             let previous = ctx
                 .shared
                 .borrow_mut()
                 .gui
                 .window_mut(hwnd)
-                .map(|w| std::mem::replace(&mut w.control.check, image))
+                .map(|w| {
+                    w.control.static_copy = copy.unwrap_or(0);
+                    std::mem::replace(&mut w.control.check, copy.unwrap_or(image))
+                })
                 .unwrap_or(0);
             fit_to_image(ctx, memory, hwnd);
             redraw(ctx, hwnd);
@@ -240,40 +245,70 @@ pub(super) const STM_GETICON: u32 = 0x0171;
 pub(super) const STM_SETIMAGE: u32 = 0x0172;
 pub(super) const STM_GETIMAGE: u32 = 0x0173;
 
-/// An SS_BITMAP static: its bitmap at the top left, stretched over the
-/// control with SS_REALSIZECONTROL, centred on the colour of its top-left
-/// pixel with SS_CENTERIMAGE.
+/// comctl32 version 6's static keeps its own copy of a 32-bit bitmap with
+/// any nonzero alpha, each colour multiplied by its alpha (rounded, also
+/// when the program had done so already); STM_GETIMAGE and the next
+/// STM_SETIMAGE answer it. Version 5's and bitmaps without alpha are kept
+/// as given (stat2994.c, Server 2022 and 2025, #2994).
+fn premultiplied_copy(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, bitmap: u32) -> Option<u32> {
+    let statics_bitmap = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & 0x1F == 0xE);
+    if !statics_bitmap || !crate::win32::uxtheme::themed(ctx) {
+        return None;
+    }
+    let mut copy = gdi::bitmap_argb(ctx, memory, bitmap)?;
+    if !copy.alpha || copy.pixels.iter().all(|&pixel| pixel >> 24 == 0) {
+        return None;
+    }
+    // (GetObject says 32 bits, as of Windows' copy.)
+    copy.bits_per_pixel = 32;
+    for pixel in &mut copy.pixels {
+        let alpha = *pixel >> 24;
+        let channel = |shift: u32| (((*pixel >> shift) & 0xFF) * alpha + 127) / 255;
+        *pixel = alpha << 24 | channel(16) << 16 | channel(8) << 8 | channel(0);
+    }
+    Some(gdi::insert_bitmap(ctx, copy))
+}
+
+/// An SS_BITMAP static: its bitmap stretched over the client area (one of
+/// its size unless it was resized), or at its own size in the middle with
+/// SS_CENTERIMAGE. Around that, comctl32 version 6 shows the
+/// WM_CTLCOLORSTATIC brush, version 5 the colour of the bitmap's top-left
+/// pixel. The copy of a bitmap with alpha is blended over the brush; other
+/// bitmaps are copied as they are (stat2994.c, #2994: PrusaSlicer's
+/// message box icon).
 pub(super) fn paint_static_bitmap(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     window: &crate::win32::GuestWindow,
     hdc: u32,
 ) {
+    // (A DIB section's pixels are the program's memory: read now.)
     let Some(source) = gdi::bitmap_argb(ctx, memory, window.control.check) else {
         return;
     };
     let (cw, ch) = client_size(window);
     let (bw, bh) = (source.width, source.height);
-    let (x, y, w, h) = if window.style & 0x40 != 0 {
-        (0, 0, cw, ch)
-    } else if window.style & 0x200 != 0 {
-        ((cw - bw) / 2, (ch - bh) / 2, bw, bh)
+    let centred = window.style & 0x200 != 0;
+    let (x, y, w, h) = if centred { ((cw - bw) / 2, (ch - bh) / 2, bw, bh) } else { (0, 0, cw, ch) };
+    let blended = window.control.static_copy != 0 && window.control.static_copy == window.control.check;
+    let backdrop = if blended || (centred && crate::win32::uxtheme::themed(ctx)) {
+        Some(control_colors(ctx, memory, window.hwnd, WM_CTLCOLORSTATIC, hdc).2)
+    } else if centred {
+        source.get(0, 0).map(|color| gfx::Fill::Solid(color & 0xFF_FFFF))
     } else {
-        (0, 0, bw, bh)
+        None
     };
-    let backdrop = (window.style & 0x240 == 0x200).then(|| source.get(0, 0)).flatten();
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-        if let Some(color) = backdrop {
-            target.fill_rect(
-                dctx.rect(0, 0, cw, ch),
-                &gfx::Fill::Solid(color),
-                gfx::R2_COPYPEN,
-                dctx.brush_origin(),
-                dctx.mono,
-            );
+        if let Some(fill) = &backdrop {
+            target.fill_rect(dctx.rect(0, 0, cw, ch), fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
+        }
+        let dest = dctx.rect(x, y, x + w, y + h);
+        if blended {
+            blend_over(target.surface, target.clip, &source, dest.normalized());
+            return;
         }
         let params = gfx::BlitParams {
-            dest: dctx.rect(x, y, x + w, y + h),
+            dest,
             src_x: 0,
             src_y: 0,
             src_width: bw,
@@ -286,6 +321,24 @@ pub(super) fn paint_static_bitmap(
         };
         gfx::blit(target.surface, target.clip, Some(&source), &params);
     });
+}
+
+/// A premultiplied `source` stretched onto `to` (the source pixel under
+/// each pixel's centre) and blended by its alpha.
+pub(super) fn blend_over(surface: &mut gfx::Surface, clip: &gfx::Region, source: &gfx::Surface, to: Rect) {
+    let nearest = |at: i32, from: i32, size: i32| ((2 * i64::from(at) + 1) * i64::from(from) / (2 * i64::from(size))) as i32;
+    let blend = gfx::Blend { constant: 255, per_pixel: true };
+    for band in &clip.intersect_rect(&to.intersect(&surface.bounds())).rects {
+        for y in band.top..band.bottom {
+            for x in band.left..band.right {
+                let (sx, sy) = (nearest(x - to.left, source.width, to.width()), nearest(y - to.top, source.height, to.height()));
+                let Some(color) = source.get(sx, sy) else { continue };
+                let below = surface.pixels[(y * surface.width + x) as usize];
+                let (rgb, alpha) = gfx::blend_pixel(below & 0xFF_FFFF, (below >> 24) as u8, color & 0xFF_FFFF, (color >> 24) as u8, blend);
+                surface.put(x, y, rgb | u32::from(alpha) << 24);
+            }
+        }
+    }
 }
 
 /// An SS_ICON or SS_BITMAP static made with a resource name for a title

@@ -212,6 +212,34 @@ fn which_fonts_are_drawn_by_subpixels() {
     assert!(Font::realize_in(db, &state, &arial).unwrap().subpixel);
 }
 
+/// Where Windows' text has coloured fringes OTW draws by subpixels:
+/// lfQuality 0 to 5 of three faces (`proof2994.c`, #2994: PrusaSlicer's
+/// message text, a PROOF_QUALITY font, was grey or black and white).
+#[test]
+fn draft_and_proof_quality_are_cleartype_as_on_windows() {
+    if !selawik() {
+        return;
+    }
+    let db = fonts::db();
+    let state = State::default();
+    let mut lines = 0;
+    for line in include_str!("testdata/proof2994-windows.txt").lines().filter(|l| l.starts_with('"')) {
+        let (face, rest) = line[1..].split_once('"').unwrap();
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        let number = |at: usize| words[at].parse::<i32>().unwrap();
+        let (height, quality, colored) = (number(1), number(3) as u8, number(7));
+        // (CLEARTYPE_NATURAL_QUALITY's pixels are not drawn so here.)
+        if quality == 6 {
+            continue;
+        }
+        let mut lf = logfont(400, height, quality);
+        lf.face = face.as_bytes().to_vec();
+        assert_eq!(Font::realize_in(db, &state, &lf).unwrap().subpixel, colored > 0, "{line}");
+        lines += 1;
+    }
+    assert_eq!(lines, 54);
+}
+
 fn gdi(ctx: &ApiContext, memory: &mut Sparse, name: &str, args: &[u32]) -> u32 {
     crate::win32::dispatch_with_memory(ctx, memory, "GDI32.dll", &ImportName::ByName(name.into()), args, 0)
         .unwrap_or_else(|| panic!("{name} not handled"))
