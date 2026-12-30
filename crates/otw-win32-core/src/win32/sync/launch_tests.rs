@@ -414,7 +414,8 @@ fn rundll32_run_in_place_names_a_process_of_its_own() {
     let held = crate::win32::kobj::with(|k| k.create(other, crate::win32::kobj::Object::Event { manual: true, signaled: false }).unwrap());
     let ctx = context(false, false);
     assert!(ctx.shared.borrow().launcher.0.is_none(), "rundll32 runs in place");
-    let mut memory = Flat(vec![0; 0x200], 1, 0);
+    // (A whole page, as a program's memory is mapped.)
+    let mut memory = Flat(vec![0; 0x1000], 1, 0);
     let _ = memory.write_bytes(0x100, b"rundll32.exe otw-no-such-1218.dll,Entry\0");
     let (info, code) = (0x80, 0x40);
     assert_eq!(call(&ctx, &mut memory, "CreateProcessA", &[0, 0x100, 0, 0, 0, 0, 0, 0, 0, info]), 1);
