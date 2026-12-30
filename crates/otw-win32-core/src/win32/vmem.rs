@@ -433,27 +433,28 @@ pub(crate) fn alloc_stack(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: 
 pub const ALLOCATION_GRANULARITY: u32 = GRANULARITY;
 
 /// VirtualFree(address, size, type).
-/// The least a 64-bit process's heap grows by at a time.
+/// The least a process's heap grows by at a time, where there is room.
 pub const HEAP_GROWTH: u32 = 0x100_0000;
 
-/// A block of the process heap (HeapAlloc, malloc), `size` bytes. A 64-bit
-/// process's heap grows when it is full, as a Windows heap does: OTW's
-/// fixed heap ranges (120 MiB and 256 MiB) cannot hold both blocks
-/// Firefox's updater asks for to patch xul.dll, 172 and 174 MiB (#157). The new
-/// memory is a committed reservation from the pool, given to the heap.
+/// A block of the process heap (HeapAlloc, malloc), `size` bytes. The heap
+/// grows when it is full, as a Windows heap does: OTW's fixed heap ranges
+/// (120 MiB, and 256 MiB more in a 64-bit process) cannot hold both blocks
+/// Firefox's updater asks for to patch xul.dll, 172 and 174 MiB (#157), nor
+/// a 32-bit process's what GCC's cc1 takes to read `<windows.h>` ("out of
+/// memory allocating 8392703 bytes", #2963). The new memory is a committed
+/// reservation from the pool, given to the heap.
 pub fn heap_alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u32) -> Option<u32> {
     if let Some(block) = ctx.shared.borrow_mut().heap.alloc(size) {
         return Some(block);
     }
-    if !ctx.shared.borrow().x64 {
-        return None;
-    }
     // The heap rounds sizes up to 16 bytes.
     let needed = size.max(1).checked_add(15)? & !15;
-    let length = needed.checked_add(GRANULARITY - 1)? & !(GRANULARITY - 1);
-    let length = length.max(HEAP_GROWTH);
+    let needed = needed.checked_add(GRANULARITY - 1)? & !(GRANULARITY - 1);
     let protect = if ctx.shared.borrow().vmem.executable_heap { 0x40 } else { 0x04 };
-    let base = alloc(ctx, memory, 0, length, MEM_RESERVE | MEM_COMMIT, protect).ok()?;
+    let mut grow = |length: u32| alloc(ctx, memory, 0, length, MEM_RESERVE | MEM_COMMIT, protect).ok().map(|base| (base, length));
+    // (Where a 32-bit process's address space has no whole step left, as
+    // much as the block takes.)
+    let (base, length) = grow(needed.max(HEAP_GROWTH)).or_else(|| if needed < HEAP_GROWTH { grow(needed) } else { None })?;
     if std::env::var_os("OTW_TRACE_VMEM").is_some() {
         eprintln!("[vmem] heap full for {size:#x} bytes: grown by {length:#x} at {base:#x}");
     }
@@ -1394,12 +1395,36 @@ mod tests {
         assert_eq!(space.next - first, HEAP_GROWTH);
     }
 
+    /// GCC's cc1, a 32-bit program, takes more than the fixed 120 MiB with
+    /// `malloc` to read `<windows.h>` (#2963); all of the C runtime's and
+    /// COM's ways to the heap grow it.
     #[test]
-    fn a_32_bit_heap_does_not_grow() {
-        let ctx = ApiContext::default();
-        let mut space = Space { next: POOL, ..Space::default() };
-        assert_eq!(heap_alloc(&ctx, &mut space, OLD_XUL), None);
-        assert_eq!(space.next, POOL);
+    fn a_full_32_bit_heap_grows_for_malloc_too() {
+        for (dll, name, args) in [
+            ("msvcrt.dll", "malloc", vec![8_392_703]),
+            ("msvcrt.dll", "calloc", vec![8_392_703, 1]),
+            ("msvcrt.dll", "realloc", vec![0, 8_392_703]),
+            ("msvcrt.dll", "??2@YAPAXI@Z", vec![8_392_703]),
+            ("ole32.dll", "CoTaskMemAlloc", vec![8_392_703]),
+            ("kernel32.dll", "HeapAlloc", vec![1, 0, 8_392_703]),
+        ] {
+            let ctx = ApiContext::default();
+            let mut space = Space { next: POOL, ..Space::default() };
+            let call = |space: &mut Space, dll: &str, name: &str, args: &[u32]| {
+                let import = crate::kernel::pe::ImportName::ByName(name.into());
+                let args = crate::kernel::syscall::Args::narrow(args);
+                crate::kernel::syscall::SystemCalls::call(&ctx, space, dll, &import, &args, 0).unwrap_or_else(|| panic!("{name}")).value
+            };
+            // (Something of it left, for what the calls themselves keep.)
+            assert!(ctx.shared.borrow().heap.alloc(crate::kernel::memory::HEAP_SIZE - 0x10_0000).is_some());
+            let block = call(&mut space, dll, name, &args);
+            assert_eq!((block, space.next), (POOL, POOL + HEAP_GROWTH), "{name}");
+            assert_eq!(ctx.shared.borrow().heap.size_of(block), Some(8_392_703), "{name}");
+            // Moved to a larger block that does not fit there either.
+            let moved = call(&mut space, "msvcrt.dll", "realloc", &[block, 20_000_000]);
+            assert_eq!(moved, POOL + HEAP_GROWTH, "{name}");
+            assert_eq!(ctx.shared.borrow().heap.size_of(block), None, "{name}");
+        }
     }
 
     #[test]

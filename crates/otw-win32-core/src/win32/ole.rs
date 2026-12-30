@@ -117,7 +117,7 @@ fn ole32_args(name: &str) -> Option<usize> {
 /// length before it, two zero bytes after. (`source` whole: a 64-bit
 /// program's text may be above 4 GiB, #2246.)
 fn alloc_bstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, source: u64, bytes: u32) -> u32 {
-    let block = ctx.shared.borrow_mut().heap.alloc(bytes.saturating_add(6)).unwrap_or(0);
+    let block = crate::win32::vmem::heap_alloc(ctx, memory, bytes.saturating_add(6)).unwrap_or(0);
     if block == 0 {
         return 0;
     }
@@ -795,7 +795,7 @@ pub fn dispatch(
                 }
                 "IMalloc_AddRef" | "IMalloc_Release" => ok(1),
                 "IMalloc_HeapMinimize" => ok(0),
-                "IMalloc_Alloc" => ok(ctx.shared.borrow_mut().heap.alloc(args[1]).unwrap_or(0)),
+                "IMalloc_Alloc" => ok(crate::win32::vmem::heap_alloc(ctx, memory, args[1]).unwrap_or(0)),
                 // (A block of OTW's heap is below 4 GiB: a pointer above
                 // is none, though its low half may be one, #2028.)
                 "IMalloc_Free" => {
@@ -1071,7 +1071,7 @@ pub fn dispatch(
                     ok(shared.alloc_handle())
                 }
                 "OleDestroyMenuDescriptor" => ok(0),
-                "CoTaskMemAlloc" => ok(ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0)),
+                "CoTaskMemAlloc" => ok(crate::win32::vmem::heap_alloc(ctx, memory, args[0]).unwrap_or(0)),
                 "CoTaskMemFree" => {
                     // (The heap's blocks are all below 4 GiB: one above is
                     // none of them, though its low half may be one, #2028.)

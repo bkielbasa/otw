@@ -385,7 +385,7 @@ pub fn dispatch(
     // list given back whole (`x64::give_back`).
     let w = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
     let value = match name {
-        "SHAlloc" => ctx.shared.borrow_mut().heap.alloc(args[0]).unwrap_or(0),
+        "SHAlloc" => crate::win32::vmem::heap_alloc(ctx, memory, args[0]).unwrap_or(0),
         "SHFree" | "ILFree" => {
             // (A block above 4 GiB is no block of OTW's heap: the one at
             // its low half stays, #2028.)
