@@ -6,10 +6,12 @@ An operating system, written in Rust, that runs unmodified Windows programs. OTW
 
 | | |
 |---|---|
+| ![LibreOffice Writer](docs/screenshots/writer.png) | ![PrusaSlicer](docs/screenshots/prusaslicer.png) |
+| LibreOffice Writer, with its spelling check | PrusaSlicer with a model, drawn with OpenGL |
 | ![The menu](docs/screenshots/start-menu.png) | ![Settings](docs/screenshots/settings.png) |
-| The menu: programs, search, settings | Settings: your account, users, display, firewall |
-| ![App Center](docs/screenshots/app-center.png) | ![First start](docs/screenshots/first-start.png) |
-| App Center: programs from the winget repository | The first start: the first account is an administrator |
+| The menu: programs and search | Settings: accounts, fonts, display, network, updates and more |
+| ![App Center](docs/screenshots/app-center.png) | ![Get started](docs/screenshots/get-started.png) |
+| App Center: programs from OTW's own catalogue | Get started: components many programs need, after the first sign-in |
 
 ## What it has
 
@@ -20,7 +22,7 @@ An operating system, written in Rust, that runs unmodified Windows programs. OTW
 - **A firewall** that decides each connection before it is made, with prompts when a program wants to accept connections.
 - **The desktop**: a menu with search, a taskbar, Settings (your account and password, the desktop's background — OTW's own or your picture: BMP, PNG, JPEG —, user accounts, screen resolution — live on QEMU's standard VGA, otherwise at the next start —, the firewall, and what the computer has).
 - **Updates**: OTW looks for new releases on GitHub and, with an administrator's approval, installs them: the App Center at once, the kernel (with the shell and Settings) at the next start, going back by itself if the new one does not reach its desktop. Releases are signed; OTW checks the signature and every file before installing ([`docs/updates.md`](docs/updates.md)).
-- **Programs**: 32- and 64-bit Windows programs on `x86_64`, and on `aarch64` native 64-bit ARM64 Windows programs (`0xAA64` PE32+) as well as 32-bit x86 and x64 ones, which OTW's own x86 interpreter runs (slower than native code). Firefox; Internet Explorer 5, IrfanView and Notepad++, installed with their own installers; Windows Installer packages (`.msi`, opened with OTW's own msiexec, and WiX bundles such as the Visual C++ Redistributable, which programs built with Visual C++ need); and the App Center, which finds and downloads programs from the winget repository.
+- **Programs**: 32- and 64-bit Windows programs on `x86_64`, and on `aarch64` native 64-bit ARM64 Windows programs (`0xAA64` PE32+) as well as 32-bit x86 and x64 ones, which OTW's own x86 interpreter runs (slower than native code). Firefox; Internet Explorer 5, IrfanView and Notepad++, installed with their own installers; Windows Installer packages (`.msi`, opened with OTW's own msiexec, and WiX bundles such as the Visual C++ Redistributable, which programs built with Visual C++ need); and the App Center, which installs programs from OTW's own catalogue and from repositories you add.
 
 ## Try it
 
@@ -78,7 +80,7 @@ sudo dd if=target/os/otw.img of=/dev/sdX bs=4M conv=fsync status=progress
 
 `/dev/sdX` is the whole stick (see `lsblk`; not a partition such as `sdX1`): everything on it is overwritten. Then start the machine from it: UEFI boot, Secure Boot off, the stick chosen in the firmware's boot menu (often F12, F9 or Esc at power-on). OTW runs from the stick alone and leaves the internal disk as it is: the kernel takes its boot partition and drive C: from the disk the firmware loaded it from, and waits for the stick's USB controller to find it (up to 20 seconds; sticks on a hub and slow ones too). What is saved goes to the stick, so shut down from the Start menu before pulling it out. The stick has to be on an xHCI controller (any USB port of a PC made since about 2012) and speak the usual bulk-only protocol or UAS (USB Attached SCSI, what fast disk cases use; the firmware has to start from it too). A write-protected stick or card (its lock switch on) runs read-only: changes are kept in memory. The kernel's log and Settings' About page name the transport and speed the stick got (for example `USB disk SanDisk Ultra (bulk-only, SuperSpeed)`). A crash report is saved on the stick as on an internal disk.
 
-To put OTW on the computer's own disk, start it from the stick and open **Settings > Install OTW** (a notice offers it once): choose a disk, then the whole of it (everything on it is erased, after `ERASE` is typed) or its unallocated space (nothing else on the disk changes; OTW does not shrink another system's partition). The running system is copied as it is, read back and compared, and the partition table is written last, so a power cut leaves the old table or the new one. OTW never writes to the disk it runs from, to another system's EFI system partition, or to the firmware's boot entries: beside another system it is started from the firmware's boot menu. It has not been run on real hardware yet: read [`docs/install.md`](docs/install.md), which also has the test to do in a VM first, and back up the disk.
+To put OTW on the computer's own disk, start it from the stick and open **Settings > Install OTW** (a notice offers it once): choose a disk, then the whole of it (everything on it is erased, after `ERASE` is typed) or its unallocated space (nothing else on the disk changes; OTW does not shrink another system's partition). The running system is copied as it is, read back and compared, and the partition table is written last, so a power cut leaves the old table or the new one. OTW never writes to the disk it runs from, to another system's EFI system partition, or to the firmware's boot entries: beside another system it is started from the firmware's boot menu. It has been installed on and started from a laptop's internal disk, but on few computers so far: read [`docs/install.md`](docs/install.md), which also has the test to do in a VM first, and back up the disk.
 
 ## For developers
 
