@@ -185,6 +185,8 @@ pub fn prepare_drive() {
         ("WINDOWS/SYSTEM/OpenWith.exe", "the Open with picker"),
         ("WINDOWS/SYSTEM/sc.exe", "the service control manager's sc"),
         ("WINDOWS/SYSTEM/netsh.exe", "netsh"),
+        ("WINDOWS/SYSTEM/tasklist.exe", "the process list"),
+        ("WINDOWS/SYSTEM/taskkill.exe", "taskkill"),
         ("WINDOWS/SYSTEM/services.exe", "the service control manager"),
     ] {
         let path = super::drive_file(&root, file);
@@ -214,7 +216,7 @@ pub fn prepare_drive() {
 }
 
 /// The built-in programs that have a 32-bit kind in SysWOW64 (#511).
-pub const WOW64_BUILTINS: [&str; 5] = ["cmd.exe", "msiexec.exe", "OpenWith.exe", "regsvr32.exe", "rundll32.exe"];
+pub const WOW64_BUILTINS: [&str; 7] = ["cmd.exe", "msiexec.exe", "OpenWith.exe", "regsvr32.exe", "rundll32.exe", "tasklist.exe", "taskkill.exe"];
 
 pub fn guest_path_of(host: &std::path::Path) -> Option<Vec<u8>> {
     let host = host.canonicalize().ok()?;

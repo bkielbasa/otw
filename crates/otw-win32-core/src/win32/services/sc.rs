@@ -155,15 +155,27 @@ pub const USAGE: &str = "DESCRIPTION:\r\n        SC is a command line program us
 
 /// Print to the program's standard output.
 pub(crate) fn print(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) {
+    print_to(ctx, memory, crate::win32::console::STD_OUTPUT, text);
+}
+
+/// Print to one of the program's standard handles (GetStdHandle's
+/// `which`).
+pub(crate) fn print_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u32, text: &str) {
     let bytes = crate::win32::unicode::string_to_ansi(text);
     let call = |memory: &mut dyn GuestMemory, name: &str, args: &[u32]| {
         crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &ImportName::ByName(name.into()), args, 0).map_or(0, |o| o.value)
     };
-    let out = call(memory, "GetStdHandle", &[(-11i32) as u32]);
+    let out = call(memory, "GetStdHandle", &[which]);
     // The console's handles are the console layer's (a console window on
     // the desktop); a file or a pipe it was given is written as one.
     if crate::win32::console::is_console(ctx, out) {
         crate::win32::console::write_bytes(ctx, memory, out, &bytes);
+        return;
+    }
+    // A pipe's write waits for room in the reader's buffer here: a
+    // WriteFile that has to wait comes off the CPU to be made again, which
+    // this call is not, so the end of a long text was lost (#3053).
+    if crate::win32::ipc::runtime_write::write_waiting(ctx, memory, out, &bytes).is_some() {
         return;
     }
     let buffer = ctx.shared.borrow_mut().heap.alloc(bytes.len() as u32 + 8).unwrap_or(0);

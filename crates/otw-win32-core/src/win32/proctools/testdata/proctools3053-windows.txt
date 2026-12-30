@@ -1,0 +1,66 @@
+# #3053: what tasklist.exe and taskkill.exe did on Windows Server 2025 and 2022.
+# Probe: scripts/windows-oracle/proctools3053.c (proctools3053.yml); oracle runs
+# 52738721794 (layouts, filters, taskkill), 52739563366 (filter controls),
+# 52740059088 (taskkill /fi, mixed outcomes), all on both Windows versions with
+# the same results. Numbers and codes only; the layouts are pinned by
+# proctools/tests.rs, the messages are OTW's own.
+#
+# Column widths (the separator row of each layout)
+tasklist.table.widths 25 8 16 11 12
+tasklist.verbose.widths 25 8 16 11 12 15 50 12 72
+tasklist.services.widths 25 8 44
+tasklist.modules.width 44 indent 35
+# A blank line comes before the table and the list; the list's labels end at column 14.
+tasklist.list.label.width 14
+# An image name longer than its column is cut to it (WindowsAzureGuestAgent.ex).
+tasklist.image.cut 25
+# Session 0 is Services, the others Console (session 2 on the runners).
+tasklist.session.services 0
+# Exit codes
+tasklist.exit.match 0
+tasklist.exit.nomatch 0
+tasklist.exit.badfilter 1
+tasklist.exit.badformat 1
+tasklist.exit.badoption 1
+tasklist.exit.help 0
+# Filters: name and operator, the value is the rest
+tasklist.filter.status.values running|not_responding|unknown
+tasklist.filter.imagename.case_insensitive yes
+tasklist.filter.imagename.extension_needed yes
+tasklist.filter.wildcard.trailing yes
+tasklist.filter.wildcard.middle error
+tasklist.filter.wildcard.leading error
+tasklist.filter.wildcard.alone error
+tasklist.filter.windowtitle.case_insensitive yes
+tasklist.filter.numeric.operators eq ge le gt (measured; lt and ne not)
+tasklist.filter.text.operators eq ne
+tasklist.filter.pid.text error
+tasklist.filter.unknown_name error
+tasklist.filter.all_must_hold yes
+# taskkill
+taskkill.exit.pid.not_found 128
+taskkill.exit.pid.text 128
+taskkill.exit.image.not_found 128
+taskkill.exit.image.wildcard.without_fi 128
+taskkill.exit.image.wildcard.with_fi 0
+taskkill.exit.fi.no_match 0
+taskkill.exit.fi.ended 0
+taskkill.exit.noforce.window_asked 0
+taskkill.exit.noforce.no_window 1
+taskkill.exit.system_pid4 1
+taskkill.exit.elevated_from_unelevated 1
+taskkill.exit.mix.ended_and_refused 0
+taskkill.exit.mix.ended_and_no_window 0
+taskkill.exit.mix.not_found_and_ended 128
+taskkill.exit.mix.not_found_and_refused 128
+taskkill.exit.noargs 1
+taskkill.exit.help 0
+taskkill.exit.badoption 1
+taskkill.exit.badfilter 1
+taskkill.pid.several_on_one_line yes
+taskkill.im.several_on_one_line yes
+taskkill.t.children_listed_first yes
+taskkill.wm_close.ignored_window_keeps_running yes
+taskkill.wm_close.hung_window_asked yes
+taskkill.f.hung_window_ends yes
+taskkill.fi.windowtitle yes

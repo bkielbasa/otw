@@ -1,0 +1,37 @@
+# What tasklist.exe and taskkill.exe print and do (#3053). Run on Server 2025
+# and 2022.
+name: proctools3053
+on:
+  push:
+    branches: [ci-3053]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: tasklist and taskkill (#3053)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 proctools3053.c user32.lib advapi32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "proctools3053.exe > out\proctools3053.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\proctools3053.txt
+          Get-Content out\proctools3053.txt | Select-Object -Last 5
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proctools3053-${{ matrix.os }}
+          path: scripts/windows-oracle/out

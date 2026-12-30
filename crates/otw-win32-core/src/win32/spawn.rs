@@ -1192,6 +1192,9 @@ fn builtin_stub(file: &str) -> Option<(&'static str, u16)> {
         // Network settings from the command line: its DNS-over-HTTPS
         // commands (`netcfg::doh::netsh`, #526).
         "NETSH.EXE" => ("OTW_Netsh", 3),
+        // The process lists and the ending of them (`proctools`, #3053).
+        "TASKLIST.EXE" => (crate::win32::proctools::api::TASKLIST, 3),
+        "TASKKILL.EXE" => (crate::win32::proctools::api::TASKKILL, 3),
         // The service control manager at boot: the automatic services
         // started (`services::boot`); no console, no window.
         "SERVICES.EXE" => ("OTW_Services", 2),

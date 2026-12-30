@@ -85,6 +85,7 @@ pub enum Stage {
     Apps,
     Netsh,
     SystemPrograms,
+    ProcTools,
     /// The leaves' DLLs served by name (`Dll::call32`).
     Leaves32,
     Rpcrt4,
@@ -154,6 +155,7 @@ impl Stage {
         Stage::Apps,
         Stage::Netsh,
         Stage::SystemPrograms,
+        Stage::ProcTools,
         Stage::Leaves32,
         Stage::Rpcrt4,
         Stage::Jobs,
@@ -232,6 +234,7 @@ impl Stage {
             Stage::Apps => w::apps::arg_count(text).is_some(),
             Stage::Netsh => w::netcfg::doh::netsh::arg_count(text).is_some(),
             Stage::SystemPrograms => w::system_programs::arg_count(text).is_some(),
+            Stage::ProcTools => w::proctools::api::arg_count(text).is_some(),
             Stage::Leaves32 => registry::arg_count32(dll, text).is_some(),
             Stage::Rpcrt4 => is("rpcrt4.dll"),
             Stage::Jobs => is(w::jobs::DLL),

@@ -70,6 +70,7 @@ pub mod xview_ex;
 pub mod xview_unmap;
 pub mod system_files;
 pub mod system_programs;
+pub mod proctools;
 pub mod system_exports;
 pub mod sysmsg;
 // LoadLibraryEx as a data file (#2420).
@@ -845,6 +846,9 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = system_programs::arg_count(name) {
         return Some(count);
     }
+    if let Some(count) = proctools::api::arg_count(name) {
+        return Some(count);
+    }
     if let Some(count) = dlls::registry::arg_count32(dll, name) {
         return count;
     }
@@ -1349,6 +1353,9 @@ pub(crate) fn dispatch_program_routed(
         }
         if may(Stage::SystemPrograms) {
             return system_programs::dispatch(ctx, memory, text, args);
+        }
+        if may(Stage::ProcTools) {
+            return proctools::api::dispatch(ctx, memory, text, args);
         }
         // The leaves' DLLs served by name (GDI+, CABINET, MSI, ADVPACK,
         // CryptoAPI). Each is keyed by its own DLL's name, as RPCRT4 to
