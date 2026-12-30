@@ -3614,6 +3614,8 @@ GUARDED |= {"UuidIsNil", "UuidEqual", "UuidCompare", "UuidCreateNil", "UuidFromS
 GUARDED |= {"BackupRead", "BackupSeek", "BackupWrite"}
 # DirectInput without a controller, PPSSPP's (#2928).
 GUARDED |= {"DirectInput8Create"}
+# HID.DLL without a device, PPSSPP's (#2946).
+GUARDED |= {"HidD_GetHidGuid", "HidD_GetAttributes", "HidD_GetPreparsedData", "HidD_FreePreparsedData", "HidD_SetOutputReport", "HidP_GetCaps"}
 
 
 if __name__ == "__main__":

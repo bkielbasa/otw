@@ -62,6 +62,7 @@ mod gdi32_icm;
 mod gdi32_kmt;
 mod mscms;
 mod mfplat;
+mod hid;
 mod user32_state;
 mod user32_more;
 mod user32_monitor;
@@ -151,6 +152,8 @@ fn conformance_arg_count(name: &str) -> Option<usize> {
         .or_else(|| gdi32_kmt::arg_count(name))
         // Media Foundation's start and stop (#2799).
         .or_else(|| mfplat::arg_count(name))
+        // HID.DLL without a device (#2946).
+        .or_else(|| hid::arg_count(name))
 }
 
 /// [`dispatch`] of the functions #2229 added.
@@ -196,6 +199,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
     let count = arg_count(name)?;
     if args.len() < count {
         return None;
+    }
+    // (Its own outcome: an access violation is raised from the call.)
+    if let Some(outcome) = hid::dispatch(ctx, memory, name, args) {
+        return Some(outcome);
     }
     let value = kernel32::call(ctx, memory, name, args)
         .or_else(|| kernel32_search::call(ctx, memory, name, args))

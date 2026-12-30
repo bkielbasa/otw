@@ -1,0 +1,169 @@
+# What Windows answered scripts/windows-oracle/hid2946.c (#2946), but for the runner's own HID devices: run 52668664519, Windows Server 2025 and 2022, x64 and x86 alike.
+sizes attributes 12 caps 64
+guid 4d1e55b2-f16f-11cf-88cb-001111000030 error 4660
+guid null: raised c0000005
+handle null
+  attributes: r 0 error 6 out unwritten
+  attributes null: r 0 error 6
+  preparsed: r 0 error 6 out unwritten
+  preparsed null: r 0 error 6
+  report 8: r 0 error 6
+  report 0: r 0 error 6
+  report null 0: r 0 error 6
+  report null 8: r 0 error 6
+handle invalid
+  attributes: r 0 error 6 out unwritten
+  attributes null: r 0 error 6
+  preparsed: r 0 error 6 out unwritten
+  preparsed null: r 0 error 6
+  report 8: r 0 error 6
+  report 0: r 0 error 6
+  report null 0: r 0 error 6
+  report null 8: r 0 error 6
+handle nonsense
+  attributes: r 0 error 6 out unwritten
+  attributes null: r 0 error 6
+  preparsed: r 0 error 6 out unwritten
+  preparsed null: r 0 error 6
+  report 8: r 0 error 6
+  report 0: r 0 error 6
+  report null 0: r 0 error 6
+  report null 8: r 0 error 6
+handle closed
+  attributes: r 0 error 6 out unwritten
+  attributes null: r 0 error 6
+  preparsed: r 0 error 6 out unwritten
+  preparsed null: r 0 error 6
+  report 8: r 0 error 6
+  report 0: r 0 error 6
+  report null 0: r 0 error 6
+  report null 8: r 0 error 6
+handle event
+  attributes: r 0 error 6 out unwritten
+  attributes null: r 0 error 6
+  preparsed: r 0 error 6 out unwritten
+  preparsed null: r 0 error 6
+  report 8: r 0 error 6
+  report 0: r 0 error 6
+  report null 0: r 0 error 6
+  report null 8: r 0 error 6
+handle mutex
+  attributes: r 0 error 6 out unwritten
+  attributes null: r 0 error 6
+  preparsed: r 0 error 6 out unwritten
+  preparsed null: r 0 error 6
+  report 8: r 0 error 6
+  report 0: r 0 error 6
+  report null 0: r 0 error 6
+  report null 8: r 0 error 6
+handle mapping
+  attributes: r 0 error 6 out unwritten
+  attributes null: r 0 error 6
+  preparsed: r 0 error 6 out unwritten
+  preparsed null: r 0 error 6
+  report 8: r 0 error 6
+  report 0: r 0 error 6
+  report null 0: r 0 error 6
+  report null 8: r 0 error 6
+handle thread
+  attributes: r 0 error 6 out unwritten
+  attributes null: r 0 error 6
+  preparsed: r 0 error 6 out unwritten
+  preparsed null: r 0 error 6
+  report 8: r 0 error 6
+  report 0: r 0 error 6
+  report null 0: r 0 error 6
+  report null 8: r 0 error 6
+handle file read write
+  attributes: r 0 error 87 out unwritten
+  attributes null: r 0 error 87
+  preparsed: r 0 error 87 out unwritten
+  preparsed null: r 0 error 87
+  report 8: r 0 error 87
+  report 0: r 0 error 87
+  report null 0: r 0 error 87
+  report null 8: r 0 error 87
+handle file read
+  attributes: r 0 error 87 out unwritten
+  attributes null: r 0 error 87
+  preparsed: r 0 error 87 out unwritten
+  preparsed null: r 0 error 87
+  report 8: r 0 error 87
+  report 0: r 0 error 87
+  report null 0: r 0 error 87
+  report null 8: r 0 error 87
+handle file write
+  attributes: r 0 error 87 out unwritten
+  attributes null: r 0 error 87
+  preparsed: r 0 error 87 out unwritten
+  preparsed null: r 0 error 87
+  report 8: r 0 error 87
+  report 0: r 0 error 87
+  report null 0: r 0 error 87
+  report null 8: r 0 error 87
+handle file no access
+  attributes: r 0 error 87 out unwritten
+  attributes null: r 0 error 87
+  preparsed: r 0 error 87 out unwritten
+  preparsed null: r 0 error 87
+  report 8: r 0 error 87
+  report 0: r 0 error 87
+  report null 0: r 0 error 87
+  report null 8: r 0 error 87
+handle file overlapped
+  attributes: r 0 error 87 out unwritten
+  attributes null: r 0 error 87
+  preparsed: r 0 error 87 out unwritten
+  preparsed null: r 0 error 87
+  report 8: r 0 error 87
+  report 0: r 0 error 87
+  report null 0: r 0 error 87
+  report null 8: r 0 error 87
+handle directory
+  attributes: r 0 error 87 out unwritten
+  attributes null: r 0 error 87
+  preparsed: r 0 error 87 out unwritten
+  preparsed null: r 0 error 87
+  report 8: r 0 error 87
+  report 0: r 0 error 87
+  report null 0: r 0 error 87
+  report null 8: r 0 error 87
+handle nul
+  attributes: r 0 error 1 out unwritten
+  attributes null: r 0 error 1
+  preparsed: r 0 error 1 out unwritten
+  preparsed null: r 0 error 1
+  report 8: r 0 error 1
+  report 0: r 0 error 1
+  report null 0: r 0 error 1
+  report null 8: r 0 error 1
+handle pipe read
+  attributes: r 0 error 1 out unwritten
+  attributes null: r 0 error 1
+  preparsed: r 0 error 1 out unwritten
+  preparsed null: r 0 error 1
+  report 8: r 0 error 1
+  report 0: r 0 error 1
+  report null 0: r 0 error 1
+  report null 8: r 0 error 1
+handle pipe write
+  attributes: r 0 error 1 out unwritten
+  attributes null: r 0 error 1
+  preparsed: r 0 error 1 out unwritten
+  preparsed null: r 0 error 1
+  report 8: r 0 error 1
+  report 0: r 0 error 1
+  report null 0: r 0 error 1
+  report null 8: r 0 error 1
+free null: raised c0000005
+free nowhere: raised c0000005
+free zeros: r 0 error 4660
+free noise: r 0 error 4660
+free heap zeros: r 0 error 4660
+free local: r 0 error 4660
+caps null: status c0110001 error 4660 out unwritten
+caps null null out: status c0110001 error 4660
+caps nowhere: raised c0000005 out unwritten
+caps zeros: status c0110001 error 4660 out unwritten
+caps zeros null out: status c0110001 error 4660
+caps noise: status c0110001 error 4660 out unwritten
