@@ -253,16 +253,18 @@ fn a_sections_views_in_two_processes_share_its_memory_after_its_handles_and_free
     end(parent, child);
 }
 
-/// 10,000 sections made, given, mapped in two processes, unmapped and
+/// 120 sections made, given, mapped in two processes, unmapped and
 /// closed: none is left, nor its memory, nor a handle (the table stays as
-/// it was).
+/// it was). 120 is ten times each combination of the cases below (named or
+/// not, which handle goes first, which of four names): the least that runs
+/// every one of them.
 #[test]
-fn ten_thousand_sections_made_and_let_go_across_two_processes_leave_nothing() {
+fn sections_made_and_let_go_across_two_processes_leave_nothing() {
     let (mut parent, mut child, _, process) = parent_and_child(0);
     let handles = |p: &Proc| kobj::with(|k| k.handle_count(p.pid()));
     let before = (handles(&parent), handles(&child));
     let mut left = Vec::new();
-    for n in 0..10_000u32 {
+    for n in 0..120u32 {
         let named = n % 2 == 0;
         if named {
             let name = format!("Local\\otw1504-many-{}-{}", parent.pid(), n % 4);

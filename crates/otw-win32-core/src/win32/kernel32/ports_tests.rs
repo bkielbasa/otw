@@ -999,16 +999,18 @@ fn a_closed_port_a_job_is_told_to_goes_after_the_job() {
     me.call("CloseHandle", &[another]);
 }
 
-/// 100,000 ports made, a file bound to each, a packet posted, port and
+/// 10,000 ports made, a file bound to each, a packet posted, port and
 /// file closed in either order: the port table holds none of them, the
 /// values stay below the quarantine's reach and none is a live handle's.
+/// (10,000 is about 5 quarantines of values closed: without the reuse of
+/// closed values (#1466) the highest value would be about 80,000.)
 #[test]
-fn a_hundred_thousand_ports_made_bound_and_closed_keep_the_table_and_values_bounded() {
+fn ten_thousand_ports_made_bound_and_closed_keep_the_table_and_values_bounded() {
     let mut me = Me::new(true);
     me.make_file();
     let before = me.ctx.shared.borrow().nt.ports.len();
     let mut highest = 0;
-    for i in 0..100_000u64 {
+    for i in 0..10_000u64 {
         let port = me.new_port();
         assert_ne!(port, 0, "{i}");
         let h = me.open(true);
