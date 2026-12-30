@@ -140,7 +140,7 @@ fn setlocale_waits_for_it_and_what_only_reads_the_locale_does_not() {
 fn a_64_bit_programs_lock_is_where_its_own_code_takes_it() {
     let mut p = Program::new(8, true);
     let section = u64::from(PEB + PEB_SECTION);
-    let mut held = |p: &mut Program| [CS_OWNER, CS_RECURSION].map(|field| p.memory.read_u32_at(section + u64::from(field)));
+    let held = |p: &mut Program| [CS_OWNER, CS_RECURSION].map(|field| p.memory.read_u32_at(section + u64::from(field)));
     assert!(p.goes_on(3, "_lock_locales", &[]));
     assert_eq!(held(&mut p), [Some(3), Some(1)]);
     assert!(p.goes_on(3, "_unlock_locales", &[]));
