@@ -28,8 +28,10 @@ pub const POINTER_AFTER_US: u64 = 100_000;
 /// it starts) and than a page's glide after one notch or one key.
 pub const INPUT_AFTER_US: u64 = 600_000;
 /// The longest a cheap frame holds the programs' locks (its "programs"
-/// phase), microseconds: 60 of them a second hold them for 1.5 ms.
-pub const CHEAP_LOCKS_US: u64 = 25;
+/// phase), microseconds: 60 of them a second hold them for 6 ms. A small
+/// animation in a maximized Firefox takes 30 to 60 at 1920x1080 (a VM,
+/// #2940); a whole window copied, as for a video, 500 and more.
+pub const CHEAP_LOCKS_US: u64 = 100;
 /// The longest a cheap frame takes from its first phase to the screen,
 /// microseconds: 60 of them a second are 6 % of one processor.
 pub const CHEAP_FRAME_US: u64 = 1_000;
