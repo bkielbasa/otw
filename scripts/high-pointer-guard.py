@@ -3612,6 +3612,8 @@ GUARDED |= {"SetWindowCompositionAttribute", "StrFormatByteSizeEx"}
 GUARDED |= {"UuidIsNil", "UuidEqual", "UuidCompare", "UuidCreateNil", "UuidFromStringA", "UuidFromStringW"}
 # A file's streams, gVim's (#2926).
 GUARDED |= {"BackupRead", "BackupSeek", "BackupWrite"}
+# DirectInput without a controller, PPSSPP's (#2928).
+GUARDED |= {"DirectInput8Create"}
 
 
 if __name__ == "__main__":

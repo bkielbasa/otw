@@ -859,7 +859,7 @@ CRATES = [
                          "win32::appassoc", "win32::itemlist", "win32::itemlist_tests",
                          "win32::itemarray", "win32::itemarray_tests",
                          "win32::progressdlg", "win32::progressdlg_tests"]),
-    ("otw-win32-com", ["win32::msxml", "win32::xml", "win32::taskschd", "win32::winrt", "win32::devenum", "win32::toast", "win32::catmgr", "win32::netlistmgr", "win32::bindctx",
+    ("otw-win32-com", ["win32::msxml", "win32::xml", "win32::taskschd", "win32::winrt", "win32::devenum", "win32::dinput8", "win32::toast", "win32::catmgr", "win32::netlistmgr", "win32::bindctx",
                        "win32::picture", "win32::storage", "win32::quartz", "win32::propsys", "win32::streams", "win32::xmllite"]),
     ("otw-win32-core", ["win32", "win32::*"]),
     ("otw", ["vm", "session", "machine", "shell"]),

@@ -1,0 +1,51 @@
+# What Windows answered scripts/windows-oracle/dinput2928.c (#2928) without a game controller, but for its mouse and keyboard: run 52637071333, Windows Server 2025 and 2022, x64 and x86 alike.
+create W 0800: 00000000 out some
+  release 0
+create A 0800: 00000000 out some
+  release 0
+create IUnknown 0800: 00000000 out some
+  release 0
+create IDirectInput2W 0800: 80004002 out null
+create no interface 0800: 80004002 out null
+create W 0700: 80070481 out null
+create W 0500: 80070481 out null
+create W 0801: 8007047e out null
+create W 0900: 8007047e out null
+create W 0: 80070015 out null
+create W no module: 80070057 out null
+create W wrong module: 80070057 out null
+create NULL out: 80004003
+create: 00000000
+addref 2
+release 1
+query IUnknown: 00000000 out some same 1
+  release 1
+query W: 00000000 out some same 1
+  release 1
+query A: 00000000 out some same 0
+  release 1
+query no interface: 80004002 out null same 0
+query NULL out: 80004003
+enum class kind 1 flags 0: 00000000 listed 0
+enum class kind 4 flags 0: 00000000 listed 0
+enum class kind 5 flags 0: 80070057 listed 0
+enum class attached kind 4 flags 1: 00000000 listed 0
+enum class attached feedback kind 4 flags 101: 00000000 listed 0
+enum type kind 21 flags 0: 00000000 listed 0
+enum type kind 29 flags 0: 80070057 listed 0
+enum bad flags kind 4 flags 80000000: 80070057 listed 0
+enum bad flags kind 4 flags 2: 80070057 listed 0
+enum NULL callback: 80070057
+device joystick: 80040154 out null
+status joystick: 80040154
+device unknown: 80040154 out null
+status unknown: 80040154
+device NULL out: 80004003
+device NULL guid: 80004003
+find: 80040154 first cccccccc
+initialize 0800: 00000000
+initialize 0700: 80070481
+initialize 0900: 8007047e
+initialize no module: 80070057
+panel bad flags: 80070057
+last release 0
