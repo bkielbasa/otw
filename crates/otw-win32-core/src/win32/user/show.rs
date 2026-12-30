@@ -675,12 +675,9 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.active_hwnd = top;
         // (Once activated, it may be given the activation back when the
-        // active window is hidden or destroyed: `other_window`, #1832.)
-        if let Some(window) = shared.gui.window_mut(top) {
-            if !was_activated(window) {
-                window.props.push((ACTIVATED_PROP.into(), 1));
-            }
-        }
+        // active window is hidden or destroyed: `other_window`, #1832; and
+        // it is its owner's last active popup, #3027.)
+        note_activated(&mut shared.gui, top);
     }
     if previous == 0 {
         send(ctx, memory, top, WM_ACTIVATEAPP, 1, 0);

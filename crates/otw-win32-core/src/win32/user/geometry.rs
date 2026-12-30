@@ -558,7 +558,8 @@ pub fn taskbar_windows(gui: &GuiState) -> impl Iterator<Item = &GuestWindow> {
 }
 
 /// The user clicked a window's taskbar button: the program's own thread
-/// brings it back if minimized and activates it (`fetch_message`).
+/// brings it back if minimized and activates it, or its last active popup
+/// (`fetch_message`; `shell_target` is what is then in front).
 pub fn activate_from_taskbar(gui: &mut GuiState, hwnd: u32) {
     if gui.window(hwnd).is_some() {
         gui.pending_activate = Some(hwnd);

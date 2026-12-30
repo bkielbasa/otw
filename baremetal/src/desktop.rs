@@ -1197,7 +1197,7 @@ impl Desktop {
             let hwnd = otw_vm::win32::user::taskbar_windows(&shared.gui).nth(index - seen).map(|w| w.hwnd);
             match hwnd {
                 Some(hwnd) => {
-                    otw_vm::win32::foreground::set_by_user(shared.pid, hwnd);
+                    otw_vm::win32::foreground::set_by_user(shared.pid, otw_vm::win32::user::shell_target(&shared.gui, hwnd));
                     otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
                     drop(shared);
                     stacking::follow(list);
@@ -1221,7 +1221,7 @@ impl Desktop {
                 // No window named (the microphone's panel names a program,
                 // #501): its first on the taskbar.
                 let hwnd = if hwnd != 0 { hwnd } else { otw_vm::win32::user::taskbar_windows(&shared.gui).next().map_or(0, |w| w.hwnd) };
-                otw_vm::win32::foreground::set_by_user(pid, hwnd);
+                otw_vm::win32::foreground::set_by_user(pid, otw_vm::win32::user::shell_target(&shared.gui, hwnd));
                 otw_vm::win32::user::activate_from_taskbar(&mut shared.gui, hwnd);
             }
             None => otw_vm::win32::foreground::set_by_user(pid, hwnd),
@@ -1431,7 +1431,7 @@ impl Desktop {
                         let label = otw_vm::win32::procs::shown_title(&w.title, shared.procs.heartbeat.hung(w.thread, now));
                         Task {
                             label,
-                            active: w.hwnd == shared.gui.active_hwnd,
+                            active: w.hwnd == otw_vm::win32::user::active_task(&shared.gui),
                             flashing: shared.gui.flashing.contains(&w.hwnd),
                             program: r.name.clone(),
                             path: path.clone(),

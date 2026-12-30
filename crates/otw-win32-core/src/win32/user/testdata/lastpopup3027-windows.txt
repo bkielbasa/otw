@@ -1,0 +1,34 @@
+# lastpopup3027.c (scripts/windows-oracle), Windows Server 2025, run
+# 52712883675 (#3027). Server 2022 printed the same lines.
+modal glap M=D D=D setup-fg=D
+modal stw1 fg=M enabled=0,1,0 visible=1,1,0 iconic=0 glap=M
+modal stw0 fg=M enabled=0,1,0 visible=1,1,0 iconic=0 glap=M
+modal sfw fg=M enabled=0,1,0 visible=1,1,0 iconic=0 glap=M
+modal alttab fg=D enabled=0,1,0 visible=1,1,0 iconic=0 glap=D
+nested glap M=E D=D setup-fg=E
+nested alttab fg=E enabled=0,0,1 visible=1,1,1 iconic=0 glap=E
+modeless-popup glap M=D D=D setup-fg=D
+modeless-popup alttab fg=D enabled=1,1,0 visible=1,1,0 iconic=0 glap=D
+modeless-main glap M=M D=D setup-fg=M
+modeless-main alttab fg=M enabled=1,1,0 visible=1,1,0 iconic=0 glap=M
+never-active glap M=M D=D setup-fg=M
+never-active alttab fg=M enabled=0,1,0 visible=1,1,0 iconic=0 glap=M
+popup-hidden glap M=D D=D setup-fg=other
+popup-disabled glap M=D D=D setup-fg=D
+popup-disabled alttab fg=M enabled=0,0,0 visible=1,1,0 iconic=0 glap=M
+two-popups glap M=D D=D setup-fg=D
+two-popups alttab fg=D enabled=0,1,1 visible=1,1,1 iconic=0 glap=D
+destroyed glap M=D D=D setup-fg=D
+destroyed alttab fg=D enabled=0,1,0 visible=1,1,0 iconic=0 glap=D
+main-after glap M=M D=D setup-fg=M
+main-after alttab fg=M enabled=0,1,0 visible=1,1,0 iconic=0 glap=M
+no-popup glap M=M D=- setup-fg=M
+no-popup alttab fg=M enabled=0,0,0 visible=1,0,0 iconic=0 glap=M
+other-thread glap M=D D=D setup-fg=D
+other-thread alttab fg=D enabled=0,1,0 visible=1,1,0 iconic=0 glap=D
+other-process glap M=D D=D setup-fg=D
+other-process alttab fg=D enabled=0,1,0 visible=1,1,0 iconic=0 glap=D
+minimized glap M=D D=D setup-fg=other
+min-modeless glap M=M D=D setup-fg=other
+modeless-under glap M=D D=D setup-fg=D
+modeless-under alttab fg=D enabled=1,1,1 visible=1,1,1 iconic=0 glap=D

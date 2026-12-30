@@ -100,6 +100,7 @@ pub mod long_index;
 mod destroy;
 mod show;
 mod owned_order;
+mod last_popup;
 mod redraw;
 pub use redraw::{style_visible, WM_SETREDRAW};
 mod focus;
@@ -168,7 +169,7 @@ mod composition_tests;
 mod arrange_tests;
 #[cfg(test)]
 mod mdi_tests;
-pub use self::{geometry::*, painting::*, zoom::Zoom, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, class_lookup::{class_of_window, class_of_window_mut}, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, hittest::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*};
+pub use self::{geometry::*, painting::*, zoom::Zoom, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, class_lookup::{class_of_window, class_of_window_mut}, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, hittest::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*, last_popup::*};
 use self::dispatch::*;
 #[cfg(test)]
 mod message_tests;
@@ -200,6 +201,9 @@ mod stacking_tests;
 #[cfg(test)]
 #[path = "user/owned_order_tests.rs"]
 mod owned_order_tests;
+#[cfg(test)]
+#[path = "user/last_popup_tests.rs"]
+mod last_popup_tests;
 #[cfg(test)]
 mod started_front_tests;
 #[cfg(test)]

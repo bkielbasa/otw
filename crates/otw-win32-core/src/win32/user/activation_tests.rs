@@ -761,7 +761,7 @@ fn an_owner_is_hidden_before_its_popup_is_destroyed() {
 
 /// #1812: a program of top-level popups `hwnds` (shown, the procedure
 /// DefWindowProc's), `owned` owned by the first; none active yet.
-fn history_program<'a>(ctx: &'a ApiContext, hwnds: &[u32], owned: &[u32]) -> OrderProgram<'a> {
+pub(super) fn history_program<'a>(ctx: &'a ApiContext, hwnds: &[u32], owned: &[u32]) -> OrderProgram<'a> {
     let mut shared = ctx.shared.borrow_mut();
     shared.gui.screen = (1024, 768);
     for (i, &hwnd) in hwnds.iter().enumerate() {

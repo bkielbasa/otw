@@ -433,23 +433,7 @@ pub(super) fn dispatch_call(
                 _ => 0,
             })
         }
-        "GetLastActivePopup" => {
-            let shared = ctx.shared.borrow();
-            ok(shared
-                .gui
-                .windows
-                .iter()
-                .rev()
-                .find(|w| {
-                    w.owner == args[0]
-                        && w.visible
-                        && w.style & WS_CHILD == 0
-                        && !desktop_child(w)
-                        && w.class != "#32768"
-                })
-                .map(|w| w.hwnd)
-                .unwrap_or(args[0]))
-        }
+        "GetLastActivePopup" => ok(last_active_popup(&ctx.shared.borrow().gui, args[0])),
         // GetWindowThreadProcessId(window, &process): the thread that made
         // it; another process's window names that process.
         "GetWindowThreadProcessId" => {

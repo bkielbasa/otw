@@ -371,6 +371,9 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
                     .window(target)
                     .map(|w| w.minimized)
                     .unwrap_or(false);
+                // The taskbar's goes to the last active popup (#3027),
+                // as it was before the window came back.
+                let popup = restore.then(|| super::last_popup::last_active_popup(&ctx.shared.borrow().gui, target));
                 // Only the taskbar's activation brings a minimized window
                 // back (#698).
                 if minimized && restore {
@@ -378,7 +381,16 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
                     // whose DefWindowProc restores it (#683).
                     send(ctx, memory, target, WM_SYSCOMMAND, 0xF120, 0);
                 }
-                activate(ctx, memory, target, 1);
+                let to = popup.map_or(target, |popup| super::last_popup::switch_target(&ctx.shared.borrow().gui, target, popup));
+                let mut shared = ctx.shared.borrow_mut();
+                if to == target || owned_by(&shared.gui, to, thread) {
+                    drop(shared);
+                    activate(ctx, memory, to, 1);
+                } else {
+                    // Another thread's popup: that thread's to activate.
+                    shared.gui.pending_activate = Some(to);
+                    shared.gui.arrived();
+                }
             }
         }
         // Another process's posted WM_DROPFILES: its block made here (#1565).

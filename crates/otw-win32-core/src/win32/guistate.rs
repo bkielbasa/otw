@@ -1446,14 +1446,12 @@ impl GuiState {
         self.active_hwnd = top;
         if let Some(index) = self.windows.iter().position(|window| window.hwnd == top) {
             let mut window = self.windows.remove(index);
-            // (Activated: given the activation back later, #1832.)
-            if !crate::win32::user::was_activated(&window) {
-                window.props.push((crate::win32::user::ACTIVATED_PROP.into(), 1));
-            }
             // (At the top: no longer at the bottom, #1858.)
             crate::win32::zorder::set_lowered(&mut window, false);
             self.windows.push(window);
         }
+        // (Activated: given the activation back later, #1832.)
+        crate::win32::user::note_activated(self, top);
         self.enqueue(GuestMessage {
             hwnd: top,
             message: 0x0006, // WM_ACTIVATE
