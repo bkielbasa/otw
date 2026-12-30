@@ -61,6 +61,7 @@ pub use notify_format::*;
 pub use button::*;
 use statics::*;
 pub use edit_layout::*;
+pub use edit::edit_set_text;
 pub(crate) use edit::*;
 pub use edit_change::EditExtras;
 use edit_change::*;

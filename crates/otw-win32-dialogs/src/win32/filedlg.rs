@@ -781,13 +781,13 @@ fn short_path(ctx: &ApiContext, path: &str) -> String {
 fn short_alias(ctx: &ApiContext, folder: &str, name: &str) -> Option<String> {
     let entries: Vec<_> = std::fs::read_dir(host_folder(ctx, folder)?).ok()?.filter_map(Result::ok).collect();
     let names: Vec<String> = entries.iter().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    let index = names.iter().position(|n| otw_fs::filesystem::same_name(n, name))?;
+    let index = names.iter().position(|n| crate::filesystem::same_name(n, name))?;
     #[cfg(not(feature = "std"))]
     if !entries[index].short_name().is_empty() {
         return Some(entries[index].short_name().to_string());
     }
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    otw_fs::filesystem::short_names(&refs).swap_remove(index)
+    crate::filesystem::short_names(&refs).swap_remove(index)
 }
 
 /// The folder a path names its file in (None: a bare name).
@@ -2546,3 +2546,11 @@ mod combo_tests;
 #[cfg(test)]
 #[path = "filedlg_look_tests.rs"]
 mod look_tests;
+
+#[cfg(test)]
+#[path = "filedlg_listview_tests.rs"]
+mod listview_tests;
+
+#[cfg(test)]
+#[path = "filedlg_toolbar_tests.rs"]
+mod toolbar_tests;

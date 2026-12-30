@@ -9,7 +9,7 @@ use crate::platform::prelude::*;
 use super::*;
 use crate::win32::controls;
 use crate::win32::finddlg::item;
-use crate::win32::printdlg_testing::{call, case, context, kept, kept_controls, keys, owner, Memory, METHODS, OWNER_PROC};
+use crate::win32::printdlg::testing::{call, case, context, kept, kept_controls, keys, owner, Memory, METHODS, OWNER_PROC};
 use crate::win32::printdlg_ui::{pages_text, parse_pages, set_text, CLIENT, CMB4, EX, OLD, PSH_HELP};
 use std::cell::RefCell;
 use std::rc::Rc;

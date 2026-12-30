@@ -226,6 +226,7 @@ MOUNTS = [
     ("crates/otw-win32-msi/src/win32", "win32"),
     ("crates/otw-win32-comctl/src/win32", "win32"),
     ("crates/otw-win32-com/src/win32", "win32"),
+    ("crates/otw-win32-dialogs/src/win32", "win32"),
     ("crates/otw-win32-shell/src/win32", "win32"),
     # The Win32 core (#405), read last: its `win32/mod.rs` and
     # `win32/nt6/mod.rs` stand where otw-vm's re-export them (otw-vm's
@@ -855,6 +856,20 @@ CRATES = [
                           # WinSCard with no reader (#2954).
                           "win32::nt6::scard", "win32::nt6::scard_tests"]),
     ("otw-win32-comctl", ["win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips", "win32::helpers"]),
+    ("otw-win32-dialogs", ["win32::apps", "win32::comdlg32", "win32::comdlg32_high_tests",
+                           "win32::filedlg", "win32::filedlg_bars", "win32::filedlg_bars_tests", "win32::filedlg_combo_tests",
+                           "win32::filedlg_ext", "win32::filedlg_ext_tests", "win32::filedlg_first_tests", "win32::filedlg_folder_tests",
+                           "win32::filedlg_high_tests", "win32::filedlg_item_tests", "win32::filedlg_kept", "win32::filedlg_kept_tests",
+                           "win32::filedlg_layout_tests", "win32::filedlg_listview_tests", "win32::filedlg_look", "win32::filedlg_look_in_tests",
+                           "win32::filedlg_look_tests", "win32::filedlg_owner_tests", "win32::filedlg_place", "win32::filedlg_place_tests",
+                           "win32::filedlg_placed_tests", "win32::filedlg_rename", "win32::filedlg_rename_tests", "win32::filedlg_seen",
+                           "win32::filedlg_shell", "win32::filedlg_shell_tests", "win32::filedlg_sized", "win32::filedlg_sized_tests",
+                           "win32::filedlg_small", "win32::filedlg_small_tests", "win32::filedlg_tests", "win32::filedlg_toolbar_tests",
+                           "win32::filedlg_view", "win32::filedlg_view_tests",
+                           "win32::fontdlg", "win32::fontdlg_build", "win32::fontdlg_high_tests", "win32::fontdlg_layout_tests",
+                           "win32::fontdlg_lists", "win32::fontdlg_lists_tests", "win32::fontdlg_tests",
+                           "win32::finddlg", "win32::finddlg_tests", "win32::pagesetup", "win32::pagesetup_tests",
+                           "win32::printdlg", "win32::printdlg_testing", "win32::printdlg_tests", "win32::printdlg_ui"]),
     ("otw-win32-shell", ["win32::shelllink", "win32::filedialog", "win32::commdlg", "win32::webbrowser",
                          "win32::appassoc", "win32::itemlist", "win32::itemlist_tests",
                          "win32::itemarray", "win32::itemarray_tests",
@@ -893,7 +908,7 @@ def allowed(a, b):
     if a in LEAF_CRATES:
         # A leaf may use the core and below, and the leaves listed here.
         below = {"otw-win32-gfx3d": ["otw-win32-d3dcompiler", "otw-win32-dwrite"],
-                 "otw-win32-gdiplus": ["otw-win32-dwrite"], "otw-win32-shell": ["otw-win32-comctl", "otw-win32-com"],
+                 "otw-win32-gdiplus": ["otw-win32-dwrite"], "otw-win32-shell": ["otw-win32-comctl", "otw-win32-com", "otw-win32-dialogs"],
                  "otw-win32-crypto": ["otw-win32-net"], "otw-win32-msi": ["otw-win32-crypto"]}
         return b in order or b in below.get(a, [])
     if a in order and b in order:

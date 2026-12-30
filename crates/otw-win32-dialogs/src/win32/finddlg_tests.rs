@@ -7,7 +7,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::printdlg_testing::{call, case, context, kept, kept_controls, owner, Memory, OWNER_PROC};
+use crate::win32::printdlg::testing::{call, case, context, kept, kept_controls, owner, Memory, OWNER_PROC};
 use std::cell::RefCell;
 use std::rc::Rc;
 

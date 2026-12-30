@@ -15,6 +15,7 @@ pub use otw_win32_com::win32::{bindctx, catmgr, dinput8, msxml, oleaut, picture,
 pub use otw_win32_comctl::win32::{comctl32, commctrl, rebar, tabs, treeview};
 pub use otw_win32_crypto::win32::{cryptapi, cryptkey, trust};
 pub use otw_win32_d3dcompiler::win32::d3dcompiler;
+pub use otw_win32_dialogs::win32::{apps, comdlg32, filedlg, filedlg_kept, filedlg_place, finddlg, fontdlg, fontdlg_build, fontdlg_lists, pagesetup, printdlg, printdlg_ui};
 pub use otw_win32_dwrite::win32::{colr, dwrite, icu, usp10};
 pub use otw_win32_gdiplus::win32::{gdiplus, wic};
 pub use otw_win32_gfx3d::win32::{d3d11, opengl};

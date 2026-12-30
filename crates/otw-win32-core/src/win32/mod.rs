@@ -128,28 +128,12 @@ pub mod notifyicon;
 pub mod toasts;
 pub mod jobs;
 pub mod cfb;
-// OTW's own programs: Notepad, Calculator (#2412).
-pub mod apps;
 pub mod clipboard;
 pub mod dragdrop;
 pub mod cmd;
 pub mod com;
 pub mod console;
 pub mod controls;
-pub mod filedlg;
-// COMDLG32's Font dialog (#2466).
-pub mod fontdlg;
-pub mod fontdlg_build;
-pub mod fontdlg_lists;
-// COMDLG32's Find, Replace, Print and Page Setup dialogs (#2643).
-pub mod finddlg;
-pub mod pagesetup;
-pub mod printdlg;
-#[cfg(test)]
-mod printdlg_testing;
-pub mod printdlg_ui;
-pub mod filedlg_kept;
-pub mod filedlg_place;
 pub mod fileop_names;
 pub mod fileattr;
 pub mod file_errors;
@@ -1559,10 +1543,6 @@ pub mod shellexec;
 // ── SHLWAPI ────────────────────────────────────────────────────────────────
 
 mod shlwapi;
-
-// ── COMDLG32 ───────────────────────────────────────────────────────────────
-
-pub mod comdlg32;
 
 /// The messaging calls that reach a window of another process (see
 /// `xmsg`): None for this process's own windows.

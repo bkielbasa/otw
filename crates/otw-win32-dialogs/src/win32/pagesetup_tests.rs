@@ -10,7 +10,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 use crate::win32::gdi::printer;
-use crate::win32::printdlg_testing::{call, case, context, kept, kept_controls, keys, owner, Memory};
+use crate::win32::printdlg::testing::{call, case, context, kept, kept_controls, keys, owner, Memory};
 
 const PSD: u64 = 0x1_0000;
 const WIDTHS: [(bool, bool); 4] = [(false, false), (false, true), (true, false), (true, true)];

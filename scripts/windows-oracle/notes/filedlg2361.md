@@ -3,15 +3,15 @@ program: filedlg2361.c
 issues: [2361, 2359]
 prints: "What the Explorer-style GetOpenFileNameW dialog (the one a hook gets) does past its bars' places and sizes, in groups: views (the folder view's list view - styles, view, columns, items - the menu the views button drops as GetMenuItemInfoW reports it, what each item does to the list view and which is marked after it, a WM_COMMAND of an item's id, the next dialog's view), tips (TTN_GETDISPINFOW and TBN_GETINFOTIPW for each button of the toolbar and of the bar of places, the tooltips' delays), newdir (New Folder: the folder made, the list's item, the Edit its name is typed in, what the hook hears, a name typed and Enter, Escape, a name that is there), places (each place that is no folder of the disk: CDM_GETFOLDERPATH, CDM_GETFOLDERIDLIST, Look in, the list, the bars' states, the hook's notifications, Up until it is greyed, Up from a drive's root and from a folder on the Desktop, Back, CDM_GETFILEPATH in This PC), short and short2 (the short OPENFILENAME and OFN_EX_NOPLACESBAR: the dialog's size and its controls, with the Read only box, Help, for Save As, sizable and sized)"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/filedlg2361-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/filedlg2359-windows.txt
+  - crates/otw-win32-dialogs/src/win32/testdata/filedlg2361-windows.txt
+  - crates/otw-win32-dialogs/src/win32/testdata/filedlg2359-windows.txt
 ---
 
 # filedlg2361: `filedlg2361.c`
 
 | Program | Prints | Kept as |
 | --- | --- | --- |
-| `filedlg2361.c` (`cl /MT filedlg2361.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib comctl32.lib`), 64-bit, run by `filedlg2361.yml` on branch `ci-2361` once per group (each from a copy of the program named after the group, so that no group finds the view or the size another left), Windows Server 2025 and 2022 in a matrix | Each round shows one dialog; a second thread waits for its window, asks it and its controls with messages, presses and types, prints, and closes it | `crates/otw-win32-core/src/win32/testdata/filedlg2361-windows.txt`: the groups views, tips, newdir and places of Server 2025 (its first line says what was left out) |
+| `filedlg2361.c` (`cl /MT filedlg2361.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib comctl32.lib`), 64-bit, run by `filedlg2361.yml` on branch `ci-2361` once per group (each from a copy of the program named after the group, so that no group finds the view or the size another left), Windows Server 2025 and 2022 in a matrix | Each round shows one dialog; a second thread waits for its window, asks it and its controls with messages, presses and types, prints, and closes it | `crates/otw-win32-dialogs/src/win32/testdata/filedlg2361-windows.txt`: the groups views, tips, newdir and places of Server 2025 (its first line says what was left out) |
 
 Run 51928699286 (2026-12-26), branch `ci-2361`, is the one kept. (Run
 51928564112, the same day, did not compile: `small` is a macro of the
@@ -81,7 +81,7 @@ What it settled (#2361):
 What it settled about the dialog without the bar of places (#2359;
 groups short and short2, kept with the rounds b2, b7 and p1 to p5 of
 `filedlg2345.c`, run 51916240820, in
-`crates/otw-win32-core/src/win32/testdata/filedlg2359-windows.txt`):
+`crates/otw-win32-dialogs/src/win32/testdata/filedlg2359-windows.txt`):
 
 * The short OPENFILENAME (lStructSize 136 for a 64-bit program) with a
   hook, and OFN_EX_NOPLACESBAR with or without one, give a dialog whose

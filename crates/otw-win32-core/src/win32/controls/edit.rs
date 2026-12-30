@@ -210,7 +210,7 @@ pub(super) fn edit_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
     // blinks over it, #630: `edit_place_caret`.)
 }
 
-pub(crate) fn edit_set_text(ctx: &ApiContext, hwnd: u32, units: Vec<u16>) {
+pub fn edit_set_text(ctx: &ApiContext, hwnd: u32, units: Vec<u16>) {
     let mut shared = ctx.shared.borrow_mut();
     if let Some(w) = shared.gui.window_mut(hwnd) {
         w.control.caret = 0;

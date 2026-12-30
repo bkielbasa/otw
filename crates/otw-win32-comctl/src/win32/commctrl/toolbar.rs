@@ -232,12 +232,12 @@ pub(super) fn with_toolbar<R>(ctx: &ApiContext, hwnd: u32, f: impl FnOnce(&mut T
 
 /// TBBUTTON: iBitmap, idCommand, fsState, fsStyle, reserved bytes (2 in a
 /// 32-bit process, 6 in a 64-bit one), dwData, iString.
-pub(super) const TBBUTTON: crate::win32::x64::Layout = {
+pub const TBBUTTON: crate::win32::x64::Layout = {
     use crate::win32::x64::F::*;
     crate::win32::x64::Layout::new(&[D, D, B, B, AlignP, P, P])
 };
 
-pub(super) fn button_size(memory: &dyn GuestMemory) -> u32 {
+pub fn button_size(memory: &dyn GuestMemory) -> u32 {
     if memory.ptr_size() == 8 { 32 } else { 20 }
 }
 

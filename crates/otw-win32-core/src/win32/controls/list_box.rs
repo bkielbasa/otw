@@ -412,7 +412,7 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
 
 /// A list item's text as UTF-16 (#677): what it was given whole, else
 /// its ANSI text through the code page.
-pub(crate) fn item_units(item: &(Vec<u8>, u64, Vec<u16>)) -> Vec<u16> {
+pub fn item_units(item: &(Vec<u8>, u64, Vec<u16>)) -> Vec<u16> {
     if !item.2.is_empty() && item.2.len() == item.0.len() {
         item.2.clone()
     } else {
@@ -422,7 +422,7 @@ pub(crate) fn item_units(item: &(Vec<u8>, u64, Vec<u16>)) -> Vec<u16> {
 
 /// A list item made of `units` (the text it was given): its ANSI text, a
 /// byte a unit, and the UTF-16 text when that says more (#677).
-pub(crate) fn list_item(units: Vec<u16>, data: u64) -> (Vec<u8>, u64, Vec<u16>) {
+pub fn list_item(units: Vec<u16>, data: u64) -> (Vec<u8>, u64, Vec<u16>) {
     let ansi = crate::win32::unicode::ansi_per_unit(&units);
     let wide = if crate::win32::unicode::ansi_to_wide(&ansi) == units { Vec::new() } else { units };
     (ansi, data, wide)

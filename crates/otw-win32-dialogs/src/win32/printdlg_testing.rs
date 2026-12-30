@@ -12,7 +12,7 @@ use crate::kernel::pe::ImportName;
 use crate::kernel::syscall::{Args, SystemCalls};
 use crate::win32::{filedlg, user, ApiContext, GuestMemory};
 
-pub const KEPT: &str = include_str!("testdata/prndlg2643-windows.txt");
+pub const KEPT: &str = include_str!("../../../otw-win32-core/src/win32/testdata/prndlg2643-windows.txt");
 
 /// The lines Windows printed for a case of the probe.
 pub fn case(name: &str) -> Vec<&'static str> {

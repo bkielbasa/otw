@@ -128,7 +128,7 @@ const BELOW_THE_CORE: &[(&str, &[&str])] = &[
 const LEAF_USES: &[(&str, &[&str])] = &[
     ("otw-win32-gfx3d", &["otw-win32-d3dcompiler", "otw-win32-dwrite"]),
     ("otw-win32-gdiplus", &["otw-win32-dwrite"]),
-    ("otw-win32-shell", &["otw-win32-comctl", "otw-win32-com"]),
+    ("otw-win32-shell", &["otw-win32-comctl", "otw-win32-com", "otw-win32-dialogs"]),
     ("otw-win32-crypto", &["otw-win32-net"]),
     ("otw-win32-msi", &["otw-win32-crypto"]),
 ];

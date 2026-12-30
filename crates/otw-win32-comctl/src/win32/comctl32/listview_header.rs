@@ -41,7 +41,7 @@ pub(super) const VK_ESCAPE: u32 = 0x1B;
 pub(super) const VK_F2: u32 = 0x71;
 
 /// The list's header, if it has one (a window still).
-pub(super) fn header_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+pub fn header_of(ctx: &ApiContext, hwnd: u32) -> u32 {
     let header = ctx.shared.borrow().gui.ext.find::<Controls>().and_then(|c| c.list_views.get(&hwnd)).map_or(0, |l| l.header);
     if header != 0 && ctx.shared.borrow().gui.window(header).is_some() { header } else { 0 }
 }

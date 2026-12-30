@@ -1781,3 +1781,53 @@ fn hooks_that_drive_the_dialogs_get_what_the_filedlg_guest_got() {
         );
     }
 }
+
+/// PDFsam's case (#2976): the file dialog on a second thread, Escape typed.
+#[test]
+fn a_file_dialog_on_a_second_thread_is_closed_by_the_script() {
+    const ENOUGH: u32 = 200;
+
+    struct Second {
+        memory: crate::win32::nt6::testing::Sparse,
+        turns: u32,
+    }
+
+    impl GuestMemory for Second {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            2
+        }
+        fn stopping(&self) -> bool {
+            self.turns >= ENOUGH
+        }
+        fn park_thread(&mut self) -> bool {
+            self.turns += 1;
+            true
+        }
+    }
+
+    let procs: Vec<(u32, &str)> = crate::win32::BUILTIN_PROCS.iter().enumerate().map(|(i, &name)| (0x7000_0000 + i as u32 * 4, name)).collect();
+    let ctx = ApiContext {
+        procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+        builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+        ..ApiContext::default()
+    };
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gui.screen = (1024, 768);
+        shared.gui.script = Some(["w 2", "k 27", "w 1000"].iter().map(|s| s.to_string()).collect());
+    }
+    let mut memory = Second { memory: crate::win32::nt6::testing::Sparse::new(4), turns: 0 };
+    let request = Request { flags: 0x0008_0000, ..Default::default() };
+    assert!(run(&ctx, &mut memory, &request).is_none(), "cancelled");
+    assert!(memory.turns < ENOUGH, "closed by Escape, not stopped");
+    assert!(ctx.shared.borrow().gui.windows.is_empty(), "the dialog is gone");
+}

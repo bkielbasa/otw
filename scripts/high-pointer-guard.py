@@ -1153,9 +1153,10 @@ GUARDED = {
     "GetApplicationUserModelIdFromToken",
 }
 
-# Where they are answered (the 32-bit subsystem's Win32 layer, and the
-# network leaf's WinSock, WININET and IP Helper).
-ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-net/src/win32/winsock",
+# Where they are answered (the 32-bit subsystem's Win32 layer, the common
+# dialogs, and the network leaf's WinSock, WININET and IP Helper).
+ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-dialogs/src/win32",
+         "crates/otw-win32-net/src/win32/winsock",
          "crates/otw-win32-net/src/win32/winsock.rs", "crates/otw-win32-net/src/win32/ws2.rs",
          "crates/otw-win32-net/src/win32/nt6/inet.rs", "crates/otw-win32-net/src/win32/nt6/iphlp.rs"]
 

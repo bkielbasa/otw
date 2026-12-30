@@ -3,7 +3,7 @@ program: filedlg2345.c
 issues: [2345, 2343, 2346]
 prints: "What the Explorer-style GetOpenFileNameW / GetSaveFileNameW dialog (the one a hook gets) has beside its standard controls: the bar of places and the toolbar right of Look in (their buttons' commands, states, styles, rectangles and names, their sizes, image lists and fonts), what a WM_COMMAND of each place and of Up and Back does to the folder and what the hook hears, what New Folder leaves, the dialog with OFN_EX_NOPLACESBAR, with the short OPENFILENAME and with OFN_ENABLESIZING (the size grip; every control after the dialog is sized by 100 x 50; the size and place a sizable dialog comes up with after an earlier one). A ComboBoxEx32 of the program's own, comctl32 5.82 and 6: the ComboBox and the Edit inside it (class, id, style, place, parent), with and without a font, sized, its id changed, its field set higher. Which flags of GetOpenFileNameW without a hook give the item dialog's look, and whether such a dialog keeps its place and shares it with the item dialogs."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/filedlg2345-windows.txt
+  - crates/otw-win32-dialogs/src/win32/testdata/filedlg2345-windows.txt
   - crates/otw-win32-core/src/win32/testdata/cbex2345-windows.txt
 ---
 

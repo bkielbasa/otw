@@ -26,7 +26,7 @@ pub fn dispatch(
     name: &ImportName,
     args: &[u32],
 ) -> Option<ApiOutcome> {
-    let name = name_of(name)?;
+    let name = name.as_str()?;
     let count = arg_count(name)?;
     if args.len() < count {
         return None;

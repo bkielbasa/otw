@@ -133,17 +133,6 @@ fn with_a_host_no_script_is_taken() {
     assert_eq!(steps_left(&ctx), 1);
 }
 
-/// PDFsam's case: the file dialog on the second thread, Escape typed.
-#[test]
-fn a_file_dialog_on_a_second_thread_is_closed_by_the_script() {
-    let ctx = scripted(&["w 2", "k 27", "w 1000"]);
-    let mut memory = Second::new();
-    let request = crate::win32::filedlg::Request { flags: 0x0008_0000, ..Default::default() };
-    assert!(crate::win32::filedlg::run(&ctx, &mut memory, &request).is_none(), "cancelled");
-    assert!(memory.turns < ENOUGH, "closed by Escape, not stopped");
-    assert!(ctx.shared.borrow().gui.windows.is_empty(), "the dialog is gone");
-}
-
 /// The same loop under a message box: Enter presses its button.
 #[test]
 fn a_message_box_on_a_second_thread_is_answered_by_the_script() {

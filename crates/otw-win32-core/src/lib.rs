@@ -114,11 +114,6 @@ macro_rules! before_unit_tests {
     };
 }
 
-#[cfg(test)]
-before_unit_tests! {
-    win32::dlls::register(&[&win32::apps::DLL]);
-}
-
 /// The host files this process has open (#1493), for tests that check a
 /// sequence of guest calls gives back every host file it took. The unit
 /// tests run side by side in one process, so a test asks after the files

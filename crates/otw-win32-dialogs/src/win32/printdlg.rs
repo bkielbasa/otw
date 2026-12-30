@@ -395,5 +395,9 @@ pub fn dialog_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u3
 }
 
 #[cfg(test)]
+#[path = "printdlg_testing.rs"]
+pub(crate) mod testing;
+
+#[cfg(test)]
 #[path = "printdlg_tests.rs"]
 mod tests;

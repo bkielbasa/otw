@@ -87,7 +87,7 @@ impl Layout {
     }
 
     /// Field offsets and the structure's size.
-    pub(crate) fn offsets(&self, x64: bool) -> (Vec<u32>, u32) {
+    pub fn offsets(&self, x64: bool) -> (Vec<u32>, u32) {
         let mut offsets = Vec::with_capacity(self.fields.len());
         let (mut at, mut max_align) = (0u32, 1u32);
         for field in self.fields {
