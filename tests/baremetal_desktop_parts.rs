@@ -295,3 +295,54 @@ fn a_window_moved_over_an_animation_leaves_no_trace() {
         desk.frame();
     }
 }
+
+impl Desk {
+    /// Program `id` puts its window's whole `picture` into the window
+    /// again, as Firefox's BitBlt does each frame (#1785): the copy says
+    /// what changed, and that is what the desktop is told.
+    fn present(&mut self, id: usize, picture: &Surface) {
+        let shared = &mut self.programs[id];
+        let surface = shared.gdi.surfaces.get_mut(&TOP).unwrap();
+        let whole = Region::from_rect(surface.bounds());
+        let changed = otw_vm::win32::gfx::copy_rows::copy_rows(surface, &whole, picture, (0, 0));
+        if !changed.is_empty() {
+            let count = shared.gui.mark_drawn();
+            shared.gdi.drawn_parts.note(count, TOP, changed);
+        }
+    }
+}
+
+#[test]
+fn a_whole_picture_put_again_costs_its_change_at_every_stage() {
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut desk = Desk::new();
+    let mut picture = desk.programs[BROWSER].gdi.surfaces[&TOP].clone();
+    let spin = |picture: &mut Surface, x: i32| {
+        for y in 192..256 {
+            for x in x..x + 64 {
+                picture.pixels[(y * picture.width + x) as usize] ^= 0x01_0101;
+            }
+        }
+    };
+    // A spinner that goes along, 64 pixels a frame: where it was and is.
+    for step in 0..4 {
+        spin(&mut picture, 128 + 64 * step);
+        desk.present(BROWSER, &picture);
+        // (`frame` compares the frame, the screen and the framebuffer
+        // with ones composed whole.)
+        assert_eq!(desk.frame(), Cost { copied: SMALL, composed: SMALL, compared: SMALL, sent: SMALL }, "of {BROWSERS}");
+    }
+    // Half under Notepad's corner (at 400, 200): what shows of it.
+    spin(&mut picture, 384);
+    desk.present(BROWSER, &picture);
+    let shows = 64 * 8 + 16 * 56;
+    assert_eq!(desk.frame(), Cost { copied: SMALL, composed: shows, compared: shows, sent: shows });
+    // Notepad moves off it while it spins on; then the same picture again.
+    spin(&mut picture, 384);
+    desk.present(BROWSER, &picture);
+    desk.programs[NOTEPAD].gui.windows[0].x += 300;
+    desk.programs[NOTEPAD].gui.mark_layer_dirty();
+    assert_eq!(desk.frame().copied, SMALL);
+    desk.present(BROWSER, &picture);
+    assert_eq!(desk.frame(), Cost::default(), "nothing changed: nothing");
+}
