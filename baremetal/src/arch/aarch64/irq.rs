@@ -383,7 +383,7 @@ fn should_preempt_el0(intid: u32) -> bool {
         let seen = &SEEN_TERMINATIONS[cpu_index().min(MAX_CPUS - 1)];
         seen.swap(now, Ordering::Relaxed) != now
     };
-    intid == WAKE_SGI || ended || (intid == timer_gsiv && crate::sched::others_ready())
+    intid == WAKE_SGI || ended || (intid == timer_gsiv && crate::sched::tick_gives_way())
 }
 
 pub fn handle_irq(from_el0: bool, pc: u64) -> bool {

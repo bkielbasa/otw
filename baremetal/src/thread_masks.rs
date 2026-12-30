@@ -3,7 +3,6 @@
 //! scheduler, by system-wide thread id. A thread with no mask, and the
 //! kernel's own tasks (thread 0), run on every CPU.
 
-use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 /// The masks of the threads that have one: few, so a list.
@@ -33,13 +32,6 @@ impl Masks {
     }
 }
 
-/// Take the first of `queue` that may run here; the others keep their
-/// places.
-pub fn take_first<T>(queue: &mut VecDeque<T>, may_run: impl Fn(&T) -> bool) -> Option<T> {
-    let index = queue.iter().position(may_run)?;
-    queue.remove(index)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,16 +49,5 @@ mod tests {
         assert_eq!(on(&masks, 8).len(), 70);
         // The kernel's own tasks are kept nowhere.
         assert_eq!(masks.set(0, 1), 0);
-    }
-
-    #[test]
-    fn a_cpu_takes_the_first_task_it_may_run_and_leaves_the_order() {
-        let mut masks = Masks::new();
-        masks.set(8, 0b01);
-        masks.set(12, 0b10);
-        let mut ready: VecDeque<u32> = [8, 12, 0, 16].into();
-        let mut take = |cpu| take_first(&mut ready, |&thread| masks.allow(thread, cpu));
-        assert_eq!([take(1), take(1), take(1), take(1)], [Some(12), Some(0), Some(16), None], "8 waits for CPU 0");
-        assert_eq!(take(0), Some(8));
     }
 }

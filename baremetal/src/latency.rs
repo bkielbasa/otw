@@ -38,6 +38,13 @@ pub static FRAME: Stat = Stat::new("frame");
 /// From a key given to a program to the first frame after the program
 /// changed what it shows.
 pub static KEY_TO_SCREEN: Stat = Stat::new("key->screen");
+/// A sleep or a wait's time limit that ended: from when it was due to
+/// when a CPU made the task ready (#3008; an idle CPU looks at its timer
+/// tick, a busy one's tick leaves its program for it).
+pub static SLEEP_LATE: Stat = Stat::new("sleeper late");
+/// A task whose wait or sleep ended (by an event or by time), or a new
+/// one: from ready to running on a CPU.
+pub static WOKEN_RUN: Stat = Stat::new("woken->run");
 /// Bytes from the keyboard and mouse lost: the desktop did not take them
 /// in time.
 pub static DROPPED: AtomicU64 = AtomicU64::new(0);
@@ -48,7 +55,7 @@ pub fn report() {
     }
     let mut line = alloc::string::String::new();
     let queue = otw_vm::win32::input_delay_take();
-    for stat in [&PS2, &STEP_GAP, &STEP_WORK, &FRAME, &KEY_TO_SCREEN] {
+    for stat in [&PS2, &STEP_GAP, &STEP_WORK, &FRAME, &KEY_TO_SCREEN, &SLEEP_LATE, &WOKEN_RUN] {
         let count = stat.count.swap(0, Ordering::Relaxed);
         let sum = stat.sum.swap(0, Ordering::Relaxed);
         let max = stat.max.swap(0, Ordering::Relaxed);

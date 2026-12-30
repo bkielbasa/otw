@@ -502,7 +502,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
             let seen = &SEEN_TERMINATIONS[crate::apic::cpu_index().min(crate::apic::MAX_CPUS - 1)];
             seen.swap(now, Ordering::Relaxed) != now
         };
-        if vector == WAKE_VECTOR as u64 || ended || (vector == TIMER_VECTOR as u64 && crate::sched::others_ready()) {
+        if vector == WAKE_VECTOR as u64 || ended || (vector == TIMER_VECTOR as u64 && crate::sched::tick_gives_way()) {
             if vector == TIMER_VECTOR as u64 && crate::apic::cpu_index() == 0 {
                 TICKS.fetch_add(1, Ordering::Relaxed);
             }

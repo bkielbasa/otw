@@ -10,14 +10,15 @@
 //! kernel (see `user`), which then calls `yield_now`.
 
 use alloc::boxed::Box;
-use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 
 use crate::apic::{self, MAX_CPUS};
 use crate::halted_cpus::{self, Due, HaltedCpus};
+use crate::ready_queue::{Rank, ReadyQueue};
+use crate::sleep_due::{self, Earliest};
 use crate::sync::SpinLock;
-use crate::thread_masks::{self, Masks};
+use crate::thread_masks::Masks;
 use otw_vm::kernel::nesting::{Stack, STACK_SIZE};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,6 +86,11 @@ pub struct Task {
     /// The callback levels it was in at the deepest, and the bytes of its
     /// stack used there (`note_level`, a kernel that checks its heap).
     deepest: (usize, usize),
+    /// The desktop's task: woken, it runs before any other (`ready_queue`).
+    first: bool,
+    /// When it was made ready after a wait or sleep (0: not, or not
+    /// measured), for how long woken tasks wait for a CPU (`latency`).
+    readied: u64,
 }
 
 /// Tasks are handed between CPUs: only one CPU uses one at a time.
@@ -92,8 +98,30 @@ pub struct Task {
 struct TaskPtr(*mut Task);
 unsafe impl Send for TaskPtr {}
 
-static READY: SpinLock<VecDeque<TaskPtr>> = SpinLock::new(VecDeque::new());
+static READY: SpinLock<ReadyQueue<TaskPtr>> = SpinLock::new(ReadyQueue::new());
+/// How many tasks `READY` holds, for a timer tick (written with it locked).
+static QUEUED: AtomicUsize = AtomicUsize::new(0);
 static SLEEPING: SpinLock<Vec<TaskPtr>> = SpinLock::new(Vec::new());
+/// When the first of `SLEEPING` is due, for a timer tick (`sleep_due`).
+static EARLIEST: Earliest = Earliest::new();
+
+/// `task` is ready: queued for the CPUs. `woken`: its wait or sleep ended
+/// (or it is new), so it goes ahead of the tasks that were turned out
+/// with work left (`ready_queue`).
+fn queue(ready: &mut ReadyQueue<TaskPtr>, task: *mut Task, woken: bool) {
+    // SAFETY: a task no CPU runs, the caller's until it is queued.
+    let t = unsafe { &mut *task };
+    let rank = match (woken, t.first) {
+        (false, _) => Rank::Turn,
+        (true, true) => Rank::First,
+        (true, false) => Rank::Woken,
+    };
+    if woken && crate::profile::on() {
+        t.readied = apic::now_us().max(1);
+    }
+    ready.push(TaskPtr(task), rank);
+    QUEUED.store(ready.len(), Ordering::Relaxed);
+}
 static CURRENT: [AtomicPtr<Task>; MAX_CPUS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; MAX_CPUS];
 static IDLE: [AtomicPtr<Task>; MAX_CPUS] = [const { AtomicPtr::new(core::ptr::null_mut()) }; MAX_CPUS];
 /// The task a CPU just switched away from, to queue (or free) once off its
@@ -129,6 +157,8 @@ fn new_task(stack: Option<Stack>) -> *mut Task {
         thread: 0,
         paging: false,
         deepest: (0, 0),
+        first: false,
+        readied: 0,
     }))
 }
 
@@ -354,6 +384,8 @@ impl Drop for Tagged {
 pub fn init_this_cpu(idle_loop_here: bool) {
     let index = cpu();
     let me = new_task(None);
+    // (The first CPU's start goes on as the desktop.)
+    unsafe { (*me).first = !idle_loop_here };
     CURRENT[index].store(me, Ordering::SeqCst);
     if idle_loop_here {
         IDLE[index].store(me, Ordering::SeqCst);
@@ -375,7 +407,7 @@ fn spawn_task(start: Box<dyn FnOnce()>, ready: bool) -> *mut Task {
         (*task).state = State::Ready;
     }
     if ready {
-        READY.lock().push_back(TaskPtr(task));
+        queue(&mut READY.lock(), task, true);
     }
     task
 }
@@ -424,7 +456,7 @@ fn finish_switch() {
         State::Ready => {
             // (Looked at before it is queued: then it is another CPU's.)
             let stays = may_run(previous, cpu());
-            READY.lock().push_back(TaskPtr(previous));
+            queue(&mut READY.lock(), previous, false);
             if !stays {
                 wake_halted_cpus(1);
             }
@@ -435,11 +467,12 @@ fn finish_switch() {
             // before, and what it wrote is seen here, or comes after and
             // finds the task.)
             let mut sleeping = SLEEPING.lock();
-            if unsafe { (*previous).wake_at.load(Ordering::SeqCst) } <= apic::now_us() {
+            let due = unsafe { (*previous).wake_at.load(Ordering::SeqCst) };
+            if due <= apic::now_us() {
                 drop(sleeping);
                 forget_waits(&[TaskPtr(previous)]);
                 unsafe { (*previous).state = State::Ready };
-                READY.lock().push_back(TaskPtr(previous));
+                queue(&mut READY.lock(), previous, true);
                 // The wake found it not asleep yet, and the halted CPU it
                 // woke found nothing to run: one must look again now, not
                 // at its next timer tick (a lock handed over in that
@@ -447,6 +480,7 @@ fn finish_switch() {
                 wake_halted_cpus(1);
             } else {
                 sleeping.push(TaskPtr(previous));
+                EARLIEST.add(due);
             }
         }
         State::Dead => {
@@ -587,6 +621,10 @@ fn switch_to(next: *mut Task, state: State) {
         let queue_me = me != idle;
         PREVIOUS[index].store(if queue_me { me } else { core::ptr::null_mut() }, Ordering::SeqCst);
         (*next).state = State::Running;
+        let readied = core::mem::take(&mut (*next).readied);
+        if readied != 0 {
+            crate::latency::WOKEN_RUN.add(apic::now_us().saturating_sub(readied));
+        }
         CURRENT[index].store(next, Ordering::SeqCst);
         crate::arch::disable_interrupts();
         // The next task's address space (the kernel's for a task without a
@@ -637,12 +675,20 @@ pub fn settle() {
 
 fn next_ready() -> Option<*mut Task> {
     let index = cpu();
-    thread_masks::take_first(&mut READY.lock(), |t| may_run(t.0, index)).map(|t| t.0)
+    let mut ready = READY.lock();
+    let next = ready.take(|t| may_run(t.0, index)).map(|t| t.0);
+    QUEUED.store(ready.len(), Ordering::Relaxed);
+    next
 }
 
 /// Let another ready task run (if there is one); this one stays ready.
 pub fn yield_now() {
-    wake_sleepers();
+    // Of sleepers found due this CPU runs one: halted CPUs take the rest
+    // now, not at their next timer ticks.
+    let woken = wake_sleepers();
+    if woken > 1 {
+        wake_halted_cpus(woken - 1);
+    }
     let index = cpu();
     if let Some(next) = next_ready() {
         switch_to(next, State::Ready);
@@ -659,6 +705,17 @@ pub fn yield_now() {
 pub fn others_ready() -> bool {
     let index = cpu();
     READY.lock().iter().any(|t| may_run(t.0, index)) || !may_run(CURRENT[index].load(Ordering::SeqCst), index)
+}
+
+/// From a timer interrupt that came in a program's code: whether the CPU
+/// leaves it for the scheduler (`yield_now`). A task waits for the CPU,
+/// or a sleeper is due (its time is up, or an interrupt handler woke it)
+/// and no idle CPU is there to look (#3008: with every CPU in program
+/// code nobody did, and the sleeper slept on). Takes no lock while no
+/// thread is kept to some CPUs: every CPU asks a thousand times a second.
+pub fn tick_gives_way() -> bool {
+    let queued = if MASKED.load(Ordering::Relaxed) == 0 { QUEUED.load(Ordering::Relaxed) > 0 } else { others_ready() };
+    sleep_due::tick_gives_way(queued, HALTED.any(), || DUE.claim(), &EARLIEST, apic::now_us())
 }
 
 /// Sleep for `us` microseconds, letting other tasks run.
@@ -860,30 +917,45 @@ pub fn exit() -> ! {
 /// queue. (Else a waker that found its task gone from the list could send
 /// its wake before the task was in the queue, and the CPU it woke would
 /// find nothing and halt again.)
-fn wake_sleepers() {
+///
+/// How many it made ready. They go ahead of the tasks turned out with work
+/// left (`ready_queue`); and the earliest time among those still asleep is
+/// left for the timer ticks (`sleep_due`), written last: a tick that reads
+/// a time not yet passed finds the due ones in the queue.
+fn wake_sleepers() -> usize {
     DUE.take();
     let now = apic::now_us();
     let mut sleeping = SLEEPING.lock();
     if sleeping.is_empty() {
-        return;
+        EARLIEST.set(None);
+        return 0;
     }
     let mut woken = Vec::new();
+    let mut earliest = None;
     sleeping.retain(|t| {
-        let due = unsafe { (*t.0).wake_at.load(Ordering::SeqCst) <= now };
+        let at = unsafe { (*t.0).wake_at.load(Ordering::SeqCst) };
+        let due = at <= now;
         if due {
             woken.push(*t);
+            // (Woken by time, not by an event: how late.)
+            if at != 0 {
+                crate::latency::SLEEP_LATE.add(now - at);
+            }
+        } else {
+            earliest = Some(earliest.map_or(at, |e: u64| e.min(at)));
         }
         !due
     });
-    if woken.is_empty() {
-        return;
+    if !woken.is_empty() {
+        forget_waits(&woken);
+        let mut ready = READY.lock();
+        for t in &woken {
+            unsafe { (*t.0).state = State::Ready };
+            queue(&mut ready, t.0, true);
+        }
     }
-    forget_waits(&woken);
-    let mut ready = READY.lock();
-    for t in woken {
-        unsafe { (*t.0).state = State::Ready };
-        ready.push_back(t);
-    }
+    EARLIEST.set(earliest);
+    woken.len()
 }
 
 /// What a CPU does when no task wants it: wake sleepers, run what is

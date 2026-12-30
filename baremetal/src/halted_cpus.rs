@@ -45,6 +45,12 @@ impl HaltedCpus {
         self.0[cpu / 64].load(Ordering::SeqCst) & bit(cpu) != 0
     }
 
+    /// Whether some CPU is marked: it looks at the sleepers at its next
+    /// timer tick, so a busy one need not (#3008).
+    pub fn any(&self) -> bool {
+        self.0.iter().any(|word| word.load(Ordering::Relaxed) != 0)
+    }
+
     /// CPU `cpu`, the caller, has nothing to do: marked from before its
     /// last look for `work` until `wait` (told whether there was some)
     /// returns. Interrupts are off when it is called, and `wait` turns them
@@ -112,6 +118,16 @@ impl Due {
     /// Whether a CPU must not halt: its last look, after its own mark.
     pub fn pending(&self) -> bool {
         self.0.load(Ordering::SeqCst)
+    }
+
+    /// From a timer tick in a program's code (#3008): whether a task was
+    /// made due and this CPU is the one to look at the sleepers, which it
+    /// does next. One CPU alone is told so for one mark: the ticks of the
+    /// others go on with their programs. (No CPU is idle then, or the
+    /// wake would have gone to it; one that halts meanwhile misses
+    /// nothing, the look being on its way here.)
+    pub fn claim(&self) -> bool {
+        self.0.load(Ordering::Relaxed) && self.0.swap(false, Ordering::SeqCst)
     }
 
     /// The caller looks at every sleeper next. Before the look, not after:

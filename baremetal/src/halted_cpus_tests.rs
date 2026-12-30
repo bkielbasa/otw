@@ -91,6 +91,31 @@ fn a_task_made_due_during_the_look_at_the_sleepers_is_looked_for_again() {
     assert!(due.pending());
 }
 
+#[test]
+fn one_timer_tick_alone_claims_a_task_made_due() {
+    let due = Due::new();
+    assert!(!due.claim(), "nothing was made due");
+    due.mark();
+    assert!(due.claim(), "the first CPU's tick: it looks at the sleepers");
+    assert!(!due.claim(), "the ticks of the others go on with their programs");
+    assert!(!due.pending());
+    // One made due after the claim is another's to claim.
+    due.mark();
+    assert!(due.claim());
+}
+
+#[test]
+fn a_busy_cpu_knows_whether_any_is_halted() {
+    let halted = HaltedCpus::new();
+    assert!(!halted.any());
+    for cpu in [0, 63, 64, 255] {
+        halted.mark(cpu);
+        assert!(halted.any(), "CPU {cpu}");
+        assert_eq!(woken(&halted, (cpu + 1) % MAX, 1), [cpu]);
+        assert!(!halted.any(), "woken: its mark is off");
+    }
+}
+
 /// Two CPUs with nothing to do and two that each make a task ready, one
 /// under the queue's lock and one without a lock, in every order their
 /// steps can take: at the end no task waits while a CPU is halted with no

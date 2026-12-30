@@ -81,6 +81,7 @@ mod ps2mouse;
 mod protection;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod pace;
+mod ready_queue;
 mod realtek_net;
 mod realtek_ring;
 mod runner;
@@ -90,6 +91,7 @@ mod report;
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 mod sched;
 mod screen;
+mod sleep_due;
 #[cfg_attr(target_arch = "x86_64", path = "arch/x86_64/smp.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "arch/aarch64/smp.rs")]
 mod smp;
