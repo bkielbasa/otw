@@ -1872,11 +1872,16 @@ fn put_back_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface)
 }
 
 /// Put back a surface `take_surface` took to draw on: inside `drawn` (in
-/// its own coordinates) alone, or (None) anywhere.
+/// its own coordinates) alone, or (None) anywhere. A window drawn in
+/// nowhere (a picture put again that changed no pixel, one clipped away)
+/// shows nothing new: the desktop is not woken for a frame (#1785).
 fn put_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface, drawn: Option<Rect>) {
     match key {
         SurfaceKey::Window(hwnd) => {
             shared.gdi.surfaces.insert(hwnd, surface);
+            if drawn.is_some_and(|rect| rect.is_empty()) {
+                return;
+            }
             let count = shared.gui.mark_drawn();
             if let Some(rect) = drawn {
                 shared.gdi.drawn_parts.note(count, hwnd, rect);

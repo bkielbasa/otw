@@ -87,9 +87,14 @@ impl Browser {
 #[test]
 fn a_whole_picture_put_again_costs_what_changed_in_it() {
     let mut b = Browser::new();
-    // Nothing changed: nothing copied.
+    // Nothing changed (a quarter of Firefox's frames of a spinner):
+    // nothing copied, and the desktop is not asked for a frame.
+    let drawn = b.ctx.shared.borrow().gui.drawn();
+    b.ctx.shared.borrow().gui.shown.take_changed();
     b.present();
-    assert_eq!(b.frame(), (Changed::Part(Region::empty()), 0));
+    assert_eq!(b.frame(), (Changed::Nothing, 0));
+    assert_eq!(b.ctx.shared.borrow().gui.drawn(), drawn, "the count of changes");
+    assert!(!b.ctx.shared.borrow().gui.shown.take_changed(), "no frame asked for");
     // A spinner 64 x 64, ten frames: its pixels (it lies on the copy's
     // blocks of 64; one that does not is a block wider at each side).
     let spinner = Rect::sized(192, 200, 64, 64);

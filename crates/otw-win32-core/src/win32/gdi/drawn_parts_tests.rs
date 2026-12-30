@@ -104,9 +104,9 @@ fn pictures_between_two_looks_are_copied_once_and_clipped_to_the_window() {
     assert!(matches!(p.frame()[0], Changed::Part(_)));
     assert_eq!(p.copies.take_pixels(), 64 * 64 + 10 * 20);
     p.assert_copied();
-    // Wholly outside: nothing of it.
+    // Wholly outside: nothing of it, and no frame for it (#1785).
     p.picture(3000, 100);
-    assert_eq!(p.frame()[0], Changed::Part(Region::empty()));
+    assert_eq!(p.frame()[0], Changed::Nothing);
     assert_eq!(p.copies.take_pixels(), 0);
 }
 
