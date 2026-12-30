@@ -20,6 +20,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::kernel::pe::{ImportName, PeImage};
 
@@ -213,7 +214,7 @@ pub enum Found<'a> {
     /// Loaded already: whether it exports a function.
     Loaded(Box<dyn Fn(&ImportName) -> bool + 'a>),
     /// A file, to be loaded with it, and the number `find` knows it by.
-    File(PeImage, usize),
+    File(Arc<PeImage>, usize),
     /// A file whose own manifest depends on an assembly that is missing.
     SideBySide,
 }
@@ -225,7 +226,7 @@ pub enum Found<'a> {
 /// one): loaded already, or a file.
 pub fn missing_dependency<'a>(image: &PeImage, find: &mut dyn FnMut(&str, usize) -> Option<Found<'a>>) -> Option<Missing> {
     let mut seen = HashSet::new();
-    let mut pending: Vec<(PeImage, usize)> = Vec::new();
+    let mut pending: Vec<(Arc<PeImage>, usize)> = Vec::new();
     if let Some(missing) = needs(image, 0, find, &mut seen, &mut pending) {
         return Some(missing);
     }
@@ -244,7 +245,7 @@ fn needs<'a>(
     number: usize,
     find: &mut dyn FnMut(&str, usize) -> Option<Found<'a>>,
     seen: &mut HashSet<String>,
-    pending: &mut Vec<(PeImage, usize)>,
+    pending: &mut Vec<(Arc<PeImage>, usize)>,
 ) -> Option<Missing> {
     {
         for import in &image.imports {
@@ -452,8 +453,8 @@ mod tests {
             move |dll: &str, _by: usize| -> Option<Found<'static>> {
                 match dll.to_ascii_lowercase().as_str() {
                     "qt6gui.dll" => Some(Found::Loaded(Box::new(move |name: &ImportName| name.as_str() == Some(gui_has)))),
-                    "msvcp140.dll" => Some(Found::File(msvcp.clone(), 1)),
-                    "vcruntime140.dll" if with_vcruntime => Some(Found::File(vcruntime.clone(), 2)),
+                    "msvcp140.dll" => Some(Found::File(Arc::new(msvcp.clone()), 1)),
+                    "vcruntime140.dll" if with_vcruntime => Some(Found::File(Arc::new(vcruntime.clone()), 2)),
                     "vcruntime140.dll" => None,
                     other => panic!("{other} looked for"),
                 }

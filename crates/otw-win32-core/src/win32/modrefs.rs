@@ -58,6 +58,9 @@ pub struct Refs {
     loaded: u32,
     /// The hooks whose procedure is in a DLL, and the DLL each holds.
     hooks: Vec<(u32, u32)>,
+    /// OTW's own DLLs given where the search found no file, by file name
+    /// (lower case): the handle and the loaded DLLs that import it.
+    builtins: BTreeMap<String, (u32, BTreeSet<u32>)>,
 }
 
 impl Refs {
@@ -168,6 +171,31 @@ fn pin_in(refs: &mut Refs, target: u32) {
     }
 }
 
+/// The search for `file` found no file, and `handle` of OTW's own DLL was
+/// given for it.
+pub fn builtin_given(ctx: &ApiContext, file: &str, handle: u32) {
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    refs.builtins.entry(file.to_ascii_lowercase()).or_default().0 = handle;
+}
+
+/// The DLL at `base` imports `file`, which OTW's own DLL answers.
+pub fn needs_builtin(ctx: &ApiContext, base: u32, file: &str) {
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    if let Some((_, importers)) = refs.builtins.get_mut(&file.to_ascii_lowercase()) {
+        importers.insert(base);
+    }
+}
+
+/// OTW's own DLL of the name `file`, while the process has it loaded: a
+/// LoadLibrary counts it or a loaded DLL imports it. It is then found by
+/// its name without a search, as any loaded DLL is (#3046).
+pub fn builtin_loaded(ctx: &ApiContext, file: &str) -> Option<u32> {
+    let refs = &ctx.shared.borrow().module_refs;
+    let (handle, importers) = refs.builtins.get(&file.to_ascii_lowercase())?;
+    let counted = refs.loads.get(handle).is_some_and(|loads| loads.count > 0 || loads.pinned);
+    (counted || !importers.is_empty()).then_some(*handle)
+}
+
 /// GetModuleHandleEx with `flags` gave `handle`.
 pub fn handle_given(ctx: &ApiContext, handle: u32, flags: u32) {
     if flags & PIN != 0 {
@@ -263,6 +291,9 @@ pub(super) fn gone(ctx: &ApiContext, base: u32) {
     let pid = {
         let mut shared = ctx.shared.borrow_mut();
         shared.module_refs.loads.remove(&base);
+        for (_, importers) in shared.module_refs.builtins.values_mut() {
+            importers.remove(&base);
+        }
         shared.pid
     };
     shares::with(|s| s.let_go((pid, base)));
