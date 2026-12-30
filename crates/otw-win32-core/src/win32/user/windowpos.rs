@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use super::owned_order;
 
 /// The widest and tallest a window is: SetWindowPos and CreateWindowEx
 /// clamp a size to 32767, as Windows (and Wine's `fixup_flags`) do. A
@@ -328,6 +329,7 @@ const SWP_NOZORDER: u32 = 0x4;
 const SWP_NOREDRAW: u32 = 0x8;
 const SWP_NOACTIVATE: u32 = 0x10;
 const SWP_FRAMECHANGED: u32 = 0x20;
+const SWP_NOOWNERZORDER: u32 = 0x200;
 const SWP_SHOWWINDOW: u32 = 0x40;
 const SWP_HIDEWINDOW: u32 = 0x80;
 const SWP_NOSENDCHANGING: u32 = 0x400;
@@ -491,7 +493,22 @@ fn begin_placing(
         }
         if flags & SWP_NOZORDER == 0 {
             if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == hwnd) {
-                let mut window = shared.gui.windows.remove(index);
+                // (With its owner and the windows that one owns, #2984.)
+                let alone = child || flags & SWP_NOOWNERZORDER != 0;
+                let up = match after {
+                    1 => false,
+                    0 | 0xFFFF_FFFF | 0xFFFF_FFFE => true,
+                    other => shared.gui.windows.iter().position(|w| w.hwnd == other).is_some_and(|at| at > index),
+                };
+                let mut group = if alone { vec![hwnd] } else { owned_order::group(&shared.gui.windows, hwnd, up) };
+                // Put under one of its own group: the group stays where
+                // it is, in its new order.
+                let stays = (after != hwnd && group.contains(&after)).then(|| {
+                    let lowest = shared.gui.windows.iter().position(|w| group.contains(&w.hwnd)).unwrap_or(index);
+                    group = owned_order::group(&shared.gui.windows, hwnd, false);
+                    lowest
+                });
+                let mut moved = owned_order::take(&mut shared.gui.windows, &group);
                 let bottom = |windows: &[GuestWindow]| {
                     // Before the first sibling.
                     windows
@@ -507,11 +524,14 @@ fn begin_placing(
                 // other windows (measured, notes/zorder1858.md).
                 let mut lowered = None;
                 let position = match after {
+                    _ if stays.is_some() => stays.unwrap_or(0),
                     1 => {
                         // HWND_BOTTOM; a topmost window is topmost no more
                         // (SetWindowPos' documentation).
                         if !child {
-                            window.ex_style &= !WS_EX_TOPMOST;
+                            if let Some(window) = moved.iter_mut().find(|w| w.hwnd == hwnd) {
+                                window.ex_style &= !WS_EX_TOPMOST;
+                            }
                             crate::win32::zorder::to_bottom(hwnd);
                             lowered = Some(true);
                         }
@@ -551,10 +571,10 @@ fn begin_placing(
                     },
                 };
                 if let (false, Some(lowered)) = (child, lowered) {
-                    crate::win32::zorder::set_lowered(&mut window, lowered);
+                    moved.iter_mut().for_each(|window| crate::win32::zorder::set_lowered(window, lowered));
                 }
                 let position = position.min(shared.gui.windows.len());
-                shared.gui.windows.insert(position, window);
+                shared.gui.windows.splice(position..position, moved);
                 if after == 0xFFFF_FFFF {
                     if let Some(window) = shared.gui.window_mut(hwnd) {
                         window.ex_style |= WS_EX_TOPMOST;

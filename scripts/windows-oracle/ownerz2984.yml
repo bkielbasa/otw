@@ -1,0 +1,35 @@
+# The Z order of an owner and its owned windows under SetWindowPos and
+# BringWindowToTop (#2984).
+name: ownerz2984
+on:
+  push:
+    branches: [ci-2984]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Owner and owned windows
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT ownerz2984.c user32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          ./ownerz2984.exe | Out-File -Encoding ascii out/ownerz2984.txt
+          Get-Content out/ownerz2984.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ownerz2984-${{ matrix.os }}
+          path: scripts/windows-oracle/out

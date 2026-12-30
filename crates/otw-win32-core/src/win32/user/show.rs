@@ -6,6 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+use super::owned_order;
 
 /// The SetWindowPos flags of a minimize or a restore in place:
 /// SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED |
@@ -547,8 +548,8 @@ pub(super) fn window_behind_another(gui: &GuiState, top: u32) -> bool {
     gui.windows.iter().skip_while(|w| w.hwnd != top).any(|w| w.style & WS_CHILD == 0 && w.visible && !owned(w))
 }
 
-/// Brings the top-level window `top` and its owned popups to the top of
-/// the z-order, under the topmost windows. Whether that put it above
+/// Brings the top-level window `top`, its owners and their owned windows
+/// ([`owned_order`]) to the top of the z-order, under the topmost windows. Whether that put it above
 /// another window on show.
 fn raise(gui: &mut GuiState, top: u32) -> bool {
     let above = |gui: &GuiState| -> Vec<u32> {
@@ -556,14 +557,11 @@ fn raise(gui: &mut GuiState, top: u32) -> bool {
         others.filter(|w| w.style & WS_CHILD == 0 && w.visible && w.owner != top).map(|w| w.hwnd).collect()
     };
     let before = above(gui);
-    let owned: Vec<u32> = gui.windows.iter().filter(|w| w.owner == top && w.style & WS_CHILD == 0).map(|w| w.hwnd).collect();
-    for hwnd in core::iter::once(top).chain(owned) {
-        if let Some(index) = gui.windows.iter().position(|w| w.hwnd == hwnd) {
-            let mut window = gui.windows.remove(index);
-            // (At the top: no longer at the bottom, #1858.)
-            crate::win32::zorder::set_lowered(&mut window, false);
-            gui.windows.push(window);
-        }
+    let group = owned_order::group(&gui.windows, top, true);
+    for mut window in owned_order::take(&mut gui.windows, &group) {
+        // (At the top: no longer at the bottom, #1858.)
+        crate::win32::zorder::set_lowered(&mut window, false);
+        gui.windows.push(window);
     }
     // Topmost windows stay above.
     let topmost: Vec<u32> = gui.windows.iter().filter(|w| w.ex_style & WS_EX_TOPMOST != 0 && w.parent == 0).map(|w| w.hwnd).collect();

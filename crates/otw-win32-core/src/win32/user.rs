@@ -99,6 +99,7 @@ pub mod create_names;
 pub mod long_index;
 mod destroy;
 mod show;
+mod owned_order;
 mod redraw;
 pub use redraw::{style_visible, WM_SETREDRAW};
 mod focus;
@@ -196,6 +197,9 @@ mod find_tests;
 mod props_tests;
 #[cfg(test)]
 mod stacking_tests;
+#[cfg(test)]
+#[path = "user/owned_order_tests.rs"]
+mod owned_order_tests;
 #[cfg(test)]
 mod started_front_tests;
 #[cfg(test)]

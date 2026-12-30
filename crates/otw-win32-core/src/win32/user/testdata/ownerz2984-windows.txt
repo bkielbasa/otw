@@ -1,0 +1,26 @@
+# The Z order of an owner and its owned windows on Windows, from the top:
+# scripts/windows-oracle/ownerz2984.c, run 52678638738, Windows Server 2022
+# and 2025 (the same). Left out: owner-under-y, which the probe called with a
+# window already destroyed.
+setup [ Y X G E D O ]
+owner-top [ E G D O Y X ]
+owner-top-noownerz [ O Y X G E D ]
+owner-bottom [ Y X E G D O ]
+owned-top [ G D E O Y X ]
+owned-top-noownerz [ D Y X G E O ]
+owned-bottom [ Y X E G D O ]
+owned-bottom-noownerz [ Y X G E O D ]
+grandchild-top [ G D E O Y X ]
+owner-top-first [ E G D O Y X ]
+owner-under-x [ Y X E G D O ]
+owned-under-y-from-below [ Y G D E O X ]
+owned-under-x-from-top [ Y X E G D O ]
+owned-under-its-owner [ Y X E G D O ]
+owned-under-sibling [ Y X E G D O ]
+owner-under-its-owned [ Y X E G D O ]
+activate-owned [ G D E O Y X ]
+activate-owner [ E G D O Y X ]
+bring-owner [ E G D O Y X ]
+bring-owned [ G D E O Y X ]
+set-owner-x-under-y [ Y X G E D O ]
+set-owner-then-top-y [ X Y G E D O ]
