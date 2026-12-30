@@ -1,0 +1,7 @@
+<!doctype html>
+<!-- tests/firefox_start.rs: the page its second tab opens. -->
+<meta charset="utf-8"><title>Two-loading</title>
+<body style="background: #cfc"><h1>The second page</h1>
+<script>
+requestAnimationFrame(() => requestAnimationFrame(() => { document.title = "Two-ready"; }));
+</script>

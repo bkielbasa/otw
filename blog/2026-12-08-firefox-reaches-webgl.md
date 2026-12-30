@@ -47,8 +47,9 @@ The Firefox folder used for testing carries a `defaults/pref/otw.js` from
 OTW's early days, before there was any Direct3D. It sets
 `layers.acceleration.disabled`, `gfx.webrender.software`, and turns off the
 GPU process and Direct2D. With those prefs Firefox never even calls
-`D3D11CreateDevice`. Every run after this point puts them back in the
-profile's `user.js`:
+`D3D11CreateDevice`. Every run in this post after this point puts them back
+in the profile's `user.js` (runs since then leave the file out of their copy
+of Firefox and change no graphics pref, #2966):
 
 ```js
 user_pref("layers.acceleration.disabled", false);
@@ -193,10 +194,11 @@ crashed with `int 3` right after `xul.dll` loaded, and the stub report
 showed one call: `USER32!IsGUIThread` returning 0. Firefox asserts
 `IsGUIThread(TRUE)` so that the thread gets a message queue. Every OTW
 thread already has one, so `IsGUIThread` now returns TRUE. With that fix
-the GPU process stays up, but its compositor then reports
+the GPU process stayed up, but its compositor then reported
 `RcANGLE(no compositor window)`. The window that the GPU process parents
-to the browser window of another process does not exist yet under OTW
-(#206). For now, WebGL runs in the parent process.
+to the browser window of another process did not exist yet under OTW
+(#206), so the runs in this post have WebGL in the parent process. It does
+now: with Firefox's own settings the cube draws in the GPU process.
 
 ## 7. On real CPUs: a thread-local variable with no block
 

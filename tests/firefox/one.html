@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- tests/firefox_start.rs: a page to scroll. Its title says how far it
+     got, which is how the test's script and its checks follow it. -->
+<meta charset="utf-8"><title>One-loading</title>
+<body style="margin: 0; font: 16px sans-serif">
+<script>
+for (let i = 0; i < 120; i++) {
+  const line = document.createElement("p");
+  line.textContent = "Line " + i + " of the first page";
+  line.style.background = i % 2 ? "#eef" : "#fee";
+  document.body.appendChild(line);
+}
+addEventListener("scroll", () => {
+  const page = document.documentElement;
+  const end = scrollY + innerHeight >= page.scrollHeight - 2;
+  document.title = (end ? "One-end" : "One-scrolled") + " y=" + Math.round(scrollY);
+});
+// Two frames on: the page has been drawn.
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  document.title = "One-ready reduced-motion=" + still;
+}));
+</script>

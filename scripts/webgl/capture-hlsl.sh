@@ -22,22 +22,12 @@ cp -r "$ff" "$drive/Program Files/Mozilla Firefox"
 # A file is opened from drive C:, a URL (about:support) as it is.
 url="file:///C:/page.html"
 if [ -f "$page" ]; then cp "$page" "$drive/page.html"; else url="$page"; fi
-cat > "$drive/profile/user.js" <<'EOF'
-user_pref("webgl.force-enabled", true);
-user_pref("webgl.disable-fail-if-major-performance-caveat", true);
-user_pref("webgl.angle.force-warp", true);
-user_pref("browser.shell.checkDefaultBrowser", false);
-user_pref("browser.aboutwelcome.enabled", false);
-user_pref("datareporting.policy.dataSubmissionEnabled", false);
-user_pref("app.update.auto", false);
-user_pref("app.update.enabled", false);
-// Undo the test folder's defaults/pref/otw.js, which turns hardware
-// compositing off (then Firefox never makes a D3D11 device), and let WebGL
-// run in the parent process, as it does with the GPU process off (#192).
-user_pref("layers.acceleration.disabled", false);
-user_pref("gfx.webrender.software", false);
-user_pref("webgl.allow-in-parent", true);
-EOF
+# Firefox as a user has it (#2966): without OTW's old prefs, in the copy
+# only, and with a profile that just keeps it offline and quiet. It draws
+# its own window in software then (#1799): the HLSL is the page's.
+# CAPTURE_PREFS adds prefs, user_pref("NAME", VALUE); lines.
+rm -f "$drive/Program Files/Mozilla Firefox/defaults/pref/otw.js"
+cp tests/firefox/user.js "$drive/profile/user.js"
 if [ -n "${CAPTURE_PREFS:-}" ]; then printf '%s\n' "$CAPTURE_PREFS" >> "$drive/profile/user.js"; fi
 set +e
 OTW_DRIVE_C="$drive" OTW_HOST_CLIPBOARD=0 OTW_STUB_MISSING=1 \
