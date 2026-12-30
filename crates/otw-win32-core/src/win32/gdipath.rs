@@ -1874,7 +1874,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let Some(path) = take_closed(ctx, hdc) else { return Some(ApiOutcome::new(0, count)) };
             let polygons = path.polygons();
             let (fill, stroke) = (name != "StrokePath", name != "FillPath");
-            gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+            gdi::with_dc_in(ctx, memory, hdc, |dctx| dctx.path_reach(path.points.iter().map(|&(x, y, _)| (x, y))), |target, dctx| {
                 let (ox, oy) = dctx.origin;
                 if fill && !dctx.fill.is_null() {
                     let spans = fill_spans(&path, dctx.origin, dctx.attrs.poly_fill == 2);

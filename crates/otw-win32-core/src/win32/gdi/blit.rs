@@ -34,7 +34,7 @@ pub(super) fn blit_dcs(
         || matches!(select, Select::Transparent(_))
         || matches!(select, Select::Mask { background, .. } if gfx::rop_uses_source(background));
     let place = |dst: &DrawCtx, source: Option<&DrawCtx>| blit_rects(dst, source, dest, src, bit_blt, matches!(select, Select::All));
-    let reach = |dst: &DrawCtx, source: Option<&DrawCtx>| Some(place(dst, source).0);
+    let reach = |dst: &DrawCtx, source: Option<&DrawCtx>| Some(Reach::inside(place(dst, source).0));
     with_two_surfaces_drawing(ctx, memory, hdc, uses_source.then_some(src_dc), src, reach, |surface, clip, dst, source| {
         let (x, y, w, h) = dest;
         let (dest_rect, from) = place(dst, source.as_ref().map(|(_, info)| *info));
@@ -180,16 +180,18 @@ fn mask_surface(memory: &mut dyn GuestMemory, ctx: &ApiContext, bitmap: u32) -> 
 /// state, with its clip and drawing state) and, when `src_dc` is given,
 /// the source DC's (and its drawing state); `src` is the logical source
 /// rectangle, of which rows a DIB section source reads. DIB sections
-/// are read before and written back after. False when a DC is missing.
+/// are read before and written back after, the destination's where `reach`
+/// says that `draw` draws. False when a DC is missing.
 pub(super) fn with_two_surfaces(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hdc: u32,
     src_dc: Option<u32>,
     src: (i32, i32, i32, i32),
+    reach: impl FnOnce(&DrawCtx, Option<&DrawCtx>) -> Option<Reach>,
     draw: impl FnOnce(&mut Surface, &Region, &DrawCtx, Option<(&Surface, &DrawCtx)>),
 ) -> bool {
-    with_two_surfaces_drawing(ctx, memory, hdc, src_dc, src, |_, _| None, |surface, clip, dst, source| {
+    with_two_surfaces_drawing(ctx, memory, hdc, src_dc, src, reach, |surface, clip, dst, source| {
         draw(surface, clip, dst, source);
         None
     })
@@ -197,17 +199,16 @@ pub(super) fn with_two_surfaces(
 
 /// [`with_two_surfaces`] of a `draw` that says which rectangle of the
 /// destination it drew inside (None: anywhere), and whose `reach` tells
-/// from the two DCs' states, before anything is read, the rectangle
-/// (extents of either sign) it will draw nowhere outside of (None: not
-/// known): of a DIB section only that part is decoded and written back
-/// ([`dib_part`]).
+/// from the two DCs' states, before anything is read, where it will draw
+/// (None: anywhere in the clip): of a DIB section only that part is
+/// decoded and written back ([`dib_part`]).
 fn with_two_surfaces_drawing(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hdc: u32,
     src_dc: Option<u32>,
     src: (i32, i32, i32, i32),
-    reach: impl FnOnce(&DrawCtx, Option<&DrawCtx>) -> Option<Rect>,
+    reach: impl FnOnce(&DrawCtx, Option<&DrawCtx>) -> Option<Reach>,
     draw: impl FnOnce(&mut Surface, &Region, &DrawCtx, Option<(&Surface, &DrawCtx)>) -> Option<Rect>,
 ) -> bool {
     let uses_source = src_dc.is_some();
@@ -242,22 +243,10 @@ fn with_two_surfaces_drawing(
     if uses_source && source_info.is_none() {
         return false;
     }
-    let part = dst.dib.and_then(|handle| {
-        let reached = reach(&dst.ctx, source_info.as_ref().map(|s| &s.ctx))?;
-        dib_part::part_of(shared, handle, blit_reach(&dst.clip, reached))
-    });
-    match (dst.dib, part) {
-        (Some(handle), Some(part)) => dib_part::sync_in_part(memory, shared, handle, part),
-        (Some(handle), None) => {
-            sync_in(memory, shared, handle);
-            track_drawing(shared, handle);
-        }
-        (None, _) => {}
-    }
-    // Of a source that is another surface than the destination's, only
-    // the rows the blit reads.
+    let told = (dst.dib.is_some() || reach::CHECKED).then(|| reach(&dst.ctx, source_info.as_ref().map(|s| &s.ctx))).flatten();
+    // Of the source only the rows the blit reads.
     if let Some(s) = source_info.as_ref() {
-        if let Some(handle) = s.dib.filter(|_| s.key != dst.key) {
+        if let Some(handle) = s.dib {
             let (_, sy) = s.ctx.pt(src.0, src.1);
             let (_, sh) = s.ctx.extent(src.0, src.1, src.2, src.3);
             let (top, bottom) = source_rows(sy, sh);
@@ -267,10 +256,11 @@ fn with_two_surfaces_drawing(
             if !done {
                 sync_in_rows(memory, shared, handle, top, bottom);
             }
-        } else if let Some(handle) = s.dib {
-            sync_in(memory, shared, handle);
         }
     }
+    // (After the source: of a section blitted onto itself its rows decoded
+    // are not to count as drawn.)
+    let held = dst.dib.map(|handle| dib_part::Held::bring_in(memory, shared, handle, &dst.clip, told));
     let Some(mut surface) = take_surface(shared, dst.key) else {
         return false;
     };
@@ -287,16 +277,15 @@ fn with_two_surfaces_drawing(
         };
         (surface.unwrap_or_else(|| Surface::new(0, 0, 24)), s, taken)
     });
-    let drawn = draw(&mut surface, &dst.clip, &dst.ctx, source_surface.as_ref().map(|(surface, info, _)| (surface, &info.ctx)));
+    let work = |surface: &mut Surface| draw(surface, &dst.clip, &dst.ctx, source_surface.as_ref().map(|(surface, info, _)| (surface, &info.ctx)));
+    let drawn = if held.is_some() || told.is_some() { reach::drawing(&mut surface, &dst.clip, told, work) } else { work(&mut surface) };
     put_surface(shared, dst.key, surface, drawn);
     if let Some((source, info, true)) = source_surface {
         put_back_surface(shared, info.key, source);
     }
     drawn_on_screen(shared, before);
-    match (dst.dib, part) {
-        (Some(handle), Some(part)) => dib_part::sync_out_part(memory, shared, handle, part),
-        (Some(handle), None) => sync_out(memory, shared, handle),
-        (None, _) => {}
+    if let Some(held) = held {
+        held.write_back(memory, shared);
     }
     true
 }
@@ -334,7 +323,11 @@ pub(super) fn plg_blt(
             return blit_dcs(ctx, memory, hdc, (p.0, p.1, q.0 - p.0, r.1 - p.1), src_dc, src, 0xCC, Select::All, false);
         }
     }
-    with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
+    let reach = |dst: &DrawCtx, _: Option<&DrawCtx>| {
+        let [a, b, c] = points.map(|(x, y)| dst.pt_sixteenths(x, y));
+        reach::around([a, b, c, (b.0 + c.0 - a.0, b.1 + c.1 - a.1)], 1.0)
+    };
+    with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, reach, |surface, clip, dst, source| {
         let Some((source, info)) = source else { return };
         // (The points in sixteenths, the source's extents from its mapped
         // corners: Windows, #1035, #1045.)

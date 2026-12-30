@@ -1066,7 +1066,9 @@ fn draw_image_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, img: 
         let fonts = ctx.shared.borrow().ttfont.clone();
         return on_canvas(ctx, memory, r.target, |canvas| metafile::play(canvas, &r, mf, dst, src_px, &fonts));
     }
-    on_canvas(ctx, memory, r.target, |canvas| {
+    let [p0, p1, p2] = device;
+    let corners = [p0, p1, p2, (p1.0 + p2.0 - p0.0, p1.1 + p2.1 - p0.1)];
+    on_canvas_around(ctx, memory, r.target, Some(&corners), |canvas| {
         draw_image(canvas, &b, src, device, r.interpolation, attrs.as_ref(), Some(&r.clip), r.offset, r.copy);
     })
 }

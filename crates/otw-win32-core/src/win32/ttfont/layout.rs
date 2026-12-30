@@ -517,13 +517,63 @@ pub fn text_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, attrs:
     draw_run(ctx, memory, hdc, options, rect, &run)
 }
 
+/// The rows (from the DC's origin) of an upright run's underline and
+/// strikeout.
+fn line_rows(run: &Run) -> Vec<core::ops::Range<i32>> {
+    let Some((_, _, _, _, baseline)) = run.cell else { return Vec::new() };
+    let font = &run.font;
+    let post = font.data.table(b"post");
+    let mut lines = Vec::new();
+    // (In device pixels: the font's size there.)
+    let sy = |v: f32| super::measure(v * font.scale());
+    if font.underline {
+        let position = post.map_or(-(font.upem() / 10.0), |t| be16(t, 8) as i16 as f32);
+        let size = post.map_or(font.upem() / 20.0, |t| be16(t, 10) as i16 as f32);
+        lines.push((-sy(position), sy(size).max(1)));
+    }
+    if font.strike {
+        lines.push((-sy(font.os2(28) as i16 as f32), sy(font.os2(26) as i16 as f32).max(1)));
+    }
+    // (No thicker than the em, whatever the font says.)
+    let em = (font.ppem.ceil() as i32).max(1);
+    let rows = |(offset, size): (i32, i32)| {
+        let size = size.min(em);
+        // (Upside down, `device_flip`: the upright rows mirrored about
+        // the baseline's pixel edge, above it.)
+        let top = if run.flipped { baseline - offset - size } else { baseline + offset };
+        top..top + size
+    };
+    lines.into_iter().map(rows).collect()
+}
+
+/// Where on the surface [`draw_run`] draws: the run's pixels, its
+/// background's cell, its lines (`line_rows`' `lines`) and ETO_OPAQUE's
+/// rectangle, the rest kept to it with ETO_CLIPPED.
+fn run_reach(dctx: &gdi::DrawCtx, options: u32, rect: Option<crate::win32::gfx::Rect>, run: &Run, lines: &[core::ops::Range<i32>]) -> Option<gdi::Reach> {
+    use crate::win32::gfx::Rect;
+    let whole = |x: i32, y: i32| (f64::from(x), f64::from(y));
+    let pixels = run.pixels.iter().flatten().map(|&(x, y, _)| whole(x, y));
+    let subpixels = run.subpixels.iter().map(|&(x, y, _)| whole(x, y));
+    // (Drawn where there are no pixels.)
+    let contours = run.contours.iter().flatten().filter(|_| run.pixels.is_none()).map(|&(x, y, _)| (f64::from(x), f64::from(y)));
+    let cell = gdi::background(run, &dctx.attrs).filter(|_| dctx.attrs.bk_mode == 2).into_iter().flat_map(|(l, t, r, b)| [whole(l, t), whole(r, b)]);
+    let lined = run.cell.into_iter().flat_map(|(l, _, r, _, _)| lines.iter().flat_map(move |rows| [whole(l, rows.start), whole(r, rows.end)]));
+    let origin = whole(dctx.origin.0, dctx.origin.1);
+    let all = pixels.chain(subpixels).chain(contours).chain(cell).chain(lined).map(|(x, y)| (x + origin.0, y + origin.1));
+    let text = gdi::reach::around(all, 1.0)?;
+    let on = |r: Rect| dctx.rect_rounded(r.left, r.top, r.right, r.bottom);
+    let text = rect.filter(|_| options & ETO_CLIPPED != 0).map_or(text, |r| text.within(on(r)));
+    Some(rect.filter(|_| options & ETO_OPAQUE != 0).map_or(text, |r| text.and(on(r))))
+}
+
 /// A run laid out on a DC (`layout_linked`) drawn as ExtTextOut draws
 /// it: ETO_OPAQUE's rectangle and an OPAQUE background's cell, the
 /// glyphs clipped to the rectangle with ETO_CLIPPED, smoothed in the
 /// DC's text colour, underline and strikeout; the current position
 /// moved with TA_UPDATECP. Uniscribe draws its glyph runs so (#718).
 pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, options: u32, rect: Option<crate::win32::gfx::Rect>, run: &Run) -> u32 {
-    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+    let lines = line_rows(run);
+    gdi::with_dc_in(ctx, memory, hdc, |dctx| run_reach(dctx, options, rect, run, &lines), |target, dctx| {
         let (ox, oy) = dctx.origin;
         if let Some(r) = rect.filter(|_| options & ETO_OPAQUE != 0) {
             let device = dctx.rect_rounded(r.left, r.top, r.right, r.bottom);
@@ -593,27 +643,9 @@ pub fn draw_run(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, option
         }
         run.subpixels.iter().for_each(|&(x, y, shares)| blend(x + ox, y + oy, 0, true, Some(shares)));
         // Underline and strikeout, along an upright run.
-        if let Some((l, _, r, _, baseline)) = run.cell {
-            let font = &run.font;
-            let post = font.data.table(b"post");
-            let mut lines = Vec::new();
-            // (In device pixels: the font's size there.)
-            let sy = |v: f32| super::measure(v * font.scale());
-            if font.underline {
-                let position = post.map_or(-(font.upem() / 10.0), |t| be16(t, 8) as i16 as f32);
-                let size = post.map_or(font.upem() / 20.0, |t| be16(t, 10) as i16 as f32);
-                lines.push((-sy(position), sy(size).max(1)));
-            }
-            if font.strike {
-                lines.push((-sy(font.os2(28) as i16 as f32), sy(font.os2(26) as i16 as f32).max(1)));
-            }
-            // (No thicker than the em, whatever the font says.)
-            let em = (font.ppem.ceil() as i32).max(1);
-            for (offset, size) in lines.into_iter().map(|(offset, size)| (offset, size.min(em))) {
-                // (Upside down, `device_flip`: the upright rows mirrored
-                // about the baseline's pixel edge, above it.)
-                let top = if run.flipped { baseline - offset - size } else { baseline + offset };
-                for y in top..top + size {
+        if let Some((l, _, r, _, _)) = run.cell {
+            for rows in &lines {
+                for y in rows.clone() {
                     for x in l..r {
                         blend(x + ox, y + oy, 255, false, None);
                     }

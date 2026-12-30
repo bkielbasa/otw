@@ -1823,7 +1823,14 @@ pub(super) fn dispatch_call(
                     .unwrap_or_default();
                 shared.gdi.fill_of(&attrs, brush)
             };
-            gdi::with_dc(ctx, memory, args[0], |target, dctx| {
+            let reach = |dctx: &gdi::DrawCtx| {
+                Some(match name {
+                    "FillRect" => gdi::Reach::filling(dctx.rect_rounded(rect.left, rect.top, rect.right, rect.bottom), matches!(fill, gfx::Fill::Solid(_))),
+                    // (An empty rectangle's focus goes a pixel past it.)
+                    _ => gdi::Reach::inside(dctx.rect(rect.left, rect.top, rect.right, rect.bottom)).wider(1),
+                })
+            };
+            gdi::with_dc_in(ctx, memory, args[0], reach, |target, dctx| {
                 let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
                 match name {
                     "FillRect" => target.fill_rect(
@@ -1879,7 +1886,9 @@ pub(super) fn dispatch_call(
                     (sys_color(16), sys_color(20))
                 }
             };
-            gdi::with_dc(ctx, memory, args[0], |target, dctx| {
+            // (The inner lines of a rectangle under four pixels lie outside.)
+            let reach = |dctx: &gdi::DrawCtx| Some(gdi::Reach::inside(dctx.rect(rect.left, rect.top, rect.right, rect.bottom)).wider(2));
+            gdi::with_dc_in(ctx, memory, args[0], reach, |target, dctx| {
                 let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
                 let mut painter = Painter {
                     surface: target.surface,

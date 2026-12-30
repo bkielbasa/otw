@@ -642,7 +642,11 @@ pub fn draw_frame_alpha(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32
     // A colour surface: the frame's rows straight into it (a 1080p
     // video's frame, every 33 ms: #164), not pixel by pixel through
     // the raster operations.
-    let copied = with_dc(ctx, memory, hdc, |target, dctx| {
+    let reach = |dctx: &DrawCtx| {
+        let (dx, dy) = dctx.pt(0, 0);
+        Some(Reach::inside(Rect::sized(dx, dy, width, height)))
+    };
+    let copied = with_dc_in(ctx, memory, hdc, reach, |target, dctx| {
         if target.surface.is_mono() {
             return false;
         }
@@ -659,7 +663,7 @@ pub fn draw_frame_alpha(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32
     for (to, from) in source.pixels.iter_mut().zip(pixels) {
         *to = from & 0xFF_FFFF;
     }
-    with_dc(ctx, memory, hdc, |target, dctx| {
+    with_dc_in(ctx, memory, hdc, reach, |target, dctx| {
         let (dx, dy) = dctx.pt(0, 0);
         let fill = dctx.fill.clone();
         let params = BlitParams {

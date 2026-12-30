@@ -316,7 +316,8 @@ pub(super) fn fill_client(
             .unwrap_or_default();
         shared.gdi.fill_of(&attrs, brush)
     };
-    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+    let solid = matches!(fill, gfx::Fill::Solid(_));
+    gdi::with_dc_in(ctx, memory, hdc, |dctx| Some(gdi::Reach::filling(dctx.rect(0, 0, cw, ch), solid)), |target, dctx| {
         let rect = dctx.rect(0, 0, cw, ch);
         target.fill_rect(rect, &fill, gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
     });

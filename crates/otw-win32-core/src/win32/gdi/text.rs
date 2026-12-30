@@ -419,7 +419,11 @@ pub fn text_line_dir(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x
         return;
     }
     let bytes = crate::win32::unicode::wide_to_ansi(units);
-    with_dc(ctx, memory, hdc, |target, dctx| {
+    let reach = |dctx: &DrawCtx| {
+        let along = dctx.raster_run_along(bytes.iter().map(|&b| dctx.face.advance(b)), None, 1.0);
+        dctx.raster_text_reach(dctx.face, (x, y), along, 0, crate::win32::ttfont::ETO_CLIPPED, clip)
+    };
+    with_dc_in(ctx, memory, hdc, reach, |target, dctx| {
         let device_clip = clip.map(|r| target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)));
         let clip = device_clip.unwrap_or_else(|| target.clip.clone());
         let mut sub = Target { surface: target.surface, clip: &clip };
@@ -901,19 +905,22 @@ fn draw_text_lines(
                 _ => underline_at(line, p),
             });
             if let Some((left, width)) = under {
-                with_dc(ctx, memory, hdc, |target, dctx| {
+                // (Under the letter where a mirrored DC draws it: its
+                // glyphs are not reflected, the line's run starts at its
+                // device left, #811.)
+                let place = |dctx: &DrawCtx| {
+                    let (run_left, sy) = dctx.text_left(x, line_y + ascent + 1, 0, line_width);
+                    Rect::sized(run_left + left, sy, width.max(0), 1)
+                };
+                with_dc_in(ctx, memory, hdc, |dctx| Some(Reach::inside(place(dctx))), |target, dctx| {
                     let device_clip = match clip {
                         Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
                         None => target.clip.clone(),
                     };
                     let mut sub = Target { surface: target.surface, clip: &device_clip };
-                    // (Under the letter where a mirrored DC draws it: its
-                    // glyphs are not reflected, the line's run starts at its
-                    // device left, #811.)
-                    let (run_left, sy) = dctx.text_left(x, line_y + ascent + 1, 0, line_width);
-                    let sx = run_left + left;
-                    for px in sx..sx + width {
-                        sub.plot(px, sy, dctx.text_color(), gfx::R2_COPYPEN);
+                    let under = place(dctx);
+                    for px in under.left..under.right {
+                        sub.plot(px, under.top, dctx.text_color(), gfx::R2_COPYPEN);
                     }
                 });
             }

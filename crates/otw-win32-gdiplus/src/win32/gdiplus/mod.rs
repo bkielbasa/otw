@@ -752,6 +752,14 @@ impl Canvas for DcCanvas<'_, '_> {
 
 /// Run `draw` on a graphics' canvas.
 pub fn on_canvas(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Target, draw: impl FnOnce(&mut dyn Canvas)) -> u32 {
+    on_canvas_around(ctx, memory, target, None, draw)
+}
+
+/// [`on_canvas`] of a `draw` that draws only within the box of `points`
+/// (rasterizer pixels; None: anywhere): of a DC on a DIB section, as a
+/// double-buffered control paints into, only that much is read and
+/// written back (#2997).
+pub fn on_canvas_around(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Target, points: Option<&[Pt]>, draw: impl FnOnce(&mut dyn Canvas)) -> u32 {
     match target {
         Target::Image(handle) => {
             let taken = ctx.shared.borrow_mut().ext.get_mut::<State>().objects.remove(&handle);
@@ -772,7 +780,12 @@ pub fn on_canvas(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Target,
             OK
         }
         Target::Dc { hdc, .. } => {
-            crate::win32::gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+            let reach = |dctx: &crate::win32::gdi::DrawCtx| {
+                let off = dctx.pt(0, 0);
+                let on_surface = |&(x, y): &Pt| (f64::from(x) + f64::from(off.0), f64::from(y) + f64::from(off.1));
+                crate::win32::gdi::reach::around(points?.iter().map(on_surface), 2.0)
+            };
+            crate::win32::gdi::with_dc_in(ctx, memory, hdc, reach, |target, dctx| {
                 let off = dctx.pt(0, 0);
                 let mut canvas = DcCanvas { target, off };
                 draw(&mut canvas);
@@ -783,22 +796,17 @@ pub fn on_canvas(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Target,
 }
 
 /// The device bounds a graphics can draw in (its clip box).
-pub fn canvas_bounds(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: Target) -> RectF {
+pub fn canvas_bounds(ctx: &ApiContext, target: Target) -> RectF {
     match target {
         Target::Image(handle) => match get(ctx, handle) {
             Some(Object::Image(b)) => RectF::new(0.0, 0.0, b.width as f32, b.height as f32),
             _ => RectF::default(),
         },
-        Target::Dc { hdc, .. } => {
-            let bounds = crate::win32::gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-                let off = dctx.pt(0, 0);
-                DcCanvas { target, off }.bounds()
-            });
-            match bounds {
-                Some((l, t, r, b)) => RectF::new(l as f32, t as f32, (r - l) as f32, (b - t) as f32),
-                None => RectF::default(),
-            }
-        }
+        // (Nothing of the DC's picture is read for it.)
+        Target::Dc { hdc, .. } => match crate::win32::gdi::clip_on_surface(ctx, hdc) {
+            Some((r, off)) => RectF::new((r.left - off.0) as f32, (r.top - off.1) as f32, r.width() as f32, r.height() as f32),
+            None => RectF::default(),
+        },
     }
 }
 
@@ -890,8 +898,12 @@ impl Render {
 
     /// Fill a path (world units).
     pub fn fill_path(&self, canvas: &mut dyn Canvas, path: &Path, brush: &Brush, smooth: bool, extra_clip: Option<&Mask>) {
-        let polys: Vec<Vec<Pt>> = path.flatten(&self.raster, 0.2).into_iter().map(|(p, _)| p).collect();
-        self.fill_polys(canvas, &polys, path.winding, smooth, brush, extra_clip);
+        self.fill_polys(canvas, &self.path_polys(path), path.winding, smooth, brush, extra_clip);
+    }
+
+    /// The polygons of a path, in rasterizer pixels.
+    pub fn path_polys(&self, path: &Path) -> Vec<Vec<Pt>> {
+        path.flatten(&self.raster, 0.2).into_iter().map(|(p, _)| p).collect()
     }
 
     /// The polygons a pen strokes along a path, in rasterizer pixels.

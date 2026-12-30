@@ -32,6 +32,7 @@ pub mod dress;
 pub mod drawn_parts;
 mod dib;
 mod dib_part;
+pub mod reach;
 mod dib_rows;
 mod dib_view;
 mod font;
@@ -48,6 +49,7 @@ mod blit;
 mod blend;
 pub(crate) use self::font::*;
 pub use self::{colors::*, compose::*, dib::*, enum_fonts::*, shapes::*, text::*, api::*, objects::*, dispatch::*};
+pub use self::reach::Reach;
 use self::{blit::*, blend::*};
 #[cfg(test)]
 mod test_support;
@@ -57,6 +59,8 @@ mod drawn_parts_tests;
 mod whole_blit_tests;
 #[cfg(test)]
 mod dib_part_tests;
+#[cfg(test)]
+mod dib_random_tests;
 #[cfg(test)]
 mod dib_rows_tests;
 #[cfg(test)]
@@ -1900,21 +1904,49 @@ fn put_surface(shared: &mut SharedState, key: SurfaceKey, surface: Surface, draw
     }
 }
 
+/// Run `draw` on DC `hdc`'s surface. It draws, and reads what is there,
+/// anywhere inside the DC's clip and nowhere else: of a DIB section only
+/// that is read before and written back after. A call that knows better
+/// where it draws tells ([`with_dc_in`]).
 pub fn with_dc<R>(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hdc: u32,
     draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> R,
 ) -> Option<R> {
-    with_dc_drawing(ctx, memory, hdc, |target, dctx| (draw(target, dctx), None))
+    with_dc_in(ctx, memory, hdc, |_| None, draw)
 }
 
-/// [`with_dc`] of a `draw` that says too which rectangle of the surface
+/// [`with_dc`] of a `draw` whose `reach` tells from the DC's state where
+/// it can draw (None: anywhere in the clip): of a DIB section as large as
+/// a window only that part is decoded and encoded (#2997).
+pub fn with_dc_in<R>(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    hdc: u32,
+    reach: impl FnOnce(&DrawCtx) -> Option<Reach>,
+    draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> R,
+) -> Option<R> {
+    with_dc_drawing(ctx, memory, hdc, reach, |target, dctx| (draw(target, dctx), None))
+}
+
+/// The clip of DC `hdc` on its surface (its bounds) and where the DC's
+/// (0, 0) is there: what a drawing call would be let draw in, with nothing
+/// read or drawn. None without a surface.
+pub fn clip_on_surface(ctx: &ApiContext, hdc: u32) -> Option<(Rect, (i32, i32))> {
+    let shared = ctx.shared.borrow();
+    let resolved = resolve_to_draw(&shared, hdc)?;
+    let (width, height, _) = surface_size(&shared, resolved.key)?;
+    Some((resolved.clip.bounds().intersect(&Rect::new(0, 0, width, height)), resolved.ctx.pt(0, 0)))
+}
+
+/// [`with_dc_in`] of a `draw` that says too which rectangle of the surface
 /// it drew inside (None: anywhere).
 fn with_dc_drawing<R>(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     hdc: u32,
+    reach: impl FnOnce(&DrawCtx) -> Option<Reach>,
     draw: impl FnOnce(&mut Target<'_>, &DrawCtx) -> (R, Option<Rect>),
 ) -> Option<R> {
     let mut shared = ctx.shared.borrow_mut();
@@ -1924,22 +1956,15 @@ fn with_dc_drawing<R>(
     flatten_for_dc(shared, hdc, false);
     let before = draw_on_screen(shared, hdc);
     let resolved = resolve_to_draw(shared, hdc)?;
-    if let Some(handle) = resolved.dib {
-        sync_in(memory, shared, handle);
-        track_drawing(shared, handle);
-    }
+    let told = (resolved.dib.is_some() || reach::CHECKED).then(|| reach(&resolved.ctx)).flatten();
+    let held = resolved.dib.map(|handle| dib_part::Held::bring_in(memory, shared, handle, &resolved.clip, told));
     let mut surface = take_surface(shared, resolved.key)?;
-    let (result, drawn) = {
-        let mut target = Target {
-            surface: &mut surface,
-            clip: &resolved.clip,
-        };
-        draw(&mut target, &resolved.ctx)
-    };
+    let work = |surface: &mut Surface| draw(&mut Target { surface, clip: &resolved.clip }, &resolved.ctx);
+    let (result, drawn) = if held.is_some() || told.is_some() { reach::drawing(&mut surface, &resolved.clip, told, work) } else { work(&mut surface) };
     put_surface(shared, resolved.key, surface, drawn);
     drawn_on_screen(shared, before);
-    if let Some(handle) = resolved.dib {
-        sync_out(memory, shared, handle);
+    if let Some(held) = held {
+        held.write_back(memory, shared);
     }
     let _ = resolved.origin;
     Some(result)
@@ -1954,12 +1979,17 @@ fn with_dc_drawing<R>(
 /// pixel (150 us a GetPixel of a 64 x 64 section, against 5 for a
 /// bitmap's; #937).
 fn get_pixel(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32) -> Option<Rgb> {
+    pixel_of(ctx, memory, hdc, (x, y), true)
+}
+
+/// [`get_pixel`], or (not `clipped`) the pixel wherever the clip is.
+fn pixel_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y): (i32, i32), clipped: bool) -> Option<Rgb> {
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
     flatten_for_dc(shared, hdc, false);
     let resolved = resolve(shared, hdc)?;
     let (x, y) = resolved.ctx.pt(x, y);
-    if !resolved.clip.contains(x, y) {
+    if clipped && !resolved.clip.contains(x, y) {
         return None;
     }
     if let Some(handle) = resolved.dib {

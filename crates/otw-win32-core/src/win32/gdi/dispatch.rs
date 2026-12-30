@@ -1410,7 +1410,7 @@ pub fn dispatch(
         }
         "LineTo" => {
             let (x, y) = (a(1), a(2));
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            with_dc_in(ctx, memory, args[0], |dctx| dctx.lines_reach([dctx.attrs.pos, (x, y)]), |target, dctx| {
                 stroke_logical_as(target, dctx, &[dctx.attrs.pos, (x, y)], false, true);
             });
             update_pos(ctx, args[0], (x, y));
@@ -1427,7 +1427,7 @@ pub fn dispatch(
             }
             let total = counts.iter().fold(0u32, |a, &c| a.saturating_add(c));
             let points = read_points(memory, arg(1), total);
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            with_dc_in(ctx, memory, args[0], |dctx| dctx.lines_reach(points.iter().copied()), |target, dctx| {
                 let mut at = 0usize;
                 for &count in &counts {
                     let end = (at + count as usize).min(points.len());
@@ -1440,9 +1440,11 @@ pub fn dispatch(
         "Polyline" | "PolylineTo" | "PolyBezier" | "PolyBezierTo" | "PolyDraw" => {
             let points = read_points(memory, arg(1), args[2]);
             let mut last = None;
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            let from_pos = name.ends_with("To") || name == "PolyDraw";
+            let reach = |dctx: &DrawCtx| dctx.lines_reach(points.iter().copied().chain(from_pos.then_some(dctx.attrs.pos)));
+            with_dc_in(ctx, memory, args[0], reach, |target, dctx| {
                 let mut logical = Vec::new();
-                if name.ends_with("To") || name == "PolyDraw" {
+                if from_pos {
                     logical.push(dctx.attrs.pos);
                 }
                 logical.extend_from_slice(&points);
@@ -1479,7 +1481,7 @@ pub fn dispatch(
                     stroke_logical(target, dctx, &logical, false);
                 }
             });
-            if name.ends_with("To") || name == "PolyDraw" {
+            if from_pos {
                 if let Some(point) = last {
                     update_pos(ctx, args[0], point);
                 }
@@ -1495,7 +1497,7 @@ pub fn dispatch(
             };
             let total = counts.iter().fold(0u32, |a, &c| a.saturating_add(c));
             let points = read_points(memory, arg(1), total);
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            with_dc_in(ctx, memory, args[0], |dctx| dctx.lines_reach(points.iter().copied()), |target, dctx| {
                 // A wide pen in GM_ADVANCED: the path's points in
                 // sixteenths, widened (#1232).
                 if crate::win32::gdipath::draw_wide_polygons(target, dctx, &points, &counts) {
@@ -1519,7 +1521,7 @@ pub fn dispatch(
         "Rectangle" => {
             let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
             let old_style = crate::win32::gdipath::old_style_pen(ctx, args[0]);
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            with_dc_in(ctx, memory, args[0], |dctx| dctx.shape_reach([a(1), a(2), a(3), a(4)], &[]), |target, dctx| {
                 if crate::win32::gdipath::draw_wide_rect(target, dctx, [a(1), a(2), a(3), a(4)], inset, old_style) {
                     return;
                 }
@@ -1549,7 +1551,7 @@ pub fn dispatch(
         }
         "Ellipse" => {
             let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            with_dc_in(ctx, memory, args[0], |dctx| dctx.shape_reach([a(1), a(2), a(3), a(4)], &[]), |target, dctx| {
                 if crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4)], inset) {
                     return;
                 }
@@ -1563,7 +1565,7 @@ pub fn dispatch(
         }
         "RoundRect" => {
             let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            with_dc_in(ctx, memory, args[0], |dctx| dctx.shape_reach([a(1), a(2), a(3), a(4)], &[]), |target, dctx| {
                 if crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4), a(5), a(6)], inset) {
                     return;
                 }
@@ -1607,7 +1609,9 @@ pub fn dispatch(
             };
             let saved = angle.and_then(|(_, sweep, _)| set_direction(Some(if sweep >= 0.0 { 1 } else { 2 })));
             let inset = crate::win32::gdipath::shape_inset(ctx, args[0]);
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            // (ArcTo's and AngleArc's line comes from the current position.)
+            let reach = |dctx: &DrawCtx| dctx.shape_reach(rect, if kind == ArcKind::To { core::slice::from_ref(&dctx.attrs.pos) } else { &[] });
+            with_dc_in(ctx, memory, args[0], reach, |target, dctx| {
                 // A solid wide pen draws the call's path, widened (#1102).
                 if angle.is_none() && crate::win32::gdipath::draw_wide_shape(target, dctx, name, &[a(1), a(2), a(3), a(4), a(5), a(6), a(7), a(8)], inset) {
                     return;
@@ -1644,8 +1648,11 @@ pub fn dispatch(
         }
         "SetPixel" | "SetPixelV" => {
             let color = args[3];
-            let mut result = u32::MAX;
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            let pixel = |dctx: &DrawCtx| {
+                let (x, y) = dctx.pt(a(1), a(2));
+                Some(Reach::filling(Rect::new(x, y, x.saturating_add(1), y.saturating_add(1)), true))
+            };
+            let drawn = with_dc_in(ctx, memory, args[0], pixel, |target, dctx| {
                 let (x, y) = dctx.pt(a(1), a(2));
                 let rgb = {
                     if color >> 24 == 0 {
@@ -1655,9 +1662,16 @@ pub fn dispatch(
                     }
                 };
                 target.plot(x, y, rgb, gfx::R2_COPYPEN);
-                result = rgb_to_colorref(target.surface.get(x, y).unwrap_or(rgb));
+                (rgb, target.surface.get(x, y).filter(|_| target.clip.contains(x, y)))
             });
-            ok(if name == "SetPixelV" { 1 } else { result })
+            if name == "SetPixelV" {
+                return ok(1);
+            }
+            // (One the clip keeps from being drawn is as it was there.)
+            ok(match drawn {
+                Some((rgb, now)) => rgb_to_colorref(now.or_else(|| pixel_of(ctx, memory, args[0], (a(1), a(2)), false)).unwrap_or(rgb)),
+                None => u32::MAX,
+            })
         }
         "GetPixel" => {
             read_screen(&mut ctx.shared.borrow_mut(), args[0], (a(1), a(2), 1, 1), 0);
@@ -1716,7 +1730,11 @@ pub fn dispatch(
                     .unwrap_or_default();
                 shared.gdi.fill_of(&attrs, brush)
             };
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            let reach = |dctx: &DrawCtx| {
+                let device = |r: &Rect| dctx.rect(r.left, r.top, r.right, r.bottom);
+                Some(Reach::inside(region.rects.iter().map(device).fold(Rect::default(), |all, r| all.union(&r))))
+            };
+            with_dc_in(ctx, memory, args[0], reach, |target, dctx| {
                 for rect in &region.rects {
                     let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
                     target.fill_rect(
@@ -1732,7 +1750,13 @@ pub fn dispatch(
         }
         "PatBlt" => {
             let rop = (args[5] >> 16) as u8;
-            with_dc(ctx, memory, args[0], |target, dctx| {
+            let place = |dctx: &DrawCtx| {
+                let (w, h) = dctx.extent(a(1), a(2), a(3), a(4));
+                dctx.blit_rect(a(1), a(2), w, h).normalized()
+            };
+            // (BLACKNESS, PATCOPY and WHITENESS take nothing of what is there.)
+            let reach = |dctx: &DrawCtx| Some(Reach::filling(place(dctx), matches!(rop, 0x00 | 0xF0 | 0xFF)));
+            with_dc_in(ctx, memory, args[0], reach, |target, dctx| {
                 if std::env::var_os("OTW_TRACE_GDI").is_some() {
                     eprintln!(
                         "[gdi] PatBlt {:?} rop={rop:#x} fill={:?} origin={:?}",
@@ -1741,9 +1765,7 @@ pub fn dispatch(
                         dctx.origin
                     );
                 }
-                let (w, h) = dctx.extent(a(1), a(2), a(3), a(4));
-                let rect = dctx.blit_rect(a(1), a(2), w, h).normalized();
-                target.pat_blt(rect, &dctx.fill, rop, dctx.brush_origin(), dctx.mono);
+                target.pat_blt(place(dctx), &dctx.fill, rop, dctx.brush_origin(), dctx.mono);
             });
             ok(1)
         }
@@ -1892,17 +1914,22 @@ pub fn dispatch(
                     return ok(0);
                 }
             }
-            with_dc_drawing(ctx, memory, hdc, |target, dctx| {
-                // (SetDIBitsToDevice's picture keeps its size: only its
-                // point is mapped, #1035.)
-                let (dw, dh) = if stretch { dctx.extent(x, y, w, h) } else { (w, h) };
+            // (SetDIBitsToDevice's picture keeps its size: only its point
+            // is mapped, #1035. Mirrored and reflected on a mirrored DC,
+            // #805; SetDIBitsToDevice's picture is not reflected, and
+            // LAYOUT_BITMAPORIENTATIONPRESERVED changes neither: as
+            // Windows, #828.)
+            let place = |dctx: &DrawCtx| {
+                if !stretch {
+                    return dctx.blit_rect_unreflected(x, y, w, h);
+                }
+                let (dw, dh) = dctx.extent(x, y, w, h);
+                dctx.stretch_dib_dest(x, y, dw, dh)
+            };
+            with_dc_drawing(ctx, memory, hdc, |dctx| Some(Reach::inside(place(dctx))), |target, dctx| {
                 let fill = dctx.fill.clone();
                 let params = BlitParams {
-                    // (Mirrored and reflected on a mirrored DC, #805;
-                    // SetDIBitsToDevice's picture is not reflected, and
-                    // LAYOUT_BITMAPORIENTATIONPRESERVED changes neither:
-                    // as Windows, #828.)
-                    dest: if name == "SetDIBitsToDevice" { dctx.blit_rect_unreflected(x, y, dw, dh) } else { dctx.stretch_dib_dest(x, y, dw, dh) },
+                    dest: place(dctx),
                     src_x: sx,
                     src_y: sy,
                     src_width: sw,
@@ -1956,16 +1983,22 @@ pub fn dispatch(
             let bits = memory.read_bytes_at(bits_va, size).unwrap_or_default();
             let mut shared = ctx.shared.borrow_mut();
             let shared = &mut *shared;
-            sync_in(memory, shared, hbm);
-            track_drawing(shared, hbm);
+            // The rows the lines given are (run-length encoded bits: any).
+            let height = info.height.unsigned_abs() as usize;
+            let rle = info.compression == 1 || info.compression == 2;
+            let last = (start as usize + lines as usize).min(height);
+            let first = (start as usize).min(last);
+            let rows = if info.height > 0 { height - last..height - first } else { first..last };
+            let bounds = shared.gdi.bitmap_surface(hbm).map_or(Rect::default(), Surface::bounds);
+            let whole = info.width.abs() >= bounds.right && bits.len() >= size;
+            let reach = (!rle).then(|| Reach::filling(Rect::new(0, rows.start as i32, bounds.right, rows.end as i32), whole));
+            let held = dib_part::Held::bring_in(memory, shared, hbm, &Region::from_rect(bounds), reach);
             if let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&hbm) {
                 // The lines given are written whole (run-length encoded
-                // bits: the pixels they set, not tracked).
-                let (height, width) = (info.height.unsigned_abs() as usize, bitmap.surface.width.max(0) as usize);
-                let rle = info.compression == 1 || info.compression == 2;
-                for line in (start as usize)..(start as usize + lines as usize).min(if rle { 0 } else { height }) {
-                    let y = if info.height > 0 { height - 1 - line } else { line };
-                    bitmap.surface.mark_drawn(y * width..(y + 1) * width);
+                // bits: the pixels they set).
+                let width = bitmap.surface.width.max(0) as usize;
+                if !rle {
+                    bitmap.surface.mark_drawn(rows.start * width..rows.end * width);
                 }
                 decode_dib(
                     &info,
@@ -1977,7 +2010,7 @@ pub fn dispatch(
             } else {
                 return ok(0);
             }
-            sync_out(memory, shared, hbm);
+            held.write_back(memory, shared);
             ok(lines)
         }
         "GetDIBits" => {
@@ -2212,7 +2245,12 @@ pub fn dispatch(
             if std::env::var_os("OTW_TRACE_GDI").is_some() {
                 eprintln!("[gdi] {name} hdc={hdc:#x} at ({x},{y}) opts={options:#x} rect={rect:?} text={:?}", String::from_utf8_lossy(&text));
             }
-            with_dc(ctx, memory, hdc, |target, dctx| {
+            let reach = |dctx: &DrawCtx| {
+                let at = if dctx.attrs.text_align & 1 != 0 { dctx.attrs.pos } else { (x, y) };
+                let along = dctx.raster_run_along(text.iter().map(|&b| dctx.face.advance(b)), dx.as_deref(), dctx.raster.across);
+                dctx.raster_text_reach(dctx.face, at, along, rises.iter().map(|&r| i64::from(r).abs()).sum(), options, rect)
+            };
+            with_dc_in(ctx, memory, hdc, reach, |target, dctx| {
                 if std::env::var_os("OTW_TRACE_GDI").is_some() {
                     eprintln!(
                         "[gdi]   origin={:?} bk={:06x} fg={:06x} mode={} clip={:?}",

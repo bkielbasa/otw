@@ -166,7 +166,7 @@ pub fn print_client(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32,
         return false;
     };
     let (cw, ch) = user::client_size(&window);
-    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+    gdi::with_dc_in(ctx, memory, hdc, |dctx| Some(gdi::Reach::filling(dctx.rect(0, 0, cw, ch), true)), |target, dctx| {
         let device = dctx.rect(0, 0, cw, ch);
         target.fill_rect(device, &gfx::Fill::Solid(colour), gfx::R2_COPYPEN, dctx.brush_origin(), dctx.mono);
     });

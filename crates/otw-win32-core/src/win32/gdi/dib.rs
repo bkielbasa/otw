@@ -863,13 +863,16 @@ pub(super) fn set_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, ha
     }
     let mut shared = ctx.shared.borrow_mut();
     let shared = &mut *shared;
-    sync_in(memory, shared, handle);
-    track_drawing(shared, handle);
-    let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) else { return 0 };
+    let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get(&handle) else { return 0 };
     let (info, stride) = bitmap_bits_layout(bitmap);
     let count = (count.unsigned_abs() as usize).min(stride * bitmap.surface.height.max(0) as usize);
     let Some(data) = memory.read_bytes_at(bits, count) else { return 0 };
     let lines = count.div_ceil(stride.max(1));
+    // (Its first rows, the last of them perhaps in part.)
+    let rows = Reach::inside(Rect::new(0, 0, bitmap.surface.width, lines as i32));
+    let clip = Region::from_rect(bitmap.surface.bounds());
+    let held = dib_part::Held::bring_in(memory, shared, handle, &clip, Some(rows));
+    let Some(GdiObject::Bitmap(bitmap)) = shared.gdi.objects.get_mut(&handle) else { return 0 };
     let words = info.stride();
     let mut rows = vec![0u8; lines * words];
     for (to, from) in rows.chunks_mut(words.max(1)).zip(data.chunks(stride.max(1))) {
@@ -885,7 +888,7 @@ pub(super) fn set_bitmap_bits(ctx: &ApiContext, memory: &mut dyn GuestMemory, ha
     let pixels = ((count / stride.max(1)) * width + ((count % stride.max(1)) * 8 / info.bpp.max(1) as usize).min(width)).min(decoded.pixels.len());
     bitmap.surface.pixels[..pixels].copy_from_slice(&decoded.pixels[..pixels]);
     bitmap.surface.mark_drawn(0..pixels);
-    sync_out(memory, shared, handle);
+    held.write_back(memory, shared);
     count as i32
 }
 

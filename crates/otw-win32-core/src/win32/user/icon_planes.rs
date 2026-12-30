@@ -500,7 +500,7 @@ pub fn copy_icon(ctx: &ApiContext, handle: u32, (cx, cy): (i32, i32)) -> Option<
 #[allow(clippy::too_many_arguments)]
 pub fn draw_icon_planes(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, planes: &IconPlanes, size: (i32, i32), flags: u32) {
     let (w, h) = (size.0.max(1), size.1.max(1));
-    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+    gdi::with_dc_in(ctx, memory, hdc, |dctx| dctx.picture_reach(x, y, w, h), |target, dctx| {
         for dy in 0..h {
             for dx in 0..w {
                 let (sx, sy) = (dx * planes.width / w, dy * planes.height / h);

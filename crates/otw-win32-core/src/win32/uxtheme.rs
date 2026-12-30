@@ -765,7 +765,12 @@ fn theme_font(ctx: &ApiContext, memory: &mut dyn GuestMemory, class: impl Into<T
 /// `opaque`: the part's own image (DrawThemeBackground), alpha 255 where
 /// drawn into a surface with an alpha byte.
 fn draw_background(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, look: &Look, rect: Rect, clip: Option<Rect>, opaque: bool) {
-    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+    // (A border or a glyph of a part smaller than it may stick out.)
+    let reach = |dctx: &gdi::DrawCtx| {
+        let around = gdi::Reach::inside(dctx.rect(rect.left, rect.top, rect.right, rect.bottom)).wider(16);
+        Some(clip.map_or(around, |c| around.within(dctx.rect(c.left, c.top, c.right, c.bottom))))
+    };
+    gdi::with_dc_in(ctx, memory, hdc, reach, |target, dctx| {
         let device = dctx.rect(rect.left, rect.top, rect.right, rect.bottom);
         let mut region = target.clip.clone();
         if let Some(clip) = clip {

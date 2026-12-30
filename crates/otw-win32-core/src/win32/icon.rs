@@ -733,7 +733,7 @@ pub fn draw_image(
 pub fn draw_image_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, image: &IconImage, size: Option<(i32, i32)>, disabled: bool, alpha: u32) {
     let (w, h) = size.filter(|(w, h)| *w > 0 && *h > 0).unwrap_or((image.width, image.height));
     let alpha = alpha.min(255);
-    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+    gdi::with_dc_in(ctx, memory, hdc, |dctx| dctx.picture_reach(x, y, w, h), |target, dctx| {
         for dy in 0..h {
             for dx in 0..w {
                 let sx = dx * image.width / w.max(1);

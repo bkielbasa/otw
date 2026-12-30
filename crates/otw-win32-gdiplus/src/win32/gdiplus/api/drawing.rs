@@ -26,7 +26,8 @@ pub(super) fn stroke(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, pen
         return s;
     }
     let r = Render::of(&g);
-    on_canvas(ctx, memory, r.target, |canvas| r.draw_path(canvas, &path, &pen))
+    let polys = r.stroke_polys(&path, &pen);
+    on_canvas_around(ctx, memory, r.target, Some(&polys.concat()), |canvas| r.fill_polys(canvas, &polys, true, r.smooth, &pen.brush, None))
 }
 
 pub(super) fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, brush: u32, path: Path) -> u32 {
@@ -35,7 +36,8 @@ pub(super) fn fill(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: u32, brush
         return s;
     }
     let r = Render::of(&g);
-    on_canvas(ctx, memory, r.target, |canvas| r.fill_path(canvas, &path, &brush, r.smooth, None))
+    let polys = r.path_polys(&path);
+    on_canvas_around(ctx, memory, r.target, Some(&polys.concat()), |canvas| r.fill_polys(canvas, &polys, path.winding, r.smooth, &brush, None))
 }
 
 pub(super) fn drawing(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, int: bool) -> Option<u32> {
@@ -180,9 +182,10 @@ fn fill_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, g: &Graphics, path:
         return s;
     }
     let r = Render::of(g);
-    on_canvas(ctx, memory, r.target, |canvas| {
+    let polys = r.path_polys(&path);
+    on_canvas_around(ctx, memory, r.target, Some(&polys.concat()), |canvas| {
         let extra = clip.map(|rc| Region::Rect(rc).mask(&r.raster, canvas.bounds()));
-        r.fill_path(canvas, &path, brush, r.text_smooth, extra.as_ref());
+        r.fill_polys(canvas, &polys, path.winding, r.text_smooth, brush, extra.as_ref());
     })
 }
 

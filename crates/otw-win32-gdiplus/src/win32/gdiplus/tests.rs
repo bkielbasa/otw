@@ -680,6 +680,40 @@ fn hbitmaps_and_icons_go_both_ways() {
     assert_eq!(t.call("GdipDisposeImage", &[bmp]), INVALID_PARAMETER);
 }
 
+/// Drawing on a DC with a DIB section, of which each call reads and writes
+/// back the box it told (#2997; the tests' GDI checks that it kept to it),
+/// leaves the picture a bitmap gets.
+#[test]
+fn graphics_on_a_section_draw_what_they_do_on_a_bitmap() {
+    let mut t = T::new();
+    let (header, out) = (t.out(), t.out());
+    let bytes: Vec<u8> = [40u32, 60, 50, 0x18_0001, 0, 0, 0, 0, 0, 0].iter().flat_map(|v| v.to_le_bytes()).collect();
+    let _ = t.m.write_bytes(header, &bytes);
+    let dcs = [0, 1].map(|_| gdi(&t.ctx, &mut t.m, "GDI32.dll", "CreateCompatibleDC", &[0]));
+    let section = gdi(&t.ctx, &mut t.m, "GDI32.dll", "CreateDIBSection", &[dcs[0], header, 0, out, 0, 0]);
+    let bitmap = crate::win32::gdi::insert_bitmap(&t.ctx, gfx::Surface::new(60, 50, 24));
+    let (image, ig) = t.canvas(8, 8);
+    t.ok("GdipGraphicsClear", &[ig, RED]);
+    let (blue, points) = (t.solid(BLUE), t.points(&[(10.0, 40.0), (14.0, 12.0), (18.0, 40.0)]));
+    for (dc, picture) in dcs.into_iter().zip([section, bitmap]) {
+        gdi(&t.ctx, &mut t.m, "GDI32.dll", "SelectObject", &[dc, picture]);
+        let g = t.make("GdipCreateFromHDC", &[dc]);
+        t.ok("GdipGraphicsClear", &[g, WHITE]);
+        t.ok("GdipSetSmoothingMode", &[g, 4]);
+        // A sharp corner's mitre, far past the points.
+        let pen = t.pen(RED, 4.0);
+        t.ok("GdipDrawLines", &[g, pen, points, 3]);
+        t.ok("GdipFillEllipse", &[g, blue, f(30.0), f(5.0), f(14.0), f(9.0)]);
+        // A turned image, in part outside.
+        t.ok("GdipRotateWorldTransform", &[g, f(30.0), 0]);
+        t.ok("GdipDrawImageRect", &[g, image, f(45.0), f(-20.0), f(21.0), f(13.0)]);
+        t.ok("GdipDeleteGraphics", &[g]);
+    }
+    let [got, expected] = [section, bitmap].map(|picture| crate::win32::gdi::bitmap_pixels(&t.ctx, &mut t.m, picture).unwrap().pixels);
+    assert!(got == expected);
+    assert!([0xFF_0000, 0x00_00FF, 0xFF_FFFF].iter().all(|colour| got.contains(colour)));
+}
+
 #[test]
 fn graphics_on_a_memory_dc_draw_into_its_bitmap() {
     let mut t = T::new();

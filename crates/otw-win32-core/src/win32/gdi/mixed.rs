@@ -816,7 +816,17 @@ pub fn draw_laid(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i3
 fn draw_placed(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, (x, y): (i32, i32), options: u32, rect: Option<Rect>, mixed: &Mixed, face: &FontFace, steps: &[i32], aligned: bool, (places, given): (Option<&super::DxPlaces>, Option<i32>)) -> u32 {
     let width: i32 = steps.iter().sum();
     let mut new_pos = None;
-    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+    let reach = |dctx: &gdi::DrawCtx| {
+        let at = if aligned && dctx.attrs.text_align & 1 != 0 { dctx.attrs.pos } else { (x, y) };
+        // (The steps are device pixels already; a shaped glyph's offset
+        // moves it from its place, and a glyph of a linked font may be as
+        // large as two cells.)
+        let moved = mixed.shaped.iter().flat_map(|(offsets, _)| offsets).fold((0, 0), |(a, b), &(u, v)| (i64::from(u).abs().max(a), i64::from(v).abs().max(b)));
+        let (back, along) = dctx.raster_run_along(mixed.advances.iter().copied(), Some(steps), 1.0);
+        let (sides, rises) = (moved.0 + 2 * i64::from(face.height), mixed.rises.iter().map(|&r| i64::from(r).abs()).sum::<i64>());
+        dctx.raster_text_reach(face, at, (back + sides, along + sides), rises + moved.1 + i64::from(face.height), options, rect)
+    };
+    gdi::with_dc_in(ctx, memory, hdc, reach, |target, dctx| {
         let align = if aligned { dctx.attrs.text_align } else { 0 };
         let (lx, ly) = if align & 1 != 0 { dctx.attrs.pos } else { (x, y) };
         // (Left to right where a mirrored DC's run lies, #805.)

@@ -936,7 +936,7 @@ pub(super) fn string_out(ctx: &ApiContext, memory: &mut dyn GuestMemory, a: &[u6
         // (On a mirrored DC under its glyphs there, #805.)
         let left = part_left(attrs.mirrored(), start_x + shift, total, left, width);
         let line = top + ascent + 1;
-        gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+        gdi::with_dc_in(ctx, memory, hdc, |dctx| Some(gdi::Reach::inside(dctx.rect(left, line, left + width, line + 1)).wider(1)), |target, dctx| {
             let device_clip = match clip {
                 Some(r) => target.clip.intersect_rect(&dctx.rect(r.left, r.top, r.right, r.bottom)),
                 None => target.clip.clone(),

@@ -76,19 +76,22 @@ pub(super) fn alpha_blend(
         // Windows, its alpha is taken as 255 for the destination's).
         source_section.is_none_or(|section| blend.per_pixel || section.masks.is_none())
     };
-    with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, |surface, clip, dst, source| {
-        let Some((source, info)) = source else { return };
+    // Where on the destination the picture goes, turned round where its
+    // right is left of its left. (Its extents from its mapped corners,
+    // signed: a flipped one placed as StretchBlt's and its picture
+    // reflected, #1035.) None: nowhere.
+    let place = |dst: &DrawCtx, info: &DrawCtx| {
         let (px, py) = dst.pt(dest.0, dest.1);
-        // (The destination's extents from its mapped corners, signed: a
-        // flipped one placed as StretchBlt's and its picture reflected,
-        // #1035.)
         let (dw, dh) = dst.extent(dest.0, dest.1, dest.2, dest.3);
+        let (sw, sh) = info.extent(src.0, src.1, src.2, src.3);
+        (dw != 0 && dh != 0 && sw > 0 && sh > 0).then(|| mirror::stretch_rects((px, py, dw, dh), (0, 0, sw, sh)).0)
+    };
+    let reach = |dst: &DrawCtx, info: Option<&DrawCtx>| Some(Reach::inside(place(dst, info?).unwrap_or_default()));
+    with_two_surfaces(ctx, memory, hdc, Some(src_dc), src, reach, |surface, clip, dst, source| {
+        let Some((source, info)) = source else { return };
+        let Some(to) = place(dst, info) else { return };
         let (sx, sy) = info.pt(src.0, src.1);
         let (sw, sh) = info.extent(src.0, src.1, src.2, src.3);
-        if dw == 0 || dh == 0 || sw <= 0 || sh <= 0 {
-            return;
-        }
-        let (to, _) = mirror::stretch_rects((px, py, dw, dh), (0, 0, sw, sh));
         let (flip_x, flip_y) = (to.right < to.left, to.bottom < to.top);
         let to = to.normalized();
         let (dx, dy, dw, dh) = (to.left, to.top, to.width(), to.height());
@@ -188,7 +191,16 @@ pub(super) fn gradient_fill(
         points.iter_mut().for_each(|point| point.alpha = 0);
     }
     let mut drawn = true;
-    let done = with_two_surfaces(ctx, memory, hdc, None, (0, 0, 0, 0), |surface, clip, dst, _| {
+    // (Between the vertices the mesh has: some may be of no shape.)
+    let corners: Vec<(i32, i32)> = indices.iter().map(|&index| (points[index].x, points[index].y)).collect();
+    let reach = |dst: &DrawCtx, _: Option<&DrawCtx>| {
+        let at = |&(x, y): &(i32, i32)| {
+            let (x, y) = dst.pt(x, y);
+            (f64::from(x), f64::from(y))
+        };
+        reach::around(corners.iter().map(at), 1.0)
+    };
+    let done = with_two_surfaces(ctx, memory, hdc, None, (0, 0, 0, 0), reach, |surface, clip, dst, _| {
         for point in &mut points {
             (point.x, point.y) = dst.pt(point.x, point.y);
         }

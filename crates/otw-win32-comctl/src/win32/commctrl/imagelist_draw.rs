@@ -20,7 +20,7 @@ const ILC_MASK: u32 = 0x1;
 #[allow(clippy::too_many_arguments)]
 pub fn draw_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, image: &ListImage, size: Option<(i32, i32)>, look: &Look) {
     let (w, h) = size.filter(|(w, h)| *w > 0 && *h > 0).unwrap_or((image.width, image.height));
-    gdi::with_dc(ctx, memory, hdc, |target, dctx| {
+    gdi::with_dc_in(ctx, memory, hdc, |dctx| dctx.picture_reach(x, y, w, h), |target, dctx| {
         for dy in 0..h {
             for dx in 0..w {
                 let (sx, sy) = (dx * image.width / w.max(1), dy * image.height / h.max(1));

@@ -327,7 +327,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let clip = g.clip();
             let mut b = clip.bounds();
             if name.contains("Visible") {
-                let canvas = canvas_bounds(ctx, memory, g.target);
+                let canvas = canvas_bounds(ctx, g.target);
                 b = if clip.is_infinite() { canvas } else { b.intersect(&canvas) };
             }
             let world = g.device().invert().map_or(b, |back| region::transformed_bounds(&b, &back));
@@ -340,7 +340,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let empty = if name == "GdipIsClipEmpty" {
                 clip.is_empty()
             } else {
-                let canvas = canvas_bounds(ctx, memory, g.target);
+                let canvas = canvas_bounds(ctx, g.target);
                 canvas.is_empty() || (!clip.is_infinite() && clip.mask(&IDENTITY, region::rect_bounds(canvas)).is_empty())
             };
             put_bool(memory, a.p(1), empty)
@@ -349,7 +349,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let Some(g) = graphics_of(ctx, h) else { return Some(INVALID_PARAMETER) };
             let p = if int { (a.i(1) as f32, a.i(2) as f32) } else { (a.f(1), a.f(2)) };
             let d = g.device().apply(p);
-            let canvas = canvas_bounds(ctx, memory, g.target);
+            let canvas = canvas_bounds(ctx, g.target);
             let inside = d.0 >= canvas.x && d.0 < canvas.right() && d.1 >= canvas.y && d.1 < canvas.bottom() && g.clip().contains(d);
             put_bool(memory, a.p(3), inside)
         }
@@ -357,7 +357,7 @@ pub(super) fn graphics(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
             let Some(g) = graphics_of(ctx, h) else { return Some(INVALID_PARAMETER) };
             let r = if int { RectF::new(a.i(1) as f32, a.i(2) as f32, a.i(3) as f32, a.i(4) as f32) } else { RectF::new(a.f(1), a.f(2), a.f(3), a.f(4)) };
             let d = region::transformed_bounds(&r, &g.device());
-            let canvas = canvas_bounds(ctx, memory, g.target);
+            let canvas = canvas_bounds(ctx, g.target);
             let area = d.intersect(&canvas);
             let visible = !area.is_empty() && (g.clip().is_infinite() || !Region::Rect(area).combine(region::INTERSECT, g.clip()).map_or(true, |r| r.is_empty()));
             put_bool(memory, a.p(5), visible)
