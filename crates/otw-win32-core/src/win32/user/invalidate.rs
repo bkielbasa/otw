@@ -32,6 +32,10 @@ pub fn invalidate(
     let Some(window) = gui.window(hwnd) else {
         return;
     };
+    // (Nothing while redraw is off here or above, #2901.)
+    if super::redraw::redraw_is_off(gui, hwnd) {
+        return;
+    }
     let (cw, ch) = client_size(window);
     let client = Rect::new(0, 0, cw, ch);
     let area = rect

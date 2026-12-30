@@ -1,0 +1,47 @@
+# Painting while WM_SETREDRAW is off (#2901): does UpdateWindow or a message loop paint such a window or its children.
+name: redraw2901
+on:
+  push:
+    branches: [ci-2901]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT redraw2901.c user32.lib /Febin/redraw2901-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\redraw2901-x86.exe > out\redraw2901-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\redraw2901-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT redraw2901.c user32.lib /Febin/redraw2901-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\redraw2901-x64.exe > out\redraw2901-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\redraw2901-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: redraw2901-${{ matrix.os }}
+          path: scripts/windows-oracle/out

@@ -1,0 +1,122 @@
+# scripts/windows-oracle/redraw2901.c on Windows Server 2025 (x64 build), run 52648500686;
+# Server 2022 and the x86 builds print the same. Without the last line, exit=0.
+redraw off=t after
+  off                    paints=0 result=0 pending=0
+  InvalidateRect         paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=0
+  on UpdateWindow        paints=0 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+redraw off=t before
+  InvalidateRect         paints=0 result=0 pending=1
+  off                    paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=0
+  on UpdateWindow        paints=0 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+redraw off=p after
+  off                    paints=0 result=0 pending=0
+  InvalidateRect         paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=0
+  on UpdateWindow        paints=0 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+redraw off=p before
+  InvalidateRect         paints=0 result=0 pending=1
+  off                    paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=0
+  on UpdateWindow        paints=0 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+redraw off=c after
+  off                    paints=0 result=0 pending=0
+  InvalidateRect         paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=0
+  on UpdateWindow        paints=0 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+redraw off=c before
+  InvalidateRect         paints=0 result=0 pending=1
+  off                    paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=0
+  on UpdateWindow        paints=0 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+hide off=t after
+  off                    paints=0 result=0 pending=0
+  InvalidateRect         paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=1
+  on UpdateWindow        paints=1 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+hide off=t before
+  InvalidateRect         paints=0 result=0 pending=1
+  off                    paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=1
+  on UpdateWindow        paints=1 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+hide off=p after
+  off                    paints=0 result=0 pending=0
+  InvalidateRect         paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=1
+  on UpdateWindow        paints=1 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+hide off=p before
+  InvalidateRect         paints=0 result=0 pending=1
+  off                    paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=1
+  on UpdateWindow        paints=1 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+hide off=c after
+  off                    paints=0 result=0 pending=0
+  InvalidateRect         paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=1
+  on UpdateWindow        paints=1 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0
+hide off=c before
+  InvalidateRect         paints=0 result=0 pending=1
+  off                    paints=0 result=0 pending=0
+  off UpdateWindow       paints=0 result=1 pending=0
+  off RedrawWindow       paints=0 result=1 pending=0
+  off pump               paints=0 result=0 pending=0
+  on                     paints=0 result=1 pending=1
+  on UpdateWindow        paints=1 result=1 pending=0
+  on RedrawWindow        paints=1 result=1 pending=0
+  on pump                paints=0 result=0 pending=0

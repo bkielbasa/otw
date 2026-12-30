@@ -52,6 +52,43 @@ pub(super) fn set_style_visible(window: &mut GuestWindow, visible: bool) {
     }
 }
 
+/// Whether WM_SETREDRAW FALSE took WS_VISIBLE from the window or from one
+/// it is a child in: nothing of it is invalidated then, so neither
+/// UpdateWindow nor the message loop has it painted (Windows Server 2025
+/// and 2022, x86 and x64, `redraw2901.c`, run 52648500686, kept as
+/// `testdata/redraw2901-windows.txt`).
+pub(super) fn redraw_is_off(gui: &GuiState, hwnd: u32) -> bool {
+    let mut current = hwnd;
+    for _ in 0..32 {
+        let Some(window) = gui.window(current) else {
+            return false;
+        };
+        if window.redraw_off {
+            return true;
+        }
+        if window.parent == 0 || window.style & WS_CHILD == 0 {
+            return false;
+        }
+        current = window.parent;
+    }
+    false
+}
+
+/// What waits to be painted of a window that redraw was taken from, and of
+/// its children, is dropped: it does not come back with the bit.
+fn drop_updates(gui: &mut GuiState, hwnd: u32) {
+    let off: Vec<u32> = gui.windows.iter().map(|w| w.hwnd).filter(|&w| redraw_is_off(gui, w)).collect();
+    for window in off {
+        if window != hwnd && !super::invalidate::is_descendant(gui, window, hwnd) {
+            continue;
+        }
+        if let Some(window) = gui.window_mut(window) {
+            window.update = Default::default();
+            window.erase = false;
+        }
+    }
+}
+
 /// DefWindowProc's WM_SETREDRAW: `on` gives the window WS_VISIBLE, else
 /// it is taken. Answers 0.
 pub(super) fn set_redraw(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
@@ -62,6 +99,7 @@ pub(super) fn set_redraw(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {
     if !on {
         // (Only a window that has the bit loses it; it stays drawn.)
         window.redraw_off = window.visible;
+        drop_updates(&mut shared.gui, hwnd);
         return 0;
     }
     if style_visible(window) {
