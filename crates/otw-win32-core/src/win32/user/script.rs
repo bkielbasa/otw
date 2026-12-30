@@ -481,6 +481,11 @@ pub fn feed_script(ctx: &ApiContext) -> bool {
     if let Some(RawInput::Move { x, y }) = shared.gui.input.back().copied() {
         shared.gui.cursor = (x, y);
     }
+    // A key or button the step lets go is up for every other program from
+    // here on, whenever this one takes it (#3007).
+    for event in shared.gui.input.iter().skip(queued) {
+        crate::win32::keystate::held::fed(event);
+    }
     // The low-level hooks are asked about the step's input first (#803).
     if queued < shared.gui.input.len() && (crate::win32::llhook::any() || !shared.gui.held.is_empty()) {
         let made: Vec<RawInput> = shared.gui.input.drain(queued..).collect();

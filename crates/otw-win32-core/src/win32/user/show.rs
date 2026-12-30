@@ -623,13 +623,18 @@ pub fn activate_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     };
     // One the rules keep from the foreground flashes on the taskbar
     // instead, as a background program's new window does on Windows.
+    let before = crate::win32::foreground::current();
     let refused = visible && !crate::win32::foreground::take(pid, top);
     // Taken from another process (or the shell): the keys are the
-    // keyboard's for it, before its WM_ACTIVATE (#2077).
+    // keyboard's for it, before its WM_ACTIVATE (#2077). And when no
+    // window of its own had it since its last one went (#3007).
     if visible && !refused {
         let fg = crate::win32::foreground::current();
         if fg.pid == pid {
-            crate::win32::keystate::held::foreground_taken(&mut ctx.shared.borrow_mut().gui, fg.generation);
+            let gui = &mut ctx.shared.borrow_mut().gui;
+            if !crate::win32::keystate::held::foreground_taken(gui, fg.generation) && before.pid == pid && before.hwnd == 0 {
+                crate::win32::keystate::held::foreground_regained(gui);
+            }
         }
     }
     {

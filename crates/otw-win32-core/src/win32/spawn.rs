@@ -938,6 +938,9 @@ pub fn ended(shared: &Rc<RefCell<SharedState>>, code: u32) {
         // GIMP plug-in's dialog, #2309.)
         let handed = kobj::with(|k| k.script_givers.contains_key(&state.pid));
         let script = (!state.helper || handed).then(|| take_script(&mut state).unwrap_or_default());
+        // (The keys the script typed to it and it never took were typed
+        // all the same: none stays held for the next program, #3007.)
+        crate::win32::keystate::held::process_ended(state.gui.held.iter().map(|(event, _)| event).chain(state.gui.input.iter()));
         (state.pid, script)
     };
     if let Some(script) = script.as_ref().filter(|_| trace()) {
@@ -1559,3 +1562,7 @@ mod top_ended_tests;
 #[cfg(test)]
 #[path = "spawn_script_tests.rs"]
 mod script_back_tests;
+
+#[cfg(test)]
+#[path = "spawn3007_tests.rs"]
+mod keys3007_tests;

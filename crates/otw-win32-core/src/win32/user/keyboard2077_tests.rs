@@ -60,7 +60,7 @@ fn section(title: &str) -> Section {
 
 /// A program's main window 0x10 with the focus, its procedure handing
 /// every message to DefWindowProc.
-fn program() -> (ApiContext, Program) {
+pub(super) fn program() -> (ApiContext, Program) {
     let ctx = ApiContext::default();
     {
         let mut shared = ctx.shared.borrow_mut();
@@ -74,7 +74,7 @@ fn program() -> (ApiContext, Program) {
 
 /// `keys` from the keyboard: the key messages the program took, and
 /// whether DefWindowProc sent it SC_KEYMENU.
-fn typed(ctx: &ApiContext, program: &mut Program, keys: &[(u32, bool)]) -> (Vec<(u32, u32, u32)>, bool) {
+pub(super) fn typed(ctx: &ApiContext, program: &mut Program, keys: &[(u32, bool)]) -> (Vec<(u32, u32, u32)>, bool) {
     for &(vk, down) in keys {
         ctx.shared.borrow_mut().gui.push_input(RawInput::Key { vk, down, ch: None, origin: None, given: None });
     }

@@ -1,0 +1,92 @@
+# Measured on Windows by OTW's own probe scripts/windows-oracle/keys3007.c
+# (GitHub Actions run 52698754309, 2026-12-30, Windows Server 2025 and 2022,
+# x64; both gave these lines). Kept: the section titles, the keys typed, the
+# key messages and thread T's key state; see notes/keys3007.md.
+## Alt+N closes A
+-- SendInput A4 down: 1
+-- SendInput 4E down: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 n 0 async ctrl 0 shift 0 alt 1 n 1
+A: WM_SYSKEYDOWN 004e 20310001 keys ctrl 0 shift 0 alt 1 n 1 async ctrl 0 shift 0 alt 1 n 1
+T: A closed: its window none; T's keys ctrl 0 shift 0 alt 1 n 1 async ctrl 0 shift 0 alt 1 n 1
+-- SendInput 4E up: 1
+-- SendInput A4 up: 1
+B: WM_SYSKEYUP 004e e0310001 keys ctrl 0 shift 0 alt 1 n 0 async ctrl 0 shift 0 alt 0 n 0
+B: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: keys let go: its window none; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+-- SendInput 58 down: 1
+-- SendInput 58 up: 1
+A2: WM_KEYDOWN 0058 002d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+A2: WM_KEYUP 0058 c02d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: X typed: its window A2; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+## Ctrl+N closes A
+-- SendInput A2 down: 1
+-- SendInput 4E down: 1
+A: WM_KEYDOWN 0011 001d0001 keys ctrl 1 shift 0 alt 0 n 0 async ctrl 1 shift 0 alt 0 n 1
+A: WM_KEYDOWN 004e 00310001 keys ctrl 1 shift 0 alt 0 n 1 async ctrl 1 shift 0 alt 0 n 1
+T: A closed: its window none; T's keys ctrl 1 shift 0 alt 0 n 1 async ctrl 1 shift 0 alt 0 n 1
+-- SendInput 4E up: 1
+-- SendInput A2 up: 1
+B: WM_KEYUP 004e c0310001 keys ctrl 1 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+B: WM_KEYUP 0011 c01d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: keys let go: its window none; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+-- SendInput 58 down: 1
+-- SendInput 58 up: 1
+A2: WM_KEYDOWN 0058 002d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+A2: WM_KEYUP 0058 c02d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: X typed: its window A2; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+## Shift+N closes A
+-- SendInput A0 down: 1
+-- SendInput 4E down: 1
+A: WM_KEYDOWN 0010 002a0001 keys ctrl 0 shift 1 alt 0 n 0 async ctrl 0 shift 1 alt 0 n 1
+A: WM_KEYDOWN 004e 00310001 keys ctrl 0 shift 1 alt 0 n 1 async ctrl 0 shift 1 alt 0 n 1
+T: A closed: its window none; T's keys ctrl 0 shift 1 alt 0 n 1 async ctrl 0 shift 1 alt 0 n 1
+-- SendInput 4E up: 1
+-- SendInput A0 up: 1
+B: WM_KEYUP 004e c0310001 keys ctrl 0 shift 1 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+B: WM_KEYUP 0010 c02a0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: keys let go: its window none; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+-- SendInput 58 down: 1
+-- SendInput 58 up: 1
+A2: WM_KEYDOWN 0058 002d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+A2: WM_KEYUP 0058 c02d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: X typed: its window A2; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+## Alt alone closes A
+-- SendInput A4 down: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 n 0 async ctrl 0 shift 0 alt 1 n 0
+T: A closed: its window none; T's keys ctrl 0 shift 0 alt 1 n 0 async ctrl 0 shift 0 alt 1 n 0
+-- SendInput A4 up: 1
+B: WM_SYSKEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: keys let go: its window none; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+-- SendInput 58 down: 1
+-- SendInput 58 up: 1
+A2: WM_KEYDOWN 0058 002d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+A2: WM_KEYUP 0058 c02d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: X typed: its window A2; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+## Ctrl alone closes A
+-- SendInput A2 down: 1
+A: WM_KEYDOWN 0011 001d0001 keys ctrl 1 shift 0 alt 0 n 0 async ctrl 1 shift 0 alt 0 n 0
+T: A closed: its window none; T's keys ctrl 1 shift 0 alt 0 n 0 async ctrl 1 shift 0 alt 0 n 0
+-- SendInput A2 up: 1
+B: WM_KEYUP 0011 c01d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: keys let go: its window none; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+-- SendInput 58 down: 1
+-- SendInput 58 up: 1
+A2: WM_KEYDOWN 0058 002d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+A2: WM_KEYUP 0058 c02d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: X typed: its window A2; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+## Alt+N closes A, A2 made under the keys
+-- SendInput A4 down: 1
+-- SendInput 4E down: 1
+A: WM_SYSKEYDOWN 0012 20380001 keys ctrl 0 shift 0 alt 1 n 0 async ctrl 0 shift 0 alt 1 n 1
+A: WM_SYSKEYDOWN 004e 20310001 keys ctrl 0 shift 0 alt 1 n 1 async ctrl 0 shift 0 alt 1 n 1
+T: A closed: its window none; T's keys ctrl 0 shift 0 alt 1 n 1 async ctrl 0 shift 0 alt 1 n 1
+-- SendInput 4E up: 1
+-- SendInput A4 up: 1
+A2: WM_SYSKEYUP 004e e0310001 keys ctrl 0 shift 0 alt 1 n 0 async ctrl 0 shift 0 alt 0 n 0
+A2: WM_KEYUP 0012 c0380001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: keys let go: its window A2; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+-- SendInput 58 down: 1
+-- SendInput 58 up: 1
+A2: WM_KEYDOWN 0058 002d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+A2: WM_KEYUP 0058 c02d0001 keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0
+T: X typed: its window A2; T's keys ctrl 0 shift 0 alt 0 n 0 async ctrl 0 shift 0 alt 0 n 0

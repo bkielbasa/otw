@@ -272,6 +272,8 @@ mod repeats2287_tests;
 #[cfg(test)]
 mod keyboard2077_tests;
 #[cfg(test)]
+mod keyboard3007_tests;
+#[cfg(test)]
 mod keyboard2088_tests;
 #[cfg(test)]
 mod keyboard2097_tests;

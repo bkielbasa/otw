@@ -208,14 +208,31 @@ struct Keyboard {
     /// The headless runner's script types (`fed_by_script`): its keys are
     /// told as they are delivered.
     script: bool,
+    /// How many releases of each key and button the script queued for a
+    /// program that has not taken them yet (`fed`): let go already for
+    /// every other program (`settled`).
+    fed_up: [u8; 256],
+}
+
+/// Nothing told of the keyboard.
+const UNKNOWN: Keyboard = Keyboard { held: None, desktop: false, script: false, fed_up: [0; 256] };
+
+/// The key or button a script's event lets go (`fed`); None for another
+/// event: a press, a move, a key a program typed.
+fn released(event: &RawInput) -> Option<usize> {
+    match *event {
+        RawInput::Key { vk, down: false, given: None, .. } => Some(one_side(vk) as usize & 0xFF),
+        RawInput::Button { button, down: false, .. } => Some([0x01, 0x02, 0x04][button.min(2) as usize]),
+        _ => None,
+    }
 }
 
 // Each unit test has its own: they run side by side.
-static KEYBOARD: std::sync::Mutex<Keyboard> = std::sync::Mutex::new(Keyboard { held: None, desktop: false, script: false });
+static KEYBOARD: std::sync::Mutex<Keyboard> = std::sync::Mutex::new(UNKNOWN);
 
 #[cfg(any(test, feature = "testing"))]
 std::thread_local! {
-    static TEST_KEYBOARD: core::cell::Cell<Keyboard> = const { core::cell::Cell::new(Keyboard { held: None, desktop: false, script: false }) };
+    static TEST_KEYBOARD: core::cell::Cell<Keyboard> = const { core::cell::Cell::new(UNKNOWN) };
 }
 
 fn with<R>(f: impl FnOnce(&mut Keyboard) -> R) -> R {
@@ -275,6 +292,7 @@ pub fn run_starts() {
     with(|k| {
         if !k.desktop {
             k.held = None;
+            k.fed_up = [0; 256];
         }
     });
 }
@@ -303,6 +321,9 @@ pub fn delivered(event: &RawInput) {
         if !k.script || k.desktop {
             return;
         }
+        if let Some(vk) = released(event) {
+            k.fed_up[vk] = k.fed_up[vk].saturating_sub(1);
+        }
         match *event {
             RawInput::Key { given: Some(_), .. } => {}
             RawInput::Key { vk, down, .. } => k.held.get_or_insert_with(Held::new).key(vk & 0xFF, down),
@@ -312,9 +333,56 @@ pub fn delivered(event: &RawInput) {
     });
 }
 
+/// The headless runner's script queued `event` for a program: a release
+/// (of a key, of a button) is the keyboard's for every other program from
+/// here on (`settled`), though it is told only as the program takes it
+/// (`delivered`). The script's `k` queues a key's press and release at
+/// once, and its `ku` may be fed while the program is still busy with the
+/// key before: a program whose window took the foreground meanwhile took
+/// the key as held, and its release, waiting in the first one's input,
+/// never came to it (#3007).
+pub fn fed(event: &RawInput) {
+    with(|k| {
+        if !k.script || k.desktop {
+            return;
+        }
+        if let Some(vk) = released(event) {
+            k.fed_up[vk] = k.fed_up[vk].saturating_add(1);
+        }
+    });
+}
+
+/// A process ended with `input` not taken: what the script typed to it
+/// was typed all the same, so the keys and buttons in it are the
+/// keyboard's now (`delivered`). The release of the key whose press ended
+/// the program (the N of Alt+N in a "save the changes?" box, an Enter)
+/// left that key held for every program after it (#3007). With a desktop
+/// the keyboard was told of each key as it was typed.
+pub fn process_ended<'a>(input: impl Iterator<Item = &'a RawInput>) {
+    for event in input {
+        delivered(event);
+    }
+}
+
 /// The keyboard's keys now; None when nothing told of them.
 pub fn now() -> Option<Held> {
     with(|k| k.held)
+}
+
+/// The keyboard's keys (`now`) for a program other than the ones a script
+/// queued releases for (`fed`): those keys and buttons are up. `own`: how
+/// many releases of each wait in the asking program's own input, which
+/// are not let go for it yet. With them, whether a desktop tells.
+fn settled(own: &[u8; 256]) -> Option<(Held, bool)> {
+    with(|k| {
+        let mut held = k.held?;
+        for vk in 0..256 {
+            if k.fed_up[vk] > own[vk] {
+                super::change(&mut held.keys, vk as u32, false, false);
+            }
+        }
+        Some((held, k.desktop))
+    })
 }
 
 /// GetAsyncKeyState of `vk` from the keyboard (`Held::asked`); None when
@@ -343,7 +411,7 @@ pub fn foreground_changed() {
 /// A unit test's keyboard: nothing told of it again.
 #[cfg(any(test, feature = "testing"))]
 pub fn forget() {
-    with(|k| *k = Keyboard { held: None, desktop: false, script: false });
+    with(|k| *k = UNKNOWN);
 }
 
 /// The keys of the mouse (its buttons, VK_LBUTTON..VK_XBUTTON2).
@@ -397,7 +465,26 @@ pub fn foreground_taken(gui: &mut GuiState, generation: u64) -> bool {
         return false;
     }
     gui.keyboard_generation = generation;
-    let Some((held, desktop)) = with(|k| k.held.map(|held| (held, k.desktop))) else { return false };
+    retake(gui)
+}
+
+/// A window of the process whose state `gui` is took the foreground, and
+/// none of its windows had it before though the foreground was still its
+/// own (its only window went and the next one came: a dialog answered
+/// before the program's window is made). With nothing waiting for it,
+/// its keys are the keyboard's (`take`): what came up meanwhile came up
+/// for no window of it (keys2088.c: a thread with no window reads the
+/// keyboard's). Whether they became the keyboard's.
+pub fn foreground_regained(gui: &mut GuiState) -> bool {
+    !key_input_waits(gui) && retake(gui)
+}
+
+fn retake(gui: &mut GuiState) -> bool {
+    let mut own = [0u8; 256];
+    for vk in gui.input.iter().filter_map(released) {
+        own[vk] = own[vk].saturating_add(1);
+    }
+    let Some((held, desktop)) = settled(&own) else { return false };
     // (What a script types is told of only as it is delivered, but for
     // what a program typed: `typed`.)
     let waiting: Vec<(u32, bool)> = gui
@@ -435,7 +522,7 @@ pub fn before_reading(gui: &mut GuiState, pid: u32, foreground: u32) -> bool {
     if foreground == pid || key_input_waits(gui) {
         return false;
     }
-    match now() {
+    match settled(&[0; 256]).map(|(held, _)| held) {
         Some(held) if gui.keyboard_seen != Some(held.changes) => {
             take(gui, &held);
             true
@@ -447,3 +534,7 @@ pub fn before_reading(gui: &mut GuiState, pid: u32, foreground: u32) -> bool {
 #[cfg(test)]
 #[path = "held_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "held3007_tests.rs"]
+mod tests3007;

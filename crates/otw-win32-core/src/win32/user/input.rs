@@ -56,7 +56,9 @@ pub(super) fn key_state_value(state: u8) -> u32 {
 /// it is not the foreground's and no key input waits for it, the state is
 /// the keyboard's (`keystate::held::before_reading`, #2088).
 pub(super) fn keys_before_reading(ctx: &ApiContext) {
-    let foreground = crate::win32::foreground::current().pid;
+    // (A process whose foreground window went and that has made no other
+    // yet has none: its keys are the keyboard's too, #3007.)
+    let foreground = Some(crate::win32::foreground::current()).filter(|fg| fg.hwnd != 0).map_or(0, |fg| fg.pid);
     let mut shared = ctx.shared.borrow_mut();
     let pid = shared.pid;
     crate::win32::keystate::held::before_reading(&mut shared.gui, pid, foreground);
@@ -381,6 +383,16 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
             let alt_before = shared.gui.async_keys[0x12] & 0x80 != 0;
             crate::win32::keystate::routed(&mut shared.gui, key, down);
             crate::win32::keystate::held::alt_with_key(&mut shared.gui.alt_with_key, alt_before, vk, down);
+            // Alt let go here though it went down for another program
+            // (which closed, or lost the keyboard, under it): whether a
+            // key went down with it is the keyboard's to say (keys2058.c:
+            // the window behind got WM_KEYUP for the Alt of the Alt+F4 that
+            // closed the one in front), not what this program saw (#3007).
+            if !down && vk == 0x12 && !alt_before {
+                if let Some(held) = crate::win32::keystate::held::now() {
+                    shared.gui.alt_with_key = held.alt_with_key;
+                }
+            }
             // (A hot key taken under Alt was a key pressed under it, #2438.)
             if !down && vk == 0x12 && crate::win32::hotkey::alt_had_hot_key() {
                 shared.gui.alt_with_key = true;
@@ -401,6 +413,12 @@ pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event:
                 eprintln!("[input] key {vk:#x} {} -> {target:#x} {class:?} (thread {})", if down { "down" } else { "up" }, memory.current_thread());
             }
             if target == 0 {
+                // No window to take it: no message comes of it, and the
+                // state GetKeyState gives follows at once. (On Windows a
+                // thread with no window reads the keyboard's, keys2088.c.)
+                // The Alt of an Alt+N that closed a program's only window
+                // stayed down for the window it made next (#3007).
+                crate::win32::keystate::no_message(&mut shared.gui, key, down);
                 return false;
             }
             // A system key: one typed with Alt held and Ctrl not (as the

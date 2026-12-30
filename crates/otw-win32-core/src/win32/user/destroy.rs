@@ -241,13 +241,17 @@ pub(super) fn forget_messages(gui: &mut GuiState, hwnd: u32) {
                 true
             }
             _ => {
-                buttons.extend(crate::win32::keystate::button_of(m).map(|_| *m));
+                if crate::win32::keystate::button_of(m).is_some() || matches!(m.message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP) {
+                    buttons.push(*m);
+                }
                 false
             }
         }
     });
     // (A button's message gone with its window still presses or lets go
-    // the button for GetKeyState: no button stays down for the program.)
+    // the button for GetKeyState: no button stays down for the program.
+    // A key's too, with no window left to take it: the Alt let go after
+    // the Alt+N that closed the program's only window, #3007.)
     for message in buttons {
         crate::win32::keystate::taken(gui, &message);
     }
