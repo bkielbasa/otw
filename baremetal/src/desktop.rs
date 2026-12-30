@@ -36,6 +36,8 @@ mod kept;
 mod looks;
 mod masked;
 mod moves;
+mod owed;
+use owed::{deactivate, deactivate_programs};
 mod present;
 mod rate;
 mod stacking;
@@ -1065,24 +1067,6 @@ impl Desktop {
             // Until input comes or a program draws, a millisecond at most.
             wakeup::sleep_desktop(frames::next_due(self.last_frame, interactive));
         }
-    }
-
-    /// A dialog of the shell's over window `hwnd` of process `pid` closed:
-    /// the window is activated again, unless it was minimized meanwhile
-    /// (Windows never brings a minimized window back by activating it:
-    /// the desktop keeps the foreground then, #698).
-    fn give_back(&self, pid: u32, hwnd: u32) {
-        let mut running = RUNNING.lock().unwrap();
-        let list = &mut running.0;
-        let Some(at) = list.iter().position(|r| r.pid == pid && on_screen(r)) else {
-            return;
-        };
-        let again = look_state_mut(&list[at], Look::Act).is_some_and(|mut shared| otw_vm::win32::user::activate_again(&mut shared.gui, hwnd));
-        if !again {
-            return;
-        }
-        otw_vm::win32::foreground::set_by_user(pid, hwnd);
-        stacking::follow(list);
     }
 
     /// Type Ctrl+V into the program that has the keyboard, as Windows'
@@ -2489,34 +2473,6 @@ impl Desktop {
 fn set_lights(locks: crate::keymap::Locks) {
     io::ps2_set_lights(locks.ps2_lights());
     crate::usb::hid::set_lights(locks.usb_lights());
-}
-
-/// Make every program's active window inactive (each program's own thread
-/// sends the messages).
-fn deactivate_programs() {
-    // The shell (OTW's own) has the foreground now.
-    otw_vm::win32::foreground::set_by_user(0, 0);
-    let running = RUNNING.lock().unwrap();
-    for r in &running.0 {
-        deactivate(r);
-    }
-}
-
-/// Make a program's active window inactive (once it gives its lock up,
-/// if it keeps it now: #563).
-fn deactivate(r: &Running) {
-    match look_state_mut(r, Look::Other) {
-        Some(mut shared) => {
-            if shared.gui.active_hwnd != 0 {
-                shared.gui.pending_deactivate = true;
-                drop(shared);
-                // Its active window's thread hears it, even waiting in
-                // MsgWaitForMultipleObjects (#713).
-                otw_vm::win32::kobj::wake(r.pid, otw_vm::win32::kobj::KEY_MESSAGES);
-            }
-        }
-        None => r.owed.deactivate.store(true, Ordering::Release),
-    }
 }
 
 /// The pointer left program `r`'s windows for the shell or another

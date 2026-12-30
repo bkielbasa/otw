@@ -161,10 +161,8 @@ pub(super) fn settle_owed(screen: (i32, i32)) {
         if r.owed.screen.swap(false, Ordering::AcqRel) {
             otw_vm::win32::user::screen_changed(&mut shared.gui, screen.0, screen.1);
         }
-        let deactivated = r.owed.deactivate.swap(false, Ordering::AcqRel) && shared.gui.active_hwnd != 0;
-        if deactivated {
-            shared.gui.pending_deactivate = true;
-        }
+        // (Made inactive, then active again after a dialog of the shell's, #3036.)
+        let deactivated = r.owed.settle_activation(&mut shared.gui);
         // (The user's switch to it, before the keys typed after it, #3027.)
         let switched = super::switching::settle_switch(r, &mut shared);
         let input = r.owed.take_input();

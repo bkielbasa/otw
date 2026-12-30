@@ -24,13 +24,17 @@ impl Owed {
     }
 
     /// The user switched to its window `hwnd` (0: its first on the
-    /// taskbar) while its lock was busy; the last such choice counts.
+    /// taskbar) while its lock was busy; the last such choice counts, and
+    /// an activation owed from before it (#3036) is off.
     pub fn switch_to(&self, hwnd: u32) {
+        self.forget_activation();
         *self.switch() = Some(hwnd);
     }
 
-    /// The switch owed is carried out now, or no longer wanted.
+    /// The switch owed is carried out now, or no longer wanted (as is an
+    /// activation owed from before it).
     pub fn switch_done(&self) {
+        self.forget_activation();
         *self.switch() = None;
     }
 

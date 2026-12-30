@@ -717,6 +717,9 @@ pub struct Owed {
     /// Its active window is to be made inactive (another program, or the
     /// shell, took the foreground).
     pub deactivate: AtomicBool,
+    /// This window is to be activated again (0: none): a dialog of the
+    /// shell's over it closed (#3036).
+    activate: AtomicU32,
     /// The pointer left its windows for the shell or another program
     /// (`user::pointer_left_program`, #699).
     pub left: AtomicBool,
@@ -728,6 +731,38 @@ pub struct Owed {
 mod owed_switch;
 
 impl Owed {
+    /// Its active window is to be made inactive: an activation it did not
+    /// hear of yet is off.
+    pub fn owe_deactivation(&self) {
+        self.activate.store(0, Ordering::Release);
+        self.deactivate.store(true, Ordering::Release);
+    }
+
+    /// `hwnd` is to be activated again, after any deactivation it is owed
+    /// (#3036: a program busy while a question of the shell's was up and
+    /// answered never heard it was in use again, and had no focus).
+    pub fn owe_activation(&self, hwnd: u32) {
+        self.activate.store(hwnd, Ordering::Release);
+    }
+
+    /// Stop owing an activation (the program is deactivated at once).
+    pub fn forget_activation(&self) {
+        self.activate.store(0, Ordering::Release);
+    }
+
+    /// Tell `gui` of the activation changes owed: the deactivation, then
+    /// the activation (its threads take them in that order). Whether there
+    /// was anything to hear.
+    pub fn settle_activation(&self, gui: &mut GuiState) -> bool {
+        let deactivated = self.deactivate.swap(false, Ordering::AcqRel) && gui.active_hwnd != 0;
+        if deactivated {
+            gui.pending_deactivate = true;
+        }
+        let hwnd = self.activate.swap(0, Ordering::AcqRel);
+        let activated = hwnd != 0 && crate::win32::user::activate_again(gui, hwnd);
+        deactivated || activated
+    }
+
     fn queue(&self) -> std::sync::MutexGuard<'_, std::collections::VecDeque<crate::win32::RawInput>> {
         self.input.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -772,7 +807,12 @@ impl Owed {
 
     /// Whether anything waits for it.
     pub fn any(&self) -> bool {
-        self.has_input() || self.screen.load(Ordering::Acquire) || self.deactivate.load(Ordering::Acquire) || self.left.load(Ordering::Acquire) || self.switch_waits()
+        self.has_input()
+            || self.screen.load(Ordering::Acquire)
+            || self.deactivate.load(Ordering::Acquire)
+            || self.activate.load(Ordering::Acquire) != 0
+            || self.left.load(Ordering::Acquire)
+            || self.switch_waits()
     }
 
     /// The input owed, oldest first (it is the program's now).
@@ -796,6 +836,10 @@ mod frame_look_tests;
 #[cfg(test)]
 #[path = "published_change_tests.rs"]
 mod change_tests;
+
+#[cfg(test)]
+#[path = "published_owed_tests.rs"]
+mod owed_tests;
 
 #[cfg(test)]
 mod tests {

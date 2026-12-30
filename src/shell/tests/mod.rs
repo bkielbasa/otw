@@ -326,6 +326,7 @@ mod get_started_order;
 mod components_page;
 mod install_otw;
 mod job_under;
+mod hung_answers;
 mod logon_startup;
 mod menu_grid;
 mod default_apps;

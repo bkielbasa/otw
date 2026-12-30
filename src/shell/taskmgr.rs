@@ -902,13 +902,31 @@ impl Shell {
         matches!(self.dialog.as_ref().map(|d| &d.kind), Some(super::DialogKind::Hung(asked)) if *asked == pid)
     }
 
-    /// Programs answer again: they may be asked about once more.
-    pub(super) fn forget_waits(&mut self) {
-        if self.waited.is_empty() {
-            return;
-        }
+    /// Programs answer again: they may be asked about once more, and a
+    /// question about one goes by itself, as on Windows, as does one about
+    /// a program that ended (#3036). Nothing is sent to the program: what
+    /// brought the question up (an Alt+F4) is not given to it again.
+    /// Whether a question went.
+    pub(super) fn forget_waits(&mut self) -> bool {
         let at = procs::now();
-        self.waited.retain(|&pid| procs::find(pid).is_some_and(|info| info.hung(at)));
+        if !self.waited.is_empty() {
+            self.waited.retain(|&pid| procs::find(pid).is_some_and(|info| info.hung(at)));
+        }
+        // (A program that shows no window now may not have told of the one
+        // it was asked about: it is not taken to answer.)
+        let over = |dialog: &super::Dialog| match dialog.kind {
+            super::DialogKind::Hung(pid) => procs::find(pid).is_none_or(|info| info.windows.iter().any(|w| w.visible) && !info.hung(at)),
+            _ => false,
+        };
+        let waiting = self.dialogs_under.len();
+        self.dialogs_under.retain(|dialog| !over(dialog));
+        let mut went = self.dialogs_under.len() != waiting;
+        if self.dialog.as_ref().is_some_and(over) {
+            self.dialog = None;
+            self.dialog_closed();
+            went = true;
+        }
+        went
     }
 }
 

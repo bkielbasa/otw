@@ -191,7 +191,7 @@ impl Shell {
     pub fn tick(&mut self) -> bool {
         // Task Manager's figures, and the programs it asked to close.
         let tasks = self.tick_task_manager();
-        self.forget_waits();
+        let tasks = self.forget_waits() || tasks;
         // The master volume, kept across restarts once it stays still.
         self.keep_volume(crate::shell::now());
         // The microphone's icon: shows while a program records (#501).
