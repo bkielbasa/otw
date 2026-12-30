@@ -4805,12 +4805,16 @@
 [msacm32.dll]
 [msasn1.dll]
 [mscms.dll]
+6 CloseColorProfile
 37 DllCanUnloadNow
 38 DllGetClassObject
 43 GetColorDirectoryA
 44 GetColorDirectoryW
+47 GetColorProfileFromHandle
 54 GetStandardColorSpaceProfileA
 55 GetStandardColorSpaceProfileW
+69 OpenColorProfileA
+70 OpenColorProfileW
 95 WcsGetDefaultColorProfile
 96 WcsGetDefaultColorProfileSize
 98 WcsGetUsePerUserProfiles
