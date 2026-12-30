@@ -63,6 +63,7 @@ impl Turn {
     fn call(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
         let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), self.m.ptr_size() == 8);
         loop {
+            crate::win32::sync::whole_slice(&self.ctx);
             let answer = SystemCalls::call(&self.ctx, &mut self.m, dll, &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value;
             if !self.m.is_off() || self.ctx.shared.borrow().sync.waits_for_thread(self.thread) {
                 return answer;
@@ -407,6 +408,7 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             let thread_a = crate::win32::tid::new_thread(second.pid);
             let mut a = Movable::new(ptr_size, thread_a);
             let read_args = Args::from_wide(&[STD_INPUT as u64, BUFFER as u64, 64, OUT as u64, 0], wide);
+            crate::win32::sync::whole_slice(&second.ctx);
             SystemCalls::call(&second.ctx, &mut a, KERNEL, &ImportName::ByName("ReadFile".into()), &read_args, 0).unwrap();
             assert!(a.off && cancel::is_reading(second.pid, thread_a));
 
@@ -427,6 +429,7 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             }
             let self_handle = if wide { 0xFFFF_FFFF_FFFF_FFFE } else { 0xFFFF_FFFE };
             let set_args = Args::from_wide(&[self_handle, u64::from(CONTEXT)], wide);
+            crate::win32::sync::whole_slice(&second.ctx);
             let set = SystemCalls::call(&second.ctx, &mut a, KERNEL, &ImportName::ByName("SetThreadContext".into()), &set_args, 0).unwrap();
             assert_eq!((set.value, a.resumed.as_ref().map(|r| r.rip)), (1, Some(0x60_0000)));
             assert!(!cancel::is_reading(second.pid, thread_a), "left by SetThreadContext");
@@ -447,6 +450,7 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             let thread_a = crate::win32::tid::new_thread(second.pid);
             let mut a = Movable::new(ptr_size, thread_a);
             let read_args = Args::from_wide(&[STD_INPUT as u64, BUFFER as u64, 64, OUT as u64, 0], wide);
+            crate::win32::sync::whole_slice(&second.ctx);
             SystemCalls::call(&second.ctx, &mut a, KERNEL, &ImportName::ByName("ReadFile".into()), &read_args, 0).unwrap();
             assert!(a.off && cancel::is_reading(second.pid, thread_a));
 
@@ -460,9 +464,11 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
                 a.write_u64(CONTEXT + 0x98, u64::from(SP)).unwrap();
                 a.write_u64(CONTEXT + 0xF8, 0x60_0000).unwrap();
                 let unwind = Args::from_wide(&[u64::from(CONTEXT), 0], true);
+                crate::win32::sync::whole_slice(&second.ctx);
                 SystemCalls::call(&second.ctx, &mut a, NTDLL, &ImportName::ByName("RtlRestoreContext".into()), &unwind, 0).unwrap();
             } else {
                 let unwind = Args::from_wide(&[u64::from(FRAME), 0x60_0000, 0, 0], false);
+                crate::win32::sync::whole_slice(&second.ctx);
                 SystemCalls::call(&second.ctx, &mut a, NTDLL, &ImportName::ByName("RtlUnwind".into()), &unwind, 0).unwrap();
             }
             assert!(!cancel::is_reading(second.pid, thread_a), "left by exception unwind {ptr_size}");
@@ -565,6 +571,7 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             let thread_a = crate::win32::tid::new_thread(second.pid);
             let mut a = Movable::new(ptr_size, thread_a);
             let read_args = Args::from_wide(&[STD_INPUT as u64, BUFFER as u64, 64, OUT as u64, 0], wide);
+            crate::win32::sync::whole_slice(&second.ctx);
             SystemCalls::call(&second.ctx, &mut a, KERNEL, &ImportName::ByName("ReadFile".into()), &read_args, 0).unwrap();
             assert!(a.off);
             second.start_kind("ReadFile");
@@ -591,6 +598,7 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
                 fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
                     assert_eq!(id, self.1.thread);
                     self.1.off = false;
+                    crate::win32::sync::whole_slice(self.0);
                     let done = SystemCalls::call(self.0, self.1, KERNEL, &ImportName::ByName("ReadFile".into()), &self.3, 0).unwrap();
                     assert_eq!(done.value, 1);
                     Some(ThreadRun::Waiting)
