@@ -1,0 +1,28 @@
+# OTW's scripts/windows-oracle/fx2961.c on Windows Server 2025 (GitHub Actions run 52654162190, x64).
+# The x86 build and Server 2022 printed the same lines.
+remote=0
+power r=1 bytes=0180ff00ffffffffffffffff
+animation W cbSize=8 uiParam=8 r=1 err=57005 bytes=0800000000000000cdcdcdcd
+animation W cbSize=0 uiParam=8 r=0 err=57005 bytes=00000000cdcdcdcdcdcdcdcd
+animation W cbSize=0 uiParam=0 r=0 err=57005 bytes=00000000cdcdcdcdcdcdcdcd
+animation W cbSize=12 uiParam=12 r=0 err=57005 bytes=0c000000cdcdcdcdcdcdcdcd
+animation A cbSize=0 uiParam=8 r=0 err=57005 bytes=00000000cdcdcdcdcdcdcdcd
+animation A cbSize=0 uiParam=0 r=0 err=57005 bytes=00000000cdcdcdcdcdcdcdcd
+animation A cbSize=12 uiParam=12 r=0 err=57005 bytes=0c000000cdcdcdcdcdcdcdcd
+animation null r=0 err=57005
+setanimation 1 r=1 err=57005
+animation W cbSize=8 uiParam=8 r=1 err=57005 bytes=0800000001000000cdcdcdcd
+animation W cbSize=8 uiParam=0 r=0 err=57005 bytes=0800000000000000cdcdcdcd
+animation A cbSize=8 uiParam=0 r=0 err=57005 bytes=0800000000000000cdcdcdcd
+gets default 0x1000=0 0x1002=0 0x1004=0 0x1006=0 0x1008=1 0x100a=0 0x100e=1 0x1012=1 0x1014=0 0x1016=0 0x1018=1 0x101a=0 0x1020=1 0x1022=1 0x1024=0 0x103e=1 0x1042=0
+mask default r=0 bin=9012038010000000
+mask 0x1002=1 r=1 err=57005 get=1 r=0 bin=9212038010000000
+mask 0x1004=1 r=1 err=57005 get=1 r=0 bin=9412038010000000
+mask 0x1006=1 r=1 err=57005 get=1 r=0 bin=9812038010000000
+mask 0x1014=1 r=1 err=57005 get=1 r=0 bin=9016038010000000
+mask 0x1016=1 r=1 err=57005 get=1 r=0 bin=901a038010000000
+mask 0x1042=1 r=1 err=57005 get=1 r=0 bin=9012038012000000
+uisettings on AnimationsEnabled hr=0 bytes=01cdcdcdcdcdcdcd
+uisettings on CaretBrowsingEnabled hr=0 bytes=00cdcdcdcdcdcdcd
+uisettings off AnimationsEnabled hr=0 bytes=00cdcdcdcdcdcdcd
+uisettings off CaretBrowsingEnabled hr=0 bytes=00cdcdcdcdcdcdcd

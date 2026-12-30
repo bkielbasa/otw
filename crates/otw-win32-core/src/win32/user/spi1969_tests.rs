@@ -42,7 +42,9 @@ fn dword_gets_write_what_windows_writes() {
             assert_eq!(field(line, "written"), "4", "{line}");
             memory.write_bytes(DATA, &[0xCD; 8]).unwrap();
             assert_eq!(call(&ctx, &mut memory, name, &[action, 0, DATA, 0]), number(field(line, "r")), "{x64} {line}");
-            assert_eq!(memory.read_u32(DATA).unwrap(), number(field(line, "dword")), "{x64} {line}");
+            // (The effects a client has on, which a Server keeps off, #2961.)
+            let windows = if CLIENT_EFFECTS.contains(&action) { 1 } else { number(field(line, "dword")) };
+            assert_eq!(memory.read_u32(DATA).unwrap(), windows, "{x64} {line}");
             assert_eq!(memory.read_u32(DATA + 4).unwrap(), 0xCDCD_CDCD, "{x64} {line}: four bytes alone");
             seen += 1;
         }

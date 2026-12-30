@@ -87,7 +87,7 @@ fn uisettings_answers_into_outs_above_4_gib() {
     let o = out(&mut m, HEAP + 0x40);
     assert_eq!(method(&ctx, &mut m, "AddColorValuesChanged", &[settings, HEAP + 0x2000, o]), S_OK);
     assert!(m.read_u64_at(HEAP + 0x40).unwrap() < 1 << 32, "an 8-byte token");
-    for (i, (name, value)) in [("CaretBlinkRate", 530u32), ("DoubleClickTime", 500), ("MouseHoverTime", 400), ("CaretWidth", 1), ("HandPreference", 1), ("CaretBrowsingEnabled", 0)].into_iter().enumerate() {
+    for (i, (name, value)) in [("CaretBlinkRate", 530u32), ("DoubleClickTime", 500), ("MouseHoverTime", 400), ("CaretWidth", 1), ("HandPreference", 1)].into_iter().enumerate() {
         let o = out(&mut m, HEAP + 0x100 + 8 * i as u64);
         assert_eq!(method(&ctx, &mut m, name, &[settings, o]), S_OK);
         assert_eq!(m.read_u64_at(o), Some(0xFFFF_FFFF_0000_0000 | u64::from(value)), "{name}");
@@ -97,6 +97,31 @@ fn uisettings_answers_into_outs_above_4_gib() {
     assert_eq!(method(&ctx, &mut m, "ScrollBarSize", &[settings, o]), S_OK);
     assert_eq!(m.read_u64_at(o), Some(0));
     low_half_untouched(&m);
+}
+
+/// #2961: a WinRT boolean is one byte, and the program's bytes after it
+/// stay (fx2961.c, runs 52653372114 and 52654162190: `01cdcdcd...` with
+/// animations on, `00cdcdcd...` off). (A 32-bit program's:
+/// `a_32_bit_program_activates_uisettings_with_32_bit_objects`.)
+#[test]
+fn uisettings_booleans_are_one_byte() {
+    use crate::win32::access;
+    let (ctx, mut m) = x64();
+    let factory = factory(&ctx, &mut m, UI_SETTINGS, iid(Kind::Factory));
+    let o = out(&mut m, HEAP + 0x40);
+    assert_eq!(method(&ctx, &mut m, "ActivateInstance", &[factory, o]), S_OK);
+    let settings = m.read_u64_at(o).unwrap();
+    let before = access::current();
+    for on in [true, false] {
+        access::set(access::Settings { animation: on, ..before });
+        for (name, value) in [("AnimationsEnabled", u8::from(on)), ("CaretBrowsingEnabled", 0)] {
+            let want = Some(vec![value, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD, 0xCD]);
+            m.write_bytes_at(HEAP, &[0xCD; 8]).unwrap();
+            assert_eq!(method(&ctx, &mut m, name, &[settings, HEAP]), S_OK);
+            assert_eq!(m.read_bytes_at(HEAP, 8), want, "{name} {on}");
+        }
+    }
+    access::set(before);
 }
 
 #[test]

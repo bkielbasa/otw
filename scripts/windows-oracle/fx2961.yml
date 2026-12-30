@@ -1,0 +1,45 @@
+# What programs that ask "are effects on?" are told (#2961).
+# Built x64 and x86, run on Server 2025 and 2022.
+name: fx2961
+on:
+  push:
+    branches: [ci-2961]
+permissions:
+  contents: read
+jobs:
+  run:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT fx2961.c /Febin/fx2961-x86.exe user32.lib advapi32.lib ole32.lib runtimeobject.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\fx2961-x86.exe > out\fx2961-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\fx2961-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT fx2961.c /Febin/fx2961-x64.exe user32.lib advapi32.lib ole32.lib runtimeobject.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\fx2961-x64.exe > out\fx2961-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\fx2961-x64.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fx2961-${{ matrix.os }}
+          path: scripts/windows-oracle/out

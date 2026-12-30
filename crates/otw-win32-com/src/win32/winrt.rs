@@ -417,12 +417,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(S_OK)
         }
         "RemoveTextScaleFactorChanged" | "RemoveColorValuesChanged" => ok(S_OK),
+        // (A WinRT boolean is one byte, and Windows writes that one:
+        // fx2961.c, #2961.)
         "AnimationsEnabled" => {
-            let _ = memory.write_u32_at(arg(1), u32::from(crate::win32::access::animation()));
+            let _ = memory.write_bytes_at(arg(1), &[u8::from(crate::win32::access::animation())]);
             ok(S_OK)
         }
         "CaretBrowsingEnabled" => {
-            let _ = memory.write_u32_at(arg(1), 0);
+            let _ = memory.write_bytes_at(arg(1), &[0]);
             ok(S_OK)
         }
         "CaretBlinkRate" => {
@@ -531,6 +533,10 @@ mod tests {
         let _ = memory.write_u32(0x5304, 0xCCCC_CCCC);
         call(&ctx, &mut memory, "WR_Settings_HandPreference", &[settings as u64, 0x5300]).unwrap();
         assert_eq!((memory.read_u32(0x5300), memory.read_u32(0x5304)), (Some(1), Some(0xCCCC_CCCC)));
+        // AnimationsEnabled: a boolean, one byte, on (#2961).
+        let _ = memory.write_u32(0x5400, 0xCDCD_CDCD);
+        call(&ctx, &mut memory, "WR_Settings_AnimationsEnabled", &[settings as u64, 0x5400]).unwrap();
+        assert_eq!(memory.read_u32(0x5400), Some(0xCDCD_CD01));
         // The subsystem's stack slots for 32-bit callers.
         for (name, count) in [("WindowsCreateString", 3), ("WindowsCreateStringReference", 4), ("WindowsDeleteString", 1), ("RoGetActivationFactory", 3), ("RoInitialize", 1), ("DllGetActivationFactory", 2), ("WR_Factory_ActivateInstance", 2)] {
             assert_eq!(crate::win32::arg_count("combase.dll", &ImportName::ByName(name.into())), Some(count), "{name}");

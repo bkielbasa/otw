@@ -272,7 +272,9 @@ pub fn tell_setting_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, chang
 /// its own uninitialized DWORD: Qt 6 took that as its text cursor's
 /// width and drew a dark bar from KeePassXC's password text to the
 /// field's end, #1969.) The few answered before this table (font
-/// smoothing, the message duration) are answered as they were.
+/// smoothing, the message duration) are answered as they were, and the
+/// effects a client has on where a Server does not are
+/// `CLIENT_EFFECTS`'.
 const DWORD_PARAMETERS: [(u32, u32); 52] = [
     (0x1000, 0), (0x1002, 0), (0x1004, 0), (0x1006, 0), (0x1008, 1), (0x100A, 0), (0x100C, 0), (0x100E, 1),
     (0x1010, 0), (0x1012, 1), (0x1014, 0), (0x1016, 0), (0x1018, 1), (0x101A, 0), (0x101C, 0), (0x101E, 0),
@@ -285,8 +287,49 @@ const DWORD_PARAMETERS: [(u32, u32); 52] = [
 
 /// What Windows writes by default for a GET action of `DWORD_PARAMETERS`.
 fn dword_parameter(action: u32) -> Option<u32> {
+    if CLIENT_EFFECTS.contains(&action) {
+        return Some(u32::from(crate::win32::access::animation()));
+    }
     DWORD_PARAMETERS.iter().find(|&&(a, _)| a == action).map(|&(_, value)| value)
 }
+
+/// The effects a Windows Server keeps off (`DWORD_PARAMETERS`' zeros) and
+/// a client on (#2961): SPI_GETMENUANIMATION, SPI_GETCOMBOBOXANIMATION,
+/// SPI_GETLISTBOXSMOOTHSCROLLING, SPI_GETSELECTIONFADE and
+/// SPI_GETTOOLTIPANIMATION. Each is bit (action - 0x1000) / 2 of the
+/// user's `UserPreferencesMask` (measured: fx2961.c, run 52654162190), and
+/// Microsoft documents that value's bits 1, 2, 3, 10 and 11 as on by
+/// default (Windows 2000's registry reference, "UserPreferencesMask",
+/// 0x80003E9E). OTW's own choice: they go off with its "Reduce motion"
+/// switch, whose words are "No animations"; on Windows
+/// SPI_SETCLIENTAREAANIMATION alone changes its own bit only.
+const CLIENT_EFFECTS: [u32; 5] = [0x1002, 0x1004, 0x1006, 0x1014, 0x1016];
+
+const SPI_GETANIMATION: u32 = 0x48;
+/// ANIMATIONINFO: cbSize and iMinAnimate.
+const ANIMATIONINFO_SIZE: u32 = 8;
+
+/// SPI_GETANIMATION: whether windows are animated as they are minimized
+/// and restored, in ANIMATIONINFO's iMinAnimate: on, as Microsoft
+/// documents `MinAnimate`'s default (a Server says 0), and off with "Reduce
+/// motion", as `CLIENT_EFFECTS`. Both uiParam and cbSize must be the
+/// structure's size, else FALSE, the last error left alone; with the
+/// right cbSize alone iMinAnimate becomes 0 all the same (measured:
+/// fx2961.c, Server 2025 and 2022, 64-bit and 32-bit, W and A alike).
+fn animation_info(memory: &mut dyn GuestMemory, ui: u32, data: u64) -> u32 {
+    use crate::win32::GuestMemoryAt;
+    if data == 0 || memory.read_u32_at(data) != Some(ANIMATIONINFO_SIZE) {
+        return 0;
+    }
+    let right = ui == ANIMATIONINFO_SIZE;
+    let on = right && crate::win32::access::animation();
+    let _ = memory.write_u32_at(data + 4, u32::from(on));
+    u32::from(right)
+}
+
+#[cfg(test)]
+#[path = "effects_tests.rs"]
+mod effects_tests;
 
 /// SystemParametersInfoA(uiAction, uiParam, pvParam, fWinIni): its answer.
 pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
@@ -335,6 +378,7 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
                 let _ = memory.write_bytes_at(data, &metrics);
             }
         }
+        SPI_GETANIMATION => return animation_info(memory, args[1], data),
         0x05 => {
             if data != 0 {
                 let _ = memory.write_u32_at(data, 1);
