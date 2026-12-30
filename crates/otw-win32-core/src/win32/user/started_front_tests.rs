@@ -215,3 +215,30 @@ fn what_started_before_the_consoles_window_came_up_counts_as_started_from_it() {
     has_everything(&notepad, window, &prompt.host.0);
     prompt.end(&[&notepad]);
 }
+
+/// The shell's question over a busy program took the foreground, and the
+/// program shows a dialog before it hears of it: the dialog has the
+/// foreground and keeps the keys (PrusaSlicer's wizard, #3036).
+#[test]
+fn a_loss_heard_of_after_the_program_took_the_foreground_back_is_dropped() {
+    let (ctx, main) = process_with_window("OTW_Late_Loss", WS_POPUP | WS_VISIBLE, 0, "");
+    let wizard = main + 0x100;
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let mut window = shared.gui.window(main).unwrap().clone();
+        window.hwnd = wizard;
+        window.visible = false;
+        window.style &= !WS_VISIBLE;
+        shared.gui.windows.push(window);
+    }
+    foreground::set_by_user(pid(&ctx), main);
+    foreground::set_by_user(0, 0);
+    ctx.shared.borrow_mut().gui.pending_deactivate = true;
+    show(&ctx, wizard);
+    call(&ctx, "SetFocus", &[wizard]);
+    assert_eq!(front(), wizard);
+    call(&ctx, "PeekMessageA", &[0x7000, 0, 0, 0, 0]);
+    let gui = &ctx.shared.borrow().gui;
+    assert_eq!((gui.active_hwnd, gui.focus_hwnd, gui.pending_deactivate), (wizard, wizard, false));
+    end_process(&ctx);
+}

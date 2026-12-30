@@ -222,6 +222,7 @@ impl<'a> Probe<'a> {
             // (Not the probe's: as the desktop tells it of another
             // program's window in front.)
             'p' => {
+                crate::win32::foreground::set_by_user(0, 0);
                 ctx.shared.borrow_mut().gui.pending_deactivate = true;
                 "another program".to_string()
             }

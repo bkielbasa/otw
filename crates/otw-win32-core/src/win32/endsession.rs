@@ -526,9 +526,9 @@ mod tests {
         session.cancel(&mut fake);
         assert_eq!(session.step(&mut fake), Progress::Cancelled);
         let ends: Vec<_> = fake.sent.iter().filter(|s| s.1 == WM_ENDSESSION).map(|s| (s.0, s.2, s.3)).collect();
-        // The ones that agreed learn the log-off is off (FALSE, still
-        // flagged as a log-off).
-        assert_eq!(ends, [(0x10, 0, ENDSESSION_LOGOFF), (0x11, 0, ENDSESSION_LOGOFF)]);
+        // All learn the log-off is off (FALSE, still flagged as a
+        // log-off).
+        assert_eq!(ends, [(0x10, 0, ENDSESSION_LOGOFF), (0x11, 0, ENDSESSION_LOGOFF), (0x20, 0, ENDSESSION_LOGOFF)]);
     }
 
     #[test]

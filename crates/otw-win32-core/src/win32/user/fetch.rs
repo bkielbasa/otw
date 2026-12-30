@@ -159,6 +159,13 @@ pub fn deactivation_waits_for(gui: &GuiState, thread: u32) -> bool {
     gui.pending_deactivate && owned_by(gui, gui.active_hwnd, thread)
 }
 
+/// Whether the program's active window is the foreground window: a loss
+/// of the foreground it did not hear of yet was before that.
+fn has_foreground_back(pid: u32, active: u32) -> bool {
+    let foreground = crate::win32::foreground::current();
+    active != 0 && (foreground.pid, foreground.hwnd) == (pid, active)
+}
+
 /// Whether either of them waits for `thread`: its menu bar's loop gives
 /// way to it (`menu::foreground_leaves`, #2286).
 pub fn activation_change_waits_for(gui: &GuiState, thread: u32) -> bool {
@@ -338,8 +345,13 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         // hears it (#713).
         let deactivate = {
             let mut shared = ctx.shared.borrow_mut();
+            let pid = shared.pid;
             let gui = &mut shared.gui;
-            deactivation_waits_for(gui, thread) && std::mem::take(&mut gui.pending_deactivate)
+            let waits = deactivation_waits_for(gui, thread) && std::mem::take(&mut gui.pending_deactivate);
+            // (Too late once the program took the foreground back itself:
+            // PrusaSlicer, busy under the shell's question, showed its
+            // wizard then, and the wizard had no keys, #3036.)
+            waits && !(gui.pending_activate.is_none() && has_foreground_back(pid, gui.active_hwnd))
         };
         if deactivate {
             deactivate_program(ctx, memory);
