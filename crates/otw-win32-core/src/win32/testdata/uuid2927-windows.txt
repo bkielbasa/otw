@@ -1,0 +1,72 @@
+# What Windows answered scripts/windows-oracle/uuid2927.c (#2927): run 52637030711, Windows Server 2025 and 2022, x64 and x86 alike.
+create nil: 0 00000000000000000000000000000000
+is nil, nil: 1 status 0
+is nil, last byte 1: 0 status 0
+is nil, NULL: 1 status 0
+equal, same: 1 status 0
+equal, other: 0 status 0
+equal, NULL and nil: 1 status 0
+equal, other and NULL: 0 status 0
+equal, NULL and NULL: 1 status 0
+compare, same: 0 status 0
+compare, NULL and nil: 0 status 0
+compare, NULL and other: -1 status 0
+compare, other and NULL: 1 status 0
+compare, NULL and NULL: 0 status 0
+compare byte 0: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 1: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 2: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 3: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 4: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 5: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 6: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 7: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 8: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 9: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 10: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 11: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 12: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 13: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 14: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 15: 1 to 0 1, 0 to 1 -1, 80 to 7f 1
+compare byte 0 to 1: -1
+compare byte 1 to 2: -1
+compare byte 2 to 3: -1
+compare byte 3 to 4: 1
+compare byte 4 to 5: -1
+compare byte 5 to 6: 1
+compare byte 6 to 7: -1
+compare byte 7 to 8: 1
+compare byte 8 to 9: 1
+compare byte 9 to 10: 1
+compare byte 10 to 11: 1
+compare byte 11 to 12: 1
+compare byte 12 to 13: 1
+compare byte 13 to 14: 1
+compare byte 14 to 15: 1
+from A [12345678-9abc-def0-1234-56789abcdef0]: 0 78563412bc9af0de123456789abcdef0
+from W [12345678-9abc-def0-1234-56789abcdef0]: 0 78563412bc9af0de123456789abcdef0
+from A [12345678-9ABC-DEF0-1234-56789ABCDEF0]: 0 78563412bc9af0de123456789abcdef0
+from W [12345678-9ABC-DEF0-1234-56789ABCDEF0]: 0 78563412bc9af0de123456789abcdef0
+from A [{12345678-9abc-def0-1234-56789abcdef0}]: 1705 cccccccccccccccccccccccccccccccc
+from W [{12345678-9abc-def0-1234-56789abcdef0}]: 1705 cccccccccccccccccccccccccccccccc
+from A [12345678-9abc-def0-1234-56789abcdef]: 1705 cccccccccccccccccccccccccccccccc
+from W [12345678-9abc-def0-1234-56789abcdef]: 1705 cccccccccccccccccccccccccccccccc
+from A [12345678-9abc-def0-1234-56789abcdef0a]: 1705 cccccccccccccccccccccccccccccccc
+from W [12345678-9abc-def0-1234-56789abcdef0a]: 1705 cccccccccccccccccccccccccccccccc
+from A [12345678-9abc-def0-1234-56789abcdef0 ]: 1705 cccccccccccccccccccccccccccccccc
+from W [12345678-9abc-def0-1234-56789abcdef0 ]: 1705 cccccccccccccccccccccccccccccccc
+from A [ 12345678-9abc-def0-1234-56789abcdef0]: 1705 cccccccccccccccccccccccccccccccc
+from W [ 12345678-9abc-def0-1234-56789abcdef0]: 1705 cccccccccccccccccccccccccccccccc
+from A [12345678-9abc-def0-1234-56789abcdeg0]: 1705 cccccccccccccccccccccccccccccccc
+from W [12345678-9abc-def0-1234-56789abcdeg0]: 1705 cccccccccccccccccccccccccccccccc
+from A [g2345678-9abc-def0-1234-56789abcdef0]: 1705 cccccccccccccccccccccccccccccccc
+from W [g2345678-9abc-def0-1234-56789abcdef0]: 1705 cccccccccccccccccccccccccccccccc
+from A [123456789abc-def0-1234-56789abcdef0a]: 1705 cccccccccccccccccccccccccccccccc
+from W [123456789abc-def0-1234-56789abcdef0a]: 1705 cccccccccccccccccccccccccccccccc
+from A [12345678-9abc-def0-123456789abcdef0a]: 1705 cccccccccccccccccccccccccccccccc
+from W [12345678-9abc-def0-123456789abcdef0a]: 1705 cccccccccccccccccccccccccccccccc
+from A []: 1705 cccccccccccccccccccccccccccccccc
+from W []: 1705 cccccccccccccccccccccccccccccccc
+from A NULL: 0 00000000000000000000000000000000
+from W NULL: 0 00000000000000000000000000000000

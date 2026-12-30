@@ -17,7 +17,7 @@ const CLASS_E_CLASSNOTAVAILABLE: u32 = 0x8004_0111;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NdrDllCanUnloadNow" | "UuidCreate" | "UuidCreateSequential" | "RpcStringFreeA" | "RpcStringFreeW" => 1,
-        "UuidToStringA" | "UuidToStringW" | "UuidFromStringA" | "UuidFromStringW" => 2,
+        "UuidToStringA" | "UuidToStringW" => 2,
         "NdrDllRegisterProxy" | "NdrDllUnregisterProxy" => 3,
         "NdrDllGetClassObject" => 6,
         // What a MIDL proxy/stub DLL's vtables point at (Firefox's
@@ -27,7 +27,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "CStdStubBuffer_Connect" | "CStdStubBuffer_IsIIDSupported" | "CStdStubBuffer_DebugServerQueryInterface"
         | "CStdStubBuffer_DebugServerRelease" | "NdrCStdStubBuffer_Release" => 2,
         "CStdStubBuffer_QueryInterface" | "CStdStubBuffer_Invoke" | "IUnknown_QueryInterface_Proxy" => 3,
-        _ => return None,
+        _ => return crate::win32::rpcrt4_uuid::arg_count(name),
     })
 }
 
@@ -288,7 +288,7 @@ pub fn dispatch(
             let _ = memory.write_ptr_at(arg(1), u64::from(block));
             S_OK
         }
-        "UuidFromStringA" | "UuidFromStringW" => 1705, // RPC_S_INVALID_STRING_UUID
+        _ if crate::win32::rpcrt4_uuid::arg_count(name).is_some() => return crate::win32::rpcrt4_uuid::dispatch(ctx, memory, name, args),
         _ => S_OK,
     };
     Some(ApiOutcome::new(value, count))

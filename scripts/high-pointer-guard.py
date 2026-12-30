@@ -3608,6 +3608,9 @@ GUARDED |= {
 # What Notepad3 calls before its window is there (#2911).
 GUARDED |= {"SetWindowCompositionAttribute", "StrFormatByteSizeEx"}
 
+# RPCRT4's small UUID functions, OpenMPT's (#2927).
+GUARDED |= {"UuidIsNil", "UuidEqual", "UuidCompare", "UuidCreateNil", "UuidFromStringA", "UuidFromStringW"}
+
 
 if __name__ == "__main__":
     sys.exit(main())

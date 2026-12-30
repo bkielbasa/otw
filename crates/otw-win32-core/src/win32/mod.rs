@@ -250,6 +250,7 @@ pub mod security;
 pub mod profile;
 pub mod registry;
 pub mod rpcrt4;
+mod rpcrt4_uuid;
 pub mod regsvr32;
 pub mod openwith;
 pub mod services;
