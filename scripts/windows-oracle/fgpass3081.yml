@@ -1,0 +1,39 @@
+name: fgpass3081
+on:
+  push:
+    branches: [ci-3081]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: The foreground passed on, and a dialog owned by another process's window (#3081, #3080)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /MT fgpass3081.c user32.lib comdlg32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /Fefgpass3081w.exe fgpass3081.c user32.lib comdlg32.lib /link /subsystem:windows /entry:mainCRTStartup
+          if ($LASTEXITCODE) { exit 1 }
+          # The console host itself shows consoles, not Windows Terminal.
+          reg add "HKCU\Console\%%Startup" /v DelegationConsole /t REG_SZ /d "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}" /f
+          reg add "HKCU\Console\%%Startup" /v DelegationTerminal /t REG_SZ /d "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}" /f
+          cmd /c "fgpass3081.exe > out\fgpass3081.txt 2>&1"
+          Write-Host "fgpass3081.exe exited with $LASTEXITCODE"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fgpass3081-${{ matrix.os }}
+          path: scripts/windows-oracle/out
