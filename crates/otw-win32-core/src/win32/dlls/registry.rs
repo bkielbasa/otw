@@ -586,9 +586,9 @@ pub fn message_box(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, t
     dlls().iter().find_map(|leaf| leaf.message_box(ctx, memory, owner, text, caption, kind, wide))
 }
 
-/// [`message_box`], returning `0` when no leaf serves message boxes.
+/// [`message_box`], returning `1` (`IDOK`) when no leaf serves message boxes.
 pub fn message_box_wide(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &[u16], caption: &[u16], kind: u32, wide: bool) -> u32 {
-    message_box(ctx, memory, owner, text, caption, kind, wide).unwrap_or(0)
+    message_box(ctx, memory, owner, text, caption, kind, wide).unwrap_or(1)
 }
 
 /// ANSI [`message_box_wide`], through the code page.

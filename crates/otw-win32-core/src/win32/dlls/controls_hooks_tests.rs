@@ -43,3 +43,15 @@ fn default_dll_claims_no_controls_or_uxtheme_hooks() {
     assert_eq!(empty.message_box(&ctx, &mut mem, 0, &[], &[], 0, true), None);
     assert!(!empty.mdi_more_windows(&ctx, &mut mem, 0, 0));
 }
+
+#[test]
+fn unregistered_message_box_defaults_to_idok() {
+    let ctx = ApiContext::default();
+    let mut mem = crate::win32::nt6::testing::Sparse::new(4);
+    assert_eq!(
+        crate::win32::dlls::registry::message_box_wide(&ctx, &mut mem, 0, &[b'O' as u16, b'K' as u16], &[], 0, true),
+        1
+    );
+    assert_eq!(crate::win32::dlls::registry::message_box_ansi(&ctx, &mut mem, 0, b"OK", b"", 0), 1);
+    assert_eq!(crate::win32::dlls::registry::message_box_text(&ctx, &mut mem, 0, "OK", "", 0), 1);
+}
