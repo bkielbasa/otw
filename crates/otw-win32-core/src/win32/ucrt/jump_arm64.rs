@@ -20,7 +20,6 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::kernel::memory::FullRegisters;
 use crate::win32::{seh64, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
 /// `_JUMP_BUFFER` (ARM64). X19 is the first of eleven: X28 and Fp follow.
@@ -47,11 +46,6 @@ pub(super) fn set_jump(memory: &mut dyn GuestMemory, buffer: u64, frame: u64) {
     for (at, value) in (buffer + D8..).step_by(8).zip(&registers.v[8..16]) {
         let _ = memory.write_bytes_at(at, &value[..8]);
     }
-}
-
-/// `registers` as the thread goes on with them at the buffer's place.
-pub(crate) fn restore(memory: &mut dyn GuestMemory, buffer: u64, registers: &mut FullRegisters) {
-    crate::win32::crt_base::restore_arm64_jump(memory, buffer, registers);
 }
 
 /// Go back to where `setjmp` saved, `setjmp` returning `value`.

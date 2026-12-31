@@ -78,7 +78,7 @@ fn wide_count(name: &str) -> Option<usize> {
 /// 32-bit paths).
 pub fn serves(dll: &str, name: &str) -> bool {
     let host = crate::win32::api_set_host(dll).unwrap_or(dll);
-    !crate::win32::msvcrt::is_msvcrt(host) && !crate::win32::is_ucrt(host) && wide_count(name).is_some()
+    !crate::win32::crt_base::is_msvcrt(host) && !crate::win32::is_ucrt(host) && wide_count(name).is_some()
 }
 
 /// The 32-bit stack slots the function's arguments take.

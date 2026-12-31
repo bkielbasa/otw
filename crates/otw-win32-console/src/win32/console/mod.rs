@@ -1264,7 +1264,7 @@ fn ctrl_next(ctx: &ApiContext, event: u32, called: u64, returned: Option<u64>) -
         // The C library's handler (`signal(SIGINT, ...)`; SIGBREAK for
         // Ctrl+Break), as its own console handler would call it.
         let number = if event == CTRL_C_EVENT { 2 } else { 21 };
-        if let Some(handler) = crate::win32::ucrt::runtime::take_signal_handler(ctx, number) {
+        if let Some(handler) = crate::win32::dlls::registry::crt().take_signal_handler(ctx, number) {
             if handler == 1 {
                 return CtrlStep::Handled; // SIG_IGN
             }
@@ -1559,7 +1559,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // ── Consoles and processes ──
         "AllocConsole" => {
             // (stderr goes to it now, not to the kernel's log.)
-            crate::win32::ucrt::forget_log_stream(ctx);
+            crate::win32::dlls::registry::crt().forget_log_stream(ctx);
             let title = String::from_utf8_lossy(&ctx.shared.borrow().program_path).into_owned();
             if alloc(ctx, &title) {
                 reopen_std(ctx);
@@ -1573,7 +1573,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "AttachConsole" => {
-            crate::win32::ucrt::forget_log_stream(ctx);
+            crate::win32::dlls::registry::crt().forget_log_stream(ctx);
             if with(|s| s.console_of(me)).is_some() {
                 return fail(ERROR_ACCESS_DENIED);
             }

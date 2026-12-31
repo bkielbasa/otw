@@ -493,14 +493,14 @@ pub fn address(
     use crate::kernel::syscall::SystemCalls;
     if memory.ptr_size() != 8 {
         if let Some(at) = crate::win32::jobs::native_address(ctx, memory, dll, name)
-            .or_else(|| crate::win32::msvcrt::native_address(ctx, memory, dll, name))
+            .or_else(|| crate::win32::dlls::registry::crt().msvcrt_native_address(ctx, memory, dll, name))
         {
             return Some(at);
         }
         // The Universal C Runtime's functions with a floating-point
         // result: the code that puts it on the x87 stack (#153).
         if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
-            let native = crate::win32::ucrt::x86::native(name)?;
+            let native = crate::win32::dlls::registry::crt().ucrt_native_x86(name)?;
             return place(ctx, memory, dll, name, native, thunk);
         }
         // A leaf's own code: DirectWrite's FLOAT getters put the result
@@ -575,7 +575,7 @@ pub(crate) fn place(
 pub fn placed_at(ctx: &crate::win32::ApiContext, native: Native, at: u64) {
     let mut shared = ctx.shared.borrow_mut();
     let nt = &mut shared.nt;
-    if let Some(table) = crate::win32::ucrt::native_x64_unwind(native.code) {
+    if let Some(table) = crate::win32::dlls::registry::crt().native_x64_unwind(native.code) {
         nt.function_tables.add_once(at, at + u64::from(table), 1);
     }
     let range = (at, at + native.code.len() as u64);

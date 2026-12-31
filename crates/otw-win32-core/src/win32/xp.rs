@@ -230,7 +230,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // ProcessParameters' StandardInput, Output or Error: the
             // handle given (#1999, peb1999.c).
             crate::win32::procparams::std_handle_changed(ctx, memory, index, u64::from(args[1]));
-            crate::win32::ucrt::forget_log_stream(ctx);
+            crate::win32::dlls::registry::crt().forget_log_stream(ctx);
             ok(1)
         }
         "GetUserDefaultUILanguage" | "GetSystemDefaultUILanguage" | "GetUserDefaultLangID" | "GetSystemDefaultLangID" => {

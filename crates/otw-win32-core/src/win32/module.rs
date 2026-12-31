@@ -461,7 +461,7 @@ fn place(
             // MSVCRT's variables are data, not functions (libvlccore's
             // `_sys_errlist`, #158).
             let genuine = match genuine {
-                None if crate::win32::msvcrt::is_msvcrt(&dll.dll) => name.as_str().and_then(|n| crate::win32::msvcrt::variable(ctx, memory, n)),
+                None if crate::win32::crt_base::is_msvcrt(&dll.dll) => name.as_str().and_then(|n| dlls::registry::crt().msvcrt_variable(ctx, memory, n)),
                 found => found,
             };
             let address = genuine.or_else(|| crate::win32::sysaddr::of_import(ctx, memory, &dll.dll, name)).unwrap_or(0);
@@ -1113,8 +1113,8 @@ pub fn proc_address(
         // for those of another DLL it exports too (#2486).
         let dll = crate::win32::also_exported::host(dll, &name);
         // MSVCRT's variables are data, not functions.
-        if crate::win32::msvcrt::is_msvcrt(dll) {
-            if let Some(variable) = crate::win32::msvcrt::variable(ctx, memory, &name) {
+        if crate::win32::crt_base::is_msvcrt(dll) {
+            if let Some(variable) = dlls::registry::crt().msvcrt_variable(ctx, memory, &name) {
                 return Some(variable);
             }
         }

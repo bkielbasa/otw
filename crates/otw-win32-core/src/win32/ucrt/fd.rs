@@ -155,7 +155,7 @@ fn pipe_failed(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) {
 }
 
 pub use crate::win32::crt_base::StderrLines;
-pub(crate) use crate::win32::crt_base::{flush_stderr, to_stderr};
+use crate::win32::crt_base::to_stderr;
 
 /// Read up to `length` bytes from descriptor `fd`, as its mode says: a
 /// text-mode one's CR LF a line feed, its Ctrl+Z the end (#942).

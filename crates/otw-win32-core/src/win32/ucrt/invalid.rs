@@ -95,6 +95,7 @@ pub(crate) fn msvcrt(ctx: &ApiContext, thread: u32) -> Mark<'_> {
 }
 
 /// The program's own call on `thread`, from whatever call of OTW's.
+#[cfg(test)]
 pub(crate) fn program_call(ctx: &ApiContext, thread: u32) -> Mark<'_> {
     Mark { ctx, thread, before: set(ctx, thread, false) }
 }

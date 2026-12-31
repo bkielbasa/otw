@@ -70,7 +70,7 @@ impl Io for Process<'_> {
 /// reg.exe's run: the exit code.
 pub(super) fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u32 {
     let line: Vec<u16> = crate::win32::command_line_wide(ctx, memory);
-    let words: Vec<String> = crate::win32::ucrt::split_command_line(&line).iter().skip(1).map(|w| String::from_utf16_lossy(w)).collect();
+    let words: Vec<String> = crate::win32::crt_base::split_command_line(&line).iter().skip(1).map(|w| String::from_utf16_lossy(w)).collect();
     let who = Who {
         token: crate::win32::security::handles::effective(ctx),
         x86: crate::win32::wow64(ctx),

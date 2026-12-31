@@ -376,7 +376,7 @@ pub fn process_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -
 /// then what OTW keeps in memory for the process is written. The answer of
 /// the call, which has `count` arguments and does not return.
 pub fn exit_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, count: usize) -> ApiOutcome {
-    use crate::win32::{clipboard, mapped_file, registry, security::object_acl, ucrt};
+    use crate::win32::{clipboard, crt_base, dlls, mapped_file, registry, security::object_acl};
     // OLE's clipboard window goes with the process, rendering what it
     // still promised (#669): with the program's threads and DLLs there.
     clipboard::process_exiting(ctx, memory);
@@ -388,7 +388,7 @@ pub fn exit_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, c
     if told {
         // MSVCRT, told after the DLLs that use it, runs the functions its
         // `_onexit` was given (#2656).
-        ucrt::msvcrt_process_ends(ctx, memory);
+        dlls::registry::crt().msvcrt_process_ends(ctx, memory);
     }
     // What views of files wrote is the files' (#1369).
     mapped_file::process_exiting(ctx, memory);
@@ -397,8 +397,8 @@ pub fn exit_process(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32, c
     if told {
         // (The C run-time's stream buffers: written as its DLL is told the
         // process ends, #999, after those that use it.)
-        ucrt::flush_streams(ctx, memory);
-        ucrt::flush_stderr();
+        dlls::registry::crt().flush_streams(ctx, memory);
+        crt_base::flush_stderr();
     }
     ApiOutcome { exit_code: Some(code), ..ApiOutcome::new(code, count) }
 }

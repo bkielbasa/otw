@@ -229,7 +229,7 @@ fn full_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[u16]) -> Ve
 fn id(memory: &mut dyn GuestMemory, value: u64, wide: bool) -> Id {
     match u16::try_from(value) {
         Ok(number) => Id::Number(number),
-        Err(_) => Id::Name(read_text_at(memory, value, wide).into_iter().map(crate::win32::ucrt::upper_unit).collect()),
+        Err(_) => Id::Name(read_text_at(memory, value, wide).into_iter().map(crate::win32::crt_base::upper_unit).collect()),
     }
 }
 

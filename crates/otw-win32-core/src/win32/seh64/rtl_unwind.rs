@@ -56,7 +56,7 @@ pub(super) fn restore(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut regs: 
         let buffer = info(memory, 0);
         let read = |memory: &mut dyn GuestMemory, offset: u64| rd64(memory, buffer + offset);
         if arm64 {
-            crate::win32::ucrt::jump_arm64::restore(memory, buffer, &mut regs);
+            crate::win32::crt_base::restore_arm64_jump(memory, buffer, &mut regs);
         } else {
             // _JUMP_BUFFER: frame, rbx, rsp, rbp, rsi, rdi, r12-r15, rip,
             // mxcsr, fpcsr, spare, xmm6-15.

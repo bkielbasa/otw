@@ -216,17 +216,17 @@ impl ApiContext {
             .collect();
         // MSVCRT's program path variables, for its start-up to fill in
         // once the path is known (`msvcrt64`).
-        for entry in image.iat.entries.iter().filter(|e| e.slot_va != 0 && msvcrt::is_msvcrt(&e.dll)) {
+        for entry in image.iat.entries.iter().filter(|e| e.slot_va != 0 && crt_base::is_msvcrt(&e.dll)) {
             if let Some(name @ ("_pgmptr" | "_wpgmptr" | "_environ" | "_wenviron")) = entry.name.as_str() {
                 if let Some(variable) = image.read_u32(entry.slot_va) {
                     builtin.insert(format!("__variable_{name}"), variable);
                 }
             }
             // And the blocks its first call fills in (#2328).
-            if let Some(name) = entry.name.as_str().filter(|n| msvcrt::fills_at_first_call(n)) {
+            if let Some(name) = entry.name.as_str().filter(|n| dlls::registry::crt().msvcrt_fills_at_first_call(n)) {
                 if let Some(variable) = image.read_u32(entry.slot_va) {
                     builtin.insert(format!("__variable_{name}"), variable);
-                    builtin.insert(msvcrt::IMPORTED_BLOCKS.to_owned(), 1);
+                    builtin.insert(crt_base::IMPORTED_BLOCKS.to_owned(), 1);
                 }
             }
         }
@@ -689,16 +689,16 @@ impl ApiContext {
             return Some(outcome);
         }
         if may(Stage::Msvcrt) {
-            return msvcrt::call(self, memory, &name, args);
+            return dlls::registry::msvcrt_call32(self, memory, &name, args);
         }
         // The C runtime functions NTDLL exports (#2255).
         if let Some(text) = name.as_str().filter(|_| may(Stage::NtdllCrt32)) {
-            return crate::win32::ntdll_crt::call32(self, memory, text, args);
+            return dlls::registry::ntdll_crt_call32(self, memory, text, args);
         }
         // The Universal C Runtime (ucrtbase, the api-ms-win-crt-* sets):
         // the 64-bit code, through the 32-bit convention (#153).
         if may(Stage::Ucrt) {
-            return ucrt::x86::call(self, memory, name.as_str()?, args);
+            return dlls::registry::ucrt_call32(self, memory, name.as_str()?, args);
         }
         // The leaves whose 32-bit calls run their 64-bit code: OpenGL, WGL
         // and GLU (floats and doubles on the stack), Direct3D 11 and DXGI
@@ -892,18 +892,16 @@ impl SystemCalls for ApiContext {
         // character that is there (#2981).
         // (First of all: what the program's own `fgetc` took from a stream's
         // buffer is OTW's again while a call runs, #3030.)
-        ucrt::getc_window::take_back(self, memory);
-        if let Some(outcome) = crt_heap64::call(self, memory, dll, name, args)
-            .or_else(|| crt_math64::call(memory, dll, name, args))
-            .or_else(|| crt_getc::call(self, memory, dll, name, args))
-        {
+        let crt_hooks = dlls::registry::crt();
+        crt_hooks.getc_take_back(self, memory);
+        if let Some(outcome) = crt_hooks.fast_call(self, memory, dll, name, args) {
             if crate::win32::dlls::registry::console().any_off_cpu() {
                 crate::win32::dlls::registry::console().after_call(self, memory, None);
             }
-            ucrt::getc_window::call_over(self, memory, false);
+            crt_hooks.getc_call_over(self, memory, false);
             return Some(outcome);
         }
-        let runtime = ucrt::getc_window::runtime_call(self, dll);
+        let runtime = crt_hooks.getc_runtime_call(self, dll);
         if crate::win32::dlls::registry::console().any_off_cpu() {
             self.shared.borrow_mut().sync.preempted = false;
         }
@@ -912,7 +910,7 @@ impl SystemCalls for ApiContext {
             self.shared.borrow_mut().last_error = error;
         }
         // Whose C runtime call it is, until it says (#2481).
-        let _runtime = crate::win32::ucrt::invalid::program_call(self, memory.current_thread());
+        let _runtime = dlls::registry::program_call(self, memory.current_thread());
         // The program's call: its A functions' paths are in the code page
         // (a call back into it from OTW's own call too, #706).
         let _code_page = crt::PathText::code_page(self, memory.current_thread());
@@ -958,7 +956,7 @@ impl SystemCalls for ApiContext {
         // returns, as with ExitProcess, its program code run no more
         // (#770).
         if sync::end_if_ended_by_another(self, memory) {
-            ucrt::getc_window::call_over(self, memory, runtime);
+            crt_hooks.getc_call_over(self, memory, runtime);
             return outcome;
         }
         // An alertable wait that ended for calls has them made on its way
@@ -981,7 +979,7 @@ impl SystemCalls for ApiContext {
         if crate::win32::dlls::registry::console().any_off_cpu() && !core::mem::take(&mut self.shared.borrow_mut().sync.preempted) {
             crate::win32::dlls::registry::console().after_call(self, memory, name.as_str());
         }
-        ucrt::getc_window::call_over(self, memory, runtime);
+        crt_hooks.getc_call_over(self, memory, runtime);
         outcome
     }
 
@@ -1074,7 +1072,7 @@ impl SystemCalls for ApiContext {
         // (The small blocks it kept for its next `malloc`, #3028.)
         crate::win32::crt_pool::thread_exited(self, memory, id);
         sync::thread_exited(self, id, code);
-        ucrt::thread_exited(self, id);
+        dlls::registry::crt().thread_exited(self, id);
         crate::win32::sxs::thread_exited(self, id);
     }
 
@@ -1090,10 +1088,10 @@ impl SystemCalls for ApiContext {
         let (dll, name) = (resolved.dll(), resolved.name());
         let text = name.as_str()?;
         if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
-            return ucrt::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
+            return dlls::registry::crt().ucrt_native_x64(text);
         }
-        if msvcrt::is_msvcrt(&dll) {
-            return msvcrt64::native_x64(text).map(|code| crate::kernel::syscall::Native { code, slow: ucrt::native_x64_slow(text) });
+        if crt_base::is_msvcrt(&dll) {
+            return dlls::registry::crt().msvcrt_native_x64(text);
         }
         // KERNEL32's own, when the subsystem has the function (the slow
         // path is its system call).
@@ -1107,13 +1105,13 @@ impl SystemCalls for ApiContext {
         let resolved = self.resolve(dll, name)?;
         let (dll, name) = (resolved.dll(), resolved.name());
         if is_ucrt(api_set_host(dll).unwrap_or(dll)) {
-            return ucrt::x86::native(name.as_str()?);
+            return dlls::registry::crt().ucrt_native_x86(name.as_str()?);
         }
-        if let Some(native) = name.as_str().and_then(|text| msvcrt::x87_native(dll, text).or_else(|| msvcrt::leaf_native(dll, text)).or_else(|| msvcrt::thiscall_native(dll, text))) {
+        if let Some(native) = name.as_str().and_then(|text| dlls::registry::crt().msvcrt_native_x86(dll, text)) {
             return Some(native);
         }
         // NTDLL's maths functions, the same way (#2489).
-        if let Some(native) = name.as_str().and_then(|text| crate::win32::ntdll_crt::native_x86(dll, text)) {
+        if let Some(native) = name.as_str().and_then(|text| dlls::registry::crt().ntdll_crt_native_x86(dll, text)) {
             return Some(native);
         }
         match &*name {

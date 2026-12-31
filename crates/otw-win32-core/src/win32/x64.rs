@@ -980,17 +980,17 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
         return count;
     }
     if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
-        return crate::win32::ucrt::arg_count64(by_name(name)?);
+        return crate::win32::dlls::registry::ucrt_arg_count64(by_name(name)?);
     }
     // A 64-bit program's MSVCRT (MinGW builds): mostly the UCRT's functions.
-    if crate::win32::msvcrt::is_msvcrt(dll) {
-        return crate::win32::msvcrt64::arg_count(by_name(name)?);
+    if crate::win32::crt_base::is_msvcrt(dll) {
+        return crate::win32::dlls::registry::msvcrt_arg_count64(by_name(name)?);
     }
     // The C runtime functions NTDLL exports: MSVCRT's (#2255).
-    if let Some(text) = by_name(name).filter(|text| crate::win32::ntdll_crt::serves64(dll, text)) {
-        return crate::win32::ntdll_crt::arg_count64(text);
+    if let Some(text) = by_name(name).filter(|text| crate::win32::dlls::registry::ntdll_crt_serves64(dll, text)) {
+        return crate::win32::dlls::registry::ntdll_crt_arg_count64(text);
     }
-    if by_name(name).is_some_and(|text| crate::win32::ntdll_crt::only_x86(dll, text)) {
+    if by_name(name).is_some_and(|text| crate::win32::dlls::registry::ntdll_crt_only_x86(dll, text)) {
         return None;
     }
     if crate::win32::mscoree::is_mscoree(dll) {
@@ -1151,13 +1151,13 @@ fn dispatch(
         }
     }
     if may(Stage::Ucrt) {
-        return crate::win32::ucrt::call64(ctx, memory, by_name(name)?, args);
+        return crate::win32::dlls::registry::ucrt_call64(ctx, memory, by_name(name)?, args);
     }
     if may(Stage::Msvcrt) {
-        return crate::win32::msvcrt64::call(ctx, memory, by_name(name)?, args);
+        return crate::win32::dlls::registry::msvcrt_call64(ctx, memory, by_name(name)?, args);
     }
     if let Some(text) = by_name(name).filter(|_| may(Stage::NtdllCrt64)) {
-        return crate::win32::ntdll_crt::call64(ctx, memory, text, args);
+        return crate::win32::dlls::registry::ntdll_crt_call64(ctx, memory, text, args);
     }
     if may(Stage::Mscoree64) {
         return crate::win32::mscoree::call(ctx, memory, name, args);

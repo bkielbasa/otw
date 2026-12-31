@@ -325,7 +325,7 @@ impl ImportPolicy for Win32Imports {
     }
 
     fn data_import(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::DataImport> {
-        msvcrt::is_msvcrt(dll).then(|| msvcrt::data_import(name.as_str()?)).flatten()
+        crt_base::is_msvcrt(dll).then(|| dlls::registry::crt().msvcrt_data_import(name.as_str()?)).flatten()
     }
 
     /// The command line's narrow form: the ANSI code page's, a best fit or
@@ -721,12 +721,12 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(procs::api::arg_count) {
         return Some(count);
     }
-    if msvcrt::is_msvcrt(dll) {
-        return msvcrt::arg_count(name.as_str()?);
+    if crt_base::is_msvcrt(dll) {
+        return dlls::registry::msvcrt_arg_count32(name.as_str()?);
     }
     // The C runtime functions NTDLL exports (#2255).
-    if let Some(text) = name.as_str().filter(|text| ntdll_crt::serves32(dll, text)) {
-        return ntdll_crt::arg_count32(text);
+    if let Some(text) = name.as_str().filter(|text| dlls::registry::ntdll_crt_serves32(dll, text)) {
+        return dlls::registry::ntdll_crt_arg_count32(text);
     }
     // MSCOREE's `_CorExeMain`, which a 32-bit .NET program's entry stub
     // jumps to (#444).
@@ -749,7 +749,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     let dll = api_set_host(dll).unwrap_or(dll);
     if is_ucrt(dll) {
-        return ucrt::x86::arg_count(name.as_str()?);
+        return dlls::registry::ucrt_arg_count32(name.as_str()?);
     }
     if let Some(count) = name.as_str().and_then(clock::api::arg_count) {
         return Some(count);
@@ -900,7 +900,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = dlls::registry::fallback32_arg_count(dll, name) {
         count
     } else if dll.eq_ignore_ascii_case("msvcrt20.dll") {
-        msvcrt20::arg_count(name)
+        dlls::registry::msvcrt20_arg_count(name)
     } else if dll.eq_ignore_ascii_case("kernel32.dll") {
         kernel32_base::arg_count(name)
     } else if dll.eq_ignore_ascii_case("user32.dll") {
@@ -935,9 +935,9 @@ pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
                 // (SetWindowLongPtrW by SetWindowLongW, #768).
                 || x64::aliased(text).is_some_and(|served| has_implementation(dll, &ImportName::named(served)))
                 || (mscoree::is_mscoree(dll) && mscoree::arg_count(name).is_some())
-                || (msvcrt::is_msvcrt(dll) && (msvcrt64::arg_count(text).is_some() || msvcrt::data_import(text).is_some()))
-                || ntdll_crt::serves64(dll, text)
-                || (is_ucrt(dll) && ucrt::arg_count64(text).is_some())
+                || (crt_base::is_msvcrt(dll) && (dlls::registry::msvcrt_arg_count64(text).is_some() || dlls::registry::crt().msvcrt_data_import(text).is_some()))
+                || dlls::registry::ntdll_crt_serves64(dll, text)
+                || (is_ucrt(dll) && dlls::registry::ucrt_arg_count64(text).is_some())
         })
 }
 
@@ -1462,7 +1462,7 @@ pub fn dispatch_program_routed(
     if let Some(outcome) = name.as_str().filter(|_| may(Stage::LeavesFallback32)).and_then(|text| dlls::registry::fallback32_call(ctx, &mut *memory, dll, text, args, caller)) {
         outcome
     } else if dll.eq_ignore_ascii_case("msvcrt20.dll") {
-        msvcrt20::dispatch(ctx, memory, name, args)
+        dlls::registry::msvcrt20_call(ctx, memory, name, args)
     } else if dll.eq_ignore_ascii_case("kernel32.dll") {
         kernel32_base::dispatch(ctx, memory, name, args)
     } else if dll.eq_ignore_ascii_case("user32.dll") {

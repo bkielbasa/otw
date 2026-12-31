@@ -151,3 +151,45 @@ fn registered_crt_hooks_and_dll_forward_calls() {
     assert!(hooks.in_msvcrt_call(&ctx, &mem));
     assert!(!crate::win32::ucrt::hooks::is_adopted(&ctx));
 }
+
+#[test]
+fn crt_stages_and_part_answers_route_through_registry() {
+    use crate::win32::route::{self, Stage};
+
+    let abs = ImportName::ByName("abs".into());
+    let missing = ImportName::ByName("NoSuchCrtFunction".into());
+
+    assert!(Stage::Ucrt.serves("ucrtbase.dll", &abs));
+    assert!(Stage::Ucrt.serves("api-ms-win-crt-math-l1-1-0.dll", &abs));
+    assert!(!Stage::Ucrt.serves("kernel32.dll", &abs));
+
+    assert!(Stage::Msvcrt.serves("msvcrt.dll", &abs));
+    assert!(!Stage::Msvcrt.serves("ucrtbase.dll", &abs));
+
+    assert!(Stage::NtdllCrt64.serves("ntdll.dll", &abs));
+    assert!(!Stage::NtdllCrt64.serves("ntdll.dll", &missing));
+    assert!(Stage::NtdllCrt32.serves("ntdll.dll", &abs));
+    assert!(!Stage::NtdllCrt32.serves("ntdll.dll", &missing));
+
+    let (ctx64, mut mem64) = crate::win32::nt6::testing::x64();
+    let (ctx32, mut mem32) = crate::win32::nt6::testing::x86();
+    let minus_five = [(-5i32 as u32) as u64];
+
+    assert_eq!(route::part_answers(Stage::Ucrt, &ctx64, &mut mem64, "ucrtbase.dll", &abs, &minus_five), Some(true));
+    assert_eq!(route::part_answers(Stage::Ucrt, &ctx32, &mut mem32, "ucrtbase.dll", &abs, &minus_five), Some(true));
+    assert_eq!(route::part_answers(Stage::Ucrt, &ctx64, &mut mem64, "ucrtbase.dll", &missing, &minus_five), Some(false));
+    assert_eq!(route::part_answers(Stage::Ucrt, &ctx64, &mut mem64, "kernel32.dll", &abs, &minus_five), Some(false));
+
+    assert_eq!(route::part_answers(Stage::Msvcrt, &ctx64, &mut mem64, "msvcrt.dll", &abs, &minus_five), Some(true));
+    assert_eq!(route::part_answers(Stage::Msvcrt, &ctx32, &mut mem32, "msvcrt.dll", &abs, &minus_five), Some(true));
+    assert_eq!(route::part_answers(Stage::Msvcrt, &ctx64, &mut mem64, "msvcrt.dll", &missing, &minus_five), Some(false));
+    assert_eq!(route::part_answers(Stage::Msvcrt, &ctx64, &mut mem64, "kernel32.dll", &abs, &minus_five), Some(false));
+
+    assert_eq!(route::part_answers(Stage::NtdllCrt64, &ctx64, &mut mem64, "ntdll.dll", &abs, &minus_five), Some(true));
+    assert_eq!(route::part_answers(Stage::NtdllCrt64, &ctx64, &mut mem64, "ntdll.dll", &missing, &minus_five), Some(false));
+    assert_eq!(route::part_answers(Stage::NtdllCrt64, &ctx64, &mut mem64, "kernel32.dll", &abs, &minus_five), Some(false));
+
+    assert_eq!(route::part_answers(Stage::NtdllCrt32, &ctx32, &mut mem32, "ntdll.dll", &abs, &minus_five), Some(true));
+    assert_eq!(route::part_answers(Stage::NtdllCrt32, &ctx32, &mut mem32, "ntdll.dll", &missing, &minus_five), Some(false));
+    assert_eq!(route::part_answers(Stage::NtdllCrt32, &ctx32, &mut mem32, "kernel32.dll", &abs, &minus_five), Some(false));
+}

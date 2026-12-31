@@ -340,8 +340,8 @@ pub fn heap_call(name: &str, args: &[u64], heap: &crate::win32::GuestHeap, threa
                 return None;
             }
             let c = arg(0)? as u8;
-            // A whole line at a time (#366: `ucrt::to_stderr`).
-            crate::win32::ucrt::to_stderr(&[c])?;
+            // A whole line at a time (#366: `crt_base::to_stderr`).
+            crate::win32::crt_base::to_stderr(&[c])?;
             Some(u64::from(c))
         }
         _ => None,
