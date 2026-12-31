@@ -72,13 +72,13 @@ pub(super) fn counted(memory: &mut dyn GuestMemory, va: u64, most: usize) -> Vec
 }
 
 /// The string at `va` whole.
-pub(crate) fn whole(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
+pub fn whole(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
     counted(memory, va, usize::MAX)
 }
 
 /// The order of the strings at `a` and `b`, -1, 0 or 1, in at most `most`
 /// bytes of each and no further than they are alike.
-pub(crate) fn compare(memory: &mut dyn GuestMemory, a: u64, b: u64, most: usize, fold: bool) -> i32 {
+pub fn compare(memory: &mut dyn GuestMemory, a: u64, b: u64, most: usize, fold: bool) -> i32 {
     let (mut at, mut piece) = (0usize, 64usize);
     while at < most {
         let room = piece.min(most - at);
@@ -105,7 +105,7 @@ pub(crate) fn compare(memory: &mut dyn GuestMemory, a: u64, b: u64, most: usize,
 /// call goes on from is kept at `place`. (It stays at the text's end once
 /// that is used up: a 32-bit MSVCRT's `_mbstok` goes on from the same
 /// place, #2425.)
-pub(crate) fn token(memory: &mut dyn GuestMemory, start: u64, delimiters: u64, place: u32) -> u64 {
+pub fn token(memory: &mut dyn GuestMemory, start: u64, delimiters: u64, place: u32) -> u64 {
     let delimiters = whole(memory, delimiters);
     let among = |unit: u16| delimiters.contains(&(unit as u8));
     let (skipped, first) = scan_units(memory, start, false, usize::MAX, |unit| !among(unit));
@@ -127,7 +127,7 @@ pub(crate) fn token(memory: &mut dyn GuestMemory, start: u64, delimiters: u64, p
 /// Moves `length` bytes a piece at a time, from the end that leaves what is
 /// still to be read alone where the two overlap (MSVCRT's `memcpy` is its
 /// `memmove`): no buffer is as big as a block of a program's.
-pub(crate) fn move_bytes(memory: &mut dyn GuestMemory, to: u64, from: u64, length: u64) {
+pub fn move_bytes(memory: &mut dyn GuestMemory, to: u64, from: u64, length: u64) {
     const PIECE: u64 = 1 << 20;
     let mut done = 0;
     while done < length {
@@ -184,7 +184,7 @@ fn put(memory: &mut dyn GuestMemory, to: u64, mut text: Vec<u8>) {
 }
 
 /// The function `name` with its arguments whole; None: not one of these.
-pub(crate) fn call(memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
+pub fn call(memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
     let arg = |index: usize| args.get(index).copied().unwrap_or(0);
     let found = |at: Option<usize>| at.map_or(0, |at| arg(0) + at as u64);
     Some(match name {

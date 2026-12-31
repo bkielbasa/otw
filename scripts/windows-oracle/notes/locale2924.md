@@ -3,7 +3,7 @@ program: locale2924.c locale2924n.cpp
 issues: [2924]
 prints: "What setlocale and _wsetlocale give back for locale names and what localeconv then holds, and which functions of the UCRT, the C++ library and MSVCRT.DLL read and write floating-point numbers with LC_NUMERIC's decimal point (printf, scanf, strtod and their _l forms, _gcvt, _ecvt, std::to_string, iostreams)"
 kept_as:
-  - crates/otw-win32-core/src/win32/ucrt/testdata/locale2924-windows.txt
+  - crates/otw-win32-crt/src/win32/ucrt/testdata/locale2924-windows.txt
 ---
 
 # locale2924: `locale2924.c`, `locale2924n.cpp`

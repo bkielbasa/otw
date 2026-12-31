@@ -70,7 +70,7 @@ fn teb(ctx: &ApiContext, memory: &dyn GuestMemory) -> Option<u32> {
 
 /// `malloc(size)` of a small block: one of the pool's, or None (a block
 /// of the heap's own then, as before).
-pub(crate) fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u64) -> Option<u32> {
+pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u64) -> Option<u32> {
     let size = u32::try_from(size).ok().filter(|&size| size != 0 && size <= crate::win32::POOL_SMALL_MAX)?;
     let teb = teb(ctx, memory)?;
     let (heap, thread) = (ctx.shared.borrow().heap.same(), memory.current_thread());
@@ -82,7 +82,7 @@ pub(crate) fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, size: u64) -
 
 /// `free(address)`, `HeapFree`: false for what is no block the program
 /// has (nothing done, as before).
-pub(crate) fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> bool {
+pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> bool {
     let (heap, thread) = (ctx.shared.borrow().heap.same(), memory.current_thread());
     match heap.pool_free(&mut Whole(memory), thread, address) {
         PoolState::NotPooled => heap.free(address),
@@ -93,7 +93,7 @@ pub(crate) fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32)
 
 /// The size the block at `address` was asked for (`_msize`, `HeapSize`,
 /// `HeapValidate`): None for what is no block the program has.
-pub(crate) fn size_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> Option<u32> {
+pub fn size_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> Option<u32> {
     let heap = ctx.shared.borrow().heap.same();
     match heap.pool_state(&mut Whole(memory), address) {
         PoolState::NotPooled => heap.size_of(address),
@@ -107,7 +107,7 @@ pub(crate) fn size_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u
 /// `LocalFree`): one of the pool's that the program has is a block like
 /// any other from here on. False: one of the pool's the program does not
 /// have (freed already), which is no block to such a call.
-pub(crate) fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> bool {
+pub fn settle(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> bool {
     let heap = ctx.shared.borrow().heap.same();
     !matches!(heap.pool_settle(&mut Whole(memory), address), PoolState::NotInUse | PoolState::Refused)
 }
@@ -118,7 +118,3 @@ pub(crate) fn thread_exited(ctx: &ApiContext, memory: &mut dyn GuestMemory, thre
     let teb = memory.thread_teb(thread).and_then(|teb| u32::try_from(teb).ok());
     heap.pool_thread_ended(&mut Whole(memory), thread, teb);
 }
-
-#[cfg(test)]
-#[path = "crt_pool_tests.rs"]
-mod tests;

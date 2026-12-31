@@ -15,6 +15,7 @@ otw-win32-core = { path = "../otw-win32-core", default-features = false }
 
 [dev-dependencies]
 otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["std", "emulator", "testing"] }
+otw-win32-crt = { path = "../otw-win32-crt", default-features = false, features = ["std"] }
 otw-kernel = { path = "../otw-kernel", default-features = false, features = ["std", "emulator", "testing"] }
 otw-fs = { path = "../otw-fs", default-features = false, features = ["std"] }
 

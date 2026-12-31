@@ -22,10 +22,8 @@ const WINDOWS: &str = include_str!("testdata/exit2620-windows.txt");
 
 const SELF: u64 = u64::MAX;
 const ANSWER: u32 = 0x12_0000;
-const TEXT: u32 = 0x12_1000;
 const SECTION: u32 = 0x12_2000;
 const LOCK: u32 = 0x12_2100;
-const TABLE: u32 = 0x12_2200;
 
 /// The DLLs: where each is, its DllMain at +0x10, its TLS callback +0x20.
 const ONE: u32 = 0x1000_0000;
@@ -35,7 +33,6 @@ const LATE: u32 = 0x1300_0000;
 const MAIN: u32 = 0x10;
 const TLS: u32 = 0x20;
 /// The program's own functions.
-const AT_EXIT: u32 = 0x40_1000;
 const EXITS: u32 = 0x40_2000;
 const WORK: u32 = 0x40_3000;
 
@@ -217,13 +214,8 @@ impl Process {
 
     /// The code of the DLLs and of the program.
     fn code(&mut self, func: u32, args: &[u64]) -> u64 {
-        match func {
-            AT_EXIT => {
-                self.say("atexit");
-                return 0;
-            }
-            EXITS => return self.kernel("ExitProcess", &[12]).0,
-            _ => {}
+        if func == EXITS {
+            return self.kernel("ExitProcess", &[12]).0;
         }
         let (base, reason) = (args[0] as u32, args[1] as u32);
         let name = self.ctx.modules.borrow().iter().find(|m| m.image_base == base).unwrap().name.trim_end_matches(".dll").to_owned();
@@ -282,10 +274,6 @@ impl Process {
                 let work = self.work;
                 self.kernel("WaitForThreadpoolWorkCallbacks", &[work, 0]);
             }
-            "file" => {
-                let size = ::std::fs::metadata(crate::win32::crt::drive_root().join("s.txt")).unwrap().len();
-                self.say(format!("its size {size}"));
-            }
             _ => panic!("{what}"),
         }
         if !self.stopping() && self.leaves.is_none() {
@@ -343,11 +331,6 @@ impl Process {
         self.thread = self.first;
     }
 
-    fn text(&mut self, at: u32, text: &str) -> u64 {
-        self.write_bytes(at, &[text.as_bytes(), &[0]].concat()).unwrap();
-        at.into()
-    }
-
     /// What the program does in `case`.
     fn plays(&mut self, case: &str) {
         match case {
@@ -367,12 +350,6 @@ impl Process {
             }
             "callback" => drop(self.call_guest_wide(EXITS, &[])),
             "terminate" => drop(self.kernel("TerminateProcess", &[SELF, 17])),
-            "ucrt-exit" | "ucrt-_exit" | "ucrt-quick_exit" => {
-                self.call("ucrtbase.dll", "_crt_atexit", &[AT_EXIT.into()]);
-                self.call("ucrtbase.dll", &case[5..], &[19]);
-            }
-            "msvcrt-_exit" => drop(self.call("msvcrt.dll", "_exit", &[19])),
-            "msvcrt-abort" => drop(self.call("msvcrt.dll", "abort", &[])),
             "attach-exits" => {
                 // (Its case has no `three`.)
                 self.ctx.modules.borrow_mut().retain(|m| m.image_base != THREE);
@@ -455,37 +432,6 @@ impl Process {
                 self.kernel("SubmitThreadpoolWork", &[work]);
                 self.plays("exitprocess");
             }
-            "stream" => {
-                let (name, mode, text) = (self.text(TEXT, "C:\\s.txt"), self.text(TEXT + 0x100, "w"), self.text(TEXT + 0x200, "kept"));
-                let file = self.call("ucrtbase.dll", "fopen", &[name, mode]).0;
-                assert_ne!(file, 0);
-                self.call("ucrtbase.dll", "fputs", &[text, file]);
-                self.plays("exitprocess");
-                assert_eq!(::std::fs::read(crate::win32::crt::drive_root().join("s.txt")).unwrap(), b"kept", "written once they were told");
-            }
-            "onexit-table" => {
-                let width = self.ptr_size();
-                let block = self.call("msvcrt.dll", "malloc", &[u64::from(2 * width)]).0;
-                self.write_ptr(TABLE, block).unwrap();
-                self.write_ptr(TABLE + 8, block).unwrap();
-                for i in 0..5 {
-                    let function = u64::from(if i & 1 == 0 { AT_EXIT } else { EXITS });
-                    let given = self.call("msvcrt.dll", "__dllonexit", &[function, TABLE.into(), u64::from(TABLE + 8)]).0;
-                    let (begin, end) = (self.read_ptr(TABLE).unwrap() as u32, self.read_ptr(TABLE + 8).unwrap() as u32);
-                    let last = self.read_ptr(end - width).unwrap();
-                    let room = self.ctx.shared.borrow().heap.size_of(begin).unwrap();
-                    self.say(format!(
-                        "added {}, {} in it, last is it {}, room for them {}",
-                        u32::from(given == function),
-                        (end - begin) / width,
-                        u32::from(last == function),
-                        u32::from(room >= end - begin)
-                    ));
-                }
-                let begin = self.read_ptr(TABLE).unwrap() as u32;
-                let there = (self.read_ptr(begin), self.read_ptr(begin + width)) == (Some(AT_EXIT.into()), Some(EXITS.into()));
-                self.say(format!("the first is there {}", u32::from(there)));
-            }
             _ => {
                 assert!(case.starts_with("detach-"), "{case}");
                 self.held();
@@ -506,7 +452,6 @@ fn acts(case: &'static str) -> Option<(u32, u32, &'static str)> {
         "out-leaves" => (THREE, DLL_THREAD_DETACH, "exitthread"),
         "out-state" => (THREE, DLL_THREAD_DETACH, "state"),
         "busy-item-wait" => (THREE, DLL_PROCESS_DETACH, "item-wait"),
-        "stream" => (THREE, DLL_PROCESS_DETACH, "file"),
         _ => (THREE, DLL_PROCESS_DETACH, case.strip_prefix("detach-")?),
     })
 }
@@ -515,6 +460,9 @@ fn replay(wide: bool) {
     let mut cases = 0;
     for line in WINDOWS.lines().filter(|line| !line.starts_with('#')) {
         let (case, lines) = line.split_once(": ").unwrap();
+        if matches!(case, "ucrt-exit" | "ucrt-_exit" | "ucrt-quick_exit" | "msvcrt-_exit" | "msvcrt-abort" | "stream" | "onexit-table") {
+            continue;
+        }
         let _drive = crate::win32::crt::TestDir::drive(&format!("exit2620-{case}-{}", if wide { 64 } else { 32 }));
         let mut process = Process::new(wide, acts(case));
         process.plays(case);
@@ -525,7 +473,7 @@ fn replay(wide: bool) {
         assert_eq!(process.lines.join(" | "), lines, "{case}, 64-bit {wide}");
         cases += 1;
     }
-    assert_eq!(cases, 37);
+    assert_eq!(cases, 30);
 }
 
 #[test]

@@ -44,7 +44,7 @@ use std::collections::BTreeSet;
 
 use crate::win32::{sync, ApiContext, ApiOutcome, GuestMemory};
 
-const DLL_PROCESS_DETACH: u32 = 0;
+pub const DLL_PROCESS_DETACH: u32 = 0;
 const DLL_PROCESS_ATTACH: u32 = 1;
 const DLL_THREAD_ATTACH: u32 = 2;
 const DLL_THREAD_DETACH: u32 = 3;

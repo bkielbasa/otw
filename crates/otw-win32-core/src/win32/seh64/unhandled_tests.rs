@@ -118,41 +118,6 @@ fn the_c_runtimes_64_bit_frame_reaches_the_top_level_filter() {
 }
 
 #[test]
-fn the_c_runtimes_32_bit_frame_reaches_the_top_level_filter() {
-    // DBGSTR32.EXE's crt_frame (#310): _except_handler3 asks the scope's
-    // filter, which asks UnhandledExceptionFilter, which asks the
-    // program's filter with the pointers the frame handler made.
-    const FRAME: u32 = 0x3000;
-    const SCOPES: u32 = 0x3100;
-    const FILTER: u32 = 0x40_1500;
-    fn run(ctx: &ApiContext, answer: u32) -> (u32, CrtFrame<'_>) {
-        let mut memory = CrtFrame::new(ctx, 4, FILTER as u64, answer);
-        memory.write_u32(FRAME + 8, SCOPES).unwrap();
-        memory.write_u32(FRAME + 12, 0).unwrap(); // the try level
-        for (i, value) in [u32::MAX, FILTER, 0x40_1600].into_iter().enumerate() {
-            memory.write_u32(SCOPES + i as u32 * 4, value).unwrap();
-        }
-        memory.write_u32(RECORD, 0xC000_0094).unwrap();
-        let disposition = crate::win32::cxx::except_handler3(ctx, &mut memory, RECORD, FRAME, 0x5000);
-        (disposition, memory)
-    }
-    let ctx = ApiContext::default();
-    ctx.shared.borrow_mut().unhandled_filter = 0x40_1000;
-    // It mends the fault: ExceptionContinueExecution.
-    let (disposition, memory) = run(&ctx, u32::MAX);
-    assert_eq!(disposition, 0);
-    assert_eq!(memory.answers, [eh::EXCEPTION_CONTINUE_EXECUTION]);
-    assert_eq!(memory.calls.len(), 1);
-    let (filter, pointers) = memory.calls[0];
-    let mut memory = memory;
-    assert_eq!(filter, 0x40_1000);
-    assert_eq!((memory.read_u32(pointers as u32), memory.read_u32(pointers as u32 + 4)), (Some(RECORD), Some(0x5000)));
-    // It searches on: EXCEPTION_EXECUTE_HANDLER, the __except block.
-    let (_, memory) = run(&ctx, 0);
-    assert_eq!((memory.answers.as_slice(), memory.calls.len()), ([1].as_slice(), 1));
-}
-
-#[test]
 fn unhandled_exception_filter_asks_the_top_level_filter_and_gives_its_answer() {
     // #310: the C runtime's `__except` round `main` asks
     // UnhandledExceptionFilter, which calls the program's filter (its
@@ -196,9 +161,6 @@ fn a_32_bit_programs_unhandled_exception_filter_calls_its_filter_too() {
     let outcome = uef(&mut memory);
     assert_eq!((outcome.value, outcome.arg_count), (0xFFFF_FFFF, 1), "EXCEPTION_CONTINUE_EXECUTION, stdcall of one");
     assert_eq!(memory.calls, vec![(0x40_1000, vec![0x1800])]);
-    // MSVCRT's _XcptFilter, round `main`, gives the same answer.
-    assert_eq!(crate::win32::cxx::xcpt_filter(&ctx, &mut memory, 0xC000_0094, 0x1800), 0xFFFF_FFFF);
-    assert_eq!(memory.calls.len(), 2);
 }
 
 #[test]

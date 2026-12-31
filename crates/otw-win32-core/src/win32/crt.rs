@@ -27,8 +27,6 @@ mod shown;
 mod paths;
 mod files;
 pub mod text;
-#[cfg(test)]
-mod text_tests;
 #[cfg(feature = "std")]
 pub(crate) mod positioned;
 mod fonts_folder;

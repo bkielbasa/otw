@@ -378,7 +378,7 @@ fn a_stream_read_keeps_its_streams_lock_while_off_the_cpu() {
     let args = [BUFFER, 64, stdin];
     p.crt("fgets", &args);
     assert!(p.m.is_off());
-    let held = |p: &mut Reader| otw_win32_core::win32::ucrt::times_held(&p.ctx, &mut p.m, stdin.into());
+    let held = |p: &mut Reader| otw_win32_crt::win32::ucrt::times_held(&p.ctx, &mut p.m, stdin.into());
     for text in ["a", "b", "\r"] {
         assert_eq!(held(&mut p), 1);
         p.types(text);

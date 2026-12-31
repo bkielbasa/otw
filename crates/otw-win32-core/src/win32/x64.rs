@@ -1780,10 +1780,6 @@ mod tests {
             let start_of = |parameter: u64| ctx.shared.borrow().sync.starts.values().find(|s| s.1 == parameter).expect("a start").0;
             let start = start_of(0x99);
             assert_eq!(reaches(&ctx, &mut memory, start.into()), HIGH);
-            // The C runtime's _beginthreadex too.
-            assert_ne!(call(&ctx, &mut memory, "ucrtbase.dll", "_beginthreadex", &[0, 0, HIGH2, 0x98, 0, 0]), 0);
-            let start = start_of(0x98);
-            assert_eq!(reaches(&ctx, &mut memory, start.into()), HIGH2);
         }
 
         #[test]
@@ -2004,8 +2000,6 @@ mod tests {
             let parameter_of = |start: u32| ctx.shared.borrow().sync.starts.values().find(|s| s.0 == start).expect("a start").1;
             assert_ne!(call(&ctx, &mut memory, "KERNEL32.dll", "CreateThread", &[0, 0, 0x0040_6000, DATA, 0, 0]), 0);
             assert_eq!(parameter_of(0x0040_6000), DATA);
-            assert_ne!(call(&ctx, &mut memory, "ucrtbase.dll", "_beginthreadex", &[0, 0, 0x0040_7000, DATA + 1, 0, 0]), 0);
-            assert_eq!(parameter_of(0x0040_7000), DATA + 1);
         }
 
         #[test]
@@ -2224,7 +2218,6 @@ mod heap_calls {
             ("api-ms-win-core-synch-l1-2-0.dll", "WakeByAddressSingle", vec![0x5000], 1),
             ("USER32.dll", "PeekMessageW", vec![0x5000u64, 0, 0, 0, 1], 1),
             ("USER32.dll", "PostMessageW", vec![0, 0x400, 0, 0], 1),
-            ("api-ms-win-crt-math-l1-1-0.dll", "powf", vec![], 1),
         ] {
             let import = ImportName::ByName(name.into());
             let args = Args::from_wide(&args, true);

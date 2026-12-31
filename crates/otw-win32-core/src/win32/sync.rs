@@ -234,7 +234,7 @@ pub struct SyncState {
     /// its time as that runs out (`sound_keeper`, #2929).
     sound_keeper: Option<(u32, u64)>,
     /// Waits of threads that are off the CPU.
-    pub(crate) waits: HashMap<u32, Wait>,
+    pub waits: HashMap<u32, Wait>,
     /// Threads asleep in a wait on a CPU of their own (without the
     /// process's lock), by thread: the NTDLL function Windows has them
     /// in (`asleep::sleeps`), None for a wait it has no stub for.
@@ -268,7 +268,7 @@ pub struct SyncState {
     tls: HashMap<(u32, u32), u32>,
     /// Start routines of new threads and their parameters (pointer-sized:
     /// a 64-bit program's whole, #283), by start token.
-    pub(crate) starts: HashMap<u32, (u32, u64)>,
+    pub starts: HashMap<u32, (u32, u64)>,
     /// The start routine of each thread CreateThread made, by thread id
     /// (NtQueryInformationThread's ThreadQuerySetWin32StartAddress, #1327).
     pub(crate) start_routines: HashMap<u32, u32>,

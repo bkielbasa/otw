@@ -228,6 +228,7 @@ MOUNTS = [
     ("crates/otw-win32-com/src/win32", "win32"),
     ("crates/otw-win32-console/src/win32", "win32"),
     ("crates/otw-win32-controls/src/win32", "win32"),
+    ("crates/otw-win32-crt/src/win32", "win32"),
     ("crates/otw-win32-dialogs/src/win32", "win32"),
     ("crates/otw-win32-shell/src/win32", "win32"),
     # The Win32 core (#405), read last: its `win32/mod.rs` and
@@ -859,6 +860,12 @@ CRATES = [
                           "win32::nt6::scard", "win32::nt6::scard_tests"]),
     ("otw-win32-console", ["win32::console", "win32::cmd", "win32::spawn_std_tests", "win32::std_close_tests", "win32::no_handle_tests"]),
     ("otw-win32-controls", ["win32::controls", "win32::menu", "win32::uxtheme"]),
+    ("otw-win32-crt", ["win32::ucrt", "win32::msvcrt", "win32::msvcrt_iob_tests", "win32::msvcrt64", "win32::msvcrt20",
+                       "win32::ntdll_crt", "win32::ntdll_crt_tests", "win32::cxx",
+                       "win32::crt_getc", "win32::crt_getc_tests",
+                       "win32::crt_heap64", "win32::crt_heap64_tests",
+                       "win32::crt_math64", "win32::crt_math64_tests",
+                       "win32::crt_pool_tests"]),
     ("otw-win32-comctl", ["win32::browsefolder", "win32::browsefolder_tests", "win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::flatsb", "win32::flatsb_tests", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips", "win32::taskdialog", "win32::syslink", "win32::helpers"]),
     ("otw-win32-dialogs", ["win32::apps", "win32::comdlg32", "win32::comdlg32_high_tests",
                            "win32::filedlg", "win32::filedlg_bars", "win32::filedlg_bars_tests", "win32::filedlg_combo_tests",
@@ -984,6 +991,8 @@ DLL_CRATES = {
     "crypt32.dll": "otw-win32-crypto", "wintrust.dll": "otw-win32-crypto", "winscard.dll": "otw-win32-crypto",
     "taskschd.dll": "otw-win32-com",
     "msxml3.dll": "otw-win32-com", "msxml6.dll": "otw-win32-com",
+    "ucrtbase.dll": "otw-win32-crt", "msvcrt.dll": "otw-win32-crt",
+    "msvcrt20.dll": "otw-win32-crt", "msvcrt40.dll": "otw-win32-crt", "crtdll.dll": "otw-win32-crt",
 }
 
 

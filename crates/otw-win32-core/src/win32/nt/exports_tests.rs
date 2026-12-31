@@ -357,7 +357,7 @@ const FIREFOX32_NT_LOOKUPS: &[&str] = &[
     "NtQuerySection", "NtQueryVirtualMemory", "NtSetInformationFile", "NtSignalAndWaitForSingleObject",
     "NtUnmapViewOfSection", "NtWaitForSingleObject", "RtlAllocateHeap", "RtlAnsiStringToUnicodeString",
     "RtlCompareUnicodeString", "RtlCreateHeap", "RtlDestroyHeap", "RtlFreeHeap", "RtlNtStatusToDosError",
-    "_strnicmp", "strlen", "wcslen", "memcpy",
+    "memcpy",
 ];
 
 #[test]
@@ -461,7 +461,7 @@ fn a_32_bit_systems_other_exports_jump_to_their_thunks() {
     use crate::kernel::memory::{KERNEL32_HANDLE32, NTDLL_HANDLE};
     use crate::win32::GuestMemory;
     let (ctx, mut memory) = process32_with_exports();
-    for (base, dll, name) in [(NTDLL_HANDLE, "ntdll.dll", "RtlAllocateHeap"), (NTDLL_HANDLE, "ntdll.dll", "wcslen"), (KERNEL32_HANDLE32, "KERNEL32.dll", "VirtualProtect")] {
+    for (base, dll, name) in [(NTDLL_HANDLE, "ntdll.dll", "RtlAllocateHeap"), (NTDLL_HANDLE, "ntdll.dll", "memcpy"), (KERNEL32_HANDLE32, "KERNEL32.dll", "VirtualProtect")] {
         let at = base + export_rva(&mut memory, base, name).unwrap();
         // (After the prologue a detour copies, #2530.)
         let stub = memory.read_bytes(at, 11).unwrap();

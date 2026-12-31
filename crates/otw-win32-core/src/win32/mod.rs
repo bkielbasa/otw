@@ -53,11 +53,9 @@ pub mod function_tables;
 pub mod env;
 pub mod vmem;
 pub mod nt;
-mod ntdll_crt;
 mod ntdll_more;
 /// NTDLL's Zw names, its Nt functions' second ones (#2255).
 mod zwnames;
-pub mod ucrt;
 pub mod edit_fonts;
 pub mod notify_format;
 pub mod printf;
@@ -72,6 +70,8 @@ pub mod resfind;
 pub mod xview;
 pub mod xview_ex;
 pub mod xview_unmap;
+#[cfg(any(test, feature = "testing"))]
+pub mod xview_support;
 pub mod system_files;
 pub mod system_programs;
 pub mod proctools;
@@ -141,24 +141,11 @@ pub mod file_errors;
 pub mod overlapped_error;
 pub mod crt;
 pub mod crt_base;
-/// A 64-bit program's C heap calls, the short way (#2196).
-pub mod crt_heap64;
-#[cfg(test)]
-mod crt_heap64_tests;
 /// The heap's small blocks that a program's own code takes and gives back
 /// (#3028).
 pub mod crt_pool;
-/// Its maths calls, the short way (#2860).
-mod crt_math64;
-#[cfg(test)]
-mod crt_math64_tests;
-/// `fgetc` of a disk file, the short way (#2981).
-mod crt_getc;
-#[cfg(test)]
-mod crt_getc_tests;
 pub mod cursor;
-pub mod cxx;
-mod dbghelp;
+pub mod dbghelp;
 pub mod gdi;
 pub mod gdipath;
 pub mod gdipen;
@@ -199,8 +186,6 @@ pub mod slow;
 pub mod ipc;
 pub mod misc;
 pub mod pending_moves;
-pub mod msvcrt;
-pub mod msvcrt64;
 pub mod modrefs;
 pub mod unload;
 pub mod dll_notices;
@@ -1480,7 +1465,7 @@ pub fn dispatch_program_routed(
     }
 }
 
-pub(crate) fn name_of(name: &ImportName) -> Option<&str> {
+pub fn name_of(name: &ImportName) -> Option<&str> {
     match name {
         ImportName::ByName(name) => Some(name.as_str()),
         ImportName::Ordinal(_) => None,
@@ -1518,7 +1503,7 @@ pub(crate) fn read_ansi(memory: &mut dyn GuestMemory, va: u32, max: usize) -> Ve
     }
 }
 
-pub(crate) fn cstr_cmp(left: &[u8], right: &[u8]) -> i32 {
+pub fn cstr_cmp(left: &[u8], right: &[u8]) -> i32 {
     for (a, b) in left.iter().zip(right.iter()) {
         if a != b {
             return i32::from(*a) - i32::from(*b);
@@ -1526,10 +1511,6 @@ pub(crate) fn cstr_cmp(left: &[u8], right: &[u8]) -> i32 {
     }
     left.len() as i32 - right.len() as i32
 }
-
-// ── MSVCRT20 ───────────────────────────────────────────────────────────────
-
-mod msvcrt20;
 
 // ── MFC ordinals ───────────────────────────────────────────────────────────
 

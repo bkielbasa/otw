@@ -1157,7 +1157,7 @@ GUARDED = {
 # controls, menus and UxTheme, the common dialogs, and the network leaf's
 # WinSock, WININET and IP Helper).
 ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-console/src/win32",
-    "crates/otw-win32-controls/src/win32",
+         "crates/otw-win32-controls/src/win32", "crates/otw-win32-crt/src/win32",
          "crates/otw-win32-dialogs/src/win32",
          "crates/otw-win32-net/src/win32/winsock",
          "crates/otw-win32-net/src/win32/winsock.rs", "crates/otw-win32-net/src/win32/ws2.rs",
@@ -1166,14 +1166,15 @@ ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-console/src/win32"
 # What a 64-bit program's call never reaches (#2028), which `--all` counts
 # apart. Whole files only a 32-bit program's calls get to:
 WIN32 = "crates/otw-win32-core/src/win32/"
+CRT_WIN32 = "crates/otw-win32-crt/src/win32/"
 X86_FILES = {
-    WIN32 + "msvcrt.rs": "32-bit MSVCRT (a 64-bit program's is msvcrt64.rs, x64::dispatch)",
-    WIN32 + "msvcrt20/mod.rs": "MSVCRT20, which 64-bit Windows does not have",
-    WIN32 + "msvcrt20/clib.rs": "MSVCRT20's C library (msvcrt20/mod.rs)",
-    WIN32 + "ucrt/x86.rs": "the UCRT through the 32-bit stack (a 64-bit program's is ucrt::call)",
+    CRT_WIN32 + "msvcrt.rs": "32-bit MSVCRT (a 64-bit program's is msvcrt64.rs, x64::dispatch)",
+    CRT_WIN32 + "msvcrt20/mod.rs": "MSVCRT20, which 64-bit Windows does not have",
+    CRT_WIN32 + "msvcrt20/clib.rs": "MSVCRT20's C library (msvcrt20/mod.rs)",
+    CRT_WIN32 + "ucrt/x86.rs": "the UCRT through the 32-bit stack (a 64-bit program's is ucrt::call)",
     WIN32 + "seh32.rs": "a 32-bit process's exception calls (a 64-bit one's are seh64's)",
-    WIN32 + "cxx.rs": "a 32-bit process's C++ exceptions and __except (a 64-bit one's are seh64's)",
-    WIN32 + "ucrt/intrinsics.rs": "the x86 code generator's helpers, through the 32-bit stack",
+    CRT_WIN32 + "cxx.rs": "a 32-bit process's C++ exceptions and __except (a 64-bit one's are seh64's)",
+    CRT_WIN32 + "ucrt/intrinsics.rs": "the x86 code generator's helpers, through the 32-bit stack",
     WIN32 + "x86.rs": "the 64-bit modules' code for 32-bit callers",
 }
 # Arms past the 64-bit call's return in a function both reach.
@@ -1197,7 +1198,7 @@ FIRST64 = [WIN32 + "nt.rs", WIN32 + "nt6/mod.rs", WIN32 + "seh64.rs"]
 # What x64::dispatch asks before those, which they do not shadow: the
 # sandbox, the C runtimes, the leaves (every other otw-win32 crate), the
 # console, the processes and the pipes.
-EARLIER64 = [WIN32 + p for p in ("sandbox", "ucrt", "msvcrt64.rs", "mscoree", "dlls/", "procs/", "ipc")]
+EARLIER64 = [WIN32 + p for p in ("sandbox", "mscoree", "dlls/", "procs/", "ipc")]
 # And x64.rs's own 64-bit forms (`x64_function`'s arms with no guard).
 X64_OWN = (WIN32 + "x64.rs", "x64_function")
 
@@ -3188,7 +3189,7 @@ def self_test_reach():
         "Foo" | "Bar" => memory.write_u32(p(0), 1),
 '''
     # A file only the 32-bit path reaches: each arm is a 32-bit one's.
-    found = survey_text(WIN32 + "msvcrt20/mod.rs", arm)
+    found = survey_text(CRT_WIN32 + "msvcrt20/mod.rs", arm)
     assert len(found) == 2 and all(why and "MSVCRT20" in why for _, why in found), found
     # An arm the 64-bit path answers first is a 32-bit one's; one with a
     # name it does not, or one in a module asked before (the console) or
@@ -3269,10 +3270,12 @@ fn x64_function(ctx: &ApiContext, name: &str) -> Option<u64> {
         # The check leaves a guarded name's arm alone in a file only a
         # 32-bit program reaches, not in another.
         cut = '"strcpy" => { let _ = memory.write_u32(args[0], 1); }\n'
-        os.makedirs(os.path.join(src, "msvcrt20"), exist_ok=True)
-        for name in ("msvcrt20/mod.rs", "misc.rs"):
-            with open(os.path.join(src, name), "w", encoding="utf-8") as f:
-                f.write(cut)
+        crt_src = os.path.join(root, "crates", "otw-win32-crt", "src", "win32")
+        os.makedirs(os.path.join(crt_src, "msvcrt20"), exist_ok=True)
+        with open(os.path.join(crt_src, "msvcrt20/mod.rs"), "w", encoding="utf-8") as f:
+            f.write(cut)
+        with open(os.path.join(src, "misc.rs"), "w", encoding="utf-8") as f:
+            f.write(cut)
         assert [p.split(":")[0] for p in check_tree(root)] == [WIN32 + "misc.rs"], check_tree(root)
         # A function x64.rs's `split_args` splits a value of is guarded:
         # its arm reading `args[N]` as an address fails (#2094); one whose

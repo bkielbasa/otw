@@ -12,7 +12,7 @@ use super::testing::{drive, user, HKCU};
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
 use crate::win32::{nt6::testing::{High, Sparse}, unicode, ApiContext, GuestMemory, GuestMemoryAt};
 
-const WINDOWS: &str = include_str!("../ucrt/testdata/crt2146-windows.txt");
+const WINDOWS: &str = include_str!("../testdata/crt2146-windows.txt");
 const MODULE: u32 = 0x40_0000;
 
 fn call(ctx: &ApiContext, m: &mut dyn GuestMemory, name: &str, args: &[u64]) -> u64 {

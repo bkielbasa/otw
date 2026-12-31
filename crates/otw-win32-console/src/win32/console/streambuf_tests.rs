@@ -1,4 +1,4 @@
-use otw_win32_core::win32::ucrt::streambuf;
+use otw_win32_crt::win32::ucrt::streambuf;
 // A stream's buffer (#999) against Windows: `testdata/probe999-crt-*.txt`
 // are the output of `scripts/windows-oracle/probe999.c`'s `crt` part
 // (ucrtbase.dll and msvcrt.dll, Windows Server 2025 and 2022, run
@@ -88,12 +88,12 @@ impl Probe {
     /// An `int` (or `long`) answer.
     fn int(&mut self, name: &str, args: &[u64]) -> i64 {
         match self.dll {
-            Dll::Ucrt => i64::from(otw_win32_core::win32::ucrt::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i32),
-            Dll::Msvcrt64 => i64::from(otw_win32_core::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i32),
+            Dll::Ucrt => i64::from(otw_win32_crt::win32::ucrt::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i32),
+            Dll::Msvcrt64 => i64::from(otw_win32_crt::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i32),
             Dll::Msvcrt32 => {
                 let slots: Vec<u32> = args.iter().map(|&a| a as u32).collect();
                 let import = otw_win32_core::kernel::pe::ImportName::ByName(name.into());
-                i64::from(otw_win32_core::win32::msvcrt::call(&self.ctx, &mut self.m, &import, &slots).unwrap_or_else(|| panic!("{name}")).value as i32)
+                i64::from(otw_win32_crt::win32::msvcrt::call(&self.ctx, &mut self.m, &import, &slots).unwrap_or_else(|| panic!("{name}")).value as i32)
             }
         }
     }
@@ -102,8 +102,8 @@ impl Probe {
     fn ptr(&mut self, name: &str, args: &[u64]) -> u64 {
         match self.dll {
             Dll::Msvcrt32 => self.int(name, args) as u32 as u64,
-            Dll::Ucrt => otw_win32_core::win32::ucrt::call(&self.ctx, &mut self.m, name, args).unwrap().wide.unwrap(),
-            Dll::Msvcrt64 => otw_win32_core::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args).unwrap().wide.unwrap(),
+            Dll::Ucrt => otw_win32_crt::win32::ucrt::call(&self.ctx, &mut self.m, name, args).unwrap().wide.unwrap(),
+            Dll::Msvcrt64 => otw_win32_crt::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args).unwrap().wide.unwrap(),
         }
     }
 
@@ -371,7 +371,7 @@ fn replay(text: &str, dll: Dll) -> usize {
 /// of the UCRT's.
 #[test]
 fn the_ucrts_stream_buffer_is_windows() {
-    assert_eq!(replay(include_str!("../../../../otw-win32-core/src/win32/ucrt/testdata/probe999-crt-ucrtbase.txt"), Dll::Ucrt), 34 + 2 * 23);
+    assert_eq!(replay(include_str!("../../../../otw-win32-crt/src/win32/ucrt/testdata/probe999-crt-ucrtbase.txt"), Dll::Ucrt), 34 + 2 * 23);
 }
 
 /// The same of MSVCRT.DLL's, 64-bit and 32-bit (Windows gave both
@@ -380,7 +380,7 @@ fn the_ucrts_stream_buffer_is_windows() {
 #[test]
 fn msvcrts_stream_buffer_is_windows() {
     for dll in [Dll::Msvcrt64, Dll::Msvcrt32] {
-        assert_eq!(replay(include_str!("../../../../otw-win32-core/src/win32/ucrt/testdata/probe999-crt-msvcrt.txt"), dll), 34 + 2 * 23, "{dll:?}");
+        assert_eq!(replay(include_str!("../../../../otw-win32-crt/src/win32/ucrt/testdata/probe999-crt-msvcrt.txt"), dll), 34 + 2 * 23, "{dll:?}");
     }
 }
 
@@ -398,7 +398,7 @@ fn the_process_end_writes_the_buffers() {
         probe.fputs("abc\n", file);
         assert_eq!(probe.disk(), 0, "{how}: waiting");
         let outcome = match how {
-            "exit" | "_exit" => otw_win32_core::win32::ucrt::call(&probe.ctx, &mut probe.m, how, &[3]),
+            "exit" | "_exit" => otw_win32_crt::win32::ucrt::call(&probe.ctx, &mut probe.m, how, &[3]),
             _ => otw_win32_core::win32::dispatch_with_memory(&probe.ctx, &mut probe.m, "KERNEL32.dll", &otw_win32_core::kernel::pe::ImportName::ByName(how.into()), &[if how == "ExitProcess" { 3 } else { u32::MAX }, 3], 0),
         };
         let _ = outcome;
@@ -556,7 +556,7 @@ impl Probe {
         self.fputs("e", stream);
         out += &format!(" e={}", self.arrived(&to));
         // The child returns 3 from main: exit(3).
-        let _ = otw_win32_core::win32::ucrt::call(&self.ctx, &mut self.m, "exit", &[3]);
+        let _ = otw_win32_crt::win32::ucrt::call(&self.ctx, &mut self.m, "exit", &[3]);
         out += " code=3";
         let got = match to {
             StdTo::File(_) => std::fs::read(self.drive.join("PROBE1019.OUT")).unwrap(),
@@ -607,14 +607,14 @@ fn replay_std(text: &str, dll: Dll) -> usize {
 /// `_IONBF`); `_isatty` is 64 for the console, 0 for a file or a pipe.
 #[test]
 fn the_ucrts_standard_streams_are_buffered_as_on_windows() {
-    assert_eq!(replay_std(include_str!("../../../../otw-win32-core/src/win32/ucrt/testdata/probe1019-std-ucrtbase.txt"), Dll::Ucrt), 28);
+    assert_eq!(replay_std(include_str!("../../../../otw-win32-crt/src/win32/ucrt/testdata/probe1019-std-ucrtbase.txt"), Dll::Ucrt), 28);
 }
 
 /// The same of MSVCRT.DLL's (`__iob_func`'s) streams, whose stderr on a
 /// file or a pipe is buffered as its stdout is.
 #[test]
 fn msvcrts_standard_streams_are_buffered_as_on_windows() {
-    assert_eq!(replay_std(include_str!("../../../../otw-win32-core/src/win32/ucrt/testdata/probe1019-std-msvcrt.txt"), Dll::Msvcrt64), 28);
+    assert_eq!(replay_std(include_str!("../../../../otw-win32-crt/src/win32/ucrt/testdata/probe1019-std-msvcrt.txt"), Dll::Msvcrt64), 28);
 }
 
 /// #2878: everything written to stdout goes through its one buffer, so it

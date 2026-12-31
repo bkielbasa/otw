@@ -716,9 +716,6 @@ fn locale_string_functions_reach_strings_in_a_dotnet_gc_heap_above_4_gib() {
     let name = put_wide(&mut m, HEAP + 0x600, "de-DE");
     assert_eq!(k32(&ctx, &mut m, "GetLocaleInfoEx", &[name, 0x5C, 0x3_0000, 16]), 6);
     assert_eq!(wide(&mut m, 0x3_0000), "de-DE");
-    // wcscpy_s copies from and to the heap.
-    assert_eq!(call(&ctx, &mut m, "ucrtbase.dll", "wcscpy_s", &[HEAP + 0x700, 16, a]), 0);
-    assert_eq!(wide(&mut m, HEAP + 0x700), "viewModel");
     low_half_untouched(&m);
 }
 

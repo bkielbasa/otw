@@ -825,35 +825,6 @@ mod tests {
         assert_eq!(me.res("CloseHandle", &[holder]), "ok");
     }
 
-    /// The C runtime's rename is a move as MoveFile's is: the locks of
-    /// the open file are on its new name (and its share modes: the lock
-    /// is found through them).
-    #[test]
-    fn the_c_runtimes_rename_takes_the_locks_along() {
-        let _drive = lock1110_drive();
-        let (mut me, mut other) = (Process::new(), Process::new());
-        let renamed = "C:\\Lock1110Dir\\crt-renamed.data";
-        let holder = me.open(FILE);
-        assert_eq!(me.res("LockFile", &[holder, 0, 0, 16, 0]), "ok");
-        for (at, path) in [(0x1_0000, FILE), (0x1_4000, renamed)] {
-            crate::win32::GuestMemory::write_bytes(&mut me.m, at, &[path.as_bytes(), &[0]].concat()).unwrap();
-        }
-        assert_eq!(crate::win32::ucrt::call(&me.ctx, &mut me.m, "rename", &[0x1_0000, 0x1_4000]).unwrap().wide, Some(0));
-        for process in [&mut me, &mut other] {
-            assert_eq!(process.try_lock(renamed), "err 33");
-            assert_eq!(process.try_io(renamed), "read err 33, write err 33, read-beside ok, write-beside ok");
-        }
-        // A new file under the old name (CREATE_NEW) has no locks.
-        let new = me.call("CreateFileA", &[FILE], &[0x4000_0000, 7, 0, 1, 0, 0]).0;
-        assert_ne!(new, u32::MAX);
-        assert_eq!(me.res("CloseHandle", &[new]), "ok");
-        assert_eq!(me.try_lock(FILE), "ok");
-        assert_eq!(me.io("WriteFile", holder, 4), "ok");
-        assert_eq!(me.res("UnlockFile", &[holder, 0, 0, 16, 0]), "ok");
-        assert_eq!(other.try_lock(renamed), "ok");
-        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
-    }
-
     #[test]
     fn a_lock_keeps_reads_and_writes_out_of_its_range() {
         let mut locks = FileLocks::new();
@@ -1007,164 +978,6 @@ mod tests {
             self.seek(holder, to);
             assert_eq!(self.call("SetEndOfFile", &[], &[holder]).0, 1);
         }
-
-        /// A C runtime call (the UCRT's): its value.
-        fn ucrt(&mut self, name: &str, args: &[u64]) -> i64 {
-            crate::win32::ucrt::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i64
-        }
-
-        /// errno and _doserrno.
-        fn errno(&mut self) -> (u32, u32) {
-            use crate::win32::GuestMemory;
-            let at = self.ucrt("_errno", &[]) as u32;
-            (self.m.read_u32(at).unwrap(), self.m.read_u32(at + 4).unwrap())
-        }
-
-        fn clear_errno(&mut self) {
-            use crate::win32::GuestMemory;
-            let at = self.ucrt("_errno", &[]) as u32;
-            self.m.write_bytes(at, &[0; 8]).unwrap();
-        }
-
-        /// `lock1179.c`'s crt line of a call's value `r`.
-        fn crt_line(&mut self, r: i64) -> String {
-            let (errno, doserrno) = if r < 0 { self.errno() } else { (0, 0) };
-            format!("{r}, errno {errno}, _doserrno {doserrno}")
-        }
-
-        /// `path` and `mode` written out (at 0x10000 and 0x14000).
-        fn strings(&mut self, path: &str, mode: &str) {
-            use crate::win32::GuestMemory;
-            self.m.write_bytes(0x1_0000, &[path.as_bytes(), &[0]].concat()).unwrap();
-            self.m.write_bytes(0x1_4000, &[mode.as_bytes(), &[0]].concat()).unwrap();
-        }
-
-        /// `_open(FILE1179, flags)`.
-        fn crt_open(&mut self, flags: u64) -> u64 {
-            self.strings(FILE1179, "");
-            let fd = self.ucrt("_open", &[0x1_0000, flags, 0]);
-            assert!(fd >= 3, "{fd}");
-            fd as u64
-        }
-
-        /// `fopen(FILE1179, mode)`.
-        fn crt_fopen(&mut self, mode: &str) -> u64 {
-            self.strings(FILE1179, mode);
-            let file = self.ucrt("fopen", &[0x1_0000, 0x1_4000]);
-            assert_ne!(file, 0);
-            file as u64
-        }
-
-        /// `_read` or `_write` of `bytes.len()` bytes of `fd` at `at`
-        /// (`bytes` written out to write): `crt_line` of it.
-        fn crt_io(&mut self, name: &str, fd: u64, at: u64, bytes: &[u8]) -> String {
-            use crate::win32::GuestMemory;
-            self.m.write_bytes(BUFFER, bytes).unwrap();
-            self.clear_errno();
-            assert_eq!(self.ucrt("_lseek", &[fd, at, 0]), at as i64);
-            let r = self.ucrt(name, &[fd, u64::from(BUFFER), bytes.len() as u64]);
-            self.crt_line(r)
-        }
-
-        /// fread or fwrite of 4 bytes of `file` (fseek'd to `at` first,
-        /// unless None): what it gave, ferror, errno, _doserrno and ftell.
-        fn crt_stream(&mut self, name: &str, file: u64, at: Option<u64>) -> String {
-            use crate::win32::GuestMemory;
-            self.m.write_bytes(BUFFER, b"WXYZ").unwrap();
-            self.clear_errno();
-            if let Some(at) = at {
-                assert_eq!(self.ucrt("fseek", &[file, at, 0]), 0);
-            }
-            let got = self.ucrt(name, &[u64::from(BUFFER), 1, 4, file]);
-            let (errno, doserrno) = self.errno();
-            let error = self.ucrt("ferror", &[file]);
-            let told = self.ucrt("ftell", &[file]);
-            format!("{got}, ferror {error}, errno {errno}, _doserrno {doserrno}, ftell {told}")
-        }
-    }
-
-    const BINARY: u64 = 0x8000;
-    const TEXT: u64 = 0x4000;
-    const RDWR: u64 = 2;
-
-    #[test]
-    fn the_c_runtimes_reads_and_writes_meet_a_lock_as_on_windows() {
-        let _drive = lock1179_drive();
-        let mut me = Process::new();
-        let section = "the C runtime";
-        let holder = me.open(FILE1179);
-        assert_eq!(me.res("LockFile", &[holder, 0, 0, 16, 0]), "ok");
-        assert_eq!(me.res("LockFile", &[holder, 1000, 0, 16, 0]), "ok");
-
-        // Descriptors, binary and text: -1, EACCES and
-        // ERROR_LOCK_VIOLATION in the lock (or reaching into it), the
-        // position where it was; no bytes and beside it go through.
-        let fd = me.crt_open(RDWR | BINARY);
-        for (label, name, at, bytes) in [
-            ("_read 4 at 4", "_read", 4, &b"...."[..]),
-            ("_write 4 at 4", "_write", 4, b"WXYZ"),
-            ("_read 0 at 4", "_read", 4, b""),
-            ("_write 0 at 4", "_write", 4, b""),
-            ("_read 4 at 100", "_read", 100, b"...."),
-            ("_write 4 at 100", "_write", 100, b"WXYZ"),
-            ("_read 8 at 12 (bytes 12-19, partly locked)", "_read", 12, b"........"),
-        ] {
-            assert_eq!(me.crt_io(name, fd, at, bytes), lock1179_one(section, label), "{label}");
-            if at == 4 && !bytes.is_empty() {
-                assert_eq!(me.ucrt("_lseek", &[fd, 0, 1]).to_string(), lock1179_one(section, "position after"), "{label}");
-                assert_eq!(me.ctx.shared.borrow().last_error, ERROR_LOCK_VIOLATION, "{label}: as ReadFile and WriteFile say it");
-            }
-        }
-        assert_eq!(me.ucrt("_close", &[fd]), 0);
-        let fd = me.crt_open(RDWR | TEXT);
-        assert_eq!(me.crt_io("_read", fd, 4, b"...."), lock1179_one(section, "text mode: _read 4 at 4"));
-        assert_eq!(me.crt_io("_write", fd, 4, b"WX\nZ"), lock1179_one(section, "text mode: _write 4 at 4"));
-        assert_eq!(me.ucrt("_close", &[fd]), 0);
-
-        // Streams: a fill reads a whole buffer (4096 bytes), so a lock
-        // anywhere in it fails the fread (the error flag, not the end);
-        // a buffered fwrite fails when it is flushed.
-        let file = me.crt_fopen("r+b");
-        assert_eq!(me.crt_stream("fread", file, Some(4)), lock1179_one(section, "fread 4 at 4"));
-        me.ucrt("clearerr", &[file]);
-        assert_eq!(me.crt_stream("fread", file, Some(100)), lock1179_one(section, "fread 4 at 100"));
-        me.ucrt("clearerr", &[file]);
-        assert_eq!(
-            me.crt_stream("fread", file, Some(900)),
-            lock1179_one(section, "fread 4 at 900 (its buffer would reach the lock at 1000)")
-        );
-        me.ucrt("clearerr", &[file]);
-        let fwrite = me.crt_stream("fwrite", file, Some(4));
-        // (Windows' line has the first three.)
-        let windows = lock1179_one(section, "fwrite 4 at 4");
-        assert!(fwrite.starts_with(windows), "{fwrite} / {windows}");
-        let flushed = me.ucrt("fflush", &[file]);
-        let ((errno, doserrno), error, told) = (me.errno(), me.ucrt("ferror", &[file]), me.ucrt("ftell", &[file]));
-        assert_eq!(format!("{flushed}, ferror {error}, errno {errno}, _doserrno {doserrno}, ftell {told}"), lock1179_one(section, "then fflush"));
-        me.ucrt("clearerr", &[file]);
-        let fwrite = me.crt_stream("fwrite", file, Some(200));
-        let (flushed, error) = (me.ucrt("fflush", &[file]), me.ucrt("ferror", &[file]));
-        let written = fwrite.split(',').next().unwrap();
-        assert_eq!(format!("{written}, fflush {flushed}, ferror {error}"), lock1179_one(section, "fwrite 4 at 200"));
-        me.ucrt("clearerr", &[file]);
-        assert_eq!(me.ucrt("setvbuf", &[file, 0, 4, 0]), 0); // _IONBF
-        assert_eq!(me.crt_stream("fwrite", file, Some(4)), lock1179_one(section, "unbuffered: fwrite 4 at 4"));
-        me.ucrt("clearerr", &[file]);
-        assert_eq!(me.crt_stream("fread", file, Some(4)), lock1179_one(section, "unbuffered: fread 4 at 4"));
-        me.clear_errno();
-        let closed = me.ucrt("fclose", &[file]);
-        assert_eq!(format!("{closed}, errno {}", me.errno().0), lock1179_one(section, "fclose"));
-        // fclose of a stream whose buffered write a lock refuses.
-        let file = me.crt_fopen("r+b");
-        me.crt_stream("fwrite", file, Some(4));
-        me.clear_errno();
-        let closed = me.ucrt("fclose", &[file]);
-        let (errno, doserrno) = me.errno();
-        assert_eq!(
-            format!("{closed}, errno {errno}, _doserrno {doserrno}"),
-            rest_in(LOCK1179, section, "fclose with a buffered write at 4 not flushed: ")
-        );
-        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
     }
 
     #[test]
@@ -1196,24 +1009,6 @@ mod tests {
         me.seek(rw, 200);
         let args = me.rw(rw, 4, None);
         assert_eq!(me.step(holder, rw, "WriteFile", &args), lock1179_one(section, "read-write handle at 200, WriteFile 4"));
-        // The C runtime's _O_APPEND and fopen's "a".
-        let fd = me.crt_open(1 | 8 | BINARY); // _O_WRONLY | _O_APPEND
-        me.clear_errno();
-        let r = me.ucrt("_write", &[fd, u64::from(BUFFER), 4]);
-        assert_eq!(me.crt_line(r), lock1179_one(section, "_O_APPEND _write 4"));
-        assert_eq!(me.call("GetFileSize", &[], &[holder, 0]).0.to_string(), rest_in(LOCK1179, section, "  size "));
-        assert_eq!(me.ucrt("_close", &[fd]), 0);
-        let file = me.crt_fopen("ab");
-        assert_eq!(me.ucrt("fwrite", &[u64::from(BUFFER), 1, 4, file]), 4);
-        me.clear_errno();
-        let flushed = me.ucrt("fflush", &[file]);
-        let ((errno, doserrno), error, size) = (me.errno(), me.ucrt("ferror", &[file]), me.call("GetFileSize", &[], &[holder, 0]).0);
-        assert_eq!(
-            format!("4, fflush {flushed}, ferror {error}, errno {errno}, _doserrno {doserrno}, size {size}"),
-            lock1179_one(section, "fopen ab: fwrite 4")
-        );
-        me.ucrt("clearerr", &[file]);
-        me.ucrt("fclose", &[file]);
         // Unlocked at the end, it appends (bytes 0-15, where its position
         // is, are no matter).
         assert_eq!(me.res("UnlockFile", &[holder, 4096, 0, 16, 0]), "ok");
@@ -1349,7 +1144,6 @@ mod tests {
 
     const LOCK1182: &str = include_str!("testdata/lock1182-windows.txt");
     const FILE1182: &str = "C:\\Lock1182Dir\\target.data";
-    const MOVED1182: &str = "C:\\Lock1182Dir\\moved.data";
     const LINK1182: &str = "C:\\Lock1182Dir\\hardlink.data";
 
     /// The lines of `section` of lock1182's output, each with its newline.
@@ -1488,68 +1282,6 @@ mod tests {
         writeln!(out, "parent stranger: read 4 {}", parent.stranger(4)).unwrap();
         assert_eq!(out, lock1182("DUPLICATE_CLOSE_SOURCE into the child while the parent keeps a duplicate of its own"));
         assert_eq!(parent.res("CloseHandle", &[process]), "ok");
-    }
-
-    #[test]
-    fn the_c_runtimes_rename_of_a_file_open_without_share_delete_fails_as_on_windows() {
-        use ::std::fmt::Write;
-        use crate::win32::GuestMemory;
-        let (_drive, dir) = lock1182_drive();
-        let mut me = Process::new();
-        let line = |me: &mut Process, what: &str| {
-            let mut line = format!("{what}: ");
-            for (name, from, to) in [("rename", 0x1_0000, 0x1_4000), ("_wrename", 0x1_8000, 0x1_C000)] {
-                // rename's and _wrename's paths: narrow at 0x10000 and
-                // 0x14000, wide at 0x18000 and 0x1C000 (where `call`
-                // writes its strings too).
-                for (at, path) in [(0x1_0000, FILE1182), (0x1_4000, MOVED1182)] {
-                    me.m.write_bytes(at, &[path.as_bytes(), &[0]].concat()).unwrap();
-                    let wide: Vec<u8> = path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-                    me.m.write_bytes(at + 0x8000, &wide).unwrap();
-                }
-                me.clear_errno();
-                let r = me.ucrt(name, &[from, to]);
-                write!(line, "{}{name} {}", if name == "rename" { "" } else { "; " }, me.crt_line(r)).unwrap();
-                if r == 0 {
-                    write!(line, ", back {}", me.ucrt(name, &[to, from])).unwrap();
-                }
-            }
-            let moved = me.res_of("MoveFileA", &[FILE1182, MOVED1182]);
-            write!(line, "; MoveFile {moved}").unwrap();
-            if moved == "ok" {
-                write!(line, ", back {}", me.res_of("MoveFileA", &[MOVED1182, FILE1182])).unwrap();
-            }
-            line + "\n"
-        };
-        let holders = [
-            ("read, sharing read and write (not delete)", 0x8000_0000, 3),
-            ("read and write, sharing nothing", 0xC000_0000, 0),
-            ("read, sharing everything", 0x8000_0000, 7),
-            ("attributes only, sharing nothing", 0, 0),
-            ("delete, sharing read and write", 0x0001_0000, 3),
-        ];
-        let mut out = line(&mut me, "not open");
-        for (what, access, share) in holders {
-            let holder = me.call("CreateFileA", &[FILE1182], &[access, share, 0, 3, 0, 0]).0;
-            assert_ne!(holder, u32::MAX, "{what}");
-            writeln!(out, "holder ({what}): open ok").unwrap();
-            out += &line(&mut me, what);
-            assert_eq!(me.res("CloseHandle", &[holder]), "ok");
-        }
-        ::std::fs::write(dir.join("moved.data"), [0u8; 4096]).unwrap();
-        out += &line(&mut me, "the new name is there");
-        let holder = me.call("CreateFileA", &[MOVED1182], &[0x8000_0000, 3, 0, 3, 0, 0]).0;
-        assert_ne!(holder, u32::MAX);
-        writeln!(out, "holder of the new name (read, sharing read and write): open ok").unwrap();
-        out += &line(&mut me, "the new name is there and open");
-        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
-        // The file's handles are asked before the new name is found taken.
-        let holder = me.call("CreateFileA", &[FILE1182], &[0x8000_0000, 3, 0, 3, 0, 0]).0;
-        assert_ne!(holder, u32::MAX);
-        writeln!(out, "holder of the file (read, sharing read and write): open ok").unwrap();
-        out += &line(&mut me, "the new name is there and the file is open");
-        assert_eq!(me.res("CloseHandle", &[holder]), "ok");
-        assert_eq!(out, lock1182("the C runtime's rename while the file is open"));
     }
 
     #[test]

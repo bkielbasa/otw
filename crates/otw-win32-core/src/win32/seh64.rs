@@ -35,7 +35,7 @@ use crate::{
 };
 
 mod c_handler;
-mod cxx_frame;
+pub mod cxx_frame;
 mod dispatch;
 mod guard;
 mod registers;
@@ -47,16 +47,12 @@ mod arm64_raise_tests;
 mod arm64_tests;
 /// An ARM64 program's longjmp through `__finally` blocks (#2733).
 #[cfg(test)]
-mod long_jump_tests;
-#[cfg(test)]
 mod c_handler_tests;
 #[cfg(test)]
 mod collided_tests;
 // The target frame's handler and the context it resumes with (#2196).
 #[cfg(test)]
 mod target_context_tests;
-#[cfg(test)]
-mod cxx_frame_tests;
 #[cfg(test)]
 mod continue_tests;
 #[cfg(test)]
@@ -77,8 +73,8 @@ mod high_tests;
 mod kernel_stack_tests;
 #[cfg(test)]
 mod noncontinuable_tests;
-#[cfg(test)]
-mod test_support;
+#[cfg(any(test, feature = "testing"))]
+pub mod test_support;
 /// An exception in a timer's procedure, DispatchMessage taking it (#2625).
 #[cfg(test)]
 mod timerproc_tests;
@@ -86,19 +82,17 @@ mod timerproc_tests;
 mod trap_tests;
 #[cfg(test)]
 mod unhandled_tests;
-#[cfg(test)]
-mod unwind_tests;
 
-pub use self::{dispatch::*, guard::call_guarded, unwind::*};
+pub use self::{c_handler::CScope, dispatch::*, guard::call_guarded, unwind::*};
 pub use self::cxx_frame::{arg_count as cxx_arg_count, call as cxx_call};
 pub use self::rtl_unwind::long_jump;
 use self::{c_handler::*, rtl_unwind::*};
 
-const UNW_FLAG_EHANDLER: u32 = 1;
+pub const UNW_FLAG_EHANDLER: u32 = 1;
 const UNW_FLAG_UHANDLER: u32 = 2;
 const UNW_FLAG_CHAININFO: u32 = 4;
 
-const EH_NONCONTINUABLE: u32 = 0x1;
+pub const EH_NONCONTINUABLE: u32 = 0x1;
 const EH_UNWINDING: u32 = 0x2;
 const EH_EXIT_UNWIND: u32 = 0x4;
 /// EXCEPTION_NESTED_CALL: the frames of an exception raised inside a
@@ -109,13 +103,13 @@ const EH_COLLIDED_UNWIND: u32 = 0x40;
 /// EXCEPTION_SOFTWARE_ORIGINATE: a 64-bit process's RaiseException and
 /// RtlRaiseException set it in the record, on x64 (`wait1382.c` round 3,
 /// #1431) and on ARM64 (`raise1703.c`, #1703).
-const EH_SOFTWARE_ORIGINATE: u32 = 0x80;
+pub const EH_SOFTWARE_ORIGINATE: u32 = 0x80;
 
 /// DISPATCHER_CONTEXT.ScopeIndex, on x64 and ARM64 alike.
 const DC_SCOPE_INDEX: u32 = 0x48;
 
 const STATUS_UNWIND: u32 = 0xC000_0027;
-const STATUS_LONGJUMP: u32 = 0x8000_0026;
+pub const STATUS_LONGJUMP: u32 = 0x8000_0026;
 const STATUS_UNWIND_CONSOLIDATE: u32 = 0x8000_0029;
 const STATUS_NONCONTINUABLE_EXCEPTION: u32 = 0xC000_0025;
 const STATUS_INVALID_DISPOSITION: u32 = 0xC000_0026;
@@ -135,11 +129,11 @@ pub struct State {
     /// and the `(context, unwound_to_call)` beyond it — the exception's for
     /// handlers called while dispatching, the target frame's for a
     /// consolidation callback running a catch block (as a machine frame would).
-    boundaries: Vec<(u64, (Box<FullRegisters>, bool))>,
+    pub boundaries: Vec<(u64, (Box<FullRegisters>, bool))>,
     /// The unwinds whose language handler is running, by the stack
     /// pointer at its call: where an exception raised in a termination
     /// handler collides with the unwind (#437).
-    collided: Vec<(u64, Collided)>,
+    pub collided: Vec<(u64, Collided)>,
     /// `OTW_HandlerReturn64`'s thunk, once a handler has run in guest code.
     handler_return: Option<u32>,
     /// The dispatches whose handler runs in guest code (`run_in_guest`),
@@ -151,7 +145,7 @@ pub struct State {
     raised: Vec<Raised>,
     /// C++ exceptions of programs on the system's MSVCRT: the catch
     /// blocks running, the unwinds to a catch (#2030).
-    cxx: cxx_frame::Cxx,
+    pub cxx: cxx_frame::Cxx,
     /// The callbacks of the system's that take every exception
     /// ([`call_guarded`], #2625): the thread and the callback's level.
     guards: Vec<(u32, u64)>,
@@ -199,7 +193,7 @@ pub enum Raise {
 /// context (its ScopeIndex), and never visits the frames the unwind had
 /// already left.
 #[derive(Clone, Debug)]
-struct Collided {
+pub struct Collided {
     /// The frame being unwound: the context record the unwind handed its
     /// handler (read when the walk collides: the handler may have changed
     /// it, as CoreCLR does when it fixes the nonvolatile registers before
@@ -295,8 +289,8 @@ fn dc_alloc_size(arm64: bool) -> u32 {
     if arm64 { DISPATCHER_CONTEXT_ARM64_ALLOC } else { DISPATCHER_CONTEXT_SIZE }
 }
 
-#[cfg(test)]
-fn ctx_read(memory: &mut dyn GuestMemory, va: u32) -> FullRegisters {
+#[cfg(any(test, feature = "testing"))]
+pub fn ctx_read(memory: &mut dyn GuestMemory, va: u32) -> FullRegisters {
     *ctx_read_at(memory, u64::from(va))
 }
 
@@ -329,8 +323,8 @@ fn ctx_restore_at(memory: &mut dyn GuestMemory, va: u64) -> Box<FullRegisters> {
     regs
 }
 
-#[cfg(test)]
-fn ctx_write(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters, unwound_to_call: bool) {
+#[cfg(any(test, feature = "testing"))]
+pub fn ctx_write(memory: &mut dyn GuestMemory, va: u32, regs: &FullRegisters, unwound_to_call: bool) {
     ctx_write_at(memory, u64::from(va), regs, unwound_to_call);
 }
 

@@ -125,7 +125,7 @@ const TLS_SET: &[u8] = &[
 /// Take the section (owner 0 to this thread, recursion 1) or count one
 /// more recursion; spin a while for another owner, then wait in the
 /// subsystem.
-pub(super) const ENTER_CRITICAL_SECTION: &[u8] = &[
+pub const ENTER_CRITICAL_SECTION: &[u8] = &[
     0x65, 0x8B, 0x14, 0x25, 0x48, 0x00, 0x00, 0x00, // mov edx, gs:[0x48]
     0x41, 0xB8, 0x00, 0x01, 0x00, 0x00, // mov r8d, 256
     0x31, 0xC0, // again: xor eax, eax
@@ -148,7 +148,7 @@ pub(super) const ENTER_CRITICAL_SECTION: &[u8] = &[
 
 /// Count a recursion down; at zero give the section up and, when the
 /// subsystem has threads waiting for it, have it wake one.
-pub(super) const LEAVE_CRITICAL_SECTION: &[u8] = &[
+pub const LEAVE_CRITICAL_SECTION: &[u8] = &[
     0x65, 0x8B, 0x14, 0x25, 0x48, 0x00, 0x00, 0x00, // mov edx, gs:[0x48]
     0x39, 0x51, 0x0C, // cmp [rcx+12], edx
     0x75, 0x10, // jne done
@@ -529,7 +529,7 @@ pub fn address(
 /// `native` written out in the process's page of such code after its
 /// prologue, once for `dll!name`, its slow path jumping to the system call
 /// of the thunk `thunk` gives. Its address: the prologue's.
-pub(crate) fn place(
+pub fn place(
     ctx: &crate::win32::ApiContext,
     memory: &mut dyn crate::win32::GuestMemory,
     dll: &str,
@@ -647,10 +647,7 @@ mod tests {
         }
 
         fn call(&mut self, name: &str, args: [u64; 4]) -> Ran {
-            let native = kernel_native(name).unwrap_or_else(|| {
-                use crate::win32::ucrt::{native_x64, native_x64_slow};
-                Native { code: native_x64(name).unwrap(), slow: native_x64_slow(name) }
-            });
+            let native = kernel_native(name).unwrap();
             let at = self.1;
             let code = placed(native, at, THUNK);
             self.1 += (code.len() as u64 + 15) & !15;
@@ -783,33 +780,6 @@ mod tests {
         cpu.set_u32(cs + 24, 1);
         assert_eq!(cpu.call("LeaveCriticalSection", [cs, 0, 0, 0]), Ran::SystemCall);
         assert_eq!((cpu.u32_at(cs + 8), cpu.u32_at(cs + 12)), (0, 0));
-    }
-
-    #[test]
-    fn the_c_runtimes_locale_lock_is_taken_and_given_back_in_the_program() {
-        let mut cpu = Cpu::new(4);
-        let peb = TEB + 0x2000;
-        cpu.0.mem_write(TEB + 0x60, &peb.to_le_bytes()).unwrap();
-        let lock = peb + 0xC40;
-        for count in 1..=2 {
-            assert!(matches!(cpu.call("_lock_locales", [0; 4]), Ran::Returned(_)));
-            assert_eq!((cpu.u32_at(lock + 8), cpu.u32_at(lock + 12)), (count, 4));
-        }
-        for (count, owner) in [(1, 4), (0, 0)] {
-            assert!(matches!(cpu.call("_unlock_locales", [0; 4]), Ran::Returned(_)));
-            assert_eq!((cpu.u32_at(lock + 8), cpu.u32_at(lock + 12)), (count, owner));
-        }
-        // Another thread's: waited for in the subsystem, and left alone.
-        cpu.set_u32(lock + 12, 9);
-        cpu.set_u32(lock + 8, 1);
-        assert_eq!(cpu.call("_lock_locales", [0; 4]), Ran::SystemCall);
-        assert!(matches!(cpu.call("_unlock_locales", [0; 4]), Ran::Returned(_)));
-        assert_eq!((cpu.u32_at(lock + 8), cpu.u32_at(lock + 12)), (1, 9));
-        // Given back with a thread waiting: the subsystem wakes it.
-        cpu.set_u32(lock + 12, 4);
-        cpu.set_u32(lock + 24, 1);
-        assert_eq!(cpu.call("_unlock_locales", [0; 4]), Ran::SystemCall);
-        assert_eq!((cpu.u32_at(lock + 8), cpu.u32_at(lock + 12)), (0, 0));
     }
 
     #[test]

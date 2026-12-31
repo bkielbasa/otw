@@ -1395,16 +1395,9 @@ mod tests {
         assert_eq!(space.next - first, HEAP_GROWTH);
     }
 
-    /// GCC's cc1, a 32-bit program, takes more than the fixed 120 MiB with
-    /// `malloc` to read `<windows.h>` (#2963); all of the C runtime's and
-    /// COM's ways to the heap grow it.
     #[test]
-    fn a_full_32_bit_heap_grows_for_malloc_too() {
+    fn a_full_32_bit_heap_grows_for_heap_and_com_allocations() {
         for (dll, name, args) in [
-            ("msvcrt.dll", "malloc", vec![8_392_703]),
-            ("msvcrt.dll", "calloc", vec![8_392_703, 1]),
-            ("msvcrt.dll", "realloc", vec![0, 8_392_703]),
-            ("msvcrt.dll", "??2@YAPAXI@Z", vec![8_392_703]),
             ("ole32.dll", "CoTaskMemAlloc", vec![8_392_703]),
             ("kernel32.dll", "HeapAlloc", vec![1, 0, 8_392_703]),
         ] {
@@ -1421,7 +1414,7 @@ mod tests {
             assert_eq!((block, space.next), (POOL, POOL + HEAP_GROWTH), "{name}");
             assert_eq!(ctx.shared.borrow().heap.size_of(block), Some(8_392_703), "{name}");
             // Moved to a larger block that does not fit there either.
-            let moved = call(&mut space, "msvcrt.dll", "realloc", &[block, 20_000_000]);
+            let moved = call(&mut space, "kernel32.dll", "HeapReAlloc", &[1, 0, block, 20_000_000]);
             assert_eq!(moved, POOL + HEAP_GROWTH, "{name}");
             assert_eq!(ctx.shared.borrow().heap.size_of(block), None, "{name}");
         }

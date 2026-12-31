@@ -121,23 +121,6 @@ fn the_drives_own_file_is_listed_in_place_of_otws() {
     assert_eq!(found.len(), own_set_of(".ttf").len() + 1);
 }
 
-/// MinGW's `opendir`, as fontconfig lists the folder: the UCRT's
-/// `_findfirst64i32` finds the fonts.
-#[test]
-fn findfirst_lists_the_fonts_folder() {
-    for x64 in [false, true] {
-        let mut p = Program::new("findfirst", x64);
-        let _ = p.memory.write_bytes(ARG, b"C:/WINDOWS/fonts/*\0");
-        let handle = p.call("api-ms-win-crt-filesystem-l1-1-0.dll", "_findfirst64i32", &[ARG, OUT]);
-        assert_ne!(handle, u32::MAX);
-        let mut count = 1;
-        while p.call("api-ms-win-crt-filesystem-l1-1-0.dll", "_findnext64i32", &[handle, OUT]) == 0 {
-            count += 1;
-        }
-        assert_eq!(count, own_set().len() + 2, "the fonts, \".\" and \"..\"");
-    }
-}
-
 #[test]
 fn which_paths_are_the_fonts_folder() {
     use super::fonts_folder::in_or_is_fonts_folder as is;

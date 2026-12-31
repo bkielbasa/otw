@@ -594,7 +594,7 @@ pub const HANDLER_RETURN: &str = "OTW_HandlerReturn64";
 /// Dispatch an exception whose record and context are in guest memory,
 /// then resume or end the process: in guest code where the runner can
 /// (`GuestMemory::handlers_in_guest`), otherwise nested.
-pub(super) fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64, context: u64, count: usize) -> ApiOutcome {
+pub fn dispatch_and_finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64, context: u64, count: usize) -> ApiOutcome {
     if trace() {
         eprintln!("[eh64] dispatch {:#010x} at {:#x}", rd32(memory, record), rd64(memory, record + 0x10));
     }

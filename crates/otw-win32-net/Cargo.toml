@@ -25,6 +25,7 @@ aes = { version = "0.8", default-features = false }
 
 [dev-dependencies]
 otw-win32-console = { path = "../otw-win32-console", default-features = false, features = ["std"] }
+otw-win32-crt = { path = "../otw-win32-crt", default-features = false, features = ["std"] }
 
 # The test helpers of the crates below.
 otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["testing"] }

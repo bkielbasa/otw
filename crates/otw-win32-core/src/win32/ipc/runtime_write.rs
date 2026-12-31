@@ -111,7 +111,3 @@ fn write_end_waiting(ctx: &ApiContext, memory: &mut dyn GuestMemory, (pipe, side
         }
     }
 }
-
-#[cfg(test)]
-#[path = "runtime_write_tests.rs"]
-mod tests;

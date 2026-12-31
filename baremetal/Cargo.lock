@@ -596,6 +596,7 @@ dependencies = [
  "otw-win32-console",
  "otw-win32-controls",
  "otw-win32-core",
+ "otw-win32-crt",
  "otw-win32-crypto",
  "otw-win32-d3dcompiler",
  "otw-win32-dialogs",
@@ -660,6 +661,14 @@ dependencies = [
  "otw-platform",
  "otw-shader",
  "sha2",
+]
+
+[[package]]
+name = "otw-win32-crt"
+version = "0.1.0"
+dependencies = [
+ "otw-platform",
+ "otw-win32-core",
 ]
 
 [[package]]

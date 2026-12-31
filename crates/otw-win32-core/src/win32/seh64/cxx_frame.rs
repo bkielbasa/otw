@@ -55,7 +55,7 @@ const MAGIC_LAST: u32 = 0x1993_0522;
 pub(super) const CATCH_BLOCK: &str = "OTW_CxxCallCatchBlock64";
 /// `_is_exception_typeof(const type_info &, EXCEPTION_POINTERS *)`, as the
 /// x64 MSVCRT exports it.
-pub(super) const IS_EXCEPTION_TYPEOF: &str = "?_is_exception_typeof@@YAHAEBVtype_info@@PEAU_EXCEPTION_POINTERS@@@Z";
+pub const IS_EXCEPTION_TYPEOF: &str = "?_is_exception_typeof@@YAHAEBVtype_info@@PEAU_EXCEPTION_POINTERS@@@Z";
 const STATUS_BREAKPOINT: u32 = 0x8000_0003;
 const CONTINUE_SEARCH: u64 = 1;
 
@@ -103,13 +103,13 @@ mod param {
 #[derive(Debug, Default)]
 pub struct Cxx {
     /// The catch blocks running, oldest first.
-    pub(super) catches: Vec<Active>,
+    pub catches: Vec<Active>,
     /// Unwinds to a catch under way (thread, id): `__uncaught_exception`
     /// is true in them until the catch block begins.
-    pub(super) unwinding: Vec<(u32, u64)>,
+    pub unwinding: Vec<(u32, u64)>,
     /// The destructors the unwinds are running, oldest first (thread, the
     /// stack pointer they were called at).
-    pub(super) destructors: Vec<(u32, u64)>,
+    pub destructors: Vec<(u32, u64)>,
     /// The copy constructors of catch variables running, likewise.
     copies: Vec<(u32, u64)>,
     next_id: u64,
@@ -119,7 +119,7 @@ pub struct Cxx {
 
 /// A catch block running.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Active {
+pub struct Active {
     thread: u32,
     id: u64,
     /// The function's frame (the parent's, for a catch inside a catch).

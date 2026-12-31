@@ -524,31 +524,10 @@ fn a_file_a_handle_writes_or_does_not_share_reading_is_not_loaded() {
 }
 
 #[test]
-fn the_c_library_and_the_shell_say_a_loaded_file_is_in_use() {
-    both("image2451-crt", |actor, wide| {
+fn the_shell_says_a_loaded_file_is_in_use() {
+    both("image2451-shell", |actor, wide| {
         let mut compared = Compared::default();
         for kind in &KINDS[..5] {
-            for mode in ["rb", "r+b", "ab", "wb", "w+b"] {
-                fresh(wide);
-                let holder = Holder::new(wide, kind).unwrap();
-                let (path, how) = (actor.name(0, TARGET), actor.name(1, mode));
-                let file = actor.0.call("msvcrt.dll", "_wfopen", &[path, how]).0;
-                let said = if file != 0 {
-                    actor.0.call("msvcrt.dll", "fclose", &[file]);
-                    "ok errno 0 dos 0".into()
-                } else {
-                    format!("NULL errno {} dos {}", errno(actor, "_errno"), errno(actor, "__doserrno"))
-                };
-                compared.case(&format!("_wfopen {mode}"), kind, &said);
-                holder.let_go();
-            }
-            fresh(wide);
-            let holder = Holder::new(wide, kind).unwrap();
-            let path = actor.name(0, TARGET);
-            let removed = actor.0.call("msvcrt.dll", "_wremove", &[path]).0 as i32;
-            let said = if removed == 0 { "0 errno 0 dos 0".into() } else { format!("{removed} errno {} dos {}", errno(actor, "_errno"), errno(actor, "__doserrno")) };
-            compared.case("_wremove", kind, &said);
-            holder.let_go();
             for (what, function) in [("delete", 3), ("copy over it", 2), ("move over it", 1), ("rename", 4)] {
                 fresh(wide);
                 small_file(OTHER);
@@ -572,12 +551,6 @@ fn the_c_library_and_the_shell_say_a_loaded_file_is_in_use() {
             }
         }
     });
-}
-
-/// The C library's `errno` (`_errno`) or `_doserrno`.
-fn errno(actor: &mut Actor, name: &str) -> u32 {
-    let at = actor.0.call("msvcrt.dll", name, &[]).0 as u32;
-    actor.0.m.read_u32(at).unwrap()
 }
 
 #[test]
