@@ -15,11 +15,11 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::{E_FAIL, E_INVALIDARG, S_OK};
-use crate::win32::{user, ApiContext, GuestMemory, GuestMemoryAt, SharedState};
+use crate::win32::{user, ApiContext, GuestMemory, GuestMemoryAt};
+
+pub use crate::win32::theme::{caption_shows, NODRAWCAPTION, NODRAWICON};
 
 const WTA_NONCLIENT: u32 = 1;
-const NODRAWCAPTION: u32 = 1;
-const NODRAWICON: u32 = 2;
 
 /// SetWindowThemeAttribute(hwnd, kind, &{ flags, mask }, size).
 pub(super) fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, kind: u32, data: u64, size: u32) -> u32 {
@@ -40,12 +40,6 @@ pub(super) fn set(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, kin
         }
     }
     S_OK
-}
-
-/// Whether window `hwnd`'s caption shows its title, and its icon.
-pub fn caption_shows(shared: &SharedState, hwnd: u32) -> (bool, bool) {
-    let options = shared.uxtheme.caption_options.get(&hwnd).copied().unwrap_or(0);
-    (options & NODRAWCAPTION == 0, options & NODRAWICON == 0)
 }
 
 #[cfg(test)]

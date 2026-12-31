@@ -126,14 +126,14 @@ pub(super) fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32
     }
     let buffer = Buffer { target, rect, dc, bitmap, old_bitmap, bits, row, bpp, format, animation };
     let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.uxtheme;
-    let handle = (HANDLE_BASE..).find(|h| !state.buffered.contains_key(h)).unwrap_or(HANDLE_BASE);
-    state.buffered.insert(handle, buffer);
+    let ext = shared.ext.get_mut::<super::UxThemeExt>();
+    let handle = (HANDLE_BASE..).find(|h| !ext.buffered.contains_key(h)).unwrap_or(HANDLE_BASE);
+    ext.buffered.insert(handle, buffer);
     Some((handle, dc))
 }
 
 fn buffer(ctx: &ApiContext, handle: u32) -> Option<Buffer> {
-    ctx.shared.borrow().uxtheme.buffered.get(&handle).cloned()
+    ctx.shared.borrow().ext.find::<super::UxThemeExt>()?.buffered.get(&handle).cloned()
 }
 
 /// EndBufferedPaint and, with `animation`, EndBufferedAnimation.
@@ -141,7 +141,7 @@ pub fn end(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, update: 
     if buffer(ctx, handle).is_none_or(|b| b.animation != animation) {
         return E_INVALIDARG;
     }
-    let Some(b) = ctx.shared.borrow_mut().uxtheme.buffered.remove(&handle) else { return E_INVALIDARG };
+    let Some(b) = ctx.shared.borrow_mut().ext.get_mut::<super::UxThemeExt>().buffered.remove(&handle) else { return E_INVALIDARG };
     if update {
         let r = b.rect;
         // SRCCOPY, the whole rectangle: the target's clipping is all

@@ -29,8 +29,11 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::*;
 use crate::win32::controls::{DialogTemplate, TemplateFont, TemplateItem};
+use crate::win32::{
+    user::{self, activate, destroy_window, interactive, is_window, send, set_focus, show_window},
+    ApiContext, GuestMemory,
+};
 
 const LB_SETCURSEL: u32 = 0x0186;
 const LB_GETCURSEL: u32 = 0x0188;
@@ -81,7 +84,7 @@ pub fn template() -> DialogTemplate {
 /// The children the list shows, in its order: by id, without the hidden
 /// and the disabled ones.
 pub fn listed(ctx: &ApiContext, client: u32) -> Vec<u32> {
-    let (kids, _) = super::mdi::kids_by_id(ctx, client);
+    let (kids, _) = user::mdi::kids_by_id(ctx, client);
     let shared = ctx.shared.borrow();
     kids.into_iter().filter(|&k| shared.gui.window(k).is_some_and(|w| w.visible && !w.disabled)).collect()
 }
@@ -137,14 +140,14 @@ pub fn finish(ctx: &ApiContext, memory: &mut dyn GuestMemory, client: u32, resul
     if result == 0 {
         return;
     }
-    let (kids, first) = super::mdi::kids_by_id(ctx, client);
+    let (kids, first) = user::mdi::kids_by_id(ctx, client);
     let id = first + result - 1;
     let child = {
         let shared = ctx.shared.borrow();
         kids.into_iter().find(|&k| shared.gui.window(k).is_some_and(|w| w.id == id))
     };
     if let Some(child) = child {
-        send(ctx, memory, client, super::mdi::WM_MDIACTIVATE, child, 0);
+        send(ctx, memory, client, user::mdi::WM_MDIACTIVATE, child, 0);
     }
 }
 

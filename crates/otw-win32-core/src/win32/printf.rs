@@ -5,13 +5,12 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::*;
-use crate::win32::GuestMemoryAt;
+use crate::win32::{GuestMemory, GuestMemoryAt};
 
 // ── printf ───────────────────────────────────────────────────────────────
 
 /// The widest field `format_printf` makes: a million characters (#348).
-pub(super) const PRINTF_LARGEST: usize = 1 << 20;
+pub const PRINTF_LARGEST: usize = 1 << 20;
 
 /// Format a C printf string. Arguments come from `args` (stack words) or,
 /// when `va_list` is set, from guest memory starting at that address.

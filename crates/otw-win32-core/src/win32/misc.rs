@@ -861,7 +861,7 @@ pub fn dispatch(
             // As MessageBoxA or MessageBoxW (a Unicode box for the W one).
             let wide = name.ends_with('W');
             let (owner, text, caption, style) = message_box_params(memory, arg(0), wide);
-            crate::win32::controls::message_box_wide(ctx, memory, owner, &text, &caption, style, wide)
+            crate::win32::dlls::registry::message_box_wide(ctx, memory, owner, &text, &caption, style, wide)
         }
         "LookupIconIdFromDirectoryEx" => {
             // (GRPICONDIR*, icon, cx, cy, flags): the entry Windows draws
@@ -1909,7 +1909,7 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
                     continue;
                 }
                 let format = [b"%".as_slice(), &spec].concat();
-                text.extend(bytes(crate::win32::controls::format_printf(memory, &format, &[slot as u32], None)));
+                text.extend(bytes(crate::win32::printf::format_printf(memory, &format, &[slot as u32], None)));
                 continue;
             }
             match pattern[index + 1] {

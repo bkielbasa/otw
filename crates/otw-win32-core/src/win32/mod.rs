@@ -58,7 +58,11 @@ mod ntdll_more;
 /// NTDLL's Zw names, its Nt functions' second ones (#2255).
 mod zwnames;
 pub mod ucrt;
+pub mod edit_fonts;
+pub mod notify_format;
+pub mod printf;
 pub mod theme;
+pub mod theme_state;
 pub mod access;
 pub mod remote;
 pub mod replacefile;
@@ -765,8 +769,8 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         if let Some(named) = smallapi::ordinal_name(dll, *ordinal) {
             return smallapi::arg_count(named);
         }
-        if let Some(named) = uxtheme::ordinal_name(dll, *ordinal) {
-            return uxtheme::ordinal_arg_count(named);
+        if let Some(named) = dlls::registry::uxtheme_ordinal_name(dll, *ordinal) {
+            return dlls::registry::uxtheme_ordinal_arg_count(named);
         }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::arg_count(named);
@@ -886,7 +890,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         .or_else(|| xp::arg_count(name))
         .or_else(|| comm::arg_count(name))
         .or_else(|| misc::arg_count(name))
-        .or_else(|| uxtheme::arg_count(name))
+        .or_else(|| dlls::registry::uxtheme_arg_count(name))
         .or_else(|| modern::arg_count(name))
         .or_else(|| smallapi::arg_count(name))
     {
@@ -1226,8 +1230,8 @@ pub(crate) fn dispatch_program_routed(
             return smallapi::dispatch(ctx, memory, named, args);
         }
         // UxTheme's dark mode functions (#1029).
-        if let Some(named) = uxtheme::ordinal_name(dll, *ordinal) {
-            return uxtheme::dispatch_ordinal(ctx, named, args);
+        if let Some(named) = dlls::registry::uxtheme_ordinal_name(dll, *ordinal) {
+            return dlls::registry::uxtheme_ordinal_call(ctx, named, args);
         }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::dispatch(ctx, memory, named, args);
@@ -1445,7 +1449,7 @@ pub(crate) fn dispatch_program_routed(
             return misc::dispatch(ctx, memory, text, args);
         }
         if may(Stage::UxTheme) {
-            return uxtheme::dispatch(ctx, memory, text, args);
+            return dlls::registry::uxtheme_call(ctx, &mut *memory, text, args);
         }
         if may(Stage::Modern) {
             return modern::dispatch(ctx, memory, text, args);

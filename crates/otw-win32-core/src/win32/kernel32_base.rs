@@ -561,7 +561,7 @@ pub fn proc_address(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32,
         ImportName::ByName(name) => name.clone(),
         ImportName::Ordinal(ordinal) => format!("#{ordinal}"),
     };
-    if !crate::win32::kernel32::exports(dll, &name) || !crate::win32::module::comctl32_exports(dll, &name, crate::win32::uxtheme::themed(ctx)) {
+    if !crate::win32::kernel32::exports(dll, &name) || !crate::win32::module::comctl32_exports(dll, &name, crate::win32::theme::themed(ctx)) {
         return None;
     }
     let dll = crate::win32::also_exported::host(dll, &name);

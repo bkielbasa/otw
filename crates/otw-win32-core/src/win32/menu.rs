@@ -879,6 +879,86 @@ pub fn dispatch(
     }
 }
 
+/// USER32's menu implementation registered with the Win32 core (#2821).
+pub struct OwnMenuHooks;
+
+pub static MENU_HOOKS: OwnMenuHooks = OwnMenuHooks;
+
+/// Register [`MENU_HOOKS`] with `dlls::registry`.
+pub fn register_hooks() {
+    crate::win32::dlls::registry::register_menu(&MENU_HOOKS);
+}
+
+impl crate::win32::dlls::MenuHooks for OwnMenuHooks {
+    fn load_menu(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u32) -> u32 {
+        load_menu(ctx, memory, instance, name_va)
+    }
+
+    fn sync_bar_rows(&self, shared: &mut crate::win32::SharedState, hwnd: u32) -> bool {
+        sync_bar_rows(shared, hwnd)
+    }
+
+    fn bar_lines(&self, shared: &crate::win32::SharedState, items: &[MenuItem]) -> Vec<MenuLine> {
+        bar_lines(shared, items)
+    }
+
+    fn bar_item_rects(&self, shared: &crate::win32::SharedState, window: &GuestWindow) -> (Vec<Rect>, i32) {
+        bar_item_rects(shared, window)
+    }
+
+    fn keeps_capture(&self, ctx: &ApiContext, thread: u32) -> bool {
+        keeps_capture(&ctx.shared.borrow().gui, thread)
+    }
+
+    fn end_for_cancel(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+        end_for_cancel(ctx, memory, hwnd);
+    }
+
+    fn end_for_destroy(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+        end_for_destroy(ctx, memory, hwnd);
+    }
+
+    fn end_for_activation(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, top: u32) {
+        end_for_activation(ctx, memory, top);
+    }
+
+    fn key_menu_from(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, start: KeyStart) {
+        key_menu_from(ctx, memory, hwnd, start);
+    }
+
+    fn mouse_menu(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lparam: u32) {
+        mouse_menu(ctx, memory, hwnd, lparam);
+    }
+
+    fn track_system_menu(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, at: Option<(i32, i32)>) {
+        track_system_menu(ctx, memory, hwnd, at);
+    }
+
+    fn sys_menu(&self, ctx: &ApiContext, hwnd: u32) -> u32 {
+        sys_menu(ctx, hwnd)
+    }
+
+    fn ensure_sys_menu(&self, ctx: &ApiContext, hwnd: u32) {
+        ensure_sys_menu(ctx, hwnd);
+    }
+
+    fn draw_menu_bar(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+        let _ = dispatch(ctx, memory, "DrawMenuBar", &[hwnd], 1); // guard: own call (a window)
+    }
+
+    fn item_rect(&self, shared: &crate::win32::SharedState, hwnd: u32, menu: u32, item: u32) -> Option<Rect> {
+        item_rect(shared, hwnd, menu, item)
+    }
+
+    fn item_from_point(&self, shared: &crate::win32::SharedState, hwnd: u32, menu: u32, x: i32, y: i32) -> i32 {
+        item_from_point(shared, hwnd, menu, x, y)
+    }
+
+    fn bar_info(&self, shared: &crate::win32::SharedState, hwnd: u32, object: u32, item: u32) -> Result<BarInfo, u32> {
+        bar_info(shared, hwnd, object, item)
+    }
+}
+
 #[cfg(test)]
 mod own_colours_tests;
 #[cfg(test)]

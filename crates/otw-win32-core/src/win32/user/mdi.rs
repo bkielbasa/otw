@@ -206,7 +206,7 @@ fn children(ctx: &ApiContext, client: u32) -> Vec<u32> {
 
 /// The children of `client` in the order of their ids, and its first
 /// child's id (the More Windows dialog, #1554).
-pub(super) fn kids_by_id(ctx: &ApiContext, client_hwnd: u32) -> (Vec<u32>, u32) {
+pub fn kids_by_id(ctx: &ApiContext, client_hwnd: u32) -> (Vec<u32>, u32) {
     (children(ctx, client_hwnd), client(ctx, client_hwnd).map_or(0, |c| c.first_id))
 }
 
@@ -912,7 +912,7 @@ fn redraw_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32) {
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(frame) {
         w.nc_dirty = true;
     }
-    crate::win32::menu::dispatch(ctx, memory, "DrawMenuBar", &[frame], 1); // guard: own call (a window)
+    crate::win32::dlls::registry::menu().draw_menu_bar(ctx, &mut *memory, frame);
 }
 
 /// The maximized `child`'s system menu first in the frame's menu bar,
@@ -926,7 +926,7 @@ fn merge(ctx: &ApiContext, memory: &mut dyn GuestMemory, client_hwnd: u32, child
         unmerge(ctx, memory, client_hwnd);
     }
     let bar = frame_menu(ctx, c.frame);
-    let sys = crate::win32::menu::sys_menu(ctx, child);
+    let sys = crate::win32::dlls::registry::menu().sys_menu(ctx, child);
     {
         let mut shared = ctx.shared.borrow_mut();
         if let Some(menu) = shared.gui.menus.get_mut(&bar) {
@@ -1313,7 +1313,7 @@ pub fn frame_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, cli
             let listed = kids.iter().filter(|&&w| !shape(ctx, w).disabled).count();
             // ("More Windows...": its dialog, #1554.)
             if listed > LISTED && id == c.first_id + LISTED as u32 {
-                super::mdi_more::run(ctx, memory, hwnd, client_hwnd);
+                crate::win32::dlls::registry::mdi_more_windows(ctx, &mut *memory, hwnd, client_hwnd);
                 return 0;
             }
             let child = {

@@ -85,8 +85,10 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 // as a `Vm` does.
 #[cfg(test)]
 otw_win32_core::before_unit_tests! {
+    win32::menu::register_hooks();
     win32::dlls::register(&[
         &win32::comctl32::DLL,
+        &win32::controls::DLL,
         // Uniscribe shapes the lines DrawText draws (a label's kerning).
         &otw_win32_dwrite::win32::usp10::DLL,
     ]);

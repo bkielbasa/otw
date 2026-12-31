@@ -7,15 +7,7 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-/// A menu label laid out to draw: in the menu's face, what that lacks in
-/// the fonts linked to it (`ttfont::FaceLine`, as a caption's title is,
-/// #727), with where its mnemonics' underlines go.
-pub struct MenuLine {
-    pub line: crate::win32::ttfont::FaceLine,
-    /// Each underline's x from the label's start, and its width.
-    pub underlines: Vec<(i32, i32)>,
-    pub width: i32,
-}
+pub use crate::win32::dlls::menu_hooks::{draw_menu_line, MenuLine, BAR_ITEM_PAD};
 
 /// The face menus are drawn in.
 pub fn menu_face() -> &'static crate::win32::gfx::FontFace {
@@ -44,28 +36,6 @@ pub fn menu_line(shared: &crate::win32::SharedState, face: &crate::win32::gfx::F
         .collect();
     MenuLine { width: line.width(face), line, underlines }
 }
-
-/// Draw a label laid out by `menu_line`, its top-left at (x, y).
-pub fn draw_menu_line(p: &mut Painter<'_>, face: &crate::win32::gfx::FontFace, x: i32, y: i32, line: &MenuLine, color: crate::win32::gfx::Rgb) {
-    p.line_in(face, x, y, &line.line, color);
-    for &(at, width) in &line.underlines {
-        p.hline(x + at, x + at + width, y + face.ascent + 1, color);
-    }
-}
-
-/// What a menu bar's item is wider than its label: 7 pixels each side
-/// (#883; Windows: "File", 18 wide in the menu's font, has an item 32
-/// wide, "Window" 44 and 58).
-///
-/// The label's width is DrawText's (#890, run 50469340782,
-/// scripts/windows-oracle/labels890.c: with DejaVu Sans 16 as the menu
-/// font "AVATAR To office" has a bar item of 142, DT_CALCRECT's 128 and
-/// these 14, and 127 pixels of ink, where GetTextExtentPoint32W gives
-/// 136; a popup's item draws the same line, from column 35, and is
-/// DT_CALCRECT's width and 98 wide, 92 in Segoe UI 9). OTW draws its
-/// menus in a bitmap face, whose two lines are one; a menu in a TrueType
-/// font is to take DrawText's (`gdi::draw_text_line`).
-pub const BAR_ITEM_PAD: i32 = 14;
 
 /// The width of each menu bar item: its label's and a margin.
 fn bar_widths(shared: &crate::win32::SharedState, items: &[MenuItem]) -> Vec<i32> {

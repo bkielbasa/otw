@@ -153,7 +153,6 @@ pub mod mdi;
 pub mod mdi_scroll;
 #[cfg(test)]
 mod mdi_scroll_tests;
-pub mod mdi_more;
 #[cfg(test)]
 mod mdi_more_tests;
 #[cfg(test)]
@@ -556,7 +555,7 @@ pub fn tab_default(ctx: &ApiContext, hdc: u32) -> i32 {
     }
     let shared = ctx.shared.borrow();
     let font = shared.gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.font);
-    8 * crate::win32::controls::font_base_units(&shared, font).0
+    8 * crate::win32::edit_fonts::font_base_units(&shared, font).0
 }
 
 /// Where each tab-separated piece of a line goes, from the pieces'

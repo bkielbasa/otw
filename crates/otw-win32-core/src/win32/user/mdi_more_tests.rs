@@ -190,20 +190,20 @@ enum Choice {
 fn more_windows(p: &mut Program, name: &str, choice: Choice) {
     let ctx = p.ctx;
     let (frame, client) = (p.frame, p.client);
-    let dialog = super::mdi_more::open(ctx, p, frame, client);
+    let dialog = crate::win32::controls::mdi_more::open(ctx, p, frame, client);
     assert_ne!(dialog, 0);
-    assert!(super::mdi_more::is_dialog(ctx, dialog));
+    assert!(crate::win32::controls::mdi_more::is_dialog(ctx, dialog));
     assert_eq!(dialog_lines(p, dialog), kept_dialog(&format!("More Windows, {name}")), "{name}: the dialog");
-    let list = crate::win32::controls::dialog_item_of(ctx, dialog, super::mdi_more::LIST);
+    let list = crate::win32::controls::dialog_item_of(ctx, dialog, crate::win32::controls::mdi_more::LIST);
     let (select, command) = match choice {
         Choice::Select(index, button) => (index, button),
-        Choice::DoubleClick(index) => (index, make_long(super::mdi_more::LIST as i32, 2)),
+        Choice::DoubleClick(index) => (index, make_long(crate::win32::controls::mdi_more::LIST as i32, 2)),
     };
     send(ctx, p, list, LB_SETCURSEL, select as u32, 0);
     send(ctx, p, dialog, WM_COMMAND, command, 0);
     let result = ctx.shared.borrow().gui.window(dialog).and_then(|w| w.dlg_result).expect("the dialog ended");
     destroy_window(ctx, p, dialog);
-    super::mdi_more::finish(ctx, p, client, result);
+    crate::win32::controls::mdi_more::finish(ctx, p, client, result);
     let step = format!("More Windows, {name}");
     assert_eq!(mdi_state(p), without_focus(&kept_lines(KEPT, &step, &["active "])[0]), "{name}: after it");
     assert_eq!(window_menu(p), kept_lines(KEPT, &step, &["window menu", "0:", "1:", "2:", "3:", "4:", "5:", "6:", "7:", "8:", "9:", "10:", "11:", "12:"]).into_iter().filter(|l| !l.contains(": data ")).collect::<Vec<_>>(), "{name}: the menu");
@@ -233,7 +233,7 @@ fn the_more_windows_dialog_lists_and_activates_the_children_as_windows_does() {
 #[test]
 fn the_dialog_is_made_from_user32s_template() {
     // (Round w's "the dialog's template": USER32's dialog 9.)
-    let template = super::mdi_more::template();
+    let template = crate::win32::controls::mdi_more::template();
     let kept = kept_lines(KEPT, "the dialog's template", &["resource ", "item "]);
     assert!(kept[0].contains(&format!("style {:08X} ex {:08X} items {} at {},{} {}x{}", template.style, template.ex_style, template.items.len(), template.x, template.y, template.cx, template.cy)), "{}", kept[0]);
     assert!(kept[0].ends_with("font 8 weight 0 italic 0 charset 0 \"MS Shell Dlg\""));

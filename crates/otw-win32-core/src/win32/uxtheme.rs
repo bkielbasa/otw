@@ -28,7 +28,14 @@ pub mod parts;
 pub mod subapps;
 pub mod texture;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+
+pub use crate::win32::theme::{
+    caption_shows, dark_mode_allowed_for_app, draws_themed, load, manifest_uses_common_controls_6,
+    should_apps_use_dark_mode, themed, user_wants_dark_in, window_made, State,
+    APP_MODE_ALLOW_DARK, APP_MODE_FORCE_DARK, APP_MODE_FORCE_LIGHT, STAP_ALL,
+    STAP_ALLOW_CONTROLS, STAP_NONCLIENT_CONTROLS,
+};
 
 use self::look::{Class, Look};
 use crate::{
@@ -55,58 +62,15 @@ const E_INSUFFICIENT_BUFFER: u32 = 0x8007_007A;
 /// The first theme handle.
 pub const HANDLE_BASE: u32 = 0x7A70_0100;
 
-/// STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS | STAP_ALLOW_WEBCONTENT.
-const STAP_ALL: u32 = 7;
-const STAP_ALLOW_CONTROLS: u32 = 2;
-/// STAP_ALLOW_NONCLIENT | STAP_ALLOW_CONTROLS: what GetThemeAppProperties
-/// says until SetThemeAppProperties, with comctl32 6 or without
-/// (theme1080, theme1082).
-const STAP_NONCLIENT_CONTROLS: u32 = 3;
-
 /// The name Windows 10 gives its theme, so that programs keyed to known
 /// themes (WPF picks its Aero2 styles by it) take their Windows 10 path.
 pub const THEME_FILE: &str = "C:\\Windows\\Resources\\Themes\\Aero\\Aero.msstyles";
 /// What `GetThemeDocumentationProperty` says the theme is.
 pub const DISPLAY_NAME: &str = "OTW";
 
-/// A process's theme state.
+/// Per-process `uxtheme` state kept in `SharedState::ext` (#2821).
 #[derive(Clone, Debug, Default)]
-pub struct State {
-    /// The program uses comctl32 6 (its manifest, or an activation
-    /// context it made): it is themed, OTW's controls draw through the
-    /// theme. The visual style is on for every program either way: one
-    /// without comctl32 6 still has IsThemeActive and opens theme data
-    /// (theme1080, #1080).
-    pub themed: bool,
-    /// `SetThemeAppProperties`'s flags, `None` until set (all allowed).
-    pub app_properties: Option<u32>,
-    /// The theme is loaded in the process: what `IsAppThemed` says
-    /// (theme1082, #1082; the same with comctl32 6 or without, console or
-    /// GUI program, Server 2022 and 2025). Not at the start; from the
-    /// first window the process makes (any: hidden, message-only, a
-    /// control, on any thread; already in its WM_NCCREATE) unless
-    /// `SetThemeAppProperties(0)` came first, and from the first
-    /// `IsThemeActive`, `IsCompositionActive`, `OpenThemeData` or
-    /// `DwmIsCompositionEnabled`. Not
-    /// from PeekMessage, GetDC, RegisterClass, LoadLibrary(comctl32),
-    /// `GetThemeAppProperties`, `SetThemeAppProperties` or time; it stays
-    /// once loaded (the window destroyed, `SetThemeAppProperties(0)`).
-    pub loaded: bool,
-    /// The theme each window last opened (`GetWindowTheme`).
-    pub window_themes: BTreeMap<u32, u32>,
-    /// Windows themed off with `SetWindowTheme(hwnd, L"", L"")`.
-    pub unthemed_windows: BTreeSet<u32>,
-    /// `SetPreferredAppMode`'s mode (ordinal 135): 0 default, 1 allow
-    /// dark, 2 force dark, 3 force light; any other value is kept as given.
-    pub app_mode: u32,
-    /// Windows `AllowDarkModeForWindow` (ordinal 133) allowed dark mode.
-    pub dark_windows: BTreeSet<u32>,
-    /// What `SetWindowTheme` gave each window: its sub-application name
-    /// and sub-id list (None: NULL). A sub-id list stands for the class
-    /// list the window's control opens its theme with.
-    pub window_names: BTreeMap<u32, (Option<String>, Option<String>)>,
-    /// `SetWindowThemeAttribute`'s WTNCA_* bits of each window ([`options`]).
-    pub caption_options: BTreeMap<u32, u32>,
+pub struct UxThemeExt {
     /// The buffered paints under way (`BeginBufferedPaint`, #488).
     pub buffered: BTreeMap<u32, buffered::Buffer>,
     /// `EnableThemeDialogTexture`'s flags of each window ([`texture`]).
@@ -117,31 +81,6 @@ pub struct State {
     /// the unit tests.
     #[cfg(test)]
     pub sent: Vec<(u32, u32, u32, u32)>,
-}
-
-impl State {
-    /// `GetThemeAppProperties`: what `SetThemeAppProperties` set, else
-    /// the non-client area and controls, with comctl32 6 or without
-    /// (Windows answers 3 both ways: theme1080, theme1082).
-    pub fn app_properties(&self) -> u32 {
-        self.app_properties.unwrap_or(STAP_NONCLIENT_CONTROLS)
-    }
-
-    /// Whether window `hwnd` draws themed: the program is, and the window
-    /// was not themed off (`SetWindowTheme(hwnd, L"", L"")`), as
-    /// comctl32 6's `GetWindowTheme` check.
-    pub fn window_themed(&self, hwnd: u32) -> bool {
-        self.themed && !self.unthemed_windows.contains(&hwnd) && !crate::win32::access::high_contrast()
-    }
-
-    /// The class list a window's `OpenThemeData(hwnd, list)` opens: the
-    /// window's sub-id list (`SetWindowTheme`) stands for `list`.
-    pub fn class_list(&self, hwnd: u32, list: &str) -> String {
-        match self.window_names.get(&hwnd) {
-            Some((_, Some(ids))) if !ids.is_empty() => ids.clone(),
-            _ => list.into(),
-        }
-    }
 }
 
 /// WM_THEMECHANGED, and what `SetWindowTheme` sends with it: wParam -1
@@ -186,7 +125,7 @@ pub fn set_window_theme(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
         w.style & crate::win32::user::WS_CHILD == 0
     });
     #[cfg(test)]
-    ctx.shared.borrow_mut().uxtheme.sent.push((hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM));
+    ctx.shared.borrow_mut().ext.get_mut::<UxThemeExt>().sent.push((hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM));
     crate::win32::user::send(ctx, memory, hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM);
     if top_level && !off {
         // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED.
@@ -308,26 +247,6 @@ pub fn class_in_list(list: &str) -> Option<Class> {
     list.split(';').find_map(Class::named)
 }
 
-/// Whether a manifest makes the program use comctl32 6: it depends on
-/// Microsoft.Windows.Common-Controls, version 6 or later.
-pub fn manifest_uses_common_controls_6(manifest: &str) -> bool {
-    let lower = manifest.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find("microsoft.windows.common-controls").map(|found| from + found) {
-        from = at + 1;
-        // The assemblyIdentity element around the name.
-        let start = lower[..at].rfind('<').unwrap_or(0);
-        let end = lower[at..].find('>').map_or(lower.len(), |e| at + e);
-        let tag = &lower[start..end];
-        let Some(version) = tag.find("version").map(|v| &tag[v + "version".len()..]) else { continue };
-        let digits: String = version.trim_start_matches(|c: char| c == '=' || c == '"' || c == '\'' || c.is_whitespace()).chars().take_while(|c| c.is_ascii_digit()).collect();
-        if digits.parse::<u32>().is_ok_and(|major| major >= 6) {
-            return true;
-        }
-    }
-    false
-}
-
 /// The dark mode functions uxtheme.dll exports by ordinal only (#1029):
 /// what Notepad++, Chromium and other Win32 programs load to follow the
 /// system's dark mode. Windows has no names for them (GetProcAddress by
@@ -377,47 +296,11 @@ pub fn ordinal_arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// `SetPreferredAppMode`'s modes.
-pub const APP_MODE_ALLOW_DARK: u32 = 1;
-pub const APP_MODE_FORCE_DARK: u32 = 2;
-pub const APP_MODE_FORCE_LIGHT: u32 = 3;
-
 /// Whether the user's `value` (`AppsUseLightTheme` or
 /// `SystemUsesLightTheme`) asks for dark: it is 0. Not there, OTW's look
 /// in use decides.
 fn user_wants_dark(ctx: &ApiContext, value: &str) -> bool {
     user_wants_dark_in(&ctx.shared.borrow(), value)
-}
-
-/// [`user_wants_dark`] for whoever holds the state.
-pub fn user_wants_dark_in(shared: &crate::win32::SharedState, value: &str) -> bool {
-    let hkcu = shared.token.hkcu().join("\\");
-    let key = alloc::format!("{hkcu}\\{}", crate::win32::theme::PERSONALIZE);
-    match crate::win32::registry::query(&key, value) {
-        Some((_, data)) if data.len() >= 4 => data[..4] == [0, 0, 0, 0],
-        _ => crate::win32::theme::mode() == crate::win32::theme::Mode::Dark,
-    }
-}
-
-/// ShouldAppsUseDarkMode as Windows answers it (scripts/windows-oracle/
-/// theme488.c): the user's `AppsUseLightTheme` (0: dark), unless the
-/// program forced a mode with SetPreferredAppMode (force dark: yes, force
-/// light: no). Windows Server 2022 reads the value on every call (as
-/// here); Server 2025 keeps what it read until
-/// RefreshImmersiveColorPolicyState, which programs call on the
-/// "ImmersiveColorSet" broadcast before they ask, so both answer them the
-/// same.
-pub fn should_apps_use_dark_mode(app_mode: u32, apps_dark: bool) -> bool {
-    match app_mode {
-        APP_MODE_FORCE_DARK => true,
-        APP_MODE_FORCE_LIGHT => false,
-        _ => apps_dark,
-    }
-}
-
-/// IsDarkModeAllowedForApp: the program allowed or forced dark mode.
-pub fn dark_mode_allowed_for_app(app_mode: u32) -> bool {
-    matches!(app_mode, APP_MODE_ALLOW_DARK | APP_MODE_FORCE_DARK)
 }
 
 /// Whether OpenThemeData looks for a class's dark theme first, of every
@@ -952,35 +835,6 @@ fn write_int(memory: &mut dyn GuestMemory, va: u64, value: i32) -> u32 {
         return E_POINTER;
     }
     S_OK
-}
-
-/// Whether the process is themed.
-pub fn themed(ctx: &ApiContext) -> bool {
-    ctx.shared.borrow().uxtheme.themed
-}
-
-/// The theme is loaded in the process ([`State::loaded`]): IsThemeActive,
-/// IsCompositionActive, OpenThemeData and DwmIsCompositionEnabled load it.
-pub fn load(ctx: &ApiContext) {
-    ctx.shared.borrow_mut().uxtheme.loaded = true;
-}
-
-/// The process made a window: the theme is loaded with it, unless
-/// SetThemeAppProperties(0) came first (theme1082's props0: IsAppThemed
-/// stayed 0 through the window and a later SetThemeAppProperties(3)).
-pub fn window_made(ctx: &ApiContext) {
-    let mut shared = ctx.shared.borrow_mut();
-    if shared.uxtheme.app_properties != Some(0) {
-        shared.uxtheme.loaded = true;
-    }
-}
-
-/// Whether window `hwnd`, one of OTW's own controls, draws through the
-/// theme's parts (#488): the program is themed and the window was not
-/// themed off (`SetWindowTheme(hwnd, L"", L"")`). Its layout is comctl32
-/// 6's either way.
-pub fn draws_themed(ctx: &ApiContext, hwnd: u32) -> bool {
-    ctx.shared.borrow().uxtheme.window_themed(hwnd)
 }
 
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {

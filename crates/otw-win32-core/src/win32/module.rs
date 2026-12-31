@@ -191,7 +191,7 @@ fn load_library_from(
     let has_ext = file.contains('.');
     // An API set Windows hosts in a native DLL override (#2129): that DLL.
     if let Some(host) = has_ext
-        .then(|| crate::win32::native_dlls::api_set_native(&file, memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx)))
+        .then(|| crate::win32::native_dlls::api_set_native(&file, memory.ptr_size() == 8, crate::win32::theme::themed(ctx)))
         .flatten()
     {
         return load_library_from(ctx, memory, host, flags, false, session);
@@ -872,7 +872,7 @@ fn find_at(
 /// the system folder of its width.
 fn native_file(ctx: &ApiContext, memory: &dyn GuestMemory, file: &str) -> Option<FoundDll> {
     let natives = crate::win32::native_dlls::active()?;
-    let host = natives.file(file, memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx))?;
+    let host = natives.file(file, memory.ptr_size() == 8, crate::win32::theme::themed(ctx))?;
     let bytes = std::sync::Arc::new(std::fs::read(&host).ok()?);
     let guest = crate::win32::native_dlls::guest_path_of(&host).unwrap_or_default();
     Some(FoundDll { guest, bytes, identity: None, file: None, host, stamp: None })
@@ -1106,7 +1106,7 @@ pub fn proc_address(
         // The task dialog is comctl32 version 6's alone (#887): a program
         // without that manifest gets version 5, which has neither export
         // (Windows, LABELS guests, run 50394543470).
-        if !comctl32_exports(dll, &name, crate::win32::uxtheme::themed(ctx)) {
+        if !comctl32_exports(dll, &name, crate::win32::theme::themed(ctx)) {
             return None;
         }
         // KERNELBASE's functions are KERNEL32's (the same thunks), but

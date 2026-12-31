@@ -7,12 +7,6 @@ use crate::platform::prelude::*;
 
 use super::*;
 
-/// Whether windows of class `name` are combo boxes (ComboBoxEx32 is one,
-/// with the extended messages on top).
-pub fn is_combo_class(name: &str) -> bool {
-    name.eq_ignore_ascii_case("ComboBox") || name.eq_ignore_ascii_case("ComboBoxEx32")
-}
-
 /// COMBOBOXEXITEM: mask, iItem, pszText, cchTextMax, iImage,
 /// iSelectedImage, iOverlay, iIndent, lParam.
 pub(super) const COMBOBOXEXITEM: crate::win32::x64::Layout = crate::win32::x64::Layout::new(&[
@@ -579,10 +573,6 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         crate::win32::user::WM_SETREDRAW => 0,
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
-}
-
-pub fn is_combo_window(w: &crate::win32::GuestWindow) -> bool {
-    w.combo || w.is_control("ComboBox") || w.is_control("ComboBoxEx32")
 }
 
 #[cfg(test)]

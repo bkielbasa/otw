@@ -257,7 +257,7 @@ impl Stage {
             Stage::Xp => w::xp::arg_count(text).is_some(),
             Stage::Comm => w::comm::arg_count(text).is_some(),
             Stage::Misc => w::misc::arg_count(text).is_some(),
-            Stage::UxTheme => w::uxtheme::arg_count(text).is_some(),
+            Stage::UxTheme => registry::uxtheme_arg_count(text).is_some(),
             Stage::Modern => w::modern::arg_count(text).is_some(),
             Stage::SmallApi => w::smallapi::arg_count(text).is_some(),
             Stage::LeavesFallback32 => registry::fallback32_arg_count(dll, text).is_some(),
@@ -293,6 +293,7 @@ pub fn part_answers(stage: Stage, ctx: &crate::win32::ApiContext, memory: &mut d
         Stage::Apps => text.and_then(|text| registry::apps_call(ctx, memory, text, &narrow)).is_some(),
         Stage::Leaves32 => text.and_then(|text| registry::call32(ctx, memory, dll, text, &narrow, 0)).is_some(),
         Stage::LeavesNamed32 => text.and_then(|text| registry::named32_call(ctx, memory, dll, text, &narrow, 0)).is_some(),
+        Stage::UxTheme => text.and_then(|text| registry::uxtheme_call(ctx, memory, text, &narrow)).is_some(),
         Stage::LeavesFallback32 => text.and_then(|text| registry::fallback32_call(ctx, memory, dll, text, &narrow, 0)).is_some(),
         _ => return None,
     })

@@ -54,7 +54,7 @@ fn a_name_of_otws_is_told_from_a_programs() {
 /// by it).
 #[test]
 fn a_templates_ordinal_title_is_kept() {
-    use crate::win32::controls::title_ordinal;
+    use crate::win32::edit_fonts::title_ordinal;
     assert_eq!(title_ordinal(&[0xFFFF, 0x1234]), Some(0x1234));
     assert_eq!(title_ordinal(&"Hello".encode_utf16().collect::<Vec<u16>>()), None);
     assert_eq!(title_ordinal(&[]), None);

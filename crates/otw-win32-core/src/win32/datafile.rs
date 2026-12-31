@@ -231,7 +231,7 @@ fn native(ctx: &ApiContext, memory: &dyn GuestMemory, requested: &str, file: &st
     if module::has_root(requested) {
         crate::win32::system_files::system_dll(&module::clean_path(ctx, requested.as_bytes()))?;
     }
-    let host = natives.file(file, memory.ptr_size() == 8, crate::win32::uxtheme::themed(ctx))?;
+    let host = natives.file(file, memory.ptr_size() == 8, crate::win32::theme::themed(ctx))?;
     let guest = native_dlls::guest_path_of(&host)?;
     Some((host, guest))
 }

@@ -11,7 +11,7 @@ use crate::platform::prelude::*;
 use super::*;
 use crate::win32::nt6::testing::Sparse;
 
-const DEF: &str = include_str!("../testdata/nf2240-windows.txt");
+const DEF: &str = include_str!("testdata/nf2240-windows.txt");
 const PARENT_PROC: u32 = 0x40_9000;
 const DEF_PROC: u32 = 0x7F00_0400;
 const PARENT: u32 = 0x110;

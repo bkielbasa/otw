@@ -29,6 +29,11 @@ use std::sync::OnceLock;
 use crate::kernel::{pe::ImportName, syscall::Native};
 use crate::win32::{kobj::LeafObject, nt6::classobj::Class, ApiContext, ApiOutcome, GuestMemory, SharedState};
 
+pub use super::menu_hooks::{
+    draw_menu_line, menu, register_menu, write_bar_info, BarInfo, KeyStart, MenuHooks, MenuLine,
+    NoMenuHooks, BAR_ITEM_PAD,
+};
+
 /// What a leaf says about a call: `None` when the call is not its (the
 /// chain goes on), `Some(answer)` when it is, `answer` itself `None` when
 /// the leaf has no such function (the chain ends there all the same, as
@@ -477,6 +482,130 @@ pub trait Dll: Sync {
 
     /// Install the leaf's built-in programs on drive C: (`root`).
     fn install_drive(&self, _root: &std::path::Path) {}
+
+    /// UxTheme's named functions (`uxtheme`, #2821): argument count of
+    /// `name`.
+    fn uxtheme_arg_count(&self, _name: &str) -> Option<usize> {
+        None
+    }
+
+    /// The call of [`Dll::uxtheme_arg_count`].
+    fn uxtheme_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u32]) -> Option<ApiOutcome> {
+        None
+    }
+
+    /// UxTheme's ordinal-only dark-mode exports (`uxtheme::ordinal_name`,
+    /// #1029, #2821).
+    fn uxtheme_ordinal_name(&self, _dll: &str, _ordinal: u16) -> Option<&'static str> {
+        None
+    }
+
+    /// Argument count of a [`Dll::uxtheme_ordinal_name`] export.
+    fn uxtheme_ordinal_arg_count(&self, _name: &str) -> Option<usize> {
+        None
+    }
+
+    /// The call of [`Dll::uxtheme_ordinal_arg_count`].
+    fn uxtheme_ordinal_call(&self, _ctx: &ApiContext, _name: &str, _args: &[u32]) -> Option<ApiOutcome> {
+        None
+    }
+
+    /// Named exports imported by ordinal (`uxtheme.dll` #47 / #61, #2069,
+    /// #2821).
+    fn named_ordinal(&self, _dll: &str, _ordinal: u16) -> Option<&'static str> {
+        None
+    }
+
+    /// USER32's menu and dialog/control functions (`menu`, `controls`,
+    /// #2821): argument count of `name`.
+    fn user_arg_count(&self, _name: &str) -> Option<usize> {
+        None
+    }
+
+    /// The call of [`Dll::user_arg_count`].
+    fn user_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u32], _count: usize, _caller: u32) -> Option<ApiOutcome> {
+        None
+    }
+
+    /// Show a modal message box (`MessageBoxA`, `MessageBoxW`,
+    /// `MessageBoxIndirectA/W`, #2821).
+    #[allow(clippy::too_many_arguments)]
+    fn message_box(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _owner: u32, _text: &[u16], _caption: &[u16], _kind: u32, _wide: bool) -> Option<u32> {
+        None
+    }
+
+    /// DefFrameProc's MDI "More Windows..." modal dialog (#1554, #2821):
+    /// whether the leaf handled it.
+    fn mdi_more_windows(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _frame: u32, _client: u32) -> bool {
+        false
+    }
+}
+
+/// The first leaf's answer at [`Dll::uxtheme_arg_count`].
+pub fn uxtheme_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.uxtheme_arg_count(name))
+}
+
+/// The first leaf's answer at [`Dll::uxtheme_call`].
+pub fn uxtheme_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.uxtheme_call(ctx, memory, name, args))
+}
+
+/// The first leaf's answer at [`Dll::uxtheme_ordinal_name`].
+pub fn uxtheme_ordinal_name(dll: &str, ordinal: u16) -> Option<&'static str> {
+    dlls().iter().find_map(|leaf| leaf.uxtheme_ordinal_name(dll, ordinal))
+}
+
+/// The first leaf's answer at [`Dll::uxtheme_ordinal_arg_count`].
+pub fn uxtheme_ordinal_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.uxtheme_ordinal_arg_count(name))
+}
+
+/// The first leaf's answer at [`Dll::uxtheme_ordinal_call`].
+pub fn uxtheme_ordinal_call(ctx: &ApiContext, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.uxtheme_ordinal_call(ctx, name, args))
+}
+
+/// The first leaf's answer at [`Dll::named_ordinal`].
+pub fn named_ordinal(dll: &str, ordinal: u16) -> Option<&'static str> {
+    dlls().iter().find_map(|leaf| leaf.named_ordinal(dll, ordinal))
+}
+
+/// The first leaf's answer at [`Dll::user_arg_count`].
+pub fn user_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.user_arg_count(name))
+}
+
+/// The first leaf's answer at [`Dll::user_call`].
+pub fn user_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize, caller: u32) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.user_call(ctx, memory, name, args, count, caller))
+}
+
+/// The first leaf's answer at [`Dll::message_box`].
+pub fn message_box(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &[u16], caption: &[u16], kind: u32, wide: bool) -> Option<u32> {
+    dlls().iter().find_map(|leaf| leaf.message_box(ctx, memory, owner, text, caption, kind, wide))
+}
+
+/// [`message_box`], returning `0` when no leaf serves message boxes.
+pub fn message_box_wide(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &[u16], caption: &[u16], kind: u32, wide: bool) -> u32 {
+    message_box(ctx, memory, owner, text, caption, kind, wide).unwrap_or(0)
+}
+
+/// ANSI [`message_box_wide`], through the code page.
+pub fn message_box_ansi(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &[u8], caption: &[u8], kind: u32) -> u32 {
+    let (text, caption) = (crate::win32::unicode::ansi_to_wide(text), crate::win32::unicode::ansi_to_wide(caption));
+    message_box_wide(ctx, memory, owner, &text, &caption, kind, false)
+}
+
+/// UTF-8 [`message_box_wide`] for OTW's own built-in tools (`regsvr32`).
+pub fn message_box_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &str, caption: &str, kind: u32) -> u32 {
+    let units = |t: &str| t.encode_utf16().collect::<Vec<u16>>();
+    message_box_wide(ctx, memory, owner, &units(text), &units(caption), kind, true)
+}
+
+/// [`Dll::mdi_more_windows`] of the first leaf that serves it.
+pub fn mdi_more_windows(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32, client: u32) -> bool {
+    dlls().iter().any(|leaf| leaf.mdi_more_windows(ctx, memory, frame, client))
 }
 
 /// The first leaf's answer at [`Dll::apps_arg_count`].

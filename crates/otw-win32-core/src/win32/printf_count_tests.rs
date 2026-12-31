@@ -65,5 +65,5 @@ fn wsprintfw_reads_all_ten_values_of_the_status_bar_format_32_bit() {
 #[test]
 fn the_count_covers_the_buffer_the_format_and_the_sixteen_values() {
     // (wsprintfA's count, the same bound, so the two cannot drift apart.)
-    assert_eq!(crate::win32::xp_user::arg_count("wsprintfW"), Some(2 + crate::win32::controls::WSPRINTF_VALUES));
+    assert_eq!(crate::win32::xp_user::arg_count("wsprintfW"), Some(2 + super::WSPRINTF_VALUES));
 }

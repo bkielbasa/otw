@@ -6,43 +6,9 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+pub(super) use super::{font_base_units, map_dialog_units};
 
 // ── Dialogs ──────────────────────────────────────────────────────────────
-
-const DWL_MSGRESULT: usize = 0;
-
-/// DWLP_MSGRESULT is an LRESULT: 8 bytes in a 64-bit process (#282).
-fn msg_result_size(ctx: &ApiContext) -> usize {
-    if ctx.shared.borrow().x64 { 8 } else { 4 }
-}
-
-pub fn set_msg_result(ctx: &ApiContext, hwnd: u32, value: u32) {
-    let size = msg_result_size(ctx);
-    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-        if w.extra.len() >= size {
-            let value = crate::kernel::syscall::widen(value).to_le_bytes();
-            w.extra[DWL_MSGRESULT..DWL_MSGRESULT + size].copy_from_slice(&value[..size]);
-        }
-    }
-}
-
-pub fn msg_result(ctx: &ApiContext, hwnd: u32) -> u32 {
-    let size = msg_result_size(ctx);
-    let value = ctx
-        .shared
-        .borrow()
-        .gui
-        .window(hwnd)
-        .filter(|w| w.extra.len() >= size)
-        .map(|w| {
-            let mut bytes = [0u8; 8];
-            bytes[..size].copy_from_slice(&w.extra[DWL_MSGRESULT..DWL_MSGRESULT + size]);
-            u64::from_le_bytes(bytes)
-        })
-        .unwrap_or(0);
-    // A 64-bit program's result whole.
-    crate::win32::x64::give_back(ctx, value)
-}
 
 /// Where Tab goes for a dialog's control: itself, but for a radio button
 /// that is not checked the checked one of its group, whether or not that
@@ -152,8 +118,8 @@ pub fn def_dlg_proc(
         // A leaf's dialog (the color dialog).
         WM_COMMAND if crate::win32::dlls::registry::dialog_command(ctx, &mut *memory, hwnd, lo(wparam) as u32, hi(wparam) as u32) => 0,
         // The MDI "More Windows..." dialog (#1554).
-        WM_COMMAND if crate::win32::user::mdi_more::is_dialog(ctx, hwnd) => {
-            crate::win32::user::mdi_more::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
+        WM_COMMAND if super::mdi_more::is_dialog(ctx, hwnd) => {
+            super::mdi_more::command(ctx, memory, hwnd, lo(wparam) as u32, hi(wparam) as u32);
             0
         }
         WM_COMMAND if is_msgbox => {
@@ -335,60 +301,6 @@ pub(super) fn end_dialog(ctx: &ApiContext, dialog: u32, result: u32) {
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(dialog) {
         w.dlg_result = Some(result);
     }
-}
-
-/// The system font's dialog base units (horizontal, vertical), what
-/// GetDialogBaseUnits gives and a dialog whose template names no font (no
-/// DS_SETFONT) is laid out by: the System font's average width of
-/// "A-Za-z" (their advances' sum / 52, rounded) and its height, 8 x 16 at
-/// 96 dpi as on Windows (#545).
-pub(super) fn base_units() -> (i32, i32) {
-    face_base_units(gfx::system_face())
-}
-
-/// `base_units` as a program at `dpi` is told them (#1773): above 96 DPI
-/// the large System font's, 10 x 20 (`gdi::LARGE_BASE_UNITS`).
-pub(super) fn base_units_at(dpi: u32) -> (i32, i32) {
-    if dpi > crate::win32::dpi::BASE_DPI {
-        crate::win32::gdi::LARGE_BASE_UNITS
-    } else {
-        base_units()
-    }
-}
-
-/// A bitmap face's dialog base units, as GdiGetCharDimensions measures
-/// them.
-fn face_base_units(face: &gfx::FontFace) -> (i32, i32) {
-    let sample = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-    let average = (face.text_width(sample) + 26) / 52;
-    (average.max(1), face.height)
-}
-
-/// The dialog base units of a GDI font, as Windows' dialog manager takes
-/// them from its template's font (GdiGetCharDimensions): the average
-/// width of "A-Za-z" (their advances' sum / 52, rounded) and the font's
-/// cell height (tmHeight). A TrueType font is measured with its face, a
-/// raster one (MS Sans Serif) with OTW's bitmap face.
-pub fn font_base_units(shared: &crate::win32::SharedState, font: u32) -> (i32, i32) {
-    let font = EditFont::of(shared, font);
-    (font.average.max(1), font.height.max(1))
-}
-
-/// A window's dialog base units: those its template's font gave it (fixed
-/// when it was made, as Windows keeps them), else the default ones.
-pub fn dialog_base_units(shared: &crate::win32::SharedState, hwnd: u32) -> (i32, i32) {
-    shared.gui.window(hwnd).and_then(|w| w.dlg_base_units).unwrap_or_else(base_units)
-}
-
-/// Dialog units to pixels with base units `(bx, by)`, as MapDialogRect:
-/// MulDiv(x, bx, 4) and MulDiv(y, by, 8), rounded half away from zero.
-pub fn map_dialog_units(x: i32, y: i32, (bx, by): (i32, i32)) -> (i32, i32) {
-    let mul_div = |value: i32, base: i32, div: i32| {
-        let product = value * base;
-        let half = div / 2;
-        if product < 0 { (product - half) / div } else { (product + half) / div }
-    };
-    (mul_div(x, bx, 4), mul_div(y, by, 8))
 }
 
 /// DS_SETFONT: the template names its font.
@@ -638,15 +550,6 @@ pub fn parse_template_at(memory: &mut dyn GuestMemory, template: u64) -> Option<
     Some(DialogTemplate { style, ex_style, x, y, cx, cy, class, title, title_wide, font, items })
 }
 
-/// The resource ordinal an item's title is (0xFFFF and the ordinal in the
-/// template, kept so in `title_wide`): an icon's or a bitmap's static.
-pub fn title_ordinal(title_wide: &[u16]) -> Option<u16> {
-    match title_wide {
-        [0xFFFF, ordinal] => Some(*ordinal),
-        _ => None,
-    }
-}
-
 /// A template's text (UTF-16, as templates hold it) as a window takes it:
 /// its ANSI form and, when it says more, the text itself (#677). The
 /// ANSI form is Latin-1 with '?' for the rest, as before.
@@ -654,12 +557,6 @@ fn template_text(units: Vec<u16>) -> (Vec<u8>, Vec<u16>) {
     let ansi: Vec<u8> = units.iter().map(|&unit| if unit <= 0xFF { unit as u8 } else { b'?' }).collect();
     let wide = if crate::win32::unicode::ansi_to_wide(&ansi) == units { Vec::new() } else { units };
     (ansi, wide)
-}
-
-/// Size in pixels of dialog units of the system font (a dialog with no
-/// DS_SETFONT).
-pub fn dialog_units_to_pixels(x: i32, y: i32) -> (i32, i32) {
-    map_dialog_units(x, y, base_units())
 }
 
 /// Create a dialog from a DLGTEMPLATE or DLGTEMPLATEEX in guest memory.

@@ -41,29 +41,33 @@ mod dlg_dir;
 mod combo_ex;
 // The ComboBox a ComboBoxEx32 holds (#2343).
 mod combo_ex_inner;
-pub use combo_ex_inner::inner_of as combo_ex_inner_of;
 mod progress;
 mod combo;
 mod scroll_bar;
 mod rich_edit;
 mod dialog;
 mod message_box;
+pub mod mdi_more;
 mod progress_window;
-mod printf;
 // ComboBoxEx32's items and their images (#2214, #2423).
 pub mod combo_ex_images;
 // What a ComboBoxEx32 does with its ComboBox's owner-draw messages (#2423).
 mod combo_ex_draw;
-// WM_NOTIFYFORMAT: the A or the W notifications a common control sends (#2240).
-mod notify_format;
 
-pub use notify_format::*;
+pub use crate::win32::edit_fonts::{
+    base_units, base_units_at, combo_closed_height, combo_ex_inner_of, combo_field_height,
+    control_font, dialog_base_units, dialog_units_to_pixels, font_base_units, font_cell_height,
+    font_or_system, is_combo_class, is_combo_window, map_dialog_units, msg_result, set_msg_result,
+    title_ordinal, EditExtras, EditFont, EditFonts, EditUndo, COMBO_FIELD_FRAME, SYSTEM_FONT,
+};
+use crate::win32::edit_fonts::Placed;
+pub use crate::win32::notify_format::*;
+pub use crate::win32::printf::*;
 pub use button::*;
 use statics::*;
 pub use edit_layout::*;
 pub use edit::edit_set_text;
 pub(crate) use edit::*;
-pub use edit_change::EditExtras;
 use edit_change::*;
 pub use list_box::*;
 pub use combo_ex::*;
@@ -74,7 +78,6 @@ pub use rich_edit::*;
 pub use dialog::*;
 pub use message_box::*;
 pub use progress_window::*;
-pub use printf::*;
 
 const WS_TABSTOP: u32 = 0x0001_0000;
 const WS_GROUP: u32 = 0x0002_0000;
@@ -180,23 +183,6 @@ fn control_text(
     let _ = gdi::write_rect(memory, va, rect);
     gdi::draw_text_wide(ctx, memory, hdc, text, va, format);
     user::free_scratch(ctx, va);
-}
-
-/// The stock SYSTEM_FONT: what a control never sent WM_SETFONT draws
-/// with, as on Windows (#549; its WM_GETFONT stays 0).
-const SYSTEM_FONT: u32 = gdi::STOCK_BASE + 13 * 4;
-
-/// The font a control's text is in: WM_SETFONT's, else the System font.
-fn font_or_system(handle: u32) -> u32 {
-    if handle == 0 {
-        SYSTEM_FONT
-    } else {
-        handle
-    }
-}
-
-fn control_font(shared: &crate::win32::SharedState, hwnd: u32) -> u32 {
-    font_or_system(shared.gui.window(hwnd).map_or(0, |w| w.font))
 }
 
 /// Give one of OTW's own dialogs (message box, file dialog, progress
@@ -759,3 +745,86 @@ mod dialog_texture_tests;
 // Scroll bars' colours and WM_CTLCOLORSCROLLBAR (#2252, #2245).
 #[cfg(test)]
 mod bar_colour_tests;
+
+/// USER32's built-in controls, dialogs, message boxes, menus and
+/// `uxtheme.dll`, registered with the Win32 core (#2821).
+pub struct ControlsFamily;
+
+/// What `leaves` registers.
+pub static DLL: ControlsFamily = ControlsFamily;
+
+impl crate::win32::dlls::Dll for ControlsFamily {
+    fn name(&self) -> &'static str {
+        "controls"
+    }
+
+    fn order(&self) -> u8 {
+        135
+    }
+
+    fn reset_for_process(&self, shared: &mut crate::win32::SharedState) {
+        shared.ext.reset::<crate::win32::uxtheme::UxThemeExt>();
+    }
+
+    fn window_proc(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, proc_name: &str, hwnd: u32, msg: u32, wparam: u32, lparam: u32) -> Option<u32> {
+        Some(match proc_name {
+            "DefDlgProcA" => def_dlg_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_MenuProc" => crate::win32::menu::menu_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_ComboBoxExProc" => combo_ex_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_ProgressProc" => progress_proc(ctx, memory, hwnd, msg, wparam, lparam),
+            "OTW_ButtonProc" | "OTW_StaticProc" | "OTW_EditProc" | "OTW_RichEditProc"
+            | "OTW_ListBoxProc" | "OTW_ComboBoxProc" | "OTW_ScrollBarProc" => {
+                control_proc(ctx, memory, proc_name, hwnd, msg, wparam, lparam)
+            }
+            _ => return None,
+        })
+    }
+
+    fn uxtheme_arg_count(&self, name: &str) -> Option<usize> {
+        crate::win32::uxtheme::arg_count(name)
+    }
+
+    fn uxtheme_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+        crate::win32::uxtheme::dispatch(ctx, memory, name, args)
+    }
+
+    fn uxtheme_ordinal_name(&self, dll: &str, ordinal: u16) -> Option<&'static str> {
+        crate::win32::uxtheme::ordinal_name(dll, ordinal)
+    }
+
+    fn uxtheme_ordinal_arg_count(&self, name: &str) -> Option<usize> {
+        crate::win32::uxtheme::ordinal_arg_count(name)
+    }
+
+    fn uxtheme_ordinal_call(&self, ctx: &ApiContext, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+        crate::win32::uxtheme::dispatch_ordinal(ctx, name, args)
+    }
+
+    fn named_ordinal(&self, dll: &str, ordinal: u16) -> Option<&'static str> {
+        crate::win32::uxtheme::named_ordinal(dll, ordinal)
+    }
+
+    fn user_arg_count(&self, name: &str) -> Option<usize> {
+        crate::win32::menu::arg_count(name).or_else(|| arg_count(name))
+    }
+
+    fn user_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32], count: usize, caller: u32) -> Option<ApiOutcome> {
+        crate::win32::menu::register_hooks();
+        if crate::win32::menu::arg_count(name).is_some() {
+            return crate::win32::menu::dispatch(ctx, memory, name, args, count);
+        }
+        if arg_count(name).is_some() {
+            return dispatch(ctx, memory, name, args, count, caller);
+        }
+        None
+    }
+
+    fn message_box(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, text: &[u16], caption: &[u16], kind: u32, wide: bool) -> Option<u32> {
+        Some(message_box_wide(ctx, memory, owner, text, caption, kind, wide))
+    }
+
+    fn mdi_more_windows(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32, client: u32) -> bool {
+        mdi_more::run(ctx, memory, frame, client);
+        true
+    }
+}

@@ -305,8 +305,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "fread" | "fwrite" | "strftime" => 4,
         // (The printf family's values follow the fixed arguments: as many as
         // a format may use, not the count of the old fixed ones (#2958).)
-        "sprintf" => 2 + crate::win32::controls::WSPRINTF_VALUES,
-        "_snprintf" => 3 + crate::win32::controls::WSPRINTF_VALUES,
+        "sprintf" => 2 + crate::win32::printf::WSPRINTF_VALUES,
+        "_snprintf" => 3 + crate::win32::printf::WSPRINTF_VALUES,
         "_beginthread" => 8,
         "_beginthreadex" => 6,
         _ => return None,
@@ -470,7 +470,7 @@ pub fn dispatch(
             };
             let format = read_cstr(memory, format_va);
             let mut text =
-                crate::win32::controls::format_printf(memory, &format, &[], Some(va_list));
+                crate::win32::printf::format_printf(memory, &format, &[], Some(va_list));
             if text.len() > limit {
                 text.truncate(limit);
             }
@@ -484,7 +484,7 @@ pub fn dispatch(
                 (args[0], args[2], &args[3..])
             };
             let format = read_cstr(memory, format_va);
-            let text = crate::win32::controls::format_printf(memory, &format, rest, None);
+            let text = crate::win32::printf::format_printf(memory, &format, rest, None);
             let _ = write_cstr(memory, buffer, &text);
             cdecl(text.len() as u32)
         }

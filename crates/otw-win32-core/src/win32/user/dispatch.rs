@@ -20,11 +20,8 @@ pub(super) fn dispatch_call(
     if args.len() < count {
         return None;
     }
-    if crate::win32::menu::arg_count(name).is_some() {
-        return crate::win32::menu::dispatch(ctx, memory, name, args, count);
-    }
-    if crate::win32::controls::arg_count(name).is_some() {
-        return crate::win32::controls::dispatch(ctx, memory, name, args, count, caller);
+    if let Some(outcome) = crate::win32::dlls::registry::user_call(ctx, &mut *memory, name, args, count, caller) {
+        return Some(outcome);
     }
     if crate::win32::clipboard::arg_count(name).is_some() {
         return crate::win32::clipboard::dispatch(ctx, memory, name, args, count);
@@ -1537,7 +1534,7 @@ pub(super) fn dispatch_call(
             ok(u32::from(dragged))
         }
         // (A menu bar's loop keeps the mouse: both answer 0, #2286.)
-        "SetCapture" | "ReleaseCapture" if crate::win32::menu::keeps_capture(&ctx.shared.borrow().gui, memory.current_thread()) => ok(0),
+        "SetCapture" | "ReleaseCapture" if crate::win32::dlls::registry::menu().keeps_capture(ctx, memory.current_thread()) => ok(0),
         "SetCapture" => {
             if std::env::var_os("OTW_TRACE_INPUT").is_some() {
                 eprintln!("[input] SetCapture {:#x} (was {:#x})", args[0], ctx.shared.borrow().gui.capture);
@@ -2133,7 +2130,7 @@ pub(super) fn dispatch_call(
         "MessageBoxA" => {
             let text = read_cstr_at(memory, arg(1));
             let caption = read_cstr_at(memory, arg(2));
-            ok(crate::win32::controls::message_box(
+            ok(crate::win32::dlls::registry::message_box_ansi(
                 ctx, memory, args[0], &text, &caption, args[3],
             ))
         }
@@ -2202,14 +2199,14 @@ pub(super) fn dispatch_call(
             let format = read_cstr_at(memory, arg(1));
             let slots: Vec<u64> = (2..args.len()).map(arg).collect();
             let x64 = memory.ptr_size() == 8;
-            let text = crate::win32::controls::format_wsprintf_slots(memory, &format, &slots, None, false, x64);
+            let text = crate::win32::printf::format_wsprintf_slots(memory, &format, &slots, None, false, x64);
             let _ = write_cstr_at(memory, arg(0), &text);
             Some(ApiOutcome::new(text.len() as u32, 0))
         }
         "wvsprintfA" => {
             let format = read_cstr_at(memory, arg(1));
             let x64 = memory.ptr_size() == 8;
-            let text = crate::win32::controls::format_wsprintf_slots(memory, &format, &[], Some(arg(2)), false, x64);
+            let text = crate::win32::printf::format_wsprintf_slots(memory, &format, &[], Some(arg(2)), false, x64);
             let _ = write_cstr_at(memory, arg(0), &text);
             ok(text.len() as u32)
         }
@@ -2245,7 +2242,6 @@ pub(super) fn dispatch_call(
             ok(0)
         }
         "TileWindows" | "CascadeWindows" | "TileChildWindows" | "CascadeChildWindows" | "ArrangeIconicWindows" => super::arrange::dispatch(ctx, memory, name, args).and_then(ok),
-        "CopyAcceleratorTableA" => crate::win32::menu::dispatch(ctx, memory, name, args, count),
         _ => None,
     }
 }

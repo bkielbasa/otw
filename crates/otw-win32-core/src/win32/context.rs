@@ -187,7 +187,7 @@ impl ApiContext {
             && (unicode::needs_nt(image.main()) || image.modules.iter().any(|module| unicode::imports_native_calls(&module.image)));
         shared.borrow_mut().supported_os = image.main().supported_os().into_iter().max();
         let manifest = crate::kernel::resources::manifest(image.main());
-        shared.borrow_mut().uxtheme.themed = manifest.as_deref().is_some_and(uxtheme::manifest_uses_common_controls_6);
+        shared.borrow_mut().uxtheme.themed = manifest.as_deref().is_some_and(theme::manifest_uses_common_controls_6);
         // Its DPI awareness, as its manifest says (#23).
         *shared.borrow_mut().gui.ext.get_mut::<crate::win32::dpi::ProcessDpi>() = crate::win32::dpi::ProcessDpi::from_manifest(manifest.as_deref());
         // (Its stock fonts at its DPI, #1773.)

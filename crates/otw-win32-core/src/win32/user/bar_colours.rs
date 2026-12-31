@@ -42,7 +42,6 @@ use crate::platform::prelude::*;
 
 use super::*;
 use crate::win32::theme::{self, Palette};
-use crate::win32::uxtheme::{self, look::Class, Theme};
 use crate::win32::SharedState;
 
 /// The sub-application OTW's own dark windows give themselves (the
@@ -61,10 +60,10 @@ pub fn dark(shared: &SharedState, hwnd: u32) -> bool {
     };
     let app = app.trim();
     if app.eq_ignore_ascii_case("Explorer") {
-        return state.dark_windows.contains(&hwnd) && uxtheme::should_apps_use_dark_mode(state.app_mode, uxtheme::user_wants_dark_in(shared, "AppsUseLightTheme"));
+        return state.dark_windows.contains(&hwnd)
+            && theme::should_apps_use_dark_mode(state.app_mode, theme::user_wants_dark_in(shared, "AppsUseLightTheme"));
     }
-    // (SBP_LOWERTRACKVERT: the track.)
-    Theme::variant(app, Class::ScrollBar).is_some_and(|theme| theme.dark(6, 1))
+    theme::dark_scrollbar_subapp(app)
 }
 
 /// The palette window `hwnd`'s scroll bars are drawn with.

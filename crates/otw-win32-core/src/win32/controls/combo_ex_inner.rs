@@ -85,14 +85,7 @@ pub(super) fn edit_holder(ctx: &ApiContext, edit: u32) -> Option<u32> {
     holder(ctx, combo).filter(|&ex| edit_of(ctx, ex) == edit)
 }
 
-/// The ComboBox inside ComboBoxEx32 `ex` (0: none).
-pub fn inner_of(ctx: &ApiContext, ex: u32) -> u32 {
-    let shared = ctx.shared.borrow();
-    if !shared.gui.window(ex).is_some_and(is_ex) {
-        return 0;
-    }
-    shared.gui.windows.iter().find(|w| w.parent == ex && w.class.eq_ignore_ascii_case("ComboBox")).map_or(0, |w| w.hwnd)
-}
+pub use crate::win32::edit_fonts::combo_ex_inner_of as inner_of;
 
 /// Whether the ComboBox `inner` of a ComboBoxEx32 had the focus already
 /// (it keeps it while the control's Edit, its child, has it), `now` what
@@ -112,7 +105,7 @@ pub(super) enum FieldCell {
 
 impl FieldCell {
     pub(super) fn of(shared: &crate::win32::SharedState, ex: u32) -> Self {
-        let cell = super::combo::font_cell_height(shared, control_font(shared, ex));
+        let cell = font_cell_height(shared, control_font(shared, ex));
         if shared.gui.window(ex).is_some_and(|w| w.font != 0) { Self::Given(cell) } else { Self::System(cell) }
     }
 
@@ -160,7 +153,7 @@ fn own_field(ctx: &ApiContext, ex: u32) -> i32 {
 /// field.
 pub(super) fn sized(ctx: &ApiContext, ex: u32) {
     let inner = inner_of(ctx, ex);
-    let closed = super::combo::combo_closed_height(ctx, inner);
+    let closed = combo_closed_height(ctx, inner);
     if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(ex).filter(|w| inner != 0 && w.style & 3 == super::combo::CBS_SIMPLE) {
         w.control.drop_height = (w.height - closed).max(0);
     }
@@ -213,7 +206,7 @@ pub(super) fn ensure(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32, ms
     // System font's 24, 98 below version 6's 21. It keeps that list as
     // the font changes the field: cbex2362.c, #2422.)
     if style & 3 == super::combo::CBS_SIMPLE {
-        let first = own_field(ctx, ex) + super::combo::COMBO_FIELD_FRAME;
+        let first = own_field(ctx, ex) + COMBO_FIELD_FRAME;
         if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(ex) {
             w.control.drop_height = (w.height - first - 1).max(0);
         }
@@ -322,7 +315,7 @@ pub(super) fn layout(ctx: &ApiContext, memory: &mut dyn GuestMemory, ex: u32) {
     send(ctx, memory, inner, 0x0153, u32::MAX, field as u32);
     send(ctx, memory, inner, 0x0153, 0, rows as u32);
     // (A CBS_SIMPLE control: as high as its field and the list it has.)
-    let whole = super::combo::combo_closed_height(ctx, inner) + room;
+    let whole = combo_closed_height(ctx, inner) + room;
     if simple && whole != height {
         // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
         user::set_window_pos(ctx, memory, ex, 0, 0, 0, width, whole, 0x2 | 0x4 | 0x10);

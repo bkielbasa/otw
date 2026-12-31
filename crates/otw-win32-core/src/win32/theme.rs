@@ -17,6 +17,8 @@ use crate::platform::prelude::*;
 use crate::win32::gfx::{Rect, Rgb};
 use crate::win32::user::Painter;
 
+pub use crate::win32::theme_state::*;
+
 /// Which of the two looks the system has: the user's choice in
 /// Personalisation (or the quick settings' Dark mode tile), kept as
 /// Windows keeps it (`AppsUseLightTheme` and `SystemUsesLightTheme`, see

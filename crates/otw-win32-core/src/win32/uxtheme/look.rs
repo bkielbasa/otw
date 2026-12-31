@@ -139,17 +139,9 @@ impl Class {
 pub const FACE: Rgb = 0xFBFBFC;
 pub const FACE_HOT: Rgb = 0xEAF1FD;
 pub const FACE_PRESSED: Rgb = 0xD5E2F8;
-/// A disabled control's face: the button face colour.
-pub const FACE_DISABLED: Rgb = 0xF0F0F0;
-/// Outlines of buttons and fields; hovered fields; disabled outlines.
-pub const LINE: Rgb = 0xADADB5;
-pub const LINE_HOT: Rgb = 0x7E7E88;
-pub const LINE_DISABLED: Rgb = 0xD0D0D5;
-/// Fields: edit boxes, check boxes.
-pub const FIELD: Rgb = 0xFFFFFF;
-/// Ink on the light faces.
-pub const INK: Rgb = 0x000000;
-pub const INK_DISABLED: Rgb = 0x6D6D6D;
+pub use crate::win32::theme::{
+    Field, FACE_DISABLED, FIELD, INK, INK_DISABLED, LINE, LINE_DISABLED, LINE_HOT,
+};
 /// Small glyphs (chevrons, sort arrows) on light faces.
 pub const GLYPH: Rgb = 0x5C5C64;
 pub const GLYPH_DISABLED: Rgb = 0xA0A0A6;
@@ -314,25 +306,8 @@ fn button_face(index: usize) -> Look {
     Look::new().fill(fill).border(border).radius(3).text(text)
 }
 
-/// A field (edit box, combo box border) in state normal, hot, focused,
-/// disabled, read-only.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field {
-    Normal,
-    Hot,
-    Focused,
-    Disabled,
-    ReadOnly,
-}
-
 pub fn field(state: Field) -> Look {
-    let (fill, border, text) = match state {
-        Field::Normal => (FIELD, LINE, INK),
-        Field::Hot => (FIELD, LINE_HOT, INK),
-        Field::Focused => (FIELD, theme::accent(), INK),
-        Field::Disabled => (FACE_DISABLED, LINE_DISABLED, INK_DISABLED),
-        Field::ReadOnly => (FACE_DISABLED, LINE, INK),
-    };
+    let (fill, border, text) = crate::win32::theme::field_colours(state);
     Look::new().fill(fill).border(border).text(text)
 }
 

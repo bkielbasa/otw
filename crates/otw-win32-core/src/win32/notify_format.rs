@@ -26,7 +26,10 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::*;
+use crate::win32::{
+    user::{self, send},
+    ApiContext, GuestMemory,
+};
 
 pub const WM_NOTIFYFORMAT: u32 = 0x0055;
 pub const NFR_ANSI: u32 = 1;

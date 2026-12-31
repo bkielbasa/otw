@@ -246,7 +246,7 @@ pub fn import_as_named<'a>(dll: &str, name: &'a ImportName) -> &'a ImportName {
             return ImportName::named(named);
         }
         // UxTheme's named functions uxtheme.lib imports by ordinal (#2069).
-        if let Some(named) = crate::win32::uxtheme::named_ordinal(dll, *ordinal) {
+        if let Some(named) = crate::win32::dlls::registry::named_ordinal(dll, *ordinal) {
             return ImportName::named(named);
         }
     }

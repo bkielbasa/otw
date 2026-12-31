@@ -289,7 +289,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
         Err(error) => {
             // (Silent only once /s was read: a bad command line says so.)
             if !arguments(line).split_whitespace().any(|w| w.eq_ignore_ascii_case("/s") || w.eq_ignore_ascii_case("-s")) {
-                crate::win32::controls::message_box_text(ctx, memory, 0, &error.text(), CAPTION_TEXT, MB_ICONERROR);
+                crate::win32::dlls::registry::message_box_text(ctx, memory, 0, &error.text(), CAPTION_TEXT, MB_ICONERROR);
             }
             return FAIL_ARGS;
         }
@@ -297,7 +297,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
     let ole = crate::win32::dispatch_with_memory(ctx, memory, "ole32.dll", &ImportName::ByName("OleInitialize".into()), &[0], 0);
     if ole.is_some_and(|o| o.value & 0x8000_0000 != 0) {
         if !command.silent {
-            crate::win32::controls::message_box(ctx, memory, 0, b"OleInitialize failed.", CAPTION, MB_ICONERROR);
+            crate::win32::dlls::registry::message_box_ansi(ctx, memory, 0, b"OleInitialize failed.", CAPTION, MB_ICONERROR);
         }
         return FAIL_OLE;
     }
@@ -309,7 +309,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, line: &str) -> u32 {
         if show {
             let icon = if outcome == Outcome::Done { MB_ICONINFORMATION } else { MB_ICONERROR };
             // (A DLL's Polish name whole, #714.)
-            crate::win32::controls::message_box_text(ctx, memory, 0, &outcome.text(dll, &calls), CAPTION_TEXT, icon);
+            crate::win32::dlls::registry::message_box_text(ctx, memory, 0, &outcome.text(dll, &calls), CAPTION_TEXT, icon);
         }
         outcomes.push(outcome);
     }

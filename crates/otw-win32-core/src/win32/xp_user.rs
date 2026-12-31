@@ -67,7 +67,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         // cdecl: the caller pops; the count bounds the arguments read.
         // (buffer, format, ...): as many values as a format may use (#2958:
         // 8 gave a status bar's last four values zero).
-        "wsprintfW" => 2 + crate::win32::controls::WSPRINTF_VALUES,
+        "wsprintfW" => 2 + crate::win32::printf::WSPRINTF_VALUES,
         "wvsprintfW" => 3,
         "ShowCursor" | "GetWindowContextHelpId" | "TrackMouseEvent" | "CloseWindow" | "OpenIcon"
         | "SHGetMalloc" | "SHGetDesktopFolder" | "ShellExecuteExW"
@@ -788,7 +788,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // 380..412 and 346..380, #822, run 50310332519), or an open
         // popup's item's (#844).
         "GetMenuItemRect" => {
-            let rect = crate::win32::menu::item_rect(&ctx.shared.borrow(), args[0], args[1], args[2]);
+            let rect = crate::win32::dlls::registry::menu().item_rect(&ctx.shared.borrow(), args[0], args[1], args[2]);
             match rect {
                 Some(rect) if whole(3) != 0 => {
                     let _ = crate::win32::gdi::write_rect_at(memory, whole(3), rect);
@@ -799,17 +799,17 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // MenuItemFromPoint(hwnd, menu, POINT on the screen): the item
         // there, or -1 (#922).
-        "MenuItemFromPoint" => ok(crate::win32::menu::item_from_point(&ctx.shared.borrow(), args[0], args[1], args[2] as i32, args[3] as i32) as u32),
+        "MenuItemFromPoint" => ok(crate::win32::dlls::registry::menu().item_from_point(&ctx.shared.borrow(), args[0], args[1], args[2] as i32, args[3] as i32) as u32),
         // GetMenuBarInfo(hwnd, object, item, MENUBARINFO*).
         "GetMenuBarInfo" => {
             // (OBJID_SYSMENU: the system menu is made when first asked for.)
             if args[1] == 0xFFFF_FFFF {
-                crate::win32::menu::ensure_sys_menu(ctx, args[0]);
+                crate::win32::dlls::registry::menu().ensure_sys_menu(ctx, args[0]);
             }
-            let info = crate::win32::menu::bar_info(&ctx.shared.borrow(), args[0], args[1], args[2]);
+            let info = crate::win32::dlls::registry::menu().bar_info(&ctx.shared.borrow(), args[0], args[1], args[2]);
             match info {
                 Ok(info) if whole(3) != 0 => {
-                    crate::win32::menu::write_bar_info(memory, whole(3), &info);
+                    crate::win32::dlls::registry::write_bar_info(memory, whole(3), &info);
                     ok(1)
                 }
                 Ok(_) => ok(0),
@@ -852,10 +852,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // wvsprintfW takes its arguments as a va_list.
             let x64 = memory.ptr_size() == 8;
             let text = if name == "wvsprintfW" {
-                crate::win32::controls::format_wsprintf_slots(memory, &swapped, &[], Some(arg(2)), true, x64)
+                crate::win32::printf::format_wsprintf_slots(memory, &swapped, &[], Some(arg(2)), true, x64)
             } else {
                 let values: Vec<u64> = (2..args.len()).map(arg).collect();
-                crate::win32::controls::format_wsprintf_slots(memory, &swapped, &values, None, true, x64)
+                crate::win32::printf::format_wsprintf_slots(memory, &swapped, &values, None, true, x64)
             };
             let units: Vec<u16> = String::from_utf8_lossy(&text).encode_utf16().collect();
             unicode::write_wide_at(memory, arg(0), &units, true);
@@ -867,7 +867,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "MessageBoxW" => {
             let text = unicode::read_wstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 1));
             let caption = unicode::read_wstr_at(memory, crate::win32::x64::whole_arg(ctx, args, 2));
-            ok(crate::win32::controls::message_box_wide(ctx, memory, args[0], &text, &caption, args[3], true))
+            ok(crate::win32::dlls::registry::message_box_wide(ctx, memory, args[0], &text, &caption, args[3], true))
         }
         // ── Dialogs: the dialog procedure speaks Unicode ──
         "DialogBoxParamW" | "CreateDialogParamW" => {
@@ -1024,10 +1024,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // (Its list window, there from its first message: #861.)
                 // (A ComboBoxEx32 answers none, its ComboBox does; nor does
                 // a window that is no combo box, #2362.)
-                shared.gui.window(args[0]).filter(|w| crate::win32::controls::is_combo_window(w) && !w.is_control("ComboBoxEx32")).map(|w| (w.width, w.height, w.style, w.control.combo_edit, w.control.combo_list))
+                shared.gui.window(args[0]).filter(|w| crate::win32::edit_fonts::is_combo_window(w) && !w.is_control("ComboBoxEx32")).map(|w| (w.width, w.height, w.style, w.control.combo_edit, w.control.combo_list))
             };
             let Some((w, h, style, edit, list)) = combo else { return ok(0) };
-            let closed = crate::win32::controls::combo_closed_height(ctx, args[0]);
+            let closed = crate::win32::edit_fonts::combo_closed_height(ctx, args[0]);
             let info = combo_box_info(style, w, h, closed, edit, list);
             // (Version 6's ComboBox of a ComboBoxEx32, #2422.)
             let in_ex = {
@@ -1035,7 +1035,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 let parent = shared.gui.window(args[0]).map_or(0, |w| w.parent);
                 shared.gui.window(parent).is_some_and(|p| p.is_control("ComboBoxEx32"))
             };
-            let info = if in_ex && crate::win32::uxtheme::themed(ctx) { combo_box_info_v6(info, style, w, h, args[0]) } else { info };
+            let info = if in_ex && crate::win32::theme::themed(ctx) { combo_box_info_v6(info, style, w, h, args[0]) } else { info };
             // (The COMBOBOXINFO whole.)
             let at = whole(1);
             let _ = gdi::write_rect_at(memory, at + 4, info.item);

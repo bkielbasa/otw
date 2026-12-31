@@ -74,9 +74,11 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 // as a `Vm` does.
 #[cfg(test)]
 otw_win32_core::before_unit_tests! {
+    win32::menu::register_hooks();
     win32::dlls::register(&[
         &::otw_win32_crypto::win32::winsock::DLL,
         &win32::cryptapi::DLL,
         &win32::msi::DLL,
+        &win32::controls::DLL,
     ]);
 }

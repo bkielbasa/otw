@@ -203,10 +203,10 @@ fn set_window_theme_replays_windows() {
             "desktop" => crate::win32::user::DESKTOP_HWND,
             _ => 0x7_7770,
         };
-        ctx.shared.borrow_mut().uxtheme.sent.clear();
+        ctx.shared.borrow_mut().ext.get_mut::<super::UxThemeExt>().sent.clear();
         let got = ux(&ctx, &mut memory, "SetWindowTheme", &[hwnd, app, ids]);
         assert_eq!(got, number(hr) as u32, "{line}");
-        let sent: Vec<(u32, u32, u32, u32)> = core::mem::take(&mut ctx.shared.borrow_mut().uxtheme.sent);
+        let sent: Vec<(u32, u32, u32, u32)> = core::mem::take(&mut ctx.shared.borrow_mut().ext.get_mut::<super::UxThemeExt>().sent);
         let want: Vec<(u32, u32, u32, u32)> =
             messages.drain(..).map(|_| (hwnd, WM_THEMECHANGED, SET_WINDOW_THEME_WPARAM, SET_WINDOW_THEME_LPARAM)).collect();
         assert_eq!(sent, want, "{line}");
@@ -1071,7 +1071,7 @@ fn buffered_painting_replays_windows() {
     }
     lines.push(format!("end null {}", hex(ux(&ctx, &mut memory, "EndBufferedPaint", &[0, 1]))));
     lines.push(format!("BufferedPaintUnInit {}", hex(ux(&ctx, &mut memory, "BufferedPaintUnInit", &[]))));
-    assert!(ctx.shared.borrow().uxtheme.buffered.is_empty(), "every buffer ended");
+    assert!(ctx.shared.borrow().ext.get::<super::UxThemeExt>().buffered.is_empty(), "every buffer ended");
 
     // (The exclude case's eight lines, the plain one's again, left out.)
     let mut expected: Vec<&str> = WINDOWS.lines().skip_while(|l| !l.starts_with("BufferedPaintInit")).collect();

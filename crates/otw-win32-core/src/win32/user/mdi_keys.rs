@@ -40,7 +40,7 @@ use crate::platform::prelude::*;
 
 use super::mdi::*;
 use super::*;
-use crate::win32::menu::{key_menu_from, sys_menu, KeyStart};
+use crate::win32::dlls::registry::{menu, KeyStart};
 use crate::win32::x64::{Layout, View, F};
 
 const SC_KEYMENU: u32 = 0xF100;
@@ -86,9 +86,9 @@ pub fn key_minus(ctx: &ApiContext, memory: &mut dyn GuestMemory, child: u32) {
     let Some((frame, _)) = frame_and_active(ctx, client) else { return };
     let in_bar = maximized(ctx, child) && merged_child(&ctx.shared.borrow(), frame) == Some(child);
     if in_bar {
-        key_menu_from(ctx, memory, frame, KeyStart::Item(0));
+        menu().key_menu_from(ctx, &mut *memory, frame, KeyStart::Item(0));
     } else {
-        key_menu_from(ctx, memory, child, KeyStart::System);
+        menu().key_menu_from(ctx, &mut *memory, child, KeyStart::System);
     }
 }
 
@@ -131,7 +131,7 @@ pub fn child_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, child: u32,
             Some(MNC_CLOSE)
         }
         WM_NEXTMENU if wparam == VK_LEFT => {
-            let menu = sys_menu(ctx, frame);
+            let menu = menu().sys_menu(ctx, frame);
             Some(answer_next(memory, next_menu_block(ctx, msg, wparam, lparam), menu, frame))
         }
         WM_NEXTMENU if wparam == VK_RIGHT => Some(answer_next(memory, next_menu_block(ctx, msg, wparam, lparam), bar_of(ctx, frame), frame)),
@@ -155,7 +155,7 @@ pub fn frame_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32,
     let active = (active != 0 && ctx.shared.borrow().gui.window(active).is_some()).then_some(active);
     match msg {
         WM_SYSCOMMAND if wparam & 0xFFF0 == SC_KEYMENU && lparam == SPACE => {
-            key_menu_from(ctx, memory, frame, KeyStart::System);
+            menu().key_menu_from(ctx, &mut *memory, frame, KeyStart::System);
             Some(0)
         }
         crate::win32::unicode::WM_MENUCHAR if wparam & 0xFFFF == MINUS => {
@@ -174,9 +174,9 @@ pub fn frame_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32,
                 return Some(0);
             }
             let menu_in = View::new_at(memory, &MDINEXTMENU, block).get32(memory, 0);
-            let from = if wparam == VK_LEFT { bar_of(ctx, frame) } else if wparam == VK_RIGHT { sys_menu(ctx, frame) } else { 0 };
+            let from = if wparam == VK_LEFT { bar_of(ctx, frame) } else if wparam == VK_RIGHT { menu().sys_menu(ctx, frame) } else { 0 };
             if from != 0 && menu_in == from {
-                let menu = sys_menu(ctx, child);
+                let menu = menu().sys_menu(ctx, child);
                 Some(answer_next(memory, block, menu, child))
             } else {
                 Some(0)

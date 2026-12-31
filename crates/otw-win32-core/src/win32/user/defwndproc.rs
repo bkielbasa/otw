@@ -42,7 +42,7 @@ pub fn def_window_proc(
         // and the rest (#2240, `controls::notify_format`). A tooltip asks
         // its tools' windows (#729), a control its parent.
         0x0055 => {
-            use crate::win32::controls::{default_answer, NF_QUERY};
+            use crate::win32::notify_format::{default_answer, NF_QUERY};
             if lparam == NF_QUERY { default_answer(ctx, hwnd) } else { 0 }
         }
         WM_NCCREATE => {
@@ -273,7 +273,7 @@ pub fn def_window_proc(
         // WM_CANCELMODE: the window lets the mouse go (#940); a menu it
         // owns ends first (#2368).
         WM_CANCELMODE => {
-            crate::win32::menu::end_for_cancel(ctx, memory, hwnd);
+            crate::win32::dlls::registry::menu().end_for_cancel(ctx, &mut *memory, hwnd);
             release_held_capture(ctx, memory, hwnd);
             0
         }
@@ -381,17 +381,17 @@ pub fn def_window_proc(
                     // opened in the bar's ring, its first item selected
                     // (with a bar or without, #1640, ncmouse1600.c round
                     // r1639, run 51320944469).
-                    crate::win32::menu::key_menu_from(ctx, memory, hwnd, crate::win32::menu::KeyStart::System);
+                    crate::win32::dlls::registry::menu().key_menu_from(ctx, &mut *memory, hwnd, crate::win32::dlls::registry::KeyStart::System);
                 }
                 0xF100 => {
                     // SC_KEYMENU: Alt+letter or F10 opens the menu bar.
-                    crate::win32::menu::key_menu(ctx, memory, hwnd, lparam);
+                    crate::win32::dlls::registry::menu().key_menu(ctx, &mut *memory, hwnd, lparam);
                 }
                 // SC_MOUSEMENU (the part pressed in the low bits, #1600):
                 // with the button held the bar's loop or the system menu
                 // as lParam's point says, else the loop entered and left
                 // at once (#1617).
-                0xF090 => crate::win32::menu::mouse_menu(ctx, memory, hwnd, lparam),
+                0xF090 => crate::win32::dlls::registry::menu().mouse_menu(ctx, &mut *memory, hwnd, lparam),
                 // SC_MOVE and SC_SIZE: from the keyboard; with the frame
                 // part pressed in the low bits (HTCAPTION, WMSZ_LEFT to
                 // WMSZ_BOTTOMRIGHT), the press's loop at lParam's point,
@@ -566,9 +566,9 @@ pub fn def_window_proc(
             0
         }
         WM_CONTEXTMENU if is_caption_point(ctx, hwnd, lo(lparam), hi(lparam)) => {
-            crate::win32::menu::track_system_menu(
+            crate::win32::dlls::registry::menu().track_system_menu(
                 ctx,
-                memory,
+                &mut *memory,
                 hwnd,
                 Some((lo(lparam), hi(lparam))),
             );

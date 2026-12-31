@@ -8,6 +8,8 @@ use crate::platform::prelude::*;
 use super::*;
 use crate::win32::GuiState;
 
+pub use crate::win32::dlls::menu_hooks::{write_bar_info, BarInfo, KeyStart};
+
 pub(super) struct OpenPopup {
     pub(super) menu: u32,
     pub(super) hwnd: u32,
@@ -298,18 +300,6 @@ fn popup_rows(shared: &crate::win32::SharedState, popup: u32, menu: u32) -> Vec<
         .collect()
 }
 
-/// What GetMenuBarInfo says (MENUBARINFO).
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub struct BarInfo {
-    /// On the screen.
-    pub rect: Rect,
-    pub menu: u32,
-    /// The popup window open from the item asked for.
-    pub popup: u32,
-    pub bar_focused: bool,
-    pub focused: bool,
-}
-
 /// GetMenuBarInfo(hwnd, object, item), `item` 0 the whole menu and 1
 /// onwards its items (#844: Windows Server 2022 and 2025, run
 /// 50324295889):
@@ -379,24 +369,6 @@ pub fn bar_info(shared: &crate::win32::SharedState, hwnd: u32, object: u32, item
             Ok(BarInfo { rect, menu, popup: 0, bar_focused: true, focused: item == 0 || hot == item as i32 - 1 })
         }
         _ => Err(0),
-    }
-}
-
-/// GetMenuBarInfo's MENUBARINFO written: cbSize, rcBar, hMenu,
-/// hwndMenu and the two flags' bits, the handles 8 bytes each (and
-/// aligned) in a 64-bit process, at its whole address (#2080).
-pub fn write_bar_info(memory: &mut dyn GuestMemory, va: u64, info: &BarInfo) {
-    use crate::win32::GuestMemoryAt;
-    let _ = crate::win32::gdi::write_rect_at(memory, va + 4, info.rect);
-    let flags = u32::from(info.bar_focused) | u32::from(info.focused) << 1;
-    if memory.ptr_size() == 8 {
-        for (at, value) in [(24, info.menu), (28, 0), (32, info.popup), (36, 0), (40, flags)] {
-            let _ = memory.write_u32_at(va + at, value);
-        }
-    } else {
-        for (at, value) in [(20, info.menu), (24, info.popup), (28, flags)] {
-            let _ = memory.write_u32_at(va + at, value);
-        }
     }
 }
 
@@ -1702,20 +1674,6 @@ pub fn track_menu_bar(
 /// Keyboard activation of the menu bar (Alt, F10 or Alt+letter).
 pub fn key_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ch: u32) {
     key_menu_from(ctx, memory, hwnd, KeyStart::Char(ch));
-}
-
-/// Where the keyboard's menu loop starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeyStart {
-    /// Alt+letter's character (0: the bar alone, Alt or F10).
-    Char(u32),
-    /// The bar's item, opened with its first item selected (Alt+- of a
-    /// maximized MDI child: its system menu in the frame's bar, #1556).
-    Item(i32),
-    /// The window's system menu opened in its bar's ring, or alone for a
-    /// window without a bar (Alt+Space of an MDI frame, Alt+- of an MDI
-    /// child, #1556), so that WM_NEXTMENU leads on from it.
-    System,
 }
 
 /// The keyboard's menu loop of `hwnd`, started at `start`.

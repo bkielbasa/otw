@@ -223,7 +223,7 @@ pub struct ControlState {
     pub limit: u32,
     pub modified: bool,
     /// EDIT: its undo, password character and soft line breaks (#2261).
-    pub edit: crate::win32::controls::EditExtras,
+    pub edit: crate::win32::edit_fonts::EditExtras,
     pub dropped: bool,
     /// LISTBOX: its items' height (LB_SETITEMHEIGHT; 0: the font's), and
     /// whether it was made with a vertical scroll bar, which it shows only

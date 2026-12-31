@@ -190,12 +190,12 @@ pub(super) fn focus_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd:
 /// until WM_SETFONT.
 pub(super) fn closed_combo_height(ctx: &ApiContext, hwnd: u32, combo: bool, style: u32) -> Option<i32> {
     const CBS_DROPDOWN: u32 = 2;
-    (combo && style & 3 >= CBS_DROPDOWN).then(|| crate::win32::controls::combo_closed_height(ctx, hwnd))
+    (combo && style & 3 >= CBS_DROPDOWN).then(|| crate::win32::edit_fonts::combo_closed_height(ctx, hwnd))
 }
 
 /// A window of class `class`, whose procedure is `class_proc`, is a combo
 /// box: a ComboBox, or a class a program made from it with the combo's
 /// procedure (WinForms' superclass `WindowsForms10.COMBOBOX.app...`, #557).
 pub(super) fn combo_class(ctx: &ApiContext, class: &str, class_proc: u32) -> bool {
-    crate::win32::controls::is_combo_class(class) || ctx.procs.get(&class_proc).is_some_and(|name| name == "OTW_ComboBoxProc")
+    crate::win32::edit_fonts::is_combo_class(class) || ctx.procs.get(&class_proc).is_some_and(|name| name == "OTW_ComboBoxProc")
 }

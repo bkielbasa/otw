@@ -439,7 +439,7 @@ fn begin_placing(
         new = Rect::sized(x, y, new.width(), new.height());
     }
     if flags & SWP_NOSIZE == 0 {
-        let combo = ctx.shared.borrow().gui.window(hwnd).is_some_and(crate::win32::controls::is_combo_window);
+        let combo = ctx.shared.borrow().gui.window(hwnd).is_some_and(crate::win32::edit_fonts::is_combo_window);
         let cy = match closed_combo_height(ctx, hwnd, combo, style) {
             Some(closed) => {
                 // (The height asked for past the field: its list's room,
@@ -489,7 +489,7 @@ fn begin_placing(
         }
         // (Its menu bar wraps into the rows its new width leaves it, #897.)
         if !child && (sized || flags & SWP_FRAMECHANGED != 0) {
-            crate::win32::menu::sync_bar_rows(&mut shared, hwnd);
+            crate::win32::dlls::registry::menu().sync_bar_rows(&mut shared, hwnd);
         }
         if flags & SWP_NOZORDER == 0 {
             if let Some(index) = shared.gui.windows.iter().position(|w| w.hwnd == hwnd) {

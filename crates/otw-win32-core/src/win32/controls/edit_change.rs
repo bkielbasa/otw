@@ -10,6 +10,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+pub(super) use crate::win32::edit_fonts::EditChange as Change;
 
 const ES_MULTILINE: u32 = 0x4;
 const ES_PASSWORD: u32 = 0x20;
@@ -19,96 +20,6 @@ const ES_READONLY: u32 = 0x800;
 
 /// An edit's limit until EM_SETLIMITTEXT sets one.
 const DEFAULT_LIMIT: u32 = 30000;
-
-/// What an edit keeps beside its text, caret and margins.
-#[derive(Clone, Debug, Default)]
-pub struct EditExtras {
-    /// What EM_UNDO takes back (None: EM_CANUNDO says 0).
-    pub undo: Option<EditUndo>,
-    /// EM_SETPASSWORDCHAR's character (0: none); None: its style's.
-    pub password: Option<u16>,
-    /// EM_FMTLINES: its text is given with its soft line breaks.
-    pub soft_breaks: bool,
-    /// The caret where End put it, after the last character of a line
-    /// broken to the edit's width (the place is also the next line's
-    /// start).
-    pub line_end: Option<usize>,
-    /// EM_SETTABSTOPS's stops in dialog units: none, one for all, or each.
-    pub tabs: Vec<i32>,
-}
-
-/// An edit's one step of undo: the text that went and the text that came,
-/// of the changes made one after another. Taken back, it is the step that
-/// makes them again.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct EditUndo {
-    /// The text that went, and where it was.
-    deleted: Vec<u16>,
-    at: usize,
-    /// Where the text that came is.
-    inserted: Option<(usize, usize)>,
-    /// It came by typing or EM_REPLACESEL: the caret of a single-line edit
-    /// (user32's, not comctl32 6's) is at the text's start when that is
-    /// taken back.
-    typed: bool,
-}
-
-impl EditUndo {
-    /// The step with `units[start..end]` deleted after it: more text
-    /// deleted beside the text deleted last joins it, any other deletion
-    /// is a step of its own (Backspace after typing gives back the letter
-    /// it took, not the typing).
-    fn delete(step: Option<Self>, units: &[u16], start: usize, end: usize) -> Self {
-        let text = &units[start..end];
-        match step {
-            Some(mut step) if step.inserted.is_none() && end == step.at => {
-                step.deleted.splice(0..0, text.iter().copied());
-                step.at = start;
-                step
-            }
-            Some(mut step) if step.inserted.is_none() && start == step.at => {
-                step.deleted.extend_from_slice(text);
-                step
-            }
-            _ => Self { deleted: text.to_vec(), at: start, inserted: None, typed: false },
-        }
-    }
-
-    /// The step with text come at `start..end` after it: over a selection,
-    /// or typed where text was deleted, it is one step with what went; a
-    /// character typed after the last joins it.
-    fn insert(step: Option<Self>, start: usize, end: usize, how: Change, over: bool) -> Self {
-        let typed = matches!(how, Change::Typed | Change::Replaced);
-        match step {
-            Some(mut step) if step.inserted.is_none() && (over || (how == Change::Typed && step.at == start)) => {
-                step.inserted = Some((start, end));
-                step.typed = typed;
-                step
-            }
-            Some(mut step) if how == Change::Typed && step.inserted.is_some_and(|(_, to)| to == start) => {
-                step.inserted = step.inserted.map(|(from, _)| (from, end));
-                step.typed = true;
-                step
-            }
-            _ => Self { deleted: Vec::new(), at: start, inserted: Some((start, end)), typed },
-        }
-    }
-}
-
-/// How an edit's text is changed.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Change {
-    /// A character typed (or Enter).
-    Typed,
-    /// WM_PASTE.
-    Pasted,
-    /// EM_REPLACESEL with its wParam TRUE: it can be undone.
-    Replaced,
-    /// EM_REPLACESEL with its wParam FALSE: nothing can be undone after.
-    ReplacedForGood,
-    /// Backspace, Delete, WM_CUT and WM_CLEAR.
-    Deleted,
-}
 
 /// How many characters an edit takes: EM_GETLIMITTEXT.
 pub(super) fn edit_limit(w: &crate::win32::GuestWindow) -> u32 {

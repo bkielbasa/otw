@@ -252,12 +252,6 @@ pub(super) fn builtin_proc(
         // (#1057.)
         "DefMDIChildProcA" => super::mdi::child_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "DefFrameProcA" => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "DefDlgProcA" => {
-            crate::win32::controls::def_dlg_proc(ctx, memory, hwnd, msg, wparam, lparam)
-        }
-        "OTW_MenuProc" => crate::win32::menu::menu_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_ComboBoxExProc" => crate::win32::controls::combo_ex_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_ProgressProc" => crate::win32::controls::progress_proc(ctx, memory, hwnd, msg, wparam, lparam),
         // Tooltips: tools are accepted and never shown.
         "OTW_TooltipProc" => match msg {
             0x0404 | 0x0432 => 1,     // TTM_ADDTOOLA/W
@@ -267,15 +261,13 @@ pub(super) fn builtin_proc(
         "OTW_MDIClientProc" => super::mdi::client_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_ConsoleProc" => crate::win32::console::host::window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_OleClipboardProc" => crate::win32::clipboard::ole_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        other => {
-            crate::win32::controls::control_proc(ctx, memory, other, hwnd, msg, wparam, lparam)
-        }
+        _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }
 
 pub const WM_DISPLAYCHANGE: u32 = 0x007E;
-/// How many values wsprintfA reads after its format (in controls).
-pub(super) use crate::win32::controls::WSPRINTF_VALUES;
+/// How many values wsprintfA reads after its format.
+pub(super) use crate::win32::printf::WSPRINTF_VALUES;
 
 /// The host changed the screen's size to `width` x `height`: the program
 /// sees the new size at once (GetSystemMetrics, the work area), and each

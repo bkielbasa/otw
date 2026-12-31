@@ -323,7 +323,7 @@ pub fn create_window(
         }
     }
     let menu_handle = if !child && params.menu == 0 && class_record.menu.wide != 0 {
-        crate::win32::menu::load_menu(ctx, memory, class_record.instance, class_record.menu.wide)
+        crate::win32::dlls::registry::menu().load_menu(ctx, &mut *memory, class_record.instance, class_record.menu.wide)
     } else if !child {
         params.menu
     } else {
@@ -448,7 +448,7 @@ pub fn create_window(
         if !child {
             ensure_surface(&mut shared, hwnd);
             // (A menu bar too narrow for its items: its rows, #897.)
-            crate::win32::menu::sync_bar_rows(&mut shared, hwnd);
+            crate::win32::dlls::registry::menu().sync_bar_rows(&mut shared, hwnd);
         }
         hwnd
     };
@@ -472,7 +472,7 @@ pub fn create_window(
     }
     // The process's first window loads the theme: IsAppThemed is 1 from
     // its WM_NCCREATE on (theme1082, #1082).
-    crate::win32::uxtheme::window_made(ctx);
+    crate::win32::theme::window_made(ctx);
 
     // CREATESTRUCT in guest memory, in the process's layout, followed by
     // the CBT_CREATEWND that points to it (OTW's scratch memory, below
@@ -561,7 +561,7 @@ pub fn create_window(
         });
         if resized && !child {
             ensure_surface(&mut shared, hwnd);
-            crate::win32::menu::sync_bar_rows(&mut shared, hwnd);
+            crate::win32::dlls::registry::menu().sync_bar_rows(&mut shared, hwnd);
         }
     }
     if memory.stopping() || !is_window(ctx, hwnd) {

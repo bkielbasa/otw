@@ -166,6 +166,6 @@ fn a_buffered_animation_not_begun_gives_null_outs() {
         let (h, from, to) = p.begin(rect, 16, |args| args[7] = 0);
         assert_eq!(to, 1, "not written");
         expected(&format!("noto h={h} from={from} error=0"));
-        assert!(p.ctx.shared.borrow().uxtheme.buffered.is_empty());
+        assert!(p.ctx.shared.borrow().ext.get::<super::UxThemeExt>().buffered.is_empty());
     }
 }

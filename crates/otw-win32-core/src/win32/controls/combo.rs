@@ -6,43 +6,10 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
+#[cfg(test)]
+pub(super) use super::font_cell_height;
 
 // ── Combo box ────────────────────────────────────────────────────────────
-
-/// A font's cell height (tmHeight): a TrueType font's, else its raster
-/// face's.
-pub(super) fn font_cell_height(shared: &crate::win32::SharedState, font: u32) -> i32 {
-    crate::win32::ttfont::handle_font(shared, font).map_or_else(|| shared.gdi.font(font).face().height, |truetype| truetype.text_metrics().height)
-}
-
-/// The frame round a combo box's field: its window is the field and
-/// three pixels above and below (2 x SM_CYFIXEDFRAME, as WinForms'
-/// `GetComboHeight` adds it up after user32).
-pub(super) const COMBO_FIELD_FRAME: i32 = 6;
-
-/// A combo box's field height (CB_GETITEMHEIGHT -1): the one
-/// CB_SETITEMHEIGHT -1 set, else its font's cell and two pixels, as
-/// Windows makes it (#569): 15 for MS Sans Serif or Tahoma 8 (a 21-pixel
-/// combo), 17 for Segoe UI 9, 18 for the System font a combo never sent
-/// WM_SETFONT draws in. `hwnd` 0 or a window not made yet: the System
-/// font's.
-pub fn combo_field_height(ctx: &ApiContext, hwnd: u32) -> i32 {
-    // (A ComboBoxEx32's field is its ComboBox's, #2362.)
-    let hwnd = match super::combo_ex_inner::inner_of(ctx, hwnd) {
-        0 => hwnd,
-        inner => inner,
-    };
-    let shared = ctx.shared.borrow();
-    match shared.gui.window(hwnd).map(|w| w.control.field_height) {
-        Some(set) if set > 0 => set,
-        _ => font_cell_height(&shared, control_font(&shared, hwnd)) + 2,
-    }
-}
-
-/// A drop-down combo box's closed height: its field and frame (#569).
-pub fn combo_closed_height(ctx: &ApiContext, hwnd: u32) -> i32 {
-    combo_field_height(ctx, hwnd) + COMBO_FIELD_FRAME
-}
 
 /// A drop-down combo box closes to its field again: after its font or
 /// field height changed, as Windows' combo resizes itself then.

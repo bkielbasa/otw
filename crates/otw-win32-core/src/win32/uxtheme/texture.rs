@@ -114,7 +114,7 @@ pub fn enable(ctx: &ApiContext, hwnd: u32, flags: u32) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
     // (Its brush, once made, stays: ETDT_DISABLE and ETDT_ENABLETAB again
     // answer it at once.)
-    shared.uxtheme.dialog_textures.entry(hwnd).or_default().flags = flags;
+    shared.ext.get_mut::<super::UxThemeExt>().dialog_textures.entry(hwnd).or_default().flags = flags;
     0
 }
 
@@ -123,16 +123,18 @@ pub fn is_enabled(ctx: &ApiContext, hwnd: u32) -> u32 {
     if hwnd == 0 || !user::is_window(ctx, hwnd) {
         return 0;
     }
-    let state = &ctx.shared.borrow().uxtheme;
-    u32::from(enabled(state.dialog_textures.get(&hwnd).map(|t| t.flags), state.themed))
+    let shared = ctx.shared.borrow();
+    let flags = shared.ext.find::<super::UxThemeExt>().and_then(|e| e.dialog_textures.get(&hwnd)).map(|t| t.flags);
+    u32::from(enabled(flags, shared.uxtheme.themed))
 }
 
 /// The colour of `dialog`'s texture, if it is drawn with one (not in high
 /// contrast, where OTW draws nothing themed).
 fn colour(ctx: &ApiContext, dialog: u32) -> Option<gfx::Rgb> {
     let part = {
-        let state = &ctx.shared.borrow().uxtheme;
-        part(state.dialog_textures.get(&dialog).map(|t| t.flags), state.themed)?
+        let shared = ctx.shared.borrow();
+        let flags = shared.ext.find::<super::UxThemeExt>().and_then(|e| e.dialog_textures.get(&dialog)).map(|t| t.flags);
+        part(flags, shared.uxtheme.themed)?
     };
     if crate::win32::access::high_contrast() {
         return None;
@@ -143,14 +145,16 @@ fn colour(ctx: &ApiContext, dialog: u32) -> Option<gfx::Rgb> {
 /// The process's brush of `colour` (made once, kept).
 fn brush(ctx: &ApiContext, colour: gfx::Rgb) -> u32 {
     let mut shared = ctx.shared.borrow_mut();
-    if let Some(&(_, handle)) = shared.uxtheme.texture_brushes.iter().find(|(c, _)| *c == colour) {
+    let shared = &mut *shared;
+    let brushes = &mut shared.ext.get_mut::<super::UxThemeExt>().texture_brushes;
+    if let Some(&(_, handle)) = brushes.iter().find(|(c, _)| *c == colour) {
         if shared.gdi.objects.contains_key(&handle) {
             return handle;
         }
     }
     let handle = shared.gdi.insert(gdi::GdiObject::Brush(gdi::Brush::Solid(gfx::rgb_to_colorref(colour))));
-    shared.uxtheme.texture_brushes.retain(|(c, _)| *c != colour);
-    shared.uxtheme.texture_brushes.push((colour, handle));
+    brushes.retain(|(c, _)| *c != colour);
+    brushes.push((colour, handle));
     handle
 }
 
@@ -184,7 +188,7 @@ pub fn ctl_color(ctx: &ApiContext, dialog: u32, message: u32, hdc: u32, control:
     let colour = colour(ctx, dialog)?;
     {
         let mut shared = ctx.shared.borrow_mut();
-        let texture = shared.uxtheme.dialog_textures.get_mut(&dialog)?;
+        let texture = shared.ext.get_mut::<super::UxThemeExt>().dialog_textures.get_mut(&dialog)?;
         if message == WM_CTLCOLORDLG {
             texture.ready = true;
         } else if !texture.ready {
