@@ -43,7 +43,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::reads::Wants;
+use super::Wants;
 use super::*;
 
 /// What the console still reads for a call that was given up.

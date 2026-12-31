@@ -177,7 +177,7 @@ pub struct Wait {
     /// while input waits in the console.
     inputs: Vec<(u32, u32)>,
     /// A read's wait on a console's input (`console::reads`, #2633).
-    console: Option<crate::win32::console::reads::Waiting>,
+    console: Option<crate::win32::console_base::Waiting>,
     /// A wait for the screen's next frame: what `gdi::duplicate::moment`
     /// was at the look that found none (#2754).
     screen: Option<u64>,
@@ -431,13 +431,13 @@ impl SyncState {
     /// Whether `thread` waits off the CPU in a console read (or is
     /// remaking one, with `include_resumed`).
     pub(crate) fn in_console_read(&self, thread: u32, include_resumed: bool) -> bool {
-        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console::reads::Wants::Signal);
+        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console::Wants::Signal);
         self.waits.get(&thread).is_some_and(is) || (include_resumed && self.resumed.get(&thread).is_some_and(is))
     }
 
     /// Forget a console read wait `thread` left without remaking.
     pub(crate) fn clear_console_read(&mut self, thread: u32) {
-        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console::reads::Wants::Signal);
+        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console::Wants::Signal);
         if self.waits.get(&thread).is_some_and(is) {
             self.waits.remove(&thread);
         }

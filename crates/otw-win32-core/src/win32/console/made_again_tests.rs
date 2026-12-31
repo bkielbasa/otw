@@ -668,7 +668,7 @@ fn what_is_typed_wakes_a_read_that_waits_where_it_stands() {
             done.send(answer).unwrap();
         });
         // Asleep: its interest in the console is registered.
-        while !crate::win32::kobj::errand::is_waited_for(0, reads::key_of(console)) {
+        while !crate::win32::kobj::errand::is_waited_for(0, key_of(console)) {
             assert!(!reader.is_finished(), "{name} did not wait");
             ::std::thread::yield_now();
         }

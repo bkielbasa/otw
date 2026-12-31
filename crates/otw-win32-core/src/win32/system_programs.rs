@@ -18,7 +18,7 @@ use crate::platform::prelude::*;
 use crate::win32::unicode::OsVersion;
 use crate::win32::{system_files, ApiContext, ApiOutcome, GuestMemory, ImportName};
 
-mod reg;
+
 
 /// The function bcdboot.exe's stub runs.
 pub const BCDBOOT: &str = "OTW_BcdBoot";
@@ -71,7 +71,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, _args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if name == REG {
-        let code = reg::run(ctx, memory);
+        let code = crate::win32::dlls::registry::system_program_call(ctx, memory, REG).unwrap_or(EXIT_CODE);
         return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) });
     }
     let call = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {

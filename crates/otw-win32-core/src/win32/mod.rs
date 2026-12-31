@@ -135,6 +135,7 @@ pub mod clipboard;
 pub mod dragdrop;
 pub mod cmd;
 pub mod com;
+pub mod console_base;
 pub mod console;
 pub mod fileop_names;
 pub mod fileattr;

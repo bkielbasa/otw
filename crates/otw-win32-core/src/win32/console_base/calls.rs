@@ -8,18 +8,23 @@
 //! caller puts back what else it changed (the stream's buffer) when
 //! [`whole`] says the thread is off the CPU.
 
+use crate::kernel::syscall::SystemCalls;
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::reads::INFINITE;
-use super::*;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+use crate::win32::{ApiContext, GuestMemory};
 use crate::win32::sync::limits;
+
+
+pub const INFINITE: u32 = 0xFFFF_FFFF;
 
 /// What one read gave.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(in crate::win32) enum Got {
+pub enum Got {
     /// The standard input's bytes (none: its end); None: cancelled.
     Bytes(Option<Vec<u8>>),
     /// A key's character; None: there is no more.
@@ -28,12 +33,12 @@ pub(in crate::win32) enum Got {
 
 /// A call under way, and what its reads gave.
 #[derive(Debug, Default)]
-pub(super) struct Call {
-    got: Vec<Got>,
+pub struct Call {
+    pub got: Vec<Got>,
     /// How many of them the call has had since it was made (again).
-    next: usize,
+    pub next: usize,
     /// It runs now (it is not off the CPU).
-    running: bool,
+    pub running: bool,
 }
 
 /// Where [`whole`] left the call.
@@ -44,19 +49,29 @@ pub enum Left {
     OffCpu,
 }
 
+fn calls() -> &'static Mutex<HashMap<(u32, u32), Call>> {
+    static CALLS: OnceLock<Mutex<HashMap<(u32, u32), Call>>> = OnceLock::new();
+    CALLS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn with<R>(f: impl FnOnce(&mut HashMap<(u32, u32), Call>) -> R) -> R {
+    let mut map = calls().lock().unwrap_or_else(|p| p.into_inner());
+    f(&mut map)
+}
+
 /// Carry out `work`, the C library's `name(args)`, whose reads of the
 /// console are one: `work` is told whether this is the call made again.
 /// (Within another such call it is that one's.)
 pub fn whole<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64], work: impl FnOnce(&mut dyn GuestMemory, bool) -> R) -> (R, Left) {
-    let key = (pid(ctx), memory.current_thread());
-    if with(|s| s.calls.get(&key).is_some_and(|call| call.running)) {
+    let key = (ctx.process_id(), memory.current_thread());
+    if with(|calls| calls.get(&key).is_some_and(|call| call.running)) {
         return (work(memory, false), Left::Done);
     }
     let mut told: Vec<u64> = args.to_vec();
     told.extend(name.bytes().map(u64::from));
     limits::limited(ctx, memory, "a C library read", &told, |_| INFINITE, |memory, limit| {
-        let again = with(|s| {
-            let call = s.calls.entry(key).or_default();
+        let again = with(|calls| {
+            let call = calls.entry(key).or_default();
             if !limit.again() {
                 call.got.clear();
             }
@@ -65,29 +80,29 @@ pub fn whole<R>(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         });
         let result = work(memory, again);
         let off = ctx.shared.borrow().sync.waits_for_thread(key.1);
-        with(|s| match s.calls.get_mut(&key) {
+        with(|calls| match calls.get_mut(&key) {
             Some(call) if off => call.running = false,
             _ => {
-                s.calls.remove(&key);
+                calls.remove(&key);
             }
         });
         if !off {
-            super::cancel::end(key.0, key.1);
+            crate::win32::dlls::registry::console().end_read(key.0, key.1);
         }
         (result, if off { Left::OffCpu } else { Left::Done })
     })
 }
 
 /// Whether the calling thread is inside a [`whole`] call right now.
-pub(super) fn is_running(ctx: &ApiContext, thread: u32) -> bool {
-    with(|s| s.calls.get(&(pid(ctx), thread)).is_some_and(|call| call.running))
+pub fn is_running(ctx: &ApiContext, thread: u32) -> bool {
+    with(|calls| calls.get(&(ctx.process_id(), thread)).is_some_and(|call| call.running))
 }
 
 /// What the next read of the calling thread's call gave when the call was
 /// made before, if it did.
-pub(in crate::win32) fn again(ctx: &ApiContext, thread: u32) -> Option<Got> {
-    with(|s| {
-        let call = s.calls.get_mut(&(pid(ctx), thread)).filter(|call| call.running)?;
+pub fn again(ctx: &ApiContext, thread: u32) -> Option<Got> {
+    with(|calls| {
+        let call = calls.get_mut(&(ctx.process_id(), thread)).filter(|call| call.running)?;
         let got = call.got.get(call.next)?.clone();
         call.next += 1;
         Some(got)
@@ -96,17 +111,25 @@ pub(in crate::win32) fn again(ctx: &ApiContext, thread: u32) -> Option<Got> {
 
 /// Whether the next read of the calling thread's call is one it made
 /// before ([`again`] has it).
-pub(in crate::win32) fn made_before(ctx: &ApiContext, thread: u32) -> bool {
-    with(|s| s.calls.get(&(pid(ctx), thread)).is_some_and(|call| call.running && call.next < call.got.len()))
+pub fn made_before(ctx: &ApiContext, thread: u32) -> bool {
+    with(|calls| calls.get(&(ctx.process_id(), thread)).is_some_and(|call| call.running && call.next < call.got.len()))
 }
 
 /// A read of the calling thread's call gave `got`: kept in case the call
 /// is made again.
-pub(in crate::win32) fn took(ctx: &ApiContext, thread: u32, got: Got) {
-    with(|s| {
-        if let Some(call) = s.calls.get_mut(&(pid(ctx), thread)).filter(|call| call.running) {
+pub fn took(ctx: &ApiContext, thread: u32, got: Got) {
+    with(|calls| {
+        if let Some(call) = calls.get_mut(&(ctx.process_id(), thread)).filter(|call| call.running) {
             call.got.push(got);
             call.next = call.got.len();
         }
     });
+}
+
+pub fn clear_thread(pid: u32, thread: u32) {
+    with(|calls| { calls.remove(&(pid, thread)); });
+}
+
+pub fn clear_process(pid: u32) {
+    with(|calls| { calls.retain(|k, _| k.0 != pid); });
 }

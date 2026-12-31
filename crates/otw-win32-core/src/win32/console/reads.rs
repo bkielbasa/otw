@@ -21,38 +21,12 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::kobj;
+
 use crate::win32::sync::{self, limits, Nap};
 
 pub(super) const INFINITE: u32 = u32::MAX;
 
-/// What a wait on a console's input is for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Wants {
-    /// Wide text (ReadConsoleW): Ctrl+C ends the read too.
-    Text,
-    /// Narrow text (ReadFile, ReadConsoleA): `read_rest` ends the wait too.
-    Bytes,
-    /// Records (ReadConsoleInput).
-    Record,
-    /// A character (`_getch`).
-    Char,
-    /// The input handle signalled: anything typed, nothing taken.
-    Signal,
-}
 
-impl Wants {
-    pub(super) fn is_text(self) -> bool {
-        matches!(self, Self::Text | Self::Bytes)
-    }
-}
-
-/// A thread's wait on console `console`'s input (`sync::Wait::console`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Waiting {
-    pub console: u32,
-    pub wants: Wants,
-}
 
 /// Why a read has nothing to give.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,20 +51,7 @@ pub(super) enum Waited {
     OffCpu,
 }
 
-/// The key threads that wait on console `console`'s input sleep with, for
-/// process 0 (its processes are several; kinds: `kobj::KEY_HANDLE`, ...).
-pub fn key_of(console: u32) -> u64 {
-    const KEY_CONSOLE: u64 = 12 << 56;
-    KEY_CONSOLE | u64::from(console)
-}
-
-/// Something came into console `console`'s input, or a ctrl event for
-/// its processes: every thread that waits on it looks, in whatever
-/// process. (`kobj::notify` alone wakes one thread of each process.)
-pub(in crate::win32) fn input_came(console: u32) {
-    kobj::wake(0, key_of(console));
-    kobj::notify();
-}
+pub use crate::win32::console_base::key_of;
 
 /// Whether the wait `waiting` of thread `thread` of `pid` is over: a look
 /// at the console now finds something to do, and takes it (a wait over

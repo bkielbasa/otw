@@ -381,7 +381,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // is for it any more.)
         if let Some(over) = before.as_ref().filter(|p| !same(p)) {
             leave(&mut shared.sync, over.wake_key, thread);
-            left_console = over.console.is_some_and(|w| w.wants != crate::win32::console::reads::Wants::Signal);
+            left_console = over.console.is_some_and(|w| w.wants != crate::win32::console_base::Wants::Signal);
         }
         let previous = before.filter(same);
         if let Some(previous) = previous.as_ref().filter(|p| !p.handles.is_empty()) {
@@ -504,7 +504,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     // (The consoles it waits on, for every process' threads: `KEY_SHARED`
     // wakes one thread of a process, which may not be the reader, #2633.)
     // (And the screen's next frame, which the desktop shows, #2754.)
-    let consoles: Vec<u64> = wait.console.iter().map(|w| w.console).chain(wait.inputs.iter().map(|&(_, console)| console)).map(crate::win32::console::reads::key_of).chain(wait.screen.map(|_| crate::win32::gdi::duplicate::KEY_SCREEN)).collect();
+    let consoles: Vec<u64> = wait.console.iter().map(|w| w.console).chain(wait.inputs.iter().map(|&(_, console)| console)).map(crate::win32::console::key_of).chain(wait.screen.map(|_| crate::win32::gdi::duplicate::KEY_SCREEN)).collect();
     let pid = ctx.shared.borrow().pid;
     idle::begin();
     // (The interest its last sleep had, held until the next look's is

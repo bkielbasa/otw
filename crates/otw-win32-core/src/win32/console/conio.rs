@@ -9,7 +9,8 @@ use crate::platform::prelude::*;
 
 use super::calls::{self, Got};
 use super::input::Record;
-use super::reads::{self, input_came, reading, Stop, Waited, Wants};
+use super::reads::{self, reading, Stop, Waited};
+use super::{input_came, Wants};
 use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 /// The functions and how many arguments each takes.

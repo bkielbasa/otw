@@ -25,7 +25,11 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-pub mod calls;
+
+pub mod hooks;
+pub use hooks::{register_hooks, ConsoleDll, DLL};
+pub mod reg_program;
+pub use crate::win32::console_base::*;
 mod cancel;
 pub mod cmdhost;
 pub mod codepage;
@@ -50,43 +54,8 @@ use crate::win32::{ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 pub use cancel::cancel_reads;
 use cancel::Zombie;
 use input::{Edit, Key, LineEditor, Record};
-use reads::{input_came, reading, Stop, Waited, Wants};
+use reads::{reading, Stop, Waited};
 use screen::{Cell, Screen};
-
-pub const STD_INPUT: u32 = -10i32 as u32;
-pub const STD_OUTPUT: u32 = -11i32 as u32;
-pub const STD_ERROR: u32 = -12i32 as u32;
-
-/// Handles to consoles beyond the standard ones (`CONOUT$`, new screen
-/// buffers) are numbered from here (after `STD_HANDLES`).
-const FIRST_HANDLE: u32 = 0x0CC0_0000;
-
-/// The handles GetStdHandle answers for a console's input, output and
-/// error (#1244): the same as the values -10, -11, -12 to every call but
-/// the console calls, which refuse the values as Windows does.
-pub const STD_HANDLES: [u32; 3] = [FIRST_HANDLE + 4, FIRST_HANDLE + 8, FIRST_HANDLE + 0xC];
-
-/// Which of `STD_HANDLES` `handle` is.
-pub fn std_handle_index(handle: u32) -> Option<usize> {
-    STD_HANDLES.iter().position(|&h| h == handle)
-}
-
-pub const CTRL_C_EVENT: u32 = 0;
-pub const CTRL_BREAK_EVENT: u32 = 1;
-pub const CTRL_CLOSE_EVENT: u32 = 2;
-/// The user logs off (#559): console programs get it as the session ends.
-pub const CTRL_LOGOFF_EVENT: u32 = 5;
-/// The computer shuts down.
-pub const CTRL_SHUTDOWN_EVENT: u32 = 6;
-
-/// Whether ctrl event `event` ends the process whatever it does (its
-/// console closes, its user logs off, the computer shuts down), as
-/// opposed to Ctrl+C and Ctrl+Break, which a program may take.
-pub fn ends_process(event: u32) -> bool {
-    matches!(event, CTRL_CLOSE_EVENT | CTRL_LOGOFF_EVENT | CTRL_SHUTDOWN_EVENT)
-}
-/// How a process Ctrl+C ends ends (`STATUS_CONTROL_C_EXIT`).
-pub const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
 
 const DETACHED_PROCESS: u32 = 0x8;
 const CREATE_NEW_CONSOLE: u32 = 0x10;
@@ -96,7 +65,6 @@ const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_GEN_FAILURE: u32 = 31;
-pub(in crate::win32) const ERROR_OPERATION_ABORTED: u32 = 995;
 
 /// The size of a new console: its buffer and its window (as Windows 10).
 pub const DEFAULT_COLUMNS: i32 = 120;
@@ -430,6 +398,7 @@ static WINDOWS: AtomicBool = AtomicBool::new(false);
 
 /// Consoles get windows from now on: the kernel's desktop says so.
 pub fn enable_windows() {
+    register_hooks();
     WINDOWS.store(true, Ordering::SeqCst);
 }
 
@@ -2553,7 +2522,7 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
                         }
                         pseudo::show(ctx, memory);
                         // (Until something is typed, not every 10 ms, #2633.)
-                        let waiting = reads::Waiting { console, wants: Wants::Signal };
+                        let waiting = Waiting { console, wants: Wants::Signal };
                         if crate::win32::sync::nap_for_console(ctx, memory, waiting, limit.ms()) == crate::win32::sync::Nap::OffCpu {
                             return 0x102; // (The call is made again.)
                         }

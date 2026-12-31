@@ -717,7 +717,7 @@ fn a_process_blocked_reading_its_console_answers_at_once_and_reads_its_line() {
     assert!(target.still_waiting(), "the console read ended with nothing typed");
     let units: Vec<u16> = "typed\r".encode_utf16().collect();
     crate::win32::console::with(|s| s.consoles.get_mut(&console).unwrap().type_text(&units));
-    crate::win32::console::reads::input_came(console);
+    crate::win32::console::input_came(console);
     assert_eq!(target.result(), 1, "the line typed");
     assert_eq!(target.own_word(at), u64::from_le_bytes(*b"answered"));
     end(&asker);
