@@ -3,14 +3,14 @@ program: filedlg2408.c
 issues: [2408, 2360]
 prints: "What the Explorer-style GetOpenFileNameW / GetSaveFileNameW dialog (the one a hook gets) does that filedlg2361.c left open, in groups: lookin (Look in's rows and where each is drawn, what the hook hears on each step, CDM_GETFILEPATH in each place, the places' item ID lists, the Date modified column), rename (a new folder given a name that is there or cannot be: the box, its buttons, what each answer leaves), more (Up and Backspace into folders shown before and not), kept and kept-again (the place and size a dialog closes with and the next comes up with)"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/filedlg2408-windows.txt
+  - crates/otw-win32-dialogs/src/win32/testdata/filedlg2408-windows.txt
 ---
 
 # filedlg2408: `filedlg2408.c`
 
 | Program | Prints | Kept as |
 | --- | --- | --- |
-| `filedlg2408.c` (`cl /MT filedlg2408.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib comctl32.lib`), 64-bit, run by `filedlg2408.yml` on branch `ci-2408` once per group (each from a copy of the program named after the group; kept-again from kept's copy, so it is the same program started again), Windows Server 2025 and 2022 in a matrix | Each round shows one dialog; a second thread waits for its window, asks it and its controls with messages, presses and types, answers the boxes that come up, prints, and closes it | `crates/otw-win32-core/src/win32/testdata/filedlg2408-windows.txt`: lines of all five groups of Server 2025 (its first line says what was left out) |
+| `filedlg2408.c` (`cl /MT filedlg2408.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib comctl32.lib`), 64-bit, run by `filedlg2408.yml` on branch `ci-2408` once per group (each from a copy of the program named after the group; kept-again from kept's copy, so it is the same program started again), Windows Server 2025 and 2022 in a matrix | Each round shows one dialog; a second thread waits for its window, asks it and its controls with messages, presses and types, answers the boxes that come up, prints, and closes it | `crates/otw-win32-dialogs/src/win32/testdata/filedlg2408-windows.txt`: lines of all five groups of Server 2025 (its first line says what was left out) |
 
 Run 51937773967 (2026-12-26), branch `ci-2408`, is the one kept. (Run
 51936917811, the same day, was the first: its group rename stopped at

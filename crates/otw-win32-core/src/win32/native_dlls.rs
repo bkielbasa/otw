@@ -261,7 +261,7 @@ pub fn overridden(dll: &str) -> bool {
 
 /// Whether the program asks for Common Controls 6 (its manifest).
 pub fn asks_common_controls_6(program: &PeImage) -> bool {
-    crate::kernel::resources::manifest(program).as_deref().is_some_and(crate::win32::uxtheme::manifest_uses_common_controls_6)
+    crate::kernel::resources::manifest(program).as_deref().is_some_and(crate::win32::theme::manifest_uses_common_controls_6)
 }
 
 /// A DLL `program` (or a DLL it brings) imports, when it is to be taken
@@ -379,7 +379,7 @@ pub fn note_loaded(ctx: &ApiContext, name: &str, image: &PeImage, base: u32, pat
 /// and returned.
 pub fn note_start(ctx: &ApiContext, modules: &[MappedModule], entries: &[IatEntry]) -> Vec<Loaded> {
     let Some(natives) = active() else { return Vec::new() };
-    let common_controls_6 = crate::win32::uxtheme::themed(ctx);
+    let common_controls_6 = crate::win32::theme::themed(ctx);
     let mut noted = Vec::new();
     for module in modules.iter().skip(1) {
         let Some(path) = natives.file(&module.name, module.image.is64, common_controls_6) else { continue };

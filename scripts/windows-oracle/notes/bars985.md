@@ -4,7 +4,7 @@ issues: [985]
 prints: "what the MIRROR guest's \"leftovers\" left unexplained (#985), comctl32 version 5: the font a toolbar, a status ..."
 kept_as:
   - crates/otw-win32-comctl/src/win32/testdata/bars985-windows.txt
-  - crates/otw-win32-core/src/win32/controls.rs
+  - crates/otw-win32-controls/src/win32/controls.rs
 ---
 
 # bars985: `bars985.c`

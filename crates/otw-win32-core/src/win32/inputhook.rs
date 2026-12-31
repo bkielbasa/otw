@@ -705,24 +705,6 @@ mod tests {
         assert_eq!(memory.calls.len(), 1, "the system's took it");
     }
 
-    /// #802: IsDialogMessage gives the message to the thread's
-    /// WH_MSGFILTER hooks first (MSGF_DIALOGBOX, the program's own MSG);
-    /// one that took it makes it TRUE without the dialog's handling.
-    #[test]
-    fn is_dialog_message_asks_the_message_filter_first() {
-        let thread = 4120;
-        let ctx = with_window(thread);
-        let mut memory = Hooks { thread, ..Default::default() };
-        set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
-        user::write_message(&ctx, &mut memory, MSG, GuestMessage { hwnd: 0x99, message: 0x0400, wparam: 0, lparam: 0 });
-        assert_eq!(call(&ctx, &mut memory, "IsDialogMessageA", &[0x10, MSG]), 0, "not the dialog's");
-        assert_eq!(memory.calls_to(FILTER), vec![vec![MSGF_DIALOGBOX, 0, MSG]]);
-        memory.answers.insert(FILTER, 1);
-        assert_eq!(call(&ctx, &mut memory, "IsDialogMessageA", &[0x10, MSG]), 1, "the hook took it");
-        assert_eq!(call(&ctx, &mut memory, "IsDialogMessageA", &[0x77, MSG]), 0, "no such dialog: not asked");
-        assert_eq!(memory.calls_to(FILTER).len(), 2);
-    }
-
     /// #802: a modal loop's raw input as the message Windows' loop would
     /// have had: the mouse to the captured window in its client
     /// coordinates, keys with their lParam; the filter sees it in a MSG
@@ -1099,44 +1081,8 @@ mod tests {
         assert_eq!((typed(0x41, 0, 0), typed(0x25, 0x4B, 1), typed(0xA1, 0, 1), typed(0x41, 0x55, 2)), (Some((0x41, 1)), Some((0x25, 0x014B_0001)), Some((0x10, 1)), Some((0x41, 0xC055_0001))));
     }
 
-    /// A WH_MSGFILTER answer that takes Escape's press, as HOOKS.EXE's.
-    fn takes_escape(func: u32, _args: &[u32], msg: &[u8]) -> Option<u32> {
-        (func == FILTER && u32_at(msg, 4) == user::WM_KEYDOWN && u32_at(msg, 8) == 0x1B).then_some(1)
-    }
-
     fn press(vk: u32) -> [RawInput; 2] {
         [RawInput::Key { vk, down: true, ch: None, origin: None, given: None }, RawInput::Key { vk, down: false, ch: None, origin: None, given: None }]
-    }
-
-    /// #802 (HOOKS.EXE's P): TrackPopupMenu's loop gives each key to the
-    /// thread's WH_MSGFILTER hooks as a message (MSGF_MENU) first: with
-    /// Escape taken there, Down and Enter choose the first item; without
-    /// the hook Escape ends the menu.
-    #[test]
-    fn a_menu_loop_asks_the_message_filter_first() {
-        const ITEM: u32 = 0x20_0000;
-        for hooked in [false, true] {
-            let thread = 4120;
-            let ctx = with_window(thread);
-            let mut memory = Hooks { thread, answer: Some(Box::new(takes_escape)), ..Default::default() };
-            if hooked {
-                set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
-            }
-            memory.write_bytes(ITEM, b"&Item\0").unwrap();
-            let menu = call(&ctx, &mut memory, "CreatePopupMenu", &[]);
-            call(&ctx, &mut memory, "AppendMenuA", &[menu, 0, 101, ITEM]);
-            call(&ctx, &mut memory, "AppendMenuA", &[menu, 0, 102, ITEM]);
-            for event in [press(0x1B), press(0x28), press(0x0D)].concat() {
-                ctx.shared.borrow_mut().gui.push_input(event);
-            }
-            let chosen = call(&ctx, &mut memory, "TrackPopupMenu", &[menu, 0x100, 150, 150, 0, 0x10, 0]);
-            assert_eq!(chosen, if hooked { 101 } else { 0 }, "hooked {hooked}");
-            if hooked {
-                let asked: Vec<(u32, u32)> = memory.calls.iter().filter(|c| c.0 == FILTER).map(|c| (c.1[0], u32_at(&c.2, 4))).collect();
-                assert_eq!(asked.iter().filter(|(_, m)| *m == user::WM_KEYDOWN).count(), 3, "{asked:x?}");
-                assert!(asked.iter().all(|(code, _)| *code == MSGF_MENU));
-            }
-        }
     }
 
     /// #801, #802 (HOOKS.EXE's V, from the caption here): the move loop
@@ -1175,30 +1121,6 @@ mod tests {
         set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
         memory.answer = Some(Box::new(|func, _, msg| (func == FILTER && u32_at(msg, 4) == user::WM_MOUSEMOVE).then_some(1)));
         assert_eq!(drag(&mut memory, &ctx), (100, 100));
-    }
-
-    /// #802 (HOOKS.EXE's M): a dialog's modal loop (DialogBox,
-    /// MessageBox) gives each message to the message filter first
-    /// (MSGF_DIALOGBOX); one taken is neither the dialog's nor
-    /// dispatched, nor translated (its characters go).
-    #[test]
-    fn a_dialog_loop_asks_the_message_filter_first() {
-        const PROC: u32 = 0x5800_6000;
-        let thread = 4120;
-        for taken in [true, false] {
-            let ctx = with_window(thread);
-            ctx.shared.borrow_mut().gui.windows[0].wndproc = PROC;
-            let mut memory = Hooks { thread, answer: Some(Box::new(takes_escape)), ..Default::default() };
-            set_hook(&ctx, &mut memory, WH_MSGFILTER, FILTER, thread);
-            let key = key(user::WM_KEYDOWN, if taken { 0x1B } else { 0x41 }, 0x0001_0001);
-            ctx.shared.borrow_mut().gui.pending_chars.push_back(GuestMessage { message: user::WM_CHAR, ..key }.into());
-            crate::win32::controls::dialog_loop_message(&ctx, &mut memory, 0x10, key);
-            assert_eq!(memory.calls[0].1[0], MSGF_DIALOGBOX);
-            assert_eq!(memory.calls.iter().any(|c| c.0 == PROC), !taken, "taken {taken}");
-            if taken {
-                assert!(ctx.shared.borrow().gui.pending_chars.is_empty());
-            }
-        }
     }
 
     /// #801: a modal loop's input goes past WH_KEYBOARD and WH_MOUSE too

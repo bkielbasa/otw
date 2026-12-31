@@ -3,7 +3,7 @@ program: margin987.c crtlocale.c
 issues: [986, 1000]
 prints: "when a narrow single-line edit keeps its TrueType font's margins (#986): edits 2 to 90 wide with no border ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/margin987-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/margin987-windows.txt
 ---
 
 # margin987: `margin987.c`, `crtlocale.c`

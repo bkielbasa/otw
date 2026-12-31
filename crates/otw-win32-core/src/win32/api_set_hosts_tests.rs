@@ -124,10 +124,9 @@ fn sets_of_kernelbase_and_ntdll_keep_the_dlls_otw_has_their_functions_in() {
 }
 
 /// A set of each newly right host and a function of it: (set, host,
-/// function). (GDI+'s set: the gdiplus crate's `tests/api_set.rs`, where
-/// its functions are.)
+/// function). (GDI+'s and UxTheme's sets: their own crates' tests, where
+/// their functions are.)
 const MOVED: &[(&str, &str, &str)] = &[
-    ("ext-ms-win-uxtheme-themes-l1-1-0.dll", "UxTheme.dll", "OpenThemeData"),
     ("ext-ms-win-shell-comctl32-init-l1-1-0.dll", "COMCTL32.dll", "InitCommonControlsEx"),
     ("ext-ms-win-shell-shlwapi-l1-1-0.dll", "SHLWAPI.dll", "PathFileExistsW"),
     ("api-ms-win-shcore-scaling-l1-1-1.dll", "SHCORE.dll", "GetDpiForMonitor"),

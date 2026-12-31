@@ -235,45 +235,6 @@ pub(super) fn order_program(ctx: &ApiContext, style: u32) -> OrderProgram<'_> {
     OrderProgram { ctx, memory: crate::win32::nt6::testing::Sparse::new(4), seen: Vec::new() }
 }
 
-/// theme1080b (#1080, Windows Server 2022 and 2025): SetWindowTheme
-/// on a shown top-level window, maximized as LibreOffice's, changes
-/// its frame (WM_THEMECHANGED, WM_WINDOWPOSCHANGING,
-/// WM_WINDOWPOSCHANGED) and nothing else: no WM_SIZE (the client area
-/// is as large as it was: SWP_NOCLIENTSIZE) and no WM_PAINT after it.
-/// LibreOffice calls it while it paints; a WM_SIZE or a repaint there
-/// made it paint again for ever. A SWP_FRAMECHANGED that does move
-/// the client area still says so and repaints it.
-#[test]
-fn a_frame_change_that_leaves_the_client_area_sends_no_size_and_no_paint() {
-    const FRAME_WINDOW: u32 = 0x00CF_0000;
-    let ctx = ApiContext::default();
-    let mut program = order_program(&ctx, FRAME_WINDOW);
-    {
-        let mut shared = ctx.shared.borrow_mut();
-        let w = shared.gui.window_mut(0x20).unwrap();
-        w.visible = true;
-        w.maximized = true;
-    }
-    // (Maximized: told its size once.)
-    set_window_pos(&ctx, &mut program, 0x20, 0, -8, -8, 1040, 744, 0x14);
-    assert_eq!(program.seen.last(), Some(&(0x20, WM_SIZE, 2)));
-    program.seen.clear();
-    ctx.shared.borrow_mut().gui.window_mut(0x20).unwrap().update = Default::default();
-    assert_eq!(crate::win32::uxtheme::set_window_theme(&ctx, &mut program, 0x20, Some("Explorer".into()), None), 0);
-    assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x1837)]);
-    assert!(ctx.shared.borrow().gui.window(0x20).unwrap().update.is_empty(), "no WM_PAINT to come");
-    program.seen.clear();
-    assert_eq!(crate::win32::uxtheme::set_window_theme(&ctx, &mut program, 0x20, None, None), 0);
-    assert_eq!(program.seen, [(0x20, WM_WINDOWPOSCHANGING, 0x37), (0x20, WM_WINDOWPOSCHANGED, 0x1837)], "again");
-    // Its caption taken away, then SWP_FRAMECHANGED: the client area
-    // grew; WM_SIZE (SIZE_MAXIMIZED) and a repaint.
-    program.seen.clear();
-    ctx.shared.borrow_mut().gui.window_mut(0x20).unwrap().style &= !0x00C0_0000;
-    set_window_pos(&ctx, &mut program, 0x20, 0, 0, 0, 0, 0, 0x37);
-    assert_eq!(program.seen.last(), Some(&(0x20, WM_SIZE, 2)));
-    assert!(!ctx.shared.borrow().gui.window(0x20).unwrap().update.is_empty(), "repainted");
-}
-
 /// #860 (Windows Server 2022 and 2025, the MIRROR guest's probes,
 /// run 50366315121): ShowWindow(SW_SHOW) of a hidden top-level
 /// window sends WM_SHOWWINDOW, WM_WINDOWPOSCHANGING 0x0043, the

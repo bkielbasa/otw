@@ -3,7 +3,7 @@ program: resuse2483.c resuse2483.rc resuse2483-body.rc resuse2483a.rcconfig resu
 issues: [2483, 2482]
 prints: "Which language's variant of a resource LoadMenu, CreateDialogParam, DialogBoxParam, LoadAccelerators, LoadBitmap, LoadIcon, LoadCursor, LoadImage, LoadString and FindResource give of the probe's own files with a resource in several languages and of files with .mui satellites, in each state of the thread's preferred UI languages and of SetThreadLocale; FormatMessage with FORMAT_MESSAGE_FROM_HMODULE (and FROM_SYSTEM) by message and language with its last errors; GetFileVersionInfo and GetFileVersionInfoEx with each of the flags; what SetThreadLocale keeps and refuses, per thread"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/resuse2483-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/resuse2483-windows.txt
 ---
 
 # resuse2483: `resuse2483.c` and its resource files

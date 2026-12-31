@@ -3,7 +3,7 @@ program: altkeys2233.c
 issues: [2233]
 prints: "What a window without a menu that handles Alt itself sees of Alt, Alt+F, Alt+Shift+F, the right Alt, a repeated Alt, F10, Alt+Down and F typed by SendInput: each key and character message with its lParam, TranslateMessage's answer for it, GetKeyState, GetKeyboardState and GetAsyncKeyState of Alt, its sides and Ctrl, and the key or character message waiting behind each key-down (PeekMessage PM_NOREMOVE); once answering the keys itself, once handing them to DefWindowProc (SC_KEYMENU and its menu loop); first MapVirtualKeyEx of Alt's codes and ToUnicodeEx of F with Alt held"
 kept_as:
-  - crates/otw-win32-core/src/win32/user/testdata/altkeys2233-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/altkeys2233-windows.txt
 ---
 
 # altkeys2233: `altkeys2233.c`

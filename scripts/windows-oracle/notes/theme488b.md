@@ -3,7 +3,8 @@ program: theme488b.c
 issues: [1046, 488, 1047, 1051]
 prints: "the rest of the visual style (#1046, #488, #1047, #1051): SetWindowTheme's answer and the messages a window ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/theme488b-*-windows.txt
+  - crates/otw-win32-core/src/win32/testdata/theme488b-hc-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/theme488b-*-windows.txt
 ---
 
 # theme488b: `theme488b.c`

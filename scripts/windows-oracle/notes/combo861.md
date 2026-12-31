@@ -3,7 +3,7 @@ program: combo861.c
 issues: [861]
 prints: "a combo box's dropped list (#861): a press on the combo's button and its release (who has the capture, when ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/combo861-drop-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/combo861-drop-windows.txt
 ---
 
 # combo861: `combo861.c`

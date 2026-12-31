@@ -226,19 +226,3 @@ fn a_shares_volume_information_is_written_above_4_gib() {
     assert_eq!(m.read_u32_at(serial + 4), Some(0xAAAA_AAAA));
     low_half_untouched(&m, "GetVolumeInformationA");
 }
-
-/// DlgDirSelectEx and DlgDirList with their buffer above 4 GiB: the A
-/// form's is emptied when nothing is selected, the W form's path is made
-/// capitals where it is (no folder in it: the current directory stays).
-#[test]
-fn the_dialog_directory_functions_use_their_buffer_above_4_gib() {
-    let (ctx, mut m) = x64();
-    let buffer = HEAP + 0x40;
-    m.write_bytes_at(buffer, &[0xAA; 32]).unwrap();
-    assert_eq!(call(&ctx, &mut m, "USER32.dll", "DlgDirSelectExA", &[0, buffer, 16, 5]), 0);
-    assert_eq!(m.read_bytes_at(buffer, 2), Some(vec![0, 0xAA]), "emptied where it is");
-    m.write_bytes_at(buffer, &wide("*.nothing")).unwrap();
-    assert_eq!(call(&ctx, &mut m, "USER32.dll", "DlgDirListW", &[0, buffer, 0, 0, 0]), 1);
-    assert_eq!(String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(&mut m, buffer)), "*.NOTHING");
-    low_half_untouched(&m, "DlgDir");
-}

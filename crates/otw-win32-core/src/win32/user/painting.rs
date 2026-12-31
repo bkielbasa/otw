@@ -365,7 +365,7 @@ pub fn client_edge_colours(shared: &SharedState, hwnd: u32) -> (u32, u32) {
     if !shared.uxtheme.window_themed(hwnd) {
         return classic;
     }
-    use crate::win32::uxtheme::look::{field, Field};
+    use crate::win32::theme::{field_colours, Field};
     let state = if window.disabled {
         Field::Disabled
     } else if shared.gui.focus_hwnd == hwnd {
@@ -373,8 +373,8 @@ pub fn client_edge_colours(shared: &SharedState, hwnd: u32) -> (u32, u32) {
     } else {
         Field::Normal
     };
-    let look = field(state);
-    (look.border.unwrap_or(classic.0), look.fill.unwrap_or(classic.1))
+    let (fill, border, _) = field_colours(state);
+    (border, fill)
 }
 
 /// Draw the non-client area: frame, caption, menu bar, edges and scroll bars.
@@ -451,8 +451,8 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     let child_icon = super::mdi::merged_child(shared, hwnd).and_then(|child| shared.gui.window(child).and_then(|w| super::icon_shown::of_window(shared, w)).map(|(small, _)| small));
     // The menu bar's labels, laid out before painting: whole, what the
     // menu's face lacks in linked fonts (#771).
-    let menu_lines = crate::win32::menu::bar_lines(shared, &menu_items);
-    let (menu_rects, _) = crate::win32::menu::bar_item_rects(shared, &window);
+    let menu_lines = crate::win32::dlls::registry::menu().bar_lines(shared, &menu_items);
+    let (menu_rects, _) = crate::win32::dlls::registry::menu().bar_item_rects(shared, &window);
     let hot = shared
         .gui
         .menu_bar_hot
@@ -461,7 +461,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
     // The caption shows the window's own icon (#875): the one WM_SETICON
     // gave it, else its class's, 16 pixels; else the generic one.
     let own_icon = super::icon_shown::of_window(shared, &window);
-    let (shows_title, shows_icon) = crate::win32::uxtheme::options::caption_shows(shared, hwnd);
+    let (shows_title, shows_icon) = crate::win32::theme::caption_shows(shared, hwnd);
     if window.nc_override.is_some() {
         // The program draws its own frame.
         return;
@@ -599,7 +599,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                     None => {}
                 }
                 // (Right to left in a mirrored window, #811.)
-                let x = item_rect.left + crate::win32::menu::BAR_ITEM_PAD / 2;
+                let x = item_rect.left + crate::win32::dlls::registry::BAR_ITEM_PAD / 2;
                 let disabled = item.flags & 0x3 != 0;
                 let color = if hot == Some(index as i32) {
                     crate::win32::theme::rounded(p, *item_rect, 2, crate::win32::theme::menu_hot());
@@ -609,7 +609,7 @@ pub fn paint_nc(shared: &mut SharedState, hwnd: u32) {
                 } else {
                     menu_text
                 };
-                crate::win32::menu::draw_menu_line(p, face, x, item_rect.top + (item_rect.height() - face.height) / 2, label, color);
+                crate::win32::dlls::registry::draw_menu_line(p, face, x, item_rect.top + (item_rect.height() - face.height) / 2, label, color);
             }
             if y + height <= h - frame {
                 p.hline(frame, w - frame, y + height - 1, crate::win32::theme::border());

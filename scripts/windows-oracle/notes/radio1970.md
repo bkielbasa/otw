@@ -3,7 +3,7 @@ program: radio1970.c
 issues: [1970]
 prints: "The visual style's radio button and check box as Qt's windowsvista style draws them (#1970): for BUTTON's ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/radio1970-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/radio1970-windows.txt
 ---
 
 # radio1970: `radio1970.c`

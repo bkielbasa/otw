@@ -232,8 +232,8 @@ pub fn paint_waits(gui: &GuiState, thread: u32, filter: MessageFilter) -> bool {
 }
 
 /// [`next_paint`] for any window of `thread`, for a test elsewhere.
-#[cfg(test)]
-pub(crate) fn next_paint_for_test(ctx: &ApiContext, thread: u32) -> Option<u32> {
+#[cfg(any(test, feature = "testing"))]
+pub fn next_paint_for_test(ctx: &ApiContext, thread: u32) -> Option<u32> {
     next_paint(&mut ctx.shared.borrow_mut(), 0, thread)
 }
 

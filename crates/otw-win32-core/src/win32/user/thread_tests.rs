@@ -6,7 +6,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use super::*;
 use crate::win32::GuestWindow;
-use super::message_tests::{PBM_GETPOS, PBM_SETPOS, SEND_CALLBACK, Sparse, sent, with_progress_bar};
+use super::message_tests::{PBM_SETPOS, SEND_CALLBACK, Sparse, sent, with_progress_bar};
 
 #[test]
 fn messages_to_own_windows_are_delivered_at_once() {
@@ -19,34 +19,6 @@ fn messages_to_own_windows_are_delivered_at_once() {
     assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0x300, PBM_SETPOS, 5, 0]), None);
     assert_eq!(send_across_threads(&ctx, &mut memory, false, &[0xFFFF, PBM_SETPOS, 5, 0]), None);
     assert!(ctx.shared.borrow().gui.sent.is_empty());
-}
-
-#[test]
-fn the_window_thread_delivers_what_others_send() {
-    let ctx = with_progress_bar(0x300, 2);
-    ctx.shared.borrow_mut().gui.sent.push(sent(3, 0x300, PBM_SETPOS, 40));
-    {
-        let shared = ctx.shared.borrow();
-        assert!(messages_for(&shared.gui, 0, 2), "the window's thread is told");
-        assert!(!messages_for(&shared.gui, 0, 3), "the sender is not");
-    }
-    // Not by another thread.
-    let mut memory = Sparse(Default::default(), 3);
-    assert!(!deliver_sent(&ctx, &mut memory));
-    // By the window's own: the procedure ran there, the sender has the
-    // result.
-    memory.1 = 2;
-    assert!(deliver_sent(&ctx, &mut memory));
-    assert_eq!(progress_pos(&ctx, &mut memory), 40);
-    let entry = ctx.shared.borrow().gui.sent[0];
-    assert!(entry.taken);
-    assert_eq!(entry.result, Some(0), "PBM_SETPOS answers the old position");
-    assert!(!messages_for(&ctx.shared.borrow().gui, 0, 2));
-    assert!(!deliver_sent(&ctx, &mut memory), "each is delivered once");
-}
-
-fn progress_pos(ctx: &ApiContext, memory: &mut Sparse) -> u32 {
-    crate::win32::controls::progress_proc(ctx, memory, 0x300, PBM_GETPOS, 0, 0)
 }
 
 #[test]

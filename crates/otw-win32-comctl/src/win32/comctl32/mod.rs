@@ -53,6 +53,7 @@ mod listview_search;
 pub use self::propsheet::*;
 pub use self::listview::*;
 pub(crate) use self::listview_font::*;
+pub use self::listview_layout::view_of;
 pub(crate) use self::listview_layout::*;
 use self::listview_report::*;
 use self::listview_list::*;

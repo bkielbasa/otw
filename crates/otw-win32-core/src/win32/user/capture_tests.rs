@@ -23,7 +23,6 @@ pub(super) const PROC: u32 = 0x0040_1000;
 pub(super) const TOP: u32 = 0x110;
 pub(super) const A: u32 = 0x20;
 pub(super) const B: u32 = 0x30;
-const TEXT: u32 = 0x3000;
 
 /// The probe's names of the windows.
 pub(super) fn who(hwnd: u32) -> String {
@@ -282,70 +281,6 @@ fn a_disabled_window_lets_the_capture_go() {
     let now = who(call(&mut program, "GetCapture", &[]));
     program.lines.push(format!("GetCapture {now}"));
     assert_eq!(program.lines, windows_after("  EnableWindow(A, FALSE):"));
-}
-
-/// A popup menu's owner has the mouse while the menu is up: the window
-/// that had it hears so (lParam the owner, the owner itself too), and
-/// the owner hears it lost it as the menu closes, before
-/// WM_EXITMENULOOP. (EndMenu at the first WM_ENTERIDLE, as the probe.)
-#[test]
-fn a_popup_menus_owner_has_the_mouse_while_it_is_up() {
-    let ctx = context(0x00CF_0000);
-    let mut program = program(&ctx);
-    let menu = call(&mut program, "CreatePopupMenu", &[]);
-    for (id, text) in [(1, "One"), (2, "Two")] {
-        program.memory.write_bytes(TEXT, format!("{text}\0").as_bytes());
-        call(&mut program, "AppendMenuA", &[menu, 0, id, TEXT]);
-    }
-    // (WM_ENTERMENULOOP, WM_INITMENUPOPUP and WM_EXITMENULOOP too where
-    // OTW sends them as Windows does.)
-    let kept = |lines: &[String]| -> Vec<String> { lines.iter().filter(|line| line.contains("WM_CAPTURECHANGED") || line.starts_with("gave")).cloned().collect() };
-    for (heading, held, owner) in [
-        ("  (SetCapture(A)) TrackPopupMenu(owner the window), EndMenu at its first WM_ENTERIDLE:", A, TOP),
-        ("  (SetCapture(A)) TrackPopupMenu(owner A):", A, A),
-        ("  (no capture) TrackPopupMenu(owner the window):", 0, TOP),
-    ] {
-        call(&mut program, "SetCapture", &[held]);
-        program.lines.clear();
-        // TPM_RETURNCMD | TPM_NOANIMATION.
-        let command = call(&mut program, "TrackPopupMenu", &[menu, 0x100 | 0x4000, 300, 300, 0, owner, 0]);
-        program.lines.push(format!("gave {command}, GetCapture {}", who(ctx.shared.borrow().gui.capture)));
-        assert_eq!(kept(&program.lines), kept(&windows_after(heading)), "{heading}");
-    }
-}
-
-/// A window's own scroll bar pressed: the window has the mouse while
-/// the bar is held and lets it go before SB_ENDSCROLL; a scroll bar
-/// control holds it itself.
-#[test]
-fn a_held_scroll_bar_has_the_mouse() {
-    let ctx = context(0x00CF_0000 | WS_VSCROLL);
-    ctx.shared.borrow_mut().gui.window_mut(TOP).unwrap().scroll[1] = (0, 100, 0, 0);
-    let mut program = program(&ctx);
-    // The press on the bar's down arrow, held, let go: its release is
-    // already there.
-    let (x, y) = {
-        let shared = ctx.shared.borrow();
-        let window = shared.gui.window(TOP).unwrap();
-        let (column, _, _) = rtl::scroll_bar_rects(window, scroll_style(window));
-        let (wx, wy) = window_screen_origin(&shared.gui, TOP);
-        let column = column.unwrap().offset(wx, wy);
-        ((column.left + column.right) / 2, column.bottom - 3)
-    };
-    ctx.shared.borrow_mut().gui.keys[0x01] = 0x80;
-    ctx.shared.borrow_mut().gui.push_input(RawInput::Button { x, y, button: 0, down: false });
-    def_window_proc(&ctx, &mut program, TOP, WM_NCLBUTTONDOWN, HTVSCROLL as u32, make_long(x, y));
-    let windows: Vec<String> = windows_after("  (no capture) typed: a press on the bar's down arrow at 483,384, held, let go:").into_iter().filter(|line| line.contains("WM_VSCROLL") || line.contains("WM_CAPTURECHANGED")).collect();
-    assert_eq!(program.lines, windows);
-    // The control: its parent hears SB_LINEDOWN with the bar holding the
-    // mouse, and SB_ENDSCROLL with nothing holding it.
-    let bar = create_window(&ctx, &mut program, CreateParams { class: "ScrollBar".into(), style: WS_CHILD | WS_VISIBLE | 1, x: 300, y: 120, width: 20, height: 120, parent: TOP, menu: 7, ..Default::default() });
-    ctx.shared.borrow_mut().gui.window_mut(bar).unwrap().scroll[0] = (0, 100, 0, 0);
-    program.lines.clear();
-    send(&ctx, &mut program, bar, WM_LBUTTONDOWN, 1, make_long(10, 115));
-    let control = |line: &String| line.replace(&format!("{bar:#x}"), "a ScrollBar window");
-    let windows: Vec<String> = windows_after("  (no capture) typed: a press on a scroll bar control's down arrow at 418,366, held, let go:").into_iter().filter(|line| line.contains("WM_VSCROLL")).collect();
-    assert_eq!(program.lines.iter().map(control).collect::<Vec<_>>(), windows);
 }
 
 /// The move/size loop: GetCapture says no window has the mouse while it

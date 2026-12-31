@@ -3,7 +3,7 @@ program: combo2187.c
 issues: [2187]
 prints: "an owner-drawn combo box's field (#2187): each WM_DRAWITEM its window gets (itemID, itemAction, itemState, rcItem, itemData, the DC's colours, mode and clip box) as it paints with no selection, after CB_SETCURSEL, with the focus, after a key, without the focus, disabled, enabled; fixed and variable, with and without strings, fields 18 and 30 high, and a CBS_DROPDOWN"
 kept_as:
-  - crates/otw-win32-core/src/win32/controls/testdata/combo2187-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/combo2187-windows.txt
 ---
 
 # combo2187: an owner-drawn combo box's field

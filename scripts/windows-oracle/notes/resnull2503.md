@@ -3,7 +3,7 @@ program: resnull2503.c resnull2503.rc
 issues: [2503]
 prints: "In which module FindResource, LoadString (W, W with length 0, A), LoadMenu, LoadAccelerators, CreateDialogParam, DialogBoxParam and a property sheet page look for a resource, with hInstance NULL, the program's and a DLL's, called by the program's code and by the DLL's, and the last error where it is not there"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/resnull2503-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/resnull2503-windows.txt
 ---
 
 # resnull2503: `resnull2503.c`

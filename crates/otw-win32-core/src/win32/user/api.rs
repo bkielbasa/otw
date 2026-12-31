@@ -13,11 +13,8 @@ pub fn arg_count(name: &str) -> Option<usize> {
     if let Some(count) = crate::win32::nt6::display::modes_arg_count(name) {
         return Some(count);
     }
-    if crate::win32::menu::arg_count(name).is_some() {
-        return crate::win32::menu::arg_count(name);
-    }
-    if crate::win32::controls::arg_count(name).is_some() {
-        return crate::win32::controls::arg_count(name);
+    if let Some(count) = crate::win32::dlls::registry::user_arg_count(name) {
+        return Some(count);
     }
     if crate::win32::clipboard::arg_count(name).is_some() {
         return crate::win32::clipboard::arg_count(name);
@@ -218,7 +215,6 @@ pub fn arg_count(name: &str) -> Option<usize> {
         "TileWindows" | "CascadeWindows" => 5,
         "TileChildWindows" | "CascadeChildWindows" => 2,
         "ArrangeIconicWindows" => 1,
-        "CopyAcceleratorTableA" => 3,
         "EnumWindows" | "EnumChildWindows" | "EnumThreadWindows" => {
             if name == "EnumWindows" {
                 2

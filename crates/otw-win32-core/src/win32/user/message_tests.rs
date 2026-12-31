@@ -248,74 +248,7 @@ pub(super) fn with_progress_bar(hwnd: u32, thread: u32) -> ApiContext {
     ctx
 }
 
-/// Thread `.1`'s memory, noting the calls into the program.
-struct Calling(Sparse, Vec<(u32, Vec<u32>)>);
-impl Calling {
-    pub(super) fn new(thread: u32) -> Self {
-        Self(Sparse(Default::default(), thread), Vec::new())
-    }
-}
-impl GuestMemory for Calling {
-    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-        self.0.read_bytes(va, len)
-    }
-    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
-        self.0.write_bytes(va, bytes)
-    }
-    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
-        self.0.write_u32(va, value)
-    }
-    fn current_thread(&self) -> u32 {
-        self.0.1
-    }
-    fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
-        self.1.push((func, args.to_vec()));
-        Some(0)
-    }
-}
-
 pub(super) const SEND_CALLBACK: u32 = 0x0040_6000;
-
-#[test]
-fn send_message_callback_to_a_window_of_the_callers_thread_calls_back_at_once() {
-    let hwnd = 0x2000;
-    let ctx = with_progress_bar(hwnd, 1);
-    let mut memory = Calling::new(1);
-    assert_eq!(send_message_callback(&ctx, &mut memory, false, &[hwnd, PBM_SETPOS, 40, 0, SEND_CALLBACK, 0x77]), 1);
-    // (hwnd, message, data, result): PBM_SETPOS answers the old position.
-    assert_eq!(memory.1, [(SEND_CALLBACK, vec![hwnd, PBM_SETPOS, 0x77, 0])]);
-    send_message_callback(&ctx, &mut memory, true, &[hwnd, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0x78]);
-    assert_eq!(memory.1[1], (SEND_CALLBACK, vec![hwnd, PBM_GETPOS, 0x78, 40]));
-    assert!(ctx.shared.borrow().gui.sent.is_empty(), "nothing left to deliver");
-    // No such window: nothing sent, nothing called.
-    assert_eq!(send_message_callback(&ctx, &mut memory, false, &[0x5000, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0]), 0);
-    assert_eq!(ctx.shared.borrow().last_error, 1400);
-    assert_eq!(memory.1.len(), 2);
-}
-
-#[test]
-fn send_message_callback_to_another_threads_window_calls_back_on_the_senders_next_message_retrieval() {
-    // #309: SendMessageCallback was a stub; its callback never ran.
-    let hwnd = 0x2000;
-    let ctx = with_progress_bar(hwnd, 2);
-    let mut sender = Calling::new(1);
-    // Not waited for: the call returns before the window has it.
-    assert_eq!(send_message_callback(&ctx, &mut sender, false, &[hwnd, PBM_SETPOS, 40, 0, SEND_CALLBACK, 0x77]), 1);
-    assert_eq!(send_message_callback(&ctx, &mut sender, false, &[hwnd, PBM_GETPOS, 0, 0, SEND_CALLBACK, 0x78]), 1);
-    assert!(sender.1.is_empty());
-    assert!(!send_callbacks(&ctx, &mut sender), "not answered yet");
-    assert!(messages_for(&ctx.shared.borrow().gui, 0, 2), "the window's thread has messages");
-    // The window's thread delivers them, in order, and calls nothing.
-    let mut receiver = Calling::new(2);
-    assert!(deliver_sent(&ctx, &mut receiver));
-    assert!(receiver.1.is_empty());
-    assert!(messages_for(&ctx.shared.borrow().gui, 0, 1), "the sender is woken for its callbacks");
-    // The sender's next look for messages calls back with the results.
-    assert!(send_callbacks(&ctx, &mut sender));
-    assert_eq!(sender.1, [(SEND_CALLBACK, vec![hwnd, PBM_SETPOS, 0x77, 0]), (SEND_CALLBACK, vec![hwnd, PBM_GETPOS, 0x78, 40])]);
-    assert!(ctx.shared.borrow().gui.sent.is_empty());
-    assert!(!messages_for(&ctx.shared.borrow().gui, 0, 1));
-}
 
 pub(super) fn sent(from: u32, hwnd: u32, message: u32, wparam: u32) -> SentMessage {
     SentMessage { from, hwnd, message, wparam, whole: (u64::from(wparam), 0, 0), ..Default::default() }
@@ -332,32 +265,6 @@ pub(super) fn two_processes() -> (ApiContext, ApiContext, u32) {
     let sender = ApiContext::default();
     sender.shared.borrow_mut().pid = other;
     (receiver, sender, hwnd)
-}
-
-#[test]
-fn a_message_sent_from_another_process_runs_on_the_windows_thread_and_is_answered() {
-    use crate::win32::xmsg::{self, Kind, Message};
-    let (receiver, sender, hwnd) = two_processes();
-    let (owner, other) = (receiver.shared.borrow().pid, sender.shared.borrow().pid);
-    assert_eq!(xmsg::other_process(&sender, hwnd), Some(owner));
-    assert_eq!(xmsg::other_process(&receiver, hwnd), None, "its own window");
-    assert_eq!(window_owner(&sender, hwnd), (owner, crate::win32::tid::first_thread(owner)), "its thread not noted: the first thread");
-    assert_eq!(window_owner(&receiver, hwnd), (owner, 2));
-    let send = |message, wparam| Message { id: 0, high: (0, 0), from: other, thread: 1, hwnd, message, wparam, lparam: 0, wide: false, kind: Kind::Sent, data: None };
-    let id = xmsg::deliver_to(owner, send(PBM_SETPOS, 40));
-    // The receiving process's thread 1 does not deliver it: the
-    // window is thread 2's, which is told it has a message.
-    let mut thread1 = Sparse(Default::default(), 1);
-    deliver_sent(&receiver, &mut thread1);
-    assert_eq!(xmsg::take_answer(id), None);
-    assert!(messages_for(&receiver.shared.borrow().gui, 0, 2));
-    let mut thread2 = Sparse(Default::default(), 2);
-    assert!(deliver_sent(&receiver, &mut thread2));
-    assert_eq!(xmsg::take_answer(id).map(|r| r.result), Some(0), "PBM_SETPOS answers the old position");
-    let id = xmsg::deliver_to(owner, send(PBM_GETPOS, 0));
-    deliver_sent(&receiver, &mut thread2);
-    assert_eq!(xmsg::take_answer(id).map(|r| r.result), Some(40));
-    assert!(receiver.shared.borrow().gui.sent.is_empty() && receiver.shared.borrow().gui.remote.is_empty());
 }
 
 #[test]

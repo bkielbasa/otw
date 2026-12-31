@@ -269,8 +269,8 @@ pub fn calc_nc_size(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
 
 /// A window's style as far as its own scroll bars go: a combo box passes
 /// WS_VSCROLL/WS_HSCROLL on to its drop-down list and shows none itself.
-pub(super) fn scroll_style(window: &GuestWindow) -> u32 {
-    if crate::win32::controls::is_combo_window(window) {
+pub fn scroll_style(window: &GuestWindow) -> u32 {
+    if crate::win32::edit_fonts::is_combo_window(window) {
         window.style & !(WS_VSCROLL | WS_HSCROLL)
     } else {
         window.style

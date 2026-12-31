@@ -434,7 +434,7 @@ fn wsprintfw_makes_a_path_of_any_characters() {
         let (short, narrow) = (p.wide(ARG2 + 0x200, "ż"), p.ansi(ARG2 + 0x300, b"caf\xe9"));
         // (The words the call reads: the buffer, the format and 16 values.)
         let mut args = vec![OUT, format, folder, name, short, name, 0x0142, narrow, 0];
-        args.resize(2 + crate::win32::controls::WSPRINTF_VALUES, 0);
+        args.resize(2 + crate::win32::printf::WSPRINTF_VALUES, 0);
         let length = p.call("USER32.dll", "wsprintfW", &args);
         let expected = "C:\\Zażółć 漢字\\gęś 🐢.txt|ż   |gę|łcafé";
         assert_eq!(p.read_wide(OUT), expected);

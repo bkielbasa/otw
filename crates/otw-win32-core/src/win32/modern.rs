@@ -1248,7 +1248,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "DwmIsCompositionEnabled" => {
             // (It loads the theme in the process: IsAppThemed 1 after it,
             // theme1082, #1082.)
-            crate::win32::uxtheme::load(ctx);
+            crate::win32::theme::load(ctx);
             let _ = memory.write_u32_at(whole(0), u32::from(ctx.shared.borrow().x64));
             ok(S_OK)
         }
@@ -2341,9 +2341,6 @@ mod api1852_tests;
 #[cfg(test)]
 #[path = "modern_api1884_tests.rs"]
 mod api1884_tests;
-#[cfg(test)]
-#[path = "modern_api1914_tests.rs"]
-mod api1914_tests;
 #[cfg(test)]
 #[path = "modern_api2588_tests.rs"]
 mod api2588_tests;

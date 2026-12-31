@@ -18,14 +18,13 @@ const DYNAMIC: u32 = 0x7080_0000;
 const SLOTS: u32 = 0x0040_2000;
 
 /// What MPC-HC 2.8.7 hooks as it starts (mplayerc.cpp), as it imports it.
-const MPC_HC: [(&str, &str); 7] = [
+const MPC_HC: [(&str, &str); 6] = [
     ("KERNEL32.dll", "IsDebuggerPresent"),
     ("KERNEL32.dll", "CreateFileW"),
     ("KERNEL32.dll", "DeviceIoControl"),
     ("USER32.dll", "ScrollWindowEx"),
     ("GDI32.dll", "BitBlt"),
     ("GDI32.dll", "GdiAlphaBlend"),
-    ("UxTheme.dll", "DrawThemeBackground"),
 ];
 
 /// Functions of each kind: machine code of OTW's, stubs in NTDLL's and
@@ -144,8 +143,6 @@ fn a_function_is_the_same_by_each_of_its_names() {
             (("ntdll.dll", "NtClose"), ("ntdll.dll", "ZwClose")),
             (("KERNEL32.dll", "HeapAlloc"), ("api-ms-win-core-heap-l1-1-0.dll", "HeapAlloc")),
             (("KERNEL32.dll", "GetTickCount"), ("KERNELBASE.dll", "GetTickCount")),
-            // (As uxtheme.lib binds a program to it, #2588.)
-            (("UxTheme.dll", "DrawThemeBackgroundEx"), ("uxtheme.dll", "#47")),
         ] {
             let first = of(&ctx, &mut memory, dll, name);
             assert!(first.is_some(), "{width:?} {dll}!{name}");

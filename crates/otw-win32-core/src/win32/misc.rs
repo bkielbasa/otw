@@ -278,7 +278,7 @@ pub fn is_window_unicode(ctx: &ApiContext, hwnd: u32) -> bool {
 /// the code page) and the style without MB_USERICON. The structure and
 /// its strings at their whole addresses: a 64-bit program's may be above
 /// 4 GiB (#2063; they were read at their low halves).
-pub(crate) fn message_box_params(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> (u32, Vec<u16>, Vec<u16>, u32) {
+pub fn message_box_params(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> (u32, Vec<u16>, Vec<u16>, u32) {
     const MB_USERICON: u32 = 0x80;
     let params = crate::win32::x64::View::new_at(memory, &crate::win32::x64::MSGBOXPARAMS, va);
     let (owner, text, caption, style) = (params.get32(memory, 1), params.get(memory, 3), params.get(memory, 4), params.get32(memory, 5) & !MB_USERICON);
@@ -861,7 +861,7 @@ pub fn dispatch(
             // As MessageBoxA or MessageBoxW (a Unicode box for the W one).
             let wide = name.ends_with('W');
             let (owner, text, caption, style) = message_box_params(memory, arg(0), wide);
-            crate::win32::controls::message_box_wide(ctx, memory, owner, &text, &caption, style, wide)
+            crate::win32::dlls::registry::message_box_wide(ctx, memory, owner, &text, &caption, style, wide)
         }
         "LookupIconIdFromDirectoryEx" => {
             // (GRPICONDIR*, icon, cx, cy, flags): the entry Windows draws
@@ -1909,7 +1909,7 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u3
                     continue;
                 }
                 let format = [b"%".as_slice(), &spec].concat();
-                text.extend(bytes(crate::win32::controls::format_printf(memory, &format, &[slot as u32], None)));
+                text.extend(bytes(crate::win32::printf::format_printf(memory, &format, &[slot as u32], None)));
                 continue;
             }
             match pattern[index + 1] {

@@ -4,7 +4,7 @@ issues: [940, 939, 938, 941, 953, 954]
 prints: "who is told the mouse capture moved (#940): SetCapture of another window, of the same one and of none ..."
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/user940-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/user940-v6-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/user940-v6-windows.txt
 ---
 
 # user940: `user940.c`

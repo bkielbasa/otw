@@ -297,7 +297,7 @@ fn destroy_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
     };
     // A menu up for it (or a window inside it) ends first, before its
     // parent's WM_PARENTNOTIFY and its hiding (#1651).
-    crate::win32::menu::end_for_destroy(ctx, memory, hwnd);
+    crate::win32::dlls::registry::menu().end_for_destroy(ctx, &mut *memory, hwnd);
     if !is_window(ctx, hwnd) {
         return true;
     }

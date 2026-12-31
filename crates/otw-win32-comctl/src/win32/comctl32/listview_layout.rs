@@ -173,7 +173,7 @@ pub(super) fn font_row_height(ctx: &ApiContext, hwnd: u32, images: Option<(i32, 
 }
 
 /// The list's view: LVM_SETVIEW's, else its style's (LVS_TYPEMASK).
-pub(super) fn view_of(ctx: &ApiContext, hwnd: u32) -> u32 {
+pub fn view_of(ctx: &ApiContext, hwnd: u32) -> u32 {
     let style = ctx.shared.borrow().gui.window(hwnd).map(|w| w.style).unwrap_or(0);
     let set = ctx.shared.borrow().gui.ext.find::<Controls>().and_then(|c| c.list_views.get(&hwnd)).and_then(|l| l.view);
     set.unwrap_or(style & 3)

@@ -332,12 +332,11 @@ fn hooks_are_given_and_hand_on_structures_above_4_gib_whole() {
     let wide = HEAP + 0x55;
     let _ = user32(&ctx, &mut m, "CallNextHookEx", &[last, 0, wide, msg]);
     assert_eq!(m.take_calls(), vec![(GETMSG_FIRST, vec![0, wide, msg])]);
-    // WH_MSGFILTER (-1): CallMsgFilterA's MSG and IsDialogMessageA's.
+    // WH_MSGFILTER (-1): CallMsgFilterA's MSG (IsDialogMessageA's in
+    // otw-win32-controls).
     assert_ne!(user32(&ctx, &mut m, "SetWindowsHookExA", &[u64::MAX, FILTER, 0, me]), 0);
     assert_eq!(user32(&ctx, &mut m, "CallMsgFilterA", &[msg, 0x4000]), 1);
     assert_eq!(m.take_calls(), vec![(FILTER, vec![0x4000, 0, msg])]);
-    assert_eq!(user32(&ctx, &mut m, "IsDialogMessageA", &[hwnd, msg]), 1);
-    assert!(m.take_calls().contains(&(FILTER, vec![0, 0, msg])));
     // WH_CALLWNDPROC: the CWPSTRUCT holds SendMessage's values whole.
     assert_ne!(user32(&ctx, &mut m, "SetWindowsHookExA", &[4, CALLWNDPROC, 0, me]), 0);
     let (w, l) = (HEAP + 0x11, HEAP + 0x22);

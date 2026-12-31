@@ -14,6 +14,7 @@ use crate::win32;
 
 /// Register the leaves with the core (again: nothing).
 pub fn register() {
+    win32::menu::register_hooks();
     win32::dlls::register(&[
         &win32::dwrite::DLL,
         &win32::usp10::DLL,
@@ -35,6 +36,10 @@ pub fn register() {
         &win32::dinput8::DLL,
         // Direct2D's factory and WIC bitmap targets, for cairo's glyphs (#2003).
         &win32::dwrite::d2d::DLL,
+        // Common dialogs and built-in programs (#2821).
+        &win32::apps::DLL,
+        // USER32's built-in controls, dialogs, message boxes, menus, and UxTheme (#2821).
+        &win32::controls::DLL,
     ]);
 }
 

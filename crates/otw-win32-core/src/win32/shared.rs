@@ -135,8 +135,8 @@ pub struct SharedState {
     /// (`unicode::compat_version`).
     pub supported_os: Option<crate::kernel::resources::SupportedOs>,
     /// Visual styles: whether the program uses comctl32 6 and sees OTW's
-    /// built-in theme (`uxtheme`).
-    pub uxtheme: uxtheme::State,
+    /// built-in theme (`theme`).
+    pub uxtheme: theme::State,
     pub heap_next: u32,
     /// The counter of the numbers that are no kernel handle (`alloc_handle`).
     pub next_handle: u32,
@@ -186,7 +186,7 @@ pub struct SharedState {
     /// Fonts the program added (AddFontResourceEx, AddFontMemResourceEx).
     pub ttfont: ttfont::State,
     /// The fonts edit controls measured (#1117).
-    pub edit_fonts: crate::win32::controls::EditFonts,
+    pub edit_fonts: crate::win32::edit_fonts::EditFonts,
     /// Each DC's path (BeginPath).
     pub gdipath: gdipath::State,
     pub vmem: vmem::State,
@@ -494,7 +494,7 @@ impl Default for SharedState {
             started_by_nt: false,
             processors: machine_processors(),
             supported_os: None,
-            uxtheme: uxtheme::State::default(),
+            uxtheme: theme::State::default(),
             heap_next: HEAP_BASE,
             next_handle: 0x200,
             kernel_handles: handle_values::KernelHandles::default(),

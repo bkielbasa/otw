@@ -49,7 +49,7 @@ use std::sync::Arc;
 use crate::kernel::pe::PeImage;
 use crate::kernel::resources;
 use crate::kernel::sxs::{self as xml, Identity};
-use crate::win32::{crt, unicode, uxtheme, ApiContext, GuestMemory, GuestMemoryAt};
+use crate::win32::{crt, theme, unicode, ApiContext, GuestMemory, GuestMemoryAt};
 
 /// What a manifest whose assemblies cannot be found fails with.
 pub const ERROR_SXS_CANT_GEN_ACTCTX: u32 = 14001;
@@ -362,7 +362,7 @@ fn with<R>(ctx: &ApiContext, f: impl FnOnce(&mut State) -> R) -> R {
 /// controls version 6 gets them.
 pub fn program_starts(ctx: &ApiContext, image: &PeImage, path: &[u8]) {
     let Some(host) = crt::host_path(path) else { return };
-    if beside(image, &host).is_some_and(|text| uxtheme::manifest_uses_common_controls_6(&text)) {
+    if beside(image, &host).is_some_and(|text| theme::manifest_uses_common_controls_6(&text)) {
         ctx.shared.borrow_mut().uxtheme.themed = true;
     }
     let files = of_program(image, &host).unwrap_or_default();
@@ -535,7 +535,7 @@ fn create(ctx: &ApiContext, memory: &mut dyn GuestMemory, actctx: u64, wide: boo
     let folder = asked.beside[..asked.beside.iter().rposition(|&b| b == b'\\').map_or(0, |end| end + 1)].to_vec();
     let host = crt::host_path(&folder).unwrap_or_default();
     let files = assemblies(&asked.text, &host, &asked.config, architecture).ok_or(ERROR_SXS_CANT_GEN_ACTCTX)?;
-    if uxtheme::manifest_uses_common_controls_6(&asked.text) {
+    if theme::manifest_uses_common_controls_6(&asked.text) {
         ctx.shared.borrow_mut().uxtheme.themed = true;
     }
     Ok(with(ctx, |state| {

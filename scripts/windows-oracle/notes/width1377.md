@@ -11,9 +11,9 @@ kept_as:
   - crates/otw-win32-core/src/win32/ttfont/measured_data_serif.rs
   - crates/otw-win32-core/src/win32/ttfont/testdata/width1261-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/measured_data_sans.rs
-  - crates/otw-win32-core/src/win32/controls/testdata/controls1261-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/controls1261-windows.txt
   - crates/otw-win32-comctl/src/win32/testdata/controls1261-windows.txt
-  - crates/otw-win32-core/src/win32/controls/testdata/comboex1261-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/comboex1261-windows.txt
   - crates/otw-win32-core/src/win32/ttfont/testdata/big1261-windows.txt
 ---
 

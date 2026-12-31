@@ -146,17 +146,8 @@ fn what_nanazip_detours_has_room_for_it() {
         ("KERNEL32.dll", "VirtualProtectEx"),
         ("USER32.dll", "GetSysColor"),
         ("USER32.dll", "GetSysColorBrush"),
-        ("UxTheme.dll", "GetThemeColor"),
-        ("UxTheme.dll", "DrawThemeText"),
-        ("UxTheme.dll", "DrawThemeBackground"),
-        ("UxTheme.dll", "DrawThemeBackgroundEx"),
-        // (The same one, as uxtheme.lib binds a program to it.)
-        ("UxTheme.dll", "#47"),
     ] {
-        let import = match name.strip_prefix('#') {
-            Some(ordinal) => ImportName::Ordinal(ordinal.parse().unwrap()),
-            None => ImportName::ByName(name.into()),
-        };
+        let import = ImportName::ByName(name.into());
         let at = crate::win32::sysaddr::of_import(&ctx, &mut memory, dll, &import).expect("the import's code");
         if (0x7000_0000..0x7100_0000).contains(&at) {
             // (Its thunk: the kernel writes those.)
@@ -164,11 +155,6 @@ fn what_nanazip_detours_has_room_for_it() {
         }
         assert_eq!(detoured(&mut memory, at), Some(Width::X64.prologue().len()), "{name}");
         assert_eq!(length(&memory.read_bytes(at, 32).unwrap()), Some(5), "{name}: room for a jump rel32 of whole instructions");
-        // By its name and by its ordinal, one function.
-        if name == "#47" {
-            let named = ImportName::ByName("DrawThemeBackgroundEx".into());
-            assert_eq!(crate::win32::sysaddr::of_import(&ctx, &mut memory, dll, &named), Some(at));
-        }
     }
 }
 

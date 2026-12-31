@@ -50,8 +50,6 @@ mod sendmsg_tests;
 #[cfg(test)]
 mod threadend_tests;
 #[cfg(test)]
-mod frame_tests;
-#[cfg(test)]
 mod capture_tests;
 #[cfg(test)]
 mod drag2272_tests;
@@ -85,8 +83,6 @@ mod class_lookup;
 #[cfg(test)]
 mod class2716_tests;
 pub mod classmenu;
-#[cfg(test)]
-mod classmenu_tests;
 mod create;
 /// The default IME windows (#2647).
 mod ime;
@@ -111,8 +107,6 @@ mod windowpos;
 mod defwndproc;
 mod input;
 pub mod hittest;
-#[cfg(test)]
-mod hittest_tests;
 mod fetch;
 /// A timer's procedure and the exceptions in it (#2625).
 pub mod timerproc;
@@ -130,7 +124,7 @@ mod load_bitmap;
 mod load_bitmap_tests;
 #[cfg(test)]
 mod dib_section_load_tests;
-pub(crate) use load_bitmap::copy_bitmap;
+pub use load_bitmap::copy_bitmap;
 // The system's own bitmaps, OBM_... (#2717).
 mod system_bitmaps;
 #[cfg(test)]
@@ -141,9 +135,7 @@ mod scroll;
 #[cfg(test)]
 mod scroll_tests;
 /// The scroll bar functions with SB_CTL, messages to the window (#2392).
-pub(in crate::win32) mod scrollctl;
-#[cfg(test)]
-mod scrollctl_tests;
+pub mod scrollctl;
 pub mod bar_colours;
 mod keptbits;
 pub mod dwm_drawn;
@@ -151,27 +143,12 @@ pub mod dwm_drawn;
 mod dwm_drawn_tests;
 pub mod mdi;
 pub mod mdi_scroll;
-#[cfg(test)]
-mod mdi_scroll_tests;
-pub mod mdi_more;
-#[cfg(test)]
-mod mdi_more_tests;
-#[cfg(test)]
-mod mdi_bar_tests;
 mod mdi_keys;
-#[cfg(test)]
-mod mdi_keys_tests;
-#[cfg(test)]
-mod ncmouse_tests;
-mod arrange;
+pub mod arrange;
 mod affinity;
 mod composition;
 #[cfg(test)]
 mod composition_tests;
-#[cfg(test)]
-mod arrange_tests;
-#[cfg(test)]
-mod mdi_tests;
 pub use self::{geometry::*, painting::*, zoom::Zoom, hover::*, iconmetrics::*, sysparams::*, appbar::{sh_app_bar_message, taskbar_rect, AppBar}, sessionparams::*, framemetrics::*, fontmetrics::*, wheel::*, send::*, hooks::*, invalidate::*, classes::*, class_lookup::{class_of_window, class_of_window_mut}, create::*, destroy::*, show::*, focus::*, windowpos::*, defwndproc::*, input::*, hittest::*, fetch::*, script::*, rawinput::*, tracking::*, resources::*, api::*, scroll::*, last_popup::*};
 use self::dispatch::*;
 #[cfg(test)]
@@ -186,9 +163,6 @@ mod covers_tests;
 mod dwmframe_tests;
 #[cfg(test)]
 mod affinity_tests;
-/// What shows of a window made layered before it is given a look (#2120).
-#[cfg(test)]
-mod layered_tests;
 /// RegisterSuspendResumeNotification and RegisterPointerDeviceNotifications (#2132).
 #[cfg(test)]
 mod powernotify_tests;
@@ -270,8 +244,6 @@ mod eraseflag3004_tests;
 #[cfg(test)]
 mod hide2392_tests;
 #[cfg(test)]
-mod nccreate2797_tests;
-#[cfg(test)]
 mod threads2392_tests;
 #[cfg(test)]
 mod timers2624_tests;
@@ -279,14 +251,6 @@ mod timers2624_tests;
 mod layered2393_tests;
 #[cfg(test)]
 mod keyboard_tests;
-#[cfg(test)]
-mod altkeys2233_tests;
-#[cfg(test)]
-mod altmenu2286_tests;
-#[cfg(test)]
-mod popid2720_tests;
-#[cfg(test)]
-mod repeats2287_tests;
 #[cfg(test)]
 mod keyboard2077_tests;
 #[cfg(test)]
@@ -307,8 +271,6 @@ mod iconmetrics_tests;
 mod sysparams_tests;
 #[cfg(test)]
 mod framemetrics_tests;
-#[cfg(test)]
-mod sessionparams_tests;
 #[cfg(test)]
 mod resource_tests;
 /// IsTopLevelWindow (#2198).
@@ -522,7 +484,7 @@ pub fn taskbar_height() -> i32 {
     crate::win32::dpi::scale(TASKBAR_HEIGHT, crate::win32::dpi::shell_dpi())
 }
 
-const CW_USEDEFAULT: i32 = i32::MIN;
+pub const CW_USEDEFAULT: i32 = i32::MIN;
 
 pub fn lo(value: u32) -> i32 {
     value as u16 as i16 as i32
@@ -556,7 +518,7 @@ pub fn tab_default(ctx: &ApiContext, hdc: u32) -> i32 {
     }
     let shared = ctx.shared.borrow();
     let font = shared.gdi.dcs.get(&hdc).map_or(0, |dc| dc.attrs.font);
-    8 * crate::win32::controls::font_base_units(&shared, font).0
+    8 * crate::win32::edit_fonts::font_base_units(&shared, font).0
 }
 
 /// Where each tab-separated piece of a line goes, from the pieces'

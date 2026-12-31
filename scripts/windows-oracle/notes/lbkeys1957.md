@@ -3,7 +3,7 @@ program: lbkeys1957.c
 issues: [1957]
 prints: "What the keys do to a list box of several selected (caret, selection, top item, notifications) and the states its owner-drawn items are drawn with (#1957)"
 kept_as:
-  - crates/otw-win32-core/src/win32/controls/testdata/lbkeys1957-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/lbkeys1957-windows.txt
 ---
 
 # lbkeys1957: `lbkeys1957.c`

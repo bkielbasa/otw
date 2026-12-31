@@ -160,6 +160,7 @@ fn a_32_bit_command_prompt_starts_the_kind_its_redirector_shows() {
     fs::write(drive.join("OTW/TEST.BAT"), WOW64_BATCH).unwrap();
     std::env::set_var("OTW_DRIVE_C", &drive);
     std::env::set_var("OTW_HOST_CLIPBOARD", "0");
+    otw_vm::leaves::register();
     otw_vm::win32::crt::prepare_drive();
 
     let shared = Rc::new(RefCell::new(SharedState::default()));

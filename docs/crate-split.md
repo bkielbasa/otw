@@ -1156,3 +1156,24 @@ built with `-Zbuild-std`, gets it on its own command line in
 
 The ARM64 kernel is 9% smaller than it was with sharing; the x86_64
 ones are the same to the byte (their heap was never inlined).
+
+## Controls, menus, UxTheme and common dialogs (#2821)
+
+Two more families were split out of `otw-win32-core` once it had grown
+past 290k lines:
+
+- `otw-win32-controls` (`controls`, `menu`, `uxtheme`): USER32's
+  built-in controls (`Button`, `Static`, `Edit`, `ListBox`, `ComboBox`,
+  `ScrollBar`, `ComboBoxEx32`, `msctls_progress32`, `msctls_statusbar32`,
+  `RichEdit20W`, `DefDlgProc`, message boxes, MDI's More Windows dialog),
+  menus and accelerators (`menu`), and `UxTheme.dll` visual styles
+  (`uxtheme`). Small core helpers that USER32's window manager and the
+  CRTs share (`printf`, `notify_format`, `edit_fonts`, `theme_state`)
+  stayed in `otw-win32-core`, and `menu` registers its bar/loop hooks
+  through `dlls::menu_hooks`.
+- `otw-win32-dialogs` (`comdlg32`, `filedlg*`, `fontdlg*`, `finddlg`,
+  `pagesetup`, `printdlg*`, `apps`): COMDLG32's Open, Save, Font, Print,
+  Page Setup and Find/Replace dialogs, and OTW's built-in Notepad and
+  Calculator (`apps`), sitting above `otw-win32-controls` and below
+  `otw-win32-shell`.
+

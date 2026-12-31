@@ -3,14 +3,14 @@ program: fdplace2464.c
 issues: [2464]
 prints: "Where a program's first file dialog (IFileOpenDialog, GetOpenFileNameW with an Explorer-style hook and with an old-style one) comes up, by what its owner is: none, a top-level window, a child (sized, empty, hidden), hidden, minimised, maximised, partly off the screen, a popup, owned, message-only, the desktop, destroyed, another thread's, another process's; and where the next ones come up once the first was moved."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/fdplace2464-windows.txt
+  - crates/otw-win32-dialogs/src/win32/testdata/fdplace2464-windows.txt
 ---
 
 # fdplace2464: `fdplace2464.c`
 
 | Program | Prints | Kept as |
 | --- | --- | --- |
-| `fdplace2464.c` (`cl /MT fdplace2464.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib`), 64-bit, `fdplace2464.exe DIALOG OWNER` (`item`, `hook`, `old`; the owners as in the workflow), run by `fdplace2464.yml` on branch `ci-2464`, Windows Server 2025 and 2022 in a matrix | One dialog a run (the `again-` owners: a sequence), each from a copy of the program with a name of its own, for the place a dialog leaves belongs to the program's name: the owner's and its top-level window's place, then the dialog's | `crates/otw-win32-core/src/win32/testdata/fdplace2464-windows.txt`, arranged by owner |
+| `fdplace2464.c` (`cl /MT fdplace2464.c user32.lib gdi32.lib ole32.lib uuid.lib comdlg32.lib shell32.lib`), 64-bit, `fdplace2464.exe DIALOG OWNER` (`item`, `hook`, `old`; the owners as in the workflow), run by `fdplace2464.yml` on branch `ci-2464`, Windows Server 2025 and 2022 in a matrix | One dialog a run (the `again-` owners: a sequence), each from a copy of the program with a name of its own, for the place a dialog leaves belongs to the program's name: the owner's and its top-level window's place, then the dialog's | `crates/otw-win32-dialogs/src/win32/testdata/fdplace2464-windows.txt`, arranged by owner |
 
 Run 52302020467 (2026-12-28), branch `ci-2464`. Server 2022 differs only
 by its work area (728 high, not 720). The runner is at 96 DPI, 1024x768.

@@ -3,7 +3,7 @@ program: uxord2069.c
 issues: [2069]
 prints: "Which UxTheme functions a program built with the Windows SDK imports by ordinal, and what uxtheme.dll answers at those ordinals ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/uxord2069-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/uxord2069-windows.txt
 ---
 
 # uxord2069: `uxord2069.c`

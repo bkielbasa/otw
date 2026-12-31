@@ -7,7 +7,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::{nt6::testing::High, ApiContext, GuestMemory, GuestMemoryAt};
+use crate::win32::{nt6::testing::High, ApiContext, GuestMemory};
 
 const HEAP: u64 = 0x8_0000_0000;
 
@@ -61,33 +61,5 @@ fn draw_text_measures_into_a_rect_above_4_gib() {
     m.write_bytes_at(other, &[0; 16]).unwrap();
     assert_eq!(user32(&ctx, &mut m, "DrawTextW", &[hdc, wide, u64::MAX, other, DT_CALCRECT | DT_SINGLELINE]), height);
     assert_eq!(rect(&mut m, other), measured);
-    low_half_untouched(&m);
-}
-
-/// MessageBoxIndirectA and W read their MSGBOXPARAMS (x64: hwndOwner 8,
-/// lpszText 24, lpszCaption 32, dwStyle 40) and its strings above 4 GiB;
-/// a box no one can answer gives its first button (MB_YESNO: IDYES).
-#[test]
-fn message_box_indirect_reads_its_params_and_strings_above_4_gib() {
-    let (ctx, mut m) = x64();
-    let params = |m: &mut High, at: u64, text: u64, caption: u64, style: u32| {
-        m.write_bytes_at(at, &[0; 80]).unwrap();
-        m.write_u32_at(at, 80).unwrap();
-        m.write_u64_at(at + 24, text).unwrap();
-        m.write_u64_at(at + 32, caption).unwrap();
-        m.write_u32_at(at + 40, style).unwrap();
-        at
-    };
-    let text = put(&mut m, HEAP + 0x100, b"Text up there\0");
-    let caption = put(&mut m, HEAP + 0x200, b"Caption\0");
-    let at = params(&mut m, HEAP + 0x300, text, caption, 0x84);
-    let read = crate::win32::misc::message_box_params(&mut m, at, false);
-    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
-    assert_eq!(read, (0, units("Text up there"), units("Caption"), 0x04), "MB_USERICON off");
-    assert_eq!(user32(&ctx, &mut m, "MessageBoxIndirectA", &[at]), 6);
-    let wide = put(&mut m, HEAP + 0x400, &[b'W', 0, 0x7C, 0x01, 0, 0]);
-    let at = params(&mut m, HEAP + 0x500, wide, 0, 0x01);
-    assert_eq!(crate::win32::misc::message_box_params(&mut m, at, true), (0, vec![u16::from(b'W'), 0x017C], Vec::new(), 0x01));
-    assert_eq!(user32(&ctx, &mut m, "MessageBoxIndirectW", &[at]), 1);
     low_half_untouched(&m);
 }

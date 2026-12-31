@@ -30,9 +30,9 @@ pub mod embed;
 pub mod gpu;
 pub mod devinfo;
 pub mod devinfo_prop;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod gui2261b_lines;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod gui2366_lines;
 pub mod cfgmgr;
 pub mod devnode;
@@ -58,7 +58,11 @@ mod ntdll_more;
 /// NTDLL's Zw names, its Nt functions' second ones (#2255).
 mod zwnames;
 pub mod ucrt;
+pub mod edit_fonts;
+pub mod notify_format;
+pub mod printf;
 pub mod theme;
+pub mod theme_state;
 pub mod access;
 pub mod remote;
 pub mod replacefile;
@@ -107,7 +111,6 @@ pub mod dirwatch;
 pub mod modern;
 pub mod smallapi;
 pub mod strret;
-pub mod uxtheme;
 pub mod native;
 pub mod native_dlls;
 pub mod x64;
@@ -128,28 +131,11 @@ pub mod notifyicon;
 pub mod toasts;
 pub mod jobs;
 pub mod cfb;
-// OTW's own programs: Notepad, Calculator (#2412).
-pub mod apps;
 pub mod clipboard;
 pub mod dragdrop;
 pub mod cmd;
 pub mod com;
 pub mod console;
-pub mod controls;
-pub mod filedlg;
-// COMDLG32's Font dialog (#2466).
-pub mod fontdlg;
-pub mod fontdlg_build;
-pub mod fontdlg_lists;
-// COMDLG32's Find, Replace, Print and Page Setup dialogs (#2643).
-pub mod finddlg;
-pub mod pagesetup;
-pub mod printdlg;
-#[cfg(test)]
-mod printdlg_testing;
-pub mod printdlg_ui;
-pub mod filedlg_kept;
-pub mod filedlg_place;
 pub mod fileop_names;
 pub mod fileattr;
 pub mod file_errors;
@@ -211,7 +197,6 @@ pub mod locks;
 pub mod shares;
 pub mod slow;
 pub mod ipc;
-pub mod menu;
 pub mod misc;
 pub mod pending_moves;
 pub mod msvcrt;
@@ -781,8 +766,8 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         if let Some(named) = smallapi::ordinal_name(dll, *ordinal) {
             return smallapi::arg_count(named);
         }
-        if let Some(named) = uxtheme::ordinal_name(dll, *ordinal) {
-            return uxtheme::ordinal_arg_count(named);
+        if let Some(named) = dlls::registry::uxtheme_ordinal_name(dll, *ordinal) {
+            return dlls::registry::uxtheme_ordinal_arg_count(named);
         }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::arg_count(named);
@@ -840,7 +825,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = services::api::arg_count(name) {
         return Some(count);
     }
-    if let Some(count) = apps::arg_count(name) {
+    if let Some(count) = dlls::registry::apps_arg_count(name) {
         return Some(count);
     }
     if let Some(count) = netcfg::doh::netsh::arg_count(name) {
@@ -902,7 +887,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
         .or_else(|| xp::arg_count(name))
         .or_else(|| comm::arg_count(name))
         .or_else(|| misc::arg_count(name))
-        .or_else(|| uxtheme::arg_count(name))
+        .or_else(|| dlls::registry::uxtheme_arg_count(name))
         .or_else(|| modern::arg_count(name))
         .or_else(|| smallapi::arg_count(name))
     {
@@ -925,7 +910,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     } else if dll.eq_ignore_ascii_case("shlwapi.dll") {
         shlwapi::arg_count(name)
     } else if dll.eq_ignore_ascii_case("comdlg32.dll") {
-        comdlg32::arg_count(name)
+        dlls::registry::comdlg_arg_count(name)
     } else {
         None
     }
@@ -1242,8 +1227,8 @@ pub(crate) fn dispatch_program_routed(
             return smallapi::dispatch(ctx, memory, named, args);
         }
         // UxTheme's dark mode functions (#1029).
-        if let Some(named) = uxtheme::ordinal_name(dll, *ordinal) {
-            return uxtheme::dispatch_ordinal(ctx, named, args);
+        if let Some(named) = dlls::registry::uxtheme_ordinal_name(dll, *ordinal) {
+            return dlls::registry::uxtheme_ordinal_call(ctx, named, args);
         }
         if let Some(named) = shell::ordinal_name(dll, *ordinal) {
             return shell::dispatch(ctx, memory, named, args);
@@ -1349,7 +1334,7 @@ pub(crate) fn dispatch_program_routed(
             return services::api::dispatch(ctx, memory, text, args);
         }
         if may(Stage::Apps) {
-            return apps::dispatch(ctx, memory, text, args);
+            return dlls::registry::apps_call(ctx, &mut *memory, text, args);
         }
         if may(Stage::Netsh) {
             return netcfg::doh::netsh::dispatch(ctx, memory, text, args);
@@ -1461,7 +1446,7 @@ pub(crate) fn dispatch_program_routed(
             return misc::dispatch(ctx, memory, text, args);
         }
         if may(Stage::UxTheme) {
-            return uxtheme::dispatch(ctx, memory, text, args);
+            return dlls::registry::uxtheme_call(ctx, &mut *memory, text, args);
         }
         if may(Stage::Modern) {
             return modern::dispatch(ctx, memory, text, args);
@@ -1486,7 +1471,7 @@ pub(crate) fn dispatch_program_routed(
     } else if dll.eq_ignore_ascii_case("shlwapi.dll") {
         shlwapi::dispatch(ctx, memory, name, args)
     } else if dll.eq_ignore_ascii_case("comdlg32.dll") {
-        comdlg32::dispatch(ctx, memory, name, args)
+        dlls::registry::comdlg_call(ctx, &mut *memory, name, args)
     } else {
         None
     }
@@ -1559,10 +1544,6 @@ pub mod shellexec;
 // ── SHLWAPI ────────────────────────────────────────────────────────────────
 
 mod shlwapi;
-
-// ── COMDLG32 ───────────────────────────────────────────────────────────────
-
-mod comdlg32;
 
 /// The messaging calls that reach a window of another process (see
 /// `xmsg`): None for this process's own windows.

@@ -14,6 +14,7 @@ doctest = false
 [dependencies]
 otw-platform = { path = "../otw-platform", default-features = false }
 otw-win32-core = { path = "../otw-win32-core", default-features = false }
+otw-win32-controls = { path = "../otw-win32-controls", default-features = false }
 
 [dev-dependencies]
 # The test helpers of the crates below.
@@ -29,6 +30,6 @@ otw-win32-dwrite = { path = "../otw-win32-dwrite", default-features = false, fea
 [features]
 default = ["std", "emulator"]
 # The host's standard library; without it the crate builds for bare metal.
-std = ["otw-platform/std", "otw-win32-core/std"]
+std = ["otw-platform/std", "otw-win32-core/std", "otw-win32-controls/std"]
 # The Unicorn CPU backend (the headless runner).
-emulator = ["std", "otw-win32-core/emulator"]
+emulator = ["std", "otw-win32-core/emulator", "otw-win32-controls/emulator"]

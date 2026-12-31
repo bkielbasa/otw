@@ -3,7 +3,7 @@ program: bufanim2831.c
 issues: [2831]
 prints: "BeginBufferedAnimation and its family with client-area animations off and on (what Begin gives, what End, Render and Stop answer and draw, bad arguments); GetEffectiveRightsFromAcl for trustees against groups, orders of entries, mask bits and bad arguments"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/bufanim2831-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/bufanim2831-windows.txt
   - crates/otw-win32-core/src/win32/security/testdata/effrights2831-windows.txt
 ---
 

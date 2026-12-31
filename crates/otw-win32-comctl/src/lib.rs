@@ -37,6 +37,7 @@ pub mod win32 {
     use crate::platform::prelude::*;
 
     pub use otw_win32_core::win32::*;
+    pub use ::otw_win32_controls::win32::{controls, menu, uxtheme};
 
     pub mod browsefolder;
     pub mod comctl32;
@@ -85,8 +86,10 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 // as a `Vm` does.
 #[cfg(test)]
 otw_win32_core::before_unit_tests! {
+    win32::menu::register_hooks();
     win32::dlls::register(&[
         &win32::comctl32::DLL,
+        &win32::controls::DLL,
         // Uniscribe shapes the lines DrawText draws (a label's kerning).
         &otw_win32_dwrite::win32::usp10::DLL,
     ]);

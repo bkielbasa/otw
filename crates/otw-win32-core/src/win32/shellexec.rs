@@ -86,7 +86,7 @@ pub fn execute(ctx: &ApiContext, memory: &mut dyn GuestMemory, call: &Call) -> A
             if let Some(text) = text {
                 let units = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
                 // MB_ICONERROR
-                crate::win32::controls::message_box_wide(ctx, memory, call.owner, &units(&text), &units(&title(ctx, call)), 0x10, true);
+                crate::win32::dlls::registry::message_box_wide(ctx, memory, call.owner, &units(&text), &units(&title(ctx, call)), 0x10, true);
             }
             ctx.shared.borrow_mut().last_error = error;
             Answer { value: failure.0, process: 0 }

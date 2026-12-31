@@ -3,7 +3,7 @@ program: bmclick2723.c
 issues: [2723]
 prints: "What a push button, check box, group box, radio button and split button get and tell their parent on BM_CLICK, a sent press and Space when something comes between: the button disabled, hidden, in an inactive or disabled window; the capture, the focus or the button gone while the focus moves; a message box; BM_CLICK sent again from inside; with a comctl32 6 manifest and without"
 kept_as:
-  - crates/otw-win32-core/src/win32/controls/testdata/bmclick2723-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/bmclick2723-windows.txt
 ---
 
 # bmclick2723: `bmclick2723.c`

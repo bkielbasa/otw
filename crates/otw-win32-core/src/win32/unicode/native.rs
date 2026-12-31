@@ -1184,7 +1184,7 @@ pub(super) fn native(
 }
 
 /// Paths of the special folders (`CSIDL_*`).
-pub(crate) fn special_folder(ctx: &ApiContext, csidl: u32) -> Option<String> {
+pub fn special_folder(ctx: &ApiContext, csidl: u32) -> Option<String> {
     // CSIDL_SYSTEM: the system folder the process is told (System32,
     // which is SysWOW64 for it, for a 32-bit program under WOW64).
     if csidl & 0xFF == 0x25 {

@@ -3,7 +3,7 @@ program: mnemonic2880.c
 issues: [2880]
 prints: "What Alt+letter does in a wizard with a page: which control gets it (buttons, check boxes, labels, group boxes; disabled, hidden, the same letter twice, the focus on the match), the messages it gets, the WM_COMMAND and the focus"
 kept_as:
-  - crates/otw-win32-core/src/win32/controls/testdata/mnemonic2880-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/mnemonic2880-windows.txt
 ---
 
 # mnemonic2880: `mnemonic2880.c`

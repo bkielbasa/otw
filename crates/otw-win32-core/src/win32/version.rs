@@ -174,7 +174,7 @@ fn system_dll_in_folder(ctx: &ApiContext, path: &[u8]) -> Option<String> {
 
 /// A version node: wLength, wValueLength, wType (1 for text), its key in
 /// UTF-16, the value and the children, each on 32 bits.
-pub(crate) fn node(key: &str, value: &[u8], value_length: u16, text: bool, children: &[Vec<u8>]) -> Vec<u8> {
+pub fn node(key: &str, value: &[u8], value_length: u16, text: bool, children: &[Vec<u8>]) -> Vec<u8> {
     let pad = |bytes: &mut Vec<u8>| bytes.resize(bytes.len().next_multiple_of(4), 0);
     let mut bytes = vec![0u8; 6];
     bytes.extend(key.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));

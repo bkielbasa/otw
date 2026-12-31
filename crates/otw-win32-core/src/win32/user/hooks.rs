@@ -146,7 +146,7 @@ fn call_hooks_from(
 /// Call the hook chain of `kind` from the top. `lparam` whole: a 64-bit
 /// program's MSG may be above 4 GiB (#2062); the structures OTW makes
 /// for a hook are in its scratch memory below 4 GiB, zero-extended.
-pub(crate) fn call_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, code: u32, wparam: u32, lparam: u64) -> Option<u32> {
+pub fn call_hooks(ctx: &ApiContext, memory: &mut dyn GuestMemory, kind: i32, code: u32, wparam: u32, lparam: u64) -> Option<u32> {
     call_hooks_from(ctx, memory, kind, 0, code, u64::from(wparam), lparam)
 }
 

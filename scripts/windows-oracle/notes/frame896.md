@@ -3,7 +3,7 @@ program: frame896.c
 issues: [896]
 prints: "the frame's metrics, AdjustWindowRectEx of 38 top-level and 10 child kinds of frame, each window's client ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/frame896-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/frame896-windows.txt
 ---
 
 # frame896: `frame896.c`
