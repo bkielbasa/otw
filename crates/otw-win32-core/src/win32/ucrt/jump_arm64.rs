@@ -51,18 +51,7 @@ pub(super) fn set_jump(memory: &mut dyn GuestMemory, buffer: u64, frame: u64) {
 
 /// `registers` as the thread goes on with them at the buffer's place.
 pub(crate) fn restore(memory: &mut dyn GuestMemory, buffer: u64, registers: &mut FullRegisters) {
-    let word = |memory: &mut dyn GuestMemory, offset: u64| memory.read_u64_at(buffer + offset).unwrap_or(0);
-    for index in 0..11 {
-        registers.arm64_x[19 + index] = word(memory, X19 + 8 * index as u64);
-    }
-    registers.arm64_x[30] = word(memory, LR);
-    registers.arm64_pc = registers.arm64_x[30];
-    registers.arm64_sp = word(memory, SP);
-    registers.fpcr = memory.read_u32_at(buffer + FPCR).unwrap_or(0);
-    registers.fpsr = memory.read_u32_at(buffer + FPSR).unwrap_or(0);
-    for index in 0..8 {
-        registers.v[8 + index] = u128::from(word(memory, D8 + 8 * index as u64)).to_le_bytes();
-    }
+    crate::win32::crt_base::restore_arm64_jump(memory, buffer, registers);
 }
 
 /// Go back to where `setjmp` saved, `setjmp` returning `value`.

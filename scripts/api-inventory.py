@@ -444,7 +444,7 @@ OWNERS = [(re.compile(r'(?:^|/)' + path + '$'), frozenset(stems.split())) for pa
     (r'console/conio\.rs', 'ucrtbase msvcrt'),
     (r'win32/cxx\.rs', 'ucrtbase msvcrt'),  # 32-bit exception handlers
     (r'win32/ntdll_crt(?:\.rs|/.*)', 'ntdll'),
-    (r'win32/(?:crt|msvcrt(?:20|64)?|msvcrt/.*|seh64/cxx_frame)\.rs', 'msvcrt'),
+    (r'win32/(?:msvcrt(?:20|64)?(?:\.rs|/.*)|seh64/cxx_frame\.rs)', 'msvcrt'),
     (r'otw-kernel/src/terminate\.rs', 'ntdll'),
     (r'win32/com\.rs', 'ole32'),
     (r'win32/oleaut\.rs', 'oleaut32'),

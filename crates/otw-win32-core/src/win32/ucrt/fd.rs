@@ -154,69 +154,8 @@ fn pipe_failed(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) {
     }
 }
 
-/// A program's stderr with no console, gathered into whole lines before
-/// it reaches the runner's own stderr (`lockless`'s `fputc` too).
-///
-/// msvcrt's stderr is unbuffered: VLC writes its log a character a call
-/// (#220). The runner's own diagnostics (`[gl frames]`, `[class]`) go to
-/// the same stderr from other host threads, a whole line a write, and one
-/// landed in the middle of VLC's "Decoder wait done" line: the log said
-/// `main input debug: Dec[gl frames] draws are...` and then `oder wait
-/// done in 2646 ms`, and vlc_play's test, which looks for the line, failed
-/// as though VLC had stalled (#366). Written a line at a time, under
-/// stderr's lock as a diagnostic is, neither cuts the other.
-pub struct StderrLines(std::sync::Mutex<crate::platform::lines::Lines>);
-
-impl StderrLines {
-    pub const fn new() -> Self {
-        Self(std::sync::Mutex::new(crate::platform::lines::Lines::new()))
-    }
-
-    /// Take `bytes`; `out` gets the lines they complete, each with its
-    /// line break, all in one write (outside this gatherer's lock).
-    pub fn write(&self, bytes: &[u8], out: impl FnOnce(&[u8]) -> Option<()>) -> Option<()> {
-        let mut whole = Vec::new();
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).write(bytes, &mut |line| {
-            whole.extend_from_slice(line);
-            whole.push(b'\n');
-        });
-        if whole.is_empty() {
-            return Some(());
-        }
-        out(&whole)
-    }
-
-    /// Hand out a line not ended yet (the program ends).
-    pub fn flush(&self, out: impl FnOnce(&[u8]) -> Option<()>) -> Option<()> {
-        let mut rest = Vec::new();
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).flush(&mut |line| rest.extend_from_slice(line));
-        if rest.is_empty() {
-            return Some(());
-        }
-        rest.push(b'\n');
-        out(&rest)
-    }
-}
-
-impl Default for StderrLines {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// The programs' stderr ([`StderrLines`]).
-static STDERR_LINES: StderrLines = StderrLines::new();
-
-/// Write `bytes` of a program's stderr (no console) to the runner's
-/// stderr, a whole line at a time ([`StderrLines`]).
-pub(crate) fn to_stderr(bytes: &[u8]) -> Option<()> {
-    STDERR_LINES.write(bytes, |lines| std::io::stderr().write_all(lines).ok())
-}
-
-/// A program ends: what it wrote to stderr after its last line break.
-pub(crate) fn flush_stderr() {
-    let _ = STDERR_LINES.flush(|rest| std::io::stderr().write_all(rest).ok());
-}
+pub use crate::win32::crt_base::StderrLines;
+pub(crate) use crate::win32::crt_base::{flush_stderr, to_stderr};
 
 /// Read up to `length` bytes from descriptor `fd`, as its mode says: a
 /// text-mode one's CR LF a line feed, its Ctrl+Z the end (#942).

@@ -265,7 +265,8 @@ impl Program {
 
     fn settled(&self) -> bool {
         let shared = self.ctx.shared.borrow();
-        shared.cxx32.catches.is_empty() && shared.cxx32.guards.is_empty()
+        let cxx = &shared.ext.get::<CrtProcessState>().cxx32;
+        cxx.catches.is_empty() && cxx.guards.is_empty()
     }
 }
 
@@ -518,7 +519,7 @@ fn each_thread_has_its_own_exceptions() {
     let thrown = Thrown { object: OBJECT.into(), info: THROW_DERIVED.into(), base: 0 };
     let thread = p.current_thread() + 1;
     let active = Active { thread, id: 1, frame: MIDDLE, high: 0, catch_high: 1, record: 0, thrown, left: false };
-    p.ctx.shared.borrow_mut().cxx32.catches.push(active);
+    p.ctx.shared.borrow_mut().ext.get_mut::<CrtProcessState>().cxx32.catches.push(active);
     p.middle(&[(HT_STD_DOTDOT, DOTDOT, 0, CATCH)], 1);
     p.throw(0, 0);
     assert_eq!((p.on_at(), p.exit), (None, Some(CXX_EXCEPTION)));

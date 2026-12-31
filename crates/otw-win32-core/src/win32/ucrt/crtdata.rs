@@ -239,7 +239,7 @@ pub(crate) fn locale_variables(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
         let _ = memory.write_ptr(at, table);
     }
     // (The loader's, or the one GetProcAddress gave.)
-    let native = ctx.shared.borrow().ucrt.native.get("MSVCRT.dll!__mb_cur_max").copied();
+    let native = ctx.shared.borrow().native_thunks.get("MSVCRT.dll!__mb_cur_max").copied();
     for at in [ctx.builtin.get("__variable___mb_cur_max").copied(), native].into_iter().flatten() {
         let _ = memory.write_u32(at, ctype.max_bytes());
     }

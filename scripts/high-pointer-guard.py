@@ -1168,8 +1168,8 @@ ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-console/src/win32"
 WIN32 = "crates/otw-win32-core/src/win32/"
 X86_FILES = {
     WIN32 + "msvcrt.rs": "32-bit MSVCRT (a 64-bit program's is msvcrt64.rs, x64::dispatch)",
-    WIN32 + "msvcrt20.rs": "MSVCRT20, which 64-bit Windows does not have",
-    WIN32 + "crt.rs": "MSVCRT20's C library (msvcrt20.rs)",
+    WIN32 + "msvcrt20/mod.rs": "MSVCRT20, which 64-bit Windows does not have",
+    WIN32 + "msvcrt20/clib.rs": "MSVCRT20's C library (msvcrt20/mod.rs)",
     WIN32 + "ucrt/x86.rs": "the UCRT through the 32-bit stack (a 64-bit program's is ucrt::call)",
     WIN32 + "seh32.rs": "a 32-bit process's exception calls (a 64-bit one's are seh64's)",
     WIN32 + "cxx.rs": "a 32-bit process's C++ exceptions and __except (a 64-bit one's are seh64's)",
@@ -3188,7 +3188,7 @@ def self_test_reach():
         "Foo" | "Bar" => memory.write_u32(p(0), 1),
 '''
     # A file only the 32-bit path reaches: each arm is a 32-bit one's.
-    found = survey_text(WIN32 + "msvcrt20.rs", arm)
+    found = survey_text(WIN32 + "msvcrt20/mod.rs", arm)
     assert len(found) == 2 and all(why and "MSVCRT20" in why for _, why in found), found
     # An arm the 64-bit path answers first is a 32-bit one's; one with a
     # name it does not, or one in a module asked before (the console) or
@@ -3269,7 +3269,8 @@ fn x64_function(ctx: &ApiContext, name: &str) -> Option<u64> {
         # The check leaves a guarded name's arm alone in a file only a
         # 32-bit program reaches, not in another.
         cut = '"strcpy" => { let _ = memory.write_u32(args[0], 1); }\n'
-        for name in ("msvcrt20.rs", "misc.rs"):
+        os.makedirs(os.path.join(src, "msvcrt20"), exist_ok=True)
+        for name in ("msvcrt20/mod.rs", "misc.rs"):
             with open(os.path.join(src, name), "w", encoding="utf-8") as f:
                 f.write(cut)
         assert [p.split(":")[0] for p in check_tree(root)] == [WIN32 + "misc.rs"], check_tree(root)

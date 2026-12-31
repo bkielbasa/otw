@@ -79,9 +79,13 @@ impl Drop for Mark<'_> {
 /// through `state`: every call of the program comes here, and the runtime's
 /// first look at its state, which takes the descriptors its parent gave,
 /// is not to be made by one that is none of the runtime's.)
-fn set(ctx: &ApiContext, thread: u32, msvcrt: bool) -> bool {
-    let marks = &mut ctx.shared.borrow_mut().ucrt.invalid.msvcrt;
-    if msvcrt { !marks.insert(thread) } else { marks.remove(&thread) }
+pub(crate) fn set(ctx: &ApiContext, thread: u32, msvcrt: bool) -> bool {
+    let mut shared = ctx.shared.borrow_mut();
+    if msvcrt {
+        !shared.ext.get_mut::<hooks::CrtProcessState>().ucrt.invalid.msvcrt.insert(thread)
+    } else {
+        shared.ext.find_mut::<hooks::CrtProcessState>().is_some_and(|c| c.ucrt.invalid.msvcrt.remove(&thread))
+    }
 }
 
 /// `thread`'s calls made while the answer lives are MSVCRT.DLL's.
@@ -98,7 +102,7 @@ pub(crate) fn program_call(ctx: &ApiContext, thread: u32) -> Mark<'_> {
 /// Whether the call being served is MSVCRT.DLL's.
 pub(crate) fn is_msvcrt(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
     let thread = memory.current_thread();
-    state(ctx, |s| s.invalid.msvcrt.contains(&thread))
+    ctx.shared.borrow().ext.find::<hooks::CrtProcessState>().is_some_and(|c| c.ucrt.invalid.msvcrt.contains(&thread))
 }
 
 /// The handlers and what became of the process.

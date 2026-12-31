@@ -13,7 +13,48 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{cstr_cmp, ucrt::scan_units, GuestMemory};
+use crate::win32::{cstr_cmp, GuestMemory};
+
+/// The first unit of the NUL-terminated string at `va` (`wide`: UTF-16)
+/// that `stop` holds for, looked for in at most `limit` units: its index
+/// and the unit, or the string's length (the limit, or where its memory
+/// ends) and None. `stop` sees each unit before it in order. The string
+/// is read in a short piece, then a page at a time, and no further than
+/// the scan goes: GIMP 3's strspn calls over long texts read the whole
+/// text each time, 51 µs a call, seven seconds of its start (#2196).
+pub fn scan_units(memory: &mut dyn GuestMemory, va: u64, wide: bool, limit: usize, mut stop: impl FnMut(u16) -> bool) -> (usize, Option<u16>) {
+    let unit = if wide { 2 } else { 1 };
+    let mut index = 0usize;
+    if va == 0 {
+        return (0, None);
+    }
+    let mut piece = 256usize;
+    // (As far as `units_until_nul` reads at most.)
+    while index < limit && index * unit < 1 << 26 {
+        let at = va.wrapping_add((index * unit) as u64);
+        let length = piece.min((0x1000 - (at & 0xFFF)) as usize);
+        let length = if length < unit { unit } else { length - length % unit };
+        // A mapping smaller than a page: shorter reads.
+        let Some(chunk) = [length, 64.min(length), unit].into_iter().find_map(|n| memory.read_bytes_at(at, n)) else {
+            break;
+        };
+        for bytes in chunk.chunks_exact(unit) {
+            let u = if wide { u16::from_le_bytes([bytes[0], bytes[1]]) } else { u16::from(bytes[0]) };
+            if index >= limit || u == 0 {
+                return (index, None);
+            }
+            if stop(u) {
+                return (index, Some(u));
+            }
+            index += 1;
+        }
+        if chunk.len() < unit {
+            break;
+        }
+        piece = 0x1000;
+    }
+    (index, None)
+}
 
 /// The length of the string at `va`.
 fn length(memory: &mut dyn GuestMemory, va: u64) -> usize {
@@ -64,7 +105,7 @@ pub(crate) fn compare(memory: &mut dyn GuestMemory, a: u64, b: u64, most: usize,
 /// call goes on from is kept at `place`. (It stays at the text's end once
 /// that is used up: a 32-bit MSVCRT's `_mbstok` goes on from the same
 /// place, #2425.)
-pub(super) fn token(memory: &mut dyn GuestMemory, start: u64, delimiters: u64, place: u32) -> u64 {
+pub(crate) fn token(memory: &mut dyn GuestMemory, start: u64, delimiters: u64, place: u32) -> u64 {
     let delimiters = whole(memory, delimiters);
     let among = |unit: u16| delimiters.contains(&(unit as u8));
     let (skipped, first) = scan_units(memory, start, false, usize::MAX, |unit| !among(unit));

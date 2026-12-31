@@ -159,9 +159,10 @@ pub struct SharedState {
     /// Win95 offers 64 per-process thread-local storage slots. `None` means
     /// the slot has not been allocated by `TlsAlloc`.
     pub tls_slots: Vec<Option<u32>>,
-    pub crt: CrtGlobals,
-    /// MSVCRT's wide start-up variables (made when first asked for).
-    pub msvcrt: msvcrt::WideGlobals,
+    /// Native functions placed in this process at run time
+    /// (`native::address`), and the page they are written to.
+    pub native_page: Option<(u32, u32)>,
+    pub native_thunks: HashMap<String, u32>,
     pub heap: GuestHeap,
     pub gdi: crate::win32::gdi::GdiState,
     /// Host files opened by CreateFileA/_lopen/fopen, keyed by guest handle.
@@ -174,8 +175,6 @@ pub struct SharedState {
     pub own_inheritable: std::collections::HashSet<u32>,
     /// Process start (GetProcessTimes' creation time).
     pub started: std::time::Instant,
-    pub crt_tables: crate::win32::crt::CrtTables,
-    pub ucrt: ucrt::State,
     pub nt: nt::State,
     /// NT keyed events and the releases kept for their keys.
     pub keyed: keyed::State,
@@ -223,8 +222,6 @@ pub struct SharedState {
     pub uia_reserved: [u32; 2],
     /// Guest address of the running object table object.
     pub rot: u32,
-    /// The C++ exceptions of a 32-bit process's threads.
-    pub cxx32: crate::win32::cxx::Cxx32,
     /// The IDataObject returned by OleGetClipboard in this process.
     pub clipboard_object: u32,
     /// System clipboard contents (kept across process launches).
@@ -503,15 +500,13 @@ impl Default for SharedState {
             registered_messages: 0xC000,
             last_error: 0,
             tls_slots: vec![None; 64],
-            crt: CrtGlobals::default(),
-            msvcrt: msvcrt::WideGlobals::default(),
+            native_page: None,
+            native_thunks: HashMap::new(),
             heap: GuestHeap::default(),
             gdi: crate::win32::gdi::GdiState::default(),
             files: HashMap::new(),
             own_inheritable: std::collections::HashSet::new(),
             started: std::time::Instant::now(),
-            crt_tables: crate::win32::crt::CrtTables::default(),
-            ucrt: ucrt::State::default(),
             nt: nt::State::default(),
             keyed: keyed::State::default(),
             nt6: nt6::State::default(),
@@ -538,7 +533,6 @@ impl Default for SharedState {
             rot: 0,
             clipboard: crate::win32::clipboard::Clipboard::default(),
             clipboard_object: 0,
-            cxx32: Default::default(),
             dynamic_imports: Vec::new(),
             dynamic_resolved: Vec::new(),
             dynamic_index: HashMap::new(),
@@ -657,12 +651,10 @@ impl SharedState {
         dlls::registry::reset_for_process(self);
         self.ext.reset::<netcfg::watch::Watch>();
         self.tls_slots = vec![None; 64];
-        self.crt = CrtGlobals::default();
         self.heap.reset();
         self.gdi = crate::win32::gdi::GdiState::default();
         self.files.clear();
         self.started = std::time::Instant::now();
-        self.crt_tables = crate::win32::crt::CrtTables::default();
         self.fpu_result = None;
         self.global_atoms.clear();
         self.file_paths.clear();
@@ -678,7 +670,6 @@ impl SharedState {
         // Clipboard data outlives the process; its handles do not.
         self.clipboard.reset_process();
         self.clipboard_object = 0;
-        self.cxx32.clear();
         self.dynamic_imports.clear();
         self.dynamic_resolved.clear();
         self.dynamic_index.clear();

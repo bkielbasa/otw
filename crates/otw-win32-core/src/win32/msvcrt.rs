@@ -43,10 +43,7 @@ pub(crate) use vars::get_environ;
 pub(crate) use vars::fill_imported;
 pub use vars::{fills_at_first_call, IMPORTED_BLOCKS};
 
-/// Whether `dll` is MSVCRT.DLL.
-pub fn is_msvcrt(dll: &str) -> bool {
-    dll.eq_ignore_ascii_case("msvcrt.dll") || dll.eq_ignore_ascii_case("msvcrt")
-}
+pub use crate::win32::crt_base::is_msvcrt;
 
 /// Stack slots read after the fixed arguments of a function that takes a
 /// variable number (the caller's frame beyond them is read, not used).
@@ -272,7 +269,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, a
 /// MSVCRT answer NULL with EINVAL and keep a place of `_mbstok`'s own).
 fn mbstok(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<ApiOutcome> {
     let (text, delimiters) = (args.first().copied().unwrap_or(0), args.get(1).copied().unwrap_or(0));
-    let place = super::crt::strtok_place(ctx, memory);
+    let place = super::msvcrt20::clib::strtok_place(ctx, memory);
     if mbstok_faults(text, delimiters, memory.read_u32(place).unwrap_or(0)) {
         // (Reading address 0; cdecl: the caller removes the arguments.)
         return Some(eh::raise(memory, eh::STATUS_ACCESS_VIOLATION, 0, &[0, 0], 0));
@@ -564,7 +561,7 @@ pub struct WideGlobals {
 }
 
 fn wide_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> WideGlobals {
-    let current = ctx.shared.borrow().msvcrt;
+    let current = ctx.shared.borrow().ext.get::<ucrt::hooks::CrtProcessState>().msvcrt;
     if current.command_line != 0 {
         return current;
     }
@@ -587,7 +584,7 @@ fn wide_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> WideGlobals {
         let _ = memory.write_u32(globals.command_line, text);
         let _ = memory.write_u32(globals.environment_block, 0);
         let _ = memory.write_u32(globals.environment, globals.environment_block);
-        shared.msvcrt = globals;
+        shared.ext.get_mut::<ucrt::hooks::CrtProcessState>().msvcrt = globals;
         globals
     };
     globals
@@ -647,7 +644,7 @@ pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> O
         return None;
     }
     let key = format!("MSVCRT.dll!{name}");
-    if let Some(&at) = ctx.shared.borrow().ucrt.native.get(&key) {
+    if let Some(&at) = ctx.shared.borrow().native_thunks.get(&key) {
         return Some(at);
     }
     let alloc = |size: u32| ctx.shared.borrow_mut().bump_alloc(size);
@@ -707,7 +704,7 @@ pub fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> O
     if at == 0 {
         return None;
     }
-    ctx.shared.borrow_mut().ucrt.native.insert(key, at);
+    ctx.shared.borrow_mut().native_thunks.insert(key, at);
     Some(at)
 }
 

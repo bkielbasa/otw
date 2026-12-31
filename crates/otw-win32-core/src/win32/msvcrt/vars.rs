@@ -36,9 +36,7 @@ fn version(ctx: &ApiContext, name: &str) -> Option<u32> {
     })
 }
 
-/// Set in the context when the program's own import table names one of
-/// the blocks [`fill_imported`] fills in.
-pub const IMPORTED_BLOCKS: &str = "__msvcrt_imported_blocks";
+pub use crate::win32::crt_base::IMPORTED_BLOCKS;
 
 /// Whether `name` is data the loader leaves room for and the runtime
 /// fills in at the program's first call (`data_import`'s `Zeroed`).
@@ -60,7 +58,7 @@ pub(crate) fn fill_imported(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     for name in ["_osver", "_winver", "_winmajor", "_winminor", "_osplatform"] {
         if let (Some(at), Some(value)) = (block(name), version(ctx, name)) {
             let _ = memory.write_u32(at, value);
-            ctx.shared.borrow_mut().ucrt.native.insert(format!("MSVCRT.dll!{name}"), at);
+            ctx.shared.borrow_mut().native_thunks.insert(format!("MSVCRT.dll!{name}"), at);
         }
     }
     if let Some(at) = block("_mbctype") {
@@ -119,12 +117,12 @@ pub(super) fn variable(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
     }
     let value = version(ctx, name)?;
     let key = format!("MSVCRT.dll!{name}");
-    if let Some(&at) = ctx.shared.borrow().ucrt.native.get(&key) {
+    if let Some(&at) = ctx.shared.borrow().native_thunks.get(&key) {
         return Some(at);
     }
     let at = ctx.shared.borrow_mut().bump_alloc(4);
     memory.write_u32(at, value)?;
-    ctx.shared.borrow_mut().ucrt.native.insert(key, at);
+    ctx.shared.borrow_mut().native_thunks.insert(key, at);
     Some(at)
 }
 

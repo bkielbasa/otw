@@ -14,9 +14,11 @@ use crate::win32;
 
 /// Register the leaves with the core (again: nothing).
 pub fn register() {
+    win32::ucrt::register_hooks();
     win32::console::register_hooks();
     win32::menu::register_hooks();
     win32::dlls::register(&[
+        &win32::ucrt::DLL,
         &win32::console::DLL,
         &win32::dwrite::DLL,
         &win32::usp10::DLL,

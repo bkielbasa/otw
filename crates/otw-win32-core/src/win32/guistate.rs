@@ -814,19 +814,6 @@ pub struct GuestMenu {
     pub popup: bool,
 }
 
-/// Persistent addresses behind the MSVC runtime's pointer-returning globals.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CrtGlobals {
-    pub initialized: bool,
-    pub argc: u32,
-    pub argv_slot: u32,
-    pub argv: u32,
-    pub command_line: u32,
-    pub commode: u32,
-    pub fmode: u32,
-    pub rand_state: u32,
-}
-
 /// A menu loop under way, as the rest of USER sees it (its open popups
 /// are `GuiState::open_menus`): what ending it from DestroyWindow needs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

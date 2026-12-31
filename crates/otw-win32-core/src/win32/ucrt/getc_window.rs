@@ -113,14 +113,14 @@ pub(super) fn forget(ctx: &ApiContext, file: u32) {
 /// Before a call of the process: every window is taken back, and each
 /// stream's buffer is where the program's code left it.
 pub(crate) fn take_back(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
-    if ctx.shared.borrow().ucrt.getc.shown.is_empty() {
+    if ctx.shared.borrow().ext.find::<hooks::CrtProcessState>().is_none_or(|c| c.ucrt.getc.shown.is_empty()) {
         return;
     }
-    let shown = core::mem::take(&mut ctx.shared.borrow_mut().ucrt.getc.shown);
+    let shown = core::mem::take(&mut ctx.shared.borrow_mut().ext.get_mut::<hooks::CrtProcessState>().ucrt.getc.shown);
     for file in shown {
         let Some(place) = close(memory, file) else { continue };
         let mut shared = ctx.shared.borrow_mut();
-        let state = &mut shared.ucrt;
+        let state = &mut shared.ext.get_mut::<hooks::CrtProcessState>().ucrt;
         let fills = state.getc.rooms.get(&file).map(|room| room.fills);
         if let Some(buffer) = state.buffers.get_mut(&file).filter(|buffer| Some(buffer.fills) == fills) {
             buffer.taken = (place as usize).min(buffer.read.len());
@@ -157,7 +157,8 @@ pub(crate) fn asked_file(ctx: &ApiContext, file: u64) {
     if !shared.x64 || shared.arm64 {
         return;
     }
-    let state = &mut shared.ucrt;
+    let Some(crt) = shared.ext.find_mut::<hooks::CrtProcessState>() else { return };
+    let state = &mut crt.ucrt;
     if !state.streams.contains_key(&file) || state.getc.asked.contains(&file) {
         return;
     }
@@ -175,7 +176,7 @@ pub(crate) fn runtime_call(ctx: &ApiContext, dll: &str) -> bool {
     let starts = |start: &str| dll.get(..start.len()).is_some_and(|text| text.eq_ignore_ascii_case(start));
     let runtime = starts("api-ms-win-crt-") || starts("ucrtbase") || starts("msvc") || starts("vcruntime") || starts("crtdll");
     if runtime {
-        ctx.shared.borrow_mut().ucrt.getc.runtime_calls += 1;
+        ctx.shared.borrow_mut().ext.get_mut::<hooks::CrtProcessState>().ucrt.getc.runtime_calls += 1;
     }
     runtime
 }
@@ -186,7 +187,8 @@ pub(crate) fn runtime_call(ctx: &ApiContext, dll: &str) -> bool {
 pub(crate) fn call_over(ctx: &ApiContext, memory: &mut dyn GuestMemory, runtime: bool) {
     let asked = {
         let mut shared = ctx.shared.borrow_mut();
-        let windows = &mut shared.ucrt.getc;
+        let Some(crt) = shared.ext.find_mut::<hooks::CrtProcessState>() else { return };
+        let windows = &mut crt.ucrt.getc;
         if runtime {
             windows.runtime_calls = windows.runtime_calls.saturating_sub(1);
         }
@@ -204,7 +206,7 @@ pub(crate) fn call_over(ctx: &ApiContext, memory: &mut dyn GuestMemory, runtime:
 /// number, its length and the place.
 fn fill(ctx: &ApiContext, file: u32) -> Option<(u32, usize, usize)> {
     let shared = ctx.shared.borrow();
-    let state = &shared.ucrt;
+    let state = &shared.ext.find::<hooks::CrtProcessState>()?.ucrt;
     let stream = state.streams.get(&file)?;
     let plain = stream.standard.is_none() && stream.fd > 2 && stream.pushed.is_empty() && !stream.eof && !stream.error;
     let on_file = matches!(state.fds.get(&stream.fd), Some(Fd::File(handle)) if shared.files.contains_key(handle));
@@ -270,5 +272,5 @@ fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32) {
 /// Whether the `FILE` at `file` shows its fill now.
 #[cfg(test)]
 pub(crate) fn shown(ctx: &ApiContext, file: u64) -> bool {
-    heap_block(file).is_some_and(|file| ctx.shared.borrow().ucrt.getc.shown.contains(&file))
+    heap_block(file).is_some_and(|file| ctx.shared.borrow().ext.find::<hooks::CrtProcessState>().is_some_and(|c| c.ucrt.getc.shown.contains(&file)))
 }

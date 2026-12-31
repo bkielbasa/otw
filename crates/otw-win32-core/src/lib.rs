@@ -162,3 +162,9 @@ pub(crate) fn unit_tests() -> bool {
     testing::on()
 }
 
+#[cfg(test)]
+crate::before_unit_tests! {
+    win32::ucrt::register_hooks();
+    win32::dlls::register(&[&win32::ucrt::DLL]);
+}
+

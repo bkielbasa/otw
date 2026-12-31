@@ -29,9 +29,10 @@ pub(crate) fn waiting_character(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     let va = heap_block(file)?;
     let on_file = {
         let shared = ctx.shared.borrow();
-        let stream = shared.ucrt.streams.get(&va)?;
+        let ucrt = &shared.ext.find::<hooks::CrtProcessState>()?.ucrt;
+        let stream = ucrt.streams.get(&va)?;
         let plain = stream.standard.is_none() && stream.fd > 2 && stream.pushed.is_empty();
-        plain && matches!(shared.ucrt.fds.get(&stream.fd), Some(Fd::File(handle)) if shared.files.contains_key(handle))
+        plain && matches!(ucrt.fds.get(&stream.fd), Some(Fd::File(handle)) if shared.files.contains_key(handle))
     };
     if !on_file {
         return None;
@@ -41,7 +42,7 @@ pub(crate) fn waiting_character(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
         return None;
     }
     let mut shared = ctx.shared.borrow_mut();
-    let buffer = shared.ucrt.buffers.get_mut(&va)?;
+    let buffer = shared.ext.find_mut::<hooks::CrtProcessState>()?.ucrt.buffers.get_mut(&va)?;
     if !buffer.write.is_empty() {
         return None;
     }

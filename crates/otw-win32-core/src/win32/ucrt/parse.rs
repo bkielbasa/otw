@@ -50,23 +50,7 @@ pub(super) fn ctype(c: u32) -> u16 {
     flags
 }
 
-pub(super) fn lower_unit(unit: u16) -> u16 {
-    char::from_u32(unit as u32)
-        .map(|c| {
-            let mut l = c.to_lowercase();
-            if l.len() == 1 { l.next().unwrap_or(c) as u32 as u16 } else { unit }
-        })
-        .unwrap_or(unit)
-}
-
-pub(in crate::win32) fn upper_unit(unit: u16) -> u16 {
-    char::from_u32(unit as u32)
-        .map(|c| {
-            let mut u = c.to_uppercase();
-            if u.len() == 1 { u.next().unwrap_or(c) as u32 as u16 } else { unit }
-        })
-        .unwrap_or(unit)
-}
+pub(in crate::win32) use crate::win32::crt_base::{lower_unit, upper_unit};
 
 // ── Number parsing ───────────────────────────────────────────────────────
 

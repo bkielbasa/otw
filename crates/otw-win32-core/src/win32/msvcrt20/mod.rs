@@ -9,6 +9,21 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 use super::*;
 
+pub(crate) mod clib;
+
+/// Persistent addresses behind the MSVC runtime's pointer-returning globals.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CrtGlobals {
+    pub initialized: bool,
+    pub argc: u32,
+    pub argv_slot: u32,
+    pub argv: u32,
+    pub command_line: u32,
+    pub commode: u32,
+    pub fmode: u32,
+    pub rand_state: u32,
+}
+
 /// All MSVC 2.x runtime exports are `cdecl`: callers pop their own stack.
 /// This count is only how many words the thunk reads for the handler.
 pub(super) fn arg_count(name: &str) -> Option<usize> {
@@ -23,12 +38,12 @@ pub(super) fn arg_count(name: &str) -> Option<usize> {
         | "memset" | "strncpy" | "_mbsnbcmp" => 3,
         "__CxxFrameHandler" => 4,
         "__getmainargs" | "_initterm" | "_splitpath" => 5,
-        _ => return crate::win32::crt::arg_count(name),
+        _ => return clib::arg_count(name),
     })
 }
 
 fn ensure_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> CrtGlobals {
-    let current = ctx.shared.borrow().crt;
+    let current = ctx.shared.borrow().ext.get::<ucrt::hooks::CrtProcessState>().crt;
     if current.initialized {
         return current;
     }
@@ -50,7 +65,7 @@ fn ensure_globals(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> CrtGlobals 
             fmode: shared.bump_alloc(4),
             rand_state: 1,
         };
-        shared.crt = globals;
+        shared.ext.get_mut::<ucrt::hooks::CrtProcessState>().crt = globals;
         (globals, count)
     };
 
@@ -203,12 +218,12 @@ pub(super) fn dispatch(
         "rand" => {
             let value = {
                 let mut shared = ctx.shared.borrow_mut();
-                shared.crt.rand_state = shared
-                    .crt
+                let crt = &mut shared.ext.get_mut::<ucrt::hooks::CrtProcessState>().crt;
+                crt.rand_state = crt
                     .rand_state
                     .wrapping_mul(2_140_131)
                     .wrapping_add(2_531_011);
-                (shared.crt.rand_state >> 16) & 0x7FFF
+                (crt.rand_state >> 16) & 0x7FFF
             };
             ApiOutcome::cdecl(value)
         }
@@ -290,7 +305,7 @@ pub(super) fn dispatch(
             return cxx::call(ctx, memory, name, args);
         }
         "_XcptFilter" => ApiOutcome::cdecl(cxx::xcpt_filter(ctx, memory, args[0], u64::from(args[1]))),
-        _ => return crate::win32::crt::dispatch(ctx, memory, name, args),
+        _ => return clib::dispatch(ctx, memory, name, args),
     };
     Some(outcome)
 }

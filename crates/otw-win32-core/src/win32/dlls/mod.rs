@@ -25,6 +25,7 @@ use std::sync::Arc;
 use crate::kernel::pe::{ImportName, PeImage};
 
 pub mod console_hooks;
+pub mod crt_hooks;
 pub mod menu_hooks;
 pub mod registry;
 pub mod state;
@@ -32,11 +33,14 @@ pub mod state;
 mod console_hooks_tests;
 #[cfg(test)]
 mod controls_hooks_tests;
+#[cfg(test)]
+mod crt_hooks_tests;
 
 #[cfg(test)]
 mod dialogs_hooks_tests;
 
 pub use console_hooks::{ConsoleHooks, NoConsoleHooks};
+pub use crt_hooks::{crt, program_call, register_crt, CrtHooks, NoCrtHooks, ProgramCallMark};
 pub use menu_hooks::{MenuHooks, NoMenuHooks};
 pub use registry::{bind_to_port, bound_to_port, dlls, port_elsewhere, register, Answer, Dll};
 pub use state::Ext;

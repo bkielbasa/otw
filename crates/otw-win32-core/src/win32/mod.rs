@@ -140,6 +140,7 @@ pub mod fileattr;
 pub mod file_errors;
 pub mod overlapped_error;
 pub mod crt;
+pub mod crt_base;
 /// A 64-bit program's C heap calls, the short way (#2196).
 pub mod crt_heap64;
 #[cfg(test)]

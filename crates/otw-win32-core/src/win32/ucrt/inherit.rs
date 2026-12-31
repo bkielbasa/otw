@@ -150,7 +150,7 @@ fn has_handle(shared: &SharedState, handle: u64) -> bool {
 /// (`startup_crt_block`), once, before its C runtime's first look at its
 /// table.
 pub(super) fn adopt(shared: &mut SharedState) {
-    shared.ucrt.adopted = true;
+    shared.ext.get_mut::<super::hooks::CrtProcessState>().ucrt.adopted = true;
     let Some(block) = shared.startup_crt_block.clone() else { return };
     let width = if shared.x64 { 8 } else { 4 };
     for (fd, slot) in decode(&block, width).into_iter().enumerate() {
@@ -170,7 +170,8 @@ pub(super) fn adopt(shared: &mut SharedState) {
             continue;
         }
         let mode = if standard || slot.flags & FTEXT != 0 { textmode::Mode::Text } else { textmode::Mode::Binary };
-        shared.ucrt.fds.insert(fd, Fd::File(handle));
-        shared.ucrt.fd_text.insert(fd, FdText { mode, flags: slot.flags & FAPPEND, ..FdText::default() });
+        let ucrt = &mut shared.ext.get_mut::<super::hooks::CrtProcessState>().ucrt;
+        ucrt.fds.insert(fd, Fd::File(handle));
+        ucrt.fd_text.insert(fd, FdText { mode, flags: slot.flags & FAPPEND, ..FdText::default() });
     }
 }

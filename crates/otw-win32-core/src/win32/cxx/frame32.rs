@@ -42,7 +42,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::ucrt::{self, cxx_helpers as helpers, cxx_helpers::Thrown};
+use crate::win32::ucrt::{self, cxx_helpers as helpers, cxx_helpers::Thrown, hooks::CrtProcessState};
 
 #[cfg(test)]
 mod tests;
@@ -118,13 +118,13 @@ fn guarded(ctx: &ApiContext, memory: &mut dyn GuestMemory, copy: bool, call: imp
     let (thread, sp) = (memory.current_thread(), memory.registers().map_or(0, |r| r.esp));
     let id = {
         let mut shared = ctx.shared.borrow_mut();
-        let cxx = &mut shared.cxx32;
+        let cxx = &mut shared.ext.get_mut::<CrtProcessState>().cxx32;
         cxx.next_id += 1;
         cxx.guards.push(Guard { thread, id: cxx.next_id, sp, copy });
         cxx.next_id
     };
     call(memory);
-    ctx.shared.borrow_mut().cxx32.guards.retain(|g| g.id != id);
+    ctx.shared.borrow_mut().ext.get_mut::<CrtProcessState>().cxx32.guards.retain(|g| g.id != id);
 }
 
 struct FuncInfo {
@@ -179,19 +179,19 @@ fn local_unwind(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32, f: &
 fn leave(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32, record: u32, leaves: impl Fn(&Active) -> bool) {
     let thread = memory.current_thread();
     let going_on = match helpers::thrown(memory, u64::from(record)) {
-        Some(t) if t.info == 0 => ctx.shared.borrow().cxx32.innermost(thread).map(|a| a.thrown),
+        Some(t) if t.info == 0 => ctx.shared.borrow().ext.get::<CrtProcessState>().cxx32.innermost(thread).map(|a| a.thrown),
         other => other,
     };
     loop {
         let dying = {
             let mut shared = ctx.shared.borrow_mut();
-            let Some(active) = shared.cxx32.catches.iter_mut().rev().find(|a| a.thread == thread && a.frame == frame && !a.left && leaves(a)) else {
+            let Some(active) = shared.ext.get_mut::<CrtProcessState>().cxx32.catches.iter_mut().rev().find(|a| a.thread == thread && a.frame == frame && !a.left && leaves(a)) else {
                 return;
             };
             active.left = true;
             active.thrown
         };
-        let held = ctx.shared.borrow().cxx32.holds(thread, dying.object);
+        let held = ctx.shared.borrow().ext.get::<CrtProcessState>().cxx32.holds(thread, dying.object);
         if dying.info == 0 || held || going_on.is_some_and(|t| t.object == dying.object) {
             continue;
         }
@@ -230,7 +230,7 @@ pub fn frame_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32
     let thread = memory.current_thread();
     // Out of a function of the program's the handler runs: the frames
     // further out are the ones being unwound.
-    let escaped = ctx.shared.borrow().cxx32.guards.iter().rev().find(|g| g.thread == thread && frame >= g.sp).copied();
+    let escaped = ctx.shared.borrow().ext.get::<CrtProcessState>().cxx32.guards.iter().rev().find(|g| g.thread == thread && frame >= g.sp).copied();
     if first.is_some() {
         if let Some(guard) = escaped {
             return terminate(ctx, memory, record, context, Some(guard));
@@ -238,7 +238,7 @@ pub fn frame_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32
     }
     // (`throw;` in this function's catch block: the tries in the block,
     // then the block is left, then the others.)
-    let rethrown_in = ctx.shared.borrow().cxx32.innermost(thread).copied().filter(|a| first.is_some_and(|t| t.info == 0) && a.frame == frame && !a.left);
+    let rethrown_in = ctx.shared.borrow().ext.get::<CrtProcessState>().cxx32.innermost(thread).copied().filter(|a| first.is_some_and(|t| t.info == 0) && a.frame == frame && !a.left);
     let mut found = false;
     if let Some(block) = &rethrown_in {
         found = search(ctx, memory, &f, record, frame, context, first, Some(block));
@@ -291,7 +291,7 @@ fn terminate(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u32, contex
     }
     let thread = memory.current_thread();
     let rethrown = helpers::thrown(memory, u64::from(record)).is_some_and(|t| t.info == 0);
-    let handled = ctx.shared.borrow().cxx32.innermost(thread).map(|a| a.record);
+    let handled = ctx.shared.borrow().ext.get::<CrtProcessState>().cxx32.innermost(thread).map(|a| a.record);
     let current = handled.filter(|_| rethrown).unwrap_or(record);
     let before = ucrt::exchange_current_exception(ctx, memory, current.into(), context.into());
     let ended = ucrt::call(ctx, memory, "terminate", &[]);
@@ -317,7 +317,7 @@ fn search(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, record: 
     if first.is_some_and(|t| t.info == 0) {
         // `throw;`: the exception being handled.
         let thread = memory.current_thread();
-        let Some(current) = ctx.shared.borrow().cxx32.innermost(thread).copied() else {
+        let Some(current) = ctx.shared.borrow().ext.get::<CrtProcessState>().cxx32.innermost(thread).copied() else {
             if trace() {
                 eprintln!("[eh] a rethrow with no exception being handled");
             }
@@ -392,7 +392,7 @@ fn catch_it(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, record
     let thread = memory.current_thread();
     let id = {
         let mut shared = ctx.shared.borrow_mut();
-        let cxx = &mut shared.cxx32;
+        let cxx = &mut shared.ext.get_mut::<CrtProcessState>().cxx32;
         cxx.next_id += 1;
         let (high, catch_high) = (c.high, c.catch_high);
         cxx.catches.push(Active { thread, id: cxx.next_id, frame, high, catch_high, record: c.record, thrown: c.thrown, left: false });
@@ -403,14 +403,14 @@ fn catch_it(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, record
     let ebp = frame + 12;
     let continuation = memory.call_guest_ex(c.handler, &[], Some(ebp), None);
     ucrt::exchange_current_exception(ctx, memory, before.0, before.1);
-    ctx.shared.borrow_mut().cxx32.catches.retain(|a| a.id != id);
+    ctx.shared.borrow_mut().ext.get_mut::<CrtProcessState>().cxx32.catches.retain(|a| a.id != id);
     if gone(memory) {
         // (It threw, and that was caught further out.)
         return;
     }
     let Some(continuation) = continuation else { return };
     // (Unless it was rethrown and caught inside a block that has it.)
-    if !ctx.shared.borrow().cxx32.holds(thread, c.thrown.object) {
+    if !ctx.shared.borrow().ext.get::<CrtProcessState>().cxx32.holds(thread, c.thrown.object) {
         helpers::destroy(memory, &c.thrown);
     }
     if gone(memory) {

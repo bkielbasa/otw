@@ -538,14 +538,14 @@ pub(crate) fn place(
     thunk: impl FnOnce() -> Option<u32>,
 ) -> Option<u32> {
     let key = format!("{}!{name}", dll.to_ascii_lowercase());
-    if let Some(&at) = ctx.shared.borrow().ucrt.native.get(&key) {
+    if let Some(&at) = ctx.shared.borrow().native_thunks.get(&key) {
         return Some(at);
     }
     let width = crate::win32::sysaddr::width(ctx, memory);
     let thunk = if native.slow { width.call_of(u64::from(thunk()?)) } else { 0 };
     let mut bytes = width.prologue().to_vec();
     let size = (bytes.len() + native.code.len()) as u32;
-    let (page, used) = match ctx.shared.borrow().ucrt.native_page {
+    let (page, used) = match ctx.shared.borrow().native_page {
         Some((page, used)) if used + size <= 0x1000 => (page, used),
         _ => (memory.map_region(crate::kernel::memory::POOL_BASE, 0x1000)?, 0),
     };
@@ -555,8 +555,8 @@ pub(crate) fn place(
     memory.write_bytes(start, &bytes)?;
     {
         let mut shared = ctx.shared.borrow_mut();
-        shared.ucrt.native_page = Some((page, (used + size + 15) & !15));
-        shared.ucrt.native.insert(key, start);
+        shared.native_page = Some((page, (used + size + 15) & !15));
+        shared.native_thunks.insert(key, start);
         // (A fault cannot happen in the prologue, but a walk may start there.)
         shared.nt.native_leaves.push((u64::from(start), at));
     }

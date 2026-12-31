@@ -10,11 +10,7 @@ use super::*;
 
 // ── Program arguments ────────────────────────────────────────────────────
 
-/// Split a command line as the C library does
-/// ([`c_arguments`](crate::kernel::image::c_arguments)).
-pub fn split_command_line(line: &[u16]) -> Vec<Vec<u16>> {
-    crate::kernel::image::c_arguments(line)
-}
+pub use crate::win32::crt_base::split_command_line;
 
 /// The command line whole; the narrow `argv` is its code-page form (#726).
 pub(super) fn command_line(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u16> {

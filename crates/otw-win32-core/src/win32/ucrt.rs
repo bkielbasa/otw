@@ -22,6 +22,8 @@ use crate::{
 };
 
 mod io;
+pub mod hooks;
+pub use hooks::{register_hooks, CrtDll, DLL};
 pub mod locale;
 #[cfg(test)]
 mod locale_tests;
@@ -512,11 +514,6 @@ pub struct State {
     seed: u32,
     started: Option<std::time::Instant>,
     strings: HashMap<String, u32>,
-    /// Native functions placed in this process at run time
-    /// (`native::address`): by name, and the page they are written to
-    /// (address, bytes used).
-    pub(crate) native: HashMap<String, u32>,
-    pub(crate) native_page: Option<(u32, u32)>,
     /// `signal`'s handlers, by signal: the process's (SIGINT, SIGBREAK,
     /// SIGABRT, SIGTERM).
     signals: HashMap<u32, u64>,
@@ -722,10 +719,10 @@ pub fn arg_count(name: &str) -> Option<usize> {
 fn state<R>(ctx: &ApiContext, f: impl FnOnce(&mut State) -> R) -> R {
     let mut shared = ctx.shared.borrow_mut();
     // (Before the first look at its descriptors: those its parent gave.)
-    if !shared.ucrt.adopted {
+    if !shared.ext.get::<hooks::CrtProcessState>().ucrt.adopted {
         inherit::adopt(&mut shared);
     }
-    f(&mut shared.ucrt)
+    f(&mut shared.ext.get_mut::<hooks::CrtProcessState>().ucrt)
 }
 
 fn alloc(ctx: &ApiContext, size: u64) -> u32 {
@@ -982,39 +979,10 @@ fn static_wstr(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &[u16]) -> 
     va
 }
 
-/// A NUL-terminated string of `unit`-byte characters at a 64-bit address,
-/// read a page at a time so that neither its length nor the end of its
-/// mapping cuts it short.
-fn units_until_nul(memory: &mut dyn GuestMemory, va: u64, unit: usize) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    if va == 0 {
-        return bytes;
-    }
-    let mut at = va;
-    while bytes.len() < 1 << 26 {
-        let length = (0x1000 - (at & 0xFFF)) as usize;
-        let length = if length < unit { unit } else { length - length % unit };
-        // A mapping smaller than a page: fall back to short reads.
-        let Some(chunk) = [length, 64.min(length), unit].into_iter().find_map(|n| memory.read_bytes_at(at, n)) else {
-            break;
-        };
-        let length = chunk.len();
-        if let Some(end) = chunk.chunks_exact(unit).position(|c| c.iter().all(|&b| b == 0)) {
-            bytes.extend_from_slice(&chunk[..end * unit]);
-            return bytes;
-        }
-        bytes.extend_from_slice(&chunk);
-        at += length as u64;
-    }
-    bytes
-}
-
-pub fn cstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
-    units_until_nul(memory, va, 1)
-}
+pub use crate::win32::crt_base::cstr;
 
 pub(crate) fn wstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u16> {
-    units_until_nul(memory, va, 2).chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+    crate::win32::crt_base::wstr(memory, va)
 }
 
 /// (`va` whole: a 64-bit program's buffer may be above 4 GiB, #2028.)
