@@ -10,10 +10,10 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::nt6::testing::Sparse;
+use otw_win32_core::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use otw_win32_core::win32::nt6::testing::Sparse;
 
-const WINDOWS: &str = include_str!("../testdata/pipe2382-windows.txt");
+const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/pipe2382-windows.txt");
 const NAME: u32 = 0x1000;
 const BUFFER: u32 = 0x2000;
 const COUNT: u32 = 0x2800;
@@ -48,7 +48,7 @@ fn a_thread_waiting_in_a_console_read_gives_way_when_its_process_ends() {
         }
     }
     let ctx = ApiContext::default();
-    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    let pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(0, false));
     ctx.shared.borrow_mut().pid = pid;
     with(|s| {
         let id = s.create("pipe2382");

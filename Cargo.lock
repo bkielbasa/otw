@@ -641,6 +641,7 @@ dependencies = [
  "otw-win32-audio",
  "otw-win32-com",
  "otw-win32-comctl",
+ "otw-win32-console",
  "otw-win32-controls",
  "otw-win32-core",
  "otw-win32-crypto",
@@ -685,6 +686,16 @@ dependencies = [
  "otw-win32-controls",
  "otw-win32-core",
  "otw-win32-dwrite",
+]
+
+[[package]]
+name = "otw-win32-console"
+version = "0.1.0"
+dependencies = [
+ "otw-fs",
+ "otw-kernel",
+ "otw-platform",
+ "otw-win32-core",
 ]
 
 [[package]]
@@ -809,6 +820,7 @@ dependencies = [
  "getrandom",
  "otw-kernel",
  "otw-platform",
+ "otw-win32-console",
  "otw-win32-controls",
  "otw-win32-core",
  "rustls",

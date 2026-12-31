@@ -1,20 +1,52 @@
-//! A program another program started comes up with the foreground, the
-//! activation and the keyboard, whether its parent has a window of its own
-//! or runs in a console, whose window is the console host's (#2552;
-//! measured, scripts/windows-oracle/notes/confg2552.md, whose cases the
-//! tests name).
+use otw_win32_core::win32::user::api::dispatch;
+use otw_win32_core::win32::user::{WS_POPUP, WS_VISIBLE};
+use otw_win32_core::kernel::pe::ImportName;
+use crate::win32::console;
+// A program another program started comes up with the foreground, the
+// activation and the keyboard, whether its parent has a window of its own
+// or runs in a console, whose window is the console host's (#2552;
+// measured, scripts/windows-oracle/notes/confg2552.md, whose cases the
+// tests name).
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use super::*;
-use super::message_tests::Sparse;
-use super::screen_tests::{another_process, end_process, process_with_window};
-use crate::win32::{console, foreground, kobj, RawInput};
+use otw_win32_core::win32::nt6::testing::Sparse;
+use otw_win32_core::win32::user::{create_window, CreateParams};
+use otw_win32_core::win32::{foreground, kobj, GuestClass, RawInput};
+
+pub(super) fn process_with_window(class: &str, style: u32, parent: u32, title: &str) -> (ApiContext, u32) {
+    const PROGRESS_PROC: u32 = 0x7F00_0200;
+    let pid = kobj::with(|k| k.new_pid(1, false));
+    let ctx = ApiContext {
+        procs: std::rc::Rc::new([(PROGRESS_PROC, "OTW_ProgressProc".to_string())].into_iter().collect()),
+        builtin: std::rc::Rc::new([("OTW_ProgressProc".to_string(), PROGRESS_PROC)].into_iter().collect()),
+        ..ApiContext::default()
+    };
+    ctx.shared.borrow_mut().pid = pid;
+    ctx.shared.borrow_mut().gui.classes.push(GuestClass { name: class.into(), wndproc: PROGRESS_PROC, atom: 0xC123, ..Default::default() });
+    let mut memory = Sparse(Default::default(), otw_win32_core::win32::tid::first_thread(pid));
+    let params = CreateParams { class: class.into(), title: title.as_bytes().to_vec(), style, parent, width: 10, height: 10, ..CreateParams::default() };
+    let hwnd = create_window(&ctx, &mut memory, params);
+    assert_ne!(hwnd, 0);
+    (ctx, hwnd)
+}
+
+pub(super) fn another_process() -> ApiContext {
+    let asker = ApiContext::default();
+    asker.shared.borrow_mut().pid = kobj::with(|k| k.new_pid(1, false));
+    asker
+}
+
+pub(super) fn end_process(ctx: &ApiContext) {
+    let pid = ctx.shared.borrow().pid;
+    kobj::with(|k| k.end(pid, 0));
+}
 
 fn call(ctx: &ApiContext, name: &str, args: &[u32]) -> u32 {
-    let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid(ctx)));
+    let mut memory = Sparse(Default::default(), otw_win32_core::win32::tid::first_thread(pid(ctx)));
     dispatch(ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap()
 }
 

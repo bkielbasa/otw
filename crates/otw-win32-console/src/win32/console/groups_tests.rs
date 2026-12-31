@@ -13,10 +13,10 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::nt6::testing::Sparse;
+use otw_win32_core::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use otw_win32_core::win32::nt6::testing::Sparse;
 
-const WINDOWS: &str = include_str!("../testdata/pipe2382-windows.txt");
+const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/pipe2382-windows.txt");
 const NEW_GROUP: u32 = 0x200;
 const NOTHING: u32 = 0x7FFF_FFF0;
 
@@ -64,8 +64,8 @@ fn sender() -> Process {
     let ctx = ApiContext::default();
     // (Made by a process outside its console, whose group it is in, as
     // the probe's: a process nothing made would lead its own, #2404.)
-    let maker = crate::win32::kobj::with(|k| k.new_pid(0, false));
-    let pid = crate::win32::kobj::with(|k| k.new_pid(maker, false));
+    let maker = otw_win32_core::win32::kobj::with(|k| k.new_pid(0, false));
+    let pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(maker, false));
     ctx.shared.borrow_mut().pid = pid;
     with(|s| {
         s.child_group(maker, pid, 0);
@@ -82,7 +82,7 @@ fn sender() -> Process {
 /// TRUE); h, t: a handler).
 fn child(parent: &Process, flags: u32, mode: char) -> Process {
     let ctx = ApiContext::default();
-    let pid = crate::win32::kobj::with(|k| k.new_pid(parent.pid, false));
+    let pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(parent.pid, false));
     ctx.shared.borrow_mut().pid = pid;
     child_created(parent.pid, pid, flags, false, None);
     process_starting(&ctx, true, "child");

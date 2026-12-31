@@ -1,12 +1,13 @@
-//! `pipe1518.c` round x1851 (#1851) replayed in a 32-bit and a 64-bit
-//! process, line for line against what Windows printed
-//! (`testdata/pipe1518-x1851-windows.txt`, the same on Server 2025 and
-//! 2022, x64 and x86): PeekNamedPipe, GetNamedPipeInfo,
-//! GetNamedPipeHandleState, SetNamedPipeHandleState, ConnectNamedPipe,
-//! DisconnectNamedPipe and TransactNamedPipe, then CancelIo and
-//! CancelIoEx, of handles that are no pipe: INVALID_HANDLE_VALUE, NULL, a
-//! closed handle, a file opened to write and one to read, folders, an
-//! event, the console's input and output, the thread's pseudo handle.
+use otw_win32_core::win32::kobj;
+// `pipe1518.c` round x1851 (#1851) replayed in a 32-bit and a 64-bit
+// process, line for line against what Windows printed
+// (`testdata/pipe1518-x1851-windows.txt`, the same on Server 2025 and
+// 2022, x64 and x86): PeekNamedPipe, GetNamedPipeInfo,
+// GetNamedPipeHandleState, SetNamedPipeHandleState, ConnectNamedPipe,
+// DisconnectNamedPipe and TransactNamedPipe, then CancelIo and
+// CancelIoEx, of handles that are no pipe: INVALID_HANDLE_VALUE, NULL, a
+// closed handle, a file opened to write and one to read, folders, an
+// event, the console's input and output, the thread's pseudo handle.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -16,10 +17,10 @@ use crate::platform::prelude::*;
 use std::fmt::Write;
 
 use super::*;
-use crate::kernel::syscall::{Args, SystemCalls};
-use crate::win32::nt6::testing::Sparse;
+use otw_win32_core::kernel::syscall::{Args, SystemCalls};
+use otw_win32_core::win32::nt6::testing::Sparse;
 
-const WINDOWS: &str = include_str!("../testdata/pipe1518-x1851-windows.txt");
+const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/pipe1518-x1851-windows.txt");
 
 const NAME: u32 = 0x1_0000;
 const OUT: [u32; 4] = [0x2100, 0x2104, 0x2108, 0x210c];
@@ -44,13 +45,13 @@ struct Round {
 
 impl Round {
     fn call(&mut self, name: &str, args: &[u32]) -> (u32, u32) {
-        let import = crate::win32::ImportName::ByName(name.into());
+        let import = otw_win32_core::kernel::pe::ImportName::ByName(name.into());
         let widen = |a: u32| if a >= THREAD { u64::from(a) | 0xFFFF_FFFF_0000_0000 } else { u64::from(a) };
         let args = if self.x64 { Args::new(args.iter().map(|&a| widen(a)).collect(), true) } else { Args::narrow(args) };
         self.ctx.shared.borrow_mut().last_error = 0xdead;
         // (A 64-bit thread's last error is its TEB's.)
         let teb = self.m.current_tib();
-        let _ = self.m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, 0xdead);
+        let _ = self.m.write_u32(teb + otw_win32_core::win32::native::TEB_LAST_ERROR, 0xdead);
         let outcome = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &import, &args, 0).unwrap_or_else(|| panic!("{name}"));
         let value = outcome.wide.map_or(outcome.value, |w| w as u32);
         (value, self.ctx.shared.borrow().last_error)
@@ -151,16 +152,16 @@ impl Round {
 }
 
 fn round(x64: bool) {
-    let _drive = crate::win32::crt::TestDir::drive(if x64 { "x1851w" } else { "x1851n" });
+    let _drive = otw_win32_core::win32::crt::TestDir::drive(if x64 { "x1851w" } else { "x1851n" });
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = x64;
     let pid = kobj::with(|k| k.new_pid(0, false));
     ctx.shared.borrow_mut().pid = pid;
-    // (A process with a console, as the probe's.)
     crate::win32::console::with(|s| {
         let id = s.create(if x64 { "x1851w" } else { "x1851n" });
         s.attach(pid, id);
     });
+
     let mut r = Round { ctx, m: Sparse::new(if x64 { 8 } else { 4 }), x64, out: String::new() };
     const READ: u32 = 0x8000_0000;
     const RW: u32 = 0xC000_0000;

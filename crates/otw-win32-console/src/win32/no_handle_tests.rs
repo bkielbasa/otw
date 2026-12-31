@@ -22,6 +22,22 @@ const WORKER: u32 = 0x40_2000;
 const SENTINEL: u32 = 0xDEAD;
 const ERROR_INVALID_HANDLE: u32 = 6;
 
+fn image(m: &mut dyn GuestMemory) {
+    const PEB: u32 = 0x5000;
+    const IMAGE: u32 = 0x40_0000;
+    const ENTRY: u32 = 0x1234;
+    let teb = m.current_tib();
+    if m.ptr_size() == 8 {
+        m.write_bytes(teb + 0x60, &u64::from(PEB).to_le_bytes()).unwrap();
+        m.write_bytes(PEB + 0x10, &u64::from(IMAGE).to_le_bytes()).unwrap();
+    } else {
+        m.write_u32(teb + 0x30, PEB).unwrap();
+        m.write_u32(PEB + 8, IMAGE).unwrap();
+    }
+    m.write_u32(IMAGE + 0x3C, 0x80).unwrap();
+    m.write_u32(IMAGE + 0x80 + 0x28, ENTRY).unwrap();
+}
+
 struct Probe {
     ctx: ApiContext,
     m: Calls,
@@ -39,7 +55,7 @@ impl Probe {
             shared.pid = pid;
         }
         let mut m = Calls::new(Sparse::new(if x64 { 8 } else { 4 }));
-        crate::win32::nt::thread_info_tests::image(&mut m);
+        image(&mut m);
         Self { ctx, m, x64 }
     }
 

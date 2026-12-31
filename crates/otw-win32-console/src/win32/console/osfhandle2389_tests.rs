@@ -8,12 +8,12 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::kernel::pe::ImportName;
-use crate::kernel::syscall::{Args, SystemCalls};
-use crate::win32::nt6::testing::{guest_string, Sparse};
-use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
+use otw_win32_core::kernel::pe::ImportName;
+use otw_win32_core::kernel::syscall::{Args, SystemCalls};
+use otw_win32_core::win32::nt6::testing::{guest_string, Sparse};
+use otw_win32_core::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
-const WINDOWS: &str = include_str!("../testdata/crt2388-windows.txt");
+const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/crt2388-windows.txt");
 const OUT: u64 = 0x2000;
 const TEXT: u64 = 0x3000;
 
@@ -26,7 +26,7 @@ impl Program {
     fn new(x64: bool) -> Self {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = x64;
-        ctx.shared.borrow_mut().pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        ctx.shared.borrow_mut().pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(0, false));
         Self { ctx, m: Sparse::new(if x64 { 8 } else { 4 }) }
     }
 
@@ -44,7 +44,7 @@ impl Program {
     fn set_last_error(&mut self, error: u32) {
         self.ctx.shared.borrow_mut().last_error = error;
         let teb = self.m.current_tib();
-        self.m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, error).unwrap();
+        self.m.write_u32(teb + otw_win32_core::win32::native::TEB_LAST_ERROR, error).unwrap();
     }
 
     fn text(&mut self, function: &str, text: &str) -> u64 {
@@ -146,7 +146,7 @@ fn cases() -> Vec<(&'static str, &'static str)> {
 
 #[test]
 fn open_osfhandle_takes_and_refuses_the_handles_windows_does() {
-    let drive = crate::win32::crt::TestDir::drive("osfhandle2389");
+    let drive = otw_win32_core::win32::crt::TestDir::drive("osfhandle2389");
     std::fs::create_dir_all(drive.join("dir")).unwrap();
     std::fs::write(drive.join("a.txt"), b"a").unwrap();
     let mut wrong = Vec::new();

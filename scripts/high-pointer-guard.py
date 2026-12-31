@@ -1156,7 +1156,8 @@ GUARDED = {
 # Where they are answered (the 32-bit subsystem's Win32 layer, USER32's
 # controls, menus and UxTheme, the common dialogs, and the network leaf's
 # WinSock, WININET and IP Helper).
-ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-controls/src/win32",
+ROOTS = ["crates/otw-win32-core/src/win32", "crates/otw-win32-console/src/win32",
+    "crates/otw-win32-controls/src/win32",
          "crates/otw-win32-dialogs/src/win32",
          "crates/otw-win32-net/src/win32/winsock",
          "crates/otw-win32-net/src/win32/winsock.rs", "crates/otw-win32-net/src/win32/ws2.rs",
@@ -1196,7 +1197,7 @@ FIRST64 = [WIN32 + "nt.rs", WIN32 + "nt6/mod.rs", WIN32 + "seh64.rs"]
 # What x64::dispatch asks before those, which they do not shadow: the
 # sandbox, the C runtimes, the leaves (every other otw-win32 crate), the
 # console, the processes and the pipes.
-EARLIER64 = [WIN32 + p for p in ("sandbox", "ucrt", "msvcrt64.rs", "mscoree", "dlls/", "console", "procs/", "ipc")]
+EARLIER64 = [WIN32 + p for p in ("sandbox", "ucrt", "msvcrt64.rs", "mscoree", "dlls/", "procs/", "ipc")]
 # And x64.rs's own 64-bit forms (`x64_function`'s arms with no guard).
 X64_OWN = (WIN32 + "x64.rs", "x64_function")
 
@@ -3196,7 +3197,7 @@ def self_test_reach():
     found = survey_text(WIN32 + "misc.rs", arm, shadowed, {WIN32 + "nt.rs"})
     assert [why is not None for _, why in found] == [True, False], found
     assert "answered first by nt.rs" in found[0][1], found
-    for path in (WIN32 + "console/mod.rs", WIN32 + "nt.rs", "crates/otw-win32-net/src/win32/ws2.rs"):
+    for path in (WIN32 + "procs/api.rs", "crates/otw-win32-console/src/win32/console/mod.rs", WIN32 + "nt.rs", "crates/otw-win32-net/src/win32/ws2.rs"):
         found = survey_text(path, arm, shadowed, {WIN32 + "nt.rs"})
         assert [why for _, why in found] == [None, None], (path, found)
     # One named arm past the 64-bit call's return.

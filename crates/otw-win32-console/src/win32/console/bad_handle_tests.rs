@@ -1,8 +1,9 @@
-//! Every KERNEL32 call that takes a handle first answers for a handle
-//! that is none of its kind (INVALID_HANDLE_VALUE, NULL, a closed handle,
-//! a file, an event) in a 32-bit and a 64-bit process: a call that is not
-//! answered ends the program ("API dispatch failed", #1851; the pipe
-//! process calls, the mailslot calls and GetPriorityClass since #1853).
+use otw_win32_core::win32::kobj;
+// Every KERNEL32 call that takes a handle first answers for a handle
+// that is none of its kind (INVALID_HANDLE_VALUE, NULL, a closed handle,
+// a file, an event) in a 32-bit and a 64-bit process: a call that is not
+// answered ends the program ("API dispatch failed", #1851; the pipe
+// process calls, the mailslot calls and GetPriorityClass since #1853).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -10,8 +11,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::kernel::syscall::{Args, SystemCalls};
-use crate::win32::nt6::testing::Sparse;
+use otw_win32_core::kernel::syscall::{Args, SystemCalls};
+use otw_win32_core::win32::nt6::testing::Sparse;
 
 const NAME: u32 = 0x1_0000;
 const INVALID: u32 = u32::MAX;
@@ -97,13 +98,13 @@ const CALLS: &[(&str, usize)] = &[
 
 /// The calls not answered, as `name(kind)`.
 fn unanswered(x64: bool) -> Vec<String> {
-    let _drive = crate::win32::crt::TestDir::drive(if x64 { "bad1851w" } else { "bad1851n" });
+    let _drive = otw_win32_core::win32::crt::TestDir::drive(if x64 { "bad1851w" } else { "bad1851n" });
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = x64;
     ctx.shared.borrow_mut().pid = kobj::with(|k| k.new_pid(0, false));
     let mut m = Sparse::new(if x64 { 8 } else { 4 });
     let call = |ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u32]| {
-        let import = crate::win32::ImportName::ByName(name.into());
+        let import = otw_win32_core::kernel::pe::ImportName::ByName(name.into());
         let args = if x64 { Args::new(args.iter().map(|&a| if a == INVALID { u64::MAX } else { u64::from(a) }).collect(), true) } else { Args::narrow(args) };
         SystemCalls::call(ctx, m, "KERNEL32.dll", &import, &args, 0).map(|o| o.wide.map_or(o.value, |w| w as u32))
     };

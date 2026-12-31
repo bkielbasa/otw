@@ -213,7 +213,7 @@ pub(crate) fn file_like(ctx: &ApiContext, value: u64) -> Option<u32> {
 
 /// A handle argument as OTW numbers handles: a 64-bit program's -1 is
 /// all ones too; a value above 32 bits is none of OTW's (None).
-pub(crate) fn narrow(value: u64) -> Option<u32> {
+pub fn narrow(value: u64) -> Option<u32> {
     match value >> 32 {
         0 => Some(value as u32),
         0xFFFF_FFFF if value as u32 >= 0x8000_0000 => Some(value as u32),
@@ -398,6 +398,3 @@ pub fn refused(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize
     }
 }
 
-#[cfg(all(test, feature = "std"))]
-#[path = "no_handle_tests.rs"]
-mod tests;

@@ -9,8 +9,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::sync::limit_testing::{back_on_the_cpu, hold_clocks, Worker};
+use otw_win32_core::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use otw_win32_core::win32::sync::limit_testing::{back_on_the_cpu, hold_clocks, Worker};
 
 const BUFFER: u32 = 0x2000;
 const OUT: u32 = 0x3000;
@@ -24,7 +24,7 @@ const KERNEL: &str = "KERNEL32.dll";
 const UCRT: &str = "ucrtbase.dll";
 
 /// What Windows printed (Server 2025 and 2022, both widths).
-const WINDOWS: &str = include_str!("testdata/conread2633-windows.txt");
+const WINDOWS: &str = include_str!("../testdata/conread2633-windows.txt");
 
 /// A process attached to `console`, with a thread that comes off the CPU
 /// whenever it waits.
@@ -40,17 +40,17 @@ struct Reader {
 impl Reader {
     fn in_console(console: u32, ptr_size: u32) -> Self {
         let ctx = ApiContext::default();
-        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        let pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(0, false));
         ctx.shared.borrow_mut().pid = pid;
         ctx.shared.borrow_mut().x64 = ptr_size == 8;
         with(|s| s.attach(pid, console));
-        let thread = crate::win32::tid::new_thread(pid);
+        let thread = otw_win32_core::win32::tid::new_thread(pid);
         Self { ctx, m: Worker::of(ptr_size, thread), pid, thread, console, own_process: true }
     }
 
     /// Another thread of this process.
     fn another_thread(&self) -> Self {
-        let thread = crate::win32::tid::new_thread(self.pid);
+        let thread = otw_win32_core::win32::tid::new_thread(self.pid);
         Self { ctx: self.ctx.clone(), m: Worker::of(self.m.ptr_size(), thread), pid: self.pid, thread, console: self.console, own_process: false }
     }
 
@@ -196,9 +196,9 @@ impl Drop for Reader {
     fn drop(&mut self) {
         if self.own_process {
             process_ended(self.pid);
-            crate::win32::kobj::with(|k| k.end(self.pid, 0));
+            otw_win32_core::win32::kobj::with(|k| k.end(self.pid, 0));
         } else {
-            crate::win32::tid::thread_ended(self.thread);
+            otw_win32_core::win32::tid::thread_ended(self.thread);
         }
     }
 }
@@ -378,7 +378,7 @@ fn a_stream_read_keeps_its_streams_lock_while_off_the_cpu() {
     let args = [BUFFER, 64, stdin];
     p.crt("fgets", &args);
     assert!(p.m.is_off());
-    let held = |p: &mut Reader| crate::win32::ucrt::times_held(&p.ctx, &mut p.m, stdin.into());
+    let held = |p: &mut Reader| otw_win32_core::win32::ucrt::times_held(&p.ctx, &mut p.m, stdin.into());
     for text in ["a", "b", "\r"] {
         assert_eq!(held(&mut p), 1);
         p.types(text);
@@ -519,7 +519,7 @@ fn case(how: &str, kind: &str, ptr_size: u32) -> Vec<String> {
         line(format!("reader {text}"));
     }
     match how {
-        "thread" => crate::win32::sync::thread_exited(&reader.ctx, reader.thread, 7),
+        "thread" => otw_win32_core::win32::sync::thread_exited(&reader.ctx, reader.thread, 7),
         "exit" | "cancelexit" => reader.end(),
         _ => {}
     }
@@ -563,8 +563,8 @@ fn order_case(ptr_size: u32) -> Vec<String> {
     assert!(second.m.is_off());
     first.types("a\r");
     // The second looks before the first gets the CPU: it still waits.
-    assert!(!crate::win32::sync::can_go(&second.ctx, &mut second.m, second.thread, 0, false));
-    assert!(crate::win32::sync::can_go(&first.ctx, &mut first.m, first.thread, 0, false));
+    assert!(!otw_win32_core::win32::sync::can_go(&second.ctx, &mut second.m, second.thread, 0, false));
+    assert!(otw_win32_core::win32::sync::can_go(&first.ctx, &mut first.m, first.thread, 0, false));
     back_on_the_cpu(&first.ctx, &mut first.m);
     let first_answer = probes_read(&mut first, "file");
     assert!(!first.m.is_off());
@@ -599,10 +599,10 @@ fn a_process_that_ends_leaves_nothing_of_its_reads() {
     let stdin = q.stdin();
     q.crt("fgets", &[BUFFER, 64, stdin]);
     assert!(q.m.is_off() && cancel::is_reading(q.pid, q.thread));
-    assert_eq!(with(|s| (s.consoles[&p.console].readers, s.calls.contains_key(&(q.pid, q.thread)))), (1, true));
+    assert_eq!((with(|s| s.consoles[&p.console].readers), calls::has(q.pid, q.thread)), (1, true));
     q.end();
     assert!(!cancel::is_reading(q.pid, q.thread));
-    assert_eq!(with(|s| (s.consoles[&p.console].readers, s.calls.contains_key(&(q.pid, q.thread)))), (0, false));
+    assert_eq!((with(|s| s.consoles[&p.console].readers), calls::has(q.pid, q.thread)), (0, false));
 }
 
 #[test]
@@ -627,7 +627,7 @@ fn a_line_typed_into_a_pseudoconsoles_pipe_reaches_a_thread_off_the_cpu() {
 /// look after a while, brings it back.
 #[test]
 fn what_is_typed_wakes_a_read_that_waits_where_it_stands() {
-    use crate::win32::nt6::testing::Sparse;
+    use otw_win32_core::win32::nt6::testing::Sparse;
     struct Asleep {
         memory: Sparse,
         thread: u32,
@@ -652,10 +652,10 @@ fn what_is_typed_wakes_a_read_that_waits_where_it_stands() {
     let mut p = Reader::new(8);
     let (pid, console) = (p.pid, p.console);
     for name in ["ReadFile", "ReadConsoleInputW", "_getch", "WaitForSingleObject"] {
-        let thread = crate::win32::tid::next_id();
+        let thread = otw_win32_core::win32::tid::next_id();
         let (done, ended) = ::std::sync::mpsc::channel();
         let reader = ::std::thread::spawn(move || {
-            crate::win32::sync::idle::no_slow_look_on_this_thread();
+            otw_win32_core::win32::sync::idle::no_slow_look_on_this_thread();
             let ctx = ApiContext::default();
             ctx.shared.borrow_mut().pid = pid;
             let mut m = Asleep { memory: Sparse::new(8), thread };
@@ -668,7 +668,7 @@ fn what_is_typed_wakes_a_read_that_waits_where_it_stands() {
             done.send(answer).unwrap();
         });
         // Asleep: its interest in the console is registered.
-        while !crate::win32::kobj::errand::is_waited_for(0, key_of(console)) {
+        while !otw_win32_core::win32::kobj::errand::is_waited_for(0, key_of(console)) {
             assert!(!reader.is_finished(), "{name} did not wait");
             ::std::thread::yield_now();
         }

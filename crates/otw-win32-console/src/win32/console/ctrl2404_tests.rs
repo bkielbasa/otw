@@ -15,10 +15,10 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::nt6::testing::Sparse;
+use otw_win32_core::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use otw_win32_core::win32::nt6::testing::Sparse;
 
-const WINDOWS: &str = include_str!("../testdata/ctrl2404-windows.txt");
+const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/ctrl2404-windows.txt");
 const NEW_GROUP: u32 = 0x200;
 /// The probe's creation flags and what it calls them.
 const FLAGS: [(u32, &str); 5] = [(0, "no flags"), (NEW_GROUP, "new group"), (DETACHED_PROCESS, "detached"), (CREATE_NEW_CONSOLE, "new console"), (CREATE_NO_WINDOW, "no window")];

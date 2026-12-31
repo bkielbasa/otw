@@ -9,12 +9,12 @@ use crate::platform::prelude::*;
 
 use crate::win32::cmd::host::Host;
 use crate::win32::cmd::Cmd;
-use crate::win32::kernel32::{dot_dot_of, time_of_filetime};
-use crate::win32::GuestMemory;
+use otw_win32_core::win32::kernel32::{dot_dot_of, time_of_filetime};
+use otw_win32_core::win32::GuestMemory;
 
 use super::cmdhost::Win32Host;
 
-const WINDOWS: &str = include_str!("testdata/dots2417-windows.txt");
+const WINDOWS: &str = include_str!("../testdata/dots2417-windows.txt");
 
 /// The line of the measurement starting with `start`.
 fn measured(start: &str) -> &'static str {
@@ -38,8 +38,8 @@ fn written(line: &str) -> u64 {
 fn other_drives_take_the_registry_s_place() {
     let others = || {
         for drive in 0..16 {
-            let _drive = crate::win32::crt::TestDir::drive(&format!("cmd-dots-other-{drive}"));
-            crate::win32::registry::query("HKEY_LOCAL_MACHINE\\SOFTWARE", "");
+            let _drive = otw_win32_core::win32::crt::TestDir::drive(&format!("cmd-dots-other-{drive}"));
+            otw_win32_core::win32::registry::query("HKEY_LOCAL_MACHINE\\SOFTWARE", "");
         }
     };
     ::std::thread::spawn(others).join().unwrap();
@@ -47,9 +47,9 @@ fn other_drives_take_the_registry_s_place() {
 
 #[test]
 fn dir_shows_the_folder_above_s_date_in_its_dot_dot_row_as_windows_does() {
-    for (ctx, mut memory) in [crate::win32::nt6::testing::x64(), crate::win32::nt6::testing::x86()] {
+    for (ctx, mut memory) in [otw_win32_core::win32::nt6::testing::x64(), otw_win32_core::win32::nt6::testing::x86()] {
         let width = memory.ptr_size();
-        let root = crate::win32::crt::TestDir::drive(&format!("cmd-dots-{width}")).kept();
+        let root = otw_win32_core::win32::crt::TestDir::drive(&format!("cmd-dots-{width}")).kept();
         ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
         // (WINDOWS, as every drive with Windows on has: a registry written
         // to a drive without one makes it, and the root's time changes.)
@@ -57,7 +57,7 @@ fn dir_shows_the_folder_above_s_date_in_its_dot_dot_row_as_windows_does() {
             ::std::fs::create_dir_all(root.join(folder)).unwrap();
         }
         // The drive's registry is in memory and not on the drive yet.
-        crate::win32::registry::query("HKEY_LOCAL_MACHINE\\SOFTWARE", "");
+        otw_win32_core::win32::registry::query("HKEY_LOCAL_MACHINE\\SOFTWARE", "");
         // Deepest first, the root last: the measured write times.
         for (label, folder) in [("deep", "dots2417/sub/deep"), ("sub", "dots2417/sub"), ("top", "dots2417"), ("root", "")] {
             let time = time_of_filetime(written(measured(&format!("own {label} ")))).unwrap();

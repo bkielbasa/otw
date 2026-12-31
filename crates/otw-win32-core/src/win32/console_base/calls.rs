@@ -126,6 +126,10 @@ pub fn took(ctx: &ApiContext, thread: u32, got: Got) {
     });
 }
 
+pub fn has(pid: u32, thread: u32) -> bool {
+    with(|calls| calls.contains_key(&(pid, thread)))
+}
+
 pub fn clear_thread(pid: u32, thread: u32) {
     with(|calls| { calls.remove(&(pid, thread)); });
 }

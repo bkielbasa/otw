@@ -20,10 +20,10 @@ use crate::platform::prelude::*;
 
 use std::fmt::Write;
 
-use super::handle_none_tests::Process;
-use crate::win32::GuestMemory;
+use crate::win32::nt6::testing::Sparse;
+use crate::win32::{ApiContext, GuestMemory};
 
-const WINDOWS: &str = include_str!("testdata/std1231-windows.txt");
+const WINDOWS: &str = include_str!("../../../otw-win32-core/src/win32/testdata/std1231-windows.txt");
 const OUT: u32 = 0x2C00;
 const BYTE: u32 = 0x2D00;
 
@@ -44,7 +44,41 @@ fn without_numbers(text: &str) -> String {
 const KEY: u32 = 0x2E00;
 const INFO: u32 = 0x2F00;
 
+struct Process {
+    ctx: ApiContext,
+    m: Sparse,
+    x64: bool,
+}
+
 impl Process {
+    fn new(x64: bool) -> Self {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = x64;
+        Self { ctx, m: Sparse::new(if x64 { 8 } else { 4 }), x64 }
+    }
+
+    fn call(&mut self, name: &str, strings: &[&str], rest: &[u64]) -> (u64, u32) {
+        use crate::kernel::syscall::{Args, SystemCalls};
+        let mut args = Vec::new();
+        for (i, text) in strings.iter().enumerate() {
+            let at = 0x0001_0000 + 0x4000 * i as u32;
+            self.m.write_bytes(at, &crate::win32::nt6::testing::guest_string(name, text)).unwrap();
+            args.push(u64::from(at));
+        }
+        args.extend_from_slice(rest);
+        self.ctx.shared.borrow_mut().last_error = 0;
+        let teb = self.m.current_tib();
+        self.m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, 0).unwrap();
+        let import = crate::kernel::pe::ImportName::ByName(name.into());
+        let outcome = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &import, &Args::from_wide(&args, self.x64), 0).unwrap_or_else(|| panic!("{name}"));
+        let value = if self.x64 { outcome.wide.unwrap_or(u64::from(outcome.value)) } else { u64::from(outcome.value) };
+        (value, self.ctx.shared.borrow().last_error)
+    }
+
+    fn value(&self, handle: i64) -> u64 {
+        if self.x64 { handle as u64 } else { u64::from(handle as u32) }
+    }
+
     /// A process of its own (`kobj`), for the consoles' sake.
     fn own(x64: bool) -> Self {
         let p = Process::new(x64);

@@ -85,10 +85,7 @@ impl Me {
         let ctx = crate::win32::ApiContext::default();
         let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
         ctx.shared.borrow_mut().pid = pid;
-        crate::win32::console::with(|s| {
-            let id = s.create("ntf1599");
-            s.attach(pid, id);
-        });
+
         let m = Guarded(crate::win32::nt6::testing::Sparse::new(if wide { 8 } else { 4 }));
         Self { ctx, m, _drive: drive, wide, lines: Vec::new(), _one: one, closing: Vec::new(), own: Vec::new() }
     }
@@ -363,45 +360,6 @@ impl Me {
         }
         out
     }
-
-    /// The probe's `every`.
-    fn every(&mut self, obj: &str, handle: u64) {
-        for class in [4, 5, 6, 7, 8, 9, 14, 16, 17, 18, 22, 23, 24, 34, 35, 43, 47, 48, 51, 54, 59, 68, 71] {
-            self.query(obj, handle, class, 4096);
-        }
-        for class in 1..=11 {
-            self.volume(obj, handle, class, 4096);
-        }
-        // (What was written to these waits for a reader, and so does their
-        // flush, as Windows' line says: `ipc::flush`'s tests, #2492.)
-        if !matches!(obj, "npcli" | "anonw") {
-            self.flush(obj, handle);
-        }
-    }
-
-    /// The handles of the probe's `main`: (name, handle).
-    fn objects(&mut self) -> Vec<(&'static str, u64)> {
-        let file = self.file("a.txt", 0xC000_0000, 7, 2, 0);
-        self.write(file, b"0123456789");
-        self.call("SetFilePointer", &[file, 0, 0, 0]);
-        self.call("ReadFile", &[file, u64::from(SCRATCH + 0x100), 4, u64::from(SCRATCH), 0]);
-        let dir = self.open(FOLDER, 0x8000_0000, 7, 3, 0x0200_0000);
-        let pipe = self.text("\\\\.\\pipe\\ntf1599");
-        // PIPE_ACCESS_DUPLEX, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE, 3
-        // instances, 4096 out, 2048 in.
-        let server = self.call("CreateNamedPipeW", &[pipe, 3, 6, 3, 4096, 2048, 0, 0]);
-        let client = self.open("\\\\.\\pipe\\ntf1599", 0xC000_0000, 0, 3, 0);
-        self.closing.extend([client, server]);
-        self.write(client, b"hello");
-        let ends = SCRATCH + 0x200;
-        self.call("CreatePipe", &[u64::from(ends), u64::from(ends + 8), 0, 0]);
-        let (read, write) = (self.m.read_ptr(ends).unwrap(), self.m.read_ptr(ends + 8).unwrap());
-        self.write(write, b"abc");
-        let conin = self.open("CONIN$", 0xC000_0000, 3, 3, 0);
-        let conout = self.open("CONOUT$", 0xC000_0000, 3, 3, 0);
-        let nul = self.open("NUL", 0xC000_0000, 3, 3, 0);
-        vec![("file", file), ("dir", dir), ("npsrv", server), ("npcli", client), ("anonr", read), ("anonw", write), ("conin", conin), ("conout", conout), ("nul", nul)]
-    }
 }
 
 /// What a line says once what depends on the file system is taken out: a
@@ -456,23 +414,18 @@ fn windows_of(wide: bool) -> &'static str {
 }
 
 #[test]
-fn every_kind_of_file_answers_each_class_as_on_windows() {
-    for wide in [true, false] {
-        let mut me = Me::new("ntf1599every", wide);
-        for (obj, handle) in me.objects() {
-            me.every(obj, handle);
-        }
-        let wrong = differences(&me, windows_of(wide));
-        assert!(wrong.is_empty(), "{} bits:\n{}", if wide { 64 } else { 32 }, wrong.join("\n"));
-    }
-}
-
-#[test]
 fn bad_handles_classes_buffers_and_lengths_fail_as_on_windows() {
     for wide in [true, false] {
         let mut me = Me::new("ntf1599errors", wide);
-        let objects = me.objects();
-        let (file, server) = (objects[0].1, objects[2].1);
+        let file = me.file("a.txt", 0xC000_0000, 7, 2, 0);
+        me.write(file, b"0123456789");
+        me.call("SetFilePointer", &[file, 0, 0, 0]);
+        me.call("ReadFile", &[file, u64::from(SCRATCH + 0x100), 4, u64::from(SCRATCH), 0]);
+        let pipe = me.text("\\\\.\\pipe\\ntf1599");
+        let server = me.call("CreateNamedPipeW", &[pipe, 3, 6, 3, 4096, 2048, 0, 0]);
+        let client = me.open("\\\\.\\pipe\\ntf1599", 0xC000_0000, 0, 3, 0);
+        me.closing.extend([client, server]);
+        me.write(client, b"hello");
         let event = me.call("CreateEventW", &[0, 1, 0, 0]);
         me.query("event", event, 5, 24);
         me.query("event", event, 9, 512);
@@ -536,6 +489,7 @@ fn bad_handles_classes_buffers_and_lengths_fail_as_on_windows() {
         assert!(wrong.is_empty(), "{} bits:\n{}", if wide { 64 } else { 32 }, wrong.join("\n"));
     }
 }
+
 
 #[test]
 fn names_without_drive() {

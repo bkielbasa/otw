@@ -95,8 +95,8 @@ pub fn fallback_finds() -> u64 {
 }
 
 /// This host thread's fallback finds and fallback looks so far.
-#[cfg(test)]
-pub(crate) fn fallbacks_of_this_thread() -> (u32, u32) {
+#[cfg(any(test, feature = "testing"))]
+pub fn fallbacks_of_this_thread() -> (u32, u32) {
     OWN.with(|own| own.get())
 }
 

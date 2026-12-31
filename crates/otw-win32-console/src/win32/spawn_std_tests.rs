@@ -19,7 +19,7 @@ use std::fmt::Write;
 use crate::win32::nt6::testing::Sparse;
 use crate::win32::{ApiContext, GuestMemory, LaunchOptions};
 
-const WINDOWS: &str = include_str!("testdata/std1209-windows.txt");
+const WINDOWS: &str = include_str!("../../../otw-win32-core/src/win32/testdata/std1209-windows.txt");
 const OUT: &str = "C:\\Std1209Dir\\out.data";
 const OTHER: &str = "C:\\Std1209Dir\\other.data";
 const SA: u32 = 0x2E00;
@@ -73,7 +73,7 @@ impl Process {
         }
         args.extend_from_slice(rest);
         self.ctx.shared.borrow_mut().last_error = 0;
-        let import = crate::win32::ImportName::ByName(name.into());
+        let import = crate::kernel::pe::ImportName::ByName(name.into());
         let value = SystemCalls::call(&self.ctx, &mut self.m, "KERNEL32.dll", &import, &Args::narrow(&args), 0).unwrap_or_else(|| panic!("{name}")).value;
         (value, self.ctx.shared.borrow().last_error)
     }

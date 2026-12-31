@@ -9,8 +9,8 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use super::*;
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::nt6::testing::High;
+use otw_win32_core::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use otw_win32_core::win32::nt6::testing::High;
 
 const HEAP: u64 = 0x8_0000_0000;
 const STD_INPUT: u64 = STD_HANDLES[0] as u64;
@@ -20,7 +20,7 @@ const STD_OUTPUT: u64 = STD_HANDLES[1] as u64;
 fn process() -> (ApiContext, High, u32) {
     let ctx = ApiContext::default();
     ctx.shared.borrow_mut().x64 = true;
-    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    let pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(0, false));
     ctx.shared.borrow_mut().pid = pid;
     let console = with(|s| {
         let id = s.create("high");

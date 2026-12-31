@@ -593,6 +593,7 @@ dependencies = [
  "otw-win32-audio",
  "otw-win32-com",
  "otw-win32-comctl",
+ "otw-win32-console",
  "otw-win32-controls",
  "otw-win32-core",
  "otw-win32-crypto",
@@ -629,6 +630,14 @@ version = "0.1.0"
 dependencies = [
  "otw-platform",
  "otw-win32-controls",
+ "otw-win32-core",
+]
+
+[[package]]
+name = "otw-win32-console"
+version = "0.1.0"
+dependencies = [
+ "otw-platform",
  "otw-win32-core",
 ]
 

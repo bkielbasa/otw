@@ -694,34 +694,6 @@ fn a_32_bit_child_blocked_reading_its_pipe_answers_its_parent_at_once() {
     a_child_blocked_reading_its_pipe_answers(false);
 }
 
-#[test]
-fn a_process_blocked_reading_its_console_answers_at_once_and_reads_its_line() {
-    // The C runtime's read of a console's standard input
-    // (`console::read_std`: `_read(0)`, `fgets(stdin)`), nothing typed.
-    let target = Target::new();
-    let at = target.alloc_with(b"console.");
-    let pid = target.pid;
-    let console = crate::win32::console::with(|s| {
-        let id = s.create("remote");
-        s.attach(pid, id);
-        id
-    });
-    target.start_asleep(|p| {
-        let line = crate::win32::console::read_std(&p.ctx, &mut p.m, 64).expect("a console");
-        u64::from(line.as_deref() == Some(b"typed\r\n"))
-    });
-    let (mut asker, process) = asker_of(&target);
-    assert_eq!(at_once("ReadProcessMemory", || asker.read(process, at, 8)), Ok(b"console.".to_vec()));
-    assert_eq!(at_once("WriteProcessMemory", || asker.write(process, at, b"answered")), Ok(()));
-    assert_eq!(at_once("VirtualQueryEx", || asker.query(process, at)), (at, 0x1000, 4));
-    assert!(target.still_waiting(), "the console read ended with nothing typed");
-    let units: Vec<u16> = "typed\r".encode_utf16().collect();
-    crate::win32::console::with(|s| s.consoles.get_mut(&console).unwrap().type_text(&units));
-    crate::win32::console::input_came(console);
-    assert_eq!(target.result(), 1, "the line typed");
-    assert_eq!(target.own_word(at), u64::from_le_bytes(*b"answered"));
-    end(&asker);
-}
 
 /// A process created suspended that has not yet come to wait for its
 /// resume (CreateProcess returned; a launcher or a sandbox's broker reads

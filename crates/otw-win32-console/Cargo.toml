@@ -1,0 +1,24 @@
+[package]
+name = "otw-win32-console"
+version = "0.1.0"
+edition = "2021"
+description = "OTW's built-in console and cmd runner"
+license = "GPL-2.0-only"
+publish = false
+
+[lib]
+doctest = false
+
+[dependencies]
+otw-platform = { path = "../otw-platform", default-features = false }
+otw-win32-core = { path = "../otw-win32-core", default-features = false }
+
+[dev-dependencies]
+otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["std", "emulator", "testing"] }
+otw-kernel = { path = "../otw-kernel", default-features = false, features = ["std", "emulator", "testing"] }
+otw-fs = { path = "../otw-fs", default-features = false, features = ["std"] }
+
+[features]
+default = ["std", "emulator"]
+std = ["otw-platform/std", "otw-win32-core/std"]
+emulator = ["std", "otw-win32-core/emulator"]

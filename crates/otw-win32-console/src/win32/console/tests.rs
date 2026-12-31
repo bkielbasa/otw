@@ -79,7 +79,7 @@ fn standard_output_writes_on_the_screen() {
 /// `kern2260.c`'s `con` lines (#2260).
 #[test]
 fn the_input_wait_handle_is_signalled_while_input_waits() {
-    let windows = include_str!("../testdata/kern2260-windows.txt");
+    let windows = include_str!("../../../../otw-win32-core/src/win32/testdata/kern2260-windows.txt");
     let kept = |line: String| assert!(windows.lines().any(|kept| kept == line), "{line}");
     let (ctx, mut memory, console) = process();
     let asked = |memory: &mut Sparse| {
@@ -718,7 +718,7 @@ fn a_wait_on_the_console_input_ends_when_input_waits_and_takes_nothing() {
 /// when its time is out, however often the call is made again (#2631).
 #[test]
 fn a_wait_on_the_console_input_made_again_keeps_its_time() {
-    use crate::win32::sync::limit_testing::{hold_clocks, takes_its_time, until_it_ends, Worker};
+    use otw_win32_core::win32::sync::limit_testing::{hold_clocks, takes_its_time, until_it_ends, Worker};
     hold_clocks();
     let (ctx, _, console) = process();
     let mut worker = Worker::new(4);
@@ -1345,7 +1345,7 @@ fn console_input_in_the_input_code_page() {
             lines.push(format!("N {cp} {name} wciw {wrote} | peeka {} | peekw {}", peek(&ctx, &mut memory, false), peek(&ctx, &mut memory, true)));
         }
     }
-    let measured: Vec<&str> = include_str!("testdata/console-input-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
+    let measured: Vec<&str> = include_str!("../testdata/console-input-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
     let ours: Vec<&str> = lines.iter().map(|line| line.trim_end()).collect();
     assert_eq!(ours, measured);
 }
@@ -1473,7 +1473,7 @@ fn console_input_cut_short() {
             }
         }
     }
-    let measured: Vec<&str> = include_str!("testdata/console-input-cuts-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
+    let measured: Vec<&str> = include_str!("../testdata/console-input-cuts-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
     let ours: Vec<&str> = lines.iter().map(|line| line.trim_end()).collect();
     let differ: Vec<String> = ours.iter().zip(&measured).filter(|(a, b)| a != b).map(|(a, b)| format!("OTW:     {a}\nWindows: {b}")).collect();
     assert!(differ.is_empty() && ours.len() == measured.len(), "{} lines of {} differ ({} made):\n{}", differ.len(), measured.len(), ours.len(), differ.join("\n"));
@@ -1489,7 +1489,7 @@ fn console_input_cut_short() {
 fn a_window_program_gets_no_console_from_create_new_console() {
     let (ctx, _, console) = process();
     let parent = super::pid(&ctx);
-    let windows = include_str!("testdata/msys1894b-windows.txt");
+    let windows = include_str!("../testdata/msys1894b-windows.txt");
     assert!(windows.lines().count() >= 18);
     for line in windows.lines() {
         let (case, said) = line.split_once(": ").expect("case: result");

@@ -151,7 +151,7 @@ pub fn in_wait(ctx: &ApiContext, thread: u32) -> bool {
 pub fn left(ctx: &ApiContext, thread: u32) {
     let me = pid(ctx);
     if cancel::left(me, thread) {
-        with(|s| s.calls.remove(&(me, thread)));
+        calls::clear_thread(me, thread);
         sync::asleep::read_over(ctx, thread);
     }
 }
@@ -182,5 +182,5 @@ pub fn after_call(ctx: &ApiContext, memory: &dyn GuestMemory, name: Option<&str>
 /// (`cancel`), and what a C library call of it had read is gone.
 pub fn thread_ended(pid: u32, thread: u32) {
     cancel::thread_ended(pid, thread);
-    with(|s| s.calls.remove(&(pid, thread)));
+    calls::clear_thread(pid, thread);
 }

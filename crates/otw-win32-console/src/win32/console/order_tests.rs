@@ -12,11 +12,11 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::kernel::memory::{FullRegisters, Registers, Resume};
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::nt6::testing::Sparse;
-use crate::win32::sync::limit_testing::{back_on_the_cpu, hold_clocks, Worker};
-use crate::win32::ThreadRun;
+use otw_win32_core::kernel::memory::{FullRegisters, Registers, Resume};
+use otw_win32_core::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use otw_win32_core::win32::nt6::testing::Sparse;
+use otw_win32_core::win32::sync::limit_testing::{back_on_the_cpu, hold_clocks, Worker};
+use otw_win32_core::win32::ThreadRun;
 
 const BUFFER: u32 = 0x2000;
 const OUT: u32 = 0x3000;
@@ -47,23 +47,23 @@ impl Turn {
 
     fn in_console(console: u32, ptr_size: u32) -> Self {
         let ctx = ApiContext::default();
-        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        let pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(0, false));
         ctx.shared.borrow_mut().pid = pid;
         ctx.shared.borrow_mut().x64 = ptr_size == 8;
         with(|s| s.attach(pid, console));
-        let thread = crate::win32::tid::new_thread(pid);
+        let thread = otw_win32_core::win32::tid::new_thread(pid);
         Self { ctx, m: Worker::of(ptr_size, thread), pid, thread, console, own_process: true }
     }
 
     fn sibling(&self) -> Self {
-        let thread = crate::win32::tid::new_thread(self.pid);
+        let thread = otw_win32_core::win32::tid::new_thread(self.pid);
         Self { ctx: self.ctx.clone(), m: Worker::of(self.m.ptr_size(), thread), pid: self.pid, thread, console: self.console, own_process: false }
     }
 
     fn call(&mut self, dll: &str, name: &str, args: &[u32]) -> u32 {
         let args = Args::new(args.iter().map(|&a| u64::from(a)).collect(), self.m.ptr_size() == 8);
         loop {
-            crate::win32::sync::whole_slice(&self.ctx);
+            otw_win32_core::win32::sync::whole_slice(&self.ctx);
             let answer = SystemCalls::call(&self.ctx, &mut self.m, dll, &ImportName::ByName(name.into()), &args, 0).unwrap_or_else(|| panic!("{name}")).value;
             if !self.m.is_off() || self.ctx.shared.borrow().sync.waits_for_thread(self.thread) {
                 return answer;
@@ -73,7 +73,7 @@ impl Turn {
     }
 
     fn can_go(&mut self) -> bool {
-        crate::win32::sync::can_go(&self.ctx, &mut self.m, self.thread, 0, false)
+        otw_win32_core::win32::sync::can_go(&self.ctx, &mut self.m, self.thread, 0, false)
     }
 
     fn types(&self, text: &str) {
@@ -123,9 +123,9 @@ impl Drop for Turn {
     fn drop(&mut self) {
         if self.own_process {
             process_ended(self.pid);
-            crate::win32::kobj::with(|k| k.end(self.pid, 0));
+            otw_win32_core::win32::kobj::with(|k| k.end(self.pid, 0));
         } else {
-            crate::win32::tid::thread_ended(self.thread);
+            otw_win32_core::win32::tid::thread_ended(self.thread);
         }
     }
 }
@@ -226,11 +226,11 @@ fn two_lines_at_once_wake_the_second_reader_as_the_first_ends() {
         let owner = Turn::new(ptr_size);
         let (pid, wide) = (owner.pid, ptr_size == 8);
         let spawn_reader = || {
-            let thread = crate::win32::tid::new_thread(pid);
+            let thread = otw_win32_core::win32::tid::new_thread(pid);
             let (tx, rx) = ::std::sync::mpsc::channel();
             let handle = ::std::thread::spawn(move || {
-                crate::win32::sync::idle::no_slow_look_on_this_thread();
-                let before = crate::win32::sync::idle::fallbacks_of_this_thread();
+                otw_win32_core::win32::sync::idle::no_slow_look_on_this_thread();
+                let before = otw_win32_core::win32::sync::idle::fallbacks_of_this_thread();
                 let ctx = ApiContext::default();
                 ctx.shared.borrow_mut().pid = pid;
                 ctx.shared.borrow_mut().x64 = wide;
@@ -239,8 +239,8 @@ fn two_lines_at_once_wake_the_second_reader_as_the_first_ends() {
                 let ret = SystemCalls::call(&ctx, &mut m, KERNEL, &ImportName::ByName("ReadFile".into()), &args, 0).unwrap().value;
                 let n = m.read_u32(OUT).unwrap() as usize;
                 let text = String::from_utf8(m.read_bytes(BUFFER, n).unwrap()).unwrap();
-                let after = crate::win32::sync::idle::fallbacks_of_this_thread();
-                crate::win32::tid::thread_ended(thread);
+                let after = otw_win32_core::win32::sync::idle::fallbacks_of_this_thread();
+                otw_win32_core::win32::tid::thread_ended(thread);
                 tx.send((ret, text, after.0 - before.0, after.1 - before.1)).unwrap();
             });
             let deadline = ::std::time::Instant::now() + LONG;
@@ -405,10 +405,10 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
         // SetThreadContext(GetCurrentThread(), &ctx) without remaking ReadFile.
         {
             let mut second = Turn::new(ptr_size);
-            let thread_a = crate::win32::tid::new_thread(second.pid);
+            let thread_a = otw_win32_core::win32::tid::new_thread(second.pid);
             let mut a = Movable::new(ptr_size, thread_a);
             let read_args = Args::from_wide(&[STD_INPUT as u64, BUFFER as u64, 64, OUT as u64, 0], wide);
-            crate::win32::sync::whole_slice(&second.ctx);
+            otw_win32_core::win32::sync::whole_slice(&second.ctx);
             SystemCalls::call(&second.ctx, &mut a, KERNEL, &ImportName::ByName("ReadFile".into()), &read_args, 0).unwrap();
             assert!(a.off && cancel::is_reading(second.pid, thread_a));
 
@@ -429,7 +429,7 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             }
             let self_handle = if wide { 0xFFFF_FFFF_FFFF_FFFE } else { 0xFFFF_FFFE };
             let set_args = Args::from_wide(&[self_handle, u64::from(CONTEXT)], wide);
-            crate::win32::sync::whole_slice(&second.ctx);
+            otw_win32_core::win32::sync::whole_slice(&second.ctx);
             let set = SystemCalls::call(&second.ctx, &mut a, KERNEL, &ImportName::ByName("SetThreadContext".into()), &set_args, 0).unwrap();
             assert_eq!((set.value, a.resumed.as_ref().map(|r| r.rip)), (1, Some(0x60_0000)));
             assert!(!cancel::is_reading(second.pid, thread_a), "left by SetThreadContext");
@@ -440,17 +440,17 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             back_on_the_cpu(&second.ctx, &mut second.m);
             let ans = second.start_kind("ReadFile");
             assert_eq!(second.text_of("ReadFile", ans), "after-stc\r\n");
-            crate::win32::tid::thread_ended(thread_a);
+            otw_win32_core::win32::tid::thread_ended(thread_a);
         }
 
         // 2. Thread A begins ReadFile (comes off the CPU) and then unwinds out
         // via an exception handler (RtlRestoreContext on x64, RtlUnwind on x86).
         {
             let mut second = Turn::new(ptr_size);
-            let thread_a = crate::win32::tid::new_thread(second.pid);
+            let thread_a = otw_win32_core::win32::tid::new_thread(second.pid);
             let mut a = Movable::new(ptr_size, thread_a);
             let read_args = Args::from_wide(&[STD_INPUT as u64, BUFFER as u64, 64, OUT as u64, 0], wide);
-            crate::win32::sync::whole_slice(&second.ctx);
+            otw_win32_core::win32::sync::whole_slice(&second.ctx);
             SystemCalls::call(&second.ctx, &mut a, KERNEL, &ImportName::ByName("ReadFile".into()), &read_args, 0).unwrap();
             assert!(a.off && cancel::is_reading(second.pid, thread_a));
 
@@ -464,11 +464,11 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
                 a.write_u64(CONTEXT + 0x98, u64::from(SP)).unwrap();
                 a.write_u64(CONTEXT + 0xF8, 0x60_0000).unwrap();
                 let unwind = Args::from_wide(&[u64::from(CONTEXT), 0], true);
-                crate::win32::sync::whole_slice(&second.ctx);
+                otw_win32_core::win32::sync::whole_slice(&second.ctx);
                 SystemCalls::call(&second.ctx, &mut a, NTDLL, &ImportName::ByName("RtlRestoreContext".into()), &unwind, 0).unwrap();
             } else {
                 let unwind = Args::from_wide(&[u64::from(FRAME), 0x60_0000, 0, 0], false);
-                crate::win32::sync::whole_slice(&second.ctx);
+                otw_win32_core::win32::sync::whole_slice(&second.ctx);
                 SystemCalls::call(&second.ctx, &mut a, NTDLL, &ImportName::ByName("RtlUnwind".into()), &unwind, 0).unwrap();
             }
             assert!(!cancel::is_reading(second.pid, thread_a), "left by exception unwind {ptr_size}");
@@ -478,7 +478,7 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             back_on_the_cpu(&second.ctx, &mut second.m);
             let ans = second.start_kind("ReadFile");
             assert_eq!(second.text_of("ReadFile", ans), "after-eh\r\n");
-            crate::win32::tid::thread_ended(thread_a);
+            otw_win32_core::win32::tid::thread_ended(thread_a);
         }
 
         // 3. Thread A came off the CPU in ReadFile, and when `run_ready_threads`
@@ -523,15 +523,15 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             first.types("for-b\r");
             assert!(!second.can_go());
 
-            let main = crate::win32::tid::new_thread(first.pid);
+            let main = otw_win32_core::win32::tid::new_thread(first.pid);
             let mut runner = Runner { memory: Sparse::new(ptr_size), main, worker: first.thread };
-            assert!(crate::win32::sync::run_ready_threads(&first.ctx, &mut runner));
+            assert!(otw_win32_core::win32::sync::run_ready_threads(&first.ctx, &mut runner));
             assert!(!cancel::is_reading(first.pid, first.thread));
             assert!(second.can_go(), "runner cleanup {ptr_size}");
             back_on_the_cpu(&second.ctx, &mut second.m);
             let ans = second.start_kind("ReadFile");
             assert_eq!(second.text_of("ReadFile", ans), "for-b\r\n");
-            crate::win32::tid::thread_ended(main);
+            otw_win32_core::win32::tid::thread_ended(main);
         }
 
         // 4. Thread exit (zombie takes one line, second gets the next) and
@@ -555,7 +555,7 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             second.start_kind("ReadFile");
             first.types("zomb\rreal\r");
             assert!(!second.can_go());
-            crate::win32::sync::thread_exited(&first.ctx, first.thread, 7);
+            otw_win32_core::win32::sync::thread_exited(&first.ctx, first.thread, 7);
             assert!(second.can_go(), "thread exit unblocks second reader");
             back_on_the_cpu(&second.ctx, &mut second.m);
             let ans = second.start_kind("ReadFile");
@@ -567,20 +567,20 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             // then gets the second line.
             let mut second = Turn::new(ptr_size);
             second.ctx.builtin = std::rc::Rc::new([("__dynamic_base".to_owned(), 0x7000_0000)].into_iter().collect());
-            crate::win32::nt::ntdll_exports(&second.ctx, &mut second.m);
-            let thread_a = crate::win32::tid::new_thread(second.pid);
+            otw_win32_core::win32::nt::ntdll_exports(&second.ctx, &mut second.m);
+            let thread_a = otw_win32_core::win32::tid::new_thread(second.pid);
             let mut a = Movable::new(ptr_size, thread_a);
             let read_args = Args::from_wide(&[STD_INPUT as u64, BUFFER as u64, 64, OUT as u64, 0], wide);
-            crate::win32::sync::whole_slice(&second.ctx);
+            otw_win32_core::win32::sync::whole_slice(&second.ctx);
             SystemCalls::call(&second.ctx, &mut a, KERNEL, &ImportName::ByName("ReadFile".into()), &read_args, 0).unwrap();
             assert!(a.off);
             second.start_kind("ReadFile");
 
-            let mut debugger = Movable::new(ptr_size, crate::win32::tid::new_thread(second.pid));
+            let mut debugger = Movable::new(ptr_size, otw_win32_core::win32::tid::new_thread(second.pid));
             let mut ret_regs = FullRegisters { rip: 0x40_1800, eflags: 0x246, ..FullRegisters::default() };
             ret_regs.gpr[4] = u64::from(SP + ptr_size);
             debugger.other = Some((thread_a, ret_regs));
-            assert!(crate::win32::sync::set_stopped_registers(&second.ctx, &mut debugger, thread_a, |full| {
+            assert!(otw_win32_core::win32::sync::set_stopped_registers(&second.ctx, &mut debugger, thread_a, |full| {
                 full.rip = 0x60_0000;
             }));
 
@@ -598,14 +598,14 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
                 fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
                     assert_eq!(id, self.1.thread);
                     self.1.off = false;
-                    crate::win32::sync::whole_slice(self.0);
+                    otw_win32_core::win32::sync::whole_slice(self.0);
                     let done = SystemCalls::call(self.0, self.1, KERNEL, &ImportName::ByName("ReadFile".into()), &self.3, 0).unwrap();
                     assert_eq!(done.value, 1);
                     Some(ThreadRun::Waiting)
                 }
             }
             let mut wake = WakeA(&second.ctx, &mut a, debugger.thread, read_args);
-            assert!(crate::win32::sync::run_ready_threads(&second.ctx, &mut wake));
+            assert!(otw_win32_core::win32::sync::run_ready_threads(&second.ctx, &mut wake));
             assert_eq!(a.read_u32(OUT), Some(5));
             assert_eq!(a.read_bytes(BUFFER, 5).unwrap(), b"one\r\n");
             assert_eq!(a.resumed.as_ref().map(|r| r.rip), Some(0x60_0000), "landed at SetThreadContext PC {ptr_size}");
@@ -614,8 +614,8 @@ fn a_reader_whose_thread_left_its_read_does_not_hold_up_the_next_one() {
             back_on_the_cpu(&second.ctx, &mut second.m);
             let ans = second.start_kind("ReadFile");
             assert_eq!(second.text_of("ReadFile", ans), "two\r\n");
-            crate::win32::tid::thread_ended(debugger.thread);
-            crate::win32::tid::thread_ended(thread_a);
+            otw_win32_core::win32::tid::thread_ended(debugger.thread);
+            otw_win32_core::win32::tid::thread_ended(thread_a);
         }
     }
 }
@@ -664,7 +664,7 @@ fn a_suspended_reader_does_not_hold_up_the_next_one() {
         let mut second = first.sibling();
         first.start_kind("ReadFile");
         second.start_kind("ReadFile");
-        crate::kernel::suspend::suspend(first.thread);
+        otw_win32_core::kernel::suspend::suspend(first.thread);
         first.types("one\r");
         assert!(!first.can_go() && second.can_go(), "{ptr_size}");
         back_on_the_cpu(&second.ctx, &mut second.m);
@@ -673,10 +673,10 @@ fn a_suspended_reader_does_not_hold_up_the_next_one() {
 
         // Resumed, it is the first again.
         second.start_kind("ReadFile");
-        crate::kernel::suspend::resume(first.thread);
+        otw_win32_core::kernel::suspend::resume(first.thread);
         first.types("two\r");
         assert!(first.can_go() && !second.can_go(), "{ptr_size}");
-        crate::kernel::suspend::forget(first.thread);
+        otw_win32_core::kernel::suspend::forget(first.thread);
     }
 }
 

@@ -102,7 +102,7 @@ fn to_log(ctx: &ApiContext, fd: i32, bytes: &[u8]) -> Option<()> {
 
 /// Write `bytes` to descriptor `fd` as its mode says (`textmode`):
 /// how many of `bytes` went.
-pub(super) fn fd_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, bytes: &[u8]) -> Option<usize> {
+pub fn fd_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, bytes: &[u8]) -> Option<usize> {
     if std_lost(ctx, fd) {
         // No handle: it fails as on Windows (EBADF), and OTW's log keeps
         // what it wrote, as it did (#1224).
@@ -220,7 +220,7 @@ pub(crate) fn flush_stderr() {
 
 /// Read up to `length` bytes from descriptor `fd`, as its mode says: a
 /// text-mode one's CR LF a line feed, its Ctrl+Z the end (#942).
-pub(super) fn fd_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, length: usize) -> Option<Vec<u8>> {
+pub fn fd_read(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, length: usize) -> Option<Vec<u8>> {
     match fd_mode(ctx, fd) {
         textmode::Mode::Text => fd_read_text(ctx, memory, fd, length).map(|(text, _)| text),
         _ => fd_read_raw(ctx, memory, fd, length),

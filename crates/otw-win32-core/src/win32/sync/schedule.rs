@@ -14,7 +14,7 @@ pub(super) fn ready(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32,
 
 /// [`ready`]; `run`: the thread is run if so (a pipe call's note of what
 /// it waits for goes), else it is only looked at (`idle::others_ready`).
-pub(crate) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64, run: bool) -> bool {
+pub fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, now: u64, run: bool) -> bool {
     let wait = {
         // Suspended (SuspendThread, or created suspended): not run (#642).
         if crate::kernel::suspend::asked(thread) {
@@ -562,7 +562,7 @@ pub(crate) fn runs_again(ctx: &ApiContext, thread: u32) {
 /// The running thread's time slice does not end during its next API call,
 /// however slow the host is: a test whose threads change places only where
 /// it says so asks this before each call (#2777).
-#[cfg(test)]
-pub(crate) fn whole_slice(ctx: &ApiContext) {
+#[cfg(any(test, feature = "testing"))]
+pub fn whole_slice(ctx: &ApiContext) {
     ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() + std::time::Duration::from_secs(3600));
 }

@@ -2486,7 +2486,7 @@ mod tests {
         probe.no_wrap();
         probe.double_byte_more();
         probe.leftover();
-        let measured: Vec<&str> = include_str!("testdata/console-cells-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
+        let measured: Vec<&str> = include_str!("../testdata/console-cells-windows.txt").lines().filter(|line| !line.starts_with('#')).collect();
         let mut wrong = Vec::new();
         for (index, line) in measured.iter().enumerate() {
             let ours = probe.lines.get(index).map_or("", |l| l.trim_end());

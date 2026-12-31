@@ -261,7 +261,7 @@ fn free(ctx: &ApiContext, at: u32) {
 }
 
 /// The IO_STATUS_BLOCK at a whole address (#1960).
-pub(crate) fn write_io_status(memory: &mut dyn GuestMemory, at: u64, status: u32, information: u64) {
+pub fn write_io_status(memory: &mut dyn GuestMemory, at: u64, status: u32, information: u64) {
     if at != 0 {
         query::write_io_status_at(memory, at, status, information);
     }

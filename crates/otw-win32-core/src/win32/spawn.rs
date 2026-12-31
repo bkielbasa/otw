@@ -1551,20 +1551,12 @@ pub fn stub_program_x86_for(function: &str, subsystem: u16) -> Vec<u8> {
 }
 
 #[cfg(test)]
-#[path = "spawn_std_tests.rs"]
-mod std_tests;
-
-#[cfg(test)]
 #[path = "handle_none_tests.rs"]
 mod handle_none_tests;
 
 #[cfg(test)]
 #[path = "createfile_w_tests.rs"]
 mod createfile_w_tests;
-
-#[cfg(test)]
-#[path = "std_close_tests.rs"]
-mod std_close_tests;
 
 #[cfg(test)]
 #[path = "spawn_thread_tests.rs"]

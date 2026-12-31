@@ -10,8 +10,8 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::nt6::testing::Sparse;
+use otw_win32_core::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use otw_win32_core::win32::nt6::testing::Sparse;
 
 const BUFFER: u32 = 0x2000;
 const OUT: u32 = 0x3000;
@@ -20,7 +20,7 @@ const STD_INPUT: u32 = STD_HANDLES[0];
 const LINE_MODE: u32 = input::ENABLE_LINE_INPUT | input::ENABLE_ECHO_INPUT | input::ENABLE_PROCESSED_INPUT;
 
 /// What Windows printed (Server 2025, 64-bit; 2022 and 32-bit the same).
-const X1579: &str = include_str!("../testdata/pipe1518-x1579-windows.txt");
+const X1579: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/pipe1518-x1579-windows.txt");
 
 /// A thread's memory: the process's calls as made by thread `thread`.
 struct ThreadMemory {
@@ -54,14 +54,14 @@ fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]
 /// A process attached to a console of its own; the console.
 fn process(mode: u32) -> (ApiContext, ThreadMemory, u32) {
     let ctx = ApiContext::default();
-    let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+    let pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(0, false));
     ctx.shared.borrow_mut().pid = pid;
     let console = with(|s| {
         let id = s.create("cancel");
         s.attach(pid, id);
         id
     });
-    let mut m = ThreadMemory { memory: Sparse::new(4), thread: crate::win32::tid::next_id() };
+    let mut m = ThreadMemory { memory: Sparse::new(4), thread: otw_win32_core::win32::tid::next_id() };
     assert_eq!(call(&ctx, &mut m, "SetConsoleMode", &[STD_INPUT, mode]), 1);
     (ctx, m, console)
 }
@@ -82,7 +82,7 @@ struct Read {
 
 fn start(ctx: &ApiContext, name: &'static str) -> Read {
     let pid = super::pid(ctx);
-    let thread = crate::win32::tid::next_id();
+    let thread = otw_win32_core::win32::tid::next_id();
     let (tx, rx) = ::std::sync::mpsc::channel();
     ::std::thread::spawn(move || {
         let ctx = ApiContext::default();
@@ -138,7 +138,7 @@ fn cancel(ctx: &ApiContext, m: &mut ThreadMemory, label: &str, thread: Option<u3
     let ret = match thread {
         Some(id) => {
             let handle = 0x7_7770;
-            ctx.shared.borrow_mut().sync.objects.insert(handle, crate::win32::sync::Object::Thread { id, exit: None });
+            ctx.shared.borrow_mut().sync.objects.insert(handle, otw_win32_core::win32::sync::Object::Thread { id, exit: None });
             let ret = call(ctx, m, "CancelSynchronousIo", &[handle]);
             ctx.shared.borrow_mut().sync.objects.remove(&handle);
             ret

@@ -1,21 +1,25 @@
-//! #3081: the right to take the foreground passes on to what a started
-//! program starts, itself ended meanwhile or not, until the user's next
-//! key or click; and OTW's own question over the foreground program ends
-//! none of it. Windows' part: scripts/windows-oracle/fgpass3081.c
-//! (notes/fgpass3081.md, runs 52775558965 and 52777292173, Windows Server
-//! 2025 and 2022), whose cases the tests name.
+use otw_win32_core::win32::user::api::dispatch;
+use otw_win32_core::win32::user::{WS_POPUP, WS_VISIBLE};
+use otw_win32_core::kernel::pe::ImportName;
+use crate::win32::console;
+// #3081: the right to take the foreground passes on to what a started
+// program starts, itself ended meanwhile or not, until the user's next
+// key or click; and OTW's own question over the foreground program ends
+// none of it. Windows' part: scripts/windows-oracle/fgpass3081.c
+// (notes/fgpass3081.md, runs 52775558965 and 52777292173, Windows Server
+// 2025 and 2022), whose cases the tests name.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
-use super::message_tests::Sparse;
-use super::screen_tests::{another_process, end_process, process_with_window};
+use otw_win32_core::win32::nt6::testing::Sparse;
+use super::started_front_tests::{another_process, end_process, process_with_window};
 use super::*;
-use crate::win32::{console, foreground, kobj, RawInput};
+use otw_win32_core::win32::{foreground, kobj, RawInput};
 
 fn call(ctx: &ApiContext, name: &str, args: &[u32]) -> u32 {
-    let mut memory = Sparse(Default::default(), crate::win32::tid::first_thread(pid(ctx)));
+    let mut memory = Sparse(Default::default(), otw_win32_core::win32::tid::first_thread(pid(ctx)));
     dispatch(ctx, &mut memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap()
 }
 

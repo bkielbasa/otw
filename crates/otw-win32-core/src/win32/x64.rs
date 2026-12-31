@@ -1286,7 +1286,7 @@ fn heap_call(dll: &str, name: &str) -> bool {
 }
 
 /// Functions with a 64-bit form of their own.
-fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
+pub fn x64_function(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<u64> {
     Some(match name {
         // At the section's whole address (InitializeCriticalSection's
         // CRITICAL_SECTION, its LockCount -1): Chromium's are in its heap

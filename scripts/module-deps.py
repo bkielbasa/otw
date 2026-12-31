@@ -226,6 +226,7 @@ MOUNTS = [
     ("crates/otw-win32-msi/src/win32", "win32"),
     ("crates/otw-win32-comctl/src/win32", "win32"),
     ("crates/otw-win32-com/src/win32", "win32"),
+    ("crates/otw-win32-console/src/win32", "win32"),
     ("crates/otw-win32-controls/src/win32", "win32"),
     ("crates/otw-win32-dialogs/src/win32", "win32"),
     ("crates/otw-win32-shell/src/win32", "win32"),
@@ -856,6 +857,7 @@ CRATES = [
                           "win32::nt6::pfx", "win32::nt6::pfx_tests",
                           # WinSCard with no reader (#2954).
                           "win32::nt6::scard", "win32::nt6::scard_tests"]),
+    ("otw-win32-console", ["win32::console", "win32::cmd", "win32::spawn_std_tests", "win32::std_close_tests", "win32::no_handle_tests"]),
     ("otw-win32-controls", ["win32::controls", "win32::menu", "win32::uxtheme"]),
     ("otw-win32-comctl", ["win32::browsefolder", "win32::browsefolder_tests", "win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::flatsb", "win32::flatsb_tests", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips", "win32::taskdialog", "win32::syslink", "win32::helpers"]),
     ("otw-win32-dialogs", ["win32::apps", "win32::comdlg32", "win32::comdlg32_high_tests",

@@ -53,13 +53,16 @@ pub fn key_of(console: u32) -> u64 {
 }
 
 pub fn input_came(console: u32) {
-    crate::win32::dlls::registry::console().end_read(0, console);
+    crate::win32::kobj::wake(0, key_of(console));
+    crate::win32::kobj::notify();
 }
 
 pub fn process_ended(pid: u32) {
     calls::clear_process(pid);
+    crate::win32::dlls::registry::console().process_ended(pid);
 }
 
 pub fn thread_ended(pid: u32, thread: u32) {
     calls::clear_thread(pid, thread);
+    crate::win32::dlls::registry::console().thread_ended(pid, thread);
 }

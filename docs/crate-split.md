@@ -1177,3 +1177,7 @@ past 290k lines:
   Calculator (`apps`), sitting above `otw-win32-controls` and below
   `otw-win32-shell`.
 
+
+## Console and CMD runner (#2821)
+
+Extracted `otw-win32-console` from the core. It holds the built-in CMD runner, `condrv` serving, input loops, screen buffers, and console-dependent unit tests. It is a leaf crate registered into the core's `dlls::registry`.

@@ -8,12 +8,12 @@ use super::{close, close_made_by, show};
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
-use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-use crate::win32::kobj::{self, Object};
-use crate::win32::nt6::testing::Sparse;
-use crate::win32::LaunchOptions;
+use otw_win32_core::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+use otw_win32_core::win32::kobj::{self, Object};
+use otw_win32_core::win32::nt6::testing::Sparse;
+use otw_win32_core::win32::LaunchOptions;
 
-const WINDOWS: &str = include_str!("testdata/pcon2230-windows.txt");
+const WINDOWS: &str = include_str!("../testdata/pcon2230-windows.txt");
 const BUFFER: u32 = 0x2000;
 const OUT: u32 = 0x3000;
 
@@ -125,7 +125,7 @@ impl Terminal {
         assert_eq!(call(&self.ctx, &mut self.memory, "PeekNamedPipe", &[self.reads, 0, 0, 0, OUT, 0]), 1);
         match self.memory.read_u32(OUT).unwrap() {
             0 => String::new(),
-            n => String::from_utf8(crate::win32::ipc::pipe_read(&self.ctx, &mut self.memory, self.reads, n).unwrap().unwrap()).unwrap(),
+            n => String::from_utf8(otw_win32_core::win32::ipc::pipe_read(&self.ctx, &mut self.memory, self.reads, n).unwrap().unwrap()).unwrap(),
         }
     }
 
@@ -274,7 +274,7 @@ fn create_process_reads_the_pseudoconsole_from_the_attribute_list() {
     let _ = memory.write_u64(list + 8, 0x2_0016);
     let _ = memory.write_u64(list + 16, 0x7C00_0003);
     let _ = memory.write_u64(list + 24, 8);
-    let mut options = |flags| -> LaunchOptions { crate::win32::sync::launch_options(&ctx, &mut memory, &[0, 0, 0, 0, 0, flags, 0, 0, info, 0], true) };
+    let mut options = |flags| -> LaunchOptions { otw_win32_core::win32::sync::launch_options(&ctx, &mut memory, &[0, 0, 0, 0, 0, flags, 0, 0, info, 0], true) };
     assert_eq!(options(0x8_0400).pseudo_console, Some(0x7C00_0003));
     assert_eq!(options(0x400).pseudo_console, None, "no EXTENDED_STARTUPINFO_PRESENT");
 }
@@ -374,7 +374,7 @@ fn closing_it_ends_its_program_and_the_output() {
 /// #2914: the maker's end closes what it left open.
 #[test]
 fn the_end_of_its_maker_closes_it_too() {
-    let windows = include_str!("testdata/conpty2914-windows.txt");
+    let windows = include_str!("../testdata/conpty2914-windows.txt");
     for case in ["case exit, client none:", "case killed, client none:"] {
         assert!(windows.contains(&format!("{case}\n  client ended C000013A, at once\n")), "{case}");
     }

@@ -1,19 +1,20 @@
-//! A stream's buffer (#999) against Windows: `testdata/probe999-crt-*.txt`
-//! are the output of `scripts/windows-oracle/probe999.c`'s `crt` part
-//! (ucrtbase.dll and msvcrt.dll, Windows Server 2025 and 2022, run
-//! 50509892105), replayed here line by line for the UCRT, 64-bit
-//! MSVCRT.DLL and 32-bit MSVCRT.DLL: the same calls on a file of the
-//! test's own drive C:, in the order the probe made them (its printf's
-//! arguments right to left, as MSVC evaluates them), the line OTW's
-//! answers make compared with Windows' whole. The `exit` lines (a child
-//! process each) are held by `the_process_end_writes_the_buffers`.
+use otw_win32_core::win32::ucrt::streambuf;
+// A stream's buffer (#999) against Windows: `testdata/probe999-crt-*.txt`
+// are the output of `scripts/windows-oracle/probe999.c`'s `crt` part
+// (ucrtbase.dll and msvcrt.dll, Windows Server 2025 and 2022, run
+// 50509892105), replayed here line by line for the UCRT, 64-bit
+// MSVCRT.DLL and 32-bit MSVCRT.DLL: the same calls on a file of the
+// test's own drive C:, in the order the probe made them (its printf's
+// arguments right to left, as MSVC evaluates them), the line OTW's
+// answers make compared with Windows' whole. The `exit` lines (a child
+// process each) are held by `the_process_end_writes_the_buffers`.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::tests::Sparse;
+use otw_win32_core::win32::nt6::testing::Sparse;
 use super::*;
 
 const PATH: u32 = 0x1000;
@@ -29,13 +30,23 @@ enum Dll {
     Msvcrt32,
 }
 
-#[derive(Default)]
 struct Memory {
     bytes: Sparse,
     x86: bool,
     /// The thread that calls is a worker, not the process's last (#1019).
     worker: bool,
 }
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self {
+            bytes: otw_win32_core::win32::nt6::testing::Sparse(Default::default(), 0),
+            x86: false,
+            worker: false,
+        }
+    }
+}
+
 
 impl GuestMemory for Memory {
     fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
@@ -68,7 +79,7 @@ struct Probe {
 
 impl Probe {
     fn new(dll: Dll) -> Self {
-        let drive = crate::win32::crt::TestDir::drive(&format!("streambuf-{dll:?}")).kept();
+        let drive = otw_win32_core::win32::crt::TestDir::drive(&format!("streambuf-{dll:?}")).kept();
         let mut probe = Self { ctx: ApiContext::default(), m: Memory { x86: dll == Dll::Msvcrt32, ..Memory::default() }, dll, drive };
         probe.m.write_bytes(PATH, b"C:\\PROBE999.TMP\0").unwrap();
         probe
@@ -77,12 +88,12 @@ impl Probe {
     /// An `int` (or `long`) answer.
     fn int(&mut self, name: &str, args: &[u64]) -> i64 {
         match self.dll {
-            Dll::Ucrt => i64::from(super::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i32),
-            Dll::Msvcrt64 => i64::from(crate::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i32),
+            Dll::Ucrt => i64::from(otw_win32_core::win32::ucrt::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i32),
+            Dll::Msvcrt64 => i64::from(otw_win32_core::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}")).wide.unwrap() as i32),
             Dll::Msvcrt32 => {
                 let slots: Vec<u32> = args.iter().map(|&a| a as u32).collect();
-                let import = crate::kernel::pe::ImportName::ByName(name.into());
-                i64::from(crate::win32::msvcrt::call(&self.ctx, &mut self.m, &import, &slots).unwrap_or_else(|| panic!("{name}")).value as i32)
+                let import = otw_win32_core::kernel::pe::ImportName::ByName(name.into());
+                i64::from(otw_win32_core::win32::msvcrt::call(&self.ctx, &mut self.m, &import, &slots).unwrap_or_else(|| panic!("{name}")).value as i32)
             }
         }
     }
@@ -91,8 +102,8 @@ impl Probe {
     fn ptr(&mut self, name: &str, args: &[u64]) -> u64 {
         match self.dll {
             Dll::Msvcrt32 => self.int(name, args) as u32 as u64,
-            Dll::Ucrt => super::call(&self.ctx, &mut self.m, name, args).unwrap().wide.unwrap(),
-            Dll::Msvcrt64 => crate::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args).unwrap().wide.unwrap(),
+            Dll::Ucrt => otw_win32_core::win32::ucrt::call(&self.ctx, &mut self.m, name, args).unwrap().wide.unwrap(),
+            Dll::Msvcrt64 => otw_win32_core::win32::msvcrt64::call(&self.ctx, &mut self.m, name, args).unwrap().wide.unwrap(),
         }
     }
 
@@ -360,7 +371,7 @@ fn replay(text: &str, dll: Dll) -> usize {
 /// of the UCRT's.
 #[test]
 fn the_ucrts_stream_buffer_is_windows() {
-    assert_eq!(replay(include_str!("testdata/probe999-crt-ucrtbase.txt"), Dll::Ucrt), 34 + 2 * 23);
+    assert_eq!(replay(include_str!("../../../../otw-win32-core/src/win32/ucrt/testdata/probe999-crt-ucrtbase.txt"), Dll::Ucrt), 34 + 2 * 23);
 }
 
 /// The same of MSVCRT.DLL's, 64-bit and 32-bit (Windows gave both
@@ -369,7 +380,7 @@ fn the_ucrts_stream_buffer_is_windows() {
 #[test]
 fn msvcrts_stream_buffer_is_windows() {
     for dll in [Dll::Msvcrt64, Dll::Msvcrt32] {
-        assert_eq!(replay(include_str!("testdata/probe999-crt-msvcrt.txt"), dll), 34 + 2 * 23, "{dll:?}");
+        assert_eq!(replay(include_str!("../../../../otw-win32-core/src/win32/ucrt/testdata/probe999-crt-msvcrt.txt"), dll), 34 + 2 * 23, "{dll:?}");
     }
 }
 
@@ -387,8 +398,8 @@ fn the_process_end_writes_the_buffers() {
         probe.fputs("abc\n", file);
         assert_eq!(probe.disk(), 0, "{how}: waiting");
         let outcome = match how {
-            "exit" | "_exit" => super::call(&probe.ctx, &mut probe.m, how, &[3]),
-            _ => crate::win32::dispatch_with_memory(&probe.ctx, &mut probe.m, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName(how.into()), &[if how == "ExitProcess" { 3 } else { u32::MAX }, 3], 0),
+            "exit" | "_exit" => otw_win32_core::win32::ucrt::call(&probe.ctx, &mut probe.m, how, &[3]),
+            _ => otw_win32_core::win32::dispatch_with_memory(&probe.ctx, &mut probe.m, "KERNEL32.dll", &otw_win32_core::kernel::pe::ImportName::ByName(how.into()), &[if how == "ExitProcess" { 3 } else { u32::MAX }, 3], 0),
         };
         let _ = outcome;
         let written = std::fs::read(probe.drive.join("PROBE999.TMP")).unwrap();
@@ -420,7 +431,7 @@ impl Probe {
     }
 
     fn kernel(&mut self, name: &str, args: &[u64]) -> u64 {
-        let outcome = crate::win32::ipc::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}"));
+        let outcome = otw_win32_core::win32::ipc::call(&self.ctx, &mut self.m, name, args).unwrap_or_else(|| panic!("{name}"));
         outcome.wide.unwrap_or(outcome.value as u64)
     }
 
@@ -463,7 +474,7 @@ impl Probe {
         };
         let to = match target {
             "file" => {
-                let handle = crate::win32::crt::open_file(&self.ctx, b"C:\\PROBE1019.OUT", true, true, true, true, false).unwrap();
+                let handle = otw_win32_core::win32::crt::open_file(&self.ctx, b"C:\\PROBE1019.OUT", true, true, true, true, false).unwrap();
                 StdTo::File(handle)
             }
             "pipe" => {
@@ -489,7 +500,7 @@ impl Probe {
                     handle
                 }
                 StdTo::Pipe(read, write) => {
-                    assert_eq!(crate::win32::crt::write_file(&self.ctx, &mut crate::win32::heap::NoGuestMemory, write, &lines), Some(5000));
+                    assert_eq!(otw_win32_core::win32::crt::write_file(&self.ctx, &mut otw_win32_core::win32::heap::NoGuestMemory, write, &lines), Some(5000));
                     read
                 }
                 StdTo::Console => unreachable!(),
@@ -500,7 +511,7 @@ impl Probe {
                 out += &format!(" setvbuf={}", self.int("setvbuf", &[stream, 0, u64::from(streambuf::IONBF), 0]));
             }
             let place = |probe: &mut Self| match to {
-                StdTo::File(handle) => format!(" pos={}", crate::win32::crt::seek_file(&probe.ctx, handle, 0, 1).unwrap()),
+                StdTo::File(handle) => format!(" pos={}", otw_win32_core::win32::crt::seek_file(&probe.ctx, handle, 0, 1).unwrap()),
                 StdTo::Pipe(read, _) => format!(" left={}", probe.waiting(read)),
                 StdTo::Console => unreachable!(),
             };
@@ -534,7 +545,7 @@ impl Probe {
         out += &format!(" fwrite5000={}", self.arrived(&to));
         // WriteFile on the same handle.
         match to {
-            StdTo::File(handle) | StdTo::Pipe(_, handle) => assert_eq!(crate::win32::crt::write_file(&self.ctx, &mut self.m, handle, b"W"), Some(1)),
+            StdTo::File(handle) | StdTo::Pipe(_, handle) => assert_eq!(otw_win32_core::win32::crt::write_file(&self.ctx, &mut self.m, handle, b"W"), Some(1)),
             StdTo::Console => assert!(crate::win32::console::write_std(&self.ctx, &mut self.m, index as u32, b"W")),
         }
         out += &format!(" WriteFile={}", self.arrived(&to));
@@ -545,7 +556,7 @@ impl Probe {
         self.fputs("e", stream);
         out += &format!(" e={}", self.arrived(&to));
         // The child returns 3 from main: exit(3).
-        let _ = super::call(&self.ctx, &mut self.m, "exit", &[3]);
+        let _ = otw_win32_core::win32::ucrt::call(&self.ctx, &mut self.m, "exit", &[3]);
         out += " code=3";
         let got = match to {
             StdTo::File(_) => std::fs::read(self.drive.join("PROBE1019.OUT")).unwrap(),
@@ -596,14 +607,14 @@ fn replay_std(text: &str, dll: Dll) -> usize {
 /// `_IONBF`); `_isatty` is 64 for the console, 0 for a file or a pipe.
 #[test]
 fn the_ucrts_standard_streams_are_buffered_as_on_windows() {
-    assert_eq!(replay_std(include_str!("testdata/probe1019-std-ucrtbase.txt"), Dll::Ucrt), 28);
+    assert_eq!(replay_std(include_str!("../../../../otw-win32-core/src/win32/ucrt/testdata/probe1019-std-ucrtbase.txt"), Dll::Ucrt), 28);
 }
 
 /// The same of MSVCRT.DLL's (`__iob_func`'s) streams, whose stderr on a
 /// file or a pipe is buffered as its stdout is.
 #[test]
 fn msvcrts_standard_streams_are_buffered_as_on_windows() {
-    assert_eq!(replay_std(include_str!("testdata/probe1019-std-msvcrt.txt"), Dll::Msvcrt64), 28);
+    assert_eq!(replay_std(include_str!("../../../../otw-win32-core/src/win32/ucrt/testdata/probe1019-std-msvcrt.txt"), Dll::Msvcrt64), 28);
 }
 
 /// #2878: everything written to stdout goes through its one buffer, so it
@@ -642,7 +653,7 @@ fn what_is_written_to_stdout_arrives_in_its_order() {
         probe.int("fputc", &[u64::from(b'.'), stdout]);
         assert_eq!(probe.waiting(read), 0, "{dll:?}: all of it waits in the buffer");
         assert_eq!(probe.int("fflush", &[stdout]), 0);
-        let came = crate::win32::crt::read_file(&probe.ctx, &mut probe.m, read, 100).unwrap();
+        let came = otw_win32_core::win32::crt::read_file(&probe.ctx, &mut probe.m, read, 100).unwrap();
         assert_eq!(String::from_utf8_lossy(&came), "{}[7]line\r\n.", "{dll:?}");
     }
 }
@@ -654,14 +665,14 @@ fn what_is_written_to_stdout_arrives_in_its_order() {
 fn the_last_threads_exit_writes_the_buffers() {
     for last in [true, false] {
         let mut probe = Probe::process(Dll::Ucrt);
-        let out = crate::win32::crt::open_file(&probe.ctx, b"C:\\PROBE1019.OUT", true, true, true, true, false).unwrap();
+        let out = otw_win32_core::win32::crt::open_file(&probe.ctx, b"C:\\PROBE1019.OUT", true, true, true, true, false).unwrap();
         probe.ctx.shared.borrow_mut().std_handles[1] = out;
         let file = probe.open("w");
         probe.fputs("abc\n", file);
         let stdout = probe.ptr("__acrt_iob_func", &[1]);
         probe.fputs("out\n", stdout);
         probe.m.worker = !last;
-        let outcome = crate::win32::dispatch_with_memory(&probe.ctx, &mut probe.m, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("ExitThread".into()), &[3], 0);
+        let outcome = otw_win32_core::win32::dispatch_with_memory(&probe.ctx, &mut probe.m, "KERNEL32.dll", &otw_win32_core::kernel::pe::ImportName::ByName("ExitThread".into()), &[3], 0);
         let ended = outcome.and_then(|o| o.exit_code);
         let read = |name: &str| std::fs::read(probe.drive.join(name)).unwrap();
         if last {

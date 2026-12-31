@@ -468,6 +468,10 @@ fn mismatches(wide: bool) -> Vec<String> {
     let width = if wide { "x64" } else { "x86" };
     let mut all = Vec::new();
     for line in kept(wide) {
+        // conio (`_cputs`, `_cputws`) lives in otw-win32-console (`core_extracted_tests`).
+        if matches!(line.call.split('(').next(), Some("_cputs" | "_cputws")) {
+            continue;
+        }
         let mut report = |what: &str, wrong: Vec<String>| {
             if !wrong.is_empty() {
                 all.push(format!("{width} {what} {}: {}", line.call, wrong.join("; ")));

@@ -90,9 +90,3 @@ pub(super) fn no_io_under_way(ctx: &ApiContext, handle: u32, ex: bool) -> Option
 #[cfg(test)]
 #[path = "not_pipe_tests.rs"]
 mod tests;
-#[cfg(test)]
-#[path = "not_pipe_x1851_tests.rs"]
-mod x1851_tests;
-#[cfg(test)]
-#[path = "bad_handle_tests.rs"]
-mod bad_handle_tests;

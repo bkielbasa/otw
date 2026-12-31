@@ -9,13 +9,13 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::kernel::pe::ImportName;
-use crate::kernel::syscall::{Args, SystemCalls};
+use otw_win32_core::kernel::pe::ImportName;
+use otw_win32_core::kernel::syscall::{Args, SystemCalls};
 use crate::win32::console::{with, STD_HANDLES};
-use crate::win32::nt6::testing::{x64, x86, Sparse};
-use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
+use otw_win32_core::win32::nt6::testing::{x64, x86, Sparse};
+use otw_win32_core::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
-const WINDOWS: &str = include_str!("../testdata/hang2300-windows.txt");
+const WINDOWS: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/hang2300-windows.txt");
 const HUGE: u64 = 0xFFFF_FF80;
 
 /// What Windows answered for a case (the whole line).
@@ -39,7 +39,7 @@ struct Process {
 impl Process {
     fn new(wide: bool) -> Self {
         let (ctx, m) = if wide { x64() } else { x86() };
-        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        let pid = otw_win32_core::win32::kobj::with(|k| k.new_pid(0, false));
         ctx.shared.borrow_mut().pid = pid;
         let console = with(|s| {
             let id = s.create("unusable");

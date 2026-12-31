@@ -17,7 +17,7 @@ use crate::win32::kobj;
 use crate::win32::nt6::testing::{High, Sparse};
 use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
-const WINDOWS: &str = include_str!("../testdata/condrv2307-windows.txt");
+const WINDOWS: &str = include_str!("../../testdata/condrv2307-windows.txt");
 
 /// Where a 64-bit host's buffers are.
 const ABOVE: u64 = 0x8_0000_0000;

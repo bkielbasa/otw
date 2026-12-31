@@ -373,9 +373,6 @@ pub struct State {
     /// its handles, is refused (`eof1191.c share1258`, #1258).
     bound: HashSet<u32>,
     starting: HashMap<u32, Starting>,
-    /// The C library calls of several reads under way, by process and
-    /// thread (`calls`, #2633).
-    calls: HashMap<(u32, u32), calls::Call>,
     next_console: u32,
     next_handle: u32,
 }
@@ -589,10 +586,10 @@ fn pid(ctx: &ApiContext) -> u32 {
 
 /// Process `pid` ended: it leaves its console.
 pub fn process_ended(pid: u32) {
+    calls::clear_process(pid);
     pseudo::close_made_by(pid);
     with(|s| {
         s.detach(pid);
-        s.calls.retain(|&(owner, _), _| owner != pid);
         if let Some(p) = s.processes.remove(&pid) {
             PENDING.fetch_sub(p.events.len().min(PENDING.load(Ordering::SeqCst)), Ordering::SeqCst);
         }
@@ -2539,6 +2536,27 @@ fn handle_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod core_extracted_tests;
+#[cfg(test)]
+mod ports_extracted_tests;
+#[cfg(test)]
+mod ntfile_extracted_tests;
+#[cfg(test)]
+mod bad_handle_tests;
+#[cfg(test)]
+mod not_pipe_x1851_tests;
+#[cfg(test)]
+mod osfhandle2389_tests;
+
+
+#[cfg(test)]
+mod started_front_tests;
+#[cfg(test)]
+mod started_chain_tests;
+#[cfg(test)]
+mod streambuf_tests;
+
 #[cfg(test)]
 mod dots_tests;
 #[cfg(test)]

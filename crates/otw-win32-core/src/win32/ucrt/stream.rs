@@ -108,7 +108,7 @@ pub(super) fn writes_to_log(ctx: &ApiContext, file: u64) -> bool {
 /// What decides where stderr goes changed (a stream or descriptor closed
 /// or reopened, a standard handle set, a console attached): `fputc` takes
 /// the lock again until it finds out anew.
-pub(crate) fn forget_log_stream(ctx: &ApiContext) {
+pub fn forget_log_stream(ctx: &ApiContext) {
     ctx.shared.borrow().heap.set_log_stream(0, 0);
 }
 

@@ -340,38 +340,4 @@ fn set_std_handle_and_set_environment_variable_change_the_block() {
     }
 }
 
-/// `ctrl2404.c pgid` (#2404): where a process finds the group it is in,
-/// and that a child's is its parent's unless it leads one of its own.
-#[test]
-fn the_process_group_is_where_windows_keeps_it_and_a_childs_is_its_parents() {
-    let kept = include_str!("testdata/ctrl2404-windows.txt");
-    let offsets: Vec<u32> = kept
-        .lines()
-        .filter_map(|line| line.strip_prefix("pgid the group id is at ")?.strip_suffix(" of the process parameters"))
-        .map(|hex| u32::from_str_radix(hex, 16).unwrap())
-        .collect();
-    // The x64 build's line, then the x86 one's.
-    assert_eq!(offsets.len(), 2);
-    for (x64, offset) in [(true, offsets[0]), (false, offsets[1])] {
-        assert_eq!(Layout { x64 }.process_group_id(), offset, "x64 {x64}");
-        let pid = |parent: u32| crate::win32::kobj::with(|k| k.new_pid(parent, false));
-        let first = pid(0);
-        let (child, leader) = (pid(first), pid(first));
-        let member = pid(leader);
-        crate::win32::console::child_created(first, child, 0, false, None);
-        crate::win32::console::child_created(first, leader, 0x200, false, None);
-        crate::win32::console::child_created(leader, member, 0, false, None);
-        // (The first process leads its own group here.)
-        // (One process's memory, its parameters made anew as each.)
-        let mut p = Process::new("group", x64);
-        for (process, group) in [(first, first), (child, first), (leader, leader), (member, leader)] {
-            p.ctx.shared.borrow_mut().pid = process;
-            install(&p.ctx, &mut p.memory);
-            let block = p.block();
-            assert_eq!(p.memory.read_u32(block + offset), Some(group), "x64 {x64}");
-        }
-        for process in [member, leader, child, first] {
-            crate::win32::console::process_ended(process);
-        }
-    }
-}
+

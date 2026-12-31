@@ -11,7 +11,7 @@ use crate::win32::GuestMemoryAt;
 /// What `CreateProcess` asks for besides the program: the environment,
 /// the handles to inherit (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST` in an
 /// extended STARTUPINFO), whether to start suspended.
-pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> crate::win32::LaunchOptions {
+pub fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32], wide: bool) -> crate::win32::LaunchOptions {
     let flags = args[5];
     // (The environment block and STARTUPINFO whole: Chromium's are in its
     // heap above 4 GiB, #1983.)
