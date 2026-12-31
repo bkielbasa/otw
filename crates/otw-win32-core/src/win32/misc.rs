@@ -361,7 +361,7 @@ pub fn dispatch(
                 }
                 None => {
                     // (A console handle: ERROR_INVALID_FUNCTION, `hang2300.c con`, #2300.)
-                    ctx.shared.borrow_mut().last_error = if crate::win32::console::is_console(ctx, args[0]) { 1 } else { 6 };
+                    ctx.shared.borrow_mut().last_error = if crate::win32::dlls::registry::console().is_console(ctx, args[0]) { 1 } else { 6 };
                     0
                 }
             }

@@ -207,8 +207,8 @@ pub fn nap(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: impl Into<u64>, 
 }
 
 /// Sleep until the console read `waiting` has something to do
-/// (`console::reads`, #2633) or the timeout passes.
-pub fn nap_for_console(ctx: &ApiContext, memory: &mut dyn GuestMemory, waiting: crate::win32::console::reads::Waiting, timeout: u32) -> Nap {
+/// (`console_base::reads`, #2633) or the timeout passes.
+pub fn nap_for_console(ctx: &ApiContext, memory: &mut dyn GuestMemory, waiting: crate::win32::console_base::Waiting, timeout: u32) -> Nap {
     nap_in(ctx, memory, Wait { console: Some(waiting), ..Wait::default() }, timeout)
 }
 

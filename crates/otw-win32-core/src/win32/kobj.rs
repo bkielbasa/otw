@@ -2047,7 +2047,7 @@ pub const KEY_CHANGE: u64 = 11 << 56;
 
 #[cfg(any(test, feature = "testing"))]
 mod test_pids;
-pub(crate) mod errand;
+pub mod errand;
 mod later;
 mod net;
 mod parker;

@@ -472,7 +472,7 @@ impl GuestHeap {
 mod pool;
 pub use pool::{PoolMemory, PoolState, Pooled, POOL_CAP, POOL_CLASSES_AT, POOL_CLASS_BYTES, POOL_SMALL_MAX, POOL_TEB_CACHE};
 
-pub(super) struct NoGuestMemory;
+pub struct NoGuestMemory;
 
 impl GuestMemory for NoGuestMemory {
     fn read_bytes(&mut self, _va: u32, _len: usize) -> Option<Vec<u8>> {

@@ -20,7 +20,7 @@ fn is_console(handle: u32) -> bool {
 /// mode: `share1198.c`, #1198), else no handle (ERROR_INVALID_HANDLE). `duplicate`: a handle of the child's
 /// own to the same pipe or file, inheritable when the parent's is.
 pub(super) fn std_handle_for(parent: &ApiContext, parent_pid: u32, pid: u32, handle: u32, duplicate: bool) -> u32 {
-    if is_console(handle) || crate::win32::console::is_console(parent, handle) {
+    if is_console(handle) || crate::win32::dlls::registry::console().is_console(parent, handle) {
         return 0;
     }
     if !duplicate {

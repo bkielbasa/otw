@@ -17,7 +17,6 @@ use crate::win32::nt6::testing::Sparse;
 
 const BUF: u64 = 0x1_0000;
 const FMT: u64 = 0x8000;
-const OUT: u64 = 0x8100;
 const EPIPE: u32 = 32;
 const EINVAL: u32 = 22;
 /// What the fflush entry writes into its stream's buffer (of 4096).
@@ -249,46 +248,4 @@ fn a_write_that_fits_and_a_nowait_one_return_at_once() {
     });
 }
 
-/// A pseudo console whose terminal does not read: the attached program's
-/// WriteFile to its console waits once the output pipe is full, and
-/// returns with the terminal's read; its text arrives whole.
-#[test]
-fn a_pseudo_console_s_output_waits_for_its_terminal_to_read() {
-    use crate::win32::console;
-    let b = between(16, false);
-    let terminal = ApiContext::default();
-    terminal.shared.borrow_mut().pid = b.reader_pid;
-    let mut tm = Sparse::new(4);
-    // The terminal's ends: its input pipe's read end, the output's write
-    // end (here the writer's handle, given to the terminal).
-    let (input, output) = kobj::with(|k| {
-        let inp = k.new_pipe("");
-        k.pipes.get_mut(&inp).unwrap().connected = true;
-        let input = k.create(b.reader_pid, Object::PipeEnd { pipe: inp, side: 0 }).unwrap();
-        let output = k.duplicate(b.writer_pid, b.writer, b.reader_pid, None).unwrap();
-        (input, output)
-    });
-    let size = 80 | (25 << 16);
-    let kernel = |ctx: &ApiContext, m: &mut Sparse, name: &str, args: &[u64]| crt(ctx, m, "KERNEL32.dll", name, args);
-    assert_eq!(kernel(&terminal, &mut tm, "CreatePseudoConsole", &[size, u64::from(input), u64::from(output), 0, OUT]), 0);
-    let hpcon = tm.read_u32(OUT as u32).unwrap();
-    let child_pid = b.writer_pid;
-    console::with(|s| s.attach(child_pid, hpcon & 0xFFFF));
-    let thread = ::std::thread::spawn(move || {
-        let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().pid = child_pid;
-        let mut m = Sparse::new(4);
-        m.write_bytes(BUF as u32, &[b'c'; 100]).unwrap();
-        let ok = crt(&ctx, &mut m, "KERNEL32.dll", "WriteFile", &[u64::from(console::STD_HANDLES[1]), BUF, 100, OUT, 0]);
-        (ok, m.read_u32(OUT as u32).unwrap())
-    });
-    until_waiting(b.pipe);
-    assert_eq!(read_all(&b, 100), [b'c'; 100]);
-    assert_eq!(thread.join().unwrap(), (1, 100));
-    assert_eq!(kernel(&terminal, &mut tm, "ClosePseudoConsole", &[u64::from(hpcon)]), 0);
-    kobj::with(|k| {
-        k.close(b.reader_pid, b.reader);
-        k.close(b.writer_pid, b.writer);
-        k.close(b.reader_pid, input);
-    });
-}
+

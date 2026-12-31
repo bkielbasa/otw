@@ -87,7 +87,7 @@ impl Messenger for Link<'_> {
     }
 
     fn console_event(&mut self, pid: u32, event: u32) -> bool {
-        crate::win32::console::raise_to(pid, event)
+        crate::win32::dlls::registry::console().raise_to(pid, event)
     }
 
     fn alive(&mut self, pid: u32) -> bool {

@@ -155,7 +155,7 @@ pub const USAGE: &str = "DESCRIPTION:\r\n        SC is a command line program us
 
 /// Print to the program's standard output.
 pub(crate) fn print(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: &str) {
-    print_to(ctx, memory, crate::win32::console::STD_OUTPUT, text);
+    print_to(ctx, memory, crate::win32::console_base::STD_OUTPUT, text);
 }
 
 /// Print to one of the program's standard handles (GetStdHandle's
@@ -168,8 +168,8 @@ pub(crate) fn print_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: u3
     let out = call(memory, "GetStdHandle", &[which]);
     // The console's handles are the console layer's (a console window on
     // the desktop); a file or a pipe it was given is written as one.
-    if crate::win32::console::is_console(ctx, out) {
-        crate::win32::console::write_bytes(ctx, memory, out, &bytes);
+    if crate::win32::dlls::registry::console().is_console(ctx, out) {
+        crate::win32::dlls::registry::console().write_bytes(ctx, memory, out, &bytes);
         return;
     }
     // A pipe's write waits for room in the reader's buffer here: a

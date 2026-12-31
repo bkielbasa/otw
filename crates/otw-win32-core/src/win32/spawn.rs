@@ -650,7 +650,7 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     // of its parent's in a console of its own or none (it gets the
     // console's). A console program that inherits nothing gets its
     // parent's own standard handles duplicated (a window program does
-    // not: `console::process_starting`). NULL, given or its parent's, is
+    // not: `console_base::process_starting`). NULL, given or its parent's, is
     // none (`std_none`), not the console's, even in its parent's console;
     // a console it gets at its start fills those (#1224).
     const CONSOLE_FLAGS: u32 = 0x8 | 0x10 | 0x0800_0000; // DETACHED_PROCESS, CREATE_NEW_CONSOLE, CREATE_NO_WINDOW
@@ -679,11 +679,11 @@ pub fn prepare(parent: &ApiContext, path: &[u8], command_line: &[u8], directory:
     };
     let std_handles = wanted.map(|handle| if handle == 0 { 0 } else { std_handle_for(parent, parent_pid, pid, handle, duplicated) });
     // What it gets of a console.
-    crate::win32::console::child_created(parent_pid, pid, options.creation_flags, options.hidden, options.title.clone());
+    crate::win32::dlls::registry::console().child_created(parent_pid, pid, options.creation_flags, options.hidden, options.title.clone());
     // What it may of the foreground, by who started it (#3081).
     crate::win32::foreground::process_started(parent_pid, pid);
     if let Some(hpcon) = options.pseudo_console {
-        crate::win32::console::child_in_pseudo_console(pid, hpcon);
+        crate::win32::dlls::registry::console().child_in_pseudo_console(pid, hpcon);
     }
     // (A service takes none of the caller's scripted input.)
     let lent = !helper && !options.service;
@@ -990,7 +990,7 @@ pub fn ended_pid(pid: u32, code: u32, script: Option<Script>) {
             process.released = true;
         }
     });
-    crate::win32::console::process_ended(pid);
+    crate::win32::console_base::process_ended(pid);
     crate::win32::services::process_ended(pid);
     kobj::notify();
 }
@@ -1551,20 +1551,12 @@ pub fn stub_program_x86_for(function: &str, subsystem: u16) -> Vec<u8> {
 }
 
 #[cfg(test)]
-#[path = "spawn_std_tests.rs"]
-mod std_tests;
-
-#[cfg(test)]
 #[path = "handle_none_tests.rs"]
 mod handle_none_tests;
 
 #[cfg(test)]
 #[path = "createfile_w_tests.rs"]
 mod createfile_w_tests;
-
-#[cfg(test)]
-#[path = "std_close_tests.rs"]
-mod std_close_tests;
 
 #[cfg(test)]
 #[path = "spawn_thread_tests.rs"]

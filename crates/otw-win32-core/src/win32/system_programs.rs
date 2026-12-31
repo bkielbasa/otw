@@ -18,7 +18,7 @@ use crate::platform::prelude::*;
 use crate::win32::unicode::OsVersion;
 use crate::win32::{system_files, ApiContext, ApiOutcome, GuestMemory, ImportName};
 
-mod reg;
+
 
 /// The function bcdboot.exe's stub runs.
 pub const BCDBOOT: &str = "OTW_BcdBoot";
@@ -71,7 +71,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
 pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, _args: &[u32]) -> Option<ApiOutcome> {
     let count = arg_count(name)?;
     if name == REG {
-        let code = reg::run(ctx, memory);
+        let code = crate::win32::dlls::registry::system_program_call(ctx, memory, REG).unwrap_or(EXIT_CODE);
         return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) });
     }
     let call = |memory: &mut dyn GuestMemory, function: &str, args: &[u32]| {
@@ -80,8 +80,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, _arg
     // STD_ERROR_HANDLE. A console's handle is the console layer's; a file
     // or a pipe it was given is written as one.
     let err = call(memory, "GetStdHandle", &[(-12i32) as u32]);
-    if crate::win32::console::is_console(ctx, err) {
-        crate::win32::console::write_bytes(ctx, memory, err, REFUSAL.as_bytes());
+    if crate::win32::dlls::registry::console().is_console(ctx, err) {
+        crate::win32::dlls::registry::console().write_bytes(ctx, memory, err, REFUSAL.as_bytes());
     } else {
         let length = REFUSAL.len() as u32;
         let buffer = ctx.shared.borrow_mut().heap.alloc(length + 8).unwrap_or(0);

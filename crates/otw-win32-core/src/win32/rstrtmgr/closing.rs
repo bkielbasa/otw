@@ -22,7 +22,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::console::CTRL_CLOSE_EVENT;
+use crate::win32::console_base::CTRL_CLOSE_EVENT;
 use crate::win32::endsession::Messenger;
 use crate::win32::power::{WM_ENDSESSION, WM_QUERYENDSESSION};
 

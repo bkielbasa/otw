@@ -120,7 +120,7 @@ pub fn refusal(ctx: &ApiContext, handle: u32) -> Option<Refusal> {
             return Some(Refusal::Denied);
         }
     }
-    if crate::win32::console::input_of(pid, handle).is_some() || crate::win32::console::is_screen(pid, handle) {
+    if crate::win32::dlls::registry::console().input_of(pid, handle).is_some() || crate::win32::dlls::registry::console().is_screen(pid, handle) {
         return None;
     }
     if crate::win32::registry::handle_path(handle).is_some() {
@@ -204,5 +204,5 @@ pub fn never_signalled(ctx: &ApiContext, handle: u32) -> bool {
     if crate::win32::kobj::with(|k| matches!(k.get(pid, handle), Some(crate::win32::kobj::Object::Job { .. }))) {
         return true;
     }
-    crate::win32::console::is_screen(pid, handle)
+    crate::win32::dlls::registry::console().is_screen(pid, handle)
 }

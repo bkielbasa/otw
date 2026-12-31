@@ -213,7 +213,7 @@ impl Stage {
             Stage::DesktopHandles => w::sandbox::desktop_handles::serves(text),
             Stage::DataFiles => w::datafile::answers(text) || w::resenum::answers(text),
             Stage::NtdllCrt64 => w::ntdll_crt::serves64(dll, text),
-            Stage::Console => w::console::intercepts(text),
+            Stage::Console => crate::win32::dlls::registry::console_intercepts(text),
             Stage::Procs => w::procs::api::arg_count(text).is_some(),
             Stage::Seh64 => w::seh64::arg_count(text).is_some(),
             Stage::Nt => w::nt::serves(text),

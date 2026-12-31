@@ -3,7 +3,7 @@ program: conpty2914.c
 issues: [2914]
 prints: "a pseudoconsole whose maker ends (ExitProcess, TerminateProcess) or closes its pipe ends without ClosePseudoConsole: how the program in it (no ctrl handler, one answering TRUE, one FALSE, cmd.exe) ends, its exit code, and whether the handler ran"
 kept_as:
-  - crates/otw-win32-core/src/win32/console/testdata/conpty2914-windows.txt
+  - crates/otw-win32-console/src/win32/testdata/conpty2914-windows.txt
 ---
 
 # conpty2914: `conpty2914.c`

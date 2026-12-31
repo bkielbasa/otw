@@ -1379,7 +1379,7 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             };
             // (Or its blocking read or connect, #1571; its WaitNamedPipe,
             // console read or socket call, #1579.)
-            let other = wait_named::cancel(ctx, thread) | crate::win32::console::cancel_reads(ctx, None, Some(thread)) | crate::win32::dlls::registry::cancel_thread(ctx, thread);
+            let other = wait_named::cancel(ctx, thread) | crate::win32::dlls::registry::console().cancel_reads(ctx, None, Some(thread)) | crate::win32::dlls::registry::cancel_thread(ctx, thread);
             if quota::cancel_blocking(ctx, None, Some(thread)) | cancel::cancel(ctx, None, Some(thread)) | other {
                 ok(1)
             } else {
@@ -1394,8 +1394,8 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             let overlapped = whole;
             if pipe_end(ctx, p(0)).is_none() {
                 // A console's blocking read (`pipe1518.c x-con-*`, #1579).
-                if name == "CancelIoEx" && overlapped.is_none() && crate::win32::console::is_console(ctx, p(0)) {
-                    return if crate::win32::console::cancel_reads(ctx, Some(p(0)), None) { ok(1) } else { fail(1168, 0) };
+                if name == "CancelIoEx" && overlapped.is_none() && crate::win32::dlls::registry::console().is_console(ctx, p(0)) {
+                    return if crate::win32::dlls::registry::console().cancel_reads(ctx, Some(p(0)), None) { ok(1) } else { fail(1168, 0) };
                 }
                 // A folder's ReadDirectoryChangesW (#1831).
                 if crate::win32::dirwatch::cancel(ctx, memory, p(0), whole) {

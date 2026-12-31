@@ -381,7 +381,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         // is for it any more.)
         if let Some(over) = before.as_ref().filter(|p| !same(p)) {
             leave(&mut shared.sync, over.wake_key, thread);
-            left_console = over.console.is_some_and(|w| w.wants != crate::win32::console::reads::Wants::Signal);
+            left_console = over.console.is_some_and(|w| w.wants != crate::win32::console_base::Wants::Signal);
         }
         let previous = before.filter(same);
         if let Some(previous) = previous.as_ref().filter(|p| !p.handles.is_empty()) {
@@ -390,7 +390,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         previous
     };
     if left_console {
-        crate::win32::console::reads::left(ctx, thread);
+        crate::win32::dlls::registry::console().left(ctx, thread);
     }
     wait.timeout = timeout;
     // One of its objects ended it while it was off the CPU, before
@@ -428,7 +428,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             let candidates: Vec<u32> = wait.handles.iter().copied().filter(|h| !shared.sync.objects.contains_key(h) && !shared.sync.shared.contains_key(h)).collect();
             (shared.pid, candidates)
         };
-        candidates.into_iter().filter_map(|h| crate::win32::console::input_of(pid, h).map(|console| (h, console))).collect()
+        candidates.into_iter().filter_map(|h| crate::win32::dlls::registry::console().input_of(pid, h).map(|console| (h, console))).collect()
     };
     // ... and the wake-ups it counts from: a wake-all that came while the
     // thread was off the CPU (the one that put it back) ends the wait made
@@ -504,7 +504,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
     // (The consoles it waits on, for every process' threads: `KEY_SHARED`
     // wakes one thread of a process, which may not be the reader, #2633.)
     // (And the screen's next frame, which the desktop shows, #2754.)
-    let consoles: Vec<u64> = wait.console.iter().map(|w| w.console).chain(wait.inputs.iter().map(|&(_, console)| console)).map(crate::win32::console::reads::key_of).chain(wait.screen.map(|_| crate::win32::gdi::duplicate::KEY_SCREEN)).collect();
+    let consoles: Vec<u64> = wait.console.iter().map(|w| w.console).chain(wait.inputs.iter().map(|&(_, console)| console)).map(crate::win32::console_base::key_of).chain(wait.screen.map(|_| crate::win32::gdi::duplicate::KEY_SCREEN)).collect();
     let pid = ctx.shared.borrow().pid;
     idle::begin();
     // (The interest its last sleep had, held until the next look's is
@@ -624,7 +624,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         crate::win32::dlls::registry::poll(ctx, &mut *memory);
         // Completion routines of I/O that ended meanwhile (#1530).
         crate::win32::io_routines::look(ctx, &mut *memory);
-        let _ = crate::win32::console::poll(ctx, memory);
+        let _ = crate::win32::dlls::registry::console().poll(ctx, memory);
         if memory.stopping() {
             return give_way();
         }
@@ -685,7 +685,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             found(&wait, "its SRW lock");
             return Outcome::Signaled(0);
         }
-        if wait.console.is_some_and(|waiting| crate::win32::console::reads::over(pid, thread, waiting)) {
+        if wait.console.is_some_and(|waiting| crate::win32::dlls::registry::console().over(pid, thread, waiting)) {
             found(&wait, "its console's input");
             return Outcome::Signaled(0);
         }

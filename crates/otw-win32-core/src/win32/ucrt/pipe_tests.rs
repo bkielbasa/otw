@@ -323,7 +323,7 @@ impl PipeReader {
 impl Drop for PipeReader {
     fn drop(&mut self) {
         self.close_writer();
-        crate::win32::console::process_ended(self.pid);
+        crate::win32::console_base::process_ended(self.pid);
         kobj::with(|k| k.end(self.pid, 0));
     }
 }

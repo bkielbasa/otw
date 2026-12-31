@@ -212,8 +212,8 @@ pub fn another_woken(pid: u32, key: u64) -> bool {
 }
 
 /// Whether a thread waits for `key` of process `pid`.
-#[cfg(test)]
-pub(crate) fn is_waited_for(pid: u32, key: u64) -> bool {
+#[cfg(any(test, feature = "testing"))]
+pub fn is_waited_for(pid: u32, key: u64) -> bool {
     registry().get(&(pid, key)).is_some_and(|parkers| !parkers.is_empty())
 }
 

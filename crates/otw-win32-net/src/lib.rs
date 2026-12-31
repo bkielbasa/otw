@@ -36,6 +36,9 @@ pub mod win32 {
     use crate::platform::prelude::*;
 
     pub use otw_win32_core::win32::*;
+
+    #[cfg(test)]
+    pub use otw_win32_console::win32::{cmd, console};
     pub use ::otw_win32_controls::win32::controls;
 
     pub mod inet;
@@ -101,9 +104,11 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 // as a `Vm` does.
 #[cfg(test)]
 otw_win32_core::before_unit_tests! {
+    win32::console::register_hooks();
     ::otw_win32_controls::win32::menu::register_hooks();
     win32::dlls::register(&[
         &win32::winsock::DLL,
+        &win32::console::DLL,
         &win32::controls::DLL,
     ]);
 }

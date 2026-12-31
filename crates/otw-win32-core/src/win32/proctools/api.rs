@@ -18,7 +18,7 @@ use super::{taskkill, tasklist};
 use crate::win32::procs::{self, Info};
 use crate::win32::security::Token;
 use crate::win32::services::sc;
-use crate::win32::{console, sandbox, ApiContext, ApiOutcome, GuestMemory};
+use crate::win32::{sandbox, ApiContext, ApiOutcome, GuestMemory};
 
 /// The entry of TASKLIST.EXE.
 pub const TASKLIST: &str = "OTW_TaskList";
@@ -51,7 +51,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, _arg
         },
     };
     for said in said {
-        sc::print_to(ctx, memory, if said.error { console::STD_ERROR } else { console::STD_OUTPUT }, &said.text);
+        sc::print_to(ctx, memory, if said.error { crate::win32::console_base::STD_ERROR } else { crate::win32::console_base::STD_OUTPUT }, &said.text);
     }
     Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) })
 }

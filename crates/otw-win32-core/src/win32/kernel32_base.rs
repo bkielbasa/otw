@@ -236,8 +236,8 @@ pub(super) fn dispatch(
             // The console's: a handle of its own, as on Windows, still
             // answered once CloseHandle closed it (#1244); without one,
             // the value (OTW's own output).
-            if ctx.shared.borrow().console_std_closed[index] || crate::win32::console::is_console(ctx, args[0]) {
-                return Some(ApiOutcome::new(crate::win32::console::STD_HANDLES[index], count));
+            if ctx.shared.borrow().console_std_closed[index] || crate::win32::dlls::registry::console().is_console(ctx, args[0]) {
+                return Some(ApiOutcome::new(crate::win32::console_base::STD_HANDLES[index], count));
             }
             ApiOutcome::new(args[0], count)
         }

@@ -68,7 +68,7 @@ pub struct LaunchOptions {
     /// descriptors its parent hands it (`ucrt::inherit`, #2145).
     pub crt_block: Option<Vec<u8>>,
     /// PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: the HPCON it starts in
-    /// (`console::pseudo`, #2230).
+    /// (`console_base::pseudo`, #2230).
     pub pseudo_console: Option<u64>,
 }
 

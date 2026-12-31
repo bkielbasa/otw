@@ -74,9 +74,9 @@ pub fn known(ctx: &ApiContext, handle: u32) -> bool {
         shared.pid
     };
     kobj::with(|k| k.owns(pid, handle))
-        || crate::win32::console::input_of(pid, handle).is_some()
-        || crate::win32::console::is_screen(pid, handle)
-        || crate::win32::console::std_handle_index(handle).is_some()
+        || crate::win32::dlls::registry::console().input_of(pid, handle).is_some()
+        || crate::win32::dlls::registry::console().is_screen(pid, handle)
+        || crate::win32::console_base::std_handle_index(handle).is_some()
         || (handle < 0x8000_0000 && crate::win32::registry::handle_path(handle).is_some())
         || crate::win32::registry::is_transaction(pid, handle)
         || crate::win32::sandbox::desktop::is_object(pid, handle)
@@ -213,7 +213,7 @@ pub(crate) fn file_like(ctx: &ApiContext, value: u64) -> Option<u32> {
 
 /// A handle argument as OTW numbers handles: a 64-bit program's -1 is
 /// all ones too; a value above 32 bits is none of OTW's (None).
-pub(crate) fn narrow(value: u64) -> Option<u32> {
+pub fn narrow(value: u64) -> Option<u32> {
     match value >> 32 {
         0 => Some(value as u32),
         0xFFFF_FFFF if value as u32 >= 0x8000_0000 => Some(value as u32),
@@ -239,7 +239,7 @@ pub fn is_closed_std(ctx: &ApiContext, handle: u32) -> bool {
     if let Some(i) = std_index(handle) {
         return shared.std_none[i] || (shared.std_handles[i] == 0 && shared.console_std_closed[i]);
     }
-    crate::win32::console::std_handle_index(handle).is_some_and(|i| shared.std_none[i] || shared.console_std_closed[i])
+    crate::win32::console_base::std_handle_index(handle).is_some_and(|i| shared.std_none[i] || shared.console_std_closed[i])
 }
 
 /// What becomes of a handle call on a standard value (#1231).
@@ -272,7 +272,7 @@ pub fn standard(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, na
     let handle = narrow(args.wide(at))?;
     // The console's standard handle (GetStdHandle's, #1244): its
     // inheritance is the value's.
-    if let Some(index) = crate::win32::console::std_handle_index(handle) {
+    if let Some(index) = crate::win32::console_base::std_handle_index(handle) {
         if !matches!(name, "GetHandleInformation" | "SetHandleInformation") || is_closed_std(ctx, handle) {
             return None;
         }
@@ -296,7 +296,7 @@ pub fn standard(ctx: &ApiContext, memory: &mut dyn crate::win32::GuestMemory, na
     }
     // OTW's own output (no console: the headless runner), copied into this
     // process: a handle of its own (`crt::own_output_copy`, #1894).
-    if name == "DuplicateHandle" && index > 0 && narrow(args.wide(2)) == Some(u32::MAX) && !crate::win32::console::is_console(ctx, handle) {
+    if name == "DuplicateHandle" && index > 0 && narrow(args.wide(2)) == Some(u32::MAX) && !crate::win32::dlls::registry::console().is_console(ctx, handle) {
         let Ok(copy) = crate::win32::crt::own_output_copy(ctx, index) else {
             ctx.shared.borrow_mut().last_error = 4; // ERROR_TOO_MANY_OPEN_FILES
             return Some(Standard::Done(0, 7));
@@ -398,6 +398,3 @@ pub fn refused(ctx: &ApiContext, name: &str, args: &[u64]) -> Option<(u32, usize
     }
 }
 
-#[cfg(all(test, feature = "std"))]
-#[path = "no_handle_tests.rs"]
-mod tests;

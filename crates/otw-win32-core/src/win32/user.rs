@@ -129,7 +129,7 @@ pub use load_bitmap::copy_bitmap;
 mod system_bitmaps;
 #[cfg(test)]
 mod system_bitmaps_tests;
-mod api;
+pub mod api;
 mod dispatch;
 mod scroll;
 #[cfg(test)]
@@ -185,8 +185,6 @@ mod last_popup_tests;
 #[path = "user/shell_switch_tests.rs"]
 mod shell_switch_tests;
 #[cfg(test)]
-mod started_front_tests;
-#[cfg(test)]
 mod setparent_tests;
 #[cfg(test)]
 mod cursor_tests;
@@ -225,8 +223,6 @@ mod windowpos_tests;
 mod activation_tests;
 #[cfg(test)]
 mod handed_owner_tests;
-#[cfg(test)]
-mod started_chain_tests;
 #[cfg(test)]
 mod refused_front_tests;
 #[cfg(test)]

@@ -102,13 +102,13 @@ pub(super) fn update_stream(ctx: &ApiContext, file: u64, f: impl FnOnce(&mut Str
 pub(super) fn writes_to_log(ctx: &ApiContext, file: u64) -> bool {
     stream(ctx, file).is_some_and(|s| s.fd == 2)
         && matches!(fd_of(ctx, 2), Some(Fd::Std(2)))
-        && !crate::win32::console::is_console(ctx, crate::win32::console::STD_ERROR)
+        && !crate::win32::dlls::registry::console().is_console(ctx, crate::win32::console_base::STD_ERROR)
 }
 
 /// What decides where stderr goes changed (a stream or descriptor closed
 /// or reopened, a standard handle set, a console attached): `fputc` takes
 /// the lock again until it finds out anew.
-pub(crate) fn forget_log_stream(ctx: &ApiContext) {
+pub fn forget_log_stream(ctx: &ApiContext) {
     ctx.shared.borrow().heap.set_log_stream(0, 0);
 }
 
@@ -128,17 +128,16 @@ pub(super) fn buffered(ctx: &ApiContext, file: u64, stream: &Stream) -> bool {
 /// character device (the console, NUL), or OTW's log in place of a
 /// console the process has not got.
 fn std_target(ctx: &ApiContext, fd: i32) -> Option<streambuf::StdTarget> {
-    use crate::win32::console;
-    Some(match fd_of(ctx, fd)? {
+        Some(match fd_of(ctx, fd)? {
         Fd::Std(n) => {
-            let handle = [console::STD_INPUT, console::STD_OUTPUT, console::STD_ERROR][n.min(2) as usize];
-            if console::is_console(ctx, handle) {
+            let handle = [crate::win32::console_base::STD_INPUT, crate::win32::console_base::STD_OUTPUT, crate::win32::console_base::STD_ERROR][n.min(2) as usize];
+            if crate::win32::dlls::registry::console().is_console(ctx, handle) {
                 streambuf::StdTarget::Console
             } else {
                 streambuf::StdTarget::Log
             }
         }
-        Fd::File(handle) if console::is_console(ctx, handle) || crt::is_null_handle(ctx, handle) => streambuf::StdTarget::Console,
+        Fd::File(handle) if crate::win32::dlls::registry::console().is_console(ctx, handle) || crt::is_null_handle(ctx, handle) => streambuf::StdTarget::Console,
         Fd::File(_) => streambuf::StdTarget::File,
     })
 }
@@ -150,7 +149,7 @@ fn std_target(ctx: &ApiContext, fd: i32) -> Option<streambuf::StdTarget> {
 pub(super) fn isatty(ctx: &ApiContext, fd: i32) -> u64 {
     let device = match fd_of(ctx, fd) {
         Some(Fd::Std(_)) => true,
-        Some(Fd::File(handle)) => crate::win32::console::is_console(ctx, handle) || crt::is_null_handle(ctx, handle),
+        Some(Fd::File(handle)) => crate::win32::dlls::registry::console().is_console(ctx, handle) || crt::is_null_handle(ctx, handle),
         None => false,
     };
     if device { 64 } else { 0 }

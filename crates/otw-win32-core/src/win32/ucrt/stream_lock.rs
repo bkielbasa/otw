@@ -129,8 +129,8 @@ fn owned(memory: &mut dyn GuestMemory, lock: Lock) -> bool {
 }
 
 /// How many times the running thread has taken the lock of stream `file`.
-#[cfg(test)]
-pub(crate) fn times_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) -> u32 {
+#[cfg(any(test, feature = "testing"))]
+pub fn times_held(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64) -> u32 {
     match of_file(ctx, memory, file) {
         Some(lock) if owned(memory, lock) => memory.read_u32_at(lock.section + u64::from(crate::win32::native::CS_RECURSION)).unwrap_or(0),
         _ => 0,

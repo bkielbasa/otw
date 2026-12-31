@@ -1229,7 +1229,7 @@ fn dispatch_call(
             None => {
                 // A console handle has no size: ERROR_INVALID_FUNCTION
                 // (`hang2300.c con`, #2300).
-                if crate::win32::console::is_console(ctx, args[0]) {
+                if crate::win32::dlls::registry::console().is_console(ctx, args[0]) {
                     set_error(ctx, 1);
                 }
                 ok(INVALID)

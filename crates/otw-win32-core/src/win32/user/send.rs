@@ -259,7 +259,6 @@ pub fn builtin_proc(
             _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         },
         "OTW_MDIClientProc" => super::mdi::client_proc(ctx, memory, hwnd, msg, wparam, lparam),
-        "OTW_ConsoleProc" => crate::win32::console::host::window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         "OTW_OleClipboardProc" => crate::win32::clipboard::ole_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }

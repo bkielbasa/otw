@@ -133,9 +133,8 @@ pub mod jobs;
 pub mod cfb;
 pub mod clipboard;
 pub mod dragdrop;
-pub mod cmd;
 pub mod com;
-pub mod console;
+pub mod console_base;
 pub mod fileop_names;
 pub mod fileattr;
 pub mod file_errors;
@@ -266,7 +265,10 @@ pub mod xmsg;
 pub mod published;
 pub mod zorder;
 mod launcher;
+#[cfg(not(any(test, feature = "testing")))]
 mod heap;
+#[cfg(any(test, feature = "testing"))]
+pub mod heap;
 mod guistate;
 mod shared;
 mod context;
@@ -712,7 +714,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(resenum::arg_count) {
         return Some(count);
     }
-    if let Some(count) = name.as_str().and_then(console::arg_count) {
+    if let Some(count) = name.as_str().and_then(crate::win32::dlls::registry::console_arg_count) {
         return Some(count);
     }
     if let Some(count) = name.as_str().and_then(procs::api::arg_count) {
@@ -1165,7 +1167,7 @@ pub fn dispatch_forwarded(
 /// (`x64::heap_call`), in the scope `x64::dispatch` set: what
 /// [`dispatch_program`] comes to for it, without the modules on the way
 /// that do not serve it.
-pub(crate) fn heap_program(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
+pub fn heap_program(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
     if let Some(value) = fail_api::injected(fail_api::from_env(), name) {
         if let Some(count) = arg_count("KERNEL32.dll", name) {
             return Some(ApiOutcome::new(value, count));
@@ -1176,7 +1178,7 @@ pub(crate) fn heap_program(ctx: &ApiContext, memory: &mut dyn GuestMemory, name:
 
 /// The program's own call (its A functions' paths in the code page), in
 /// the scope its caller set (`x64::dispatch` for a 64-bit program's).
-pub(crate) fn dispatch_program(
+pub fn dispatch_program(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,
@@ -1190,7 +1192,7 @@ pub(crate) fn dispatch_program(
 /// [`dispatch_program`] for an import's call: the parts that said by the
 /// DLL and the name that the import is not theirs are not asked again
 /// (`route`, #2888). The same parts in the same order.
-pub(crate) fn dispatch_program_routed(
+pub fn dispatch_program_routed(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dll: &str,

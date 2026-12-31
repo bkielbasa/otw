@@ -24,7 +24,7 @@ mod locks;
 mod threads;
 mod schedule;
 mod leave;
-mod launch;
+pub mod launch;
 mod wait;
 mod wakes;
 pub mod blank;
@@ -48,7 +48,7 @@ mod sound_keeper;
 pub use self::idle::wait_in_place;
 pub use self::leave::{first_thread_ended, leaving};
 pub use self::{objects::*, locks::*, threads::*, remote_threads::*, schedule::*, wait::*, trace::*, dispatch::*, files::*};
-pub(crate) use self::launch::*;
+pub use self::launch::*;
 pub(crate) use self::settle::released;
 
 const WAIT_OBJECT_0: u32 = 0;
@@ -176,8 +176,8 @@ pub struct Wait {
     /// The handles that are a console's input (handle, console): signalled
     /// while input waits in the console.
     inputs: Vec<(u32, u32)>,
-    /// A read's wait on a console's input (`console::reads`, #2633).
-    console: Option<crate::win32::console::reads::Waiting>,
+    /// A read's wait on a console's input (`console_base::reads`, #2633).
+    console: Option<crate::win32::console_base::Waiting>,
     /// A wait for the screen's next frame: what `gdi::duplicate::moment`
     /// was at the look that found none (#2754).
     screen: Option<u64>,
@@ -430,14 +430,14 @@ impl SyncState {
 
     /// Whether `thread` waits off the CPU in a console read (or is
     /// remaking one, with `include_resumed`).
-    pub(crate) fn in_console_read(&self, thread: u32, include_resumed: bool) -> bool {
-        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console::reads::Wants::Signal);
+    pub fn in_console_read(&self, thread: u32, include_resumed: bool) -> bool {
+        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console_base::Wants::Signal);
         self.waits.get(&thread).is_some_and(is) || (include_resumed && self.resumed.get(&thread).is_some_and(is))
     }
 
     /// Forget a console read wait `thread` left without remaking.
-    pub(crate) fn clear_console_read(&mut self, thread: u32) {
-        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console::reads::Wants::Signal);
+    pub fn clear_console_read(&mut self, thread: u32) {
+        let is = |w: &Wait| w.console.is_some_and(|c| c.wants != crate::win32::console_base::Wants::Signal);
         if self.waits.get(&thread).is_some_and(is) {
             self.waits.remove(&thread);
         }
@@ -536,8 +536,8 @@ pub fn suspend_for_messages(ctx: &ApiContext, memory: &mut dyn GuestMemory, win3
         return false;
     }
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
-    if crate::win32::console::reads::any_off_cpu() {
-        crate::win32::console::reads::left(ctx, thread);
+    if crate::win32::dlls::registry::console().any_off_cpu() {
+        crate::win32::dlls::registry::console().left(ctx, thread);
     }
     true
 }
@@ -596,8 +596,8 @@ pub fn nap_off_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u32) -> b
     }
     let wait = Wait { deadline: Some(deadline_after(ms)), timeout: ms, ..Wait::default() };
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
-    if crate::win32::console::reads::any_off_cpu() {
-        crate::win32::console::reads::left(ctx, thread);
+    if crate::win32::dlls::registry::console().any_off_cpu() {
+        crate::win32::dlls::registry::console().left(ctx, thread);
     }
     true
 }
@@ -619,8 +619,8 @@ pub fn off_cpu_for_pipe_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, ms: u
     let deadline = (ms != INFINITE).then(|| deadline_after(ms));
     let wait = Wait { deadline, timeout: ms, ipc: true, alertable, ..Wait::default() };
     ctx.shared.borrow_mut().sync.waits.insert(thread, wait);
-    if crate::win32::console::reads::any_off_cpu() {
-        crate::win32::console::reads::left(ctx, thread);
+    if crate::win32::dlls::registry::console().any_off_cpu() {
+        crate::win32::dlls::registry::console().left(ctx, thread);
     }
     true
 }
@@ -675,8 +675,7 @@ pub fn live_threads(sync: &SyncState) -> impl Iterator<Item = u32> + '_ {
     sync.threads.iter().filter(|(_, exit)| exit.is_none()).map(|(&id, _)| id)
 }
 
-#[cfg(test)]
-pub(crate) mod limit_testing;
+#[cfg(any(test, feature = "testing"))] pub mod limit_testing;
 #[cfg(test)]
 mod limit_tests;
 #[cfg(test)]

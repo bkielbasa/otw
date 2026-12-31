@@ -3,8 +3,8 @@ program: mklink1895.cmd mklink1895.yml
 issues: [1895]
 prints: "cmd.exe's mklink (usage, wrong switches and names, symbolic links to files and folders, hard links, junctions, which stream says what, ERRORLEVEL) and NET SESSION as an elevated administrator and as a standard user; NET's own usage"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/mklink1895-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/mklink1895-user-windows.txt
+  - crates/otw-win32-console/src/win32/testdata/mklink1895-windows.txt
+  - crates/otw-win32-console/src/win32/testdata/mklink1895-user-windows.txt
 ---
 
 # mklink1895: `mklink1895.cmd`

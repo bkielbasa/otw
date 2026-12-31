@@ -132,8 +132,8 @@ fn region(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, scratch: u32)
 /// may be used, as VirtualQuery tells them: not one that is free,
 /// reserved, no-access or a guard page, nor one past the address space.
 /// For a caller that must know before it waits for something to put
-/// there (`console::unusable`, #2300).
-pub(crate) fn committed(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) -> bool {
+/// there (`console_base::unusable`, #2300).
+pub fn committed(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) -> bool {
     let top = if memory.ptr_size() == 8 { 1 << 47 } else { 1 << 32 };
     let Some(end) = address.checked_add(size).filter(|&end| end <= top) else { return false };
     let Some(scratch) = ctx.shared.borrow_mut().heap.alloc(48) else { return true };

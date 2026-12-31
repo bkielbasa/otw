@@ -24,6 +24,8 @@ sha2 = { version = "0.10", default-features = false, features = ["force-soft"] }
 aes = { version = "0.8", default-features = false }
 
 [dev-dependencies]
+otw-win32-console = { path = "../otw-win32-console", default-features = false, features = ["std"] }
+
 # The test helpers of the crates below.
 otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["testing"] }
 otw-kernel = { path = "../otw-kernel", default-features = false, features = ["testing"] }

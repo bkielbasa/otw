@@ -31,10 +31,11 @@ mod inherit;
 mod inherit_tests;
 mod stat;
 pub mod runtime;
+#[cfg(not(any(test, feature = "testing")))]
 mod streambuf;
+#[cfg(any(test, feature = "testing"))]
+pub mod streambuf;
 mod stream_scan;
-#[cfg(test)]
-mod streambuf_tests;
 mod textmode;
 #[cfg(test)]
 mod textmode_tests;
@@ -45,7 +46,7 @@ mod callbacks;
 mod callbacks_tests;
 mod console_read;
 mod dispatch;
-mod fd;
+pub mod fd;
 mod format;
 mod math;
 mod native;
@@ -55,7 +56,7 @@ mod heap_native;
 #[cfg(all(test, feature = "std", target_arch = "x86_64", target_os = "linux"))]
 mod native_tests;
 mod parse;
-mod stream;
+pub mod stream;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]
@@ -65,8 +66,8 @@ mod stream_lock;
 #[cfg(test)]
 mod stream_lock_tests;
 pub(crate) use stream_lock::msvcrt_lock;
-#[cfg(test)]
-pub(crate) use stream_lock::times_held;
+#[cfg(any(test, feature = "testing"))]
+pub use stream_lock::times_held;
 // `_lock_locales` (#2981).
 mod locale_lock;
 #[cfg(test)]
@@ -209,8 +210,6 @@ mod invalid2424_tests;
 mod nested_runtime_tests;
 #[cfg(test)]
 mod ctype2388_tests;
-#[cfg(test)]
-mod osfhandle2389_tests;
 
 // The functions `inv2424.c` called that the UCRT lacked (#2480), and
 // the calls it refuses otherwise than OTW did (#2479).
@@ -422,7 +421,7 @@ use format::*;
 use math::*;
 pub use native::*;
 pub(in crate::win32) use parse::*;
-pub(crate) use stream::*;
+pub use stream::*;
 use strings::*;
 use time::*;
 
@@ -641,7 +640,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         return Some(count);
     }
     // The console's (conio.h).
-    if let Some(count) = crate::win32::console::conio::arg_count(name) {
+    if let Some(count) = crate::win32::dlls::registry::ucrt_conio_arg_count(name) {
         return Some(count);
     }
     Some(match name {
@@ -1010,7 +1009,7 @@ fn units_until_nul(memory: &mut dyn GuestMemory, va: u64, unit: usize) -> Vec<u8
     bytes
 }
 
-pub(crate) fn cstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
+pub fn cstr(memory: &mut dyn GuestMemory, va: u64) -> Vec<u8> {
     units_until_nul(memory, va, 1)
 }
 

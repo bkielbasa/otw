@@ -314,7 +314,7 @@ pub struct SharedState {
     /// none when `std_none` says so).
     pub std_handles: [u32; 3],
     /// Its standard handles are its parent's duplicated, which only a
-    /// console program keeps (`console::process_starting`, #1209).
+    /// console program keeps (`console_base::process_starting`, #1209).
     pub std_handles_duplicated: bool,
     /// Its standard handles were given (STARTF_USESTDHANDLES): a console
     /// of its own at its start keeps them (#1224).
@@ -345,7 +345,7 @@ pub struct SharedState {
     /// (`_get_osfhandle` and `_fileno` -2, `_write` EBADF), a console got
     /// later or not (`std1209.c`'s "the C runtime", #1224).
     pub crt_no_std: [bool; 3],
-    /// The console's standard handles (`console::STD_HANDLES`, what
+    /// The console's standard handles (`console_base::STD_HANDLES`, what
     /// GetStdHandle answers) closed by CloseHandle of the handle: GetStdHandle
     /// still answers it, but it and the value are no handle (#1244).
     pub console_std_closed: [bool; 3],

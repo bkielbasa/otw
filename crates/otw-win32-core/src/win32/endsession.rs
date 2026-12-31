@@ -31,7 +31,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::console::{CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT};
+use crate::win32::console_base::{CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT};
 use crate::win32::power::{ENDSESSION_CRITICAL, ENDSESSION_LOGOFF, WM_ENDSESSION, WM_QUERYENDSESSION};
 
 /// How long a program has to answer WM_QUERYENDSESSION (Windows'

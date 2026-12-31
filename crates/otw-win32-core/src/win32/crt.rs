@@ -760,7 +760,7 @@ pub fn dispatch(
                 // Standard output its parent gave it (a pipe, a file).
                 write_file(ctx, memory, redirected, &bytes).unwrap_or(0)
             } else if handle == 0 {
-                if !crate::win32::console::write_std(ctx, memory, 1, &bytes) {
+                if !crate::win32::dlls::registry::console().write_std(ctx, memory, 1, &bytes) {
                     let _ = std::io::stdout().write_all(&bytes);
                 }
                 bytes.len()

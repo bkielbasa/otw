@@ -29,6 +29,7 @@ use std::sync::OnceLock;
 use crate::kernel::{pe::ImportName, syscall::Native};
 use crate::win32::{kobj::LeafObject, nt6::classobj::Class, ApiContext, ApiOutcome, GuestMemory, SharedState};
 
+pub use super::console_hooks::{console, register_console, ConsoleHooks, NoConsoleHooks};
 pub use super::menu_hooks::{
     draw_menu_line, menu, register_menu, write_bar_info, BarInfo, KeyStart, MenuHooks, MenuLine,
     NoMenuHooks, BAR_ITEM_PAD,
@@ -539,7 +540,17 @@ pub trait Dll: Sync {
     fn mdi_more_windows(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _frame: u32, _client: u32) -> bool {
         false
     }
+
+    fn console_intercepts(&self, _name: &str) -> bool { false }
+    fn console_arg_count(&self, _name: &str) -> Option<usize> { None }
+    fn console_call32(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &crate::kernel::syscall::Args) -> Option<ApiOutcome> { None }
+    fn console_call_any(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u64]) -> Option<ApiOutcome> { None }
+    fn console_has_pending(&self) -> bool { false }
+    fn ucrt_conio_arg_count(&self, _name: &str) -> Option<usize> { None }
+    fn ucrt_conio_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u64]) -> Option<ApiOutcome> { None }
+    fn system_program_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str) -> Option<u32> { None }
 }
+
 
 /// The first leaf's answer at [`Dll::uxtheme_arg_count`].
 pub fn uxtheme_arg_count(name: &str) -> Option<usize> {
@@ -1031,3 +1042,36 @@ pub fn entry_points(entries: &mut Vec<(String, String)>) {
 
 // Its tests need the leaves registered: they are `otw-vm`'s
 // (`leaves::tests`, #405).
+
+
+pub fn console_intercepts(name: &str) -> bool {
+    dlls().iter().any(|leaf| leaf.console_intercepts(name))
+}
+
+pub fn console_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.console_arg_count(name))
+}
+
+pub fn console_call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &crate::kernel::syscall::Args) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.console_call32(ctx, memory, name, args))
+}
+
+pub fn console_call_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.console_call_any(ctx, memory, name, args))
+}
+
+pub fn console_has_pending() -> bool {
+    dlls().iter().any(|leaf| leaf.console_has_pending())
+}
+
+pub fn ucrt_conio_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.ucrt_conio_arg_count(name))
+}
+
+pub fn ucrt_conio_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.ucrt_conio_call(ctx, memory, name, args))
+}
+
+pub fn system_program_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
+    dlls().iter().find_map(|leaf| leaf.system_program_call(ctx, memory, name))
+}

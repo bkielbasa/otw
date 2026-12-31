@@ -23,8 +23,8 @@ required-features = ["emulator"]
 # (`otw-vm`) on top, and the libraries under crates/ it builds on. Cargo
 # builds and tests all of them from here (default-members), into the one
 # target/ at the root. baremetal/ and apps/ are workspaces of their own.
-members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-controls", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-dialogs", "crates/otw-win32-shell", "crates/installed-programs", "crates/otw-x86emu"]
-default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-controls", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-dialogs", "crates/otw-win32-shell", "crates/installed-programs", "crates/otw-x86emu"]
+members = ["crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-console", "crates/otw-win32-controls", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-dialogs", "crates/otw-win32-shell", "crates/installed-programs", "crates/otw-x86emu"]
+default-members = [".", "crates/otw-platform", "crates/otw-kernel", "crates/otw-fs", "crates/otw-shader", "crates/otw-win32-core", "crates/otw-win32-console", "crates/otw-win32-controls", "crates/otw-win32-d3dcompiler", "crates/otw-win32-dwrite", "crates/otw-win32-gdiplus", "crates/otw-win32-gfx3d", "crates/otw-win32-audio", "crates/otw-win32-net", "crates/otw-win32-crypto", "crates/otw-win32-msi", "crates/otw-win32-comctl", "crates/otw-win32-com", "crates/otw-win32-dialogs", "crates/otw-win32-shell", "crates/installed-programs", "crates/otw-x86emu"]
 exclude = ["baremetal", "apps", "vendor"]
 
 [dependencies]
@@ -49,6 +49,7 @@ otw-win32-core = { path = "crates/otw-win32-core", default-features = false }
 otw-win32-audio = { path = "crates/otw-win32-audio", default-features = false }
 otw-win32-com = { path = "crates/otw-win32-com", default-features = false }
 otw-win32-comctl = { path = "crates/otw-win32-comctl", default-features = false }
+otw-win32-console = { path = "crates/otw-win32-console", default-features = false }
 otw-win32-controls = { path = "crates/otw-win32-controls", default-features = false }
 otw-win32-crypto = { path = "crates/otw-win32-crypto", default-features = false }
 otw-win32-d3dcompiler = { path = "crates/otw-win32-d3dcompiler", default-features = false }
@@ -87,9 +88,9 @@ default = ["std", "emulator"]
 # Host OS services: std, libc, the host's files, clock and network. Without
 # it the library builds for bare metal (baremetal/), where the kernel
 # provides those through `platform`.
-std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std", "otw-win32-core/std", "otw-win32-audio/std", "otw-win32-com/std", "otw-win32-comctl/std", "otw-win32-controls/std", "otw-win32-crypto/std", "otw-win32-d3dcompiler/std", "otw-win32-dialogs/std", "otw-win32-dwrite/std", "otw-win32-gdiplus/std", "otw-win32-gfx3d/std", "otw-win32-msi/std", "otw-win32-net/std", "otw-win32-shell/std"]
+std = ["dep:libc", "otw-platform/std", "otw-kernel/std", "otw-fs/std", "otw-shader/std", "otw-win32-core/std", "otw-win32-console/std", "otw-win32-audio/std", "otw-win32-com/std", "otw-win32-comctl/std", "otw-win32-controls/std", "otw-win32-crypto/std", "otw-win32-d3dcompiler/std", "otw-win32-dialogs/std", "otw-win32-dwrite/std", "otw-win32-gdiplus/std", "otw-win32-gfx3d/std", "otw-win32-msi/std", "otw-win32-net/std", "otw-win32-shell/std"]
 # The Unicorn x86/x64 CPU backend and host VM runner.
-emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator", "otw-win32-core/emulator", "otw-win32-audio/emulator", "otw-win32-com/emulator", "otw-win32-comctl/emulator", "otw-win32-controls/emulator", "otw-win32-crypto/emulator", "otw-win32-d3dcompiler/emulator", "otw-win32-dialogs/emulator", "otw-win32-dwrite/emulator", "otw-win32-gdiplus/emulator", "otw-win32-gfx3d/emulator", "otw-win32-msi/emulator", "otw-win32-net/emulator", "otw-win32-shell/emulator"]
+emulator = ["std", "dep:unicorn-engine", "otw-kernel/emulator", "otw-win32-core/emulator", "otw-win32-console/emulator", "otw-win32-audio/emulator", "otw-win32-com/emulator", "otw-win32-comctl/emulator", "otw-win32-controls/emulator", "otw-win32-crypto/emulator", "otw-win32-d3dcompiler/emulator", "otw-win32-dialogs/emulator", "otw-win32-dwrite/emulator", "otw-win32-gdiplus/emulator", "otw-win32-gfx3d/emulator", "otw-win32-msi/emulator", "otw-win32-net/emulator", "otw-win32-shell/emulator"]
 # Embed the genuine Win95 NOTEPAD.EXE so the packaged binary is self-contained.
 embedded-target = []
 

@@ -12,7 +12,7 @@ use crate::win32::clock;
 use crate::win32::nt6::testing::Sparse;
 
 /// The thread that makes the calls.
-pub(crate) const THREAD: u32 = 2;
+pub const THREAD: u32 = 2;
 
 /// The longest a test's thread stays off the CPU at a time, and the most
 /// times it makes one call: past either, the call never ends.
@@ -21,25 +21,25 @@ const MOST_CALLS: u32 = 20_000;
 
 /// A process's memory as [`THREAD`] has it, which can always come off the
 /// CPU.
-pub(crate) struct Worker {
+pub struct Worker {
     memory: Sparse,
     off: bool,
     thread: u32,
 }
 
 impl Worker {
-    pub(crate) fn new(ptr_size: u32) -> Self {
+    pub fn new(ptr_size: u32) -> Self {
         Self::of(ptr_size, THREAD)
     }
 
     /// The same as thread `thread` (one of the system's own ids, for a test
     /// that ends it: other tests have a [`THREAD`] too, #354).
-    pub(crate) fn of(ptr_size: u32, thread: u32) -> Self {
+    pub fn of(ptr_size: u32, thread: u32) -> Self {
         Self { memory: Sparse::new(ptr_size), off: false, thread }
     }
 
     /// Whether the thread came off the CPU in the call it made last.
-    pub(crate) fn is_off(&self) -> bool {
+    pub fn is_off(&self) -> bool {
         self.off
     }
 }
@@ -69,20 +69,20 @@ impl GuestMemory for Worker {
 
 /// The test's clocks, the uptime and the time of day, move only by
 /// [`pass`] from now on.
-pub(crate) fn hold_clocks() {
+pub fn hold_clocks() {
     clock::hold_uptime();
     clock::stop();
 }
 
 /// `ms` milliseconds pass on both clocks.
-pub(crate) fn pass(ms: u64) {
+pub fn pass(ms: u64) {
     clock::pass(ms);
     clock::set_now_us(clock::now_us() + ms as i64 * 1000);
 }
 
 /// The worker's thread, off the CPU, gets it back once it can go on, as
 /// `run_ready_threads` gives it: time passes until then.
-pub(crate) fn back_on_the_cpu(ctx: &ApiContext, worker: &mut Worker) {
+pub fn back_on_the_cpu(ctx: &ApiContext, worker: &mut Worker) {
     let thread = worker.thread;
     let mut waited = 0;
     loop {
@@ -103,7 +103,7 @@ pub(crate) fn back_on_the_cpu(ctx: &ApiContext, worker: &mut Worker) {
 
 /// `call`, made again each time its thread comes off the CPU in it, until
 /// it ends: its answer and the milliseconds it took.
-pub(crate) fn until_it_ends(ctx: &ApiContext, worker: &mut Worker, call: &mut dyn FnMut(&mut Worker) -> u64) -> (u64, u64) {
+pub fn until_it_ends(ctx: &ApiContext, worker: &mut Worker, call: &mut dyn FnMut(&mut Worker) -> u64) -> (u64, u64) {
     let began = clock::uptime_ms();
     for _ in 0..MOST_CALLS {
         let answer = call(worker);
@@ -121,7 +121,7 @@ pub(crate) fn until_it_ends(ctx: &ApiContext, worker: &mut Worker, call: &mut dy
 /// out: not before, nor over a few milliseconds later (each step of a wait
 /// ends at a whole one); and so again, a call of its own with the whole
 /// time.
-pub(crate) fn takes_its_time(ctx: &ApiContext, worker: &mut Worker, what: &str, ms: u64, answer: u64, call: &mut dyn FnMut(&mut Worker) -> u64) {
+pub fn takes_its_time(ctx: &ApiContext, worker: &mut Worker, what: &str, ms: u64, answer: u64, call: &mut dyn FnMut(&mut Worker) -> u64) {
     for round in ["the first call", "the next one"] {
         let (got, took) = until_it_ends(ctx, worker, call);
         assert_eq!(got, answer, "{what}, {round}, after {took} ms");

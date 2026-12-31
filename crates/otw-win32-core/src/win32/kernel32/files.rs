@@ -56,7 +56,7 @@ pub(crate) fn dot_entries(dir: &[u8]) -> Vec<&'static [u8]> {
 /// above with no write time is a FAT drive's root, which has none; Windows
 /// on FAT lists ".." with the times its folder was made with, so the
 /// folder's own (`own`).
-pub(crate) fn dot_dot_of<T: Clone>(above: Option<T>, own: &T, written: impl Fn(&T) -> u64) -> T {
+pub fn dot_dot_of<T: Clone>(above: Option<T>, own: &T, written: impl Fn(&T) -> u64) -> T {
     above.filter(|above| written(above) != 0).unwrap_or_else(|| own.clone())
 }
 
