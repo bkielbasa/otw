@@ -25,6 +25,7 @@ use std::sync::Arc;
 use crate::kernel::pe::{ImportName, PeImage};
 
 pub mod console_hooks;
+pub mod crt_hooks;
 pub mod menu_hooks;
 pub mod registry;
 pub mod state;
@@ -32,11 +33,14 @@ pub mod state;
 mod console_hooks_tests;
 #[cfg(test)]
 mod controls_hooks_tests;
+#[cfg(test)]
+mod crt_hooks_tests;
 
 #[cfg(test)]
 mod dialogs_hooks_tests;
 
 pub use console_hooks::{ConsoleHooks, NoConsoleHooks};
+pub use crt_hooks::{crt, program_call, register_crt, CrtHooks, NoCrtHooks, ProgramCallMark};
 pub use menu_hooks::{MenuHooks, NoMenuHooks};
 pub use registry::{bind_to_port, bound_to_port, dlls, port_elsewhere, register, Answer, Dll};
 pub use state::Ext;
@@ -78,7 +82,7 @@ fn stem(dll: &str) -> String {
 pub fn is_redistributable(dll: &str) -> bool {
     let stem = stem(dll);
     // Windows' own C runtimes and MFC 3.0 keep such names.
-    if WINDOWS_DLLS.contains(&stem.as_str()) || crate::win32::msvcrt::is_msvcrt(&stem) || stem == "msvcrt20" {
+    if WINDOWS_DLLS.contains(&stem.as_str()) || crate::win32::crt_base::is_msvcrt(&stem) || stem == "msvcrt20" {
         return false;
     }
     let versioned = |prefix: &str| stem.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
@@ -124,7 +128,7 @@ pub fn builtin_dll(dll: &str) -> bool {
     let file = format!("{stem}.dll");
     crate::win32::kernel32::system_module_handle(&stem).is_some()
         || crate::win32::api_set_host(&file).is_some()
-        || crate::win32::msvcrt::is_msvcrt(&stem)
+        || crate::win32::crt_base::is_msvcrt(&stem)
         || crate::win32::is_rust_backed_dll(&file)
         || crate::win32::module::subsystem_only(&stem)
         || WINDOWS_DLLS.contains(&stem.as_str())

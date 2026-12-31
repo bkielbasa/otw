@@ -16,10 +16,8 @@ use ::std::sync::atomic::{AtomicBool, Ordering};
 use ::std::sync::Arc;
 
 use crate::kernel::memory::GuestMemory;
-use crate::kernel::pe::ImportName;
-use crate::kernel::syscall::{Args, SystemCalls};
 use crate::win32::gdi::dib_view_tests::Views;
-use crate::win32::{kobj, ApiContext};
+use crate::win32::kobj;
 
 const WINDOWS: &str = include_str!("testdata/xmap2349-windows.txt");
 
@@ -61,101 +59,7 @@ fn after(text: &str, key: &str) -> u64 {
     number(words.next().unwrap())
 }
 
-/// A process: its state and memory, its one thread.
-struct Proc<M: GuestMemory = Views> {
-    ctx: ApiContext,
-    m: M,
-    wide: bool,
-}
-
-impl Proc {
-    fn new(wide: bool) -> Proc {
-        Proc::with(wide, Views::new(if wide { 8 } else { 4 }))
-    }
-}
-
-impl<M: GuestMemory> Proc<M> {
-    fn with(wide: bool, m: M) -> Proc<M> {
-        let ctx = ApiContext::default();
-        let pid = kobj::with(|k| k.new_pid(0, false));
-        {
-            let mut shared = ctx.shared.borrow_mut();
-            shared.x64 = wide;
-            shared.needs_nt = !wide;
-            shared.pid = pid;
-        }
-        crate::win32::remote::open(pid);
-        Proc { ctx, m, wide }
-    }
-
-    fn pid(&self) -> u32 {
-        self.ctx.shared.borrow().pid
-    }
-
-    /// `dll`'s `name`: its value and the last error (which was
-    /// [`UNTOUCHED`] before).
-    fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
-        // (It is in the thread's TEB, which a call starts from: with 0
-        // there every call that did not fail came back with 0, which was
-        // this harness's and no handler's, #2406, #2494.)
-        self.ctx.set_thread_error(&mut self.m, self.wide, UNTOUCHED);
-        let import = ImportName::ByName(name.into());
-        let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &import, &Args::from_wide(args, self.wide), 0).unwrap_or_else(|| panic!("{name}"));
-        (outcome.wide.unwrap_or(u64::from(outcome.value)), self.ctx.shared.borrow().last_error)
-    }
-
-    fn k32(&mut self, name: &str, args: &[u64]) -> u64 {
-        self.call("kernel32.dll", name, args).0
-    }
-
-    fn nt(&mut self, name: &str, args: &[u64]) -> u32 {
-        self.call("ntdll.dll", name, args).0 as u32
-    }
-
-    fn text(&mut self, text: &str) -> u64 {
-        self.m.write_bytes(TEXT, &[text.as_bytes(), &[0]].concat()).unwrap();
-        u64::from(TEXT)
-    }
-
-    fn word(&mut self, at: u32) -> u64 {
-        if self.wide { self.m.read_u64(at).unwrap() } else { u64::from(self.m.read_u32(at).unwrap()) }
-    }
-
-    /// NtMapViewOfSection of `section` in `process`: the status, the
-    /// base and the size out.
-    fn map(&mut self, section: u64, process: u64, wanted: u64, offset: Option<u64>, size: u64, protect: u64) -> (u32, u64, u64) {
-        self.m.write_bytes(BASE, &wanted.to_le_bytes()).unwrap();
-        self.m.write_bytes(OFFSET, &offset.unwrap_or(0).to_le_bytes()).unwrap();
-        self.m.write_bytes(SIZE, &size.to_le_bytes()).unwrap();
-        let at = offset.map_or(0, |_| u64::from(OFFSET));
-        let status = self.nt("NtMapViewOfSection", &[section, process, u64::from(BASE), 0, 0, at, u64::from(SIZE), 2, 0, protect]);
-        (status, self.word(BASE), self.word(SIZE))
-    }
-
-    fn unmap(&mut self, process: u64, at: u64) -> u32 {
-        self.nt("NtUnmapViewOfSection", &[process, at])
-    }
-
-    /// ReadProcessMemory of `len` bytes at `at` in `process`.
-    fn read(&mut self, process: u64, at: u64, len: usize) -> Option<Vec<u8>> {
-        let done = self.k32("ReadProcessMemory", &[process, at, u64::from(BUFFER), len as u64, 0]);
-        (done != 0).then(|| self.m.read_bytes(BUFFER, len).unwrap())
-    }
-
-    /// VirtualQueryEx at `at` in `process`: the region's size, state,
-    /// protection and type.
-    fn query(&mut self, process: u64, at: u64) -> (u64, u32, u32, u32) {
-        self.m.write_bytes(BUFFER, &[0; 48]).unwrap();
-        assert_eq!(self.k32("VirtualQueryEx", &[process, at, u64::from(BUFFER), 48]), 48);
-        (self.m.read_u64(BUFFER + 24).unwrap(), self.m.read_u32(BUFFER + 32).unwrap(), self.m.read_u32(BUFFER + 36).unwrap(), self.m.read_u32(BUFFER + 40).unwrap())
-    }
-
-    fn end(&self) {
-        let pid = self.pid();
-        crate::win32::remote::close(pid);
-        kobj::with(|k| k.close_all(pid));
-    }
-}
+pub(super) use crate::win32::xview_support::Proc;
 
 /// Another process, on a host thread of its own, answering what is asked
 /// of its memory until it is dropped.
@@ -589,9 +493,6 @@ mod image_files;
 // The last FreeLibrary of a DLL (#2599), with this file's processes.
 #[path = "unload2599_tests.rs"]
 mod unloaded;
-// FreeLibrary as the process ends (#2879), with that file's DLLs.
-#[path = "detach2879_tests.rs"]
-mod ending2879;
 // The other extended parameters, NtUnmapViewOfSectionEx and the system
 // DLLs' files per machine (#2421).
 #[path = "xviewex2421_tests.rs"]

@@ -3,15 +3,15 @@ program: crtlocale.c
 issues: [796, 915]
 prints: "the C run-time's conversions in a _locale_t (#796), each DLL's functions looked up with GetProcAddress: which ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-ucrtbase.txt
-  - crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-msvcrt.txt
+  - crates/otw-win32-crt/src/win32/ucrt/testdata/crtlocale-ucrtbase.txt
+  - crates/otw-win32-crt/src/win32/ucrt/testdata/crtlocale-msvcrt.txt
 ---
 
 # crtlocale: `crtlocale.c`
 
 | Program | Prints | Kept as |
 | --- | --- | --- |
-| `crtlocale.c` run as `crtlocale.exe ucrtbase` and `crtlocale.exe msvcrt` | the C run-time's conversions in a `_locale_t` (#796), each DLL's functions looked up with GetProcAddress: which `_l` names it exports, which names `_create_locale` takes and what code page each makes, then `_mbstowcs_l`, `_mbstowcs_s_l`, `_wcstombs_l`, `_wcstombs_s_l`, `_mbtowc_l`, `_mblen_l`, `_wctomb_l`, `_wctomb_s_l`, `_mbstrlen_l`, `_mbstrnlen_l` and the printf family with a locale (`__stdio_common_v*printf`; MSVCRT's `_sprintf_l`, `_snwprintf_l` and their kin) in locales ".1250", ".1252", "C", ".UTF8", LC_NUMERIC and LC_CTYPE ones, NULL and `_get_current_locale`'s, while setlocale's is "C" and ".1250": return values, errno and the whole buffer | `crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-ucrtbase.txt` and `crtlocale-msvcrt.txt` (replayed line by line in `ucrt/locale_tests.rs`) |
+| `crtlocale.c` run as `crtlocale.exe ucrtbase` and `crtlocale.exe msvcrt` | the C run-time's conversions in a `_locale_t` (#796), each DLL's functions looked up with GetProcAddress: which `_l` names it exports, which names `_create_locale` takes and what code page each makes, then `_mbstowcs_l`, `_mbstowcs_s_l`, `_wcstombs_l`, `_wcstombs_s_l`, `_mbtowc_l`, `_mblen_l`, `_wctomb_l`, `_wctomb_s_l`, `_mbstrlen_l`, `_mbstrnlen_l` and the printf family with a locale (`__stdio_common_v*printf`; MSVCRT's `_sprintf_l`, `_snwprintf_l` and their kin) in locales ".1250", ".1252", "C", ".UTF8", LC_NUMERIC and LC_CTYPE ones, NULL and `_get_current_locale`'s, while setlocale's is "C" and ".1250": return values, errno and the whole buffer | `crates/otw-win32-crt/src/win32/ucrt/testdata/crtlocale-ucrtbase.txt` and `crtlocale-msvcrt.txt` (replayed line by line in `ucrt/locale_tests.rs`) |
 
 Runs 50468585178, 50468735445 and 50469138429 (2026-12-19, Windows Server
 2025 10.0.26100.34034, `cl /nologo /W3 crtlocale.c`, run as `crtlocale.exe

@@ -52,6 +52,6 @@ booleans and the order of calls to its own DLLs only.
 ## Kept
 
 `detach2879-windows.txt` is replayed line for line by
-`crates/otw-win32-core/src/win32/detach2879_tests.rs`, in a 64-bit and a
+`crates/otw-win32-crt/src/win32/ucrt/detach2879_tests.rs`, in a 64-bit and a
 32-bit process (`thread` is compared with `early` there: the harness has
 one thread).

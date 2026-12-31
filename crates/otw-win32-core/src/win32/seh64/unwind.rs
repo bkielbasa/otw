@@ -283,20 +283,20 @@ pub fn virtual_unwind_saved(
 /// One step of a stack walk: unwind `regs` past its frame. Returns the
 /// handler, its data, the establisher frame, the image base and the
 /// function entry; None at the end of the stack.
-pub(super) struct Step {
-    pub(super) control_pc: u64,
-    pub(super) unwound: bool,
-    pub(super) handler: u64,
-    pub(super) data: u64,
-    pub(super) frame: u64,
-    pub(super) base: u64,
-    pub(super) entry: u64,
+pub struct Step {
+    pub control_pc: u64,
+    pub unwound: bool,
+    pub handler: u64,
+    pub data: u64,
+    pub frame: u64,
+    pub base: u64,
+    pub entry: u64,
     /// (In a box: a walk that calls the frame's handler holds it, #2748.)
-    pub(super) next: Box<FullRegisters>,
-    pub(super) next_unwound: bool,
+    pub next: Box<FullRegisters>,
+    pub next_unwound: bool,
 }
 
-pub(super) fn step(
+pub fn step(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     kind: u32,

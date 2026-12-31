@@ -475,19 +475,3 @@ fn collate_guest_finds() {
         assert_eq!(m.read_u32(OUT as u32), Some(5));
     }
 }
-
-/// The C runtime in the "C" locale: code units.
-#[test]
-fn collate_guest_c_runtime_collation_is_code_units() {
-    let crt = |name: &str, a: &str, b: &str| {
-        let (ctx, mut m) = process(true, a, b);
-        let narrow = if name.contains("str") { 0x800 } else { 0 };
-        let outcome = crate::win32::ucrt::call(&ctx, &mut m, name, &[A + narrow, B + narrow]).unwrap_or_else(|| panic!("{name}"));
-        outcome.wide.unwrap_or(outcome.value as u64) as u32 as i32
-    };
-    assert!(crt("wcscoll", "a", "B") > 0);
-    assert!(crt("strcoll", "a", "B") > 0);
-    assert!(crt("_wcsicoll", "a", "B") < 0);
-    assert!(crt("_stricoll", "_", "a") < 0);
-    assert_eq!(crt("_wcsicoll", "ABC", "abc"), 0);
-}

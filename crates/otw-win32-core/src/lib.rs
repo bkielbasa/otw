@@ -162,3 +162,6 @@ pub(crate) fn unit_tests() -> bool {
     testing::on()
 }
 
+#[cfg(test)]
+crate::before_unit_tests! {}
+

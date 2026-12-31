@@ -67,8 +67,8 @@ pub fn first_thread_ended(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: 
 /// it was ended from outside meanwhile.
 pub(super) fn last_thread_left(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     if !memory.stopping() {
-        crate::win32::ucrt::flush_streams(ctx, memory);
-        crate::win32::ucrt::flush_stderr();
+        crate::win32::dlls::registry::crt().flush_streams(ctx, memory);
+        crate::win32::crt_base::flush_stderr();
         crate::win32::mapped_file::process_exiting(ctx, memory);
     }
 }

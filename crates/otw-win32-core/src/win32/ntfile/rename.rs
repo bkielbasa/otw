@@ -82,7 +82,7 @@ impl How {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 thread_local! {
     /// The test thread's drives' file system, NTFS or not (None: as
     /// `OTW_DRIVE_X_FS` says).
@@ -90,14 +90,14 @@ thread_local! {
 }
 
 /// A test's drives are NTFS (or not) from now on, on its thread.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub fn test_ntfs(ntfs: bool) {
     TEST_NTFS.with(|n| n.set(Some(ntfs)));
 }
 
 /// Whether the drive of guest path `path` is NTFS (`OTW_DRIVE_X_FS`).
 pub fn on_ntfs(ctx: &ApiContext, path: &[u8]) -> bool {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     if let Some(ntfs) = TEST_NTFS.with(core::cell::Cell::get) {
         return ntfs;
     }

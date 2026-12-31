@@ -106,9 +106,11 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 otw_win32_core::before_unit_tests! {
     win32::console::register_hooks();
     ::otw_win32_controls::win32::menu::register_hooks();
+    otw_win32_crt::register_hooks();
     win32::dlls::register(&[
         &win32::winsock::DLL,
         &win32::console::DLL,
         &win32::controls::DLL,
+        &otw_win32_crt::win32::ucrt::DLL,
     ]);
 }

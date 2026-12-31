@@ -33,7 +33,7 @@ that replay them.
 
 ## Replayed by
 
-- `crates/otw-win32-core/src/win32/ucrt/io.rs`:
+- `crates/otw-win32-crt/src/win32/ucrt/io.rs`:
   `setmaxstdio_takes_3_to_8192_as_windows_does`,
   `setmaxstdio_keeps_a_limit_above_the_streams_open`;
   `ucrt/x86.rs`: `setmaxstdio_reaches_32_bit_callers`.

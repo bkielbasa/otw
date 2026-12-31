@@ -43,7 +43,6 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::ucrt::cxx_helpers as helpers;
 
 // `__CxxFrameHandler4` (#2551).
 mod compressed;
@@ -56,7 +55,7 @@ const MAGIC_LAST: u32 = 0x1993_0522;
 pub(super) const CATCH_BLOCK: &str = "OTW_CxxCallCatchBlock64";
 /// `_is_exception_typeof(const type_info &, EXCEPTION_POINTERS *)`, as the
 /// x64 MSVCRT exports it.
-pub(super) const IS_EXCEPTION_TYPEOF: &str = "?_is_exception_typeof@@YAHAEBVtype_info@@PEAU_EXCEPTION_POINTERS@@@Z";
+pub const IS_EXCEPTION_TYPEOF: &str = "?_is_exception_typeof@@YAHAEBVtype_info@@PEAU_EXCEPTION_POINTERS@@@Z";
 const STATUS_BREAKPOINT: u32 = 0x8000_0003;
 const CONTINUE_SEARCH: u64 = 1;
 
@@ -104,13 +103,13 @@ mod param {
 #[derive(Debug, Default)]
 pub struct Cxx {
     /// The catch blocks running, oldest first.
-    pub(super) catches: Vec<Active>,
+    pub catches: Vec<Active>,
     /// Unwinds to a catch under way (thread, id): `__uncaught_exception`
     /// is true in them until the catch block begins.
-    pub(super) unwinding: Vec<(u32, u64)>,
+    pub unwinding: Vec<(u32, u64)>,
     /// The destructors the unwinds are running, oldest first (thread, the
     /// stack pointer they were called at).
-    pub(super) destructors: Vec<(u32, u64)>,
+    pub destructors: Vec<(u32, u64)>,
     /// The copy constructors of catch variables running, likewise.
     copies: Vec<(u32, u64)>,
     next_id: u64,
@@ -120,7 +119,7 @@ pub struct Cxx {
 
 /// A catch block running.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Active {
+pub struct Active {
     thread: u32,
     id: u64,
     /// The function's frame (the parent's, for a catch inside a catch).
@@ -484,7 +483,7 @@ fn escaped(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64, frame: u
         let what = if copy { "the copy constructor of a catch's variable" } else { "a destructor run by an unwind" };
         eprintln!("[eh64] a C++ exception leaves {what}: terminate()");
     }
-    if crate::win32::ucrt::invalid::is_msvcrt(ctx, memory) {
+    if crate::win32::dlls::registry::crt().in_msvcrt_call(ctx, memory) {
         // (MSVCRT's `__uncaught_exception` says no in the handler.)
         ctx.shared.borrow_mut().seh.cxx.unwinding.retain(|&(t, _)| t != thread);
     } else if copy {
@@ -503,9 +502,10 @@ fn terminate(ctx: &ApiContext, memory: &mut dyn GuestMemory, record: u64, contex
     let rethrown = thrown(memory, record).is_some_and(|t| t.info == 0);
     let handled = ctx.shared.borrow().seh.cxx.catches.iter().rev().find(|a| a.thread == thread).map(|a| a.record);
     let current = handled.filter(|_| rethrown).unwrap_or(record);
-    let (before, before_context) = crate::win32::ucrt::exchange_current_exception(ctx, memory, current, context);
-    let ended = crate::win32::ucrt::call(ctx, memory, "terminate", &[]);
-    crate::win32::ucrt::exchange_current_exception(ctx, memory, before, before_context);
+    let crt = crate::win32::dlls::registry::crt();
+    let (before, before_context) = crt.exchange_current_exception(ctx, memory, current, context);
+    let ended = crt.terminate_call(ctx, memory);
+    crt.exchange_current_exception(ctx, memory, before, before_context);
     ended.map_or(on, |outcome| ApiOutcome { exit_code: outcome.exit_code, ..on })
 }
 
@@ -632,7 +632,7 @@ fn leave_block(
         cxx.unwinding.push((thread, cxx.next_id));
         cxx.next_id
     };
-    helpers::count(ctx, memory, 1);
+    crate::win32::dlls::registry::crt().cxx_processing_throw(ctx, memory, 1);
     unwind(memory);
     if !memory.resume_pending() && !memory.stopping() {
         caught(ctx, memory, thread, id);
@@ -667,7 +667,7 @@ fn left_catch(ctx: &ApiContext, memory: &mut dyn GuestMemory, leaving: u64, whic
     // Not counted meanwhile as uncaught (eh2551.cpp's `rethrow`:
     // `~C(9) uncaught=0`). MSVCRT's `__uncaught_exception` says 0 there
     // too; OTW's says 1, as its test of #2551 has it.
-    let counted = if crate::win32::ucrt::invalid::is_msvcrt(ctx, memory) {
+    let counted = if crate::win32::dlls::registry::crt().in_msvcrt_call(ctx, memory) {
         None
     } else {
         let mut shared = ctx.shared.borrow_mut();
@@ -675,12 +675,12 @@ fn left_catch(ctx: &ApiContext, memory: &mut dyn GuestMemory, leaving: u64, whic
         unwinding.iter().rposition(|&(t, _)| t == thread).map(|index| unwinding.remove(index))
     };
     if counted.is_some() {
-        helpers::count(ctx, memory, -1);
+        crate::win32::dlls::registry::crt().cxx_processing_throw(ctx, memory, -1);
     }
     destroy(memory, &thrown);
     if let Some(counted) = counted {
         ctx.shared.borrow_mut().seh.cxx.unwinding.push(counted);
-        helpers::count(ctx, memory, 1);
+        crate::win32::dlls::registry::crt().cxx_processing_throw(ctx, memory, 1);
     }
 }
 
@@ -695,7 +695,7 @@ fn caught(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, id: u64) 
         unwinding.len() < before
     };
     if known {
-        helpers::count(ctx, memory, -1);
+        crate::win32::dlls::registry::crt().cxx_processing_throw(ctx, memory, -1);
     }
 }
 
@@ -882,7 +882,7 @@ fn catch_it(ctx: &ApiContext, memory: &mut dyn GuestMemory, f: &FuncInfo, base: 
         cxx.next_id
     };
     // (`*__processing_throw()`, which the UCRT counts them in.)
-    helpers::count(ctx, memory, 1);
+    crate::win32::dlls::registry::crt().cxx_processing_throw(ctx, memory, 1);
     let mut params = [0u64; param::COUNT_COMPRESSED as usize];
     params[param::CALLBACK as usize] = u64::from(callback);
     params[param::ESTABLISHER as usize] = view.establisher;
@@ -940,9 +940,10 @@ pub(super) fn call_catch_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, r
     }
     // What `std::current_exception` reads in the catch block.
     let context = p(memory, param::CONTEXT);
-    let before = crate::win32::ucrt::exchange_current_exception(ctx, memory, active.record, context);
+    let crt = crate::win32::dlls::registry::crt();
+    let before = crt.exchange_current_exception(ctx, memory, active.record, context);
     let mut continuation = memory.call_guest_at(handler, &[0, active.establisher]);
-    crate::win32::ucrt::exchange_current_exception(ctx, memory, before.0, before.1);
+    crt.exchange_current_exception(ctx, memory, before.0, before.1);
     if compressed {
         let continuations = [p(memory, param::CONTINUATIONS), p(memory, param::CONTINUATIONS + 1)];
         continuation = continuation.map(|answer| continuations.get(answer as usize).copied().filter(|&at| at != 0).unwrap_or(answer));

@@ -743,24 +743,3 @@ fn lookup_errors_by_operation() {
     assert_eq!(lookup_error(&missing, FileOp::CreateFolder, false), None);
     assert_eq!(lookup_error(&deep, FileOp::CreateFolder, false), Some(3));
 }
-
-#[test]
-fn fopen_to_append_writes_at_the_end_whatever_fseek_did() {
-    // #580: "a" and "a+" write every time at the end of the file.
-    let drive = drive("append");
-    std::fs::write(drive.0.join("log.txt"), b"x").unwrap();
-    let ctx = ApiContext::default();
-    let mut memory = crate::win32::nt6::testing::Sparse::new(4);
-    let _ = memory.write_bytes(0x1000, b"C:\\log.txt\0");
-    let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, name, args).unwrap().value;
-    for (mode, line) in [(&b"a\0"[..], b"1\0"), (b"a+\0", b"2\0")] {
-        let _ = memory.write_bytes(0x1100, mode);
-        let stream = call(&mut memory, "fopen", &[0x1000, 0x1100]);
-        assert_ne!(stream, 0);
-        assert_eq!(call(&mut memory, "fseek", &[stream, 0, 0]), 0);
-        let _ = memory.write_bytes(0x1200, line);
-        call(&mut memory, "fputs", &[0x1200, stream]);
-        call(&mut memory, "fclose", &[stream]);
-    }
-    assert_eq!(std::fs::read(drive.0.join("log.txt")).unwrap(), b"x12");
-}

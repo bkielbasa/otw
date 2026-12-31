@@ -194,7 +194,7 @@ impl Stage {
         // too).
         match self {
             Stage::Ucrt => return w::is_ucrt(w::api_set_host(dll).unwrap_or(dll)),
-            Stage::Msvcrt => return w::msvcrt::is_msvcrt(dll),
+            Stage::Msvcrt => return w::crt_base::is_msvcrt(dll),
             Stage::Mscoree64 | Stage::Mscoree => return w::mscoree::is_mscoree(dll),
             Stage::Leaves64 => return registry::arg_count64(dll, name).is_some(),
             Stage::LeavesWide32 => return registry::wide32_arg_count(dll, name).is_some(),
@@ -212,13 +212,13 @@ impl Stage {
             Stage::ClassObjects => w::nt6::classobj::arg_count(dll, text, false).is_some(),
             Stage::DesktopHandles => w::sandbox::desktop_handles::serves(text),
             Stage::DataFiles => w::datafile::answers(text) || w::resenum::answers(text),
-            Stage::NtdllCrt64 => w::ntdll_crt::serves64(dll, text),
+            Stage::NtdllCrt64 => registry::ntdll_crt_serves64(dll, text),
             Stage::Console => crate::win32::dlls::registry::console_intercepts(text),
             Stage::Procs => w::procs::api::arg_count(text).is_some(),
             Stage::Seh64 => w::seh64::arg_count(text).is_some(),
             Stage::Nt => w::nt::serves(text),
             Stage::Nt6 => w::nt6::arg_count(text).is_some(),
-            Stage::NtdllCrt32 => w::ntdll_crt::serves32(dll, text),
+            Stage::NtdllCrt32 => registry::ntdll_crt_serves32(dll, text),
             Stage::Nt32 => w::NT_FOR_32_BIT.contains(&text),
             Stage::Nt632 => w::NT6_FOR_32_BIT.contains(&text) || registry::nt6_for_32_bit(text),
             Stage::X86 => w::x86::serves(dll, text) && w::own_arg_count(dll, name).is_none(),
@@ -283,11 +283,39 @@ pub fn part_answers(stage: Stage, ctx: &crate::win32::ApiContext, memory: &mut d
     let text = name.as_str();
     Some(match stage {
         Stage::ClassObjects => text.and_then(|text| w::nt6::classobj::call(ctx, memory, dll, text, args)).is_some(),
+        Stage::Ucrt => {
+            w::is_ucrt(w::api_set_host(dll).unwrap_or(dll))
+                && text
+                    .and_then(|text| {
+                        if ctx.shared.borrow().x64 {
+                            registry::ucrt_call64(ctx, memory, text, args)
+                        } else {
+                            registry::ucrt_call32(ctx, memory, text, &narrow)
+                        }
+                    })
+                    .is_some()
+        }
+        Stage::Msvcrt => {
+            w::crt_base::is_msvcrt(dll)
+                && if ctx.shared.borrow().x64 {
+                    text.and_then(|text| registry::msvcrt_call64(ctx, memory, text, args)).is_some()
+                } else {
+                    registry::msvcrt_call32(ctx, memory, name, &narrow).is_some()
+                }
+        }
+        Stage::NtdllCrt64 => text
+            .filter(|text| registry::ntdll_crt_serves64(dll, text))
+            .and_then(|text| registry::ntdll_crt_call64(ctx, memory, text, args))
+            .is_some(),
         Stage::Leaves64 => registry::call64(ctx, memory, dll, name, args).is_some(),
         Stage::Procs => text.and_then(|text| w::procs::api::call(ctx, memory, text, args)).is_some(),
         Stage::Seh64 => text.and_then(|text| w::seh64::call(ctx, memory, text, args)).is_some(),
         Stage::Nt => text.and_then(|text| w::nt::call(ctx, memory, text, args)).is_some(),
         Stage::Nt6 => text.and_then(|text| w::nt6::call(ctx, memory, text, args)).is_some(),
+        Stage::NtdllCrt32 => text
+            .filter(|text| registry::ntdll_crt_serves32(dll, text))
+            .and_then(|text| registry::ntdll_crt_call32(ctx, memory, text, &narrow))
+            .is_some(),
         Stage::LeavesWide32 => registry::wide32_call(ctx, memory, dll, name, &narrow).is_some(),
         Stage::LeavesLate32 => registry::late32_call(ctx, memory, dll, name, &narrow).is_some(),
         Stage::Apps => text.and_then(|text| registry::apps_call(ctx, memory, text, &narrow)).is_some(),

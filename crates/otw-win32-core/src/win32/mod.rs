@@ -53,11 +53,9 @@ pub mod function_tables;
 pub mod env;
 pub mod vmem;
 pub mod nt;
-mod ntdll_crt;
 mod ntdll_more;
 /// NTDLL's Zw names, its Nt functions' second ones (#2255).
 mod zwnames;
-pub mod ucrt;
 pub mod edit_fonts;
 pub mod notify_format;
 pub mod printf;
@@ -72,6 +70,8 @@ pub mod resfind;
 pub mod xview;
 pub mod xview_ex;
 pub mod xview_unmap;
+#[cfg(any(test, feature = "testing"))]
+pub mod xview_support;
 pub mod system_files;
 pub mod system_programs;
 pub mod proctools;
@@ -140,24 +140,12 @@ pub mod fileattr;
 pub mod file_errors;
 pub mod overlapped_error;
 pub mod crt;
-/// A 64-bit program's C heap calls, the short way (#2196).
-pub mod crt_heap64;
-#[cfg(test)]
-mod crt_heap64_tests;
+pub mod crt_base;
 /// The heap's small blocks that a program's own code takes and gives back
 /// (#3028).
 pub mod crt_pool;
-/// Its maths calls, the short way (#2860).
-mod crt_math64;
-#[cfg(test)]
-mod crt_math64_tests;
-/// `fgetc` of a disk file, the short way (#2981).
-mod crt_getc;
-#[cfg(test)]
-mod crt_getc_tests;
 pub mod cursor;
-pub mod cxx;
-mod dbghelp;
+pub mod dbghelp;
 pub mod gdi;
 pub mod gdipath;
 pub mod gdipen;
@@ -198,8 +186,6 @@ pub mod slow;
 pub mod ipc;
 pub mod misc;
 pub mod pending_moves;
-pub mod msvcrt;
-pub mod msvcrt64;
 pub mod modrefs;
 pub mod unload;
 pub mod dll_notices;
@@ -324,7 +310,7 @@ impl ImportPolicy for Win32Imports {
     }
 
     fn data_import(&self, dll: &str, name: &ImportName) -> Option<crate::kernel::syscall::DataImport> {
-        msvcrt::is_msvcrt(dll).then(|| msvcrt::data_import(name.as_str()?)).flatten()
+        crt_base::is_msvcrt(dll).then(|| dlls::registry::crt().msvcrt_data_import(name.as_str()?)).flatten()
     }
 
     /// The command line's narrow form: the ANSI code page's, a best fit or
@@ -720,12 +706,12 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(procs::api::arg_count) {
         return Some(count);
     }
-    if msvcrt::is_msvcrt(dll) {
-        return msvcrt::arg_count(name.as_str()?);
+    if crt_base::is_msvcrt(dll) {
+        return dlls::registry::msvcrt_arg_count32(name.as_str()?);
     }
     // The C runtime functions NTDLL exports (#2255).
-    if let Some(text) = name.as_str().filter(|text| ntdll_crt::serves32(dll, text)) {
-        return ntdll_crt::arg_count32(text);
+    if let Some(text) = name.as_str().filter(|text| dlls::registry::ntdll_crt_serves32(dll, text)) {
+        return dlls::registry::ntdll_crt_arg_count32(text);
     }
     // MSCOREE's `_CorExeMain`, which a 32-bit .NET program's entry stub
     // jumps to (#444).
@@ -748,7 +734,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     }
     let dll = api_set_host(dll).unwrap_or(dll);
     if is_ucrt(dll) {
-        return ucrt::x86::arg_count(name.as_str()?);
+        return dlls::registry::ucrt_arg_count32(name.as_str()?);
     }
     if let Some(count) = name.as_str().and_then(clock::api::arg_count) {
         return Some(count);
@@ -899,7 +885,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = dlls::registry::fallback32_arg_count(dll, name) {
         count
     } else if dll.eq_ignore_ascii_case("msvcrt20.dll") {
-        msvcrt20::arg_count(name)
+        dlls::registry::msvcrt20_arg_count(name)
     } else if dll.eq_ignore_ascii_case("kernel32.dll") {
         kernel32_base::arg_count(name)
     } else if dll.eq_ignore_ascii_case("user32.dll") {
@@ -934,9 +920,9 @@ pub fn has_implementation(dll: &str, name: &ImportName) -> bool {
                 // (SetWindowLongPtrW by SetWindowLongW, #768).
                 || x64::aliased(text).is_some_and(|served| has_implementation(dll, &ImportName::named(served)))
                 || (mscoree::is_mscoree(dll) && mscoree::arg_count(name).is_some())
-                || (msvcrt::is_msvcrt(dll) && (msvcrt64::arg_count(text).is_some() || msvcrt::data_import(text).is_some()))
-                || ntdll_crt::serves64(dll, text)
-                || (is_ucrt(dll) && ucrt::arg_count64(text).is_some())
+                || (crt_base::is_msvcrt(dll) && (dlls::registry::msvcrt_arg_count64(text).is_some() || dlls::registry::crt().msvcrt_data_import(text).is_some()))
+                || dlls::registry::ntdll_crt_serves64(dll, text)
+                || (is_ucrt(dll) && dlls::registry::ucrt_arg_count64(text).is_some())
         })
 }
 
@@ -1461,7 +1447,7 @@ pub fn dispatch_program_routed(
     if let Some(outcome) = name.as_str().filter(|_| may(Stage::LeavesFallback32)).and_then(|text| dlls::registry::fallback32_call(ctx, &mut *memory, dll, text, args, caller)) {
         outcome
     } else if dll.eq_ignore_ascii_case("msvcrt20.dll") {
-        msvcrt20::dispatch(ctx, memory, name, args)
+        dlls::registry::msvcrt20_call(ctx, memory, name, args)
     } else if dll.eq_ignore_ascii_case("kernel32.dll") {
         kernel32_base::dispatch(ctx, memory, name, args)
     } else if dll.eq_ignore_ascii_case("user32.dll") {
@@ -1479,7 +1465,7 @@ pub fn dispatch_program_routed(
     }
 }
 
-pub(crate) fn name_of(name: &ImportName) -> Option<&str> {
+pub fn name_of(name: &ImportName) -> Option<&str> {
     match name {
         ImportName::ByName(name) => Some(name.as_str()),
         ImportName::Ordinal(_) => None,
@@ -1517,7 +1503,7 @@ pub(crate) fn read_ansi(memory: &mut dyn GuestMemory, va: u32, max: usize) -> Ve
     }
 }
 
-pub(crate) fn cstr_cmp(left: &[u8], right: &[u8]) -> i32 {
+pub fn cstr_cmp(left: &[u8], right: &[u8]) -> i32 {
     for (a, b) in left.iter().zip(right.iter()) {
         if a != b {
             return i32::from(*a) - i32::from(*b);
@@ -1525,10 +1511,6 @@ pub(crate) fn cstr_cmp(left: &[u8], right: &[u8]) -> i32 {
     }
     left.len() as i32 - right.len() as i32
 }
-
-// ── MSVCRT20 ───────────────────────────────────────────────────────────────
-
-mod msvcrt20;
 
 // ── MFC ordinals ───────────────────────────────────────────────────────────
 

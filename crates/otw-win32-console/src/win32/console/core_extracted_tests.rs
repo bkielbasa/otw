@@ -19,7 +19,7 @@ use crate::win32::console;
 use otw_win32_core::win32::kobj::{self, Object};
 use otw_win32_core::win32::nt6::testing::{last_error, x64, x86, Sparse};
 use otw_win32_core::win32::procparams::{install, peb_offsets, Layout};
-use otw_win32_core::win32::ucrt::fd::{fd_read, fd_write};
+use otw_win32_crt::win32::ucrt::fd::{fd_read, fd_write};
 use otw_win32_core::win32::x64::x64_function;
 use otw_win32_core::win32::{ApiContext, ApiOutcome, GuestMemory};
 
@@ -439,7 +439,7 @@ fn the_c_runtime_with_no_standard_handles_answers_as_windows_and_a_console_got_l
         shared.std_none = [true; 3];
         shared.crt_no_std = [true; 3];
     }
-    let ucrt = |m: &mut Sparse, name: &str, args: &[u64]| otw_win32_core::win32::ucrt::call(&ctx, m, name, args).unwrap();
+    let ucrt = |m: &mut Sparse, name: &str, args: &[u64]| otw_win32_crt::win32::ucrt::call(&ctx, m, name, args).unwrap();
     let errno_at = ucrt(&mut m, "_errno", &[]).wide.unwrap() as u32;
     let stream = |m: &mut Sparse, i: u64| ucrt(m, "__acrt_iob_func", &[i]).wide.unwrap();
     let (stdin, stdout, stderr) = (stream(&mut m, 0), stream(&mut m, 1), stream(&mut m, 2));

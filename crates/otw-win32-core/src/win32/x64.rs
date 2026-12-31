@@ -980,17 +980,17 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
         return count;
     }
     if crate::win32::is_ucrt(crate::win32::api_set_host(dll).unwrap_or(dll)) {
-        return crate::win32::ucrt::arg_count64(by_name(name)?);
+        return crate::win32::dlls::registry::ucrt_arg_count64(by_name(name)?);
     }
     // A 64-bit program's MSVCRT (MinGW builds): mostly the UCRT's functions.
-    if crate::win32::msvcrt::is_msvcrt(dll) {
-        return crate::win32::msvcrt64::arg_count(by_name(name)?);
+    if crate::win32::crt_base::is_msvcrt(dll) {
+        return crate::win32::dlls::registry::msvcrt_arg_count64(by_name(name)?);
     }
     // The C runtime functions NTDLL exports: MSVCRT's (#2255).
-    if let Some(text) = by_name(name).filter(|text| crate::win32::ntdll_crt::serves64(dll, text)) {
-        return crate::win32::ntdll_crt::arg_count64(text);
+    if let Some(text) = by_name(name).filter(|text| crate::win32::dlls::registry::ntdll_crt_serves64(dll, text)) {
+        return crate::win32::dlls::registry::ntdll_crt_arg_count64(text);
     }
-    if by_name(name).is_some_and(|text| crate::win32::ntdll_crt::only_x86(dll, text)) {
+    if by_name(name).is_some_and(|text| crate::win32::dlls::registry::ntdll_crt_only_x86(dll, text)) {
         return None;
     }
     if crate::win32::mscoree::is_mscoree(dll) {
@@ -1151,13 +1151,13 @@ fn dispatch(
         }
     }
     if may(Stage::Ucrt) {
-        return crate::win32::ucrt::call64(ctx, memory, by_name(name)?, args);
+        return crate::win32::dlls::registry::ucrt_call64(ctx, memory, by_name(name)?, args);
     }
     if may(Stage::Msvcrt) {
-        return crate::win32::msvcrt64::call(ctx, memory, by_name(name)?, args);
+        return crate::win32::dlls::registry::msvcrt_call64(ctx, memory, by_name(name)?, args);
     }
     if let Some(text) = by_name(name).filter(|_| may(Stage::NtdllCrt64)) {
-        return crate::win32::ntdll_crt::call64(ctx, memory, text, args);
+        return crate::win32::dlls::registry::ntdll_crt_call64(ctx, memory, text, args);
     }
     if may(Stage::Mscoree64) {
         return crate::win32::mscoree::call(ctx, memory, name, args);
@@ -1780,10 +1780,6 @@ mod tests {
             let start_of = |parameter: u64| ctx.shared.borrow().sync.starts.values().find(|s| s.1 == parameter).expect("a start").0;
             let start = start_of(0x99);
             assert_eq!(reaches(&ctx, &mut memory, start.into()), HIGH);
-            // The C runtime's _beginthreadex too.
-            assert_ne!(call(&ctx, &mut memory, "ucrtbase.dll", "_beginthreadex", &[0, 0, HIGH2, 0x98, 0, 0]), 0);
-            let start = start_of(0x98);
-            assert_eq!(reaches(&ctx, &mut memory, start.into()), HIGH2);
         }
 
         #[test]
@@ -2004,8 +2000,6 @@ mod tests {
             let parameter_of = |start: u32| ctx.shared.borrow().sync.starts.values().find(|s| s.0 == start).expect("a start").1;
             assert_ne!(call(&ctx, &mut memory, "KERNEL32.dll", "CreateThread", &[0, 0, 0x0040_6000, DATA, 0, 0]), 0);
             assert_eq!(parameter_of(0x0040_6000), DATA);
-            assert_ne!(call(&ctx, &mut memory, "ucrtbase.dll", "_beginthreadex", &[0, 0, 0x0040_7000, DATA + 1, 0, 0]), 0);
-            assert_eq!(parameter_of(0x0040_7000), DATA + 1);
         }
 
         #[test]
@@ -2224,7 +2218,6 @@ mod heap_calls {
             ("api-ms-win-core-synch-l1-2-0.dll", "WakeByAddressSingle", vec![0x5000], 1),
             ("USER32.dll", "PeekMessageW", vec![0x5000u64, 0, 0, 0, 1], 1),
             ("USER32.dll", "PostMessageW", vec![0, 0x400, 0, 0], 1),
-            ("api-ms-win-crt-math-l1-1-0.dll", "powf", vec![], 1),
         ] {
             let import = ImportName::ByName(name.into());
             let args = Args::from_wide(&args, true);

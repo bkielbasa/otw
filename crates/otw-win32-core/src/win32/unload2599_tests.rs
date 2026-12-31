@@ -15,7 +15,6 @@ use ::std::collections::BTreeMap;
 
 use super::Proc;
 use crate::kernel::memory::{FullRegisters, GuestMemory, Registers};
-use crate::kernel::pe::testing::pe;
 use crate::kernel::pe::ImportName;
 use crate::kernel::syscall::{Args, SystemCalls};
 use crate::win32::gdi::dib_view_tests::Views;
@@ -31,11 +30,7 @@ const TEB: u32 = 0x20_0000;
 const STACK: u32 = 0x21_0000;
 const STACK_BASE: u32 = 0x21_1000;
 
-/// Where each test DLL has its value, its DllMain and its TLS callback:
-/// offsets into what [`dll`] adds.
-const VALUE: u32 = 0x70;
-pub(super) const MAIN: u32 = 0x80;
-const TLS: u32 = 0x90;
+pub(super) use crate::win32::xview_support::{dll, VALUE};
 
 /// What the program's DLLs do and what they were told.
 #[derive(Default)]
@@ -54,52 +49,6 @@ struct World {
 
 fn say(line: String) {
     WORLD.with(|w| w.borrow_mut().lines.push(line));
-}
-
-fn put32(file: &mut [u8], at: usize, value: u32) {
-    file[at..at + 4].copy_from_slice(&value.to_le_bytes());
-}
-
-fn get32(file: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(file[at..at + 4].try_into().unwrap())
-}
-
-/// A DLL with a DllMain, `value` at [`VALUE`], and if `tls` a TLS
-/// directory with one callback; and where all that is in its image.
-pub(super) fn dll(wide: bool, imports: &[(&str, &[&str])], exports: &[&str], tls: bool, value: u8) -> (Vec<u8>, u32) {
-    let mut file = pe(wide, true, imports, exports);
-    let optional = 0x58;
-    let directories = optional + if wide { 112 } else { 96 };
-    let section = optional + if wide { 0xF0 } else { 0xE0 };
-    let (at, blob) = (file.len(), get32(&file, section + 12) + file.len() as u32 - get32(&file, section + 20));
-    file.resize(at + 0x200, 0);
-    let size = get32(&file, section + 16) + 0x200;
-    put32(&mut file, section + 8, size);
-    put32(&mut file, section + 16, size);
-    let image = (get32(&file, section + 12) + size).next_multiple_of(0x1000);
-    put32(&mut file, optional + 56, image);
-    put32(&mut file, optional + 16, blob + MAIN);
-    file[at + VALUE as usize] = value;
-    if tls {
-        let width = if wide { 8 } else { 4 };
-        let base = get32(&file, optional + if wide { 24 } else { 28 });
-        // The directory's four addresses and the callback's, each with a
-        // relocation.
-        let fields = [(0, VALUE), (width, VALUE + 1), (2 * width, 0x60), (3 * width, 0x40), (0x40, TLS)];
-        for (index, &(field, target)) in fields.iter().enumerate() {
-            put32(&mut file, at + field, base + blob + target);
-            let kind = if wide { 10u16 } else { 3 };
-            let entry = kind << 12 | ((blob as usize + field) & 0xFFF) as u16;
-            file[at + 0x108 + index * 2..at + 0x10A + index * 2].copy_from_slice(&entry.to_le_bytes());
-        }
-        put32(&mut file, at + 0x100, blob & !0xFFF);
-        put32(&mut file, at + 0x104, 8 + 6 * 2);
-        put32(&mut file, directories + 5 * 8, blob + 0x100);
-        put32(&mut file, directories + 5 * 8 + 4, 8 + 6 * 2);
-        put32(&mut file, directories + 9 * 8, blob);
-        put32(&mut file, directories + 9 * 8 + 4, 6 * width as u32);
-    }
-    (file, blob)
 }
 
 fn host(name: &str) -> ::std::path::PathBuf {

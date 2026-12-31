@@ -3,17 +3,17 @@ program: crtlocale.c oemfit.py
 issues: [942, 963, 951]
 prints: "streams: a stream's and a descriptor's text mode (#942): what fputs, fputc, fwrite, fputwc and fputws write ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-streams-ucrtbase.txt
-  - crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-streams-msvcrt.txt
-  - crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-dbcs-ucrtbase.txt
-  - crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-dbcs-msvcrt.txt
+  - crates/otw-win32-crt/src/win32/ucrt/testdata/crtlocale-streams-ucrtbase.txt
+  - crates/otw-win32-crt/src/win32/ucrt/testdata/crtlocale-streams-msvcrt.txt
+  - crates/otw-win32-crt/src/win32/ucrt/testdata/crtlocale-dbcs-ucrtbase.txt
+  - crates/otw-win32-crt/src/win32/ucrt/testdata/crtlocale-dbcs-msvcrt.txt
 ---
 
 # crtlocale-942: `crtlocale.c`, `oemfit.py`
 
 | Program | Prints | Kept as |
 | --- | --- | --- |
-| `crtlocale.c` run as `crtlocale.exe DLL streams PART` (PART: `basic`, `reads`, `u0` to `u12`, each a process of its own) and `crtlocale.exe DLL dbcs`, DLL `ucrtbase` or `msvcrt` | streams: a stream's and a descriptor's text mode (#942): what fputs, fputc, fwrite, fputwc and fputws write in "w", "wt", "wb" and "a", what fgets, fgetc, fread, fgetwc and ftell read of CR LF, lone CRs and Ctrl+Z, _open, _write and _read in text and binary, _setmode's answers, _set_fmode and _get_fmode, _O_U16TEXT, _O_U8TEXT and _O_WTEXT, and fopen's `ccs=` (the BOM written and read); dbcs: the double-byte locales ".932", ".936", ".949" and ".950" and ".1253"'s bytes that are no character in each conversion (#963), setlocale's names for them, fgetwc and fputwc in them | `crates/otw-win32-core/src/win32/ucrt/testdata/crtlocale-streams-ucrtbase.txt`, `crtlocale-streams-msvcrt.txt` (replayed in `ucrt/textmode_tests.rs`), `crtlocale-dbcs-ucrtbase.txt` and `crtlocale-dbcs-msvcrt.txt` (replayed in `ucrt/locale_tests.rs`) |
+| `crtlocale.c` run as `crtlocale.exe DLL streams PART` (PART: `basic`, `reads`, `u0` to `u12`, each a process of its own) and `crtlocale.exe DLL dbcs`, DLL `ucrtbase` or `msvcrt` | streams: a stream's and a descriptor's text mode (#942): what fputs, fputc, fwrite, fputwc and fputws write in "w", "wt", "wb" and "a", what fgets, fgetc, fread, fgetwc and ftell read of CR LF, lone CRs and Ctrl+Z, _open, _write and _read in text and binary, _setmode's answers, _set_fmode and _get_fmode, _O_U16TEXT, _O_U8TEXT and _O_WTEXT, and fopen's `ccs=` (the BOM written and read); dbcs: the double-byte locales ".932", ".936", ".949" and ".950" and ".1253"'s bytes that are no character in each conversion (#963), setlocale's names for them, fgetwc and fputwc in them | `crates/otw-win32-crt/src/win32/ucrt/testdata/crtlocale-streams-ucrtbase.txt`, `crtlocale-streams-msvcrt.txt` (replayed in `ucrt/textmode_tests.rs`), `crtlocale-dbcs-ucrtbase.txt` and `crtlocale-dbcs-msvcrt.txt` (replayed in `ucrt/locale_tests.rs`) |
 
 Run 50496540369 (2026-12-19, Windows Server 2025 10.0.26100.34034,
 image win25-vs2026 20261213.340.1, x64, on branch `ci-942`): #942, #963

@@ -364,29 +364,6 @@ fn the_a_environment_functions_go_through_the_code_page() {
     });
 }
 
-/// #783: the C library's getenv gives the code page's form of a value
-/// (best fits), `_wgetenv` the value whole; a narrow name is in the
-/// code page.
-#[test]
-fn getenv_gives_the_code_page_and_wgetenv_the_whole_value() {
-    both(|mut p| {
-        polish_user(&p);
-        let dll = if p.x64 { "ucrtbase.dll" } else { "msvcrt.dll" };
-        let name = p.ansi(ARG, b"USERPROFILE");
-        let value = p.call(dll, "getenv", &[name]);
-        assert_eq!(narrow_at(&mut p, value), b"C:\\Users\\Lukasz Z\xF3lw");
-        let wide_name = p.wide(ARG2, "USERPROFILE");
-        let value = p.call(dll, "_wgetenv", &[wide_name]);
-        assert_eq!(p.read_wide(value), "C:\\Users\\Łukasz Żółw");
-        // (Set through the runtime: what SetEnvironmentVariable sets
-        // after the runtime has its list, `getenv` does not see, #2329.)
-        let (name, both) = (p.ansi(ARG, b"X\xC9"), p.ansi(ARG2, b"X\xC9=caf\xE9"));
-        assert_eq!(p.call(dll, "_putenv", &[both]), 0);
-        let value = p.call(dll, "getenv", &[name]);
-        assert_eq!(narrow_at(&mut p, value), b"caf\xE9");
-    });
-}
-
 /// #782: SPI_SETDESKWALLPAPER and SPI_GETDESKWALLPAPER give a W
 /// caller the picture's path whole, an A caller its code-page form.
 #[test]
@@ -403,25 +380,6 @@ fn a_w_caller_sets_and_reads_a_wallpaper_path_whole() {
         assert_eq!(p.read_wide(OUT), "C:\\T", "what fits");
         assert_eq!(p.call("USER32.dll", "SystemParametersInfoA", &[0x73, 260, OUT, 0]), 1);
         assert_eq!(narrow_at(&mut p, OUT), b"C:\\Tapety\\Z\xF3lw.jpg");
-    });
-}
-
-#[test]
-fn the_c_library_s_wide_functions_take_any_name_and_narrow_ones_the_code_page() {
-    both(|mut p| {
-        let dll = if p.x64 { "ucrtbase.dll" } else { "msvcrt.dll" };
-        // _wfopen makes the file by its name whole; _wstat finds it.
-        let (path, mode) = (p.wide(ARG, &format!("C:\\{TURTLE}")), p.wide(ARG2, "w"));
-        let stream = p.call(dll, "_wfopen", &[path, mode]);
-        assert_ne!(stream, 0, "_wfopen");
-        p.call(dll, "fclose", &[stream]);
-        assert!(p.root.join(TURTLE).is_file());
-        // fopen's narrow path is in the code page.
-        let (path, mode) = (p.ansi(ARG, b"C:\\na\xefve.txt"), p.ansi(ARG2, b"w"));
-        let stream = p.call(dll, "fopen", &[path, mode]);
-        assert_ne!(stream, 0, "fopen");
-        p.call(dll, "fclose", &[stream]);
-        assert!(p.root.join("naïve.txt").is_file());
     });
 }
 

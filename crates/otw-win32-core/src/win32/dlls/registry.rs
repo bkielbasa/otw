@@ -30,6 +30,7 @@ use crate::kernel::{pe::ImportName, syscall::Native};
 use crate::win32::{kobj::LeafObject, nt6::classobj::Class, ApiContext, ApiOutcome, GuestMemory, SharedState};
 
 pub use super::console_hooks::{console, register_console, ConsoleHooks, NoConsoleHooks};
+pub use super::crt_hooks::{crt, program_call, register_crt, CrtHooks, NoCrtHooks, ProgramCallMark};
 pub use super::menu_hooks::{
     draw_menu_line, menu, register_menu, write_bar_info, BarInfo, KeyStart, MenuHooks, MenuLine,
     NoMenuHooks, BAR_ITEM_PAD,
@@ -549,6 +550,24 @@ pub trait Dll: Sync {
     fn ucrt_conio_arg_count(&self, _name: &str) -> Option<usize> { None }
     fn ucrt_conio_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u64]) -> Option<ApiOutcome> { None }
     fn system_program_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str) -> Option<u32> { None }
+
+    fn ucrt_arg_count32(&self, _name: &str) -> Option<usize> { None }
+    fn ucrt_call32(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u32]) -> Option<ApiOutcome> { None }
+    fn ucrt_arg_count64(&self, _name: &str) -> Option<usize> { None }
+    fn ucrt_call64(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u64]) -> Option<ApiOutcome> { None }
+    fn msvcrt_arg_count32(&self, _name: &str) -> Option<usize> { None }
+    fn msvcrt_call32(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &ImportName, _args: &[u32]) -> Option<ApiOutcome> { None }
+    fn msvcrt_arg_count64(&self, _name: &str) -> Option<usize> { None }
+    fn msvcrt_call64(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u64]) -> Option<ApiOutcome> { None }
+    fn ntdll_crt_serves32(&self, _dll: &str, _name: &str) -> bool { false }
+    fn ntdll_crt_arg_count32(&self, _name: &str) -> Option<usize> { None }
+    fn ntdll_crt_call32(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u32]) -> Option<ApiOutcome> { None }
+    fn ntdll_crt_serves64(&self, _dll: &str, _name: &str) -> bool { false }
+    fn ntdll_crt_only_x86(&self, _dll: &str, _name: &str) -> bool { false }
+    fn ntdll_crt_arg_count64(&self, _name: &str) -> Option<usize> { None }
+    fn ntdll_crt_call64(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &str, _args: &[u64]) -> Option<ApiOutcome> { None }
+    fn msvcrt20_arg_count(&self, _name: &str) -> Option<usize> { None }
+    fn msvcrt20_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _name: &ImportName, _args: &[u32]) -> Option<ApiOutcome> { None }
 }
 
 
@@ -1074,4 +1093,72 @@ pub fn ucrt_conio_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &st
 
 pub fn system_program_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str) -> Option<u32> {
     dlls().iter().find_map(|leaf| leaf.system_program_call(ctx, memory, name))
+}
+
+pub fn ucrt_arg_count32(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.ucrt_arg_count32(name))
+}
+
+pub fn ucrt_call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.ucrt_call32(ctx, memory, name, args))
+}
+
+pub fn ucrt_arg_count64(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.ucrt_arg_count64(name))
+}
+
+pub fn ucrt_call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.ucrt_call64(ctx, memory, name, args))
+}
+
+pub fn msvcrt_arg_count32(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.msvcrt_arg_count32(name))
+}
+
+pub fn msvcrt_call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.msvcrt_call32(ctx, memory, name, args))
+}
+
+pub fn msvcrt_arg_count64(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.msvcrt_arg_count64(name))
+}
+
+pub fn msvcrt_call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.msvcrt_call64(ctx, memory, name, args))
+}
+
+pub fn ntdll_crt_serves32(dll: &str, name: &str) -> bool {
+    dlls().iter().any(|leaf| leaf.ntdll_crt_serves32(dll, name))
+}
+
+pub fn ntdll_crt_arg_count32(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.ntdll_crt_arg_count32(name))
+}
+
+pub fn ntdll_crt_call32(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.ntdll_crt_call32(ctx, memory, name, args))
+}
+
+pub fn ntdll_crt_serves64(dll: &str, name: &str) -> bool {
+    dlls().iter().any(|leaf| leaf.ntdll_crt_serves64(dll, name))
+}
+
+pub fn ntdll_crt_only_x86(dll: &str, name: &str) -> bool {
+    dlls().iter().any(|leaf| leaf.ntdll_crt_only_x86(dll, name))
+}
+
+pub fn ntdll_crt_arg_count64(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.ntdll_crt_arg_count64(name))
+}
+
+pub fn ntdll_crt_call64(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.ntdll_crt_call64(ctx, memory, name, args))
+}
+
+pub fn msvcrt20_arg_count(name: &str) -> Option<usize> {
+    dlls().iter().find_map(|leaf| leaf.msvcrt20_arg_count(name))
+}
+
+pub fn msvcrt20_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &ImportName, args: &[u32]) -> Option<ApiOutcome> {
+    dlls().iter().find_map(|leaf| leaf.msvcrt20_call(ctx, memory, name, args))
 }

@@ -50,7 +50,7 @@ fn who(x86: bool, elevated: bool) -> Who {
 /// Run a command line (without `reg`): the exit code and what it printed.
 fn reg(mock: &mut Mock, who: &Who, line: &str) -> (u32, String) {
     let units: Vec<u16> = format!("reg {line}").encode_utf16().collect();
-    let words: Vec<String> = crate::win32::ucrt::split_command_line(&units).iter().skip(1).map(|w| String::from_utf16_lossy(w)).collect();
+    let words: Vec<String> = crate::win32::crt_base::split_command_line(&units).iter().skip(1).map(|w| String::from_utf16_lossy(w)).collect();
     mock.out.clear();
     mock.err.clear();
     let code = run(mock, who, &words);

@@ -496,7 +496,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                     if memory.terminate_thread(id) {
                         // Off the CPU: gone now.
                         thread_exited(ctx, id, code);
-                        crate::win32::ucrt::thread_exited(ctx, id);
+                        crate::win32::dlls::registry::crt().thread_exited(ctx, id);
                     } else {
                         // It ends where it next comes back to the kernel; a
                         // wait it is in ends for it.
@@ -946,7 +946,7 @@ pub fn end_other_threads(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
         crate::kernel::terminate::mark(id, code);
         if memory.terminate_thread(id) {
             thread_exited(ctx, id, code);
-            crate::win32::ucrt::thread_exited(ctx, id);
+            crate::win32::dlls::registry::crt().thread_exited(ctx, id);
         } else {
             let pid = ctx.shared.borrow().pid;
             crate::win32::kobj::wake(pid, crate::win32::kobj::KEY_THREAD | u64::from(id));

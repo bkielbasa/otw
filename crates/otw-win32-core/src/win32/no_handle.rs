@@ -202,7 +202,7 @@ pub(crate) fn is_no_file(ctx: &ApiContext, handle: u32) -> bool {
 /// GetFileType answers a type for (`crt2388.c`). None: no handle of the
 /// process's, a mailslot's (`FILE_TYPE_UNKNOWN`), or an object's that is
 /// no file.
-pub(crate) fn file_like(ctx: &ApiContext, value: u64) -> Option<u32> {
+pub fn file_like(ctx: &ApiContext, value: u64) -> Option<u32> {
     let handle = narrow(value)?;
     if is_no_handle(ctx, handle) || is_closed_std(ctx, handle) || is_no_file(ctx, handle) {
         return None;

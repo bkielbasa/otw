@@ -86,11 +86,6 @@ impl Program {
         (0..count).map(|i| { let at = self.ptr(list + i * size); self.read_wide(at) }).collect()
     }
 
-    fn narrow_list(&mut self, list: u32, count: u32) -> Vec<Vec<u8>> {
-        let size = self.memory.ptr_size();
-        (0..count).map(|i| { let at = self.ptr(list + i * size); self.read_narrow(at) }).collect()
-    }
-
     pub(super) fn launches(&mut self) {
         self.ctx.shared.borrow_mut().launcher = LauncherSlot(Some(std::rc::Rc::new(Recorder)));
     }
@@ -197,91 +192,7 @@ fn the_command_line_is_whole_to_w_readers_and_in_the_code_page_to_a_ones() {
         let list = p.call("SHELL32.dll", "CommandLineToArgvW", &[wide, count]);
         let n = p.memory.read_u32(count).unwrap();
         assert_eq!(p.wide_list(list, n), ["C:\\Programy\\Żółw\\app.exe", "C:\\Dane\\Zażółć 漢字 🐢.txt", "/D=C:\\Programy\\Żółw"]);
-        // The C library's `_wcmdln` and `_acmdln`.
-        let w = p.call("msvcrt.dll", "__p__wcmdln", &[]);
-        let at = p.ptr(w);
-        assert_eq!(p.read_wide(at), LINE);
-        let a = p.call("msvcrt.dll", "__p__acmdln", &[]);
-        let at = p.ptr(a);
-        assert_eq!(p.read_narrow(at), narrow);
     });
-}
-
-#[test]
-fn the_c_librarys_wide_argv_is_whole_and_its_narrow_one_in_the_code_page() {
-    both(|x64| {
-        let mut p = Program::started_with("argv", x64, LINE);
-        // UCRT's __p___wargv / __p___argv.
-        let argc = p.call("ucrtbase.dll", "__p___argc", &[]);
-        let n = p.memory.read_u32(argc).unwrap();
-        assert_eq!(n, 3);
-        let wargv = p.call("ucrtbase.dll", "__p___wargv", &[]);
-        let list = p.ptr(wargv);
-        assert_eq!(p.wide_list(list, n)[1], "C:\\Dane\\Zażółć 漢字 🐢.txt");
-        let argv = p.call("ucrtbase.dll", "__p___argv", &[]);
-        let list = p.ptr(argv);
-        assert_eq!(p.narrow_list(list, n)[1], unicode::string_to_cp("C:\\Dane\\Zażółć 漢字 🐢.txt"));
-        // Best fits as GetCommandLineA's, '?' for the rest (#777).
-        assert_eq!(p.narrow_list(list, n)[1], b"C:\\Dane\\Zaz\xF3lc ?? ??.txt");
-        // _get_wide_winmain_command_line: the arguments, whole.
-        let rest = p.call("ucrtbase.dll", "_get_wide_winmain_command_line", &[]);
-        assert_eq!(p.read_wide(rest), "\"C:\\Dane\\Zażółć 漢字 🐢.txt\" /D=C:\\Programy\\Żółw");
-        // _get_narrow_winmain_command_line: in the code page, best fits (#777).
-        let rest = p.call("ucrtbase.dll", "_get_narrow_winmain_command_line", &[]);
-        assert_eq!(p.read_narrow(rest), b"\"C:\\Dane\\Zaz\xF3lc ?? ??.txt\" /D=C:\\Programy\\Z\xF3lw");
-    });
-}
-
-#[test]
-fn msvcrt_s_wgetmainargs_gives_a_64_bit_program_its_arguments_whole() {
-    let mut p = Program::started_with("wmain", true, LINE);
-    let (argc, argv, env) = (OUT, OUT + 8, OUT + 16);
-    assert_eq!(p.call("msvcrt.dll", "__wgetmainargs", &[argc, argv, env, 0, OUT + 24]), 0);
-    let n = p.memory.read_u32(argc).unwrap();
-    let list = p.ptr(argv);
-    assert_eq!(p.wide_list(list, n), ["C:\\Programy\\Żółw\\app.exe", "C:\\Dane\\Zażółć 漢字 🐢.txt", "/D=C:\\Programy\\Żółw"]);
-    assert_eq!(p.call("msvcrt.dll", "__getmainargs", &[argc, argv, env, 0, OUT + 24]), 0);
-    let list = p.ptr(argv);
-    assert_eq!(p.narrow_list(list, n)[2], unicode::string_to_cp("/D=C:\\Programy\\Żółw"));
-}
-
-/// A 32-bit `wmain`/`main` program built against msvcrt.dll (MinGW,
-/// older Visual C++) gets its arguments split, not the whole line as
-/// `argv[0]` (#756): `__wgetmainargs` whole, `__getmainargs`,
-/// `__p___argc`/`__p___argv` and the variables `__argc`, `__argv`,
-/// `__wargv` the same, the narrow ones in the code page.
-#[test]
-fn msvcrt_s_wgetmainargs_gives_a_32_bit_program_its_arguments_whole() {
-    let mut p = Program::started_with("wmain", false, LINE);
-    let want = ["C:\\Programy\\Żółw\\app.exe", "C:\\Dane\\Zażółć 漢字 🐢.txt", "/D=C:\\Programy\\Żółw"];
-    let (argc, argv, env) = (OUT, OUT + 4, OUT + 8);
-    assert_eq!(p.call("msvcrt.dll", "__wgetmainargs", &[argc, argv, env, 0, OUT + 12]), 0);
-    let n = p.memory.read_u32(argc).unwrap();
-    assert_eq!(n, 3);
-    let list = p.ptr(argv);
-    assert_eq!(p.wide_list(list, n), want);
-    assert_eq!(p.ptr(list + 12), 0, "ended by NULL");
-    let narrow: Vec<Vec<u8>> = want.iter().map(|a| unicode::string_to_cp(a)).collect();
-    assert_eq!(narrow[2], b"/D=C:\\Programy\\Z\xF3lw", "best fits (#777)");
-    assert_eq!(p.call("msvcrt.dll", "__getmainargs", &[argc + 0x40, argv + 0x40, env + 0x40, 0, OUT + 0x50]), 0);
-    assert_eq!(p.memory.read_u32(argc + 0x40), Some(3));
-    let list = p.ptr(argv + 0x40);
-    assert_eq!(p.narrow_list(list, 3), narrow);
-    // The same list through __p___argc and __p___argv.
-    let count = p.call("msvcrt.dll", "__p___argc", &[]);
-    assert_eq!(p.memory.read_u32(count), Some(3));
-    let slot = p.call("msvcrt.dll", "__p___argv", &[]);
-    assert_eq!(p.ptr(slot), list);
-    // The variables, as GetProcAddress finds them.
-    let variable = |p: &mut Program, name: &str| {
-        let at = crate::win32::msvcrt::variable(&p.ctx, &mut p.memory, name).unwrap();
-        p.ptr(at)
-    };
-    assert_eq!(variable(&mut p, "__argc"), 3);
-    let list = variable(&mut p, "__argv");
-    assert_eq!(p.narrow_list(list, 3), narrow);
-    let list = variable(&mut p, "__wargv");
-    assert_eq!(p.wide_list(list, 3), want);
 }
 
 #[test]

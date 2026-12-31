@@ -1,25 +1,10 @@
-//! Tests of the C runtime's own pieces: times, strtol, full path names, the NUL device.
+//! Tests of the host file layer: full path names and the NUL device.
 
 #[allow(unused_imports)]
 use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use super::*;
-
-#[test]
-fn civil_time_round_trips() {
-    let secs = 1_700_000_000i64;
-    let fields = civil(secs);
-    let days = days_from_civil(
-        fields[5] as i64 + 1900,
-        fields[4] as i64 + 1,
-        fields[3] as i64,
-    );
-    assert_eq!(
-        days * 86400 + fields[2] as i64 * 3600 + fields[1] as i64 * 60 + fields[0] as i64,
-        secs
-    );
-}
 
 #[test]
 fn full_path_name_keeps_file_namespace_paths() {
@@ -119,12 +104,6 @@ fn a_folder_opened_to_write_answers_as_opened_to_write() {
     for handle in [written, read, copy, file] {
         assert!(close_file(&ctx, handle));
     }
-}
-
-#[test]
-fn strtol_handles_bases() {
-    assert_eq!(parse_long(b"  -42xyz", 10), (-42, 5));
-    assert_eq!(parse_long(b"0x1F", 0), (31, 4));
 }
 
 /// The folder a path names its last part in keeps a root's `\`: `C:\a`'s

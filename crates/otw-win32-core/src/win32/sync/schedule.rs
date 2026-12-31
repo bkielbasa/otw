@@ -149,7 +149,7 @@ pub fn give_turns(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Turns {
         if let Some(code) = terminated {
             if memory.terminate_thread(thread) {
                 thread_exited(ctx, thread, code);
-                crate::win32::ucrt::thread_exited(ctx, thread);
+                crate::win32::dlls::registry::crt().thread_exited(ctx, thread);
                 ran = true;
                 continue;
             }
@@ -401,7 +401,7 @@ pub fn first_thread_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
         eprintln!("[thread] the first thread {me} ends with {code:#x}: the process goes on with its other threads");
     }
     thread_exited(ctx, me, code);
-    crate::win32::ucrt::thread_exited(ctx, me);
+    crate::win32::dlls::registry::crt().thread_exited(ctx, me);
     while !alone(memory) && !memory.stopping() {
         let _ = wait(ctx, memory, Wait::default(), LAST_THREAD_LOOK_MS);
     }

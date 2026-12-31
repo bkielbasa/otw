@@ -50,7 +50,7 @@ pub const TYPE_ONLY: u32 = 0x2000;
 /// How deep types and templates may nest, and how long a text may grow
 /// (back references repeat it): past either the name stays as it is.
 const DEEPEST: u32 = 64;
-const LONGEST: usize = 0x1_0000;
+pub const LONGEST: usize = 0x1_0000;
 
 /// Which of Windows' two readers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -959,7 +959,3 @@ pub fn fit(text: &str, size: usize) -> String {
 #[cfg(test)]
 #[path = "undname_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "undname_crt_tests.rs"]
-mod crt_tests;

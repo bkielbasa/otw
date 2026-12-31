@@ -212,7 +212,7 @@ pub const STARTF_TITLEISLINKNAME: u32 = 0x800;
 /// shortcut's path as lpTitle (`STARTF_TITLEISLINKNAME`, as Windows' shell
 /// sets them: measured, notes/pic1015-1820.md; #1845), the rest zero.
 /// `at` is whole (#2084).
-pub(crate) fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, wide: bool) {
+pub fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, wide: bool) {
     // (The fields after cb: lpTitle is the 3rd, dwFlags the 11th,
     // wShowWindow the 12th, cbReserved2 and lpReserved2 the 13th and 14th.)
     let mut values = [0u32; 14];

@@ -7,7 +7,6 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 use super::*;
-use super::arm64_tests::*;
 use super::test_support::*;
 use crate::kernel::memory::{KERNELBASE_HANDLE64, KERNELBASE_SIZE64, RAISE_SITE64};
 

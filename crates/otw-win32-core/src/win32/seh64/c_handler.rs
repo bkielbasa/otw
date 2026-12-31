@@ -87,11 +87,11 @@ pub(super) fn c_specific_handler(ctx: &ApiContext, memory: &mut dyn GuestMemory,
 /// One entry of a C scope table: RVAs of the guarded range, its filter (or
 /// termination handler, or 1) and its `__except` block (0 for `__finally`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct CScope {
-    pub(super) begin: u32,
-    pub(super) end: u32,
-    pub(super) handler: u32,
-    pub(super) jump: u32,
+pub struct CScope {
+    pub begin: u32,
+    pub end: u32,
+    pub handler: u32,
+    pub jump: u32,
 }
 
 impl CScope {

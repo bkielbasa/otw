@@ -1181,3 +1181,7 @@ past 290k lines:
 ## Console and CMD runner (#2821)
 
 Extracted `otw-win32-console` from the core. It holds the built-in CMD runner, `condrv` serving, input loops, screen buffers, and console-dependent unit tests. It is a leaf crate registered into the core's `dlls::registry`.
+
+## C and C++ runtimes (#2821)
+
+Extracted `otw-win32-crt` (`ucrt`, `msvcrt`, `msvcrt64`, `msvcrt20`, `ntdll_crt`, `cxx`, `crt_heap64`, `crt_math64`, `crt_getc`) from `otw-win32-core`. Small stateless helpers (`crt_base`: DLL classification, command-line splitting, `cstr`/`wstr`, C-locale byte classification, ARM64 `setjmp` restore; and `crt_pool`: the per-thread small-block heap pool) remain in `otw-win32-core`, while `otw-win32-crt` registers `CrtHooks` and `ucrt::DLL` into `dlls::registry`.

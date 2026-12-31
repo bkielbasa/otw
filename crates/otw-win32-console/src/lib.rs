@@ -26,6 +26,8 @@ pub mod win32 {
     use crate::platform::prelude::*;
 
     pub use otw_win32_core::win32::*;
+    #[cfg(test)]
+    pub use otw_win32_crt::win32::{msvcrt, msvcrt64, ucrt};
 
     pub mod cmd;
     pub mod console;
@@ -51,7 +53,8 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 #[cfg(test)]
 otw_win32_core::before_unit_tests! {
     win32::console::register_hooks();
-    win32::dlls::register(&[&win32::console::DLL]);
+    otw_win32_crt::register_hooks();
+    win32::dlls::register(&[&win32::console::DLL, &otw_win32_crt::win32::ucrt::DLL]);
 }
 
 #[cfg(test)]

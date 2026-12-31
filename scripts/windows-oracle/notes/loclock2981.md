@@ -3,7 +3,7 @@ program: loclock2981.c
 issues: [2981]
 prints: "which calls of another thread wait while a thread is between ucrtbase.dll's _lock_locales and _unlock_locales, whether the lock counts, and whether a thread can start and end meanwhile"
 kept_as:
-  - crates/otw-win32-core/src/win32/ucrt/locale_lock_tests.rs
+  - crates/otw-win32-crt/src/win32/ucrt/locale_lock_tests.rs
 ---
 
 # loclock2981

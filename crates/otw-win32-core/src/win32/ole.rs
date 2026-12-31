@@ -809,12 +809,28 @@ pub fn dispatch(
                 "IMalloc_Realloc" => {
                     // (realloc's own whole arguments: a pointer above
                     // 4 GiB is none of the heap's blocks there, #2028.)
-                    if w[1] > u64::from(u32::MAX) {
+                    let Ok(block) = u32::try_from(w[1]) else {
+                        return ok(0);
+                    };
+                    if block == 0 {
+                        return ok(crate::win32::vmem::heap_alloc(ctx, memory, args[2]).unwrap_or(0));
+                    }
+                    if args[2] == 0 {
+                        ctx.shared.borrow_mut().heap.free(block);
                         return ok(0);
                     }
-                    let whole = [w[1], w[2]];
-                    let result = crate::win32::x64::as_call(ctx, &whole, || crate::win32::crt::dispatch(ctx, memory, "realloc", &[args[1], args[2]]));
-                    ok(result.map(|r| r.value).unwrap_or(0))
+                    let old_size = ctx.shared.borrow().heap.size_of(block).unwrap_or(0);
+                    if ctx.shared.borrow().heap.resize_in_place(block, args[2]) {
+                        return ok(block);
+                    }
+                    let address = crate::win32::vmem::heap_alloc(ctx, memory, args[2]).unwrap_or(0);
+                    if address != 0 {
+                        if let Some(bytes) = memory.read_bytes(block, old_size.min(args[2]) as usize) {
+                            let _ = memory.write_bytes(address, &bytes);
+                        }
+                        ctx.shared.borrow_mut().heap.free(block);
+                    }
+                    ok(address)
                 }
                 "Rot_QueryInterface" => {
                     // Every interface request is answered by the object itself.
