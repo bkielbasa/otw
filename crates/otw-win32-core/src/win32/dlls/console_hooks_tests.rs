@@ -70,3 +70,11 @@ fn registered_console_hooks_and_dll_forward_calls() {
     assert_eq!(crate::win32::console::DLL.console_arg_count("AllocConsole"), Some(0));
     assert_eq!(crate::win32::console::DLL.console_intercepts("AllocConsole"), true);
 }
+
+#[test]
+fn stage_console_and_window_proc_route_through_registry() {
+    assert_eq!(crate::win32::route::Stage::Console.serves("KERNEL32.dll", &crate::kernel::pe::ImportName::named("AllocConsole")), true);
+    let ctx = crate::win32::ApiContext::default();
+    let mut mem = crate::win32::nt6::testing::Sparse::new(4);
+    assert!(crate::win32::dlls::registry::window_proc(&ctx, &mut mem, "OTW_ConsoleProc", 0, 0, 0, 0).is_some());
+}

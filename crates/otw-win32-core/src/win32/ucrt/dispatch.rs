@@ -77,7 +77,7 @@ fn call_unchecked(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a:
 
 /// What the function `name` of `count` arguments answers.
 fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64], count: usize) -> Option<ApiOutcome> {
-    if let Some(outcome) = crate::win32::console::conio::call(ctx, memory, name, a) {
+    if let Some(outcome) = crate::win32::dlls::registry::ucrt_conio_call(ctx, memory, name, a) {
         return Some(outcome);
     }
     let arg = |i: usize| a.get(i).copied().unwrap_or(0);

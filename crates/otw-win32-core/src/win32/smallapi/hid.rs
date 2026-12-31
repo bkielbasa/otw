@@ -69,9 +69,9 @@ fn refusal(ctx: &ApiContext, handle: u64) -> u32 {
     }
     let pid = ctx.shared.borrow().pid;
     let no_file_system = crate::win32::crt::is_null_handle(ctx, handle)
-        || crate::win32::console::input_of(pid, handle).is_some()
-        || crate::win32::console::is_screen(pid, handle)
-        || crate::win32::console::std_handle_index(handle).is_some()
+        || crate::win32::dlls::registry::console().input_of(pid, handle).is_some()
+        || crate::win32::dlls::registry::console().is_screen(pid, handle)
+        || crate::win32::console_base::std_handle_index(handle).is_some()
         || crate::win32::ipc::is_pipe_end(ctx, handle)
         || {
             let shared = ctx.shared.borrow();

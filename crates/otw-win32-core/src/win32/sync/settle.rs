@@ -300,7 +300,7 @@ pub(super) fn under_way(ctx: &ApiContext, handle: u32) -> Vec<(u32, Wait)> {
         wait.never = wait.handles.iter().copied().filter(|&h| refuse::never_signalled(ctx, h)).collect();
         let shared = ctx.shared.borrow();
         let other = |h: &u32| !shared.sync.objects.contains_key(h) && !shared.sync.shared.contains_key(h);
-        wait.inputs = wait.handles.iter().copied().filter(other).filter_map(|h| crate::win32::console::input_of(pid, h).map(|console| (h, console))).collect();
+        wait.inputs = wait.handles.iter().copied().filter(other).filter_map(|h| crate::win32::dlls::registry::console().input_of(pid, h).map(|console| (h, console))).collect();
     }
     found
 }

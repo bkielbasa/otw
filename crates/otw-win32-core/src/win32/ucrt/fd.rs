@@ -113,7 +113,7 @@ pub(super) fn fd_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, 
     let translated = |bytes: &[u8]| textmode::written(mode, bytes);
     match fd_of(ctx, fd)? {
         // The console, when the process has one.
-        Fd::Std(which @ (1 | 2)) if crate::win32::console::write_std(ctx, memory, which, &translated(bytes)) => Some(bytes.len()),
+        Fd::Std(which @ (1 | 2)) if crate::win32::dlls::registry::console().write_std(ctx, memory, which, &translated(bytes)) => Some(bytes.len()),
         Fd::Std(which @ (1 | 2)) => {
             to_log(ctx, which as i32, bytes)?;
             Some(bytes.len())
@@ -270,9 +270,9 @@ fn fd_read_raw_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, fd: i32, lengt
     }
     match fd_of(ctx, fd)? {
         Fd::Std(0) => {
-            let read = crate::win32::console::read_std(ctx, memory, length).unwrap_or_else(|| Some(Vec::new()));
+            let read = crate::win32::dlls::registry::console().read_std(ctx, memory, length).unwrap_or_else(|| Some(Vec::new()));
             if read.is_none() {
-                failed(ctx, crate::win32::console::ERROR_OPERATION_ABORTED);
+                failed(ctx, crate::win32::console_base::ERROR_OPERATION_ABORTED);
             }
             read
         }

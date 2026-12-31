@@ -1535,16 +1535,16 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 let leaf = crate::win32::dlls::bind_to_port(ctx, handle, port_exists);
                 let answer = match leaf {
                     Some(answer) => answer,
-                    None if crate::win32::console::is_synchronous_console(ctx, handle) => Err(87),
+                    None if crate::win32::dlls::registry::console().is_synchronous_console(ctx, handle) => Err(87),
                     None if crate::win32::crt::is_null_handle(ctx, handle) && crate::win32::kernel32::is_synchronous_nul(ctx, handle) => Err(87),
                     // A console or NUL handle bound once (through it or,
                     // a console's, a duplicate) is refused another binding
                     // (`eof1191.c share1258`, #1258).
-                    None if crate::win32::console::is_console(ctx, handle) => {
-                        if crate::win32::console::is_port_bound(ctx, handle) {
+                    None if crate::win32::dlls::registry::console().is_console(ctx, handle) => {
+                        if crate::win32::dlls::registry::console().is_port_bound(ctx, handle) {
                             Err(87)
                         } else if port_exists {
-                            crate::win32::console::set_port_bound(ctx, handle);
+                            crate::win32::dlls::registry::console().set_port_bound(ctx, handle);
                             Ok(())
                         } else {
                             Err(6)

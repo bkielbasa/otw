@@ -593,7 +593,7 @@ pub(super) fn local_signaled(sync: &SyncState, handle: u32, thread: u32) -> bool
 /// waits in it (`Wait::inputs`), any other handle as `signaled` says.
 pub(super) fn signaled_in(sync: &SyncState, wait: &Wait, handle: u32, thread: u32) -> bool {
     match wait.inputs.iter().find(|(h, _)| *h == handle) {
-        Some(&(_, console)) => crate::win32::console::input_waiting(console),
+        Some(&(_, console)) => crate::win32::dlls::registry::console().input_waiting(console),
         None if wait.never.contains(&handle) => false,
         None => signaled(sync, handle, thread),
     }
@@ -728,7 +728,7 @@ pub(super) fn try_wait(sync: &mut SyncState, wait: &Wait, thread: u32) -> Option
     debug_assert!(wait.ended.is_none(), "over already");
     // Consoles' input is looked at first (not under the kernel objects'
     // lock).
-    let inputs: Vec<(u32, bool)> = wait.inputs.iter().map(|&(h, console)| (h, crate::win32::console::input_waiting(console))).collect();
+    let inputs: Vec<(u32, bool)> = wait.inputs.iter().map(|&(h, console)| (h, crate::win32::dlls::registry::console().input_waiting(console))).collect();
     if wait.handles.iter().any(|h| sync.shared.contains_key(h) || sync.files.pipe_of(*h).is_some()) {
         // Objects shared with other processes are looked at and taken
         // under one lock: another process cannot take one in between.

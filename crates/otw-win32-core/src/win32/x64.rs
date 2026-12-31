@@ -1002,7 +1002,7 @@ pub fn arg_count(ctx: &ApiContext, dll: &str, name: &ImportName) -> Option<usize
     if let Some(count) = crate::win32::dlls::registry::arg_count64(set_host(dll), name) {
         return count;
     }
-    if let Some(count) = by_name(name).and_then(crate::win32::console::arg_count) {
+    if let Some(count) = by_name(name).and_then(crate::win32::dlls::registry::console_arg_count) {
         return Some(count);
     }
     if let Some(count) = by_name(name).and_then(crate::win32::procs::api::arg_count) {
@@ -1186,7 +1186,7 @@ fn dispatch(
     if !heap {
         // (The console's pending events are any call's to handle; its
         // functions are asked for by name.)
-        if let Some(outcome) = text.filter(|_| crate::win32::console::has_pending() || may(Stage::Console)).and_then(|text| crate::win32::console::call_any(ctx, memory, text, args)) {
+        if let Some(outcome) = text.filter(|_| crate::win32::dlls::registry::console_has_pending() || may(Stage::Console)).and_then(|text| crate::win32::dlls::registry::console_call_any(ctx, memory, text, args)) {
             return Some(outcome);
         }
         crate::win32::ipc::adopt_files(ctx, &args[..count.min(args.len())]);

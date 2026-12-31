@@ -27,7 +27,7 @@
 //! `SystemCalls::serve_requests`). Since #1533 too while it waits for
 //! another's answer (`ask`: two processes asking each other at once), in
 //! the C runtime's blocking pipe reads (`wait_change`; its console reads
-//! are waits as any, `console::reads`, #2633) and in the modal loops'
+//! are waits as any, `console_base::reads`, #2633) and in the modal loops'
 //! waits for input, and since #1545 while it plays a sound to its end,
 //! tries a connect again, or waits for an installer's custom action. Asked,
 //! a thread of it asleep in a wait is woken to look (`ask_with`); a wait

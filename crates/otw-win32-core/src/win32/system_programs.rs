@@ -80,8 +80,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, _arg
     // STD_ERROR_HANDLE. A console's handle is the console layer's; a file
     // or a pipe it was given is written as one.
     let err = call(memory, "GetStdHandle", &[(-12i32) as u32]);
-    if crate::win32::console::is_console(ctx, err) {
-        crate::win32::console::write_bytes(ctx, memory, err, REFUSAL.as_bytes());
+    if crate::win32::dlls::registry::console().is_console(ctx, err) {
+        crate::win32::dlls::registry::console().write_bytes(ctx, memory, err, REFUSAL.as_bytes());
     } else {
         let length = REFUSAL.len() as u32;
         let buffer = ctx.shared.borrow_mut().heap.alloc(length + 8).unwrap_or(0);

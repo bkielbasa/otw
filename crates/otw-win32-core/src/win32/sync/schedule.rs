@@ -46,7 +46,7 @@ pub(crate) fn can_go(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32
     }
     if let Some(waiting) = wait.console {
         let pid = ctx.shared.borrow().pid;
-        return crate::win32::console::reads::over(pid, thread, waiting);
+        return crate::win32::dlls::registry::console().over(pid, thread, waiting);
     }
     if let Some(seen) = wait.screen {
         return crate::win32::gdi::duplicate::moment() != seen;
@@ -194,8 +194,8 @@ pub fn give_turns(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Turns {
             shared.sync.resumed.remove(&thread);
             shared.sync.remaking.remove(&thread);
         }
-        if !matches!(outcome, Some(ThreadRun::Exited(_))) && crate::win32::console::reads::any_off_cpu() && !crate::win32::console::reads::in_wait(ctx, thread) {
-            crate::win32::console::reads::left(ctx, thread);
+        if !matches!(outcome, Some(ThreadRun::Exited(_))) && crate::win32::dlls::registry::console().any_off_cpu() && !crate::win32::dlls::registry::console().in_wait(ctx, thread) {
+            crate::win32::dlls::registry::console().left(ctx, thread);
         }
         if std::env::var_os("OTW_TRACE_THREADS").is_some() {
             let wait = ctx.shared.borrow().sync.waits.get(&thread).cloned();
@@ -284,7 +284,7 @@ pub fn thread_exited(ctx: &ApiContext, thread: u32, code: u32) {
     // And its hot keys (#2438).
     crate::win32::hotkey::thread_ended(ctx.shared.borrow().pid, thread);
     // The console read it was in is the console's (#2633).
-    crate::win32::console::reads::thread_ended(ctx.shared.borrow().pid, thread);
+    crate::win32::console_base::thread_ended(ctx.shared.borrow().pid, thread);
     // (TerminateThread's word to it, if any, is done with: #582; and its
     // handles name no thread to end, #595.)
     crate::kernel::terminate::forget(thread);
@@ -489,8 +489,8 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// others, runs those that can go on.
 pub fn slice_ended(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let thread = memory.current_thread();
-    if crate::win32::console::reads::any_off_cpu() && !crate::win32::console::reads::in_wait(ctx, thread) {
-        crate::win32::console::reads::left(ctx, thread);
+    if crate::win32::dlls::registry::console().any_off_cpu() && !crate::win32::dlls::registry::console().in_wait(ctx, thread) {
+        crate::win32::dlls::registry::console().left(ctx, thread);
     }
     if !park_for(ctx, memory, thread, None) {
         if ctx.shared.borrow().sync.preempting || memory.waiting_threads().is_empty() {
@@ -524,8 +524,8 @@ pub(super) fn yield_cpu(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool 
         return park_for(ctx, memory, thread, None);
     }
     ctx.shared.borrow_mut().sync.yielded.insert(thread);
-    if crate::win32::console::reads::any_off_cpu() {
-        crate::win32::console::reads::left(ctx, thread);
+    if crate::win32::dlls::registry::console().any_off_cpu() {
+        crate::win32::dlls::registry::console().left(ctx, thread);
     }
     true
 }

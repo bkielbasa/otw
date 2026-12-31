@@ -93,11 +93,11 @@ pub(crate) fn kind_of(ctx: &ApiContext, handle: u32) -> Result<Kind, u32> {
     if let Some((pipe, side, named)) = pipe {
         return Ok(Kind::Pipe { pipe, side, named });
     }
-    if crate::win32::console::is_console(ctx, handle) {
-        return Ok(Kind::Console { input: crate::win32::console::input_of(me, handle).is_some() });
+    if crate::win32::dlls::registry::console().is_console(ctx, handle) {
+        return Ok(Kind::Console { input: crate::win32::dlls::registry::console().input_of(me, handle).is_some() });
     }
     // (The console driver's device itself: a server or a reference, #2307.)
-    if crate::win32::console::condrv::serves(ctx, handle) {
+    if crate::win32::dlls::registry::console().condrv_serves(ctx, handle) {
         return Ok(Kind::Console { input: false });
     }
     if crate::win32::crt::is_null_handle(ctx, handle) {
@@ -390,7 +390,7 @@ pub(crate) fn mode_of(ctx: &ApiContext, handle: u32, kind: Kind) -> u32 {
     let synchronous = match kind {
         Kind::File | Kind::Directory => !crate::win32::kernel32::is_overlapped_file(ctx, handle),
         Kind::Nul => crate::win32::kernel32::is_synchronous_nul(ctx, handle),
-        Kind::Console { .. } => crate::win32::console::is_synchronous_console(ctx, handle),
+        Kind::Console { .. } => crate::win32::dlls::registry::console().is_synchronous_console(ctx, handle),
         Kind::Pipe { .. } => crate::win32::kobj::with(|k| k.is_synchronous(me, handle)),
     };
     if synchronous { 0x20 } else { 0 }

@@ -685,7 +685,7 @@ impl ApiContext {
         }
         // (The console's pending events are any call's to handle; its
         // functions are asked for by name.)
-        if let Some(outcome) = name.as_str().filter(|_| console::has_pending() || may(Stage::Console)).and_then(|text| console::call32(self, memory, text, args)) {
+        if let Some(outcome) = name.as_str().filter(|_| crate::win32::dlls::registry::console_has_pending() || may(Stage::Console)).and_then(|text| crate::win32::dlls::registry::console_call32(self, memory, text, args)) {
             return Some(outcome);
         }
         if may(Stage::Msvcrt) {
@@ -798,7 +798,7 @@ impl SystemCalls for ApiContext {
         if let Some(code) = sync::ended_by_another(self) {
             return Some(code);
         }
-        console::poll(self, memory)
+        crate::win32::dlls::registry::console().poll(self, memory)
     }
 
     fn slice_ended(&self, memory: &mut dyn GuestMemory) {
@@ -897,14 +897,14 @@ impl SystemCalls for ApiContext {
             .or_else(|| crt_math64::call(memory, dll, name, args))
             .or_else(|| crt_getc::call(self, memory, dll, name, args))
         {
-            if console::reads::any_off_cpu() {
-                console::reads::after_call(self, memory, None);
+            if crate::win32::dlls::registry::console().any_off_cpu() {
+                crate::win32::dlls::registry::console().after_call(self, memory, None);
             }
             ucrt::getc_window::call_over(self, memory, false);
             return Some(outcome);
         }
         let runtime = ucrt::getc_window::runtime_call(self, dll);
-        if console::reads::any_off_cpu() {
+        if crate::win32::dlls::registry::console().any_off_cpu() {
             self.shared.borrow_mut().sync.preempted = false;
         }
         let own = own_last_error(self, memory, args.x64());
@@ -978,8 +978,8 @@ impl SystemCalls for ApiContext {
             let error = shared.last_error;
             shared.sync.set_last_error_of(thread, error);
         }
-        if console::reads::any_off_cpu() && !core::mem::take(&mut self.shared.borrow_mut().sync.preempted) {
-            console::reads::after_call(self, memory, name.as_str());
+        if crate::win32::dlls::registry::console().any_off_cpu() && !core::mem::take(&mut self.shared.borrow_mut().sync.preempted) {
+            crate::win32::dlls::registry::console().after_call(self, memory, name.as_str());
         }
         ucrt::getc_window::call_over(self, memory, runtime);
         outcome

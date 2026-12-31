@@ -49,7 +49,7 @@ pub(super) fn error(ctx: &ApiContext, handle: u32) -> u32 {
 /// The error a pipe call asking `ask` of `handle`, which is no pipe end,
 /// fails with.
 pub(super) fn error_of(ctx: &ApiContext, handle: u32, ask: Ask) -> u32 {
-    if crate::win32::console::is_console(ctx, handle) {
+    if crate::win32::dlls::registry::console().is_console(ctx, handle) {
         return ERROR_INVALID_FUNCTION;
     }
     let me = pid(ctx);
@@ -83,7 +83,7 @@ pub(super) fn error_of(ctx: &ApiContext, handle: u32, ask: Ask) -> u32 {
 /// left. (INVALID_HANDLE_VALUE, NULL, a closed handle, an event, the
 /// thread's pseudo handle: ERROR_INVALID_HANDLE for both.)
 pub(super) fn no_io_under_way(ctx: &ApiContext, handle: u32, ex: bool) -> Option<Result<(), u32>> {
-    let io = crate::win32::console::is_console(ctx, handle) || error_of(ctx, handle, Ask::Query) == ERROR_INVALID_PARAMETER;
+    let io = crate::win32::dlls::registry::console().is_console(ctx, handle) || error_of(ctx, handle, Ask::Query) == ERROR_INVALID_PARAMETER;
     io.then_some(if ex { Err(1168) } else { Ok(()) })
 }
 

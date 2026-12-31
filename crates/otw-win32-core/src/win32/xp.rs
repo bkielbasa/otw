@@ -218,7 +218,7 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             // (The console's own, a value or the handle GetStdHandle
             // answered for it, #1244: the console's.)
-            let console = (-12..=-10).contains(&(args[1] as i32)) || crate::win32::console::std_handle_index(args[1]) == Some(index);
+            let console = (-12..=-10).contains(&(args[1] as i32)) || crate::win32::console_base::std_handle_index(args[1]) == Some(index);
             let handle = if console { 0 } else { args[1] };
             let mut shared = ctx.shared.borrow_mut();
             shared.std_handles[index] = handle;
@@ -292,9 +292,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // socket stand-ins, FILE_TYPE_DISK otherwise.
             let character = matches!(handle as i32, -10 | -11 | -12)
                 || crate::win32::crt::is_null_handle(ctx, handle)
-                || crate::win32::console::input_of(pid, handle).is_some()
-                || crate::win32::console::is_screen(pid, handle)
-                || crate::win32::console::std_handle_index(handle).is_some();
+                || crate::win32::dlls::registry::console().input_of(pid, handle).is_some()
+                || crate::win32::dlls::registry::console().is_screen(pid, handle)
+                || crate::win32::console_base::std_handle_index(handle).is_some();
             let pipe = {
                 let shared = ctx.shared.borrow();
                 shared.nt6.pipe_fs.contains(&handle)

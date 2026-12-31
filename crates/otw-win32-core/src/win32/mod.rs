@@ -713,7 +713,7 @@ fn own_arg_count(dll: &str, name: &ImportName) -> Option<usize> {
     if let Some(count) = name.as_str().and_then(resenum::arg_count) {
         return Some(count);
     }
-    if let Some(count) = name.as_str().and_then(console::arg_count) {
+    if let Some(count) = name.as_str().and_then(crate::win32::dlls::registry::console_arg_count) {
         return Some(count);
     }
     if let Some(count) = name.as_str().and_then(procs::api::arg_count) {

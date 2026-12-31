@@ -3,7 +3,7 @@
 //! `fgets`, `scanf` or `fread` reads its source several times, and its
 //! thread may come off the CPU in any of the reads: the call is then made
 //! again from its beginning. What its reads gave so far is kept for it
-//! (`console::calls`); here the stream is put back to where the
+//! (`console_base::calls`); here the stream is put back to where the
 //! call found it, and its lock stays the thread's meanwhile, as it is a
 //! thread's that waits in `fgets` on Windows.
 
@@ -13,7 +13,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use crate::win32::console::{self, calls};
+use crate::win32::console_base::{calls};
 
 /// What a call reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +53,7 @@ pub(super) fn source(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str,
 
 /// Whether descriptor `fd` reads the console.
 fn is_console(ctx: &ApiContext, fd: i32) -> bool {
-    fd_of(ctx, fd) == Some(Fd::Std(0)) && console::reads_console(ctx)
+    fd_of(ctx, fd) == Some(Fd::Std(0)) && crate::win32::dlls::registry::console().reads_console(ctx)
 }
 
 /// Whether descriptor `fd` reads an end of a pipe.
@@ -174,7 +174,7 @@ pub(super) fn scanned(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64,
             };
             input.push(byte.into());
             taken += 1;
-            let go_on = if on_console { byte != b'\n' && console::has_ready(ctx) } else { taken <= more && byte_is_there(ctx, memory, file) };
+            let go_on = if on_console { byte != b'\n' && crate::win32::dlls::registry::console().has_ready(ctx) } else { taken <= more && byte_is_there(ctx, memory, file) };
             if !go_on {
                 break;
             }

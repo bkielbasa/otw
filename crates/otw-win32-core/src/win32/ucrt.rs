@@ -641,7 +641,7 @@ pub fn arg_count(name: &str) -> Option<usize> {
         return Some(count);
     }
     // The console's (conio.h).
-    if let Some(count) = crate::win32::console::conio::arg_count(name) {
+    if let Some(count) = crate::win32::dlls::registry::ucrt_conio_arg_count(name) {
         return Some(count);
     }
     Some(match name {

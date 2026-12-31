@@ -64,7 +64,7 @@ pub(crate) fn launch_options(ctx: &ApiContext, memory: &mut dyn GuestMemory, arg
                 if attribute == 0x2_0016 && value != 0 {
                     // (Or a program's own record of one a host program
                     // of its own serves, #2307.)
-                    pseudo_console = Some(crate::win32::console::condrv::hpcon(ctx, memory, value).unwrap_or(value));
+                    pseudo_console = Some(crate::win32::dlls::registry::console().condrv_hpcon(ctx, memory, value).unwrap_or(value));
                 }
                 // Jobs, mitigations, child process policy, the AppContainer.
                 crate::win32::sandbox::attribute(memory, attribute, value, size, &mut sandbox);

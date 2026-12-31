@@ -212,7 +212,7 @@ fn object_path(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: u64) 
         return Some(native);
     }
     // Under a console's server or a reference to it (#2307).
-    if let Some(native) = crate::win32::console::condrv::rooted(ctx, root, &name) {
+    if let Some(native) = crate::win32::dlls::registry::console().condrv_rooted(ctx, root, &name) {
         return Some(native);
     }
     let folder = ctx.shared.borrow().file_paths.get(&root).cloned()?;
@@ -564,7 +564,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 });
             }
             // The console driver's device (`\Device\ConDrv\Server`, #2307).
-            if let Some(opened) = crate::win32::console::condrv::open(ctx, memory, &native, arg(2)) {
+            if let Some(opened) = crate::win32::dlls::registry::console().condrv_open(ctx, memory, &native, arg(2)) {
                 return done(match opened {
                     Ok(handle) => {
                         let _ = memory.write_ptr_at(arg(0), u64::from(handle));
