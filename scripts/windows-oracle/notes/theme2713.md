@@ -3,7 +3,7 @@ program: theme2713.c
 issues: [2713]
 prints: "which theme OpenThemeData gives for 36 class lists in each app mode (SetPreferredAppMode 0 to 3, the apps' look light and dark), for no window, a plain one, one allowed dark, ones with a SetWindowTheme name: the fill and text colours of parts 0 and 1 and a pixel drawn; ItemsView's other colour properties; DwmSetWindowAttribute 19 and 20 with sizes and windows"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/theme2713-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/theme2713-windows.txt
 ---
 
 # theme2713: `theme2713.c`

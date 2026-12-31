@@ -4,7 +4,7 @@ issues: [3022]
 prints: "What Enter presses in a task dialog (command links, ordinary buttons, radio buttons, verification box, expander) and in a dialog with command links and split buttons, with the focus set or moved by Tab, and with the default button turned off or unknown"
 kept_as:
   - crates/otw-win32-comctl/src/win32/taskdialog/testdata/entkey3022-windows.txt
-  - crates/otw-win32-core/src/win32/controls/testdata/entkey3022-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/entkey3022-windows.txt
 ---
 
 # entkey3022: `entkey3022.c`

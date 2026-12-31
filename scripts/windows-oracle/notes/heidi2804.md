@@ -4,10 +4,10 @@ issues: [2540, 2798, 2814, 2804]
 prints: "Part compact: PathCompactPathA/W of twelve paths in each width of a fixed-pitch font, PathCompactPathExA/W in each size of the buffer, no path, no DC and a width below 0. Part super: a ComboBoxEx32 of five styles, a ComboBox, ScrollBar, ListBox, Edit, toolbar and tab control beside ones of a class a program registered over them (as the Delphi VCL does): styles, sizes, children, GetComboBoxInfo, GetScrollBarInfo, GetListBoxInfo, an up-down's and a rebar's treatment of them. Part menu: a popup with owner-drawn items, one with owner-drawn items nobody measures and one with HBMMENU_CALLBACK bitmaps tracked, with every WM_MEASUREITEM, WM_DRAWITEM (its DRAWITEMSTRUCT, the DC's colours, font and clip box) and WM_MENUSELECT, and the popup's window. Part tree: a child that takes a header, all four sides or its border in WM_NCCALCSIZE, made, sized, moved and given another frame: what each WM_NCCALCSIZE says, WM_WINDOWPOSCHANGED, WM_MOVE and WM_SIZE, its client area, its scroll bars and WM_NCHITTEST down and across it. Part items: CBEM_GETITEMA/W and CBEM_SETITEMW of items -2, -1, 0, 2 and 3 of a ComboBoxEx32 with no items and with three, for three masks: the answers and what is written"
 kept_as:
   - crates/otw-win32-core/src/win32/smallapi/testdata/heidi2804-compact-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/heidi2804-super-windows.txt
-  - crates/otw-win32-core/src/win32/menu/testdata/heidi2804-menu-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/heidi2804-super-windows.txt
+  - crates/otw-win32-controls/src/win32/menu/testdata/heidi2804-menu-windows.txt
   - crates/otw-win32-core/src/win32/testdata/heidi2804-tree-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/heidi2804-items-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/heidi2804-items-windows.txt
 ---
 
 # heidi2804: `heidi2804.c`

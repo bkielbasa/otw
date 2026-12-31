@@ -3,7 +3,7 @@ program: lbchar2953.c
 issues: [2953]
 prints: "what each WM_CHAR and each moving WM_KEYDOWN does to a list box (one, several selected, sorted, wanting its keys, owner-drawn without strings) and to a drop-down list (closed, dropped, sorted): the selection, the top item and what the parent hears"
 kept_as:
-  - crates/otw-win32-core/src/win32/controls/testdata/lbchar2953-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/lbchar2953-windows.txt
 ---
 
 # lbchar2953: `lbchar2953.c`

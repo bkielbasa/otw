@@ -3,7 +3,7 @@ program: radio2717.c
 issues: [2717]
 prints: "What BS_RADIOBUTTON and BS_AUTORADIOBUTTON buttons, with and without BS_NOTIFY, get and tell their parent when the focus reaches them: SetFocus, BM_SETDONTCLICK, WM_SETFOCUS sent, Alt+letter and the letter through IsDialogMessage and without it, the arrows, Tab, Space, BM_CLICK, the mouse, a dialog that opens on one; with a comctl32 6 manifest and without"
 kept_as:
-  - crates/otw-win32-core/src/win32/controls/testdata/radio2717-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/radio2717-windows.txt
 ---
 
 # radio2717: `radio2717.c`

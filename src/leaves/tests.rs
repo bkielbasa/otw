@@ -76,6 +76,18 @@ fn no_two_leaves_claim_the_same_call() {
         ("oleaut32.dll", "OleCreatePictureIndirect"),
         ("ole32.dll", "PictureDisp_Invoke"),
         ("PROPSYS.dll", "PropVariantToString"),
+        ("KERNEL32.dll", "OTW_Notepad"),
+        ("KERNEL32.dll", "OTW_Calc"),
+        ("comdlg32.dll", "GetOpenFileNameA"),
+        ("comdlg32.dll", "GetOpenFileNameW"),
+        ("comdlg32.dll", "ChooseFontW"),
+        ("comdlg32.dll", "PrintDlgA"),
+        ("comdlg32.dll", "FindTextA"),
+        ("UxTheme.dll", "OpenThemeData"),
+        ("UxTheme.dll", "SetWindowTheme"),
+        ("USER32.dll", "CreateMenu"),
+        ("USER32.dll", "DialogBoxParamA"),
+        ("USER32.dll", "IsDialogMessageA"),
     ] {
         calls.push((dll.to_owned(), name.to_owned()));
     }
@@ -92,12 +104,19 @@ fn no_two_leaves_claim_the_same_call() {
             claim(&|leaf| leaf.fallback32_arg_count(dll, name).is_some()),
             claim(&|leaf| leaf.ole_arg_count(&lower, name).is_some()),
             claim(&|leaf| leaf.nt6_arg_count(name).is_some()),
+            claim(&|leaf| dll.eq_ignore_ascii_case("kernel32.dll") && leaf.apps_arg_count(name).is_some()),
+            claim(&|leaf| dll.eq_ignore_ascii_case("comdlg32.dll") && leaf.comdlg_arg_count(name).is_some()),
+            claim(&|leaf| leaf.xp_dialog_arg_count(name).is_some()),
+            claim(&|leaf| dll.eq_ignore_ascii_case("uxtheme.dll") && leaf.uxtheme_arg_count(name).is_some()),
+            claim(&|leaf| dll.eq_ignore_ascii_case("user32.dll") && leaf.user_arg_count(name).is_some()),
         ];
         assert!(places.iter().all(|&leaves| leaves <= 1), "{dll}!{name}: {places:?}");
         assert!(places.iter().any(|&leaves| leaves == 1), "{dll}!{name}: no leaf serves it");
-        // A 32-bit program's call goes to one place.
-        let for_32_bit = places[0] + places[1] + places[3] + places[4] + places[5] + places[6] + places[7];
-        assert!(for_32_bit <= 1 || (places[7] == 1 && for_32_bit == 2), "{dll}!{name}: {places:?}");
+        // A 32-bit program's call goes to one place (apart from NT 6's
+        // fallback and COMDLG32's W dialogs at xp_user).
+        let for_32_bit = places[0] + places[1] + places[3] + places[4] + places[5] + places[6] + places[7] + places[8] + places[9] + places[10] + places[11] + places[12];
+        let shared_32 = (places[7] == 1 || (places[9] == 1 && places[10] == 1)) && for_32_bit == 2;
+        assert!(for_32_bit <= 1 || shared_32, "{dll}!{name}: {places:?}");
     }
 }
 
@@ -124,9 +143,14 @@ fn asking_the_leaves_about_a_call_of_the_core_allocates_nothing() {
                 nt6_arg_count(name),
                 nt6_for_32_bit(name),
                 ordinal_arg_count(dll, 1),
+                apps_arg_count(name),
+                comdlg_arg_count(name),
+                xp_dialog_arg_count(name),
+                uxtheme_arg_count(name),
+                user_arg_count(name),
             )
         });
-        assert_eq!(answers, (None, None, None, None, None, false, None), "{dll}!{name}");
+        assert_eq!(answers, (None, None, None, None, None, false, None, None, None, None, None, None), "{dll}!{name}");
         assert_eq!(made, 0, "{dll}!{name}: the other places");
     }
 }

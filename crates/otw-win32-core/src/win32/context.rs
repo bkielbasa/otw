@@ -444,7 +444,7 @@ impl ApiContext {
 
     /// The calling thread's last error is `error`: in its TEB too, save a
     /// Windows 95 program's (`teb32_last_error`).
-    pub(crate) fn set_thread_error(&self, memory: &mut dyn GuestMemory, x64: bool, error: u32) {
+    pub fn set_thread_error(&self, memory: &mut dyn GuestMemory, x64: bool, error: u32) {
         self.shared.borrow_mut().last_error = error;
         if let Some(at) = teb32_last_error(self, memory, x64) {
             let _ = memory.write_u32(at, error);

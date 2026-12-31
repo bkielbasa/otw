@@ -3,7 +3,7 @@ program: theme1080.c
 issues: [1080]
 prints: "the visual style for a program whose manifest names no comctl32 6, as LibreOffice's soffice.bin (#1080) ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/theme1080-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/theme1080-windows.txt
 ---
 
 # theme1080: `theme1080.c`

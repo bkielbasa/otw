@@ -278,7 +278,7 @@ pub fn is_window_unicode(ctx: &ApiContext, hwnd: u32) -> bool {
 /// the code page) and the style without MB_USERICON. The structure and
 /// its strings at their whole addresses: a 64-bit program's may be above
 /// 4 GiB (#2063; they were read at their low halves).
-pub(crate) fn message_box_params(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> (u32, Vec<u16>, Vec<u16>, u32) {
+pub fn message_box_params(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> (u32, Vec<u16>, Vec<u16>, u32) {
     const MB_USERICON: u32 = 0x80;
     let params = crate::win32::x64::View::new_at(memory, &crate::win32::x64::MSGBOXPARAMS, va);
     let (owner, text, caption, style) = (params.get32(memory, 1), params.get(memory, 3), params.get(memory, 4), params.get32(memory, 5) & !MB_USERICON);

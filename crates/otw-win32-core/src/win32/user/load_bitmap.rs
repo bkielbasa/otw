@@ -71,7 +71,7 @@ pub(super) fn load_image_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
 /// DIB section, of the source's depth when that is one and of 32 bits
 /// otherwise; without it a bitmap with no bits of the program's, whatever
 /// the source (LR_COPYRETURNORG too). Another type keeps its handle.
-pub(crate) fn copy_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
+pub fn copy_bitmap(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> u32 {
     let (source, kind, cx, cy, flags) = (args[0], args[1], args[2] as i32, args[3] as i32, args[4]);
     if kind != 0 {
         return source;

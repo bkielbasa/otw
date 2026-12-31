@@ -157,7 +157,7 @@ fn bitmaps_load_by_names_and_paths_above_4_gib() {
 
 #[test]
 fn translate_mdi_sys_accel_reads_its_msg_above_4_gib() {
-    let ctx = super::mdi_tests::context();
+    let ctx = super::hook_mdi_high_tests::mdi_context();
     ctx.shared.borrow_mut().x64 = true;
     let mut m = High::new();
     register(&ctx, &mut m, HEAP + 0x1000, "OtwSysChild", PROC);

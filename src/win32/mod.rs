@@ -13,6 +13,7 @@ pub use otw_win32_core::win32::*;
 pub use otw_win32_audio::win32::audio;
 pub use otw_win32_com::win32::{bindctx, catmgr, dinput8, msxml, oleaut, picture, propsys, storage, streams, taskschd, toast, winrt, xml, xmllite};
 pub use otw_win32_comctl::win32::{comctl32, commctrl, rebar, tabs, treeview};
+pub use otw_win32_controls::win32::{controls, menu, uxtheme};
 pub use otw_win32_crypto::win32::{cryptapi, cryptkey, trust};
 pub use otw_win32_d3dcompiler::win32::d3dcompiler;
 pub use otw_win32_dialogs::win32::{apps, comdlg32, filedlg, filedlg_kept, filedlg_place, finddlg, fontdlg, fontdlg_build, fontdlg_lists, pagesetup, printdlg, printdlg_ui};

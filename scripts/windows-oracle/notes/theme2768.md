@@ -3,7 +3,7 @@ program: theme2768.c
 issues: [2768]
 prints: "for the 41 classes and 62 sub-application classes of the kept theme488 files, parts 0 to 45 in states 0 to 20: every colour property from 3804 to 3830 GetThemeColor answers; and the colour DrawThemeTextEx draws in for DTT_COLORPROP of ten parts and properties"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/theme2768-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/theme2768-windows.txt
 ---
 
 # theme2768: `theme2768.c` (#2768)

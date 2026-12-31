@@ -30,9 +30,9 @@ pub mod embed;
 pub mod gpu;
 pub mod devinfo;
 pub mod devinfo_prop;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod gui2261b_lines;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod gui2366_lines;
 pub mod cfgmgr;
 pub mod devnode;
@@ -111,7 +111,6 @@ pub mod dirwatch;
 pub mod modern;
 pub mod smallapi;
 pub mod strret;
-pub mod uxtheme;
 pub mod native;
 pub mod native_dlls;
 pub mod x64;
@@ -137,7 +136,6 @@ pub mod dragdrop;
 pub mod cmd;
 pub mod com;
 pub mod console;
-pub mod controls;
 pub mod fileop_names;
 pub mod fileattr;
 pub mod file_errors;
@@ -199,7 +197,6 @@ pub mod locks;
 pub mod shares;
 pub mod slow;
 pub mod ipc;
-pub mod menu;
 pub mod misc;
 pub mod pending_moves;
 pub mod msvcrt;

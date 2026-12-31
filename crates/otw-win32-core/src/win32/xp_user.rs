@@ -257,7 +257,7 @@ const DIGIT_SCANS: [u32; 10] = [0x0B, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 
 /// The scan code (set 1) of a virtual key on a US keyboard: what
 /// MapVirtualKey(MAPVK_VK_TO_VSC) answers, and what key messages carry in
 /// lParam bits 16-23.
-pub(crate) fn scan_of(vk: u32) -> u32 {
+pub fn scan_of(vk: u32) -> u32 {
     match vk {
         0x30..=0x39 => DIGIT_SCANS[(vk - 0x30) as usize],
         0x41..=0x5A => LETTER_SCANS[(vk - 0x41) as usize] as u32,

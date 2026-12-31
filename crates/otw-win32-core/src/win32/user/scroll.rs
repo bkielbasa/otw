@@ -107,7 +107,7 @@ pub const ERROR_NO_SCROLLBARS: u32 = 1447;
 /// (`info`: the SCROLLINFO's address, whole; `redraw`: wParam). Setting
 /// answers the position, the one before with SetScrollPos' own mask bit
 /// (#2392, msg2392.c `scrollbar`: 3, then 9, for 9 and 11 set).
-pub(in crate::win32) fn control_scroll_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, set: bool, redraw: u32, info: u64) -> u32 {
+pub fn control_scroll_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, set: bool, redraw: u32, info: u64) -> u32 {
     use crate::win32::GuestMemoryAt;
     let args = [hwnd, SB_CTL, info as u32, redraw];
     let whole = [u64::from(hwnd), u64::from(SB_CTL), info, u64::from(redraw)];

@@ -3,12 +3,12 @@ program: ncmouse1600.c
 issues: [1600, 1615, 1616, 1617, 1639, 1640, 1651, 1663, 1664, 1687, 1696]
 prints: "A plain window clicked, dragged and double-clicked on each part of its frame (menu bar, system menu icon, caption, edge, corner, caption buttons, maximized too), passing everything to DefWindowProc and eating WM_SYSCOMMAND; SC_MOVE | HTCAPTION sent from WM_LBUTTONDOWN; WM_SYSCOMMAND sent by the program: every message with its depth, wParam and lParam, then the window's rectangle. Round r1615: menus closing (bar popups, a submenu, the system menu, TrackPopupMenu), the caption moved 1 to 6 pixels or held, SC_MOUSEMENU sent with the button held or up. Round r1639: TrackPopupMenu's and TrackPopupMenuEx's answer and last error for every way a popup ends, and the menu WM_MENUSELECT names for the system menu's place. Round r1651: a menu's owner destroyed while the menu is up (a popup, a bar's, the system menu; from a posted message, a timer, WM_ENTERIDLE, WM_INITMENUPOPUP, WM_MENUSELECT, WM_COMMAND; its parent or owner window destroyed; its thread ending), each message with its window; TrackPopupMenuEx's TPMPARAMS cbSize other than 0 and 20. Round r1664: what the menu loop (popup, bar, system menu), the move and size loops (keys, caption, edge), a scroll bar's loop and DragDetect do with the thread's posted messages, thread messages, timers, paints, messages sent from another thread, posted keys and WM_QUIT, and what a WH_MSGFILTER hook is shown and can take. Round r1696: the same for a scroll bar's thumb, a scroll bar control's thumb and arrow, the caption held still (maximized too), a caption button held, DoDragDrop, a list view's drag detection and marquee, a tree view's, a trackbar's and a header's; the hook and the closing WM_MENUSELECT of a destroyed owner's menu and of SC_MOUSEMENU; the order GetMessage and PeekMessage give the thread's messages in (posted to its windows and to it, filters, PM_QS_*, sent, input, WM_QUIT, paints, timers)"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1615-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1639-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1651-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1664-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/ncmouse1600-r1696-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/ncmouse1600-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/ncmouse1600-r1615-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/ncmouse1600-r1639-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/ncmouse1600-r1651-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/ncmouse1600-r1664-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/ncmouse1600-r1696-windows.txt
 ---
 
 # ncmouse1600: `ncmouse1600.c`

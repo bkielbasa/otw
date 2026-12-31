@@ -3,7 +3,7 @@ program: theme1082.c
 issues: [1082]
 prints: "What makes IsAppThemed 1 (#1082), each step in a fresh process: nothing (not time: 400 ms asked every ms, or ..."
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/theme1082-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/theme1082-windows.txt
 ---
 
 # theme1082: `theme1082.c`

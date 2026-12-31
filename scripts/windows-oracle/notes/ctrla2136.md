@@ -3,8 +3,8 @@ program: ctrla2136.c
 issues: [2136]
 prints: "Ctrl+A in a single-line edit, a multiline edit and a combo box's edit (WM_CHAR 0x01 with Ctrl up and down, WM_KEYDOWN 'A' with Ctrl down, Ctrl then A in one SendInput, as keybd_event calls, through IsDialogMessage), Shift then A and Alt then F in one SendInput: each key and character message the edit got with GetKeyState of Ctrl, Shift and Alt, then EM_GETSEL and the text; with a comctl32 6 manifest and without"
 kept_as:
-  - crates/otw-win32-core/src/win32/controls/testdata/ctrla2136-windows.txt
-  - crates/otw-win32-core/src/win32/controls/testdata/ctrla2136v5-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/ctrla2136-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/ctrla2136v5-windows.txt
 ---
 
 # ctrla2136: `ctrla2136.c`

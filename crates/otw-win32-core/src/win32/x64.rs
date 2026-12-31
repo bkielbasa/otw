@@ -1799,28 +1799,11 @@ mod tests {
         }
 
         #[test]
-        fn a_rich_edit_stream_callback_above_4_gib_is_called_whole_with_its_cookie() {
-            // EDITSTREAM { DWORD_PTR cookie; DWORD error; callback },
-            // packed to 4: the callback at offset 12 in a 64-bit process
-            // (`testdata/es1865-windows.txt`, #1865); something else after.
-            let (ctx, mut memory) = memory();
-            let stream = 0x7000;
-            memory.write_bytes(stream, &0x1_0000_0042u64.to_le_bytes()).unwrap();
-            memory.write_bytes(stream + 12, &HIGH.to_le_bytes()).unwrap();
-            memory.write_bytes(stream + 20, &0x4006_1900u32.to_le_bytes()).unwrap();
-            memory.result = 1; // an error: nothing read
-            crate::win32::controls::rich_edit_proc(&ctx, &mut memory, HWND, 0x449, 1, stream);
-            let (called, args) = memory.calls.first().cloned().expect("the callback is called");
-            assert_eq!(called, HIGH);
-            assert_eq!((args[0], args[2]), (0x1_0000_0042, 4096));
-        }
-
-        #[test]
         fn code_arguments_are_arguments_the_functions_have() {
             let ctx = ApiContext::default();
             ctx.shared.borrow_mut().x64 = true;
             let names = [
-                "CallWindowProcW", "SetWindowsHookExW", "DialogBoxParamW", "CreateDialogParamW", "SetTimer", "EnumWindows",
+                "CallWindowProcW", "SetWindowsHookExW", "SetTimer", "EnumWindows",
                 "EnumChildWindows", "EnumThreadWindows", "EnumFontFamiliesExW", "EnumResourceNamesW", "CreateThread",
                 "QueueUserAPC", "RegisterServiceCtrlHandlerExW", "RegisterServiceCtrlHandlerW", "EnumDisplayMonitors",
                 "GrayStringW",
@@ -1876,16 +1859,6 @@ mod tests {
         fn memory() -> (ApiContext, Calls) {
             let (ctx, sparse) = x64();
             (ctx, Calls::new(sparse))
-        }
-
-        /// The subsystem's procedures of subclassed windows and dialogs.
-        fn with_builtin(ctx: ApiContext) -> ApiContext {
-            let procs = [(0x7000, "OTW_SubclassProc"), (0x7100, "DefDlgProcA")];
-            ApiContext {
-                builtin: alloc::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
-                procs: alloc::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
-                ..ctx
-            }
         }
 
         fn call(ctx: &ApiContext, memory: &mut Calls, dll: &str, name: &str, args: &[u64]) -> u64 {
@@ -1964,9 +1937,9 @@ mod tests {
             assert_eq!(ctx.shared.borrow().gui.window(HWND).unwrap().dlg_proc, kept);
             // DWLP_MSGRESULT: an LRESULT, read whole.
             call(&ctx, &mut memory, "USER32.dll", "SetWindowLongPtrW", &[u64::from(HWND), DWLP_MSGRESULT, DATA]);
-            assert_eq!(crate::win32::controls::msg_result(&ctx, HWND), 0x42);
+            assert_eq!(crate::win32::edit_fonts::msg_result(&ctx, HWND), 0x42);
             assert_eq!(ctx.shared.borrow().wide_data.result, Some((0x42, DATA)), "given back whole");
-            crate::win32::controls::set_msg_result(&ctx, HWND, u32::MAX);
+            crate::win32::edit_fonts::set_msg_result(&ctx, HWND, u32::MAX);
             assert_eq!(&ctx.shared.borrow().gui.window(HWND).unwrap().extra[..8], &u64::MAX.to_le_bytes(), "-1, all 8 bytes");
         }
 
@@ -2049,9 +2022,8 @@ mod tests {
         }
 
         #[test]
-        fn create_window_and_dialog_parameters_reach_wm_create_and_wm_initdialog_whole() {
+        fn create_window_parameters_reach_wm_create_whole() {
             let (ctx, mut memory) = memory();
-            let ctx = with_builtin(ctx);
             let class: u32 = 0x5000;
             memory.write_bytes(0x2_0000, &wide("Created")).unwrap();
             write_struct(&mut memory, &WNDCLASSEX, class, &[0x3]);
@@ -2066,15 +2038,6 @@ mod tests {
             const WM_CREATE: u64 = 1;
             let cs = called_with(&memory, PROC, WM_CREATE)[3] as u32;
             assert_eq!(View::new(&memory, &CREATESTRUCT, cs).get(&mut memory, 0), DATA, "lpCreateParams");
-            // CreateDialogIndirectParamW(instance, template, owner, procedure, parameter):
-            // a template of no items.
-            let template: u32 = 0x6000;
-            memory.write_bytes(template, &[0u8; 32]).unwrap();
-            const DIALOG: u32 = 0x0040_9000;
-            memory.calls.clear();
-            call(&ctx, &mut memory, "USER32.dll", "CreateDialogIndirectParamW", &[0, u64::from(template), 0, u64::from(DIALOG), DATA]);
-            const WM_INITDIALOG: u64 = 0x110;
-            assert_eq!(called_with(&memory, DIALOG, WM_INITDIALOG)[3], DATA);
         }
 
         #[test]

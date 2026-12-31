@@ -14,7 +14,7 @@ fn a_themed_programs_client_edges_are_the_themes_field_border_and_show_the_focus
     // #480: a program using comctl32 6 draws edit boxes' (and lists')
     // client edges in the theme: a light outline, the accent while the
     // control has the focus; others keep the classic grey line.
-    use crate::win32::uxtheme::look;
+    use crate::win32::theme as look;
     for themed in [false, true] {
         let ctx = ApiContext::default();
         let mut memory = crate::win32::nt6::testing::Sparse::new(4);

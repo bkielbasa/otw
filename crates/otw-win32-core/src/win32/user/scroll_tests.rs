@@ -265,11 +265,6 @@ impl Prog<'_> {
         }
         line
     }
-
-    fn text(&mut self, text: &str) -> u32 {
-        self.write_bytes(0x7000, format!("{text}\0").as_bytes()).unwrap();
-        0x7000
-    }
 }
 
 /// ShowScrollBar FALSE and TRUE of SB_HORZ, SB_VERT and SB_BOTH (#2012,
@@ -310,118 +305,6 @@ fn hidden_bars_keep_their_ranges_and_positions() {
         }
     }
     assert_eq!(replayed, 10);
-}
-
-/// The bars of multi-line edits and of list boxes made with WS_HSCROLL
-/// (#2012, `bars2012.c`): which show and which parts of them are
-/// unavailable, as on Windows, and the horizontal range 0..0 with a page
-/// of 1 wherever Windows has it (an edit with short lines has their width
-/// there, OTW's none; a list box with both bars has 0..100, hidden, until
-/// its vertical one shows).
-#[test]
-fn a_horizontal_bar_with_nothing_to_scroll_is_not_live() {
-    let mut compared = 0;
-    for (ptr_size, info) in [(4, INFO), (8, HIGH_INFO)] {
-        for (class, kind) in [("Edit", "edit "), ("ListBox", "list ")] {
-            for (title, lines) in bar_sections(kind) {
-                let ctx = context();
-                let mut p = Prog::new(&ctx, ptr_size);
-                let top = p.make(CLASS, WS_POPUP, 0);
-                let mut style = WS_CHILD | WS_VISIBLE | WS_HSCROLL;
-                style |= if title.starts_with("HV") { WS_VSCROLL } else { 0 };
-                style |= if class == "Edit" { 0x4 } else { 0 };
-                style |= if title.ends_with("auto") { 0xC0 } else { 0 };
-                style |= if title.ends_with("always") { 0x1000 } else { 0 };
-                let hwnd = p.make(class, style, top);
-                for line in lines {
-                    let (what, wanted) = line.split_once(": ").unwrap();
-                    match what {
-                        "two short lines" => {
-                            let text = p.text("one\r\ntwo");
-                            send(&ctx, &mut p, hwnd, WM_SETTEXT, 0, text);
-                        }
-                        "one item" | "41 items" => {
-                            for _ in 0..if what == "one item" { 1 } else { 40 } {
-                                let text = p.text("one");
-                                send(&ctx, &mut p, hwnd, 0x0180, 0, text);
-                            }
-                        }
-                        _ => {}
-                    }
-                    let ours = p.bars(info, hwnd);
-                    let states = |line: &str| -> Vec<String> { line.split(" | ").map(|bar| bar.split_once("states").map_or(bar, |b| b.1).to_owned()).collect() };
-                    assert_eq!(states(&ours), states(wanted), "{kind}{title}, {what}, {ptr_size}: {ours}");
-                    if wanted.contains("horz 0..0 ") {
-                        assert!(ours.contains("| horz 0..0 page 1 pos 0 track 0 "), "{kind}{title}, {what}, {ptr_size}: {ours}");
-                    }
-                    compared += 1;
-                }
-            }
-        }
-    }
-    assert_eq!(compared, 36);
-}
-
-#[test]
-fn a_scrollbar_control_answers_sb_ctl_and_lacks_standard_scrollbars() {
-    let ctx = context();
-    let mut p = Prog::new(&ctx, 8);
-    let top = p.make(CLASS, WS_POPUP, 0);
-    let bar = u64::from(p.make("ScrollBar", WS_CHILD | 1, top));
-    p.write_info(HIGH_INFO, [28, 0x7, 0, 60, 10, 20, 0]);
-    assert_eq!(p.call("SetScrollInfo", &[bar, 2, HIGH_INFO, 0]).0, 20);
-    p.write_info(HIGH_INFO, [28, 0x17, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED]);
-    assert_eq!(p.call("GetScrollInfo", &[bar, 2, HIGH_INFO]), (1, MARK));
-    assert_eq!(p.read_outs(HIGH_INFO), [0, 60, 10, 20, 20]);
-    for which in [0u64, 1] {
-        p.write_info(HIGH_INFO, [28, 0x17, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED]);
-        assert_eq!(p.call("GetScrollInfo", &[bar, which, HIGH_INFO]), (0, ERROR_NO_SCROLLBARS));
-        assert_eq!(p.read_outs(HIGH_INFO), [UNTOUCHED as i32; 5]);
-    }
-}
-
-#[test]
-fn an_mdiclient_has_scroll_information_only_while_a_bar_is_needed() {
-    let ctx = super::mdi_tests::context();
-    let mut p = super::mdi_tests::program_with(&ctx, WS_HSCROLL | WS_VSCROLL);
-    let (frame, client) = (p.frame, p.client);
-    show_window(&ctx, &mut p, frame, 5);
-    assert_eq!(ctx.shared.borrow().gui.window(client).unwrap().style & (WS_HSCROLL | WS_VSCROLL), 0, "styles stripped at creation");
-
-    let ask = |p: &mut super::mdi_tests::Program, bar: u32| -> (u32, u32, [i32; 5]) {
-        let info = 0x5_9000u32;
-        for (i, v) in [28u32, 0x17, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED, UNTOUCHED].into_iter().enumerate() {
-            p.write_u32(info + 4 * i as u32, v).unwrap();
-        }
-        p.ctx.shared.borrow_mut().last_error = 0;
-        let r = crate::win32::dispatch_with_memory(p.ctx, p, "USER32.dll", &ImportName::ByName("GetScrollInfo".into()), &[client, bar, info], 0)
-            .unwrap()
-            .value;
-        let outs = core::array::from_fn(|i| p.read_u32(info + 8 + 4 * i as u32).unwrap() as i32);
-        (r, p.ctx.shared.borrow().last_error, outs)
-    };
-    let pump = |p: &mut super::mdi_tests::Program| {
-        while let Some(m) = fetch_message(p.ctx, p, 0, mdi_scroll::WM_MDICALCCHILDSCROLL, mdi_scroll::WM_MDICALCCHILDSCROLL, true, false) {
-            send(p.ctx, p, m.hwnd, m.message, m.wparam, m.lparam);
-        }
-    };
-
-    assert_eq!(ask(&mut p, 0), (0, ERROR_NO_SCROLLBARS, [UNTOUCHED as i32; 5]));
-    assert_eq!(ask(&mut p, 1), (0, ERROR_NO_SCROLLBARS, [UNTOUCHED as i32; 5]));
-
-    let child = p.mdi_create("A", 10, 10, 200, 150, 0, 0);
-    pump(&mut p);
-    assert_eq!(ask(&mut p, 0), (0, ERROR_NO_SCROLLBARS, [UNTOUCHED as i32; 5]), "child fits: still no scroll info");
-
-    set_window_pos(&ctx, &mut p, child, 0, 450, 10, 0, 0, 0x15);
-    pump(&mut p);
-    assert_eq!(ask(&mut p, 0), (1, 0, [0, 82, 73, 0, 0]));
-    assert_eq!(ask(&mut p, 1), (1, 0, [0, 39, 40, 0, 0]));
-
-    set_window_pos(&ctx, &mut p, child, 0, 10, 10, 0, 0, 0x15);
-    pump(&mut p);
-    assert_eq!(ask(&mut p, 0), (0, ERROR_NO_SCROLLBARS, [UNTOUCHED as i32; 5]), "neither bar needed: fails again");
-    assert_eq!(ask(&mut p, 1), (0, ERROR_NO_SCROLLBARS, [UNTOUCHED as i32; 5]));
 }
 
 #[test]

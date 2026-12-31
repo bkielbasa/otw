@@ -3,7 +3,7 @@ program: dlgex3036.c
 issues: [3036]
 prints: "The extended styles of a dialog made from a template (top-level, child, DS_CONTROL, DLGTEMPLATEEX) and of a #32770 window made by CreateWindowEx: at WM_INITDIALOG, after a child is added, after WS_EX_CONTROLPARENT is cleared, and where Tab goes with and without it"
 kept_as:
-  - crates/otw-win32-core/src/win32/controls/testdata/dlgex3036-windows.txt
+  - crates/otw-win32-controls/src/win32/controls/testdata/dlgex3036-windows.txt
 ---
 
 # dlgex3036: `dlgex3036.c`

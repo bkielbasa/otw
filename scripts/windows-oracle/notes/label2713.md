@@ -3,7 +3,7 @@ program: label2713.c
 issues: [2713]
 prints: "the colours LibreOffice takes in the dark app mode, question by question (class list, SetWindowTheme name, part, state, property: GetThemeColor's HRESULT and the colour, a marked COLORREF before), with the apps' look light and dark; then the text colour of parts 1 to 8 in states 1 to 8 of nine classes, and whether a failure writes the COLORREF"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/label2713-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/label2713-windows.txt
 ---
 
 # label2713: `label2713.c`

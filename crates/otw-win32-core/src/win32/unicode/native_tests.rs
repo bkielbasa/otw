@@ -130,17 +130,18 @@ fn functions_7zip_file_manager_needs() {
 
 #[test]
 fn every_wrapper_has_an_a_function() {
-    // The Wrap plans must point at implemented A functions.
+    // The Wrap plans must point at implemented A functions (the dialog
+    // ones are checked in otw-win32-controls).
     let names = [
         "CreateFileW", "DeleteFileW", "CreateDirectoryW", "SetCurrentDirectoryW", "GetCurrentDirectoryW", "GetDriveTypeW",
         "GetVolumeInformationW", "OutputDebugStringW",
         "GlobalAddAtomW", "GlobalFindAtomW", "LoadLibraryW",
         "LoadLibraryExW", "GetTempPathW", "GetModuleFileNameW", "GetModuleHandleW", "MoveFileExW",
         "GetSystemDirectoryW", "GetWindowsDirectoryW", "CreateWindowExW", "SetWindowTextW",
-        "GetWindowTextW", "GetWindowTextLengthW", "GetClassNameW", "SetDlgItemTextW", "GetDlgItemTextW", "SetPropW",
+        "GetWindowTextW", "GetWindowTextLengthW", "GetClassNameW", "SetPropW",
         "GetPropW", "RemovePropW", "UnregisterClassW", "RegisterWindowMessageW", "FindWindowW", "WinHelpW",
         "LoadIconW", "LoadCursorW", "LoadBitmapW", "DrawTextW", "DrawTextExW", "TabbedTextOutW",
-        "GetTabbedTextExtentW", "GetMessageW", "PeekMessageW", "DispatchMessageW", "PostMessageW", "IsDialogMessageW", "GetWindowLongW",
+        "GetTabbedTextExtentW", "GetMessageW", "PeekMessageW", "DispatchMessageW", "PostMessageW", "GetWindowLongW",
         "TextOutW", "GetTextExtentPoint32W", "CreateDCW",
     ];
     let dll_of = |name: &str| {

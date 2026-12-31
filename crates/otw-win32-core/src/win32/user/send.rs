@@ -211,7 +211,7 @@ impl Painted {
     }
 }
 
-pub(super) fn builtin_proc(
+pub fn builtin_proc(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     name: &str,

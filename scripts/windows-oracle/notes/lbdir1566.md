@@ -3,7 +3,7 @@ program: lbdir1566.c
 issues: [1566, 1586, 1587]
 prints: "(#1566) what LB_DIR, LB_ADDFILE, CB_DIR, DlgDirList(ComboBox) and DlgDirSelect(ComboBox)Ex give for a folder of known files: return values, last errors, the items and their order, the path buffer, the static's text and the current directory"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/lbdir1566-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/lbdir1566-windows.txt
 ---
 
 # lbdir1566: `lbdir1566.c`

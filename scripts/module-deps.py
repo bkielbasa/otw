@@ -226,6 +226,7 @@ MOUNTS = [
     ("crates/otw-win32-msi/src/win32", "win32"),
     ("crates/otw-win32-comctl/src/win32", "win32"),
     ("crates/otw-win32-com/src/win32", "win32"),
+    ("crates/otw-win32-controls/src/win32", "win32"),
     ("crates/otw-win32-dialogs/src/win32", "win32"),
     ("crates/otw-win32-shell/src/win32", "win32"),
     # The Win32 core (#405), read last: its `win32/mod.rs` and
@@ -855,7 +856,8 @@ CRATES = [
                           "win32::nt6::pfx", "win32::nt6::pfx_tests",
                           # WinSCard with no reader (#2954).
                           "win32::nt6::scard", "win32::nt6::scard_tests"]),
-    ("otw-win32-comctl", ["win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips", "win32::helpers"]),
+    ("otw-win32-controls", ["win32::controls", "win32::menu", "win32::uxtheme"]),
+    ("otw-win32-comctl", ["win32::browsefolder", "win32::browsefolder_tests", "win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::flatsb", "win32::flatsb_tests", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips", "win32::taskdialog", "win32::syslink", "win32::helpers"]),
     ("otw-win32-dialogs", ["win32::apps", "win32::comdlg32", "win32::comdlg32_high_tests",
                            "win32::filedlg", "win32::filedlg_bars", "win32::filedlg_bars_tests", "win32::filedlg_combo_tests",
                            "win32::filedlg_ext", "win32::filedlg_ext_tests", "win32::filedlg_first_tests", "win32::filedlg_folder_tests",
@@ -908,8 +910,13 @@ def allowed(a, b):
     if a in LEAF_CRATES:
         # A leaf may use the core and below, and the leaves listed here.
         below = {"otw-win32-gfx3d": ["otw-win32-d3dcompiler", "otw-win32-dwrite"],
-                 "otw-win32-gdiplus": ["otw-win32-dwrite"], "otw-win32-shell": ["otw-win32-comctl", "otw-win32-com", "otw-win32-dialogs"],
-                 "otw-win32-crypto": ["otw-win32-net"], "otw-win32-msi": ["otw-win32-crypto"]}
+                 "otw-win32-gdiplus": ["otw-win32-dwrite"],
+                 "otw-win32-comctl": ["otw-win32-controls"],
+                 "otw-win32-dialogs": ["otw-win32-controls"],
+                 "otw-win32-shell": ["otw-win32-comctl", "otw-win32-com", "otw-win32-controls", "otw-win32-dialogs"],
+                 "otw-win32-net": ["otw-win32-controls"],
+                 "otw-win32-crypto": ["otw-win32-net"],
+                 "otw-win32-msi": ["otw-win32-controls", "otw-win32-crypto"]}
         return b in order or b in below.get(a, [])
     if a in order and b in order:
         return order.index(b) < order.index(a)

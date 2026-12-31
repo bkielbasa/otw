@@ -86,7 +86,7 @@ pub fn key_lparam(vk: u32) -> u32 {
 
 /// Convert one raw input event into a queued message. Returns `true` when a
 /// message was produced.
-pub(crate) fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) -> bool {
+pub fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInput) -> bool {
     match event {
         RawInput::Move { x, y } | RawInput::Button { x, y, .. } => {
             ctx.shared.borrow_mut().gui.cursor = (x, y);

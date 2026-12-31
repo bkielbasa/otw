@@ -139,7 +139,7 @@ fn a_click_and_then_space_reach_a_window_that_draws_its_own_button() {
     ctx.shared.borrow_mut().gui.focus_hwnd = 0x1008;
     let mut memory = crate::win32::nt6::testing::Sparse::new(4);
     let call = |memory: &mut crate::win32::nt6::testing::Sparse, name: &str, args: &[u32]| dispatch(&ctx, memory, &ImportName::ByName(name.into()), args, 0).map(|o| o.value).unwrap();
-    let mut take = |memory: &mut crate::win32::nt6::testing::Sparse| {
+    let take = |memory: &mut crate::win32::nt6::testing::Sparse| {
         let m = fetch_message(&ctx, memory, 0, 0, 0, true, false).map(|m| (m.hwnd, m.message, m.wparam, m.lparam));
         let held = call(memory, "GetKeyState", &[0x01]) & 0x8000 != 0;
         (m, held)
@@ -329,9 +329,6 @@ fn the_system_fonts_are_segoe_ui_9_and_the_gui_font_ms_shell_dlg() {
     assert_eq!(ansi(&mut memory, 0x4000), segoe);
     assert_eq!(api(&mut memory, "USER32.dll", "SystemParametersInfoW", &[0x1F, 92, 0x4100, 0]), 1);
     assert_eq!(wide(&mut memory, 0x4100), segoe);
-    // GetThemeSysFont(TMT_MSGBOXFONT): the message font.
-    assert_eq!(api(&mut memory, "UxTheme.dll", "GetThemeSysFont", &[0, 805, 0x4200]), 0);
-    assert_eq!(wide(&mut memory, 0x4200), segoe);
     // DEFAULT_GUI_FONT: MS Shell Dlg, an em of 11 pixels (8 points).
     let font = api(&mut memory, "GDI32.dll", "GetStockObject", &[17]);
     assert_eq!(api(&mut memory, "GDI32.dll", "GetObjectA", &[font, 60, 0x5000]), 60);

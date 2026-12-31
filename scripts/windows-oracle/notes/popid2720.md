@@ -3,7 +3,7 @@ program: popid2720.c
 issues: [2720, 2726]
 prints: "menu items made by AppendMenu, InsertMenu and ModifyMenu with MF_POPUP, and by InsertMenuItem and SetMenuItemInfo with MIIM_SUBMENU, given a number, a destroyed menu, a window, NULL, the menu itself or a real menu: the answer, the last error and what GetMenuState, GetMenuItemID, GetSubMenu and GetMenuItemInfo say of them; whether such an item has an arrow, and the messages and the answer when it is chosen by the mouse, Enter and its letter in a popup and in a menu bar"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/popid2720-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/popid2720-windows.txt
 ---
 
 # popid2720: `popid2720.c`

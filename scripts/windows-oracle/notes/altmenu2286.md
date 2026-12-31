@@ -3,7 +3,7 @@ program: altmenu2286.c
 issues: [2286, 2287]
 prints: "The menu loop SC_KEYMENU starts in a window without a menu bar (overlapped, without WS_SYSMENU, WS_POPUP, WS_POPUP with WS_SYSMENU, with a bar, with an empty bar), started by Alt, Alt+F, Alt+Space and F10, and what the arrows, Space, Enter, Esc, Tab, Alt, F10, a letter, a click, SetForegroundWindow, ReleaseCapture, SetCapture, WM_CANCELMODE and EndMenu do in it; each key message as PM_NOREMOVE shows it and as taken; which key-downs come as one with a repeat count, and what EDIT and the rich edit controls make of a WM_CHAR with one; GetAsyncKeyState right after SendInput"
 kept_as:
-  - crates/otw-win32-core/src/win32/user/testdata/altmenu2286-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/altmenu2286-windows.txt
 ---
 
 # altmenu2286: `altmenu2286.c`

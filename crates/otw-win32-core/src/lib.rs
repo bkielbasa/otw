@@ -161,11 +161,3 @@ pub(crate) mod host_fds {
 pub(crate) fn unit_tests() -> bool {
     testing::on()
 }
-
-// Temporary for #2821 while `controls`, `menu`, and `uxtheme` still live in
-// `otw-win32-core` and dispatch through `dlls::registry`.
-#[cfg(test)]
-before_unit_tests! {
-    win32::menu::register_hooks();
-    win32::dlls::register(&[&win32::controls::DLL]);
-}

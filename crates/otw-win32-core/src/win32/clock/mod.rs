@@ -51,13 +51,13 @@ pub fn uptime_ms() -> u64 {
 /// Microseconds since the machine started ([`boot`]): the performance
 /// counter, at a million a second.
 pub fn uptime_us() -> u64 {
-    #[cfg(test)]
+    #[cfg(all(feature = "std", any(test, feature = "testing")))]
     return HELD_US.with(|h| h.get()).unwrap_or_else(|| boot().elapsed().as_micros() as u64) + PASSED_US.with(|p| p.get());
-    #[cfg(not(test))]
+    #[cfg(not(all(feature = "std", any(test, feature = "testing"))))]
     (boot().elapsed().as_micros() as u64)
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "std", any(test, feature = "testing")))]
 std::thread_local! {
     /// The time a test let pass on its own thread's clock ([`pass`]).
     static PASSED_US: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
@@ -69,12 +69,12 @@ std::thread_local! {
 /// longer than any real wait: with a limit of a few real milliseconds, a
 /// test thread kept off the CPU that long (64 test threads on 20 cores)
 /// was out of time before the step that was to come first (#878).
-#[cfg(test)]
+#[cfg(all(feature = "std", any(test, feature = "testing")))]
 pub fn pass(ms: u64) {
     PASSED_US.with(|p| p.set(p.get() + ms * 1000));
 }
 
-#[cfg(test)]
+#[cfg(all(feature = "std", any(test, feature = "testing")))]
 std::thread_local! {
     /// Where a test held its own thread's uptime ([`hold_uptime`]).
     static HELD_US: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
@@ -87,7 +87,7 @@ std::thread_local! {
 /// the CPU (four test runs at once, 64 threads each) found several of the
 /// script's steps and a timer due at once and handed them out in another
 /// order than Windows did (#2108).
-#[cfg(test)]
+#[cfg(all(feature = "std", any(test, feature = "testing")))]
 pub fn hold_uptime() {
     let now = uptime_us() - PASSED_US.with(|p| p.get());
     HELD_US.with(|h| h.set(Some(now)));

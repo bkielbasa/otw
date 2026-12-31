@@ -36,6 +36,7 @@ pub mod win32 {
     use crate::platform::prelude::*;
 
     pub use otw_win32_core::win32::*;
+    pub use ::otw_win32_controls::win32::{controls, menu, uxtheme};
     pub use ::otw_win32_dialogs::win32::{apps, filedlg, filedlg_kept, filedlg_place};
 
     pub mod shelllink;

@@ -79,9 +79,20 @@ fn mdi_create_struct(m: &mut High, at: u64, class: u64, title: u64, lparam: u64)
     at
 }
 
+pub(super) fn mdi_context() -> ApiContext {
+    let procs = [(0x7F00_0100, "OTW_MDIClientProc"), (0x7F00_0300, "DefWindowProcA")];
+    let ctx = ApiContext {
+        procs: std::rc::Rc::new(procs.iter().map(|&(va, name)| (va, name.to_string())).collect()),
+        builtin: std::rc::Rc::new(procs.iter().map(|&(va, name)| (name.to_string(), va)).collect()),
+        ..ApiContext::default()
+    };
+    crate::win32::user::ensure_builtin_classes(&ctx);
+    ctx
+}
+
 #[test]
 fn mdi_create_and_message_hooks_take_structures_above_4_gib_whole() {
-    let ctx = super::mdi_tests::context();
+    let ctx = mdi_context();
     ctx.shared.borrow_mut().x64 = true;
     let mut m = High::new();
     register(&ctx, &mut m, HEAP + 0x1000, "OtwHighChild", CHILD_PROC);
@@ -222,7 +233,7 @@ fn utf16(text: &str) -> Vec<u8> {
 fn next_menu_and_nccreate_structures_above_4_gib_are_whole() {
     const WM_NEXTMENU: u64 = 0x0213;
     const VK_LEFT: u64 = 0x25;
-    let ctx = super::mdi_tests::context();
+    let ctx = mdi_context();
     ctx.shared.borrow_mut().x64 = true;
     let mut m = High::new();
     register(&ctx, &mut m, HEAP + 0x1000, "OtwNextChild", CHILD_PROC);
@@ -264,7 +275,7 @@ fn next_menu_and_nccreate_structures_above_4_gib_are_whole() {
 fn a_callwndprocret_hooks_result_is_the_procedures_not_an_argument_with_its_low_half() {
     const RET_HOOK: u64 = 0x40_5100;
     const WM_USER: u64 = 0x400;
-    let ctx = super::mdi_tests::context();
+    let ctx = mdi_context();
     ctx.shared.borrow_mut().x64 = true;
     let mut m = High::new();
     register(&ctx, &mut m, HEAP + 0x1000, "OtwHighChild", CHILD_PROC);

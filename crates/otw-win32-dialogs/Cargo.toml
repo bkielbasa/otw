@@ -12,6 +12,7 @@ doctest = false
 [dependencies]
 otw-platform = { path = "../otw-platform", default-features = false }
 otw-win32-core = { path = "../otw-win32-core", default-features = false }
+otw-win32-controls = { path = "../otw-win32-controls", default-features = false }
 
 [dev-dependencies]
 otw-win32-core = { path = "../otw-win32-core", default-features = false, features = ["std", "emulator", "testing"] }
@@ -21,5 +22,5 @@ otw-win32-dwrite = { path = "../otw-win32-dwrite", default-features = false, fea
 
 [features]
 default = ["std", "emulator"]
-std = ["otw-platform/std", "otw-win32-core/std"]
-emulator = ["std", "otw-win32-core/emulator"]
+std = ["otw-platform/std", "otw-win32-core/std", "otw-win32-controls/std"]
+emulator = ["std", "otw-win32-core/emulator", "otw-win32-controls/emulator"]

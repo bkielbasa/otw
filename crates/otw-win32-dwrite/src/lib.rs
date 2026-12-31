@@ -38,6 +38,8 @@ pub mod win32 {
     use crate::platform::prelude::*;
 
     pub use otw_win32_core::win32::*;
+    #[cfg(test)]
+    pub use ::otw_win32_controls::win32::controls;
 
     pub mod dwrite;
     pub mod colr;
@@ -57,7 +59,7 @@ static TEST_HEAP: otw_platform::sized::TestHeap = otw_platform::sized::TestHeap;
 // as a `Vm` does.
 #[cfg(test)]
 otw_win32_core::before_unit_tests! {
-    win32::menu::register_hooks();
+    ::otw_win32_controls::win32::menu::register_hooks();
     win32::dlls::register(&[
         &win32::dwrite::DLL,
         &win32::usp10::DLL,

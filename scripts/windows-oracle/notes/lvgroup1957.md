@@ -3,7 +3,7 @@ program: lvgroup1957.c
 issues: [1957]
 prints: "The list view's group header part (LVP_GROUPHEADER) drawn on white in each state, and LVP_LISTITEM's: pixels at its corners, edges and centre (#1957)"
 kept_as:
-  - crates/otw-win32-core/src/win32/testdata/lvgroup1957-2022-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/lvgroup1957-2022-windows.txt
 ---
 
 # lvgroup1957: `lvgroup1957.c`

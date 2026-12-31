@@ -4,7 +4,7 @@ issues: [23, 1773, 1771]
 prints: "(#23) a program's DPI awareness from its manifest and the awareness calls, the DPI and metrics it is told, and GetSystemMetricsForDpi, SystemParametersInfoForDpi and AdjustWindowRectExForDpi at 96 to 240 DPI; (#1771, `virt`) an unaware window's rectangles, the pointer and the screen as unaware and per-monitor threads see them, at each monitor scale the runner takes"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/dpi23-windows.txt
-  - crates/otw-win32-core/src/win32/testdata/dpi1773-windows.txt
+  - crates/otw-win32-controls/src/win32/testdata/dpi1773-windows.txt
 ---
 
 # dpi23: `dpi23.c`

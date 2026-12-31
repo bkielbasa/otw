@@ -641,6 +641,7 @@ dependencies = [
  "otw-win32-audio",
  "otw-win32-com",
  "otw-win32-comctl",
+ "otw-win32-controls",
  "otw-win32-core",
  "otw-win32-crypto",
  "otw-win32-d3dcompiler",
@@ -679,6 +680,18 @@ dependencies = [
 name = "otw-win32-comctl"
 version = "0.1.0"
 dependencies = [
+ "otw-kernel",
+ "otw-platform",
+ "otw-win32-controls",
+ "otw-win32-core",
+ "otw-win32-dwrite",
+]
+
+[[package]]
+name = "otw-win32-controls"
+version = "0.1.0"
+dependencies = [
+ "otw-fs",
  "otw-kernel",
  "otw-platform",
  "otw-win32-core",
@@ -740,6 +753,7 @@ dependencies = [
  "otw-kernel",
  "otw-platform",
  "otw-win32-comctl",
+ "otw-win32-controls",
  "otw-win32-core",
  "otw-win32-dwrite",
 ]
@@ -750,6 +764,7 @@ version = "0.1.0"
 dependencies = [
  "otw-kernel",
  "otw-platform",
+ "otw-win32-controls",
  "otw-win32-core",
  "unicorn-engine",
 ]
@@ -781,6 +796,7 @@ version = "0.1.0"
 dependencies = [
  "otw-kernel",
  "otw-platform",
+ "otw-win32-controls",
  "otw-win32-core",
  "otw-win32-crypto",
 ]
@@ -793,6 +809,7 @@ dependencies = [
  "getrandom",
  "otw-kernel",
  "otw-platform",
+ "otw-win32-controls",
  "otw-win32-core",
  "rustls",
  "rustls-rustcrypto",
@@ -807,6 +824,7 @@ version = "0.1.0"
 dependencies = [
  "otw-kernel",
  "otw-platform",
+ "otw-win32-controls",
  "otw-win32-core",
  "otw-win32-dialogs",
 ]

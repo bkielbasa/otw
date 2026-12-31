@@ -132,13 +132,3 @@ fn with_a_host_no_script_is_taken() {
     assert!(run_others_or_script(&ctx, &mut memory));
     assert_eq!(steps_left(&ctx), 1);
 }
-
-/// The same loop under a message box: Enter presses its button.
-#[test]
-fn a_message_box_on_a_second_thread_is_answered_by_the_script() {
-    let ctx = scripted(&["w 2", "k 13", "w 1000"]);
-    let mut memory = Second::new();
-    let answer = dispatch(&ctx, &mut memory, &crate::kernel::pe::ImportName::ByName("MessageBoxA".into()), &[0, 0, 0, 0], 0).unwrap().value;
-    assert_eq!(answer, 1, "IDOK");
-    assert!(memory.turns < ENOUGH, "answered, not stopped");
-}
