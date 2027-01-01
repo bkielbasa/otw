@@ -159,8 +159,8 @@ pub(super) fn stay(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut thread: T
 /// What the running thread, a kept one, does next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {
-    /// Go on with this block.
-    Go(u32),
+    /// Go on with this block `(stop_event, block)`.
+    Go(u32, u32),
     /// End.
     End,
     /// It came off the CPU waiting; the call is made again.
@@ -185,7 +185,7 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Step {
                 let pid = ctx.shared.borrow().pid;
                 crate::win32::security::handles::set_thread_token(pid, me, None);
                 set_error(ctx, 0);
-                return Step::Go(block);
+                return Step::Go(thread.stop, block);
             }
             // (Known as a kept one until it has ended: `gone_before`.)
             _ => {
@@ -211,13 +211,15 @@ pub(super) fn leaves(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: Thr
 fn dismiss(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<usize> {
     let others: BTreeSet<u32> = dll_notices::others(ctx, memory);
     let mm = ctx.shared.borrow().timer_queues.mm.idle_thread().filter(|id| others.contains(id));
+    let helpers: Vec<u32> = ctx.shared.borrow().timer_queues.tq.idle_threads().filter(|id| others.contains(id)).collect();
     let wakes: Vec<u32> = {
         let mut shared = ctx.shared.borrow_mut();
         let Kept { threads, let_go, .. } = &mut shared.timer_queues.kept;
         let_go.extend(mm);
+        let_go.extend(&helpers);
         let idle = |id: &u32| let_go.contains(id) || threads.iter().any(|(thread, state)| thread.id == *id && !matches!(state, For::Block(_)));
         if !others.iter().all(idle) {
-            let_go.retain(|&id| mm != Some(id));
+            let_go.retain(|&id| mm != Some(id) && !helpers.contains(&id));
             return None;
         }
         threads.iter_mut().filter(|(thread, _)| others.contains(&thread.id)).map(|(thread, state)| {
@@ -230,6 +232,9 @@ fn dismiss(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<usize> {
     }
     if mm.is_some() {
         super::mmtimer::let_go(ctx, memory);
+    }
+    if !helpers.is_empty() {
+        super::timers::let_go_idle(ctx, memory);
     }
     Some(others.len())
 }
@@ -263,7 +268,10 @@ pub(crate) fn gone_before(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> boo
 pub(crate) fn forget_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) {
     let over = memory.read_u32(block + COMPLETION) == Some(EXITED);
     let shared = ctx.shared.borrow_mut();
-    let held = shared.waits.contains(&block) || shared.waits_stopping.contains(&block) || shared.timer_queues.pool.objects.contains_key(&block);
+    let held = shared.waits.contains(&block)
+        || shared.waits_stopping.contains(&block)
+        || shared.timer_queues.pool.objects.contains_key(&block)
+        || shared.timer_queues.tq.holds_block(block);
     if !over || held {
         return;
     }
