@@ -88,6 +88,7 @@ const FILE_CALLS: &[&str] = &[
     "FindFirstFileW",
     "FindFirstFileExA",
     "FindFirstFileExW",
+    "FindFirstStreamW",
     "PathFileExistsA",
     "PathFileExistsW",
     "NtCreateFile",
