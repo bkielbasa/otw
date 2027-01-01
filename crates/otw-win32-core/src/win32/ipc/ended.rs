@@ -17,11 +17,9 @@
 //!   something unread, an empty message too; ERROR_BAD_PIPE once the other
 //!   end closed) answers ERROR_IO_PENDING; the error is its
 //!   OVERLAPPED's, and its packet's ([`refused`]).
-//!
-//! Not as on Windows: there the OVERLAPPED of an operation that pended on
-//! an end bound to a port, and that has no event, stays as it was
-//! (STATUS_PENDING) until its packet is taken; here it is written as the
-//! operation ends.
+//! - On an end bound to a port, the OVERLAPPED of an operation that pended
+//!   and that has no event stays as it was (STATUS_PENDING) until its
+//!   packet is taken (`file_event::complete`, #2611).
 
 #[allow(unused_imports)]
 use crate::platform as std;

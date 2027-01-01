@@ -20,8 +20,9 @@ const KEY: u64 = 0x8_1234_5678;
 const POSTED_KEY: u64 = 0x7_0000_0040;
 
 const STATUS_PENDING: u64 = 0x103;
-const ERROR_IO_PENDING: u32 = 997;
 const ERROR_OPERATION_ABORTED: u32 = 995;
+const ERROR_IO_INCOMPLETE: u32 = 996;
+const ERROR_IO_PENDING: u32 = 997;
 
 fn x64() -> (ApiContext, High) {
     let ctx = ApiContext::default();
@@ -91,14 +92,31 @@ fn a_pipes_overlapped_read_completes_through_overlapped_structures_and_keys_abov
     assert_eq!(call(&ctx, &mut m, "GetQueuedCompletionStatusEx", &[port, HEAP + 0x800, 4, HEAP + 0x880, 0, 0]), 1);
     assert_eq!(m.read_u32_at(HEAP + 0x880), Some(1));
     assert_eq!((m.read_u64_at(HEAP + 0x800), m.read_u64_at(HEAP + 0x808), m.read_u32_at(HEAP + 0x818)), (Some(POSTED_KEY), Some(STACK + 0x380), Some(5)));
+    // A read that pends without an event: its OVERLAPPED above 4 GiB stays
+    // STATUS_PENDING until GetQueuedCompletionStatus takes its packet (#2611).
+    let no_event = overlapped(&mut m, STACK + 0x3A0, 0);
+    assert_eq!(call(&ctx, &mut m, "ReadFile", &[end, HEAP + 0x440, 64, 0, no_event]), 0);
+    let _ = m.write_bytes_at(HEAP + 0x520, b"after");
+    assert_eq!(call(&ctx, &mut m, "WriteFile", &[pipe, HEAP + 0x520, 5, HEAP + 0x510, write]), 1);
+    let _ = m.write_u32_at(HEAP + 0x724, 77);
+    assert_eq!(call(&ctx, &mut m, "GetOverlappedResult", &[end, no_event, HEAP + 0x724, 0]), 0);
+    assert_eq!((error(&ctx), m.read_u32_at(HEAP + 0x724), m.read_u64_at(no_event)), (ERROR_IO_INCOMPLETE, Some(77), Some(STATUS_PENDING)));
+    assert_eq!(call(&ctx, &mut m, "GetQueuedCompletionStatus", &[port, HEAP + 0x700, HEAP + 0x708, HEAP + 0x710, 0]), 1);
+    assert_eq!((m.read_u32_at(HEAP + 0x700), m.read_u64_at(HEAP + 0x708), m.read_u64_at(HEAP + 0x710)), (Some(5), Some(KEY), Some(no_event)));
+    assert_eq!((m.read_u64_at(no_event), m.read_u64_at(no_event + 8)), (Some(0), Some(5)));
+    assert_eq!(call(&ctx, &mut m, "GetOverlappedResult", &[end, no_event, HEAP + 0x724, 0]), 1);
+    assert_eq!(m.read_u32_at(HEAP + 0x724), Some(5));
     // A read that pends, cancelled by its whole OVERLAPPED.
     let again = overlapped(&mut m, STACK + 0x3C0, 0);
     assert_eq!(call(&ctx, &mut m, "ReadFile", &[end, HEAP + 0x400, 64, 0, again]), 0);
     assert_eq!(call(&ctx, &mut m, "CancelIoEx", &[end, again]), 1);
+    let _ = m.write_u32_at(HEAP + 0x728, 77);
     assert_eq!(call(&ctx, &mut m, "GetOverlappedResult", &[end, again, HEAP + 0x728, 0]), 0);
-    assert_eq!(error(&ctx), ERROR_OPERATION_ABORTED);
+    assert_eq!((error(&ctx), m.read_u32_at(HEAP + 0x728)), (ERROR_IO_INCOMPLETE, Some(77)));
     assert_eq!(call(&ctx, &mut m, "GetQueuedCompletionStatus", &[port, HEAP + 0x700, HEAP + 0x708, HEAP + 0x710, 0]), 0);
     assert_eq!((m.read_u64_at(HEAP + 0x708), m.read_u64_at(HEAP + 0x710)), (Some(KEY), Some(again)));
+    assert_eq!(call(&ctx, &mut m, "GetOverlappedResult", &[end, again, HEAP + 0x728, 0]), 0);
+    assert_eq!((error(&ctx), m.read_u32_at(HEAP + 0x728)), (ERROR_OPERATION_ABORTED, Some(0)));
     for handle in [end, pipe, port, event] {
         call(&ctx, &mut m, "CloseHandle", &[handle]);
     }
