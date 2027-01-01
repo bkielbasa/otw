@@ -3628,6 +3628,8 @@ GUARDED |= {"HidD_GetHidGuid", "HidD_GetAttributes", "HidD_GetPreparsedData", "H
 GUARDED |= {"InitPropVariantFromCLSID"}
 # The double form of glGetVertexAttrib*, which GLEW looks for (#3004).
 GUARDED |= {"glGetVertexAttribdv"}
+# The UCRT's other _atodbl forms (#2956).
+GUARDED |= {"_atoflt", "_atoflt_l", "_atodbl_l", "_atoldbl", "_atoldbl_l"}
 
 
 if __name__ == "__main__":
