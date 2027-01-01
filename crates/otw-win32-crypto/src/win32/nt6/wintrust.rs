@@ -3,8 +3,9 @@
 //!
 //! - `WinVerifyTrust(Ex)` with WINTRUST_ACTION_GENERIC_VERIFY_V2 (and the
 //!   older Authenticode and driver actions, checked the same way) on a
-//!   file (WTD_CHOICE_FILE) or a file in memory (WTD_CHOICE_BLOB): the
-//!   Authenticode check of `win32::trust`. Catalogs (WTD_CHOICE_CATALOG):
+//!   file (WTD_CHOICE_FILE, by its open `hFile` or its path) or a file in
+//!   memory (WTD_CHOICE_BLOB): the Authenticode check of `win32::trust`.
+//!   Catalogs (WTD_CHOICE_CATALOG):
 //!   OTW has none, so no file is signed through one (TRUST_E_NOSIGNATURE).
 //!   With WTD_STATEACTION_VERIFY it keeps the result for
 //!   `WTHelperProvDataFromStateData`, `WTHelperGetProvSignerFromChain` and
@@ -483,6 +484,50 @@ fn host_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: u64) -> Resul
     paths.resolve(&guest, crate::win32::security::access::FileOp::Read)
 }
 
+/// The open file behind a `WINTRUST_FILE_INFO`'s `hFile` (#3071): a copy
+/// that reads it from 0 without moving the caller's position, and its
+/// recorded path if any.
+fn open_file(ctx: &ApiContext, raw: u64) -> Option<(crate::win32::module::FileInParts, Option<String>)> {
+    let raw = own(raw);
+    if raw == 0 || raw == u32::MAX {
+        return None;
+    }
+    let handle = crate::win32::no_handle::untag(ctx, raw);
+    crate::win32::ipc::adopt_files(ctx, &[u64::from(handle)]);
+    if !crate::win32::crt::opened_to_read(ctx, handle)
+        || crate::win32::sync::access::file_denies(ctx, handle, crate::win32::sync::access::FILE_READ_DATA)
+    {
+        return None;
+    }
+    let (open, name) = {
+        let shared = ctx.shared.borrow();
+        let file = shared.files.get(&handle)?;
+        if file.metadata().ok()?.is_dir() {
+            return None;
+        }
+        let open = crate::win32::module::FileInParts::of(file)?;
+        let name = shared.file_paths.get(&handle).map(|p| String::from_utf8_lossy(p).into_owned());
+        (open, name)
+    };
+    if crate::win32::mapped_file::any_caches() {
+        crate::win32::mapped_file::before_file_io(ctx, handle, 0, crate::kernel::pe::ReadAt::len(&open));
+    }
+    Some((open, name))
+}
+
+fn read_open(open: &crate::win32::module::FileInParts) -> Option<Vec<u8>> {
+    use crate::kernel::pe::ReadAt;
+    let len = usize::try_from(open.len()).ok()?;
+    let mut bytes = std::sized::whole_file(len)?;
+    (open.read_at(0, &mut bytes) == len).then_some(bytes)
+}
+
+enum Subject {
+    Bytes(Vec<u8>),
+    Open(crate::win32::module::FileInParts),
+    Path(std::path::PathBuf),
+}
+
 fn trace() -> bool {
     std::env::var_os("OTW_TRACE_TRUST").is_some()
 }
@@ -507,18 +552,31 @@ fn verify_trust(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u64, dat
     let info = pointer_field(memory, data, WINTRUST_DATA, 6);
     let (subject, name) = match choice {
         WTD_CHOICE_FILE => {
+            if info == 0 {
+                return codes::FILE_NOT_FOUND;
+            }
             let path = pointer_field(memory, info, FILE_INFO, 1);
-            let name = String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, path));
-            match host_file(ctx, memory, path) {
-                // Read without the process's lock: an installer may be big.
-                Ok(host) => (Err(host), name),
-                Err(_) => return codes::FILE_NOT_FOUND,
+            let file = pointer_field(memory, info, FILE_INFO, 2);
+            let path_name = (path != 0)
+                .then(|| String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, path)))
+                .filter(|s| !s.is_empty());
+            if let Some((open, handle_name)) = open_file(ctx, file) {
+                let name = path_name.or(handle_name).unwrap_or_else(|| String::from("(handle)"));
+                (Subject::Open(open), name)
+            } else if path != 0 {
+                match host_file(ctx, memory, path) {
+                    // Read without the process's lock: an installer may be big.
+                    Ok(host) => (Subject::Path(host), path_name.unwrap_or_default()),
+                    Err(_) => return codes::FILE_NOT_FOUND,
+                }
+            } else {
+                return codes::FILE_NOT_FOUND;
             }
         }
         WTD_CHOICE_BLOB => {
             let size = dword_field(memory, info, BLOB_INFO, 3);
             let at = pointer_field(memory, info, BLOB_INFO, 4);
-            (Ok(memory.read_bytes_at(at, size as usize).unwrap_or_default()), String::from("(memory)"))
+            (Subject::Bytes(memory.read_bytes_at(at, size as usize).unwrap_or_default()), String::from("(memory)"))
         }
         WTD_CHOICE_CATALOG => return codes::TRUST_E_NOSIGNATURE,
         _ => return codes::TRUST_E_SUBJECT_FORM_UNKNOWN,
@@ -527,8 +585,12 @@ fn verify_trust(ctx: &ApiContext, memory: &mut dyn GuestMemory, action: u64, dat
     let now = crate::win32::clock::now_secs();
     let result = crate::win32::slow::blocking(ctx, move || {
         let bytes = match subject {
-            Ok(bytes) => bytes,
-            Err(host) => match std::fs::read(&host) {
+            Subject::Bytes(bytes) => bytes,
+            Subject::Open(open) => match read_open(&open) {
+                Some(bytes) => bytes,
+                None => return Err(codes::FILE_NOT_FOUND),
+            },
+            Subject::Path(host) => match std::fs::read(&host) {
                 Ok(bytes) => bytes,
                 Err(_) => return Err(codes::FILE_NOT_FOUND),
             },
@@ -1059,6 +1121,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod file_tests;
 
 #[cfg(test)]
 #[path = "wintrust_high_tests.rs"]
