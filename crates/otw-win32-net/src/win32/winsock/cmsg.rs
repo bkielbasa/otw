@@ -65,6 +65,10 @@ pub(super) struct Asked {
 }
 
 impl Asked {
+    pub(super) fn new(tcp: bool) -> Self {
+        Self { dont_fragment: tcp, ..Self::default() }
+    }
+
     /// Whether any message is asked for.
     pub(super) fn any(&self) -> bool {
         self.pktinfo || self.ecn || self.tos
@@ -73,6 +77,10 @@ impl Asked {
 
 /// The option `(level, name)` an IPv4 socket's setsockopt and getsockopt
 /// answer here.
+pub(super) fn is_known(level: u32, name: u32) -> bool {
+    known(level, name)
+}
+
 fn known(level: u32, name: u32) -> bool {
     matches!((level, name), (IPPROTO_IP, IP_TOS | IP_DONTFRAGMENT | IP_PKTINFO | IP_RECVTOS | IP_RECVECN | IP_MTU_DISCOVER) | (IPPROTO_IPV6, IP_PKTINFO | IP_RECVTOS))
 }
@@ -87,7 +95,7 @@ pub(super) fn set_option(asked: &mut Asked, udp: bool, level: u32, name: u32, va
     let number = value.iter().rev().fold(0u32, |n, &b| n << 8 | u32::from(b));
     let on = number != 0;
     match (level, name) {
-        (_, IP_PKTINFO) if !udp => return Some(Err(WSAEINVAL)),
+        (_, IP_PKTINFO | IP_RECVTOS | IP_RECVECN) if !udp => return Some(Err(WSAEINVAL)),
         (IPPROTO_IP, IP_MTU_DISCOVER) => return Some(Err(WSAEINVAL)),
         (_, IP_PKTINFO) => asked.pktinfo = on,
         (_, IP_RECVTOS) => asked.tos = on,
@@ -105,7 +113,7 @@ pub(super) fn get_option(asked: &Asked, udp: bool, level: u32, name: u32) -> Opt
         return None;
     }
     Some(match (level, name) {
-        (_, IP_PKTINFO) if !udp => Err(WSAEINVAL),
+        (_, IP_PKTINFO | IP_RECVTOS | IP_RECVECN) if !udp => Err(WSAEINVAL),
         (IPPROTO_IP, IP_MTU_DISCOVER) => Ok(0),
         (_, IP_PKTINFO) => Ok(u32::from(asked.pktinfo)),
         (_, IP_RECVTOS) => Ok(u32::from(asked.tos)),

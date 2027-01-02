@@ -1,0 +1,2111 @@
+sdk SOL_SOCKET=0xffff SO_SNDTIMEO=0x1005 SO_RCVTIMEO=0x1006 WSAENOPROTOOPT=10042 WSAEINVAL=10022 WSAEFAULT=10014
+sdk TCP_KEEPIDLE=3 TCP_KEEPCNT=16 TCP_KEEPINTVL=17
+bad-inv-known ret=-1 wsa=10038 seh=0x0 len=4 raw=cccccccccccccccc
+bad-inv-unk-opt ret=-1 wsa=10038 seh=0x0 len=4 raw=cccccccccccccccc
+bad-inv-unk-lvl ret=-1 wsa=10038 seh=0x0 len=4 raw=cccccccccccccccc
+bad-inv-nulls ret=-1 wsa=10038 seh=0x0 len=0 raw=cccccccccccccccc
+bad-dead-known ret=-1 wsa=10038 seh=0x0 len=4 raw=cccccccccccccccc
+bad-dead-nulls ret=-1 wsa=10038 seh=0x0 len=0 raw=cccccccccccccccc
+bad-set-inv-null ret=-1 wsa=10038 seh=0x0
+bad-set-dead-null ret=-1 wsa=10038 seh=0x0
+timeo-tcp4-sndtimeo-init ret=0 wsa=0 len=4 val=0x0(0)
+timeo-tcp4-sndtimeo-set-0 ret=0 wsa=0 seh=0x0
+timeo-tcp4-sndtimeo-get-0 ret=0 wsa=0 len=4 val=0x0(0)
+timeo-tcp4-sndtimeo-set-1 ret=0 wsa=0 seh=0x0
+timeo-tcp4-sndtimeo-get-1 ret=0 wsa=0 len=4 val=0x1(1)
+timeo-tcp4-sndtimeo-set-2 ret=0 wsa=0 seh=0x0
+timeo-tcp4-sndtimeo-get-2 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-tcp4-sndtimeo-set-3 ret=0 wsa=0 seh=0x0
+timeo-tcp4-sndtimeo-get-3 ret=0 wsa=0 len=4 val=0x1388(5000)
+timeo-tcp4-sndtimeo-set-4 ret=0 wsa=0 seh=0x0
+timeo-tcp4-sndtimeo-get-4 ret=0 wsa=0 len=4 val=0xffffffff(4294967295)
+timeo-tcp4-sndtimeo-set-null4 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-sndtimeo-after-null4 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-sndtimeo-set-null0 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-sndtimeo-after-null0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-sndtimeo-set-len-1 ret=0 wsa=0 seh=0x0
+timeo-tcp4-sndtimeo-after-len-1 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-tcp4-sndtimeo-set-len0 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-sndtimeo-after-len0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-sndtimeo-set-len1 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-sndtimeo-after-len1 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-sndtimeo-set-len3 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-sndtimeo-after-len3 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-sndtimeo-set-len4 ret=0 wsa=0 seh=0x0
+timeo-tcp4-sndtimeo-after-len4 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-tcp4-sndtimeo-set-len8 ret=0 wsa=0 seh=0x0
+timeo-tcp4-sndtimeo-after-len8 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-tcp4-sndtimeo-get-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-tcp4-sndtimeo-get-buf-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-tcp4-sndtimeo-get-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+timeo-tcp4-sndtimeo-get-null-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-tcp4-sndtimeo-get-len-1 ret=-1 wsa=10014 seh=0x0 len=-1 raw=cccccccccccccccc
+timeo-tcp4-sndtimeo-get-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-tcp4-sndtimeo-get-len1 ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+timeo-tcp4-sndtimeo-get-len3 ret=-1 wsa=10014 seh=0x0 len=3 raw=cccccccccccccccc
+timeo-tcp4-sndtimeo-get-len4 ret=0 wsa=0 seh=0x0 len=4 raw=04030201cccccccc
+timeo-tcp4-sndtimeo-get-len8 ret=0 wsa=0 seh=0x0 len=4 raw=04030201cccccccc
+timeo-tcp4-rcvtimeo-init ret=0 wsa=0 len=4 val=0x0(0)
+timeo-tcp4-rcvtimeo-set-0 ret=0 wsa=0 seh=0x0
+timeo-tcp4-rcvtimeo-get-0 ret=0 wsa=0 len=4 val=0x0(0)
+timeo-tcp4-rcvtimeo-set-1 ret=0 wsa=0 seh=0x0
+timeo-tcp4-rcvtimeo-get-1 ret=0 wsa=0 len=4 val=0x1(1)
+timeo-tcp4-rcvtimeo-set-2 ret=0 wsa=0 seh=0x0
+timeo-tcp4-rcvtimeo-get-2 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-tcp4-rcvtimeo-set-3 ret=0 wsa=0 seh=0x0
+timeo-tcp4-rcvtimeo-get-3 ret=0 wsa=0 len=4 val=0x1388(5000)
+timeo-tcp4-rcvtimeo-set-4 ret=0 wsa=0 seh=0x0
+timeo-tcp4-rcvtimeo-get-4 ret=0 wsa=0 len=4 val=0xffffffff(4294967295)
+timeo-tcp4-rcvtimeo-set-null4 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-rcvtimeo-after-null4 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-rcvtimeo-set-null0 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-rcvtimeo-after-null0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-rcvtimeo-set-len-1 ret=0 wsa=0 seh=0x0
+timeo-tcp4-rcvtimeo-after-len-1 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-tcp4-rcvtimeo-set-len0 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-rcvtimeo-after-len0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-rcvtimeo-set-len1 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-rcvtimeo-after-len1 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-rcvtimeo-set-len3 ret=-1 wsa=10014 seh=0x0
+timeo-tcp4-rcvtimeo-after-len3 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-tcp4-rcvtimeo-set-len4 ret=0 wsa=0 seh=0x0
+timeo-tcp4-rcvtimeo-after-len4 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-tcp4-rcvtimeo-set-len8 ret=0 wsa=0 seh=0x0
+timeo-tcp4-rcvtimeo-after-len8 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-tcp4-rcvtimeo-get-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-tcp4-rcvtimeo-get-buf-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-tcp4-rcvtimeo-get-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+timeo-tcp4-rcvtimeo-get-null-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-tcp4-rcvtimeo-get-len-1 ret=-1 wsa=10014 seh=0x0 len=-1 raw=cccccccccccccccc
+timeo-tcp4-rcvtimeo-get-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-tcp4-rcvtimeo-get-len1 ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+timeo-tcp4-rcvtimeo-get-len3 ret=-1 wsa=10014 seh=0x0 len=3 raw=cccccccccccccccc
+timeo-tcp4-rcvtimeo-get-len4 ret=0 wsa=0 seh=0x0 len=4 raw=08070605cccccccc
+timeo-tcp4-rcvtimeo-get-len8 ret=0 wsa=0 seh=0x0 len=4 raw=08070605cccccccc
+timeo-udp4-sndtimeo-init ret=0 wsa=0 len=4 val=0x0(0)
+timeo-udp4-sndtimeo-set-0 ret=0 wsa=0 seh=0x0
+timeo-udp4-sndtimeo-get-0 ret=0 wsa=0 len=4 val=0x0(0)
+timeo-udp4-sndtimeo-set-1 ret=0 wsa=0 seh=0x0
+timeo-udp4-sndtimeo-get-1 ret=0 wsa=0 len=4 val=0x1(1)
+timeo-udp4-sndtimeo-set-2 ret=0 wsa=0 seh=0x0
+timeo-udp4-sndtimeo-get-2 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-udp4-sndtimeo-set-3 ret=0 wsa=0 seh=0x0
+timeo-udp4-sndtimeo-get-3 ret=0 wsa=0 len=4 val=0x1388(5000)
+timeo-udp4-sndtimeo-set-4 ret=0 wsa=0 seh=0x0
+timeo-udp4-sndtimeo-get-4 ret=0 wsa=0 len=4 val=0xffffffff(4294967295)
+timeo-udp4-sndtimeo-set-null4 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-sndtimeo-after-null4 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-sndtimeo-set-null0 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-sndtimeo-after-null0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-sndtimeo-set-len-1 ret=0 wsa=0 seh=0x0
+timeo-udp4-sndtimeo-after-len-1 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-udp4-sndtimeo-set-len0 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-sndtimeo-after-len0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-sndtimeo-set-len1 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-sndtimeo-after-len1 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-sndtimeo-set-len3 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-sndtimeo-after-len3 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-sndtimeo-set-len4 ret=0 wsa=0 seh=0x0
+timeo-udp4-sndtimeo-after-len4 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-udp4-sndtimeo-set-len8 ret=0 wsa=0 seh=0x0
+timeo-udp4-sndtimeo-after-len8 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-udp4-sndtimeo-get-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-udp4-sndtimeo-get-buf-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-udp4-sndtimeo-get-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+timeo-udp4-sndtimeo-get-null-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-udp4-sndtimeo-get-len-1 ret=-1 wsa=10014 seh=0x0 len=-1 raw=cccccccccccccccc
+timeo-udp4-sndtimeo-get-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-udp4-sndtimeo-get-len1 ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+timeo-udp4-sndtimeo-get-len3 ret=-1 wsa=10014 seh=0x0 len=3 raw=cccccccccccccccc
+timeo-udp4-sndtimeo-get-len4 ret=0 wsa=0 seh=0x0 len=4 raw=04030201cccccccc
+timeo-udp4-sndtimeo-get-len8 ret=0 wsa=0 seh=0x0 len=4 raw=04030201cccccccc
+timeo-udp4-rcvtimeo-init ret=0 wsa=0 len=4 val=0x0(0)
+timeo-udp4-rcvtimeo-set-0 ret=0 wsa=0 seh=0x0
+timeo-udp4-rcvtimeo-get-0 ret=0 wsa=0 len=4 val=0x0(0)
+timeo-udp4-rcvtimeo-set-1 ret=0 wsa=0 seh=0x0
+timeo-udp4-rcvtimeo-get-1 ret=0 wsa=0 len=4 val=0x1(1)
+timeo-udp4-rcvtimeo-set-2 ret=0 wsa=0 seh=0x0
+timeo-udp4-rcvtimeo-get-2 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-udp4-rcvtimeo-set-3 ret=0 wsa=0 seh=0x0
+timeo-udp4-rcvtimeo-get-3 ret=0 wsa=0 len=4 val=0x1388(5000)
+timeo-udp4-rcvtimeo-set-4 ret=0 wsa=0 seh=0x0
+timeo-udp4-rcvtimeo-get-4 ret=0 wsa=0 len=4 val=0xffffffff(4294967295)
+timeo-udp4-rcvtimeo-set-null4 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-rcvtimeo-after-null4 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-rcvtimeo-set-null0 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-rcvtimeo-after-null0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-rcvtimeo-set-len-1 ret=0 wsa=0 seh=0x0
+timeo-udp4-rcvtimeo-after-len-1 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-udp4-rcvtimeo-set-len0 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-rcvtimeo-after-len0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-rcvtimeo-set-len1 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-rcvtimeo-after-len1 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-rcvtimeo-set-len3 ret=-1 wsa=10014 seh=0x0
+timeo-udp4-rcvtimeo-after-len3 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-udp4-rcvtimeo-set-len4 ret=0 wsa=0 seh=0x0
+timeo-udp4-rcvtimeo-after-len4 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-udp4-rcvtimeo-set-len8 ret=0 wsa=0 seh=0x0
+timeo-udp4-rcvtimeo-after-len8 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-udp4-rcvtimeo-get-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-udp4-rcvtimeo-get-buf-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-udp4-rcvtimeo-get-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+timeo-udp4-rcvtimeo-get-null-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-udp4-rcvtimeo-get-len-1 ret=-1 wsa=10014 seh=0x0 len=-1 raw=cccccccccccccccc
+timeo-udp4-rcvtimeo-get-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-udp4-rcvtimeo-get-len1 ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+timeo-udp4-rcvtimeo-get-len3 ret=-1 wsa=10014 seh=0x0 len=3 raw=cccccccccccccccc
+timeo-udp4-rcvtimeo-get-len4 ret=0 wsa=0 seh=0x0 len=4 raw=08070605cccccccc
+timeo-udp4-rcvtimeo-get-len8 ret=0 wsa=0 seh=0x0 len=4 raw=08070605cccccccc
+timeo-unix-sndtimeo-init ret=0 wsa=0 len=4 val=0x0(0)
+timeo-unix-sndtimeo-set-0 ret=0 wsa=0 seh=0x0
+timeo-unix-sndtimeo-get-0 ret=0 wsa=0 len=4 val=0x0(0)
+timeo-unix-sndtimeo-set-1 ret=0 wsa=0 seh=0x0
+timeo-unix-sndtimeo-get-1 ret=0 wsa=0 len=4 val=0x1(1)
+timeo-unix-sndtimeo-set-2 ret=0 wsa=0 seh=0x0
+timeo-unix-sndtimeo-get-2 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-unix-sndtimeo-set-3 ret=0 wsa=0 seh=0x0
+timeo-unix-sndtimeo-get-3 ret=0 wsa=0 len=4 val=0x1388(5000)
+timeo-unix-sndtimeo-set-4 ret=0 wsa=0 seh=0x0
+timeo-unix-sndtimeo-get-4 ret=0 wsa=0 len=4 val=0xffffffff(4294967295)
+timeo-unix-sndtimeo-set-null4 ret=-1 wsa=10014 seh=0x0
+timeo-unix-sndtimeo-after-null4 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-sndtimeo-set-null0 ret=-1 wsa=10014 seh=0x0
+timeo-unix-sndtimeo-after-null0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-sndtimeo-set-len-1 ret=0 wsa=0 seh=0x0
+timeo-unix-sndtimeo-after-len-1 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-unix-sndtimeo-set-len0 ret=-1 wsa=10014 seh=0x0
+timeo-unix-sndtimeo-after-len0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-sndtimeo-set-len1 ret=-1 wsa=10014 seh=0x0
+timeo-unix-sndtimeo-after-len1 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-sndtimeo-set-len3 ret=-1 wsa=10014 seh=0x0
+timeo-unix-sndtimeo-after-len3 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-sndtimeo-set-len4 ret=0 wsa=0 seh=0x0
+timeo-unix-sndtimeo-after-len4 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-unix-sndtimeo-set-len8 ret=0 wsa=0 seh=0x0
+timeo-unix-sndtimeo-after-len8 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-unix-sndtimeo-get-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-unix-sndtimeo-get-buf-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-unix-sndtimeo-get-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+timeo-unix-sndtimeo-get-null-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-unix-sndtimeo-get-len-1 ret=-1 wsa=10014 seh=0x0 len=-1 raw=cccccccccccccccc
+timeo-unix-sndtimeo-get-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-unix-sndtimeo-get-len1 ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+timeo-unix-sndtimeo-get-len3 ret=-1 wsa=10014 seh=0x0 len=3 raw=cccccccccccccccc
+timeo-unix-sndtimeo-get-len4 ret=0 wsa=0 seh=0x0 len=4 raw=04030201cccccccc
+timeo-unix-sndtimeo-get-len8 ret=0 wsa=0 seh=0x0 len=4 raw=04030201cccccccc
+timeo-unix-rcvtimeo-init ret=0 wsa=0 len=4 val=0x0(0)
+timeo-unix-rcvtimeo-set-0 ret=0 wsa=0 seh=0x0
+timeo-unix-rcvtimeo-get-0 ret=0 wsa=0 len=4 val=0x0(0)
+timeo-unix-rcvtimeo-set-1 ret=0 wsa=0 seh=0x0
+timeo-unix-rcvtimeo-get-1 ret=0 wsa=0 len=4 val=0x1(1)
+timeo-unix-rcvtimeo-set-2 ret=0 wsa=0 seh=0x0
+timeo-unix-rcvtimeo-get-2 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-unix-rcvtimeo-set-3 ret=0 wsa=0 seh=0x0
+timeo-unix-rcvtimeo-get-3 ret=0 wsa=0 len=4 val=0x1388(5000)
+timeo-unix-rcvtimeo-set-4 ret=0 wsa=0 seh=0x0
+timeo-unix-rcvtimeo-get-4 ret=0 wsa=0 len=4 val=0xffffffff(4294967295)
+timeo-unix-rcvtimeo-set-null4 ret=-1 wsa=10014 seh=0x0
+timeo-unix-rcvtimeo-after-null4 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-rcvtimeo-set-null0 ret=-1 wsa=10014 seh=0x0
+timeo-unix-rcvtimeo-after-null0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-rcvtimeo-set-len-1 ret=0 wsa=0 seh=0x0
+timeo-unix-rcvtimeo-after-len-1 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-unix-rcvtimeo-set-len0 ret=-1 wsa=10014 seh=0x0
+timeo-unix-rcvtimeo-after-len0 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-rcvtimeo-set-len1 ret=-1 wsa=10014 seh=0x0
+timeo-unix-rcvtimeo-after-len1 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-rcvtimeo-set-len3 ret=-1 wsa=10014 seh=0x0
+timeo-unix-rcvtimeo-after-len3 ret=0 wsa=0 len=4 val=0x309(777)
+timeo-unix-rcvtimeo-set-len4 ret=0 wsa=0 seh=0x0
+timeo-unix-rcvtimeo-after-len4 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-unix-rcvtimeo-set-len8 ret=0 wsa=0 seh=0x0
+timeo-unix-rcvtimeo-after-len8 ret=0 wsa=0 len=4 val=0xfa(250)
+timeo-unix-rcvtimeo-get-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-unix-rcvtimeo-get-buf-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-unix-rcvtimeo-get-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+timeo-unix-rcvtimeo-get-null-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-unix-rcvtimeo-get-len-1 ret=-1 wsa=10014 seh=0x0 len=-1 raw=cccccccccccccccc
+timeo-unix-rcvtimeo-get-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+timeo-unix-rcvtimeo-get-len1 ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+timeo-unix-rcvtimeo-get-len3 ret=-1 wsa=10014 seh=0x0 len=3 raw=cccccccccccccccc
+timeo-unix-rcvtimeo-get-len4 ret=0 wsa=0 seh=0x0 len=4 raw=08070605cccccccc
+timeo-unix-rcvtimeo-get-len8 ret=0 wsa=0 seh=0x0 len=4 raw=08070605cccccccc
+timeo-dup-snd-init ret=0 wsa=0 len=4 val=0x1bc(444)
+timeo-dup-rcv-init ret=0 wsa=0 len=4 val=0x22b(555)
+timeo-dup-orig-snd-after ret=0 wsa=0 len=4 val=0xde(222)
+timeo-dup-copy-snd-after ret=0 wsa=0 len=4 val=0x1bc(444)
+timeo-dup-copy-rcv-after ret=0 wsa=0 len=4 val=0x22b(555)
+unk-get-tcp4-sol-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-sol-0 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-sol-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-sol-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-sol-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-sol-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-sol-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-sol-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-sol-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-sol-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-sol-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-sol-dead ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-sol-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-sol-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ip-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ip-0 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ip-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ip-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ip-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ip-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ip-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ip-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ip-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ip-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ip-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ip-dead ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ip-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ip-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-icmp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-icmp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-icmp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-icmp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-icmp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-icmp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-icmp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-icmp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-icmp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-icmp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-icmp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-icmp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-icmp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-icmp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-tcp-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-tcp-0 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-tcp-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-tcp-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-tcp-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-tcp-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-tcp-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-tcp-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-tcp-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-tcp-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-tcp-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-tcp-dead ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-tcp-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-tcp-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-udp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-udp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-udp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-udp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-udp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-udp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-udp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-udp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-udp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-udp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-udp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-udp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-udp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-udp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-ipv6-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ipv6-0 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ipv6-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ipv6-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ipv6-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ipv6-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ipv6-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ipv6-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ipv6-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ipv6-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ipv6-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ipv6-dead ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-ipv6-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-ipv6-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp4-lvl999-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl999-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl999-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl999-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl999-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl999-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl999-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl999-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl999-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl999-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl999-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl999-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl999-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl999-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl7fff-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl7fff-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl7fff-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl7fff-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl7fff-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl7fff-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl7fff-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl7fff-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl7fff-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl7fff-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl7fff-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl7fff-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvl7fff-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvl7fff-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvlm1-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvlm1-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvlm1-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvlm1-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvlm1-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvlm1-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvlm1-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvlm1-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvlm1-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvlm1-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvlm1-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvlm1-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp4-lvlm1-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp4-lvlm1-m1 ret=-1 wsa=10022 seh=0x0
+unk-edge-tcp4-sol-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-tcp4-sol-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-tcp4-sol-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-tcp4-sol-buf-len1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-tcp4-lvl7fff-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-tcp4-lvl7fff-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-tcp4-set-sol-null4 ret=-1 wsa=10014 seh=0x0
+unk-edge-tcp4-set-sol-len0 ret=-1 wsa=10042 seh=0x0
+unk-edge-tcp4-set-lvl7fff-null4 ret=-1 wsa=10014 seh=0x0
+unk-get-udp4-sol-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-sol-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-sol-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-sol-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-sol-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-sol-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-sol-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-sol-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-sol-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-sol-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-sol-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-sol-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-sol-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-sol-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-ip-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ip-0 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ip-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ip-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ip-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ip-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ip-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ip-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ip-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ip-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ip-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ip-dead ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ip-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ip-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-icmp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-icmp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-icmp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-icmp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-icmp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-icmp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-icmp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-icmp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-icmp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-icmp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-icmp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-icmp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-icmp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-icmp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-tcp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-tcp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-tcp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-tcp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-tcp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-tcp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-tcp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-tcp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-tcp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-tcp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-tcp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-tcp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-tcp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-tcp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-udp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-udp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-udp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-udp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-udp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-udp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-udp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-udp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-udp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-udp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-udp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-udp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-udp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-udp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-ipv6-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ipv6-0 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ipv6-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ipv6-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ipv6-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ipv6-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ipv6-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ipv6-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ipv6-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ipv6-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ipv6-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ipv6-dead ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-ipv6-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-ipv6-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-udp4-lvl999-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl999-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl999-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl999-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl999-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl999-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl999-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl999-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl999-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl999-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl999-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl999-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl999-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl999-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl7fff-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl7fff-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl7fff-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl7fff-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl7fff-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl7fff-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl7fff-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl7fff-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl7fff-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl7fff-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl7fff-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl7fff-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvl7fff-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvl7fff-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvlm1-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvlm1-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvlm1-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvlm1-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvlm1-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvlm1-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvlm1-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvlm1-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvlm1-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvlm1-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvlm1-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvlm1-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp4-lvlm1-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp4-lvlm1-m1 ret=-1 wsa=10022 seh=0x0
+unk-edge-udp4-sol-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-udp4-sol-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-udp4-sol-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-udp4-sol-buf-len1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-udp4-lvl7fff-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-udp4-lvl7fff-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-udp4-set-sol-null4 ret=-1 wsa=10014 seh=0x0
+unk-edge-udp4-set-sol-len0 ret=-1 wsa=10022 seh=0x0
+unk-edge-udp4-set-lvl7fff-null4 ret=-1 wsa=10014 seh=0x0
+unk-get-tcp6-sol-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-sol-0 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-sol-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-sol-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-sol-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-sol-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-sol-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-sol-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-sol-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-sol-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-sol-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-sol-dead ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-sol-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-sol-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-ip-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ip-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-ip-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ip-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-ip-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ip-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-ip-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ip-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-ip-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ip-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-ip-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ip-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-ip-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ip-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-icmp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-icmp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-icmp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-icmp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-icmp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-icmp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-icmp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-icmp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-icmp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-icmp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-icmp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-icmp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-icmp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-icmp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-tcp-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-tcp-0 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-tcp-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-tcp-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-tcp-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-tcp-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-tcp-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-tcp-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-tcp-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-tcp-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-tcp-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-tcp-dead ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-tcp-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-tcp-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-udp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-udp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-udp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-udp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-udp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-udp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-udp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-udp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-udp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-udp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-udp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-udp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-udp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-udp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-ipv6-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ipv6-0 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-ipv6-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ipv6-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-ipv6-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ipv6-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-ipv6-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ipv6-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-ipv6-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ipv6-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-ipv6-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ipv6-dead ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-ipv6-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-ipv6-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-tcp6-lvl999-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl999-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl999-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl999-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl999-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl999-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl999-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl999-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl999-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl999-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl999-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl999-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl999-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl999-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl7fff-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl7fff-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl7fff-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl7fff-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl7fff-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl7fff-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl7fff-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl7fff-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl7fff-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl7fff-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl7fff-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl7fff-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvl7fff-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvl7fff-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvlm1-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvlm1-0 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvlm1-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvlm1-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvlm1-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvlm1-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvlm1-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvlm1-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvlm1-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvlm1-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvlm1-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvlm1-dead ret=-1 wsa=10022 seh=0x0
+unk-get-tcp6-lvlm1-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-tcp6-lvlm1-m1 ret=-1 wsa=10022 seh=0x0
+unk-edge-tcp6-sol-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-tcp6-sol-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-tcp6-sol-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-tcp6-sol-buf-len1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-tcp6-lvl7fff-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-tcp6-lvl7fff-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-tcp6-set-sol-null4 ret=-1 wsa=10014 seh=0x0
+unk-edge-tcp6-set-sol-len0 ret=-1 wsa=10042 seh=0x0
+unk-edge-tcp6-set-lvl7fff-null4 ret=-1 wsa=10014 seh=0x0
+unk-get-udp6-sol-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-sol-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-sol-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-sol-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-sol-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-sol-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-sol-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-sol-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-sol-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-sol-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-sol-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-sol-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-sol-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-sol-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-ip-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ip-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-ip-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ip-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-ip-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ip-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-ip-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ip-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-ip-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ip-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-ip-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ip-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-ip-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ip-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-icmp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-icmp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-icmp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-icmp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-icmp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-icmp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-icmp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-icmp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-icmp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-icmp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-icmp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-icmp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-icmp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-icmp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-tcp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-tcp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-tcp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-tcp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-tcp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-tcp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-tcp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-tcp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-tcp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-tcp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-tcp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-tcp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-tcp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-tcp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-udp-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-udp-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-udp-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-udp-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-udp-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-udp-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-udp-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-udp-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-udp-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-udp-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-udp-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-udp-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-udp-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-udp-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-ipv6-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ipv6-0 ret=-1 wsa=10042 seh=0x0
+unk-get-udp6-ipv6-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ipv6-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-udp6-ipv6-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ipv6-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp6-ipv6-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ipv6-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp6-ipv6-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ipv6-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-udp6-ipv6-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ipv6-dead ret=-1 wsa=10042 seh=0x0
+unk-get-udp6-ipv6-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-ipv6-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-udp6-lvl999-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl999-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl999-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl999-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl999-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl999-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl999-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl999-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl999-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl999-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl999-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl999-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl999-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl999-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl7fff-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl7fff-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl7fff-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl7fff-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl7fff-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl7fff-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl7fff-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl7fff-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl7fff-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl7fff-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl7fff-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl7fff-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvl7fff-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvl7fff-m1 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvlm1-0 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvlm1-0 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvlm1-7fff ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvlm1-7fff ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvlm1-1999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvlm1-1999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvlm1-2999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvlm1-2999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvlm1-3999 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvlm1-3999 ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvlm1-dead ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvlm1-dead ret=-1 wsa=10022 seh=0x0
+unk-get-udp6-lvlm1-m1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-udp6-lvlm1-m1 ret=-1 wsa=10022 seh=0x0
+unk-edge-udp6-sol-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-udp6-sol-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-udp6-sol-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-udp6-sol-buf-len1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-udp6-lvl7fff-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-udp6-lvl7fff-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-udp6-set-sol-null4 ret=-1 wsa=10014 seh=0x0
+unk-edge-udp6-set-sol-len0 ret=-1 wsa=10022 seh=0x0
+unk-edge-udp6-set-lvl7fff-null4 ret=-1 wsa=10014 seh=0x0
+unk-get-unix-sol-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-sol-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-sol-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-sol-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-sol-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-sol-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-sol-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-sol-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-sol-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-sol-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-sol-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-sol-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-sol-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-sol-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ip-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ip-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ip-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ip-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ip-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ip-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ip-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ip-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ip-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ip-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ip-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ip-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ip-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ip-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-icmp-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-icmp-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-icmp-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-icmp-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-icmp-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-icmp-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-icmp-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-icmp-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-icmp-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-icmp-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-icmp-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-icmp-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-icmp-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-icmp-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-tcp-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-tcp-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-tcp-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-tcp-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-tcp-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-tcp-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-tcp-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-tcp-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-tcp-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-tcp-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-tcp-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-tcp-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-tcp-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-tcp-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-udp-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-udp-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-udp-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-udp-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-udp-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-udp-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-udp-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-udp-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-udp-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-udp-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-udp-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-udp-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-udp-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-udp-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ipv6-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ipv6-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ipv6-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ipv6-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ipv6-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ipv6-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ipv6-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ipv6-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ipv6-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ipv6-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ipv6-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ipv6-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-ipv6-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-ipv6-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl999-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl999-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl999-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl999-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl999-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl999-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl999-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl999-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl999-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl999-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl999-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl999-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl999-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl999-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl7fff-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl7fff-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl7fff-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl7fff-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl7fff-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl7fff-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl7fff-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl7fff-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl7fff-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl7fff-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl7fff-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl7fff-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvl7fff-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvl7fff-m1 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvlm1-0 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvlm1-0 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvlm1-7fff ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvlm1-7fff ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvlm1-1999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvlm1-1999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvlm1-2999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvlm1-2999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvlm1-3999 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvlm1-3999 ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvlm1-dead ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvlm1-dead ret=-1 wsa=10042 seh=0x0
+unk-get-unix-lvlm1-m1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-set-unix-lvlm1-m1 ret=-1 wsa=10042 seh=0x0
+unk-edge-unix-sol-null-null ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-unix-sol-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-unix-sol-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-unix-sol-buf-len1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-unix-lvl7fff-null-len4 ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+unk-edge-unix-lvl7fff-buf-len0 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+unk-edge-unix-set-sol-null4 ret=-1 wsa=10014 seh=0x0
+unk-edge-unix-set-sol-len0 ret=-1 wsa=10042 seh=0x0
+unk-edge-unix-set-lvl7fff-null4 ret=-1 wsa=10014 seh=0x0
+get4-tcp4-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_ACCEPTCONN ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_ACCEPTCONN ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_KEEPALIVE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-sol-SO_KEEPALIVE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_DONTROUTE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-sol-SO_DONTROUTE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_BROADCAST ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-tcp4-sol-SO_BROADCAST ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp4-sol-SO_USELOOPBACK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-sol-SO_USELOOPBACK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-sol-SO_LINGER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_LINGER ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_OOBINLINE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_OOBINLINE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_DONTLINGER ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp4-sol-SO_DONTLINGER ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-tcp4-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_SNDBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-tcp4-sol-SO_SNDBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_RCVBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-tcp4-sol-SO_RCVBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_SNDLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-sol-SO_SNDLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-sol-SO_RCVLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-sol-SO_RCVLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-sol-SO_SNDTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_SNDTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp4-sol-SO_RCVTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_RCVTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp4-sol-SO_ERROR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_ERROR ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_TYPE ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp4-sol-SO_TYPE ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_GROUP_ID ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_GROUP_ID ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp4-sol-SO_GROUP_PRIORITY ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_GROUP_PRIORITY ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp4-sol-SO_MAX_MSG_SIZE ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-tcp4-sol-SO_MAX_MSG_SIZE ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp4-sol-PVD_CONFIG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-sol-PVD_CONFIG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_PAUSE_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-sol-SO_PAUSE_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_RANDOMIZE_PORT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-sol-SO_RANDOMIZE_PORT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-sol-SO_PORT_SCALABILITY ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-sol-SO_PORT_SCALABILITY ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_REUSE_UNICASTPORT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-sol-SO_REUSE_UNICASTPORT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-sol-SO_ORIGINAL_DST ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-sol-SO_ORIGINAL_DST ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-sol-SO_CONNECT_TIME ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-tcp4-sol-SO_CONNECT_TIME ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp4-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_NODELAY ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_NODELAY ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_EXPEDITED_1122 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_EXPEDITED_1122 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_KEEPIDLE ret=0 wsa=0 seh=0x0 len=4 raw=201c0000cccccccc
+get1-tcp4-tcp-TCP_KEEPIDLE ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_MAXSEG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-tcp-TCP_MAXSEG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_MAXRT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-tcp-TCP_MAXRT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_STDURG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_STDURG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_NOURG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_NOURG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_ATMARK ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_ATMARK ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_NOSYNRETRIES ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_NOSYNRETRIES ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_TIMESTAMPS ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_TIMESTAMPS ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_CONGESTION_ALGORITHM ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-tcp-TCP_CONGESTION_ALGORITHM ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_DELAY_FIN_ACK ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_DELAY_FIN_ACK ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_MAXRTMS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-tcp-TCP_MAXRTMS ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_FASTOPEN ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_FASTOPEN ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_KEEPCNT ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-tcp4-tcp-TCP_KEEPCNT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_KEEPINTVL ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp4-tcp-TCP_KEEPINTVL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp4-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-tcp-TCP_BSDURGENT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-tcp-TCP_BSDURGENT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_OPTIONS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_OPTIONS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_TOS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-ip-IP_TOS ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp4-ip-IP_TTL ret=0 wsa=0 seh=0x0 len=4 raw=80000000cccccccc
+get1-tcp4-ip-IP_TTL ret=0 wsa=0 seh=0x0 len=1 raw=80cccccccccccccc
+get4-tcp4-ip-IP_MULTICAST_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_MULTICAST_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_MULTICAST_TTL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_MULTICAST_TTL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_MULTICAST_LOOP ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_MULTICAST_LOOP ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_DONTFRAGMENT ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp4-ip-IP_DONTFRAGMENT ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-tcp4-ip-IP_PKTINFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_PKTINFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_HOPLIMIT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_HOPLIMIT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_PROTECTION_LEVEL ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-tcp4-ip-IP_PROTECTION_LEVEL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_UNICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-ip-IP_UNICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_RECVTOS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_RECVTOS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_ORIGINAL_ARRIVAL_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_ORIGINAL_ARRIVAL_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_ECN ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_ECN ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_PKTINFO_EX ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_PKTINFO_EX ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_MTU_DISCOVER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-ip-IP_MTU_DISCOVER ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_RECVERR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ip-IP_RECVERR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ip-IP_USER_MTU ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-tcp4-ip-IP_USER_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_HOPOPTS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_HOPOPTS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_UNICAST_HOPS ret=0 wsa=0 seh=0x0 len=4 raw=80000000cccccccc
+get1-tcp4-ipv6-IPV6_UNICAST_HOPS ret=0 wsa=0 seh=0x0 len=1 raw=80cccccccccccccc
+get4-tcp4-ipv6-IPV6_MULTICAST_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_MULTICAST_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_MULTICAST_HOPS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_MULTICAST_HOPS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_MULTICAST_LOOP ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_MULTICAST_LOOP ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_DONTFRAG ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp4-ipv6-IPV6_DONTFRAG ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-tcp4-ipv6-IPV6_PKTINFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_PKTINFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_HOPLIMIT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_HOPLIMIT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_PROTECTION_LEVEL ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-tcp4-ipv6-IPV6_PROTECTION_LEVEL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_V6ONLY ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp4-ipv6-IPV6_V6ONLY ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_UNICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-ipv6-IPV6_UNICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_RECVTCLASS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_RECVTCLASS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_MTU_DISCOVER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp4-ipv6-IPV6_MTU_DISCOVER ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_RECVERR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-ipv6-IPV6_RECVERR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-ipv6-IPV6_USER_MTU ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-tcp4-ipv6-IPV6_USER_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-udp-UDP_NOCHECKSUM ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-udp-UDP_NOCHECKSUM ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-udp-UDP_SEND_MSG_SIZE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-udp-UDP_SEND_MSG_SIZE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-udp-UDP_RECV_MAX_COALESCED_SIZE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-udp-UDP_RECV_MAX_COALESCED_SIZE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp4-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp4-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_ACCEPTCONN ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp4-sol-SO_ACCEPTCONN ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_KEEPALIVE ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp4-sol-SO_KEEPALIVE ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_DONTROUTE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-udp4-sol-SO_DONTROUTE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_BROADCAST ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_BROADCAST ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_USELOOPBACK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_USELOOPBACK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_LINGER ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp4-sol-SO_LINGER ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_OOBINLINE ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp4-sol-SO_OOBINLINE ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_DONTLINGER ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp4-sol-SO_DONTLINGER ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_SNDBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-udp4-sol-SO_SNDBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_RCVBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-udp4-sol-SO_RCVBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_SNDLOWAT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_SNDLOWAT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_RCVLOWAT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_RCVLOWAT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_SNDTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_SNDTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_RCVTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_RCVTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_ERROR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_ERROR ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_TYPE ret=0 wsa=0 seh=0x0 len=4 raw=02000000cccccccc
+get1-udp4-sol-SO_TYPE ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_GROUP_ID ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_GROUP_ID ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_GROUP_PRIORITY ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_GROUP_PRIORITY ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_MAX_MSG_SIZE ret=0 wsa=0 seh=0x0 len=4 raw=e3ff0000cccccccc
+get1-udp4-sol-SO_MAX_MSG_SIZE ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-PVD_CONFIG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-PVD_CONFIG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_PAUSE_ACCEPT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_PAUSE_ACCEPT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_RANDOMIZE_PORT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-udp4-sol-SO_RANDOMIZE_PORT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-sol-SO_PORT_SCALABILITY ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_PORT_SCALABILITY ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_REUSE_UNICASTPORT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_REUSE_UNICASTPORT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_ORIGINAL_DST ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_ORIGINAL_DST ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-sol-SO_CONNECT_TIME ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-udp4-sol-SO_CONNECT_TIME ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp4-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_NODELAY ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_NODELAY ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_EXPEDITED_1122 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_EXPEDITED_1122 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_KEEPIDLE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_KEEPIDLE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_MAXSEG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_MAXSEG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_MAXRT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_MAXRT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_STDURG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_STDURG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_NOURG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_NOURG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_ATMARK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_ATMARK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_NOSYNRETRIES ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_NOSYNRETRIES ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_TIMESTAMPS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_TIMESTAMPS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_CONGESTION_ALGORITHM ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_CONGESTION_ALGORITHM ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_DELAY_FIN_ACK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_DELAY_FIN_ACK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_MAXRTMS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_MAXRTMS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_FASTOPEN ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_FASTOPEN ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_KEEPCNT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_KEEPCNT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_KEEPINTVL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_KEEPINTVL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-tcp-TCP_BSDURGENT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-tcp-TCP_BSDURGENT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_OPTIONS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ip-IP_OPTIONS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ip-IP_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_TOS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_TOS ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-ip-IP_TTL ret=0 wsa=0 seh=0x0 len=4 raw=80000000cccccccc
+get1-udp4-ip-IP_TTL ret=0 wsa=0 seh=0x0 len=1 raw=80cccccccccccccc
+get4-udp4-ip-IP_MULTICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_MULTICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_MULTICAST_TTL ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-udp4-ip-IP_MULTICAST_TTL ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp4-ip-IP_MULTICAST_LOOP ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-udp4-ip-IP_MULTICAST_LOOP ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp4-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_DONTFRAGMENT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_DONTFRAGMENT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-ip-IP_PKTINFO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_PKTINFO ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_HOPLIMIT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_HOPLIMIT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_PROTECTION_LEVEL ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-udp4-ip-IP_PROTECTION_LEVEL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_UNICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_UNICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_RECVTOS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_RECVTOS ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_ORIGINAL_ARRIVAL_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_ORIGINAL_ARRIVAL_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_ECN ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_ECN ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_PKTINFO_EX ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_PKTINFO_EX ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_MTU_DISCOVER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_MTU_DISCOVER ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ip-IP_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_RECVERR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ip-IP_RECVERR ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ip-IP_USER_MTU ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-udp4-ip-IP_USER_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_HOPOPTS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ipv6-IPV6_HOPOPTS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ipv6-IPV6_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_UNICAST_HOPS ret=0 wsa=0 seh=0x0 len=4 raw=80000000cccccccc
+get1-udp4-ipv6-IPV6_UNICAST_HOPS ret=0 wsa=0 seh=0x0 len=1 raw=80cccccccccccccc
+get4-udp4-ipv6-IPV6_MULTICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ipv6-IPV6_MULTICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_MULTICAST_HOPS ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-udp4-ipv6-IPV6_MULTICAST_HOPS ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp4-ipv6-IPV6_MULTICAST_LOOP ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-udp4-ipv6-IPV6_MULTICAST_LOOP ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp4-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_DONTFRAG ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ipv6-IPV6_DONTFRAG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-ipv6-IPV6_PKTINFO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ipv6-IPV6_PKTINFO ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_HOPLIMIT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ipv6-IPV6_HOPLIMIT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_PROTECTION_LEVEL ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-udp4-ipv6-IPV6_PROTECTION_LEVEL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_V6ONLY ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get1-udp4-ipv6-IPV6_V6ONLY ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp4-ipv6-IPV6_UNICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ipv6-IPV6_UNICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_RECVTCLASS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ipv6-IPV6_RECVTCLASS ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_MTU_DISCOVER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ipv6-IPV6_MTU_DISCOVER ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ipv6-IPV6_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_RECVERR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-ipv6-IPV6_RECVERR ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-ipv6-IPV6_USER_MTU ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-udp4-ipv6-IPV6_USER_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-udp-UDP_NOCHECKSUM ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-udp4-udp-UDP_NOCHECKSUM ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp4-udp-UDP_SEND_MSG_SIZE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-udp-UDP_SEND_MSG_SIZE ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-udp-UDP_RECV_MAX_COALESCED_SIZE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp4-udp-UDP_RECV_MAX_COALESCED_SIZE ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp4-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp4-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_ACCEPTCONN ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_ACCEPTCONN ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_KEEPALIVE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-sol-SO_KEEPALIVE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_DONTROUTE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-sol-SO_DONTROUTE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_BROADCAST ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-tcp6-sol-SO_BROADCAST ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp6-sol-SO_USELOOPBACK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-sol-SO_USELOOPBACK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_LINGER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_LINGER ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_OOBINLINE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_OOBINLINE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_DONTLINGER ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp6-sol-SO_DONTLINGER ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-tcp6-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_SNDBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-tcp6-sol-SO_SNDBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_RCVBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-tcp6-sol-SO_RCVBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_SNDLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-sol-SO_SNDLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_RCVLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-sol-SO_RCVLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_SNDTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_SNDTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp6-sol-SO_RCVTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_RCVTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp6-sol-SO_ERROR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_ERROR ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_TYPE ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp6-sol-SO_TYPE ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_GROUP_ID ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_GROUP_ID ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp6-sol-SO_GROUP_PRIORITY ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_GROUP_PRIORITY ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp6-sol-SO_MAX_MSG_SIZE ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-tcp6-sol-SO_MAX_MSG_SIZE ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp6-sol-PVD_CONFIG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-sol-PVD_CONFIG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_PAUSE_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-sol-SO_PAUSE_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_RANDOMIZE_PORT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-sol-SO_RANDOMIZE_PORT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_PORT_SCALABILITY ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-sol-SO_PORT_SCALABILITY ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_REUSE_UNICASTPORT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-sol-SO_REUSE_UNICASTPORT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_ORIGINAL_DST ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-sol-SO_ORIGINAL_DST ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-sol-SO_CONNECT_TIME ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-tcp6-sol-SO_CONNECT_TIME ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-tcp6-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_NODELAY ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_NODELAY ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_EXPEDITED_1122 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_EXPEDITED_1122 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_KEEPIDLE ret=0 wsa=0 seh=0x0 len=4 raw=201c0000cccccccc
+get1-tcp6-tcp-TCP_KEEPIDLE ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_MAXSEG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-tcp-TCP_MAXSEG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_MAXRT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-tcp-TCP_MAXRT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_STDURG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_STDURG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_NOURG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_NOURG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_ATMARK ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_ATMARK ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_NOSYNRETRIES ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_NOSYNRETRIES ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_TIMESTAMPS ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_TIMESTAMPS ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_CONGESTION_ALGORITHM ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-tcp-TCP_CONGESTION_ALGORITHM ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_DELAY_FIN_ACK ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_DELAY_FIN_ACK ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_MAXRTMS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-tcp-TCP_MAXRTMS ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_FASTOPEN ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_FASTOPEN ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_KEEPCNT ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-tcp6-tcp-TCP_KEEPCNT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_KEEPINTVL ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp6-tcp-TCP_KEEPINTVL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-tcp6-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-tcp-TCP_BSDURGENT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-tcp-TCP_BSDURGENT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_OPTIONS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_OPTIONS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_TOS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-ip-IP_TOS ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-tcp6-ip-IP_TTL ret=0 wsa=0 seh=0x0 len=4 raw=80000000cccccccc
+get1-tcp6-ip-IP_TTL ret=0 wsa=0 seh=0x0 len=1 raw=80cccccccccccccc
+get4-tcp6-ip-IP_MULTICAST_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_MULTICAST_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_MULTICAST_TTL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_MULTICAST_TTL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_MULTICAST_LOOP ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_MULTICAST_LOOP ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_DONTFRAGMENT ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp6-ip-IP_DONTFRAGMENT ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-tcp6-ip-IP_PKTINFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_PKTINFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_HOPLIMIT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_HOPLIMIT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_PROTECTION_LEVEL ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-tcp6-ip-IP_PROTECTION_LEVEL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_UNICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-ip-IP_UNICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_RECVTOS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_RECVTOS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_ORIGINAL_ARRIVAL_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_ORIGINAL_ARRIVAL_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_ECN ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_ECN ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_PKTINFO_EX ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_PKTINFO_EX ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_MTU_DISCOVER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-ip-IP_MTU_DISCOVER ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_RECVERR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ip-IP_RECVERR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ip-IP_USER_MTU ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-tcp6-ip-IP_USER_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_HOPOPTS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_HOPOPTS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_UNICAST_HOPS ret=0 wsa=0 seh=0x0 len=4 raw=80000000cccccccc
+get1-tcp6-ipv6-IPV6_UNICAST_HOPS ret=0 wsa=0 seh=0x0 len=1 raw=80cccccccccccccc
+get4-tcp6-ipv6-IPV6_MULTICAST_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_MULTICAST_IF ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_MULTICAST_HOPS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_MULTICAST_HOPS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_MULTICAST_LOOP ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_MULTICAST_LOOP ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_DONTFRAG ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp6-ipv6-IPV6_DONTFRAG ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-tcp6-ipv6-IPV6_PKTINFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_PKTINFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_HOPLIMIT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_HOPLIMIT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_PROTECTION_LEVEL ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-tcp6-ipv6-IPV6_PROTECTION_LEVEL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_V6ONLY ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-tcp6-ipv6-IPV6_V6ONLY ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_UNICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-ipv6-IPV6_UNICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_RECVTCLASS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_RECVTCLASS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_MTU_DISCOVER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-tcp6-ipv6-IPV6_MTU_DISCOVER ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_RECVERR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-ipv6-IPV6_RECVERR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-ipv6-IPV6_USER_MTU ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-tcp6-ipv6-IPV6_USER_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-udp-UDP_NOCHECKSUM ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-udp-UDP_NOCHECKSUM ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-udp-UDP_SEND_MSG_SIZE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-udp-UDP_SEND_MSG_SIZE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-udp-UDP_RECV_MAX_COALESCED_SIZE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-udp-UDP_RECV_MAX_COALESCED_SIZE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-tcp6-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-tcp6-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_ACCEPTCONN ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp6-sol-SO_ACCEPTCONN ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_KEEPALIVE ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp6-sol-SO_KEEPALIVE ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_DONTROUTE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-udp6-sol-SO_DONTROUTE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_BROADCAST ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_BROADCAST ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_USELOOPBACK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_USELOOPBACK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_LINGER ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp6-sol-SO_LINGER ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_OOBINLINE ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp6-sol-SO_OOBINLINE ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_DONTLINGER ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-udp6-sol-SO_DONTLINGER ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_SNDBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-udp6-sol-SO_SNDBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_RCVBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-udp6-sol-SO_RCVBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_SNDLOWAT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_SNDLOWAT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_RCVLOWAT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_RCVLOWAT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_SNDTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_SNDTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_RCVTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_RCVTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_ERROR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_ERROR ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_TYPE ret=0 wsa=0 seh=0x0 len=4 raw=02000000cccccccc
+get1-udp6-sol-SO_TYPE ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_GROUP_ID ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_GROUP_ID ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_GROUP_PRIORITY ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_GROUP_PRIORITY ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_MAX_MSG_SIZE ret=0 wsa=0 seh=0x0 len=4 raw=f7ff0000cccccccc
+get1-udp6-sol-SO_MAX_MSG_SIZE ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-PVD_CONFIG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-PVD_CONFIG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_PAUSE_ACCEPT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_PAUSE_ACCEPT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_RANDOMIZE_PORT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-udp6-sol-SO_RANDOMIZE_PORT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-sol-SO_PORT_SCALABILITY ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_PORT_SCALABILITY ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_REUSE_UNICASTPORT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_REUSE_UNICASTPORT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_ORIGINAL_DST ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_ORIGINAL_DST ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-sol-SO_CONNECT_TIME ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-udp6-sol-SO_CONNECT_TIME ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-udp6-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_NODELAY ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_NODELAY ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_EXPEDITED_1122 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_EXPEDITED_1122 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_KEEPIDLE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_KEEPIDLE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_MAXSEG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_MAXSEG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_MAXRT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_MAXRT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_STDURG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_STDURG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_NOURG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_NOURG ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_ATMARK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_ATMARK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_NOSYNRETRIES ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_NOSYNRETRIES ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_TIMESTAMPS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_TIMESTAMPS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_CONGESTION_ALGORITHM ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_CONGESTION_ALGORITHM ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_DELAY_FIN_ACK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_DELAY_FIN_ACK ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_MAXRTMS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_MAXRTMS ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_FASTOPEN ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_FASTOPEN ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_KEEPCNT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_KEEPCNT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_KEEPINTVL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_KEEPINTVL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-tcp-TCP_BSDURGENT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-tcp-TCP_BSDURGENT ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_OPTIONS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ip-IP_OPTIONS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ip-IP_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_TOS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_TOS ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-ip-IP_TTL ret=0 wsa=0 seh=0x0 len=4 raw=80000000cccccccc
+get1-udp6-ip-IP_TTL ret=0 wsa=0 seh=0x0 len=1 raw=80cccccccccccccc
+get4-udp6-ip-IP_MULTICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_MULTICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_MULTICAST_TTL ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-udp6-ip-IP_MULTICAST_TTL ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp6-ip-IP_MULTICAST_LOOP ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-udp6-ip-IP_MULTICAST_LOOP ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp6-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_DONTFRAGMENT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_DONTFRAGMENT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-ip-IP_PKTINFO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_PKTINFO ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_HOPLIMIT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_HOPLIMIT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_PROTECTION_LEVEL ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-udp6-ip-IP_PROTECTION_LEVEL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_UNICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_UNICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_RECVTOS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_RECVTOS ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_ORIGINAL_ARRIVAL_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_ORIGINAL_ARRIVAL_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_ECN ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_ECN ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_PKTINFO_EX ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_PKTINFO_EX ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_MTU_DISCOVER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_MTU_DISCOVER ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ip-IP_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_RECVERR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ip-IP_RECVERR ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ip-IP_USER_MTU ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-udp6-ip-IP_USER_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_HOPOPTS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ipv6-IPV6_HOPOPTS ret=0 wsa=0 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ipv6-IPV6_HDRINCL ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_UNICAST_HOPS ret=0 wsa=0 seh=0x0 len=4 raw=80000000cccccccc
+get1-udp6-ipv6-IPV6_UNICAST_HOPS ret=0 wsa=0 seh=0x0 len=1 raw=80cccccccccccccc
+get4-udp6-ipv6-IPV6_MULTICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ipv6-IPV6_MULTICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_MULTICAST_HOPS ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-udp6-ipv6-IPV6_MULTICAST_HOPS ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp6-ipv6-IPV6_MULTICAST_LOOP ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-udp6-ipv6-IPV6_MULTICAST_LOOP ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp6-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_DONTFRAG ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ipv6-IPV6_DONTFRAG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-ipv6-IPV6_PKTINFO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ipv6-IPV6_PKTINFO ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_HOPLIMIT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ipv6-IPV6_HOPLIMIT ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_PROTECTION_LEVEL ret=0 wsa=0 seh=0x0 len=4 raw=0a000000cccccccc
+get1-udp6-ipv6-IPV6_PROTECTION_LEVEL ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_V6ONLY ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get1-udp6-ipv6-IPV6_V6ONLY ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-udp6-ipv6-IPV6_UNICAST_IF ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ipv6-IPV6_UNICAST_IF ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_RECVTCLASS ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ipv6-IPV6_RECVTCLASS ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_MTU_DISCOVER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ipv6-IPV6_MTU_DISCOVER ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_MTU ret=-1 wsa=10057 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ipv6-IPV6_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_RECVERR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-ipv6-IPV6_RECVERR ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-ipv6-IPV6_USER_MTU ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-udp6-ipv6-IPV6_USER_MTU ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-udp-UDP_NOCHECKSUM ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get1-udp6-udp-UDP_NOCHECKSUM ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-udp6-udp-UDP_SEND_MSG_SIZE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-udp-UDP_SEND_MSG_SIZE ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-udp-UDP_RECV_MAX_COALESCED_SIZE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-udp6-udp-UDP_RECV_MAX_COALESCED_SIZE ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+get4-udp6-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get1-udp6-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_DEBUG ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_ACCEPTCONN ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_ACCEPTCONN ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_REUSEADDR ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_KEEPALIVE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_KEEPALIVE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_DONTROUTE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_DONTROUTE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_BROADCAST ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+get1-unix-sol-SO_BROADCAST ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+get4-unix-sol-SO_USELOOPBACK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_USELOOPBACK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_LINGER ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_LINGER ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_OOBINLINE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_OOBINLINE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_DONTLINGER ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-unix-sol-SO_DONTLINGER ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+get4-unix-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_EXCLUSIVEADDRUSE ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_SNDBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-unix-sol-SO_SNDBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_RCVBUF ret=0 wsa=0 seh=0x0 len=4 raw=00000200cccccccc
+get1-unix-sol-SO_RCVBUF ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_SNDLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_SNDLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_RCVLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_RCVLOWAT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_SNDTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_SNDTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-unix-sol-SO_RCVTIMEO ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_RCVTIMEO ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-unix-sol-SO_ERROR ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_ERROR ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_TYPE ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+get1-unix-sol-SO_TYPE ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_GROUP_ID ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_GROUP_ID ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-unix-sol-SO_GROUP_PRIORITY ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_GROUP_PRIORITY ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-unix-sol-SO_MAX_MSG_SIZE ret=-1 wsa=10045 seh=0x0 len=4 raw=cccccccccccccccc
+get1-unix-sol-SO_MAX_MSG_SIZE ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-unix-sol-PVD_CONFIG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-PVD_CONFIG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+get1-unix-sol-SO_CONDITIONAL_ACCEPT ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+get4-unix-sol-SO_PAUSE_ACCEPT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_PAUSE_ACCEPT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_RANDOMIZE_PORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_RANDOMIZE_PORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_PORT_SCALABILITY ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_PORT_SCALABILITY ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_REUSE_UNICASTPORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_REUSE_UNICASTPORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_REUSE_MULTICASTPORT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_ORIGINAL_DST ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_ORIGINAL_DST ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_UPDATE_ACCEPT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-sol-SO_CONNECT_TIME ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+get1-unix-sol-SO_CONNECT_TIME ret=-1 wsa=10014 seh=0x0 len=1 raw=cccccccccccccccc
+get4-unix-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-sol-SO_UPDATE_CONNECT_CONTEXT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_NODELAY ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_NODELAY ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_EXPEDITED_1122 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_EXPEDITED_1122 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_KEEPIDLE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_KEEPIDLE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_MAXSEG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_MAXSEG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_MAXRT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_MAXRT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_STDURG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_STDURG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_NOURG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_NOURG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_ATMARK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_ATMARK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_NOSYNRETRIES ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_NOSYNRETRIES ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_TIMESTAMPS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_TIMESTAMPS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_OFFLOAD_PREFERENCE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_CONGESTION_ALGORITHM ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_CONGESTION_ALGORITHM ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_DELAY_FIN_ACK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_DELAY_FIN_ACK ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_MAXRTMS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_MAXRTMS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_FASTOPEN ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_FASTOPEN ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_KEEPCNT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_KEEPCNT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_KEEPINTVL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_KEEPINTVL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_FAIL_CONNECT_ON_ICMP_ERROR ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_ICMP_ERROR_INFO ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-tcp-TCP_BSDURGENT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-tcp-TCP_BSDURGENT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_OPTIONS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_OPTIONS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_HDRINCL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_HDRINCL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_TOS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_TOS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_TTL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_TTL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_MULTICAST_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_MULTICAST_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_MULTICAST_TTL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_MULTICAST_TTL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_MULTICAST_LOOP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_MULTICAST_LOOP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_DONTFRAGMENT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_DONTFRAGMENT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_PKTINFO ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_PKTINFO ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_HOPLIMIT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_HOPLIMIT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_PROTECTION_LEVEL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_PROTECTION_LEVEL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_UNICAST_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_UNICAST_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_RECVTOS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_RECVTOS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_ORIGINAL_ARRIVAL_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_ORIGINAL_ARRIVAL_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_ECN ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_ECN ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_PKTINFO_EX ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_PKTINFO_EX ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_MTU_DISCOVER ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_MTU_DISCOVER ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_MTU ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_MTU ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_RECVERR ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_RECVERR ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ip-IP_USER_MTU ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ip-IP_USER_MTU ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_HOPOPTS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_HOPOPTS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_HDRINCL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_HDRINCL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_UNICAST_HOPS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_UNICAST_HOPS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_MULTICAST_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_MULTICAST_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_MULTICAST_HOPS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_MULTICAST_HOPS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_MULTICAST_LOOP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_MULTICAST_LOOP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_ADD_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_DROP_MEMBERSHIP ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_DONTFRAG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_DONTFRAG ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_PKTINFO ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_PKTINFO ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_HOPLIMIT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_HOPLIMIT ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_PROTECTION_LEVEL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_PROTECTION_LEVEL ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_V6ONLY ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_V6ONLY ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_UNICAST_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_UNICAST_IF ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_TCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_RECVTCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_RECVTCLASS ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_MTU_DISCOVER ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_MTU_DISCOVER ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_MTU ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_MTU ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_NRT_INTERFACE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_RECVERR ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_RECVERR ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-ipv6-IPV6_USER_MTU ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-ipv6-IPV6_USER_MTU ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-udp-UDP_NOCHECKSUM ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-udp-UDP_NOCHECKSUM ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-udp-UDP_SEND_MSG_SIZE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-udp-UDP_SEND_MSG_SIZE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-udp-UDP_RECV_MAX_COALESCED_SIZE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-udp-UDP_RECV_MAX_COALESCED_SIZE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get4-unix-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+get1-unix-udp-UDP_CHECKSUM_COVERAGE ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp4-keepalive-5-set ret=0 wsa=0 seh=0x0
+rt-tcp4-keepalive-5-get4 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-keepalive-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-keepalive-5-get8 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-keepalive-0-set ret=0 wsa=0 seh=0x0
+rt-tcp4-keepalive-0-get4 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-tcp4-keepalive-0-get1 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-tcp4-keepalive-0-get8 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-tcp4-dontroute-5-set ret=0 wsa=0 seh=0x0
+rt-tcp4-dontroute-5-get4 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-dontroute-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-dontroute-5-get8 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-oobinline-5-set ret=0 wsa=0 seh=0x0
+rt-tcp4-oobinline-5-get4 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-tcp4-oobinline-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-oobinline-5-get8 ret=0 wsa=0 seh=0x0 len=4 raw=0100000000000000
+rt-tcp4-broadcast-1-set ret=-1 wsa=10042 seh=0x0
+rt-tcp4-broadcast-1-get4 ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+rt-tcp4-broadcast-1-get1 ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+rt-tcp4-broadcast-1-get8 ret=-1 wsa=10042 seh=0x0 len=8 raw=cccccccccccccccc
+rt-tcp4-sndbuf-32768-set ret=0 wsa=0 seh=0x0
+rt-tcp4-sndbuf-32768-get4 ret=0 wsa=0 seh=0x0 len=4 raw=00800000cccccccc
+rt-tcp4-sndbuf-32768-get1 ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+rt-tcp4-sndbuf-32768-get8 ret=0 wsa=0 seh=0x0 len=4 raw=0080000000000000
+rt-tcp4-rcvbuf-32768-set ret=0 wsa=0 seh=0x0
+rt-tcp4-rcvbuf-32768-get4 ret=0 wsa=0 seh=0x0 len=4 raw=00800000cccccccc
+rt-tcp4-rcvbuf-32768-get1 ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+rt-tcp4-rcvbuf-32768-get8 ret=0 wsa=0 seh=0x0 len=4 raw=0080000000000000
+rt-tcp4-condaccept-5-set ret=0 wsa=0 seh=0x0
+rt-tcp4-condaccept-5-get4 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-tcp4-condaccept-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-condaccept-5-get8 ret=0 wsa=0 seh=0x0 len=4 raw=0100000000000000
+rt-tcp4-nodelay-5-set ret=0 wsa=0 seh=0x0
+rt-tcp4-nodelay-5-get4 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-nodelay-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-nodelay-5-get8 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-nodelay-0-set ret=0 wsa=0 seh=0x0
+rt-tcp4-nodelay-0-get4 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-tcp4-nodelay-0-get1 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-tcp4-nodelay-0-get8 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-tcp4-keepidle-30-set ret=0 wsa=0 seh=0x0
+rt-tcp4-keepidle-30-get4 ret=0 wsa=0 seh=0x0 len=4 raw=1e000000cccccccc
+rt-tcp4-keepidle-30-get1 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp4-keepidle-30-get8 ret=0 wsa=0 seh=0x0 len=4 raw=1e000000cccccccc
+rt-tcp4-keepcnt-5-set ret=0 wsa=0 seh=0x0
+rt-tcp4-keepcnt-5-get4 ret=0 wsa=0 seh=0x0 len=4 raw=05000000cccccccc
+rt-tcp4-keepcnt-5-get1 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp4-keepcnt-5-get8 ret=0 wsa=0 seh=0x0 len=4 raw=05000000cccccccc
+rt-tcp4-keepintvl-2-set ret=0 wsa=0 seh=0x0
+rt-tcp4-keepintvl-2-get4 ret=0 wsa=0 seh=0x0 len=4 raw=02000000cccccccc
+rt-tcp4-keepintvl-2-get1 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp4-keepintvl-2-get8 ret=0 wsa=0 seh=0x0 len=4 raw=02000000cccccccc
+rt-tcp4-ttl-64-set ret=0 wsa=0 seh=0x0
+rt-tcp4-ttl-64-get4 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-tcp4-ttl-64-get1 ret=0 wsa=0 seh=0x0 len=1 raw=40cccccccccccccc
+rt-tcp4-ttl-64-get8 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-tcp4-ttl-300-set ret=-1 wsa=10022 seh=0x0
+rt-tcp4-ttl-300-get4 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-tcp4-ttl-300-get1 ret=0 wsa=0 seh=0x0 len=1 raw=40cccccccccccccc
+rt-tcp4-ttl-300-get8 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-tcp4-tos-40-set ret=0 wsa=0 seh=0x0
+rt-tcp4-tos-40-get4 ret=0 wsa=0 seh=0x0 len=4 raw=28000000cccccccc
+rt-tcp4-tos-40-get1 ret=0 wsa=0 seh=0x0 len=1 raw=28cccccccccccccc
+rt-tcp4-tos-40-get8 ret=0 wsa=0 seh=0x0 len=4 raw=28000000cccccccc
+rt-tcp4-df-5-set ret=0 wsa=0 seh=0x0
+rt-tcp4-df-5-get4 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-tcp4-df-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-df-5-get8 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-tcp4-v6only-0-set ret=0 wsa=0 seh=0x0
+rt-tcp4-v6only-0-get4 ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+rt-tcp4-v6only-0-get1 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp4-v6only-0-get8 ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+rt-tcp4-nodelay-set1 ret=0 wsa=0 seh=0x0
+rt-tcp4-nodelay-after-set1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp4-keepalive-set1 ret=0 wsa=0 seh=0x0
+rt-tcp4-keepalive-after-set1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp4-broadcast-5-set ret=0 wsa=0 seh=0x0
+rt-udp4-broadcast-5-get4 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-udp4-broadcast-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp4-broadcast-5-get8 ret=0 wsa=0 seh=0x0 len=4 raw=0100000000000000
+rt-udp4-broadcast-0-set ret=0 wsa=0 seh=0x0
+rt-udp4-broadcast-0-get4 ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+rt-udp4-broadcast-0-get1 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-udp4-broadcast-0-get8 ret=0 wsa=0 seh=0x0 len=4 raw=0000000000000000
+rt-udp4-dontroute-5-set ret=0 wsa=0 seh=0x0
+rt-udp4-dontroute-5-get4 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp4-dontroute-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp4-dontroute-5-get8 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp4-keepalive-1-set ret=-1 wsa=10042 seh=0x0
+rt-udp4-keepalive-1-get4 ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+rt-udp4-keepalive-1-get1 ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+rt-udp4-keepalive-1-get8 ret=-1 wsa=10042 seh=0x0 len=8 raw=cccccccccccccccc
+rt-udp4-linger-set ret=-1 wsa=10042 seh=0x0
+rt-udp4-linger-get4 ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+rt-udp4-linger-get1 ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+rt-udp4-linger-get8 ret=-1 wsa=10042 seh=0x0 len=8 raw=cccccccccccccccc
+rt-udp4-dontlinger-set ret=-1 wsa=10042 seh=0x0
+rt-udp4-dontlinger-get4 ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+rt-udp4-dontlinger-get1 ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+rt-udp4-dontlinger-get8 ret=-1 wsa=10042 seh=0x0 len=8 raw=cccccccccccccccc
+rt-udp4-oobinline-1-set ret=-1 wsa=10042 seh=0x0
+rt-udp4-oobinline-1-get4 ret=-1 wsa=10042 seh=0x0 len=4 raw=cccccccccccccccc
+rt-udp4-oobinline-1-get1 ret=-1 wsa=10042 seh=0x0 len=1 raw=cccccccccccccccc
+rt-udp4-oobinline-1-get8 ret=-1 wsa=10042 seh=0x0 len=8 raw=cccccccccccccccc
+rt-udp4-sndbuf-32768-set ret=0 wsa=0 seh=0x0
+rt-udp4-sndbuf-32768-get4 ret=0 wsa=0 seh=0x0 len=4 raw=00800000cccccccc
+rt-udp4-sndbuf-32768-get1 ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+rt-udp4-sndbuf-32768-get8 ret=0 wsa=0 seh=0x0 len=4 raw=0080000000000000
+rt-udp4-rcvbuf-32768-set ret=0 wsa=0 seh=0x0
+rt-udp4-rcvbuf-32768-get4 ret=0 wsa=0 seh=0x0 len=4 raw=00800000cccccccc
+rt-udp4-rcvbuf-32768-get1 ret=-1 wsa=10014 seh=0x0 len=1 raw=00cccccccccccccc
+rt-udp4-rcvbuf-32768-get8 ret=0 wsa=0 seh=0x0 len=4 raw=0080000000000000
+rt-udp4-nodelay-1-set ret=-1 wsa=10022 seh=0x0
+rt-udp4-nodelay-1-get4 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+rt-udp4-nodelay-1-get1 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+rt-udp4-nodelay-1-get8 ret=-1 wsa=10022 seh=0x0 len=0 raw=cccccccccccccccc
+rt-udp4-ttl-64-set ret=0 wsa=0 seh=0x0
+rt-udp4-ttl-64-get4 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-udp4-ttl-64-get1 ret=0 wsa=0 seh=0x0 len=1 raw=40cccccccccccccc
+rt-udp4-ttl-64-get8 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-udp4-mcast-ttl-4-set ret=0 wsa=0 seh=0x0
+rt-udp4-mcast-ttl-4-get4 ret=0 wsa=0 seh=0x0 len=4 raw=04000000cccccccc
+rt-udp4-mcast-ttl-4-get1 ret=0 wsa=0 seh=0x0 len=1 raw=04cccccccccccccc
+rt-udp4-mcast-ttl-4-get8 ret=0 wsa=0 seh=0x0 len=4 raw=04000000cccccccc
+rt-udp4-mcast-loop-0-set ret=0 wsa=0 seh=0x0
+rt-udp4-mcast-loop-0-get4 ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+rt-udp4-mcast-loop-0-get1 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-udp4-mcast-loop-0-get8 ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+rt-udp4-df-5-set ret=0 wsa=0 seh=0x0
+rt-udp4-df-5-get4 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-udp4-df-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp4-df-5-get8 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-udp4-nochecksum-5-set ret=0 wsa=0 seh=0x0
+rt-udp4-nochecksum-5-get4 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp4-nochecksum-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp4-nochecksum-5-get8 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-tcp6-v6only-0-set ret=0 wsa=0 seh=0x0
+rt-tcp6-v6only-0-get4 ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+rt-tcp6-v6only-0-get1 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp6-v6only-0-get8 ret=0 wsa=0 seh=0x0 len=4 raw=00000000cccccccc
+rt-tcp6-v6only-5-set ret=0 wsa=0 seh=0x0
+rt-tcp6-v6only-5-get4 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-tcp6-v6only-5-get1 ret=-1 wsa=10014 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp6-v6only-5-get8 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-tcp6-hops-64-set ret=0 wsa=0 seh=0x0
+rt-tcp6-hops-64-get4 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-tcp6-hops-64-get1 ret=0 wsa=0 seh=0x0 len=1 raw=40cccccccccccccc
+rt-tcp6-hops-64-get8 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-tcp6-tclass-40-set ret=-1 wsa=10042 seh=0x0
+rt-tcp6-tclass-40-get4 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp6-tclass-40-get1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+rt-tcp6-tclass-40-get8 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+rt-udp6-v6only-0-set ret=0 wsa=0 seh=0x0
+rt-udp6-v6only-0-get4 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-udp6-v6only-0-get1 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-udp6-v6only-0-get8 ret=0 wsa=0 seh=0x0 len=1 raw=00cccccccccccccc
+rt-udp6-hops-64-set ret=0 wsa=0 seh=0x0
+rt-udp6-hops-64-get4 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-udp6-hops-64-get1 ret=0 wsa=0 seh=0x0 len=1 raw=40cccccccccccccc
+rt-udp6-hops-64-get8 ret=0 wsa=0 seh=0x0 len=4 raw=40000000cccccccc
+rt-udp6-tclass-40-set ret=-1 wsa=10042 seh=0x0
+rt-udp6-tclass-40-get4 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+rt-udp6-tclass-40-get1 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+rt-udp6-tclass-40-get8 ret=-1 wsa=10042 seh=0x0 len=0 raw=cccccccccccccccc
+rt-udp6-dontfrag-5-set ret=0 wsa=0 seh=0x0
+rt-udp6-dontfrag-5-get4 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+rt-udp6-dontfrag-5-get1 ret=0 wsa=0 seh=0x0 len=1 raw=01cccccccccccccc
+rt-udp6-dontfrag-5-get8 ret=0 wsa=0 seh=0x0 len=4 raw=01000000cccccccc
+state-tcp-fresh-acceptconn ret=0 wsa=0 len=4 val=0x0(0)
+state-tcp-fresh-maxmsg ret=0 wsa=0 len=4 val=0xffffffff(4294967295)
+state-udp-fresh-acceptconn ret=-1 wsa=10042 len=4 val=0xcccccccc(3435973836)
+state-udp-fresh-maxmsg ret=0 wsa=0 len=4 val=0xffe3(65507)
+state-udp-connect-time ret=0 wsa=0 seh=0x0 len=4 raw=ffffffffcccccccc
+state-tcp-bound-acceptconn ret=0 wsa=0 len=4 val=0x0(0)
+state-tcp-listen-acceptconn ret=0 wsa=0 len=4 val=0x1(1)
+state-tcp-client-acceptconn ret=0 wsa=0 len=4 val=0x0(0)
+state-tcp-accepted-acceptconn ret=0 wsa=0 len=4 val=0x0(0)
+state-tcp-connected-maxmsg ret=0 wsa=0 len=4 val=0xffffffff(4294967295)
+protoinfo-tcp4-a-short ret=-1 wsa=10014 seh=0x0 len=372 raw=cccccccccccccccc
+protoinfo-tcp4-w-short ret=-1 wsa=10014 seh=0x0 len=4 raw=cccccccccccccccc
+protoinfo-tcp4-a ret=0 wsa=0 len=372 sizeof=372 fam=2 type=1 proto=6 maxsock=16 minsock=16 flags1=0x20066 msg=0
+protoinfo-tcp4-w ret=0 wsa=0 len=628 sizeof=628 fam=2 type=1 proto=6 maxsock=16 minsock=16 flags1=0x20066 msg=0
+protoinfo-udp4-w ret=0 wsa=0 len=628 sizeof=628 fam=2 type=2 proto=17 maxsock=16 minsock=16 flags1=0x20609 msg=65527
+ro-set-type ret=-1 wsa=10042 seh=0x0
+ro-set-acceptconn ret=-1 wsa=10042 seh=0x0
+ro-set-error ret=0 wsa=0 seh=0x0
+ro-set-maxmsg ret=-1 wsa=10022 seh=0x0
+ro-set-connect-time ret=-1 wsa=10042 seh=0x0
+ro-set-bsp-state ret=-1 wsa=10042 seh=0x0

@@ -225,6 +225,7 @@ struct Given {
     listens: bool,
     peers: Vec<SocketAddrV4>,
     receive_timeout: Option<Duration>,
+    send_timeout: Option<Duration>,
     synchronous: bool,
     port_bound: bool,
 }
@@ -269,6 +270,7 @@ pub(super) fn share(ctx: &ApiContext, handle: u32) -> Option<(&'static str, Leaf
         listens: entry.listens,
         peers: entry.peers.clone(),
         receive_timeout: entry.receive_timeout,
+        send_timeout: entry.unsent.timeout,
         synchronous: entry.synchronous,
         port_bound: entry.port_bound,
     };
@@ -300,6 +302,7 @@ pub(super) fn take_in(ctx: &ApiContext, handle: u32, kind: &str, object: &LeafOb
         entry.listens = given.listens;
         entry.peers = given.peers.clone();
         entry.receive_timeout = given.receive_timeout;
+        entry.unsent.timeout = given.send_timeout;
         entry.synchronous = given.synchronous;
         entry.port_bound = given.port_bound;
         set_system_nonblocking(entry, nonblocking);
