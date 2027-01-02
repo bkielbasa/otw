@@ -1234,6 +1234,10 @@ pub struct Dc {
     pub attrs: DcAttrs,
     pub saved: Vec<DcAttrs>,
     pub target: DcTarget,
+    /// Made by CreateIC: an information context.
+    pub ic: bool,
+    /// Made for one monitor's device name (`\\.\DISPLAY1`), not `"DISPLAY"`.
+    pub monitor: bool,
 }
 
 /// Host state behind every GDI handle.
@@ -1450,6 +1454,8 @@ impl GdiState {
                 attrs,
                 saved: Vec::new(),
                 target,
+                ic: false,
+                monitor: false,
             },
         );
         handle
@@ -1744,6 +1750,25 @@ pub fn window_from_dc(shared: &SharedState, hdc: u32) -> u32 {
         Some(DcTarget::Window { hwnd, .. }) if shared.gui.window(*hwnd).is_some() => *hwnd,
         Some(DcTarget::Screen) if shared.ext.get::<DesktopDcs>().0.contains(&hdc) => crate::win32::user::DESKTOP_HWND,
         _ => 0,
+    }
+}
+
+/// Whether `EnumDisplayMonitors` on non-null `hdc` enumerates the display's
+/// monitors (`monitordc2697.c`, `enummon2815.c`, #2815): a whole-screen DC
+/// (`GetDC(NULL)`, `CreateDC("DISPLAY", ...)`), or a live window's DC; false
+/// for a monitor's own DC (`\\.\DISPLAY1`), any `CreateIC` DC, a memory,
+/// printer or metafile DC, or a handle that is no DC.
+pub fn lists_monitors(shared: &SharedState, hdc: u32) -> bool {
+    let Some(dc) = shared.gdi.dcs.get(&hdc) else {
+        return false;
+    };
+    if dc.ic || dc.monitor {
+        return false;
+    }
+    match &dc.target {
+        DcTarget::Screen => true,
+        DcTarget::Window { hwnd, .. } => shared.gui.window(*hwnd).is_some(),
+        DcTarget::Memory | DcTarget::Info => false,
     }
 }
 

@@ -372,19 +372,26 @@ pub fn dispatch(
             let simple = if name.ends_with('W') { "FindFirstFileW" } else { "FindFirstFileA" };
             crate::win32::x64::as_call(ctx, &[arg(0), arg(2)], || call(ctx, memory, "KERNEL32.dll", simple, &[args[0], args[2]]))
         }
-        // EnumDisplayMonitors(hdc, clip, proc, data): the one monitor.
-        "EnumDisplayMonitors" => {
-            let (width, height) = ctx.shared.borrow().gui.screen;
-            let rect = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
-            let bytes: Vec<u8> = [0, 0, width, height].iter().flat_map(|v| (*v as u32).to_le_bytes()).collect();
-            let _ = memory.write_bytes(rect, &bytes);
-            if arg(2) != 0 {
-                let data = arg(3);
-                memory.call_guest_at(arg(2), &[0x0001_0001, u64::from(args[0]), u64::from(rect), data]);
+        // EnumDisplayMonitors(hdc, clip, proc, data): the one monitor, for
+        // NULL, the whole screen's DC or a live window's DC; 0 for a
+        // monitor's own DC, an IC or a non-display/invalid DC (#2815).
+        "EnumDisplayMonitors" => match u32::try_from(arg(0)).ok() {
+            Some(hdc) if hdc == 0 || crate::win32::gdi::lists_monitors(&ctx.shared.borrow(), hdc) => {
+                let (width, height) = ctx.shared.borrow().gui.screen;
+                let rect = ctx.shared.borrow_mut().heap.alloc(16).unwrap_or(0);
+                let bytes: Vec<u8> = [0, 0, width, height].iter().flat_map(|v| (*v as u32).to_le_bytes()).collect();
+                let _ = memory.write_bytes(rect, &bytes);
+                let result = if arg(2) != 0 {
+                    let data = arg(3);
+                    memory.call_guest_at(arg(2), &[0x0001_0001, u64::from(hdc), u64::from(rect), data]).map_or(1, |v| v as u32)
+                } else {
+                    1
+                };
+                ctx.shared.borrow_mut().heap.free(rect);
+                result
             }
-            ctx.shared.borrow_mut().heap.free(rect);
-            1
-        }
+            _ => 0,
+        },
         // SHGetKnownFolderPath(folder id, flags, token, &path): the folders
         // that have a CSIDL, and Downloads, as a CoTaskMemAlloc'd string.
         "SHGetKnownFolderPath" => {

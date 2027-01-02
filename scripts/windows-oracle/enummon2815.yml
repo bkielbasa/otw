@@ -1,0 +1,38 @@
+name: enummon2815
+on:
+  push:
+    branches: [ci-2815]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: EnumDisplayMonitors across DCs and ICs (#2815)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 enummon2815.c user32.lib gdi32.lib winspool.lib
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "enummon2815.exe > out\enummon2815.txt 2>&1"
+          $code = $LASTEXITCODE
+          Get-Content out\enummon2815.txt
+          Write-Host "enummon2815.exe exited with $code"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: enummon2815-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

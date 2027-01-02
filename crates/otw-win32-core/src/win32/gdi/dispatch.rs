@@ -31,6 +31,7 @@ pub fn dispatch(
             ok(handle)
         }
         "CreateDCA" | "CreateICA" => {
+            let ic = name == "CreateICA";
             let driver = read_cstr_at(memory, arg(0)).to_ascii_uppercase();
             let device = read_cstr_at(memory, arg(1)).to_ascii_uppercase();
             // The whole screen by the driver "DISPLAY", or a monitor by
@@ -39,8 +40,9 @@ pub fn dispatch(
             // monitordc2697, #2697).
             let monitor = |name: &[u8]| name == b"\\\\.\\DISPLAY1";
             let path = |name: &[u8]| name.starts_with(b"\\\\.\\");
+            let one_monitor = monitor(&device) || (!path(&device) && monitor(&driver));
             let target =
-                if monitor(&device) || !path(&device) && (driver == b"DISPLAY" || monitor(&driver)) {
+                if one_monitor || (!path(&device) && driver == b"DISPLAY") {
                     DcTarget::Screen
                 } else if printer::is_printer(&String::from_utf8_lossy(&device)) {
                     // The one printer (#644): a DC with no surface, for the
@@ -55,6 +57,9 @@ pub fn dispatch(
                     };
                     let mut shared = ctx.shared.borrow_mut();
                     let handle = shared.gdi.new_dc(DcTarget::Info);
+                    if let Some(dc) = shared.gdi.dcs.get_mut(&handle) {
+                        dc.ic = ic;
+                    }
                     shared.gdi.printers.insert(handle, page);
                     return ok(handle);
                 } else {
@@ -67,7 +72,12 @@ pub fn dispatch(
                     }
                     return ok(0);
                 };
-            let handle = ctx.shared.borrow_mut().gdi.new_dc(target);
+            let mut shared = ctx.shared.borrow_mut();
+            let handle = shared.gdi.new_dc(target);
+            if let Some(dc) = shared.gdi.dcs.get_mut(&handle) {
+                dc.ic = ic;
+                dc.monitor = one_monitor;
+            }
             ok(handle)
         }
         "DeleteDC" => {
