@@ -48,6 +48,16 @@ pub enum Chosen {
     Kept,
 }
 
+/// Which part of the picker has the keyboard (#3019).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Focus {
+    List,
+    AppCenter,
+    Always,
+    Ok,
+    Cancel,
+}
+
 /// The question, while it is shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Picker {
@@ -65,6 +75,8 @@ pub struct Picker {
     pub scroll: usize,
     /// "Always use this program".
     pub always: bool,
+    /// The part of the box with the keyboard.
+    pub focus: Focus,
     /// Started as administrator (Run's Ctrl+Shift+Enter).
     pub admin: bool,
     /// Whether the program chosen opens the target (not when Default apps
@@ -103,7 +115,41 @@ impl Picker {
         // Asked because nothing opens it: the answer is for the kind. Asked
         // for a file that opens already ("Open with"): just this once.
         let opens = kind.as_ref().is_some_and(|kind| assoc_defaults::current(kind, hkcu).is_some_and(|now| usable(&now)));
-        Self { target, kind, choices, registered, selected: 0, scroll: 0, always: !exec || !opens, admin, exec, asker: None }
+        let focus = if choices.is_empty() { Focus::Ok } else { Focus::List };
+        Self { target, kind, choices, registered, selected: 0, scroll: 0, always: !exec || !opens, focus, admin, exec, asker: None }
+    }
+
+    /// The stops Tab and Shift+Tab go round, in reading order.
+    pub fn stops(&self) -> Vec<Focus> {
+        let mut stops = Vec::with_capacity(5);
+        if !self.choices.is_empty() {
+            stops.push(Focus::List);
+        }
+        stops.push(Focus::AppCenter);
+        if self.shows_always() {
+            stops.push(Focus::Always);
+        }
+        stops.push(Focus::Ok);
+        stops.push(Focus::Cancel);
+        stops
+    }
+
+    /// Move the keyboard to the next (`!back`) or previous (`back`) stop.
+    pub fn tab(&mut self, back: bool) {
+        let stops = self.stops();
+        let at = stops.iter().position(|&s| s == self.focus).unwrap_or(0);
+        let step = if back { stops.len() - 1 } else { 1 };
+        self.focus = stops[(at + step) % stops.len()];
+    }
+
+    /// Which button of `[OK, Cancel]` is drawn as chosen (`None` on the
+    /// App Center link, where Enter opens the App Center).
+    pub fn chosen_button(&self) -> Option<usize> {
+        match self.focus {
+            Focus::List | Focus::Always | Focus::Ok => Some(0),
+            Focus::Cancel => Some(1),
+            Focus::AppCenter => None,
+        }
     }
 
     /// Whether a link asks which program opens it rather than opening:

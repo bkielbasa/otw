@@ -62,16 +62,17 @@ fn own_signature(name: &str) -> Option<&'static str> {
         | "glDrawBuffers" | "glGetStringi" | "glBlendEquationSeparate" | "glStencilMaskSeparate" | "glClampColor"
         | "glEnablei" | "glDisablei" | "glIsEnabledi" | "glGetInteger64v" | "glGenQueries" | "glDeleteQueries"
         | "glBeginQuery" | "glGenSamplers" | "glDeleteSamplers" | "glBindSampler" | "glPointParameterfv"
-        | "glPointParameteri" | "glPointParameteriv" | "glDebugMessageCallback" | "glFenceSync" | "glGetInfoLogARB_"
-        | "glGetObjectParameterivARB_" | "glHintPGI" | "glVertexAttrib1fv" | "glVertexAttrib2fv" | "glVertexAttrib3fv"
+        | "glPointParameteri" | "glPointParameteriv" | "glDebugMessageCallback" | "glFenceSync" | "glHintPGI"
+        | "glVertexAttrib1fv" | "glVertexAttrib2fv" | "glVertexAttrib3fv"
         | "glVertexAttrib4fv" | "glVertexAttrib4Nubv" | "glVertexAttrib4ubv" | "glVertexAttrib4iv" | "glVertexAttribI4iv"
         | "glVertexAttribI4uiv" | "glVertexAttrib1dv" | "glVertexAttrib2dv" | "glVertexAttrib3dv" | "glVertexAttrib4dv"
         | "glVertexAttrib4Nbv" | "glVertexAttrib4Nsv" | "glVertexAttrib4Niv" | "glVertexAttrib4Nusv" | "glVertexAttrib4Nuiv"
         | "glVertexAttrib4sv" | "glVertexAttrib4bv" | "glVertexAttrib4usv" | "glVertexAttrib4uiv" | "glVertexAttrib1sv"
         | "glVertexAttrib2sv" | "glVertexAttrib3sv" | "glMultiTexCoord1fv" | "glMultiTexCoord2fv" | "glMultiTexCoord3fv"
         | "glMultiTexCoord4fv" | "glMultiTexCoord1dv" | "glMultiTexCoord2dv" | "glMultiTexCoord3dv" | "glMultiTexCoord4dv"
-        | "glMultiTexCoord1i" | "glMultiTexCoord1s"
-        | "glGetQueryiv_" | "glGetAttachedObjectsARB_" => "ii",
+        | "glMultiTexCoord1iv" | "glMultiTexCoord2iv" | "glMultiTexCoord3iv" | "glMultiTexCoord4iv"
+        | "glMultiTexCoord1sv" | "glMultiTexCoord2sv" | "glMultiTexCoord3sv" | "glMultiTexCoord4sv"
+        | "glMultiTexCoord1i" | "glMultiTexCoord1s" => "ii",
         "glBufferData" | "glBufferSubData" | "glGetBufferSubData" | "glMapBufferRange" | "glFramebufferRenderbuffer"
         | "glRenderbufferStorage" | "glShaderSource" | "glGetShaderInfoLog" | "glGetShaderSource" | "glGetProgramInfoLog"
         | "glGetAttachedShaders" | "glUniformMatrix2fv" | "glUniformMatrix3fv" | "glUniformMatrix4fv"
@@ -79,8 +80,10 @@ fn own_signature(name: &str) -> Option<&'static str> {
         | "glUniformMatrix3x4fv" | "glUniformMatrix4x3fv" | "glDrawArraysInstanced" | "glMultiDrawArrays"
         | "glStencilFuncSeparate" | "glStencilOpSeparate" | "glGetActiveUniformBlockiv" | "glGetUniformIndices"
         | "glFramebufferTexture" | "glGetFramebufferAttachmentParameteriv" | "glBlendFuncSeparatei" | "glGetInfoLogARB"
-        | "glObjectLabel" | "glGetSynciv_" | "glGetActiveUniformsiv_" | "glUniform3i" | "glUniform3ui" | "glBindFragDataLocationIndexed" => "iiii",
-        "glGetBufferParameteriv" | "glGetShaderiv" | "glGetProgramiv" | "glBindAttribLocation" | "glBindFragDataLocation"
+        | "glObjectLabel" | "glUniform3i" | "glUniform3ui" | "glBindFragDataLocationIndexed"
+        | "glSecondaryColorPointer" => "iiii",
+        "glGetBufferParameteriv" | "glGetBufferPointerv" | "glGetShaderiv" | "glGetProgramiv" | "glBindAttribLocation"
+        | "glBindFragDataLocation"
         | "glUniform1fv" | "glUniform2fv" | "glUniform3fv" | "glUniform4fv" | "glUniform1iv" | "glUniform2iv"
         | "glUniform3iv" | "glUniform4iv" | "glUniform1uiv" | "glUniform2uiv" | "glUniform3uiv" | "glUniform4uiv"
         | "glGetUniformfv" | "glGetUniformiv" | "glGetUniformuiv" | "glGetVertexAttribiv" | "glGetVertexAttribfv"
@@ -89,16 +92,15 @@ fn own_signature(name: &str) -> Option<&'static str> {
         | "glGetBooleani_v" | "glGetQueryObjectiv" | "glGetQueryObjectuiv" | "glGetQueryObjecti64v"
         | "glGetQueryObjectui64v" | "glGetQueryiv" | "glSamplerParameteri" | "glSamplerParameteriv"
         | "glSamplerParameterfv" | "glUniform2i" | "glUniform2ui" | "glGetObjectParameterivARB"
-        | "glGetObjectParameterfvARB" | "glDrawArraysInstanced_" | "glTexParameterIiv" | "glTexParameterIuiv"
-        | "glMultiTexCoord2i" | "glMultiTexCoord2s" | "glSecondaryColor3ub_"
+        | "glGetObjectParameterfvARB" | "glTexParameterIiv" | "glTexParameterIuiv"
+        | "glMultiTexCoord2i" | "glMultiTexCoord2s" | "glFogCoordPointer"
         | "glGetTexParameterIiv" | "glGetTexParameterIuiv" => "iii",
         "glDrawElementsInstanced" | "glDrawElementsBaseVertex" | "glFramebufferTexture2D" | "glBindBufferRange"
         | "glCopyBufferSubData" | "glRenderbufferStorageMultisample" | "glVertexAttribIPointer" | "glColorMaski"
-        | "glUniform4i" | "glUniform4ui" | "glFramebufferTextureLayer" | "glDebugMessageInsert_" => "iiiii",
-        "glVertexAttribPointer" | "glDrawRangeElementsBaseVertex_" | "glFramebufferTexture3D" | "glDebugMessageControl"
-        | "glDrawElementsInstancedBaseVertex" | "glMultiDrawElements" | "glGetDebugMessageLog_" => "iiiiii",
-        "glGetActiveUniform" | "glGetActiveAttrib" | "glDrawRangeElementsBaseVertex" | "glGetActiveUniformBlockName_"
-        | "glGetActiveUniformName_" => "iiiiiii",
+        | "glUniform4i" | "glUniform4ui" | "glFramebufferTextureLayer" | "glMultiDrawElements" => "iiiii",
+        "glVertexAttribPointer" | "glFramebufferTexture3D" | "glDebugMessageControl"
+        | "glDrawElementsInstancedBaseVertex" => "iiiiii",
+        "glGetActiveUniform" | "glGetActiveAttrib" | "glDrawRangeElementsBaseVertex" => "iiiiiii",
         "glBlitFramebuffer" => "iiiiiiiiii",
         "glTexImage3D" => "iiiiiiiiii",
         "glTexSubImage3D" => "iiiiiiiiiii",
@@ -117,7 +119,6 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glGetSamplerParameteriv" | "glGetSamplerParameterfv" => "iii",
         "glFogCoordd" => "d",
         "glFogCoorddv" => "i",
-        "glEndQueryIndexed_" => "ii",
         "glGetActiveUniformBlockName" | "glGetActiveUniformName" | "glGetActiveUniformsiv" | "glGetSynciv" => "iiiii",
         "glCreateProgram" | "glGetGraphicsResetStatus" | "glEndConditionalRender" | "glPopDebugGroup" | "glReleaseShaderCompiler" => "",
         "glCreateShader" | "glCompileShader" | "glDeleteShader" | "glIsShader" | "glLinkProgram" | "glUseProgram"
@@ -125,10 +126,9 @@ fn own_signature(name: &str) -> Option<&'static str> {
         | "glEnableVertexAttribArray" | "glDisableVertexAttribArray" | "glBindVertexArray" | "glIsVertexArray"
         | "glIsFramebuffer" | "glCheckFramebufferStatus" | "glIsRenderbuffer" | "glGenerateMipmap" | "glEndQuery"
         | "glDeleteSync" | "glIsSync" | "glProvokingVertex" | "glPrimitiveRestartIndex" | "glDeleteObjectARB"
-        | "glGetHandleARB" | "glIsQuery" | "glIsSampler" | "glMinSampleShading" | "glClientActiveTexture_"
-        | "glFogCoordf_" | "glBeginConditionalRender_"
-        | "glVertexAttrib1f_" => "i",
-        "glUniform1f" | "glVertexAttrib1f" | "glPointParameterf" | "glMultiTexCoord1f" | "glSamplerParameterf_" => "if",
+        | "glGetHandleARB" | "glIsQuery" | "glIsSampler" | "glMinSampleShading"
+        | "glLoadTransposeMatrixf" | "glLoadTransposeMatrixd" | "glMultTransposeMatrixf" | "glMultTransposeMatrixd" => "i",
+        "glUniform1f" | "glVertexAttrib1f" | "glPointParameterf" | "glMultiTexCoord1f" => "if",
         "glUniform2f" | "glVertexAttrib2f" | "glMultiTexCoord2f" => "iff",
         "glUniform3f" | "glVertexAttrib3f" | "glMultiTexCoord3f" => "ifff",
         "glUniform4f" | "glVertexAttrib4f" | "glMultiTexCoord4f" => "iffff",
@@ -138,20 +138,24 @@ fn own_signature(name: &str) -> Option<&'static str> {
         "glVertexAttrib4d" | "glMultiTexCoord4d" => "idddd",
         "glVertexAttrib4Nub" | "glVertexAttribI4i" | "glVertexAttribI4ui" | "glVertexAttrib4s" | "glMultiTexCoord4i"
         | "glMultiTexCoord4s" => "iiiii",
-        "glVertexAttrib2s" | "glMultiTexCoord3i_" => "iii",
-        "glVertexAttrib3s" | "glMultiTexCoord3i" | "glMultiTexCoord3s" | "glSecondaryColor3ub_x" => "iiii",
-        "glUniform1i" | "glUniform1ui" | "glVertexAttrib1s" | "glSecondaryColor3ub__" => "ii",
-        "glSamplerParameterf" | "glTexParameterf_" => "iif",
+        "glVertexAttrib2s" => "iii",
+        "glVertexAttrib3s" | "glMultiTexCoord3i" | "glMultiTexCoord3s" => "iiii",
+        "glUniform1i" | "glUniform1ui" | "glVertexAttrib1s" => "ii",
+        "glSamplerParameterf" => "iif",
         "glClearBufferfi" => "iifi",
         "glSampleCoverage" | "glSampleCoverageARB" => "fi",
         "glSecondaryColor3f" | "glWindowPos3f" => "fff",
-        "glSecondaryColor3ub" => "iii",
+        "glSecondaryColor3d" => "ddd",
+        "glSecondaryColor3b" | "glSecondaryColor3i" | "glSecondaryColor3s" | "glSecondaryColor3ub" | "glSecondaryColor3ui"
+        | "glSecondaryColor3us" => "iii",
         "glWindowPos2f" | "glDepthRangef" => "ff",
         "glFogCoordf" | "glClearDepthf" => "f",
-        "glWindowPos2iv" | "glWindowPos2fv" | "glWindowPos2dv" | "glWindowPos3iv" | "glWindowPos3fv" | "glWindowPos3dv"
-        | "glSecondaryColor3fv" | "glSecondaryColor3ubv" | "glFogCoordfv" => "i",
-        "glWindowPos2i" | "glVertexAttribI1i" => "ii",
-        "glWindowPos3i" | "glTexBuffer" => "iii",
+        "glWindowPos2iv" | "glWindowPos2fv" | "glWindowPos2dv" | "glWindowPos2sv" | "glWindowPos3iv" | "glWindowPos3fv"
+        | "glWindowPos3dv" | "glWindowPos3sv" | "glSecondaryColor3bv" | "glSecondaryColor3dv" | "glSecondaryColor3fv"
+        | "glSecondaryColor3iv" | "glSecondaryColor3sv" | "glSecondaryColor3ubv" | "glSecondaryColor3uiv"
+        | "glSecondaryColor3usv" | "glFogCoordfv" => "i",
+        "glWindowPos2i" | "glWindowPos2s" | "glVertexAttribI1i" => "ii",
+        "glWindowPos3i" | "glWindowPos3s" | "glTexBuffer" => "iii",
         "glWindowPos2d" => "dd",
         "glWindowPos3d" => "ddd",
         "glClientWaitSync" | "glWaitSync" => "iiq",
@@ -213,10 +217,6 @@ pub const EXTENSIONS: &[&str] = &[
     "GL_ARB_multisample",
     "GL_ARB_blend_func_extended",
 ];
-
-fn x64(ctx: &ApiContext) -> bool {
-    ctx.shared.borrow().x64
-}
 
 /// (`at` whole, here and in the helpers below: a 64-bit program's array
 /// may be above 4 GiB, #2226.)
@@ -300,10 +300,9 @@ fn vao_mut(c: &mut Context) -> &mut gl_objects::VertexArray {
 use super::objects as gl_objects;
 
 /// Perform a call of a function here; None when it is not one.
-pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &str, a: &Args) -> Option<u64> {
+pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &str, a: &Args, wide: bool) -> Option<u64> {
     let name = canonical(name);
     own_signature(name)?;
-    let wide = x64(ctx);
     let ptr_size = if wide { 8 } else { 4 };
     Some(match name {
         // ── Buffer objects ──────────────────────────────────────────
@@ -317,7 +316,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glDeleteBuffers" => {
             let list = names(memory, a.u(0), a.p(1));
-            cur(ctx, thread, |c, _| {
+            cur(ctx, thread, |c, client| {
                 for b in list.into_iter().filter(|b| *b != 0) {
                     c.objects.buffers.remove(&b);
                     if c.array_buffer == b {
@@ -329,6 +328,14 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                     }
                     for at in v.attribs.iter_mut().filter(|at| at.buffer == b) {
                         at.buffer = 0;
+                    }
+                    for arr in [&mut client.vertex, &mut client.color, &mut client.secondary_color, &mut client.texcoord, &mut client.normal, &mut client.fog, &mut client.edge] {
+                        if arr.buffer == b {
+                            arr.buffer = 0;
+                        }
+                    }
+                    for arr in client.multi.iter_mut().filter(|arr| arr.buffer == b) {
+                        arr.buffer = 0;
                     }
                     c.other_buffers.retain(|_, x| *x != b);
                 }
@@ -408,6 +415,25 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
                 })
             });
             let _ = memory.write_u32_at(out, value);
+            0
+        }
+        "glGetBufferPointerv" => {
+            let (target, pname, out) = (a.u(0), a.u(1), a.p(2));
+            let pointer = cur(ctx, thread, |c, _| {
+                if !matches!(target, 0x8892 | 0x8893 | 0x88EB | 0x88EC | 0x8A11 | 0x8C2A | 0x8C8E | 0x8F36 | 0x8F37) || pname != 0x88BD {
+                    set_error(c, gl::GL_INVALID_ENUM);
+                    return None;
+                }
+                let b = bound_buffer(c, target);
+                let Some(buf) = c.objects.buffers.get(&b).filter(|_| b != 0) else {
+                    set_error(c, gl::GL_INVALID_OPERATION);
+                    return None;
+                };
+                Some(buf.mapped.map_or(0, |(va, ..)| u64::from(va)))
+            });
+            if let Some(p) = pointer {
+                let _ = if wide { memory.write_u64_at(out, p) } else { memory.write_u32_at(out, p as u32) };
+            }
             0
         }
         "glMapBuffer" | "glMapBufferRange" => {
@@ -582,6 +608,57 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             let _ = if wide { memory.write_u64_at(a.p(2), pointer) } else { memory.write_u32_at(a.p(2), pointer as u32) };
             0
         }
+        "glLoadTransposeMatrixf" | "glLoadTransposeMatrixd" | "glMultTransposeMatrixf" | "glMultTransposeMatrixd" => {
+            let m = super::shading::transpose(&super::api::matrix_at(memory, a.p(0), name.ends_with('d')));
+            let cmd = if name.starts_with("glLoad") { Cmd::LoadMatrix(m) } else { Cmd::MultMatrix(m) };
+            cur(ctx, thread, |c, _| c.command(cmd));
+            0
+        }
+        "glSecondaryColorPointer" => {
+            let (size, kind, stride, pointer) = (a.i(0), a.u(1), a.i(2), a.p(3));
+            cur(ctx, thread, |c, client| {
+                if (size != 3 && size as u32 != 0x80E1) || stride < 0 {
+                    return set_error(c, gl::GL_INVALID_VALUE);
+                }
+                if !matches!(kind, 0x1400..=0x1406 | 0x140A | 0x140B) {
+                    return set_error(c, gl::GL_INVALID_ENUM);
+                }
+                client.secondary_color = super::api::Array {
+                    enabled: client.secondary_color.enabled,
+                    size: size as u32,
+                    kind,
+                    stride: stride as u32,
+                    pointer,
+                    buffer: c.array_buffer,
+                };
+            });
+            0
+        }
+        "glFogCoordPointer" => {
+            let (kind, stride, pointer) = (a.u(0), a.i(1), a.p(2));
+            cur(ctx, thread, |c, client| {
+                if stride < 0 {
+                    return set_error(c, gl::GL_INVALID_VALUE);
+                }
+                if !matches!(kind, 0x1406 | 0x140A | 0x140B) {
+                    return set_error(c, gl::GL_INVALID_ENUM);
+                }
+                client.fog = super::api::Array {
+                    enabled: client.fog.enabled,
+                    size: 1,
+                    kind,
+                    stride: stride as u32,
+                    pointer,
+                    buffer: c.array_buffer,
+                };
+            });
+            0
+        }
+        n if n.starts_with("glSecondaryColor3") => {
+            let c = secondary_color(memory, n, a);
+            cur(ctx, thread, |ctx, _| ctx.command(Cmd::SecondaryColor(c)));
+            0
+        }
         n if n.starts_with("glVertexAttrib") => {
             vertex_attrib(ctx, memory, thread, n, a);
             0
@@ -591,15 +668,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
             let unit = a.u(0).wrapping_sub(0x84C0);
             let count = n[15..].chars().next().and_then(|c| c.to_digit(10)).unwrap_or(4) as usize;
             let values: Vec<f32> = if n.ends_with('v') {
-                let double = n.ends_with("dv");
-                if double {
-                    let bytes = memory.read_bytes_at(a.p(1), count * 8).unwrap_or_default();
-                    (0..count).map(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32)).collect()
-                } else {
-                    read_floats(memory, a.p(1), count)
-                }
+                super::api::read_values(memory, a.p(1), super::api::suffix_kind(n), count, false)
             } else if n.ends_with('f') || n.ends_with('d') {
                 (1..=count).map(|i| a.f(i)).collect()
+            } else if n.ends_with('s') {
+                (1..=count).map(|i| a.u(i) as u16 as i16 as f32).collect()
             } else {
                 (1..=count).map(|i| a.i(i) as f32).collect()
             };
@@ -1327,15 +1400,14 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         n if n.starts_with("glWindowPos") => {
             let count = if n.starts_with("glWindowPos3") { 3 } else { 2 };
-            let v: Vec<f32> = match &n[12..] {
-                "fv" => read_floats(memory, a.p(0), count),
-                "iv" => read_words(memory, a.p(0), count).into_iter().map(|x| x as i32 as f32).collect(),
-                "dv" => {
-                    let bytes = memory.read_bytes_at(a.p(0), count * 8).unwrap_or_default();
-                    (0..count).map(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32)).collect()
-                }
-                "f" | "d" => (0..count).map(|i| a.f(i)).collect(),
-                _ => (0..count).map(|i| a.i(i) as f32).collect(),
+            let v: Vec<f32> = if n.ends_with('v') {
+                super::api::read_values(memory, a.p(0), super::api::suffix_kind(n), count, false)
+            } else if n.ends_with('f') || n.ends_with('d') {
+                (0..count).map(|i| a.f(i)).collect()
+            } else if n.ends_with('s') {
+                (0..count).map(|i| a.u(i) as u16 as i16 as f32).collect()
+            } else {
+                (0..count).map(|i| a.i(i) as f32).collect()
             };
             let z = if count == 3 { v[2] } else { 0.0 };
             cur(ctx, thread, |c, _| c.command(Cmd::WindowPos([v[0], v[1], z])));
@@ -1357,8 +1429,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
         }
         "glClampColor" | "glPrimitiveRestartIndex" | "glMinSampleShading"
         | "glDebugMessageCallback" | "glDebugMessageControl" | "glDebugMessageInsert" | "glObjectLabel"
-        | "glPushDebugGroup" | "glPopDebugGroup" | "glReleaseShaderCompiler" | "glHintPGI" | "glSecondaryColor3f"
-        | "glSecondaryColor3ub" | "glSecondaryColor3fv" | "glSecondaryColor3ubv"
+        | "glPushDebugGroup" | "glPopDebugGroup" | "glReleaseShaderCompiler" | "glHintPGI"
         | "glPolygonOffsetClamp" => 0,
         "glTexParameterIiv" | "glTexParameterIuiv" => {
             // The values as they are (an integer texture's border colour
@@ -1834,6 +1905,57 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, 
     })
 }
 
+/// glSecondaryColor3{b,s,i,ub,us,ui,f,d}[v]: OpenGL 1.4 Table 2.6
+/// normalized integer conversions for integer forms, unclamped floats.
+fn secondary_color(memory: &mut dyn GuestMemory, name: &str, a: &Args) -> [f32; 3] {
+    let rest = &name["glSecondaryColor3".len()..];
+    let (kind, pointer) = match rest.strip_suffix('v') {
+        Some(k) => (k, true),
+        None => (rest, false),
+    };
+    let norm = |raw: u32| -> f32 {
+        (match kind {
+            "b" => (2.0 * f64::from(raw as u8 as i8) + 1.0) / 255.0,
+            "s" => (2.0 * f64::from(raw as u16 as i16) + 1.0) / 65535.0,
+            "i" => (2.0 * f64::from(raw as i32) + 1.0) / 4_294_967_295.0,
+            "ub" => f64::from(raw & 0xFF) / 255.0,
+            "us" => f64::from(raw & 0xFFFF) / 65535.0,
+            _ => f64::from(raw) / 4_294_967_295.0,
+        }) as f32
+    };
+    if !pointer {
+        if matches!(kind, "f" | "d") {
+            return [a.f(0), a.f(1), a.f(2)];
+        }
+        return core::array::from_fn(|i| norm(a.u(i)));
+    }
+    match kind {
+        "f" => {
+            let v = read_floats(memory, a.p(0), 3);
+            [v[0], v[1], v[2]]
+        }
+        "d" => {
+            let bytes = memory.read_bytes_at(a.p(0), 24).unwrap_or_default();
+            core::array::from_fn(|i| bytes.get(i * 8..i * 8 + 8).map_or(0.0, |b| f64::from_le_bytes(b.try_into().unwrap_or([0; 8])) as f32))
+        }
+        "b" | "ub" => {
+            let bytes = memory.read_bytes_at(a.p(0), 3).unwrap_or_default();
+            core::array::from_fn(|i| norm(u32::from(bytes.get(i).copied().unwrap_or(0))))
+        }
+        "s" | "us" => {
+            let bytes = memory.read_bytes_at(a.p(0), 6).unwrap_or_default();
+            core::array::from_fn(|i| {
+                let raw = bytes.get(i * 2..i * 2 + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+                norm(u32::from(raw))
+            })
+        }
+        _ => {
+            let words = read_words(memory, a.p(0), 3);
+            core::array::from_fn(|i| norm(words[i]))
+        }
+    }
+}
+
 /// glVertexAttrib{1,2,3,4}{f,s,d,Nub...}[v] and glVertexAttribI4*.
 fn vertex_attrib(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &str, a: &Args) {
     let rest = &name[14..];
@@ -1995,7 +2117,7 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
         /// Its vertex shader reads gl_VertexID.
         numbered: bool,
         generic: Vec<(usize, Attrib, Option<Vec<u8>>)>,
-        fixed: [(Attrib, Option<Vec<u8>>); 5],
+        fixed: [(Attrib, Option<Vec<u8>>); 7],
         current: GlVertex,
         current_generic: [[u32; 4]; MAX_ATTRIBS],
     }
@@ -2019,7 +2141,7 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
             buffer: arr.buffer,
             divisor: 0,
         };
-        let float = |k: u32| k == 0x1406 || k == 0x140A;
+        let float = |k: u32| matches!(k, 0x1406 | 0x140A | 0x140B);
         let attribs = [
             fixed_attrib(&client.vertex, false),
             fixed_attrib(&client.color, !float(client.color.kind)),
@@ -2027,6 +2149,11 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
             Attrib { size: 3, ..fixed_attrib(&client.normal, !float(client.normal.kind)) },
             // glEdgeFlagPointer: GLbooleans.
             Attrib { size: 1, kind: 0x1401, ..fixed_attrib(&client.edge, false) },
+            Attrib {
+                size: if client.secondary_color.size == 0x80E1 { 0x80E1 } else { 3 },
+                ..fixed_attrib(&client.secondary_color, !float(client.secondary_color.kind))
+            },
+            Attrib { size: 1, ..fixed_attrib(&client.fog, false) },
         ];
         let fixed = attribs.map(|at| {
             let bytes = if at.enabled { array_bytes(c, &at, lo, hi) } else { None };
@@ -2077,6 +2204,13 @@ pub fn draw(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, mode: u
         }
         if let Some(s) = &fixed[4] {
             v.edge = f(s)[0] != 0.0;
+        }
+        if let Some(s) = &fixed[5] {
+            let c = f(s);
+            v.secondary = [c[0], c[1], c[2]];
+        }
+        if let Some(s) = &fixed[6] {
+            v.fog = f(s)[0];
         }
         v
     };

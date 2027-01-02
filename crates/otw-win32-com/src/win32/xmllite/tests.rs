@@ -215,8 +215,16 @@ impl Program {
             }
             Err(error) => text += &format!("=!{error:08x}"),
         }
-        if !attribute && self.method(reader, "IsEmptyElement", &[]) != 0 {
-            text += " /";
+        let is_default = self.method(reader, "IsDefault", &[]) != 0;
+        if attribute {
+            if is_default {
+                text += " default";
+            }
+        } else {
+            assert!(!is_default);
+            if self.method(reader, "IsEmptyElement", &[]) != 0 {
+                text += " /";
+            }
         }
         text
     }
@@ -253,10 +261,7 @@ impl Program {
                 assert_eq!(self.text(reader, "GetValue"), Err(hr));
                 // Once wrong, the same again.
                 assert_eq!(self.method(reader, "Read", &[0]), hr);
-                lines.push(match hr {
-                    parse::RECURSION | parse::MAX_EXPANSION => format!("! {hr:08x}"),
-                    _ => format!("! {hr:08x} {line}:{position}"),
-                });
+                lines.push(format!("! {hr:08x} {line}:{position}"));
                 return lines;
             }
             lines.push(self.line_of_the_node(reader, false));
@@ -562,4 +567,227 @@ fn the_functions_and_methods_answer_as_on_windows() {
         assert_eq!(p.method(reader, "Release", &[]), 0);
         assert_eq!(p.m.references, 1, "every reference to the stream given back");
     }
+}
+
+fn walk_dtd(document: &str) -> Vec<String> {
+    let mut p = Program::new(8);
+    let reader = p.reader();
+    assert_eq!(p.method(reader, "SetProperty", &[DTD_PROCESSING as u64, 1]), S_OK);
+    let stream = p.stream(document.as_bytes());
+    assert_eq!(p.method(reader, "SetInput", &[stream]), S_OK);
+    let lines = p.walk(reader);
+    assert_eq!(p.method(reader, "Release", &[]), 0);
+    lines
+}
+
+#[test]
+fn dtd_markup_entities_expand_nodes_and_enforce_entity_boundaries() {
+    // Nested markup entities, attributes, namespaces, comments, CDATA, PIs,
+    // character-ref markup (`&#60;`) vs literal predefined (`&lt;`), and text coalescing.
+    let doc = concat!(
+        "<!DOCTYPE root [",
+        "<!ENTITY inner \"<p:c xmlns:p='urn:p' p:k='1'/>\">",
+        "<!ENTITY mid \"pre<b>&inner;<!--cm--><![CDATA[cd]]><?pi v?>&#60;empty/&#62;&lt;tag&gt;</b>post\">",
+        "]><root>a&mid;z</root>",
+    );
+    let got = walk_dtd(doc);
+    assert_eq!(
+        &got[1..],
+        &[
+            "1 0 1:163 root",
+            "3 1 1:168 =apre",
+            "1 1 1:83 b",
+            "1 2 1:34 {urn:p}p:c /",
+            "@ 3 1:38 {XMLNS}xmlns:p=urn:p",
+            "@ 3 1:54 {urn:p}p:k=1",
+            "8 2 1:96 =cm",
+            "4 2 1:110 =cd",
+            "7 2 1:117 pi=v",
+            "1 2 1:128 empty /",
+            "3 2 1:139 =<tag>",
+            "15 2 1:152 b",
+            "3 1 1:154 =postz",
+            "15 1 1:177 root",
+            "eof",
+        ]
+    );
+
+    // Well-formedness across entity boundaries: elements, tags, comments, CDATA, PIs
+    // and references cannot start in an entity and close outside (or vice versa).
+    for (bad, code) in [
+        ("<!DOCTYPE a [<!ENTITY e \"<b>\">]><a>&e;</b></a>", parse::INPUT_END),
+        ("<!DOCTYPE a [<!ENTITY e \"<b>x\">]><a>&e;</b></a>", parse::INPUT_END),
+        ("<!DOCTYPE a [<!ENTITY e \"</b>\">]><a><b>&e;</a>", parse::ELEMENT_MATCH),
+        ("<!DOCTYPE a [<!ENTITY e \"<b\">]><a>&e;/></a>", parse::BAD_START),
+        ("<!DOCTYPE a [<!ENTITY e \"<b k='1'\">]><a>&e;/></a>", parse::INPUT_END),
+        ("<!DOCTYPE a [<!ENTITY e \"<!-- x\">]><a>&e; --></a>", parse::BAD_COMMENT),
+        ("<!DOCTYPE a [<!ENTITY e \"<![CDATA[x\">]><a>&e;]]></a>", parse::CDATA_OPEN),
+        ("<!DOCTYPE a [<!ENTITY e \"<?p x\">]><a>&e;?></a>", parse::BAD_PI),
+        ("<!DOCTYPE a [<!ENTITY e \"&amp\">]><a>&e;;</a>", parse::SEMICOLON),
+        ("<!DOCTYPE a [<!ENTITY e \"<b></b>\">]><a x=\"&e;\"/>", parse::LESS_THAN),
+        ("<!DOCTYPE a [<!ENTITY f \"&e;\"><!ENTITY e \"<b x='&f;'/>\">]><a>&e;</a>", parse::RECURSION),
+    ] {
+        let lines = walk_dtd(bad);
+        let last = lines.last().unwrap();
+        assert!(last.starts_with(&format!("! {code:08x} ")), "{bad} -> {lines:?}");
+    }
+
+    // `&lt;` inside an entity is still allowed in attribute values (`<` literal is not).
+    let lines = walk_dtd("<!DOCTYPE a [<!ENTITY e \"&lt;\">]><a x=\"&e;\"/>");
+    assert_eq!(&lines[1..], &["1 0 1:35 a /", "@ 1 1:37 x=<", "eof"]);
+
+    // MaxElementDepth counts elements expanded from entities too.
+    let mut p = Program::new(8);
+    let reader = p.reader();
+    p.method(reader, "SetProperty", &[DTD_PROCESSING as u64, 1]);
+    p.method(reader, "SetProperty", &[MAX_ELEMENT_DEPTH as u64, 2]);
+    let stream = p.stream(b"<!DOCTYPE a [<!ENTITY e \"<b><c/></b>\">]><a>&e;</a>");
+    p.method(reader, "SetInput", &[stream]);
+    let lines = p.walk(reader);
+    assert!(lines.last().unwrap().starts_with(&format!("! {:08x} ", parse::MAX_DEPTH)), "{lines:?}");
+    p.method(reader, "Release", &[]);
+}
+
+#[test]
+fn attlist_defaults_and_non_cdata_normalization() {
+    // All tokenized/enumerated types normalize #x20; CDATA preserves spaces;
+    // character refs &#9;/&#10; survive non-CDATA trimming while &#32; and literal whitespace collapse;
+    // first ATTLIST declaration for an (element, attribute) wins; multiple ATTLISTs merge.
+    let doc = concat!(
+        "<!DOCTYPE root [",
+        "<!ENTITY sp \"  one\t\ntwo  \">",
+        "<!NOTATION n1 SYSTEM 'n1'><!NOTATION n2 SYSTEM 'n2'>",
+        "<!ATTLIST root",
+        "  cd CDATA '  keep  '",
+        "  id ID #IMPLIED",
+        "  idr IDREF #IMPLIED",
+        "  idrs IDREFS '  a   b  '",
+        "  ent ENTITY #IMPLIED",
+        "  ents ENTITIES #IMPLIED",
+        "  nmt NMTOKEN #REQUIRED",
+        "  nmts NMTOKENS '&sp;'",
+        "  not NOTATION ( n1 | n2 ) ' n1 '",
+        "  en ( 0 | 1 | yes-no ) #FIXED '  yes-no  '",
+        "  tab NMTOKENS ' &#9; x &#10; '",
+        "  cd NMTOKEN 'ignored-second'",
+        "  id CDATA 'ignored-default'",
+        ">",
+        "<!ATTLIST root extra CDATA 'from-second-attlist' cd CDATA 'ignored-third'>",
+        "]><root id='  myid  ' idr='\t r1 \n' ent='  e1  ' ents='  e1 \n\t e2  ' nmt='  tok  ' tab=' &#9;  x   y &#10; '/>",
+    );
+    let got = walk_dtd(doc);
+    assert_eq!(
+        &got[1..],
+        &[
+            "1 0 2:488 root /",
+            "@ 1 2:493 id=myid",
+            "@ 1 2:507 idr=r1",
+            "@ 1 3:3 ent=e1",
+            "@ 1 3:16 ents=e1 e2",
+            "@ 1 4:9 nmt=tok",
+            "@ 1 4:23 tab=\\t x y \\n",
+            "@ 1 2:76 cd=  keep   default",
+            "@ 1 2:133 idrs=a b default",
+            "@ 1 2:226 nmts=one two default",
+            "@ 1 2:248 not=n1 default",
+            "@ 1 2:281 en=yes-no default",
+            "@ 1 2:426 extra=from-second-attlist default",
+            "eof",
+        ]
+    );
+
+    // Explicit attribute overrides ATTLIST default (`IsDefault() == 0`), and
+    // `MoveToAttributeByName` finds defaulted attributes including namespaced ones.
+    let ns_doc = concat!(
+        "<!DOCTYPE p:a [",
+        "<!ATTLIST p:a",
+        "  xmlns:p CDATA #FIXED 'urn:p'",
+        "  d CDATA 'def'",
+        "  o CDATA 'orig'",
+        "  p:k NMTOKEN '  val  '",
+        "  xml:space (default|preserve) 'preserve'>",
+        "]><p:a o='explicit'/>",
+    );
+    let mut p = Program::new(8);
+    let reader = p.reader();
+    p.method(reader, "SetProperty", &[DTD_PROCESSING as u64, 1]);
+    let stream = p.stream(ns_doc.as_bytes());
+    p.method(reader, "SetInput", &[stream]);
+    assert_eq!(p.method(reader, "Read", &[0]), S_OK); // DOCTYPE
+    assert_eq!(p.method(reader, "Read", &[0]), S_OK); // <p:a>
+    assert_eq!(p.string(reader, "GetNamespaceUri"), "urn:p");
+    assert_eq!(p.number(reader, "GetAttributeCount"), (5, S_OK));
+    assert_eq!(p.method(reader, "IsDefault", &[]), 0);
+
+    let (o_w, d_w, k_w, sp_w, urn_p, xml_ns) = (
+        p.put_wide(0x700, "o"),
+        p.put_wide(0x710, "d"),
+        p.put_wide(0x720, "k"),
+        p.put_wide(0x730, "space"),
+        p.put_wide(0x740, "urn:p"),
+        p.put_wide(0x760, "http://www.w3.org/XML/1998/namespace"),
+    );
+    assert_eq!(p.method(reader, "MoveToAttributeByName", &[o_w, 0]), S_OK);
+    assert_eq!((p.string(reader, "GetValue"), p.method(reader, "IsDefault", &[])), ("explicit".into(), 0));
+
+    assert_eq!(p.method(reader, "MoveToAttributeByName", &[d_w, 0]), S_OK);
+    assert_eq!((p.string(reader, "GetValue"), p.method(reader, "IsDefault", &[])), ("def".into(), 1));
+
+    assert_eq!(p.method(reader, "MoveToAttributeByName", &[k_w, urn_p]), S_OK);
+    assert_eq!(p.string(reader, "GetQualifiedName"), "p:k");
+    assert_eq!(p.string(reader, "GetPrefix"), "p");
+    assert_eq!(p.string(reader, "GetLocalName"), "k");
+    assert_eq!((p.string(reader, "GetValue"), p.method(reader, "IsDefault", &[])), ("val".into(), 1));
+
+    assert_eq!(p.method(reader, "MoveToAttributeByName", &[sp_w, xml_ns]), S_OK);
+    assert_eq!((p.string(reader, "GetValue"), p.method(reader, "IsDefault", &[])), ("preserve".into(), 1));
+
+    assert_eq!(p.method(reader, "MoveToElement", &[]), S_OK);
+    assert_eq!(p.method(reader, "IsDefault", &[]), 0);
+    p.method(reader, "Release", &[]);
+
+    // ATTLIST via parameter entity, empty ATTLIST, first-declaration-wins across %pe;,
+    // and ATTLIST defaults/normalization applied to elements expanded from markup entities.
+    let pe_doc = concat!(
+        "<!DOCTYPE a [<!ATTLIST a>",
+        "<!ENTITY % p \"<!ATTLIST b k NMTOKEN '  first  ' m CDATA 'def'>\"> %p;",
+        "<!ATTLIST b k CDATA '  second  '>",
+        "<!ENTITY item \"<b m='  explicit  '/>\">",
+        "]><a>&item;</a>",
+    );
+    let got = walk_dtd(pe_doc);
+    assert_eq!(
+        &got[1..],
+        &[
+            "1 0 1:168 a",
+            "1 1 1:143 b /",
+            "@ 2 1:145 m=  explicit  ",
+            "@ 2 1:52 k=first default",
+            "15 1 1:178 a",
+            "eof",
+        ]
+    );
+
+    // Malformed ATTLIST declarations fail.
+    for (bad, code) in [
+        ("<!DOCTYPE a [<!ATTLIST a k BOGUS '1'>]><a/>", parse::SYNTAX),
+        ("<!DOCTYPE a [<!ATTLIST a k CDATA #BOGUS>]><a/>", parse::SYNTAX),
+        ("<!DOCTYPE a [<!ATTLIST a k (x|y 'x'>]><a/>", parse::SYNTAX),
+        ("<!DOCTYPE a [<!ATTLIST a k CDATA '<'>]><a/>", parse::LESS_THAN),
+    ] {
+        let lines = walk_dtd(bad);
+        assert!(lines.last().unwrap().starts_with(&format!("! {code:08x} ")), "{bad} -> {lines:?}");
+    }
+
+    // DtdProcessing_Prohibit (0, default): DTD with ATTLIST is refused, and
+    // without a DTD attributes are treated as CDATA (no trimming, IsDefault == 0).
+    let mut p = Program::new(8);
+    let reader = p.reader();
+    let s = p.stream(b"<!DOCTYPE a [<!ATTLIST a d CDATA 'dv'>]><a/>");
+    p.method(reader, "SetInput", &[s]);
+    assert_eq!(p.walk(reader), [format!("! {:08x} 1:3", parse::DTD_PROHIBITED)]);
+    let s = p.stream(b"<a n='  x  '/>");
+    p.method(reader, "SetInput", &[s]);
+    assert_eq!(p.walk(reader), ["1 0 1:2 a /", "@ 1 1:4 n=  x  ", "eof"]);
+    p.method(reader, "Release", &[]);
 }

@@ -109,6 +109,13 @@ fn a_32_bit_program_loads_and_scales_a_png_as_delphi_does() {
     let file = png();
     m.write_bytes(DATA, &file).unwrap();
     assert_eq!(call32(&ctx, &mut m, "WIC_Stream_InitializeFromMemory", &[stream, DATA, file.len() as u32]), OK);
+    // Stat(&stat, STATFLAG_NONAME): type at 4, cbSize at 8, 72 bytes.
+    m.write_bytes(OUT + 0x40, &[0xEE; 80]).unwrap();
+    assert_eq!(call32(&ctx, &mut m, "WIC_Stream_Stat", &[stream, OUT + 0x40, 1]), OK);
+    assert_eq!(m.read_u32(OUT + 0x40), Some(0), "pwcsName");
+    assert_eq!(m.read_u32(OUT + 0x44), Some(2), "STGTY_STREAM");
+    assert_eq!(m.read_u64(OUT + 0x48), Some(file.len() as u64), "cbSize");
+    assert_eq!(m.read_bytes(OUT + 0x40 + 71, 2), Some(vec![0, 0xEE]), "72-byte STATSTG");
     // Seek(-4, STREAM_SEEK_END, &position): the move in two slots.
     assert_eq!(call32(&ctx, &mut m, "WIC_Stream_Seek", &[stream, -4i32 as u32, u32::MAX, 2, OUT + 0x20]), OK);
     assert_eq!(m.read_u64(OUT + 0x20), Some(file.len() as u64 - 4));
