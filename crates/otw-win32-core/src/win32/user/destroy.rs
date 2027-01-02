@@ -366,6 +366,9 @@ fn destroy_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         if child {
             invalidate_parent_area(&mut ctx.shared.borrow_mut().gui, parent, rect);
+            if told {
+                redraw::erase_parent_now(ctx, memory, parent);
+            }
         }
         let device = {
             let shared = ctx.shared.borrow();
