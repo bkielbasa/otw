@@ -174,7 +174,7 @@ impl Cmd<'_> {
                 // Ctrl+C: end the batch job, or go on with it.
                 self.ask_terminate(io)?;
             }
-            let Some((text, parsed)) = self.next_command() else { return Ok(self.errorlevel) };
+            let Some((_text, parsed)) = self.next_command() else { return Ok(self.errorlevel) };
             let node = match parsed {
                 Ok(node) => node,
                 Err(error) => {
@@ -187,8 +187,7 @@ impl Cmd<'_> {
             if node == Node::Nothing {
                 continue;
             }
-            let quiet = text.trim_start_matches([' ', '\t']).starts_with('@');
-            if self.echo && !quiet {
+            if self.echo && !super::echoed::is_quiet(&node) {
                 // The line written out as Windows echoes it (echoed.rs).
                 self.echo_command(&node, io, false);
             }
