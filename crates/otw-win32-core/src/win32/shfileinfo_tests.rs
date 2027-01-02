@@ -34,6 +34,7 @@ pub(super) fn field<'a>(line: &'a str, key: &str) -> &'a str {
 /// is the runner's Visual Studio's, not Windows'.)
 #[test]
 fn kinds_are_named_and_imaged_as_windows_does() {
+    let _drive = crate::win32::crt::TestDir::drive("shfi1920kinds");
     let mut checked = 0;
     for line in WINDOWS.lines() {
         if !(line.starts_with("name ") || line.starts_with("attrs ")) || !line.contains(" flags=4411 ") || line.contains(".map ") {
@@ -51,11 +52,40 @@ fn kinds_are_named_and_imaged_as_windows_does() {
     assert_eq!(checked, 24, "the lines replayed");
 }
 
+/// Classes written to the test process's shared drive C: (such as
+/// `prepare_drive`'s `inifile` or another test's `.dll`, #3015, #3072) do
+/// not change what the Windows-kind tests read: each takes a drive of its
+/// own.
+#[test]
+fn shared_drive_classes_do_not_bleed_into_windows_kind_tests() {
+    const CLASSES: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
+    struct Cleanup;
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            for key in [".ini", "inifile", ".dll", "otw3072.dll"] {
+                crate::win32::registry::delete_key(&format!("{CLASSES}\\{key}"));
+            }
+        }
+    }
+    let _cleanup = Cleanup;
+    crate::win32::registry::set_string(&format!("{CLASSES}\\.ini"), "", b"inifile");
+    crate::win32::registry::set_string(&format!("{CLASSES}\\inifile"), "", b"Configuration Settings");
+    crate::win32::registry::set_string(&format!("{CLASSES}\\.dll"), "", b"otw3072.dll");
+    crate::win32::registry::set_string(&format!("{CLASSES}\\otw3072.dll"), "", b"Wrong kind");
+    crate::win32::registry::set_string(&format!("{CLASSES}\\otw3072.dll"), "NeverShowExt", b"");
+
+    kinds_are_named_and_imaged_as_windows_does();
+    winscps_panel_rows();
+    one_call_answers_the_list_the_image_and_the_kind();
+    super::name_tests::round_1920s_display_names();
+}
+
 /// WinSCP's panels name a folder "File folder" and a .dll "Application
 /// extension", not "File" and "File DLL" (#1921): the attributes say
 /// which is a folder, whatever the name.
 #[test]
 fn winscps_panel_rows() {
+    let _drive = crate::win32::crt::TestDir::drive("shfi1920rows");
     for (path, is_dir, name, image) in [
         ("C:\\WinSCP\\Extensions", true, "File folder", FOLDER),
         ("C:\\WinSCP\\x.dll", true, "File folder", FOLDER),
@@ -163,6 +193,7 @@ fn ask(ptr: u32, wide: bool, path: &str, attributes: u32, flags: u32) -> (u32, (
 /// null, dwAttributes 0, the names empty, iIcon untouched).
 #[test]
 fn one_call_answers_the_list_the_image_and_the_kind() {
+    let _drive = crate::win32::crt::TestDir::drive("shfi1920call");
     for ptr in [4, 8] {
         for wide in [true, false] {
             let (answer, info) = ask(ptr, wide, "C:\\My Documents\\Extensions", 0x90, 0x4410);
@@ -190,6 +221,7 @@ fn one_call_answers_the_list_the_image_and_the_kind() {
 /// is the current folder (#2037).
 #[test]
 fn an_icon_of_the_kind_and_the_list_for_no_path() {
+    let _drive = crate::win32::crt::TestDir::drive("shfi1920icon");
     let (answer, (icon, image, ..)) = ask(4, true, "C:\\x\\Extensions", 0x10, 0x10 | 0x100 | 0x1);
     assert_eq!((answer, image), (1, FOLDER));
     assert_ne!(icon, 0);

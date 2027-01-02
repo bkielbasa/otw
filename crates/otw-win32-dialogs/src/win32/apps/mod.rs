@@ -56,7 +56,7 @@ pub const TEXT_TYPES: [(&str, &str, &str); 5] = [
     (".log", "txtfile", "Text Document"),
     (".cfg", "txtfile", "Text Document"),
     (".md", "txtfile", "Text Document"),
-    (".ini", "inifile", "Configuration Settings"),
+    (".ini", "inifile", "Configuration settings"),
 ];
 
 const CLASSES: &str = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Classes";
