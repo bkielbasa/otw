@@ -49,6 +49,8 @@ mod tests_2235;
 mod tests_2305;
 #[cfg(test)]
 mod tests_2354;
+#[cfg(test)]
+mod tests_2977;
 use self::{items::*, layout::*, checkbox::*, paint::*};
 
 const TVI_ROOT: u32 = 0xFFFF_0000;
