@@ -64,8 +64,8 @@ pub struct ExItem {
 impl Default for ExItem {
     fn default() -> Self {
         // (An item inserted without CBEIF_IMAGE or CBEIF_SELECTEDIMAGE:
-        // none drawn, I_IMAGENONE; not measured.)
-        Self { image: -2, selected: -2, overlay: 0, indent: 0 }
+        // -1, heidi2804.c's `items`, #2855.)
+        Self { image: -1, selected: -1, overlay: 0, indent: 0 }
     }
 }
 
@@ -126,8 +126,8 @@ struct ExState {
     records: std::collections::BTreeMap<u64, Record>,
     /// How many records were made without a block of memory.
     blockless: u64,
-    /// The field's own item (iItem -1).
-    field: Option<ExItem>,
+    /// The field's own item and lParam (iItem -1).
+    field: Option<(ExItem, u64)>,
     flags: ExFlags,
 }
 
@@ -291,20 +291,34 @@ pub fn stored(ctx: &ApiContext, hwnd: u32, at: usize) -> Option<ExItem> {
     record(ctx, hwnd, at).map(|r| r.item)
 }
 
-/// CBEM_SETITEM's images for item `at`; -1: the field's own item, which
-/// the field shows while no item is selected (7-Zip File Manager sets its
-/// address bar's folder so, iItem -1 with its icon as both images).
-pub fn set(ctx: &ApiContext, hwnd: u32, at: i32, mask: u32, fields: [i32; 4]) {
-    if at < 0 {
-        with_state(ctx, hwnd, |s| s.field = Some(s.field.unwrap_or_default().merged(mask, fields)));
-    } else {
-        change(ctx, hwnd, at as usize, |r| r.item = r.item.merged(mask, fields));
-    }
+/// CBEM_SETITEM of iItem -1: the field's own item and lParam, which
+/// the field shows while no item is selected (7-Zip File Manager sets
+/// its address bar's folder so, iItem -1 with its icon as both images;
+/// heidi2804.c's `items`, #2855).
+pub(super) fn set_field(ctx: &ApiContext, hwnd: u32, mask: u32, fields: [i32; 4], data: Option<u64>) {
+    with_state(ctx, hwnd, |s| {
+        let (item, before) = s.field.unwrap_or((ExItem::default(), 0));
+        s.field = Some((item.merged(mask, fields), data.unwrap_or(before)));
+    });
 }
 
 /// The field's own item (CBEM_SETITEM -1), if set.
 pub fn field_item(ctx: &ApiContext, hwnd: u32) -> Option<ExItem> {
-    ctx.shared.borrow_mut().ext.get_mut::<ComboExImages>().0.get(&hwnd).and_then(|s| s.field)
+    ctx.shared.borrow_mut().ext.get_mut::<ComboExImages>().0.get(&hwnd).and_then(|s| s.field.map(|(item, _)| item))
+}
+
+/// The field's own item and lParam as CBEM_GETITEM(-1) answers them:
+/// all 0 before CBEM_SETITEM(-1), and what was set (-1 for an image
+/// not set) after (#2855).
+pub(super) fn field_stored(ctx: &ApiContext, hwnd: u32) -> (ExItem, u64) {
+    ctx.shared
+        .borrow_mut()
+        .ext
+        .get_mut::<ComboExImages>()
+        .0
+        .get(&hwnd)
+        .and_then(|s| s.field)
+        .unwrap_or((ExItem { image: 0, selected: 0, overlay: 0, indent: 0 }, 0))
 }
 
 /// NMCOMBOBOXEX's size and where its item is, for this process's width.

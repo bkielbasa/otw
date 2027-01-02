@@ -137,6 +137,16 @@ fn notify_code(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, code: 
     user::free_scratch(ctx, block);
 }
 
+fn set_edit_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, edit: u32, units: &[u16]) {
+    let ansi = crate::win32::unicode::ansi_per_unit(units);
+    let buffer = user::scratch(ctx, ansi.len() as u32 + 1);
+    if buffer != 0 {
+        let _ = write_cstr(memory, buffer, &ansi);
+        crate::win32::unicode::with_text(ctx, &ansi, units, || send(ctx, memory, edit, WM_SETTEXT, 0, buffer));
+        user::free_scratch(ctx, buffer);
+    }
+}
+
 /// The control's Edit shows the selected item's text, selected whole, as
 /// Windows' control sets it (WM_SETTEXT, EM_SETSEL 0 0, EM_SETSEL 0 -1;
 /// the parent hears CBN_EDITCHANGE of it, CBEM_HASEDITCHANGED does not).
@@ -147,13 +157,7 @@ fn show_selected(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     }
     let selected = ctx.shared.borrow().gui.window(list).map_or(-1, |w| w.control.selected);
     let units = usize::try_from(selected).ok().and_then(|at| super::combo_ex_images::text_of(ctx, memory, hwnd, at)).unwrap_or_default();
-    let ansi = crate::win32::unicode::ansi_per_unit(&units);
-    let buffer = user::scratch(ctx, ansi.len() as u32 + 1);
-    if buffer != 0 {
-        let _ = write_cstr(memory, buffer, &ansi);
-        crate::win32::unicode::with_text(ctx, &ansi, &units, || send(ctx, memory, edit, WM_SETTEXT, 0, buffer));
-        user::free_scratch(ctx, buffer);
-    }
+    set_edit_text(ctx, memory, edit, &units);
     send(ctx, memory, edit, 0x00B1, 0, 0);
     send(ctx, memory, edit, 0x00B1, 0, u32::MAX);
     super::combo_ex_images::flags(ctx, hwnd, |f| f.changed = false);
@@ -309,30 +313,38 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             redraw(ctx, inner);
             at as u32
         }
-        // CBEM_GETITEMA/W: the text of iItem (-1: the edit field's).
+        // CBEM_GETITEMA/W: the text, images and lParam of iItem (-1: the
+        // field's own, #2855).
         0x0404 | 0x040D => {
             let wide = msg == 0x040D;
             let index = field(memory, 1) as i32;
             // (No such item: 0 and nothing written, heidi2804.c's `items`.
             // The VCL's `TComboBoxEx` puts an item in when that is the
             // answer, and else sets it, #2798.)
-            if index != -1 && super::combo_ex_images::record(ctx, hwnd, index as usize).is_none() {
+            if index != -1 && (index < 0 || super::combo_ex_images::record(ctx, hwnd, index as usize).is_none()) {
                 return 0;
             }
+            let mask = field(memory, 0);
+            let (own_item, own_data) = if index == -1 {
+                super::combo_ex_images::field_stored(ctx, hwnd)
+            } else {
+                (super::combo_ex_images::ExItem::default(), 0)
+            };
             // (CBEIF_LPARAM: the item's lParam, whole, #2082.)
-            if field(memory, 0) & CBEIF_LPARAM != 0 && index >= 0 {
-                if let Some(record) = super::combo_ex_images::record(ctx, hwnd, index as usize) {
+            if mask & CBEIF_LPARAM != 0 {
+                if index == -1 {
+                    crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at).set_wide(memory, 8, own_data);
+                } else if let Some(record) = super::combo_ex_images::record(ctx, hwnd, index as usize) {
                     crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at).set_wide(memory, 8, record.data);
                 }
             }
             // (Its text, images and indent, a callback's asked of the
             // parent, #2214.)
-            let mask = field(memory, 0);
             let wanted = mask & (CBEIF_TEXT | super::combo_ex_images::CBEIF_IMAGE | super::combo_ex_images::CBEIF_SELECTEDIMAGE | super::combo_ex_images::CBEIF_OVERLAY | super::combo_ex_images::CBEIF_INDENT);
             // (A callback's text: a buffer of the caller's cchTextMax.)
             let room = Some(field(memory, 3)).filter(|&room| room != 0 && room < 0x8000).unwrap_or(260);
             let shown = if wanted != 0 && index >= 0 { super::combo_ex_images::shown_in(ctx, memory, hwnd, index as usize, wanted, room) } else { None };
-            if let Some((item, _)) = &shown {
+            if let Some(item) = if index == -1 { Some(own_item) } else { shown.as_ref().map(|(item, _)| *item) } {
                 let view = crate::win32::x64::View::new_at(memory, &COMBOBOXEXITEM, at);
                 for (flag, field, value) in [(0x2, 4, item.image), (0x4, 5, item.selected), (0x8, 6, item.overlay), (0x10, 7, item.indent)] {
                     if wanted & flag != 0 {
@@ -340,11 +352,20 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     }
                 }
             }
-            if field(memory, 0) & CBEIF_TEXT == 0 {
+            if mask & CBEIF_TEXT == 0 {
+                return 1;
+            }
+            // (Without an Edit, CBEM_GETITEMW of item -1 leaves the buffer
+            // as it was and CBEM_GETITEMA writes "", heidi2804.c, #2855.)
+            if index < 0 && edit == 0 {
+                let (va, capacity) = (whole(memory, 2), field(memory, 3));
+                if !wide && va != 0 && capacity > 0 {
+                    let _ = crate::win32::write_cstr_at(memory, va, &[]);
+                }
                 return 1;
             }
             // (UTF-16 whole for CBEM_GETITEMW, #677.)
-            let units = if index < 0 { combo_field_text(ctx, memory, if edit != 0 { hwnd } else { inner }).1 } else { shown.map(|(_, text)| text).unwrap_or_default() };
+            let units = if index < 0 { combo_field_text(ctx, memory, hwnd).1 } else { shown.map(|(_, text)| text).unwrap_or_default() };
             let (va, capacity) = (whole(memory, 2), field(memory, 3));
             if va != 0 && capacity > 0 {
                 let mut units = units;
@@ -361,6 +382,9 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         // #2082) and its text (CBEIF_TEXT, not LPSTR_TEXTCALLBACK).
         0x0405 | 0x040C => {
             let (mask, index) = (field(memory, 0), field(memory, 1) as i32);
+            if index < -1 {
+                return 0;
+            }
             let data = (mask & CBEIF_LPARAM != 0).then(|| whole(memory, 8));
             let va = whole(memory, 2);
             let units = (mask & CBEIF_TEXT != 0 && va >= 0x10000 && va != u64::MAX && va != u64::from(u32::MAX)).then(|| {
@@ -370,20 +394,31 @@ pub fn combo_ex_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                     crate::win32::unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, va))
                 }
             });
-            // (Its images, -1 the field's own item's, #2214.)
+            // (Its images, -1 the field's own item's, #2214, #2855.)
             let fields = [4, 5, 6, 7].map(|i| field(memory, i) as i32);
-            super::combo_ex_images::set(ctx, hwnd, index, mask, fields);
-            redraw(ctx, inner);
-            // (The record stays the one it was: cbex2423.c.)
-            let kept = index >= 0
-                && super::combo_ex_images::change(ctx, hwnd, index as usize, |record| {
+            if index == -1 {
+                super::combo_ex_images::set_field(ctx, hwnd, mask, fields, data);
+                if edit != 0 {
                     if let Some(units) = units {
-                        record.text = Some(units);
+                        set_edit_text(ctx, memory, edit, &units);
                     }
-                    if let Some(data) = data {
-                        record.data = data;
-                    }
-                });
+                }
+                redraw(ctx, inner);
+                return if edit != 0 { 1 } else { u32::MAX };
+            }
+            // (The record stays the one it was: cbex2423.c.)
+            let kept = super::combo_ex_images::change(ctx, hwnd, index as usize, |record| {
+                record.item = record.item.merged(mask, fields);
+                if let Some(units) = units {
+                    record.text = Some(units);
+                }
+                if let Some(data) = data {
+                    record.data = data;
+                }
+            });
+            if kept {
+                redraw(ctx, inner);
+            }
             u32::from(kept)
         }
         // CBEM_SETIMAGELIST: the images its items draw (the one before
@@ -581,3 +616,6 @@ mod tests;
 #[cfg(test)]
 #[path = "combo_ex_format_tests.rs"]
 mod format_tests;
+#[cfg(test)]
+#[path = "combo_ex_items_tests.rs"]
+mod items_tests;
