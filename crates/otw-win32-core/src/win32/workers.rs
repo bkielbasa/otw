@@ -64,6 +64,11 @@
 //!   the callback's thread once the callback has returned, before its
 //!   object counts the callback as done (and so before
 //!   `WaitForThreadpool*Callbacks` returns).
+//! - Calling `ExitThread` (or `RtlExitUserThread`, `_endthreadex`,
+//!   `_endthread`, `FreeLibraryAndExitThread`) in any thread-pool callback
+//!   ends the process at once with `0xC000071C` (`STATUS_INVALID_THREAD`,
+//!   `leave2655.c`, #2677), whereas `timeSetEvent` (`mmtimer`) ends only
+//!   its thread.
 //!
 //! A 64-bit program's callbacks and their context arguments arrive here
 //! whole (this module is reached through `nt`, which has the program's own
@@ -195,6 +200,9 @@ pub struct Queues {
     tq: timers::State,
     /// The threads of timers and waits that are over (`kept`, #3031).
     kept: kept::Kept,
+    /// The threads currently in a thread-pool callback (`ExitThread` there
+    /// ends the process with `STATUS_INVALID_THREAD`, #2677).
+    pool_threads: HashSet<u32>,
 }
 
 impl Queues {
@@ -202,7 +210,21 @@ impl Queues {
     pub(crate) fn thread_ended(&mut self, id: u32) {
         self.kept.ended(id);
         self.tq.ended(id);
+        self.pool_threads.remove(&id);
     }
+
+    /// Whether `thread` is running a thread-pool callback (#2677).
+    pub(crate) fn in_pool_callback(&self, thread: u32) -> bool {
+        self.pool_threads.contains(&thread)
+    }
+}
+
+pub(super) fn enter_pool_callback(ctx: &ApiContext, thread: u32) {
+    ctx.shared.borrow_mut().timer_queues.pool_threads.insert(thread);
+}
+
+pub(crate) fn leave_pool_callback(ctx: &ApiContext, thread: u32) {
+    ctx.shared.borrow_mut().timer_queues.pool_threads.remove(&thread);
 }
 
 /// The program's functions the timers, waits and work not yet closed or
@@ -402,6 +424,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let thread = crate::win32::x64::with_whole(ctx, &[0, 0, u64::from(start), arg(1), 0, 0], || win32(ctx, memory, "CreateThread", &[0, 0, start, p(1), 0, 0]));
             if thread == 0 {
                 return ok(0);
+            }
+            if let Some(id) = crate::win32::sync::thread_of_handle(ctx, thread) {
+                enter_pool_callback(ctx, id);
             }
             win32(ctx, memory, "CloseHandle", &[thread]);
             ok(1)
@@ -1108,6 +1133,7 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
     if !is_kept {
         // (Back from the callback.)
         if state != 0 {
+            leave_pool_callback(ctx, thread);
             returned(ctx, memory, block, state as u32);
         }
         keep(stop_ev, block, 0);
@@ -1178,6 +1204,7 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                     let callback = memory.read_u64(block + CALLBACK).unwrap_or(0);
                     let instance = if is_pool { new_instance(ctx, memory, parent, library) } else { 0 };
                     let args = callback_args(memory, block, result, instance);
+                    enter_pool_callback(ctx, thread);
                     if let Some(start) = start {
                         keep(stop_ev, block, u64::from(instance.max(1)));
                         if back != 0 && callback_stacks::enter(ctx, memory, start, callback, &args, back) {
@@ -1186,6 +1213,10 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                         keep(stop_ev, block, 0);
                     }
                     call_back(memory, callback, &args);
+                    leave_pool_callback(ctx, thread);
+                    if ends(ctx, memory) || crate::win32::sync::leaving(memory) {
+                        return Ok(0);
+                    }
                     returned(ctx, memory, block, instance);
                     continue;
                 }
@@ -1222,6 +1253,9 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 let pooled = matches!(kind, Kind::PoolTimer | Kind::PoolWait);
                 let instance = if pooled { new_instance(ctx, memory, block, library) } else { 0 };
                 let args = callback_args(memory, block, result, instance);
+                if !mm {
+                    enter_pool_callback(ctx, thread);
+                }
                 if let Some(start) = start {
                     keep(stop_ev, block, u64::from(instance.max(1)));
                     if back != 0 && callback_stacks::enter(ctx, memory, start, callback, &args, back) {
@@ -1230,6 +1264,10 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                     keep(stop_ev, block, 0);
                 }
                 call_back(memory, callback, &args);
+                leave_pool_callback(ctx, thread);
+                if ends(ctx, memory) || crate::win32::sync::leaving(memory) {
+                    return Ok(0);
+                }
                 returned(ctx, memory, block, instance);
             }
             Next::Stop => {
@@ -1454,6 +1492,7 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
     let thread = memory.current_thread();
     if let Some(running) = own_code::running(ctx, thread) {
         // Back from the callback.
+        leave_pool_callback(ctx, thread);
         call_returned(ctx, memory, running.state[0] as u32);
         own_code::forget(ctx, thread);
         own_code::finish(memory, running.start, 0);
@@ -1462,6 +1501,7 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
     let Some(call) = begin(ctx, memory, key) else { return 0 };
     let args = &call.args[..call.count];
     let back = u64::from(ctx.builtin_proc(POOL_CALL));
+    enter_pool_callback(ctx, thread);
     if let Some(start) = own_code::start(memory) {
         own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(key), 0] });
         if back != 0 && own_code::enter(memory, start, call.callback, args, back) {
@@ -1470,6 +1510,10 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
         own_code::forget(ctx, thread);
     }
     call_back(memory, call.callback, args);
+    leave_pool_callback(ctx, thread);
+    if ends(ctx, memory) || crate::win32::sync::leaving(memory) {
+        return 0;
+    }
     call_returned(ctx, memory, key);
     0
 }
@@ -1570,3 +1614,5 @@ mod queued_tests;
 mod kept_tests;
 #[cfg(test)]
 mod timers_tests;
+#[cfg(test)]
+mod leave_tests;

@@ -90,8 +90,9 @@ pub(crate) fn set(ctx: &ApiContext, thread: u32, msvcrt: bool) -> bool {
 
 /// `thread`'s calls made while the answer lives are MSVCRT.DLL's.
 pub(crate) fn msvcrt(ctx: &ApiContext, thread: u32) -> Mark<'_> {
+    let before = set(ctx, thread, true);
     state(ctx, |_| ());
-    Mark { ctx, thread, before: set(ctx, thread, true) }
+    Mark { ctx, thread, before }
 }
 
 /// The program's own call on `thread`, from whatever call of OTW's.
@@ -117,6 +118,8 @@ pub(super) struct Invalid {
     /// An invalid parameter with no handler: the process ends when the
     /// call returns ([`ended`]).
     ending: bool,
+    /// The UCRT's start-up refused `lpReserved2` before `main` (#2907).
+    start_up: bool,
     /// That end has been said on the diagnostic output.
     reported: bool,
     /// The threads whose call being served is MSVCRT.DLL's.
@@ -127,6 +130,19 @@ impl Invalid {
     /// A thread has ended: its handler goes.
     pub(super) fn thread_exited(&mut self, thread: u32) {
         self.threads.remove(&thread);
+    }
+
+    pub(super) fn in_ucrt(&self) -> bool {
+        self.msvcrt.is_empty()
+    }
+
+    pub(super) fn end_start_up(&mut self) {
+        self.ending = true;
+        self.start_up = true;
+    }
+
+    pub(super) fn take_reported(&mut self) -> bool {
+        core::mem::replace(&mut self.reported, true)
     }
 }
 
@@ -141,7 +157,7 @@ fn handler(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> u64 {
 /// zeros), or the process marked to end. Not for MSVCRT.DLL, which has
 /// none.
 pub(crate) fn report(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
-    if is_msvcrt(ctx, memory) {
+    if is_msvcrt(ctx, memory) || state(ctx, |s| s.invalid.start_up) {
         return;
     }
     match handler(ctx, memory) {
@@ -187,10 +203,20 @@ pub(crate) fn copied(ctx: &ApiContext, memory: &mut dyn GuestMemory, answer: u32
 /// parameter had no handler to go to.
 pub(crate) fn ended(ctx: &ApiContext, name: &str, outcome: Option<ApiOutcome>) -> Option<ApiOutcome> {
     let outcome = outcome?;
-    if outcome.exit_code.is_some() || !state(ctx, |s| s.invalid.ending) {
+    let (ending, start_up) = state(ctx, |s| {
+        if !s.invalid.in_ucrt() {
+            (false, false)
+        } else {
+            (s.invalid.ending, s.invalid.start_up)
+        }
+    });
+    if !start_up && (outcome.exit_code.is_some() || !ending) {
         return Some(outcome);
     }
-    if !state(ctx, |s| core::mem::replace(&mut s.invalid.reported, true)) {
+    if !state(ctx, |s| s.invalid.take_reported()) {
+        if start_up {
+            eprintln!("{}", crate::win32::sync::startup_note(ctx));
+        }
         eprintln!("[ucrt] {name}: an invalid parameter and no handler set: the program ends ({FAST_FAIL:#x})");
     }
     Some(ApiOutcome { exit_code: Some(FAST_FAIL), ..outcome })

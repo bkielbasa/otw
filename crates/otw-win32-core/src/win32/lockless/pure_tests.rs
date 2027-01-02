@@ -111,6 +111,9 @@ fn cases(at: u64) -> Vec<(&'static str, &'static str, Vec<u64>)> {
         ("KERNEL32.dll", "MulDiv", vec![0xFFFF_FFF9, 0xFFFF_FFFF, 0xFFFF_FFFE]),
         ("KERNEL32.dll", "MulDiv", vec![5, 3, 0]),
         ("KERNEL32.dll", "MulDiv", vec![0x7FFF_FFFF, 0x7FFF_FFFF, 0x7FFF_FFFF]),
+        ("KERNEL32.dll", "MulDiv", vec![0x7FFF_FFFF, 2, 1]),
+        ("KERNEL32.dll", "MulDiv", vec![0x8000_0000, 1, 2]),
+        ("KERNEL32.dll", "MulDiv", vec![1, 1, 0x8000_0000]),
         ("KERNEL32.dll", "MulDiv", vec![1000, 1000, 3]),
     ]
 }
@@ -312,6 +315,8 @@ fn mul_div_needs_no_memory_and_rounds_a_half_away_from_zero() {
         assert_eq!(call("MulDiv", x64, &[minus(-7), 1, minus(-2)], &mut memory), Some(4));
         assert_eq!(call("MulDiv", x64, &[1000, 1000, 3], &mut memory), Some(333_333));
         assert_eq!(call("MulDiv", x64, &[5, 3, 0], &mut memory), Some(left(-1)), "a divisor of 0");
+        assert_eq!(call("MulDiv", x64, &[0x7FFF_FFFF, 2, 1], &mut memory), Some(left(-1)), "overflow");
+        assert_eq!(call("MulDiv", x64, &[minus(-32768), 65536, 1], &mut memory), Some(left(-1)), "-0x80000000 overflows");
         // The product whole, not its low 32 bits.
         assert_eq!(call("MulDiv", x64, &[0x7FFF_FFFF, 0x7FFF_FFFF, 0x7FFF_FFFF], &mut memory), Some(0x7FFF_FFFF));
         // (What is above the 32 bits of a 64-bit caller's registers is

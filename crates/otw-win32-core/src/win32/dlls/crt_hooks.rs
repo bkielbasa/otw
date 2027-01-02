@@ -16,6 +16,7 @@ use crate::win32::{ApiContext, ApiOutcome, GuestMemory};
 
 pub trait CrtHooks: Sync {
     fn fast_call(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _dll: &str, _name: &ImportName, _args: &Args) -> Option<ApiOutcome> { None }
+    fn ucrt_starting(&self, _ctx: &ApiContext) -> Option<u32> { None }
     fn getc_take_back(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory) {}
     fn getc_call_over(&self, _ctx: &ApiContext, _memory: &mut dyn GuestMemory, _runtime: bool) {}
     fn getc_runtime_call(&self, _ctx: &ApiContext, _dll: &str) -> bool { false }

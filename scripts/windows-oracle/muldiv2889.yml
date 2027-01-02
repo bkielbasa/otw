@@ -1,0 +1,46 @@
+# What MulDiv returns at 32-bit signed bounds, INT_MIN, half-way fractions and negative divisors (#2889).
+name: muldiv2889
+on:
+  push:
+    branches: [ci-2889]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force bin\x86, out | Out-Null
+          cl /nologo /W3 /MT muldiv2889.c /Febin\x86\muldiv2889.exe kernel32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          .\bin\x86\muldiv2889.exe | Set-Content -Encoding ascii out\muldiv2889-x86.txt
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 5
+        run: |
+          New-Item -ItemType Directory -Force bin\x64, out | Out-Null
+          cl /nologo /W3 /MT muldiv2889.c /Febin\x64\muldiv2889.exe kernel32.lib
+          if ($LASTEXITCODE) { exit 1 }
+          .\bin\x64\muldiv2889.exe | Set-Content -Encoding ascii out\muldiv2889-x64.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: muldiv2889-${{ matrix.os }}
+          path: scripts/windows-oracle/out

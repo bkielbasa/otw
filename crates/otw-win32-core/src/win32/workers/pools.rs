@@ -42,7 +42,10 @@ use crate::platform::prelude::*;
 
 use std::collections::{HashMap, VecDeque};
 
-use super::{begin, call_back, call_returned, cancel_calls, close, ends, own_code, pool_io, set_error, submit_in, win32, Call};
+use super::{
+    begin, call_back, call_returned, cancel_calls, close, ends, enter_pool_callback, leave_pool_callback, own_code,
+    pool_io, set_error, submit_in, win32, Call,
+};
 use super::{ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY, INFINITE, WAIT_TIMEOUT};
 use crate::win32::{modrefs, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt};
 
@@ -503,6 +506,7 @@ fn worker(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> u32 {
     };
     let mut waiting = state == WAITING;
     if !waiting && state != 0 {
+        leave_pool_callback(ctx, thread);
         free(ctx, id);
         call_returned(ctx, memory, state as u32);
     }
@@ -526,12 +530,17 @@ fn worker(ctx: &ApiContext, memory: &mut dyn GuestMemory, id: u32) -> u32 {
                         continue;
                     };
                     keep(u64::from(key));
+                    enter_pool_callback(ctx, thread);
                     let args = &call.args[..call.count];
                     let back = u64::from(ctx.builtin_proc(POOL_WORKER));
                     if start.is_some_and(|start| back != 0 && own_code::enter(memory, start, call.callback, args, back)) {
                         return 0;
                     }
                     call_back(memory, call.callback, args);
+                    leave_pool_callback(ctx, thread);
+                    if ends(ctx, memory) || crate::win32::sync::leaving(memory) {
+                        return 0;
+                    }
                     free(ctx, id);
                     call_returned(ctx, memory, key);
                     continue;

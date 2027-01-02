@@ -12,7 +12,7 @@ use crate::kernel::thunk::Width;
 /// (rather than with GetProcAddress); those the subsystem implements are
 /// exported.
 pub(crate) const NTDLL_EXPORTS: &[&str] = &[
-    "LdrLoadDll", "LdrUnloadDll", "NtAllocateVirtualMemory", "NtClose", "NtCreateFile", "NtDuplicateObject", "NtFreeVirtualMemory",
+    "LdrLoadDll", "LdrUnloadDll", "NtAllocateVirtualMemory", "NtClose", "NtContinue", "ZwContinue", "NtCreateFile", "NtDuplicateObject", "NtFreeVirtualMemory",
     "NtQueryAttributesFile", "NtSignalAndWaitForSingleObject", "NtCreateSection", "NtOpenThread", "NtOpenProcessTokenEx",
     "NtSetInformationFile", "RtlCreateHeap", "RtlDestroyHeap", "NtOpenProcessToken", "NtOpenThreadToken", "NtOpenThreadTokenEx",
     "NtImpersonateAnonymousToken", "NtOpenKey", "NtOpenKeyEx", "NtCreateKey", "_strnicmp", "strlen", "wcslen", "memcpy", "memset", "memcmp", "memmove",

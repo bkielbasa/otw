@@ -24,6 +24,15 @@
 //! redirections after it a blank each (`(echo a ) 2>nul 1>nul `); a
 //! command without arguments with no blank after it (`ver`, `cd`); the
 //! blanks before a command dropped.
+//!
+//! `echo2930.c` (run 53284818993, #2930): `@` is a parse-tree node
+//! ([`Node::Quiet`]) over the single-line command or sequence from `@` on
+//! (`@a & b`, `@(a & b)`, `@if ...`, `@for ...`, `@@a`); a statement or
+//! `for` body that is [`Node::Quiet`] is not echoed, while `(@a & b)` is a
+//! block whose inner node is quiet and echoes as `() `. Inside another
+//! echoed statement, [`Node::Quiet`] writes nothing (`(a & @b)` as
+//! `(a   & ) `, `if 1 == 1 ` for `if 1==1 @...`), except directly after
+//! `for ... do ` where each leading `@` is written before its body.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -38,7 +47,7 @@ use super::{Cmd, Io};
 /// (a round's `for` variables).
 pub(super) fn echo_text(node: &Node, fix: &mut dyn FnMut(&str) -> String) -> String {
     match node {
-        Node::Nothing => String::new(),
+        Node::Nothing | Node::Quiet(_) => String::new(),
         Node::Simple(simple) => simple_text(simple, fix),
         Node::Block(body, redirects) => {
             let mut text = match **body {
@@ -63,8 +72,7 @@ pub(super) fn echo_text(node: &Node, fix: &mut dyn FnMut(&str) -> String) -> Str
 
 fn simple_text(simple: &Simple, fix: &mut dyn FnMut(&str) -> String) -> String {
     let body = fix(&simple.text);
-    let mut text = String::from(if simple.quiet { "@" } else { "" });
-    text.push_str(&body);
+    let mut text = body.clone();
     // A blank after a command with one in it, none after `echo.a`.
     if split_program(&body).1.starts_with(is_delimiter) {
         text.push(' ');
@@ -147,17 +155,18 @@ fn for_text(node: &For, fix: &mut dyn FnMut(&str) -> String) -> String {
     if node.kind == ForKind::Range {
         set = set.replace(',', " ");
     }
-    format!("for {kind}%{} in ({set}) do {}", node.var, echo_text(&node.body, fix))
+    let mut at = String::new();
+    let mut body = &node.body;
+    while let Node::Quiet(inner) = body {
+        at.push('@');
+        body = inner;
+    }
+    format!("for {kind}%{} in ({set}) do {at}{}", node.var, echo_text(body, fix))
 }
 
 /// Whether a command is echoed: not when it starts with `@`.
 pub(super) fn is_quiet(node: &Node) -> bool {
-    match node {
-        Node::Simple(simple) => simple.quiet,
-        Node::Block(body, _) => is_quiet(body),
-        Node::Seq(left, _) | Node::Lines(left, _) | Node::And(left, _) | Node::Or(left, _) | Node::Pipe(left, _) => is_quiet(left),
-        _ => false,
-    }
+    matches!(node, Node::Quiet(_))
 }
 
 impl Cmd<'_> {
