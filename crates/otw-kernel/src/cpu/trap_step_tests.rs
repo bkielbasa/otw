@@ -472,6 +472,128 @@ fn continuing_an_exception_preserves_and_restores_xmm_and_x87_registers() {
 }
 
 #[test]
+fn ud2_under_the_trap_flag_and_with_armed_debug_registers_matches_windows() {
+    // `trap2301.c` run 52408664081 (`popf ud2` and `armed far, ud2`, #2617).
+    for (x64, interpret) in CPUS {
+        for at in PLACES {
+            let (result, seen, _) = run(&SET_TF, &[0x0F, 0x0B], 0, at, GoOn::AtTheEnd, x64, interpret);
+            let expected: &[&str] = if x64 {
+                &[
+                    "code C000001D flags 0 addr +0 pc +0 params 0 tf 1",
+                    "code 80000004 flags 0 addr -187 pc -187 params 0 tf 0",
+                ]
+            } else {
+                &["code C000001D flags 0 addr +0 pc +0 params 0 tf 0"]
+            };
+            assert_eq!(seen, expected, "popf ud2 at {at:#x}, x64 {x64}, interpreter {interpret}");
+            assert_eq!(result, Some(0x77));
+        }
+    }
+    const THREAD: u32 = 0x2617_0001;
+    struct NotesDebug {
+        x64: bool,
+        base: u64,
+        saw: Rc<RefCell<Vec<String>>>,
+    }
+    impl SystemCalls for NotesDebug {
+        fn arg_count(&self, _dll: &str, name: &ImportName) -> Option<usize> {
+            (name.as_str()? == "Handler").then_some(1)
+        }
+        fn call(&self, memory: &mut dyn GuestMemory, _dll: &str, name: &ImportName, args: &Args, _caller: u32) -> Option<ApiOutcome> {
+            match name.as_str()? {
+                "OTW_DispatchException64" => {
+                    assert!(self.x64);
+                    let (record, context) = (args.wide(0), args.wide(1));
+                    let (code, flags, count) = (memory.read_u32_at(record)?, memory.read_u32_at(record + 4)?, memory.read_u32_at(record + 0x18)?);
+                    let addr = memory.read_ptr_at(record + 0x10)? as i64 - self.base as i64;
+                    let cf = memory.read_u32_at(context + 0x30)?;
+                    let eflags = memory.read_u32_at(context + 0x44)?;
+                    let [dr0, dr6, dr7] = [0, 4, 5].map(|i| memory.read_ptr_at(context + 0x48 + i * 8).unwrap());
+                    let mut full = crate::context64::decode(&memory.read_bytes_at(context, crate::context64::CONTEXT_SIZE as usize)?);
+                    let pc = full.rip as i64 - self.base as i64;
+                    self.saw.borrow_mut().push(format!(
+                        "code {code:08X} flags {flags:X} addr {addr:+} pc {pc:+} params {count} tf {} rf {} cf {cf:X} dr0 {dr0:X} dr6 {dr6:X} dr7 {dr7:X}",
+                        u32::from(eflags & 0x100 != 0),
+                        u32::from(eflags & 0x1_0000 != 0),
+                    ));
+                    full.rip = self.base - 192;
+                    crate::debugregs::from_context(memory, context, true);
+                    memory.request_resume_full(full);
+                    Some(ApiOutcome::wide(0, 0))
+                }
+                "Handler" => {
+                    assert!(!self.x64);
+                    let pointers = args.wide(0);
+                    let (record, context) = (u64::from(memory.read_u32_at(pointers)?), u64::from(memory.read_u32_at(pointers + 4)?));
+                    let (code, flags, count) = (memory.read_u32_at(record)?, memory.read_u32_at(record + 4)?, memory.read_u32_at(record + 16)?);
+                    let addr = memory.read_u32_at(record + 12)? as i64 - self.base as i64;
+                    let cf = memory.read_u32_at(context)?;
+                    let pc = memory.read_u32_at(context + u64::from(crate::eh::CTX_EIP))? as i64 - self.base as i64;
+                    let eflags = memory.read_u32_at(context + u64::from(crate::eh::CTX_EFLAGS))?;
+                    let [dr0, dr6, dr7] = [0, 4, 5].map(|i| memory.read_u32_at(context + 4 + i * 4).unwrap());
+                    self.saw.borrow_mut().push(format!(
+                        "code {code:08X} flags {flags:X} addr {addr:+} pc {pc:+} params {count} tf {} rf {} cf {cf:X} dr0 {dr0:X} dr6 {dr6:X} dr7 {dr7:X}",
+                        u32::from(eflags & 0x100 != 0),
+                        u32::from(eflags & 0x1_0000 != 0),
+                    ));
+                    memory.write_u32_at(context + u64::from(crate::eh::CTX_EIP), (self.base - 192) as u32)?;
+                    Some(ApiOutcome::new(u32::MAX, 1))
+                }
+                _ => None,
+            }
+        }
+        fn exception_handlers(&self) -> Vectored {
+            Vectored { exception: vec![HANDLER.into()], ..Vectored::default() }
+        }
+    }
+    for (x64, interpret) in CPUS {
+        let base = CODE + 0x200;
+        let process = ProcessShared::new(false);
+        let mut uc = thread_cpu(x64).unwrap();
+        let state = Rc::new(RefCell::new(RunState::new(process.clone())));
+        state.borrow_mut().x64 = x64;
+        state.borrow_mut().running = vec![THREAD];
+        let cursor = process.space.attach(&mut uc);
+        state.borrow_mut().cursor = Some(cursor);
+        let flags = state.borrow().flags.clone();
+        process.space.register(cursor, uc.get_handle() as usize, flags);
+        map_in(&mut uc, &state, CODE, 0x2000).unwrap();
+        map_in(&mut uc, &state, STACK, 0x1_0000).unwrap();
+        map_in(&mut uc, &state, THUNK_BASE as u64, 0x1000).unwrap();
+        uc.mem_write(THUNK_BASE as u64, &crate::thunk::Width::of(x64, false).page()).unwrap();
+        uc.mem_write(base - 192, &[0xB8, 0x77, 0, 0, 0, 0xC3]).unwrap();
+        uc.mem_write(base, &[0x0F, 0x0B, 0xC3]).unwrap();
+        if !x64 {
+            let tib: Vec<u8> = [u32::MAX, STACK as u32 + 0x1_0000, STACK as u32].iter().flat_map(|w| w.to_le_bytes()).collect();
+            map_in(&mut uc, &state, u64::from(TIB_BASE), 0x1000).unwrap();
+            uc.mem_write(u64::from(TIB_BASE), &tib).unwrap();
+        }
+        crate::debugregs::set(THREAD, crate::debugregs::DebugRegisters { dr: [0x4242_4240, 0, 0, 0], dr6: 0, dr7: 1 }.kept(x64), true);
+        let iat = iat::Iat::from_entries(vec![
+            iat::IatEntry { dll: KERNEL_DLL.into(), name: ImportName::ByName(EXCEPTION_DISPATCHER.into()), slot_va: 0, thunk_va: DISPATCHER },
+            iat::IatEntry { dll: "KERNEL32.dll".into(), name: ImportName::ByName("Handler".into()), slot_va: 0, thunk_va: HANDLER },
+        ]);
+        state.borrow_mut().dispatcher = DISPATCHER;
+        let saw = Rc::new(RefCell::new(Vec::new()));
+        let calls: Rc<dyn SystemCalls> = Rc::new(NotesDebug { x64, base, saw: saw.clone() });
+        state.borrow_mut().subsystem = Some(calls.clone());
+        install_hooks(&mut uc, &state, &iat, calls, THUNK_BASE + 0x1000).unwrap();
+        state.borrow_mut().interpreter = interpret.then(|| Rc::new(Interpreter::new(vec![(u64::from(THUNK_BASE), u64::from(THUNK_BASE) + 0x1000)], 0)));
+        uc.reg_write(if x64 { Reg::RSP } else { Reg::ESP }, STACK + 0x8000).unwrap();
+        let result = UnicornGuestMemory { uc: &mut uc, run: Some(&state) }.call_guest_full(base, &[], None, None);
+        crate::debugregs::forget(THREAD);
+        process.space.detach(cursor);
+        assert_eq!(result, Some(0x77), "armed far, ud2: x64 {x64}, interpreter {interpret}");
+        let expected = if x64 {
+            "code C000001D flags 0 addr +0 pc +0 params 0 tf 0 rf 1 cf 10005F dr0 42424240 dr6 FFFF0FF0 dr7 401"
+        } else {
+            "code C000001D flags 0 addr +0 pc +0 params 0 tf 0 rf 1 cf 1007F dr0 42424240 dr6 FFFF0FF0 dr7 1"
+        };
+        assert_eq!(*saw.borrow(), [expected], "armed far, ud2: x64 {x64}, interpreter {interpret}");
+    }
+}
+
+#[test]
 fn a_fault_at_an_execute_breakpoint_resumes_past_the_breakpoint_once() {
     // Issue #2618 on Unicorn (`hwbreak` + `debugregs::from_context`): Dr0
     // is armed at `mov eax, [ebx]` (`ebx` = 0). First the execute
