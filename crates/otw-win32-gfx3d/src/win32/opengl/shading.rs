@@ -67,6 +67,7 @@ enum Source {
 enum VertexSource {
     Position,
     Color,
+    SecondaryColor,
     Normal,
     TexCoord(usize),
     FogCoord,
@@ -568,8 +569,10 @@ impl Context {
                             let color = find("gl_FrontColor").map_or([1.0; 4], |r| floats(inv.outputs[r]));
                             let tex = |unit: usize| find("gl_TexCoord").map_or(NO_TEXCOORD, |r| floats(inv.outputs.get(r + unit).copied().unwrap_or([0; 4])));
                             let fog = find("gl_FogFragCoord").map_or(0.0, |r| floats(inv.outputs[r])[0]);
+                            let secondary = find("gl_FrontSecondaryColor").map_or([0.0, 0.0, 0.0, 1.0], |r| floats(inv.outputs[r]));
                             values = color.iter().chain(tex(0).iter()).copied().collect();
                             values.push(fog);
+                            values.extend_from_slice(&secondary);
                             for unit in 1..UNITS {
                                 values.extend_from_slice(&tex(unit));
                             }
@@ -648,7 +651,16 @@ impl Context {
         if linked.vertex.is_none() || linked.fragment.is_none() {
             // The fixed function's layout on one side: its colour first,
             // flat by glShadeModel (a back colour follows it, `clip`).
-            flat = if self.shade_flat { vec![true; 4] } else { Vec::new() };
+            flat = if self.shade_flat {
+                let mut f = vec![true; 4];
+                if self.color_sum_enabled() {
+                    f.resize(super::fixed_draw::SECONDARY_VALUE + 4, false);
+                    f[super::fixed_draw::SECONDARY_VALUE..super::fixed_draw::SECONDARY_VALUE + 4].fill(true);
+                }
+                f
+            } else {
+                Vec::new()
+            };
         }
         // The fragment stage: its inputs are the outputs of the stage
         // before it.
@@ -1166,6 +1178,7 @@ fn vertex_sources(vs: &StageCode, attributes: &[(String, Type, u32)]) -> Vec<(us
         let source = match input.name.as_str() {
             "gl_Vertex" => VertexSource::Position,
             "gl_Color" => VertexSource::Color,
+            "gl_SecondaryColor" => VertexSource::SecondaryColor,
             "gl_Normal" => VertexSource::Normal,
             "gl_VertexID" => VertexSource::VertexId,
             "gl_InstanceID" => VertexSource::InstanceId,
@@ -1193,6 +1206,7 @@ fn vertex_input(v: &ShadedVertex, source: VertexSource) -> [u32; 4] {
     match source {
         VertexSource::Position => bits(v.fixed.position),
         VertexSource::Color => bits(v.fixed.color),
+        VertexSource::SecondaryColor => bits([v.fixed.secondary[0], v.fixed.secondary[1], v.fixed.secondary[2], 1.0]),
         VertexSource::Normal => bits([v.fixed.normal[0], v.fixed.normal[1], v.fixed.normal[2], 0.0]),
         VertexSource::TexCoord(0) => bits(v.fixed.texcoord),
         VertexSource::TexCoord(n) => bits(v.fixed.multi.get(n - 1).copied().unwrap_or(NO_TEXCOORD)),
@@ -1263,6 +1277,7 @@ fn fragment_sources(fs: &StageCode, vs: Option<&StageCode>) -> Vec<(usize, Sourc
                 // The fixed function's values: colour, then coordinates.
                 None => match (from, r) {
                     ("gl_FrontColor", 0) => Source::Values(0),
+                    ("gl_FrontSecondaryColor", 0) => Source::Values(super::fixed_draw::SECONDARY_VALUE),
                     ("gl_TexCoord", unit) if unit < super::fixed::UNITS => Source::Values(super::fixed_draw::texcoord_value(unit)),
                     ("gl_FogFragCoord", 0) => Source::Values(super::fixed_draw::FOG_VALUE),
                     _ => Source::Zero,

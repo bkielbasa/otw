@@ -12,7 +12,7 @@ use super::*;
 fn array_vertex(memory: &mut dyn GuestMemory, current: GlVertex, client: &Client, index: u32) -> Option<GlVertex> {
     let mut v = current;
     let fetch = |memory: &mut dyn GuestMemory, array: &Array, normalize: bool| -> Vec<f32> {
-        let size = if array.size == 0 { 4 } else { array.size };
+        let size = if array.size == 0 || array.size == 0x80E1 { 4 } else { array.size };
         let stride = if array.stride != 0 { array.stride } else { size * type_size(array.kind) };
         read_values(memory, array.pointer + u64::from(index) * u64::from(stride), array.kind, size as usize, normalize)
     };
@@ -22,11 +22,19 @@ fn array_vertex(memory: &mut dyn GuestMemory, current: GlVertex, client: &Client
     let p = fetch(memory, &client.vertex, false);
     v.position = [p[0], p.get(1).copied().unwrap_or(0.0), p.get(2).copied().unwrap_or(0.0), p.get(3).copied().unwrap_or(1.0)];
     if client.color.enabled {
-        let c = fetch(memory, &client.color, client.color.kind != GL_FLOAT && client.color.kind != GL_DOUBLE);
+        let c = fetch(memory, &client.color, !matches!(client.color.kind, GL_FLOAT | GL_DOUBLE | 0x140B));
         v.color = [c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.0)];
         if client.color.size == 4 && client.color.kind == 0x80E1 {
             v.color = [c[2], c[1], c[0], c[3]];
         }
+    }
+    if client.secondary_color.enabled {
+        let c = fetch(memory, &client.secondary_color, !matches!(client.secondary_color.kind, GL_FLOAT | GL_DOUBLE | 0x140B));
+        v.secondary = if client.secondary_color.size == 0x80E1 && client.secondary_color.kind == GL_UNSIGNED_BYTE {
+            [c[2], c[1], c[0]]
+        } else {
+            [c[0], c.get(1).copied().unwrap_or(0.0), c.get(2).copied().unwrap_or(0.0)]
+        };
     }
     if client.texcoord.enabled {
         let t = fetch(memory, &client.texcoord, false);
@@ -43,6 +51,10 @@ fn array_vertex(memory: &mut dyn GuestMemory, current: GlVertex, client: &Client
         normal.size = 3;
         let n = fetch(memory, &normal, normal.kind != GL_FLOAT && normal.kind != GL_DOUBLE);
         v.normal = [n[0], n[1], n[2]];
+    }
+    if client.fog.enabled {
+        let fog = Array { size: 1, kind: if client.fog.kind == 0 { GL_FLOAT } else { client.fog.kind }, ..client.fog };
+        v.fog = fetch(memory, &fog, false)[0];
     }
     if client.edge.enabled {
         let edge = Array { size: 1, kind: GL_UNSIGNED_BYTE, ..client.edge };
@@ -66,7 +78,8 @@ pub(super) fn pointer_of(c: &Context, client: &Client, pname: u32) -> Option<u64
         0x8093 => client.edge.pointer,     // GL_EDGE_FLAG_ARRAY_POINTER
         0x0DF0 => c.picking.feedback_at,   // GL_FEEDBACK_BUFFER_POINTER
         0x0DF3 => c.picking.select_at,     // GL_SELECTION_BUFFER_POINTER
-        0x8456 | 0x845D => 0,              // GL_FOG_COORD / GL_SECONDARY_COLOR_ARRAY_POINTER
+        0x8456 => client.fog.pointer,      // GL_FOG_COORD_ARRAY_POINTER
+        0x845D => client.secondary_color.pointer, // GL_SECONDARY_COLOR_ARRAY_POINTER
         _ => return None,
     })
 }
@@ -101,6 +114,9 @@ pub(super) fn interleaved(ctx: &ApiContext, thread: u32, format: u32, stride: u3
         client.normal = Array { enabled: n, size: 3, kind: GL_FLOAT, stride, pointer: pointer + offset, buffer: 0 };
         offset += if n { 12 } else { 0 };
         client.vertex = Array { enabled: true, size: v, kind: GL_FLOAT, stride, pointer: pointer + offset, buffer: 0 };
+        client.secondary_color.enabled = false;
+        client.fog.enabled = false;
+        client.edge.enabled = false;
     });
 }
 
@@ -110,14 +126,27 @@ pub(super) fn modern_draw(ctx: &ApiContext, thread: u32) -> bool {
     with_current(ctx, thread, |c, client| {
         c.program_active()
             || super::super::modern::vao(c).element_buffer != 0
-            || [client.vertex, client.color, client.texcoord, client.normal, client.edge].iter().any(|a| a.enabled && a.buffer != 0)
+            || [client.vertex, client.color, client.secondary_color, client.texcoord, client.normal, client.fog, client.edge]
+                .iter()
+                .chain(&client.multi)
+                .any(|a| a.enabled && a.buffer != 0)
     })
     .unwrap_or(false)
 }
 
 pub(super) fn with_current_vertices(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, indices: Vec<u32>) -> Vec<GlVertex> {
     let Some((current, client)) = with_current(ctx, thread, |c, client| {
-        let arrays = Client { vertex: client.vertex, color: client.color, texcoord: client.texcoord, normal: client.normal, edge: client.edge, multi: client.multi, ..Client::default() };
+        let arrays = Client {
+            vertex: client.vertex,
+            color: client.color,
+            secondary_color: client.secondary_color,
+            texcoord: client.texcoord,
+            normal: client.normal,
+            fog: client.fog,
+            edge: client.edge,
+            multi: client.multi,
+            ..Client::default()
+        };
         (c.current, arrays)
     }) else {
         return Vec::new();

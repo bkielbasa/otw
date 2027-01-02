@@ -1066,7 +1066,9 @@ GUARDED = {
     "glGetQueryObjectui64v", "glTexImage3D", "glTexSubImage3D", "glCompressedTexImage2D",
     "glCompressedTexImage3D", "glCompressedTexImage1D", "glCompressedTexSubImage2D",
     "glCompressedTexSubImage1D", "glCompressedTexSubImage3D", "glGetCompressedTexImage",
-    "glGetCompressedTexImageARB", "glGetMultisamplefv",
+    "glGetCompressedTexImageARB", "glGetMultisamplefv", "glGetBufferPointerv",
+    "glLoadTransposeMatrixf", "glLoadTransposeMatrixd", "glMultTransposeMatrixf",
+    "glMultTransposeMatrixd", "glSecondaryColorPointer", "glFogCoordPointer",
     # What a run of the conformance tests found missing in KERNEL32 (#2260).
     "_hread", "EnumDateFormatsExEx", "QueryIdleProcessorCycleTime", "QueryIdleProcessorCycleTimeEx",
     "ReplaceFileA", "SetLocaleInfoA", "SetLocaleInfoW", "FindActCtxSectionGuid", "DeleteVolumeMountPointA",
