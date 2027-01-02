@@ -824,16 +824,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // ExceptionAddress the context's Rip or Pc, the caller's
             // return address, whatever it held (0 or 0x5678: `rtl1445.c`
             // round 6, #1591; `raise1703.c` on ARM64, #1703).
-            let arm64 = memory.is_arm64();
             if bytes.len() >= 0x18 {
                 bytes[4] |= EH_SOFTWARE_ORIGINATE as u8;
-                bytes[0x10..0x18].copy_from_slice(&reg_pc(arm64, &regs).to_le_bytes());
-                // The caller finds both in its own record when the call
-                // returns (measured on x64 too, not done there: #2735).
-                if arm64 {
-                    let _ = memory.write_bytes_at(arg(0) + 4, &bytes[4..8]);
-                    let _ = memory.write_bytes_at(arg(0) + 0x10, &bytes[0x10..0x18]);
-                }
+                bytes[0x10..0x18].copy_from_slice(&reg_pc(memory.is_arm64(), &regs).to_le_bytes());
+                // The caller finds both in its own record (`raise1703.c`,
+                // #1703, #2735).
+                let _ = memory.write_bytes_at(arg(0) + 4, &bytes[4..8]);
+                let _ = memory.write_bytes_at(arg(0) + 0x10, &bytes[0x10..0x18]);
             }
             let (record, context) = place(ctx, memory, &bytes, &regs, true);
             Some(dispatch_and_finish(ctx, memory, record, context, count))

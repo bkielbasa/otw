@@ -166,3 +166,34 @@ fn c_specific_handler_takes_its_record_context_and_dispatcher_context_above_4_gi
     assert_eq!(t.m.read_u32_at(dc + 0x48), Some(1), "ScopeIndex in the dispatcher context above 4 GiB");
     assert!(written_low(&t).is_empty(), "written at the low halves: {:x?}", written_low(&t));
 }
+
+#[test]
+fn rtl_raise_exception_reads_and_updates_a_record_above_4_gib_whole() {
+    let (ctx, mut t) = program();
+    // Caller's EXCEPTION_RECORD right at STACK (0x6_0000_0000, low half 0).
+    let caller_record = STACK;
+    let chained = STACK + 0x200;
+    let mut bytes = context64::record(0xE000_2735, 0, 0x5678, &[0x1111_2222_3333, 0x4444]);
+    bytes[8..16].copy_from_slice(&chained.to_le_bytes());
+    t.m.write_bytes_at(caller_record, &bytes).unwrap();
+
+    call(&ctx, &mut t, "RtlRaiseException", &[caller_record]).unwrap();
+    assert_eq!(t.calls.len(), 1, "one handler: {:x?}", t.calls);
+    let dispatched = t.calls[0].1[0];
+    assert_ne!(dispatched, caller_record, "handlers get the copy placed on the stack");
+    assert!((STACK..SP).contains(&dispatched), "dispatched record above 4 GiB: {dispatched:#x}");
+    assert_eq!(t.m.read_u32_at(dispatched + 4), Some(EH_SOFTWARE_ORIGINATE));
+    assert_eq!(t.m.read_u64_at(dispatched + 0x10), Some(BASE + 0x1050));
+
+    // ExceptionContinueExecution (verdict 0): resumed at the caller, and the
+    // caller's own record above 4 GiB has flags 0x80 and the return address.
+    let resumed = t.resumed.clone().expect("resumed");
+    assert_eq!((resumed.rip, resumed.gpr[4]), (BASE + 0x1050, SP + 8));
+    assert_eq!(t.m.read_u32_at(caller_record), Some(0xE000_2735));
+    assert_eq!(t.m.read_u32_at(caller_record + 4), Some(EH_SOFTWARE_ORIGINATE), "flags written back above 4 GiB");
+    assert_eq!(t.m.read_u64_at(caller_record + 8), Some(chained));
+    assert_eq!(t.m.read_u64_at(caller_record + 0x10), Some(BASE + 0x1050), "return address written back above 4 GiB");
+    assert_eq!(t.m.read_u32_at(caller_record + 0x18), Some(2));
+    assert_eq!((t.m.read_u64_at(caller_record + 0x20), t.m.read_u64_at(caller_record + 0x28)), (Some(0x1111_2222_3333), Some(0x4444)));
+    assert!(written_low(&t).is_empty(), "written at the low halves: {:x?}", written_low(&t));
+}

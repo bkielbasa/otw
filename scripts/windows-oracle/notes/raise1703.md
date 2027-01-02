@@ -1,6 +1,6 @@
 ---
 program: raise1703.c
-issues: [1703]
+issues: [1703, 2735]
 prints: "What a vectored handler of an ARM64 (and x64) program sees of RaiseException, RtlRaiseException, RtlRaiseStatus, a C++ throw, a fault, OutputDebugStringA and a filter continuing a noncontinuable exception: the record's flags and ExceptionAddress, the context's Pc, Sp, Fp and Lr against the raising function's, the frame record at Fp, each RtlVirtualUnwind of the context up to the program, and what is left in the caller's record"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/raise1703-windows.txt
@@ -52,5 +52,6 @@ the raising function's stack pointer: its sp and fp columns say nothing
 ## Tests
 
 `crates/otw-win32-core/src/win32/seh64/arm64_raise_tests.rs` replays the
-kept lines; `crates/otw-kernel/src/cpu_arm64/raise_tests.rs` runs the code
+kept lines (`seh64/guest_run_tests.rs` the x64 `RtlRaiseException` return
+lines, #2735); `crates/otw-kernel/src/cpu_arm64/raise_tests.rs` runs the code
 OTW's KERNELBASE image has where the context is.
