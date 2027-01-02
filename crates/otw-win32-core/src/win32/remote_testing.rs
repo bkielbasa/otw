@@ -31,21 +31,27 @@ impl Asked {
 }
 
 /// Another process asks process `pid` (made one that can be asked) for its
-/// PEB. The request waits to be served when this returns. The asker does
-/// not wake the process a second time.
+/// PEB. The request waits to be served, and the asker's one wake of `pid`
+/// has been made, when this returns.
 pub fn ask_from_another(pid: u32) -> Asked {
     open(pid);
+    let (woke, is_woken) = channel();
     let (say, asked) = channel();
     ::std::thread::spawn(move || {
         only_first_wake_on_this_thread();
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().pid = crate::win32::tid::next_id();
-        let reply = ask(&ctx, &mut crate::win32::nt6::testing::Sparse::new(4), pid, Request::Peb);
+        let mut memory = crate::win32::nt6::testing::Sparse::new(4);
+        let mut woke = Some(woke);
+        let reply = ask_with(pid, Request::Peb, || {
+            if let Some(woke) = woke.take() {
+                let _ = woke.send(());
+            }
+            serve_synced(&ctx, &mut memory);
+        });
         let _ = say.send(reply.is_some());
     });
-    while !board().channels.get(&pid).is_some_and(|c| !c.requests.is_empty()) {
-        ::std::thread::yield_now();
-    }
+    is_woken.recv().expect("the asker posted and woke");
     Asked(asked)
 }
 

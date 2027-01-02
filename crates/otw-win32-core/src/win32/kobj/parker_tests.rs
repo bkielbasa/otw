@@ -64,9 +64,13 @@ fn ended(done: &Receiver<bool>) -> bool {
     done.recv_timeout(LOST).expect("a sleeper that was not woken")
 }
 
+fn new_pid() -> u32 {
+    crate::win32::tid::next_id()
+}
+
 #[test]
 fn a_single_wake_wakes_one_of_the_threads_waiting_and_a_wake_all_of_them() {
-    let (pid, key) = (0x2318_0001, super::super::KEY_WAKE | 0x40);
+    let (pid, key) = (new_pid(), super::super::KEY_WAKE | 0x40);
     let (ready, is_ready) = channel();
     let (done, is_done) = channel();
     let threads: Vec<_> = (0..3).map(|_| sleeper(pid, key, None, ready.clone(), done.clone())).collect();
@@ -95,19 +99,20 @@ fn a_single_wake_wakes_one_of_the_threads_waiting_and_a_wake_all_of_them() {
 #[test]
 fn a_single_wake_also_wakes_the_thread_that_waits_for_any_key() {
     // (It runs the process's threads that are off the CPU.)
-    let pid = 0x2318_0002;
+    let (pid, other) = (new_pid(), new_pid());
     let key = super::super::KEY_WAKE | 0x40;
     let keys = [super::super::KEY_ANY];
+    let _ = park(Duration::ZERO);
     let _runner = interest(pid, &keys);
     wake_one(pid, key);
     assert!(park(Duration::ZERO));
-    wake_one(pid + 1, key);
+    wake_one(other, key);
     assert!(!park(Duration::ZERO), "not another process's");
 }
 
 #[test]
 fn a_thread_woken_under_the_lock_it_takes_back_is_woken_when_the_lock_is_given_up() {
-    let (pid, key) = (0x2318_0003, super::super::KEY_WAKE | 0x40);
+    let (pid, key) = (new_pid(), super::super::KEY_WAKE | 0x40);
     let lock = BigLock::new();
     let (ready, is_ready) = channel();
     let (done, is_done) = channel();
@@ -130,7 +135,8 @@ fn a_thread_woken_under_the_lock_it_takes_back_is_woken_when_the_lock_is_given_u
 /// runs the program's code).
 #[test]
 fn a_wake_for_a_process_goes_to_a_thread_that_sleeps_before_one_that_does_not() {
-    let (pid, key) = (0x2318_0005, super::super::KEY_WAKE | 0x40);
+    let (pid, key) = (new_pid(), super::super::KEY_WAKE | 0x40);
+    let _ = park(Duration::ZERO);
     // This thread's waits, awake: on so many keys that the first one
     // found would be one of them.
     let keys: Vec<u64> = (1..=64).map(|n| key + n).collect();
@@ -174,9 +180,32 @@ fn what_another_process_asked_is_handed_on_by_a_thread_that_leaves_its_wait() {
     remote::close(pid);
 }
 
+/// #3029: `ask_from_another` returns only once the ask's own wake of the
+/// process has been made, so a waiter registered after it is not woken
+/// before `hand_on`.
+#[test]
+fn ask_from_another_has_made_its_wake_when_it_returns() {
+    use crate::win32::remote::{self, testing::{a_process, ask_from_another}};
+    let key = super::super::KEY_WAKE | 0x40;
+    let keys = [key];
+    let _ = park(Duration::ZERO);
+    for _ in 0..32 {
+        let ctx = crate::win32::ApiContext::default();
+        let pid = a_process(&ctx);
+        let leaving = interest(pid, &keys);
+        let asked = ask_from_another(pid);
+        let woke_before_return = park(Duration::ZERO);
+        drop(leaving);
+        remote::serve_synced(&ctx, &mut crate::win32::nt6::testing::Sparse::new(4));
+        assert!(asked.wait());
+        remote::close(pid);
+        assert!(woke_before_return, "ask_from_another returned before the ask's wake");
+    }
+}
+
 #[test]
 fn a_thread_woken_under_another_lock_or_none_is_woken_at_once() {
-    let (pid, key) = (0x2318_0004, super::super::KEY_WAKE | 0x40);
+    let (pid, key) = (new_pid(), super::super::KEY_WAKE | 0x40);
     let (theirs, mine) = (BigLock::new(), BigLock::new());
     for held in [true, false] {
         let (ready, is_ready) = channel();
