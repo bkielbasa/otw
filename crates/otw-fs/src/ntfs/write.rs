@@ -40,8 +40,14 @@ const MFT_GROWTH_RECORDS: u64 = 64;
 pub(crate) struct WriteState {
     /// Where to look for a free cluster first.
     next_cluster: u64,
+    /// Something was written to the volume since it was mounted.
+    written: bool,
     /// A change failed part way: nothing more is written.
     broken: bool,
+    /// The volume was marked dirty after a lost write or flush.
+    left_dirty: bool,
+    /// A failure to mark it dirty after a loss was already reported.
+    reported: bool,
 }
 
 fn i30() -> Vec<u16> {
@@ -298,9 +304,24 @@ impl NtfsFileSystem {
 
     // ── Volume state ──
 
-    /// Set or clear the dirty flag in $VOLUME_INFORMATION.
-    fn mark_dirty(&self, dirty: bool) -> Result<(), NtfsError> {
-        let mut image = self.image(VOLUME_RECORD)?;
+    /// Read $Volume's record (from $MFTMirr if its copy in $MFT was torn).
+    fn volume_image(&self) -> Result<RecordImage, NtfsError> {
+        match self.image(VOLUME_RECORD) {
+            Ok(image) => Ok(image),
+            Err(_) if VOLUME_RECORD < self.mirror_records => {
+                let rs = self.record_size as usize;
+                let mut record = vec![0u8; rs];
+                self.volume.read_at(self.mftmirr_lcn * self.cluster_size as u64 + VOLUME_RECORD * rs as u64, &mut record)?;
+                apply_fixups(&mut record, b"FILE")?;
+                RecordImage::parse(VOLUME_RECORD, &record, self.total_clusters)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Set or clear the dirty flag in $VOLUME_INFORMATION on the volume.
+    fn write_dirty(&self, dirty: bool) -> Result<(), NtfsError> {
+        let mut image = self.volume_image()?;
         let mut info = image.get(ATTR_VOLUME_INFORMATION, &[]).and_then(Attr::resident).ok_or_else(|| corrupt("$Volume without its information"))?.to_vec();
         if info.len() < 12 {
             return Err(corrupt("$VOLUME_INFORMATION cut short"));
@@ -311,9 +332,39 @@ impl NtfsFileSystem {
         let mut attr = image.get(ATTR_VOLUME_INFORMATION, &[]).unwrap().clone();
         attr.value = AttrValue::Resident(info);
         image.set(attr);
-        self.store(&image)?;
+        self.store(&image)
+    }
+
+    fn mark_dirty(&self, dirty: bool) -> Result<(), NtfsError> {
+        self.write_dirty(dirty)?;
         self.volume.flush()?;
         Ok(())
+    }
+
+    /// Mark the volume dirty on its disk (without scheduling another lazy
+    /// flush) when something written to it may not have reached the
+    /// medium (#2881), and stop writing more to it. `None` when nothing
+    /// was written to it, nothing was lost, or it was already marked.
+    pub fn mark_dirty_after_loss(&self) -> Option<Result<(), NtfsError>> {
+        if self.read_only.is_some() {
+            return None;
+        }
+        let mut state = self.writer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !state.written || !self.volume.lost_writes() || state.left_dirty {
+            return None;
+        }
+        state.broken = true;
+        match self.write_dirty(true) {
+            Ok(()) => {
+                state.left_dirty = true;
+                Some(Ok(()))
+            }
+            Err(error) if !state.reported => {
+                state.reported = true;
+                Some(Err(error))
+            }
+            Err(_) => None,
+        }
     }
 
     /// Carry out a change: one writer at a time, the volume dirty while it
@@ -333,6 +384,7 @@ impl NtfsFileSystem {
             let _ = self.mark_dirty(true);
             return Err(NtfsError::ReadOnly("some of what was written to it did not reach the disk".into()));
         }
+        state.written = true;
         self.mark_dirty(true)?;
         match op(&mut state) {
             Ok(value) => {

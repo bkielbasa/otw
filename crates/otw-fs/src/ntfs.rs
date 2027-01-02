@@ -31,6 +31,8 @@ mod record;
 mod wof;
 mod write;
 
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 #[cfg(test)]
 pub(crate) mod tests;
 
