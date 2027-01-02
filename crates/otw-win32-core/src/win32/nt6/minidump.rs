@@ -984,13 +984,19 @@ fn exception_from(memory: &mut dyn GuestMemory, record: u32, context: u32, x64: 
         for index in 0..15 {
             out[32 + 8 * index..40 + 8 * index].copy_from_slice(&word(5 + index).to_le_bytes());
         }
-        // OTW's x86 CONTEXT ends before ExtendedRegisters (0xCC bytes, on
-        // the stack just under its top: reading the whole 0x2CC there
-        // fails, #487). The dump's has the size readers expect, with no
-        // extended registers.
-        let mut context = memory.read_bytes(context, X86_CONTEXT_REGISTERS)?;
-        context.resize(0x2CC, 0);
-        context[0] &= !0x20; // CONTEXT_EXTENDED_REGISTERS' own bit
+        // An exception's x86 CONTEXT is 0x2CC bytes with ExtendedRegisters
+        // (#2618, #2861); a caller may give a shorter 0xCC-byte one without
+        // them, or at the end of a page where the rest cannot be read (#487).
+        let short = memory.read_bytes(context, X86_CONTEXT_REGISTERS)?;
+        let context = match (short[0] & 0x20 != 0).then(|| memory.read_bytes(context, 0x2CC)).flatten() {
+            Some(full) => full,
+            None => {
+                let mut padded = short;
+                padded.resize(0x2CC, 0);
+                padded[0] &= !0x20; // CONTEXT_EXTENDED_REGISTERS' own bit
+                padded
+            }
+        };
         Some((out, context))
     }
 }
@@ -1744,16 +1750,17 @@ mod tests {
         for (index, value) in [0x8000_0003u32, 1, 0, 0x40_1234, 2, 7, 8].iter().enumerate() {
             let _ = memory.write_u32(0x2000 + 4 * index as u32, *value);
         }
-        // CONTEXT: flags with CONTEXT_EXTENDED_REGISTERS, Esp; nothing
-        // readable past its registers (the top of the stack).
+        // CONTEXT: flags with CONTEXT_EXTENDED_REGISTERS, Esp, and
+        // ExtendedRegisters (#2861).
         let _ = memory.write_u32(0x3000, 0x1_003F);
         let _ = memory.write_u32(0x3000 + 0xC4, 0x1F_FE00);
-        let _ = memory.write_bytes(0x3000 + 0xCC, &[0xEE; 16]); // not the context's
+        let _ = memory.write_bytes(0x3000 + 0xCC, &[0xEE; 16]);
         let (record, context) = exception_of(&mut memory, 0x1000, false).unwrap();
         assert_eq!(context.len(), 0x2CC);
-        assert_eq!(u32_at(&context, 0), 0x1_001F, "no extended registers");
+        assert_eq!(u32_at(&context, 0), 0x1_003F);
         assert_eq!(u32_at(&context, 0xC4), 0x1F_FE00);
-        assert_eq!(&context[0xCC..], &[0; 0x200][..]);
+        assert_eq!(&context[0xCC..0xDC], &[0xEE; 16][..]);
+        assert_eq!(&context[0xDC..], &[0; 0x1F0][..]);
         assert_eq!(u32_at(&record, 0), 0x8000_0003);
         assert_eq!(u64::from_le_bytes(record[16..24].try_into().unwrap()), 0x40_1234);
         assert_eq!(u32_at(&record, 24), 2);
@@ -1761,3 +1768,7 @@ mod tests {
         assert_eq!(u64::from_le_bytes(record[40..48].try_into().unwrap()), 8);
     }
 }
+
+#[cfg(test)]
+#[path = "minidump_extregs_tests.rs"]
+mod extregs_tests;
