@@ -500,6 +500,75 @@ pub fn bytes_at(memory: &mut dyn GuestMemory, va: u64, len: u32) -> Vec<u8> {
     memory.read_bytes_at(va, len as usize).unwrap_or_default()
 }
 
+/// Read `len` bytes of a caller's input buffer at `va`, or the address
+/// where reading failed (`0` for NULL; the first unreadable byte when the
+/// buffer is unmapped or crosses into an unmapped page). A zero-length
+/// buffer is not read (#2992).
+pub fn read_input(memory: &mut dyn GuestMemory, va: u64, len: u32) -> Result<Vec<u8>, u64> {
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    if va == 0 {
+        return Err(0);
+    }
+    const CHUNK: usize = 64 * 1024;
+    let total = len as usize;
+    if total <= CHUNK {
+        if let Some(bytes) = memory.read_bytes_at(va, total) {
+            return Ok(bytes);
+        }
+        return Err(first_unreadable(memory, va, total));
+    }
+    let mut out = crate::platform::sized::with_capacity(total).ok_or_else(|| first_unreadable(memory, va, total))?;
+    let mut done = 0;
+    while done < total {
+        let at = va.checked_add(done as u64).ok_or(u64::MAX)?;
+        let step = (total - done).min(CHUNK);
+        let Some(piece) = memory.read_bytes_at(at, step) else {
+            return Err(first_unreadable(memory, at, step));
+        };
+        out.extend_from_slice(&piece);
+        done += step;
+    }
+    Ok(out)
+}
+
+fn first_unreadable(memory: &mut dyn GuestMemory, va: u64, len: usize) -> u64 {
+    if memory.read_bytes_at(va, 1).is_none() {
+        return va;
+    }
+    const STEP_64K: usize = 64 * 1024;
+    const PAGE: u64 = 0x1000;
+    let mut cur = va;
+    let mut rem = len;
+    while rem > STEP_64K {
+        let Some(next) = cur.checked_add(STEP_64K as u64) else { break };
+        if memory.read_bytes_at(cur, STEP_64K).is_none() {
+            rem = STEP_64K;
+            break;
+        }
+        cur = next;
+        rem -= STEP_64K;
+    }
+    while rem > 0 {
+        let page_rem = (PAGE - (cur & (PAGE - 1))) as usize;
+        let step = rem.min(page_rem);
+        if memory.read_bytes_at(cur, step).is_none() {
+            for offset in 0..step {
+                let Some(byte_va) = cur.checked_add(offset as u64) else { return u64::MAX };
+                if memory.read_bytes_at(byte_va, 1).is_none() {
+                    return byte_va;
+                }
+            }
+            return cur;
+        }
+        let Some(next) = cur.checked_add(step as u64) else { return u64::MAX };
+        cur = next;
+        rem -= step;
+    }
+    va
+}
+
 /// A NUL-ended UTF-16 string at a whole address (a 64-bit program's may
 /// be above 4 GiB with a low half of 0, no NULL, #2028); NULL: empty.
 pub(crate) fn wide_z_at(memory: &mut dyn GuestMemory, va: u64) -> String {
@@ -546,26 +615,27 @@ pub fn arg_count(name: &str) -> Option<usize> {
     })
 }
 
-/// A BCRYPT function `cryptapi` hands over: Some(status) when it is
+/// A BCRYPT function `cryptapi` hands over: Some(Ok(status)) when it is
 /// served here (its own functions always; the shared ones for the
-/// handles and arguments that are this module's).
-pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<u32> {
-    if let Some(status) = crate::win32::cng_hmac::call(ctx, memory, name, args) {
-        return Some(status);
+/// handles and arguments that are this module's), or Some(Err(va)) when a
+/// buffer read faults at `va` (#2992).
+pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<Result<u32, u64>> {
+    if let Some(res) = crate::win32::cng_hmac::call(ctx, memory, name, args) {
+        return Some(res);
     }
     if let Some(status) = crate::win32::cng_agree::call(ctx, memory, name, args) {
-        return Some(status);
+        return Some(Ok(status));
     }
-    Some(match name {
-        "BCryptOpenAlgorithmProvider" => return open(ctx, memory, args),
+    Some(Ok(match name {
+        "BCryptOpenAlgorithmProvider" => return open(ctx, memory, args).map(Ok),
         "BCryptCloseAlgorithmProvider" => {
             if pseudo(args[0]).is_some() && !ctx.shared.borrow().ext.get::<CngState>().providers.contains_key(&args[0]) {
-                return Some(STATUS_INVALID_HANDLE);
+                return Some(Ok(STATUS_INVALID_HANDLE));
             }
             ctx.shared.borrow_mut().ext.get_mut::<CngState>().providers.remove(&args[0])?;
             STATUS_SUCCESS
         }
-        "BCryptGetProperty" => return get_property(ctx, memory, args),
+        "BCryptGetProperty" => return get_property(ctx, memory, args).map(Ok),
         "BCryptSetProperty" => set_property(ctx, memory, args),
         "BCryptGenerateSymmetricKey" => generate(ctx, memory, args),
         "BCryptImportKey" => import(ctx, memory, args),
@@ -590,7 +660,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[
             None => STATUS_INVALID_HANDLE,
         },
         _ => return None,
-    })
+    }))
 }
 
 /// (&algorithm, id, implementation, flags): the ciphers and KDFs, and a

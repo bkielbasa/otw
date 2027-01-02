@@ -284,6 +284,7 @@ pub struct Fog {
 }
 
 pub const GL_FOG_COORD: u32 = 0x8451;
+pub const GL_COLOR_SUM: u32 = 0x8458;
 
 impl Default for Fog {
     fn default() -> Self {

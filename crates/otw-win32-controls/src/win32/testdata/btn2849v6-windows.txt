@@ -1,0 +1,84 @@
+btn2849: comctl32 6, fonts added 1
+str2849 drives_lrm plain 0:5 17:2 18:23 19:5 20:2 21:23 22:2 merge 0:5 18:23 19:5 21:23 22:2 state0 0:5:0:0 18:23:0:0 19:5:0:0 21:23:0:0 22:2:0:0 state1 0:5:2:0 18:23:2:0 19:5:2:0 21:23:2:0 22:2:2:0
+str2849 drives_plain plain 0:5 17:2 18:5 19:2 merge 0:5 state0 0:5:0:0 state1 0:5:2:0
+str2849 parens_lrm plain 0:2 1:23 2:5 3:2 4:23 5:2 merge 0:2 1:23 2:5 4:23 5:2 state0 0:2:0:0 1:23:0:0 2:5:0:0 4:23:0:0 5:2:0:0 state1 0:2:1:1 1:23:2:0 2:5:2:0 4:23:2:0 5:2:1:1
+str2849 date_lrm plain 0:23 1:4 3:2 4:23 5:4 7:2 8:23 9:4 merge 0:23 1:4 4:23 5:4 8:23 9:4 state0 0:23:0:0 1:4:2:0 3:2:0:0 4:23:0:0 5:4:2:0 7:2:0:0 8:23:0:0 9:4:2:0 state1 0:23:2:0 1:4:2:0 4:23:2:0 5:4:2:0 8:23:2:0 9:4:2:0
+str2849 date_rlm plain 0:23 1:4 3:2 4:23 5:4 7:2 8:23 9:4 merge 0:23 1:4 4:23 5:4 8:23 9:4 state0 0:23:1:1 1:4:2:0 3:2:1:1 4:23:1:1 5:4:2:0 7:2:1:1 8:23:1:1 9:4:2:0 state1 0:23:1:1 1:4:2:0 3:2:1:1 4:23:1:1 5:4:2:0 7:2:1:1 8:23:1:1 9:4:2:0
+str2849 mid_lrm plain 0:5 1:2 2:23 3:5 4:2 5:23 6:2 7:5 merge 0:5 2:23 3:5 5:23 6:5 state0 0:5:0:0 2:23:0:0 3:5:0:0 5:23:0:0 6:5:0:0 state1 0:5:2:0 2:23:2:0 3:5:2:0 5:23:2:0 6:5:2:0
+str2849 dot_lrm_a plain 0:2 1:23 2:5 merge 0:2 1:23 2:5 state0 0:2:0:0 1:23:0:0 2:5:0:0 state1 0:2:1:1 1:23:2:0 2:5:2:0
+str2849 a_lrm_dot plain 0:5 1:23 2:2 merge 0:5 1:23 2:2 state0 0:5:0:0 1:23:0:0 2:2:0:0 state1 0:5:2:0 1:23:2:0 2:2:1:1
+str2849 num_lrm_dot plain 0:4 1:23 2:2 merge 0:4 1:23 2:2 state0 0:4:2:0 1:23:0:0 2:2:0:0 state1 0:4:2:0 1:23:2:0 2:2:1:1
+str2849 dot_lrm_num plain 0:2 1:23 2:4 merge 0:2 1:23 2:4 state0 0:2:0:0 1:23:0:0 2:4:2:0 state1 0:2:1:1 1:23:2:0 2:4:2:0
+str2849 close_lrm_open plain 0:2 1:23 2:2 merge 0:2 1:23 2:2 state0 0:2:0:0 1:23:0:0 2:2:0:0 state1 0:2:1:1 1:23:2:0 2:2:1:1
+dt dejavu16 drives: calcrect 149x19 vs 149x19, ext32 149x19 vs 149x19
+btn dejavu16 drives radio: same=1 ink=18,13..166,27/18,13..166,27 focus=17,9..168,30/17,9..168,30 ideal=1:169x21/1:169x21
+btn dejavu16 drives radio_right: same=1 ink=111,13..259,27/111,13..259,27 focus=110,9..260,30/110,9..260,30 ideal=1:169x21/1:169x21
+btn dejavu16 drives radio_center: same=1 ink=64,13..212,27/64,13..212,27 focus=63,9..214,30/63,9..214,30 ideal=1:169x21/1:169x21
+btn dejavu16 drives radio_multi: same=1 ink=18,13..166,27/18,13..166,27 focus=17,9..168,30/17,9..168,30 ideal=1:169x21/1:169x21
+btn dejavu16 drives push: same=1 ink=55,13..203,27/55,13..203,27 focus=3,3..257,37/3,3..257,37 ideal=1:157x27/1:157x27
+dt dejavu16 amp_head: calcrect 149x19 vs 149x19, ext32 161x19 vs 161x19
+btn dejavu16 amp_head radio: same=1 ink=18,13..166,27/18,13..166,27 focus=17,9..168,30/17,9..168,30 ideal=1:169x21/1:169x21
+btn dejavu16 amp_head radio_right: same=1 ink=111,13..259,27/111,13..259,27 focus=110,9..260,30/110,9..260,30 ideal=1:169x21/1:169x21
+btn dejavu16 amp_head radio_center: same=1 ink=64,13..212,27/64,13..212,27 focus=63,9..214,30/63,9..214,30 ideal=1:169x21/1:169x21
+btn dejavu16 amp_head radio_multi: same=1 ink=18,13..166,27/18,13..166,27 focus=17,9..168,30/17,9..168,30 ideal=1:169x21/1:169x21
+btn dejavu16 amp_head push: same=1 ink=55,13..203,27/55,13..203,27 focus=3,3..257,37/3,3..257,37 ideal=1:157x27/1:157x27
+dt dejavu16 amp_close: calcrect 149x19 vs 149x19, ext32 161x19 vs 161x19
+btn dejavu16 amp_close radio: same=1 ink=18,13..166,27/18,13..166,27 focus=17,9..168,30/17,9..168,30 ideal=1:169x21/1:169x21
+btn dejavu16 amp_close radio_right: same=1 ink=111,13..259,27/111,13..259,27 focus=110,9..260,30/110,9..260,30 ideal=1:169x21/1:169x21
+btn dejavu16 amp_close radio_center: same=1 ink=64,13..212,27/64,13..212,27 focus=63,9..214,30/63,9..214,30 ideal=1:169x21/1:169x21
+btn dejavu16 amp_close radio_multi: same=1 ink=18,13..166,27/18,13..166,27 focus=17,9..168,30/17,9..168,30 ideal=1:169x21/1:169x21
+btn dejavu16 amp_close push: same=1 ink=55,13..203,27/55,13..203,27 focus=3,3..257,37/3,3..257,37 ideal=1:157x27/1:157x27
+dt segoe12 drives: calcrect 102x15 vs 102x15, ext32 102x15 vs 102x15
+btn segoe12 drives radio: same=1 ink=16,15..117,26/16,15..117,26 focus=15,11..119,28/15,11..119,28 ideal=1:120x17/1:120x17
+btn segoe12 drives radio_right: same=1 ink=158,15..259,26/158,15..259,26 focus=157,11..260,28/157,11..260,28 ideal=1:120x17/1:120x17
+btn segoe12 drives radio_center: same=1 ink=87,15..188,26/87,15..188,26 focus=86,11..190,28/86,11..190,28 ideal=1:120x17/1:120x17
+btn segoe12 drives radio_multi: same=1 ink=16,15..117,26/16,15..117,26 focus=15,11..119,28/15,11..119,28 ideal=1:120x17/1:120x17
+btn segoe12 drives push: same=1 ink=79,15..180,26/79,15..180,26 focus=3,3..257,37/3,3..257,37 ideal=1:110x23/1:110x23
+dt segoe12 amp_head: calcrect 102x15 vs 102x15, ext32 112x15 vs 112x15
+btn segoe12 amp_head radio: same=1 ink=16,15..117,26/16,15..117,26 focus=15,11..119,28/15,11..119,28 ideal=1:120x17/1:120x17
+btn segoe12 amp_head radio_right: same=1 ink=158,15..259,26/158,15..259,26 focus=157,11..260,28/157,11..260,28 ideal=1:120x17/1:120x17
+btn segoe12 amp_head radio_center: same=1 ink=87,15..188,26/87,15..188,26 focus=86,11..190,28/86,11..190,28 ideal=1:120x17/1:120x17
+btn segoe12 amp_head radio_multi: same=1 ink=16,15..117,26/16,15..117,26 focus=15,11..119,28/15,11..119,28 ideal=1:120x17/1:120x17
+btn segoe12 amp_head push: same=1 ink=79,15..180,26/79,15..180,26 focus=3,3..257,37/3,3..257,37 ideal=1:110x23/1:110x23
+dt segoe12 amp_close: calcrect 102x15 vs 102x15, ext32 112x15 vs 112x15
+btn segoe12 amp_close radio: same=1 ink=16,15..117,26/16,15..117,26 focus=15,11..119,28/15,11..119,28 ideal=1:120x17/1:120x17
+btn segoe12 amp_close radio_right: same=1 ink=158,15..259,26/158,15..259,26 focus=157,11..260,28/157,11..260,28 ideal=1:120x17/1:120x17
+btn segoe12 amp_close radio_center: same=1 ink=87,15..188,26/87,15..188,26 focus=86,11..190,28/86,11..190,28 ideal=1:120x17/1:120x17
+btn segoe12 amp_close radio_multi: same=1 ink=16,15..117,26/16,15..117,26 focus=15,11..119,28/15,11..119,28 ideal=1:120x17/1:120x17
+btn segoe12 amp_close push: same=1 ink=79,15..180,26/79,15..180,26 focus=3,3..257,37/3,3..257,37 ideal=1:110x23/1:110x23
+dt mssans13 drives: calcrect 116x16 vs 116x16, ext32 116x16 vs 116x16
+btn mssans13 drives radio: same=1 ink=16,15..131,28/16,15..131,28 focus=15,11..133,29/15,11..133,29 ideal=1:134x18/1:134x18
+btn mssans13 drives radio_right: same=1 ink=144,15..259,28/144,15..259,28 focus=143,11..260,29/143,11..260,29 ideal=1:134x18/1:134x18
+btn mssans13 drives radio_center: same=1 ink=80,15..195,28/80,15..195,28 focus=79,11..197,29/79,11..197,29 ideal=1:134x18/1:134x18
+btn mssans13 drives radio_multi: same=1 ink=16,15..131,28/16,15..131,28 focus=15,11..133,29/15,11..133,29 ideal=1:134x18/1:134x18
+btn mssans13 drives push: same=1 ink=72,15..187,28/72,15..187,28 focus=3,3..257,37/3,3..257,37 ideal=1:124x24/1:124x24
+dt mssans13 amp_head: calcrect 116x16 vs 116x16, ext32 125x16 vs 125x16
+btn mssans13 amp_head radio: same=1 ink=16,15..131,28/16,15..131,28 focus=15,11..133,29/15,11..133,29 ideal=1:134x18/1:134x18
+btn mssans13 amp_head radio_right: same=1 ink=144,15..259,28/144,15..259,28 focus=143,11..260,29/143,11..260,29 ideal=1:134x18/1:134x18
+btn mssans13 amp_head radio_center: same=1 ink=80,15..195,28/80,15..195,28 focus=79,11..197,29/79,11..197,29 ideal=1:134x18/1:134x18
+btn mssans13 amp_head radio_multi: same=1 ink=16,15..131,28/16,15..131,28 focus=15,11..133,29/15,11..133,29 ideal=1:134x18/1:134x18
+btn mssans13 amp_head push: same=1 ink=72,15..187,28/72,15..187,28 focus=3,3..257,37/3,3..257,37 ideal=1:124x24/1:124x24
+dt mssans13 amp_close: calcrect 116x16 vs 116x16, ext32 125x16 vs 125x16
+btn mssans13 amp_close radio: same=1 ink=16,15..131,28/16,15..131,28 focus=15,11..133,29/15,11..133,29 ideal=1:134x18/1:134x18
+btn mssans13 amp_close radio_right: same=1 ink=144,15..259,28/144,15..259,28 focus=143,11..260,29/143,11..260,29 ideal=1:134x18/1:134x18
+btn mssans13 amp_close radio_center: same=1 ink=80,15..195,28/80,15..195,28 focus=79,11..197,29/79,11..197,29 ideal=1:134x18/1:134x18
+btn mssans13 amp_close radio_multi: same=1 ink=16,15..131,28/16,15..131,28 focus=15,11..133,29/15,11..133,29 ideal=1:134x18/1:134x18
+btn mssans13 amp_close push: same=1 ink=72,15..187,28/72,15..187,28 focus=3,3..257,37/3,3..257,37 ideal=1:124x24/1:124x24
+dt system drives: calcrect 127x16 vs 127x16, ext32 127x16 vs 127x16
+btn system drives radio: same=1 ink=17,15..143,28/17,15..143,28 focus=16,11..145,29/16,11..145,29 ideal=1:146x18/1:146x18
+btn system drives radio_right: same=1 ink=133,15..259,28/133,15..259,28 focus=132,11..260,29/132,11..260,29 ideal=1:146x18/1:146x18
+btn system drives radio_center: same=1 ink=75,15..201,28/75,15..201,28 focus=74,11..203,29/74,11..203,29 ideal=1:146x18/1:146x18
+btn system drives radio_multi: same=1 ink=17,15..143,28/17,15..143,28 focus=16,11..145,29/16,11..145,29 ideal=1:146x18/1:146x18
+btn system drives push: same=1 ink=66,15..192,28/66,15..192,28 focus=3,3..257,37/3,3..257,37 ideal=1:135x24/1:135x24
+dt system amp_head: calcrect 127x16 vs 127x16, ext32 136x16 vs 136x16
+btn system amp_head radio: same=1 ink=17,15..143,28/17,15..143,28 focus=16,11..145,29/16,11..145,29 ideal=1:146x18/1:146x18
+btn system amp_head radio_right: same=1 ink=133,15..259,28/133,15..259,28 focus=132,11..260,29/132,11..260,29 ideal=1:146x18/1:146x18
+btn system amp_head radio_center: same=1 ink=75,15..201,28/75,15..201,28 focus=74,11..203,29/74,11..203,29 ideal=1:146x18/1:146x18
+btn system amp_head radio_multi: same=1 ink=17,15..143,28/17,15..143,28 focus=16,11..145,29/16,11..145,29 ideal=1:146x18/1:146x18
+btn system amp_head push: same=1 ink=66,15..192,28/66,15..192,28 focus=3,3..257,37/3,3..257,37 ideal=1:135x24/1:135x24
+dt system amp_close: calcrect 127x16 vs 127x16, ext32 136x16 vs 136x16
+btn system amp_close radio: same=1 ink=17,15..143,28/17,15..143,28 focus=16,11..145,29/16,11..145,29 ideal=1:146x18/1:146x18
+btn system amp_close radio_right: same=1 ink=133,15..259,28/133,15..259,28 focus=132,11..260,29/132,11..260,29 ideal=1:146x18/1:146x18
+btn system amp_close radio_center: same=1 ink=75,15..201,28/75,15..201,28 focus=74,11..203,29/74,11..203,29 ideal=1:146x18/1:146x18
+btn system amp_close radio_multi: same=1 ink=17,15..143,28/17,15..143,28 focus=16,11..145,29/16,11..145,29 ideal=1:146x18/1:146x18
+btn system amp_close push: same=1 ink=66,15..192,28/66,15..192,28 focus=3,3..257,37/3,3..257,37 ideal=1:135x24/1:135x24

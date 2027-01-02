@@ -202,20 +202,25 @@ fn startup_flags(memory: &mut dyn GuestMemory, info: u64) -> u32 {
 /// STARTUPINFO's dwFlags: `wShowWindow` counts.
 pub const STARTF_USESHOWWINDOW: u32 = 0x1;
 
+/// STARTUPINFO's dwFlags: `hStdInput`, `hStdOutput` and `hStdError` count.
+pub const STARTF_USESTDHANDLES: u32 = 0x100;
+
 /// STARTUPINFO's dwFlags: lpTitle is the path of the shortcut (.lnk) the
 /// program was started from.
 pub const STARTF_TITLEISLINKNAME: u32 = 0x800;
 
 /// GetStartupInfoA (`wide` false) or W: the process's STARTUPINFO at `at`,
 /// its size in `cb`; the show command it was started with
-/// (`STARTF_USESHOWWINDOW`, #1829) and, started from a shortcut, the
-/// shortcut's path as lpTitle (`STARTF_TITLEISLINKNAME`, as Windows' shell
-/// sets them: measured, notes/pic1015-1820.md; #1845), the rest zero.
-/// `at` is whole (#2084).
+/// (`STARTF_USESHOWWINDOW`, #1829), the standard handles its parent's
+/// STARTUPINFO gave it (`STARTF_USESTDHANDLES`, `crt2874.c`, #2906) and,
+/// started from a shortcut, the shortcut's path as lpTitle
+/// (`STARTF_TITLEISLINKNAME`, as Windows' shell sets them: measured,
+/// notes/pic1015-1820.md; #1845), the rest zero. `at` is whole (#2084).
 pub fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, wide: bool) {
     // (The fields after cb: lpTitle is the 3rd, dwFlags the 11th,
-    // wShowWindow the 12th, cbReserved2 and lpReserved2 the 13th and 14th.)
-    let mut values = [0u32; 14];
+    // wShowWindow the 12th, cbReserved2 and lpReserved2 the 13th and 14th,
+    // hStdInput, hStdOutput and hStdError the 15th to 17th.)
+    let mut values = [0u32; 17];
     if let Some(show) = ctx.shared.borrow().startup_show {
         values[10] = STARTF_USESHOWWINDOW;
         values[11] = u32::from(show);
@@ -229,6 +234,12 @@ pub fn write_startup_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u6
     if let Some((size, va)) = crt_block(ctx, memory) {
         values[12] = size;
         values[13] = va;
+    }
+    if ctx.shared.borrow().std_given {
+        values[10] |= STARTF_USESTDHANDLES;
+        for (slot, which) in values[14..17].iter_mut().zip([-10i32, -11, -12]) {
+            *slot = crate::win32::kernel32_base::std_handle(ctx, which as u32);
+        }
     }
     crate::win32::x64::write_struct_at(memory, &crate::win32::x64::STARTUPINFO, at, &values);
 }
@@ -273,7 +284,6 @@ fn crt_block(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Option<(u32, u32
 /// The standard handles a STARTUPINFO at `info` gives the program
 /// (`STARTF_USESTDHANDLES`): input, output, error.
 pub(super) fn startup_std_handles(memory: &mut dyn GuestMemory, info: u64) -> Option<[u32; 3]> {
-    const STARTF_USESTDHANDLES: u32 = 0x100;
     let x64 = memory.ptr_size() == 8;
     let flags = memory.read_u32_at(info + if x64 { 60 } else { 44 })?;
     if flags & STARTF_USESTDHANDLES == 0 {

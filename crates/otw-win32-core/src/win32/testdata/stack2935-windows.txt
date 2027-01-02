@@ -1,0 +1,157 @@
+FIRST invariants: dealloc_lt_limit=1 limit_lt_base=1 dealloc_64k=1 base_page=1 sp_alloc_eq_dealloc=1 sp_type=private
+FIRST initial:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+FIRST protect-reserved: ok=0 err=487
+FIRST commit: ret=dealloc err=0
+FIRST after-commit:
+  [dealloc, dealloc+0x4000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+FIRST written: pages same other other other
+FIRST guard: ok=1 old=0x4 err=0
+FIRST after-guard:
+  [dealloc, dealloc+0x4000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+FIRST decommit: ok=1 err=0
+FIRST after-decommit:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+FIRST read-decommitted: exc=0xc0000005
+FIRST protect-decommitted: ok=0 err=487
+FIRST recommit: ret=dealloc err=0
+FIRST after-recommit: pages zero zero zero zero
+FIRST decommit-again: ok=1 err=0
+WORKER bounds: size=0x40000 dealloc_lt_limit=1 limit_lt_base=1
+WORKER initial:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+WORKER protect-reserved: ok=0 err=487
+WORKER commit: ret=dealloc err=0
+WORKER after-commit:
+  [dealloc, dealloc+0x4000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+WORKER written: pages same other other other
+WORKER guard: ok=1 old=0x4 err=0
+WORKER after-guard:
+  [dealloc, dealloc+0x4000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+WORKER decommit: ok=1 err=0
+WORKER after-decommit:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+WORKER read-decommitted: exc=0xc0000005
+WORKER protect-decommitted: ok=0 err=487
+WORKER recommit: ret=dealloc err=0
+WORKER after-recommit: pages zero zero zero zero
+WORKER decommit-again: ok=1 err=0
+WORKER split-protect: ok=1 old=0x104
+WORKER after-split-protect:
+  [dealloc, dealloc+0x1000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x1000, dealloc+0x3000) commit protect=0x2 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x3000, dealloc+0x4000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x5000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+WORKER partial-decommit: ok=1
+WORKER after-partial-decommit:
+  [dealloc, dealloc+0x1000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x1000, dealloc+0x3000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x3000, dealloc+0x4000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x5000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+WORKER mixed-decommit: ok=1 err=0
+WORKER after-mixed-decommit:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+WORKER reserved-decommit: ok=1 err=0
+WORKER touch-guard: exc=0x00000000 limit=dealloc+0x3d000
+WORKER decommit-after-growth: ok=1 err=0 limit=dealloc+0x7000 dealloc=dealloc
+WORKER after-growth-decommit:
+  [dealloc, >dealloc+0x9000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+COMMITTED span: committed=0x20000
+COMMITTED initial:
+  [limit, >limit+0x8000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+COMMITTED written: pages same other other other
+COMMITTED guard: ok=1 old=0x4
+COMMITTED after-guard:
+  [limit, limit+0x2000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+  [limit+0x2000, limit+0x6000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [limit+0x6000, >limit+0x8000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+COMMITTED decommit: ok=1 err=0 limit_unchanged=0
+COMMITTED after-decommit:
+  [limit, limit+0x2000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+  [limit+0x2000, limit+0x6000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+  [limit+0x6000, >limit+0x8000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+COMMITTED read-decommitted: exc=0xc0000005
+COMMITTED recommit: ret=limit+0x2000
+COMMITTED after-recommit: pages zero zero zero zero
+COMMITTED after-recommit-walk:
+  [limit, >limit+0x8000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+UNALIGNED commit: ret=dealloc
+UNALIGNED after-commit:
+  [dealloc, dealloc+0x2000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x2000, >dealloc+0x4000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+UNALIGNED protect: ok=1 old=0x4
+UNALIGNED after-protect:
+  [dealloc, dealloc+0x2000) commit protect=0x2 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x2000, >dealloc+0x4000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+UNALIGNED decommit: ok=1
+UNALIGNED after-decommit:
+  [dealloc, >dealloc+0x4000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+NT alloc: status=0x00000000 base=dealloc size=0x2000
+NT protect: status=0x00000000 base=dealloc size=0x2000 old=0x4
+NT decommit: status=0x00000000 base=dealloc size=0x2000
+NT after-decommit:
+  [dealloc, >dealloc+0x4000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+CROSS initial:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+CROSS protect-reserved: ok=0 err=487
+CROSS commit: ret=dealloc err=0
+CROSS after-commit:
+  [dealloc, dealloc+0x4000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+CROSS written: pages same other other other
+CROSS guard: ok=1 old=0x4 err=0
+CROSS after-guard:
+  [dealloc, dealloc+0x4000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+CROSS decommit: ok=1 err=0
+CROSS after-decommit:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+CROSS read-decommitted: exc=0xc0000005
+CROSS protect-decommitted: ok=0 err=487
+CROSS recommit: ret=dealloc err=0
+CROSS after-recommit: pages zero zero zero zero
+CROSS decommit-again: ok=1 err=0
+REFUSE decommit-size0-interior: vf_ok=0 vf_err=487 nt=0xc000009f
+REFUSE release-size0-interior: vf_ok=0 vf_err=487 nt=0xc000009f
+REFUSE release-sized-base: vf_ok=0 vf_err=87 nt=0x00000000
+REFUSE release-sized-interior: vf_ok=0 vf_err=87 nt=0xc00000a0
+REFUSE both-flags: vf_ok=0 vf_err=87 nt=0xc00000f2
+REFUSE zero-flags: vf_ok=0 vf_err=87 nt=0xc00000f2
+REFUSE zero-flags-size0: vf_ok=0 vf_err=87 nt=0xc00000f2
+REFUSE null-decommit: vf_ok=0 vf_err=487 nt=0xc00000a0
+REFUSE null-release: vf_ok=0 vf_err=487 nt=0xc00000a0
+REFUSE decommit-into-free: vf_ok=0 vf_err=87 nt=0xc000001a
+REFUSE decommit-across-two: vf_ok=0 vf_err=87 nt=0xc000001a
+WHOLE decommit-size0-at-base: ok=1 err=0
+WHOLE after-size0-decommit:
+  [dealloc, dealloc+0x10000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+done
+HIGH64 initial:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+HIGH64 protect-reserved: ok=0 err=487
+HIGH64 commit: ret=dealloc err=0
+HIGH64 after-commit:
+  [dealloc, dealloc+0x4000) commit protect=0x4 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+HIGH64 written: pages same other other other
+HIGH64 guard: ok=1 old=0x4 err=0
+HIGH64 after-guard:
+  [dealloc, dealloc+0x4000) commit protect=0x104 alloc=dealloc allocprotect=0x4 type=private
+  [dealloc+0x4000, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+HIGH64 decommit: ok=1 err=0
+HIGH64 after-decommit:
+  [dealloc, >dealloc+0x8000) reserve protect=0x0 alloc=dealloc allocprotect=0x4 type=private
+HIGH64 read-decommitted: exc=0xc0000005
+HIGH64 protect-decommitted: ok=0 err=487
+HIGH64 recommit: ret=dealloc err=0
+HIGH64 after-recommit: pages zero zero zero zero
+HIGH64 decommit-again: ok=1 err=0
+HIGH64_REFUSE decommit-size0-interior: vf_ok=0 vf_err=487 nt=0xc000009f
+HIGH64_REFUSE release-size0-interior: vf_ok=0 vf_err=487 nt=0xc000009f
+HIGH64_REFUSE release-sized-base: vf_ok=0 vf_err=87 nt=0x00000000
+HIGH64_REFUSE both-flags: vf_ok=0 vf_err=87 nt=0xc00000f2
+HIGH64_REFUSE zero-flags: vf_ok=0 vf_err=87 nt=0xc00000f2

@@ -25,6 +25,9 @@ pub struct Win32Host<'a> {
     memory: &'a mut dyn GuestMemory,
     /// Scratch memory in the process: strings, structures, buffers.
     scratch: u32,
+    /// A ctrl event that ends the process (`CTRL_CLOSE_EVENT`,
+    /// `CTRL_LOGOFF_EVENT`, `CTRL_SHUTDOWN_EVENT`) arrived (#2978).
+    ended_by_ctrl: bool,
 }
 
 const INFINITE: u32 = u32::MAX;
@@ -38,7 +41,27 @@ const SEE_MASK_NOCLOSEPROCESS: u32 = 0x40;
 impl<'a> Win32Host<'a> {
     pub fn new(ctx: &'a ApiContext, memory: &'a mut dyn GuestMemory) -> Self {
         let scratch = ctx.shared.borrow_mut().heap.alloc(SCRATCH).unwrap_or(0);
-        Self { ctx, memory, scratch }
+        Self { ctx, memory, scratch, ended_by_ctrl: false }
+    }
+
+    /// Drain the ctrl events queued for this process, keeping note of one
+    /// that ends it (`CTRL_CLOSE_EVENT`, `CTRL_LOGOFF_EVENT`,
+    /// `CTRL_SHUTDOWN_EVENT`); whether any event came.
+    fn take_ctrl_events(&mut self) -> bool {
+        let events = crate::win32::console::take_event_list(self.ctx);
+        if events.iter().any(|&e| crate::win32::console::ends_process(e)) {
+            self.ended_by_ctrl = true;
+        }
+        !events.is_empty()
+    }
+
+    /// Whether a ctrl event that ends the process came (already taken, or
+    /// still queued).
+    fn has_ending_event(&mut self) -> bool {
+        if !self.ended_by_ctrl && crate::win32::console::ending_event_pending(self.ctx) {
+            self.take_ctrl_events();
+        }
+        self.ended_by_ctrl
     }
 
     /// A KERNEL32 call, as the program would make it.
@@ -137,7 +160,7 @@ impl<'a> Win32Host<'a> {
         let (count, record) = (self.at(0x900), self.at(0x800));
         let mut waited = 0u32;
         loop {
-            if crate::win32::console::events_pending(self.ctx) || crate::win32::sync::ending(self.ctx, &*self.memory) {
+            if self.ended_by_ctrl || crate::win32::console::events_pending(self.ctx) || crate::win32::sync::ending(self.ctx, &*self.memory) {
                 return None;
             }
             let _ = self.memory.write_u32(count, 0);
@@ -616,6 +639,9 @@ impl Host for Win32Host<'_> {
     }
 
     fn read_line(&mut self, handle: Handle) -> Result<Option<String>, Error> {
+        if self.has_ending_event() || crate::win32::sync::ending(self.ctx, &*self.memory) {
+            return Ok(None);
+        }
         if !self.console(handle) {
             // A byte at a time (the rest stays for programs reading after).
             let mut line = Vec::new();
@@ -654,8 +680,8 @@ impl Host for Win32Host<'_> {
                     // never giving its process's lock up: the desktop,
                     // waiting for that lock, froze on the log-on screen
                     // (#559).
-                    let events = crate::win32::console::take_event_list(self.ctx);
-                    if crate::win32::sync::ending(self.ctx, &*self.memory) || events.iter().any(|&e| crate::win32::console::ends_process(e)) {
+                    self.take_ctrl_events();
+                    if self.ended_by_ctrl || crate::win32::sync::ending(self.ctx, &*self.memory) {
                         return Ok(None);
                     }
                     // Ctrl+C: the line is dropped; an empty one comes
@@ -818,7 +844,11 @@ impl Host for Win32Host<'_> {
         // An ending process is interrupted too: `timeout /t -1 /nobreak`
         // sleeps until this says so, and while the process ends a sleep
         // returns at once without giving its lock up (#472).
-        crate::win32::console::take_events(self.ctx) || crate::win32::sync::ending(self.ctx, &*self.memory)
+        self.take_ctrl_events() || self.ended_by_ctrl || crate::win32::sync::ending(self.ctx, &*self.memory)
+    }
+
+    fn stopping(&mut self) -> bool {
+        self.has_ending_event() || crate::win32::sync::ending(self.ctx, &*self.memory)
     }
 }
 
@@ -849,8 +879,15 @@ pub fn program(ctx: &ApiContext, memory: &mut dyn GuestMemory, count: usize) -> 
                 host.current_directory_changed(&profile);
             }
         }
-        let mut cmd = crate::win32::cmd::Cmd::new(&mut host);
-        cmd.main_as(&line)
+        let code = crate::win32::cmd::Cmd::new(&mut host).main_as(&line);
+        // On Windows a console that closes (or whose pseudoconsole maker
+        // ends, `conpty2914.c`'s `client cmd`, #2978) ends cmd.exe with
+        // STATUS_CONTROL_C_EXIT (0xC000013A), as any console program.
+        if host.has_ending_event() {
+            crate::win32::console::STATUS_CONTROL_C_EXIT
+        } else {
+            code
+        }
     };
     crate::win32::registry::flush();
     ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }
@@ -1234,5 +1271,64 @@ mod tests {
         assert_eq!(std::fs::read_to_string(root.join("count.txt")).unwrap(), format!("\r\n---------- C:\\BIG.BIN: {lines}\r\n"));
         assert_eq!(std::fs::read(root.join("typed.bin")).unwrap(), big);
         assert_eq!(std::fs::read(root.join("copy.bin")).unwrap(), big);
+    }
+
+    #[test]
+    fn an_ending_process_stops_a_self_transferring_batch_without_asking() {
+        // #3073: a runaway `reg.bat` whose process ends stops without
+        // asking `Terminate batch job (Y/N)?`, even with `n` on stdin.
+        struct Countdown(crate::win32::nt6::testing::Sparse, std::cell::Cell<usize>);
+        impl GuestMemory for Countdown {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                self.0.ptr_size()
+            }
+            fn stopping(&self) -> bool {
+                let left = self.1.get();
+                self.1.set(left.saturating_sub(1));
+                left == 0
+            }
+        }
+        let (ctx, _, console) = on_a_console();
+        let root = crate::win32::crt::TestDir::drive("cmdhost-stop-batch").kept();
+        std::fs::write(root.join("reg.bat"), b"@echo off\r\nreg foo\r\n").unwrap();
+        std::fs::write(root.join("no.txt"), b"n\r\nn\r\nn\r\nn\r\n").unwrap();
+        ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+        let mut memory = Countdown(crate::win32::nt6::testing::Sparse::new(4), std::cell::Cell::new(50));
+        let mut host = Win32Host::new(&ctx, &mut memory);
+        crate::win32::cmd::Cmd::new(&mut host).main("/c C:\\reg.bat < C:\\no.txt");
+        let screen = crate::win32::console::with(|s| s.consoles[&console].screen().line_text(0));
+        assert!(!screen.contains("Terminate batch job"), "{screen:?}");
+    }
+
+    #[test]
+    fn closing_the_console_stops_a_batch_and_ends_cmd_with_control_c_exit() {
+        // #2978: CTRL_CLOSE_EVENT (or logoff/shutdown) while cmd.exe runs
+        // stops a batch loop without asking `Terminate batch job (Y/N)?`
+        // and ends `OTW_Cmd` with STATUS_CONTROL_C_EXIT (0xC000013A).
+        use crate::win32::console::{raise_to, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT, STATUS_CONTROL_C_EXIT};
+        for event in [CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT] {
+            let (ctx, mut memory, console) = on_a_console();
+            let root = crate::win32::crt::TestDir::drive(&format!("cmdhost-close-{event}")).kept();
+            std::fs::write(root.join("loop.bat"), b"@echo off\r\nset n=0\r\n:again\r\nset /a n+=1\r\nif %n% lss 5 goto again\r\n").unwrap();
+            std::fs::write(root.join("no.txt"), b"n\r\nn\r\nn\r\nn\r\n").unwrap();
+            ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+            ctx.shared.borrow_mut().command_line = "cmd.exe /c C:\\loop.bat < C:\\no.txt".into();
+            let pid = ctx.shared.borrow().pid;
+            assert!(raise_to(pid, event));
+            let outcome = program(&ctx, &mut memory, 0);
+            assert_eq!(outcome.exit_code, Some(STATUS_CONTROL_C_EXIT), "event {event}");
+            let screen = crate::win32::console::with(|s| s.consoles[&console].screen().line_text(0));
+            assert!(!screen.contains("Terminate batch job"), "{screen:?}");
+            crate::win32::console::process_ended(pid);
+        }
     }
 }

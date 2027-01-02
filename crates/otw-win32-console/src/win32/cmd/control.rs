@@ -280,6 +280,9 @@ impl Cmd<'_> {
     fn for_each(&mut self, node: &For, rows: impl Iterator<Item = Vec<String>>, io: Io) -> Run {
         let mut code = 0;
         for row in rows {
+            if self.host.stopping() {
+                return Err(super::Flow::Terminate);
+            }
             if self.ctrl_c_seen() {
                 // In a batch file the batch job may go on (the loop too);
                 // at the prompt the loop stops.
@@ -430,7 +433,11 @@ impl Cmd<'_> {
             }
         };
         let saved = self.save();
+        let frames = core::mem::take(&mut self.frames);
+        let locals = core::mem::take(&mut self.locals);
         let bytes = self.run_reading(&node, io, (reader, writer));
+        self.frames = frames;
+        self.locals = locals;
         self.restore(saved);
         self.host.close(reader);
         self.host.decode(&bytes)

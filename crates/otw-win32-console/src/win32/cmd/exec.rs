@@ -82,6 +82,7 @@ impl Cmd<'_> {
     pub(super) fn run_node(&mut self, node: &Node, io: Io) -> Run {
         match node {
             Node::Nothing => Ok(0),
+            Node::Quiet(inner) => self.run_node(inner, io),
             Node::Simple(simple) => match self.simple(simple, io, true)? {
                 Outcome::Done(code) => Ok(code),
                 Outcome::Running(process) => Ok(self.host.wait(process) as i32),
@@ -149,13 +150,26 @@ impl Cmd<'_> {
         bytes
     }
 
-    pub(super) fn run_side(&mut self, node: &Node, io: Io, wait: bool) -> Outcome {
+    pub(super) fn run_side(&mut self, mut node: &Node, io: Io, wait: bool) -> Outcome {
+        while let Node::Quiet(inner) = node {
+            node = inner;
+        }
         let result = match node {
             Node::Simple(simple) => self.simple(simple, io, wait),
             other => self.run_node(other, io).map(Outcome::Done),
         };
         match result {
             Ok(outcome) => outcome,
+            Err(Flow::Chain(chain)) => {
+                let result = self.run_frame(chain.frame, chain.io);
+                for handle in chain.opened {
+                    self.host.close(handle);
+                }
+                match result {
+                    Ok(code) | Err(Flow::Exit(code)) => Outcome::Done(code),
+                    Err(_) => Outcome::Done(self.errorlevel),
+                }
+            }
             Err(Flow::Exit(code)) => Outcome::Done(code),
             Err(_) => Outcome::Done(self.errorlevel),
         }
@@ -173,7 +187,7 @@ impl Cmd<'_> {
         }
         let mut opened = Vec::new();
         let redirected = self.open_redirects(redirects, io, &mut opened);
-        let result = match redirected {
+        let mut result = match redirected {
             Ok(redirected) => f(self, redirected),
             Err(message) => {
                 self.errln(io, &message);
@@ -181,6 +195,10 @@ impl Cmd<'_> {
                 Ok(1)
             }
         };
+        if let Err(Flow::Chain(chain)) = &mut result {
+            chain.opened.extend(opened);
+            return result;
+        }
         for handle in opened {
             self.host.close(handle);
         }
@@ -238,7 +256,7 @@ impl Cmd<'_> {
     /// and run; a program is waited for unless `wait` is false.
     pub(super) fn simple(&mut self, simple: &Simple, io: Io, wait: bool) -> Result<Outcome, Flow> {
         let text = self.late(&simple.text);
-        let text = text.trim_start_matches(|c: char| is_delimiter(c) || c == '@').to_string();
+        let text = text.trim_start_matches(is_delimiter).to_string();
         let mut outcome = None;
         let code = self.with_redirects(&simple.redirects, io, |me, io| {
             if text.trim().is_empty() {

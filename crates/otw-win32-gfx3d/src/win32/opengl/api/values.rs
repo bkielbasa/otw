@@ -42,7 +42,7 @@ pub(super) fn read_component(memory: &mut dyn GuestMemory, at: impl Into<u64>, k
 }
 
 /// The type a family function's name ends in.
-pub(super) fn suffix_kind(name: &str) -> u32 {
+pub(in crate::win32::opengl) fn suffix_kind(name: &str) -> u32 {
     let name = name.strip_suffix('v').unwrap_or(name);
     if name.ends_with("ub") {
         GL_UNSIGNED_BYTE
@@ -128,7 +128,7 @@ pub(in crate::win32::opengl) fn write_values(memory: &mut dyn GuestMemory, out: 
 /// GL_CURRENT_COLOR, GL_LIGHT_MODEL_AMBIENT, GL_FOG_COLOR,
 /// GL_ACCUM_CLEAR_VALUE, GL_COLOR_CLEAR_VALUE and GL_BLEND_COLOR.
 pub(super) fn colour_state(pname: u32) -> bool {
-    matches!(pname, 0x0B00 | 0x0B53 | 0x0B66 | 0x0B80 | 0x0C22 | 0x8005)
+    matches!(pname, 0x0B00 | 0x0B53 | 0x0B66 | 0x0B80 | 0x0C22 | 0x8005 | 0x8459)
 }
 
 /// glGetInteger64v's value for `pname`: what glGetIntegerv gives (the
@@ -210,6 +210,40 @@ pub(super) fn get_values(context: &Context, client: &Client, pname: u32) -> Opti
         0x0B72 => b(context.depth_mask),                               // GL_DEPTH_WRITEMASK
         0x0B70 => vec![context.depth_range.0 as f64, context.depth_range.1 as f64], // GL_DEPTH_RANGE
         0x0B00 => context.current.color.iter().map(|&v| v as f64).collect(), // GL_CURRENT_COLOR
+        0x0B03 => {
+            let t = if context.active_texture == 0 {
+                context.current.texcoord
+            } else {
+                context.current.multi.get(context.active_texture as usize - 1).copied().unwrap_or(gl::NO_TEXCOORD)
+            };
+            t.iter().map(|&v| f64::from(v)).collect()
+        } // GL_CURRENT_TEXTURE_COORDS
+        0x0B07 => {
+            let [x, y, z] = context.raster_pos.map_or([0.0; 3], |(p, _)| p);
+            vec![f64::from(x), f64::from(y), f64::from(z), f64::from(context.raster_extra.1)]
+        } // GL_CURRENT_RASTER_POSITION
+        0x8453 => vec![f64::from(context.current.fog)], // GL_CURRENT_FOG_COORD
+        0x8454 => vec![f64::from(if client.fog.kind == 0 { GL_FLOAT } else { client.fog.kind })], // GL_FOG_COORD_ARRAY_TYPE
+        0x8455 => vec![f64::from(client.fog.stride)], // GL_FOG_COORD_ARRAY_STRIDE
+        0x8457 => b(client.fog.enabled), // GL_FOG_COORD_ARRAY
+        0x8459 => {
+            let s = context.current.secondary;
+            vec![f64::from(s[0]), f64::from(s[1]), f64::from(s[2]), 1.0]
+        } // GL_CURRENT_SECONDARY_COLOR
+        0x845A => vec![f64::from(if client.secondary_color.size == 0 { 3 } else { client.secondary_color.size })],
+        0x845B => vec![f64::from(if client.secondary_color.kind == 0 { GL_FLOAT } else { client.secondary_color.kind })],
+        0x845C => vec![f64::from(client.secondary_color.stride)],
+        0x845E => b(client.secondary_color.enabled),
+        0x8896 => vec![f64::from(client.vertex.buffer)],
+        0x8897 => vec![f64::from(client.normal.buffer)],
+        0x8898 => vec![f64::from(client.color.buffer)],
+        0x889A => vec![f64::from(match client.client_active {
+            0 => client.texcoord.buffer,
+            n => client.multi[(n as usize - 1).min(6)].buffer,
+        })],
+        0x889B => vec![f64::from(client.edge.buffer)],
+        0x889C => vec![f64::from(client.secondary_color.buffer)],
+        0x889D => vec![f64::from(client.fog.buffer)],
         0x8069 => vec![context.bound_texture as f64],                  // GL_TEXTURE_BINDING_2D
         0x0CF0..=0x0CF5 | 0x0D00..=0x0D05 | 0x806B..=0x806E => {
             // GL_UNPACK_* and GL_PACK_*.
@@ -240,19 +274,19 @@ pub(super) fn get_values(context: &Context, client: &Client, pname: u32) -> Opti
         0x0DF1 => vec![context.picking.feedback_size as f64],          // GL_FEEDBACK_BUFFER_SIZE
         0x0DF2 => vec![context.picking.feedback_type as f64],          // GL_FEEDBACK_BUFFER_TYPE
         0x0BE2 | 0x0B71 | 0x0B44 | 0x0B50 | 0x0DE1 | 0x0BC0 | 0x0C11 | 0x0B57 | 0x0BA1 | 0x0B90 | 0x0B60 | 0x0B24 | 0x0B42 | 0x0BF2
-        | 0x0C60..=0x0C63 | 0x0DE0 | 0x806F | 0x8513 | 0x84F5 | gl::GL_VERTEX_PROGRAM_POINT_SIZE | gl::GL_VERTEX_PROGRAM_TWO_SIDE => b(context.is_enabled(pname)),
+        | 0x0C60..=0x0C63 | 0x0DE0 | 0x806F | 0x8513 | 0x84F5 | 0x8458 | gl::GL_VERTEX_PROGRAM_POINT_SIZE | gl::GL_VERTEX_PROGRAM_TWO_SIDE => b(context.is_enabled(pname)),
         _ => return None,
     })
 }
 
 /// Read `count` values of `kind` at `at`.
-pub(super) fn read_values(memory: &mut dyn GuestMemory, at: impl Into<u64>, kind: u32, count: usize, normalize: bool) -> Vec<f32> {
+pub(in crate::win32::opengl) fn read_values(memory: &mut dyn GuestMemory, at: impl Into<u64>, kind: u32, count: usize, normalize: bool) -> Vec<f32> {
     let at: u64 = at.into();
     let size = u64::from(type_size(kind));
     (0..count).map(|i| read_component(memory, at + i as u64 * size, kind, normalize)).collect()
 }
 
-pub(super) fn matrix_at(memory: &mut dyn GuestMemory, at: impl Into<u64>, double: bool) -> gl::Matrix {
+pub(in crate::win32::opengl) fn matrix_at(memory: &mut dyn GuestMemory, at: impl Into<u64>, double: bool) -> gl::Matrix {
     let values = read_values(memory, at, if double { GL_DOUBLE } else { GL_FLOAT }, 16, false);
     let mut m = [0.0; 16];
     m.copy_from_slice(&values[..16]);

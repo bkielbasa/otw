@@ -2445,19 +2445,23 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             // any more); releasing unmaps them.
             // MEM_RELEASE takes the whole reservation, with no size (#1995).
             // (A view is neither decommitted nor released, #2525.)
-            if p(2) & 0x8000 != 0 && arg(1) != 0 || vmem::high_views::refuses_free(ctx, arg(0), p(2)) {
+            if (p(2) != 0x4000 && p(2) != 0x8000) || (p(2) == 0x8000 && arg(1) != 0) || vmem::high_views::refuses_free(ctx, arg(0), p(2)) {
                 set_error(ctx, 87);
                 return ok(0);
             }
-            if p(2) & 0x4000 != 0 {
-                vmem::decommit_high(ctx, memory, arg(0), arg(1));
-                high_protection_changed(memory, arg(0), arg(1));
-                vmem::guard::forget(ctx, memory, arg(0) & !0xFFF, arg(0).saturating_add(arg(1)));
+            if p(2) == 0x4000 {
+                match vmem::checked_decommit_high(ctx, memory, arg(0), arg(1)) {
+                    Ok((start, end)) => high_protection_changed(memory, start, end - start),
+                    Err(code) => {
+                        set_error(ctx, code);
+                        return ok(0);
+                    }
+                }
             }
             if std::env::var_os("OTW_TRACE_VMEM").is_some() {
                 eprintln!("[vmem] high free {:#x} size {:#x} type {:#x}", arg(0), arg(1), p(2));
             }
-            if p(2) & 0x8000 != 0 {
+            if p(2) == 0x8000 {
                 if let Err(code) = vmem::release_high(ctx, memory, arg(0)) {
                     set_error(ctx, code);
                     return ok(0);
@@ -2468,7 +2472,11 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // Above 4 GiB and in no reservation: ERROR_INVALID_ADDRESS (not the
         // low half's, #1995).
         "VirtualFree" if arg(0) > u64::from(u32::MAX) => {
-            set_error(ctx, 487);
+            set_error(ctx, if p(2) != 0x4000 && p(2) != 0x8000 { 87 } else { 487 });
+            ok(0)
+        }
+        "VirtualFree" if arg(1) > u64::from(u32::MAX) => {
+            set_error(ctx, 87);
             ok(0)
         }
         "VirtualFree" => {

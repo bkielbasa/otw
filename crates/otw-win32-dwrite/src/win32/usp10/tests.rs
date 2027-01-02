@@ -1886,3 +1886,89 @@ fn kashidas_are_drawn_where_windows_draws_them() {
     }
     assert!(cells >= 30 && filled >= 300 && told_apart >= 200, "{cells} {filled} {told_apart}");
 }
+
+/// #2849 (`btn2849.c`, run 53271822195, Windows Server 2025): under
+/// fMergeNeutralItems (with or without a SCRIPT_STATE, at paragraph
+/// levels 0 and 1), control items (script 23: U+200E, U+200F, U+202A,
+/// U+202C, U+0009, U+0001) stay barriers and never give their script to
+/// adjacent punctuation or digits ("All Local Drives (\u{200E}C:\u{200E})"
+/// keeps ')' in punctuation script 2, not script 23); unassigned code
+/// points (0), emoji (195) and symbols (88) absorb them.
+#[test]
+fn control_items_stay_barriers_when_neutrals_merge() {
+    const STRINGS: [(&str, &str); 11] = [
+        ("drives_lrm", "All Local Drives (\u{200E}C:\u{200E})"),
+        ("drives_plain", "All Local Drives (C:)"),
+        ("parens_lrm", "(\u{200E}C:\u{200E})"),
+        ("date_lrm", "\u{200E}12/\u{200E}29/\u{200E}2026"),
+        ("date_rlm", "\u{200F}12/\u{200F}29/\u{200F}2026"),
+        ("mid_lrm", "a(\u{200E}b:\u{200E})c"),
+        ("dot_lrm_a", ".\u{200E}a"),
+        ("a_lrm_dot", "a\u{200E}."),
+        ("num_lrm_dot", "1\u{200E}."),
+        ("dot_lrm_num", ".\u{200E}1"),
+        ("close_lrm_open", ")\u{200E}("),
+    ];
+    let map: std::collections::BTreeMap<u32, u16> = [
+        (0, UNDEFINED),
+        (1, CR),
+        (2, PUNCTUATION),
+        (3, PUNCTUATION2),
+        (4, NUMERIC),
+        (5, LATIN),
+        (23, CONTROL),
+        (24, HEBREW),
+        (88, SYMBOL),
+        (195, EMOJI),
+    ]
+    .into_iter()
+    .collect();
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for line in include_str!("testdata/btn2849-items-windows.txt").lines() {
+        let (label, text, rest, is_str) = if let Some(rest) = line.strip_prefix("str2849 ") {
+            let (name, rest) = rest.split_once(" plain ").unwrap();
+            let src = STRINGS.iter().find(|&&(k, _)| k == name).unwrap().1;
+            (name.to_string(), src.encode_utf16().collect::<Vec<u16>>(), rest, true)
+        } else if let Some(rest) = line.strip_prefix("m2849 ") {
+            let (codes, rest) = rest.split_once(" plain ").unwrap();
+            let units: Vec<u16> = codes.split(' ').map(|c| u16::from_str_radix(c, 16).unwrap()).collect();
+            (codes.to_string(), units, rest, false)
+        } else {
+            continue;
+        };
+        if !is_str {
+            let controls_in = text.iter().filter(|&&u| matches!(u, 0x200E | 0x200F | 0x202A | 0x202C | 0x0009 | 0x0001)).count();
+            if controls_in > 1 || text.iter().any(|&u| matches!(u, 0x0001 | 0x202A | 0x202C)) {
+                continue;
+            }
+        }
+        let (plain, rest) = rest.split_once(" merge ").unwrap();
+        let (merge, rest) = rest.split_once(" state0 ").unwrap();
+        let (state0, state1) = rest.split_once(" state1 ").unwrap();
+        let runs = [
+            ("plain", plain, Controls::default()),
+            ("merge", merge, Controls { control: Some(1 << 24), state: None }),
+            ("state0", state0, Controls { control: Some(1 << 24), state: Some(0) }),
+            ("state1", state1, Controls { control: Some(1 << 24), state: Some(1) }),
+        ];
+        for (mode, windows, controls) in runs {
+            let want: Vec<Vec<u32>> = windows.split(' ').map(|it| it.split(':').map(|v| v.parse().unwrap()).collect()).collect();
+            let got = itemize_with(&text, &controls);
+            checked += 1;
+            let same = got.len() == want.len()
+                && got.iter().zip(&want).all(|(it, w)| {
+                    it.pos == w[0] as usize
+                        && map[&w[1]] == it.analysis.script()
+                        && w.get(2).is_none_or(|&l| l == u32::from(it.analysis.level()))
+                        && w.get(3).is_none_or(|&r| (r != 0) == it.analysis.rtl())
+                });
+            if !same {
+                let got: Vec<(usize, u16, u8, bool)> = got.iter().map(|it| (it.pos, it.analysis.script(), it.analysis.level(), it.analysis.rtl())).collect();
+                wrong.push(format!("{label} {mode}: {got:?}, Windows {windows}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {checked} differ:\n{}", wrong.len(), wrong.into_iter().take(30).collect::<Vec<_>>().join("\n"));
+    assert!(checked >= 4000, "{checked}");
+}

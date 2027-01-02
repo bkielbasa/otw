@@ -798,10 +798,15 @@ fn handle(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: u32, w
             user::def_window_proc(ctx, memory, hwnd, msg, wparam, lparam)
         }
         // Notifications and commands from the bands' children go to the
-        // rebar's parent (RB_SETPARENT's window).
-        user::WM_COMMAND | WM_NOTIFY => {
+        // rebar's parent (RB_SETPARENT's window), W notifications turned
+        // into A when the rebar's format is ANSI (#2569).
+        user::WM_COMMAND => {
             let (parent, _) = notify_target(ctx, hwnd);
             if parent != 0 { user::send(ctx, memory, parent, msg, wparam, lparam) } else { 0 }
+        }
+        WM_NOTIFY => {
+            let (parent, _) = notify_target(ctx, hwnd);
+            crate::win32::forward_notify::forward_notify(ctx, memory, hwnd, parent, wparam, lparam)
         }
         // WM_SETREDRAW is the rebar's own: its WS_VISIBLE stays, where
         // DefWindowProc's takes it (#2303, vis2303.c `controls`).

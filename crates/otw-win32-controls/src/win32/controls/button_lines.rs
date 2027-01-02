@@ -77,7 +77,7 @@ pub(super) fn lines_of(ctx: &ApiContext, hdc: u32, window: &crate::win32::GuestW
     }
     let align = window.style & 0x300;
     let overhang = gdi::dc_overhang(ctx, hdc);
-    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { label_extent(ctx, hdc, piece).0 + overhang };
+    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { gdi::draw_text_line_width(ctx, hdc, piece) + overhang };
     let broken = if window.style & BS_MULTILINE != 0 {
         wrapped_lines(&width, &shown, right - left, align != BS_CENTER)
     } else {
@@ -125,7 +125,7 @@ pub(super) fn paint_push_label(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     }
     let (_, height) = label_extent(ctx, hdc, &[u16::from(b'0')]);
     let overhang = gdi::dc_overhang(ctx, hdc);
-    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { label_extent(ctx, hdc, piece).0 + overhang };
+    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { gdi::draw_text_line_width(ctx, hdc, piece) + overhang };
     let align = window.style & 0x300;
     let broken = if window.style & BS_MULTILINE != 0 {
         wrapped_lines(&width, &shown, area.width(), !matches!(align, 0 | BS_CENTER))

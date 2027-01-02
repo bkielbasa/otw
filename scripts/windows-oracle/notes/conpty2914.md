@@ -1,6 +1,6 @@
 ---
 program: conpty2914.c
-issues: [2914]
+issues: [2914, 2978]
 prints: "a pseudoconsole whose maker ends (ExitProcess, TerminateProcess) or closes its pipe ends without ClosePseudoConsole: how the program in it (no ctrl handler, one answering TRUE, one FALSE, cmd.exe) ends, its exit code, and whether the handler ran"
 kept_as:
   - crates/otw-win32-console/src/win32/testdata/conpty2914-windows.txt

@@ -279,6 +279,66 @@ impl Big {
 /// What `__STRINGTOLD` reads `text` as: the ten bytes of the `long
 /// double`, how many bytes of `text` the number took, and the result.
 pub(crate) fn long_double(text: &[u8]) -> ([u8; 10], usize, u32) {
+    decimal_long_double(text, true, 4, 2, 0)
+}
+
+/// `quotient * 2^-shift` (`quotient` at least 66 bits, `sticky` any
+/// bits below it) rounded to nearest even as an 80-bit `long double`.
+pub(super) fn pack_long_double(
+    quotient: u128,
+    shift: i64,
+    sticky: bool,
+    sign: u8,
+    overflow: u32,
+    underflow: u32,
+) -> ([u8; 10], u32) {
+    let mut out = [0u8; 10];
+    out[9] = sign;
+    let length = 128 - quotient.leading_zeros() as i64;
+    // The value is quotient * 2^-shift: its highest bit's exponent.
+    let mut exponent = length - 1 - shift;
+    // A denormal keeps fewer bits.
+    let drop = (length - 64 + (-16382 - exponent).max(0)) as u32;
+    if drop > length as u32 {
+        return (out, underflow);
+    }
+    let mut mantissa = (quotient >> drop) as u64;
+    let half = quotient >> (drop - 1) & 1 != 0;
+    let below = quotient & ((1u128 << (drop - 1)) - 1) != 0 || sticky;
+    let denormal = exponent < -16382;
+    if half && (below || mantissa & 1 != 0) {
+        mantissa = mantissa.wrapping_add(1);
+        if mantissa == 0 {
+            mantissa = 1 << 63;
+            exponent += 1;
+        }
+    }
+    if mantissa == 0 {
+        return (out, underflow);
+    }
+    if exponent > 16383 {
+        out[7] = 0x80;
+        out[8] = 0xFF;
+        out[9] = sign | 0x7F;
+        return (out, overflow);
+    }
+    let biased = if denormal { u16::from(mantissa >> 63 != 0) } else { (exponent + 16383) as u16 };
+    out[..8].copy_from_slice(&mantissa.to_le_bytes());
+    out[8] = biased as u8;
+    out[9] = sign | (biased >> 8) as u8;
+    (out, 0)
+}
+
+/// A decimal number in `text` as an 80-bit `long double`: `d_exponent`
+/// takes `d`/`D` as an exponent (`__STRINGTOLD`), and `empty`,
+/// `overflow` and `underflow` are the codes returned there.
+pub(super) fn decimal_long_double(
+    text: &[u8],
+    d_exponent: bool,
+    empty: u32,
+    overflow: u32,
+    underflow: u32,
+) -> ([u8; 10], usize, u32) {
     let at = |i: usize| text.get(i).copied().unwrap_or(0);
     let mut i = 0;
     while matches!(at(i), b' ' | 9..=13) {
@@ -314,9 +374,9 @@ pub(crate) fn long_double(text: &[u8]) -> ([u8; 10], usize, u32) {
     let sign = if negative { 0x80 } else { 0 };
     let mut out = [0u8; 10];
     if digits == 0 {
-        return (out, 0, 4);
+        return (out, 0, empty);
     }
-    if matches!(at(i), b'e' | b'E' | b'd' | b'D') {
+    if matches!(at(i), b'e' | b'E') || (d_exponent && matches!(at(i), b'd' | b'D')) {
         let mut j = i + 1;
         let minus = at(j) == b'-';
         if matches!(at(j), b'+' | b'-') {
@@ -334,14 +394,17 @@ pub(crate) fn long_double(text: &[u8]) -> ([u8; 10], usize, u32) {
     }
     out[9] = sign;
     number.trim();
-    if number.is_zero() || power < -6000 {
+    if number.is_zero() {
         return (out, i, 0);
+    }
+    if power < -6000 {
+        return (out, i, underflow);
     }
     if power > 6000 {
         out[7] = 0x80;
         out[8] = 0xFF;
         out[9] = sign | 0x7F;
-        return (out, i, 2);
+        return (out, i, overflow);
     }
     // number * 10^power = numerator / denominator.
     let mut ten = Big::from(1);
@@ -373,36 +436,8 @@ pub(crate) fn long_double(text: &[u8]) -> ([u8; 10], usize, u32) {
         }
     }
     let sticky = !numerator.is_zero();
-    let length = 128 - quotient.leading_zeros() as i64;
-    // The value is quotient * 2^-shift: its highest bit's exponent.
-    let mut exponent = length - 1 - shift;
-    // A denormal keeps fewer bits.
-    let drop = (length - 64 + (-16382 - exponent).max(0)) as u32;
-    if drop > length as u32 {
-        return (out, i, 0);
-    }
-    let mut mantissa = (quotient >> drop) as u64;
-    let half = quotient >> (drop - 1) & 1 != 0;
-    let below = quotient & ((1u128 << (drop - 1)) - 1) != 0 || sticky;
-    let denormal = exponent < -16382;
-    if half && (below || mantissa & 1 != 0) {
-        mantissa = mantissa.wrapping_add(1);
-        if mantissa == 0 {
-            mantissa = 1 << 63;
-            exponent += 1;
-        }
-    }
-    if exponent > 16383 {
-        out[7] = 0x80;
-        out[8] = 0xFF;
-        out[9] = sign | 0x7F;
-        return (out, i, 2);
-    }
-    let biased = if denormal { u16::from(mantissa >> 63 != 0) } else { (exponent + 16383) as u16 };
-    out[..8].copy_from_slice(&mantissa.to_le_bytes());
-    out[8] = biased as u8;
-    out[9] = sign | (biased >> 8) as u8;
-    (out, i, 0)
+    let (bytes, result) = pack_long_double(quotient, shift, sticky, sign, overflow, underflow);
+    (bytes, i, result)
 }
 
 /// MSVCRT's `__STRINGTOLD(&value, &end, text, flags)`.

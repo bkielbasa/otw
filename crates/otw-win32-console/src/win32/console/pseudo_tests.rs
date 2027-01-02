@@ -375,7 +375,7 @@ fn closing_it_ends_its_program_and_the_output() {
 #[test]
 fn the_end_of_its_maker_closes_it_too() {
     let windows = include_str!("../testdata/conpty2914-windows.txt");
-    for case in ["case exit, client none:", "case killed, client none:"] {
+    for case in ["case exit, client none:", "case killed, client none:", "case exit, client cmd:", "case killed, client cmd:"] {
         assert!(windows.contains(&format!("{case}\n  client ended C000013A, at once\n")), "{case}");
     }
     let mut terminal = Terminal::started(80, 25);
@@ -389,6 +389,83 @@ fn the_end_of_its_maker_closes_it_too() {
     // Once: a ClosePseudoConsole after it finds nothing to close.
     assert_eq!(call(&terminal.ctx, &mut terminal.memory, "ClosePseudoConsole", &[terminal.hpcon]), 0);
     assert_eq!(take_event_list(&terminal.program), Vec::<u32>::new());
+}
+
+/// #2978: OTW's own cmd.exe in a pseudoconsole that closes (by
+/// ClosePseudoConsole or by its maker's end, `conpty2914.c`'s `client cmd`)
+/// ends with STATUS_CONTROL_C_EXIT (0xC000013A), as Windows' cmd.exe does;
+/// EOF on a pipe or at the prompt without closing the console still ends
+/// with 0.
+#[test]
+fn cmd_in_a_closed_pseudoconsole_ends_with_control_c_exit() {
+    struct OnWait<F: FnMut()> {
+        memory: Sparse,
+        on_wait: Option<F>,
+    }
+    impl<F: FnMut()> GuestMemory for OnWait<F> {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.memory.ptr_size()
+        }
+        fn sync_memory(&mut self) {
+            if let Some(mut f) = self.on_wait.take() {
+                f();
+            }
+        }
+    }
+
+    // 1. ClosePseudoConsole while cmd.exe waits at its prompt.
+    let terminal = Terminal::started(80, 25);
+    terminal.program.shared.borrow_mut().command_line = "cmd.exe".into();
+    let (maker_ctx, hpcon) = (terminal.ctx.clone(), terminal.hpcon);
+    let mut mem = OnWait {
+        memory: Sparse::new(4),
+        on_wait: Some(move || {
+            let mut m = Sparse::new(4);
+            assert_eq!(call(&maker_ctx, &mut m, "ClosePseudoConsole", &[hpcon]), 0);
+        }),
+    };
+    let outcome = SystemCalls::call(&terminal.program, &mut mem, "KERNEL32.dll", &ImportName::ByName("OTW_Cmd".into()), &Args::new(vec![], false), 0).unwrap();
+    assert_eq!(outcome.exit_code, Some(STATUS_CONTROL_C_EXIT), "ClosePseudoConsole");
+
+    // 2. Its maker ends without ClosePseudoConsole (`conpty2914.c` `client cmd`).
+    let terminal = Terminal::started(80, 25);
+    terminal.program.shared.borrow_mut().command_line = "cmd.exe".into();
+    let maker = terminal.ctx.shared.borrow().pid;
+    let mut mem = OnWait {
+        memory: Sparse::new(4),
+        on_wait: Some(move || process_ended(maker)),
+    };
+    let outcome = SystemCalls::call(&terminal.program, &mut mem, "KERNEL32.dll", &ImportName::ByName("OTW_Cmd".into()), &Args::new(vec![], false), 0).unwrap();
+    assert_eq!(outcome.exit_code, Some(STATUS_CONTROL_C_EXIT), "maker ended");
+
+    // 3. Redirected pipe stdin reaching EOF (console still open) exits with 0.
+    let mut terminal = Terminal::started(80, 25);
+    terminal.program.shared.borrow_mut().command_line = "cmd.exe".into();
+    assert_eq!(terminal.calls("CreatePipe", &[OUT, OUT + 4, 0, 0]), 1);
+    let (pipe_read, pipe_write) = (terminal.memory.read_u32(OUT).unwrap(), terminal.memory.read_u32(OUT + 4).unwrap());
+    let _ = terminal.memory.write_bytes(BUFFER, b"echo from-pipe\r\n");
+    assert_eq!(terminal.calls("WriteFile", &[pipe_write, BUFFER, 16, OUT + 8, 0]), 1);
+    assert_eq!(terminal.calls("CloseHandle", &[pipe_write]), 1);
+    assert_eq!(terminal.calls("SetStdHandle", &[-10i32 as u32, pipe_read]), 1);
+    let outcome = SystemCalls::call(&terminal.program, &mut terminal.memory, "KERNEL32.dll", &ImportName::ByName("OTW_Cmd".into()), &Args::new(vec![], false), 0).unwrap();
+    assert_eq!(outcome.exit_code, Some(0), "pipe EOF");
+    assert!(terminal.sent().contains("from-pipe"));
+
+    // 4. Ctrl+Z on the console (console still open) exits with 0.
+    let mut terminal = Terminal::started(80, 25);
+    terminal.program.shared.borrow_mut().command_line = "cmd.exe".into();
+    terminal.types(b"\x1a\r");
+    let outcome = SystemCalls::call(&terminal.program, &mut terminal.memory, "KERNEL32.dll", &ImportName::ByName("OTW_Cmd".into()), &Args::new(vec![], false), 0).unwrap();
+    assert_eq!(outcome.exit_code, Some(0), "Ctrl+Z");
 }
 
 #[test]

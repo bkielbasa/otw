@@ -120,23 +120,27 @@ pub(super) fn hide_tip(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
 /// trackbar answers 0). All answered 0. None from another window.
 pub(super) fn tip_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, wparam: u32, lparam: u32) -> Option<u32> {
     use crate::win32::tooltips::{DISPINFO_W, DI_SZTEXT, DI_TEXT, TTN_GETDISPINFOW, TTN_POP, TTN_SHOW};
+    let (w_whole, at) = crate::win32::x64::relayed_params(ctx, WM_NOTIFY, wparam, lparam);
+    if at == 0 {
+        return None;
+    }
     let (tip, parent, pos) = with_trackbar(ctx, hwnd, |t| (t.tip, t.notify, t.pos));
-    let view = View::new(memory, &NMHDR, lparam);
+    let view = View::new_at(memory, &NMHDR, at);
     let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
     if tip == 0 || from != tip || !matches!(code, TTN_GETDISPINFOW | TTN_SHOW | TTN_POP | crate::win32::header::NM_CUSTOMDRAW) {
         return None;
     }
     match code {
         TTN_GETDISPINFOW => {
-            let info = View::new(memory, &DISPINFO_W, lparam);
-            let text = info.at(DI_SZTEXT);
+            let info = View::new_at(memory, &DISPINFO_W, at);
+            let text = info.at_whole(DI_SZTEXT);
             let units: Vec<u8> = format!("{pos}").encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
-            let _ = memory.write_bytes(text, &units);
-            info.set(memory, DI_TEXT, text);
+            let _ = memory.write_bytes_at(text, &units);
+            info.set_wide(memory, DI_TEXT, text);
             // (To a parent that takes the A notifications the A one,
             // #2240.)
             if exists(ctx, parent) {
-                crate::win32::tooltips::forward_dispinfo(ctx, memory, hwnd, parent, lparam);
+                crate::win32::tooltips::forward_dispinfo_at(ctx, memory, hwnd, parent, at);
             }
             return Some(0);
         }
@@ -144,7 +148,9 @@ pub(super) fn tip_notify(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u
         _ => {}
     }
     if exists(ctx, parent) {
-        user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam);
+        crate::win32::x64::with_whole(ctx, &[u64::from(WM_NOTIFY), w_whole, at], || {
+            user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam);
+        });
     }
     Some(0)
 }

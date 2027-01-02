@@ -43,6 +43,8 @@ mod imagelist_partial_alpha_tests;
 #[cfg(test)]
 mod imagelist_ddb_tests;
 #[cfg(test)]
+mod imagelist_colortable_tests;
+#[cfg(test)]
 mod item_text_high_tests;
 #[cfg(test)]
 pub(crate) mod bars_high_tests;
@@ -247,7 +249,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "ImageList_Write" | "ImageList_WriteEx" | "ImageList_Read" | "ImageList_ReadEx" => {
             crate::win32::imagelist_stream::dispatch(ctx, memory, name, args).and_then(|value| ok(value))
         }
-        "ImageList_Create" => ok(add_image_list(ctx, memory, ImageList::new(args[0] as i32, args[1] as i32, args[2], args[3], args[4]))),
+        "ImageList_Create" => {
+            let (cx, cy, flags) = (args[0] as i32, args[1] as i32, args[2]);
+            if cx <= 0 || cy <= 0 || !valid_flags(flags, crate::win32::uxtheme::themed(ctx)) {
+                return ok(0);
+            }
+            ok(add_image_list(ctx, memory, ImageList::new(cx, cy, flags, args[3], args[4])))
+        }
         "ImageList_Destroy" => ok(imagelist_com::destroy(ctx, args[0])),
         "ImageList_GetImageCount" => ok(ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map(|l| l.images.len() as u32).unwrap_or(0)),
         "ImageList_SetImageCount" => {
@@ -256,8 +264,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if !images_fit(list.width, list.height, args[1] as usize) {
                 return ok(0);
             }
-            let blank = list.blank();
-            list.images.resize(args[1] as usize, blank);
+            let fill = if list.flags & ILC_MASK == 0 && !list.deep() { list.opaque_zero() } else { list.blank() };
+            list.images.resize(args[1] as usize, fill);
             list.max = args[1] + 1;
             ok(1)
         }
@@ -280,12 +288,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(1)
         }
         "ImageList_SetIconSize" => {
+            let comctl6 = crate::win32::uxtheme::themed(ctx);
             let mut shared = ctx.shared.borrow_mut();
             let Some(list) = shared.ext.get_mut::<ImageLists>().get_mut(&args[0]) else { return ok(0) };
-            list.width = args[1] as i32;
-            list.height = args[2] as i32;
-            list.images.clear();
-            list.max = list.initial + 1;
+            list.set_icon_size(args[1] as i32, args[2] as i32, comctl6);
             ok(1)
         }
         "ImageList_GetBkColor" => ok(ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).map_or(CLR_NONE, |l| l.background)),
@@ -300,6 +306,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let (handle, colour_bitmap, extra) = if name == "ImageList_Replace" { (args[0], args[2], args[3]) } else { (args[0], args[1], args[2]) };
             let Some(template) = ctx.shared.borrow().ext.get::<ImageLists>().get(&handle).cloned() else { return ok(u32::MAX) };
             let Some(colour) = gdi::bitmap_pixels(ctx, memory, colour_bitmap) else { return ok(u32::MAX) };
+            let dib_palette = (name != "ImageList_Replace").then(|| {
+                let shared = ctx.shared.borrow();
+                match shared.gdi.objects.get(&colour_bitmap) {
+                    Some(gdi::GdiObject::Bitmap(bmp)) => bmp.dib.as_ref().filter(|dib| dib.bpp <= 8).map(|dib| dib.colors.clone()),
+                    _ => None,
+                }
+            }).flatten();
             let (mask, key) = if name == "ImageList_AddMasked" {
                 (None, Some(crate::win32::gfx::colorref_to_rgb(extra)))
             } else {
@@ -319,6 +332,9 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             };
             let mut shared = ctx.shared.borrow_mut();
             let list = shared.ext.get_mut::<ImageLists>().get_mut(&handle).expect("checked above");
+            if let Some(colors) = &dib_palette {
+                list.adopt_dib_table(colors);
+            }
             if name == "ImageList_Replace" {
                 let index = args[1] as usize;
                 match images.into_iter().next() {
