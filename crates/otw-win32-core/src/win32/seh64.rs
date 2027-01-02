@@ -73,6 +73,8 @@ mod high_tests;
 mod kernel_stack_tests;
 #[cfg(test)]
 mod noncontinuable_tests;
+#[cfg(test)]
+mod ntcontinue_step_tests;
 #[cfg(any(test, feature = "testing"))]
 pub mod test_support;
 /// An exception in a timer's procedure, DispatchMessage taking it (#2625).
@@ -214,7 +216,7 @@ fn trace() -> bool {
 
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "OTW_DispatchException64" | "RtlRestoreContext" => 2,
+        "OTW_DispatchException64" | "RtlRestoreContext" | "NtContinue" | "ZwContinue" => 2,
         HANDLER_RETURN => 0,
         "RtlCaptureContext" | "RtlRaiseException" | "SetUnhandledExceptionFilter" | "UnhandledExceptionFilter" | cxx_frame::CATCH_BLOCK => 1,
         "RtlLookupFunctionEntry" => 3,
@@ -321,6 +323,73 @@ fn ctx_restore_at(memory: &mut dyn GuestMemory, va: u64) -> Box<FullRegisters> {
         }
     }
     regs
+}
+
+/// `NtContinue` / `ZwContinue` in a 64-bit process (`trap2301.c`,
+/// `cont2348.c`, `rtl1445.c` round 3, #2619): the thread goes on from
+/// the parts of `va` its `ContextFlags` name, with its debug registers
+/// when `CONTEXT_DEBUG_REGISTERS` is among them.
+#[inline(never)]
+fn nt_continue(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64, count: usize) -> ApiOutcome {
+    if va == 0 {
+        return ApiOutcome::wide(u64::from(STATUS_ACCESS_VIOLATION), count);
+    }
+    let arm64 = memory.is_arm64();
+    let at = image_view(ctx, memory, va);
+    let Some(bytes) = memory.read_bytes_at(at, ctx_size(arm64) as usize) else {
+        return ApiOutcome::wide(u64::from(STATUS_ACCESS_VIOLATION), count);
+    };
+    let flags_at = if arm64 { 0 } else { 0x30 };
+    let flags = u32::from_le_bytes(bytes[flags_at..flags_at + 4].try_into().unwrap_or([0; 4]));
+    let decoded = Box::new(if arm64 { context_arm64::decode(&bytes) } else { context64::decode(&bytes) });
+    let mut regs = if flags & 0x01 != 0 {
+        registers::current(memory)
+    } else {
+        let mut regs = caller(memory);
+        set_reg_ret(arm64, &mut regs, 0);
+        regs
+    };
+    if arm64 {
+        if flags & 0x01 != 0 {
+            regs.cpsr = decoded.cpsr;
+            regs.arm64_x[29] = decoded.arm64_x[29];
+            regs.arm64_x[30] = decoded.arm64_x[30];
+            regs.arm64_sp = decoded.arm64_sp;
+            regs.arm64_pc = decoded.arm64_pc;
+        }
+        if flags & 0x02 != 0 {
+            regs.arm64_x[..29].copy_from_slice(&decoded.arm64_x[..29]);
+        }
+        if flags & 0x04 != 0 {
+            regs.v = decoded.v;
+            regs.fpcr = decoded.fpcr;
+            regs.fpsr = decoded.fpsr;
+        }
+    } else {
+        if flags & 0x01 != 0 {
+            regs.rip = decoded.rip;
+            regs.gpr[4] = decoded.gpr[4];
+            regs.eflags = u64::from((decoded.eflags as u32 & crate::kernel::memory::USER_EFLAGS_64) | 0x202);
+        }
+        if flags & 0x02 != 0 {
+            regs.gpr[..4].copy_from_slice(&decoded.gpr[..4]);
+            regs.gpr[5..].copy_from_slice(&decoded.gpr[5..]);
+        }
+        if flags & 0x08 != 0 {
+            regs.mxcsr = decoded.mxcsr;
+            regs.xmm = decoded.xmm;
+            regs.x87 = decoded.x87;
+        }
+    }
+    if trace() {
+        eprintln!("[eh64] NtContinue at {:#x} sp {:#x}", reg_pc(arm64, &regs), reg_sp(arm64, &regs));
+    }
+    forget_left(ctx, memory.current_thread(), reg_sp(arm64, &regs));
+    if !arm64 {
+        crate::kernel::debugregs::from_context(memory, at, true);
+    }
+    registers::resume_at(memory, regs);
+    ApiOutcome::wide(0, count)
 }
 
 #[cfg(any(test, feature = "testing"))]
@@ -821,6 +890,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             ok(0)
         }
+        "NtContinue" | "ZwContinue" => Some(nt_continue(ctx, memory, arg(0), count)),
         _ => None,
     }
 }
