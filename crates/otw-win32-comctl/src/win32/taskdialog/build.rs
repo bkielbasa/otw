@@ -221,56 +221,27 @@ pub(super) fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32)
         }
         if hyperlinks && index < 3 {
             let markup = [&config.content, &config.expanded, &config.footer][index];
-            let link = child(memory, "SysLink", markup, crate::win32::syslink::LWS_TRANSPARENT | WS_TABSTOP, rect, 0xFFFF);
+            let link = child(memory, "SysLink", markup, crate::win32::syslink::LWS_TRANSPARENT | WS_TABSTOP | WS_GROUP, rect, 0xFFFF);
             if link_scroll != 0 {
                 crate::win32::syslink::scroll_to(ctx, link, link_scroll);
             }
             link
         } else {
-            child(memory, "Static", &text, 0x80, rect, 0xFFFF)
+            child(memory, "Static", &text, 0x80 | WS_GROUP, rect, 0xFFFF)
         }
     };
-    for index in [0, 1, 3] {
-        elements[index] = make_element(memory, index);
-    }
+    let expand_below = config.flags & TDF_EXPAND_FOOTER_AREA != 0;
+    elements[3] = make_element(memory, 3);
     if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(elements[3]) {
         window.font = task.font;
     }
-    // PBS_MARQUEE while it is one.
-    let bar = plan.progress.map_or(0, |rect| child(memory, "msctls_progress32", &[], if task.progress.marquee { 0x8 } else { 0 }, rect, 0));
-    let mut radios = Vec::new();
-    for (index, ((id, label), rect)) in config.radios.iter().zip(&plan.radios).enumerate() {
-        // BS_AUTORADIOBUTTON | BS_MULTILINE | BS_TOP (Windows' 2409),
-        // the first of its group.
-        let control = child(memory, "Button", label, 0x2409 | WS_TABSTOP | if index == 0 { WS_GROUP } else { 0 }, *rect, RADIO_FIRST + index as u32);
-        radios.push((*id, control));
+    elements[0] = make_element(memory, 0);
+    if !expand_below {
+        elements[1] = make_element(memory, 1);
     }
-    let default = config.default_button();
-    let mut buttons = Vec::new();
-    // The command links: BS_COMMANDLINK | BS_MULTILINE, BS_DEFCOMMANDLINK
-    // for the default one (Windows' 200E and 200F).
-    // The title is the label, the note BCM_SETNOTE's (#959).
-    for (index, ((id, label), rect)) in config.buttons.iter().zip(&plan.links).enumerate() {
-        let (title, note) = link_parts(label);
-        let control = child(memory, "Button", &title, 0x200E | WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
-        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(control) {
-            window.control.button.note = note;
-            window.control.button.no_glyph = config.links_without_glyph();
-        }
-        buttons.push((*id, control));
-    }
-    for (index, ((id, label), rect)) in config.row_buttons().iter().zip(&plan.buttons).enumerate() {
-        // BS_DEFPUSHBUTTON for the default one.
-        let control = child(memory, "Button", label, WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
-        buttons.push((*id, control));
-    }
-    let (collapsed, expanded) = config.expander_labels();
-    let expander = plan.expander.map_or(0, |rect| child(memory, "Button", if task.open { &expanded } else { &collapsed }, WS_TABSTOP, rect, EXPANDER));
-    // BS_AUTOCHECKBOX.
-    let verification = plan.verification.map_or(0, |rect| child(memory, "Button", &config.verification, 0x3 | WS_TABSTOP, rect, VERIFICATION));
-    elements[2] = make_element(memory, 2);
     // The scroll bar of a dialog too high for the work area (SBS_VERT),
-    // the one it had kept while it scrolls.
+    // the one it had kept while it scrolls (before the button groups so it
+    // never joins the last one).
     let mut scroll_bar = task.scroll_bar;
     match plan.scroll {
         Some(scroll) => {
@@ -293,6 +264,45 @@ pub(super) fn build(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32)
     }
     task.scroll = pos;
     task.scroll_bar = scroll_bar;
+    // PBS_MARQUEE while it is one.
+    let bar = plan.progress.map_or(0, |rect| child(memory, "msctls_progress32", &[], if task.progress.marquee { 0x8 } else { 0 }, rect, 0));
+    // Controls in Windows' Tab order (`entkey3022.c`, #3026): radio
+    // buttons, command links, expander, verification box, the row's
+    // buttons, then the footer's links.
+    let mut radios = Vec::new();
+    for (index, ((id, label), rect)) in config.radios.iter().zip(&plan.radios).enumerate() {
+        // BS_AUTORADIOBUTTON | BS_MULTILINE | BS_TOP (Windows' 2409),
+        // the first of its group.
+        let control = child(memory, "Button", label, 0x2409 | WS_TABSTOP | if index == 0 { WS_GROUP } else { 0 }, *rect, RADIO_FIRST + index as u32);
+        radios.push((*id, control));
+    }
+    let default = config.default_button();
+    let mut buttons = Vec::new();
+    // The command links: BS_COMMANDLINK | BS_MULTILINE, BS_DEFCOMMANDLINK
+    // for the default one (Windows' 200E and 200F).
+    // The title is the label, the note BCM_SETNOTE's (#959).
+    for (index, ((id, label), rect)) in config.buttons.iter().zip(&plan.links).enumerate() {
+        let (title, note) = link_parts(label);
+        let control = child(memory, "Button", &title, 0x200E | WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(control) {
+            window.control.button.note = note;
+            window.control.button.no_glyph = config.links_without_glyph();
+        }
+        buttons.push((*id, control));
+    }
+    let (collapsed, expanded) = config.expander_labels();
+    let expander = plan.expander.map_or(0, |rect| child(memory, "Button", if task.open { &expanded } else { &collapsed }, WS_TABSTOP | WS_GROUP, rect, EXPANDER));
+    // BS_AUTOCHECKBOX.
+    let verification = plan.verification.map_or(0, |rect| child(memory, "Button", &config.verification, 0x3 | WS_TABSTOP | WS_GROUP, rect, VERIFICATION));
+    for (index, ((id, label), rect)) in config.row_buttons().iter().zip(&plan.buttons).enumerate() {
+        // BS_DEFPUSHBUTTON for the default one.
+        let control = child(memory, "Button", label, WS_TABSTOP | u32::from(*id == default) | if index == 0 { WS_GROUP } else { 0 }, *rect, *id);
+        buttons.push((*id, control));
+    }
+    elements[2] = make_element(memory, 2);
+    if expand_below {
+        elements[1] = make_element(memory, 1);
+    }
     for &(id, control) in &radios {
         set_check(ctx, control, id == task.radio);
     }
