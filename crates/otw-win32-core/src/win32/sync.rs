@@ -92,21 +92,27 @@ fn make_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, start: u32, argum
     if crate::win32::dll_notices::shutting_down(ctx).is_some() {
         return Err(ERROR_ACCESS_DENIED);
     }
+    let note_teb = |memory: &mut dyn GuestMemory, id: u32| {
+        if let Some(teb) = memory.thread_teb(id).and_then(|t| u32::try_from(t).ok()) {
+            crate::win32::vmem::stack::fresh_teb(ctx, memory, id, teb);
+        }
+        id
+    };
     if !ctx.shared.borrow().x64 {
         return match u32::try_from(reserve) {
-            Ok(size) if size < 0x7FFF_0000 => memory.create_thread(start, argument, size).ok_or(ERROR_NOT_ENOUGH_MEMORY),
+            Ok(size) if size < 0x7FFF_0000 => memory.create_thread(start, argument, size).map(|id| note_teb(memory, id)).ok_or(ERROR_NOT_ENOUGH_MEMORY),
             _ => Err(ERROR_INVALID_ADDRESS),
         };
     }
     let size = reserve.min(crate::kernel::stack::MOST_64);
     if let Some(id) = memory.create_thread(start, argument, size as u32) {
-        return Ok(id);
+        return Ok(note_teb(memory, id));
     }
     if size <= SMALLER_STACK {
         return Err(ERROR_NOT_ENOUGH_MEMORY);
     }
     eprintln!("[thread] no room below 4 GiB for a stack of {size:#x} bytes: {SMALLER_STACK:#x} instead");
-    memory.create_thread(start, argument, SMALLER_STACK as u32).ok_or(ERROR_NOT_ENOUGH_MEMORY)
+    memory.create_thread(start, argument, SMALLER_STACK as u32).map(|id| note_teb(memory, id)).ok_or(ERROR_NOT_ENOUGH_MEMORY)
 }
 
 /// A waitable object.

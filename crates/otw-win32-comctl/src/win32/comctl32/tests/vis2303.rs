@@ -21,7 +21,7 @@ const V6: &str = include_str!("../../testdata/vis2303v6-controls-windows.txt");
 const WM_SETREDRAW: u32 = user::WM_SETREDRAW;
 
 /// The probe's classes OTW has no control for.
-const MISSING: [&str; 4] = ["SysAnimate32", "SysIPAddress32", "SysPager", "msctls_hotkey32"];
+const MISSING: [&str; 3] = ["SysAnimate32", "SysIPAddress32", "msctls_hotkey32"];
 
 /// The probe's ` WHEN bit/IsWindowVisible`.
 fn bits(ctx: &ApiContext, hwnd: u32, when: &str) -> String {

@@ -49,7 +49,7 @@ mod tests;
 pub use env::Env;
 pub use host::{attr, DirEntry, Error, Handle, Host, Metadata, OpenInfo, OpenMode, Process, StartInfo, Stamp, Volume};
 
-use batch::Frame;
+use batch::{Chain, Frame};
 use parse::ParseError;
 use path::{drive_of, normalize};
 
@@ -68,6 +68,9 @@ pub struct Io {
 /// How running a command ended other than normally.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Flow {
+    /// A batch file started without `call`: replaces the running batch
+    /// file in its loop without growing the call stack (#3073).
+    Chain(Chain),
     /// `goto label`: the batch file goes on after the label.
     Goto(String),
     /// `exit /b` or `goto :eof`: the batch file (or `call`ed label) ends.
@@ -347,6 +350,9 @@ impl<'h> Cmd<'h> {
         self.prompting = true;
         let mut blank = true;
         loop {
+            if self.host.stopping() {
+                return self.errorlevel as u32;
+            }
             if self.echo {
                 let prompt = self.prompt_text();
                 let text = format!("{}{prompt}", if blank { "\r\n" } else { "" });

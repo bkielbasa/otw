@@ -93,6 +93,65 @@ fn a_breakpoint_armed_in_a_handlers_context_is_the_threads() {
 }
 
 #[test]
+fn a_breakpoint_armed_by_nt_continue_from_a_handler_is_the_threads() {
+    // trap2301.c, section `debug`, "arm by NtContinue" and "arm by
+    // NtContinue no-flag" (run 52408664081, #2619): the handler goes on
+    // with NtContinue(c, FALSE) instead of returning to the dispatcher.
+    fn go_on_by_nt_continue(t: &mut Thread, context: u32) {
+        let ctx = ApiContext::default();
+        if t.x64 {
+            call(&ctx, t, "NtContinue", &[context.into(), 0]).unwrap();
+        } else {
+            crate::win32::seh32::dispatch(&ctx, t, "NtContinue", &[context, 0]).unwrap();
+        }
+    }
+    for x64 in [false, true] {
+        let mut thread = Thread::new(x64, FIRST_THREAD + 0x600 + u32::from(x64));
+        debugregs::set(thread.id, DebugRegisters::default(), true);
+        thread.handler = Some(|t, context| {
+            let pc_at = if t.x64 { context + 0xF8 } else { context + 0xB8 };
+            let next = AT + 1;
+            if t.x64 {
+                t.write_u64(pc_at, next).unwrap();
+            } else {
+                t.write_u32(pc_at, next as u32).unwrap();
+            }
+            arm(t, context);
+            go_on_by_nt_continue(t, context);
+        });
+        assert_eq!(thread.raise(&trap(3, x64), true), None);
+        assert_eq!(thread.went_on, Some(AT + 1), "x64 {x64}: went on past int3 via NtContinue");
+        assert_eq!(now(&thread), expected(x64, "arm in handler veh 2"), "x64 {x64}: arm by NtContinue");
+        debugregs::forget(thread.id);
+
+        // Without CONTEXT_DEBUG_REGISTERS: NtContinue leaves the thread's debug registers alone.
+        let mut thread = Thread::new(x64, FIRST_THREAD + 0x610 + u32::from(x64));
+        debugregs::set(thread.id, DebugRegisters::default(), true);
+        thread.handler = Some(|t, context| {
+            arm(t, context);
+            without_the_flag(t, context);
+            go_on_by_nt_continue(t, context);
+        });
+        assert_eq!(thread.raise(&trap(3, x64), true), None);
+        assert_eq!(now(&thread), expected(x64, "arm in handler no-flag after"), "x64 {x64}: arm by NtContinue no-flag");
+        debugregs::forget(thread.id);
+
+        // RF in EFlags lets the execute breakpoint at the resumed PC through once via NtContinue too.
+        let mut thread = Thread::new(x64, FIRST_THREAD + 0x620 + u32::from(x64));
+        debugregs::set(thread.id, registers(AT + 1).kept(x64), true);
+        thread.handler = Some(|t, context| {
+            t.write_u32(context + if t.x64 { 0x44 } else { 0xC0 }, 0x1_0202).unwrap();
+            go_on_by_nt_continue(t, context);
+        });
+        assert_eq!(thread.raise(&step(1), true), None);
+        assert_eq!(thread.went_on, Some(AT + 1));
+        assert!(debugregs::execute_hit(thread.id, AT + 1).is_none(), "x64 {x64}: RF via NtContinue lets breakpoint through once");
+        assert!(debugregs::execute_hit(thread.id, AT + 1).is_some(), "x64 {x64}: hit the next time");
+        debugregs::forget(thread.id);
+    }
+}
+
+#[test]
 fn a_breakpoint_cleared_in_a_handlers_context_is_gone() {
     // What the x86 test went round in: the step at one address for ever.
     for x64 in [false, true] {

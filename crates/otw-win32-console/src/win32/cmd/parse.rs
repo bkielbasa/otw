@@ -15,6 +15,8 @@ use crate::platform::prelude::*;
 pub enum Node {
     /// No command (an empty line, a comment, a label).
     Nothing,
+    /// `@command`: run as `command`, not echoed (#2930).
+    Quiet(Box<Node>),
     Simple(Simple),
     /// `( ... )` with the redirections after its `)`.
     Block(Box<Node>, Vec<Redirect>),
@@ -38,8 +40,6 @@ pub enum Node {
 pub struct Simple {
     pub text: String,
     pub redirects: Vec<Redirect>,
-    /// Written with an `@` before it (written out again as `@ `).
-    pub quiet: bool,
 }
 
 /// A redirection of one of the standard streams (0 in, 1 out, 2 error).
@@ -153,14 +153,19 @@ fn seq(a: Node, b: Node) -> Node {
     }
 }
 
-/// Mark the first command of `node` as written with an `@`.
-fn mark_quiet(node: &mut Node) {
+/// Wrap `node` in [`Node::Quiet`] when there is a command to run.
+fn quiet(node: Node) -> Node {
     match node {
-        Node::Simple(simple) => simple.quiet = true,
-        Node::Block(body, _) => mark_quiet(body),
-        Node::Seq(left, _) | Node::Lines(left, _) | Node::And(left, _) | Node::Or(left, _) | Node::Pipe(left, _) => mark_quiet(left),
-        _ => {}
+        Node::Nothing => Node::Nothing,
+        other => Node::Quiet(Box::new(other)),
     }
+}
+
+fn is_block(mut node: &Node) -> bool {
+    while let Node::Quiet(inner) = node {
+        node = inner;
+    }
+    matches!(node, Node::Block(..))
 }
 
 /// [`seq`] of two lines of a block.
@@ -242,6 +247,20 @@ impl Parser {
         }
     }
 
+    fn take_at(&mut self) -> bool {
+        let save = self.pos;
+        while matches!(self.peek(), Some(c) if is_delimiter(c)) {
+            self.pos += 1;
+        }
+        if self.peek() == Some('@') {
+            self.pos += 1;
+            true
+        } else {
+            self.pos = save;
+            false
+        }
+    }
+
     fn sequence(&mut self, one_line: bool) -> Result<Node, ParseError> {
         let mut node = Node::Nothing;
         let mut newline = false;
@@ -259,7 +278,11 @@ impl Parser {
                 Some('|') => return Err(ParseError::Unexpected(self.operator_text())),
                 _ => {}
             }
-            let item = self.and_or()?;
+            let item = if self.take_at() {
+                quiet(self.sequence(true)?)
+            } else {
+                self.and_or()?
+            };
             node = if newline { lines(node, item) } else { seq(node, item) };
             self.skip_blanks();
             match self.peek() {
@@ -295,7 +318,7 @@ impl Parser {
                 return Err(ParseError::Unexpected(self.operator_text()));
             }
             self.pos += 2;
-            let right = self.pipeline()?;
+            let right = if self.take_at() { quiet(self.and_or()?) } else { self.pipeline()? };
             if right == Node::Nothing {
                 return Err(ParseError::Syntax);
             }
@@ -319,7 +342,7 @@ impl Parser {
                 return Err(ParseError::Unexpected("|".to_string()));
             }
             self.pos += 1;
-            let right = self.command()?;
+            let right = if self.take_at() { quiet(self.pipeline()?) } else { self.command()? };
             if right == Node::Nothing {
                 return Err(ParseError::Syntax);
             }
@@ -329,16 +352,11 @@ impl Parser {
     }
 
     fn command(&mut self) -> Result<Node, ParseError> {
-        let mut quiet = false;
-        loop {
-            match self.peek() {
-                Some('@') => {
-                    quiet = true;
-                    self.pos += 1;
-                }
-                Some(c) if is_delimiter(c) => self.pos += 1,
-                _ => break,
-            }
+        if self.take_at() {
+            return Ok(quiet(self.command()?));
+        }
+        while matches!(self.peek(), Some(c) if is_delimiter(c)) {
+            self.pos += 1;
         }
         // Redirections before a block are the block's: `> f (echo a& echo
         // b)` writes both lines to f (pipe1621.cmd round 5, run
@@ -356,24 +374,13 @@ impl Parser {
                     leading.append(redirects);
                     *redirects = leading;
                 }
-                if quiet {
-                    mark_quiet(&mut block);
-                }
                 return Ok(block);
             }
             self.pos = save;
         }
         let Some(c) = self.peek() else { return Ok(Node::Nothing) };
         match c {
-            // `@(...)`: the block is not echoed (its first command is
-            // marked; pipe1621.cmd reader-gone, #1658).
-            '(' => {
-                let mut block = self.block()?;
-                if quiet {
-                    mark_quiet(&mut block);
-                }
-                return Ok(block);
-            }
+            '(' => return self.block(),
             '\n' => return Ok(Node::Nothing),
             c if self.closes_block(c) => return Ok(Node::Nothing),
             '&' | '|' => return Ok(Node::Nothing),
@@ -390,7 +397,7 @@ impl Parser {
             let start = self.pos;
             self.skip_line();
             let text: String = self.chars[start..self.pos].iter().collect();
-            return Ok(Node::Simple(Simple { text, redirects: Vec::new(), quiet }));
+            return Ok(Node::Simple(Simple { text, redirects: Vec::new() }));
         }
         if self.at_keyword("if") {
             return self.parse_if();
@@ -398,9 +405,7 @@ impl Parser {
         if self.at_keyword("for") {
             return self.parse_for();
         }
-        let mut simple = self.simple()?;
-        simple.quiet = quiet;
-        Ok(Node::Simple(simple))
+        Ok(Node::Simple(self.simple()?))
     }
 
     fn skip_line(&mut self) {
@@ -470,6 +475,11 @@ impl Parser {
                     while let Some(fd) = self.next_redirect() {
                         redirects.push(self.redirect(fd)?);
                     }
+                    if text.is_empty() {
+                        while matches!(self.peek(), Some(c) if is_delimiter(c)) {
+                            self.pos += 1;
+                        }
+                    }
                 }
                 _ => {
                     text.push(c);
@@ -477,7 +487,7 @@ impl Parser {
                 }
             }
         }
-        Ok(Simple { text, redirects, quiet: false })
+        Ok(Simple { text, redirects })
     }
 
     /// After a redirection: when only blanks stand before another one,
@@ -664,7 +674,7 @@ impl Parser {
         };
         let then = self.body()?;
         let mut otherwise = None;
-        if matches!(then, Node::Block(..)) {
+        if is_block(&then) {
             let save = self.pos;
             self.skip_blanks();
             if self.at_keyword("else") {
@@ -825,11 +835,11 @@ mod tests {
     use super::*;
 
     fn simple(text: &str) -> Node {
-        Node::Simple(Simple { text: text.to_string(), redirects: vec![], quiet: false })
+        Node::Simple(Simple { text: text.to_string(), redirects: vec![] })
     }
 
     fn redirected(text: &str, redirects: Vec<Redirect>) -> Node {
-        Node::Simple(Simple { text: text.to_string(), redirects, quiet: false })
+        Node::Simple(Simple { text: text.to_string(), redirects })
     }
 
     fn out(name: &str) -> Redirect {
@@ -918,15 +928,31 @@ mod tests {
 
     #[test]
     fn at_signs_and_comments() {
-        assert_eq!(parse("@echo off").unwrap(), Node::Simple(Simple { text: "echo off".into(), redirects: vec![], quiet: true }));
+        let q = |node: Node| Node::Quiet(Box::new(node));
+        assert_eq!(parse("@echo off").unwrap(), q(simple("echo off")));
+        assert_eq!(parse("@@echo off").unwrap(), q(q(simple("echo off"))));
         assert_eq!(parse("rem a & b | c").unwrap(), simple("rem a & b | c"));
         assert_eq!(parse(":: comment").unwrap(), Node::Nothing);
+        assert_eq!(parse("@:: comment").unwrap(), Node::Nothing);
         assert_eq!(parse("remark x").unwrap(), simple("remark x"));
         let node = parse("(\nrem )\necho x\n)").unwrap();
         let body = Node::Lines(Box::new(simple("rem )")), Box::new(simple("echo x")));
         assert_eq!(node, Node::Block(Box::new(body), vec![]));
-        let Node::Block(body, _) = parse("@(echo a& echo b)").unwrap() else { panic!() };
-        assert!(matches!(*body, Node::Seq(ref a, _) if matches!(**a, Node::Simple(Simple { quiet: true, .. }))));
+        let seq_ab = || Node::Seq(Box::new(simple("echo a")), Box::new(simple("echo b")));
+        assert_eq!(parse("@(echo a& echo b)").unwrap(), q(Node::Block(Box::new(seq_ab()), vec![])));
+        assert_eq!(parse("(@echo a& echo b)").unwrap(), Node::Block(Box::new(q(seq_ab())), vec![]));
+        assert_eq!(parse("@if 1==1 echo x").unwrap(), q(parse("if 1==1 echo x").unwrap()));
+        assert_eq!(parse("@for %i in (a) do echo %i").unwrap(), q(parse("for %i in (a) do echo %i").unwrap()));
+        assert_eq!(
+            parse("if 1==2 @(echo a) else @(echo b)").unwrap(),
+            Node::If(Box::new(If {
+                not: false,
+                ignore_case: false,
+                test: Test::Compare("1".into(), Op::Eq, "2".into()),
+                then: q(Node::Block(Box::new(simple("echo a")), vec![])),
+                otherwise: Some(q(Node::Block(Box::new(simple("echo b")), vec![]))),
+            }))
+        );
     }
 
     #[test]

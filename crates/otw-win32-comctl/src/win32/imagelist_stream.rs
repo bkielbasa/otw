@@ -153,13 +153,51 @@ fn stride(width: u32, bits: u16) -> usize {
     (width as usize * bits as usize).div_ceil(32) * 4
 }
 
-/// The standard 16 colours (0xRRGGBB), for 4-bit lists with more colours.
+/// The standard 16 colours (0xRRGGBB), for 4-bit lists.
 const VGA: [u32; 16] = [
     0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xC0C0C0, 0x808080, 0xFF0000, 0x00FF00, 0xFFFF00, 0x0000FF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
 ];
 
+/// The 256 colours of an 8-bit image list before a program sets any
+/// (measured on Windows Server 2022 and 2025, comctl32 versions 5 and 6:
+/// `scripts/windows-oracle/il2564.c`, run 53270603038).
+const HALFTONE_256: [u32; 256] = [
+    0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xC0C0C0,
+    0xC0DCC0, 0xA6CAF0, 0x000033, 0x330000, 0x330033, 0x003333, 0x161616, 0x1C1C1C,
+    0x222222, 0x292929, 0x555555, 0x4D4D4D, 0x424242, 0x393939, 0xFF7C80, 0xFF5050,
+    0xD60093, 0xCCECFF, 0xEFD6C6, 0xE7E7D6, 0xADA990, 0x33FF00, 0x660000, 0x990000,
+    0xCC0000, 0x003300, 0x333300, 0x663300, 0x993300, 0xCC3300, 0xFF3300, 0x006600,
+    0x336600, 0x666600, 0x996600, 0xCC6600, 0xFF6600, 0x009900, 0x339900, 0x669900,
+    0x999900, 0xCC9900, 0xFF9900, 0x00CC00, 0x33CC00, 0x66CC00, 0x99CC00, 0xCCCC00,
+    0xFFCC00, 0x66FF00, 0x99FF00, 0xCCFF00, 0x00FF33, 0x3300FF, 0x660033, 0x990033,
+    0xCC0033, 0xFF0033, 0x0033FF, 0x333333, 0x663333, 0x993333, 0xCC3333, 0xFF3333,
+    0x006633, 0x336633, 0x666633, 0x996633, 0xCC6633, 0xFF6633, 0x009933, 0x339933,
+    0x669933, 0x999933, 0xCC9933, 0xFF9933, 0x00CC33, 0x33CC33, 0x66CC33, 0x99CC33,
+    0xCCCC33, 0xFFCC33, 0x33FF33, 0x66FF33, 0x99FF33, 0xCCFF33, 0xFFFF33, 0x000066,
+    0x330066, 0x660066, 0x990066, 0xCC0066, 0xFF0066, 0x003366, 0x333366, 0x663366,
+    0x993366, 0xCC3366, 0xFF3366, 0x006666, 0x336666, 0x666666, 0x996666, 0xCC6666,
+    0x009966, 0x339966, 0x669966, 0x999966, 0xCC9966, 0xFF9966, 0x00CC66, 0x33CC66,
+    0x99CC66, 0xCCCC66, 0xFFCC66, 0x00FF66, 0x33FF66, 0x99FF66, 0xCCFF66, 0xFF00CC,
+    0xCC00FF, 0x009999, 0x993399, 0x990099, 0xCC0099, 0x000099, 0x333399, 0x660099,
+    0xCC3399, 0xFF0099, 0x006699, 0x336699, 0x663399, 0x996699, 0xCC6699, 0xFF3399,
+    0x339999, 0x669999, 0x999999, 0xCC9999, 0xFF9999, 0x00CC99, 0x33CC99, 0x66CC66,
+    0x99CC99, 0xCCCC99, 0xFFCC99, 0x00FF99, 0x33FF99, 0x66CC99, 0x99FF99, 0xCCFF99,
+    0xFFFF99, 0x0000CC, 0x330099, 0x6600CC, 0x9900CC, 0xCC00CC, 0x003399, 0x3333CC,
+    0x6633CC, 0x9933CC, 0xCC33CC, 0xFF33CC, 0x0066CC, 0x3366CC, 0x666699, 0x9966CC,
+    0xCC66CC, 0xFF6699, 0x0099CC, 0x3399CC, 0x6699CC, 0x9999CC, 0xCC99CC, 0xFF99CC,
+    0x00CCCC, 0x33CCCC, 0x66CCCC, 0x99CCCC, 0xCCCCCC, 0xFFCCCC, 0x00FFCC, 0x33FFCC,
+    0x66FF99, 0x99FFCC, 0xCCFFCC, 0xFFFFCC, 0x3300CC, 0x6600FF, 0x9900FF, 0x0033CC,
+    0x3333FF, 0x6633FF, 0x9933FF, 0xCC33FF, 0xFF33FF, 0x0066FF, 0x3366FF, 0x6666CC,
+    0x9966FF, 0xCC66FF, 0xFF66CC, 0x0099FF, 0x3399FF, 0x6699FF, 0x9999FF, 0xCC99FF,
+    0xFF99FF, 0x00CCFF, 0x33CCFF, 0x66CCFF, 0x99CCFF, 0xCCCCFF, 0xFFCCFF, 0x33FFFF,
+    0x66FFCC, 0x99FFFF, 0xCCFFFF, 0xFF6666, 0x66FF66, 0xFFFF66, 0x6666FF, 0xFF66FF,
+    0x66FFFF, 0xA50021, 0x5F5F5F, 0x777777, 0x868686, 0x969696, 0xCBCBCB, 0xB2B2B2,
+    0xD7D7D7, 0xDDDDDD, 0xE3E3E3, 0xEAEAEA, 0xF1F1F1, 0xF8F8F8, 0xFFFBF0, 0xA0A0A4,
+    0x808080, 0xFF0000, 0x00FF00, 0xFFFF00, 0x0000FF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
+];
+
 /// A palette of `size` colours for `colours`: theirs when they fit, else
-/// the VGA colours (16) or a 6x6x6 cube and greys (256).
+/// the default 16- or 256-colour table.
 fn palette(colours: &[u32], size: usize) -> Vec<u32> {
     let mut used: Vec<u32> = Vec::new();
     for &colour in colours {
@@ -179,29 +217,35 @@ fn palette(colours: &[u32], size: usize) -> Vec<u32> {
 
 /// The colours of a list with a table of `size` before a program sets any.
 pub fn default_table(size: usize) -> Vec<u32> {
-    if size == 16 {
-        return VGA.to_vec();
-    }
-    let mut cube: Vec<u32> = (0..216u32).map(|i| (i / 36 * 51) << 16 | (i / 6 % 6 * 51) << 8 | (i % 6 * 51)).collect();
-    cube.extend((0..40u32).map(|i| (i * 255 / 39) * 0x01_0101));
-    cube
+    if size == 16 { VGA.to_vec() } else { HALFTONE_256.to_vec() }
 }
 
-fn nearest(palette: &[u32], colour: u32) -> usize {
+/// The nearest palette entry to `colour` (`0xRRGGBB`), breaking ties toward
+/// the lowest index (`cc2263.c` "more" and `il2564.c`).
+pub fn nearest(palette: &[u32], colour: u32) -> usize {
     let channel = |c: u32, shift: u32| (c >> shift & 0xFF) as i32;
-    let distance = |p: u32| (0..3).map(|i| (channel(p, i * 8) - channel(colour, i * 8)).pow(2)).sum::<i32>();
-    palette.iter().position(|&p| p == colour).unwrap_or_else(|| (0..palette.len()).min_by_key(|&i| distance(palette[i])).unwrap_or(0))
+    let distance = |p: u32| {
+        2 * (channel(p, 16) - channel(colour, 16)).pow(2)
+            + 3 * (channel(p, 8) - channel(colour, 8)).pow(2)
+            + 2 * (channel(p, 0) - channel(colour, 0)).pow(2)
+    };
+    (0..palette.len()).min_by_key(|&i| distance(palette[i])).unwrap_or(0)
 }
 
 /// A BMP file of `width` by `height` pixels at `bits` per pixel, bottom-up,
-/// as Windows writes an image list's: `pixel(x, y)` is (0xRRGGBB, alpha),
-/// from the top.
-fn bitmap(width: u32, height: u32, bits: u16, pixel: &dyn Fn(u32, u32) -> (u32, u8)) -> Vec<u8> {
+/// as Windows writes an image list's: `pixel(x, y)` is `(0xRRGGBB, alpha,
+/// palette_index)` from the top.
+fn bitmap(width: u32, height: u32, bits: u16, own_table: Option<&[u32]>, pixel: &dyn Fn(u32, u32) -> (u32, u8, Option<u8>)) -> Vec<u8> {
     let row = stride(width, bits);
-    let colours: Vec<u32> = if bits <= 8 { (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).map(|(x, y)| pixel(x, y).0).collect() } else { Vec::new() };
     let table = match bits {
         1 => vec![0x000000, 0xFFFFFF],
-        4 | 8 => palette(&colours, 1 << bits),
+        4 | 8 => match own_table.filter(|t| t.len() == 1usize << bits) {
+            Some(t) => t.to_vec(),
+            None => {
+                let colours: Vec<u32> = (0..height).flat_map(|y| (0..width).map(move |x| pixel(x, y).0)).collect();
+                palette(&colours, 1 << bits)
+            }
+        },
         _ => Vec::new(),
     };
     let offset = FILE_HEADER + INFO_HEADER + table.len() * 4;
@@ -225,12 +269,16 @@ fn bitmap(width: u32, height: u32, bits: u16, pixel: &dyn Fn(u32, u32) -> (u32, 
     for y in (0..height).rev() {
         let mut line = vec![0u8; row];
         for x in 0..width {
-            let (colour, alpha) = pixel(x, y);
+            let (colour, alpha, idx) = pixel(x, y);
             let (r, g, b) = ((colour >> 16) as u8, (colour >> 8) as u8, colour as u8);
             let x = x as usize;
             match bits {
                 1 | 4 | 8 => {
-                    let index = if bits == 1 { usize::from(colour & 0xFF_FFFF != 0) } else { nearest(&table, colour) };
+                    let index = if bits == 1 {
+                        usize::from(colour & 0xFF_FFFF != 0)
+                    } else {
+                        idx.map_or_else(|| nearest(&table, colour), usize::from) & ((1 << bits) - 1)
+                    };
                     let per = 8 / bits as usize;
                     let shift = (per - 1 - x % per) * bits as usize;
                     line[x / per] |= (index as u8) << shift;
@@ -268,8 +316,9 @@ pub fn encode(list: &ImageList, version: u16) -> Option<Vec<u8>> {
     };
     let (width, height) = header.bitmap_size();
     // Which image, and where in it, a pixel of the bitmaps is: its colour
-    // and alpha as the images' bitmap has them, and whether the mask is 1.
-    let at = |x: u32, y: u32| -> Option<(u32, u8, bool)> {
+    // and alpha as the images' bitmap has them, its palette index, and
+    // whether the mask is 1.
+    let at = |x: u32, y: u32| -> Option<(u32, u8, Option<u8>, bool)> {
         let (cx, cy) = (u32::from(header.cx).max(1), u32::from(header.cy).max(1));
         let index = if v6 { y / cy } else { y / cy * TILES + x / cx };
         let image = list.images.get(index as usize)?;
@@ -278,31 +327,35 @@ pub fn encode(list: &ImageList, version: u16) -> Option<Vec<u8>> {
         if i >= image.pixels.len() {
             return None;
         }
+        let pal = image.indices.as_ref().and_then(|indices| indices.get(i).copied());
         Some(match &image.alpha {
             // Kept by its alpha: premultiplied, whatever the mask (il2105.c).
             Some(alpha) => {
                 let p = alpha.pixels.get(i).copied().unwrap_or(0);
-                (p & 0xFF_FFFF, (p >> 24) as u8, image.hidden(i))
+                (p & 0xFF_FFFF, (p >> 24) as u8, pal, image.hidden(i))
             }
-            None => image.pixels[i].map_or((0, 0, true), |colour| (colour & 0xFF_FFFF, 0xFF, false)),
+            None => image.pixels[i].map_or((0, 0, Some(pal.unwrap_or(0)), true), |colour| (colour & 0xFF_FFFF, 0xFF, pal, false)),
         })
     };
     let bits = depth(list.flags);
     let mut out = header.to_bytes().to_vec();
-    // Hidden pixels are black in the images (as `ImageList_AddMasked`
+    // Hidden pixels are entry 0 / black in the images (as `ImageList_AddMasked`
     // leaves them), white in the mask; a 32-bit image's alpha is 0 there.
-    out.extend(bitmap(width, height, bits, &|x, y| at(x, y).map_or((0, 0), |(colour, alpha, _)| (colour, alpha))));
+    out.extend(bitmap(width, height, bits, list.table.as_deref(), &|x, y| at(x, y).map_or((0, 0, Some(0)), |(colour, alpha, idx, _)| (colour, alpha, idx))));
     if list.flags & ILC_MASK != 0 {
-        out.extend(bitmap(width, height, 1, &|x, y| (if at(x, y).is_some_and(|(.., hidden)| hidden) { 0xFFFFFF } else { 0 }, 0)));
+        out.extend(bitmap(width, height, 1, None, &|x, y| (if at(x, y).is_some_and(|(.., hidden)| hidden) { 0xFFFFFF } else { 0 }, 0, None)));
     }
     Some(out)
 }
 
-/// A bitmap read back: its pixels (0xRRGGBB, alpha) from the top.
+/// A bitmap read back: its pixels (0xRRGGBB, alpha) from the top, and for
+/// an indexed bitmap its colour table and indices.
 struct Dib {
     width: u32,
     height: u32,
     bits: u16,
+    table: Vec<u32>,
+    indices: Vec<u8>,
     pixels: Vec<(u32, u8)>,
 }
 
@@ -312,6 +365,14 @@ impl Dib {
             self.pixels[(y * self.width + x) as usize]
         } else {
             (0, 0)
+        }
+    }
+
+    fn index(&self, x: u32, y: u32) -> u8 {
+        if x < self.width && y < self.height {
+            self.indices.get((y * self.width + x) as usize).copied().unwrap_or(0)
+        } else {
+            0
         }
     }
 }
@@ -350,6 +411,7 @@ fn read_bitmap(read: &mut dyn FnMut(usize) -> Option<Vec<u8>>) -> Option<Dib> {
         return None;
     }
     let mut pixels = Vec::with_capacity((width * rows) as usize);
+    let mut indices = if bits <= 8 { Vec::with_capacity((width * rows) as usize) } else { Vec::new() };
     for y in 0..rows {
         // Bottom-up unless the height is negative.
         let line = &data[(if height > 0 { rows - 1 - y } else { y }) as usize * row..][..row];
@@ -359,6 +421,7 @@ fn read_bitmap(read: &mut dyn FnMut(usize) -> Option<Vec<u8>>) -> Option<Dib> {
                     let per = 8 / bits as usize;
                     let shift = (per - 1 - x % per) * bits as usize;
                     let index = (line[x / per] >> shift) as usize & ((1 << bits) - 1);
+                    indices.push(index as u8);
                     (table.get(index).copied().unwrap_or(0), 0xFF)
                 }
                 16 => {
@@ -371,7 +434,7 @@ fn read_bitmap(read: &mut dyn FnMut(usize) -> Option<Vec<u8>>) -> Option<Dib> {
             });
         }
     }
-    Some(Dib { width, height: rows, bits, pixels })
+    Some(Dib { width, height: rows, bits, table, indices, pixels })
 }
 
 /// An image list read from a stream as `ImageList_Read` reads it: `read(n)`
@@ -397,9 +460,15 @@ pub fn decode(read: &mut dyn FnMut(usize) -> Option<Vec<u8>>) -> Option<ImageLis
     list.grow = u32::from(header.grow).clamp(1, 256).div_ceil(4) * 4;
     list.background = header.background;
     list.overlays = header.overlays;
+    let indexed = matches!(images.bits, 4 | 8) && depth(list.flags) == images.bits;
+    if indexed {
+        list.table = Some(images.table.clone());
+        list.custom_table = true;
+    }
     for index in 0..u32::from(header.count) {
         let (left, top) = header.cell(index);
-        let cell: Vec<(u32, u8)> = (0..cy as u32).flat_map(|y| (0..cx as u32).map(move |x| (x, y))).map(|(x, y)| images.get(left + x, top + y)).collect();
+        let coords = || (0..cy as u32).flat_map(|y| (0..cx as u32).map(move |x| (x, y)));
+        let cell: Vec<(u32, u8)> = coords().map(|(x, y)| images.get(left + x, top + y)).collect();
         // A 32-bit image with alpha is kept by it, premultiplied as
         // comctl32 6 writes it, the mask kept too; one without (all 0) is
         // opaque, and the mask decides.
@@ -414,7 +483,11 @@ pub fn decode(read: &mut dyn FnMut(usize) -> Option<Vec<u8>>) -> Option<ImageLis
             continue;
         }
         let pixels = cell.iter().enumerate().map(|(i, &(colour, _))| (!masked(i)).then_some(colour)).collect();
-        list.images.push(IconImage { width: cx, height: cy, pixels }.into());
+        let mut item: ListImage = IconImage { width: cx, height: cy, pixels }.into();
+        if indexed {
+            item.indices = Some(coords().map(|(x, y)| images.index(left + x, top + y)).collect());
+        }
+        list.images.push(item);
     }
     Some(list)
 }

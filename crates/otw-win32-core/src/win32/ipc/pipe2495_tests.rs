@@ -392,3 +392,182 @@ fn a_read_whose_thread_has_ended_takes_nothing() {
         line.run.finish();
     }
 }
+
+/// On a pipe end bound to a completion port, the OVERLAPPED of an
+/// operation that pended and has no event stays STATUS_PENDING (and
+/// GetOverlappedResult without waiting answers ERROR_IO_INCOMPLETE, the
+/// count untouched) until its packet is taken (#2611).
+#[test]
+fn a_pended_operation_on_a_port_bound_pipe_without_an_event_waits_for_its_packet() {
+    for x64 in [true, false] {
+        // Two reads pend without events; one is cancelled and the other
+        // fed by a write: both stay pending until GetQueuedCompletionStatus.
+        let mut line = Line::new("byte/o/o/50x60/3", x64);
+        assert_eq!(line.step("V.c0000000", ""), "1");
+        assert_eq!(line.step("Qs", ""), "1");
+        assert_eq!(line.step("Rs.30.n", ""), "0,997,0");
+        assert_eq!(line.step("Rs.50.n", ""), "0,997,0");
+        assert_eq!(line.step("Y1", ""), "1,0");
+        assert_eq!(line.step("Tc.30.e", ""), "1,57005,30");
+        assert_eq!(line.step("G0", "0,996,77"), "0,996,77", "x64 {x64}");
+        assert_eq!(line.step("G1", ""), "0,996,77", "x64 {x64}");
+        assert_eq!(line.step("i0", ""), "103,0", "x64 {x64}");
+        assert_eq!(line.step("i1", ""), "103,0", "x64 {x64}");
+        assert_eq!(line.step("K", ""), "0,995,0,s,1", "x64 {x64}");
+        assert_eq!(line.step("G1", ""), "0,995,0", "x64 {x64}");
+        assert_eq!(line.step("i1", ""), "c0000120,0", "x64 {x64}");
+        assert_eq!(line.step("G0", "0,996,77"), "0,996,77", "x64 {x64}: op 0's packet still queued");
+        assert_eq!(line.step("K", ""), "1,57005,30,s,0", "x64 {x64}");
+        assert_eq!(line.step("G0", "1,0,30,a30"), "1,0,30,a30", "x64 {x64}");
+        assert_eq!(line.step("i0", ""), "0,1e", "x64 {x64}");
+        assert_eq!(line.step("K", ""), "0,258", "x64 {x64}");
+        line.run.finish();
+
+        // ConnectNamedPipe, a write past the quota, a partial message read,
+        // a broken end, a disconnect, and a read bound after it pended.
+        let mut line = Line::new("msg/o/y/64x64/3", x64);
+        assert_eq!(line.step("Qs", ""), "1");
+        assert_eq!(line.step("Is.n", ""), "0,997");
+        assert_eq!(line.step("V.c0000000", ""), "1");
+        assert_eq!(line.step("G0", ""), "0,996,77", "x64 {x64}: connect");
+        assert_eq!(line.step("i0", ""), "103,0", "x64 {x64}");
+        assert_eq!(line.step("K", ""), "1,57005,0,s,0", "x64 {x64}");
+        assert_eq!(line.step("G0", ""), "1,0,0", "x64 {x64}");
+        assert_eq!(line.step("Ts.99.n", ""), "0,997,0");
+        assert_eq!(line.step("Rc.200.s", ""), "1,57005,99,a99");
+        assert_eq!(line.step("G1", ""), "0,996,77", "x64 {x64}: write past quota");
+        assert_eq!(line.step("i1", ""), "103,0", "x64 {x64}");
+        assert_eq!(line.step("K", ""), "1,57005,99,s,1", "x64 {x64}");
+        assert_eq!(line.step("G1", ""), "1,0,99", "x64 {x64}");
+        assert_eq!(line.step("Rs.4.n", ""), "0,997,0");
+        assert_eq!(line.step("Tc.10.s", ""), "1,57005,10");
+        assert_eq!(line.step("G2", "0,996,77"), "0,996,77", "x64 {x64}: overflow read");
+        assert_eq!(line.step("K", ""), "0,234,4,s,2", "x64 {x64}");
+        assert_eq!(line.step("G2", "0,234,4,b4"), "0,234,4,b4", "x64 {x64}");
+        assert_eq!(line.step("Rs.64.n", ""), "1,57005,6,b6", "x64 {x64}: rest done at once");
+        assert_eq!(line.step("G3", "1,0,6,b6"), "1,0,6,b6", "x64 {x64}: done at once writes OVERLAPPED");
+        assert_eq!(line.step("K", ""), "1,57005,6,s,3", "x64 {x64}");
+        assert_eq!(line.step("Rs.5.n", ""), "0,997,0");
+        assert_eq!(line.step("D", ""), "1,0");
+        assert_eq!(line.step("G4", ""), "0,996,77", "x64 {x64}: disconnected");
+        assert_eq!(line.step("K", ""), "0,233,0,s,4", "x64 {x64}");
+        assert_eq!(line.step("G4", ""), "0,233,0", "x64 {x64}");
+        line.run.finish();
+
+        // Bound after the read pended; broken by the other end closing.
+        let mut line = Line::new("byte/o/o/64x64/3", x64);
+        assert_eq!(line.step("V.c0000000", ""), "1");
+        assert_eq!(line.step("Rs.5.n", ""), "0,997,0");
+        assert_eq!(line.step("Qs", ""), "1");
+        assert_eq!(line.step("Cc", ""), "1");
+        assert_eq!(line.step("G0", ""), "0,996,77", "x64 {x64}: broken");
+        assert_eq!(line.step("i0", ""), "103,0", "x64 {x64}");
+        assert_eq!(line.step("K", ""), "0,109,0,s,0", "x64 {x64}");
+        assert_eq!(line.step("G0", ""), "0,109,0", "x64 {x64}");
+        line.run.finish();
+    }
+}
+
+/// With an event, with hEvent's low bit set, or when the operation
+/// finishes in the call, a port-bound pipe writes the OVERLAPPED at once;
+/// GetQueuedCompletionStatusEx and NtRemoveIoCompletion write a deferred
+/// one as they take its packet (#2611).
+#[test]
+fn pipe_overlapped_writes_at_once_with_an_event_or_when_batch_and_native_calls_take_it() {
+    for x64 in [true, false] {
+        let ptr = if x64 { 8 } else { 4 };
+        let mut line = Line::new("msg/o/y/64x64/3", x64);
+        assert_eq!(line.step("V.c0000000", ""), "1");
+        assert_eq!(line.step("Qs", ""), "1");
+        // Pended with an event: written as the operation ends, before K.
+        assert_eq!(line.step("Rs.5.e", ""), "0,997,0");
+        assert_eq!(line.step("Tc.5.s", ""), "1,57005,5");
+        assert_eq!(line.step("G0", "1,0,5,a5"), "1,0,5,a5", "x64 {x64}: has event");
+        assert_eq!(line.step("e0", ""), "0", "x64 {x64}");
+        assert_eq!(line.step("K", ""), "1,57005,5,s,0", "x64 {x64}");
+        // Pended with low bit 1 (no event, no packet): written at end.
+        let low_at = line.run.op(line.run.ends[0], 'n');
+        line.run.p.m.write_ptr_at(low_at + 2 * ptr + 8, 1).unwrap();
+        assert_eq!(line.raw("ReadFile", &[line.run.ends[0], low_at + DATA, 5, OUTS, low_at]), (0, 997));
+        assert_eq!(line.step("Tc.5.s", ""), "1,57005,5");
+        assert_eq!(line.step("G1", "1,0,5,b5"), "1,0,5,b5", "x64 {x64}: low bit 1");
+        assert_eq!(line.step("K", ""), "0,258", "x64 {x64}: no packet for low bit 1");
+        // Done in the call without an event (write, then message overflow):
+        // written in the call.
+        assert_eq!(line.step("Ts.5.n", ""), "1,57005,5");
+        assert_eq!(line.step("G2", ""), "1,0,5", "x64 {x64}: write done in call");
+        assert_eq!(line.step("K", ""), "1,57005,5,s,2", "x64 {x64}");
+        assert_eq!(line.step("Rc.5.s", ""), "1,57005,5,c5");
+        assert_eq!(line.step("Tc.10.s", ""), "1,57005,10");
+        assert_eq!(line.step("Rs.4.n", ""), "0,997,0");
+        assert_eq!(line.step("i3", ""), "80000005,4", "x64 {x64}: overflow in call");
+        assert_eq!(line.step("K", ""), "0,234,4,s,3", "x64 {x64}");
+        assert_eq!(line.step("Rs.64.n", ""), "1,57005,6,d6");
+        assert_eq!(line.step("K", ""), "1,57005,6,s,4", "x64 {x64}");
+
+        // A pended read fed before a write done in the call posts first;
+        // GetQueuedCompletionStatusEx takes two deferred packets at once.
+        assert_eq!(line.step("Rs.5.n", ""), "0,997,0");
+        assert_eq!(line.step("Rs.5.n", ""), "0,997,0");
+        assert_eq!(line.step("Y6", ""), "1,0");
+        assert_eq!(line.step("Tc.5.s", ""), "1,57005,5");
+        assert_eq!(line.step("G5", "0,996,77"), "0,996,77", "x64 {x64}");
+        assert_eq!(line.step("G6", ""), "0,996,77", "x64 {x64}");
+        let entries = PEEK;
+        assert_eq!(line.run.p.call("GetQueuedCompletionStatusEx", &[line.port, entries, 4, OUTS, 0, 0]).0, 1);
+        assert_eq!(line.run.p.u32_at(OUTS), 2, "x64 {x64}");
+        let stride = 4 * ptr;
+        assert_eq!(line.run.p.m.read_ptr_at(entries + 2 * ptr).unwrap() as u32, 0xC000_0120, "x64 {x64}");
+        assert_eq!(line.run.p.m.read_ptr_at(entries + stride + 2 * ptr).unwrap(), 0, "x64 {x64}");
+        assert_eq!(line.step("G5", "1,0,5,e5"), "1,0,5,e5", "x64 {x64}");
+        assert_eq!(line.step("G6", ""), "0,995,0", "x64 {x64}");
+
+        // NtRemoveIoCompletion takes a deferred packet and writes OVERLAPPED.
+        assert_eq!(line.step("Rs.5.n", ""), "0,997,0");
+        assert_eq!(line.step("Tc.5.s", ""), "1,57005,5");
+        assert_eq!(line.step("G7", "0,996,77"), "0,996,77", "x64 {x64}");
+        line.run.p.m.write_bytes(IOSB as u32 + 64, &[0; 8]).unwrap();
+        let status = line.run.p.call("NtRemoveIoCompletion", &[line.port, OUTS, OUTS + 8, IOSB, IOSB + 64]).0;
+        assert_eq!(status, 0, "x64 {x64}");
+        assert_eq!(line.step("G7", "1,0,5,f5"), "1,0,5,f5", "x64 {x64}");
+        line.run.finish();
+
+        // A pended read fed before a write done in the call posts first;
+        // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS skips only what ends in the call.
+        let mut line = Line::new("msg/o/y/64x64/3", x64);
+        assert_eq!(line.step("V.c0000000", ""), "1");
+        assert_eq!(line.step("Qs", ""), "1");
+        assert_eq!(line.step("Rs.5.n", ""), "0,997,0");
+        assert_eq!(line.step("Tc.5.s", ""), "1,57005,5");
+        assert_eq!(line.step("Ts.3.n", ""), "1,57005,3");
+        assert_eq!(line.step("G0", "0,996,77"), "0,996,77", "x64 {x64}");
+        assert_eq!(line.step("G1", ""), "1,0,3", "x64 {x64}");
+        assert_eq!(line.step("K", ""), "1,57005,5,s,0", "x64 {x64}: pended read first");
+        assert_eq!(line.step("K", ""), "1,57005,3,s,1", "x64 {x64}: write second");
+        assert_eq!(line.step("Rc.3.s", ""), "1,57005,3,b3");
+        assert_eq!(line.step("Ms.1", ""), "1");
+        assert_eq!(line.step("Ts.5.n", ""), "1,57005,5");
+        assert_eq!(line.step("K", ""), "0,258", "x64 {x64}: skipped");
+        assert_eq!(line.step("Rc.5.s", ""), "1,57005,5,c5");
+        assert_eq!(line.step("Ts.99.n", ""), "0,997,0");
+        assert_eq!(line.step("Rc.200.s", ""), "1,57005,99,d99");
+        assert_eq!(line.step("G3", ""), "0,996,77", "x64 {x64}: pended write still defers");
+        assert_eq!(line.step("i3", ""), "103,0", "x64 {x64}");
+        assert_eq!(line.step("K", ""), "1,57005,99,s,3", "x64 {x64}");
+        assert_eq!(line.step("G3", ""), "1,0,99", "x64 {x64}");
+        assert_eq!(line.step("i3", ""), "0,63", "x64 {x64}");
+
+        // Closing the port drops a deferred packet cleanly.
+        assert_eq!(line.step("Rs.5.n", ""), "0,997,0");
+        assert_eq!(line.step("Tc.5.s", ""), "1,57005,5");
+        assert_eq!(line.step("G4", "0,996,77"), "0,996,77", "x64 {x64}");
+        let port = std::mem::take(&mut line.port);
+        assert_eq!(line.run.p.call("CloseHandle", &[port]).0, 1);
+        // After the port is closed, a pended read with no event writes its
+        // OVERLAPPED when it ends (no port will take a packet).
+        assert_eq!(line.step("Rs.5.n", ""), "0,997,0");
+        assert_eq!(line.step("Tc.5.s", ""), "1,57005,5");
+        assert_eq!(line.step("G5", "1,0,5,f5"), "1,0,5,f5", "x64 {x64}");
+        line.run.finish();
+    }
+}

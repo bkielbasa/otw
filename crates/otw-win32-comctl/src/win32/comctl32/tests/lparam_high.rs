@@ -206,3 +206,45 @@ fn a_sheets_title_a_pickers_style_and_a_links_message_above_4_gib_are_read_whole
     assert_eq!((high_title, high_kept, high_code), (title, kept, code), "above 4 GiB as below");
     decoys_survive(&mut m);
 }
+
+/// A container's forwarded WM_NOTIFY (`SysPager` with an ANSI parent, #2569)
+/// with NMTTDISPINFOW at `base` (including `0x8_0000_0000`, whose low half is
+/// 0): the ANSI code the parent saw and the UTF-16 text brought back.
+fn forwarded_tip_above_4_gib(base: u64) -> (i32, String, High) {
+    use crate::win32::tooltips::{DISPINFO_W, DI_SZTEXT, DI_TEXT, TTN_GETDISPINFOW};
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: PARENT, wndproc: PARENT_PROC, width: 400, height: 300, visible: true, class: "Program".into(), ..Default::default() });
+    ctx.shared.borrow_mut().gui.windows.push(crate::win32::GuestWindow { hwnd: 0x300, class: "SysPager".into(), style: 0x4000_0000, parent: PARENT, width: 120, height: 40, ..Default::default() });
+    let mut m = High::new();
+    if base >= 0x1_0000_0000 {
+        decoys(&mut m);
+    }
+    // Format defaults to ANSI (0) since PARENT is ANSI.
+    let size = DISPINFO_W.size(true) as usize;
+    m.write_bytes_at(base, &vec![0u8; size]).unwrap();
+    let wv = crate::win32::x64::View::new_at(&m, &DISPINFO_W, base);
+    wv.set(&mut m, 0, 0x9999);
+    wv.set(&mut m, 1, 7);
+    wv.set(&mut m, 2, TTN_GETDISPINFOW);
+    let sz = wv.at_whole(DI_SZTEXT);
+    wv.set_wide(&mut m, DI_TEXT, sz);
+    m.peeks.push((u64::from(PARENT_PROC), 3, None, 24));
+    m.writes.push((u64::from(PARENT_PROC), 3, 32, b"high-tip\0".to_vec()));
+    send_whole(&ctx, &mut m, crate::win32::pager::pager_proc, 0x300, 0x004E, 7, base);
+    let code = i32::from_le_bytes(m.seen[0].2[16..20].try_into().unwrap());
+    let text_va = wv.get(&mut m, DI_TEXT);
+    let text = String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(&mut m, text_va));
+    (code, text, m)
+}
+
+#[test]
+fn forwarded_notifications_above_4_gib_and_at_zero_low_half_are_whole() {
+    let (low_code, low_text, _) = forwarded_tip_above_4_gib(LOW + 0x100);
+    assert_eq!((low_code, low_text.as_str()), (-520, "high-tip"), "below 4 GiB");
+    for at in [HIGH + 0x100, 0x8_0000_0000] {
+        let (code, text, mut m) = forwarded_tip_above_4_gib(at);
+        assert_eq!((code, text.as_str()), (low_code, low_text.as_str()), "at {at:#x}");
+        decoys_survive(&mut m);
+    }
+}

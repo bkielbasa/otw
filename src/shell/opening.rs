@@ -203,10 +203,12 @@ impl Shell {
         let (width, height) = (scale.px(width), scale.px(height));
         let x = (self.screen.0 - width) / 2;
         let y = ((self.screen.1 - taskbar_height() - height) / 2).max(0);
+        let edit_focused = kind.has_edit();
         Dialog {
             title: title.into(),
             lines,
             chosen: kind.first_choice(),
+            edit_focused,
             kind,
             rect: Rect::sized(x, y, width, height),
             scale,

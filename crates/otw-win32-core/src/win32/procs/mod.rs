@@ -622,6 +622,32 @@ pub fn publish(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     put(info);
 }
 
+/// Publish a newly started kernel process (`kobj::known_process`) before
+/// its code runs, so another process or `tasklist` sees it and its
+/// modules at once (#3077).
+pub fn started(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let pid = ctx.shared.borrow().pid;
+    if !kobj::known_process(pid) {
+        return;
+    }
+    ctx.shared.borrow_mut().procs.published = Some(now());
+    publish(ctx, memory);
+}
+
+/// Refresh only the module list of a process already in the table (after
+/// `LoadLibrary` or `FreeLibrary`), without walking its memory (#3077).
+pub fn refresh_modules(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+    let pid = ctx.shared.borrow().pid;
+    if !table().contains_key(&pid) {
+        return;
+    }
+    let main = String::from_utf8_lossy(&crate::win32::kernel32::module_path(ctx, 0)).into_owned();
+    let modules = modules_of(ctx, memory, &main);
+    if let Some(entry) = table().get_mut(&pid) {
+        entry.info.modules = modules;
+    }
+}
+
 /// This process as it is now.
 pub fn describe(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Info {
     let counted = crate::win32::vmem::working_set_size(ctx, memory);
@@ -667,22 +693,7 @@ fn described(ctx: &ApiContext, memory: &mut dyn GuestMemory, (working_set, priva
     let token = shared.token.clone();
     let x64 = shared.x64;
     drop(shared);
-    let mut modules = vec![Module {
-        name: main.rsplit('\\').next().unwrap_or(&main).to_string(),
-        path: main.clone(),
-        // Where it runs: the high base of a program mapped twice (#1470).
-        base: crate::win32::vmem::images::public_base(memory, ctx.image_base),
-        size: image_size(memory, ctx.image_base),
-    }];
-    for module in ctx.modules.borrow().iter().filter(|m| m.image_base != ctx.image_base && !m.going) {
-        let path = if module.path.is_empty() {
-            format!("C:\\WINDOWS\\SYSTEM\\{}", module.name.rsplit(['\\', '/']).next().unwrap_or(&module.name).to_ascii_uppercase())
-        } else {
-            String::from_utf8_lossy(&module.path).into_owned()
-        };
-        let name = path.rsplit('\\').next().unwrap_or(&path).to_string();
-        modules.push(Module { name, path, base: module.image_base as u64, size: module.size });
-    }
+    let modules = modules_of(ctx, memory, &main);
     let (parent, kernel_handles) = kobj::with(|k| (k.processes.get(&pid).map_or(0, |p| p.parent), k.handle_count(pid)));
     Info {
         pid,
@@ -702,6 +713,63 @@ fn described(ctx: &ApiContext, memory: &mut dyn GuestMemory, (working_set, priva
         windows,
         exit: None,
     }
+}
+
+/// The modules loaded in `ctx`: its program first, then the core system
+/// DLLs every Windows process has, the OTW system DLLs imported at start,
+/// the DLLs mapped from disk, and the OTW system DLLs held at run time
+/// (#3077).
+fn modules_of(ctx: &ApiContext, memory: &mut dyn GuestMemory, main: &str) -> Vec<Module> {
+    let mut modules = vec![Module {
+        name: main.rsplit('\\').next().unwrap_or(main).to_string(),
+        path: main.to_string(),
+        // Where it runs: the high base of a program mapped twice (#1470).
+        base: crate::win32::vmem::images::public_base(memory, ctx.image_base),
+        size: image_size(memory, ctx.image_base),
+    }];
+    let genuine: Vec<(String, Vec<u8>, u32, u32, bool)> = ctx
+        .modules
+        .borrow()
+        .iter()
+        .filter(|m| m.image_base != ctx.image_base && !m.going)
+        .map(|m| (m.name.clone(), m.path.clone(), m.image_base, m.size, m.private))
+        .collect();
+    let mut push_own = |modules: &mut Vec<Module>, handle: u32, only_if_absent: bool| {
+        let Some(name) = crate::win32::kernel32::process_module_name(ctx, handle) else { return };
+        if modules.iter().any(|m| m.base == u64::from(handle)) {
+            return;
+        }
+        if only_if_absent && genuine.iter().any(|(n, _, _, _, private)| !private && otw_fs::filesystem::same_name(n.rsplit(['\\', '/']).next().unwrap_or(n), name)) {
+            return;
+        }
+        let path = String::from_utf8_lossy(&crate::win32::kernel32::module_path(ctx, handle)).into_owned();
+        let size = match image_size(memory, handle) {
+            0 => crate::kernel::memory::SYSTEM_IMAGE32_SIZE,
+            size => size,
+        };
+        modules.push(Module { name: name.into(), path, base: u64::from(handle), size });
+    };
+    for dll in ["ntdll.dll", "kernel32.dll", "kernelbase.dll"] {
+        if let Some(handle) = crate::win32::kernel32::process_module_handle(ctx, dll) {
+            push_own(&mut modules, handle, true);
+        }
+    }
+    for handle in crate::win32::modrefs::started_builtins(ctx) {
+        push_own(&mut modules, handle, false);
+    }
+    for (name, raw_path, base, size, _) in &genuine {
+        let path = if raw_path.is_empty() {
+            format!("C:\\WINDOWS\\SYSTEM\\{}", name.rsplit(['\\', '/']).next().unwrap_or(name).to_ascii_uppercase())
+        } else {
+            String::from_utf8_lossy(raw_path).into_owned()
+        };
+        let name = path.rsplit('\\').next().unwrap_or(&path).to_string();
+        modules.push(Module { name, path, base: u64::from(*base), size: *size });
+    }
+    for handle in crate::win32::modrefs::runtime_builtins(ctx) {
+        push_own(&mut modules, handle, false);
+    }
+    modules
 }
 
 /// SizeOfImage of the image at `base` (0 when there is none).
@@ -730,3 +798,6 @@ mod uncounted_tests;
 
 #[cfg(test)]
 mod high_tests;
+
+#[cfg(all(test, feature = "std"))]
+mod modules_tests;

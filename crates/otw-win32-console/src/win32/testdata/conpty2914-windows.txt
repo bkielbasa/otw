@@ -6,6 +6,9 @@ case exit, client none:
 case exit, client true:
   client ended C000013A, at once
   handler event 2
+case exit, client false:
+  client ended C000013A, at once
+  handler event 2
 case exit, client cmd:
   client ended C000013A, at once
   handler not called
@@ -15,3 +18,9 @@ case killed, client none:
 case killed, client true:
   client ended C000013A, at once
   handler event 2
+case killed, client false:
+  client ended C000013A, at once
+  handler event 2
+case killed, client cmd:
+  client ended C000013A, at once
+  handler not called

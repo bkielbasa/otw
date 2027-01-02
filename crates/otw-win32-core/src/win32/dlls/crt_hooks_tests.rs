@@ -14,6 +14,7 @@ fn unregistered_crt_hooks_return_safe_defaults() {
     let args = Args::new(vec![16], true);
 
     assert_eq!(hooks.fast_call(&ctx, &mut mem, "ucrtbase.dll", &import, &args), None);
+    assert_eq!(hooks.ucrt_starting(&ctx), None);
     hooks.getc_take_back(&ctx, &mut mem);
     hooks.getc_call_over(&ctx, &mut mem, false);
     assert!(!hooks.getc_runtime_call(&ctx, "ucrtbase.dll"));

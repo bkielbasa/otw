@@ -116,7 +116,11 @@ fn paint_push_content(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, 
     let disabled = window.disabled;
     let label = without_mnemonic(units);
     let alone = window.style & (BS_ICON | BS_BITMAP) != 0;
-    let (lw, lh) = if alone || label.is_empty() { (0, 0) } else { label_extent(ctx, hdc, &label) };
+    let (lw, lh) = if alone || label.is_empty() {
+        (0, 0)
+    } else {
+        (gdi::draw_text_line_width(ctx, hdc, &label), label_extent(ctx, hdc, &label).1)
+    };
     let (cx, cy) = ((rect.left + rect.right) / 2 + offset, (rect.top + rect.bottom) / 2 + offset);
     if let Some(((iw, ih), m, align)) = image {
         let (aw, ah) = (iw + m[0] + m[2], ih + m[1] + m[3]);
@@ -1046,7 +1050,7 @@ pub fn button_ideal_size_given(ctx: &ApiContext, hwnd: u32, given: (i32, i32)) -
     select_font(ctx, hwnd, hdc);
     let line = label_extent(ctx, hdc, &units).1;
     let zero = units_extent(ctx, hdc, &[u16::from(b'0')]).0;
-    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { label_extent(ctx, hdc, piece).0 };
+    let width = |piece: &[u16]| if piece.is_empty() { 0 } else { gdi::draw_text_line_width(ctx, hdc, piece) };
     let beside = 13 + zero / 2;
     // What surrounds the label, and the least height.
     let (around, above, least) = match (mark, push_like, split) {

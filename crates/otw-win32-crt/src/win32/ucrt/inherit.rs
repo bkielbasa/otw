@@ -46,8 +46,6 @@ const NO_CONSOLE: u64 = u64::MAX - 1;
 
 /// The C runtime's table grows by arrays of this many descriptors.
 const TABLE_STEP: usize = 64;
-/// The most descriptors a child takes in (the C runtime's limit).
-const MOST: usize = 8192;
 
 /// One descriptor of the block: its flags and its handle (sign-extended:
 /// -1 is [`NO_HANDLE`] at either width).
@@ -72,12 +70,13 @@ pub(super) fn encode(slots: &[Slot], width: usize) -> Vec<u8> {
 }
 
 /// The slots of a block, handles `width` bytes each: as many as the count
-/// says and the block holds (the handles begin after the count's flags).
+/// says (`0..8192`) and the block holds (the handles begin after the
+/// count's flags).
 pub(super) fn decode(block: &[u8], width: usize) -> Vec<Slot> {
-    let Some(count) = block.get(..4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])) else {
+    if crate::win32::sync::crt_block_ends_start_up(block) != Some(false) {
         return Vec::new();
-    };
-    let count = usize::try_from(count).unwrap_or(0).min(MOST);
+    }
+    let count = i32::from_le_bytes([block[0], block[1], block[2], block[3]]) as usize;
     let mut slots = Vec::new();
     for index in 0..count {
         let at = 4 + count + index * width;
@@ -146,12 +145,40 @@ fn has_handle(shared: &SharedState, handle: u64) -> bool {
         || crate::win32::kobj::with(|k| k.owns(shared.pid, handle))
 }
 
+/// Whether the process's `lpReserved2` block ends the UCRT's start-up
+/// (`crt2874.c`, #2907): a count of 8192 or more, or negative.
+pub(super) fn block_ends_start_up(ctx: &ApiContext) -> bool {
+    ctx.shared.borrow().startup_crt_block.as_deref().and_then(crate::win32::sync::crt_block_ends_start_up) == Some(true)
+}
+
+/// End the process with `0xC0000409` (`FAST_FAIL`) at the UCRT's start-up
+/// when its `lpReserved2` block has a count of 8192 or more, or negative
+/// (#2907).
+pub(super) fn start_up(ctx: &ApiContext) -> Option<u32> {
+    if !block_ends_start_up(ctx) {
+        return None;
+    }
+    state(ctx, |s| s.invalid.end_start_up());
+    if !state(ctx, |s| s.invalid.take_reported()) {
+        eprintln!("{}", crate::win32::sync::startup_note(ctx));
+        eprintln!("[ucrt] start-up: an invalid lpReserved2 count: the program ends ({:#x})", invalid::FAST_FAIL);
+    }
+    Some(invalid::FAST_FAIL)
+}
+
 /// Take in the descriptors the process's parent handed it
 /// (`startup_crt_block`), once, before its C runtime's first look at its
 /// table.
 pub(super) fn adopt(shared: &mut SharedState) {
     shared.ext.get_mut::<super::hooks::CrtProcessState>().ucrt.adopted = true;
     let Some(block) = shared.startup_crt_block.clone() else { return };
+    if crate::win32::sync::crt_block_ends_start_up(&block) == Some(true) {
+        let ucrt = &mut shared.ext.get_mut::<super::hooks::CrtProcessState>().ucrt;
+        if ucrt.invalid.in_ucrt() {
+            ucrt.invalid.end_start_up();
+        }
+        return;
+    }
     let width = if shared.x64 { 8 } else { 4 };
     for (fd, slot) in decode(&block, width).into_iter().enumerate() {
         if slot.flags & FOPEN == 0 || slot.handle == NO_HANDLE || slot.handle == NO_CONSOLE {

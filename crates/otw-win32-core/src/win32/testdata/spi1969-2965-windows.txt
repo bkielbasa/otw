@@ -1,0 +1,201 @@
+W 0x1040 r=1 err=0 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x1042 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x1044 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x1046 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x1048 r=1 err=57005 written=4 dword=0x1 bytes=01000000cdcdcdcd
+W 0x104a r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x104c r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x104e r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x1050 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x1052 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x1054 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x1056 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+W 0x1058 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+W 0x105a r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+W 0x105c r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+W 0x105e r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x1040 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x1042 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x1044 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x1046 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x1048 r=1 err=57005 written=4 dword=0x1 bytes=01000000cdcdcdcd
+A 0x104a r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x104c r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x104e r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x1050 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x1052 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x1054 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x1056 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x1058 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x105a r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x105c r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x105e r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+W 0x2028 r=1 err=57005 written=4 dword=0x20 bytes=20000000cdcdcdcd
+W 0x202a r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x202c r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x202e r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x2030 r=1 err=57005 written=4 dword=0x1 bytes=01000000cdcdcdcd
+W 0x2032 r=1 err=57005 written=4 dword=0x1 bytes=01000000cdcdcdcd
+W 0x2034 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x2036 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+W 0x2038 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+W 0x203a r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+W 0x203c r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+W 0x203e r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x2028 r=1 err=57005 written=4 dword=0x20 bytes=20000000cdcdcdcd
+A 0x202a r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x202c r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x202e r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x2030 r=1 err=57005 written=4 dword=0x1 bytes=01000000cdcdcdcd
+A 0x2032 r=1 err=57005 written=4 dword=0x1 bytes=01000000cdcdcdcd
+A 0x2034 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x2036 r=1 err=57005 written=4 dword=0 bytes=00000000cdcdcdcd
+A 0x2038 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x203a r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x203c r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+A 0x203e r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+ref 0x3ffe r=0 err=87
+null_W 0x1040 r=0 err=998
+null_A 0x1040 r=0 err=998
+ui4_W 0x1040 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x1042 r=0 err=998
+null_A 0x1042 r=0 err=998
+ui4_W 0x1042 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x1044 r=0 err=998
+null_A 0x1044 r=0 err=998
+ui4_W 0x1044 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x2006 r=0 err=998
+null_A 0x2006 r=0 err=998
+ui4_W 0x2006 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x2022 r=0 err=998
+null_A 0x2022 r=0 err=998
+ui4_W 0x2022 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x2024 r=0 err=998
+null_A 0x2024 r=0 err=998
+ui4_W 0x2024 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x2026 r=0 err=998
+null_A 0x2026 r=0 err=998
+ui4_W 0x2026 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x2028 r=0 err=998
+null_A 0x2028 r=0 err=998
+ui4_W 0x2028 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x202a r=0 err=998
+null_A 0x202a r=0 err=998
+ui4_W 0x202a r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x202c r=0 err=998
+null_A 0x202c r=0 err=998
+ui4_W 0x202c r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x202e r=0 err=998
+null_A 0x202e r=0 err=998
+ui4_W 0x202e r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+null_W 0x2030 r=0 err=998
+null_A 0x2030 r=0 err=998
+ui4_W 0x2030 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_W 000000 r=0 err=1439 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 000000 r=0 err=1439 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 000000 r=0 err=1439
+unk_W 0x00fe r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x00fe r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x00fe r=0 err=87
+unk_W 0x00ff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x00ff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x00ff r=0 err=87
+unk_W 0x0200 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x0200 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x0200 r=0 err=87
+unk_W 0x0201 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x0201 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x0201 r=0 err=87
+unk_W 0x0998 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x0998 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x0998 r=0 err=87
+unk_W 0x0999 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x0999 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x0999 r=0 err=87
+unk_W 0x10fe r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x10fe r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x10fe r=0 err=87
+unk_W 0x10ff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x10ff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x10ff r=0 err=87
+unk_W 0x20fe r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x20fe r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x20fe r=0 err=87
+unk_W 0x20ff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x20ff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x20ff r=0 err=87
+unk_W 0x3000 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x3000 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x3000 r=0 err=87
+unk_W 0x3001 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0x3001 r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0x3001 r=0 err=87
+unk_W 0xffff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0xffff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0xffff r=0 err=87
+unk_W 0xffffffff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_A 0xffffffff r=0 err=87 written=0 dword=0xcdcdcdcd bytes=cdcdcdcdcdcdcdcd
+unk_null_W 0xffffffff r=0 err=87
+for_dpi 0x1040 dpi=96 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x1040 dpi=144 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x1040 dpi=192 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x1042 dpi=96 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x1042 dpi=144 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x1042 dpi=192 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2006 dpi=96 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2006 dpi=144 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2006 dpi=192 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2028 dpi=96 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2028 dpi=144 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2028 dpi=192 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202a dpi=96 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202a dpi=144 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202a dpi=192 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202c dpi=96 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202c dpi=144 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202c dpi=192 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202e dpi=96 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202e dpi=144 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x202e dpi=192 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2030 dpi=96 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2030 dpi=144 r=0 err=87 dword=0xcdcdcdcd
+for_dpi 0x2030 dpi=192 r=0 err=87 dword=0xcdcdcdcd
+pmv2_W 0x2028 r=1 err=57005 written=4 dword=0x20 bytes=20000000cdcdcdcd
+reg CursorBaseSize status=0 type=4 sz=4 val=0x20
+set_0x2029 ui=0 pv=48 r=1 err=57005 get_0x2028=0x30
+set_0x2029 ui=48 pv=0 r=0 err=87 get_0x2028=0x30
+set_0x2029 ui=4 pv=48 r=0 err=87 get_0x2028=0x30
+set_0x2029 ui=0 pv=0 r=1 err=57005 get_0x2028=0
+set_0x2029 ui=0 pv=16 r=1 err=57005 get_0x2028=0x10
+set_0x2029 ui=0 pv=32 r=1 err=57005 get_0x2028=0x20
+set_0x2029 ui=0 pv=256 r=1 err=57005 get_0x2028=0x100
+set_0x2029 ui=0 pv=1024 r=1 err=57005 get_0x2028=0x400
+restored_0x2028=0x20 (orig=0x20)
+odd_probe 0x1041 r=0 err=87
+odd_probe 0x1043 r=0 err=87
+odd_probe 0x1045 r=0 err=87
+odd_probe 0x1047 r=0 err=87
+odd_probe 0x1049 r=0 err=87
+odd_probe 0x104b r=0 err=87
+odd_probe 0x104d r=0 err=87
+odd_probe 0x104f r=0 err=87
+odd_probe 0x1051 r=0 err=87
+odd_probe 0x1053 r=0 err=87
+odd_probe 0x1055 r=0 err=87
+odd_probe 0x1057 r=0 err=87
+odd_probe 0x1059 r=0 err=87
+odd_probe 0x105b r=0 err=87
+odd_probe 0x105d r=0 err=87
+odd_probe 0x105f r=0 err=87
+odd_probe 0x2029 r=0 err=87
+odd_probe 0x202b r=0 err=87
+odd_probe 0x202d r=0 err=87
+odd_probe 0x202f r=0 err=87
+odd_probe 0x2031 r=0 err=87
+odd_probe 0x2033 r=0 err=87
+odd_probe 0x2035 r=0 err=87
+odd_probe 0x2037 r=0 err=87
+odd_probe 0x2039 r=0 err=87
+odd_probe 0x203b r=0 err=87
+odd_probe 0x203d r=0 err=87
+odd_probe 0x203f r=0 err=87

@@ -215,6 +215,7 @@ fn borrowed(
     if CALLING.iter().any(|&(calling, needs)| calling == name && a.iter().take(needs).all(|&arg| arg != 0)) {
         return run(memory);
     }
+    let _msvcrt = ucrt::invalid::msvcrt(ctx, memory.current_thread());
     let (outcome, error) = ucrt::as_ntdll(ctx, memory, run);
     set_errno(ctx, memory, (NUMBERS.contains(&name) && error == ucrt::ERANGE).then_some(error));
     outcome

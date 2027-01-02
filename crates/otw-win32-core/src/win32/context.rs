@@ -234,7 +234,7 @@ impl ApiContext {
             "__dynamic_base".to_owned(),
             image.entry_point(DYNAMIC_DLL, "slot0").unwrap_or(0),
         );
-        Self {
+        let ctx = Self {
             image_base: image.main().image_base,
             command_line_va: image.command_line_va,
             modules: Rc::new(RefCell::new(
@@ -247,7 +247,9 @@ impl ApiContext {
             shared,
             procs: Rc::new(procs),
             builtin: Rc::new(builtin),
-        }
+        };
+        modrefs::note_startup_imports(&ctx, &image.iat.entries);
+        ctx
     }
 
     /// Whether a call is a system service: a `syscall` of NTDLL's stubs
@@ -836,6 +838,7 @@ impl SystemCalls for ApiContext {
             crate::win32::vmem::images::note_loaded(self, memory, base);
             crate::win32::vmem::images::give_rights(self, memory, base);
         }
+        procs::started(self, memory);
         let pid = self.shared.borrow().pid;
         // Its first thread's initial context, for another process to read
         // and change until it runs (#1108).
@@ -853,7 +856,15 @@ impl SystemCalls for ApiContext {
         }
         // Ended while it waited (TerminateProcess: a broker that could not
         // set it up): it does not run.
-        kobj::exit_code(pid).filter(|_| kobj::terminated(pid))
+        if let Some(code) = kobj::exit_code(pid).filter(|_| kobj::terminated(pid)) {
+            return Some(code);
+        }
+        // The UCRT DLL's start-up checks STARTUPINFO's lpReserved2 before
+        // `main` (#2907).
+        if kernel32::process_module_handle(self, "ucrtbase.dll").is_some_and(|h| modrefs::started_builtins(self).contains(&h)) {
+            return dlls::registry::crt().ucrt_starting(self);
+        }
+        None
     }
 
     fn exception_handlers(&self) -> crate::kernel::eh::Vectored {

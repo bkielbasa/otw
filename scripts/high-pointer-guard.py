@@ -138,6 +138,7 @@ GUARDED = {
     "PathCchStripToRoot", "PathCchRemoveFileSpec",
     # ntdll / KERNEL32: unwinding, contexts and function tables (#1963).
     "RtlCaptureContext", "RtlLookupFunctionEntry", "RtlVirtualUnwind", "RtlRestoreContext",
+    "NtContinue", "ZwContinue",
     "RtlRaiseException", "InitializeContext", "CopyContext", "LocateXStateFeature",
     "RtlAddGrowableFunctionTable",
     # KERNEL32 / PSAPI / ntdll: the process, processor and clock queries (#1963).
@@ -1066,7 +1067,9 @@ GUARDED = {
     "glGetQueryObjectui64v", "glTexImage3D", "glTexSubImage3D", "glCompressedTexImage2D",
     "glCompressedTexImage3D", "glCompressedTexImage1D", "glCompressedTexSubImage2D",
     "glCompressedTexSubImage1D", "glCompressedTexSubImage3D", "glGetCompressedTexImage",
-    "glGetCompressedTexImageARB", "glGetMultisamplefv",
+    "glGetCompressedTexImageARB", "glGetMultisamplefv", "glGetBufferPointerv",
+    "glLoadTransposeMatrixf", "glLoadTransposeMatrixd", "glMultTransposeMatrixf",
+    "glMultTransposeMatrixd", "glSecondaryColorPointer", "glFogCoordPointer",
     # What a run of the conformance tests found missing in KERNEL32 (#2260).
     "_hread", "EnumDateFormatsExEx", "QueryIdleProcessorCycleTime", "QueryIdleProcessorCycleTimeEx",
     "ReplaceFileA", "SetLocaleInfoA", "SetLocaleInfoW", "FindActCtxSectionGuid", "DeleteVolumeMountPointA",
@@ -3628,6 +3631,10 @@ GUARDED |= {"HidD_GetHidGuid", "HidD_GetAttributes", "HidD_GetPreparsedData", "H
 GUARDED |= {"InitPropVariantFromCLSID"}
 # The double form of glGetVertexAttrib*, which GLEW looks for (#3004).
 GUARDED |= {"glGetVertexAttribdv"}
+# The UCRT's other _atodbl forms (#2956).
+GUARDED |= {"_atoflt", "_atoflt_l", "_atodbl_l", "_atoldbl", "_atoldbl_l"}
+# SysPager and container WM_NOTIFY forwarding (#2569).
+GUARDED |= {"OTW_PagerProc", "OTW_TabProc", "OTW_RebarProc", "OTW_ToolbarProc", "OTW_StatusProc"}
 
 
 if __name__ == "__main__":

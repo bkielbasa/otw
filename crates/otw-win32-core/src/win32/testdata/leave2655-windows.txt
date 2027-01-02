@@ -21,6 +21,11 @@ timer: its thread: waited 0, code 4, detached 1
 apc: its thread: waited 0, code 4, detached 1 | called 1
 once: its thread: waited 0, code 4, detached 1 | under way: 1 | InitOnceExecuteOnce does not return
 mutex: its thread: waited 0, code 4, detached 1 | the mutex: 80
+pool-work: called: 0 | exit code c000071c
+pool-timer: called: 0 | exit code c000071c
+queue-timer: called: 0 | exit code c000071c
+registered-wait: called: 0 | exit code c000071c
+media-timer: called: 0 | its thread: waited 0, code 4, detached 1 | called again: 0
 first: the other thread returns | exit code b
 first-alone: exit code a
 first-then-worker: the other thread leaves | exit code c

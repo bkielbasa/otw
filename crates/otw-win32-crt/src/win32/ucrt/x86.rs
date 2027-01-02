@@ -367,6 +367,12 @@ impl GuestMemory for Fp<'_> {
 /// Call a Universal C Runtime function from 32-bit code: `slots` are the
 /// caller's stack slots.
 pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, slots: &[u32]) -> Option<ApiOutcome> {
+    if !super::invalid::is_msvcrt(ctx, memory) && super::inherit::block_ends_start_up(ctx) {
+        arg_count(name)?;
+        if let Some(code) = super::inherit::start_up(ctx) {
+            return Some(ApiOutcome { exit_code: Some(code), ..ApiOutcome::cdecl(0) });
+        }
+    }
     let name = name.strip_prefix("_o_").unwrap_or(name);
     if let Some(base) = sse2_helper(name) {
         // XMM0 (and XMM1) in, XMM0 out: the 64-bit code's own convention.

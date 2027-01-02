@@ -1,0 +1,38 @@
+# How cmd.exe suppresses and formats command echoing with `@` across an
+# interactive console prompt, redirected stdin, `cmd /c`, batch files with
+# `echo on`, and pipe-side child cmd command lines (#2930).
+name: echo2930
+on:
+  push:
+    branches: [ci-2930]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT echo2930.c user32.lib /Febin/echo2930.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\echo2930.exe > out\echo2930.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\echo2930.txt
+          Get-Content out\echo2930.txt -TotalCount 200
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: echo2930-${{ matrix.os }}
+          path: scripts/windows-oracle/out/echo2930.txt

@@ -29,12 +29,15 @@
 //!   `(instance, context, timer)`, a thread-pool wait's `(instance,
 //!   context, wait, WAIT_OBJECT_0 or WAIT_TIMEOUT)`. One-shot timer-queue
 //!   timers (period 0, or `WT_EXECUTEONLYONCE`) are over after their call; a
-//!   thread-pool timer or wait waits to be set again. A thread whose timer
-//!   or wait is over is kept a while for the next one (`kept`, #3031). Its
-//!   block has `waits`' layout, so that deleting a timer is
-//!   `UnregisterWaitEx` (`waits::unregister`): with `INVALID_HANDLE_VALUE`
-//!   the caller waits for a callback under way, with an event the thread
-//!   sets it once it is done with the timer.
+//!   thread-pool timer or wait waits to be set again. Periodic timers whose
+//!   callback outlasts the period dispatch further periods on other threads
+//!   up to seven at once; `WT_EXECUTEINTIMERTHREAD` timers share one timer
+//!   thread; timers due together fire in reverse creation order (`timers`,
+//!   #3039). A thread whose timer or wait is over is kept a while for the
+//!   next one (`kept`, #3031). Deleting a timer or timer queue with `NULL`
+//!   or an event while a callback runs answers `FALSE` with
+//!   `ERROR_IO_PENDING` (`997`) at once and sets the event once the last
+//!   callback has returned; with `INVALID_HANDLE_VALUE` the caller waits.
 //! - These threads wait on small stacks and are lent one of the size the
 //!   program's header asks for while a callback runs (`callback_stacks`,
 //!   #2595).
@@ -61,6 +64,11 @@
 //!   the callback's thread once the callback has returned, before its
 //!   object counts the callback as done (and so before
 //!   `WaitForThreadpool*Callbacks` returns).
+//! - Calling `ExitThread` (or `RtlExitUserThread`, `_endthreadex`,
+//!   `_endthread`, `FreeLibraryAndExitThread`) in any thread-pool callback
+//!   ends the process at once with `0xC000071C` (`STATUS_INVALID_THREAD`,
+//!   `leave2655.c`, #2677), whereas `timeSetEvent` (`mmtimer`) ends only
+//!   its thread.
 //!
 //! A 64-bit program's callbacks and their context arguments arrive here
 //! whole (this module is reached through `nt`, which has the program's own
@@ -139,6 +147,12 @@ enum Kind {
     /// calls the one due, `callback(id, 0, user, 0, 0)`, or sets or pulses
     /// its event (`mmtimer`); it is kept.
     MmTimer = 4,
+    /// WT_EXECUTEINTIMERTHREAD (#3039): one shared timer thread per process.
+    InTimer = 5,
+    /// Watcher thread for periodic timers whose primary thread is busy in a callback (#3039).
+    OverlapWatcher = 6,
+    /// One-shot worker block for an overlapping periodic callback (#3039).
+    OverlapCall = 7,
 }
 
 impl Kind {
@@ -154,6 +168,9 @@ fn kind_of(memory: &mut dyn GuestMemory, block: u32) -> Kind {
         Some(2) => Kind::PoolWait,
         Some(3) => Kind::RegisteredWait,
         Some(4) => Kind::MmTimer,
+        Some(5) => Kind::InTimer,
+        Some(6) => Kind::OverlapWatcher,
+        Some(7) => Kind::OverlapCall,
         _ => Kind::QueueTimer,
     }
 }
@@ -179,15 +196,35 @@ pub struct Queues {
     pools: pools::Pools,
     /// The timeSetEvent timers and their one thread (`mmtimer`, #1884).
     mm: mmtimer::Timers,
+    /// Timer-queue ordering, WT_EXECUTEINTIMERTHREAD, overlap and deletion (#3039).
+    tq: timers::State,
     /// The threads of timers and waits that are over (`kept`, #3031).
     kept: kept::Kept,
+    /// The threads currently in a thread-pool callback (`ExitThread` there
+    /// ends the process with `STATUS_INVALID_THREAD`, #2677).
+    pool_threads: HashSet<u32>,
 }
 
 impl Queues {
     /// Thread `id` ended.
     pub(crate) fn thread_ended(&mut self, id: u32) {
         self.kept.ended(id);
+        self.tq.ended(id);
+        self.pool_threads.remove(&id);
     }
+
+    /// Whether `thread` is running a thread-pool callback (#2677).
+    pub(crate) fn in_pool_callback(&self, thread: u32) -> bool {
+        self.pool_threads.contains(&thread)
+    }
+}
+
+pub(super) fn enter_pool_callback(ctx: &ApiContext, thread: u32) {
+    ctx.shared.borrow_mut().timer_queues.pool_threads.insert(thread);
+}
+
+pub(crate) fn leave_pool_callback(ctx: &ApiContext, thread: u32) {
+    ctx.shared.borrow_mut().timer_queues.pool_threads.remove(&thread);
 }
 
 /// The program's functions the timers, waits and work not yet closed or
@@ -198,7 +235,15 @@ pub(crate) fn callbacks(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> Vec<u
         let queues = &shared.timer_queues;
         let blocks: Vec<u32> = queues.timers.keys().chain(queues.pins.keys()).copied().collect();
         let objects = queues.pool.objects.values().flat_map(|object| [object.callback, object.env.cancel]);
-        (blocks, objects.chain(queues.pool.calls.values().map(|call| call.callback)).chain(queues.mm.callbacks()).filter(|&at| at != 0).collect::<Vec<u64>>())
+        (
+            blocks,
+            objects
+                .chain(queues.pool.calls.values().map(|call| call.callback))
+                .chain(queues.mm.callbacks())
+                .chain(queues.tq.in_timer_callbacks())
+                .filter(|&at| at != 0)
+                .collect::<Vec<u64>>(),
+        )
     };
     found.extend(blocks.into_iter().filter_map(|block| memory.read_u64(block + CALLBACK))); // guard: values (OTW's own block, under 4 GiB)
     found
@@ -380,6 +425,9 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if thread == 0 {
                 return ok(0);
             }
+            if let Some(id) = crate::win32::sync::thread_of_handle(ctx, thread) {
+                enter_pool_callback(ctx, id);
+            }
             win32(ctx, memory, "CloseHandle", &[thread]);
             ok(1)
         }
@@ -406,73 +454,35 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         }
         // (&timer, queue, callback, parameter, due time, period, flags)
         "CreateTimerQueueTimer" => {
-            if arg(0) == 0 || arg(2) == 0 {
-                return fail(ERROR_INVALID_PARAMETER);
-            }
-            if p(1) != 0 && !ctx.shared.borrow().timer_queues.queues.contains(&p(1)) {
-                return fail(ERROR_INVALID_HANDLE);
-            }
             let period = if arg(6) & EXECUTE_ONLY_ONCE != 0 { 0 } else { p(5) };
-            let due_at = ctx.shared.borrow().ticks() + u64::from(p(4));
-            let Some(timer) = create_block(ctx, memory, Block { period, ..Block::new(Kind::QueueTimer, arg(2), arg(3), due_at) }) else {
-                return fail(ERROR_NOT_ENOUGH_MEMORY);
-            };
-            ctx.shared.borrow_mut().timer_queues.timers.insert(timer, p(1));
-            let _ = memory.write_ptr_at(arg(0), u64::from(timer));
-            ok(1)
+            match timers::create_queue_timer(ctx, memory, arg(0), p(1), arg(2), arg(3), p(4), period, arg(6)) {
+                Ok(()) => ok(1),
+                Err(code) => fail(code),
+            }
         }
         // (queue, timer, due time, period)
-        "ChangeTimerQueueTimer" => {
-            let timer = p(1);
-            if !ctx.shared.borrow().waits.contains(&timer) || !is_timer(ctx, timer) {
-                return fail(ERROR_INVALID_PARAMETER);
-            }
-            // A one-shot timer that made its call is not set again.
-            if memory.read_u64(timer + DUE_AT) != Some(NEVER) { // guard: values (OTW's own block, under 4 GiB)
-                let now = ctx.shared.borrow().ticks();
-                set_due(ctx, memory, timer, now + u64::from(p(2)), p(3)); // guard: values (OTW's own block)
-            }
-            ok(1)
-        }
+        "ChangeTimerQueueTimer" => match timers::change_queue_timer(ctx, memory, p(1), p(2), p(3)) { // guard: values (OTW's own block, under 4 GiB)
+            Ok(()) => ok(1),
+            Err(code) => fail(code),
+        },
         // (queue, timer, completion event); CancelTimerQueueTimer(queue,
         // timer) does not wait.
         "DeleteTimerQueueTimer" | "CancelTimerQueueTimer" => {
-            let timer = p(1);
-            if !is_timer(ctx, timer) {
-                return fail(ERROR_INVALID_PARAMETER);
-            }
             let completion = if name == "DeleteTimerQueueTimer" { p(2) } else { 0 };
-            match delete_timer(ctx, memory, timer, completion) { // guard: values (OTW's own block, an event)
-                Deleted::OffCpu => ok(0),
-                Deleted::Done => ok(1),
+            match timers::delete_queue_timer(ctx, memory, p(1), completion) { // guard: values (OTW's own block, an event)
+                Ok(Deleted::OffCpu) => ok(0),
+                Ok(Deleted::Done) => ok(1),
+                Err(code) => fail(code),
             }
         }
         // (queue, completion event): each of its timers.
         "DeleteTimerQueueEx" | "DeleteTimerQueue" => {
-            let queue = p(0);
-            if !ctx.shared.borrow().timer_queues.queues.contains(&queue) {
-                return fail(ERROR_INVALID_HANDLE);
-            }
             let completion = if name == "DeleteTimerQueueEx" { p(1) } else { 0 };
-            // An event is set once every callback under way has returned:
-            // waited for here, as INVALID_HANDLE_VALUE is.
-            let each = if completion == 0 { 0 } else { u32::MAX };
-            let timers: Vec<u32> = {
-                let shared = ctx.shared.borrow();
-                let mut timers: Vec<u32> = shared.timer_queues.timers.iter().filter(|&(_, &q)| q == queue).map(|(&t, _)| t).collect();
-                timers.sort_unstable();
-                timers
-            };
-            for timer in timers {
-                if let Deleted::OffCpu = delete_timer(ctx, memory, timer, each) {
-                    return ok(0);
-                }
+            match timers::delete_timer_queue(ctx, memory, p(0), completion) { // guard: values (OTW's own queue, an event)
+                Ok(Deleted::OffCpu) => ok(0),
+                Ok(Deleted::Done) => ok(1),
+                Err(code) => fail(code),
             }
-            ctx.shared.borrow_mut().timer_queues.queues.remove(&queue);
-            if completion != 0 && completion != u32::MAX {
-                win32(ctx, memory, "SetEvent", &[completion]);
-            }
-            ok(1)
         }
         TIMER_THREAD | WAIT_THREAD => match timer_thread(ctx, memory, p(0)) {
             Ok(code) => ok(u64::from(code)),
@@ -553,11 +563,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if is_pool(ctx, memory, timer, Kind::PoolTimer) { // guard: values (OTW's own block, under 4 GiB)
                 was_set = memory.read_u64(timer + DUE_AT).is_some_and(|due| due < IDLE); // guard: values (OTW's own block)
                 was_set |= cancel_calls(ctx, memory, |call| call.object == timer) != 0;
+                was_set |= timers::cancel_overlap_pending(ctx, memory, timer); // guard: values (OTW's own block)
                 let due_at = due_at(ctx, memory, arg(1));
                 set_due(ctx, memory, timer, due_at, p(2)); // guard: values (OTW's own block)
                 if let Some(object) = ctx.shared.borrow_mut().timer_queues.pool.objects.get_mut(&timer) {
                     object.set = arg(1) != 0;
                 }
+                timers::refresh_overlap(ctx, memory);
             }
             ok(if name == "SetThreadpoolTimerEx" { u64::from(was_set) } else { 0 })
         }
@@ -603,6 +615,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "WaitForThreadpoolTimerCallbacks" | "WaitForThreadpoolWaitCallbacks" => {
             if p(1) != 0 {
                 cancel_pending(ctx, memory, p(0)); // guard: values (OTW's own block, under 4 GiB)
+                timers::cancel_overlap_pending(ctx, memory, p(0)); // guard: values (OTW's own block, under 4 GiB)
             }
             // (A wait signalled whose thread is not there yet, #3021.)
             queued::wait_for(ctx, memory, p(0), p(1) != 0); // guard: values (OTW's own block, under 4 GiB)
@@ -732,6 +745,7 @@ pub(crate) fn io_completion(ctx: &ApiContext, memory: &mut dyn GuestMemory, port
 }
 
 /// Whether `timer` is a timer-queue timer of this process.
+#[cfg(test)]
 fn is_timer(ctx: &ApiContext, timer: u32) -> bool {
     ctx.shared.borrow().timer_queues.timers.contains_key(&timer)
 }
@@ -827,13 +841,23 @@ fn deadline(ctx: &ApiContext, timeout: u32) -> u64 {
 /// A timer's block and its thread: one kept from a timer or wait that is
 /// over (#3031), or a new one.
 fn create_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Block) -> Option<u32> {
+    create_block_with(ctx, memory, spec, true)
+}
+
+/// [`create_block`] on a new thread of its own (for shared helper threads
+/// such as `WT_EXECUTEINTIMERTHREAD` and the overlap watcher).
+fn create_own_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Block) -> Option<u32> {
+    create_block_with(ctx, memory, spec, false)
+}
+
+fn create_block_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Block, take_kept: bool) -> Option<u32> {
     let Block { kind, callback, context, due_at, period, .. } = spec;
     let entry = ctx.builtin_proc(kind.entry());
     if entry == 0 {
         return None;
     }
     let block = ctx.shared.borrow_mut().heap.alloc(TIMER_BLOCK)?;
-    let kept = kept::take(ctx, memory);
+    let kept = take_kept.then(|| kept::take(ctx, memory)).flatten();
     let stop = kept.map_or_else(|| win32(ctx, memory, "CreateEventW", &[0, 1, 0, 0]), |thread| thread.stop);
     // A registered wait waits on its object where a timer waits on its
     // change event.
@@ -861,6 +885,7 @@ fn create_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Block) -> 
     memory.write_bytes(block, &bytes)?;
     if let Some(thread) = kept {
         ctx.shared.borrow_mut().waits.insert(block);
+        timers::note_seat(ctx, block, stop, false);
         kept::give(ctx, memory, thread, block);
         return Some(block);
     }
@@ -871,6 +896,7 @@ fn create_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, spec: Block) -> 
     let thread = crate::win32::sync::new_thread_handle(ctx, id);
     let _ = memory.write_u64(block + THREAD, u64::from(thread));
     ctx.shared.borrow_mut().waits.insert(block);
+    timers::note_seat(ctx, block, stop, true);
     if std::env::var_os("OTW_TRACE_THREADS").is_some() {
         eprintln!("[thread] {id}: {kind:?} {block:#x} calls {callback:#x}({context:#x}), due at {due_at:#x}, every {period} ms");
     }
@@ -882,17 +908,6 @@ enum Deleted {
     /// The caller came off the CPU waiting for the timer's thread; the
     /// call is made again.
     OffCpu,
-}
-
-/// Stop a timer (`waits::unregister`, with its completion semantics) and,
-/// once its thread is stopped (or not waited for), forget it.
-fn delete_timer(ctx: &ApiContext, memory: &mut dyn GuestMemory, timer: u32, completion: u32) -> Deleted {
-    crate::win32::waits::unregister(ctx, memory, timer, completion);
-    if ctx.shared.borrow().waits_stopping.contains(&timer) {
-        return Deleted::OffCpu;
-    }
-    ctx.shared.borrow_mut().timer_queues.timers.remove(&timer);
-    Deleted::Done
 }
 
 /// What a timer's thread does next.
@@ -914,7 +929,8 @@ enum Next {
 /// Wait until the timer is due (it then is set for its next period), its
 /// object is signalled, or it is stopped; a change (ChangeTimerQueueTimer,
 /// SetThreadpoolTimer, SetThreadpoolWait) starts the wait again.
-fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
+fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block_ref: &mut u32) -> Next {
+    let mut block = *block_ref;
     let kind = kind_of(memory, block);
     loop {
         let due_at = memory.read_u64(block + DUE_AT).unwrap_or(NEVER);
@@ -948,15 +964,19 @@ fn next(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Next {
                 return Next::Fire(if result == WAIT_TIMEOUT { WAIT_TIMEOUT } else { 0 });
             }
             WAIT_TIMEOUT => {
+                if kind == Kind::QueueTimer {
+                    block = timers::claim_due_queue_timer(ctx, memory, block);
+                    *block_ref = block;
+                }
+                let due_at = memory.read_u64(block + DUE_AT).unwrap_or(due_at);
                 let period = u64::from(memory.read_u32(block + PERIOD).unwrap_or(0));
                 let next = if kind == Kind::PoolWait {
                     clear_wait(ctx, memory, block);
                     IDLE
                 } else if period == 0 {
-                    // A thread-pool timer waits to be set again; the
-                    // timeSetEvent timers' thread for the next of them
-                    // (`mmtimer::take_due`).
-                    if matches!(kind, Kind::PoolTimer | Kind::MmTimer) { IDLE } else { NEVER }
+                    // A thread-pool timer waits to be set again; shared
+                    // helper threads for the next of theirs.
+                    if matches!(kind, Kind::PoolTimer | Kind::MmTimer | Kind::InTimer | Kind::OverlapWatcher) { IDLE } else { NEVER }
                 } else {
                     // Periods missed are not made up for.
                     let now = ctx.shared.borrow().ticks();
@@ -1030,11 +1050,21 @@ fn callback_args(memory: &mut dyn GuestMemory, block: u32, result: u32, instance
     let object = u64::from(block);
     let instance = u64::from(instance);
     match kind_of(memory, block) {
-        Kind::QueueTimer => vec![context, 1],
+        Kind::QueueTimer | Kind::InTimer => vec![context, 1],
         Kind::PoolTimer => vec![instance, context, object],
         Kind::PoolWait => vec![instance, context, object, u64::from(result)],
         Kind::RegisteredWait => vec![context, u64::from(result == WAIT_TIMEOUT)],
         Kind::MmTimer => vec![u64::from(memory.read_u32(block + MM_ID).unwrap_or(0)), 0, context, 0, 0],
+        Kind::OverlapWatcher => Vec::new(),
+        Kind::OverlapCall => {
+            let is_pool = memory.read_u32(block + FLAGS).unwrap_or(0) != 0;
+            if is_pool {
+                let parent = u64::from(memory.read_u32(block + MM_ID).unwrap_or(0));
+                vec![instance, context, parent]
+            } else {
+                vec![context, 1]
+            }
+        }
     }
 }
 
@@ -1042,13 +1072,19 @@ fn callback_args(memory: &mut dyn GuestMemory, block: u32, result: u32, instance
 /// thread-pool timer's or wait's), and one less is under way; a registered
 /// wait waits again, for its whole timeout.
 fn returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, instance: u32) {
-    if kind_of(memory, block) == Kind::MmTimer {
+    let kind = kind_of(memory, block);
+    if matches!(kind, Kind::InTimer | Kind::OverlapCall | Kind::QueueTimer | Kind::PoolTimer) {
+        let thread = memory.current_thread();
+        timers::callback_returned(ctx, memory, block, thread, instance);
+        return;
+    }
+    if kind == Kind::MmTimer {
         mmtimer::returned(ctx, memory);
     }
     if instance <= 1 || end_instance(ctx, memory, instance) {
         done(ctx, memory, block);
     }
-    if kind_of(memory, block) == Kind::RegisteredWait && memory.read_u64(block + DUE_AT) != Some(NEVER) {
+    if kind == Kind::RegisteredWait && memory.read_u64(block + DUE_AT) != Some(NEVER) {
         let timeout = memory.read_u32(block + TIMEOUT).unwrap_or(INFINITE);
         let _ = memory.write_u64(block + DUE_AT, deadline(ctx, timeout));
     }
@@ -1071,25 +1107,36 @@ fn ends(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
 /// exception the pool raises in it (`Next::Raise`).
 pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) -> Result<u32, ApiOutcome> {
     let thread = memory.current_thread();
-    // The state kept while the callback runs: the block, and the call's
-    // instance (a timer-queue timer's or registered wait's call has none:
-    // 1 then); while the thread waits for its next timer, KEPT.
-    let (start, mut block, state) = match own_code::running(ctx, thread) {
-        Some(running) => (Some(running.start), running.state[0] as u32, running.state[1]),
-        None => (own_code::start(memory), block, 0),
+    // The state kept while the callback runs: `(stop << 32) | block`, and
+    // the call's instance (a timer-queue timer's or registered wait's call
+    // has none: 1 then); while the thread waits for its next timer, KEPT.
+    let (start, mut stop_ev, mut block, state) = match own_code::running(ctx, thread) {
+        Some(running) => {
+            let stop_ev = (running.state[0] >> 32) as u32;
+            let saved = running.state[0] as u32;
+            let st = running.state[1];
+            let resolved = if st == 0 { timers::resolve_seat(ctx, stop_ev, saved) } else { saved };
+            (Some(running.start), stop_ev, resolved, st)
+        }
+        None => {
+            let (stop_ev, resolved) = timers::resolve_initial(ctx, memory, block);
+            (own_code::start(memory), stop_ev, resolved, 0)
+        }
     };
-    let keep = |block: u32, state: u64| {
+    let keep = |stop_ev: u32, block: u32, state: u64| {
         if let Some(start) = start {
-            own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(block), state] });
+            let packed = (u64::from(stop_ev) << 32) | u64::from(block);
+            own_code::keep(ctx, thread, own_code::Running { start, state: [packed, state] });
         }
     };
     let mut is_kept = state == KEPT;
     if !is_kept {
         // (Back from the callback.)
         if state != 0 {
+            leave_pool_callback(ctx, thread);
             returned(ctx, memory, block, state as u32);
         }
-        keep(block, 0);
+        keep(stop_ev, block, 0);
         // It waits on its own small stack: back from the callback on the
         // stack lent for it, it comes here once more for that (#2595).
         let back = u64::from(ctx.builtin_proc(kind_of(memory, block).entry()));
@@ -1104,9 +1151,11 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
         if is_kept {
             match kept::wait(ctx, memory) {
                 kept::Step::OffCpu => return Ok(0),
-                kept::Step::Go(next) => {
-                    (block, is_kept) = (next, false);
-                    keep(block, 0);
+                kept::Step::Go(next_stop, next) => {
+                    stop_ev = next_stop;
+                    block = timers::resolve_seat(ctx, stop_ev, next);
+                    is_kept = false;
+                    keep(stop_ev, block, 0);
                 }
                 kept::Step::End => {
                     if let Some(start) = start {
@@ -1118,13 +1167,17 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
             }
         }
         let back = u64::from(ctx.builtin_proc(kind_of(memory, block).entry()));
-        match next(ctx, memory, block) {
-            Next::OffCpu => return Ok(0),
+        match next(ctx, memory, &mut block) {
+            Next::OffCpu => {
+                keep(stop_ev, block, 0);
+                return Ok(0);
+            }
             Next::Raise(status) => {
                 // Nothing of the program's is under the pool's thread:
                 // its vectored handlers and unhandled-exception filter see
                 // it, and the process ends with the code (measured); a
                 // handler that continues it ends the thread.
+                timers::clear_seat(ctx, stop_ev);
                 exited(ctx, memory, block);
                 own_code::forget(ctx, thread);
                 let Some(start) = start else { return Ok(0) };
@@ -1134,8 +1187,41 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 return Err(crate::win32::waits::raise_in_thread(ctx, memory, start, raised));
             }
             Next::Fire(result) => {
+                let kind = kind_of(memory, block);
+                if kind == Kind::OverlapWatcher {
+                    timers::step_overlap(ctx, memory, block);
+                    continue;
+                }
+                if kind == Kind::InTimer {
+                    if !timers::take_in_timer(ctx, memory, block) {
+                        continue;
+                    }
+                }
+                if kind == Kind::OverlapCall {
+                    let Some((parent, is_pool, library)) = timers::begin_overlap_call(ctx, memory, block, thread) else {
+                        continue;
+                    };
+                    let callback = memory.read_u64(block + CALLBACK).unwrap_or(0);
+                    let instance = if is_pool { new_instance(ctx, memory, parent, library) } else { 0 };
+                    let args = callback_args(memory, block, result, instance);
+                    enter_pool_callback(ctx, thread);
+                    if let Some(start) = start {
+                        keep(stop_ev, block, u64::from(instance.max(1)));
+                        if back != 0 && callback_stacks::enter(ctx, memory, start, callback, &args, back) {
+                            return Ok(0);
+                        }
+                        keep(stop_ev, block, 0);
+                    }
+                    call_back(memory, callback, &args);
+                    leave_pool_callback(ctx, thread);
+                    if ends(ctx, memory) || crate::win32::sync::leaving(memory) {
+                        return Ok(0);
+                    }
+                    returned(ctx, memory, block, instance);
+                    continue;
+                }
                 // The timeSetEvent timers' thread: the one of them due.
-                let mm = kind_of(memory, block) == Kind::MmTimer;
+                let mm = kind == Kind::MmTimer;
                 if mm && !mmtimer::take_due(ctx, memory, block) {
                     continue;
                 }
@@ -1163,26 +1249,35 @@ pub fn timer_thread(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32) 
                 if !queued::made(ctx, block) {
                     busy(ctx, memory, block);
                 }
-                let pooled = matches!(kind_of(memory, block), Kind::PoolTimer | Kind::PoolWait);
+                timers::primary_enters(ctx, memory, block, thread);
+                let pooled = matches!(kind, Kind::PoolTimer | Kind::PoolWait);
                 let instance = if pooled { new_instance(ctx, memory, block, library) } else { 0 };
                 let args = callback_args(memory, block, result, instance);
+                if !mm {
+                    enter_pool_callback(ctx, thread);
+                }
                 if let Some(start) = start {
-                    keep(block, u64::from(instance.max(1)));
+                    keep(stop_ev, block, u64::from(instance.max(1)));
                     if back != 0 && callback_stacks::enter(ctx, memory, start, callback, &args, back) {
                         return Ok(0);
                     }
-                    keep(block, 0);
+                    keep(stop_ev, block, 0);
                 }
                 call_back(memory, callback, &args);
+                leave_pool_callback(ctx, thread);
+                if ends(ctx, memory) || crate::win32::sync::leaving(memory) {
+                    return Ok(0);
+                }
                 returned(ctx, memory, block, instance);
             }
             Next::Stop => {
                 let mine = kept::of_block(memory, block);
+                timers::clear_seat(ctx, mine.stop);
                 exited(ctx, memory, block);
                 forget_block(ctx, memory, block);
                 if start.is_some() && kept::stay(ctx, memory, mine) {
                     is_kept = true;
-                    keep(0, KEPT);
+                    keep(mine.stop, 0, KEPT);
                     continue;
                 }
                 kept::leaves(ctx, memory, mine);
@@ -1251,6 +1346,10 @@ fn done(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
 
 /// CloseThreadpool*: forgotten now, or once its callbacks are done.
 fn close(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) {
+    let is_timer_or_wait = ctx.shared.borrow().timer_queues.pool.objects.get(&at).is_some_and(|o| !o.work);
+    if is_timer_or_wait {
+        timers::cancel_overlap_pending(ctx, memory, at);
+    }
     let now = {
         let mut shared = ctx.shared.borrow_mut();
         let Some(object) = shared.timer_queues.pool.objects.get_mut(&at) else { return };
@@ -1393,6 +1492,7 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
     let thread = memory.current_thread();
     if let Some(running) = own_code::running(ctx, thread) {
         // Back from the callback.
+        leave_pool_callback(ctx, thread);
         call_returned(ctx, memory, running.state[0] as u32);
         own_code::forget(ctx, thread);
         own_code::finish(memory, running.start, 0);
@@ -1401,6 +1501,7 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
     let Some(call) = begin(ctx, memory, key) else { return 0 };
     let args = &call.args[..call.count];
     let back = u64::from(ctx.builtin_proc(POOL_CALL));
+    enter_pool_callback(ctx, thread);
     if let Some(start) = own_code::start(memory) {
         own_code::keep(ctx, thread, own_code::Running { start, state: [u64::from(key), 0] });
         if back != 0 && own_code::enter(memory, start, call.callback, args, back) {
@@ -1409,6 +1510,10 @@ pub fn pool_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, key: u32) -> u3
         own_code::forget(ctx, thread);
     }
     call_back(memory, call.callback, args);
+    leave_pool_callback(ctx, thread);
+    if ends(ctx, memory) || crate::win32::sync::leaving(memory) {
+        return 0;
+    }
     call_returned(ctx, memory, key);
     0
 }
@@ -1489,6 +1594,7 @@ mod mmtimer;
 mod pool_io;
 mod pools;
 mod queued;
+mod timers;
 
 pub(crate) use kept::{forget_block, gone_before};
 use pools::Env;
@@ -1506,3 +1612,7 @@ mod high_tests;
 mod queued_tests;
 #[cfg(test)]
 mod kept_tests;
+#[cfg(test)]
+mod timers_tests;
+#[cfg(test)]
+mod leave_tests;

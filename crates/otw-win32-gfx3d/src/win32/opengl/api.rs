@@ -202,8 +202,10 @@ impl Args {
 pub(super) struct Client {
     pub(super) vertex: Array,
     pub(super) color: Array,
+    pub(super) secondary_color: Array,
     pub(super) texcoord: Array,
     pub(super) normal: Array,
+    pub(super) fog: Array,
     /// glEdgeFlagPointer's array.
     pub(super) edge: Array,
     /// Texture units 1-7's coordinate arrays, and glClientActiveTexture's
@@ -242,8 +244,10 @@ impl Client {
         Client {
             vertex: self.vertex,
             color: self.color,
+            secondary_color: self.secondary_color,
             texcoord: self.texcoord,
             normal: self.normal,
+            fog: self.fog,
             edge: self.edge,
             multi: self.multi,
             client_active: self.client_active,
@@ -267,6 +271,8 @@ const GL_NORMAL_ARRAY: u32 = 0x8075;
 const GL_COLOR_ARRAY: u32 = 0x8076;
 const GL_TEXTURE_COORD_ARRAY: u32 = 0x8078;
 const GL_EDGE_FLAG_ARRAY: u32 = 0x8079;
+const GL_FOG_COORD_ARRAY: u32 = 0x8457;
+const GL_SECONDARY_COLOR_ARRAY: u32 = 0x845E;
 
 const GL_BYTE: u32 = 0x1400;
 const GL_UNSIGNED_BYTE: u32 = 0x1401;
@@ -687,13 +693,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, raw: &[u
                 .collect();
             super::glu::call(ctx, memory, name, &values)
         }
-        None => gl_call(ctx, memory, name, &args),
+        None => gl_call(ctx, memory, name, &args, x64),
     };
     Some(if x64 { ApiOutcome::wide(value, count) } else { ApiOutcome::new(value as u32, count) })
 }
 
 /// The OpenGL functions proper.
-fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args) -> u64 {
+fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args, x64: bool) -> u64 {
     let thread = memory.current_thread();
     // Follow the window's size before drawing into it.
     if matches!(name, "glClear" | "glViewport") {
@@ -710,7 +716,7 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
     if let Some(value) = super::proxy::call(ctx, memory, thread, name, a) {
         return value;
     }
-    if let Some(value) = super::modern::call(ctx, memory, thread, name, a) {
+    if let Some(value) = super::modern::call(ctx, memory, thread, name, a, x64) {
         return value;
     }
     // Commands read from memory first (memory can't be read while the
@@ -745,8 +751,10 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                 let array = match cap {
                     GL_VERTEX_ARRAY => Some(client.vertex.enabled),
                     GL_COLOR_ARRAY => Some(client.color.enabled),
+                    GL_SECONDARY_COLOR_ARRAY => Some(client.secondary_color.enabled),
                     GL_TEXTURE_COORD_ARRAY => Some(client.texcoord_array().enabled),
                     GL_NORMAL_ARRAY => Some(client.normal.enabled),
+                    GL_FOG_COORD_ARRAY => Some(client.fog.enabled),
                     GL_EDGE_FLAG_ARRAY => Some(client.edge.enabled),
                     gl::GL_MULTISAMPLE => Some(c.multisample_enabled()),
                     _ => None,
@@ -849,8 +857,10 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
             with_current(ctx, thread, |_, client| match a.u(0) {
                 GL_VERTEX_ARRAY => client.vertex.enabled = on,
                 GL_COLOR_ARRAY => client.color.enabled = on,
+                GL_SECONDARY_COLOR_ARRAY => client.secondary_color.enabled = on,
                 GL_TEXTURE_COORD_ARRAY => client.texcoord_array().enabled = on,
                 GL_NORMAL_ARRAY => client.normal.enabled = on,
+                GL_FOG_COORD_ARRAY => client.fog.enabled = on,
                 GL_EDGE_FLAG_ARRAY => client.edge.enabled = on,
                 _ => {}
             });
@@ -1047,8 +1057,10 @@ fn gl_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &Args)
                     if mask & super::attrib::GL_CLIENT_VERTEX_ARRAY_BIT != 0 {
                         client.vertex = saved.vertex;
                         client.color = saved.color;
+                        client.secondary_color = saved.secondary_color;
                         client.texcoord = saved.texcoord;
                         client.normal = saved.normal;
+                        client.fog = saved.fog;
                         client.edge = saved.edge;
                         client.multi = saved.multi;
                         client.client_active = saved.client_active;
@@ -1212,6 +1224,7 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                 let mut vertex = with_current(ctx, thread, |c, _| c.current).unwrap_or(GlVertex {
                     position: [0.0; 4],
                     color: [1.0; 4],
+                    secondary: [0.0; 3],
                     texcoord: [0.0, 0.0, 0.0, 1.0],
                     normal: [0.0, 0.0, 1.0],
                     multi: [gl::NO_TEXCOORD; 7],
@@ -1485,8 +1498,11 @@ fn command(ctx: &ApiContext, memory: &mut dyn GuestMemory, thread: u32, name: &s
                     let v = *v;
                     with_current(ctx, thread, |c, _| {
                         c.command(Cmd::Color(v.color));
+                        c.command(Cmd::SecondaryColor(v.secondary));
+                        c.command(Cmd::FogCoord(v.fog));
                         c.command(Cmd::TexCoord(v.texcoord));
                         c.command(Cmd::Normal(v.normal));
+                        c.command(Cmd::EdgeFlag(v.edge));
                     });
                     Cmd::Vertex(v.position)
                 }

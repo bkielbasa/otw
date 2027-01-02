@@ -591,12 +591,16 @@ impl Shell {
         if ask.compare.is_some() {
             let (all_new, all_old) = ask.heading_rects(left, top, right);
             if all_new.contains(x, y) || all_old.contains(x, y) {
-                ask.toggle_all(all_new.contains(x, y));
+                let new = all_new.contains(x, y);
+                ask.compare_focus = conflict::CompareFocus::Heading(new);
+                ask.toggle_all(new);
                 return true;
             }
             let rows = ask.row_rects(left, top, right);
             if let Some(&(index, new, _)) = rows.iter().find(|(_, new, old)| new.contains(x, y) || old.contains(x, y)) {
-                ask.toggle(index, new.contains(x, y));
+                let is_new = new.contains(x, y);
+                ask.compare_focus = conflict::CompareFocus::Cell(index, is_new);
+                ask.toggle(index, is_new);
                 return true;
             }
             return false;
@@ -617,37 +621,83 @@ impl Shell {
         self.dialog_closed();
     }
 
-    /// A key in "Replace or Skip Files": the arrows and Tab move between
-    /// the links, Enter takes the one with the keyboard, their letters
-    /// take theirs; Esc cancels. Whether it was the dialog's.
-    pub(super) fn conflict_key(&mut self, key: Key) -> bool {
+    /// A key in "Replace or Skip Files": Tab, Shift+Tab and the arrows
+    /// move round its controls, Space ticks a box or presses a button,
+    /// Enter presses what is chosen, the links' letters take theirs, and
+    /// Esc cancels. Whether it was the dialog's.
+    pub(super) fn conflict_key(&mut self, key: Key, mods: Mods) -> bool {
+        use conflict::CompareFocus;
         let Some(Dialog { kind: DialogKind::Conflict(ask), .. }) = &mut self.dialog else { return false };
         if key == Key::Escape {
             self.dialog_choice(DialogButton::Cancel);
             return true;
         }
+        let moves = matches!(key, Key::Tab | Key::Left | Key::Right | Key::Up | Key::Down);
+        if moves && (mods.ctrl || mods.alt) {
+            return true;
+        }
         if ask.compare.is_some() {
-            if key == Key::Enter {
-                self.dialog_choice(DialogButton::Ok);
-                return true;
+            match key {
+                Key::Tab => {
+                    ask.tab_compare(mods.shift);
+                    return true;
+                }
+                Key::Left | Key::Right | Key::Up | Key::Down => {
+                    let count = ask.facts.len();
+                    ask.compare_focus = match (ask.compare_focus, key) {
+                        (CompareFocus::Heading(new), Key::Left | Key::Right) => CompareFocus::Heading(!new),
+                        (CompareFocus::Heading(new), Key::Down) if count > 0 => CompareFocus::Cell(0, new),
+                        (CompareFocus::Cell(row, new), Key::Left | Key::Right) => CompareFocus::Cell(row, !new),
+                        (CompareFocus::Cell(0, new), Key::Up) => CompareFocus::Heading(new),
+                        (CompareFocus::Cell(row, new), Key::Up) => CompareFocus::Cell(row - 1, new),
+                        (CompareFocus::Cell(row, new), Key::Down) if row + 1 < count => CompareFocus::Cell(row + 1, new),
+                        (CompareFocus::Continue, _) => CompareFocus::Cancel,
+                        (CompareFocus::Cancel, _) if ask.can_continue() => CompareFocus::Continue,
+                        (same, _) => same,
+                    };
+                    ask.follow();
+                    return true;
+                }
+                Key::Char(' ') if !mods.ctrl && !mods.alt => match ask.compare_focus {
+                    CompareFocus::Heading(new) => ask.toggle_all(new),
+                    CompareFocus::Cell(row, new) => ask.toggle(row, new),
+                    CompareFocus::Continue => self.dialog_choice(DialogButton::Ok),
+                    CompareFocus::Cancel => self.dialog_choice(DialogButton::Cancel),
+                },
+                Key::Enter => {
+                    let choice = if ask.compare_focus == CompareFocus::Cancel { DialogButton::Cancel } else { DialogButton::Ok };
+                    self.dialog_choice(choice);
+                }
+                Key::Char('c' | 'C') if mods.alt && !mods.ctrl => self.dialog_choice(DialogButton::Ok),
+                _ => {}
             }
-            return false;
+            return true;
         }
         let many = ask.facts.len() > 1;
         let link = match key {
-            Key::Up => {
-                ask.focus = ask.focus.saturating_sub(1);
+            Key::Tab if mods.shift => {
+                ask.focus = (ask.focus + 3) % 4;
                 return true;
             }
-            Key::Down | Key::Tab => {
-                ask.focus = (ask.focus + 1) % 3;
+            Key::Up | Key::Left => {
+                ask.focus = (ask.focus + 3) % 4;
                 return true;
             }
-            Key::Enter => ask.focus,
-            Key::Char('r' | 'R') => 0,
-            Key::Char('s' | 'S') => 1,
-            Key::Char('c' | 'C') if !many => 2,
-            Key::Char('l' | 'L') if many => 2,
+            Key::Down | Key::Right | Key::Tab => {
+                ask.focus = (ask.focus + 1) % 4;
+                return true;
+            }
+            Key::Enter | Key::Char(' ') if !mods.ctrl && !mods.alt => {
+                if ask.focus == 3 {
+                    self.dialog_choice(DialogButton::Cancel);
+                    return true;
+                }
+                ask.focus
+            }
+            Key::Char('r' | 'R') if !mods.ctrl => 0,
+            Key::Char('s' | 'S') if !mods.ctrl => 1,
+            Key::Char('c' | 'C') if !many && !mods.ctrl => 2,
+            Key::Char('l' | 'L') if many && !mods.ctrl => 2,
             _ => return false,
         };
         self.conflict_link(link);

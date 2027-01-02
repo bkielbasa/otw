@@ -187,6 +187,37 @@ impl Program {
         let given = self.call_in(dll, "_atodbl", &[OUT, text]).unwrap();
         (given, self.u64_at(OUT))
     }
+
+    fn atodbl_l(&mut self, dll: &str, input: &[u8], locale: u64) -> (u64, u64) {
+        let text = self.put(TEXT, input);
+        self.m.write_bytes_at(OUT, &[0xFF; 12]).unwrap();
+        let given = self.call_in(dll, "_atodbl_l", &[OUT, text, locale]).unwrap();
+        assert_eq!(self.m.read_bytes_at(OUT + 8, 4).unwrap(), [0xFF; 4]);
+        (given, self.u64_at(OUT))
+    }
+
+    fn atoflt(&mut self, dll: &str, name: &str, input: &[u8], locale: Option<u64>) -> (u64, u64) {
+        let text = self.put(TEXT, input);
+        self.m.write_bytes_at(OUT, &[0xFF; 8]).unwrap();
+        let mut args = vec![OUT, text];
+        args.extend(locale);
+        let given = self.call_in(dll, name, &args).unwrap();
+        assert_eq!(self.m.read_bytes_at(OUT + 4, 4).unwrap(), [0xFF; 4]);
+        let raw = self.m.read_u32_at(OUT).unwrap();
+        (given, f64::from(f32::from_bits(raw)).to_bits())
+    }
+
+    fn atoldbl(&mut self, dll: &str, name: &str, input: &[u8], locale: Option<u64>) -> (u64, String) {
+        let text = self.put(TEXT, input);
+        self.m.write_bytes_at(OUT, &[0x5A; 12]).unwrap();
+        let mut args = vec![OUT, text];
+        args.extend(locale);
+        let given = self.call_in(dll, name, &args).unwrap();
+        let bytes = self.m.read_bytes_at(OUT, 12).unwrap();
+        assert_eq!(&bytes[10..12], &[0x5A, 0x5A]);
+        let hex: String = (0..10).rev().map(|k| format!("{:02X}", bytes[k])).collect();
+        (given, hex)
+    }
 }
 
 /// A kept `\xA0` as the byte.
@@ -254,6 +285,12 @@ fn the_readers_take_the_locales_decimal_point() {
                 let (given, bits) = p.atodbl(UCRT, &input);
                 let (windows, result) = number(field(line, "atodbl"));
                 assert!(same(bits, windows) && given == result, "_atodbl {line}: {bits:016X} {given}");
+                let (given, bits) = p.atoflt(UCRT, "_atoflt", &input, None);
+                let (windows, result) = number(field(line, "atoflt"));
+                let windows = f64::from(f64::from_bits(windows) as f32).to_bits();
+                assert!(same(bits, windows) && given == result, "_atoflt {line}: {bits:016X} {given}");
+                let (given, hex) = p.atoldbl(UCRT, "_atoldbl", &input, None);
+                assert_eq!(format!("{hex}/{given}"), field(line, "atoldbl"), "_atoldbl {line}");
                 for (key, format, wide) in [("sscanf", "%lf%n", false), ("swscanf", "%lf%n", true), ("sg", "%lg", false)] {
                     let (given, bits, count) = p.scan(&input, format, wide, 0);
                     let mut windows = field(line, key).split(',');
@@ -358,6 +395,17 @@ fn a_locale_object_reads_and_writes_its_own_point() {
                             assert_eq!(used, taken, "{name} {input} {line}");
                         }
                     }
+                    let (given, bits) = p.atodbl_l(UCRT, input.as_bytes(), locale);
+                    assert_eq!((given, bits), (0, number(field(windows, "atodbl_l")).0), "_atodbl_l {input} {line}");
+                    let (given, bits) = p.atoflt(UCRT, "_atoflt_l", input.as_bytes(), Some(locale));
+                    assert_eq!((given, bits), (0, number(field(windows, "atoflt_l")).0), "_atoflt_l {input} {line}");
+                    let (given, hex) = p.atoldbl(UCRT, "_atoldbl_l", input.as_bytes(), Some(locale));
+                    let want_ld = if number(field(windows, "atodbl_l")).0 == 1.5f64.to_bits() {
+                        "3FFFC000000000000000"
+                    } else {
+                        "3FFF8000000000000000"
+                    };
+                    assert_eq!((given, hex.as_str()), (0, want_ld), "_atoldbl_l {input} {line}");
                     let (_, bits, _) = p.scan(input.as_bytes(), "%lf", false, locale);
                     assert_eq!(bits, number(field(windows, "sscanf_l")).0, "sscanf_l {input} {line}");
                 }
@@ -469,4 +517,127 @@ fn a_threads_own_locale_has_its_own_point() {
         assert_eq!(p.print("%.2f", 2.5, 0).0, "2.50");
         p.m.thread = 1;
     }
+}
+
+#[test]
+fn atoflt_atoldbl_and_the_l_forms_cover_range_null_locale_and_exports() {
+    const CONVERT: &str = "api-ms-win-crt-convert-l1-1-0.dll";
+    for mut p in programs() {
+        // NULL locale uses the current locale.
+        assert!(p.choose(UCRT, 0, "de-DE").is_some());
+        assert_eq!(p.atodbl_l(UCRT, b"1,5", 0), (0, 1.5f64.to_bits()));
+        assert_eq!(p.atoflt(UCRT, "_atoflt_l", b"1,5", Some(0)), (0, 1.5f64.to_bits()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl_l", b"1,5", Some(0)), (0, "3FFFC000000000000000".into()));
+        assert!(p.choose(UCRT, 0, "C").is_some());
+
+        // Range codes: 3 (_OVERFLOW), 4 (_UNDERFLOW), 0 otherwise.
+        assert_eq!(p.atoflt(UCRT, "_atoflt", b"1e50", None), (3, f64::INFINITY.to_bits()));
+        assert_eq!(p.atoflt(UCRT, "_atoflt", b"-1e50", None), (3, f64::NEG_INFINITY.to_bits()));
+        assert_eq!(p.atoflt(UCRT, "_atoflt", b"1e-50", None), (4, 0.0f64.to_bits()));
+        assert_eq!(p.atoflt(UCRT, "_atoflt", b"-1e-50", None), (4, (-0.0f64).to_bits()));
+        assert_eq!(p.atoflt(UCRT, "_atoflt", b"1.4e-45", None).0, 0);
+        assert_eq!(p.atodbl_l(UCRT, b"1e400", 0), (3, f64::INFINITY.to_bits()));
+        assert_eq!(p.atodbl_l(UCRT, b"1e-400", 0), (4, 0.0f64.to_bits()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"1e5000", None), (3, "7FFF8000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"-1e5000", None), (3, "FFFF8000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"1e-5000", None), (4, "00000000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"-1e-5000", None), (4, "80000000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"0x1p20000", None), (3, "7FFF8000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"0x1p-20000", None), (4, "00000000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"-0", None), (0, "80000000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"0xz", None), (0, "00000000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"1d2", None), (0, "3FFF8000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_atoldbl", b"-inf", None), (0, "FFFF0000000000000000".into()));
+
+        // `_o_` aliases, the convert API set, and MSVCRT's exported subset.
+        assert_eq!(p.atoflt(CONVERT, "_atoflt", b"2.5", None), (0, 2.5f64.to_bits()));
+        assert_eq!(p.atoflt(UCRT, "_o__atoflt", b"2.5", None), (0, 2.5f64.to_bits()));
+        assert_eq!(p.atoflt(UCRT, "_o__atoflt_l", b"2.5", Some(0)), (0, 2.5f64.to_bits()));
+        let at = p.put(TEXT, b"2.5");
+        assert_eq!(p.call_in(UCRT, "_o__atodbl_l", &[OUT, at, 0]), Some(0));
+        assert_eq!(p.u64_at(OUT), 2.5f64.to_bits());
+        assert_eq!(p.atoldbl(UCRT, "_o__atoldbl", b"2.5", None), (0, "4000A000000000000000".into()));
+        assert_eq!(p.atoldbl(UCRT, "_o__atoldbl_l", b"2.5", Some(0)), (0, "4000A000000000000000".into()));
+        assert_eq!(p.atodbl_l(MSVCRT, b"2.5", 0), (0, 2.5f64.to_bits()));
+        assert_eq!(p.atoflt(MSVCRT, "_atoflt_l", b"2.5", Some(0)), (0, 2.5f64.to_bits()));
+        assert_eq!(p.atoldbl(MSVCRT, "_atoldbl", b"2.5", None), (0, "4000A000000000000000".into()));
+        assert_eq!(p.atoldbl(MSVCRT, "_atoldbl_l", b"2.5", Some(0)), (0, "4000A000000000000000".into()));
+
+        // Invalid parameters with a handler set: NULL out gives 1, NULL text zeroes out and gives 0.
+        let mut q = super::invalid2424_tests::Program::new(p.wide64(), super::invalid2424_tests::Runtime::Ucrt);
+        q.value("_set_invalid_parameter_handler", &[super::invalid2424_tests::HANDLER]);
+        let str_at = q.literal(b"1.5\0");
+        for (name, width, locale) in [
+            ("_atoflt", 4usize, false),
+            ("_atoflt_l", 4, true),
+            ("_atodbl_l", 8, true),
+            ("_atoldbl", 10, false),
+            ("_atoldbl_l", 10, true),
+        ] {
+            q.m.runs = 0;
+            q.set_errno(0);
+            let args: Vec<u64> = if locale { vec![0, str_at, 0] } else { vec![0, str_at] };
+            assert_eq!(q.value(name, &args), 1, "{name} NULL out");
+            assert_eq!((q.errno(), q.m.runs), (22, 1), "{name} NULL out errno");
+
+            q.m.runs = 0;
+            q.set_errno(0);
+            q.m.write_bytes_at(OUT, &[0xCC; 12]).unwrap();
+            let args: Vec<u64> = if locale { vec![OUT, 0, 0] } else { vec![OUT, 0] };
+            assert_eq!(q.value(name, &args), 0, "{name} NULL text");
+            assert_eq!((q.errno(), q.m.runs), (22, 1), "{name} NULL text errno");
+            let after = q.m.read_bytes_at(OUT, 12).unwrap();
+            assert!(after[..width].iter().all(|&b| b == 0), "{name} zeroed {width}");
+            assert!(after[width..].iter().all(|&b| b == 0xCC), "{name} past {width}");
+        }
+    }
+}
+
+#[test]
+fn atoflt_atoldbl_and_the_l_forms_take_high_pointers_whole() {
+    let ctx = ApiContext::default();
+    ctx.shared.borrow_mut().x64 = true;
+    let mut m = crate::win32::nt6::testing::High::new();
+    let decoy = [0xDDu8; 64];
+    m.write_bytes_at(0x0020_0000, &decoy).unwrap();
+
+    // Create a German locale below 4 GiB, then pass a high alias `(1 << 32) | de`
+    // to verify a high pointer is not mistaken for the locale at its low half.
+    let de_name = 0x8_0000_0000u64;
+    m.write_bytes_at(de_name, b"de-DE\0").unwrap();
+    let de = super::call(&ctx, &mut m, "_create_locale", &[0, de_name]).unwrap().wide.unwrap();
+    assert!(de != 0 && de < 1 << 32);
+    let high_alias = (1u64 << 32) | de;
+
+    for base in [0x8_0000_0100u64, 0x1_0020_0000u64] {
+        let text = base;
+        let out = base + 0x20;
+        m.write_bytes_at(text, b"1,5\0").unwrap();
+
+        assert_eq!(super::call(&ctx, &mut m, "_atoflt", &[out, text]).unwrap().wide, Some(0));
+        assert_eq!(m.read_u32_at(out).unwrap(), 1.0f32.to_bits());
+
+        assert_eq!(super::call(&ctx, &mut m, "_atoflt_l", &[out, text, de]).unwrap().wide, Some(0));
+        assert_eq!(m.read_u32_at(out).unwrap(), 1.5f32.to_bits());
+        assert_eq!(super::call(&ctx, &mut m, "_atoflt_l", &[out, text, high_alias]).unwrap().wide, Some(0));
+        assert_eq!(m.read_u32_at(out).unwrap(), 1.0f32.to_bits());
+
+        assert_eq!(super::call(&ctx, &mut m, "_atodbl_l", &[out, text, de]).unwrap().wide, Some(0));
+        assert_eq!(m.read_u64_at(out).unwrap(), 1.5f64.to_bits());
+        assert_eq!(super::call(&ctx, &mut m, "_atodbl_l", &[out, text, high_alias]).unwrap().wide, Some(0));
+        assert_eq!(m.read_u64_at(out).unwrap(), 1.0f64.to_bits());
+
+        assert_eq!(super::call(&ctx, &mut m, "_atoldbl", &[out, text]).unwrap().wide, Some(0));
+        assert_eq!(m.read_bytes_at(out, 10).unwrap(), [0, 0, 0, 0, 0, 0, 0, 0x80, 0xFF, 0x3F]);
+
+        assert_eq!(super::call(&ctx, &mut m, "_atoldbl_l", &[out, text, de]).unwrap().wide, Some(0));
+        assert_eq!(m.read_bytes_at(out, 10).unwrap(), [0, 0, 0, 0, 0, 0, 0, 0xC0, 0xFF, 0x3F]);
+        assert_eq!(super::call(&ctx, &mut m, "_atoldbl_l", &[out, text, high_alias]).unwrap().wide, Some(0));
+        assert_eq!(m.read_bytes_at(out, 10).unwrap(), [0, 0, 0, 0, 0, 0, 0, 0x80, 0xFF, 0x3F]);
+    }
+
+    assert_eq!(m.read_bytes_at(0x0020_0000, 64).unwrap(), decoy, "decoy untouched");
+    let low_written: Vec<u32> = (0..0x1_0000u32).filter(|a| m.low.memory.0.contains_key(a)).take(4).collect();
+    assert!(low_written.is_empty(), "low 64 KiB untouched: {low_written:x?}");
+    super::call(&ctx, &mut m, "_free_locale", &[de]).unwrap();
 }

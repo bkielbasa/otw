@@ -36,6 +36,7 @@ const KP_KEYLEN: u32 = 9;
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_MORE_DATA: u32 = 234;
+const NTE_BAD_DATA: u32 = 0x8009_0005;
 const NTE_BAD_ALGID: u32 = 0x8009_0008;
 const NTE_BAD_TYPE: u32 = 0x8009_000A;
 /// (0x8009000B is NTE_BAD_KEY_STATE: `fib2152.c crypt hashdata-after-set`
@@ -241,31 +242,32 @@ fn wide_text(memory: &mut dyn GuestMemory, va: u64) -> String {
     String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, va))
 }
 
-/// BCRYPT's hashing. Every function returns an NTSTATUS.
-fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> u32 {
+/// BCRYPT's hashing. Returns `Ok(status)` or `Err(fault_va)` when an
+/// input buffer read raises `STATUS_ACCESS_VIOLATION` (#2992).
+fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Result<u32, u64> {
     if let Some(status) = crate::win32::cng_context::call(ctx, memory, name, args) {
-        return status;
+        return Ok(status);
     }
     // The rest take a provider, hash, key or secret first: OTW's are
     // below 4 GiB, so one above is none of them, though its low half may
     // be one, which it must not use or destroy (STATUS_INVALID_HANDLE, as
     // BCRYPT documents for a handle that is not valid, #2028).
     if !matches!(name, "BCryptOpenAlgorithmProvider" | "BCryptGetFipsAlgorithmMode") && crate::win32::x64::whole_arg(ctx, args, 0) > u64::from(u32::MAX) {
-        return STATUS_INVALID_HANDLE;
+        return Ok(STATUS_INVALID_HANDLE);
     }
-    if let Some(status) = crate::win32::cng_keys::call(ctx, memory, name, args) {
-        return status;
+    if let Some(res) = crate::win32::cng_keys::call(ctx, memory, name, args) {
+        return res;
     }
     // A 64-bit program's buffers and outs whole: they may be above 4 GiB
     // (#2065).
     let arg = |i: usize| crate::win32::x64::whole_arg(ctx, args, i);
-    match name {
+    Ok(match name {
         // (&enabled): FIPS mode is off, as on a Windows with no
         // FipsAlgorithmPolicy set. The .NET Framework asks before its
         // first use of cryptography (CryptoConfig.AllowOnlyFipsAlgorithms).
         "BCryptGetFipsAlgorithmMode" => {
             if arg(0) == 0 {
-                return STATUS_INVALID_PARAMETER;
+                return Ok(STATUS_INVALID_PARAMETER);
             }
             let _ = memory.write_bytes_at(arg(0), &[0]);
             STATUS_SUCCESS
@@ -279,7 +281,7 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             let id = wide_text(memory, arg(1));
             let rng = crate::win32::cng_context::RNG.contains(&id.as_str()).then_some(0);
             let Some(algorithm) = cng_algorithm(&id).or(rng) else {
-                return STATUS_NOT_FOUND;
+                return Ok(STATUS_NOT_FOUND);
             };
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().algorithms.insert(handle, algorithm);
@@ -295,22 +297,22 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         "BCryptGetProperty" => {
             let algorithm = provider_algorithm(ctx, args[0]).or_else(|| ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).map(|h| h.algorithm));
             let Some(algorithm) = algorithm else {
-                return STATUS_INVALID_HANDLE;
+                return Ok(STATUS_INVALID_HANDLE);
             };
             let value: u32 = match wide_text(memory, arg(1)).as_str() {
                 "HashDigestLength" => Hash::new(algorithm).map_or(0, |h| h.size()),
                 // The caller's buffer for the hash object (not used).
                 "ObjectLength" | "BlockLength" | "HashBlockLength" => 64,
-                _ => return STATUS_NOT_SUPPORTED,
+                _ => return Ok(STATUS_NOT_SUPPORTED),
             };
             if arg(4) != 0 {
                 let _ = memory.write_u32_at(arg(4), 4);
             }
             if arg(2) == 0 {
-                return STATUS_SUCCESS;
+                return Ok(STATUS_SUCCESS);
             }
             if args[3] < 4 {
-                return STATUS_BUFFER_TOO_SMALL;
+                return Ok(STATUS_BUFFER_TOO_SMALL);
             }
             let _ = memory.write_u32_at(arg(2), value);
             STATUS_SUCCESS
@@ -319,14 +321,14 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         // flags): a keyed hash (HMAC) is `cng_hmac`'s.
         "BCryptCreateHash" => {
             let Some(algorithm) = provider_algorithm(ctx, args[0]) else {
-                return STATUS_INVALID_HANDLE;
+                return Ok(STATUS_INVALID_HANDLE);
             };
             // A secret needs an HMAC provider (`cng_hmac`'s).
             if args[5] != 0 {
-                return STATUS_INVALID_PARAMETER;
+                return Ok(STATUS_INVALID_PARAMETER);
             }
             let Some(hash) = Hash::new(algorithm) else {
-                return STATUS_NOT_SUPPORTED;
+                return Ok(STATUS_NOT_SUPPORTED);
             };
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
@@ -339,15 +341,15 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         // with it, #58). The size must be the digest's; no keyed hash.
         "BCryptHash" => {
             let Some(mut hash) = provider_algorithm(ctx, args[0]).and_then(Hash::new) else {
-                return STATUS_INVALID_HANDLE;
+                return Ok(STATUS_INVALID_HANDLE);
             };
-            if arg(2) != 0 {
-                return STATUS_INVALID_PARAMETER;
+            if arg(1) != 0 || args[2] != 0 {
+                return Ok(STATUS_INVALID_PARAMETER);
             }
-            if args[6] != hash.size() {
-                return STATUS_INVALID_PARAMETER;
+            let data = crate::win32::cng_keys::read_input(memory, arg(3), args[4])?;
+            if args[6] != hash.size() || arg(5) == 0 {
+                return Ok(STATUS_INVALID_PARAMETER);
             }
-            let data = if args[4] == 0 { Vec::new() } else { memory.read_bytes_at(arg(3), args[4] as usize).unwrap_or_default() };
             hash.update(&data);
             let _ = memory.write_bytes_at(arg(5), &hash.value());
             STATUS_SUCCESS
@@ -355,7 +357,7 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         // (hash, &copy, object, object size, flags)
         "BCryptDuplicateHash" => {
             let Some(hash) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).cloned() else {
-                return STATUS_INVALID_HANDLE;
+                return Ok(STATUS_INVALID_HANDLE);
             };
             let handle = new_handle(ctx);
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(handle, hash);
@@ -364,20 +366,30 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
         }
         // (hash, data, size, flags)
         "BCryptHashData" => {
-            let data = memory.read_bytes_at(arg(1), args[2] as usize).unwrap_or_default();
-            match ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.get_mut(&args[0]).map(|hash| hash.update(&data)) {
-                Some(true) => STATUS_SUCCESS,
-                Some(false) => STATUS_INVALID_PARAMETER,
-                None => STATUS_INVALID_HANDLE,
+            let Some(finished) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).map(|h| h.value.is_some()) else {
+                return Ok(STATUS_INVALID_HANDLE);
+            };
+            if args[3] != 0 {
+                return Ok(STATUS_INVALID_PARAMETER);
             }
+            if finished {
+                return Ok(STATUS_INVALID_HANDLE);
+            }
+            let data = crate::win32::cng_keys::read_input(memory, arg(1), args[2])?;
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(hash) = shared.ext.get_mut::<CryptState>().hashes.get_mut(&args[0]) else {
+                return Ok(STATUS_INVALID_HANDLE);
+            };
+            hash.update(&data);
+            STATUS_SUCCESS
         }
         // (hash, out, size, flags): the size is the digest's.
         "BCryptFinishHash" => {
             let Some(mut hash) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).cloned() else {
-                return STATUS_INVALID_HANDLE;
+                return Ok(STATUS_INVALID_HANDLE);
             };
             if args[2] != hash.size() {
-                return STATUS_INVALID_PARAMETER;
+                return Ok(STATUS_INVALID_PARAMETER);
             }
             let value = hash.value();
             ctx.shared.borrow_mut().ext.get_mut::<CryptState>().hashes.insert(args[0], hash);
@@ -389,7 +401,7 @@ fn cng(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32])
             None => STATUS_INVALID_HANDLE,
         },
         _ => STATUS_NOT_SUPPORTED,
-    }
+    })
 }
 
 /// CRYPT32's CryptImportPublicKeyInfo(provider, encoding, &info, &key)
@@ -450,6 +462,15 @@ fn read_ansi(memory: &mut dyn GuestMemory, at: u64) -> String {
     String::from_utf8_lossy(&text).into_owned()
 }
 
+fn raise_read_fault(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u64, count: usize) -> ApiOutcome {
+    const STATUS_ACCESS_VIOLATION: u32 = 0xC000_0005;
+    if memory.ptr_size() == 8 {
+        crate::win32::seh64::raise_from_call(ctx, memory, STATUS_ACCESS_VIOLATION, 0, &[0, at], 0, count)
+    } else {
+        crate::kernel::eh::raise(memory, STATUS_ACCESS_VIOLATION, 0, &[0, at as u32], count)
+    }
+}
+
 /// A function `serves` names for `dll`.
 pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &str, args: &[u32]) -> Option<ApiOutcome> {
     let count = serves(dll, name)?;
@@ -457,7 +478,10 @@ pub fn dispatch_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, n
         return None;
     }
     if cng_arg_count(name).is_some() {
-        return Some(ApiOutcome::new(cng(ctx, memory, name, args), count));
+        return Some(match cng(ctx, memory, name, args) {
+            Ok(status) => ApiOutcome::new(status, count),
+            Err(at) => raise_read_fault(ctx, memory, at, count),
+        });
     }
     if crate::win32::register::arg_count(dll, name).is_some() {
         return crate::win32::register::call(ctx, memory, dll, name, args);
@@ -612,18 +636,36 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             let _ = memory.write_ptr_at(arg(3), u64::from(handle));
             ok(1)
         }
-        // (hash, data, length, flags)
+        // (hash, data, length, flags): CRYPT_USERDATA (1) is the only
+        // flag (`hash2992.c`, #2992). Zero bytes succeed without touching
+        // `data`; for `length > 0`, NULL is NTE_BAD_DATA, a finished hash
+        // NTE_BAD_HASH_STATE, and an unreadable range
+        // ERROR_INVALID_PARAMETER (caught inside the provider).
         "CryptHashData" => {
-            let data = memory.read_bytes_at(arg(1), args[2] as usize).unwrap_or_default();
+            let Some(finished) = ctx.shared.borrow().ext.get::<CryptState>().hashes.get(&args[0]).map(|h| h.value.is_some()) else {
+                return fail(ERROR_INVALID_HANDLE);
+            };
+            if args[3] & !1 != 0 {
+                return fail(NTE_BAD_FLAGS);
+            }
+            if args[2] == 0 {
+                return ok(1);
+            }
+            if arg(1) == 0 {
+                return fail(NTE_BAD_DATA);
+            }
+            if finished {
+                return fail(NTE_BAD_HASH_STATE);
+            }
+            let Ok(data) = crate::win32::cng_keys::read_input(memory, arg(1), args[2]) else {
+                return fail(ERROR_INVALID_PARAMETER);
+            };
             let mut shared = ctx.shared.borrow_mut();
             let Some(hash) = shared.ext.get_mut::<CryptState>().hashes.get_mut(&args[0]) else {
                 drop(shared);
                 return fail(ERROR_INVALID_HANDLE);
             };
-            if !hash.update(&data) {
-                drop(shared);
-                return fail(NTE_BAD_HASH_STATE);
-            }
+            hash.update(&data);
             ok(1)
         }
         // (hash, parameter, data, &length, flags)
@@ -859,6 +901,10 @@ impl crate::win32::dlls::Dll for Crypto {
 #[cfg(test)]
 #[path = "cryptapi_high_tests.rs"]
 mod high_tests;
+
+#[cfg(test)]
+#[path = "cryptapi_hash_read_tests.rs"]
+mod hash_read_tests;
 
 #[cfg(test)]
 #[path = "cng_rng_tests.rs"]
