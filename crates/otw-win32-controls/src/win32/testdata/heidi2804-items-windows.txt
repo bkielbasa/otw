@@ -1,22 +1,144 @@
 # OTW's own measurement: scripts/windows-oracle/heidi2804.c, part "items",
 # run 52588909993 (2026-12-29), Windows Server 2025 and 2022, comctl32
-# 5.82 and 6, x86 and x64, all the same; a class a program registered over
-# ComboBoxEx32 answers as it does. CBEM_GETITEMW and CBEM_SETITEMW of a
-# CBS_DROPDOWNLIST control, a selection of the lines.
-ComboBoxEx32 00000003 plain
+# 5.82 and 6, x86 and x64, all the same: whole.
+ComboBoxEx32 00000002 plain
   empty
     item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "" 7 7 7 7 7; mask 3f get 1 "" 0 0 0 0 0;
     item 0: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "" 7 7 7 7 7; mask 3f get 1 "" 0 0 0 0 0;
+    item 0: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
     item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
     item -2: set 0 count 0
+    item -1: set 1 count 0
     item 0: set 0 count 0
+    item 2: set 0 count 0
     item 3: set 0 count 0
   insert 0
   insert 1
   insert 2
     item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "set" 7 7 7 7 7; mask 3f get 1 "set" 1 -1 0 0 0;
     item 0: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 0" 7 7 7 7 7; mask 3f get 1 "one 0" -1 -1 0 0 100;
+    item 2: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 2" 7 7 7 7 7; mask 3f get 1 "one 2" -1 -1 0 0 102;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "set" 7 7 7 7 7; mask 3f get 1 "set" 1 -1 0 0 0;
+    item 0: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 0" 7 7 7 7 7; mask 3f get 1 "one 0" -1 -1 0 0 100;
+    item 2: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 2" 7 7 7 7 7; mask 3f get 1 "one 2" -1 -1 0 0 102;
     item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
     item -2: set 0 count 3
+    item -1: set 1 count 3
     item 0: set 1 count 3
+    item 2: set 1 count 3
     item 3: set 0 count 3
+ComboBoxEx32 00000002 over
+  empty
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "" 7 7 7 7 7; mask 3f get 1 "" 0 0 0 0 0;
+    item 0: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "" 7 7 7 7 7; mask 3f get 1 "" 0 0 0 0 0;
+    item 0: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: set 0 count 0
+    item -1: set 1 count 0
+    item 0: set 0 count 0
+    item 2: set 0 count 0
+    item 3: set 0 count 0
+  insert 0
+  insert 1
+  insert 2
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "set" 7 7 7 7 7; mask 3f get 1 "set" 1 -1 0 0 0;
+    item 0: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 0" 7 7 7 7 7; mask 3f get 1 "one 0" -1 -1 0 0 100;
+    item 2: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 2" 7 7 7 7 7; mask 3f get 1 "one 2" -1 -1 0 0 102;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "set" 7 7 7 7 7; mask 3f get 1 "set" 1 -1 0 0 0;
+    item 0: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 0" 7 7 7 7 7; mask 3f get 1 "one 0" -1 -1 0 0 100;
+    item 2: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 2" 7 7 7 7 7; mask 3f get 1 "one 2" -1 -1 0 0 102;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: set 0 count 3
+    item -1: set 1 count 3
+    item 0: set 1 count 3
+    item 2: set 1 count 3
+    item 3: set 0 count 3
+ComboBoxEx32 00000003 plain
+  empty
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "zz" 7 7 7 7 7; mask 3f get 1 "zz" 0 0 0 0 0;
+    item 0: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "" 7 7 7 7 7; mask 3f get 1 "" 0 0 0 0 0;
+    item 0: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: set 0 count 0
+    item -1: set -1 count 0
+    item 0: set 0 count 0
+    item 2: set 0 count 0
+    item 3: set 0 count 0
+  insert 0
+  insert 1
+  insert 2
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "zz" 7 7 7 7 7; mask 3f get 1 "zz" 1 -1 0 0 0;
+    item 0: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 0" 7 7 7 7 7; mask 3f get 1 "one 0" -1 -1 0 0 100;
+    item 2: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 2" 7 7 7 7 7; mask 3f get 1 "one 2" -1 -1 0 0 102;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "" 7 7 7 7 7; mask 3f get 1 "" 1 -1 0 0 0;
+    item 0: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 0" 7 7 7 7 7; mask 3f get 1 "one 0" -1 -1 0 0 100;
+    item 2: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 2" 7 7 7 7 7; mask 3f get 1 "one 2" -1 -1 0 0 102;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: set 0 count 3
+    item -1: set -1 count 3
+    item 0: set 1 count 3
+    item 2: set 1 count 3
+    item 3: set 0 count 3
+ComboBoxEx32 00000003 over
+  empty
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "zz" 7 7 7 7 7; mask 3f get 1 "zz" 0 0 0 0 0;
+    item 0: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "" 7 7 7 7 7; mask 3f get 1 "" 0 0 0 0 0;
+    item 0: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: set 0 count 0
+    item -1: set -1 count 0
+    item 0: set 0 count 0
+    item 2: set 0 count 0
+    item 3: set 0 count 0
+  insert 0
+  insert 1
+  insert 2
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "zz" 7 7 7 7 7; mask 3f get 1 "zz" 1 -1 0 0 0;
+    item 0: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 0" 7 7 7 7 7; mask 3f get 1 "one 0" -1 -1 0 0 100;
+    item 2: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 2" 7 7 7 7 7; mask 3f get 1 "one 2" -1 -1 0 0 102;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -1: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "" 7 7 7 7 7; mask 3f get 1 "" 1 -1 0 0 0;
+    item 0: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 0" 7 7 7 7 7; mask 3f get 1 "one 0" -1 -1 0 0 100;
+    item 2: mask 0 get 1 "zz" 7 7 7 7 7; mask 1 get 1 "one 2" 7 7 7 7 7; mask 3f get 1 "one 2" -1 -1 0 0 102;
+    item 3: mask 0 get 0 "zz" 7 7 7 7 7; mask 1 get 0 "zz" 7 7 7 7 7; mask 3f get 0 "zz" 7 7 7 7 7;
+    item -2: set 0 count 3
+    item -1: set -1 count 3
+    item 0: set 1 count 3
+    item 2: set 1 count 3
+    item 3: set 0 count 3
+done

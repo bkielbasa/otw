@@ -128,61 +128,93 @@ fn a_comboex_of_a_programs_class_is_one() {
     }
 }
 
-/// CBEM_GETITEMW of an item there is not answers 0 and writes nothing:
-/// the VCL asks so whether to put an item in or to set it, and with 1 for
-/// an answer HeidiSQL's Network type had no items. The probe's `items`,
-/// its lines in their order.
+/// CBEM_GETITEMA/W and CBEM_SETITEMW of items there are, there are not,
+/// and -1 (the field's own, #2855): the VCL asks CBEM_GETITEMW whether
+/// to put an item in or to set it (#2798). Every line of the probe's
+/// `items`, in order.
 #[test]
 fn a_comboex_has_no_item_it_was_not_given() {
     const ITEMS: &str = include_str!("../testdata/heidi2804-items-windows.txt");
-    // COMBOBOXEXITEMW, its text and the text got.
     const ITEM: u32 = 0x2_0000;
     const TEXT: u32 = 0x2_0100;
+    const AT: [i32; 5] = [-2, -1, 0, 2, 3];
+    let kept: Vec<&str> = ITEMS.lines().filter(|line| !line.starts_with('#')).collect();
     for ptr in [4, 8] {
-        for class in ["ComboBoxEx32", "TComboBoxEx32"] {
-            let ctx = context(ptr, "ComboBoxEx32");
-            let mut program = Program { ctx: &ctx, memory: Sparse::new(ptr), own: "OTW_ComboBoxExProc" };
-            let params = CreateParams { class: class.into(), style: 3 | WS_CHILD | WS_VISIBLE, x: 10, y: 10, width: 231, height: 200, parent: TOP, menu: 77, wide: true, ..Default::default() };
-            let hwnd = user::create_window(&ctx, &mut program, params);
-            // mask, iItem, the four images and lParam as given.
-            let mut ask = |msg: u32, mask: u32, index: i32, text: &str, images: u32, data: u32| -> (i32, String) {
-                crate::win32::unicode::write_wide(&mut program, TEXT, &text.encode_utf16().collect::<Vec<_>>(), true);
-                let item = crate::win32::x64::View::new(&mut program, &combo_ex::COMBOBOXEXITEM, ITEM);
-                for (field, value) in [mask, 0, TEXT, 40, images, images, images, images].into_iter().enumerate() {
-                    item.set(&mut program, field, value);
-                }
-                item.set_wide(&mut program, 1, index as i64 as u64);
-                item.set_wide(&mut program, 8, data.into());
-                let answer = send(&ctx, &mut program, hwnd, msg, 0, ITEM) as i32;
-                let text = String::from_utf16_lossy(&crate::win32::unicode::read_wstr(&mut program, TEXT));
-                let numbers: Vec<String> = (4..9).map(|field| (item.get(&mut program, field) as i32).to_string()).collect();
-                (answer, format!("\"{text}\" {}", numbers.join(" ")))
-            };
-            let mut inserted = 0;
-            for line in ITEMS.lines().skip_while(|line| line.starts_with('#')).skip(2) {
-                let index = || line.trim_start().strip_prefix("item ").unwrap().split(':').next().unwrap().parse::<i32>().unwrap();
-                let said = if line.contains("insert") {
-                    // CBEM_INSERTITEMW: CBEIF_TEXT | CBEIF_LPARAM.
-                    let (at, _) = ask(0x040B, 0x21, inserted, &format!("one {inserted}"), 0, 100 + inserted as u32);
-                    inserted += 1;
-                    format!("  insert {at}")
-                } else if line.contains("get") {
-                    let got = [0u32, 1, 0x3F].map(|mask| {
-                        let (answer, item) = ask(0x040D, mask, index(), "zz", 7, 7);
-                        format!(" mask {mask:x} get {answer} {item};")
-                    });
-                    format!("    item {}:{}", index(), got.concat())
-                } else {
-                    let (answer, _) = ask(0x040C, 0x3, index(), "set", 1, 0);
-                    format!("    item {}: set {answer} count {inserted}", index())
+        let mut said = Vec::new();
+        for style in [2u32, 3] {
+            for (kind, class) in [("plain", "ComboBoxEx32"), ("over", "TComboBoxEx32")] {
+                let ctx = context(ptr, "ComboBoxEx32");
+                let mut program = Program { ctx: &ctx, memory: Sparse::new(ptr), own: "OTW_ComboBoxExProc" };
+                let params = CreateParams { class: class.into(), style: style | WS_CHILD | WS_VISIBLE, x: 10, y: 10, width: 231, height: 200, parent: TOP, menu: 77, wide: true, ..Default::default() };
+                let hwnd = user::create_window(&ctx, &mut program, params);
+                said.push(format!("ComboBoxEx32 {style:08x} {kind}"));
+                said.push("  empty".into());
+                let items_ask = |program: &mut Program<'_>, said: &mut Vec<String>, wide: bool| {
+                    for index in AT {
+                        let got = [0u32, 1, 0x3F].map(|mask| {
+                            program.memory.write_bytes(TEXT, &[0; 80]);
+                            if wide {
+                                crate::win32::unicode::write_wide(program, TEXT, &"zz".encode_utf16().collect::<Vec<_>>(), true);
+                            } else {
+                                let _ = write_cstr(program, TEXT, b"zz");
+                            }
+                            program.memory.write_bytes(ITEM, &[0; 64]);
+                            let item = crate::win32::x64::View::new(program, &combo_ex::COMBOBOXEXITEM, ITEM);
+                            for (field, value) in [mask, 0, TEXT, 40, 7, 7, 7, 7].into_iter().enumerate() {
+                                item.set(program, field, value);
+                            }
+                            item.set_wide(program, 1, index as i64 as u64);
+                            item.set_wide(program, 8, 7);
+                            let msg = if wide { 0x040D } else { 0x0404 };
+                            let answer = send(&ctx, program, hwnd, msg, 0, ITEM) as i32;
+                            let text = if wide {
+                                String::from_utf16_lossy(&crate::win32::unicode::read_wstr(program, TEXT))
+                            } else {
+                                String::from_utf8_lossy(&read_cstr(program, TEXT)).into_owned()
+                            };
+                            let numbers: Vec<String> = (4..9).map(|field| (item.get(program, field) as i32).to_string()).collect();
+                            format!(" mask {mask:x} get {answer} \"{text}\" {};", numbers.join(" "))
+                        });
+                        said.push(format!("    item {index}:{}", got.concat()));
+                    }
                 };
-                // (Images the item was not given: Windows answers -1, OTW
-                // its -2, #2855.)
-                let told = |line: &str| if line.contains("get 1") { line.split(" mask 3f").next().unwrap().to_string() } else { line.to_string() };
-                assert_eq!(told(&said), told(line), "{ptr} {class}");
+                let items_set = |program: &mut Program<'_>, said: &mut Vec<String>| {
+                    for index in AT {
+                        crate::win32::unicode::write_wide(program, TEXT, &"set".encode_utf16().collect::<Vec<_>>(), true);
+                        program.memory.write_bytes(ITEM, &[0; 64]);
+                        let item = crate::win32::x64::View::new(program, &combo_ex::COMBOBOXEXITEM, ITEM);
+                        item.set(program, 0, 0x3);
+                        item.set_wide(program, 1, index as i64 as u64);
+                        item.set(program, 2, TEXT);
+                        item.set(program, 4, 1);
+                        let answer = send(&ctx, program, hwnd, 0x040C, 0, ITEM) as i32;
+                        let count = send(&ctx, program, hwnd, 0x0146, 0, 0) as i32;
+                        said.push(format!("    item {index}: set {answer} count {count}"));
+                    }
+                };
+                items_ask(&mut program, &mut said, true);
+                items_ask(&mut program, &mut said, false);
+                items_set(&mut program, &mut said);
+                for n in 0..3i32 {
+                    let units: Vec<u16> = format!("one {n}").encode_utf16().collect();
+                    crate::win32::unicode::write_wide(&mut program, TEXT, &units, true);
+                    program.memory.write_bytes(ITEM, &[0; 64]);
+                    let item = crate::win32::x64::View::new(&mut program, &combo_ex::COMBOBOXEXITEM, ITEM);
+                    item.set(&mut program, 0, 0x21);
+                    item.set_wide(&mut program, 1, n as u64);
+                    item.set(&mut program, 2, TEXT);
+                    item.set_wide(&mut program, 8, 100 + n as u64);
+                    let at = send(&ctx, &mut program, hwnd, 0x040B, 0, ITEM) as i32;
+                    said.push(format!("  insert {at}"));
+                }
+                items_ask(&mut program, &mut said, true);
+                items_ask(&mut program, &mut said, false);
+                items_set(&mut program, &mut said);
+                user::destroy_window(&ctx, &mut program, hwnd);
             }
-            assert_eq!(inserted, 3);
         }
+        said.push("done".into());
+        assert_eq!(said, kept, "ptr {ptr}");
     }
 }
 
