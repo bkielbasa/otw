@@ -595,10 +595,14 @@ pub fn part_size(class: impl Into<Theme>, part: i32, state: i32, kind: u32, rect
     parts::size(class.name(), part, state, kind, rect.map(|r| (r.width(), r.height())))
 }
 
-/// The part's content margins (none: 0).
+/// The part's content margins: TMT_CONTENTMARGINS, or TMT_BORDERSIZE on
+/// all four sides where TMT_BGTYPE is BT_BORDERFILL (#3112).
 fn content_margins(class: impl Into<Theme>, part: i32, state: i32) -> (i32, i32, i32, i32) {
     let class: Theme = class.into();
-    theme_margins(class, part, state, tmt::CONTENTMARGINS).unwrap_or_default()
+    theme_margins(class, part, state, tmt::CONTENTMARGINS).unwrap_or_else(|| {
+        let inset = parts::find(class.name(), part, state).map_or(0, |row| i32::from(row.border_inset));
+        (inset, inset, inset, inset)
+    })
 }
 
 /// Content rectangle: the bounds less the content margins.

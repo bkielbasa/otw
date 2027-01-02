@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Make crates/otw-win32-core/src/win32/uxtheme/metrics.rs from what
-theme488.c measured on Windows Server 2022 (#488, #2768): for each class
+"""Make crates/otw-win32-controls/src/win32/uxtheme/metrics.rs from what
+theme488.c measured on Windows Server 2022 (#488, #2768, #3112): for each class
 OpenThemeData opens and each part IsThemePartDefined has (and part 0, the
 class's own), GetThemePartSize's minimum, true and drawn sizes,
-GetThemeMargins' sizing and content margins, GetThemeFont's font, and the
+GetThemeMargins' sizing and content margins, GetThemeFont's font, the
 roles of the part's text, fill and border colours (OTW draws in its own
 colours; the roles say which properties Windows' style has and which of
-OTW's colours they take). A state gets a row of its own where any of
-these differs from state 1's. Sub-application classes (Explorer::...) are
-left out there.
+OTW's colours they take), and TMT_BORDERSIZE where TMT_BGTYPE is
+BT_BORDERFILL without TMT_CONTENTMARGINS. A state gets a row of its own
+where any of these differs from state 1's. Sub-application classes
+(Explorer::...) are left out there.
 
 It also makes uxtheme/subapps.rs (#1047) from what theme488b.c measured of
 the sub-application classes that differ from their base class
@@ -25,15 +26,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "crates/otw-win32-core/src/win32/testdata/theme488-windows.txt"
-TARGET = ROOT / "crates/otw-win32-core/src/win32/uxtheme/metrics.rs"
-SUBAPPS = [ROOT / "crates/otw-win32-core/src/win32/testdata/theme488b-subapps-windows.txt",
-           ROOT / "crates/otw-win32-core/src/win32/testdata/theme488b-subapps-windows2025.txt"]
-SUBAPPS_TARGET = ROOT / "crates/otw-win32-core/src/win32/uxtheme/subapps.rs"
+TARGET = ROOT / "crates/otw-win32-controls/src/win32/uxtheme/metrics.rs"
+SUBAPPS = [ROOT / "crates/otw-win32-controls/src/win32/testdata/theme488b-subapps-windows.txt",
+           ROOT / "crates/otw-win32-controls/src/win32/testdata/theme488b-subapps-windows2025.txt"]
+SUBAPPS_TARGET = ROOT / "crates/otw-win32-controls/src/win32/uxtheme/subapps.rs"
 
 LINE = re.compile(
     r"\s*(?:part (?P<cls>\S+) (?P<part>\d+) def=(?P<def>\d)|state (?P<state>\d+)) min=(?P<min>\S+) true=(?P<true>\S+) "
     r"draw=(?P<draw>\S+) sizing=(?P<sizing>\S+) content=(?P<content>\S+) font=(?P<font>.+?) text=(?P<text>\S+) "
-    r"fill=(?P<fill>\S+) border=(?P<border>\S+) glyph=\S+ bsize=\S+ bg=\S+(?: drawn=(?P<drawn>\S+))?$"
+    r"fill=(?P<fill>\S+) border=(?P<border>\S+) glyph=\S+ bsize=(?P<bsize>\S+) bg=(?P<bg>\S+)(?: drawn=(?P<drawn>\S+))?$"
 )
 
 
@@ -83,6 +84,10 @@ def border(text):
     return "false" if text == "-" else "true"
 
 
+def border_inset(m):
+    return max(0, int(m["bsize"])) if m["bg"] == "1" and m["content"] == "-" else 0
+
+
 def draw(m):
     if m["draw"].startswith("8"):
         return "Draw::Fails"
@@ -118,7 +123,7 @@ def variant_row(cls, part, state, defined, m):
     return (
         f'    r("{cls}", {part}, {state}, {"true" if defined else "false"}, {size(m["min"])}, {size(m["true"])}, {kind}, '
         f'{margins(m["sizing"])}, {margins(m["content"])}, {font(m["font"])}, {ink(m["text"])}, {fill(cls, m["fill"])}, '
-        f'{border(m["border"])}, {drawn_dark(cls, m)}),'
+        f'{border(m["border"])}, {drawn_dark(cls, m)}, {border_inset(m)}),'
     )
 
 
@@ -180,7 +185,7 @@ def row(cls, part, state, defined, m):
     return (
         f'    r("{cls}", {part}, {state}, {"true" if defined else "false"}, {size(m["min"])}, {size(m["true"])}, {draw(m)}, '
         f'{margins(m["sizing"])}, {margins(m["content"])}, {font(m["font"])}, {ink(m["text"])}, {fill(cls, m["fill"])}, '
-        f'{border(m["border"])}, false),'
+        f'{border(m["border"])}, false, {border_inset(m)}),'
     )
 
 
