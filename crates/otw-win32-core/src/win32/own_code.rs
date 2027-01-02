@@ -1,9 +1,8 @@
 //! Built-in threads that run the program's code as their own.
 //!
 //! A few threads OTW starts in a program exist to call the program back:
-//! the console's control-handler thread (`OTW_CtrlRoutine`), a wave
-//! device's callback thread (`OTW_WaveCallbacks`) and IP Helper's
-//! notification thread (`OTW_IpChangeCallbacks`). Their entries are OTW
+//! the console's control-handler thread (`OTW_CtrlRoutine`) and a wave
+//! device's callback thread (`OTW_WaveCallbacks`). Their entries are OTW
 //! functions. Called from there (`call_guest_wide`), a callback runs at a
 //! callback level of its thread, above OTW's own frame: such a thread cannot
 //! come off the CPU, so a callback that waits for something another thread
@@ -23,7 +22,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use crate::win32::{ApiContext, GuestMemory};
+use crate::win32::{ApiContext, GuestMemory, GuestMemoryAt};
 
 /// Where a built-in thread started: its stack pointer at the entry (where
 /// the return address is; on ARM64 the stack pointer as the kernel set it)
@@ -54,6 +53,11 @@ pub fn start(memory: &mut dyn GuestMemory) -> Option<Start> {
         let full = memory.full_registers()?;
         return Some(Start { sp: full.arm64_sp, end: full.arm64_x[30] });
     }
+    if memory.ptr_size() == 8 {
+        let sp = memory.full_registers()?.gpr[4];
+        let end = memory.read_u64_at(sp)?;
+        return Some(Start { sp, end });
+    }
     let sp = memory.registers()?.esp;
     let end = memory.read_ptr(sp)?;
     Some(Start { sp: u64::from(sp), end })
@@ -80,11 +84,11 @@ pub fn enter(memory: &mut dyn GuestMemory, start: Start, function: u64, args: &[
         // RCX, RDX, R8, R9, the fifth and sixth above the shadow space.
         let Some(mut full) = memory.full_registers() else { return false };
         let rsp = start.sp - FRAME;
-        if memory.write_u64(rsp as u32, back).is_none() {
+        if memory.write_u64_at(rsp, back).is_none() {
             return false;
         }
         for i in 4..args.len().min(6) {
-            let _ = memory.write_u64(rsp as u32 + 8 + 8 * i as u32, arg(i));
+            let _ = memory.write_u64_at(rsp + 8 + 8 * i as u64, arg(i));
         }
         full.rip = function;
         full.gpr[4] = rsp;
@@ -431,5 +435,26 @@ mod tests {
     fn without_registers_there_is_no_start() {
         let mut memory = Noting::new(true);
         assert_eq!(start(&mut memory), None);
+    }
+
+    #[test]
+    fn a_64_bit_call_on_a_stack_above_4_gib_keeps_the_high_half() {
+        use crate::win32::GuestMemoryAt;
+        let sp = 0x8_0000_7fc8u64;
+        let mut memory = Noting::new(true);
+        memory.write_u64_at(sp, 0x1_7000_0010).unwrap();
+        let mut full = crate::kernel::memory::FullRegisters::default();
+        full.gpr[4] = sp;
+        memory.full = Some(full);
+        let found = start(&mut memory).expect("start on a high stack");
+        assert_eq!(found, Start { sp, end: 0x1_7000_0010 });
+        assert!(enter(&mut memory, found, 0x1_1234_5000, &[1, 2, 3, 4, 5, 6], 0x7000_0430));
+        let resumed = memory.resumed_full.clone().unwrap();
+        let rsp = resumed.gpr[4];
+        assert_eq!(rsp, sp - FRAME);
+        assert_eq!(memory.read_u64_at(rsp), Some(0x7000_0430));
+        assert_eq!(memory.read_u64_at(rsp + 0x28), Some(5));
+        assert_eq!(memory.read_u64_at(rsp + 0x30), Some(6));
+        assert!(memory.memory.0.is_empty(), "nothing written in the low 4 GiB");
     }
 }

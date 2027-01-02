@@ -2,8 +2,9 @@
 //!
 //! The adapters are the kernel's network cards (`netcfg::cards`), with
 //! the settings Settings keeps, and the loopback one. A registration for
-//! their changes is a handle that is only told of the initial state (when
-//! it asks for that, on a thread of its own, as Windows does). DNS queries go
+//! their changes is told of the initial state when asked (`InitialNotification`
+//! `TRUE`), on the calling thread before returning, as on Windows (#2615),
+//! and of later changes on the process's network thread. DNS queries go
 //! to the resolver OTW's sockets use, which answers address (A) queries;
 //! other record types it cannot ask for, and says so
 //! (DNS_ERROR_RCODE_NOT_IMPLEMENTED).
@@ -41,7 +42,7 @@ const DNS_TYPE_A: u32 = 1;
 pub fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
         "NotifyIpInterfaceChange" | "NotifyUnicastIpAddressChange" | "NotifyRouteChange2" => 5,
-        "CancelMibChangeNotify2" | "OTW_IpChangeCallbacks" | "GetNetworkConnectivityHint" | "CancelIPChangeNotify" => 1,
+        "CancelMibChangeNotify2" | "GetNetworkConnectivityHint" | "CancelIPChangeNotify" => 1,
         "NotifyAddrChange" => 2,
         "NotifyNetworkConnectivityHintChange" => 4,
         "DnsQuery_A" | "DnsQuery_W" | "DnsQuery_UTF8" => 6,
@@ -66,12 +67,18 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // (family, callback, context, initial notification, &handle)
         "NotifyIpInterfaceChange" | "NotifyUnicastIpAddressChange" | "NotifyRouteChange2" => {
             // (&handle whole: a 64-bit program's may be above 4 GiB, #2028.)
-            if !matches!(p(0), AF_UNSPEC | AF_INET | AF_INET6) || a[1] == 0 || a[4] == 0 {
+            if a[4] == 0 {
+                return Some(ERROR_INVALID_PARAMETER);
+            }
+            if !matches!(p(0), AF_UNSPEC | AF_INET | AF_INET6) {
+                let _ = memory.write_ptr_at(a[4], 0);
+                return Some(ERROR_INVALID_PARAMETER);
+            }
+            if a[1] == 0 {
                 return Some(ERROR_INVALID_PARAMETER);
             }
             let handle = new_handle(ctx);
-            ctx.shared.borrow_mut().nt6.ip_changes.insert(handle, (a[1], a[2]));
-            let _ = memory.write_ptr_at(a[4], handle as u64);
+            ctx.shared.borrow_mut().nt6.ip_changes.insert(handle);
             // Later changes (a cable out or in, a new lease): the callback
             // with a row naming the first card, MibParameterNotification,
             // on the process's network thread (#577). Firefox looks at
@@ -80,40 +87,24 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let row = changed_row(ctx, memory, name, family);
             let target = Target::Call { function: a[1], args: vec![a[2], u64::from(row), u64::from(PARAMETER_NOTIFICATION)] };
             watch::add(ctx, memory, Topic::Addresses, target, u64::from(handle), false);
-            if p(3) != 0 {
-                // The initial notification comes on another thread, as on
-                // Windows (a thread-pool thread), not inside this call.
-                // Firefox's callback takes a lock that its first thread may
-                // hold: made here, on a thread that cannot come off the CPU
-                // inside a callback, it waited for good for the first thread
-                // under it (#225).
-                let start = ctx.builtin_proc("OTW_IpChangeCallbacks");
-                if start == 0 || crate::win32::callback_stacks::thread(ctx, memory, start, handle).is_none() {
-                    initial_notification(ctx, memory, handle);
-                }
+            if a[3] as u8 == 1 {
+                // On Windows (`ipchg2615.c`, `pool2595.c`), the initial
+                // notification runs on the calling thread before this call
+                // returns, with `*NotificationHandle` written once the
+                // callback returns (#2615). It goes on as the calling
+                // thread's own code so a wait in it for another thread's
+                // lock can still come off the CPU (#225).
+                let args = [a[2], 0, u64::from(INITIAL_NOTIFICATION)];
+                crate::win32::apc::call_on_return(ctx, memory, a[1], &args, Some((a[4], u64::from(handle))));
+            } else {
+                let _ = memory.write_ptr_at(a[4], u64::from(handle));
             }
             NO_ERROR
         }
-        // The thread a registration's initial notification is made on: it
-        // goes on in the callback itself, which returns to where the thread
-        // ends. Made from here instead (a call into the program inside this
-        // one), the callback ran at a callback level of its own thread,
-        // where a thread cannot come off the CPU: when it waited for a lock
-        // the first thread held, run nested under it, neither went on
-        // (#231).
-        "OTW_IpChangeCallbacks" => {
-            let Some((callback, context)) = ctx.shared.borrow().nt6.ip_changes.get(&p(0)).copied() else { return Some(0) };
-            let args = [context, 0, INITIAL_NOTIFICATION as u64];
-            // It returns to where the thread ends.
-            let entered = crate::win32::own_code::start(memory).is_some_and(|start| crate::win32::own_code::enter(memory, start, callback, &args, start.end));
-            if !entered {
-                initial_notification(ctx, memory, p(0));
-            }
-            0
-        }
         "CancelMibChangeNotify2" => {
             let watched = !watch::remove(ctx, a[0], None).is_empty();
-            if ctx.shared.borrow_mut().nt6.ip_changes.remove(&p(0)).is_none() && !watched {
+            let removed = u32::try_from(a[0]).ok().is_some_and(|h| ctx.shared.borrow_mut().nt6.ip_changes.remove(&h));
+            if !removed && !watched {
                 return Some(ERROR_INVALID_HANDLE);
             }
             NO_ERROR
@@ -557,13 +548,6 @@ fn addr_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u64, over
     if result == 0 { NO_ERROR } else { ERROR_INVALID_PARAMETER }
 }
 
-/// Call registration `handle`'s callback for the initial state (context,
-/// no row, MibInitialNotification), unless it was cancelled meanwhile.
-fn initial_notification(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32) {
-    let Some((callback, context)) = ctx.shared.borrow().nt6.ip_changes.get(&handle).copied() else { return };
-    let _ = memory.call_guest_at(callback, &[context, 0, INITIAL_NOTIFICATION as u64]);
-}
-
 fn free_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, first: u32) {
     let mut record = first;
     for _ in 0..1024 {
@@ -580,6 +564,10 @@ fn free_records(ctx: &ApiContext, memory: &mut dyn GuestMemory, first: u32) {
 #[cfg(test)]
 #[path = "net_high_tests.rs"]
 mod high_tests;
+
+#[cfg(test)]
+#[path = "net_initial_tests.rs"]
+mod initial_tests;
 
 #[cfg(test)]
 mod tests {
@@ -721,160 +709,6 @@ mod tests {
         assert_eq!(call(&ctx, &mut memory, "NotifyRouteChange2", &[AF_INET as u64, 0, 0x77, 0, 0x100]), ERROR_INVALID_PARAMETER);
         assert_eq!(call(&ctx, &mut memory, "CancelMibChangeNotify2", &[handle]), NO_ERROR);
         assert_eq!(call(&ctx, &mut memory, "CancelMibChangeNotify2", &[handle]), ERROR_INVALID_HANDLE);
-    }
-
-    /// A process whose calls into its code, new threads and changes of
-    /// where a thread goes on are noted rather than made. `stack`: where
-    /// a new thread's stack pointer is (None: the runner cannot say).
-    struct Noting {
-        memory: super::super::testing::Sparse,
-        calls: Vec<(u32, Vec<u64>)>,
-        threads: Vec<(u32, u32)>,
-        wide: bool,
-        stack: Option<u32>,
-        resumed: Option<crate::win32::Resume>,
-        resumed_full: Option<crate::kernel::memory::FullRegisters>,
-    }
-    impl Noting {
-        fn new(wide: bool, stack: Option<u32>) -> Self {
-            let memory = super::super::testing::Sparse::new(if wide { 8 } else { 4 });
-            Self { memory, calls: Vec::new(), threads: Vec::new(), wide, stack, resumed: None, resumed_full: None }
-        }
-    }
-    impl GuestMemory for Noting {
-        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
-            self.memory.read_bytes(va, len)
-        }
-        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
-            self.memory.write_bytes(va, bytes)
-        }
-        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
-            self.memory.write_u32(va, value)
-        }
-        fn ptr_size(&self) -> u32 {
-            if self.wide { 8 } else { 4 }
-        }
-        fn call_guest_wide(&mut self, func: u32, args: &[u64]) -> Option<u64> {
-            self.calls.push((func, args.to_vec()));
-            Some(0)
-        }
-        fn call_guest(&mut self, func: u32, args: &[u32]) -> Option<u32> {
-            self.calls.push((func, args.iter().map(|&a| u64::from(a)).collect()));
-            Some(0)
-        }
-        fn create_thread(&mut self, entry: u32, param: u32, _stack_size: u32) -> Option<u32> {
-            self.threads.push((entry, param));
-            Some(7)
-        }
-        fn registers(&mut self) -> Option<crate::kernel::memory::Registers> {
-            let esp = self.stack?;
-            Some(crate::kernel::memory::Registers { eax: 0, ebx: 0, ecx: 0, edx: 0, esi: 0, edi: 0, ebp: 0, esp })
-        }
-        fn full_registers(&mut self) -> Option<crate::kernel::memory::FullRegisters> {
-            let rsp = self.stack?;
-            let mut full = crate::kernel::memory::FullRegisters::default();
-            full.gpr[4] = u64::from(rsp) - 0x28; // the entry thunk's own frame
-            full.gpr[5] = 0x1234;
-            Some(full)
-        }
-        fn request_resume(&mut self, resume: crate::win32::Resume) {
-            self.resumed = Some(resume);
-        }
-        fn request_resume_full(&mut self, registers: crate::kernel::memory::FullRegisters) {
-            self.resumed_full = Some(registers);
-        }
-    }
-
-    fn builtin(ctx: &mut ApiContext) {
-        ctx.builtin = std::rc::Rc::new([("OTW_IpChangeCallbacks".to_string(), 0x7000_0400)].into_iter().collect());
-    }
-
-    fn noted(ctx: &ApiContext, memory: &mut Noting, name: &str, args: &[u64]) -> u64 {
-        super::super::call(ctx, memory, name, args).unwrap_or_else(|| panic!("{name} not handled")).wide.unwrap()
-    }
-
-    #[test]
-    fn the_initial_change_notification_comes_on_a_thread_of_its_own() {
-        // #225: Firefox registers with InitialNotification TRUE. Its
-        // callback, made inside the call, waited for a lock Firefox's first
-        // thread held under it. It is made on a new thread instead.
-        let (mut ctx, _) = x64();
-        builtin(&mut ctx);
-        let mut memory = Noting::new(true, Some(0x6ad0_ff38));
-        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x5000, 0x77, 1, 0x100]), NO_ERROR);
-        let handle = memory.read_u64(0x100).unwrap() as u32;
-        assert!(memory.calls.is_empty(), "not inside the call: {:x?}", memory.calls);
-        assert_eq!(memory.threads, vec![(0x7000_0400, handle)]);
-        // Cancelled before its thread ran: nothing, the thread just ends.
-        assert_eq!(noted(&ctx, &mut memory, "NotifyRouteChange2", &[AF_INET as u64, 0x6000, 0x88, 1, 0x100]), NO_ERROR);
-        let second = memory.read_u64(0x100).unwrap();
-        assert_eq!(noted(&ctx, &mut memory, "CancelMibChangeNotify2", &[second]), NO_ERROR);
-        assert_eq!(noted(&ctx, &mut memory, "OTW_IpChangeCallbacks", &[second]), 0);
-        assert!(memory.calls.is_empty() && memory.resumed_full.is_none());
-        // Without the initial notification, no thread.
-        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x5000, 0x77, 0, 0x100]), NO_ERROR);
-        assert_eq!(memory.threads.len(), 2);
-    }
-
-    #[test]
-    fn the_callback_thread_runs_the_callback_as_its_own_code() {
-        // #231: the thread made the callback from inside its start
-        // routine, a call into the program from OTW's code. A thread at
-        // such a callback level cannot come off the CPU: when Firefox's
-        // callback waited for a lock its first thread held (that thread
-        // under it, letting others run), neither went on. The thread goes
-        // on in the callback instead, with nothing of OTW's under it:
-        // (context, no row, MibInitialNotification) in RCX, RDX, R8, and
-        // the thread's end as its return address.
-        let (mut ctx, _) = x64();
-        builtin(&mut ctx);
-        let mut memory = Noting::new(true, Some(0x6ad0_ff38));
-        let _ = memory.write_u64(0x6ad0_ff38, 0x7000_0010); // the thread's end
-        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x6316_fe20, 0x4923_4970, 1, 0x100]), NO_ERROR);
-        let handle = memory.read_u64(0x100).unwrap();
-        assert_eq!(noted(&ctx, &mut memory, "OTW_IpChangeCallbacks", &[handle]), 0);
-        assert!(memory.calls.is_empty(), "no call into the program: {:x?}", memory.calls);
-        let full = memory.resumed_full.clone().expect("the thread goes on in the callback");
-        assert_eq!(full.rip, 0x6316_fe20);
-        assert_eq!((full.gpr[1], full.gpr[2], full.gpr[8]), (0x4923_4970, 0, u64::from(INITIAL_NOTIFICATION)));
-        assert_eq!(memory.read_u64(full.gpr[4] as u32), Some(0x7000_0010), "returns where the thread ends");
-        assert_eq!(full.gpr[4] % 16, 8);
-        assert_eq!(full.gpr[5], 0);
-    }
-
-    #[test]
-    fn a_32_bit_callback_thread_finds_its_arguments_on_the_stack() {
-        // stdcall: above the return address the new thread starts with.
-        let (mut ctx, _) = super::super::testing::x86();
-        builtin(&mut ctx);
-        let mut memory = Noting::new(false, Some(0x1000_fff0));
-        let _ = memory.write_u32(0x1000_fff0, 0x7000_0010); // the thread's end
-        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_INET as u64, 0x5000, 0x77, 1, 0x100]), NO_ERROR);
-        let handle = memory.read_u32(0x100).unwrap();
-        assert_eq!(noted(&ctx, &mut memory, "OTW_IpChangeCallbacks", &[u64::from(handle)]), 0);
-        assert!(memory.calls.is_empty());
-        let resume = memory.resumed.expect("the thread goes on in the callback");
-        assert_eq!((resume.eip, resume.ebp), (0x5000, 0));
-        assert_eq!(memory.read_u32(resume.esp), Some(0x7000_0010), "returns where the thread ends");
-        let args: Vec<u32> = (0..3).map(|i| memory.read_u32(resume.esp + 4 + 4 * i).unwrap()).collect();
-        assert_eq!(args, [0x77, 0, INITIAL_NOTIFICATION]);
-    }
-
-    #[test]
-    fn the_initial_change_notification_is_made_in_the_call_where_no_thread_can_start() {
-        // A runner that cannot start threads: made at once, as before.
-        let (ctx, _) = x64();
-        let mut memory = Noting::new(true, None);
-        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x5000, 0x77, 1, 0x100]), NO_ERROR);
-        assert_eq!(memory.calls, vec![(0x5000, vec![0x77, 0, INITIAL_NOTIFICATION as u64])]);
-        // ... and one that cannot say where its new thread is: made by it.
-        let (mut ctx, _) = x64();
-        builtin(&mut ctx);
-        let mut memory = Noting::new(true, None);
-        assert_eq!(noted(&ctx, &mut memory, "NotifyIpInterfaceChange", &[AF_UNSPEC as u64, 0x5000, 0x77, 1, 0x100]), NO_ERROR);
-        let handle = memory.read_u64(0x100).unwrap();
-        assert_eq!(noted(&ctx, &mut memory, "OTW_IpChangeCallbacks", &[handle]), 0);
-        assert_eq!(memory.calls, vec![(0x5000, vec![0x77, 0, INITIAL_NOTIFICATION as u64])]);
     }
 
     #[test]
