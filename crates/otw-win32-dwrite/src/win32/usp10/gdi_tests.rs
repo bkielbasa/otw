@@ -1419,3 +1419,57 @@ fn analyze_bidis_order_draws_as_gdi_draws_the_logical_text() {
         assert!(pa == pixels(&ctx, &mut memory, b), "{name}: AnalyzeBidi's order {shown:04x?} does not draw as ExtTextOutW of the logical text");
     }
 }
+
+/// #2849: WinDirStat 2.9.3's `"All Local Drives (\u{200E}C:\u{200E})"` and
+/// `GetDateFormatEx`'s `"\u{200E}12/\u{200E}29/\u{200E}2026"` drawn and
+/// measured by `DrawTextW` (which shapes with `fMergeNeutralItems`) keep
+/// the punctuation and digits beside `U+200E` / `U+200F`, matching the
+/// strings without the marks to the pixel (`btn2849.c`, run 53271822195).
+#[test]
+fn drawtextw_draws_punctuation_and_digits_around_bidi_marks_as_without_them() {
+    let (ctx, mut memory) = crate::win32::nt6::testing::x86();
+    let system = gdi(&ctx, &mut memory, "GetStockObject", &[13]);
+    let pairs = [
+        ("All Local Drives (C:)", "All Local Drives (\u{200E}C:\u{200E})", "All Local Drives (C:"),
+        ("(C:)", "(\u{200E}C:\u{200E})", "(C:"),
+        ("C: (System)", "C:\u{200E} (System)", "C:(System)"),
+        ("12/29/2026", "\u{200E}12/\u{200E}29/\u{200E}2026", "12292026"),
+        ("&All Local Drives (C:)", "&All Local Drives (\u{200E}C:\u{200E})", "&All Local Drives (C:"),
+        ("All Local Drives (C:&)", "All Local Drives (\u{200E}C:\u{200E}&)", "All Local Drives (C:"),
+    ];
+    for raster in [false, true] {
+        for (plain, marked, missing) in pairs {
+            let Some((a, b)) = pair(&ctx, &mut memory, "DejaVu Sans", -16) else { return };
+            let c = dc_with(&ctx, &mut memory, "DejaVu Sans", -16).unwrap();
+            if raster {
+                for dc in [a, b, c] {
+                    gdi(&ctx, &mut memory, "SelectObject", &[dc, system]);
+                }
+            }
+            let calc = |memory: &mut Sparse, dc: u32, s: &str| {
+                let len = put(memory, 0x2_1000, s);
+                rect(memory, [0, 0, 300, 40]);
+                user(&ctx, memory, "DrawTextW", &[dc, 0x2_1000, len, 0x980, DT_SINGLELINE | 0x400]);
+                (memory.read_u32(0x988).unwrap_or(0), memory.read_u32(0x98C).unwrap_or(0))
+            };
+            let ca = calc(&mut memory, a, plain);
+            let cb = calc(&mut memory, b, marked);
+            let cc = calc(&mut memory, c, missing);
+            assert_eq!(cb, ca, "DT_CALCRECT of {marked:?} (raster {raster})");
+            assert!(cb.0 > cc.0, "DT_CALCRECT of {marked:?} wider than {missing:?} (raster {raster})");
+
+            let draw = |memory: &mut Sparse, dc: u32, s: &str| {
+                let len = put(memory, 0x2_1000, s);
+                rect(memory, [4, 6, 290, 36]);
+                user(&ctx, memory, "DrawTextW", &[dc, 0x2_1000, len, 0x980, DT_SINGLELINE | DT_NOCLIP]);
+                pixels(&ctx, memory, dc)
+            };
+            let pa = draw(&mut memory, a, plain);
+            let pb = draw(&mut memory, b, marked);
+            let pc = draw(&mut memory, c, missing);
+            assert!(inked(&pa), "{plain:?}");
+            assert!(pb == pa, "{marked:?} draws identically to {plain:?} (raster {raster})");
+            assert!(pb != pc, "{marked:?} draws the punctuation missing in {missing:?} (raster {raster})");
+        }
+    }
+}
