@@ -263,6 +263,7 @@ fn bar_walk(rtl: bool, ch: u32, keys: &[u32]) -> (Walk, Vec<Vec<(i32, i32, i32)>
 
 /// The same of a window made already.
 fn walk_bar(ctx: ApiContext, ch: u32, keys: &[u32]) -> (Walk, Vec<Vec<(i32, i32, i32)>>, u32) {
+    let sys = sys_menu(&ctx, 0x10);
     let pending = keys.iter().flat_map(|&vk| [true, false].map(|down| RawInput::Key { vk, down, ch: None, origin: None, given: None })).collect();
     let mut owner = Owner { ctx: &ctx, memory: crate::win32::nt6::testing::Sparse::new(4), selected: (0, 0), idles: Vec::new(), flags: 0, seen: Vec::new(), end_at: Some(2 * keys.len() + 1), pending };
     key_menu(&ctx, &mut owner, 0x10, ch);
@@ -273,7 +274,7 @@ fn walk_bar(ctx: ApiContext, ch: u32, keys: &[u32]) -> (Walk, Vec<Vec<(i32, i32,
     let at = |i: usize| (owner.idles[i].0.clone(), owner.idles[i].1 .0, named(owner.idles[i].1 .1), owner.seen[i].0);
     let walk = core::iter::once(0).chain((0..keys.len()).map(|key| 2 * key + 1)).map(at).collect();
     let places = core::iter::once(0).chain((0..keys.len()).map(|key| 2 * key + 1)).map(|i| owner.seen[i].1.clone()).collect();
-    (walk, places, sys_menu(&ctx, 0x10))
+    (walk, places, sys)
 }
 
 const RIGHT: u32 = 0x27;

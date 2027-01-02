@@ -409,7 +409,7 @@ fn set_bar_hot(ctx: &ApiContext, tracker: &mut Tracker, index: i32) {
         return;
     }
     if was_sys && index != SYS_HOT {
-        sys_place(ctx, tracker.bar_hwnd, tracker.sys_menu, false);
+        sys_place(ctx, tracker.bar_hwnd, Some(false));
     }
     let mut shared = ctx.shared.borrow_mut();
     shared.gui.menu_bar_hot = if index >= 0 {
@@ -452,7 +452,7 @@ fn menu_select(
             } else {
                 item.id
             };
-            let system = if tracker.sys_menu != 0 && menu == tracker.sys_menu { MF_SYSMENU } else { 0 };
+            let system = if (tracker.sys_menu != 0 && menu == tracker.sys_menu) || (tracker.bar_hwnd != 0 && is_sys_menu(ctx, tracker.bar_hwnd, menu)) { MF_SYSMENU } else { 0 };
             let flags = (item.flags & 0xFFFF) | MF_HILITE | system | mouse_select(tracker);
             select_sent(ctx, memory, tracker.owner, make_long(id as i32, flags as i32), menu);
         }
@@ -490,7 +490,7 @@ fn open_popup(
             tracker.owner,
             WM_INITMENUPOPUP,
             menu,
-            make_long(index, i32::from(is_sys_popup(tracker, menu))),
+            make_long(index, i32::from(is_sys_popup(ctx, tracker, menu))),
         );
         // (Its owner destroyed meanwhile: the loop ended without it,
         // #1651.)
@@ -572,14 +572,14 @@ fn open_popup(
 /// WM_INITMENUPOPUP's high word and WM_UNINITMENUPOPUP's lParam say. Not
 /// the system menu given to TrackPopupMenu: high word 0, lParam 0 (#1651,
 /// ncmouse1600.c round r1651, run 51331086673).
-fn is_sys_popup(tracker: &Tracker, menu: u32) -> bool {
-    tracker.bar_hwnd != 0 && tracker.sys_menu != 0 && menu == tracker.sys_menu
+fn is_sys_popup(ctx: &ApiContext, tracker: &Tracker, menu: u32) -> bool {
+    tracker.bar_hwnd != 0 && tracker.sys_menu != 0 && (menu == tracker.sys_menu || is_sys_menu(ctx, tracker.bar_hwnd, menu))
 }
 
 /// WM_UNINITMENUPOPUP's lParam for `menu`: MF_SYSMENU in the high word
 /// for the system menu (0x20000000), else 0.
-pub(super) fn uninit_lparam(tracker: &Tracker, menu: u32) -> u32 {
-    if is_sys_popup(tracker, menu) {
+pub(super) fn uninit_lparam(ctx: &ApiContext, tracker: &Tracker, menu: u32) -> u32 {
+    if is_sys_popup(ctx, tracker, menu) {
         MF_SYSMENU << 16
     } else {
         0
@@ -603,7 +603,7 @@ fn close_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracke
         }
         publish(ctx, tracker);
         if tracker.notify {
-            let lparam = uninit_lparam(tracker, popup.menu);
+            let lparam = uninit_lparam(ctx, tracker, popup.menu);
             send(ctx, memory, tracker.owner, WM_UNINITMENUPOPUP, popup.menu, lparam);
         }
     }
@@ -613,8 +613,9 @@ fn close_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracke
 /// The bar's popup closed with the loop going on (Escape, or the keys
 /// or the pointer moving along the bar): the owner is told its bar item
 /// is the one selected again, after WM_UNINITMENUPOPUP (#1615: "0 90
-/// bar" for File, "0 2090" for the system menu's place; run
-/// 51314453484). Nothing without a popup open.
+/// bar" for File, "0 2090" for the system menu's place, or "0 2010"
+/// when `GetSystemMenu` made a fresh `sysplace` after `MF_HILITE` was
+/// set on the default one, #2578). Nothing without a popup open.
 fn close_bar_popup(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut Tracker) {
     if tracker.stack.is_empty() {
         return;
@@ -622,7 +623,13 @@ fn close_bar_popup(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut
     close_to(ctx, memory, tracker, 0);
     let hot = tracker.bar_hot;
     if hot == SYS_HOT {
-        select_bar_item(ctx, memory, tracker, SYS_HOT);
+        tracker.sys_menu = active_sys_menu(ctx, tracker.bar_hwnd);
+        let place = sys_place(ctx, tracker.bar_hwnd, None);
+        if tracker.notify {
+            let flags = MF_SYSMENU | sys_place_flags(ctx, place) | mouse_select(tracker);
+            select_sent(ctx, memory, tracker.owner, make_long(0, flags as i32), place);
+        }
+        tracker.sys_menu = active_sys_menu(ctx, tracker.bar_hwnd);
     } else if hot >= 0 {
         menu_select(ctx, memory, tracker, tracker.bar_menu, hot);
     }
@@ -740,10 +747,13 @@ fn select_bar_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut
     set_bar_hot(ctx, tracker, index);
     if index == SYS_HOT {
         // (The place's own menu, not the system menu, #1640.)
-        let place = sys_place(ctx, tracker.bar_hwnd, tracker.sys_menu, true);
+        tracker.sys_menu = active_sys_menu(ctx, tracker.bar_hwnd);
+        let place = sys_place(ctx, tracker.bar_hwnd, Some(true));
         if tracker.notify {
-            select_sent(ctx, memory, tracker.owner, make_long(0, (MF_SYSMENU | MF_POPUP | MF_HILITE | mouse_select(tracker)) as i32), place);
+            let flags = MF_SYSMENU | sys_place_flags(ctx, place) | mouse_select(tracker);
+            select_sent(ctx, memory, tracker.owner, make_long(0, flags as i32), place);
         }
+        tracker.sys_menu = active_sys_menu(ctx, tracker.bar_hwnd);
     } else {
         menu_select(ctx, memory, tracker, tracker.bar_menu, index);
     }
@@ -759,6 +769,7 @@ fn open_sys_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracker: &mut T
         close_bar_popup(ctx, memory, tracker);
         select_bar_item(ctx, memory, tracker, SYS_HOT);
     }
+    tracker.sys_menu = active_sys_menu(ctx, tracker.bar_hwnd);
     let Some((menu, (x, y))) = prepare_sys_menu(ctx, tracker.bar_hwnd) else { return };
     tracker.rtl = ctx.shared.borrow().gui.window(tracker.bar_hwnd).is_some_and(user::rtl::mirrored);
     let rtl = tracker.rtl;
@@ -1032,7 +1043,7 @@ pub(super) fn item_by_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, tracke
         menu if menu == tracker.bar_menu => 0,
         _ if tracker.bar_hwnd != 0 && tracker.bar_menu == 0 && tracker.stack.is_empty() => MF_SYSMENU,
         // (The window menu itself, open: "over A dfE".)
-        menu if is_sys_popup(tracker, menu) => MF_SYSMENU | MF_POPUP,
+        menu if is_sys_popup(ctx, tracker, menu) => MF_SYSMENU | MF_POPUP,
         _ => MF_POPUP,
     };
     let answer = send(ctx, memory, tracker.owner, WM_MENUCHAR, u32::from(key) | (flags << 16), menu);
@@ -1046,7 +1057,7 @@ fn ring_menu(ctx: &ApiContext, tracker: &Tracker) -> u32 {
     if tracker.bar_menu != 0 || tracker.sys_menu == 0 {
         return tracker.bar_menu;
     }
-    sys_place(ctx, tracker.bar_hwnd, tracker.sys_menu, tracker.bar_hot == SYS_HOT)
+    sys_place(ctx, tracker.bar_hwnd, None)
 }
 
 /// The one character `vk` types in the program's layout with the keys held
@@ -1622,7 +1633,7 @@ fn on_bar(ctx: &ApiContext, hwnd: u32, x: i32, y: i32) -> bool {
 fn bar_sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
     let has = ctx.shared.borrow().gui.window(hwnd).is_some_and(has_sys_menu);
     if has {
-        sys_menu(ctx, hwnd)
+        active_sys_menu(ctx, hwnd)
     } else {
         0
     }
@@ -1731,7 +1742,7 @@ pub fn mouse_menu(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, lpa
     // `menu_loop_from` tells it, #1640.)
     let menu = match (menu, bar_sys_menu(ctx, hwnd)) {
         (0, 0) => 0,
-        (0, sys) => sys_place(ctx, hwnd, sys, false),
+        (0, _) => sys_place(ctx, hwnd, None),
         (menu, _) => menu,
     };
     send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
@@ -1766,7 +1777,7 @@ fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sta
     };
     let sys_menu = if menu == 0 || start == KeyStart::System {
         let has = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & user::WS_SYSMENU != 0);
-        if has { super::sys_menu(ctx, hwnd) } else { 0 }
+        if has { active_sys_menu(ctx, hwnd) } else { 0 }
     } else {
         bar_sys_menu(ctx, hwnd)
     };
@@ -1789,8 +1800,11 @@ fn menu_loop_from(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, sta
     send(ctx, memory, hwnd, WM_ENTERMENULOOP, 0, 0);
     // (A window without a bar is told the menu of its own that holds
     // its system menu, #1640, run 51320944469.)
-    let init = if menu != 0 { menu } else { sys_place(ctx, hwnd, sys_menu, false) };
+    let init = if menu != 0 { menu } else { sys_place(ctx, hwnd, None) };
     send(ctx, memory, hwnd, WM_INITMENU, init, 0);
+    if tracker.sys_menu != 0 {
+        tracker.sys_menu = active_sys_menu(ctx, hwnd);
+    }
     take_capture(ctx, memory, hwnd);
     // The first item of the ring: the bar's, or the window menu's place.
     let first = if menu == 0 { SYS_HOT } else { 0 };
