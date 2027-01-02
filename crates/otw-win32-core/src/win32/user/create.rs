@@ -597,7 +597,7 @@ pub fn create_window(
     if sized_when_made(style) {
         let (cw, ch) = {
             let shared = ctx.shared.borrow();
-            shared.gui.window(hwnd).map(client_size).unwrap_or((0, 0))
+            shared.gui.window(hwnd).map(client_extent).unwrap_or((0, 0))
         };
         send(ctx, memory, hwnd, WM_SIZE, 0, make_long(cw, ch));
         // (Where its client area starts, in a mirrored parent in device

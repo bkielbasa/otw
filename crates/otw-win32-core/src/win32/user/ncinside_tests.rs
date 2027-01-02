@@ -165,3 +165,89 @@ fn a_child_takes_any_side_of_its_client_area() {
 fn a_child_takes_its_border_into_its_client_area() {
     replay("WS_BORDER taken into the client area", WS_BORDER, 0, true, (0, 0, 0, 0));
 }
+
+/// #2951 (`riched2951.c`, run 53254828633): when WM_NCCALCSIZE insets a
+/// window past zero (as wxWidgets's `InflateRect(rect, -2, -2)` does on a
+/// `10 x 0` window), GetClientRect and WM_SIZE keep the signed extent
+/// (`6 x -4`, `-2 x 6`, `-4 x -4`), while `client_size` and GDI clipping
+/// stay non-negative / empty, and DefWindowProc's own frame still clamps
+/// at zero.
+#[test]
+fn a_custom_frame_wider_than_its_window_keeps_its_signed_client_rect() {
+    let cases = [
+        ((10, 10), (6, 6), "    WM_SIZE 0 6x6"),
+        ((10, 4), (6, 0), "    WM_SIZE 0 6x0"),
+        ((10, 3), (6, -1), "    WM_SIZE 0 6x-1"),
+        ((10, 0), (6, -4), "    WM_SIZE 0 6x-4"),
+        ((2, 10), (-2, 6), "    WM_SIZE 0 -2x6"),
+        ((2, 2), (-2, -2), "    WM_SIZE 0 -2x-2"),
+        ((0, 0), (-4, -4), "    WM_SIZE 0 -4x-4"),
+    ];
+    let get_client_rect = |ctx: &ApiContext, p: &mut Probe, hwnd: u32| {
+        let out = 0x6_0000;
+        let import = crate::kernel::pe::ImportName::ByName("GetClientRect".into());
+        let outcome = if p.memory.ptr_size() == 8 {
+            crate::kernel::syscall::SystemCalls::call(
+                ctx,
+                p,
+                "USER32.dll",
+                &import,
+                &crate::kernel::syscall::Args::new(vec![u64::from(hwnd), u64::from(out)], true),
+                0,
+            )
+        } else {
+            crate::win32::dispatch_with_memory(ctx, p, "USER32.dll", &import, &[hwnd, out], 0)
+        };
+        assert_eq!(outcome.unwrap().value, 1);
+        let r = crate::win32::gdi::read_rect(&mut p.memory, out).unwrap();
+        (r.left, r.top, r.right, r.bottom)
+    };
+    for ptr in [4, 8] {
+        let ctx = context(ptr);
+        let mut p = Probe { ctx: &ctx, memory: Sparse::new(ptr), lines: Vec::new(), take: (2, 2, 2, 2), frameless: false };
+        for &((w, h), (cw, ch), want_size) in &cases {
+            p.lines.clear();
+            let hwnd = create_window(
+                &ctx,
+                &mut p,
+                CreateParams { class: "tree probe".into(), style: WS_CHILD | WS_VISIBLE, x: 5, y: 5, width: w, height: h, parent: OVER, ..Default::default() },
+            );
+            assert_eq!(get_client_rect(&ctx, &mut p, hwnd), (0, 0, cw, ch), "child {w}x{h} ptr={ptr}");
+            assert!(p.lines.iter().any(|l| l == want_size), "child {w}x{h} ptr={ptr}: {:?}", p.lines);
+            let win = ctx.shared.borrow().gui.window(hwnd).cloned().unwrap();
+            assert_eq!(client_size(&win), (cw.max(0), ch.max(0)), "internal client_size stays >= 0");
+            if cw <= 0 || ch <= 0 {
+                let (_, _, _, clip) = dc_geometry(&ctx.shared.borrow().gui, hwnd, true).unwrap();
+                assert!(clip.is_empty(), "DC clip is empty for {w}x{h}");
+            }
+            destroy_window(&ctx, &mut p, hwnd);
+        }
+        // WS_BORDER at 0x0: DefWindowProc clamps to (1,1)-(1,1), then
+        // take=(2,2,2,2) leaves (3,3)-(-1,-1) -> (-4, -4), whereas take=0
+        // leaves (0, 0).
+        p.take = (0, 0, 0, 0);
+        let plain_border = create_window(
+            &ctx,
+            &mut p,
+            CreateParams { class: "tree probe".into(), style: WS_CHILD | WS_VISIBLE | WS_BORDER, width: 0, height: 0, parent: OVER, ..Default::default() },
+        );
+        assert_eq!(get_client_rect(&ctx, &mut p, plain_border), (0, 0, 0, 0));
+        p.take = (2, 2, 2, 2);
+        let inset_border = create_window(
+            &ctx,
+            &mut p,
+            CreateParams { class: "tree probe".into(), style: WS_CHILD | WS_VISIBLE | WS_BORDER, width: 0, height: 0, parent: OVER, ..Default::default() },
+        );
+        assert_eq!(get_client_rect(&ctx, &mut p, inset_border), (0, 0, -4, -4));
+    }
+    // 64-bit top-level WS_POPUP (`calc_nc_size`) keeps the signed extent too.
+    let ctx = context(8);
+    let mut p = Probe { ctx: &ctx, memory: Sparse::new(8), lines: Vec::new(), take: (2, 2, 2, 2), frameless: false };
+    let popup = create_window(
+        &ctx,
+        &mut p,
+        CreateParams { class: "tree probe".into(), style: WS_POPUP | WS_VISIBLE, x: 60, y: 60, width: 10, height: 0, ..Default::default() },
+    );
+    assert_eq!(get_client_rect(&ctx, &mut p, popup), (0, 0, 6, -4));
+    assert!(p.lines.iter().any(|l| l == "    WM_SIZE 0 6x-4"), "{:?}", p.lines);
+}
