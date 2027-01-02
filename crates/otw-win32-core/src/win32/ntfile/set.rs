@@ -264,10 +264,10 @@ fn rename(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, to: &str,
         // rename would leave both).
         let host = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, &from)).ok_or(STATUS_INVALID_PARAMETER)?;
         let target = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, to.as_bytes())).ok_or(STATUS_INVALID_PARAMETER)?;
-        crate::win32::slow::io(ctx, || std::fs::remove_file(&host)).map_err(|_| STATUS_ACCESS_DENIED)?;
-        // (Its handles and locks are on the name left, as MoveFileEx's.)
         let (from_key, to_key) = (host.to_string_lossy().into_owned(), target.to_string_lossy().into_owned());
         let moved = crate::win32::shares::File::of(&from_key);
+        crate::win32::slow::io(ctx, || std::fs::remove_file(&host)).map_err(|_| STATUS_ACCESS_DENIED)?;
+        // (Its handles and locks are on the name left, as MoveFileEx's.)
         crate::win32::shares::with(|s| s.rename(&moved, &to_key));
         crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
         ctx.shared.borrow_mut().file_paths.insert(handle, to.as_bytes().to_vec());

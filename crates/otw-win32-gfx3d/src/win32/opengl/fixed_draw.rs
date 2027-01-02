@@ -6,8 +6,9 @@
 //! buffers and the samples occlusion queries count.
 //!
 //! The fixed function's vertex values are laid out as: colour (0-3),
-//! unit 0's coordinates (4-7), then, when fog or more units are on, the
-//! fog coordinate (8) and units 1-7's coordinates (9 on, four each).
+//! unit 0's coordinates (4-7), then, when fog, colour sum or more units
+//! are on, the fog coordinate (8), the secondary colour (9-12) and
+//! units 1-7's coordinates (13 on, four each).
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -27,13 +28,15 @@ use crate::win32::raster;
 
 /// Where the fog coordinate is among a vertex's values.
 pub const FOG_VALUE: usize = 8;
+/// Where the secondary colour is among a vertex's values.
+pub const SECONDARY_VALUE: usize = 9;
 
 /// Where unit `unit`'s texture coordinates are among a vertex's values.
 pub fn texcoord_value(unit: usize) -> usize {
     if unit == 0 {
         4
     } else {
-        9 + 4 * (unit - 1)
+        13 + 4 * (unit - 1)
     }
 }
 
@@ -52,10 +55,10 @@ impl Context {
         let states: Vec<TexUnit> = (0..UNITS).map(|i| self.unit_state(i)).collect();
         let last = states.iter().rposition(|u| u.target().is_some()).map_or(0, |i| i + 1);
         let n = last.max(min_units).clamp(1, UNITS);
-        let fog = fog || self.is_enabled(GL_FOG);
+        let extended = fog || self.is_enabled(GL_FOG) || self.color_sum_enabled() || n > 1;
         let mut units = states;
         units.truncate(n);
-        Layout { extended: fog || n > 1, units }
+        Layout { extended, units }
     }
 
     /// The vertex stage of the fixed function in `layout`.
@@ -82,7 +85,7 @@ impl Context {
             let t = unit.generate(given, v.position, eye, normal);
             transform(unit.matrix.last().unwrap_or(&IDENTITY), t)
         };
-        let mut values = Vec::with_capacity(if layout.extended { 9 + 4 * layout.units.len() } else { 8 });
+        let mut values = Vec::with_capacity(if layout.extended { 13 + 4 * layout.units.len() } else { 8 });
         values.extend_from_slice(&color);
         values.extend_from_slice(&layout.units.first().map_or(v.texcoord, |u| coords(0, u)));
         if layout.extended {
@@ -93,6 +96,8 @@ impl Context {
                 z.abs()
             };
             values.push(fog);
+            let sec = if lighting { [0.0; 3] } else { v.secondary.map(|c| c.clamp(0.0, 1.0)) };
+            values.extend_from_slice(&[sec[0], sec[1], sec[2], 1.0]);
             for (i, unit) in layout.units.iter().enumerate().skip(1) {
                 values.extend_from_slice(&coords(i, unit));
             }
@@ -204,6 +209,8 @@ pub struct Extra {
     pub stencil: Option<(Vec<u8>, Stencil)>,
     /// Fog, when on (and the fixed function colours fragments).
     pub fog: Option<Fog>,
+    /// GL_COLOR_SUM, when on without a fragment shader.
+    pub color_sum: bool,
     pub logic_op: Option<u32>,
     pub polygon_stipple: Option<Vec<u32>>,
     pub line_stipple: Option<(u32, u16)>,
@@ -232,6 +239,10 @@ impl Extra {
         }
         if !program && context.is_enabled(GL_FOG) {
             e.fog = Some(context.fog);
+            any = true;
+        }
+        if !program && context.color_sum_enabled() {
+            e.color_sum = true;
             any = true;
         }
         if context.is_enabled(fixed::GL_COLOR_LOGIC_OP) {

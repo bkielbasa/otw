@@ -709,10 +709,10 @@ impl Shell {
         if let DialogKind::Run(run) = &dialog.kind {
             let rect = Self::dialog_edit_rect(dialog);
             p.umnemonic(r.left + 16, rect.top + 4, "&Open:", theme::text());
-            paint_edit_box(p, rect, &run.edit, false);
+            paint_dialog_edit_box(p, rect, &run.edit, dialog.edit_focused);
         }
         if let DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. } = &dialog.kind {
-            paint_edit_box(p, Self::dialog_edit_rect(dialog), edit, false);
+            paint_dialog_edit_box(p, Self::dialog_edit_rect(dialog), edit, dialog.edit_focused);
         }
         if let DialogKind::OpenWith(picker) = &dialog.kind {
             self.paint_open_with(p, dialog, picker);
@@ -721,13 +721,14 @@ impl Shell {
             let (left, top, right) = Self::chooser_area(dialog);
             ask.paint(p, left, top, right);
         }
+        let chosen = dialog.chosen_button();
         for (index, (button, rect)) in Self::dialog_buttons(dialog).into_iter().enumerate() {
             let label = Self::button_label(dialog, button);
             let label = label.as_str();
             // The chosen button is the accent; the others are quiet (a
             // Continue that waits for choices, greyed).
             let waiting = matches!(&dialog.kind, DialogKind::Conflict(ask) if button == DialogButton::Ok && !ask.can_continue());
-            let default = index == dialog.chosen && !matches!(&dialog.kind, DialogKind::Conflict(ask) if ask.compare.is_none());
+            let default = chosen == Some(index) && !waiting;
             let (fill, text) = if waiting {
                 (theme::raised(), theme::text_disabled())
             } else if default {

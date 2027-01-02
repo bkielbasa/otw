@@ -11,7 +11,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::decode::Decoded;
-use super::dtd::Entities;
+use super::dtd::{Entities, Entity, MOST_NESTED};
 
 pub const ELEMENT: u32 = 1;
 pub const ATTRIBUTE: u32 = 2;
@@ -77,6 +77,7 @@ pub struct Attribute {
     pub value: Vec<u16>,
     pub line: u32,
     pub position: u32,
+    pub default: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -106,7 +107,7 @@ fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }
 
-fn is(name: &[u16], text: &str) -> bool {
+pub(super) fn is(name: &[u16], text: &str) -> bool {
     name.iter().copied().eq(text.encode_utf16())
 }
 
@@ -122,7 +123,7 @@ pub fn is_name_start(unit: u16) -> bool {
         | 0x37F..=0x1FFF | 0x200C..=0x200D | 0x2070..=0x218F | 0x2C00..=0x2FEF | 0x3001..=0xDFFF | 0xF900..=0xFDCF | 0xFDF0..=0xFFFD)
 }
 
-fn is_name(unit: u16) -> bool {
+pub(super) fn is_name(unit: u16) -> bool {
     is_name_start(unit) || matches!(unit, 0x2D | 0x2E | 0x30..=0x39 | 0xB7 | 0x300..=0x36F | 0x203F..=0x2040)
 }
 
@@ -150,9 +151,22 @@ struct Open {
     namespaces: usize,
 }
 
+/// An internal general entity currently being read in element content.
+pub(super) struct ActiveEntity {
+    pub name: Vec<u16>,
+    pub open_floor: usize,
+    pub outer_text: Vec<u16>,
+    pub outer_offsets: Option<Vec<usize>>,
+    pub outer_end: usize,
+    pub outer_at: usize,
+}
+
 pub struct Parser {
     pub(super) text: Vec<u16>,
-    /// Where each line begins.
+    pub(super) offsets: Option<Vec<usize>>,
+    pub(super) entity_end: usize,
+    pub(super) frames: Vec<ActiveEntity>,
+    /// Where each line begins in the root document.
     lines: Vec<usize>,
     pub(super) at: usize,
     limits: Limits,
@@ -194,7 +208,10 @@ impl Parser {
         let mut lines = alloc::vec![0];
         lines.extend(text.iter().enumerate().filter(|(_, &unit)| unit == 10).map(|(i, _)| i + 1));
         let mut parser = Parser {
+            entity_end: to,
             text,
+            offsets: None,
+            frames: Vec::new(),
             lines,
             at: 0,
             limits,
@@ -217,14 +234,42 @@ impl Parser {
         parser
     }
 
+    pub(super) fn doc_at(&self, at: usize) -> usize {
+        match &self.offsets {
+            None => at,
+            Some(offsets) => offsets.get(at).copied().unwrap_or(self.entity_end),
+        }
+    }
+
+    pub(super) fn place_doc(&self, doc_at: usize) -> (u32, u32) {
+        let line = self.lines.partition_point(|&start| start <= doc_at);
+        (line as u32, (doc_at - self.lines[line - 1] + 1) as u32)
+    }
+
     fn place(&self, at: usize) -> (u32, u32) {
-        let line = self.lines.partition_point(|&start| start <= at);
-        (line as u32, (at - self.lines[line - 1] + 1) as u32)
+        self.place_doc(self.doc_at(at))
+    }
+
+    pub(super) fn error_doc(&self, code: u32, doc_at: usize) -> Fail {
+        let (line, position) = self.place_doc(doc_at);
+        Fail { code, line, position }
     }
 
     pub(super) fn error(&self, code: u32, at: usize) -> Fail {
-        let (line, position) = self.place(at);
-        Fail { code, line, position }
+        self.error_doc(code, self.doc_at(at))
+    }
+
+    fn open_floor(&self) -> usize {
+        self.frames.last().map_or(0, |frame| frame.open_floor)
+    }
+
+    fn pop_entity(&mut self) {
+        if let Some(done) = self.frames.pop() {
+            self.text = done.outer_text;
+            self.offsets = done.outer_offsets;
+            self.entity_end = done.outer_end;
+            self.at = done.outer_at;
+        }
     }
 
     pub(super) fn fail<T>(&self, code: u32, at: usize) -> Step<T> {
@@ -278,7 +323,7 @@ impl Parser {
     }
 
     /// A name of an element or attribute: at most one colon, inside.
-    fn qualified_name(&mut self) -> Step<Vec<u16>> {
+    pub(super) fn qualified_name(&mut self) -> Step<Vec<u16>> {
         let from = self.at;
         let name = self.name()?;
         // (A name the input ends in is no name.)
@@ -312,9 +357,13 @@ impl Parser {
         Ok(())
     }
 
-    fn node(&self, kind: u32, at: usize) -> Node {
-        let (line, position) = self.place(at);
+    fn node_doc(&self, kind: u32, doc_at: usize) -> Node {
+        let (line, position) = self.place_doc(doc_at);
         Node { kind, depth: self.open.len() as u32, line, position, ..Node::default() }
+    }
+
+    fn node(&self, kind: u32, at: usize) -> Node {
+        self.node_doc(kind, self.doc_at(at))
     }
 
     /// The next node; `None` at the end of a whole document.
@@ -332,6 +381,12 @@ impl Parser {
             return self.declaration().map(Some);
         }
         loop {
+            while self.at >= self.text.len() && !self.frames.is_empty() {
+                if self.open.len() > self.open_floor() {
+                    return self.fail(INPUT_END, self.at);
+                }
+                self.pop_entity();
+            }
             if self.at >= self.text.len() {
                 return if !self.open.is_empty() {
                     self.fail(INPUT_END, self.at)
@@ -441,29 +496,33 @@ impl Parser {
                 return self.fail(BAD_DECLARATION, value_at);
             }
             let (line, position) = self.place(from);
-            node.attributes.push(Attribute { name, uri: Vec::new(), value, line, position });
+            node.attributes.push(Attribute { name, uri: Vec::new(), value, line, position, default: false });
         }
     }
 
-    /// `&...;` at the cursor, its text added to `out`. An attribute's
-    /// references are those of `attribute`.
-    fn reference(&mut self, out: &mut Vec<u16>, attribute: bool) -> Step<()> {
+    /// The rest of `&#...;` after `&#`.
+    fn char_reference(&mut self, out: &mut Vec<u16>) -> Step<()> {
+        let radix = if self.eat("x") { 16 } else { 10 };
+        let digits = self.at;
+        let mut value = 0u32;
+        while let Some(digit) = self.peek().and_then(|unit| char::from_u32(unit.into())?.to_digit(radix)) {
+            value = value.saturating_mul(radix).saturating_add(digit);
+            self.at += 1;
+        }
+        if self.at == digits || !self.eat(";") {
+            return self.fail(SEMICOLON, self.at);
+        }
+        let valid = matches!(value, 9 | 10 | 13 | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x1_0000..=0x10_FFFF);
+        let Some(c) = char::from_u32(value).filter(|_| valid) else { return self.fail(CHARACTER, digits) };
+        out.extend_from_slice(c.encode_utf16(&mut [0; 2]));
+        Ok(())
+    }
+
+    /// `&...;` in an attribute's value, its text added to `out`.
+    fn attr_reference(&mut self, out: &mut Vec<u16>) -> Step<()> {
         self.at += 1;
         if self.eat("#") {
-            let radix = if self.eat("x") { 16 } else { 10 };
-            let digits = self.at;
-            let mut value = 0u32;
-            while let Some(digit) = self.peek().and_then(|unit| char::from_u32(unit.into())?.to_digit(radix)) {
-                value = value.saturating_mul(radix).saturating_add(digit);
-                self.at += 1;
-            }
-            if self.at == digits || !self.eat(";") {
-                return self.fail(SEMICOLON, self.at);
-            }
-            let valid = matches!(value, 9 | 10 | 13 | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x1_0000..=0x10_FFFF);
-            let Some(c) = char::from_u32(value).filter(|_| valid) else { return self.fail(CHARACTER, digits) };
-            out.extend_from_slice(c.encode_utf16(&mut [0; 2]));
-            return Ok(());
+            return self.char_reference(out);
         }
         let from = self.at;
         if !self.peek().is_some_and(is_name_start) {
@@ -477,23 +536,84 @@ impl Parser {
             out.push(unit);
             return Ok(());
         }
+        let doc_from = self.doc_at(from);
+        let active: Vec<Vec<u16>> = self.frames.iter().map(|f| f.name.clone()).collect();
         let limit = self.limits.expansion;
-        self.entities.expand(&name, out, attribute, limit).map_err(|refused| self.error(refused.code, refused.inside.unwrap_or(from)))
+        self.entities
+            .expand(&name, out, limit, &active)
+            .map_err(|refused| self.error_doc(refused.code, refused.inside.unwrap_or(doc_from)))
+    }
+
+    /// `&...;` in element content: character and predefined entities append
+    /// literal units to `out`; declared internal general entities push an
+    /// input frame so any markup in their replacement text is parsed as nodes.
+    fn content_reference(&mut self, out: &mut Vec<u16>) -> Step<()> {
+        self.at += 1;
+        if self.eat("#") {
+            return self.char_reference(out);
+        }
+        let from = self.at;
+        if !self.peek().is_some_and(is_name_start) {
+            return self.fail(NAME_CHARACTER, from);
+        }
+        let name = self.name()?;
+        if !self.eat(";") {
+            return self.fail(SEMICOLON, self.at);
+        }
+        if let Some(unit) = predefined(&name) {
+            out.push(unit);
+            return Ok(());
+        }
+        let doc_from = self.doc_at(from);
+        let ent = match self.entities.general.get(&name) {
+            None if self.entities.elsewhere => return Ok(()),
+            None => return Err(self.error_doc(UNDECLARED_ENTITY, doc_from)),
+            Some(Entity::Unparsed) => return Err(self.error_doc(UNPARSED_ENTITY, doc_from)),
+            Some(Entity::External) => return Ok(()),
+            Some(Entity::Internal(ent)) => ent.clone(),
+        };
+        if self.frames.len() >= MOST_NESTED || self.frames.iter().any(|f| f.name == name) {
+            return Err(self.error_doc(RECURSION, doc_from));
+        }
+        self.entities
+            .count_expansion(ent.start, ent.text.len(), self.limits.expansion)
+            .map_err(|refused| self.error_doc(refused.code, refused.inside.unwrap_or(doc_from)))?;
+        if !ent.text.is_empty() {
+            let outer_text = core::mem::replace(&mut self.text, ent.text);
+            let outer_offsets = core::mem::replace(&mut self.offsets, Some(ent.offsets));
+            let outer_end = core::mem::replace(&mut self.entity_end, ent.end);
+            let outer_at = core::mem::replace(&mut self.at, 0);
+            self.frames.push(ActiveEntity {
+                name,
+                open_floor: self.open.len(),
+                outer_text,
+                outer_offsets,
+                outer_end,
+                outer_at,
+            });
+        }
+        Ok(())
     }
 
     /// Text of an element, up to the next `<`.
     fn content_text(&mut self) -> Step<Option<Node>> {
-        let start = self.at;
+        let start_doc = self.doc_at(self.at);
         let mut value = Vec::new();
-        while let Some(unit) = self.peek().filter(|&unit| unit != u16::from(b'<')) {
+        loop {
+            while self.at >= self.text.len() && !self.frames.is_empty() && self.open.len() == self.open_floor() {
+                self.pop_entity();
+            }
+            let Some(unit) = self.peek().filter(|&unit| unit != u16::from(b'<')) else {
+                break;
+            };
             if unit == u16::from(b'&') {
-                if let Err(fail) = self.reference(&mut value, false) {
+                if let Err(fail) = self.content_reference(&mut value) {
                     // Once there is text, what goes wrong shows when the
                     // value is asked for.
                     if value.is_empty() {
                         return Err(fail);
                     }
-                    let mut node = self.node(TEXT, start);
+                    let mut node = self.node_doc(TEXT, start_doc);
                     (node.depth, node.line, node.position) = (0, fail.line, fail.position);
                     node.broken = Some(fail);
                     return Ok(Some(node));
@@ -513,15 +633,16 @@ impl Parser {
             return Ok(None);
         }
         let kind = if value.iter().all(|&unit| is_space(unit)) { WHITESPACE } else { TEXT };
-        let mut node = self.node(kind, start);
+        let mut node = self.node_doc(kind, start_doc);
         node.value = value;
         Ok(Some(node))
     }
 
     /// An attribute's value, its opening quote next.
-    fn value(&mut self) -> Step<Vec<u16>> {
+    pub(super) fn value(&mut self) -> Step<Vec<u16>> {
         let quote = match self.peek() {
             Some(quote @ (0x22 | 0x27)) => quote,
+            None => return self.fail(INPUT_END, self.at),
             _ => return self.fail(QUOTE, self.at),
         };
         self.at += 1;
@@ -532,7 +653,7 @@ impl Parser {
                 None => return self.fail(INPUT_END, start),
                 Some(unit) if unit == quote => break,
                 Some(0x3C) => return self.fail(LESS_THAN, self.at),
-                Some(0x26) => self.reference(&mut value, true)?,
+                Some(0x26) => self.attr_reference(&mut value)?,
                 Some(unit) => {
                     let pair = (0xD800..0xDC00).contains(&unit) && self.text.get(self.at + 1).is_some_and(|low| (0xDC00..0xE000).contains(low));
                     let width = 1 + usize::from(pair);
@@ -576,6 +697,7 @@ impl Parser {
         }
         let mut node = self.node(ELEMENT, start);
         let declared = self.namespaces.len();
+        let attlist = self.entities.attlists.get(&name).cloned();
         loop {
             let spaced = self.space();
             if self.eat(">") {
@@ -595,24 +717,53 @@ impl Parser {
                 return self.fail(WHITESPACE_WANTED, self.at);
             }
             let from = self.at;
-            let name = self.qualified_name()?;
+            let attr_name = self.qualified_name()?;
             self.space();
             if !self.eat("=") {
                 return self.fail(EQUALS, self.at);
             }
             self.space();
-            let value = self.value()?;
-            let (prefix, local) = split(&name);
+            let mut value = self.value()?;
+            if attlist.as_ref().and_then(|defs| defs.iter().find(|d| d.name == attr_name)).is_some_and(|d| !d.cdata) {
+                super::dtd::trim_spaces(&mut value);
+            }
+            let (prefix, local) = split(&attr_name);
             if is(prefix, "xmlns") {
                 if value.is_empty() {
                     return self.fail(EMPTY_URI, self.at);
                 }
                 self.namespaces.push((local.to_vec(), value.clone()));
-            } else if is(&name, "xmlns") {
+            } else if is(&attr_name, "xmlns") {
                 self.namespaces.push((Vec::new(), value.clone()));
             }
             let (line, position) = self.place(from);
-            node.attributes.push(Attribute { name, uri: Vec::new(), value, line, position });
+            node.attributes.push(Attribute { name: attr_name, uri: Vec::new(), value, line, position, default: false });
+        }
+        if let Some(defs) = &attlist {
+            for def in defs {
+                let Some(value) = &def.default else { continue };
+                if node.attributes.iter().any(|a| a.name == def.name) {
+                    continue;
+                }
+                let (prefix, local) = split(&def.name);
+                if is(prefix, "xmlns") {
+                    if value.is_empty() {
+                        return self.fail(EMPTY_URI, self.at);
+                    }
+                    self.namespaces.push((local.to_vec(), value.clone()));
+                } else if is(&def.name, "xmlns") {
+                    self.namespaces.push((Vec::new(), value.clone()));
+                }
+                let (line, position) = self.place_doc(def.name_at);
+                node.attributes.push(Attribute {
+                    name: def.name.clone(),
+                    uri: Vec::new(),
+                    value: value.clone(),
+                    line,
+                    position,
+                    default: true,
+                });
+            }
         }
         // What needs the whole tag is found after it.
         node.uri = match self.namespace(split(&name).0) {
@@ -650,7 +801,7 @@ impl Parser {
     fn end_tag(&mut self) -> Step<Node> {
         let start = self.at;
         let name = self.qualified_name()?;
-        if self.open.last().is_none_or(|open| open.name != name) {
+        if self.open.len() <= self.open_floor() || self.open.last().is_none_or(|open| open.name != name) {
             return self.fail(ELEMENT_MATCH, start);
         }
         self.space();
@@ -734,7 +885,7 @@ impl Parser {
         let (line, position) = self.place(parts.ids_at);
         for (name, value) in [("PUBLIC", parts.public), ("SYSTEM", parts.system)] {
             if let Some(value) = value {
-                node.attributes.push(Attribute { name: units(name), uri: Vec::new(), value, line, position });
+                node.attributes.push(Attribute { name: units(name), uri: Vec::new(), value, line, position, default: false });
             }
         }
         Ok(node)
