@@ -11,10 +11,14 @@ use std::rc::Rc;
 
 use super::exec::{split_command, split_words};
 use super::parse::{self, is_delimiter, Node, ParseError};
-use super::{Cmd, Flow, Io, Run};
+use super::{Cmd, Flow, Handle, Io, Run};
+
+/// How many `call`ed batch frames may be open at once before recursion is
+/// stopped, keeping inside bare metal's 512 KiB kernel stack.
+const MAX_CALL_DEPTH: usize = 64;
 
 /// A running batch file, or a label of one run by `call :label`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Frame {
     /// The batch file, a full path.
     pub path: String,
@@ -33,6 +37,16 @@ pub(super) struct Frame {
     /// first: it called batch files by names cut at a `/` (exec.rs,
     /// #1660).
     pub ends: usize,
+}
+
+/// A batch file started from another without `call`: replaces the active
+/// [`Frame`] in [`Cmd::batch_loop`], carrying the streams and any handles
+/// opened by redirections on the transfer command (#3073).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Chain {
+    pub frame: Frame,
+    pub io: Io,
+    pub opened: Vec<Handle>,
 }
 
 /// The lines of a batch file.
@@ -62,12 +76,10 @@ impl Cmd<'_> {
             }
         };
         let frame = self.new_frame(path, Rc::new(split_lines(&text)), invoked, args);
-        let chained = !called && !self.frames.is_empty();
-        self.run_frame(frame, io)?;
-        if chained {
-            return Err(Flow::ExitBatch);
+        if !called && !self.frames.is_empty() {
+            return Err(Flow::Chain(Chain { frame, io, opened: Vec::new() }));
         }
-        Ok(self.errorlevel)
+        self.run_frame(frame, io)
     }
 
     fn new_frame(&self, path: &str, lines: Rc<Vec<String>>, invoked: &str, args: &str) -> Frame {
@@ -81,11 +93,20 @@ impl Cmd<'_> {
         Frame { path: path.to_string(), lines, pos: 0, args: words, args_text, locals: self.locals.len(), ends: 0 }
     }
 
-    fn run_frame(&mut self, frame: Frame, io: Io) -> Run {
+    pub(super) fn run_frame(&mut self, frame: Frame, io: Io) -> Run {
+        if self.frames.len() >= MAX_CALL_DEPTH {
+            self.errln(io, "******  B A T C H   R E C U R S I O N  exceeds STACK limits ******");
+            self.errorlevel = 1;
+            return Err(Flow::Terminate);
+        }
         let outermost = self.frames.is_empty();
         let echo = self.echo;
         self.frames.push(frame);
-        let result = self.batch_loop(io);
+        let mut opened = Vec::new();
+        let result = self.batch_loop(io, &mut opened);
+        for handle in opened {
+            self.host.close(handle);
+        }
         if let Some(frame) = self.frames.pop() {
             // The ends left over are its callers'.
             if let Some(caller) = self.frames.last_mut() {
@@ -122,6 +143,9 @@ impl Cmd<'_> {
     /// meanwhile, or the end of the input, is a yes).
     /// `Err(Flow::Terminate)` for yes.
     pub(super) fn ask_terminate(&mut self, io: Io) -> Result<(), Flow> {
+        if self.host.stopping() {
+            return Err(Flow::Terminate);
+        }
         self.ctrl_c = false;
         self.out(io, "^C");
         loop {
@@ -130,7 +154,7 @@ impl Cmd<'_> {
                 Ok(Some(answer)) => answer,
                 _ => return Err(Flow::Terminate),
             };
-            if self.host.interrupted() {
+            if self.host.stopping() || self.host.interrupted() {
                 return Err(Flow::Terminate);
             }
             match answer.trim_start().chars().next().map(|c| c.to_ascii_lowercase()) {
@@ -141,8 +165,11 @@ impl Cmd<'_> {
         }
     }
 
-    fn batch_loop(&mut self, io: Io) -> Run {
+    fn batch_loop(&mut self, mut io: Io, opened: &mut Vec<Handle>) -> Run {
         loop {
+            if self.host.stopping() {
+                return Err(Flow::Terminate);
+            }
             if self.ctrl_c_seen() {
                 // Ctrl+C: end the batch job, or go on with it.
                 self.ask_terminate(io)?;
@@ -170,6 +197,7 @@ impl Cmd<'_> {
                 // one after the line (exec.rs, #1660).
                 Ok(_) if self.frames.last().is_some_and(|frame| frame.ends > 0) => return Ok(self.errorlevel),
                 Ok(_) => {}
+                Err(Flow::Chain(chain)) => self.chain_frame(chain, &mut io, opened),
                 Err(Flow::Goto(label)) => {
                     if !self.goto(&label, io) {
                         return Ok(1);
@@ -177,6 +205,33 @@ impl Cmd<'_> {
                 }
                 Err(Flow::ExitBatch) => return Ok(self.errorlevel),
                 Err(other) => return Err(other),
+            }
+        }
+    }
+
+    /// Replace the running batch frame in place with `chain`, keeping
+    /// only redirected handles still used by `io` and preserving the
+    /// frame's `setlocal` baseline (#3073).
+    fn chain_frame(&mut self, chain: Chain, io: &mut Io, opened: &mut Vec<Handle>) {
+        *io = chain.io;
+        opened.extend(chain.opened);
+        let active = [io.stdin, io.stdout, io.stderr];
+        let mut kept = Vec::new();
+        for handle in core::mem::take(opened) {
+            if active.contains(&handle) && !kept.contains(&handle) {
+                kept.push(handle);
+            } else {
+                self.host.close(handle);
+            }
+        }
+        *opened = kept;
+        let len = self.frames.len();
+        if let Some(current) = self.frames.last_mut() {
+            let locals = current.locals;
+            let extra_ends = current.ends.saturating_sub(1);
+            *current = Frame { locals, ends: 0, ..chain.frame };
+            if extra_ends > 0 && len >= 2 {
+                self.frames[len - 2].ends += extra_ends;
             }
         }
     }
@@ -362,19 +417,5 @@ impl Cmd<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    #[allow(unused_imports)]
-    use crate::platform as std;
-    #[allow(unused_imports)]
-    use crate::platform::prelude::*;
-    use super::*;
-
-    #[test]
-    fn lines_and_labels() {
-        assert_eq!(split_lines("a\r\nb\nc\x1ajunk"), vec!["a", "b", "c"]);
-        assert_eq!(label_of(":start"), Some("start"));
-        assert_eq!(label_of("  :loop rest"), Some("loop"));
-        assert_eq!(label_of(":: comment"), Some(""));
-        assert_eq!(label_of("echo :x"), None);
-    }
-}
+#[path = "batch_tests.rs"]
+mod tests;

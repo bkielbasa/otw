@@ -395,4 +395,9 @@ pub trait Host {
     fn interrupted(&mut self) -> bool {
         false
     }
+    /// Whether the interpreter's process is ending (not a Ctrl+C):
+    /// a running batch file or loop stops at once, without asking.
+    fn stopping(&mut self) -> bool {
+        false
+    }
 }

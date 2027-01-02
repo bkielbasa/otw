@@ -93,7 +93,12 @@ impl Cmd<'_> {
         }
         let Some(comspec) = self.comspec() else {
             self.errorlevel = 0;
-            return self.run_side(node, io, wait);
+            let frames = core::mem::take(&mut self.frames);
+            let locals = core::mem::take(&mut self.locals);
+            let outcome = self.run_side(node, io, wait);
+            self.frames = frames;
+            self.locals = locals;
+            return outcome;
         };
         let text = match node {
             // A side's own `@` is not written out (cmdline-for), one in
