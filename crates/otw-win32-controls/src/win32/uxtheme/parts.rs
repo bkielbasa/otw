@@ -71,6 +71,9 @@ pub struct Row {
     pub border: bool,
     /// A dark-mode sub-application's part Windows draws dark.
     pub dark: bool,
+    /// TMT_BORDERSIZE where TMT_BGTYPE is BT_BORDERFILL and
+    /// TMT_CONTENTMARGINS is absent (GetThemeBackgroundContentRect, #3112).
+    pub border_inset: i8,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -89,8 +92,9 @@ pub const fn r(
     fill: Fill,
     border: bool,
     dark: bool,
+    border_inset: i8,
 ) -> Row {
-    Row { class, part, state, defined, min, size, draw, sizing, content, font, ink, fill, border, dark }
+    Row { class, part, state, defined, min, size, draw, sizing, content, font, ink, fill, border, dark, border_inset }
 }
 
 /// The face of every font Windows' style gives.

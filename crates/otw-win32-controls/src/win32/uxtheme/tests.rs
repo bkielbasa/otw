@@ -1688,3 +1688,125 @@ impl Probe<'_> {
         }
     }
 }
+
+/// riched2951.c (#3112, Windows Server 2022 and 2025, x86 and x64, with
+/// and without comctl32 6): GetThemeBackgroundContentRect on EDIT
+/// EP_EDITTEXT (states 1 and 4) insets by TMT_BORDERSIZE (1) on all four
+/// sides because TMT_BGTYPE is BT_BORDERFILL and TMT_CONTENTMARGINS is
+/// absent (leaving inverted rectangles unclamped), and
+/// GetThemeBackgroundExtent expands by the same pixel. Parts with
+/// TMT_CONTENTMARGINS 0,0,0,0 (EP_EDITBORDER_NOSCROLL) or BT_IMAGEFILE
+/// without content margins (EP_BACKGROUND, BP_GROUPBOX) do not inset.
+#[test]
+fn edit_content_rect_insets_by_borderfill_border_size() {
+    for comctl6 in [false, true] {
+        for (ctx, mut m) in [crate::win32::nt6::testing::x86(), crate::win32::nt6::testing::x64()] {
+            ctx.shared.borrow_mut().uxtheme.themed = comctl6;
+            some_windows(&ctx);
+            let name = 0x1000u32;
+            let units: Vec<u16> = "EDIT".encode_utf16().collect();
+            unicode::write_wide_at(&mut m, u64::from(name), &units, true);
+            let call64 = |m: &mut Sparse, fn_name: &str, args: &[u64]| -> u32 {
+                let low: Vec<u32> = args.iter().map(|&a| a as u32).collect();
+                crate::win32::x64::as_call(&ctx, args, || ux(&ctx, m, fn_name, &low))
+            };
+            let edit = call64(&mut m, "OpenThemeData", &[0x50, u64::from(name)]);
+            assert_eq!(edit, handle(Class::Edit));
+            let (in_va, out_va, ext_va) = (0x1100u64, 0x1200u64, 0x1300u64);
+            for state in [1u64, 4] {
+                // TMT_CONTENTMARGINS itself remains absent on EP_EDITTEXT.
+                assert_eq!(
+                    call64(&mut m, "GetThemeMargins", &[u64::from(edit), 0, 1, state, u64::from(tmt::CONTENTMARGINS), 0, out_va]),
+                    E_PROP_ID_UNSUPPORTED,
+                );
+                for (input, expected) in [
+                    (Rect::new(0, 0, 100, 40), Rect::new(1, 1, 99, 39)),
+                    (Rect::new(5, 25, 15, 25), Rect::new(6, 26, 14, 24)),
+                    (Rect::new(5, 25, 5, 25), Rect::new(6, 26, 4, 24)),
+                ] {
+                    gdi::write_rect_at(&mut m, in_va, input).unwrap();
+                    assert_eq!(call64(&mut m, "GetThemeBackgroundContentRect", &[u64::from(edit), 0, 1, state, in_va, out_va]), S_OK);
+                    assert_eq!(gdi::read_rect_at(&mut m, out_va), Some(expected), "comctl6={comctl6} ptr={} state={state} in={input:?}", m.ptr_size());
+                    assert_eq!(call64(&mut m, "GetThemeBackgroundExtent", &[u64::from(edit), 0, 1, state, out_va, ext_va]), S_OK);
+                    assert_eq!(gdi::read_rect_at(&mut m, ext_va), Some(input), "extent inverse comctl6={comctl6} state={state} in={input:?}");
+                }
+                gdi::write_rect_at(&mut m, in_va, Rect::new(0, 0, 100, 40)).unwrap();
+                assert_eq!(call64(&mut m, "GetThemeBackgroundExtent", &[u64::from(edit), 0, 1, state, in_va, ext_va]), S_OK);
+                assert_eq!(gdi::read_rect_at(&mut m, ext_va), Some(Rect::new(-1, -1, 101, 41)));
+            }
+            // EP_BACKGROUND (3, BT_IMAGEFILE, no content margins),
+            // EP_EDITBORDER_NOSCROLL (6, TMT_CONTENTMARGINS = 0,0,0,0) and
+            // BUTTON BP_GROUPBOX (4, BT_IMAGEFILE, no content margins) stay unchanged.
+            let whole = Rect::new(0, 0, 100, 40);
+            gdi::write_rect_at(&mut m, in_va, whole).unwrap();
+            for (th, part) in [(edit, 3u64), (edit, 6), (handle(Class::Button), 4)] {
+                assert_eq!(call64(&mut m, "GetThemeBackgroundContentRect", &[u64::from(th), 0, part, 1, in_va, out_va]), S_OK);
+                assert_eq!(gdi::read_rect_at(&mut m, out_va), Some(whole), "theme={th:#x} part={part}");
+            }
+        }
+    }
+}
+
+/// Across every class, sub-application variant, part and state measured in
+/// theme488 and theme488b, GetThemeBackgroundContentRect and
+/// GetThemeBackgroundExtent follow TMT_CONTENTMARGINS where defined and
+/// TMT_BORDERSIZE where TMT_BGTYPE is BT_BORDERFILL (#3112).
+#[test]
+fn content_and_extent_rects_follow_borderfill_across_windows_tables() {
+    const SUBAPPS: [&str; 2] = [include_str!("../testdata/theme488b-subapps-windows.txt"), include_str!("../testdata/theme488b-subapps-windows2025.txt")];
+    let ctx = themed_ctx();
+    let mut memory = Sparse::new(4);
+    let bounds = Rect::new(0, 0, 100, 40);
+    gdi::write_rect(&mut memory, 0x300, bounds);
+    let mut check_table = |text: &str, subapps: bool| {
+        let mut theme = 0u32;
+        let mut part = 0u32;
+        let mut rows = 0usize;
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("class ") {
+                let name = rest.split_whitespace().next().unwrap();
+                let keep = if subapps { rest.contains("differs") } else { !name.contains("::") && rest.ends_with("open=1") };
+                theme = if keep {
+                    let list = wide(&mut memory, 0x100, name);
+                    ux(&ctx, &mut memory, "OpenThemeData", &[0, list])
+                } else {
+                    0
+                };
+                continue;
+            }
+            if theme == 0 {
+                continue;
+            }
+            let state = if let Some(rest) = line.strip_prefix("part ") {
+                part = rest.split_whitespace().nth(1).unwrap().parse().unwrap();
+                1u32
+            } else if let Some(rest) = line.strip_prefix("  state ") {
+                rest.split_whitespace().next().unwrap().parse().unwrap()
+            } else {
+                continue;
+            };
+            let (l, r, t, b) = match word(line, "content") {
+                "-" => {
+                    let bsize: i32 = word(line, "bsize").parse().unwrap();
+                    let bg: i32 = word(line, "bg").parse().unwrap();
+                    let inset = if bg == 1 && bsize > 0 { bsize } else { 0 };
+                    (inset, inset, inset, inset)
+                }
+                margins => {
+                    let mut nums = margins.split(',').map(|n| n.parse::<i32>().unwrap());
+                    (nums.next().unwrap(), nums.next().unwrap(), nums.next().unwrap(), nums.next().unwrap())
+                }
+            };
+            let want_content = Rect::new(l, t, 100 - r, 40 - b);
+            let want_extent = Rect::new(-l, -t, 100 + r, 40 + b);
+            assert_eq!(ux(&ctx, &mut memory, "GetThemeBackgroundContentRect", &[theme, 0, part, state, 0x300, 0x400]), S_OK, "{line}");
+            assert_eq!(gdi::read_rect(&mut memory, 0x400), Some(want_content), "content: {line}");
+            assert_eq!(ux(&ctx, &mut memory, "GetThemeBackgroundExtent", &[theme, 0, part, state, 0x300, 0x500]), S_OK, "{line}");
+            assert_eq!(gdi::read_rect(&mut memory, 0x500), Some(want_extent), "extent: {line}");
+            rows += 1;
+        }
+        rows
+    };
+    assert_eq!(check_table(WINDOWS_2022.split("== dark").next().unwrap(), false), 853);
+    assert!(check_table(&SUBAPPS.join("\n"), true) > 2000);
+}
