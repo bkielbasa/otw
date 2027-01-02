@@ -921,6 +921,12 @@ pub fn status_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, ms
         0x414 => with_status(ctx, hwnd, |s| if wparam as i32 == -1 { s.simple_icon } else { s.icons.get(&wparam).copied().unwrap_or(0) }),
         // The rest.
         0x400..=0x4FF => 0,
+        // Child controls' WM_NOTIFY handed on to the status bar's parent
+        // in the status bar's format (#2569).
+        0x004E => {
+            let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
+            crate::win32::forward_notify::forward_notify(ctx, memory, hwnd, parent, wparam, lparam)
+        }
         // CCM_SETBKCOLOR
         0x2001 => 0xFF00_0000,
         0x2007 | 0x2008 => 5,

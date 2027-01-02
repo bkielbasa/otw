@@ -928,7 +928,7 @@ pub fn trackbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
             0
         }
         // WM_NOTIFY from its tooltip (#982).
-        WM_NOTIFY if lparam != 0 => tip_notify(ctx, memory, hwnd, wparam, lparam).unwrap_or(0),
+        WM_NOTIFY => tip_notify(ctx, memory, hwnd, wparam, lparam).unwrap_or(0),
         // WM_GETDLGCODE: DLGC_WANTARROWS.
         0x0087 => 1,
         // WM_KEYDOWN: a step for the arrows, the page keys, Home and End

@@ -3632,6 +3632,8 @@ GUARDED |= {"InitPropVariantFromCLSID"}
 GUARDED |= {"glGetVertexAttribdv"}
 # The UCRT's other _atodbl forms (#2956).
 GUARDED |= {"_atoflt", "_atoflt_l", "_atodbl_l", "_atoldbl", "_atoldbl_l"}
+# SysPager and container WM_NOTIFY forwarding (#2569).
+GUARDED |= {"OTW_PagerProc", "OTW_TabProc", "OTW_RebarProc", "OTW_ToolbarProc", "OTW_StatusProc"}
 
 
 if __name__ == "__main__":

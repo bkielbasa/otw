@@ -1515,16 +1515,13 @@ pub fn tab_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, msg: 
             scroll::sync_keeping(ctx, memory, hwnd);
             answer
         }
-        // The up-down's UDN_DELTAPOS goes on to the parent, whose answer
-        // is the control's (#917: "the parent: WM_NOTIFY UDN_DELTAPOS
-        // from msctls_updown32 (id 1, wParam 1): position 0, delta 1").
+        // Notifications from controls inside the tab control (the
+        // up-down's UDN_DELTAPOS #917, a child control's, or a tooltip's
+        // TTN_GETDISPINFO #2569) go on to the parent in the tab control's
+        // format, whose answer is the tab control's.
         WM_NOTIFY => {
-            let from = View::new(memory, &crate::win32::x64::NMHDR, lparam).get32(memory, 0);
             let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-            if from != 0 && from == with_tabs(ctx, hwnd, |t| t.updown) && parent != 0 {
-                return user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam);
-            }
-            0
+            crate::win32::forward_notify::forward_notify(ctx, memory, hwnd, parent, wparam, lparam)
         }
         // WM_HSCROLL, the up-down's or a program's own: SB_THUMBPOSITION
         // with a tab that can be the first one shown scrolls to it; the

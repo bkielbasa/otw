@@ -866,7 +866,7 @@ CRATES = [
                        "win32::crt_heap64", "win32::crt_heap64_tests",
                        "win32::crt_math64", "win32::crt_math64_tests",
                        "win32::crt_pool_tests"]),
-    ("otw-win32-comctl", ["win32::browsefolder", "win32::browsefolder_tests", "win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::flatsb", "win32::flatsb_tests", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips", "win32::taskdialog", "win32::syslink", "win32::helpers"]),
+    ("otw-win32-comctl", ["win32::browsefolder", "win32::browsefolder_tests", "win32::comctl32", "win32::listsort", "win32::listselect", "win32::commctrl", "win32::flatsb", "win32::flatsb_tests", "win32::treeview", "win32::rebar", "win32::tabs", "win32::imagelist_stream", "win32::header", "win32::datetime", "win32::monthcal", "win32::updown", "win32::trackbar", "win32::tooltips", "win32::taskdialog", "win32::syslink", "win32::pager", "win32::forward_notify", "win32::helpers"]),
     ("otw-win32-dialogs", ["win32::apps", "win32::comdlg32", "win32::comdlg32_high_tests",
                            "win32::filedlg", "win32::filedlg_bars", "win32::filedlg_bars_tests", "win32::filedlg_combo_tests",
                            "win32::filedlg_ext", "win32::filedlg_ext_tests", "win32::filedlg_first_tests", "win32::filedlg_folder_tests",

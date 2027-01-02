@@ -78,17 +78,20 @@ fn relay_to(ctx: &ApiContext, memory: &mut dyn GuestMemory, tip: u32, control: u
 }
 
 /// TTN_GETDISPINFOW from control `hwnd`'s tooltip, forwarded to the
-/// control's parent: the W one alone while the control's format is
-/// Unicode (#1211; tip1211.c, run 50837291482, comctl32 versions 5 and
-/// 6), else the A one alone, its text brought back as UTF-16 (#2240;
-/// nf2240.c, run 52392383086: a toolbar, a status bar, a trackbar).
-/// Returns the parent's answer.
-pub(crate) fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, parent: u32, block: u32) -> u32 {
+/// control's parent at a whole `NMTTDISPINFOW` address: the W one alone
+/// while the control's format is Unicode (#1211; tip1211.c, run
+/// 50837291482, comctl32 versions 5 and 6), else the A one alone, its
+/// text brought back as UTF-16 (#2240, #2569; nf2240.c, run 52392383086:
+/// a toolbar, a status bar, a trackbar, a tab control). Returns the
+/// parent's answer.
+pub(crate) fn forward_dispinfo_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, parent: u32, block: u64) -> u32 {
     let x64 = memory.ptr_size() == 8;
-    let view = View::new(memory, &DISPINFO_W, block);
+    let view = View::new_at(memory, &DISPINFO_W, block);
     let id = view.get(memory, 1);
     if crate::win32::controls::sends_wide(ctx, hwnd) {
-        return user::send(ctx, memory, parent, WM_NOTIFY, id as u32, block);
+        return crate::win32::x64::with_whole(ctx, &[u64::from(WM_NOTIFY), id, block], || {
+            user::send(ctx, memory, parent, WM_NOTIFY, id as u32, block as u32)
+        });
     }
     let (from, hinst, flags, lparam) = (view.get32(memory, 0), view.get(memory, DI_HINST), view.get32(memory, DI_FLAGS), view.get(memory, DI_LPARAM));
     let a = new_dispinfo(ctx, memory, from, id, TTN_GETDISPINFOA, flags, lparam, false);
@@ -98,14 +101,16 @@ pub(crate) fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     let av = View::new(memory, &DISPINFO_A, a);
     av.set_wide(memory, DI_HINST, hinst);
     // (The text the control put in szText, a trackbar's position.)
-    let own = view.at(DI_SZTEXT);
-    if view.get32(memory, DI_TEXT) == own {
-        let mut text = unicode::wide_to_ansi(&unicode::read_wstr_at(memory, u64::from(own)));
+    let own = view.at_whole(DI_SZTEXT);
+    if view.get(memory, DI_TEXT) == own {
+        let mut text = unicode::wide_to_ansi(&unicode::read_wstr_at(memory, own));
         text.truncate(79);
         text.push(0);
         let _ = memory.write_bytes(av.at(DI_SZTEXT), &text);
     }
-    let answer = user::send(ctx, memory, parent, WM_NOTIFY, id as u32, a);
+    let answer = crate::win32::x64::with_whole(ctx, &[u64::from(WM_NOTIFY), id, u64::from(a)], || {
+        user::send(ctx, memory, parent, WM_NOTIFY, id as u32, a)
+    });
     let (hinst, flags, lparam) = (av.get(memory, DI_HINST), av.get32(memory, DI_FLAGS), av.get(memory, DI_LPARAM));
     view.set_wide(memory, DI_HINST, hinst);
     view.set(memory, DI_FLAGS, flags);
@@ -114,9 +119,9 @@ pub(crate) fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
     if raw != 0 && raw < 0x10000 {
         view.set(memory, DI_TEXT, raw as u32);
     } else if raw != 0 && raw != callback_ptr(x64) {
-        let units = unicode::ansi_to_wide(&crate::win32::read_cstr(memory, raw as u32));
+        let units = unicode::ansi_to_wide(&crate::win32::read_cstr_at(memory, raw));
         if !units.is_empty() {
-            set_dispinfo_text(ctx, memory, block, &units);
+            set_dispinfo_text_at(ctx, memory, block, &units);
         }
     }
     user::free_scratch(ctx, a);
@@ -125,21 +130,21 @@ pub(crate) fn forward_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
 
 /// Text into an NMTTDISPINFOW: in its szText if it fits, else in a block
 /// of the control's (kept until the next).
-fn set_dispinfo_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, units: &[u16]) {
-    let view = View::new(memory, &DISPINFO_W, block);
+fn set_dispinfo_text_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u64, units: &[u16]) {
+    let view = View::new_at(memory, &DISPINFO_W, block);
     if units.len() < 80 {
-        let at = view.at(DI_SZTEXT);
-        unicode::write_wide(memory, at, units, true);
-        view.set(memory, DI_TEXT, at);
+        let at = view.at_whole(DI_SZTEXT);
+        unicode::write_wide_at(memory, at, units, true);
+        view.set_wide(memory, DI_TEXT, at);
         return;
     }
-    set_dispinfo_block(ctx, memory, block, units);
+    set_dispinfo_block_at(ctx, memory, block, units);
 }
 
 /// Text into a block of the control's (kept until the next), lpszText
 /// pointing at it.
-fn set_dispinfo_block(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u32, units: &[u16]) {
-    let view = View::new(memory, &DISPINFO_W, block);
+fn set_dispinfo_block_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, block: u64, units: &[u16]) {
+    let view = View::new_at(memory, &DISPINFO_W, block);
     let long = user::scratch(ctx, (units.len() as u32 + 1) * 2);
     if long != 0 {
         unicode::write_wide(memory, long, units, true);
@@ -190,18 +195,28 @@ pub fn toolbar_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32
             }
             None
         }
-        WM_NOTIFY if lparam != 0 => {
-            let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
+        WM_NOTIFY => {
+            let (w_whole, at) = crate::win32::x64::relayed_params(ctx, WM_NOTIFY, wparam, lparam);
+            if at == 0 {
+                return None;
+            }
+            let view = View::new_at(memory, &crate::win32::x64::NMHDR, at);
             let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
             match code {
                 // From any tooltip as from its own, TBSTYLE_TOOLTIPS or
                 // not (#1296; tb1296.c, run 50988969783).
-                TTN_GETDISPINFOW => Some(toolbar_dispinfo(ctx, memory, hwnd, lparam)),
+                TTN_GETDISPINFOW => Some(toolbar_dispinfo(ctx, memory, hwnd, at)),
                 // Passed to the parent as it came, nothing asked before it
                 // (#1211; tip1211.c, run 50837291482), for any id (#1296).
                 TTN_GETDISPINFOA => {
                     let (parent, _) = crate::win32::commctrl::toolbar_notify_target(ctx, hwnd);
-                    Some(if exists(ctx, parent) { user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam) } else { 0 })
+                    Some(if exists(ctx, parent) {
+                        crate::win32::x64::with_whole(ctx, &[u64::from(WM_NOTIFY), w_whole, at], || {
+                            user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam)
+                        })
+                    } else {
+                        0
+                    })
                 }
                 TTN_SHOW | TTN_POP if tip != 0 && from == tip => Some(0),
                 _ => None,
@@ -304,8 +319,8 @@ pub fn toolbar_buttons_changed(ctx: &ApiContext, hwnd: u32) {
 /// `idFrom`: the parent's TBN_GETINFOTIP, else the parent's
 /// TTN_GETDISPINFO, else a label TBSTYLE_EX_MIXEDBUTTONS hides in a
 /// TBSTYLE_LIST toolbar.
-fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u32) -> u32 {
-    let view = View::new(memory, &DISPINFO_W, block);
+fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u64) -> u32 {
+    let view = View::new_at(memory, &DISPINFO_W, block);
     let command = view.get32(memory, 1);
     let buttons = crate::win32::commctrl::tip_buttons(ctx, hwnd);
     let Some(button) = buttons.iter().find(|b| b.command == command && !b.separator) else { return 0 };
@@ -342,21 +357,21 @@ fn toolbar_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, b
         // lpszText at the toolbar's own copy, szText left alone (#1296;
         // tb1296.c, run 50988969783: "other \"InfoW\"").
         if !units.is_empty() {
-            set_dispinfo_block(ctx, memory, block, &units);
+            set_dispinfo_block_at(ctx, memory, block, &units);
             return 0;
         }
     }
-    let answer = forward_dispinfo(ctx, memory, hwnd, parent, block);
+    let answer = forward_dispinfo_at(ctx, memory, hwnd, parent, block);
     // A label TBSTYLE_EX_MIXEDBUTTONS hides in a TBSTYLE_LIST toolbar,
     // where the parent left lpszText at an empty text; a toolbar without
     // TBSTYLE_LIST shows every label and gives none (#1211; tip1211.c,
     // run 50837291482, comctl32 versions 5 and 6, I_IMAGENONE buttons
     // too). lpszText then points at the toolbar's own copy.
     let raw = view.get(memory, DI_TEXT);
-    let left_empty = raw >= 0x10000 && memory.read_bytes(raw as u32, 2).is_some_and(|b| b == [0, 0]);
+    let left_empty = raw >= 0x10000 && memory.read_bytes_at(raw, 2).is_some_and(|b| b == [0, 0]);
     let hidden = style_of(ctx, hwnd) & TBSTYLE_LIST != 0 && button.ex_style & TBSTYLE_EX_MIXEDBUTTONS != 0 && button.style & BTNS_SHOWTEXT == 0;
     if left_empty && hidden && !button.label.is_empty() {
-        set_dispinfo_block(ctx, memory, block, &button.label);
+        set_dispinfo_block_at(ctx, memory, block, &button.label);
     }
     answer
 }
@@ -396,15 +411,25 @@ pub fn status_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
             }
             None
         }
-        WM_NOTIFY if lparam != 0 => {
-            let view = View::new(memory, &crate::win32::x64::NMHDR, lparam);
+        WM_NOTIFY => {
+            let (w_whole, at) = crate::win32::x64::relayed_params(ctx, WM_NOTIFY, wparam, lparam);
+            if at == 0 {
+                return None;
+            }
+            let view = View::new_at(memory, &crate::win32::x64::NMHDR, at);
             let (from, code) = (view.get32(memory, 0), view.get32(memory, 2));
             match code {
-                TTN_GETDISPINFOW => Some(status_dispinfo(ctx, memory, hwnd, lparam)),
+                TTN_GETDISPINFOW => Some(status_dispinfo(ctx, memory, hwnd, at)),
                 // Passed to the parent as it came, for any part.
                 TTN_GETDISPINFOA => {
                     let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-                    Some(if exists(ctx, parent) { user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam) } else { 0 })
+                    Some(if exists(ctx, parent) {
+                        crate::win32::x64::with_whole(ctx, &[u64::from(WM_NOTIFY), w_whole, at], || {
+                            user::send(ctx, memory, parent, WM_NOTIFY, wparam, lparam)
+                        })
+                    } else {
+                        0
+                    })
                 }
                 TTN_SHOW | TTN_POP if tip != 0 && from == tip => Some(0),
                 _ => None,
@@ -520,19 +545,19 @@ fn status_shows_tip(ctx: &ApiContext, hwnd: u32, id: u32) -> bool {
 /// parent's TTN_GETDISPINFOW (no A after it), and if lpszText still
 /// points at an empty szText, the bar's copy of the part's tip, or NULL
 /// when SB_SETTIPTEXT gave none.
-fn status_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u32) -> u32 {
-    let view = View::new(memory, &DISPINFO_W, block);
+fn status_dispinfo(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, block: u64) -> u32 {
+    let view = View::new_at(memory, &DISPINFO_W, block);
     let part = view.get32(memory, 1);
     if !status_shows_tip(ctx, hwnd, part) {
         return 0;
     }
     let parent = ctx.shared.borrow().gui.window(hwnd).map_or(0, |w| w.parent);
-    let answer = if exists(ctx, parent) { forward_dispinfo(ctx, memory, hwnd, parent, block) } else { 0 };
-    let sz = view.at(DI_SZTEXT);
-    let untouched = view.get(memory, DI_TEXT) == u64::from(sz) && memory.read_bytes(sz, 2).is_none_or(|b| b == [0, 0]);
+    let answer = if exists(ctx, parent) { forward_dispinfo_at(ctx, memory, hwnd, parent, block) } else { 0 };
+    let sz = view.at_whole(DI_SZTEXT);
+    let untouched = view.get(memory, DI_TEXT) == sz && memory.read_bytes_at(sz, 2).is_none_or(|b| b == [0, 0]);
     if untouched {
         match control_tip(ctx, hwnd).and_then(|c| c.texts.get(&part).cloned()) {
-            Some(tip) => set_dispinfo_block(ctx, memory, block, &tip),
+            Some(tip) => set_dispinfo_block_at(ctx, memory, block, &tip),
             None => view.set_wide(memory, DI_TEXT, 0),
         }
     }
