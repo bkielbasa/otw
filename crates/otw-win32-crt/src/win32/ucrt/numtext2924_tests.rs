@@ -277,14 +277,6 @@ fn the_writers_write_the_locales_decimal_point() {
             assert!(p.choose(UCRT, 0, locale).is_some());
             for line in lines(&format!("F loc={locale} fmt=")) {
                 let format = &line[line.find("fmt=[").unwrap() + 5..line.find("] ").unwrap()];
-                if format.to_ascii_lowercase() == "%a" {
-                    // (OTW cuts %a's zeros, the UCRT does not: the point
-                    // alone is looked at.)
-                    let (narrow, wide) = p.print(format, 1234567.5, 0);
-                    let point = if locale == "C" { '.' } else { ',' };
-                    assert!(narrow.contains(point) && wide == narrow, "{format}: {narrow}");
-                    continue;
-                }
                 let mut here = format!("F loc={locale} fmt=[{format}]");
                 for value in VALUES {
                     let (narrow, wide) = p.print(format, value, 0);

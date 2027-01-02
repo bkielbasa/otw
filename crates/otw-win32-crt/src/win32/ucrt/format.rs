@@ -48,8 +48,15 @@ pub(super) fn ascii(text: &str) -> Vec<u16> {
     text.bytes().map(u16::from).collect()
 }
 
-/// Format a floating-point number for %e, %f, %g, %a.
+/// Format a floating-point number for %e, %f, %g, %a in the UCRT.
+#[cfg(test)]
 pub(super) fn format_float(value: f64, conversion: u8, precision: Option<usize>, alternate: bool) -> String {
+    format_float_in(value, conversion, precision, alternate, false)
+}
+
+/// Format a floating-point number for %e, %f, %g, %a; `msvcrt` selects
+/// MSVCRT.DLL's six-digit default for `%a` (#2957).
+pub(super) fn format_float_in(value: f64, conversion: u8, precision: Option<usize>, alternate: bool, msvcrt: bool) -> String {
     // Rust's formatting takes a precision of at most 65535 (a larger one
     // panics); a double has 17 significant digits, the rest are zeros.
     let precision = precision.map(|p| p.min(FLOAT_PRECISION_LARGEST));
@@ -83,25 +90,41 @@ pub(super) fn format_float(value: f64, conversion: u8, precision: Option<usize>,
         }
         b'e' => exp_form(value, precision.unwrap_or(6)),
         b'a' => {
-            // Hexadecimal: 0x1.hhhp+d.
+            // Hexadecimal: 0x1.hhhp+d. With no precision, the UCRT writes
+            // all 13 fraction digits while MSVCRT.DLL writes six (#2957).
             let bits = value.to_bits();
             let negative = bits >> 63 != 0;
-            let exponent = ((bits >> 52) & 0x7FF) as i32;
+            let raw_exp = ((bits >> 52) & 0x7FF) as i32;
             let mantissa = bits & ((1 << 52) - 1);
-            let (lead, exponent) = if exponent == 0 {
+            let (mut lead, mut exponent) = if raw_exp == 0 {
                 (0, if mantissa == 0 { 0 } else { -1022 })
             } else {
-                (1, exponent - 1023)
+                (1, raw_exp - 1023)
             };
-            let mut hex = format!("{mantissa:013x}");
-            match precision {
-                Some(p) => hex.truncate(p),
-                None => {
-                    while hex.ends_with('0') {
-                        hex.pop();
-                    }
+            let digits = precision.unwrap_or(if msvcrt { 6 } else { 13 });
+            let hex = if digits < 13 {
+                let shift = 4 * (13 - digits);
+                let sig = (lead << 52) | mantissa;
+                let kept = sig >> shift;
+                let half = 1u64 << (shift - 1);
+                let dropped = sig & ((1u64 << shift) - 1);
+                let mut rounded = kept + u64::from(dropped > half || (dropped == half && kept & 1 != 0));
+                let frac_bits = 4 * digits;
+                lead = rounded >> frac_bits;
+                if lead == 2 {
+                    lead = 1;
+                    exponent += 1;
+                    rounded = 0;
                 }
-            }
+                let frac = rounded & ((1u64 << frac_bits) - 1);
+                if digits == 0 { String::new() } else { format!("{frac:0digits$x}") }
+            } else {
+                let mut hex = format!("{mantissa:013x}");
+                if digits > 13 {
+                    hex.extend(std::iter::repeat_n('0', digits - 13));
+                }
+                hex
+            };
             let dot = if hex.is_empty() && !alternate { "" } else { "." };
             format!("{}0x{lead}{dot}{hex}p{}{}", if negative { "-" } else { "" }, if exponent < 0 { '-' } else { '+' }, exponent.abs())
         }
@@ -176,6 +199,7 @@ pub(super) fn format(memory: &mut dyn GuestMemory, fmt: &[u16], va: u64, wide: b
 /// locale cannot convert: it is left out and the output goes on; errno
 /// alone (EILSEQ) says so (#796).
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(super) fn format_noting(
     memory: &mut dyn GuestMemory,
     fmt: &[u16],
@@ -293,6 +317,23 @@ pub(super) fn format_from(
     point: u8,
     lost: &mut bool,
     positional: bool,
+) -> Result<Vec<u16>, Vec<u16>> {
+    format_for(memory, fmt, va, wide, legacy_wide, ctype, point, lost, positional, false)
+}
+
+/// [`format_from`] for either runtime (`msvcrt`: MSVCRT.DLL).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn format_for(
+    memory: &mut dyn GuestMemory,
+    fmt: &[u16],
+    va: impl Into<u64>,
+    wide: bool,
+    legacy_wide: bool,
+    ctype: locale::Ctype,
+    point: u8,
+    lost: &mut bool,
+    positional: bool,
+    msvcrt: bool,
 ) -> Result<Vec<u16>, Vec<u16>> {
     // (The list whole, and what `%n` and `%s` point at: #2247.)
     let va: u64 = va.into();
@@ -476,7 +517,7 @@ pub(super) fn format_from(
             }
             b'e' | b'E' | b'f' | b'F' | b'g' | b'G' | b'a' | b'A' => {
                 let value = f64::from_bits(args.next(memory, 8));
-                let mut text = format_float(value, conversion, precision, alternate);
+                let mut text = format_float_in(value, conversion, precision, alternate, msvcrt);
                 // (The locale's decimal point, in %a too, #2924.)
                 if point != b'.' {
                     if let Some(dot) = text.find('.') {
@@ -628,3 +669,6 @@ pub(super) fn read_format(memory: &mut dyn GuestMemory, va: u64, wide: bool) -> 
 #[cfg(test)]
 #[path = "positional_tests.rs"]
 mod positional_tests;
+#[cfg(test)]
+#[path = "hexfloat_tests.rs"]
+mod hexfloat_tests;
