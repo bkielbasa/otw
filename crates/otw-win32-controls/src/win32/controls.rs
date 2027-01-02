@@ -448,25 +448,17 @@ pub fn dispatch(
                     0
                 });
             };
-            let dialog = create_dialog_at(ctx, memory, instance, u64::from(template), args[2], args[3], arg(4));
             if name == "CreateDialogParamA" {
-                return ok(dialog);
+                return ok(create_dialog_at(ctx, memory, instance, u64::from(template), args[2], args[3], arg(4)));
             }
-            if dialog == 0 {
-                return ok(u32::MAX);
-            }
-            ok(run_modal(ctx, memory, dialog, args[2]))
+            ok(dialog_box_at(ctx, memory, instance, u64::from(template), args[2], args[3], arg(4)))
         }
         "DialogBoxIndirectParamA" | "CreateDialogIndirectParamA" => {
             let instance = crate::win32::vmem::images::internal_address(ctx, memory, arg(0));
-            let dialog = create_dialog_at(ctx, memory, instance, arg(1), args[2], args[3], arg(4));
             if name == "CreateDialogIndirectParamA" {
-                return ok(dialog);
+                return ok(create_dialog_at(ctx, memory, instance, arg(1), args[2], args[3], arg(4)));
             }
-            if dialog == 0 {
-                return ok(u32::MAX);
-            }
-            ok(run_modal(ctx, memory, dialog, args[2]))
+            ok(dialog_box_at(ctx, memory, instance, arg(1), args[2], args[3], arg(4)))
         }
         "EndDialog" => {
             end_dialog(ctx, args[0], args[1]);
@@ -773,6 +765,8 @@ mod resuse2483_support;
 mod resuse2483_tests;
 #[cfg(test)]
 mod core_split_tests;
+#[cfg(test)]
+mod modal_owner_xproc_tests;
 
 /// USER32's built-in controls, dialogs, message boxes, menus and
 /// `uxtheme.dll`, registered with the Win32 core (#2821).

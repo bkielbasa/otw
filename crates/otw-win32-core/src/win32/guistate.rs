@@ -509,6 +509,10 @@ pub struct SentMessage {
     /// The WM_NCDESTROY of a window whose parent's thread ended (#856):
     /// the window is gone once its own thread has carried it out.
     pub destroys: bool,
+    /// Another process's `EnableWindow` of the window (#3082): carried
+    /// out on the window's own thread, answered with whether it was
+    /// disabled before.
+    pub enables: Option<bool>,
 }
 
 /// A SendMessage or SendMessageTimeout to HWND_BROADCAST in progress

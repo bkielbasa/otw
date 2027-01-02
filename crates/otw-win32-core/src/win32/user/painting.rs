@@ -741,14 +741,83 @@ pub fn draw_scroll_bar_arrows(
 /// EnableScrollBar's wArrows: both arrows disabled.
 pub const ESB_DISABLE_BOTH: u8 = 3;
 
+/// Whether `hwnd` (of this process or another) is enabled (`IsWindowEnabled`,
+/// #3082).
+pub fn is_window_enabled(ctx: &ApiContext, hwnd: u32) -> bool {
+    if let Some(geometry) = foreign_geometry(ctx, hwnd) {
+        return !geometry.disabled;
+    }
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| !w.disabled)
+}
+
+/// The top-level window `owner` (of this process or another) is in or is:
+/// what a modal dialog given `owner` disables and is owned by (#3080, #3082).
+pub fn owner_top(ctx: &ApiContext, owner: u32) -> u32 {
+    if owner == 0 {
+        return 0;
+    }
+    ctx.shared
+        .borrow()
+        .gui
+        .top_level_for(owner)
+        .unwrap_or_else(|| crate::win32::kobj::with(|k| k.embed.root(owner)))
+}
+
 /// EnableWindow: whether the window was disabled before (no window:
 /// false).
 pub fn enable_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, enable: bool) -> bool {
+    let target = crate::win32::xmsg::other_process(ctx, hwnd)
+        .or_else(|| crate::win32::xmsg::waited_for_enable(ctx, memory.current_thread(), hwnd, enable));
+    if let Some(target) = target {
+        return crate::win32::xmsg::enable_in(ctx, memory, target, hwnd, enable, true).unwrap_or(false);
+    }
+    enable_own_window_remote(ctx, memory, hwnd, enable, 0).unwrap_or(false)
+}
+
+/// `EnableWindow` inside a modal dialog's setup or teardown (#3082): never
+/// suspends the calling thread (`OffCpu`), returning `Some(was_disabled)`
+/// when the window (here or in another process) answered, `None` otherwise.
+pub fn enable_window_modal(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, enable: bool) -> Option<bool> {
+    if hwnd == 0 {
+        return None;
+    }
+    if let Some(target) = crate::win32::xmsg::other_process(ctx, hwnd) {
+        return crate::win32::xmsg::enable_in(ctx, memory, target, hwnd, enable, false);
+    }
+    enable_own_window_remote(ctx, memory, hwnd, enable, 0)
+}
+
+/// A modal dialog's owner window, disabled before the dialog is shown and
+/// enabled again while the dialog is still on show (`fgpass3081.md`, #3082).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ModalOwner {
+    pub hwnd: u32,
+    pub was_enabled: bool,
+}
+
+impl ModalOwner {
+    /// Resolve `owner` to its top-level window and disable it before the
+    /// modal dialog is shown.
+    pub fn disable(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32) -> Self {
+        let hwnd = owner_top(ctx, owner);
+        let was_enabled = enable_window_modal(ctx, memory, hwnd, false) == Some(false);
+        Self { hwnd, was_enabled }
+    }
+
+    /// Enable the owner again (if [`Self::disable`] disabled it and this
+    /// process is not ending), while the dialog is still visible, before
+    /// `destroy_window`.
+    pub fn restore(&mut self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
+        if core::mem::take(&mut self.was_enabled) && !memory.stopping() {
+            enable_window_modal(ctx, memory, self.hwnd, true);
+        }
+    }
+}
+
+pub(super) fn enable_own_window_remote(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, enable: bool, remote: u64) -> Option<bool> {
     let previous = {
         let mut shared = ctx.shared.borrow_mut();
-        let Some(window) = shared.gui.window_mut(hwnd) else {
-            return false;
-        };
+        let window = shared.gui.window_mut(hwnd)?;
         let previous = window.disabled;
         window.disabled = !enable;
         if previous != window.disabled {
@@ -756,7 +825,12 @@ pub fn enable_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
         }
         previous
     };
+    if remote != 0 {
+        crate::win32::xmsg::set_fixed_reply(ctx, remote, u64::from(previous));
+    }
     if previous == enable {
+        crate::win32::embed::publish(ctx);
+        crate::win32::zorder::publish(ctx);
         // A window disabled while it has the mouse is told WM_CANCELMODE
         // first, whose DefWindowProc lets the capture go (#940, run
         // 50496517569).
@@ -771,8 +845,10 @@ pub fn enable_window(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
                 set_focus(ctx, memory, 0);
             }
         }
+        crate::win32::embed::publish(ctx);
+        crate::win32::zorder::publish(ctx);
     }
-    previous
+    Some(previous)
 }
 
 /// A bar's disabled arrows after EnableScrollBar(`arrows`):

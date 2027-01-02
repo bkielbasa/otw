@@ -555,6 +555,32 @@ pub fn top_activated_but(me: u32) -> Option<(u32, u32)> {
     kobj::with(|k| k.desktop_order()).into_iter().find(|&(pid, e)| pid != me && e.activatable && e.activated && !e.minimized).map(|(pid, e)| (pid, e.hwnd))
 }
 
+/// The top window in the desktop's Z order that can be activated and is
+/// owned by `owner` (directly or through a chain of owned windows): the
+/// modal dialog over a disabled window (#3082).
+pub fn foreign_modal_popup(owner: u32) -> Option<(u32, u32)> {
+    if owner == 0 {
+        return None;
+    }
+    let order = kobj::with(|k| k.desktop_order());
+    order.iter().copied().find_map(|(pid, entry)| {
+        if !entry.visible || entry.minimized || !entry.activatable || entry.owner == 0 {
+            return None;
+        }
+        let mut cur = entry.owner;
+        for _ in 0..16 {
+            if cur == owner {
+                return Some((pid, entry.hwnd));
+            }
+            cur = match order.iter().find(|(_, e)| e.hwnd == cur) {
+                Some((_, e)) if e.owner != 0 => e.owner,
+                _ => break,
+            };
+        }
+        None
+    })
+}
+
 /// Which window of another process than `me` gets the activation when
 /// `me`'s active window `hwnd` is minimized and `me` has none left to
 /// take it: the next in the desktop's order that can be activated,

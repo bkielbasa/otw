@@ -62,10 +62,7 @@ pub fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> u
         face: b"MS Shell Dlg 2".to_vec(),
     }));
     let (style, ex_style) = styles(&config);
-    let owner_top = {
-        let shared = ctx.shared.borrow();
-        if config.owner != 0 { shared.gui.top_level_for(config.owner).unwrap_or(config.owner) } else { 0 }
-    };
+    let owner_top = user::owner_top(ctx, config.owner);
     let title = title_of(ctx, &config);
     let named = |units: &[u16]| (unicode::ansi_per_unit(units), Some(units.to_vec()));
     // (Its size and its place once its parts are known.)
@@ -514,12 +511,13 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, config: Config) -> (u
     if dialog == 0 {
         return (default, 0, false);
     }
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner);
     user::show_window(ctx, memory, dialog, 5);
     let focus = start_focus(ctx, dialog, default);
     if focus != 0 {
         user::set_focus(ctx, memory, focus);
     }
-    let result = controls::run_modal_for(ctx, memory, dialog, owner);
+    let result = controls::run_modal_with(ctx, memory, dialog, modal_owner);
     let (radio, verified) = finish(ctx, memory, dialog);
     (if result == u32::MAX { IDCANCEL } else { result }, radio, verified)
 }

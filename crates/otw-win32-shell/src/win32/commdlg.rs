@@ -658,11 +658,7 @@ pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u64) -> 
     let client_w = if full { FULL_WIDTH } else { COMPACT_WIDTH };
     let (w, h) = (client_w + l + r, CLIENT_HEIGHT + t + b);
     let owner_top = if owner != 0 {
-        ctx.shared
-            .borrow()
-            .gui
-            .top_level_for(owner)
-            .unwrap_or(owner)
+        user::owner_top(ctx, owner)
     } else {
         ctx.shared.borrow().gui.active_hwnd
     };
@@ -933,13 +929,16 @@ pub fn choose_color(ctx: &ApiContext, memory: &mut dyn GuestMemory, cc: u64) -> 
     );
     sync_edits(ctx, memory);
 
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner_top);
     user::show_window(ctx, memory, dialog, 5);
     user::set_focus(ctx, memory, ok);
-    let result = controls::run_modal_keep(ctx, memory, dialog, owner_top);
+    let result = controls::run_modal_keep_with(ctx, memory, dialog, modal_owner);
     let state = ctx.shared.borrow_mut().ext.get_mut::<Option<ColorDialogState>>().take();
-    user::destroy_window(ctx, memory, dialog);
-    if owner_top != 0 && user::is_window(ctx, owner_top) {
-        user::activate(ctx, memory, owner_top, 1);
+    if !memory.stopping() {
+        user::destroy_window(ctx, memory, dialog);
+        if owner_top != 0 && user::is_window(ctx, owner_top) {
+            user::activate(ctx, memory, owner_top, 1);
+        }
     }
     let Some(state) = state else {
         return 0;

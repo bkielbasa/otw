@@ -971,22 +971,25 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) ->
         return None;
     }
     let owner_top = if request.owner != 0 {
-        ctx.shared.borrow().gui.top_level_for(request.owner).unwrap_or(request.owner)
+        user::owner_top(ctx, request.owner)
     } else {
         ctx.shared.borrow().gui.active_hwnd
     };
     let (dialog, edit) = open(ctx, memory, request, owner_top)?;
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner_top);
     user::show_window(ctx, memory, dialog, 5);
     announce(ctx, memory, dialog);
     // File name has the focus, its text selected (typing replaces it),
     // also when a listener named the file as the dialog came up.
     user::set_focus(ctx, memory, edit);
     user::send(ctx, memory, edit, EM_SETSEL, 0, u32::MAX);
-    let result = controls::run_modal_keep(ctx, memory, dialog, owner_top);
+    let result = controls::run_modal_keep_with(ctx, memory, dialog, modal_owner);
     let choice = finish(ctx, dialog);
-    user::destroy_window(ctx, memory, dialog);
-    if owner_top != 0 && user::is_window(ctx, owner_top) {
-        user::activate(ctx, memory, owner_top, 1);
+    if !memory.stopping() {
+        user::destroy_window(ctx, memory, dialog);
+        if owner_top != 0 && user::is_window(ctx, owner_top) {
+            user::activate(ctx, memory, owner_top, 1);
+        }
     }
     choice.filter(|_| result == 1)
 }
@@ -2534,6 +2537,10 @@ mod placed_tests;
 #[cfg(test)]
 #[path = "filedlg_owner_tests.rs"]
 mod owner_tests;
+
+#[cfg(test)]
+#[path = "filedlg_modal_xproc_tests.rs"]
+mod modal_xproc_tests;
 
 #[cfg(test)]
 #[path = "filedlg_layout_tests.rs"]

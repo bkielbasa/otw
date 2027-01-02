@@ -276,13 +276,7 @@ pub(super) fn dispatch_call(
             });
             ok(u32::from(top && args[0] != DESKTOP_HWND))
         }
-        "IsWindowEnabled" => ok(ctx
-            .shared
-            .borrow()
-            .gui
-            .window(args[0])
-            .map(|w| !w.disabled)
-            .unwrap_or(false) as u32),
+        "IsWindowEnabled" => ok(u32::from(is_window_enabled(ctx, args[0]))),
         "IsIconic" => ok(ctx
             .shared
             .borrow()

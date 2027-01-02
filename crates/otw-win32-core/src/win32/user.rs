@@ -224,6 +224,8 @@ mod activation_tests;
 #[cfg(test)]
 mod handed_owner_tests;
 #[cfg(test)]
+mod enable_xproc_tests;
+#[cfg(test)]
 mod refused_front_tests;
 #[cfg(test)]
 mod minimize_tests;
