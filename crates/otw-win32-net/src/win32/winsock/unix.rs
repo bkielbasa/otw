@@ -101,10 +101,10 @@ pub(super) const AF_UNIX: u32 = 1;
 const WSAESOCKTNOSUPPORT: u32 = 10044;
 const WSAENOPROTOOPT: u32 = 10042;
 const SOL_SOCKET: u32 = 0xFFFF;
-const IPPROTO_TCP: u32 = 6;
 const SO_ACCEPTCONN: u32 = 0x0002;
+const SO_DEBUG: u32 = 0x0001;
 const SO_REUSEADDR: u32 = 0x0004;
-const SO_KEEPALIVE: u32 = 0x0008;
+const SO_BROADCAST: u32 = 0x0020;
 const SO_LINGER: u32 = 0x0080;
 const SO_OOBINLINE: u32 = 0x0100;
 const SO_DONTLINGER: u32 = !SO_LINGER;
@@ -113,11 +113,15 @@ const SO_SNDBUF: u32 = 0x1001;
 const SO_RCVBUF: u32 = 0x1002;
 const SO_SNDTIMEO: u32 = 0x1005;
 const SO_ERROR: u32 = 0x1007;
+const SO_GROUP_ID: u32 = 0x2001;
+const SO_GROUP_PRIORITY: u32 = 0x2002;
+const SO_MAX_MSG_SIZE: u32 = 0x2003;
 const SO_PROTOCOL_INFOA: u32 = 0x2004;
 const SO_PROTOCOL_INFOW: u32 = 0x2005;
+const SO_CONDITIONAL_ACCEPT: u32 = 0x3002;
 const SO_UPDATE_ACCEPT_CONTEXT: u32 = 0x700B;
+const SO_CONNECT_TIME: u32 = 0x700C;
 const SO_UPDATE_CONNECT_CONTEXT: u32 = 0x7010;
-const TCP_NODELAY: u32 = 1;
 const MSG_OOB: u32 = 0x1;
 const MSG_PEEK: u32 = 0x2;
 const MSG_DONTROUTE: u32 = 0x4;
@@ -177,7 +181,9 @@ pub(super) struct Socket {
     state: State,
     receive_buffer: u32,
     send_buffer: u32,
+    debug: bool,
     reuse: bool,
+    conditional_accept: bool,
     /// SO_LINGER: on, seconds.
     linger: [u16; 2],
     receive_timeout: u32,
@@ -201,7 +207,9 @@ impl Socket {
             state: State::Fresh,
             receive_buffer: BUFFER,
             send_buffer: BUFFER,
+            debug: false,
             reuse: false,
+            conditional_accept: false,
             linger: [0, 0],
             receive_timeout: 0,
             send_timeout: 0,
@@ -960,35 +968,53 @@ fn shutdown(ctx: &ApiContext, s: u32, how: u32) -> Result<u32, u32> {
 }
 
 fn get_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, level: u32, option: u32, at: u64, length: u64) -> Result<u32, u32> {
-    let room = if length == 0 { 0 } else { memory.read_u32_at(length).ok_or(WSAEFAULT)? };
-    let value: Vec<u8> = {
+    if !is_unix(&ctx.shared.borrow(), s) {
+        return Err(WSAENOTSOCK);
+    }
+    if at == 0 || length == 0 {
+        return Err(WSAEFAULT);
+    }
+    let room = memory.read_u32_at(length).ok_or(WSAEFAULT)?;
+    if (room as i32) <= 0 {
+        return Err(WSAEFAULT);
+    }
+    let flex = |v: u32| v.to_le_bytes()[..(room.min(4) as usize)].to_vec();
+    let int = |v: u32| v.to_le_bytes().to_vec();
+    let (value, exact): (Vec<u8>, bool) = {
         let mut shared = ctx.shared.borrow_mut();
         let socket = socket_mut(&mut shared, s)?;
-        let int = |v: u32| v.to_le_bytes().to_vec();
         match (level, option) {
-            (SOL_SOCKET, SO_TYPE) => int(SOCK_STREAM as u32),
-            (SOL_SOCKET, SO_ACCEPTCONN) => int(u32::from(matches!(socket.state, State::Listening(_)))),
-            (SOL_SOCKET, SO_RCVBUF) => int(socket.receive_buffer),
-            (SOL_SOCKET, SO_SNDBUF) => int(socket.send_buffer),
-            (SOL_SOCKET, SO_REUSEADDR) => int(u32::from(socket.reuse)),
-            (SOL_SOCKET, SO_EXCLUSIVEADDRUSE | SO_OOBINLINE | SO_ERROR) => int(0),
-            (SOL_SOCKET, SO_DONTLINGER) => int(u32::from(socket.linger[0] == 0)),
-            (SOL_SOCKET, SO_RCVTIMEO) => int(socket.receive_timeout),
-            (SOL_SOCKET, SO_SNDTIMEO) => int(socket.send_timeout),
-            (SOL_SOCKET, SO_LINGER) => [socket.linger[0].to_le_bytes(), socket.linger[1].to_le_bytes()].concat(),
-            (SOL_SOCKET, SO_PROTOCOL_INFOW) => protocol_info(true),
-            (SOL_SOCKET, SO_PROTOCOL_INFOA) => protocol_info(false),
-            // (The length set to 0: `getopt-keepalive`, `getopt-nodelay`.)
-            (SOL_SOCKET, SO_KEEPALIVE) | (IPPROTO_TCP, TCP_NODELAY) => {
-                if length != 0 {
-                    let _ = memory.write_u32_at(length, 0);
-                }
+            (SOL_SOCKET, SO_DEBUG) => (flex(u32::from(socket.debug)), false),
+            (SOL_SOCKET, SO_ACCEPTCONN) => (flex(u32::from(matches!(socket.state, State::Listening(_)))), false),
+            (SOL_SOCKET, SO_REUSEADDR) => (flex(u32::from(socket.reuse)), false),
+            (SOL_SOCKET, SO_EXCLUSIVEADDRUSE | SO_OOBINLINE) => (flex(0), false),
+            (SOL_SOCKET, SO_DONTLINGER) => (flex(u32::from(socket.linger[0] == 0)), false),
+            (SOL_SOCKET, SO_CONDITIONAL_ACCEPT) => (flex(u32::from(socket.conditional_accept)), false),
+            (SOL_SOCKET, SO_TYPE) => (int(SOCK_STREAM as u32), true),
+            (SOL_SOCKET, SO_RCVBUF) => (int(socket.receive_buffer), true),
+            (SOL_SOCKET, SO_SNDBUF) => (int(socket.send_buffer), true),
+            (SOL_SOCKET, SO_ERROR | SO_GROUP_ID | SO_GROUP_PRIORITY) => (int(0), true),
+            (SOL_SOCKET, SO_RCVTIMEO) => (int(socket.receive_timeout), true),
+            (SOL_SOCKET, SO_SNDTIMEO) => (int(socket.send_timeout), true),
+            (SOL_SOCKET, SO_LINGER) => ([socket.linger[0].to_le_bytes(), socket.linger[1].to_le_bytes()].concat(), true),
+            (SOL_SOCKET, SO_CONNECT_TIME) => {
+                (int(if matches!(socket.state, State::Connected { .. }) { 0 } else { u32::MAX }), true)
+            }
+            (SOL_SOCKET, SO_MAX_MSG_SIZE) => {
+                return Err(if room < 4 { WSAEFAULT } else { WSAEOPNOTSUPP });
+            }
+            (SOL_SOCKET, SO_PROTOCOL_INFOW) => (protocol_info(true), true),
+            (SOL_SOCKET, SO_PROTOCOL_INFOA) => (protocol_info(false), true),
+            // SO_BROADCAST fails in msafd.dll without zeroing *optlen; all
+            // other unsupported options/levels fail in afunix.sys with *optlen = 0.
+            (SOL_SOCKET, SO_BROADCAST) => return Err(WSAENOPROTOOPT),
+            _ => {
+                let _ = memory.write_u32_at(length, 0);
                 return Err(WSAENOPROTOOPT);
             }
-            _ => return Err(WSAENOPROTOOPT),
         }
     };
-    if at == 0 || length == 0 || (room as usize) < value.len() {
+    if exact && (room as usize) < value.len() {
         return Err(WSAEFAULT);
     }
     memory.write_bytes_at(at, &value).ok_or(WSAEFAULT)?;
@@ -997,28 +1023,47 @@ fn get_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, level: u32
 }
 
 fn set_option(ctx: &ApiContext, memory: &mut dyn GuestMemory, s: u32, level: u32, option: u32, at: u64, length: u32) -> Result<u32, u32> {
-    let value = if at != 0 && length >= 4 { memory.read_u32_at(at) } else { None };
     let mut shared = ctx.shared.borrow_mut();
     let socket = socket_mut(&mut shared, s)?;
     if level == SOL_SOCKET && option == SO_UPDATE_ACCEPT_CONTEXT {
         return Ok(0);
     }
-    let Some(value) = value else { return Err(WSAEFAULT) };
+    if at == 0 && length != 0 {
+        return Err(WSAEFAULT);
+    }
+    let read_u32 = |memory: &mut dyn GuestMemory| -> Result<u32, u32> {
+        if at == 0 || length < 4 {
+            return Err(WSAEFAULT);
+        }
+        memory.read_u32_at(at).ok_or(WSAEFAULT)
+    };
     match (level, option) {
+        (SOL_SOCKET, SO_DEBUG) => socket.debug = read_u32(memory)? != 0,
         (SOL_SOCKET, SO_RCVBUF) => {
+            let value = read_u32(memory)?;
             socket.receive_buffer = value;
             if let State::Connected { conn, side, .. } = &socket.state {
                 conn::lock(conn).room[*side] = value as usize;
             }
         }
-        (SOL_SOCKET, SO_SNDBUF) => socket.send_buffer = value,
-        (SOL_SOCKET, SO_REUSEADDR) => socket.reuse = value != 0,
-        (SOL_SOCKET, SO_RCVTIMEO) => socket.receive_timeout = value,
-        (SOL_SOCKET, SO_SNDTIMEO) => socket.send_timeout = value,
-        (SOL_SOCKET, SO_LINGER) => socket.linger = [value as u16, (value >> 16) as u16],
-        (SOL_SOCKET, SO_DONTLINGER) => socket.linger[0] = u16::from(value == 0),
-        (SOL_SOCKET, SO_EXCLUSIVEADDRUSE) => return Err(WSAEINVAL),
-        (SOL_SOCKET, SO_OOBINLINE) => return Err(WSAEOPNOTSUPP),
+        (SOL_SOCKET, SO_SNDBUF) => socket.send_buffer = read_u32(memory)?,
+        (SOL_SOCKET, SO_REUSEADDR) => socket.reuse = read_u32(memory)? != 0,
+        (SOL_SOCKET, SO_RCVTIMEO) => socket.receive_timeout = read_u32(memory)?,
+        (SOL_SOCKET, SO_SNDTIMEO) => socket.send_timeout = read_u32(memory)?,
+        (SOL_SOCKET, SO_LINGER) => {
+            let value = read_u32(memory)?;
+            socket.linger = [value as u16, (value >> 16) as u16];
+        }
+        (SOL_SOCKET, SO_DONTLINGER) => socket.linger[0] = u16::from(read_u32(memory)? == 0),
+        (SOL_SOCKET, SO_CONDITIONAL_ACCEPT) => socket.conditional_accept = read_u32(memory)? != 0,
+        (SOL_SOCKET, SO_EXCLUSIVEADDRUSE) => {
+            read_u32(memory)?;
+            return Err(WSAEINVAL);
+        }
+        (SOL_SOCKET, SO_OOBINLINE) => {
+            read_u32(memory)?;
+            return Err(WSAEOPNOTSUPP);
+        }
         _ => return Err(WSAENOPROTOOPT),
     }
     Ok(0)

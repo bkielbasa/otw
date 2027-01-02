@@ -475,7 +475,7 @@ pub const PROVIDERS: [Provider; 2] = [
     Provider { name: "MSAFD Tcpip [TCP/IP]", kind: 1, protocol: 6, catalog_id: 1001, service_flags: 0x2_0066, message_size: 0 },
     // XP1_CONNECTIONLESS | MESSAGE_ORIENTED | SUPPORT_BROADCAST |
     // SUPPORT_MULTIPOINT | IFS_HANDLES
-    Provider { name: "MSAFD Tcpip [UDP/IP]", kind: 2, protocol: 17, catalog_id: 1002, service_flags: 0x2_0609, message_size: 65467 },
+    Provider { name: "MSAFD Tcpip [UDP/IP]", kind: 2, protocol: 17, catalog_id: 1002, service_flags: 0x2_0609, message_size: 65527 },
 ];
 
 /// Where the MSAFD provider lives.

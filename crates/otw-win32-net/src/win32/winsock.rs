@@ -137,6 +137,8 @@ struct SocketEntry {
     reports_off: bool,
     /// The control messages asked for, IP_PKTINFO and the like (#1550).
     control: cmsg::Asked,
+    /// Socket options kept for `getsockopt` (#2610).
+    options: sockopt::Options,
     /// A stream socket that connected without a bind (SO_BSP_STATE, #2265).
     never_bound: bool,
     /// A stream socket connected by connect or ConnectEx (FD_CONNECT is
@@ -541,6 +543,7 @@ impl WinSockState {
     /// A new socket as `handle`, a kernel handle of the process's
     /// (`SharedState::stand_in`): a multiple of 4, as Windows' sockets are.
     fn insert(&mut self, handle: u32, kind: GuestSocket, nonblocking: bool) {
+        let tcp = !matches!(kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. } | GuestSocket::Unix);
         self.sockets.insert(
             handle,
             SocketEntry {
@@ -563,7 +566,8 @@ impl WinSockState {
                 claim: None,
                 host_shared: false,
                 reports_off: false,
-                control: cmsg::Asked::default(),
+                control: cmsg::Asked::new(tcp),
+                options: sockopt::Options::new(tcp),
                 never_bound: false,
                 by_connect: false,
                 listens_tcp: false,
@@ -1246,121 +1250,12 @@ fn dispatch_answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &Stri
         "setsockopt" => {
             // (The value's place whole, #2021.)
             let value_at = whole_arg_in(&shared, args, 3);
-            let Some(entry) = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]) else {
-                return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
-            };
-            // SO_LINGER and SO_DONTLINGER (#1649).
-            if args[1] == 0xFFFF {
-                if let Some(set) = stream_end::set_option(entry, memory, args[2], value_at, args[4]) {
-                    return Some(match set {
-                        Ok(()) => ok(shared.ext.get_mut::<WinSockState>(), 0, count),
-                        Err(code) => fail(shared.ext.get_mut::<WinSockState>(), code, count),
-                    });
-                }
-            }
-            // SO_REUSEADDR and SO_EXCLUSIVEADDRUSE (#1575): a value of up
-            // to 4 bytes, any but 0 TRUE; none (a length of 0) changes
-            // nothing, no buffer is WSAEFAULT.
-            if args[1] == 0xFFFF && matches!(args[2], binds::SO_REUSEADDR | binds::SO_EXCLUSIVEADDRUSE) {
-                if value_at == 0 && args[4] != 0 {
-                    return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAEFAULT, count));
-                }
-                let bytes = memory.read_bytes_at(value_at, args[4].min(4) as usize).unwrap_or_default();
-                if bytes.is_empty() {
-                    return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
-                }
-                let on = bytes.iter().any(|&b| b != 0);
-                let entry = shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap();
-                return Some(match binds::set_option(entry.reuse, args[2], on) {
-                    Ok(reuse) => {
-                        entry.reuse = reuse;
-                        ok(shared.ext.get_mut::<WinSockState>(), 0, count)
-                    }
-                    Err(code) => fail(shared.ext.get_mut::<WinSockState>(), code, count),
-                });
-            }
-            // IP_PKTINFO and the other options a datagram's control
-            // messages come of (#1550).
-            let value = memory.read_bytes_at(value_at, args[4].min(4) as usize).unwrap_or_default();
-            let entry = shared.ext.get_mut::<WinSockState>().entry(args[0]).unwrap();
-            let udp = matches!(entry.kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. });
-            if let Some(set) = cmsg::set_option(&mut entry.control, udp, args[1], args[2], &value) {
-                return Some(match set {
-                    Ok(()) => ok(shared.ext.get_mut::<WinSockState>(), 0, count),
-                    Err(code) => fail(shared.ext.get_mut::<WinSockState>(), code, count),
-                });
-            }
-            // SO_RCVTIMEO (level SOL_SOCKET): milliseconds, 0 for ever.
-            // Other options are taken and change nothing.
-            if args[1] == 0xFFFF && args[2] == SO_RCVTIMEO && args[4] >= 4 {
-                let ms = memory.read_u32_at(value_at).unwrap_or(0);
-                entry.receive_timeout = (ms != 0).then(|| Duration::from_millis(u64::from(ms)));
-            }
-            // SO_SNDTIMEO: how long a blocking stream send waits for room
-            // (#1620).
-            if args[1] == 0xFFFF && args[2] == 0x1005 && args[4] >= 4 {
-                let ms = memory.read_u32_at(value_at).unwrap_or(0);
-                entry.unsent.timeout = (ms != 0).then(|| Duration::from_millis(u64::from(ms)));
-            }
-            ok(shared.ext.get_mut::<WinSockState>(), 0, count)
+            return Some(sockopt::set(&mut shared, memory, args[0], args[1], args[2], value_at, args[4], count));
         }
         "getsockopt" => {
             // (The value's and the length's places whole, #2021.)
             let (value_at, length_at) = (whole_arg_in(&shared, args, 3), whole_arg_in(&shared, args, 4));
-            if !shared.ext.get_mut::<WinSockState>().sockets.contains_key(&args[0]) {
-                return Some(fail(shared.ext.get_mut::<WinSockState>(), WSAENOTSOCK, count));
-            }
-            if args[1] == 0xFFFF && args[2] == bsp_state::SO_BSP_STATE {
-                return Some(bsp_state::get(&mut shared, memory, args[0], value_at, length_at, count)); // (#2265)
-            }
-            // SO_ERROR (level SOL_SOCKET): why a non-blocking connect
-            // failed; SO_TYPE and SO_RCVTIMEO what they are (a socket
-            // another process gave this one: as they were then, #1551);
-            // other options read as 0.
-            let entry = shared.ext.get_mut::<WinSockState>().sockets.get_mut(&args[0]).unwrap();
-            // SO_REUSEADDR and SO_EXCLUSIVEADDRUSE: 0 or 1, in as many of
-            // 4 bytes as there is room for, the length that many (#1575).
-            if args[1] == 0xFFFF && matches!(args[2], binds::SO_REUSEADDR | binds::SO_EXCLUSIVEADDRUSE) {
-                let value = binds::get_option(entry.reuse, args[2]);
-                if length_at != 0 {
-                    let room = memory.read_u32_at(length_at).unwrap_or(4).min(4);
-                    let _ = memory.write_bytes_at(value_at, &value.to_le_bytes()[..room as usize]);
-                    let _ = memory.write_u32_at(length_at, room);
-                }
-                return Some(ok(shared.ext.get_mut::<WinSockState>(), 0, count));
-            }
-            let value = match (args[1], args[2]) {
-                (0xFFFF, 0x1007) => {
-                    still_connecting(entry);
-                    std::mem::take(&mut entry.error)
-                }
-                (0xFFFF, SO_TYPE) => match entry.kind {
-                    GuestSocket::Unbound { kind, .. } => kind as u32,
-                    GuestSocket::Udp(_) => SOCK_DGRAM as u32,
-                    _ => SOCK_STREAM as u32,
-                },
-                (0xFFFF, SO_RCVTIMEO) => entry.receive_timeout.map_or(0, |timeout| timeout.as_millis() as u32),
-                (0xFFFF, option) if stream_end::get_option(entry, option).is_some() => stream_end::get_option(entry, option).unwrap_or(0),
-                // IP_PKTINFO and the like (#1550): refused of a TCP socket
-                // with the length 0.
-                (level, option) => {
-                    let udp = matches!(entry.kind, GuestSocket::Udp(_) | GuestSocket::Unbound { kind: SOCK_DGRAM, .. });
-                    match cmsg::get_option(&entry.control, udp, level, option) {
-                        Some(Err(code)) => {
-                            if length_at != 0 {
-                                let _ = memory.write_u32_at(length_at, 0);
-                            }
-                            return Some(fail(shared.ext.get_mut::<WinSockState>(), code, count));
-                        }
-                        Some(Ok(value)) => value,
-                        None => 0,
-                    }
-                }
-            };
-            if length_at != 0 {
-                let _ = memory.write_u32_at(value_at, value);
-            }
-            ok(shared.ext.get_mut::<WinSockState>(), 0, count)
+            return Some(sockopt::get(&mut shared, memory, args[0], args[1], args[2], value_at, length_at, count));
         }
         // getaddrinfo(node, service, hints, &result), and its UTF-16 twin:
         // one ADDRINFO per IPv4 address; the error is the value.
@@ -2678,6 +2573,7 @@ pub(crate) mod unreachable; // (#1546)
 mod address_wait; // (#1706)
 mod retry; // (#1736)
 mod cmsg; // (#1550)
+mod sockopt; // (#2610)
 mod bsp_state; // (#2265)
 mod shared_listeners; // (#2265)
 mod async_service; // (#2265)
@@ -2724,6 +2620,8 @@ mod ws2265_tests;
 mod name_spaces_tests; // (#2265)
 #[cfg(test)]
 mod startup_tests; // (#2265)
+#[cfg(test)]
+mod sockopt_tests; // (#2610)
 
 #[cfg(test)]
 mod tests;
