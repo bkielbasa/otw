@@ -31,16 +31,17 @@ fn bound(live: usize) -> u32 {
 }
 
 #[test]
-fn millions_of_shared_handles_across_two_processes_stay_small_and_never_alias_an_open_one() {
+fn twenty_thousand_shared_handles_across_two_processes_stay_small_and_never_alias_an_open_one() {
     // Each process makes an object and gives the other a handle to it;
     // both close theirs and the values go back (as `handle_values::closed`
     // gives them back once nothing of the process's names them). Every
-    // 100,000th pair stays open.
+    // 1,000th pair stays open; 20,000 pairs is about five quarantines per
+    // process.
     let mut k = Kernel::default();
     let (a, b) = (1, 2);
     let mut live: [HashSet<u32>; 2] = [HashSet::new(), HashSet::new()];
     let mut highest = 0;
-    for i in 0..1_500_000u32 {
+    for i in 0..20_000u32 {
         let (maker, other) = if i % 2 == 0 { (a, b) } else { (b, a) };
         let ours = k.create(maker, event()).unwrap();
         let theirs = k.duplicate(maker, ours, other, None).unwrap();
@@ -49,7 +50,7 @@ fn millions_of_shared_handles_across_two_processes_stay_small_and_never_alias_an
             assert!(!live[pid as usize - 1].contains(&value), "{i}: {value:#x} is an open handle of {pid}'s");
             highest = highest.max(value);
         }
-        if i % 100_000 == 0 {
+        if i % 1_000 == 0 {
             live[maker as usize - 1].insert(ours);
             live[other as usize - 1].insert(theirs);
         } else {

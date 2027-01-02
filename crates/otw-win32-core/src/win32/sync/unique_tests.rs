@@ -62,22 +62,27 @@ enum Kind {
 }
 
 #[test]
-fn twenty_thousand_files_and_searches_never_share_a_value() {
+fn five_thousand_files_and_searches_never_share_a_value() {
     let _drive = drive("many");
     with_probe(true, |p| {
         open(p, 0);
         let mut live: HashMap<u64, Kind> = HashMap::new();
         let mut ever = HashSet::new();
         let mut again = 0;
+        let bound = 0x204 + 4 * (crate::win32::handle_values::QUARANTINE as u64 + 128);
         let mut take = |live: &mut HashMap<u64, Kind>, h: u64, kind: Kind| {
             assert_eq!(h & 3, 0, "{kind:?} {h:#x}");
+            assert!(h < bound, "{kind:?} {h:#x}");
             // A value closed comes out again (#1466), never one open.
             if !ever.insert(h) {
                 again += 1;
             }
             assert!(live.insert(h, kind).is_none(), "{kind:?} {h:#x} names a live object");
         };
-        for i in 0..20_000u32 {
+        // 5,000 turns close ~5,075 files and searches, handing ~980
+        // values out again past the 4,096-value quarantine (#1466); the
+        // 0x10000 boundary (#1464) is checked directly below.
+        for i in 0..5_000u32 {
             let f = open(p, 0);
             take(&mut live, f, Kind::File);
             // Every 50th turn a search, kept open for a while; every
@@ -106,7 +111,7 @@ fn twenty_thousand_files_and_searches_never_share_a_value() {
         }
         // Values closed came out again, and they stay small (#1466).
         assert!(again > 0, "no value handed out again");
-        assert!(p.ctx.shared.borrow().kernel_handles.frontier() < 0x1_0200);
+        assert!(u64::from(p.ctx.shared.borrow().kernel_handles.frontier()) < bound);
         // Each still open is what it was made as.
         for (&h, &kind) in &live {
             let shared = p.ctx.shared.borrow();

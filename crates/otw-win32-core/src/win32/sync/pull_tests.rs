@@ -612,6 +612,7 @@ fn line(kind: &str, state: &str) -> String {
         assert_ne!(puller.value("SetEvent", &[wake]), 0);
         if state == "suspended" {
             crate::kernel::suspend::resume(source.thread);
+            kobj::wake(source.pid, kobj::KEY_THREAD | u64::from(source.thread));
         }
         assert_eq!(source.result(), 0);
     }

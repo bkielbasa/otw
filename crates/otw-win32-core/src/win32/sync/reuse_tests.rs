@@ -32,23 +32,25 @@ fn bound(live: usize) -> u32 {
 }
 
 #[test]
-fn three_million_events_and_files_keep_values_small_and_never_alias_a_live_handle() {
-    // Past 2.6 million handles the counter reached `kobj::FIRST_HANDLE`
-    // and a process's next event was some shared object's handle.
+fn twenty_thousand_events_and_files_keep_values_small_and_never_alias_a_live_handle() {
+    // Past 2.6 million handles a counter that never reused closed values
+    // reached `kobj::FIRST_HANDLE` and a process's next event was some
+    // shared object's handle; 20,000 (~5 quarantines) checks that closed
+    // event and file values come out again below `bound`.
     let ctx = ApiContext::default();
     let mut live: HashSet<u32> = HashSet::new();
     let mut highest = 0;
-    for i in 0..3_000_000u32 {
-        // Every hundredth a file (the NUL device's), closed through
+    for i in 0..20_000u32 {
+        // Every tenth a file (the NUL device's), closed through
         // CloseHandle as the program closes it; the others events.
-        let handle = if i % 100 == 0 { crate::win32::crt::register_null_device(&ctx).unwrap() } else { event(&ctx) };
+        let handle = if i % 10 == 0 { crate::win32::crt::register_null_device(&ctx).unwrap() } else { event(&ctx) };
         assert!(handle != 0 && handle & 3 == 0, "{i}: {handle:#x}");
         assert!(!live.contains(&handle), "{i}: {handle:#x} is a live handle's");
         highest = highest.max(handle);
-        // Every 10,000th stays open.
-        if i % 10_000 == 0 {
+        // Two in every 500 (one file, one event) stay open.
+        if i % 500 <= 1 {
             live.insert(handle);
-        } else if i % 100 == 0 {
+        } else if i % 10 == 0 {
             assert_eq!(program_call(&ctx, 1, "CloseHandle", &[handle]).0, 1, "{i}");
         } else {
             assert!(close(&ctx, handle), "{i}");
