@@ -221,6 +221,7 @@ fn an_empty_path_asked_by_attributes_has_an_image_of_its_own() {
     }
 
     // 64-bit high pointers above 4 GiB (low 32-bit half == 0) for W, A and plain SHGetFileInfo.
+    let _drive = crate::win32::crt::TestDir::drive("shfi2057-high");
     const HEAP: u64 = 0x8_0000_0000;
     for (name, is_wide) in [("SHGetFileInfoW", true), ("SHGetFileInfoA", false), ("SHGetFileInfo", false)] {
         let ctx = ApiContext::default();
@@ -245,6 +246,7 @@ fn an_empty_path_asked_by_attributes_has_an_image_of_its_own() {
 /// `rev2806.c shfi`.
 #[test]
 fn an_empty_path_asked_by_attributes_is_the_system_drive_as_on_windows() {
+    let _drive = crate::win32::crt::TestDir::drive("shfi2806");
     let lines = include_str!("testdata/rev2806-windows.txt").lines().filter(|l| l.starts_with("shfi empty "));
     for x64 in [false, true] {
         let ctx = ApiContext::default();

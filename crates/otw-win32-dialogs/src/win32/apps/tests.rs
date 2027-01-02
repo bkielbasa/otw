@@ -97,6 +97,13 @@ fn notepad_opens_text_files_when_nothing_else_is_registered() {
         assert_eq!(assoc::open_command(&file, "open", "", HKCU).unwrap(), ("C:\\WINDOWS\\NOTEPAD.EXE".to_string(), format!("\"{file}\"")), "{extension}");
         assert_eq!(assoc::open_command(&file, "print", "", HKCU).unwrap(), ("C:\\WINDOWS\\NOTEPAD.EXE".to_string(), format!("/p \"{file}\"")), "{extension}");
     }
+    // Each kind Windows also names in `shfileinfo::WINDOWS_KINDS` keeps
+    // Windows' exact type name once `apps::install` has registered its
+    // class (`inifile` is "Configuration settings", #3015, #3072).
+    for &(extension, windows_name, _) in crate::win32::shfileinfo::WINDOWS_KINDS {
+        let got = crate::win32::shfileinfo::kind_of(&format!("C:\\x{extension}"), false, HKCU);
+        assert_eq!(got.name, windows_name, "{extension}");
+    }
     // Another program registered for .txt takes it from then on.
     registry::set_string(&format!("{CLASSES}\\.txt"), "", b"Other_file");
     registry::set_string(&format!("{CLASSES}\\Other_file\\shell\\open\\command"), "", b"\"C:\\Other\\other.exe\" \"%1\"");

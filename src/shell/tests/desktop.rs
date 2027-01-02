@@ -446,3 +446,18 @@ fn rename_rejects_invalid_and_duplicate_names() {
     press(&mut f.shell, Key::Escape);
     assert!(disk(&f, "My Documents/a.txt").exists());
 }
+
+#[test]
+fn properties_names_ini_and_inf_files_as_windows_does() {
+    let mut f = fixture("ini-inf-types");
+    std::fs::write(disk(&f, "My Documents/win.ini"), b"[windows]\r\n").unwrap();
+    std::fs::write(disk(&f, "My Documents/setup.inf"), b"[Version]\r\n").unwrap();
+    f.shell.explore(parse_path(setup::DOCUMENTS));
+    for (file, want) in [("win.ini", "Type: Configuration settings"), ("setup.inf", "Type: Setup Information")] {
+        f.shell.select_name(Place::Explorer, file);
+        f.shell.execute(Command::Properties, Place::Explorer);
+        let lines = &f.shell.dialog.as_ref().expect("Properties dialog").lines;
+        assert!(lines.iter().any(|line| line == want), "{file}: {lines:?}");
+        press(&mut f.shell, Key::Escape);
+    }
+}

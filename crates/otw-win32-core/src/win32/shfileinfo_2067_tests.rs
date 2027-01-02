@@ -233,7 +233,8 @@ fn which_names_keep_their_extension() {
 /// `A.DLL.TXT` as `A.DLL`, `a.dll`, `a.zzq` and `a.map` (the runner's
 /// Visual Studio's kind; none in OTW) with it, a folder whole.
 #[test]
-fn round_1920s_display_names() {
+pub(super) fn round_1920s_display_names() {
+    let _drive = crate::win32::crt::TestDir::drive("shfi2067r1920");
     const WINDOWS_1920: &str = include_str!("testdata/shfi1920-windows.txt");
     const HKCU: &str = "HKEY_USERS\\S-1-5-21-20-67-0-1003";
     let mut checked = 0;
