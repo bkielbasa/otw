@@ -699,3 +699,66 @@ fn an_x64_raise_exceptions_address_and_context_are_kernelbases_and_unwind_to_the
         assert_eq!(end.unwrap().rip, CALLER, "{case}");
     }
 }
+
+/// #2735: an x64 RtlRaiseException writes `ExceptionFlags | 0x80` and the
+/// call's return address into the caller's own `EXCEPTION_RECORD` before
+/// dispatching, so both a handler and the caller after continuation see them
+/// (`raise1703.c`, Server 2025 x64 and Windows 11 ARM64).
+#[test]
+fn an_x64_rtl_raise_exception_leaves_its_flags_and_return_address_in_the_callers_record() {
+    const CALLER_RECORD: u32 = 0x7_0000;
+    const CHAINED: u64 = 0x7_0100;
+    let windows = include_str!("../testdata/raise1703-windows.txt");
+    let place_name = |at: u64| match at {
+        0 => "0",
+        0x5678 => "given",
+        CALLER => "raiser",
+        _ => "none",
+    };
+
+    for (case, given, initial_flags, chain) in [
+        ("rtl_0_go", 0u64, 0u32, 0u64),
+        ("rtl_given_go", 0x5678, 0, 0),
+        ("rtl_chain_go", 0x5678, 1, CHAINED),
+    ] {
+        let mut record = crate::kernel::context64::record(0xE000_1703, initial_flags, given, &[0x11, 0x22]);
+        record[8..16].copy_from_slice(&chain.to_le_bytes());
+        record.resize(crate::kernel::context64::RECORD_SIZE as usize, 0);
+        let ctx = guest_ctx();
+        ctx.shared.borrow_mut().nt.vectored = vec![(1, 0x5000)];
+        let mut memory = raising();
+        memory.write_bytes(CALLER_RECORD, &record).unwrap();
+
+        let outcome = call(&ctx, &mut memory, "RtlRaiseException", &[u64::from(CALLER_RECORD)]).unwrap();
+        let mut during_handler = None;
+        let (_, end) = run_handlers(&ctx, &mut memory, outcome, &mut |_, memory, _, _| {
+            during_handler = Some((
+                rd32(memory, u64::from(CALLER_RECORD) + 4),
+                rd64(memory, u64::from(CALLER_RECORD) + 0x10),
+            ));
+            0xFFFF_FFFF
+        });
+        let expected_flags = initial_flags | EH_SOFTWARE_ORIGINATE;
+        assert_eq!(during_handler, Some((expected_flags, CALLER)), "{case}: caller's record while handler runs");
+
+        let back = end.expect("goes on");
+        assert_eq!((back.rip, back.gpr[4]), (CALLER, SP + 8), "{case}");
+        let left_flags = rd32(&mut memory, u64::from(CALLER_RECORD) + 4);
+        let left_addr = rd64(&mut memory, u64::from(CALLER_RECORD) + 0x10);
+        assert_eq!(rd32(&mut memory, u64::from(CALLER_RECORD)), 0xE000_1703, "{case}: code untouched");
+        assert_eq!(rd64(&mut memory, u64::from(CALLER_RECORD) + 8), chain, "{case}: chain untouched");
+        assert_eq!(rd32(&mut memory, u64::from(CALLER_RECORD) + 0x18), 2, "{case}: params count untouched");
+        assert_eq!(
+            (rd64(&mut memory, u64::from(CALLER_RECORD) + 0x20), rd64(&mut memory, u64::from(CALLER_RECORD) + 0x28)),
+            (0x11, 0x22),
+            "{case}: params untouched"
+        );
+        if case != "rtl_chain_go" {
+            let line = format!("{case} returned: record flags 0x{left_flags:X} addr {} sp +0 fp +0", place_name(left_addr));
+            let expected = windows.lines().find(|l| l.starts_with(&format!("{case} returned:"))).unwrap();
+            assert_eq!(line, expected, "{case}");
+        } else {
+            assert_eq!((left_flags, left_addr), (0x81, CALLER), "{case}");
+        }
+    }
+}
