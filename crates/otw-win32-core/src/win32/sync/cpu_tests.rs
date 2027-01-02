@@ -697,3 +697,26 @@ fn a_thread_given_its_turn_has_a_whole_time_slice() {
     slice_ended(&ctx, &mut threads);
     assert_eq!(threads.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "thread 3 went on past its call");
 }
+
+/// `whole_slice` keeps the running thread on the CPU for its call even when
+/// its slice was already used up or `OTW_SLICE_MS` is 0 (#2703, #2777).
+#[test]
+fn whole_slice_keeps_the_cpu_even_when_the_slice_is_zero() {
+    let ctx = ApiContext::default();
+    let mut threads = Threads {
+        memory: Flat(vec![0; 0x100], 1, 0),
+        ctx: &ctx,
+        waiting: vec![3],
+        run: |_, threads| {
+            threads.write_u32(0x40, 1).unwrap();
+            ThreadRun::Exited(0)
+        },
+    };
+    use_up_slice(&ctx);
+    whole_slice(&ctx);
+    assert!(!preempt_after(&ctx, &mut threads, std::time::Duration::ZERO));
+    assert_eq!(threads.read_bytes(0x40, 4), Some(vec![0, 0, 0, 0]), "waiting thread did not run before the call");
+    use_up_slice(&ctx);
+    assert!(!preempt_after(&ctx, &mut threads, std::time::Duration::ZERO));
+    assert_eq!(threads.read_bytes(0x40, 4), Some(vec![1, 0, 0, 0]), "used-up slice runs the waiting thread again");
+}
