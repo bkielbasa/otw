@@ -463,10 +463,15 @@ fn image_list(p: &mut Program, width: i32, height: i32, flags: u32, count: usize
 }
 
 fn image(p: &mut Program) {
-    for flags in [0, 1, 4, 5, 8, 0x18, 0x19, 0x20, 0x21, 0xFE, 0xFF, 0x2001] {
-        let list = image_list(p, 16, 16, flags, 0);
-        let got = p.named("ImageList_GetFlags", &[list]);
-        say!(p, "ImageList_GetFlags created {flags:x}: {got:x}\n");
+    for flags in [0, 1, 4, 5, 8, 9, 0x10, 0x18, 0x19, 0x20, 0x21, 0xFE, 0xFF, 0x2001, 0x8021, 0x10021, 0x20021, 0x40001] {
+        let list = p.named("ImageList_Create", &[16, 16, flags, 1, 1]);
+        if list == 0 {
+            say!(p, "ImageList_GetFlags created {flags:x}: no list\n");
+        } else {
+            let got = p.named("ImageList_GetFlags", &[list]);
+            say!(p, "ImageList_GetFlags created {flags:x}: {got:x}\n");
+            p.named("ImageList_Destroy", &[list]);
+        }
     }
     // (No list above 4 GiB is one of OTW's, whatever its low half.)
     let list = image_list(p, 16, 16, 1, 0);

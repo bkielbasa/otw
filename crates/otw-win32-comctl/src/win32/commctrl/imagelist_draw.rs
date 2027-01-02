@@ -70,9 +70,10 @@ pub(super) fn draw_listed(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: 
     let found = ctx.shared.borrow().ext.get::<ImageLists>().get(&args[0]).and_then(|l| {
         let image = l.images.get(args[1] as usize).cloned()?;
         let on_top = (1..=4).contains(&overlay).then(|| l.overlays[overlay as usize - 1]).filter(|&i| i >= 0).and_then(|i| l.images.get(i as usize).cloned());
-        Some((image, on_top, l.flags, l.background))
+        let zero = l.table.as_ref().and_then(|t| t.first().copied()).unwrap_or(0);
+        Some((image, on_top, l.flags, l.background, zero))
     });
-    let Some((mut image, mut on_top, flags, own_background)) = found else { return 0 };
+    let Some((mut image, mut on_top, flags, own_background, hidden_colour)) = found else { return 0 };
     // ILC_MIRROR: the images are drawn as they are on a mirrored DC, not
     // reflected (comctl32 5 on Windows Server 2022 and 2025; ILD_MIRROR
     // there changes nothing: the MIRROR guest's "leftovers", run
@@ -101,6 +102,7 @@ pub(super) fn draw_listed(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: 
         masked: flags & ILC_MASK != 0,
         deep: flags & 0xFE == 0x20,
         comctl6: crate::win32::uxtheme::themed(ctx),
+        hidden_colour,
     };
     let size = if ex { Some((args[5] as i32, args[6] as i32)) } else { None };
     let (x, y) = (args[3] as i32, args[4] as i32);
@@ -213,7 +215,8 @@ pub(super) fn merge(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]
 
 /// ImageList_Duplicate(list): a new list of the same images.
 pub(super) fn duplicate(ctx: &ApiContext, memory: &mut dyn GuestMemory, list: u32) -> u32 {
-    let copy = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).cloned();
+    let comctl6 = crate::win32::uxtheme::themed(ctx);
+    let copy = ctx.shared.borrow().ext.get::<ImageLists>().get(&list).map(|l| l.duplicated(comctl6));
     copy.map_or(0, |copy| add_image_list(ctx, memory, copy))
 }
 
