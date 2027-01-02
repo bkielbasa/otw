@@ -61,9 +61,40 @@ pub struct Refs {
     /// OTW's own DLLs given where the search found no file, by file name
     /// (lower case): the handle and the loaded DLLs that import it.
     builtins: BTreeMap<String, (u32, BTreeSet<u32>)>,
+    /// OTW's own DLLs the process imported at start (or a DLL it started
+    /// with forwarded to): kept until the process ends.
+    started_builtins: Vec<u32>,
+    /// For each of OTW's own DLLs, the loaded DLLs from disk that import
+    /// or forward to it at run time.
+    builtin_importers: BTreeMap<u32, BTreeSet<u32>>,
+    /// OTW's own DLLs held at run time (`LoadLibrary`, pinned, or needed
+    /// by a loaded DLL), in the order they became held.
+    builtin_order: Vec<u32>,
 }
 
 impl Refs {
+    /// Whether OTW's own DLL `handle` is held at run time.
+    fn builtin_held(&self, handle: u32) -> bool {
+        self.loads.get(&handle).is_some_and(|loads| loads.count > 0 || loads.pinned)
+            || self.builtin_importers.get(&handle).is_some_and(|importers| !importers.is_empty())
+    }
+
+    fn note_runtime_builtin(&mut self, handle: u32) {
+        if handle != 0 && !self.builtin_order.contains(&handle) {
+            self.builtin_order.push(handle);
+        }
+    }
+
+    fn prune_runtime_builtins(&mut self) {
+        let mut kept = Vec::with_capacity(self.builtin_order.len());
+        for &handle in &self.builtin_order {
+            if self.builtin_held(handle) {
+                kept.push(handle);
+            }
+        }
+        self.builtin_order = kept;
+    }
+
     /// The DLLs `from` need, they too.
     fn needed_by(&self, from: Vec<u32>) -> BTreeSet<u32> {
         let mut found = BTreeSet::new();
@@ -122,7 +153,13 @@ pub(super) fn refused(ctx: &ApiContext, base: u32) -> bool {
 
 /// The DLL at `base` stays until the process ends.
 pub fn pin(ctx: &ApiContext, base: u32) {
-    if let Some(loads) = ctx.shared.borrow_mut().module_refs.loads.get_mut(&base) {
+    let own = crate::win32::kernel32::process_module_name(ctx, base).is_some()
+        && !ctx.modules.borrow().iter().any(|m| m.image_base == base);
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    if own {
+        refs.loads.entry(base).or_default().pinned = true;
+        refs.note_runtime_builtin(base);
+    } else if let Some(loads) = refs.loads.get_mut(&base) {
         loads.pinned = true;
     }
 }
@@ -142,12 +179,17 @@ pub fn count(ctx: &ApiContext, handle: u32) -> Option<u32> {
 pub fn add(ctx: &ApiContext, handle: u32) {
     // (One the process started with stays as it is.)
     let counted = ctx.shared.borrow().module_refs.loads.contains_key(&handle);
-    if handle == 0 || handle == ctx.image_base || (!counted && ctx.modules.borrow().iter().any(|m| m.image_base == handle)) {
+    let genuine = ctx.modules.borrow().iter().any(|m| m.image_base == handle);
+    if handle == 0 || handle == ctx.image_base || (!counted && genuine) {
         return;
     }
+    let own = !genuine && crate::win32::kernel32::process_module_name(ctx, handle).is_some();
     let mut shared = ctx.shared.borrow_mut();
     let loads = shared.module_refs.loads.entry(handle).or_default();
     loads.count = loads.count.saturating_add(1);
+    if own {
+        shared.module_refs.note_runtime_builtin(handle);
+    }
 }
 
 /// The DLL at `base` needs `target`, which was loaded for it: held until
@@ -184,6 +226,59 @@ pub fn needs_builtin(ctx: &ApiContext, base: u32, file: &str) {
     if let Some((_, importers)) = refs.builtins.get_mut(&file.to_ascii_lowercase()) {
         importers.insert(base);
     }
+}
+
+/// Record OTW's own DLL `handle` as imported when the process started.
+pub fn started_builtin(ctx: &ApiContext, handle: u32) {
+    let started = &mut ctx.shared.borrow_mut().module_refs.started_builtins;
+    if handle != 0 && !started.contains(&handle) {
+        started.push(handle);
+    }
+}
+
+/// Record OTW's own DLLs among the import entries the process started with.
+pub fn note_startup_imports<'a>(ctx: &ApiContext, imports: impl IntoIterator<Item = &'a crate::kernel::iat::IatEntry>) {
+    for entry in imports {
+        if entry.slot_va == 0 {
+            continue;
+        }
+        let file = crate::win32::module::file_name(&entry.dll);
+        let genuine = ctx.modules.borrow().iter().any(|m| {
+            !m.going && !m.private && otw_fs::filesystem::same_name(m.name.rsplit(['\\', '/']).next().unwrap_or(&m.name), &file)
+        });
+        if genuine {
+            continue;
+        }
+        let handle = crate::win32::kernel32::process_module_handle(ctx, &file)
+            .or_else(|| crate::win32::kernel32::api_set_module(&file).and_then(|host| crate::win32::kernel32::process_module_handle(ctx, host)));
+        if let Some(handle) = handle {
+            started_builtin(ctx, handle);
+        }
+    }
+}
+
+/// The DLL at `base` imports or forwards to OTW's own DLL `handle`.
+pub fn needs_builtin_handle(ctx: &ApiContext, base: u32, handle: u32) {
+    if handle == 0 {
+        return;
+    }
+    if !ctx.shared.borrow().module_refs.loads.contains_key(&base) {
+        started_builtin(ctx, handle);
+        return;
+    }
+    let refs = &mut ctx.shared.borrow_mut().module_refs;
+    refs.builtin_importers.entry(handle).or_default().insert(base);
+    refs.note_runtime_builtin(handle);
+}
+
+/// OTW's own DLLs the process imported at start, in import order.
+pub fn started_builtins(ctx: &ApiContext) -> Vec<u32> {
+    ctx.shared.borrow().module_refs.started_builtins.clone()
+}
+
+/// OTW's own DLLs the process holds at run time, in load order.
+pub fn runtime_builtins(ctx: &ApiContext) -> Vec<u32> {
+    ctx.shared.borrow().module_refs.builtin_order.clone()
 }
 
 /// OTW's own DLL of the name `file`, while the process has it loaded: a
@@ -262,6 +357,7 @@ pub(super) fn less(ctx: &ApiContext, handle: u32) -> bool {
         Some(loads) if loads.count > 0 => loads.count -= 1,
         _ => return false,
     }
+    refs.prune_runtime_builtins();
     !refs.held(handle)
 }
 
@@ -306,6 +402,10 @@ pub(super) fn gone(ctx: &ApiContext, base: u32) {
         for (_, importers) in shared.module_refs.builtins.values_mut() {
             importers.remove(&base);
         }
+        for importers in shared.module_refs.builtin_importers.values_mut() {
+            importers.remove(&base);
+        }
+        shared.module_refs.prune_runtime_builtins();
         shared.pid
     };
     shares::with(|s| s.let_go((pid, base)));

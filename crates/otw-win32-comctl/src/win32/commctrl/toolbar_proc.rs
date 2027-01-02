@@ -913,6 +913,12 @@ pub fn toolbar_proc(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, m
             }
             old
         }),
+        // Child controls' WM_NOTIFY handed on to the toolbar's notify
+        // target in the toolbar's format (#2569).
+        WM_NOTIFY => {
+            let (parent, _) = notify_parent(ctx, hwnd);
+            crate::win32::forward_notify::forward_notify(ctx, memory, hwnd, parent, wparam, lparam)
+        }
         // CCM_SETVERSION, CCM_GETVERSION
         0x2007 | 0x2008 => 5,
         0x400..=0x4FF => 0,

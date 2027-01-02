@@ -177,11 +177,13 @@ fn a_periodic_timer_calls_back_each_period_until_deleted_and_then_sets_the_compl
         run(&ctx, &mut memory, timer);
         assert_eq!(went_to(&memory), (0x0040_1000, 5, 1));
     }
-    // Deleted with an event (from another thread): the timer's thread sets
-    // it on its way out, once its callback returned.
+    // Deleted with an event (from another thread): FALSE with
+    // ERROR_IO_PENDING while the callback is under way (#3039); the
+    // timer's thread sets the event once its callback has returned.
     let event = crate::win32::sync::dispatch(&ctx, &mut memory, "CreateEventW", &[0, 1, 0, 0]).unwrap().value;
     memory.thread = 8;
-    assert_eq!(api(&ctx, &mut memory, "DeleteTimerQueueTimer", &[0, u64::from(timer), u64::from(event)]), 1);
+    assert_eq!(api(&ctx, &mut memory, "DeleteTimerQueueTimer", &[0, u64::from(timer), u64::from(event)]), 0);
+    assert_eq!(ctx.shared.borrow().last_error, timers::ERROR_IO_PENDING);
     assert!(!signaled(&ctx, event), "a callback may still be under way");
     memory.thread = 7;
     run(&ctx, &mut memory, timer);

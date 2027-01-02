@@ -146,26 +146,26 @@ fn image(ctx: &ApiContext, memory: &mut dyn GuestMemory, position_out: u64, hot_
 
 /// Ordinal 390 (list, first, count, RGBQUADs): how many colours of the
 /// list's table were set, 0 for a list of more than 8 bits a pixel, -1 for
-/// none. The images added afterwards get the table's colours. (On Windows
-/// those already there change with it too.)
-fn set_colours(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, first: u32, count: u32, colours: u64) -> i32 {
+/// none. Every image in the list changes with the table (#2564).
+fn set_colours(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u32, first: i32, count: i32, colours: u64) -> i32 {
     let Some(bits) = ctx.shared.borrow().ext.get::<ImageLists>().get(&from).map(|list| imagelist_stream::depth(list.flags)) else { return -1 };
-    let size = if bits <= 8 { 1u32 << bits } else { 0 };
-    let count = count.min(size.saturating_sub(first)) as usize;
+    if bits > 8 || first < 0 || count <= 0 || colours == 0 {
+        return 0;
+    }
+    let size = 1u32 << bits;
+    let first = first as u32;
+    let count = (count as u32).min(size.saturating_sub(first)) as usize;
     let Some(bytes) = memory.read_bytes_at(colours, 4 * count).filter(|_| count > 0) else { return 0 };
-    let first = first as usize;
+    let entries: Vec<u32> = bytes.chunks_exact(4).map(|quad| u32::from_le_bytes([quad[0], quad[1], quad[2], 0])).collect();
     if let Some(list) = ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().get_mut(&from) {
-        let table = list.table.get_or_insert_with(|| imagelist_stream::default_table(size as usize));
-        for (slot, quad) in table[first..first + count].iter_mut().zip(bytes.chunks_exact(4)) {
-            *slot = u32::from_le_bytes([quad[0], quad[1], quad[2], 0]);
-        }
+        list.set_color_table(first as usize, &entries);
     }
     count as i32
 }
 
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<u64> {
     Some(match name {
-        "ImageList_SetColorTable" => result(set_colours(ctx, memory, list(a[0]), a[1] as u32, a[2] as u32, a[3])),
+        "ImageList_SetColorTable" => result(set_colours(ctx, memory, list(a[0]), int(a[1]), int(a[2]), a[3])),
         "ImageList_GetFlags" => {
             let flags = ctx.shared.borrow().ext.get::<ImageLists>().get(&list(a[0])).map(|list| list.flags);
             flags.map_or(0, |flags| u64::from(if flags & DEPTH == 0 { flags | ILC_COLOR4 } else { flags }))

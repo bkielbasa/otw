@@ -1,6 +1,6 @@
 ---
 program: timer3031.c
-issues: [3031]
+issues: [3031, 3039]
 prints: "The threads timer-queue timers, thread-pool timers and registered waits call back on: how many for one after another, what a callback leaves for the next, how long they stay, the process's end with only them left; the order of timers due together, periods shorter than the callback, changing and deleting timers that wait, run and have fired, from inside the callback too"
 kept_as:
   - crates/otw-win32-core/src/win32/testdata/timer3031-windows.txt
@@ -49,9 +49,10 @@ x64, Server 2025 and 2022, workflow `timer3031.yml` on the throwaway branch
 
 ## Not as OTW does it
 
-Same due times (the order they were made in, more or less), late periodic
-timers and WT_EXECUTEINTIMERTHREAD, and ERROR_IO_PENDING.
+`DeleteTimerQueueTimer` with `INVALID_HANDLE_VALUE` from inside the
+callback returns `TRUE` rather than waiting for itself forever.
 
 ## Tests
 
-`crates/otw-win32-core/src/win32/workers/kept_tests.rs`.
+`crates/otw-win32-core/src/win32/workers/kept_tests.rs`,
+`crates/otw-win32-core/src/win32/workers/timers_tests.rs`.

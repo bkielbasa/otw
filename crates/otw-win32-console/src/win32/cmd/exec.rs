@@ -156,6 +156,16 @@ impl Cmd<'_> {
         };
         match result {
             Ok(outcome) => outcome,
+            Err(Flow::Chain(chain)) => {
+                let result = self.run_frame(chain.frame, chain.io);
+                for handle in chain.opened {
+                    self.host.close(handle);
+                }
+                match result {
+                    Ok(code) | Err(Flow::Exit(code)) => Outcome::Done(code),
+                    Err(_) => Outcome::Done(self.errorlevel),
+                }
+            }
             Err(Flow::Exit(code)) => Outcome::Done(code),
             Err(_) => Outcome::Done(self.errorlevel),
         }
@@ -173,7 +183,7 @@ impl Cmd<'_> {
         }
         let mut opened = Vec::new();
         let redirected = self.open_redirects(redirects, io, &mut opened);
-        let result = match redirected {
+        let mut result = match redirected {
             Ok(redirected) => f(self, redirected),
             Err(message) => {
                 self.errln(io, &message);
@@ -181,6 +191,10 @@ impl Cmd<'_> {
                 Ok(1)
             }
         };
+        if let Err(Flow::Chain(chain)) = &mut result {
+            chain.opened.extend(opened);
+            return result;
+        }
         for handle in opened {
             self.host.close(handle);
         }

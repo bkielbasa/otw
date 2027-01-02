@@ -10,7 +10,7 @@ use crate::win32::gfx::{Rect, Region};
 use crate::win32::user::PaintDc;
 
 /// The built-in controls' procedures, at addresses of their own.
-const CONTROL_PROCS: [&str; 19] = [
+const CONTROL_PROCS: [&str; 20] = [
     "OTW_ButtonProc",
     "OTW_StaticProc",
     "OTW_ListBoxProc",
@@ -20,6 +20,7 @@ const CONTROL_PROCS: [&str; 19] = [
     "OTW_ToolbarProc",
     "OTW_StatusProc",
     "OTW_RebarProc",
+    "OTW_PagerProc",
     "OTW_ProgressProc",
     "OTW_TrackbarProc",
     "OTW_SysLinkProc",
@@ -148,7 +149,7 @@ fn wm_paint_with_a_dc_draws_into_it_as_windows_controls_do() {
     use Want::*;
     // (class, style, text, what it does; for `Into`, the pixels it
     // draws at least: its whole client area where Windows' fills it.)
-    let cases: [(&str, u32, &str, Want); 29] = [
+    let cases: [(&str, u32, &str, Want); 30] = [
         ("Button", 0x0, "Push", Into(7200)),
         ("Button", 0x3, "Check", Into(7200)),
         ("Button", 0x9, "Radio", Into(7200)),
@@ -169,6 +170,7 @@ fn wm_paint_with_a_dc_draws_into_it_as_windows_controls_do() {
         ("ToolbarWindow32", 0x1044, "", Into(0)),
         ("msctls_statusbar32", 0xC, "Status text", Into(100)),
         ("ReBarWindow32", 0x40C, "", Into(0)),
+        ("SysPager", 0x0, "", Into(1000)),
         ("msctls_progress32", 0x0, "", Into(1000)),
         ("msctls_trackbar32", 0x1, "", Into(1000)),
         ("msctls_updown32", 0x0, "", Into(100)),

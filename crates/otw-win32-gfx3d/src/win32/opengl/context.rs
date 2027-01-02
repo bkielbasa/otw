@@ -132,6 +132,7 @@ pub const GL_VERTEX_PROGRAM_TWO_SIDE: u32 = 0x8643;
 pub struct GlVertex {
     pub position: [f32; 4],
     pub color: [f32; 4],
+    pub secondary: [f32; 3],
     pub texcoord: [f32; 4],
     pub normal: [f32; 3],
     /// Texture units 1-7's coordinates (glMultiTexCoord).
@@ -167,6 +168,7 @@ pub enum Cmd {
     End,
     Vertex([f32; 4]),
     Color([f32; 4]),
+    SecondaryColor([f32; 3]),
     TexCoord([f32; 4]),
     Normal([f32; 3]),
     DepthFunc(u32),
@@ -819,7 +821,7 @@ impl Context {
             alpha_ref: 0.0,
             polygon_mode: [GL_FILL, GL_FILL],
             point_size: 1.0,
-            current: GlVertex { position: [0.0, 0.0, 0.0, 1.0], color: [1.0; 4], texcoord: NO_TEXCOORD, normal: [0.0, 0.0, 1.0], multi: [NO_TEXCOORD; 7], fog: 0.0, edge: true },
+            current: GlVertex { position: [0.0, 0.0, 0.0, 1.0], color: [1.0; 4], secondary: [0.0; 3], texcoord: NO_TEXCOORD, normal: [0.0, 0.0, 1.0], multi: [NO_TEXCOORD; 7], fog: 0.0, edge: true },
             primitive: None,
             pending: Vec::new(),
             textures: HashMap::new(),
@@ -972,6 +974,11 @@ impl Context {
         self.enabled.get(&cap).copied().unwrap_or(false)
     }
 
+    /// Whether Color Sum adds the secondary colour after texturing.
+    pub fn color_sum_enabled(&self) -> bool {
+        self.is_enabled(super::fixed::GL_COLOR_SUM) && (!self.is_enabled(GL_LIGHTING) || self.program_active())
+    }
+
     /// GL_MULTISAMPLE, on unless disabled.
     pub fn multisample_enabled(&self) -> bool {
         self.enabled.get(&GL_MULTISAMPLE).copied().unwrap_or(true)
@@ -1082,6 +1089,7 @@ impl Context {
                 cmd,
                 Cmd::Vertex(_)
                     | Cmd::Color(_)
+                    | Cmd::SecondaryColor(_)
                     | Cmd::TexCoord(_)
                     | Cmd::Normal(_)
                     | Cmd::End
@@ -1194,6 +1202,7 @@ impl Context {
                     self.track_color(c);
                 }
             }
+            Cmd::SecondaryColor(c) => self.current.secondary = c,
             Cmd::TexCoord(t) => self.current.texcoord = t,
             Cmd::Normal(n) => self.current.normal = n,
             Cmd::DepthFunc(f) => {
@@ -1964,7 +1973,14 @@ impl Context {
             Cull::None
         };
         if self.shade_flat {
-            setup.flat = vec![true, true, true, true];
+            if self.color_sum_enabled() {
+                let mut flat = vec![false; super::fixed_draw::SECONDARY_VALUE + 4];
+                flat[..4].fill(true);
+                flat[super::fixed_draw::SECONDARY_VALUE..super::fixed_draw::SECONDARY_VALUE + 4].fill(true);
+                setup.flat = flat;
+            } else {
+                setup.flat = vec![true, true, true, true];
+            }
         }
         setup.samples = self.raster_samples();
         setup
@@ -2734,6 +2750,12 @@ impl Target {
         }
         if let Some(fixed) = &self.texture {
             color = fixed.apply(color, f, plane, &self.flat, &mut self.scratch);
+            raw = color;
+        }
+        if self.extra.as_ref().is_some_and(|e| e.color_sum) {
+            for c in 0..3 {
+                color[c] = (color[c] + f.values.get(super::fixed_draw::SECONDARY_VALUE + c).copied().unwrap_or(0.0)).clamp(0.0, 1.0);
+            }
             raw = color;
         }
         if let Some(fog) = self.extra.as_ref().and_then(|e| e.fog.as_ref()) {

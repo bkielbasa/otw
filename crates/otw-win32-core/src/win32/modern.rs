@@ -19,6 +19,8 @@ use crate::{
     win32::{unicode, ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt},
 };
 
+mod streams;
+
 const S_OK: u32 = 0;
 const E_FAIL: u32 = 0x8000_4005;
 const E_NOTIMPL: u32 = 0x8000_4001;
@@ -491,16 +493,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             }
             ok(done)
         }
-        "FindFirstStreamW" => {
-            set_error(ctx, 38); // ERROR_HANDLE_EOF: no alternate streams
-            ok(INVALID)
-        }
-        // (search, data): of a search FindFirstStreamW began, and it
-        // begins none. The data stays as it was (#2588).
-        "FindNextStreamW" => {
-            set_error(ctx, 6); // ERROR_INVALID_HANDLE
-            ok(0)
-        }
+        "FindFirstStreamW" => ok(streams::find_first(ctx, memory, whole(0), args[1], whole(2), args[3])),
+        "FindNextStreamW" => ok(streams::find_next(ctx, whole(0))),
         // (from, to, progress, its data, &cancel, flags): the paths whole
         // to CopyFileW (#2019).
         "CopyFileExW" => {

@@ -258,8 +258,8 @@ fn set_tab_icons(ctx: &ApiContext, memory: &mut dyn GuestMemory, sheet_hwnd: u32
     let images = if images != 0 {
         images
     } else {
-        // ImageList_Create(SM_CXSMICON, SM_CYSMICON, ILC_COLOR, 1, 1).
-        let list = crate::win32::commctrl::add_image_list(ctx, memory, crate::win32::commctrl::ImageList::new(16, 16, 0, 1, 1));
+        // ImageList_Create(SM_CXSMICON, SM_CYSMICON, ILC_COLOR32 | ILC_MASK, 1, 1).
+        let list = crate::win32::commctrl::add_image_list(ctx, memory, crate::win32::commctrl::ImageList::new(16, 16, 0x21, 1, 1));
         with_sheet(ctx, sheet_hwnd, |s| s.images = list);
         list
     };

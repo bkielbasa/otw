@@ -365,12 +365,15 @@ pub fn install(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let image_path = image_path(ctx, memory);
     let command_line = crate::win32::command_line_wide(ctx, memory);
     let std = [-10i32, -11, -12].map(|which| u64::from(call(ctx, memory, "GetStdHandle", &[which as u32])));
-    // (STARTF_USESHOWWINDOW, STARTF_TITLEISLINKNAME: what OTW keeps of
-    // its STARTUPINFO.)
-    let (window_flags, show_window) = match ctx.shared.borrow().startup_show {
+    // (STARTF_USESHOWWINDOW, STARTF_USESTDHANDLES, STARTF_TITLEISLINKNAME:
+    // what OTW keeps of its STARTUPINFO.)
+    let (mut window_flags, show_window) = match ctx.shared.borrow().startup_show {
         Some(show) => (0x1, u32::from(show)),
         None => (0, 0),
     };
+    if ctx.shared.borrow().std_given {
+        window_flags |= 0x100;
+    }
     let (window_flags, window_title) = match ctx.shared.borrow().startup_link.clone() {
         Some(link) => (window_flags | 0x800, wide_string(&link)),
         None => (window_flags, image_path.clone()),
