@@ -291,7 +291,7 @@ pub fn read_file_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32,
         }
     }
     // What views of the file wrote there, in any process, is read (#1401).
-    let views = crate::win32::mapped_file::any_caches();
+    let views = crate::win32::mapped_file::has_writable_cache(ctx, handle);
     if views {
         if let Some(from) = at.or_else(|| seek_file(ctx, handle, 0, 1)) {
             crate::win32::mapped_file::before_file_io(ctx, handle, from, length as u64);
@@ -431,9 +431,9 @@ fn write_any(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, bytes:
             return written.map(Ok);
         }
     }
-    // The file's views, in any process, meet the write (#1401): what they
-    // wrote there goes first, what it wrote is in them after.
-    let views = crate::win32::mapped_file::any_caches();
+    // The file's views, in any process, meet the write (#1401, #2991):
+    // what they wrote there goes first, what it wrote is in them after.
+    let views = crate::win32::mapped_file::has_cache(ctx, handle);
     let mapped = views.then(|| if appends(ctx, handle) { file_size(ctx, handle) } else { at.or_else(|| seek_file(ctx, handle, 0, 1)) }).flatten();
     if let Some(at) = mapped {
         crate::win32::mapped_file::before_file_io(ctx, handle, at, bytes.len() as u64);

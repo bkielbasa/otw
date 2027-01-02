@@ -11,10 +11,10 @@
 //! never reaches the file; a page of it the process has not written still
 //! shows the file's.
 //!
-//! A file's views share its pages (#1401): while a mapping of the file
-//! that may be written (PAGE_READWRITE, PAGE_EXECUTE_READWRITE) has views,
-//! the file has a [`Cache`], kept system-wide by the file's key: its bytes
-//! in 64 KiB pieces of memory every process can map (`SharedMemory`). Every
+//! A file's views share its pages (#1401, #2991): while a file has views
+//! (other than copy-on-write ones), whatever its mappings' protections, it
+//! has a [`Cache`], kept system-wide by the file's key: its bytes in
+//! 64 KiB pieces of memory every process can map (`SharedMemory`). Every
 //! FILE_MAP_WRITE or FILE_MAP_READ view of the file, of any mapping of it
 //! in any process, maps those pieces (`GuestMemory::map_section`: the same
 //! physical pages at each view's addresses, on the bare-metal kernels and
@@ -24,7 +24,8 @@
 //! `_write`, which go through `crt::read_file` and `crt::write_file` too)
 //! meet them in whatever process. With no page faults to say which pages
 //! are written, the cache keeps a hash of each page as the file has it,
-//! and the pages whose hash changed go to the file where it could be told:
+//! and once a writable view has mapped it the pages whose hash changed go
+//! to the file where it could be told:
 //! FlushViewOfFile, UnmapViewOfFile, the mapping's CloseHandle, ReadFile or
 //! WriteFile of that part of the file through any handle of any process,
 //! a new view, the process's ExitProcess, and however a process that used
@@ -33,11 +34,9 @@
 //! are written into the cache at once.
 //!
 //! What has no cache is the process's own memory, the file's bytes copied
-//! in when mapped (`xp`): a FILE_MAP_COPY view, and a view of a mapping
-//! that is only read while the file has no cache (a browser maps its large
-//! archives so: they cost nothing more), or where the memory cannot map
-//! shared pieces. Such a view that may be written keeps a hash of each of
-//! its pages, written back at the points above, and copies of what is
+//! in when mapped (`xp`): a FILE_MAP_COPY view, or where the memory cannot
+//! map shared pieces. Such a view that may be written keeps a hash of each
+//! of its pages, written back at the points above, and copies of what is
 //! written to the file are brought into these views then.
 //!
 //! The mapping keeps a handle of the file of its own: the program may close
@@ -52,6 +51,7 @@ use crate::kernel::memory::SharedMemory;
 use crate::win32::{ApiContext, GuestMemory};
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// A page: what a view's write is noticed and written back by.
@@ -105,6 +105,10 @@ pub struct Cache {
     name: Vec<u8>,
     /// A handle of the file of the cache's own.
     file: Mutex<std::fs::File>,
+    /// Whether a writable view has mapped it (and `file` can write):
+    /// without one no view changed a page of it, so `write_back` has
+    /// nothing to look at.
+    writable: AtomicBool,
     /// By piece (its offset / PIECE).
     pieces: Mutex<BTreeMap<u64, Piece>>,
     /// The views of it, by process id.
@@ -135,6 +139,10 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Cache {
+    fn is_writable(&self) -> bool {
+        self.writable.load(Ordering::Acquire)
+    }
+
     /// Piece `index`, read from the file when first needed (zeros past its
     /// end). None when there is no memory for it.
     fn piece(&self, index: u64) -> Option<Arc<SharedMemory>> {
@@ -159,7 +167,7 @@ impl Cache {
     /// to the file (past its end nothing). What was written: (where, the
     /// bytes).
     pub fn write_back(&self, from: u64, to: u64) -> Vec<(u64, Vec<u8>)> {
-        if to <= from {
+        if to <= from || !self.is_writable() {
             return Vec::new();
         }
         let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();
@@ -272,10 +280,19 @@ pub fn after_file_write(ctx: &ApiContext, file: u32, at: u64, bytes: &[u8]) {
     }
 }
 
-/// Whether any file has a cache (else ReadFile and WriteFile have none to
-/// meet).
-pub fn any_caches() -> bool {
-    !caches().is_empty()
+/// Whether the file the handle `file` is of has a cache (else WriteFile
+/// has none to update).
+pub fn has_cache(ctx: &ApiContext, file: u32) -> bool {
+    cache_of_handle(ctx, file).is_some()
+}
+
+/// Whether the file the handle `file` is of has a cache a writable view
+/// has mapped (else ReadFile has nothing to write back first).
+pub fn has_writable_cache(ctx: &ApiContext, file: u32) -> bool {
+    if !caches().iter().any(|c| c.is_writable()) {
+        return false;
+    }
+    cache_of_handle(ctx, file).is_some_and(|c| c.is_writable())
 }
 
 /// Process `pid` lets go of one view of `cache` (`all`: of every view, it
@@ -311,39 +328,44 @@ pub fn process_ended(pid: u32) {
 }
 
 /// MapViewOfFile of `length` bytes of the file's mapping `mapping` from
-/// `offset` with page protection `protect`, as a view of the file's cache
-/// (made for a mapping that may be written): its address, `wanted` if not
-/// 0 (MapViewOfFileEx's, on 64 KiB), else on 64 KiB where there is room.
-/// None where the view is the process's own memory (a copy-on-write view,
-/// a read-only mapping of a file with no cache, a view not on 64 KiB of
-/// the file, a file without a key, memory that cannot map shared pieces)
-/// or cannot be at `wanted`.
+/// `offset` with page protection `protect`, as a view of the file's cache:
+/// its address, `wanted` if not 0 (MapViewOfFileEx's, on 64 KiB), else on
+/// 64 KiB where there is room. None where the view is the process's own
+/// memory (a copy-on-write view, a view not on 64 KiB of the file, a file
+/// without a key, memory that cannot map shared pieces) or cannot be at
+/// `wanted`.
 pub fn map_shared(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, offset: u64, length: u32, protect: u32, wanted: u32) -> Option<u32> {
     if matches!(protect & 0xFF, 0x08 | 0x80) || offset % PIECE != 0 || length == 0 || u64::from(length) + 2 * PIECE > u64::from(u32::MAX) {
         return None;
     }
     let section = file_of(ctx, mapping)?;
     let key = section.key.clone()?;
-    let (pid, writable) = {
-        let shared = ctx.shared.borrow();
-        (shared.pid, matches!(shared.file_mapping_protect.get(&mapping).copied().unwrap_or(0) & 0xFF, 0x04 | 0x40))
-    };
+    let pid = ctx.shared.borrow().pid;
+    let writes_back = matches!(protect & 0xFF, 0x04 | 0x40);
     let cache = {
         let mut caches = caches();
         let cache = match caches.iter().find(|c| c.key == key) {
-            Some(cache) => cache.clone(),
-            None if writable => {
+            Some(cache) => {
+                // A cache made for a read-only handle gets a writable one
+                // when a writable view joins it (#2991).
+                if writes_back && !cache.is_writable() {
+                    *locked(&cache.file) = section.clone_file()?;
+                    cache.writable.store(true, Ordering::Release);
+                }
+                cache.clone()
+            }
+            None => {
                 let cache = Arc::new(Cache {
                     key,
                     name: section.name.clone(),
                     file: Mutex::new(section.clone_file()?),
+                    writable: AtomicBool::new(writes_back),
                     pieces: Mutex::new(BTreeMap::new()),
                     users: Mutex::new(BTreeMap::new()),
                 });
                 caches.push(cache.clone());
                 cache
             }
-            None => return None,
         };
         *locked(&cache.users).entry(pid).or_insert(0) += 1;
         cache
@@ -715,6 +737,10 @@ fn write_back_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, view
     }
 }
 
+fn may_write_back(view: &View) -> bool {
+    view.writes_back || view.shared.as_ref().is_some_and(|(c, _)| c.is_writable())
+}
+
 /// Write back what the views `which` picks wrote between file offsets
 /// `from` and `to`.
 fn flush_where(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: &dyn Fn(&View) -> bool, from: u64, to: u64) {
@@ -724,7 +750,7 @@ fn flush_where(ctx: &ApiContext, memory: &mut dyn GuestMemory, which: &dyn Fn(&V
             .mapped_files
             .views
             .iter()
-            .filter(|(_, v)| (v.writes_back || v.shared.is_some()) && v.offset < to && from < v.offset + u64::from(v.length) && which(v))
+            .filter(|(_, v)| may_write_back(v) && v.offset < to && from < v.offset + u64::from(v.length) && which(v))
             .map(|(&at, _)| at)
             .collect()
     };
@@ -782,14 +808,17 @@ pub fn unmapped(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32) -> bool
     let length = u64::from(view.length);
     write_back_view(ctx, memory, at, &mut view, 0, length);
     let shared = view.shared.take();
-    release(ctx, view.section);
-    let Some((cache, pieces)) = shared else { return false };
-    for va in pieces {
-        memory.unmap_section(va);
+    if let Some((cache, pieces)) = &shared {
+        for &va in pieces {
+            memory.unmap_section(va);
+        }
+        let pid = ctx.shared.borrow().pid;
+        let_go(cache, pid, false);
     }
-    let pid = ctx.shared.borrow().pid;
-    let_go(&cache, pid, false);
-    true
+    let was_shared = shared.is_some();
+    drop(shared);
+    release(ctx, view.section);
+    was_shared
 }
 
 /// CloseHandle of `mapping`: its views stay, what they wrote so far goes
@@ -851,7 +880,7 @@ fn views_of(ctx: &ApiContext, file: u32, from: u64, to: u64, which: &dyn Fn(&Vie
 /// wrote there goes to the file first.
 pub fn before_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, at: u64, length: u64) {
     let to = at.saturating_add(length.max(1));
-    let views = views_of(ctx, file, at, to, &|v| v.writes_back || v.shared.is_some());
+    let views = views_of(ctx, file, at, to, &may_write_back);
     flush_at(ctx, memory, &views, at, to);
 }
 
@@ -860,23 +889,30 @@ pub fn before_io(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, at: 
 /// to the file first.
 pub fn before_view(ctx: &ApiContext, memory: &mut dyn GuestMemory, mapping: u32, offset: u64, length: u32) {
     let Some(section) = file_of(ctx, mapping) else { return };
+    let to = offset + u64::from(length.max(1));
+    if let Some(key) = &section.key {
+        let cache = caches().iter().find(|c| c.key == *key && c.is_writable()).cloned();
+        if let Some(cache) = cache {
+            cache.write_back(offset, to);
+        }
+    }
     if ctx.shared.borrow().mapped_files.views.is_empty() {
         return;
     }
-    let to = offset + u64::from(length.max(1));
     let key = section.key.clone();
     flush_where(ctx, memory, &|v| Rc::ptr_eq(&v.section, &section) || key.is_some() && v.section.key == key, offset, to);
 }
 
 /// WriteFile wrote `bytes` at `at` through the handle `file`: they are in
-/// this process's views of that part of the file at once (a copy-on-write
-/// view's pages it wrote itself aside).
+/// this process's own-memory views of that part of the file at once (a
+/// copy-on-write view's pages it wrote itself aside; shared views got
+/// them through `after_file_write`).
 pub fn after_write(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u32, at: u64, bytes: &[u8]) {
     if bytes.is_empty() {
         return;
     }
     let to = at + bytes.len() as u64;
-    let views = views_of(ctx, file, at, to, &|_| true);
+    let views = views_of(ctx, file, at, to, &|v| v.shared.is_none());
     copy_into_views(ctx, memory, &views, &[(at, bytes.to_vec())]);
 }
 

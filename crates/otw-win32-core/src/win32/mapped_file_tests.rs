@@ -819,3 +819,118 @@ fn a_copy_view_still_has_its_own_pages_beside_shared_ones() {
     p.close(h);
     assert_eq!(p.host(0x10), b'S');
 }
+
+#[test]
+fn a_read_only_mapping_made_from_a_read_only_handle_shares_pages_with_later_writers_and_leaves_nothing() {
+    let mut p = Probe::new("ro-first-2991", true);
+    p.make(0x2000);
+    let old = p.age();
+
+    // A read-only view alone neither writes the file on unmap/flush nor
+    // keeps its shared piece after the last view goes.
+    let h_ro = p.open(GENERIC_READ);
+    let (m_ro, _) = p.mapping(h_ro, PAGE_READONLY, 0);
+    let (v_ro, _) = p.map(m_ro, FILE_MAP_READ);
+    let piece = p.m.views.get(&(v_ro as u32)).map(|(m, _, _)| ::std::sync::Arc::downgrade(m));
+    assert!(piece.is_some(), "backed by the file's shared piece");
+    assert_eq!(p.r("FlushViewOfFile", &[v_ro, 0]), "ok");
+    p.unmap(v_ro);
+    assert_eq!(piece.unwrap().strong_count(), 0, "the piece goes with its last view");
+    assert_eq!(p.changed(old), "same", "unmapping a read-only view leaves the file's time alone");
+
+    // Mapped again, then both the file handle and the mapping closed while
+    // the read-only view stays.
+    let (v_ro, _) = p.map(m_ro, FILE_MAP_READ);
+    let piece = ::std::sync::Arc::downgrade(&p.m.views[&(v_ro as u32)].0);
+    p.close(h_ro);
+    p.close(m_ro);
+
+    // Another process writes through the C runtime's `write_file` (`_write`)
+    // and then through a writable mapping made after the read-only one:
+    // the read-only view sees each at once, and the writable view's store
+    // reaches the file even though the cache started from a read-only handle.
+    let mut writer = p.process();
+    let h_rw = writer.open(RW);
+    writer.seek(h_rw, 0x30);
+    assert_eq!(crate::win32::crt::write_file(&writer.ctx, &mut crate::win32::heap::NoGuestMemory, h_rw as u32, b"C"), Some(1));
+    assert_eq!(p.byte(v_ro, 0x30), "43", "the C runtime's write in the read-only view");
+
+    let (m_wc, _) = writer.mapping(h_rw, PAGE_WRITECOPY, 0);
+    let (v_copy, _) = writer.map(m_wc, FILE_MAP_COPY);
+    assert!(writer.m.program_write((v_copy + 0x20) as u32, b"K"), "copy-on-write allows a guest write");
+    assert_eq!(p.byte(v_ro, 0x20), "2e", "copy-on-write stays private");
+
+    let (m_rw, _) = writer.mapping(h_rw, PAGE_READWRITE, 0);
+    let (v_rw, _) = writer.map(m_rw, FILE_MAP_WRITE);
+    writer.poke(v_rw, 0x20, b'L');
+    assert_eq!(p.byte(v_ro, 0x20), "4c", "the later writable view's store in the read-only view");
+    assert_eq!(writer.byte(v_copy, 0x20), "4b", "the copy view keeps its written page");
+    assert!(!p.m.program_write((v_ro + 0x20) as u32, b"X"), "the read-only view still faults on a guest write");
+    assert_eq!(p.byte(v_ro, 0x20), "4c");
+
+    writer.unmap(v_rw);
+    writer.unmap(v_copy);
+    writer.close(m_rw);
+    writer.close(m_wc);
+    writer.close(h_rw);
+    assert_eq!(p.host(0x20), b'L', "written back to disk despite starting from a read-only file handle");
+    assert_eq!(p.host(0x30), b'C');
+    assert!(piece.strong_count() > 0, "the read-only view still holds the piece");
+    p.unmap(v_ro);
+    assert_eq!(piece.strong_count(), 0, "all views gone: the piece is freed");
+}
+
+#[cfg(feature = "emulator")]
+#[test]
+fn a_guest_cpu_reads_what_is_written_to_a_read_only_views_file_and_faults_on_its_own_store() {
+    use crate::kernel::memory::PageAccess;
+    use crate::kernel::space::AddressSpace;
+    use unicorn_engine::{unicorn_const::{uc_error, Arch, Mode}, RegisterX86 as Reg, Unicorn};
+
+    let mut p = Probe::new("cpu-ro-2991", true);
+    p.make(0x2000);
+    let h = p.open(GENERIC_READ);
+    let (m_ro, _) = p.mapping(h, PAGE_READONLY, 0);
+    let (v_ro, _) = p.map(m_ro, FILE_MAP_READ);
+    let (piece, offset, size) = p.m.views[&(v_ro as u32)].clone();
+    assert_eq!(p.m.access_at(v_ro as u32), PageAccess::ReadOnly);
+
+    let space = AddressSpace::new();
+    let mut uc = Unicorn::new(Arch::X86, Mode::MODE_64).unwrap();
+    let mut cursor = space.attach(&mut uc);
+    const CODE: u64 = 0x1_0000;
+    assert!(space.map(&mut uc, &mut cursor, CODE, 0x1000));
+    assert!(space.map_memory(&mut uc, &mut cursor, v_ro, u64::from(size), piece, offset));
+    assert!(space.set_access(&mut uc, &mut cursor, v_ro, u64::from(size), PageAccess::ReadOnly));
+    // `movzx eax, byte ptr [rcx]; hlt` at CODE, `mov byte ptr [rcx], 'Z'; hlt` at CODE + 0x10.
+    uc.mem_write(CODE, &[0x0F, 0xB6, 0x01, 0xF4]).unwrap();
+    uc.mem_write(CODE + 0x10, &[0xC6, 0x01, b'Z', 0xF4]).unwrap();
+    uc.reg_write(Reg::RCX, v_ro + 0x1234).unwrap();
+
+    let cpu_read = |uc: &mut Unicorn<'_, ()>| {
+        uc.emu_start(CODE, CODE + 3, 0, 10).unwrap();
+        uc.reg_read(Reg::RAX).unwrap() as u8
+    };
+    assert_eq!(cpu_read(&mut uc), b'.');
+
+    let mut other = p.process();
+    let oh = other.open(RW);
+    other.put(oh, 0x1234, b'W');
+    assert_eq!(cpu_read(&mut uc), b'W', "guest CPU sees another process's WriteFile at once");
+
+    let (om, _) = other.mapping(oh, PAGE_READWRITE, 0);
+    let (ov, _) = other.map(om, FILE_MAP_WRITE);
+    other.poke(ov, 0x1234, b'V');
+    assert_eq!(cpu_read(&mut uc), b'V', "guest CPU sees a later writable view's store at once");
+
+    assert_eq!(uc.emu_start(CODE + 0x10, CODE + 0x13, 0, 10), Err(uc_error::WRITE_PROT), "guest store to FILE_MAP_READ faults");
+    assert_eq!(cpu_read(&mut uc), b'V', "the shared piece is untouched by the faulting store");
+
+    space.detach(cursor);
+    other.unmap(ov);
+    other.close(om);
+    other.close(oh);
+    p.unmap(v_ro);
+    p.close(m_ro);
+    p.close(h);
+}
