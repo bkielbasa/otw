@@ -616,3 +616,20 @@ fn a_dll_that_was_not_initialised_is_told_nothing() {
     assert!(!process.lines.iter().any(|line| line.starts_with("two")), "{:?}", process.lines);
     assert!(process.lines.iter().any(|line| line == "one.main:PD1"));
 }
+
+/// `exitthread-later` plays the first thread's ExitThread before the worker
+/// runs even when the first thread's time slice was already used up (#2703).
+#[test]
+fn exitthread_later_keeps_its_order_when_the_time_slice_was_used_up() {
+    let expected = WINDOWS.lines().find_map(|line| line.strip_prefix("exitthread-later: ")).unwrap();
+    let mut process = Process::new(true, None);
+    process.starts("goes on");
+    process.waiting = Some(process.thread);
+    process.thread = process.first;
+    sync::use_up_slice(&process.ctx);
+    process.kernel("ExitThread", &[10]);
+    let code = process.ended.expect("process ended");
+    process.say(format!("exit code {code:x}"));
+    process_ended(&process.ctx);
+    assert_eq!(process.lines.join(" | "), expected);
+}

@@ -434,7 +434,10 @@ pub fn first_thread_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u
 /// it had kept the CPU there for 100 ms. A thread that waits anywhere
 /// now gives the CPU back.
 pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
-    let slice = time_slice();
+    preempt_after(ctx, memory, time_slice())
+}
+
+pub(super) fn preempt_after(ctx: &ApiContext, memory: &mut dyn GuestMemory, slice: std::time::Duration) -> bool {
     let preempting = {
         let mut shared = ctx.shared.borrow_mut();
         // The call a thread put back on the CPU makes again goes on from
@@ -445,7 +448,7 @@ pub fn preempt(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
         }
         let now = std::time::Instant::now();
         let started = *shared.sync.slice_start.get_or_insert(now);
-        if now.duration_since(started) < slice {
+        if started.checked_add(slice).is_none_or(|end| now < end) {
             return false;
         }
         shared.sync.slice_start = Some(now);
@@ -545,7 +548,7 @@ pub(super) fn time_slice() -> std::time::Duration {
 /// the CPU ([`preempt`]), however quick the host is.
 #[cfg(test)]
 pub(crate) fn use_up_slice(ctx: &ApiContext) {
-    ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2);
+    ctx.shared.borrow_mut().sync.slice_start = Some(std::time::Instant::now() - time_slice() * 2 - std::time::Duration::from_millis(1));
 }
 
 /// `thread`, off the CPU in a wait, is run again: the call it makes again
