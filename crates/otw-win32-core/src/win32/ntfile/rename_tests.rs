@@ -473,3 +473,34 @@ fn nt_set_information_file_renames_through_a_handle_that_shares_nothing() {
     assert_eq!(probe.what("to.ini"), "S");
     assert_eq!(probe.what("from.ini.Ab1234"), "-");
 }
+
+#[cfg(unix)]
+#[test]
+fn nt_rename_onto_a_hard_link_under_a_symlinked_folder_tracks_the_handle_s_path() {
+    // On macOS TMPDIR is /var/folders/..., a symbolic link into
+    // /private/var/folders/.... Renaming an open handle onto another hard
+    // link of the same file (NtSetInformationFile's FileRenameInformation)
+    // must take `shares::File::of` before removing the old link so later
+    // renames and delete-on-close still find the handle's open entry.
+    let mut probe = Probe::new("rename1887-symlink-own", 8, "C:\\Real", true);
+    ::std::os::unix::fs::symlink(probe._drive.join("Real"), probe._drive.join("Sym")).unwrap();
+    probe.root = "C:\\Sym".into();
+    let h = probe.open("C:\\Sym\\s.txt", GENERIC_READ | GENERIC_WRITE | DELETE, ALL, CREATE_ALWAYS);
+    assert_ne!(h, INVALID);
+    let nt_set = |probe: &mut Probe, class: u32, size: u32| {
+        let args = [u64::from(h), u64::from(COUNT), u64::from(INFO), u64::from(size), u64::from(class)];
+        crate::win32::nt::call(&probe.ctx, &mut probe.memory, "NtSetInformationFile", &args).unwrap().wide.unwrap() as u32
+    };
+    let size = probe.fill(0, 0, "\\??\\C:\\Sym\\s-link.txt");
+    assert_eq!(nt_set(&mut probe, 11, size), 0, "FileLinkInformation");
+    let size = probe.fill(0, 0, "\\??\\C:\\Sym\\s2.txt");
+    assert_eq!(nt_set(&mut probe, 10, size), 0, "rename s.txt -> s2.txt");
+    let size = probe.fill(1, 0, "\\??\\C:\\Sym\\s-link.txt");
+    assert_eq!(nt_set(&mut probe, 10, size), 0, "rename s2.txt onto s-link.txt");
+    let size = probe.fill(0, 0, "\\??\\C:\\Sym\\s3.txt");
+    assert_eq!(nt_set(&mut probe, 65, size), 0, "FileRenameInformationEx s-link.txt -> s3.txt");
+    probe.memory.write_bytes(INFO, &[1]).unwrap();
+    assert_eq!(nt_set(&mut probe, 13, 1), 0, "FileDispositionInformation delete-on-close");
+    probe.k32("CloseHandle", &[h]);
+    assert_eq!(probe.what("s3.txt"), "-");
+}

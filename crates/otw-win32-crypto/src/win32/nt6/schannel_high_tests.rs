@@ -135,7 +135,10 @@ fn a_tls_session_whose_handles_and_buffers_are_above_4_gib_is_whole() {
         // The server's flights from buffers above; the tokens OTW's.
         for step in 1.. {
             assert!(step < 8, "{lines:?}");
-            let data = t.put(&flight);
+            // Fixed room so a 1-2 byte ECDSA DER padding difference between
+            // the two handshakes never shifts subsequent bump offsets.
+            let data = t.room(flight.len().max(4096));
+            t.m().write_bytes_at(data, &flight).unwrap();
             let input = desc(t, &[(buffer::TOKEN, flight.len() as u32, data), (buffer::EMPTY, 0, 0)]);
             let output = desc(t, &[(buffer::TOKEN, 0, 0), (buffer::ALERT, 0, 0)]);
             let (status, _, _) = initialize(t, credential, context, false, ISC_NET, input, output);
@@ -173,7 +176,8 @@ fn a_tls_session_whose_handles_and_buffers_are_above_4_gib_is_whole() {
         // A record from it, decrypted in place above.
         server.writer().write_all(b"pong").unwrap();
         let record = written(&mut server);
-        let data = t.put(&record);
+        let data = t.room(record.len().max(256));
+        t.m().write_bytes_at(data, &record).unwrap();
         let message = desc(t, &[(buffer::DATA, record.len() as u32, data), (buffer::EMPTY, 0, 0), (buffer::EMPTY, 0, 0), (buffer::EMPTY, 0, 0)]);
         let status = secur32(t, "DecryptMessage", &[context, message, 0, 0]);
         let list = buffers(t, message);
