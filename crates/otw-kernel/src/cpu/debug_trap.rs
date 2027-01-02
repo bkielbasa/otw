@@ -12,6 +12,13 @@
 //! section `raise`, run 51865890983; `hang2300-windows.txt` in the Win32
 //! crate's testdata). The bare-metal runner raises it so (the CPU's #DB,
 //! `abi32::stop_for` for the interpreter's).
+//!
+//! The undefined instructions no CPU runs (`ud2` `0F 0B`, `ud1` `0F B9`,
+//! `ud0` `0F FF`, #2617), reported through the same hook: raised at the
+//! instruction as STATUS_ILLEGAL_INSTRUCTION without parameters, as on
+//! Windows (`trap2301.c`, `popf ud2` and `armed far, ud2`, run
+//! 52408664081) and the bare-metal kernels. Instructions a real CPU runs
+//! and the engine lacks still end the run as OTW's gap.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -23,19 +30,44 @@ use crate::traps::Trap;
 
 /// INT1.
 const DEBUG_TRAP: u8 = 0xF1;
+/// STATUS_ILLEGAL_INSTRUCTION (`#UD`).
+const STATUS_ILLEGAL_INSTRUCTION: u32 = 0xC000_001D;
+/// The longest instruction a CPU runs.
+const LONGEST: usize = 15;
 
-/// The engine stopped at an instruction it calls invalid: if that is F1,
-/// its single step is raised in the program, which goes on in the
-/// exception dispatcher (true). False for any other, which ends the run
-/// as before.
+/// Whether `code` starts with an undefined instruction no CPU runs
+/// (`ud2` `0F 0B`, `ud1` `0F B9`, `ud0` `0F FF`), after any legacy or REX
+/// prefixes.
+fn undefined_opcode(code: &[u8], x64: bool) -> bool {
+    let is_prefix = |byte: &u8| {
+        matches!(byte, 0x26 | 0x2E | 0x36 | 0x3E | 0x64..=0x67 | 0xF0 | 0xF2 | 0xF3)
+            || (x64 && matches!(byte, 0x40..=0x4F))
+    };
+    let prefixes = code.iter().take_while(|byte| is_prefix(byte)).count();
+    matches!(code.get(prefixes..prefixes + 2), Some([0x0F, 0x0B | 0xB9 | 0xFF]))
+}
+
+/// The engine stopped at an instruction it calls invalid: F1's single step
+/// after it (#2347) and the undefined instructions' illegal instruction at
+/// them (#2617) are raised in the program, which goes on in the exception
+/// dispatcher (true). False for any other (an instruction a CPU runs and
+/// the engine lacks), which ends the run as before.
 pub(super) fn raised(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>, lock: &Arc<BigLock>) -> bool {
     let at = fault_pc(uc);
-    let mut code = [0u8];
-    if uc.mem_read(at, &mut code).is_err() || code[0] != DEBUG_TRAP {
+    let left = (0x1000 - (at & 0xFFF)) as usize;
+    let Ok(code) = uc.mem_read_as_vec(at, LONGEST).or_else(|_| uc.mem_read_as_vec(at, left.min(LONGEST))) else {
         return false;
-    }
+    };
+    let x64 = state.borrow().x64;
+    let fault = if code.first() == Some(&DEBUG_TRAP) {
+        Fault::plain(STATUS_SINGLE_STEP, at.wrapping_add(1))
+    } else if undefined_opcode(&code, x64) {
+        Fault::plain(STATUS_ILLEGAL_INSTRUCTION, at)
+    } else {
+        return false;
+    };
     let _entry = HookEntry::new(uc, state, lock);
-    state.borrow_mut().fault = Some(Fault::plain(STATUS_SINGLE_STEP, at.wrapping_add(1)));
+    state.borrow_mut().fault = Some(fault);
     deliver_fault(uc, state)
 }
 
