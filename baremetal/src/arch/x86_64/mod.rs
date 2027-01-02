@@ -480,6 +480,7 @@ extern "sysv64" fn interrupt(frame: &mut Frame, fx: *const u8) {
         halt_forever();
     }
     if frame.vector == TIMER_VECTOR as u64 {
+        crate::sched::tick_shared_clock();
         crate::profile::sample(frame.cs & 3 == 3, frame.rip);
         let (idle, pid) = crate::sched::charged();
         crate::load::tick(crate::apic::cpu_index(), idle, frame.cs & 3 == 3, pid);

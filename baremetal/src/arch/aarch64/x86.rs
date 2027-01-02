@@ -192,6 +192,7 @@ pub(crate) fn step_unlocked(runner: &Runner, regs: &mut UserRegs) -> bool {
     let thread = thread_mut(regs);
     let long = thread.long();
     loop {
+        crate::sched::refresh_shared_clock();
         let started = crate::apic::now_us();
         let before = thread.cpu.retired;
         // A reader of the space for the run (#1356), noted for this CPU

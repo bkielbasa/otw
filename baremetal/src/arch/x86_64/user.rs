@@ -168,6 +168,7 @@ extern "sysv64" {
 /// Run program code from `regs` until it needs the kernel; `regs` then
 /// holds its state, `vector` saying why.
 pub fn run(regs: &mut UserRegs) {
+    crate::sched::refresh_shared_clock();
     let task = crate::sched::current();
     // The task's program: its memory and thread block (it may have run
     // on another CPU, or another program ran here).

@@ -792,6 +792,10 @@ impl SystemCalls for ApiContext {
         (version.major, version.minor, version.build)
     }
 
+    fn shared_clock(&self) -> crate::kernel::shared_clock::SharedClockValues {
+        crate::win32::clock::shared_clock()
+    }
+
     fn interrupted(&self, memory: &mut dyn GuestMemory) -> Option<u32> {
         self.shared.borrow_mut().current_thread = memory.current_thread();
         // Another process ended this one while it ran its own code (#770).

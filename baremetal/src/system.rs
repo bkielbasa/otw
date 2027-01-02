@@ -69,6 +69,16 @@ fn now_unix() -> u64 {
     now_unix_us() / 1_000_000
 }
 
+/// Lock-free clock snapshot for `KUSER_SHARED_DATA` updates from timer
+/// interrupts and user-mode entries (#2922).
+pub fn shared_clock_now() -> otw_vm::kernel::shared_clock::SharedClockValues {
+    otw_vm::kernel::shared_clock::SharedClockValues::baremetal_now(
+        apic::now_us(),
+        CLOCK_BASE_US.load(core::sync::atomic::Ordering::Relaxed),
+        otw_vm::win32::clock::cached_bias_100ns(),
+    )
+}
+
 impl Kernel {
     pub fn new(mut drive: Option<Fat32FileSystem>) -> Self {
         let boot_unix_time = io::rtc_unix_time();

@@ -349,7 +349,10 @@ pub(super) fn run_guest(
     if flags.stop.load(Ordering::SeqCst) {
         return None;
     }
-    let space = state.borrow().process.space.clone();
+    let (space, shared_clock) = {
+        let s = state.borrow();
+        (s.process.space.clone(), s.process.shared_clock.clone())
+    };
     let long = state.borrow().x64;
     let mut cpu = Cpu::new();
     let _ = uc.reg_write(if long { Reg::RIP } else { Reg::EIP }, begin);
@@ -366,8 +369,11 @@ pub(super) fn run_guest(
                     break None;
                 }
                 steps += 1;
-                if steps % 4096 == 0 && (flags.stop.load(Ordering::SeqCst) || flags.interrupt.load(Ordering::SeqCst)) {
-                    break None;
+                if steps % 4096 == 0 {
+                    shared_clock.tick_from_host();
+                    if flags.stop.load(Ordering::SeqCst) || flags.interrupt.load(Ordering::SeqCst) {
+                        break None;
+                    }
                 }
                 match cpu.step(&mut memory) {
                     Ok(()) => interpreter.interpreted.set(interpreter.interpreted.get() + 1),

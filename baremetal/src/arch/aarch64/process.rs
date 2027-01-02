@@ -76,6 +76,7 @@ impl ArchProcess for Arch {
         x86::abandon_run();
         let task = crate::sched::current();
         task.cr3 = 0;
+        task.shared_clock = 0;
         crate::sched::set_current_teb(0);
         crate::paging::activate_root(crate::paging::page_table_root());
     }

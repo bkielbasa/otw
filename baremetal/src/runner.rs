@@ -368,6 +368,8 @@ pub(crate) struct Runner {
     /// The last calls made (for when a program ends badly).
     /// (Entries, by index: named only when shown.)
     recent: RefCell<alloc::collections::VecDeque<usize>>,
+    /// The process's `KUSER_SHARED_DATA` clock updater (#2922).
+    pub(crate) shared_clock: otw_vm::kernel::shared_clock::SharedClock,
     /// The program as loaded (its modules' bytes, its imports, its own
     /// handle to the state): the runner's, so that dropping the runner
     /// frees all of it (#370). Last: dropped after everything above, as
@@ -702,6 +704,7 @@ impl Runner {
     /// (ReadProcessMemory, VirtualQueryEx...) from a thread held
     /// suspended, `regs` its own; with the lock (#1528).
     fn serve_requests(&self, regs: &mut UserRegs) {
+        self.shared_clock.update(self.syscalls.shared_clock());
         let mut memory = NativeMemory { runner: self, regs: regs as *mut UserRegs };
         self.syscalls.serve_requests(&mut memory);
     }
@@ -1206,6 +1209,7 @@ impl Runner {
                 outcome
             }
         };
+        self.shared_clock.update(self.syscalls.shared_clock());
         if let Some(started) = started {
             let took = crate::apic::now_us() - started;
             let described = self.syscalls.describe(&entry.dll, &entry.name);

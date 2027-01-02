@@ -171,6 +171,7 @@ pub(super) fn answered(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>
             *slot = value;
         }
         let started = api_stats::begin();
+        s.process.shared_clock.tick_from_host();
         let Some(answer) = calls.answer(code, x64, &args[..count], &mut Engine { uc: &mut *uc, state }) else {
             // (Counted when it is made the long way.)
             api_stats::forget(started);

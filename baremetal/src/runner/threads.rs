@@ -107,6 +107,7 @@ impl Runner {
 
     /// The running task runs this program's code with thread block `tib`.
     pub(super) fn set_thread_block(&self, tib: u64) {
+        crate::sched::current().shared_clock = &self.shared_clock as *const _ as usize;
         Arch::set_thread_block(self.space.root, self.x64, tib);
     }
 

@@ -110,9 +110,14 @@ pub(super) fn build<'a>(
 
     {
         let (major, minor, build) = syscalls.windows_version();
-        map_in(&mut uc, &state, memory::SHARED_USER_DATA as u64, PAGE_SIZE as u64)
-            .and_then(|()| uc.mem_write(memory::SHARED_USER_DATA as u64, &memory::shared_user_data_for(crate::pe::IMAGE_FILE_MACHINE_ARM64, major, minor, build)))
-            .map_err(|error| RunError::Unicorn("mapping ARM64 KUSER_SHARED_DATA", error))?;
+        let kuser = memory::SharedMemory::new(PAGE_SIZE as usize).ok_or(RunError::Unicorn("mapping ARM64 KUSER_SHARED_DATA", uc_error::NOMEM))?;
+        kuser.write_at(0, &memory::shared_user_data_for(crate::pe::IMAGE_FILE_MACHINE_ARM64, major, minor, build));
+        let mut cursor = state.borrow().cursor.ok_or(RunError::Unicorn("mapping ARM64 KUSER_SHARED_DATA", uc_error::ARG))?;
+        if !process_shared.space.map_memory(&mut uc, &mut cursor, memory::SHARED_USER_DATA as u64, PAGE_SIZE as u64, kuser.clone(), 0) {
+            return Err(RunError::Unicorn("mapping ARM64 KUSER_SHARED_DATA", uc_error::MAP));
+        }
+        state.borrow_mut().cursor = Some(cursor);
+        process_shared.shared_clock.bind(kuser, 0, syscalls.shared_clock());
     }
 
     map_in(&mut uc, &state, TIB_BASE as u64, TEB64_SIZE as u64)
@@ -180,6 +185,7 @@ pub(super) fn build<'a>(
         if let Some(code) = syscalls.starting(&mut memory) {
             state.borrow_mut().exit_code = Some(code);
         }
+        refresh_shared_clock(&state);
     }
     // (Changed meanwhile by another process's SetThreadContext, #1108.)
     let first_entry = syscalls.first_entry(u64::from(image.entry_va())) as u32;

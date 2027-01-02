@@ -39,6 +39,7 @@ pub(super) struct ProcessShared {
     pub(super) live_workers: AtomicU32,
     pub(super) code: Mutex<Vec<(u64, u64)>>,
     pub(super) data: Mutex<Vec<(u64, u64)>>,
+    pub(super) shared_clock: Arc<crate::shared_clock::SharedClock>,
 }
 
 impl ProcessShared {
@@ -58,6 +59,7 @@ impl ProcessShared {
             live_workers: AtomicU32::new(0),
             code: Mutex::new(Vec::new()),
             data: Mutex::new(Vec::new()),
+            shared_clock: crate::shared_clock::SharedClock::new(),
         })
     }
 
@@ -285,6 +287,13 @@ pub(super) fn unmap_in(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>, 
         (state.process.space.clone(), cursor)
     };
     space.unmap(uc, &mut cursor, va, size)
+}
+
+pub(super) fn refresh_shared_clock(state: &RefCell<RunState<'_>>) {
+    let Ok(s) = state.try_borrow() else { return };
+    let (clock, Some(calls)) = (s.process.shared_clock.clone(), s.subsystem.clone()) else { return };
+    drop(s);
+    clock.update(calls.shared_clock());
 }
 
 pub(super) fn sync_space(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>) {

@@ -110,6 +110,7 @@ impl<'a> HookEntry<'a> {
         sync_space(uc, state);
         let hold = super::lock::Hold::new(lock);
         sync_space(uc, state);
+        refresh_shared_clock(state);
         let space = {
             let state = state.borrow();
             state.cursor.map(|cursor| (state.process.space.clone(), cursor))
@@ -142,6 +143,7 @@ impl Drop for HookEntry<'_> {
                 }
             }
         }
+        refresh_shared_clock(&self.run);
         self.flags.back_to_guest(self.engine);
     }
 }

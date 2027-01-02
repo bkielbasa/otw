@@ -30,6 +30,7 @@ impl<'a> HookEntry<'a> {
         sync_space(uc, state);
         let hold = super::lock::Hold::new(lock);
         sync_space(uc, state);
+        refresh_shared_clock(state);
         Self { run: state.clone(), _hold: hold, flags, engine: uc.get_handle() as usize }
     }
 }
@@ -46,6 +47,7 @@ impl Drop for HookEntry<'_> {
                 sync_space(&mut uc, &self.run);
             }
         }
+        refresh_shared_clock(&self.run);
         self.flags.back_to_guest(self.engine);
     }
 }
