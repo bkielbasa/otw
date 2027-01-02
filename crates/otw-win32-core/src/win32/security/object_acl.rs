@@ -118,6 +118,15 @@ pub enum Object {
 }
 
 impl Object {
+    /// A key for sorting [`Object`]s deterministically.
+    fn sort_key(&self) -> (u8, &[String], u64) {
+        match self {
+            Object::File(parts) => (0, parts, 0),
+            Object::Key(parts) => (1, parts, 0),
+            Object::Kernel(id) => (2, &[], *id),
+        }
+    }
+
     /// The object and the folders or keys above it, nearest first (a
     /// kernel object has none: it inherits nothing here).
     fn chain(&self) -> Vec<Object> {
@@ -309,7 +318,7 @@ impl State {
         if let Some(index) = self.drives.iter().position(|d| d.root == root) {
             return &mut self.drives[index];
         }
-        let kept = Kept::load(super::kept::files(&root).as_mut().map(|files| files as &mut dyn super::kept_log::Files));
+        let kept = super::kept::with_files(&root, Kept::load);
         if kept.table.has(true) {
             ANY_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
         }
@@ -478,6 +487,98 @@ pub fn moved(from: &Object, to: &Object, folder: bool) {
         ops.extend(stamp.map(|stamp| Op::Dacl(to.clone(), stamp)));
         ((), ops)
     });
+}
+
+/// A rename or move on a drive in two steps (#3067): what is kept for
+/// `from` is written under `to` before the rename (so the object is
+/// covered under both names while the drive renames), then `from`'s is
+/// forgotten once the rename succeeded, or `to`'s restored if it failed.
+pub struct CoveredMove {
+    from: Object,
+    to: Object,
+    old_to: Vec<Op>,
+    changed_to: bool,
+    had_from: bool,
+}
+
+fn sorted_under<V: Clone>(map: &HashMap<Object, V>, root: &Object) -> Vec<(Object, V)> {
+    let mut items: Vec<(Object, V)> = map.iter().filter(|(o, _)| under(root, o)).map(|(o, v)| (o.clone(), v.clone())).collect();
+    items.sort_by(|(a, _), (b, _)| a.sort_key().cmp(&b.sort_key()));
+    items
+}
+
+/// Step one of a rename or move of `from` (`folder` when a directory) to
+/// `to` (#3067): put `from`'s entries under `to` (replacing anything kept
+/// there) and settle the journal before the drive renames. None when
+/// neither end has anything kept, or one is the other or inside it.
+pub fn cover_move(from: &Object, to: &Object, folder: bool) -> Option<CoveredMove> {
+    if under(from, to) || under(to, from) || (!any_for(from) && !any_for(to)) {
+        return None;
+    }
+    let same_drive = match (from, to) {
+        (Object::File(f), Object::File(t)) => f.first() == t.first(),
+        (Object::Key(_), Object::Key(_)) => true,
+        _ => false,
+    };
+    let covered = change(from, |t| {
+        let mut old_to: Vec<Op> = sorted_under(&t.stored, to).into_iter().map(|(o, s)| Op::Dacl(o, s)).collect();
+        old_to.extend(sorted_under(&t.labels, to).into_iter().map(|(o, l)| Op::Label(o, l)));
+        old_to.extend(sorted_under(&t.owners, to).into_iter().map(|(o, s)| Op::Owner(o, s)));
+        let had_from = t.stored.keys().chain(t.labels.keys()).chain(t.owners.keys()).any(|o| under(from, o));
+        let mut for_to = Vec::new();
+        if same_drive {
+            let stamp = if matches!(from, Object::File(_)) { carried(t, from, folder) } else { None };
+            for (o, s) in sorted_under(&t.stored, from) {
+                if o != *from || stamp.is_none() {
+                    for_to.push(Op::Dacl(renamed(from, to, &o), s));
+                }
+            }
+            if let Some(stamp) = stamp {
+                for_to.push(Op::Dacl(to.clone(), stamp));
+            }
+            for_to.extend(sorted_under(&t.labels, from).into_iter().map(|(o, l)| Op::Label(renamed(from, to, &o), l)));
+            for_to.extend(sorted_under(&t.owners, from).into_iter().map(|(o, s)| Op::Owner(renamed(from, to, &o), s)));
+        }
+        let changed_to = !old_to.is_empty() || !for_to.is_empty();
+        if !changed_to && !had_from {
+            return (None, Vec::new());
+        }
+        let mut ops = Vec::new();
+        if !old_to.is_empty() {
+            ops.push(Op::Prune(to.clone()));
+        }
+        ops.extend(for_to);
+        (Some(CoveredMove { from: from.clone(), to: to.clone(), old_to, changed_to, had_from }), ops)
+    });
+    if covered.as_ref().is_some_and(|c| c.changed_to) {
+        super::kept_writer::settle();
+    }
+    covered
+}
+
+impl CoveredMove {
+    /// Step two after the rename succeeded: forget `from` and settle.
+    pub fn finish(self) {
+        if self.had_from {
+            change(&self.from, |_| ((), vec![Op::Prune(self.from.clone())]));
+            super::kept_writer::settle();
+        }
+    }
+
+    /// Roll back `to` after the rename failed (`to_there`: whether `to`
+    /// is still on the drive).
+    pub fn cancel(self, to_there: bool) {
+        if self.changed_to {
+            change(&self.to, |_| {
+                let mut ops = vec![Op::Prune(self.to.clone())];
+                if to_there {
+                    ops.extend(self.old_to);
+                }
+                ((), ops)
+            });
+            super::kept_writer::settle();
+        }
+    }
 }
 
 /// The DACL a file or folder at `object` keeps when it is moved within its
@@ -696,6 +797,15 @@ pub fn kept_below(object: &Object) -> Vec<Object> {
 #[cfg(any(test, feature = "testing"))]
 pub fn restart() {
     flush();
+    forget_drive();
+}
+
+/// Let go of what is in memory for the running thread's drive C: without
+/// writing it, as a crash or a power cut does: the next question reads
+/// only what reached the drive before.
+#[cfg(any(test, feature = "testing"))]
+pub(super) fn forget_drive() {
+    super::kept_writer::forget_unsettled();
     let mut state = state();
     let root = crate::win32::crt::drive_root();
     state.drives.retain(|d| d.root != root);

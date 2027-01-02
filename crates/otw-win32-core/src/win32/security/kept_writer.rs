@@ -20,10 +20,9 @@
 //!   did would leave the folder open to everyone at the next start. So the
 //!   order on the disk is the order of the program's calls: nothing the
 //!   program does after the call returns can be on the disk without the
-//!   change. What is left is the time within the call itself, between a
-//!   file being made or renamed and the line being written (see
-//!   `object_acl` on moves): as before the journal, when the table was
-//!   written at that point.
+//!   change. Within a call that makes an object with a descriptor or
+//!   renames one (#3067), the new entry's line is settled before the
+//!   object is made or renamed, and a rename's old name forgotten after.
 //! - A change to owners alone waits for the next write, as it did (a
 //!   lost one leaves its file as files OTW knows no owner of are): one
 //!   that settles, [`flush`] when a process exits, FlushFileBuffers, the
@@ -85,6 +84,13 @@ pub fn settle() {
     }
 }
 
+/// A test simulated a crash: what this thread has not settled yet is
+/// gone with its memory.
+#[cfg(any(test, feature = "testing"))]
+pub(super) fn forget_unsettled() {
+    UNSETTLED.with(|unsettled| unsettled.set(false));
+}
+
 /// Write what waits for the running thread's drive C: to it (a process
 /// exits, FlushFileBuffers, the lazy writer, the machine is turned off).
 pub fn flush() {
@@ -108,7 +114,7 @@ fn write(urgent: bool) {
     };
     let Some(job) = job else { return };
     // (The disk, with no lock on the table.)
-    let result = super::kept::files(&root).map(|mut files| job.run(&mut files));
+    let result = super::kept::with_files(&root, |files| files.map(|files| job.run(files)));
     let mut state = state();
     if let Some(drive) = state.drives.iter_mut().find(|drive| drive.root == root) {
         match result {

@@ -191,7 +191,6 @@ pub fn rename_open(ctx: &ApiContext, handle: u32, to: &[u8], how: How) -> Result
         crate::win32::crt::move_host(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to))?;
         shares::with(|s| s.rename(&moved, &to_key));
         crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
-        crate::win32::crt::note_moved(&from, &to);
         Ok(())
     })?;
     let to = crate::win32::crt::absolute(ctx, to);

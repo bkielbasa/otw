@@ -113,7 +113,6 @@ fn step(from: &Path, to: &Path) -> Result<(), ()> {
     crt::move_host(from, to).map_err(|_| ())?;
     shares::with(|s| s.rename(&moved, &to_key));
     crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
-    crt::note_moved(from, to);
     Ok(())
 }
 

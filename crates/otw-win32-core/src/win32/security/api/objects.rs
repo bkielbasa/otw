@@ -368,6 +368,74 @@ pub fn secure_new_object(ctx: &ApiContext, memory: &mut dyn GuestMemory, object:
     }
 }
 
+/// What a new file, folder or registry key gets from its
+/// SECURITY_ATTRIBUTES and its creator's token, read from the program's
+/// memory while the process's lock is held (#3067).
+pub struct NewSecurity {
+    owner: Sid,
+    /// Present in the descriptor: `(dacl, control)`, or `Err` when the
+    /// ACL could not be read.
+    dacl: Option<(Result<Option<Vec<u8>>, ()>, u16)>,
+    label: Option<super::super::object_acl::Label>,
+}
+
+impl NewSecurity {
+    /// Read the SECURITY_ATTRIBUTES at `attributes` (0: none; the
+    /// attributes, descriptor and parts at their whole addresses, #2028).
+    pub fn read(ctx: &ApiContext, memory: &mut dyn GuestMemory, attributes: impl Into<u64>) -> Self {
+        use super::super::object_acl;
+        let attributes = attributes.into();
+        let token = token(ctx);
+        let ptr = u64::from(crate::win32::ptr_size(ctx));
+        let descriptor = if attributes == 0 { 0 } else { memory.read_ptr_at(attributes + ptr).unwrap_or(0) };
+        let parts = descriptor_parts(ctx, memory, descriptor);
+        let owner = parts
+            .as_ref()
+            .and_then(|parts| read_sid(memory, parts.owner))
+            .filter(|owner| token.is_admin() || (*owner == token.user.sid && !token.user_deny_only()))
+            .unwrap_or_else(|| object_acl::default_owner(&token));
+        let mut dacl = None;
+        let mut label = None;
+        if let Some(parts) = parts {
+            if parts.control & descriptor::SE_DACL_PRESENT != 0 {
+                let bytes = if parts.dacl == 0 { Ok(None) } else { read_acl(memory, parts.dacl).map(Some).ok_or(()) };
+                let control = parts.control & (descriptor::SE_DACL_PROTECTED | descriptor::SE_DACL_AUTO_INHERITED);
+                dacl = Some((bytes, control));
+            }
+            if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
+                label = read_acl(memory, parts.sacl).as_deref().and_then(object_acl::label_of).filter(|label| label.rid <= token.integrity_rid());
+            }
+        }
+        Self { owner, dacl, label }
+    }
+
+    /// Keep it for `object`.
+    pub fn apply(&self, object: super::super::object_acl::Object) {
+        use super::super::object_acl;
+        if let Some((bytes, control)) = &self.dacl {
+            if let Ok(bytes) = bytes {
+                // Inherits nothing; shown as its descriptor has it (#452).
+                let _ = object_acl::set_shown(object.clone(), bytes.as_deref(), true, *control);
+            }
+            object_acl::set_owner(object.clone(), self.owner.clone());
+        }
+        if let Some(label) = self.label {
+            object_acl::set_label(object.clone(), label);
+        }
+        object_acl::created(object, self.owner.clone());
+    }
+
+    /// Keep it for the file or folder about to be made at `host`, and
+    /// write any DACL or label change to the journal before the drive
+    /// makes the object (#3067).
+    pub fn apply_to_host(&self, host: &std::path::Path) {
+        if let Some(object) = crate::win32::crt::object_of_host(host) {
+            self.apply(object);
+            super::super::kept_writer::settle();
+        }
+    }
+}
+
 /// A file or folder `guest` that the process just made (CreateDirectory,
 /// CreateFile making a new one), with the SECURITY_ATTRIBUTES at
 /// `attributes` (0: none) (#530, #452). Its owner is its descriptor's
@@ -383,7 +451,7 @@ pub fn secure_new_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[
     let Some(object) = super::super::object_acl::file(&String::from_utf8_lossy(&crate::win32::crt::absolute(ctx, guest))) else {
         return;
     };
-    secure_new(ctx, memory, object, attributes.into());
+    NewSecurity::read(ctx, memory, attributes).apply(object);
 }
 
 /// A registry key at `path` (its root spelled out) that RegCreateKeyEx
@@ -391,36 +459,7 @@ pub fn secure_new_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, guest: &[
 /// as [`secure_new_file`], its descriptor's DACL (nothing inherited),
 /// owner and label are kept.
 pub fn secure_new_key(ctx: &ApiContext, memory: &mut dyn GuestMemory, path: &[String], attributes: impl Into<u64>) {
-    secure_new(ctx, memory, super::super::object_acl::key(path), attributes.into());
-}
-
-/// (The SECURITY_ATTRIBUTES, its descriptor and the descriptor's parts at
-/// their whole addresses, #2028.)
-fn secure_new(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: super::super::object_acl::Object, attributes: u64) {
-    use super::super::object_acl;
-    let token = token(ctx);
-    let ptr = u64::from(crate::win32::ptr_size(ctx));
-    let descriptor = if attributes == 0 { 0 } else { memory.read_ptr_at(attributes + ptr).unwrap_or(0) };
-    let parts = descriptor_parts(ctx, memory, descriptor);
-    let owner = parts
-        .as_ref()
-        .and_then(|parts| read_sid(memory, parts.owner))
-        .filter(|owner| token.is_admin() || (*owner == token.user.sid && !token.user_deny_only()))
-        .unwrap_or_else(|| object_acl::default_owner(&token));
-    if let Some(parts) = parts {
-        if parts.control & descriptor::SE_DACL_PRESENT != 0 {
-            // Inherits nothing; shown as its descriptor has it (#452).
-            let _ = store_dacl(memory, object.clone(), true, parts.control, parts.dacl);
-            object_acl::set_owner(object.clone(), owner.clone());
-        }
-        if parts.control & descriptor::SE_SACL_PRESENT != 0 && parts.sacl != 0 {
-            let label = read_acl(memory, parts.sacl).as_deref().and_then(object_acl::label_of);
-            if let Some(label) = label.filter(|label| label.rid <= token.integrity_rid()) {
-                object_acl::set_label(object.clone(), label);
-            }
-        }
-    }
-    object_acl::created(object, owner);
+    NewSecurity::read(ctx, memory, attributes).apply(super::super::object_acl::key(path));
 }
 
 /// A program's descriptor at `at` taken apart (None for no pointer;

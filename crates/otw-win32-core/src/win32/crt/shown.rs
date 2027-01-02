@@ -409,12 +409,25 @@ pub(super) fn copy_with_time(from: &std::path::Path, to: &std::path::Path) -> ::
     Ok(())
 }
 
-/// Move `from` to `to` (host files), as `std::fs::rename` does. What
-/// leaves a drive that only shows a host folder is copied out whole and
-/// then removed from the drive: a link moved to another drive would
-/// stay a link there, and a later write through it would change the
-/// file shown (#894).
+/// Move `from` to `to` (host files), as `std::fs::rename` does, carrying
+/// what is kept for `from` (#536) with `to`'s entries settled before the
+/// rename and `from`'s forgotten after (#3067). What leaves a drive that
+/// only shows a host folder is copied out whole and then removed from the
+/// drive: a link moved to another drive would stay a link there, and a
+/// later write through it would change the file shown (#894).
 pub fn move_host(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    let covered = super::cover_move(from, to);
+    let result = move_host_inner(from, to);
+    if let Some(covered) = covered {
+        match &result {
+            Ok(()) => covered.finish(),
+            Err(_) => covered.cancel(std::fs::symlink_metadata(to).is_ok()),
+        }
+    }
+    result
+}
+
+fn move_host_inner(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
     #[cfg(all(feature = "std", unix))]
     own_on_shown_drive(to, false);
     #[cfg(all(feature = "std", unix))]

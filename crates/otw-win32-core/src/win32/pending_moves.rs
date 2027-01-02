@@ -237,7 +237,6 @@ fn perform(op: &Operation, report: &mut Report) {
                     std::fs::remove_file(&to).map_err(|_| "the target could not be replaced")?;
                 }
                 crate::win32::crt::move_host(&from, &to).map_err(|_| "it could not be moved")?;
-                crate::win32::crt::note_moved(&from, &to);
                 Ok(())
             }
         }

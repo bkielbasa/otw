@@ -2037,9 +2037,6 @@ fn apply_wininit(ctx: &ApiContext) {
         } else if let Some(target_host) = crate::win32::crt::host_path(&crate::win32::crt::absolute(ctx, target.trim().as_bytes())) {
             let _ = std::fs::remove_file(&target_host);
             let moved = crate::win32::crt::move_host(&source_host, &target_host).is_ok();
-            if moved {
-                crate::win32::crt::note_moved(&source_host, &target_host);
-            }
             eprintln!("[process] WININIT: {} -> {}: {}", source.trim(), target.trim(), if moved { "ok" } else { "failed" });
         }
     }
@@ -2181,7 +2178,6 @@ pub fn move_file(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u64, to: 
             crate::win32::crt::move_host(&from, &to).map_err(|_| crate::win32::crt::move_error(&from, &to))?;
             shares::with(|s| s.rename(&moved, &to_key));
             crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
-            crate::win32::crt::note_moved(&from, &to);
             Ok(())
         }
         (Err(code), _) => Err(code),

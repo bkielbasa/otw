@@ -386,6 +386,5 @@ pub(super) fn rename(ctx: &ApiContext, from: &[u8], to: &[u8]) -> Result<(), u32
     // on the new name, as after MoveFile (#1128).
     crate::win32::shares::with(|s| s.rename(&moved, &to_key));
     crate::win32::locks::with(|l| l.rename(&moved.key, &to_key));
-    crt::note_moved(&from, &to);
     Ok(())
 }
