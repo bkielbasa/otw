@@ -1,5 +1,7 @@
-# What Enter presses in a task dialog: scripts/windows-oracle/entkey3022.c,
+# What Enter and Tab do in a task dialog: scripts/windows-oracle/entkey3022.c,
 # run 52708108121 (Windows Server 2025 and 2022, the same on both).
+# `case tabbed: focus=name`: GetFocus after the case's Tab presses
+# (DirectUIHWND: the expander or the verification box, drawn there).
 # `case button: id`: TDN_BUTTON_CLICKED after Enter; `expando`: it toggled.
 # The default button is 102 except where the case's name says otherwise.
 link-default button: 102
@@ -10,16 +12,23 @@ link-focus-first button: 101
 link-focus-third button: 103
 link-focus-cancel button: 2
 link-focus-radio2 button: 102
+link-tab1 tabbed: focus=Third
 link-tab1 button: 103
+link-tab2 tabbed: focus=DirectUIHWND
 link-tab2 expando: 1
+link-tab3 tabbed: focus=DirectUIHWND
 link-tab3 button: 102
+link-tab4 tabbed: focus=Cancel
 link-tab4 button: 2
+link-tab5 tabbed: focus=RadioOne
 link-tab5 button: 102
+link-tab6 tabbed: focus=First
 link-tab6 button: 101
 link-disabled-default-verify button: 103
 link-disabled-default-first button: 101
 button-default button: 102
 button-focus-first button: 101
 button-focus-radio1 button: 102
+button-tab1 tabbed: focus=Third
 button-tab1 button: 103
 button-disabled-default-verify button: 103
