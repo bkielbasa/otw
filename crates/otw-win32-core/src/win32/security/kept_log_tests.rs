@@ -25,17 +25,24 @@ struct Memory {
     log: Option<Vec<u8>>,
     left: Option<usize>,
     stopped: bool,
+    /// Stop the whole caller (`panic_any(Crash)`), as a power cut does.
+    crash: bool,
     /// A file system whose rename does not replace.
     no_replace: bool,
     /// Journal writes, whole tables, bytes.
     wrote: (u32, u32, u64),
 }
 
+struct Crash;
+
 impl Memory {
     fn step(&mut self) -> Result<(), String> {
         match &mut self.left {
             Some(0) => {
                 self.stopped = true;
+                if self.crash {
+                    std::panic::panic_any(Crash);
+                }
                 Err("stopped".into())
             }
             Some(left) => {
@@ -495,4 +502,472 @@ fn what_is_read_is_what_was_in_memory_whatever_the_order_of_changes() {
         assert_eq!(read(&disk), kept.table, "round {round}");
     }
     assert!(disk.wrote.1 > 5 && disk.wrote.0 > 200);
+}
+
+#[derive(Clone)]
+struct SharedMemory(std::rc::Rc<core::cell::RefCell<Memory>>);
+
+impl Files for SharedMemory {
+    fn read(&self, which: Which) -> Option<Vec<u8>> {
+        self.0.borrow().read(which)
+    }
+
+    fn write_new(&mut self, text: &[u8]) -> Result<(), String> {
+        self.0.borrow_mut().write_new(text)
+    }
+
+    fn promote(&mut self) -> Result<(), String> {
+        self.0.borrow_mut().promote()
+    }
+
+    fn write_log(&mut self, text: &[u8], afresh: bool) -> Result<(), String> {
+        self.0.borrow_mut().write_log(text, afresh)
+    }
+}
+
+/// Run `f` with `disk` as `drive`'s descriptor files (`kept::MEMORY`); a
+/// stop (`Crash`) leaves the files and the drive where it stopped.
+fn run_with_memory(drive: &std::path::Path, disk: &mut Memory, f: impl FnOnce()) {
+    let shared = std::rc::Rc::new(core::cell::RefCell::new(disk.clone()));
+    kept::MEMORY.with(|slot| *slot.borrow_mut() = Some((drive.to_path_buf(), Box::new(SharedMemory(shared.clone())))));
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    kept::MEMORY.with(|slot| *slot.borrow_mut() = None);
+    *disk = shared.borrow().clone();
+    if let Err(payload) = ran {
+        if !payload.is::<Crash>() {
+            std::panic::resume_unwind(payload);
+        }
+    }
+}
+
+/// A 64-bit process calling Win32 and NTDLL as a program does
+/// (`SystemCalls::call`, so `kept_writer::settle` runs at each call's end).
+struct Caller {
+    ctx: crate::win32::ApiContext,
+    m: crate::win32::nt6::testing::Sparse,
+}
+
+impl Caller {
+    fn admin() -> Self {
+        let ctx = crate::win32::ApiContext::default();
+        let pid = crate::win32::kobj::with(|k| k.new_pid(0, false));
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.x64 = true;
+            shared.pid = pid;
+            shared.token = super::token::Token::user("Alice", Sid::parse("S-1-5-21-7-8-9-1000").unwrap(), true, "C:\\Users\\Alice", true);
+        }
+        Self { ctx, m: crate::win32::nt6::testing::Sparse::new(8) }
+    }
+
+    fn call(&mut self, dll: &str, name: &str, args: &[u64]) -> (u64, u32) {
+        use crate::kernel::pe::ImportName;
+        use crate::kernel::syscall::{Args, SystemCalls};
+        use crate::win32::GuestMemory;
+        self.ctx.shared.borrow_mut().last_error = 0;
+        let teb = self.m.current_tib();
+        self.m.write_u32(teb + crate::win32::native::TEB_LAST_ERROR, 0).unwrap();
+        let outcome = SystemCalls::call(&self.ctx, &mut self.m, dll, &ImportName::ByName(name.into()), &Args::from_wide(args, true), 0)
+            .unwrap_or_else(|| panic!("{dll}!{name}"));
+        (outcome.wide.unwrap_or(u64::from(outcome.value)), self.ctx.shared.borrow().last_error)
+    }
+
+    fn wide(&mut self, at: u32, text: &str) -> u64 {
+        use crate::win32::GuestMemory;
+        let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+        self.m.write_bytes(at, &bytes).unwrap();
+        u64::from(at)
+    }
+
+    fn attributes(&mut self, at: u32, sd_at: u32, sddl: &str) -> u64 {
+        use crate::win32::GuestMemory;
+        let bytes = super::descriptor::from_sddl(sddl).unwrap();
+        self.m.write_bytes(sd_at, &bytes).unwrap();
+        self.m.write_u32(at, 24).unwrap();
+        self.m.write_u64(at + 8, u64::from(sd_at)).unwrap();
+        self.m.write_u32(at + 16, 0).unwrap();
+        u64::from(at)
+    }
+}
+
+impl Drop for Caller {
+    fn drop(&mut self) {
+        super::handles::process_ended(self.ctx.shared.borrow().pid);
+    }
+}
+
+#[test]
+fn a_file_or_folder_made_with_a_descriptor_has_its_line_written_before_it_is_made() {
+    let drive = crate::win32::crt::TestDir::drive("kept-order-create-3067");
+    std::fs::create_dir_all(drive.join("ProgramData")).unwrap();
+    let sddl = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)S:(ML;OICI;NW;;;LW)";
+    let bob = super::token::Token::user("Bob", Sid::parse("S-1-5-21-7-8-9-1001").unwrap(), false, "C:\\Users\\Bob", false);
+
+    // 1. CreateDirectoryW, CreateFileW and NtCreateFile stopped at every
+    // step of the journal write.
+    for kind in ["dir", "file", "nt"] {
+        let guest = match kind {
+            "dir" => r"C:\ProgramData\Otw3067Dir",
+            "file" => r"C:\ProgramData\Otw3067File.bin",
+            _ => r"C:\ProgramData\Otw3067Nt.bin",
+        };
+        let host = drive.join(guest.strip_prefix("C:\\").unwrap().replace('\\', "/"));
+        let target = file(guest);
+        let mut between = false;
+        for cut in 0.. {
+            assert!(cut < 10_000, "{kind}: too many steps");
+            let _ = if host.is_dir() { std::fs::remove_dir_all(&host) } else { std::fs::remove_file(&host) };
+            object_acl::forget_drive();
+            let mut disk = Memory { crash: true, left: Some(cut), ..Memory::default() };
+            run_with_memory(&drive, &mut disk, || {
+                let mut p = Caller::admin();
+                let sa = p.attributes(0x4_0000, 0x4_1000, sddl);
+                match kind {
+                    "dir" => {
+                        let name = p.wide(0x2_0000, guest);
+                        assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[name, sa]), (1, 0));
+                    }
+                    "file" => {
+                        let name = p.wide(0x2_0000, guest);
+                        let (h, err) = p.call("KERNEL32.dll", "CreateFileW", &[name, 0x4000_0000, 0, sa, 1, 0x80, 0]);
+                        assert_ne!(h, u64::MAX, "{err}");
+                        assert_eq!(p.call("KERNEL32.dll", "CloseHandle", &[h]).0, 1);
+                    }
+                    _ => {
+                        use crate::win32::GuestMemory;
+                        let nt = format!(r"\??\{guest}");
+                        let units: Vec<u8> = nt.encode_utf16().flat_map(u16::to_le_bytes).collect();
+                        p.m.write_bytes(0x2_1000, &units).unwrap();
+                        p.m.write_bytes(0x2_0000, &[(units.len() as u16).to_le_bytes(), (units.len() as u16 + 2).to_le_bytes()].concat()).unwrap();
+                        p.m.write_u64(0x2_0008, 0x2_1000).unwrap();
+                        p.m.write_u32(0x2_0040, 48).unwrap();
+                        for (at, v) in [(0x2_0048, 0), (0x2_0050, 0x2_0000), (0x2_0058, 0x40), (0x2_0060, 0x4_1000), (0x2_0068, 0)] {
+                            p.m.write_u64(at, v).unwrap();
+                        }
+                        assert_eq!(p.call("ntdll.dll", "NtCreateFile", &[0x3_0000, 0xC010_0000, 0x2_0040, 0x3_0010, 0, 0x80, 0, 2, 0x20, 0, 0]).0, 0);
+                        let h = p.m.read_u64(0x3_0000).unwrap();
+                        assert_eq!(p.call("KERNEL32.dll", "CloseHandle", &[h]).0, 1);
+                    }
+                }
+            });
+            let table = read(&disk);
+            let covered = table.stored.get(&target).is_some_and(|s| s.protected && s.dacl.is_some())
+                && table.labels.get(&target).map(|l| l.rid) == Some(0x1000)
+                && table.owners.get(&target) == Some(&admins());
+            if host.exists() {
+                assert!(covered, "{kind} at step {cut}: on the drive before its kept entry ({table:?})");
+            } else if covered {
+                between = true;
+                // A stop between the steps: the entry is in the journal,
+                // the object is not on the drive. Making an object there
+                // without a descriptor after a restart forgets it.
+                object_acl::forget_drive();
+                let mut restarted = Memory { crash: false, left: None, ..disk.clone() };
+                run_with_memory(&drive, &mut restarted, || {
+                    let mut p = Caller::admin();
+                    let name = p.wide(0x2_0000, guest);
+                    if kind == "dir" {
+                        assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[name, 0]), (1, 0));
+                    } else {
+                        let (h, _) = p.call("KERNEL32.dll", "CreateFileW", &[name, 0x4000_0000, 0, 0, 1, 0x80, 0]);
+                        assert_ne!(h, u64::MAX);
+                        let _ = p.call("KERNEL32.dll", "CloseHandle", &[h]);
+                    }
+                });
+                let after_plain = read(&restarted);
+                assert!(!after_plain.stored.contains_key(&target) && !after_plain.labels.contains_key(&target), "{kind}: stale entry kept after plain create");
+                let _ = if host.is_dir() { std::fs::remove_dir_all(&host) } else { std::fs::remove_file(&host) };
+            }
+            if !disk.stopped {
+                assert!(host.exists() && covered, "{kind}: finished");
+                assert_eq!(disk.wrote.0, 1, "{kind}: one journal write");
+                // Read from the journal after a crash: shut to Bob.
+                object_acl::forget_drive();
+                let mut check = Memory { crash: false, left: None, ..disk.clone() };
+                run_with_memory(&drive, &mut check, || {
+                    let probe = if kind == "dir" { format!(r"{guest}\evil.exe") } else { guest.to_string() };
+                    let decision = super::access::file(&bob, super::access::FileOp::Write, &probe, &|p| p.eq_ignore_ascii_case(guest));
+                    assert_eq!(decision, super::access::Decision::Deny, "{kind}");
+                });
+                break;
+            }
+        }
+        assert!(between, "{kind}: never stopped with the line written before the object was made");
+    }
+
+    // 2. Failed creates leave an existing protected object's entry alone,
+    // and leave nothing for a path whose parent is missing.
+    object_acl::forget_drive();
+    let mut disk = Memory::default();
+    run_with_memory(&drive, &mut disk, || {
+        let mut p = Caller::admin();
+        let shut = p.attributes(0x4_0000, 0x4_1000, sddl);
+        let dir_name = p.wide(0x2_0000, r"C:\ProgramData\Otw3067Kept");
+        assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[dir_name, shut]), (1, 0));
+        let file_name = p.wide(0x2_2000, r"C:\ProgramData\Otw3067Kept.bin");
+        let (h, _) = p.call("KERNEL32.dll", "CreateFileW", &[file_name, 0x4000_0000, 0, shut, 1, 0x80, 0]);
+        assert_eq!(p.call("KERNEL32.dll", "CloseHandle", &[h]).0, 1);
+
+        let open = p.attributes(0x5_0000, 0x5_1000, "D:NO_ACCESS_CONTROL");
+        assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[dir_name, open]), (0, 183));
+        assert_eq!(p.call("KERNEL32.dll", "CreateFileW", &[file_name, 0x4000_0000, 0, open, 1, 0x80, 0]), (u64::MAX, 80));
+        let missing = p.wide(0x2_4000, r"C:\ProgramData\NoSuch3067\Child");
+        assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[missing, open]), (0, 3));
+        assert_eq!(p.call("KERNEL32.dll", "CreateFileW", &[missing, 0x4000_0000, 0, open, 1, 0x80, 0]), (u64::MAX, 3));
+    });
+    let table = read(&disk);
+    assert!(table.stored[&file(r"C:\ProgramData\Otw3067Kept")].dacl.is_some());
+    assert!(table.stored[&file(r"C:\ProgramData\Otw3067Kept.bin")].dacl.is_some());
+    assert!(!table.stored.contains_key(&file(r"C:\ProgramData\NoSuch3067\Child")));
+    object_acl::forget_drive();
+}
+
+#[test]
+fn a_rename_writes_the_new_names_entries_before_moving_and_forgets_the_old_after() {
+    let drive = crate::win32::crt::TestDir::drive("kept-order-rename-3067");
+    let sddl = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)S:(ML;OICI;NW;;;LW)";
+    let bob = super::token::Token::user("Bob", Sid::parse("S-1-5-21-7-8-9-1001").unwrap(), false, "C:\\Users\\Bob", false);
+
+    // 1. A protected folder (with a child that has its own list) renamed:
+    // covered under both names before the rename and until the old name's
+    // prune finishes after it.
+    let setup_folder = |drive: &std::path::Path| {
+        let _ = std::fs::remove_dir_all(drive.join("ProgramData"));
+        std::fs::create_dir_all(drive.join("ProgramData")).unwrap();
+        object_acl::forget_drive();
+        let mut disk = Memory::default();
+        run_with_memory(drive, &mut disk, || {
+            let mut p = Caller::admin();
+            let sa = p.attributes(0x4_0000, 0x4_1000, sddl);
+            let vendor = p.wide(0x2_0000, r"C:\ProgramData\Vendor");
+            assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[vendor, sa]), (1, 0));
+            let deep = p.wide(0x2_2000, r"C:\ProgramData\Vendor\Deep");
+            let sub = p.attributes(0x4_2000, 0x4_3000, "D:P(A;;FA;;;BA)");
+            assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[deep, sub]), (1, 0));
+        });
+        disk
+    };
+    let base = setup_folder(&drive);
+    assert!(read(&base).stored.contains_key(&file(r"C:\ProgramData\Vendor\Deep")));
+
+    let (mut both_before, mut both_after) = (false, false);
+    for cut in 0.. {
+        assert!(cut < 10_000, "folder rename: too many steps");
+        let mut disk = setup_folder(&drive);
+        disk.crash = true;
+        disk.left = Some(cut);
+        run_with_memory(&drive, &mut disk, || {
+            let mut p = Caller::admin();
+            let from = p.wide(0x2_0000, r"C:\ProgramData\Vendor");
+            let to = p.wide(0x2_2000, r"C:\ProgramData\Renamed");
+            assert_eq!(p.call("KERNEL32.dll", "MoveFileExW", &[from, to, 0]), (1, 0));
+        });
+        let (old_there, new_there) = (drive.join("ProgramData/Vendor").exists(), drive.join("ProgramData/Renamed").exists());
+        assert_ne!(old_there, new_there, "step {cut}");
+        let table = read(&disk);
+        let covers = |root: &str| {
+            table.stored.get(&file(root)).is_some_and(|s| s.protected && s.dacl.is_some())
+                && table.labels.get(&file(root)).map(|l| l.rid) == Some(0x1000)
+                && table.owners.get(&file(root)) == Some(&admins())
+                && table.stored.get(&file(&format!(r"{root}\Deep"))).is_some_and(|s| s.protected && s.dacl.is_some())
+        };
+        let (old_covered, new_covered) = (covers(r"C:\ProgramData\Vendor"), covers(r"C:\ProgramData\Renamed"));
+        if old_there {
+            assert!(old_covered, "step {cut}: old folder on drive without its entries ({table:?})");
+            if new_covered {
+                both_before = true;
+            }
+        }
+        if new_there {
+            assert!(new_covered, "step {cut}: new folder on drive without its entries ({table:?})");
+            if old_covered {
+                both_after = true;
+            }
+        }
+        // Whichever name is on the drive after a crash, Bob is refused.
+        object_acl::forget_drive();
+        let mut check = Memory { crash: false, left: None, ..disk.clone() };
+        run_with_memory(&drive, &mut check, || {
+            let live = if new_there { r"C:\ProgramData\Renamed" } else { r"C:\ProgramData\Vendor" };
+            let decision = super::access::file(&bob, super::access::FileOp::Write, &format!(r"{live}\evil.exe"), &|_| true);
+            assert_eq!(decision, super::access::Decision::Deny, "step {cut} ({live})");
+        });
+        if !disk.stopped {
+            assert!(new_there && new_covered && !old_covered, "old name forgotten once done");
+            assert!(!table.stored.contains_key(&file(r"C:\ProgramData\Vendor\Deep")));
+            assert!(!table.owners.contains_key(&file(r"C:\ProgramData\Vendor")));
+            break;
+        }
+    }
+    assert!(both_before, "never saw both names kept before the rename");
+    assert!(both_after, "never saw both names kept right after the rename");
+
+    // 2. A file that only inherited its folder's list (carried on move),
+    // and SetFileInformationByHandle's FileRenameInfo replacing a target.
+    for by_handle in [false, true] {
+        let setup = |drive: &std::path::Path| {
+            let _ = std::fs::remove_dir_all(drive.join("Safe"));
+            let _ = std::fs::remove_dir_all(drive.join("Public"));
+            std::fs::create_dir_all(drive.join("Public")).unwrap();
+            object_acl::forget_drive();
+            let mut disk = Memory::default();
+            run_with_memory(drive, &mut disk, || {
+                let mut p = Caller::admin();
+                let sa = p.attributes(0x4_0000, 0x4_1000, sddl);
+                let safe = p.wide(0x2_0000, r"C:\Safe");
+                assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[safe, sa]), (1, 0));
+                let src = p.wide(0x2_2000, r"C:\Safe\setup.exe");
+                let (h, _) = p.call("KERNEL32.dll", "CreateFileW", &[src, 0x4000_0000, 0, 0, 2, 0x80, 0]);
+                let _ = p.call("KERNEL32.dll", "CloseHandle", &[h]);
+                if by_handle {
+                    let dst = p.wide(0x2_4000, r"C:\Public\setup.exe");
+                    let open = p.attributes(0x4_2000, 0x4_3000, "D:NO_ACCESS_CONTROL");
+                    let (h, _) = p.call("KERNEL32.dll", "CreateFileW", &[dst, 0x4000_0000, 0, open, 2, 0x80, 0]);
+                    let _ = p.call("KERNEL32.dll", "CloseHandle", &[h]);
+                }
+            });
+            disk
+        };
+        let mut saw_before = false;
+        for cut in 0.. {
+            assert!(cut < 10_000);
+            let mut disk = setup(&drive);
+            disk.crash = true;
+            disk.left = Some(cut);
+            run_with_memory(&drive, &mut disk, || {
+                let mut p = Caller::admin();
+                if by_handle {
+                    use crate::win32::GuestMemory;
+                    let src = p.wide(0x2_0000, r"C:\Safe\setup.exe");
+                    // DELETE | GENERIC_READ
+                    let (h, _) = p.call("KERNEL32.dll", "CreateFileW", &[src, 0x8001_0000, 7, 0, 3, 0, 0]);
+                    let target = r"C:\Public\setup.exe";
+                    let units: Vec<u8> = target.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+                    p.m.write_u32(0x5_0000, 1).unwrap(); // ReplaceIfExists = TRUE
+                    p.m.write_u64(0x5_0008, 0).unwrap();
+                    p.m.write_u32(0x5_0010, (units.len() - 2) as u32).unwrap();
+                    p.m.write_bytes(0x5_0014, &units).unwrap();
+                    let size = 20 + units.len() as u32;
+                    assert_eq!(p.call("KERNEL32.dll", "SetFileInformationByHandle", &[h, 3, 0x5_0000, u64::from(size)]), (1, 0));
+                    let _ = p.call("KERNEL32.dll", "CloseHandle", &[h]);
+                } else {
+                    let from = p.wide(0x2_0000, r"C:\Safe\setup.exe");
+                    let to = p.wide(0x2_2000, r"C:\Public\setup.exe");
+                    assert_eq!(p.call("KERNEL32.dll", "MoveFileExW", &[from, to, 0]), (1, 0));
+                }
+            });
+            let src_there = drive.join("Safe/setup.exe").exists();
+            let dst_there = drive.join("Public/setup.exe").exists();
+            let table = read(&disk);
+            let dst_shut = table.stored.get(&file(r"C:\Public\setup.exe")).is_some_and(|s| s.protected && s.dacl.is_some());
+            if src_there && dst_shut {
+                saw_before = true;
+            }
+            if !src_there {
+                assert!(dst_there && dst_shut, "by_handle={by_handle} step {cut}: moved file open on drive ({table:?})");
+            }
+            if !disk.stopped {
+                assert!(dst_shut);
+                break;
+            }
+        }
+        assert!(saw_before, "by_handle={by_handle}: carried DACL not written before move");
+    }
+
+    // 3. Case-only rename keeps the list; failed renames leave an existing
+    // target's list and an ancestor's list untouched.
+    let mut disk = setup_folder(&drive);
+    run_with_memory(&drive, &mut disk, || {
+        let mut p = Caller::admin();
+        let from = p.wide(0x2_0000, r"C:\ProgramData\Vendor");
+        let same_case = p.wide(0x2_2000, r"C:\ProgramData\VENDOR");
+        assert_eq!(p.call("KERNEL32.dll", "MoveFileExW", &[from, same_case, 0]), (1, 0));
+
+        // Plain source onto existing protected target without replace, and
+        // with replace (refused because target is a folder); and child
+        // onto its own parent.
+        let plain = p.wide(0x2_4000, r"C:\ProgramData\Plain.txt");
+        let (h, _) = p.call("KERNEL32.dll", "CreateFileW", &[plain, 0x4000_0000, 0, 0, 2, 0x80, 0]);
+        let _ = p.call("KERNEL32.dll", "CloseHandle", &[h]);
+        assert_eq!(p.call("KERNEL32.dll", "MoveFileExW", &[plain, same_case, 0]), (0, 183));
+        assert_eq!(p.call("KERNEL32.dll", "MoveFileExW", &[plain, same_case, 1]), (0, 5));
+        let child = p.wide(0x2_6000, r"C:\ProgramData\VENDOR\Deep");
+        assert_eq!(p.call("KERNEL32.dll", "MoveFileExW", &[child, same_case, 1]).0, 0);
+    });
+    let table = read(&disk);
+    assert!(table.stored.get(&file(r"C:\ProgramData\Vendor")).is_some_and(|s| s.dacl.is_some()));
+    assert!(table.stored.get(&file(r"C:\ProgramData\Vendor\Deep")).is_some_and(|s| s.dacl.is_some()));
+
+    // 4. A host rename that fails after covering `to` rolls `to` back (to
+    // its old list when `to` is still there, or to nothing when `to` was
+    // never made).
+    run_with_memory(&drive, &mut disk, || {
+        let mut p = Caller::admin();
+        let other = p.wide(0x2_0000, r"C:\ProgramData\NonEmpty");
+        let other_sa = p.attributes(0x4_0000, 0x4_1000, "D:P(A;OICI;FA;;;BA)");
+        assert_eq!(p.call("KERNEL32.dll", "CreateDirectoryW", &[other, other_sa]), (1, 0));
+        let inside = p.wide(0x2_2000, r"C:\ProgramData\NonEmpty\keep.txt");
+        let (h, _) = p.call("KERNEL32.dll", "CreateFileW", &[inside, 0x4000_0000, 0, 0, 2, 0x80, 0]);
+        assert_ne!(h, u64::MAX);
+        let _ = p.call("KERNEL32.dll", "CloseHandle", &[h]);
+        super::kept_writer::flush();
+    });
+    let before_failed = read(&disk);
+    run_with_memory(&drive, &mut disk, || {
+        // Rename onto a non-empty folder: `to` stays on the drive.
+        assert!(crate::win32::crt::move_host(&drive.join("ProgramData/Vendor"), &drive.join("ProgramData/NonEmpty")).is_err());
+        // Rename under a missing folder: `to` is not on the drive.
+        assert!(crate::win32::crt::move_host(&drive.join("ProgramData/Vendor"), &drive.join("ProgramData/Missing3067/Vendor")).is_err());
+    });
+    assert_eq!(read(&disk), before_failed, "rolled back on failed rename");
+
+    // 5. ReplaceFileW on an open protected file: covered under every
+    // temporary and final name on the drive at every step.
+    let setup_replace = |drive: &std::path::Path| {
+        let _ = std::fs::remove_dir_all(drive.join("Replace3067"));
+        std::fs::create_dir_all(drive.join("Replace3067")).unwrap();
+        object_acl::forget_drive();
+        let mut disk = Memory::default();
+        run_with_memory(drive, &mut disk, || {
+            let mut p = Caller::admin();
+            let sa = p.attributes(0x4_0000, 0x4_1000, sddl);
+            for name in [r"C:\Replace3067\app.dll", r"C:\Replace3067\new.dll"] {
+                let at = p.wide(0x2_0000, name);
+                let (h, _) = p.call("KERNEL32.dll", "CreateFileW", &[at, 0x4000_0000, 0, sa, 2, 0x80, 0]);
+                let _ = p.call("KERNEL32.dll", "CloseHandle", &[h]);
+            }
+        });
+        disk
+    };
+    for cut in 0.. {
+        assert!(cut < 10_000);
+        let mut disk = setup_replace(&drive);
+        disk.crash = true;
+        disk.left = Some(cut);
+        let mut held = (Caller::admin(), u64::MAX);
+        run_with_memory(&drive, &mut disk, || {
+            let old = held.0.wide(0x2_0000, r"C:\Replace3067\app.dll");
+            // Open with FILE_SHARE_READ | FILE_SHARE_DELETE so ReplaceFileW
+            // moves it aside first.
+            let (h, _) = held.0.call("KERNEL32.dll", "CreateFileW", &[old, 0x8000_0000, 5, 0, 3, 0, 0]);
+            held.1 = h;
+            let new = held.0.wide(0x2_2000, r"C:\Replace3067\new.dll");
+            assert_eq!(held.0.call("KERNEL32.dll", "ReplaceFileW", &[old, new, 0, 0, 0, 0]), (1, 0));
+        });
+        if held.1 != u64::MAX {
+            let _ = held.0.call("KERNEL32.dll", "CloseHandle", &[held.1]);
+        }
+        let table = read(&disk);
+        for entry in std::fs::read_dir(drive.join("Replace3067")).unwrap().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let obj = file(&format!(r"C:\Replace3067\{name}"));
+            assert!(table.stored.get(&obj).is_some_and(|s| s.protected && s.dacl.is_some()), "step {cut}: {name} open on drive ({table:?})");
+        }
+        if !disk.stopped {
+            assert!(table.stored.contains_key(&file(r"C:\Replace3067\app.dll")));
+            assert_eq!(table.stored.len(), 1, "temporary and source forgotten: {table:?}");
+            break;
+        }
+    }
+    object_acl::forget_drive();
 }

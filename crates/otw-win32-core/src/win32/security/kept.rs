@@ -235,6 +235,32 @@ pub fn parse(text: &str) -> Option<(Table, u64)> {
     Some((table, generation))
 }
 
+/// [`files`], or in tests the thread's in-memory [`super::kept_log::Files`].
+pub fn with_files<R>(root: &Path, f: impl FnOnce(Option<&mut dyn super::kept_log::Files>) -> R) -> R {
+    #[cfg(test)]
+    {
+        let mut f = Some(f);
+        let answer = MEMORY.with(|slot| {
+            let mut borrow = slot.borrow_mut();
+            borrow.as_mut().filter(|(drive, _)| drive == root).map(|(_, files)| f.take().unwrap()(Some(&mut **files)))
+        });
+        let Some(f) = f else { return answer.unwrap() };
+        let mut host = files(root);
+        return f(host.as_mut().map(|h| h as &mut dyn super::kept_log::Files));
+    }
+    #[cfg(not(test))]
+    {
+        let mut host = files(root);
+        f(host.as_mut().map(|h| h as &mut dyn super::kept_log::Files))
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's in-memory [`super::kept_log::Files`] for one drive root.
+    pub(super) static MEMORY: core::cell::RefCell<Option<(PathBuf, Box<dyn super::kept_log::Files>)>> = const { core::cell::RefCell::new(None) };
+}
+
 /// The host files of [`FILE`], [`NEW`] and [`LOG`] on the drive at `root`
 /// (the running thread's drive C:); None when the drive is not there (a
 /// test's, removed: it is not made again, #190).

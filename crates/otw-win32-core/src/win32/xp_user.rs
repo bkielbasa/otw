@@ -758,7 +758,6 @@ fn file_operation(ctx: &ApiContext, function: u32, from: &[Vec<u8>], to: &[Vec<u
                         let moved = shares::File::of(&source_host.to_string_lossy());
                         crt::move_host(&source_host, &target_host).inspect(|()| {
                             shares::with(|s| s.rename(&moved, &place));
-                            crt::note_moved(&source_host, &target_host);
                         })
                     }
                 }

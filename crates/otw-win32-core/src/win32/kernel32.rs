@@ -670,6 +670,7 @@ fn dispatch_call(
             let paths = crt::Paths::of(ctx);
             let null_device = crt::is_null_device(&path);
             let current_folder = crate::win32::file_errors::is_current(ctx, &path);
+            let new_security = (create && !null_device).then(|| crate::win32::security::api::NewSecurity::read(ctx, memory, whole(ctx, args, 3)));
             let opened = crate::win32::slow::io(ctx, || {
                 // Opening one that is there: not there is "not found"
                 // whatever the caller's rights (#162).
@@ -767,7 +768,19 @@ fn dispatch_call(
                         // leaves the drive showing the host's file.)
                         crt::replace_shown(&host);
                     }
-                    Some(crt::open_host_with(&host, read, write || create || truncate, create, truncate, must_not_exist, append).map_err(Failed::Open)?)
+                    // A new file's DACL, label and owner are settled to
+                    // the journal before the file is made (#530, #3067).
+                    let covered = made && !null_device && !host.exists() && host.parent().is_none_or(|up| up.is_dir());
+                    if covered {
+                        if let Some(security) = &new_security {
+                            security.apply_to_host(&host);
+                        }
+                    }
+                    let opened = crt::open_host_with(&host, read, write || create || truncate, create, truncate, must_not_exist, append);
+                    if opened.is_err() && covered && !host.exists() {
+                        crt::note_deleted(&host);
+                    }
+                    Some(opened.map_err(Failed::Open)?)
                 };
                 // (Once open: the handle that made a read-only file still
                 // writes it.)
@@ -778,11 +791,6 @@ fn dispatch_call(
             });
             let opened = match opened {
                 Ok((share_key, file, made, folder)) => {
-                    // A new file: its creator owns it, and it has the DACL
-                    // its SECURITY_ATTRIBUTES give, if any (#530).
-                    if made && !null_device {
-                        crate::win32::security::api::secure_new_file(ctx, memory, &path, whole(ctx, args, 3));
-                    }
                     let handle = file.map_or_else(|| crt::register_null_device(ctx), |file| crt::register_file(ctx, file));
                     // (A folder opened to write, held to read: #1854.)
                     if let Ok(handle) = handle {
@@ -1628,6 +1636,9 @@ fn dispatch_call(
                 if !crt::replace_shown(&to) {
                     return Err(5);
                 }
+                if new {
+                    crate::win32::security::kept_writer::settle();
+                }
                 let copied = std::fs::copy(&from, &to).is_ok();
                 if copied && new {
                     crt::note_made(paths.token(), &to);
@@ -1686,10 +1697,23 @@ fn dispatch_call(
             }
             let op = if name == "CreateDirectoryA" { FileOp::CreateFolder } else { FileOp::Delete };
             let creating = name == "CreateDirectoryA";
+            let new_security = creating.then(|| crate::win32::security::api::NewSecurity::read(ctx, memory, whole(ctx, args, 1)));
             let result = crate::win32::slow::io(ctx, || {
                 paths.resolve(&path, op).and_then(|p| {
                     if creating {
-                        Ok(std::fs::create_dir(p))
+                        // A new folder's DACL, label and owner are settled
+                        // before the folder is made (#530, #3067).
+                        let covered = !p.exists() && p.parent().is_none_or(|up| up.is_dir());
+                        if covered {
+                            if let Some(security) = &new_security {
+                                security.apply_to_host(&p);
+                            }
+                        }
+                        let made = std::fs::create_dir(&p);
+                        if made.is_err() && covered && !p.exists() {
+                            crt::note_deleted(&p);
+                        }
+                        Ok(made)
                     } else {
                         // A folder's link or junction, not what is in its
                         // target; a file's link is no folder:
@@ -1721,14 +1745,7 @@ fn dispatch_call(
                 eprintln!("[file] {name} {:?} -> {result:?}", String::from_utf8_lossy(&path));
             }
             match result {
-                Ok(()) => {
-                    // A new folder: its creator owns it, and it has the
-                    // DACL its SECURITY_ATTRIBUTES give, if any (#530).
-                    if creating {
-                        crate::win32::security::api::secure_new_file(ctx, memory, &path, whole(ctx, args, 1));
-                    }
-                    ok(1)
-                }
+                Ok(()) => ok(1),
                 Err(error) => {
                     set_error(
                         ctx,

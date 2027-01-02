@@ -1075,19 +1075,17 @@ pub fn object_of_host(host: &std::path::Path) -> Option<crate::win32::security::
     crate::win32::security::object_acl::file(&path)
 }
 
-/// A file or folder was moved or renamed from `from` to `to` (host
-/// files, `to` there now): what is kept for it goes with it (#536).
-/// Every move a program asks for comes here when it is done: MoveFile,
-/// MoveFileEx (and NtSetInformationFile's rename through it),
-/// SHFileOperation, the CRT's rename, the moves pending until a restart.
-pub fn note_moved(from: &std::path::Path, to: &std::path::Path) {
+/// Cover `to` with what is kept for `from` before `move_host` renames it
+/// (#536, #3067): every move a program asks for (MoveFile, MoveFileEx,
+/// NtSetInformationFile's rename, ReplaceFile, SHFileOperation, the CRT's
+/// rename, the moves pending until a restart) goes through `move_host`.
+pub(super) fn cover_move(from: &std::path::Path, to: &std::path::Path) -> Option<crate::win32::security::object_acl::CoveredMove> {
     use crate::win32::security::object_acl;
-    if !object_acl::any_file_security() {
-        return;
+    if !object_acl::any_file_security() || std::fs::symlink_metadata(from).is_err() {
+        return None;
     }
-    if let (Some(from), Some(target)) = (object_of_host(from), object_of_host(to)) {
-        object_acl::moved(&from, &target, to.is_dir());
-    }
+    let (from_obj, to_obj) = (object_of_host(from)?, object_of_host(to)?);
+    object_acl::cover_move(&from_obj, &to_obj, from.is_dir())
 }
 
 /// A file or folder (and what was in it) was deleted: what is kept for it
