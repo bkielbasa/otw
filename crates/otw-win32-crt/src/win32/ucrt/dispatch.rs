@@ -1850,10 +1850,11 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             //   `%hs`, was read in), a character with no byte or best
             //   fit left out, and errno EILSEQ.
             let msvcrt = arg(0) & MSVCRT_STREAM != 0;
+            let msvcrt_call = msvcrt || invalid::is_msvcrt(ctx, memory);
             let ctype = ctype_of(ctx, memory, arg(3));
             let point = numtext::point_of(ctx, memory, arg(3));
             let mut lost = false;
-            let (text, failed) = match format_noting(memory, &fmt, arg(4), wide, arg(0) & 4 != 0, ctype, point, &mut lost) {
+            let (text, failed) = match format::format_for(memory, &fmt, arg(4), wide, arg(0) & 4 != 0, ctype, point, &mut lost, false, msvcrt_call) {
                 Ok(text) => (text, false),
                 Err(before) => (before, true),
             };

@@ -100,7 +100,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
         let ctype = ctype_of(ctx, memory, arg(3));
         let point = numtext::point_of(ctx, memory, arg(3));
         let mut lost = false;
-        let (text, failed) = match format_from(memory, &fmt, arg(4), false, arg(0) & 4 != 0, ctype, point, &mut lost, true) {
+        let (text, failed) = match format::format_for(memory, &fmt, arg(4), false, arg(0) & 4 != 0, ctype, point, &mut lost, true, msvcrt) {
             Ok(text) => (text, false),
             Err(before) => (before, true),
         };
@@ -130,7 +130,7 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     let ctype = ctype_of(ctx, memory, arg(fmt_at + 1));
     let point = numtext::point_of(ctx, memory, arg(fmt_at + 1));
     let mut lost = false;
-    let (text, failed) = match format_from(memory, &fmt, arg(va_at), wide, options & 4 != 0, ctype, point, &mut lost, positional) {
+    let (text, failed) = match format::format_for(memory, &fmt, arg(va_at), wide, options & 4 != 0, ctype, point, &mut lost, positional, msvcrt) {
         Ok(text) => (output_for(&text, wide), false),
         Err(before) => (output_for(&before, wide), true),
     };
