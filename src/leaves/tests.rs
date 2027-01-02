@@ -512,7 +512,15 @@ fn a_registered_runtime_class_gives_its_activation_factory() {
     let _ = memory.write_u32(0x1004, class.len() as u32);
     let _ = memory.write_u64(0x1010, 0x2000);
     let _ = memory.write_bytes(0x4000, &crate::win32::shell::parse_guid("00000035-0000-0000-c000-000000000046").unwrap());
+    let _ = memory.write_u64(0x4100, 0x77);
+    let before = crate::win32::nt::call(&ctx, &mut memory, "RoGetActivationFactory", &[0x1000, 0x4000, 0x4100]).unwrap();
+    assert_eq!(before.wide, Some(0x8004_01F0));
+    assert_eq!(memory.read_u64(0x4100), Some(0));
+    assert_eq!(crate::win32::nt::call(&ctx, &mut memory, "RoInitialize", &[1]).unwrap().wide, Some(0));
     let got = crate::win32::nt::call(&ctx, &mut memory, "RoGetActivationFactory", &[0x1000, 0x4000, 0x4100]).unwrap();
     assert_eq!(got.wide, Some(0));
     assert_ne!(memory.read_u64(0x4100), Some(0));
+    crate::win32::nt6::call(&ctx, &mut memory, "RoUninitialize", &[]).unwrap();
+    let after = crate::win32::nt::call(&ctx, &mut memory, "RoGetActivationFactory", &[0x1000, 0x4000, 0x4100]).unwrap();
+    assert_eq!(after.wide, Some(0x8004_01F0));
 }

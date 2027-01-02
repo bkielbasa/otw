@@ -682,13 +682,12 @@ pub fn dispatch(
     }
     match name {
         ImportName::Ordinal(ordinal) => match ordinal {
-            // GetErrorInfo(reserved, &info): none set (S_FALSE, a null
-            // pointer); SetErrorInfo(reserved, info): kept by nobody.
-            200 => {
-                out(memory, w[1], 0);
-                ok(1)
+            // GetErrorInfo(reserved, &info) and SetErrorInfo(reserved,
+            // info): the thread's error object (`nt6::com`, #2683, #2721).
+            200 | 201 => {
+                let named = if *ordinal == 200 { "GetErrorInfo" } else { "SetErrorInfo" };
+                crate::win32::nt6::call(ctx, memory, named, &w).map(|outcome| ApiOutcome::new(outcome.value, count))
             }
-            201 => ok(0),
             // RegisterActiveObject(object, clsid, flags, &cookie),
             // RevokeActiveObject(cookie, reserved), GetActiveObject(clsid,
             // reserved, &object): the running object table's (#1794).

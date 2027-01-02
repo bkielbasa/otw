@@ -1,0 +1,40 @@
+# Apartments made by RoInitialize and ended by RoUninitialize (#2721),
+# on Server 2025 and 2022, x64 and x86.
+name: roinit2721
+on:
+  push:
+    branches: [ci-2721]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [amd64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /O2 /EHsc /MT roinit2721.cpp /link ole32.lib oleaut32.lib runtimeobject.lib uuid.lib 2>&1 | Tee-Object out\build.txt
+          if ($LASTEXITCODE) { exit 1 }
+          for ($n = 0; $n -lt 200; $n++) {
+            cmd /c ">>out\roinit2721.txt 2>&1 roinit2721.exe $n"
+            if ($LASTEXITCODE -eq 99) { break }
+            if ($LASTEXITCODE) { ('exit {0:x}' -f $LASTEXITCODE) | Add-Content out\roinit2721.txt }
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: roinit2721-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

@@ -170,8 +170,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             }
             win32(ctx, memory, "KERNEL32.dll", "WaitForSingleObjectEx", &[p(1), p(2), p(3)]) as u64
         }
-        // The Windows Runtime needs no tidying up.
-        "RoUninitialize" => 0,
+        // Shares the thread's apartment count and error teardown with
+        // CoUninitialize (roinit2721.cpp, #2721).
+        "RoUninitialize" => {
+            crate::win32::nt6::apartment::uninitialize(ctx, memory);
+            0
+        }
         // (SetThreadToken, RevertToSelf and SetKernelObjectSecurity are
         // `security::api`'s: threads impersonate.)
         // (Event tracing is `win32::etw`'s.)
