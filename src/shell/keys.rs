@@ -209,7 +209,7 @@ impl Shell {
         }
         // Ctrl+Shift+Enter in Run: as administrator.
         if key == Key::Enter && mods.ctrl && mods.shift {
-            if let Some(Dialog { kind: DialogKind::Run(run), .. }) = &self.dialog {
+            if let Some(Dialog { kind: DialogKind::Run(run), chosen: 0, .. }) = &self.dialog {
                 let text = run.edit.text.clone();
                 self.dialog = None;
                 self.run_command(&text, true);
@@ -217,7 +217,7 @@ impl Shell {
                 return true;
             }
         }
-        if self.conflict_key(key) {
+        if self.conflict_key(key, mods) {
             return true;
         }
         if let Some(dialog) = &mut self.dialog {
@@ -236,6 +236,12 @@ impl Shell {
                 question::ButtonKey::Moved => return true,
                 question::ButtonKey::Press(choice) => {
                     self.dialog_choice(choice);
+                    return true;
+                }
+                question::ButtonKey::AppCenter => {
+                    self.dialog = None;
+                    self.open_app_center();
+                    self.dialog_closed();
                     return true;
                 }
                 question::ButtonKey::Other => {}

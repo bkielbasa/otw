@@ -121,22 +121,114 @@ fn without_always_the_program_opens_the_file_this_once() {
     f.shell.open_path(plan.clone(), 0);
     press(&mut f.shell, Key::Escape);
     assert!(f.shell.dialog.is_none() && f.shell.take_launch().is_none());
-    // Tab chooses Cancel, which Enter and Space then press; Up and Down
-    // stay the list's (#3012).
+    // Shift+Tab from the list chooses Cancel, which Enter and Space then
+    // press; Up and Down stay the list's (#3012, #3019).
+    let shift = Mods { shift: true, ..Mods::default() };
     for answer in [Key::Enter, Key::Char(' ')] {
         f.shell.open_path(plan.clone(), 0);
-        press(&mut f.shell, Key::Tab);
+        f.shell.key(Key::Tab, shift);
         press(&mut f.shell, Key::Down);
         press(&mut f.shell, answer);
         assert!(f.shell.dialog.is_none() && f.shell.take_launch().is_none(), "{answer:?} is Cancel");
     }
     assert!(assoc_defaults::current(".yyy", &hkcu).is_none());
     f.shell.open_path(plan, 0);
-    press(&mut f.shell, Key::Tab);
+    f.shell.key(Key::Tab, shift);
     press(&mut f.shell, Key::Left);
     highlight(&mut f, EDITOR);
     press(&mut f.shell, Key::Enter);
     assert!(f.shell.take_launch().is_some(), "back on OK");
+}
+
+/// #3019: Tab and Shift+Tab go round the list, the App Center line, the
+/// "Always" box (when shown), OK and Cancel; Space and Enter act on the
+/// stop or chosen button.
+#[test]
+fn tab_and_shift_tab_go_round_the_list_app_center_check_box_and_buttons() {
+    use crate::win32::explorer::{ask, Request};
+    let mut f = fixture("open-with-tab");
+    editor(&f);
+    program(&f, "C:\\Program Files\\App Center\\app-center-gui.exe");
+    let hkcu = f.shell.user_hkcu();
+    let plan = document(&f, "plan.yyy");
+    let shift = Mods { shift: true, ..Mods::default() };
+    let paint = |f: &Fixture| {
+        let mut s = Surface::new(1024, 700, 24);
+        f.shell.paint(&mut s, Layer::Top, &[]);
+        s
+    };
+    let button_chosen = |f: &Fixture| -> Vec<&'static str> {
+        let s = paint(f);
+        ["OK", "Cancel"]
+            .into_iter()
+            .filter(|label| {
+                let r = f.shell.dialog_button_rect(label).unwrap();
+                s.get(r.left + 5, r.top + 5) == Some(theme::accent_strong())
+            })
+            .collect()
+    };
+
+    f.shell.open_path(plan.clone(), 0);
+    let (rows, link, check) = f.shell.open_with_rects().unwrap();
+    // List -> App Center -> Always -> OK -> Cancel -> List.
+    assert_eq!(paint(&f).get(rows[0].left + 6, rows[0].top + 2), Some(theme::accent()), "list focused");
+    assert_eq!(button_chosen(&f), ["OK"]);
+
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(paint(&f).get(link.left + 6, link.top), Some(theme::accent()), "App Center focused");
+    assert!(button_chosen(&f).is_empty(), "Enter will open the App Center, not OK");
+
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(paint(&f).get(check.left + 6, check.top), Some(theme::accent()), "Always box focused");
+    assert_eq!(button_chosen(&f), ["OK"]);
+    assert!(f.shell.open_with_picker().unwrap().always);
+    press(&mut f.shell, Key::Char(' '));
+    assert!(!f.shell.open_with_picker().unwrap().always, "Space unticks Always");
+
+    press(&mut f.shell, Key::Tab);
+    assert_ne!(paint(&f).get(check.left + 6, check.top), Some(theme::accent()));
+    assert_eq!(button_chosen(&f), ["OK"]);
+
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(button_chosen(&f), ["Cancel"]);
+
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(paint(&f).get(rows[0].left + 6, rows[0].top + 2), Some(theme::accent()), "back on the list");
+    assert_eq!(button_chosen(&f), ["OK"]);
+
+    // Shift+Tab walks backward: Cancel -> OK -> Always -> App Center, where
+    // Enter opens the App Center; Space there does too.
+    for answer in [Key::Enter, Key::Char(' ')] {
+        f.shell.open_path(plan.clone(), 0);
+        press(&mut f.shell, Key::Tab);
+        press(&mut f.shell, answer);
+        assert!(f.shell.dialog.is_none());
+        assert!(f.shell.take_launch().expect("the App Center").path.ends_with("app-center-gui.exe"), "{answer:?}");
+    }
+    assert!(assoc_defaults::current(".yyy", &hkcu).is_none());
+
+    // Without the "Always" box (a file with no extension): List -> App
+    // Center -> OK -> Cancel -> List.
+    crate::win32::prompt::attach_host();
+    assert!(ask(Request::OpenWith { file: "C:\\My Documents\\README".into(), exec: true }));
+    f.shell.poll_prompts();
+    press(&mut f.shell, Key::Tab);
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(button_chosen(&f), ["OK"]);
+    press(&mut f.shell, Key::Tab);
+    assert_eq!(button_chosen(&f), ["Cancel"]);
+    f.shell.key(Key::Tab, shift);
+    assert_eq!(button_chosen(&f), ["OK"]);
+    press(&mut f.shell, Key::Escape);
+
+    // With no programs listed: opens on OK, and Shift+Tab reaches the App
+    // Center line.
+    f.shell.open_url("mailto:ann@example.com", false);
+    assert_eq!(button_chosen(&f), ["OK"]);
+    f.shell.key(Key::Tab, shift);
+    assert!(button_chosen(&f).is_empty());
+    press(&mut f.shell, Key::Enter);
+    assert!(f.shell.take_launch().expect("the App Center").path.ends_with("app-center-gui.exe"));
 }
 
 #[test]
@@ -310,7 +402,7 @@ fn a_kind_only_openwithprogids_names_a_class_for_opens_with_it() {
 #[test]
 fn the_wheel_and_the_keys_move_through_a_long_list() {
     let handler = |i: usize| crate::win32::assoc::Handler { prog_id: format!("P{i}"), name: format!("Program {i}"), command: format!("\"C:\\p\\p{i}.exe\" \"%1\"") };
-    let mut picker = Picker { target: "C:\\a.zzz".into(), kind: Some(".zzz".into()), choices: (0..9).map(handler).collect(), registered: 2, selected: 0, scroll: 0, always: false, admin: false, exec: true, asker: None };
+    let mut picker = Picker { target: "C:\\a.zzz".into(), kind: Some(".zzz".into()), choices: (0..9).map(handler).collect(), registered: 2, selected: 0, scroll: 0, always: false, focus: open_with::Focus::List, admin: false, exec: true, asker: None };
     assert_eq!(picker.rows(10, 100, 300).iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
     assert_eq!(picker.extra_height(), 6 * open_with::ROW + open_with::LINK + open_with::CHECK + 8);
     picker.wheel(-2);
