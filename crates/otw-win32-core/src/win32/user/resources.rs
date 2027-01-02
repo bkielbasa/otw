@@ -346,32 +346,41 @@ pub fn load_icon(
     load_icon_at(ctx, memory, instance, u64::from(name_va))
 }
 
+/// The calling thread's `SM_CXICON` and `SM_CXSMICON` (32 and 16 at
+/// 96 DPI, 40 and 20 at 120 DPI, #2934).
+pub fn system_icon_metrics(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> (i32, i32) {
+    let shared = ctx.shared.borrow();
+    let dpi = crate::win32::dpi::thread_dpi(&shared, memory.current_thread());
+    (
+        super::system_metric_for_dpi(&shared.gui, 11, dpi),
+        super::system_metric_for_dpi(&shared.gui, 49, dpi),
+    )
+}
+
 /// [`load_icon`] of a name at a whole address: a 64-bit program's may be
 /// above 4 GiB with a low half under 0x10000, no ID (#2028).
 pub fn load_icon_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u64) -> u32 {
-    let name = (instance != 0).then(|| res_name_at(memory, name_va));
-    let images = match &name {
-        // (The system's icons are IDs: none above 4 GiB.)
-        None => crate::win32::icon::system_icon(u32::try_from(name_va).unwrap_or(0)),
-        Some(name) => icon_resource(ctx, memory, instance, name),
-    };
+    let parsed = res_name_at(memory, name_va);
+    if instance == 0 {
+        if let ResName::Id(id) = parsed {
+            if super::system_icon_planes::is_system_id(id) {
+                let (large, small) = system_icon_metrics(ctx, memory);
+                return super::system_icon_planes::handle(ctx, id, (large, large), small, true, true).unwrap_or(0);
+            }
+        }
+        return ctx.shared.borrow_mut().alloc_user_handle();
+    }
     // A module's icon that is not there: NULL, the last error
     // ERROR_RESOURCE_TYPE_NOT_FOUND (`find_group`; measured,
     // `resuse2483.c`, #2483).
-    if images.is_none() && name.is_some() {
+    let Some(images) = icon_resource(ctx, memory, instance, &parsed) else {
         return 0;
-    }
+    };
     let handle = ctx.shared.borrow_mut().alloc_user_handle();
-    if let Some(images) = images {
-        ctx.shared.borrow_mut().gui.icons.insert(handle, images);
-        // Its planes, at the system's icon size, and its small image's
-        // (#2106).
-        if let Some(name) = &name {
-            crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, name, 32, true);
-        }
-        let name = name.unwrap_or(ResName::Id(u32::try_from(name_va).unwrap_or(0)));
-        remember_origin(ctx, memory, handle, instance, &name, Some(name_va));
-    }
+    ctx.shared.borrow_mut().gui.icons.insert(handle, images);
+    // Its planes, at the system's icon size, and its small image's (#2106).
+    crate::win32::icon::remember_resource_planes(ctx, memory, handle, instance, &parsed, 32, true);
+    remember_origin(ctx, memory, handle, instance, &parsed, Some(name_va));
     handle
 }
 
@@ -384,7 +393,17 @@ pub fn load_icon_sized(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance:
 
 /// [`load_icon_sized`] of a name at a whole address (#2028).
 pub fn load_icon_sized_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, name_va: u64, size: i32) -> u32 {
-    if instance == 0 || size <= 0 {
+    if instance == 0 {
+        if let ResName::Id(id) = res_name_at(memory, name_va) {
+            if super::system_icon_planes::is_system_id(id) {
+                let (large, small) = system_icon_metrics(ctx, memory);
+                let side = if size > 0 { size } else { large };
+                return super::system_icon_planes::handle(ctx, id, (side, side), small, false, true).unwrap_or(0);
+            }
+        }
+        return load_icon_at(ctx, memory, instance, name_va);
+    }
+    if size <= 0 {
         return load_icon_at(ctx, memory, instance, name_va);
     }
     let name = res_name_at(memory, name_va);

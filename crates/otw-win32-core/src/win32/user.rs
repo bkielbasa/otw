@@ -203,6 +203,10 @@ mod icon_shown_tests;
 pub mod system_cursor_planes;
 #[cfg(test)]
 mod system_cursor_planes_tests;
+/// The standard system icons' 32-bit alpha planes and sizes (#2934).
+pub mod system_icon_planes;
+#[cfg(test)]
+mod system_icon_planes_tests;
 #[cfg(test)]
 mod icon_files_tests;
 #[cfg(test)]

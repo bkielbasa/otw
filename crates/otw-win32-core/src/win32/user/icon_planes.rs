@@ -217,6 +217,13 @@ impl IconPlanes {
     /// What it draws at its pixel (x, y) over `under` (0x00RRGGBB) with
     /// DrawIconEx's `flags` (none of DI_MASK and DI_IMAGE: DI_NORMAL).
     pub fn pixel(&self, x: i32, y: i32, under: u32, flags: u32) -> u32 {
+        self.pixel_argb(x, y, under & 0xFF_FFFF, flags) & 0xFF_FFFF
+    }
+
+    /// [`IconPlanes::pixel`] keeping the destination's and alpha icon's
+    /// top alpha byte (`icon2106.c`, `icon2934.c`: `Surface::put` drops
+    /// it on non-alpha surfaces and keeps it on 32-bit DIB sections).
+    pub fn pixel_argb(&self, x: i32, y: i32, under: u32, flags: u32) -> u32 {
         let at = (y * self.width + x) as usize;
         let (and, image) = (self.and.get(at).copied().unwrap_or(true), self.image.get(at).copied().unwrap_or(0));
         match flags & DI_NORMAL {
@@ -227,7 +234,7 @@ impl IconPlanes {
                     0
                 }
             }
-            DI_IMAGE => image & 0xFF_FFFF,
+            DI_IMAGE => if self.alpha { image } else { image & 0xFF_FFFF },
             // (Alpha 0 leaves the destination whatever the colour there,
             // measured: not added to it.)
             _ if self.alpha && image >> 24 == 0 => under,
@@ -237,11 +244,12 @@ impl IconPlanes {
                 // premultiplied first, rounded down (0x123456 at 0x80
                 // over 0x00FF00: 0x09992B, icon2106.c).
                 let a = image >> 24;
+                let out_a = (a + ((under >> 24) * (255 - a) + 127) / 255).min(255);
                 let colour = |shift: u32| if self.premultiplied { image >> shift & 0xFF } else { (image >> shift & 0xFF) * a / 255 };
                 let channel = |shift: u32| (colour(shift) + ((under >> shift & 0xFF) * (255 - a) + 127) / 255).min(255) << shift;
-                channel(16) | channel(8) | channel(0)
+                out_a << 24 | channel(16) | channel(8) | channel(0)
             }
-            _ => (if and { under & 0xFF_FFFF } else { 0 }) ^ (image & 0xFF_FFFF),
+            _ => (if and { under } else { 0 }) ^ (image & 0xFF_FFFF),
         }
     }
 }
@@ -330,8 +338,11 @@ pub fn icon_planes_at(ctx: &ApiContext, handle: u32, width: i32) -> Option<Arc<I
     Some(large)
 }
 
-/// DestroyIcon / DestroyCursor: forget them.
+/// DestroyIcon / DestroyCursor: forget them (shared system icons stay).
 pub fn forget_icon_planes(ctx: &ApiContext, handle: u32) {
+    if super::system_icon_planes::is_shared(ctx, handle) {
+        return;
+    }
     let mut shared = ctx.shared.borrow_mut();
     shared.ext.get_mut::<KeptIconPlanes>().0.remove(&handle);
     shared.ext.get_mut::<KeptSmallIconPlanes>().0.remove(&handle);
@@ -339,16 +350,28 @@ pub fn forget_icon_planes(ctx: &ApiContext, handle: u32) {
 }
 
 /// DrawIconEx(dc, x, y, icon, cx, cy, step, brush, flags) and DrawIcon
-/// (DI_NORMAL at the system's size) of an icon or cursor with planes:
-/// false when `handle` has none. A 0 side is the system's (32) with
-/// DI_DEFAULTSIZE, else the icon's own.
+/// (DI_NORMAL at the system's size) of an icon or cursor: false when
+/// `handle` has none. A 0 side is the system's (32) with DI_DEFAULTSIZE,
+/// else the icon's own.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_icon(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32, x: i32, y: i32, handle: u32, (cx, cy): (i32, i32), flags: u32) -> bool {
     const DI_DEFAULTSIZE: u32 = 0x0008;
     let default = flags & DI_DEFAULTSIZE != 0;
     let side = |given: i32, own: i32| if given > 0 { given } else if default { 32 } else { own };
+    let target_w = side(cx, 32);
+    let image_planes = || {
+        let shared = ctx.shared.borrow();
+        let icon = shared.gui.icons.get(&handle)?;
+        let img = if (1..=16).contains(&target_w) && icon.small.width > 0 { &icon.small } else { &icon.large };
+        Some(Arc::new(IconPlanes::of_image(img)))
+    };
     // (A system cursor: its art, #2142.)
-    let Some(planes) = icon_planes_at(ctx, handle, side(cx, 32)).or_else(|| super::system_cursor_planes::planes(handle).map(Arc::new)) else { return false };
+    let Some(planes) = icon_planes_at(ctx, handle, target_w)
+        .or_else(|| super::system_cursor_planes::planes(handle).map(Arc::new))
+        .or_else(image_planes)
+    else {
+        return false;
+    };
     let size = (side(cx, planes.width), side(cy, planes.height));
     draw_icon_planes(ctx, memory, hdc, x, y, &planes, size, flags);
     true
@@ -379,7 +402,7 @@ pub fn icon_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, ou
     let image_planes = || ctx.shared.borrow().gui.icons.get(&handle).map(|icon| Arc::new(IconPlanes::of_image(&icon.large)));
     // (A system cursor: its art's, #2142.)
     let system = || super::system_cursor_planes::planes(handle).map(Arc::new);
-    let Some(planes) = icon_planes(ctx, handle).or_else(system).or_else(|| ex.and_then(|_| image_planes())) else { return false };
+    let Some(planes) = icon_planes(ctx, handle).or_else(system).or_else(image_planes) else { return false };
     let (w, h) = (planes.width, planes.height);
     let mut mask = Surface::new(w, if planes.mono { 2 * h } else { h }, 1);
     let mut colour = (!planes.mono).then(|| Surface::try_with_alpha(w, h)).flatten();
@@ -476,9 +499,15 @@ pub fn copy_icon(ctx: &ApiContext, handle: u32, (cx, cy): (i32, i32)) -> Option<
         return None;
     }
     let copy = ctx.shared.borrow_mut().alloc_user_handle();
+    let system_id = icon_origin(ctx, handle)
+        .filter(|o| String::from_utf16_lossy(&o.module).eq_ignore_ascii_case("USER32") && super::system_icon_planes::is_system_id(o.id as u32))
+        .map(|o| o.id as u32);
     if let Some(planes) = planes {
         let (w, h) = (if cx > 0 { cx } else { planes.width }, if cy > 0 { cy } else { planes.height });
-        remember_icon_planes(ctx, copy, planes.scaled(w, h));
+        let copied = system_id
+            .and_then(|id| super::system_icon_planes::planes(id, w, h))
+            .unwrap_or_else(|| planes.scaled(w, h));
+        remember_icon_planes(ctx, copy, copied);
     }
     if let Some(small) = small.filter(|_| cx <= 0 && cy <= 0) {
         ctx.shared.borrow_mut().ext.get_mut::<KeptSmallIconPlanes>().0.insert(copy, small);
@@ -506,7 +535,7 @@ pub fn draw_icon_planes(ctx: &ApiContext, memory: &mut dyn GuestMemory, hdc: u32
                 let (sx, sy) = (dx * planes.width / w, dy * planes.height / h);
                 let (px, py) = dctx.pt(x + dx, y + dy);
                 let Some(under) = target.surface.get(px, py) else { continue };
-                target.plot(px, py, planes.pixel(sx, sy, under & 0xFF_FFFF, flags), gfx::R2_COPYPEN);
+                target.plot(px, py, planes.pixel_argb(sx, sy, under, flags), gfx::R2_COPYPEN);
             }
         }
     });

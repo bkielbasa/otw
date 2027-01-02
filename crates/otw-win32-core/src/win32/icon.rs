@@ -355,133 +355,14 @@ pub fn group_handle(ctx: &ApiContext, group: &FileIconGroup, size: i32) -> Optio
     Some((handle, id))
 }
 
-/// The icons `LoadIconA(NULL, IDI_*)` returns.
+/// The icons `LoadIconA(NULL, IDI_*)` returns: smooth 32-bit art at 32
+/// and 16 pixels (#2934).
 pub fn system_icon(id: u32) -> Option<Icon> {
-    // 16x16 art, drawn at both sizes: k black, w white, b blue, y yellow,
-    // r red, g grey.
-    let art: &str = match id {
-        // IDI_APPLICATION: a window.
-        32512 | 32517 => concat!(
-            "................",
-            "kkkkkkkkkkkkkkkk",
-            "kbbbbbbbbbbbbbbk",
-            "kbwbbbbbbbbbbbbk",
-            "kkkkkkkkkkkkkkkk",
-            "kwwwwwwwwwwwwwwk",
-            "kwwwwwwwwwwwwwwk",
-            "kwwwwwwwwwwwwwwk",
-            "kwwwwwwwwwwwwwwk",
-            "kwwwwwwwwwwwwwwk",
-            "kwwwwwwwwwwwwwwk",
-            "kwwwwwwwwwwwwwwk",
-            "kwwwwwwwwwwwwwwk",
-            "kwwwwwwwwwwwwwwk",
-            "kkkkkkkkkkkkkkkk",
-            "................",
-        ),
-        // IDI_HAND: a red stop sign with a white cross.
-        32513 => concat!(
-            ".....kkkkkk.....",
-            "...kkrrrrrrkk...",
-            "..krrrrrrrrrrk..",
-            ".krrrrrrrrrrrrk.",
-            ".krrwrrrrrrwrrk.",
-            "krrrrwrrrrwrrrrk",
-            "krrrrrwrrwrrrrrk",
-            "krrrrrrwwrrrrrrk",
-            "krrrrrrwwrrrrrrk",
-            "krrrrrwrrwrrrrrk",
-            "krrrrwrrrrwrrrrk",
-            ".krrwrrrrrrwrrk.",
-            ".krrrrrrrrrrrrk.",
-            "..krrrrrrrrrrk..",
-            "...kkrrrrrrkk...",
-            ".....kkkkkk.....",
-        ),
-        // IDI_QUESTION and IDI_ASTERISK: a white bubble with ? or i.
-        32514 | 32516 => {
-            if id == 32514 {
-                concat!(
-                    ".....kkkkkk.....",
-                    "...kkwwwwwwkk...",
-                    "..kwwwwwwwwwwk..",
-                    ".kwwwwbbbbwwwwk.",
-                    ".kwwwbbwwbbwwwk.",
-                    "kwwwwwwwwbbwwwwk",
-                    "kwwwwwwwbbwwwwwk",
-                    "kwwwwwwbbwwwwwwk",
-                    "kwwwwwwbbwwwwwwk",
-                    "kwwwwwwwwwwwwwwk",
-                    ".kwwwwwbbwwwwwk.",
-                    ".kwwwwwbbwwwwwk.",
-                    "..kwwwwwwwwwwk..",
-                    "...kkwwwwwwkk...",
-                    ".....kkkkkk.....",
-                    "................",
-                )
-            } else {
-                concat!(
-                    ".....kkkkkk.....",
-                    "...kkwwwwwwkk...",
-                    "..kwwwwbbwwwwk..",
-                    ".kwwwwwbbwwwwwk.",
-                    ".kwwwwwwwwwwwwk.",
-                    "kwwwwwbbbwwwwwwk",
-                    "kwwwwwwbbwwwwwwk",
-                    "kwwwwwwbbwwwwwwk",
-                    "kwwwwwwbbwwwwwwk",
-                    "kwwwwwwbbwwwwwwk",
-                    ".kwwwwbbbbwwwwk.",
-                    ".kwwwwwwwwwwwwk.",
-                    "..kwwwwwwwwwwk..",
-                    "...kkwwwwwwkk...",
-                    ".....kkkkkk.....",
-                    "................",
-                )
-            }
-        }
-        // IDI_EXCLAMATION: a yellow triangle with !.
-        32515 => concat!(
-            ".......kk.......",
-            "......kyyk......",
-            "......kyyk......",
-            ".....kyyyyk.....",
-            ".....kykkyk.....",
-            "....kyykkyyk....",
-            "....kyykkyyk....",
-            "...kyyykkyyyk...",
-            "...kyyykkyyyk...",
-            "..kyyyykkyyyyk..",
-            "..kyyyyyyyyyyk..",
-            ".kyyyyykkyyyyyk.",
-            ".kyyyyykkyyyyyk.",
-            "kyyyyyyyyyyyyyyk",
-            "kkkkkkkkkkkkkkkk",
-            "................",
-        ),
-        // IDI_SHIELD: a shield quartered blue and yellow (a button's
-        // BCM_SETSHIELD, #959).
-        32518 => concat!(
-            ".......kk.......",
-            ".....kkbykk.....",
-            "..kkkbbbyyykkk..",
-            "..kbbbbbyyyyyk..",
-            "..kbbbbbyyyyyk..",
-            "..kbbbbbyyyyyk..",
-            "..kbbbbbyyyyyk..",
-            "..kkkkkkkkkkkk..",
-            "..kyyyyybbbbbk..",
-            "..kyyyyybbbbbk..",
-            "...kyyyybbbbk...",
-            "...kyyyybbbbk...",
-            "....kyyybbbk....",
-            ".....kyybbk.....",
-            "......kkkk......",
-            "................",
-        ),
-        _ => return None,
-    };
-    Some(from_art(art))
+    use crate::win32::user::system_icon_planes::{image_of, planes};
+    Some(Icon {
+        large: image_of(&planes(id, 32, 32)?),
+        small: image_of(&planes(id, 16, 16)?),
+    })
 }
 
 /// The shell's own icons in the system image list (SHGetFileInfo's

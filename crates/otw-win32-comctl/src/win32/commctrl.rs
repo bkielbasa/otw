@@ -53,6 +53,8 @@ mod api_high_tests;
 #[cfg(test)]
 mod icon_info_high_tests;
 #[cfg(test)]
+mod system_icon_qt5_tests;
+#[cfg(test)]
 mod subclass_tests;
 #[cfg(test)]
 mod statusbar_tests;
@@ -487,37 +489,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             ok(user::icon_planes::icon_info(ctx, memory, args[0], out, Some(name.ends_with('W'))) as u32)
         }
         "GetIconInfo" => {
-            // ICONINFO: fIcon, hotspot, mask and colour bitmaps (64-bit:
-            // the bitmaps pointer-sized, at 16 and 24). Of an icon or
-            // cursor with planes, them as it was made or loaded with
-            // (#2106); else the icon's own (large) image, not its small
-            // one. (The ICONINFO whole.)
             let out = crate::win32::x64::whole_arg(ctx, args, 1);
-            if user::icon_planes::icon_info(ctx, memory, args[0], out, None) {
-                return ok(1);
-            }
-            let large = ctx.shared.borrow().gui.icons.get(&args[0]).map(|icon| icon.large.clone());
-            let Some(image) = large.or_else(|| icon_image(ctx, args[0], 0)) else { return ok(0) };
-            let mut colour = Surface::new(image.width, image.height, 24);
-            let mut mask = Surface::new(image.width, image.height, 1);
-            for y in 0..image.height {
-                for x in 0..image.width {
-                    match image.pixels[(y * image.width + x) as usize] {
-                        Some(value) => colour.put(x, y, value),
-                        None => mask.put(x, y, 0xFF_FFFF),
-                    }
-                }
-            }
-            let mask = gdi::insert_bitmap(ctx, mask);
-            let colour = gdi::insert_bitmap(ctx, colour);
-            let (x, y) = ((image.width / 2) as u32, (image.height / 2) as u32);
-            let bytes: Vec<u8> = if memory.ptr_size() == 8 {
-                [1, x, y, 0].iter().flat_map(|v| v.to_le_bytes()).chain([u64::from(mask), u64::from(colour)].iter().flat_map(|v| v.to_le_bytes())).collect()
-            } else {
-                [1, x, y, mask, colour].iter().flat_map(|v| v.to_le_bytes()).collect()
-            };
-            let _ = memory.write_bytes_at(out, &bytes);
-            ok(1)
+            ok(user::icon_planes::icon_info(ctx, memory, args[0], out, None) as u32)
         }
         "CreateStatusWindowW" | "CreateStatusWindowA" => {
             // CreateStatusWindow(style, text, parent, id)
