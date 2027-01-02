@@ -153,6 +153,9 @@ fn a_count_beyond_the_block_takes_the_slots_it_holds() {
     );
     assert!(inherit::decode(&[1, 0], 8).is_empty());
     assert!(inherit::decode(&(-1i32).to_le_bytes(), 8).is_empty());
+    let mut at_limit = 8192i32.to_le_bytes().to_vec();
+    at_limit.resize(65535, 0x01);
+    assert!(inherit::decode(&at_limit, 8).is_empty(), "count 8192 is refused, not clamped");
 }
 
 /// The parent's table of `crt2145.c` and the flags Windows handed its
@@ -306,4 +309,268 @@ fn a_32_bit_child_takes_the_slots_windows_takes() {
 #[test]
 fn a_standard_descriptor_handed_in_binary_is_in_text_mode() {
     child_takes_a_hand_made_block(true, 0x01);
+}
+
+// ── `crt2874.c`: lpReserved2 counts at start-up (#2907) ─────────────────
+
+const CRT2874: &str = include_str!("../../../../otw-win32-core/src/win32/testdata/crt2874-windows.txt");
+const QUIET: u64 = 0x7_1000;
+
+struct HandlerProbe {
+    inner: Sparse,
+    ran: u32,
+}
+
+impl GuestMemory for HandlerProbe {
+    fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+        self.inner.read_bytes(va, len)
+    }
+    fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+        self.inner.write_bytes(va, bytes)
+    }
+    fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+        self.inner.write_u32(va, value)
+    }
+    fn ptr_size(&self) -> u32 {
+        self.inner.ptr_size()
+    }
+    fn call_guest_at(&mut self, func: u64, _args: &[u64]) -> Option<u64> {
+        if func == QUIET {
+            self.ran += 1;
+        }
+        Some(0)
+    }
+}
+
+fn import_call(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    dll: &str,
+    name: &str,
+    args: &[u64],
+) -> crate::win32::ApiOutcome {
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    let x64 = memory.ptr_size() == 8;
+    let narrow: Vec<u32> = args.iter().map(|&v| v as u32).collect();
+    let call_args = if x64 { Args::new(args.to_vec(), true) } else { Args::narrow(&narrow) };
+    SystemCalls::call(ctx, memory, dll, &ImportName::ByName(name.into()), &call_args, 0)
+        .unwrap_or_else(|| panic!("{dll}!{name} not handled"))
+}
+
+fn crt2874_size(name: &str, width: u16) -> (u16, bool) {
+    match name {
+        "none" | "std-handles" | "hop-std" => (0, false),
+        "pointer-no-size" => (0, true),
+        "two-bytes" => (2, true),
+        "hop-countmax" => (16, true),
+        name if name.ends_with("-alone") => (4, true),
+        name if name.ends_with("-in16") => (16, true),
+        name if name.ends_with("-in65535") => (65535, true),
+        name if name.contains("fits") => (8 + 4 * width, true),
+        other => panic!("{other}"),
+    }
+}
+
+/// Replay `crt2874-windows.txt` against OTW's UCRT DLL (`ucrtbase.dll` /
+/// `api-ms-win-crt-*`) in both 64-bit and 32-bit: counts >= 8192 and
+/// negative counts end the child at start-up with `0xC0000409` in both
+/// 16-byte and 65535-byte blocks; counts 0..=8191 run even in a 16-byte
+/// block; `fits-inherited` adopts fd 3 while `fits-not-inherited` does
+/// not; and non-UCRT children (`crt2874n`, NTDLL, MSVCRT) run on.
+#[test]
+fn ucrt_dll_matches_windows_on_crt2874_lpreserved2_blocks() {
+    use crate::kernel::iat::IatEntry;
+    use crate::kernel::pe::ImportName;
+    use crate::kernel::syscall::SystemCalls;
+    use super::invalid::FAST_FAIL;
+
+    let root = crate::win32::crt::TestDir::drive("crt2874-ucrt").kept();
+    let fd3 = root.join("fd3.txt");
+    std::fs::write(&fd3, b"").unwrap();
+
+    for x64 in [true, false] {
+        let width: u16 = if x64 { 8 } else { 4 };
+        let parent_ctx = ApiContext::default();
+        let file = {
+            let mut shared = parent_ctx.shared.borrow_mut();
+            shared.pid = kobj::with(|k| k.new_pid(0, false));
+            shared.x64 = x64;
+            shared.needs_nt = true;
+            let handle = shared.alloc_kernel_handle().unwrap();
+            shared.files.insert(handle, std::fs::File::options().read(true).write(true).open(&fd3).unwrap().into());
+            shared.file_paths.insert(handle, b"C:\\fd3.txt".to_vec());
+            shared.own_inheritable.insert(handle);
+            handle
+        };
+
+        for line in CRT2874.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+            let fields: Vec<&str> = line.split(" | ").collect();
+            let (case, hex, ucrt_expected) = (fields[0], fields[3], fields[6]);
+            let (size, set) = crt2874_size(case, width);
+            let mut inherit = matches!(case, "fits-inherited" | "std-handles" | "hop-fits" | "hop-countmax" | "hop-std");
+            let use_std = matches!(case, "std-handles" | "hop-std");
+
+            let mut bytes: Vec<u8> = match hex {
+                "-" => Vec::new(),
+                _ => (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect(),
+            };
+            bytes.resize(usize::from(size).max(16), 0);
+            if case.contains("fits") {
+                for slot in 0..3usize {
+                    let at = 8 + slot * usize::from(width);
+                    bytes[at..at + usize::from(width)].fill(0xFF);
+                }
+                let at = 8 + 3 * usize::from(width);
+                bytes[at..at + usize::from(width)].copy_from_slice(&u64::from(file).to_le_bytes()[..usize::from(width)]);
+            } else if case == "count8192-in65535" && 4 + 8192 + 4 * usize::from(width) <= bytes.len() {
+                // Even when a 65535-byte block holds an open inherited
+                // handle at slot 3, count 8192 adopts nothing and ends.
+                inherit = true;
+                bytes[4 + 3] = 0x01;
+                let at = 4 + 8192 + 3 * usize::from(width);
+                bytes[at..at + usize::from(width)].copy_from_slice(&u64::from(file).to_le_bytes()[..usize::from(width)]);
+            }
+
+            let (size_at, block_at, flags_at, std_at) = if x64 { (66, 72, 60, 80) } else { (50, 52, 44, 56) };
+            let mut parent_mem = Sparse::new(u32::from(width));
+            parent_mem.write_bytes(0x4000, &bytes).unwrap();
+            parent_mem.write_bytes(0x2000 + size_at, &size.to_le_bytes()).unwrap();
+            let ptr = if set { 0x4000u64 } else { 0 };
+            parent_mem.write_bytes(0x2000 + block_at, &ptr.to_le_bytes()[..usize::from(width)]).unwrap();
+            if use_std {
+                parent_mem.write_u32(0x2000 + flags_at, 0x100).unwrap();
+                let h = u64::from(file).to_le_bytes();
+                parent_mem.write_bytes(0x2000 + std_at + u32::from(width), &h[..usize::from(width)]).unwrap();
+                parent_mem.write_bytes(0x2000 + std_at + 2 * u32::from(width), &h[..usize::from(width)]).unwrap();
+            }
+            let options = crate::win32::sync::launch_options(
+                &parent_ctx,
+                &mut parent_mem,
+                &[0, 0, 0, 0, u32::from(inherit), 0, 0, 0, 0x2000, 0],
+                true,
+            );
+
+            let make_child = || {
+                let mut child = crate::win32::spawn::prepare(&parent_ctx, b"C:\\crt2874d.exe", b"crt2874d.exe", b"C:\\", options.clone(), false);
+                let ctx = ApiContext { shared: child.state(), ..ApiContext::default() };
+                {
+                    let mut shared = ctx.shared.borrow_mut();
+                    shared.x64 = x64;
+                    shared.needs_nt = true;
+                }
+                let probe = HandlerProbe { inner: Sparse::new(u32::from(width)), ran: 0 };
+                (ctx, probe)
+            };
+
+            match ucrt_expected {
+                "varies" => continue,
+                "-" => {
+                    // `crt2874n.exe`: no UCRT DLL imported; starting and
+                    // kernel32 / ntdll / msvcrt calls run without ending.
+                    let (child, mut m) = make_child();
+                    child.shared.borrow_mut().sysaddr.imports.push(IatEntry {
+                        slot_va: 0x5000,
+                        thunk_va: 0x6000,
+                        dll: String::from("KERNEL32.dll"),
+                        name: ImportName::ByName(String::from("GetStartupInfoW")),
+                    });
+                    m.inner.write_u32(0x5000, 0x6000).unwrap();
+                    assert_eq!(SystemCalls::starting(&child, &mut m), None, "{case} x64={x64}");
+                    assert_eq!(import_call(&child, &mut m, "KERNEL32.dll", "GetStartupInfoW", &[0x3000]).exit_code, None, "{case}");
+                    m.inner.write_bytes(BUF, b"hi\0").unwrap();
+                    assert_eq!(import_call(&child, &mut m, "ntdll.dll", "wcstol", &[u64::from(BUF), 0, 10]).exit_code, None, "{case}");
+                    assert_eq!(import_call(&child, &mut m, "msvcrt.dll", "_get_osfhandle", &[3]).exit_code, None, "{case}");
+                    // If the same process then calls the UCRT DLL on a
+                    // broken block, UCRT's own start-up still ends it.
+                    if case == "hop-countmax" {
+                        let out = import_call(&child, &mut m, "ucrtbase.dll", "_get_osfhandle", &[3]);
+                        assert_eq!(out.exit_code, Some(FAST_FAIL), "{case} x64={x64}: UCRT after MSVCRT");
+                    }
+                }
+                "c0000409" => {
+                    // 1. Loader start-up (`SystemCalls::starting`) for an
+                    //    exe importing the UCRT API set ends before `main`.
+                    let (pe_child, mut pe_m) = make_child();
+                    pe_child.shared.borrow_mut().sysaddr.imports.push(IatEntry {
+                        slot_va: 0x5000,
+                        thunk_va: 0x6000,
+                        dll: String::from("api-ms-win-crt-runtime-l1-1-0.dll"),
+                        name: ImportName::ByName(String::from("_initterm_e")),
+                    });
+                    pe_m.inner.write_u32(0x5000, 0x6000).unwrap();
+                    assert_eq!(SystemCalls::starting(&pe_child, &mut pe_m), Some(FAST_FAIL), "{case} x64={x64}: starting");
+
+                    // 2. First UCRT call (`_initterm_e`, `malloc` fast path,
+                    //    `_set_invalid_parameter_handler`, or `exit(0)`)
+                    //    ends with 0xC0000409 and invokes no handler.
+                    for (dll, first, args) in [
+                        ("api-ms-win-crt-runtime-l1-1-0.dll", "_initterm_e", &[0u64, 0][..]),
+                        ("ucrtbase.dll", "_set_invalid_parameter_handler", &[QUIET][..]),
+                        ("ucrtbase.dll", "malloc", &[16][..]),
+                        ("ucrtbase.dll", "exit", &[0][..]),
+                    ] {
+                        let (child, mut m) = make_child();
+                        let out = import_call(&child, &mut m, dll, first, args);
+                        assert_eq!(out.exit_code, Some(FAST_FAIL), "{case} x64={x64} {first}");
+                        assert_eq!(m.ran, 0, "{case} x64={x64} {first}: handler must not run");
+                        assert!(super::state(&child, |s| s.fds.is_empty()), "{case} x64={x64}: no descriptors adopted");
+                    }
+
+                    // 3. Direct `ucrt::call` / `ucrt::x86::call` also ends
+                    //    with 0xC0000409.
+                    let (direct, mut dm) = make_child();
+                    let outcome = if x64 {
+                        crate::win32::ucrt::call(&direct, &mut dm, "_set_invalid_parameter_handler", &[QUIET]).unwrap()
+                    } else {
+                        crate::win32::ucrt::x86::call(&direct, &mut dm, "_set_invalid_parameter_handler", &[QUIET as u32]).unwrap()
+                    };
+                    assert_eq!(outcome.exit_code, Some(FAST_FAIL), "{case} x64={x64}: direct call");
+                }
+                runs => {
+                    let (child, mut m) = make_child();
+                    child.shared.borrow_mut().sysaddr.imports.push(IatEntry {
+                        slot_va: 0x5000,
+                        thunk_va: 0x6000,
+                        dll: String::from("api-ms-win-crt-runtime-l1-1-0.dll"),
+                        name: ImportName::ByName(String::from("_initterm_e")),
+                    });
+                    m.inner.write_u32(0x5000, 0x6000).unwrap();
+                    assert_eq!(SystemCalls::starting(&child, &mut m), None, "{case} x64={x64}: starting");
+
+                    let init = import_call(&child, &mut m, "api-ms-win-crt-runtime-l1-1-0.dll", "_initterm_e", &[0, 0]);
+                    assert_eq!(init.exit_code, None, "{case} x64={x64}");
+                    let set_h = import_call(&child, &mut m, "ucrtbase.dll", "_set_invalid_parameter_handler", &[QUIET]);
+                    assert_eq!(set_h.exit_code, None, "{case} x64={x64}");
+
+                    let h3 = import_call(&child, &mut m, "ucrtbase.dll", "_get_osfhandle", &[3]);
+                    assert_eq!(h3.exit_code, None, "{case} x64={x64}");
+                    let raw3 = if x64 { h3.wide.unwrap() as i64 } else { h3.value as i32 as i64 };
+                    m.inner.write_bytes(BUF, b"x").unwrap();
+                    let w3 = import_call(&child, &mut m, "ucrtbase.dll", "_write", &[3, u64::from(BUF), 1]);
+                    assert_eq!(w3.exit_code, None, "{case} x64={x64}");
+                    let wrote3 = w3.value as i32;
+
+                    match runs {
+                        "runs:3=-1" => {
+                            assert_eq!(raw3, -1, "{case} x64={x64}");
+                            assert_eq!(wrote3, -1, "{case} x64={x64}");
+                        }
+                        "runs:3=type1" => {
+                            let ft = import_call(&child, &mut m, "KERNEL32.dll", "GetFileType", &[raw3 as u32 as u64]).value;
+                            assert_eq!(ft, 1, "{case} x64={x64}: FILE_TYPE_DISK");
+                            assert_eq!(wrote3, 1, "{case} x64={x64}");
+                        }
+                        other => panic!("{other}"),
+                    }
+                    if use_std {
+                        let h0 = import_call(&child, &mut m, "ucrtbase.dll", "_get_osfhandle", &[0]);
+                        let raw0 = if x64 { h0.wide.unwrap() as i64 } else { h0.value as i32 as i64 };
+                        assert_eq!(raw0, -2, "{case} x64={x64}: descriptor 0 has no handle");
+                    }
+                }
+            }
+        }
+    }
+    crate::win32::crt::TEST_DRIVE.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&root);
 }

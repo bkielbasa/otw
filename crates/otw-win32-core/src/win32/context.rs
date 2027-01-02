@@ -856,7 +856,15 @@ impl SystemCalls for ApiContext {
         }
         // Ended while it waited (TerminateProcess: a broker that could not
         // set it up): it does not run.
-        kobj::exit_code(pid).filter(|_| kobj::terminated(pid))
+        if let Some(code) = kobj::exit_code(pid).filter(|_| kobj::terminated(pid)) {
+            return Some(code);
+        }
+        // The UCRT DLL's start-up checks STARTUPINFO's lpReserved2 before
+        // `main` (#2907).
+        if kernel32::process_module_handle(self, "ucrtbase.dll").is_some_and(|h| modrefs::started_builtins(self).contains(&h)) {
+            return dlls::registry::crt().ucrt_starting(self);
+        }
+        None
     }
 
     fn exception_handlers(&self) -> crate::kernel::eh::Vectored {

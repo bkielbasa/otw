@@ -130,7 +130,7 @@ pub(super) fn startup_crt_block(memory: &mut dyn GuestMemory, info: u64) -> Opti
 /// block's size; smaller counts beyond the block do not. None for a block
 /// shorter than its count's four bytes: it is read past its end, and ends
 /// the program or not by what follows it.
-pub(crate) fn crt_block_ends_start_up(block: &[u8]) -> Option<bool> {
+pub fn crt_block_ends_start_up(block: &[u8]) -> Option<bool> {
     block.first_chunk::<4>().map(|count| !(0..8192).contains(&i32::from_le_bytes(*count)))
 }
 
@@ -138,7 +138,7 @@ pub(crate) fn crt_block_ends_start_up(block: &[u8]) -> Option<bool> {
 /// ends it for an invalid parameter (0xC0000417), which a block of
 /// lpReserved2 with a count that cannot be does at start-up, right after
 /// GetStartupInfoW (#2874).
-pub(crate) fn startup_note(ctx: &ApiContext) -> String {
+pub fn startup_note(ctx: &ApiContext) -> String {
     let shared = ctx.shared.borrow();
     let block = match &shared.startup_crt_block {
         None => String::from("no lpReserved2 block"),

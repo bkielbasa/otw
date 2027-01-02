@@ -37,9 +37,16 @@ static HOOKS: CrtHooksImpl = CrtHooksImpl;
 
 impl CrtHooks for CrtHooksImpl {
     fn fast_call(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name: &ImportName, args: &Args) -> Option<ApiOutcome> {
+        if super::inherit::block_ends_start_up(ctx) {
+            return None;
+        }
         crate::win32::crt_heap64::call(ctx, memory, dll, name, args)
             .or_else(|| crate::win32::crt_math64::call(memory, dll, name, args))
             .or_else(|| crate::win32::crt_getc::call(ctx, memory, dll, name, args))
+    }
+
+    fn ucrt_starting(&self, ctx: &ApiContext) -> Option<u32> {
+        super::inherit::start_up(ctx)
     }
 
     fn getc_take_back(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory) {
@@ -173,6 +180,10 @@ impl Dll for CrtDll {
     }
 
     fn ucrt_call32(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u32]) -> Option<ApiOutcome> {
+        self.ucrt_arg_count32(name)?;
+        if let Some(code) = super::inherit::start_up(ctx) {
+            return Some(ApiOutcome { exit_code: Some(code), ..ApiOutcome::cdecl(0) });
+        }
         super::x86::call(ctx, memory, name, args)
     }
 
@@ -181,6 +192,10 @@ impl Dll for CrtDll {
     }
 
     fn ucrt_call64(&self, ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64]) -> Option<ApiOutcome> {
+        let count = self.ucrt_arg_count64(name)?;
+        if let Some(code) = super::inherit::start_up(ctx) {
+            return Some(ApiOutcome { exit_code: Some(code), ..ApiOutcome::wide(0, count) });
+        }
         super::call64(ctx, memory, name, args)
     }
 
