@@ -52,6 +52,9 @@ const DLL_THREAD_DETACH: u32 = 3;
 /// How the process ends when a thread that is telling the DLLs of its end
 /// ends the process or itself (STATUS_STACK_BUFFER_OVERRUN, a fail-fast).
 const FAIL_FAST: u32 = 0xC000_0409;
+/// How the process ends when a thread-pool callback calls ExitThread
+/// (STATUS_INVALID_THREAD, `leave2655.c`, #2677).
+const INVALID_THREAD: u32 = 0xC000_071C;
 
 /// How often, 10 ms apart, ExitProcess looks whether other threads are
 /// out of their DllMains before it goes on without them: 5 s.
@@ -331,6 +334,9 @@ pub fn thread_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) ->
         if notices.leaving.contains(&me) {
             return Leave::Process(FAIL_FAST);
         }
+        if shared.timer_queues.in_pool_callback(me) {
+            return Leave::Process(INVALID_THREAD);
+        }
         // (Told: ExitThread made again by a thread that came off the CPU
         // in it.)
         (shared.main_thread == me, notices.left.contains(&me))
@@ -358,6 +364,7 @@ pub fn thread_ends(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) ->
 /// DLLs heard nothing of, just ends.
 pub fn thread_returns(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u32) -> Leave {
     let me = memory.current_thread();
+    crate::win32::workers::leave_pool_callback(ctx, me);
     let told = {
         let shared = ctx.shared.borrow();
         shared.main_thread == me || shared.dll_notices.entered.contains(&me)

@@ -218,6 +218,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
 /// (`native`) when the thread's routine returned, with its exit code
 /// first. The thread ends (the process, if it was the last one).
 pub fn thread_returned(ctx: &ApiContext, memory: &mut dyn GuestMemory, code: u64) -> Option<ApiOutcome> {
+    crate::win32::workers::leave_pool_callback(ctx, memory.current_thread());
     crate::win32::dispatch_with_memory(ctx, memory, "KERNEL32.dll", &crate::kernel::pe::ImportName::ByName("ExitThread".into()), &[code as u32], 0)
         .map(|outcome| ApiOutcome { arg_count: 3, ..outcome })
 }

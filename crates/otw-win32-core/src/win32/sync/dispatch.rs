@@ -442,7 +442,10 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             match dll_notices::thread_ends(ctx, memory, args[0]) {
                 Leave::Ends => {}
                 Leave::Again => return ok(0),
-                Leave::Process(code) => return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) }),
+                Leave::Process(code) => {
+                    crate::win32::kobj::notify();
+                    return Some(ApiOutcome { value: 0, wide: None, arg_count: count, exit_code: Some(code) });
+                }
             }
             // (Inside a callback it leaves that first, #2655.)
             if memory.end_thread(args[0]) || super::leave::leave_callbacks(ctx, memory, args[0]) {
