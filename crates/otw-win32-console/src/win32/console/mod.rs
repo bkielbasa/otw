@@ -642,6 +642,16 @@ pub fn events_pending(ctx: &ApiContext) -> bool {
     with(|s| s.processes.get(&me).is_some_and(|p| !p.events.is_empty()))
 }
 
+/// Whether a ctrl event that ends the process (`CTRL_CLOSE_EVENT`,
+/// `CTRL_LOGOFF_EVENT`, `CTRL_SHUTDOWN_EVENT`) waits for `ctx` (it stays).
+pub fn ending_event_pending(ctx: &ApiContext) -> bool {
+    if PENDING.load(Ordering::Relaxed) == 0 {
+        return false;
+    }
+    let me = pid(ctx);
+    with(|s| s.processes.get(&me).is_some_and(|p| p.events.iter().any(|&e| ends_process(e))))
+}
+
 /// `cls`: the screen buffer `handle` names is cleared.
 pub fn clear(ctx: &ApiContext, handle: u32) {
     let me = pid(ctx);
