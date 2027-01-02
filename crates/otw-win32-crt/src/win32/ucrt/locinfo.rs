@@ -41,12 +41,12 @@
 //!   by turns, the months likewise, AM, PM, "MM/dd/yy",
 //!   "dddd, MMMM dd, yyyy", "HH:mm:ss"), 0x409, 1, 1, 43 more pointers,
 //!   to the same texts in UTF-16, then the names themselves. In a named
-//!   LC_TIME it is the language's: its LANGID, 1, 2, and for English
-//!   "M/d/yyyy", "dddd, MMMM d, yyyy" and "h:mm:ss tt" (`loc2390.c`).
+//!   LC_TIME it is the language's: its LANGID, 1, 2, and the language's
+//!   own day and month names, AM/PM and date and time formats in its code
+//!   page and in UTF-16 (`loc2390.c`, #2604).
 //!
-//! Not Windows': another language's day and month names and formats are
-//! English's and "C"'s here (#2604). Not measured: the third number in a
-//! named locale's `locinfo`, and whether its lconv is localeconv's.
+//! Not measured: the third number in a named locale's `locinfo`, and
+//! whether its lconv is localeconv's.
 
 #[allow(unused_imports)]
 use crate::platform as std;
@@ -65,22 +65,6 @@ const CURRENT_MBC: &str = "msvcrt mbcinfo";
 const ENGLISH: u32 = 0x409;
 /// A `locinfo`'s count of users before any locale object has it.
 const USERS_AT_REST: u32 = 2;
-
-/// The names `_Gettnames` gives with an LC_TIME of `langid` (None: "C"),
-/// in its order.
-fn names(langid: Option<u32>) -> Vec<String> {
-    let formats = match langid {
-        Some(ENGLISH) => ["M/d/yyyy", "dddd, MMMM d, yyyy", "h:mm:ss tt"],
-        _ => ["MM/dd/yy", "dddd, MMMM dd, yyyy", "HH:mm:ss"],
-    };
-    let mut all: Vec<String> = Vec::new();
-    all.extend(time::DAYS.iter().map(|d| d[..3].to_string()));
-    all.extend(time::DAYS.iter().map(|d| d.to_string()));
-    all.extend(time::MONTHS.iter().map(|m| m[..3].to_string()));
-    all.extend(time::MONTHS.iter().map(|m| m.to_string()));
-    all.extend(["AM", "PM"].into_iter().chain(formats).map(String::from));
-    all
-}
 
 /// The order the names lie in after the pointers: a day's short name,
 /// then its long one; the months likewise; then the rest.
@@ -101,13 +85,15 @@ fn stored() -> Vec<usize> {
 pub(super) fn tnames_bytes(ctx: &ApiContext, memory: &mut dyn GuestMemory, at: u32, time: &str, third: u32) -> Vec<u8> {
     let p = memory.ptr_size() as usize;
     let langid = locale::langid_of(time);
-    let all = names(langid);
+    let ctype = locale::create(0, time).unwrap_or(locale::Ctype::C);
+    let all = crate::win32::nt6::time_names::of_language(langid).as_array();
     let header = 43 * p + 12 + (if p == 8 { 4 } else { 0 }) + 43 * p;
     let mut places = vec![0u32; 43];
     let mut text = Vec::new();
     for index in stored() {
         places[index] = at + (header + text.len()) as u32;
-        text.extend(all[index].bytes().chain([0]));
+        let units: Vec<u16> = all[index].encode_utf16().collect();
+        text.extend(ctype.narrowed(&units, usize::MAX).bytes.into_iter().chain([0]));
     }
     let word = |value: u32| if p == 8 { u64::from(value).to_le_bytes().to_vec() } else { value.to_le_bytes().to_vec() };
     let mut bytes = Vec::new();

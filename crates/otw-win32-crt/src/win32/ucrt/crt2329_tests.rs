@@ -165,7 +165,7 @@ fn described(ctx: &ApiContext, m: &mut Sparse, object: u64) -> (String, String, 
     };
     let names = m.read_ptr(info + time).unwrap();
     let first = m.read_ptr_at(names).unwrap();
-    assert_eq!(text(m, first), "Sun");
+    assert_ne!(first, 0);
     (whole, category, ctype)
 }
 
@@ -259,8 +259,19 @@ fn msvcrts_locale_objects_point_at_windows_structures() {
                 );
                 assert_eq!(maps, answer(&m, "locale msvcrt.dll created English maps"));
                 let names = m.read_ptr(own + time).unwrap();
+                let first_at = m.read_ptr_at(names).unwrap();
                 let format_at = m.read_ptr_at(names + 42 * u64::from(p)).unwrap();
+                assert_eq!(text(&mut m, first_at), "Sun");
                 assert_eq!(answer(&m, "locale msvcrt.dll created English time"), format!("\"Sun\" \"Sunday\" \"{}\"", text(&mut m, format_at)));
+            }
+            if key == "Japanese" {
+                let names = m.read_ptr(own + time).unwrap();
+                let first_at = m.read_ptr_at(names).unwrap();
+                let full_at = m.read_ptr_at(names + 7 * u64::from(p)).unwrap();
+                let format_at = m.read_ptr_at(names + 42 * u64::from(p)).unwrap();
+                assert_eq!(super::cstr(&mut m, first_at), b"\x93\xfa");
+                assert_eq!(super::cstr(&mut m, full_at), b"\x93\xfa\x97j\x93\xfa");
+                assert_eq!(text(&mut m, format_at), "H:mm:ss");
             }
             crt(&ctx, &mut m, "_free_locale", &[made]);
         }

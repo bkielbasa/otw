@@ -459,10 +459,6 @@ fn gettnames_follows_setlocale() {
             let after = (block + 43 * size) as u32;
             let numbers: Vec<String> = (0..3).map(|k| format!("{:x}", p.m.read_u32(after + 4 * k).unwrap())).collect();
             assert_eq!(numbers.join(" "), key("numbers"));
-            // (Polish's own names: #2604.)
-            if line == "pl-PL" {
-                continue;
-            }
             let wide = (u64::from(after) + 12).next_multiple_of(size);
             for index in [40, 41, 42] {
                 let at = p.pointer(block + index * size);

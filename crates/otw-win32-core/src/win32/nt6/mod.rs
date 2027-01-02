@@ -56,6 +56,9 @@ mod kernel;
 pub mod localsrv;
 mod locale_names;
 pub mod locales;
+pub mod time_names;
+#[cfg(test)]
+mod time_names_tests;
 mod nls;
 mod path;
 mod process;

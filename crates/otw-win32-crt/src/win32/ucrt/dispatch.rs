@@ -924,15 +924,15 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // convert in it, whatever setlocale's is then. NULL for a
         // category or a name setlocale would not take, and for no name.
         "_create_locale" | "_wcreate_locale" | "_get_current_locale" => {
-            let of = |made: locale::Locales| (made.ctype(), made.numeric());
+            let of = |made: locale::Locales| (made.ctype(), made.numeric(), made.time().to_string());
             let made = match name {
-                "_get_current_locale" => Some((crt_ctype(ctx, memory), crt_numeric(ctx, memory))),
+                "_get_current_locale" => Some((crt_ctype(ctx, memory), crt_numeric(ctx, memory), crt_time(ctx, memory))),
                 _ if arg(1) == 0 => None,
                 "_wcreate_locale" => locale::made(p(0), &String::from_utf16_lossy(&wstr(memory, arg(1)))).map(of),
                 _ => locale::made(p(0), &String::from_utf8_lossy(&cstr(memory, arg(1)))).map(of),
             };
-            let Some((ctype, numeric)) = made else { return ok(0) };
-            ok(localedata::make(ctx, memory, ctype, numeric, name == "_get_current_locale").into())
+            let Some((ctype, numeric, time)) = made else { return ok(0) };
+            ok(localedata::make(ctx, memory, ctype, numeric, time, name == "_get_current_locale").into())
         }
         "_free_locale" => {
             localedata::free(ctx, memory, arg(0));
@@ -980,19 +980,27 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(block as u64)
         }
         "_Getdays" | "_Getmonths" => {
-            let text = if name == "_Getdays" { time_names() } else { month_names() };
-            let block = alloc(ctx, text.len() as u64 + 1);
-            put_c(memory, block, text.as_bytes());
+            let time = crt_time(ctx, memory);
+            let langid = locale::langid_of(&time);
+            let text = if name == "_Getdays" { time_names(langid) } else { month_names(langid) };
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let ctype = locale::create(0, &time).unwrap_or_default();
+            let bytes = ctype.narrowed(&units, usize::MAX).bytes;
+            let block = alloc(ctx, bytes.len() as u64 + 1);
+            put_c(memory, block, &bytes);
             ok(block as u64)
         }
         "_W_Getdays" | "_W_Getmonths" => {
-            let text = if name == "_W_Getdays" { time_names() } else { month_names() };
+            let time = crt_time(ctx, memory);
+            let langid = locale::langid_of(&time);
+            let text = if name == "_W_Getdays" { time_names(langid) } else { month_names(langid) };
             let units: Vec<u16> = text.encode_utf16().collect();
             let block = alloc(ctx, units.len() as u64 * 2 + 2);
             put_w(memory, block, &units);
             ok(block as u64)
         }
-        "_Gettnames" | "_W_Gettnames" => {
+        "_Gettnames" => ok(u64::from(locinfo::msvcrt_gettnames(ctx, memory))),
+        "_W_Gettnames" => {
             let block = alloc(ctx, 0x400);
             let _ = memory.write_bytes(block, &[0u8; 0x400]);
             ok(block as u64)

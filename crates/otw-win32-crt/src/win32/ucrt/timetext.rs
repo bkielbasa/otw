@@ -50,8 +50,8 @@ use super::*;
 const LOCAL_MAX: i64 = 0x7_9358_2AFF;
 /// The characters of asctime's text and its NUL.
 const TEXT_SIZE: u64 = 26;
-/// The names the main part counts the arguments of, answered here.
-const MOVED: [&str; 6] = ["asctime", "_ctime64", "strftime", "wcsftime", "_Strftime", "_Wcsftime"];
+/// The names counted elsewhere, answered here.
+const MOVED: [&str; 8] = ["asctime", "_ctime64", "strftime", "wcsftime", "_Strftime", "_Wcsftime", "_strftime_l", "_wcsftime_l"];
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
@@ -125,12 +125,150 @@ fn zone(tm: &[i32; 9]) -> (String, String) {
     (if daylight { summer } else { standard }, offset)
 }
 
-/// `strftime`'s text, or how often the handler is called for a format
-/// or a `tm` it refuses.
-fn formatted(fmt: &[u16], tm: &[i32; 9], msvcrt: bool) -> Result<Vec<u16>, Calls> {
+/// Format a Win32 date or time picture (`M/d/yyyy`, `dddd, d MMMM yyyy`,
+/// `yyyy'年'M'月'd'日'`, `H:mm:ss`, `h:mm:ss tt`) using `names`.
+fn picture(
+    pic: &str,
+    tm: &[i32; 9],
+    names: &crate::win32::nt6::time_names::TimeNames,
+    need: &dyn Fn(&[u8]) -> Result<(), Calls>,
+    tm_null: bool,
+) -> Result<String, Calls> {
     let mut out = String::new();
+    let mut chars = pic.chars().peekable();
+    let year = tm[5] + 1900;
+    while let Some(ch) = chars.next() {
+        if ch == '\'' {
+            if chars.peek() == Some(&'\'') {
+                chars.next();
+                out.push('\'');
+                continue;
+            }
+            for inner in chars.by_ref() {
+                if inner == '\'' {
+                    break;
+                }
+                out.push(inner);
+            }
+            continue;
+        }
+        if !matches!(ch, 'd' | 'M' | 'y' | 'H' | 'h' | 'm' | 's' | 't') {
+            out.push(ch);
+            continue;
+        }
+        let mut count = 1usize;
+        while chars.peek() == Some(&ch) {
+            chars.next();
+            count += 1;
+        }
+        match (ch, count) {
+            ('d', 4..) => {
+                need(b"w")?;
+                out.push_str(names.days[tm[6] as usize]);
+            }
+            ('d', 3) => {
+                need(b"w")?;
+                out.push_str(names.short_days[tm[6] as usize]);
+            }
+            ('d', 2) => {
+                need(b"d")?;
+                out.push_str(&format!("{:02}", tm[3]));
+            }
+            ('d', _) => {
+                need(b"d")?;
+                out.push_str(&format!("{}", tm[3]));
+            }
+            ('M', 4..) => {
+                need(b"M")?;
+                out.push_str(names.months[tm[4] as usize]);
+            }
+            ('M', 3) => {
+                need(b"M")?;
+                out.push_str(names.short_months[tm[4] as usize]);
+            }
+            ('M', 2) => {
+                need(b"M")?;
+                out.push_str(&format!("{:02}", tm[4] + 1));
+            }
+            ('M', _) => {
+                need(b"M")?;
+                out.push_str(&format!("{}", tm[4] + 1));
+            }
+            ('y', 3..) => {
+                need(b"y")?;
+                out.push_str(&format!("{year:04}"));
+            }
+            ('y', _) => {
+                if tm_null {
+                    return Err(1);
+                }
+                out.push_str(&format!("{:02}", year.rem_euclid(100)));
+            }
+            ('H', 2..) => {
+                need(b"h")?;
+                out.push_str(&format!("{:02}", tm[2]));
+            }
+            ('H', _) => {
+                need(b"h")?;
+                out.push_str(&format!("{}", tm[2]));
+            }
+            ('h', 2..) => {
+                need(b"h")?;
+                out.push_str(&format!("{:02}", hour12(tm[2])));
+            }
+            ('h', _) => {
+                need(b"h")?;
+                out.push_str(&format!("{}", hour12(tm[2])));
+            }
+            ('m', 2..) => {
+                need(b"m")?;
+                out.push_str(&format!("{:02}", tm[1]));
+            }
+            ('m', _) => {
+                need(b"m")?;
+                out.push_str(&format!("{}", tm[1]));
+            }
+            ('s', 2..) => {
+                need(b"s")?;
+                out.push_str(&format!("{:02}", tm[0]));
+            }
+            ('s', _) => {
+                need(b"s")?;
+                out.push_str(&format!("{}", tm[0]));
+            }
+            ('t', 2..) => {
+                need(b"h")?;
+                out.push_str(names.am_pm[usize::from(tm[2] >= 12)]);
+            }
+            ('t', _) => {
+                need(b"h")?;
+                if let Some(first) = names.am_pm[usize::from(tm[2] >= 12)].chars().next() {
+                    out.push(first);
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    Ok(out)
+}
+
+/// `strftime`'s units (narrow bytes as `u16`s when `!wide`, UTF-16 units
+/// when `wide`), or how often the handler is called for a format or a
+/// `tm` it refuses.
+fn formatted(
+    fmt: &[u16],
+    tm: &[i32; 9],
+    tm_null: bool,
+    msvcrt: bool,
+    wide: bool,
+    time_name: &str,
+    narrow_ctype: locale::Ctype,
+) -> Result<Vec<u16>, Calls> {
+    let mut out: Vec<u16> = Vec::new();
     let mut at = 0;
     let year = tm[5] + 1900;
+    let langid = locale::langid_of(time_name);
+    let names = crate::win32::nt6::time_names::of_language(langid);
     // The fields a letter needs, each in its range.
     let seconds = if msvcrt { 59 } else { 60 };
     let field = |name: u8| match name {
@@ -143,12 +281,26 @@ fn formatted(fmt: &[u16], tm: &[i32; 9], msvcrt: bool) -> Result<Vec<u16>, Calls
         b'w' => (0..7).contains(&tm[6]),
         _ => (0..=365).contains(&tm[7]),
     };
-    let need = |fields: &[u8]| -> Result<(), Calls> { if fields.iter().all(|&name| field(name)) { Ok(()) } else { Err(2) } };
+    let need = |fields: &[u8]| -> Result<(), Calls> {
+        if tm_null {
+            return Err(1);
+        }
+        if fields.iter().all(|&name| field(name)) { Ok(()) } else { Err(2) }
+    };
+    let narrow_page = crtdata::page(narrow_ctype);
     while at < fmt.len() {
         let unit = fmt[at];
         at += 1;
+        if !wide && mbcs::lead(narrow_page, unit as u8) {
+            out.push(unit);
+            if let Some(&trail) = fmt.get(at) {
+                at += 1;
+                out.push(trail);
+            }
+            continue;
+        }
         if unit != u16::from(b'%') {
-            out.push(char::from_u32(u32::from(unit)).unwrap_or('?'));
+            out.push(unit);
             continue;
         }
         let mut next = || {
@@ -168,33 +320,36 @@ fn formatted(fmt: &[u16], tm: &[i32; 9], msvcrt: bool) -> Result<Vec<u16>, Calls
         }
         let date = || format!("{:02}/{:02}/{:02}", tm[4] + 1, tm[3], year.rem_euclid(100));
         let clock = || format!("{:02}:{:02}:{:02}", tm[2], tm[1], tm[0]);
-        let half = || if tm[2] < 12 { "AM" } else { "PM" };
+        let half = || names.am_pm[usize::from(tm[2] >= 12)];
         let (text, number) = match code {
-            b'a' => (need(b"w").map(|()| DAYS[tm[6] as usize][..3].to_string())?, false),
-            b'A' => (need(b"w").map(|()| DAYS[tm[6] as usize].to_string())?, false),
-            b'b' | b'h' => (need(b"M").map(|()| MONTHS[tm[4] as usize][..3].to_string())?, false),
-            b'B' => (need(b"M").map(|()| MONTHS[tm[4] as usize].to_string())?, false),
+            b'a' => (need(b"w").map(|()| names.short_days[tm[6] as usize].to_string())?, false),
+            b'A' => (need(b"w").map(|()| names.days[tm[6] as usize].to_string())?, false),
+            b'b' | b'h' => (need(b"M").map(|()| names.short_months[tm[4] as usize].to_string())?, false),
+            b'B' => (need(b"M").map(|()| names.months[tm[4] as usize].to_string())?, false),
             b'c' => {
-                need(b"wMdhmsy")?;
-                let (day, month) = (DAYS[tm[6] as usize], MONTHS[tm[4] as usize]);
-                let text = if plain {
-                    format!("{day}, {month} {:02}, {year} {}", tm[3], clock())
-                } else if msvcrt {
-                    format!("{} {}", date(), clock())
+                if plain {
+                    let d = picture(names.formats[1], tm, names, &need, tm_null)?;
+                    let t = picture(names.formats[2], tm, names, &need, tm_null)?;
+                    (format!("{d} {t}"), false)
+                } else if langid.is_none() && !msvcrt {
+                    need(b"wMdhmsy")?;
+                    let (day, month) = (names.short_days[tm[6] as usize], names.short_months[tm[4] as usize]);
+                    (format!("{day} {month} {:2} {} {year}", tm[3], clock()), false)
+                } else if langid.is_none() {
+                    need(b"wMdhmsy")?;
+                    (format!("{} {}", date(), clock()), false)
                 } else {
-                    format!("{} {} {:2} {} {year}", &day[..3], &month[..3], tm[3], clock())
-                };
-                (text, false)
+                    let d = picture(names.formats[0], tm, names, &need, tm_null)?;
+                    let t = picture(names.formats[2], tm, names, &need, tm_null)?;
+                    (format!("{d} {t}"), false)
+                }
             }
             b'C' => (need(b"y").map(|()| format!("{:02}", year / 100))?, true),
             b'd' => (need(b"d").map(|()| format!("{:02}", tm[3]))?, true),
             b'e' => (need(b"d").map(|()| format!("{:2}", tm[3]))?, false),
             b'D' => (need(b"Md").map(|()| date())?, false),
-            b'x' if plain => {
-                need(b"wMdy")?;
-                (format!("{}, {} {:02}, {year}", DAYS[tm[6] as usize], MONTHS[tm[4] as usize], tm[3]), false)
-            }
-            b'x' => (need(b"Md").map(|()| date())?, false),
+            b'x' if plain => (picture(names.formats[1], tm, names, &need, tm_null)?, false),
+            b'x' => (picture(names.formats[0], tm, names, &need, tm_null)?, false),
             b'F' => (need(b"yMd").map(|()| format!("{year:04}-{:02}-{:02}", tm[4] + 1, tm[3]))?, false),
             b'g' => (need(b"ywY").map(|()| format!("{:02}", iso_week(tm).1.rem_euclid(100)))?, true),
             b'G' => (need(b"ywY").map(|()| format!("{:04}", iso_week(tm).1))?, true),
@@ -210,25 +365,47 @@ fn formatted(fmt: &[u16], tm: &[i32; 9], msvcrt: bool) -> Result<Vec<u16>, Calls
             b'R' => (need(b"hm").map(|()| format!("{:02}:{:02}", tm[2], tm[1]))?, false),
             b'S' => (need(b"s").map(|()| format!("{:02}", tm[0]))?, true),
             b't' => ("\t".to_string(), false),
-            b'T' | b'X' => (need(b"hms").map(|()| clock())?, false),
+            b'T' => (need(b"hms").map(|()| clock())?, false),
+            b'X' => (picture(names.formats[2], tm, names, &need, tm_null)?, false),
             b'u' => (need(b"w").map(|()| format!("{}", if tm[6] == 0 { 7 } else { tm[6] }))?, false),
             b'w' => (need(b"w").map(|()| format!("{}", tm[6]))?, false),
             b'U' => (need(b"wY").map(|()| format!("{:02}", (tm[7] + 7 - tm[6]) / 7))?, true),
             b'W' => (need(b"wY").map(|()| format!("{:02}", (tm[7] + 7 - (tm[6] + 6) % 7) / 7))?, true),
-            b'y' => (format!("{:02}", year.rem_euclid(100)), true),
+            b'y' => {
+                if tm_null {
+                    return Err(1);
+                }
+                (format!("{:02}", year.rem_euclid(100)), true)
+            }
             b'Y' => (need(b"y").map(|()| format!("{year:04}"))?, true),
-            b'z' if !msvcrt => (zone(tm).1, false),
-            b'z' | b'Z' => (zone(tm).0, false),
+            b'z' if !msvcrt => {
+                if tm_null {
+                    return Err(1);
+                }
+                (zone(tm).1, false)
+            }
+            b'z' | b'Z' => {
+                if tm_null {
+                    return Err(1);
+                }
+                (zone(tm).0, false)
+            }
             b'%' => ("%".to_string(), false),
             _ => return Err(1),
         };
-        match (plain && number, text.trim_start_matches('0')) {
-            (true, "") => out.push('0'),
-            (true, digits) => out.push_str(digits),
-            _ => out.push_str(&text),
+        let piece = match (plain && number, text.trim_start_matches('0')) {
+            (true, "") => "0",
+            (true, digits) => digits,
+            _ => text.as_str(),
+        };
+        let piece_units: Vec<u16> = piece.encode_utf16().collect();
+        if wide {
+            out.extend(piece_units);
+        } else {
+            out.extend(narrow_ctype.narrowed(&piece_units, usize::MAX).bytes.into_iter().map(u16::from));
         }
     }
-    Ok(out.encode_utf16().collect())
+    Ok(out)
 }
 
 pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64]) -> Option<ApiOutcome> {
@@ -278,16 +455,30 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             };
             Some(ApiOutcome::wide(u64::from(answer), count))
         }
-        "strftime" | "wcsftime" | "_Strftime" | "_Wcsftime" => {
-            let fmt = units_at(memory, arg(2), wide);
-            let tm = read_tm(memory, arg(3));
+        "strftime" | "wcsftime" | "_Strftime" | "_Wcsftime" | "_strftime_l" | "_wcsftime_l" => {
             let empty = |memory: &mut dyn GuestMemory| {
                 if arg(0) != 0 && arg(1) != 0 {
                     write_units(memory, arg(0), &[], wide, true);
                 }
             };
-            let text = match formatted(&fmt, &tm, msvcrt) {
-                Ok(text) => output_for(&text, wide),
+            if arg(0) == 0 || arg(1) == 0 {
+                return refuse(memory, 0);
+            }
+            if arg(2) == 0 || (!msvcrt && arg(3) == 0) {
+                empty(memory);
+                return refuse(memory, 0);
+            }
+            let fmt = units_at(memory, arg(2), wide);
+            let tm_null = arg(3) == 0;
+            let tm = if tm_null { [0; 9] } else { read_tm(memory, arg(3)) };
+            let (time_name, ctype) = if name.ends_with("_l") && arg(4) != 0 {
+                (localedata::time_at(ctx, arg(4)).unwrap_or_else(|| crt_time(ctx, memory)), ctype_of(ctx, memory, arg(4)))
+            } else {
+                (crt_time(ctx, memory), crt_ctype(ctx, memory))
+            };
+            let narrow_ctype = if ctype == locale::Ctype::C { locale::create(0, &time_name).unwrap_or(ctype) } else { ctype };
+            let text = match formatted(&fmt, &tm, tm_null, msvcrt, wide, &time_name, narrow_ctype) {
+                Ok(text) => text,
                 Err(calls) => {
                     empty(memory);
                     for _ in 0..calls {
@@ -367,7 +558,7 @@ mod tests {
 
     fn format(fmt: &str, tm: &[i32; 9], msvcrt: bool) -> Result<String, u32> {
         let fmt: Vec<u16> = fmt.encode_utf16().collect();
-        formatted(&fmt, tm, msvcrt).map(|text| String::from_utf16(&text).unwrap())
+        formatted(&fmt, tm, false, msvcrt, true, "C", super::locale::Ctype::C).map(|text| String::from_utf16(&text).unwrap())
     }
 
     #[test]

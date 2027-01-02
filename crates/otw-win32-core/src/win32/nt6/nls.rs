@@ -117,12 +117,7 @@ fn locale_type(caltype: u32) -> Option<u32> {
     })
 }
 
-/// A Gregorian calendar value as text (CAL_* type), or None.
-fn calendar_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, caltype: u32) -> Option<String> {
-    locale_calendar_text(ctx, memory, crate::win32::modern::LOCALE_USER_DEFAULT, caltype)
-}
-
-/// [`calendar_text`] of the locale `lcid`.
+/// A Gregorian calendar value of `lcid` as text (CAL_* type), or None.
 pub(super) fn locale_calendar_text(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32, caltype: u32) -> Option<String> {
     match caltype & !CAL_RETURN_NUMBER {
         1 => Some("1".into()),                 // CAL_ICALINTVALUE
@@ -298,8 +293,14 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if p(1) != CAL_GREGORIAN {
                 return Some(fail(ctx, 87));
             }
+            let lcid = if w(0) == 0 {
+                crate::win32::modern::LOCALE_USER_DEFAULT
+            } else {
+                let locale = String::from_utf16_lossy(&crate::win32::unicode::read_wstr_at(memory, w(0)));
+                super::calendar::lcid_of_name(&locale)
+            };
             let caltype = p(3);
-            let Some(text) = calendar_text(ctx, memory, caltype) else {
+            let Some(text) = locale_calendar_text(ctx, memory, lcid, caltype) else {
                 return Some(fail(ctx, 1004)); // ERROR_INVALID_FLAGS
             };
             if caltype & CAL_RETURN_NUMBER != 0 {

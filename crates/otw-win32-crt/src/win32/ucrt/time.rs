@@ -128,26 +128,27 @@ pub(super) fn time_of(tm: &[i32; 9]) -> i64 {
         + tm[0] as i64
 }
 
-pub(super) const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-pub(super) const MONTHS: [&str; 12] =
-    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+pub(super) const DAYS: [&str; 7] = crate::win32::nt6::time_names::C.days;
+pub(super) const MONTHS: [&str; 12] = crate::win32::nt6::time_names::C.months;
 
 // (`strftime` is in timetext.rs.)
 
-// ── Strings for the "C" locale's time names ──────────────────────────────
+// ── Strings for `_Getdays` and `_Getmonths` (#2604) ──────────────────────
 
-pub(super) fn time_names() -> String {
+pub(super) fn time_names(langid: Option<u32>) -> String {
+    let names = crate::win32::nt6::time_names::of_language(langid);
     let mut text = String::new();
-    for day in DAYS {
-        text.push_str(&format!(":{}:{day}", &day[..3]));
+    for (short, long) in names.short_days.into_iter().zip(names.days) {
+        text.push_str(&format!(":{short}:{long}"));
     }
     text
 }
 
-pub(super) fn month_names() -> String {
+pub(super) fn month_names(langid: Option<u32>) -> String {
+    let names = crate::win32::nt6::time_names::of_language(langid);
     let mut text = String::new();
-    for month in MONTHS {
-        text.push_str(&format!(":{}:{month}", &month[..3]));
+    for (short, long) in names.short_months.into_iter().zip(names.months) {
+        text.push_str(&format!(":{short}:{long}"));
     }
     text
 }

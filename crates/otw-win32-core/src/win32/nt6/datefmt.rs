@@ -367,13 +367,17 @@ fn format(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
     }
     let lcid = if name.ends_with("Ex") { named_lcid(memory, a[0]).ok_or(ERROR_INVALID_PARAMETER)? } else { a[0] as u32 };
     let code_page = match locales::by_lcid(lcid, false) {
+        Some(row) if flags & LOCALE_USE_CP_ACP == 0 && row.ansi != 0 => u32::from(row.ansi),
         Some(row) if flags & LOCALE_USE_CP_ACP == 0 => unicode::code_page_of_language(row.lcid & 0xFFFF),
         _ => unicode::ACP,
     };
     let time = read_time(memory, a[2]).ok_or(ERROR_INVALID_PARAMETER)?;
     let picture = (a[3] != 0).then(|| match wide {
         true => unicode::read_wstr_at(memory, a[3]),
-        false => unicode::cp_to_wide(code_page, &crate::win32::read_cstr_at(memory, a[3])),
+        false => {
+            let bytes = crate::win32::read_cstr_at(memory, a[3]);
+            unicode::dbcs(code_page).map_or_else(|| unicode::cp_to_wide(code_page, &bytes), |table| table.to_wide(&bytes).0)
+        }
     });
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let text = text(&hkcu, date, lcid, flags, &time, picture.as_deref())?;
@@ -385,7 +389,7 @@ fn format(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64])
         return fitted(text.len(), capacity);
     }
     // (The start of a text that does not fit is written.)
-    let mut bytes = unicode::wide_to_cp(code_page, &text);
+    let mut bytes = unicode::wide_to_multibyte(code_page, 0, &text, None).map_or_else(|_| unicode::wide_to_cp(code_page, &text), |(b, _)| b);
     bytes.push(0);
     let _ = memory.write_bytes_at(buffer, &bytes[..bytes.len().min(capacity)]);
     fitted(bytes.len() - 1, capacity)

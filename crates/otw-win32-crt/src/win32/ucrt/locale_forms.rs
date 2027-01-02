@@ -95,6 +95,11 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
     } else if let Some(refusal) = invalid::is_msvcrt(ctx, memory).then(|| invalid_rules::refusal(ctx, memory, base, own)).flatten() {
         // (MSVCRT's forms refuse what the UCRT's functions do.)
         return Some(ApiOutcome::wide(invalid_rules::refuse(ctx, memory, &refusal, own), count));
+    } else if matches!(name, "_strftime_l" | "_wcsftime_l") {
+        if let Some(refusal) = invalid_rules::refusal(ctx, memory, base, own) {
+            return Some(ApiOutcome::wide(invalid_rules::refuse(ctx, memory, &refusal, own), count));
+        }
+        return timetext::call(ctx, memory, name, a);
     } else if let Some(wide) = reads_a_double(name).filter(|_| locale::comma_chosen() && a.first().is_some_and(|&text| text != 0)) {
         // In the decimal point of the locale given (#2924).
         let point = numtext::point_of(ctx, memory, a.get(count - 1).copied().unwrap_or(0));

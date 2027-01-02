@@ -628,6 +628,11 @@ impl Locales {
         self.numeric
     }
 
+    /// LC_TIME's locale name (`_Gettnames`, `_Getdays`, `strftime`, #2604).
+    pub fn time(&self) -> &str {
+        &self.names[4]
+    }
+
     /// setlocale(category, locale): the locale's name, or the category's
     /// with no `locale` (LC_ALL: the one name, or each category's as
     /// "LC_COLLATE=...;LC_CTYPE=...;..."). None: a category or name it
