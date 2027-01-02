@@ -28,12 +28,12 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::parse::parse_float_ranged;
 use super::*;
 
 pub(super) fn arg_count(name: &str) -> Option<usize> {
     Some(match name {
-        "_atodbl" => 2,
+        "_atodbl" | "_atoflt" | "_atoldbl" => 2,
+        "_atodbl_l" | "_atoflt_l" | "_atoldbl_l" => 3,
         "_ecvt" | "_fcvt" => 4,
         _ => return None,
     })
@@ -119,16 +119,8 @@ pub(super) fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a
             put_c(memory, block, &text.as_bytes()[..text.len().min(398)]);
             u64::from(block)
         }
-        "_atodbl" => {
-            let text: Vec<u16> = cstr(memory, arg(1)).into_iter().map(u16::from).collect();
-            let point = numtext::point(ctx, memory);
-            let (value, _, out_of_range) = parse_float_ranged(&numtext::as_c(&text, point));
-            let _ = memory.write_bytes_at(arg(0), &value.to_bits().to_le_bytes());
-            match (out_of_range, value.is_infinite()) {
-                (true, true) => 3,
-                (true, false) => 4,
-                _ => 0,
-            }
+        "_atodbl" | "_atodbl_l" | "_atoflt" | "_atoflt_l" | "_atoldbl" | "_atoldbl_l" => {
+            numtext::ato(ctx, memory, name, a)
         }
         _ => return None,
     };

@@ -39,9 +39,6 @@ pub const NF_REQUERY: u32 = 4;
 const CCM_SETUNICODEFORMAT: u32 = 0x2005;
 const CCM_GETUNICODEFORMAT: u32 = 0x2006;
 
-/// The controls that hand a child's notifications on to their own parent.
-const PASS_ON: [&str; 4] = ["ReBarWindow32", "ToolbarWindow32", "msctls_statusbar32", "SysTabControl32"];
-
 /// What a control was told.
 #[derive(Clone, Copy, Debug)]
 struct Format {
@@ -135,27 +132,13 @@ pub fn format_message(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32,
     }
 }
 
-/// Whether the notifications control `hwnd` sends are the W ones: as its
-/// format says and, in a control that hands them on (a rebar, say), as
-/// that one's does, whose parent they end at.
-///
-/// (Windows' controls go on notifying the parent they were made in after
-/// SetParent; OTW's notify the new one, which was never asked: it gets
-/// the kind DefWindowProc answers for it.)
+/// Whether the notifications control `hwnd` sends its parent are the W
+/// ones: as its format says (after SetParent, as DefWindowProc answers
+/// for the new parent; #2568). A container that hands a child's
+/// WM_NOTIFY on turns W into A itself (#2569).
 pub fn sends_wide(ctx: &ApiContext, hwnd: u32) -> bool {
-    let mut at = hwnd;
-    for _ in 0..16 {
-        let (format, parent) = (format_of(ctx, at), parent_of(ctx, at));
-        if !(if parent == format.parent { format.wide } else { made_wide(ctx, parent) }) {
-            return false;
-        }
-        let passes_on = ctx.shared.borrow().gui.window(parent).is_some_and(|w| PASS_ON.iter().any(|class| w.is_control(class)));
-        if !passes_on || kept(ctx, parent).is_none() {
-            return true;
-        }
-        at = parent;
-    }
-    true
+    let (format, parent) = (format_of(ctx, hwnd), parent_of(ctx, hwnd));
+    if parent == format.parent { format.wide } else { made_wide(ctx, parent) }
 }
 
 #[cfg(test)]

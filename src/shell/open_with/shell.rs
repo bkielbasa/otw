@@ -6,7 +6,7 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{Chosen, Picker, APP_CENTER};
+use super::{Chosen, Focus, Picker, APP_CENTER};
 use crate::shell::*;
 
 impl Shell {
@@ -84,6 +84,7 @@ impl Shell {
             let double = self.double_click(ClickTarget::Chooser(index));
             if let Some(Dialog { kind: DialogKind::OpenWith(picker), .. }) = &mut self.dialog {
                 picker.selected = index;
+                picker.focus = Focus::List;
             }
             if double {
                 self.dialog_choice(DialogButton::Ok);
@@ -95,6 +96,7 @@ impl Shell {
         } else if tick {
             if let Some(Dialog { kind: DialogKind::OpenWith(picker), .. }) = &mut self.dialog {
                 picker.always = !picker.always;
+                picker.focus = Focus::Always;
             }
         }
         row.is_some() || link || tick
@@ -136,7 +138,11 @@ impl Shell {
         for (index, row) in picker.rows(left, top, right) {
             let Some(choice) = picker.choices.get(index) else { continue };
             if index == picker.selected {
-                theme::rounded(p, row.inflate(0, -2), 4, theme::selection());
+                if picker.focus == Focus::List {
+                    theme::rounded_box(p, row.inflate(0, -2), 4, theme::selection(), theme::accent());
+                } else {
+                    theme::rounded(p, row.inflate(0, -2), 4, theme::selection());
+                }
             }
             let program = choice.program();
             let icon = if program.is_empty() { icons::Picture::Art(Art::Picture) } else { self.icon_for(&parse_path(&program), false, 32, 0).0 };
@@ -146,6 +152,9 @@ impl Shell {
             });
         }
         let link = picker.link_rect(left, top, right);
+        if picker.focus == Focus::AppCenter {
+            theme::rounded_box(p, link.inflate(2, 0), 4, theme::surface(), theme::accent());
+        }
         let y = link.top + (link.height() - 13) / 2;
         p.utext(link.left + 2, y, APP_CENTER, theme::accent(), false);
         p.hline(link.left + 2, link.left + 2 + glyphs::width(APP_CENTER), y + 13, theme::accent());
@@ -153,6 +162,9 @@ impl Shell {
             return;
         }
         let check = picker.always_rect(left, top, right);
+        if picker.focus == Focus::Always {
+            theme::rounded_box(p, check.inflate(3, 0), 4, theme::surface(), theme::accent());
+        }
         let tick = Rect::sized(check.left, check.top + (check.height() - 14) / 2, 14, 14);
         if picker.always {
             theme::rounded(p, tick, 3, theme::accent_strong());

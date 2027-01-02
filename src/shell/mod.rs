@@ -535,6 +535,9 @@ struct Dialog {
     /// The chosen button (`question`, #3012): its place among the
     /// dialog's, drawn in the accent, the one Enter and Space press.
     chosen: usize,
+    /// In a box with a text field (Run, Extract all, Save as): whether
+    /// that field has the keyboard (`false`: one of the buttons has it).
+    edit_focused: bool,
     /// Whether a system prompt was looked at and takes keys and presses.
     guard: question::Guard,
 }
@@ -1580,6 +1583,16 @@ impl Shell {
         self.menu.as_ref().and_then(|m| m.menu.item_rect(label)).or_else(|| self.grid_item_rect(label))
     }
 
+}
+
+/// A dialog's text box: with its accent border and caret while it has the
+/// keyboard, quiet otherwise (#3019).
+fn paint_dialog_edit_box(p: &mut Painter<'_>, rect: Rect, edit: &Edit, focused: bool) {
+    if focused {
+        return paint_edit_box(p, rect, edit, false);
+    }
+    theme::rounded_box(p, rect, 3, theme::well(), theme::border());
+    with_clip(p, rect.inflate(-2, -1), |p| edit.paint(p, &Look::boxed(rect), theme::text(), false));
 }
 
 /// A dark text box that has the keyboard: its text (a password's as

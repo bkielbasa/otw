@@ -1,9 +1,11 @@
-//! The keyboard in the shell's boxes of buttons (#3012), and what keeps
+//! The keyboard in the shell's dialogs (#3012, #3019), and what keeps
 //! typing meant for a program from answering a security question.
 //!
-//! One button is the chosen one: it is drawn in the accent, Enter and
-//! Space press it, and Tab, Shift+Tab and the arrows move the choice
-//! round the buttons, as in a Windows message box.
+//! One button is the chosen one: it is drawn in the accent, and Enter
+//! presses it (Space too when a button has the keyboard). Tab and
+//! Shift+Tab go round everything in the box (its text field, list, link
+//! or check boxes and its buttons), as in a Windows dialog, and the
+//! arrows move between buttons.
 //!
 //! The firewall's question and the User Account Control screen come up by
 //! themselves, over a program that may be typed in, and take the keyboard
@@ -116,46 +118,123 @@ impl DialogKind {
         usize::from(matches!(self, DialogKind::Hung(_)))
     }
 
-    /// Whether the keys move the choice between its buttons (the boxes
-    /// with a text box, and "Replace or Skip Files", have keys of their
-    /// own).
-    fn choice_moves(&self) -> bool {
-        match self {
-            DialogKind::Message | DialogKind::Confirm(_) | DialogKind::Prompt(_) | DialogKind::Overwrite | DialogKind::Hung(_) | DialogKind::Stopped | DialogKind::OpenWith(_) => true,
-            DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. } | DialogKind::Conflict(_) => false,
-        }
+    /// Whether the box has a text field (Run, Extract all, Save as).
+    pub(super) fn has_edit(&self) -> bool {
+        matches!(self, DialogKind::Run(_) | DialogKind::Extract { .. } | DialogKind::SaveAs { .. })
     }
 }
 
-/// What a key does to a box's chosen button.
+/// What a key does to a box's chosen button or stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ButtonKey {
     /// Nothing: the box's own keys.
     Other,
     Moved,
     Press(DialogButton),
+    /// Open with's App Center line, pressed with Enter or Space.
+    AppCenter,
 }
 
 impl Dialog {
-    /// Move the choice, or press the button chosen.
+    /// Which of [`Shell::dialog_buttons`] is drawn in the accent: none
+    /// when a command link or the App Center link has the keyboard, or
+    /// when Continue still waits for choices.
+    pub(super) fn chosen_button(&self) -> Option<usize> {
+        match &self.kind {
+            DialogKind::Conflict(ask) => ask.chosen_button(),
+            DialogKind::OpenWith(picker) => picker.chosen_button(),
+            _ => Some(self.chosen),
+        }
+    }
+
+    /// Move the choice or stop, or press the button chosen.
     pub(super) fn button_key(&mut self, key: Key, mods: Mods) -> ButtonKey {
         // (Ctrl+Tab and the like move nothing.)
         let moves = matches!(key, Key::Tab | Key::Left | Key::Right | Key::Up | Key::Down);
-        if !self.kind.choice_moves() || (moves && (mods.ctrl || mods.alt)) {
+        if moves && (mods.ctrl || mods.alt) {
             return ButtonKey::Other;
         }
-        // (In Open with, Up and Down are the list's, and Space ticks the
-        // box until the choice was moved to Cancel.)
-        let list = matches!(self.kind, DialogKind::OpenWith(_));
+        if matches!(self.kind, DialogKind::Conflict(_)) {
+            return ButtonKey::Other;
+        }
+        if let DialogKind::OpenWith(picker) = &mut self.kind {
+            return match key {
+                Key::Tab => {
+                    picker.tab(mods.shift);
+                    ButtonKey::Moved
+                }
+                Key::Left | Key::Right if matches!(picker.focus, open_with::Focus::Ok | open_with::Focus::Cancel) => {
+                    picker.focus = if picker.focus == open_with::Focus::Ok { open_with::Focus::Cancel } else { open_with::Focus::Ok };
+                    ButtonKey::Moved
+                }
+                Key::Enter if !mods.ctrl && !mods.alt => match picker.focus {
+                    open_with::Focus::AppCenter => ButtonKey::AppCenter,
+                    open_with::Focus::Cancel => ButtonKey::Press(DialogButton::Cancel),
+                    _ => ButtonKey::Press(DialogButton::Ok),
+                },
+                Key::Char(' ') if !mods.ctrl && !mods.alt => match picker.focus {
+                    open_with::Focus::AppCenter => ButtonKey::AppCenter,
+                    open_with::Focus::Ok => ButtonKey::Press(DialogButton::Ok),
+                    open_with::Focus::Cancel => ButtonKey::Press(DialogButton::Cancel),
+                    open_with::Focus::List | open_with::Focus::Always => ButtonKey::Other,
+                },
+                _ => ButtonKey::Other,
+            };
+        }
+        if self.kind.has_edit() {
+            if key == Key::Tab {
+                if self.edit_focused {
+                    if let DialogKind::Run(run) = &mut self.kind {
+                        run.list.clear();
+                        run.picked = None;
+                    }
+                    self.edit_focused = false;
+                    self.chosen = usize::from(mods.shift);
+                } else {
+                    match (self.chosen, mods.shift) {
+                        (0, false) => self.chosen = 1,
+                        (1, true) => self.chosen = 0,
+                        _ => {
+                            self.edit_focused = true;
+                            self.chosen = 0;
+                        }
+                    }
+                }
+                return ButtonKey::Moved;
+            }
+            if mods.alt && !mods.ctrl {
+                match (&self.kind, key) {
+                    (DialogKind::Run(_), Key::Char('o' | 'O')) => {
+                        self.edit_focused = true;
+                        self.chosen = 0;
+                        return ButtonKey::Moved;
+                    }
+                    (DialogKind::Extract { .. }, Key::Char('x' | 'X')) | (DialogKind::SaveAs { .. }, Key::Char('s' | 'S')) => {
+                        return ButtonKey::Press(DialogButton::Ok);
+                    }
+                    _ => {}
+                }
+            }
+            if self.edit_focused {
+                return ButtonKey::Other;
+            }
+            return match key {
+                Key::Left | Key::Right | Key::Up | Key::Down => {
+                    self.chosen = 1 - self.chosen;
+                    ButtonKey::Moved
+                }
+                Key::Enter | Key::Char(' ') if !mods.alt => {
+                    Shell::dialog_buttons(self).get(self.chosen).map_or(ButtonKey::Other, |b| ButtonKey::Press(b.0))
+                }
+                Key::Escape => ButtonKey::Press(DialogButton::Cancel),
+                _ => ButtonKey::Moved,
+            };
+        }
         let buttons = Shell::dialog_buttons(self);
         let count = buttons.len();
         let step = match key {
-            Key::Tab if mods.shift => count - 1,
-            Key::Tab | Key::Right => 1,
-            Key::Left => count - 1,
-            Key::Down if !list => 1,
-            Key::Up if !list => count - 1,
-            Key::Char(' ') if list && self.chosen == 0 => return ButtonKey::Other,
+            Key::Tab | Key::Left | Key::Up if mods.shift || matches!(key, Key::Left | Key::Up) => count - 1,
+            Key::Tab | Key::Right | Key::Down => 1,
             Key::Enter | Key::Char(' ') => return buttons.get(self.chosen).map_or(ButtonKey::Other, |b| ButtonKey::Press(b.0)),
             _ => return ButtonKey::Other,
         };

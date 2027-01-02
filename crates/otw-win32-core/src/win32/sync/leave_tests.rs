@@ -23,10 +23,21 @@ const WINDOWS: &str = include_str!("../testdata/leave2655-windows.txt");
 
 const K32: &str = "KERNEL32.dll";
 const U32: &str = "USER32.dll";
+const WINMM: &str = "WINMM.dll";
+const SELF_PROC: u64 = u64::MAX;
 const SELF: u64 = 0xFFFF_FFFE;
 const ANSWER: u32 = 0x12_0000;
 const MSG: u32 = 0x12_1000;
 const ONCE: u32 = 0x12_2000;
+const DUE: u32 = 0x12_2100;
+
+/// Built-in worker entries (`workers`).
+const TIMER_ENTRY: u32 = 0x7000_0400;
+const CALL_ENTRY: u32 = 0x7000_0410;
+const WAIT_ENTRY: u32 = 0x7000_0420;
+const START_ENTRY: u32 = 0x7000_0430;
+const ENTRY_SP: u32 = 0x6ad0_ff38;
+const ENTRY_END: u64 = 0x7000_0010;
 
 /// The DLL told of the threads, and the program's functions.
 const DLL: u32 = 0x1000_0000;
@@ -37,6 +48,7 @@ const HOOK: u32 = 0x40_3000;
 const TIMER: u32 = 0x40_4000;
 const APC: u32 = 0x40_5000;
 const BEGIN: u32 = 0x40_6000;
+const POOL_CB: u32 = 0x40_7000;
 
 const WINDOW: u32 = 0x200;
 const WM_USER: u32 = 0x400;
@@ -67,6 +79,12 @@ struct Process {
     way: &'static str,
     /// The first thread's wait runs the worker, which does this.
     waiting: Option<fn(&mut Process)>,
+    /// Built-in worker threads started by the thread pool or winmm.
+    spawned: Vec<(u32, u32, u32)>,
+    full: Option<crate::kernel::memory::FullRegisters>,
+    resumed: Option<crate::win32::Resume>,
+    resumed_full: Option<crate::kernel::memory::FullRegisters>,
+    ready: u64,
     ended: Option<u32>,
     called: u32,
     detached: u32,
@@ -105,8 +123,27 @@ impl GuestMemory for Process {
     fn current_thread(&self) -> u32 {
         self.thread
     }
+    fn create_thread(&mut self, entry: u32, param: u32, _stack: u32) -> Option<u32> {
+        self.worker += 4;
+        assert!(self.worker < self.first + IDS, "ids of its own");
+        self.spawned.push((self.worker, entry, param));
+        Some(self.worker)
+    }
     fn waiting_threads(&self) -> Vec<u32> {
         self.waiting.iter().map(|_| self.worker).collect()
+    }
+    fn registers(&mut self) -> Option<crate::kernel::memory::Registers> {
+        let full = self.full.as_ref()?;
+        Some(crate::kernel::memory::Registers { eax: full.gpr[0] as u32, esp: full.gpr[4] as u32, ..Default::default() })
+    }
+    fn full_registers(&mut self) -> Option<crate::kernel::memory::FullRegisters> {
+        self.full.clone()
+    }
+    fn request_resume(&mut self, resume: crate::win32::Resume) {
+        self.resumed = Some(resume);
+    }
+    fn request_resume_full(&mut self, registers: crate::kernel::memory::FullRegisters) {
+        self.resumed_full = Some(registers);
     }
     fn run_thread(&mut self, id: u32) -> Option<ThreadRun> {
         let does = self.waiting.take()?;
@@ -135,11 +172,18 @@ impl GuestMemory for Process {
 impl Process {
     fn new(wide: bool) -> Self {
         let first = NEXT.fetch_add(IDS, Ordering::Relaxed);
-        let ctx = ApiContext::default();
+        let entries = [
+            (crate::win32::workers::TIMER_THREAD.to_string(), TIMER_ENTRY),
+            (crate::win32::workers::POOL_CALL.to_string(), CALL_ENTRY),
+            (crate::win32::workers::WAIT_THREAD.to_string(), WAIT_ENTRY),
+            ("OTW_ThreadStart".to_string(), START_ENTRY),
+        ];
+        let ctx = ApiContext { builtin: ::std::rc::Rc::new(entries.into_iter().collect()), ..ApiContext::default() };
         {
             let mut shared = ctx.shared.borrow_mut();
             shared.x64 = wide;
             shared.main_thread = first;
+            shared.needs_nt = true;
         }
         ctx.modules.borrow_mut().push(LoadedModule { name: "told.dll".into(), image_base: DLL, size: 0x1000, entry: DLL_MAIN, ..Default::default() });
         crate::win32::dll_notices::initialised(&ctx, DLL);
@@ -147,9 +191,12 @@ impl Process {
         let mut process = Process {
             memory, ctx, wide, first,
             thread: first, worker: first, handle: 0, depth: 0, leaves: None, way: "ExitThread",
-            waiting: None, ended: None, called: 0, detached: 0, lines: Vec::new(),
+            waiting: None, spawned: Vec::new(), full: None, resumed: None, resumed_full: None, ready: 0,
+            ended: None, called: 0, detached: 0, lines: Vec::new(),
         };
         process.starts();
+        process.ready = process.call(K32, "CreateEventA", &[0, 0, 0, 0]).0;
+        process.detached = 0;
         process
     }
 
@@ -281,9 +328,66 @@ impl Process {
                 self.leave_by("ExitThread");
             }
             HOOK | TIMER | BEGIN => self.leave_by("ExitThread"),
+            POOL_CB => {
+                self.called += 1;
+                if self.called == 1 {
+                    let pool_tid = self.thread;
+                    self.call(K32, "DuplicateHandle", &[SELF_PROC, SELF, SELF_PROC, ANSWER.into(), 0, 0, 2]);
+                    self.handle = self.read_ptr(ANSWER).unwrap();
+                    let ready = self.ready;
+                    self.call(K32, "SetEvent", &[ready]);
+                    self.thread = self.first;
+                    let waited = self.call(K32, "WaitForSingleObject", &[ready, 0]).0;
+                    self.say(format!("called: {waited:x}"));
+                    self.thread = pool_tid;
+                    self.leave_by("ExitThread");
+                }
+            }
             _ => panic!("{func:#x}"),
         }
         1
+    }
+
+    /// Run the spawned worker thread (`left_pool` in `leave2655.c`).
+    fn left_pool(&mut self) {
+        let (tid, mut entry, mut param) = *self.spawned.last().expect("a pool or timer thread");
+        self.thread = tid;
+        if entry == START_ENTRY {
+            let (real_start, real_param) = self.ctx.shared.borrow_mut().sync.starts.remove(&param).unwrap();
+            let ctx = self.ctx.clone();
+            crate::win32::dll_notices::thread_begins(&ctx, self);
+            self.detached = 0;
+            entry = real_start;
+            param = real_param as u32;
+        }
+        let name = match entry {
+            TIMER_ENTRY => crate::win32::workers::TIMER_THREAD,
+            CALL_ENTRY => crate::win32::workers::POOL_CALL,
+            WAIT_ENTRY => crate::win32::workers::WAIT_THREAD,
+            _ => panic!("entry {entry:#x}"),
+        };
+        self.write_ptr(ENTRY_SP, ENTRY_END).unwrap();
+        let mut regs = crate::kernel::memory::FullRegisters::default();
+        regs.gpr[4] = ENTRY_SP.into();
+        regs.rip = entry.into();
+        self.full = Some(regs);
+        self.resumed = None;
+        self.resumed_full = None;
+        self.call(K32, name, &[param.into()]);
+        let target = self.resumed_full.as_ref().map(|f| f.rip).or_else(|| self.resumed.as_ref().map(|r| u64::from(r.eip)));
+        assert_eq!(target, Some(u64::from(POOL_CB)));
+        // The callback runs as the worker thread's own code (`depth == 0`).
+        self.code(POOL_CB, &[]);
+        if let Some(code) = self.ended {
+            self.thread = self.first;
+            self.say(format!("exit code {code:x}"));
+            return;
+        }
+        let code = self.leaves.take().or_else(|| terminate::code_of(tid)).expect("the thread left");
+        terminate::forget(tid);
+        thread_exited(&self.ctx, tid, code);
+        self.thread = self.first;
+        self.ended_line("its thread");
     }
 
     /// What the program does in `case`.
@@ -377,6 +481,37 @@ impl Process {
                 let waited = self.call(K32, "WaitForSingleObject", &[mutex, 0]).0;
                 self.say(format!("the mutex: {waited:x}"));
             }
+            "pool-work" => {
+                let item = self.call(K32, "CreateThreadpoolWork", &[POOL_CB.into(), 0, 0]).0;
+                self.call(K32, "SubmitThreadpoolWork", &[item]);
+                self.left_pool();
+            }
+            "pool-timer" => {
+                self.write_u64(DUE, 0).unwrap();
+                let item = self.call(K32, "CreateThreadpoolTimer", &[POOL_CB.into(), 0, 0]).0;
+                self.call(K32, "SetThreadpoolTimer", &[item, DUE.into(), 0, 0]);
+                self.left_pool();
+            }
+            "queue-timer" => {
+                self.call(K32, "CreateTimerQueueTimer", &[DUE.into(), 0, POOL_CB.into(), 0, 0, 0, 0]);
+                self.left_pool();
+            }
+            "registered-wait" => {
+                let ev = self.call(K32, "CreateEventA", &[0, 1, 1, 0]).0;
+                self.call(K32, "RegisterWaitForSingleObject", &[DUE.into(), ev, POOL_CB.into(), 0, u32::MAX.into(), 8]);
+                self.left_pool();
+            }
+            "media-timer" => {
+                self.call(WINMM, "timeSetEvent", &[20, 1, POOL_CB.into(), 0, 1]);
+                crate::win32::clock::pass(20);
+                self.left_pool();
+                if self.ended.is_none() {
+                    let spawned_before = self.spawned.len();
+                    crate::win32::clock::pass(300);
+                    assert_eq!(self.spawned.len(), spawned_before);
+                    self.say(format!("called again: {}", u32::from(self.called > 1)));
+                }
+            }
             "first" => {
                 self.window(self.first);
                 self.waiting = Some(|p| {
@@ -434,7 +569,7 @@ fn replay(wide: bool) {
         assert_eq!(process.lines.join(" | "), lines, "{case}, 64-bit {wide}");
         cases += 1;
     }
-    assert_eq!(cases, 14);
+    assert_eq!(cases, 19);
 }
 
 #[test]

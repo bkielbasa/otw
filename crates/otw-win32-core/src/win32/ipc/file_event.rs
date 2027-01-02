@@ -53,35 +53,44 @@ pub(super) fn start(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: 
 
 /// Finish an overlapped operation: its status and byte count, its event
 /// (or its end's own), and a packet for the handle's completion port.
+/// On an end bound to an open port of this process, the OVERLAPPED of an
+/// operation that pended and has no event stays STATUS_PENDING until its
+/// packet is taken (`pipe2495.c port`, #2611).
 pub(super) fn complete(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, overlapped: u64, status: u64, bytes: u32, at_once: bool) {
     if overlapped == 0 {
         return;
     }
     let (internal, high, event_at) = overlapped_fields(memory, overlapped);
-    let _ = memory.write_ptr_at(internal, status);
-    let _ = memory.write_ptr_at(high, bytes as u64);
-    let event = memory.read_ptr_at(event_at).unwrap_or(0) as u32;
-    ended(ctx, handle, event & !1 != 0, at_once && status == STATUS_SUCCESS);
-    if event & !1 != 0 {
-        sync::signal(ctx, event & !1);
-    }
-    // An event handle with its low bit set asks for no packet.
-    if event & 1 != 0 {
-        return;
-    }
+    let event = memory.read_ptr_at(event_at).unwrap_or(0);
     // The open end's port, whichever handle did it (a duplicate, one a
-    // child inherited: `eof1191.c share1258`, #1258); with
-    // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS none for a read or a write done
-    // in the call.
+    // child inherited: `eof1191.c share1258`, #1258); none for an event
+    // handle with its low bit set, nor with
+    // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS for one done in the call.
     let me = pid(ctx);
-    let Some(((owner, port, key), skip)) = kobj::with(|k| k.binding(me, handle)) else {
+    let binding = (event & 1 == 0)
+        .then(|| kobj::with(|k| k.binding(me, handle)))
+        .flatten()
+        .filter(|&(_, skip)| !(at_once && status == STATUS_SUCCESS && skip));
+    let defer = !at_once
+        && event == 0
+        && binding.is_some_and(|((owner, port, _), _)| owner == me && crate::win32::kernel32::is_open_port(ctx, port));
+    if !defer {
+        let _ = memory.write_ptr_at(internal, status);
+        let _ = memory.write_ptr_at(high, bytes as u64);
+    }
+    let has_event = (event as u32) & !1 != 0;
+    ended(ctx, handle, has_event, at_once && status == STATUS_SUCCESS);
+    if has_event {
+        sync::signal(ctx, (event as u32) & !1);
+    }
+    let Some(((owner, port, key), _)) = binding else {
         return;
     };
-    if at_once && status == STATUS_SUCCESS && skip {
-        return;
+    if at_once {
+        poll(ctx, memory);
     }
     if owner == me {
-        post(ctx, memory, port, bytes, key, overlapped);
+        crate::win32::kernel32::post_pipe_packet(ctx, memory, port, bytes, key, overlapped, defer.then_some((status, bytes)));
     } else {
         kobj::with(|k| k.post_packet(owner, (port, bytes, key, overlapped)));
     }

@@ -654,46 +654,58 @@ fn embedding_directions(text: &[u16], base_level: u8, items: &mut Vec<Item>) {
 /// item of its own; DrawText and an edit control shape their lines so,
 /// `gdi::LineFont::line`, `controls::EditFont`; run 50497184524,
 /// scripts/windows-oracle/text964.c's `items` lines: "Ty. Ty.", "(Ty)",
-/// "y.1", "1.y", " .T" one item each).
+/// "y.1", "1.y", " .T" one item each). Control and format items
+/// (script 23: U+200E, U+200F, embeddings, tabs, C0/C1) stay barriers
+/// either way, so the closing bracket of WinDirStat's
+/// `"All Local Drives (\u{200E}C:\u{200E})"` keeps its punctuation item
+/// instead of vanishing into U+200E's control item (#2849, run
+/// 53271822195, scripts/windows-oracle/btn2849.c).
 fn merge_without_state(text: &[u16], scripts: &mut [u16]) {
-    merge_neutrals(text, scripts, true);
+    merge_neutrals(text, scripts, true, &[]);
 }
 
 /// `merge_without_state`; `barrier_rtl`: whether right-to-left letters
 /// give nothing to the neutrals after them (no state), or are as any
 /// other script (within one level). Arabic-Indic numbers give nothing
-/// either way: "1" U+0661 at level 2 is two items.
-fn merge_neutrals(text: &[u16], scripts: &mut [u16], barrier_rtl: bool) {
+/// either way: "1" U+0661 at level 2 is two items; with levels
+/// (`en` non-empty), European digits that bidi rule W7 left as numbers
+/// (`en[i]`) keep their number item ("1aa" at level 1 is `[0 NUMERIC
+/// level 2] [1 LATIN level 2]`, while "a1a" and U+200E "1a" merge the
+/// digit into Latin, `btn2849.c`).
+fn merge_neutrals(text: &[u16], scripts: &mut [u16], barrier_rtl: bool, en: &[bool]) {
     use script::*;
-    let rank = |s: u16| match s {
+    let is_en = |i: usize, s: u16| s == NUMERIC && en.get(i).copied().unwrap_or(false);
+    let rank = |i: usize, s: u16| match s {
         PUNCTUATION => Some(0),
         PUNCTUATION2 => Some(1),
-        NUMERIC => Some(2),
+        NUMERIC if !en.get(i).copied().unwrap_or(false) => Some(2),
         _ => None,
     };
     let barrier = |s: u16| {
         let info = script_info(s);
-        (barrier_rtl && info.rtl) || info.level == 2
+        s == CONTROL || (barrier_rtl && info.rtl) || info.level == 2
     };
     let original = scripts.to_vec();
-    let at: Vec<usize> = (0..text.len().min(scripts.len())).filter(|&i| text[i] != NUMERIC_SPACE).collect();
+    let at: Vec<usize> = (0..text.len().min(scripts.len()))
+        .filter(|&i| text[i] != NUMERIC_SPACE || (i > 0 && scripts[i - 1] == CONTROL && (barrier_rtl || scripts.get(i + 1) == Some(&NUMERIC))))
+        .collect();
     for (k, &i) in at.iter().enumerate() {
-        let Some(own) = rank(original[i]) else { continue };
-        if k > 0 && !barrier(scripts[at[k - 1]]) {
+        let Some(own) = rank(i, original[i]) else { continue };
+        if k > 0 && !barrier(scripts[at[k - 1]]) && (original[i] != NUMERIC || !is_en(at[k - 1], scripts[at[k - 1]]) || scripts[at[k - 1]] == NUMERIC) {
             scripts[i] = scripts[at[k - 1]];
             continue;
         }
         let mut best = (own, original[i]);
         let mut taken = None;
         for &j in &at[k + 1..] {
-            match rank(original[j]) {
+            match rank(j, original[j]) {
                 Some(r) => {
                     if r > best.0 {
                         best = (r, original[j]);
                     }
                 }
                 None => {
-                    if !barrier(original[j]) {
+                    if !barrier(original[j]) && !(original[i] == NUMERIC && is_en(j, original[j])) {
                         taken = Some(original[j]);
                     }
                     break;
@@ -702,6 +714,30 @@ fn merge_neutrals(text: &[u16], scripts: &mut [u16], barrier_rtl: bool) {
         }
         scripts[i] = taken.unwrap_or(best.1);
     }
+}
+
+/// Each code unit: whether it is an ASCII digit that bidi rule W7 leaves
+/// as a European number (`EN`), not turned into `L` by a preceding
+/// left-to-right strong character.
+fn unresolved_en(text: &[u16], base_level: u8, legacy: bool) -> Vec<bool> {
+    use analyzer::Bidi;
+    let mut out = vec![false; text.len()];
+    let mut after_latin = base_level & 1 == 0;
+    for (at, code, units) in analyzer::code_points(text) {
+        match code {
+            0x200E | 0x202A | 0x202D => after_latin = true,
+            0x200F | 0x061C | 0x202B | 0x202E => after_latin = false,
+            _ => match analyzer::bidi_class_as(code, legacy) {
+                Bidi::L => after_latin = true,
+                Bidi::R | Bidi::AL => after_latin = false,
+                _ => {}
+            },
+        }
+        if !after_latin && (0x30..=0x39).contains(&code) {
+            out[at..at + units].fill(true);
+        }
+    }
+    out
 }
 
 /// Each code unit: whether it is a European digit the bidi algorithm
@@ -847,7 +883,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
             *s = script;
         }
         for &u in &text[i..i + units] {
-            force_levels |= matches!(u, 0x200B..=0x200F | 0x202A..=0x202E);
+            force_levels |= script == CONTROL || matches!(u, 0x200B..=0x200F | 0x202A..=0x202E);
         }
         i += units;
     }
@@ -1215,10 +1251,11 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 // (`merge_without_state`), but right-to-left letters are
                 // no barrier there: alef "." alef at level 1 is one item
                 // (#1012, run 50509428693, `m1002` lines).
+                let en = unresolved_en(text, base_level, legacy);
                 let mut start = 0;
                 while start < n {
                     let end = (start + 1..n).find(|&j| levels_v[j] != levels_v[start]).unwrap_or(n);
-                    merge_neutrals(&text[start..end], &mut scripts[start..end], false);
+                    merge_neutrals(&text[start..end], &mut scripts[start..end], false, &en[start..end]);
                     start = end;
                 }
             }
@@ -1284,7 +1321,7 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
     while cnt < n && text[cnt] == NUMERIC_SPACE && levels.as_ref().is_none_or(|l| cnt + 1 < n && l[cnt + 1] == l[0]) {
         cnt += 1;
     }
-    if cnt == n {
+    if cnt == n || scripts[cnt] == CONTROL {
         cnt = 0;
     }
     let mut str_ = if strength.is_empty() {
@@ -1345,7 +1382,13 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                     // and a European one an item of its own, U+0661, a
                     // space, "1" in a right-to-left paragraph three
                     // items at level 2.)
-                    CONTROL if matches!(text[cnt + j], 0x202A..=0x202E) => current,
+                    CONTROL => {
+                        if levels[cnt] == items.last().map_or(0, |it| it.analysis.level()) {
+                            current
+                        } else {
+                            CR
+                        }
+                    }
                     NUMERIC if current == ARABIC_NUMERIC && !overridden[cnt] => {
                         space_apart = true;
                         CR
@@ -1356,8 +1399,10 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
                 scripts[cnt]
             }
         } else {
-            // Without levels a space keeps the item it is in.
-            items.last().map_or(scripts[cnt], |it| it.analysis.script())
+            // Without levels a space keeps the item it is in, unless
+            // that item is a control character (`0031 200e 0020`:
+            // `[0 NUMERIC] [1 CONTROL] [2 CR]`, never `[2 CONTROL]`).
+            items.last().map(|it| it.analysis.script()).filter(|&s| s != CONTROL).unwrap_or(scripts[cnt])
         };
         let current = items.last().map_or(UNDEFINED, |it| it.analysis.script());
         if !strength.is_empty() {
@@ -1373,11 +1418,12 @@ fn itemize_inner(text: &[u16], controls: &Controls, classes: Option<&[u8]>, open
         // (With fMergeNeutralItems the items are of one script and level
         // whatever the strength.)
         let strength_break = !level_break && !strength.is_empty() && !controls.merge_neutral_items() && text[cnt] != NUMERIC_SPACE && str_ != strength[cnt];
-        // An embedding code or PDF is an item alone: the space after it
-        // starts one too ("a LRE a PDF a" with spaces between, in a
-        // right-to-left paragraph, is five items at level 2; Windows,
-        // #920, run 50484299033).
-        let after_code = levels.is_some() && cnt > 0 && matches!(text[cnt - 1], 0x202A..=0x202E) && !on_control(text, cnt);
+        // A control item is never joined by a space after it ("1\u{200E} "
+        // is `[0 NUMERIC] [1 CONTROL] [2 CR]`, #2849); and an embedding
+        // code or PDF is an item alone ("a LRE a PDF a" with spaces
+        // between, in a right-to-left paragraph, is five items at
+        // level 2; Windows, #920, run 50484299033).
+        let after_code = ((levels.is_some() && cnt > 0 && matches!(text[cnt - 1], 0x202A..=0x202E)) || (text[cnt] == NUMERIC_SPACE && current == CONTROL)) && !on_control(text, cnt);
         let script_break = (text[cnt] != NUMERIC_SPACE && new_script != current) || (new_script == CONTROL && !on_control(text, cnt) && !after_blank_control(text, cnt - 1)) || after_code || space_apart;
         // Letters with a mark are an item of their own (`marked_runs`).
         // (and two marked runs of different scripts two items).

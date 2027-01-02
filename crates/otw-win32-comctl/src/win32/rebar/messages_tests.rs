@@ -73,14 +73,21 @@ fn a_bands_colours_come_from_the_bar_and_read_back() {
 /// not when it stays.
 /// Notepad++'s toolbar is a band's child: what it asks its parent (the
 /// rebar) with WM_NOTIFY, its tooltip's TTN_GETDISPINFOW among it
-/// (#729), the rebar passes on to its own parent as it came, and
-/// gives the answer back.
+/// (#729), the rebar passes on to its own parent — turned into A when
+/// the rebar's format is ANSI (#2569) and as it came when Unicode — and
+/// gives the parent's answer back.
 #[test]
 fn a_bands_childs_notification_goes_on_to_the_rebars_parent() {
+    const TTN_GETDISPINFOA: u32 = -520i32 as u32;
     const TTN_GETDISPINFOW: u32 = -530i32 as u32;
     let (ctx, mut p, hwnd) = recorded(CCS_NODIVIDER, (0, 0), (400, 30));
     crate::win32::x64::write_struct(&mut p, &crate::win32::x64::NMHDR, 0x2_6000, &[0x900, 41001, TTN_GETDISPINFOW]);
+    p.answers.push((TTN_GETDISPINFOA, 5));
     p.answers.push((TTN_GETDISPINFOW, 7));
-    assert_eq!(rebar_proc(&ctx, &mut p, hwnd, WM_NOTIFY, 41001, 0x2_6000), 7, "the parent's answer");
+    assert_eq!(rebar_proc(&ctx, &mut p, hwnd, WM_NOTIFY, 41001, 0x2_6000), 5, "ANSI parent's answer");
+    assert_eq!(p.seen, [(TTN_GETDISPINFOA, -1)], "converted to A while the rebar's format is ANSI");
+    p.seen.clear();
+    rebar_proc(&ctx, &mut p, hwnd, 0x2005, 1, 0);
+    assert_eq!(rebar_proc(&ctx, &mut p, hwnd, WM_NOTIFY, 41001, 0x2_6000), 7, "Unicode parent's answer");
     assert_eq!(p.seen, [(TTN_GETDISPINFOW, -1)], "told once, the structure as the child filled it");
 }

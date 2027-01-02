@@ -49,6 +49,9 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       cargo: ${{ steps.select.outputs.cargo }}
+      app_center: ${{ steps.select.outputs.app_center }}
+      test_matrix: ${{ steps.select.outputs.test_matrix }}
+      kernel_matrix: ${{ steps.select.outputs.kernel_matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,18 +60,33 @@ jobs:
         id: select
         # A pull request tests the crates its files are in and the crates
         # that depend on them (scripts/affected-tests.py, #406; `none` for
-        # documentation only). A push to master, or a run by hand, tests
-        # everything.
+        # documentation only), runs App Center only when its files or
+        # crates/installed-programs changed, and keeps macOS runner usage to
+        # one slot per PR (`macos-15` ARM64) so concurrent PRs do not starve
+        # the 5-job macOS limit. A push to master, or a run by hand, runs
+        # every test, Intel Mac, and every kernel host.
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           cargo=--workspace
+          app_center=true
           if [[ "${{ github.event_name }}" == pull_request ]]; then
             python3 -I scripts/affected-tests.py "$BASE..$HEAD" || true
             cargo=$(python3 -I scripts/affected-tests.py --format cargo "$BASE..$HEAD") || cargo=--workspace
+            app_center=$(python3 -I scripts/affected-tests.py --format app-center "$BASE..$HEAD") || app_center=true
+            test_matrix='[{"name":"Linux x86_64","runner":"ubuntu-24.04"},{"name":"Linux ARM64","runner":"ubuntu-24.04-arm"},{"name":"macOS ARM64","runner":"macos-15"}]'
+            kernel_matrix='[{"arch":"x86_64","target":"x86_64-unknown-uefi","host":"Linux","runner":"ubuntu-24.04"},{"arch":"ARM64","target":"aarch64-unknown-uefi","host":"Linux","runner":"ubuntu-24.04"}]'
+          else
+            test_matrix='[{"name":"Linux x86_64","runner":"ubuntu-24.04"},{"name":"Linux ARM64","runner":"ubuntu-24.04-arm"},{"name":"macOS ARM64","runner":"macos-15"},{"name":"macOS x86_64 unit","runner":"macos-15-intel","part":"lib"},{"name":"macOS x86_64 integration","runner":"macos-15-intel","part":"rest"}]'
+            kernel_matrix='[{"arch":"x86_64","target":"x86_64-unknown-uefi","host":"Linux","runner":"ubuntu-24.04"},{"arch":"ARM64","target":"aarch64-unknown-uefi","host":"Linux","runner":"ubuntu-24.04"},{"arch":"x86_64","target":"x86_64-unknown-uefi","host":"macOS","runner":"macos-15"},{"arch":"ARM64","target":"aarch64-unknown-uefi","host":"macOS","runner":"macos-15"},{"arch":"x86_64","target":"x86_64-unknown-uefi","host":"Windows","runner":"windows-2025","experimental":true},{"arch":"ARM64","target":"aarch64-unknown-uefi","host":"Windows","runner":"windows-2025","experimental":true}]'
           fi
-          echo "cargo=${cargo:-none}" | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "cargo=${cargo:-none}"
+            echo "app_center=$app_center"
+            echo "test_matrix=$test_matrix"
+            echo "kernel_matrix=$kernel_matrix"
+          } | tee -a "$GITHUB_OUTPUT"
 
   test:
     name: Tests (${{ matrix.name }})
@@ -78,24 +96,11 @@ jobs:
     continue-on-error: ${{ matrix.experimental || false }}
     env:
       SELECTED: ${{ needs.select.outputs.cargo }}
-    timeout-minutes: 75
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Linux x86_64, runner: ubuntu-24.04 }
-          - { name: Linux ARM64, runner: ubuntu-24.04-arm }
-          - { name: macOS ARM64, runner: macos-15 }
-          # The Intel Mac compiles otw-vm slowest of all: one job took 39
-          # minutes to build the tests and 50 in all, against 23 and 8 for
-          # the lib's unit tests and everything else built apart (#400). So
-          # it runs them as two jobs side by side (`part`). (ARM64, 22 and
-          # 27 minutes, stays one job: an account runs 5 macOS jobs at a
-          # time, and a sixth waits for one of them.)
-          - { name: macOS x86_64 unit, runner: macos-15-intel, part: lib }
-          - { name: macOS x86_64 integration, runner: macos-15-intel, part: rest }
-          # No Windows hosts: the runner on Windows is the port of #152
-          # (v0.6.0); its test jobs come back with it.
+        include: ${{ fromJSON(needs.select.outputs.test_matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -251,6 +256,8 @@ jobs:
   # (rustls, no C but ring), so one Linux runner covers them.
   app-center:
     name: App Center tests
+    needs: select
+    if: needs.select.outputs.app_center == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -280,20 +287,14 @@ jobs:
 
   kernel:
     name: Kernel ${{ matrix.arch }} (${{ matrix.host }})
+    needs: select
     runs-on: ${{ matrix.runner }}
     continue-on-error: ${{ matrix.experimental || false }}
-    timeout-minutes: 45
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        arch: [x86_64, ARM64]
-        host: [Linux, macOS, Windows]
-        include:
-          - { arch: x86_64, target: x86_64-unknown-uefi }
-          - { arch: ARM64, target: aarch64-unknown-uefi }
-          - { host: Linux, runner: ubuntu-24.04 }
-          - { host: macOS, runner: macos-15 }
-          - { host: Windows, runner: windows-2025, experimental: true }
+        include: ${{ fromJSON(needs.select.outputs.kernel_matrix) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -325,7 +326,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Every check passed
-        # The tests are skipped when the selection found nothing to test.
+        # Tests and App Center are skipped when the selection found nothing for them.
         run: |
           echo "selection: ${{ needs.select.result }}, tests: ${{ needs.test.result }}, App Center: ${{ needs.app-center.result }}, kernel: ${{ needs.kernel.result }}"
-          [[ "${{ needs.select.result }}" == success && "${{ needs.test.result }}" =~ ^(success|skipped)$ && "${{ needs.app-center.result }}" == success && "${{ needs.kernel.result }}" == success ]]
+          [[ "${{ needs.select.result }}" == success && "${{ needs.test.result }}" =~ ^(success|skipped)$ && "${{ needs.app-center.result }}" =~ ^(success|skipped)$ && "${{ needs.kernel.result }}" == success ]]

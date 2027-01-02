@@ -1,0 +1,44 @@
+# Image lists' colour tables (ordinal 390) and version 5 vs 6 creation flags (#2564).
+name: il2564
+on:
+  push:
+    branches: [ci-2564]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build and run il2564 (#2564)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        timeout-minutes: 10
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          rc /nologo /fo il2564v6.res ctl2222v6.rc
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /Od il2564.c user32.lib gdi32.lib comctl32.lib ole32.lib /Feil2564-v5.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /Od il2564.c il2564v6.res user32.lib gdi32.lib comctl32.lib ole32.lib /Feil2564-v6.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($v in 'v5', 'v6') {
+            $p = Start-Process -FilePath ".\il2564-$v.exe" -RedirectStandardOutput "out\$v.txt" -PassThru -NoNewWindow
+            if (-not $p.WaitForExit(30000)) { $p.Kill(); Write-Host "$v did not end" }
+            Write-Host "$v ended with $($p.ExitCode)"
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: il2564-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out

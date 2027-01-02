@@ -1520,10 +1520,10 @@ fn call_in_turn(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &
             // its OVERLAPPED holds: `pipe1518.c x-port-post`, #1544.)
             let posted = ctx.shared.borrow().nt.taken_posted;
             if outcome.value != 0 && overlapped != 0 && !posted {
-                // A file's read that waited for its packet (#1238).
-                crate::win32::kernel32::packet_taken(ctx, memory, overlapped);
-                // A finished operation that failed.
-                let status = memory.read_ptr_at(overlapped).unwrap_or(0);
+                // An operation whose OVERLAPPED waited for its packet
+                // (#1238, #1517, #2611).
+                let status = crate::win32::kernel32::packet_taken(ctx, memory, overlapped)
+                    .unwrap_or_else(|| memory.read_ptr_at(overlapped).unwrap_or(0));
                 if status == STATUS_CANCELLED {
                     return fail(ERROR_OPERATION_ABORTED, 0);
                 }

@@ -1,4 +1,4 @@
-# SystemParametersInfo's GET actions of 0x1000 and up: what each writes (#1969).
+# SystemParametersInfo's GET actions of 0x1000 and up (#1969, #2965).
 # Built x64 and x86, run on Server 2025 and 2022.
 name: spi1969
 on:
@@ -27,6 +27,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\spi1969-x86.exe > out\spi1969-x86.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\spi1969-x86.txt
+          cmd /c "bin\spi1969-x86.exe 2965 > out\spi2965-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\spi2965-x86.txt
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
@@ -38,6 +40,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           cmd /c "bin\spi1969-x64.exe > out\spi1969-x64.txt 2>&1"
           "exit=$LASTEXITCODE" | Add-Content out\spi1969-x64.txt
+          cmd /c "bin\spi1969-x64.exe 2965 > out\spi2965-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\spi2965-x64.txt
       - uses: actions/upload-artifact@v4
         with:
           name: spi1969-${{ matrix.os }}

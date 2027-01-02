@@ -94,8 +94,11 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, leaving
     if crate::win32::dll_notices::shutting_down(ctx).is_some() {
         return true;
     }
-    if modrefs::less(ctx, handle) && ctx.modules.borrow().iter().any(|m| m.image_base == handle) {
-        unload(ctx, memory, handle, leaving, false);
+    if modrefs::less(ctx, handle) {
+        if ctx.modules.borrow().iter().any(|m| m.image_base == handle) {
+            unload(ctx, memory, handle, leaving, false);
+        }
+        crate::win32::procs::refresh_modules(ctx, memory);
     }
     true
 }
@@ -115,6 +118,7 @@ fn unload(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u32, leaving: bo
     for module in ctx.modules.borrow_mut().iter_mut().filter(|m| group.contains(&m.image_base)) {
         module.going = true;
     }
+    crate::win32::procs::refresh_modules(ctx, memory);
     for &module in &group {
         crate::win32::dll_notices::telling(ctx, memory, |memory| tell(ctx, memory, module, refused && module == base));
         // (The process, or this thread, was ended in there.)

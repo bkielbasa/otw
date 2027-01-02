@@ -30,7 +30,7 @@ pub const MESSAGE_FONT: (&str, i32) = ("Segoe UI", -12);
 
 /// The common controls COMCTL32 provides; a genuine COMCTL32 registers
 /// its own.
-pub const COMMON_CONTROL_CLASSES: [&str; 14] = [
+pub const COMMON_CONTROL_CLASSES: [&str; 15] = [
     "msctls_progress32",
     "ComboBoxEx32",
     "ToolbarWindow32",
@@ -45,6 +45,7 @@ pub const COMMON_CONTROL_CLASSES: [&str; 14] = [
     "SysMonthCal32",
     "msctls_updown32",
     "msctls_trackbar32",
+    "SysPager",
 ];
 
 fn has_genuine_comctl32(ctx: &ApiContext) -> bool {
@@ -75,7 +76,7 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         return;
     }
     let builtin = |name: &str| ctx.builtin_proc(name);
-    let classes: [(&str, &str, u32, u32); 31] = [
+    let classes: [(&str, &str, u32, u32); 32] = [
         ("msctls_progress32", "OTW_ProgressProc", 0x08, 16),
         ("ComboBoxEx32", "OTW_ComboBoxExProc", 0x08, 6),
         ("SysTreeView32", "OTW_TreeViewProc", 0x08, 0),
@@ -114,6 +115,8 @@ pub fn ensure_builtin_classes(ctx: &ApiContext) {
         ("msctls_trackbar32", "OTW_TrackbarProc", 0x08, 0),
         // The default IME windows' (user/ime.rs, #2647).
         ("IME", "DefWindowProcA", 0, 0),
+        // The pager control (#2569).
+        ("SysPager", "OTW_PagerProc", 0x08, 0),
     ];
     let genuine_comctl32 = has_genuine_comctl32(ctx);
     for (name, proc_name, style, extra) in classes {
@@ -158,6 +161,7 @@ fn class_of_proc(name: &str) -> Option<&'static str> {
         "OTW_TabProc" => "SysTabControl32",
         "OTW_ListViewProc" => "SysListView32",
         "OTW_HeaderProc" => "SysHeader32",
+        "OTW_PagerProc" => "SysPager",
         _ => return None,
     })
 }

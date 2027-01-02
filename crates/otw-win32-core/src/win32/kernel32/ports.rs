@@ -32,7 +32,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 const ERROR_INVALID_HANDLE: u32 = 6;
 const ERROR_INVALID_PARAMETER: u32 = 87;
@@ -56,11 +56,13 @@ pub struct FilePorts {
     /// given (FileIoCompletionNotificationInformation: modes are added,
     /// never taken away, #1596).
     modes: HashMap<u32, u32>,
-    /// The OVERLAPPEDs of reads whose status and bytes they get when their
-    /// packet leaves the port.
+    /// An operation's deferred `(status, bytes)` between finishing and
+    /// posting its packet.
     deferred: HashMap<u64, (u64, u32)>,
-    /// The OVERLAPPEDs of the file packets in ports (how many each).
-    queued: HashMap<u64, u32>,
+    /// Per OVERLAPPED, the file, socket and pipe packets in ports (in
+    /// order), each with the `(status, bytes)` its OVERLAPPED still waits
+    /// for.
+    queued: HashMap<u64, VecDeque<Option<(u64, u32)>>>,
 }
 
 impl FilePorts {
@@ -172,16 +174,17 @@ pub(crate) fn close_port(ctx: &ApiContext, port: u32) {
         };
         std::mem::take(queue)
     };
-    // The OVERLAPPEDs of file packets dropped wait for them no more.
+    // The OVERLAPPEDs of packets dropped wait for them no more.
     if !dropped.is_empty() {
         let mut shared = ctx.shared.borrow_mut();
         let ports = shared.ext.get_mut::<FilePorts>();
-        for &(_, _, overlapped, _, _) in &dropped {
-            if let Some(count) = ports.queued.get_mut(&overlapped) {
-                *count -= 1;
-                if *count == 0 {
-                    ports.queued.remove(&overlapped);
-                    ports.deferred.remove(&overlapped);
+        for &(_, _, overlapped, _, posted) in &dropped {
+            if !posted {
+                if let Some(entries) = ports.queued.get_mut(&overlapped) {
+                    entries.pop_front();
+                    if entries.is_empty() {
+                        ports.queued.remove(&overlapped);
+                    }
                 }
             }
         }
@@ -307,7 +310,27 @@ pub(super) fn post_file_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, h
             return;
         }
     }
-    *ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(overlapped).or_default() += 1;
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        let ports = shared.ext.get_mut::<FilePorts>();
+        let deferred = ports.deferred.remove(&overlapped);
+        ports.queued.entry(overlapped).or_default().push_back(deferred);
+    }
+    crate::win32::ipc::post(ctx, memory, port, bytes, key, overlapped);
+}
+
+/// Whether `port` is an open completion port of this process.
+pub(crate) fn is_open_port(ctx: &ApiContext, port: u32) -> bool {
+    !crate::win32::sync::was_closed(ctx, port) && ctx.shared.borrow().nt.ports.contains_key(&port)
+}
+
+/// Queue a pipe's completion packet on `port` of this process (`deferred`:
+/// `Some((status, bytes))` when its OVERLAPPED waits for the packet, #2611).
+pub(crate) fn post_pipe_packet(ctx: &ApiContext, memory: &mut dyn GuestMemory, port: u32, bytes: u32, key: u64, overlapped: u64, deferred: Option<(u64, u32)>) {
+    if !is_open_port(ctx, port) {
+        return;
+    }
+    ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(overlapped).or_default().push_back(deferred);
     crate::win32::ipc::post(ctx, memory, port, bytes, key, overlapped);
 }
 
@@ -488,9 +511,8 @@ pub fn end_handle_request(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle
     };
     let bound = port_of(ctx, handle).filter(|_| context != 0 && !skipped);
     let own = context == iosb;
-    if bound.is_some() && own && may_defer {
-        ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().deferred.insert(iosb, (status, information));
-    } else {
+    let deferred = (bound.is_some() && own && may_defer).then_some((status, information));
+    if deferred.is_none() {
         let _ = memory.write_ptr_at(iosb, status);
         let _ = memory.write_ptr_at(iosb + u64::from(memory.ptr_size()), u64::from(information));
     }
@@ -498,7 +520,7 @@ pub fn end_handle_request(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle
         return false;
     };
     if own {
-        *ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(context).or_default() += 1;
+        ctx.shared.borrow_mut().ext.get_mut::<FilePorts>().queued.entry(context).or_default().push_back(deferred);
         crate::win32::ipc::post(ctx, memory, port, information, key, context);
         return true;
     }
@@ -515,26 +537,28 @@ pub fn end_handle_request(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle
     true
 }
 
-/// A packet for `overlapped` has left a port: a read's OVERLAPPED that
-/// waited for it gets its status and bytes. A file's packet's status
-/// (what GetQueuedCompletionStatusEx's entry says in Internal).
+/// A packet for `overlapped` has left a port: an OVERLAPPED that waited
+/// for it gets its status and bytes (#1238, #1517, #2611). The packet's
+/// status (what GetQueuedCompletionStatusEx's entry says in Internal).
 pub(crate) fn packet_taken(ctx: &ApiContext, memory: &mut dyn GuestMemory, overlapped: u64) -> Option<u64> {
     let (deferred, ours) = {
         let mut shared = ctx.shared.borrow_mut();
         let ports = shared.ext.get_mut::<FilePorts>();
-        let ours = match ports.queued.get_mut(&overlapped) {
-            Some(count) if *count > 1 => {
-                *count -= 1;
-                true
+        match ports.queued.get_mut(&overlapped) {
+            Some(entries) => {
+                let deferred = entries.pop_front().flatten();
+                if entries.is_empty() {
+                    ports.queued.remove(&overlapped);
+                }
+                (deferred, true)
             }
-            Some(_) => ports.queued.remove(&overlapped).is_some(),
-            None => false,
-        };
-        (ports.deferred.remove(&overlapped), ours)
+            None => (None, false),
+        }
     };
     if let Some((status, bytes)) = deferred {
         let _ = memory.write_ptr_at(overlapped, status);
         let _ = memory.write_ptr_at(overlapped + u64::from(memory.ptr_size()), u64::from(bytes));
+        return Some(status);
     }
     ours.then(|| memory.read_ptr_at(overlapped).unwrap_or(0))
 }

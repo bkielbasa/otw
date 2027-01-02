@@ -128,10 +128,11 @@ fn ccm_setunicodeformat_answers_the_format_before_and_changes_it() {
     assert_eq!(p.asked.len(), 1);
 }
 
-/// A control answers its child NFR_UNICODE, and what the child sends is
-/// the kind the program's window asked the outer control for.
+/// A control answers its child NFR_UNICODE, so the child sends the W
+/// notifications to it whatever the outer control's parent asked for
+/// (#2569: the outer control turns W into A as it hands WM_NOTIFY on).
 #[test]
-fn a_control_in_a_rebar_sends_what_the_rebars_parent_asked_for() {
+fn a_control_in_another_control_sends_unicode_to_it() {
     for answer in [NFR_ANSI, NFR_UNICODE] {
         let (ctx, mut p) = program(4, false, answer);
         ask_format(&ctx, &mut p, CONTROL);
@@ -139,7 +140,7 @@ fn a_control_in_a_rebar_sends_what_the_rebars_parent_asked_for() {
         assert_eq!(format_message(&ctx, &mut p, CONTROL, WM_NOTIFYFORMAT, CHILD, NF_QUERY), Some(NFR_UNICODE));
         // (Not asked, in a control: as that would have answered.)
         assert_eq!(format_message(&ctx, &mut p, CHILD, CCM_GETUNICODEFORMAT, 0, 0), Some(1));
-        assert_eq!(sends_wide(&ctx, CHILD), answer == NFR_UNICODE);
+        assert!(sends_wide(&ctx, CHILD));
         // The child told A: A whatever the rebar's parent wants.
         format_message(&ctx, &mut p, CHILD, CCM_SETUNICODEFORMAT, 0, 0);
         assert!(!sends_wide(&ctx, CHILD));

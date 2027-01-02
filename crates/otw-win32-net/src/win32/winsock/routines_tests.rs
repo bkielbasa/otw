@@ -267,9 +267,16 @@ impl Probe {
         }
     }
 
-    /// The probe's `a_waited`.
-    fn waited(&mut self, kind: &str, w: u32, start: Instant) {
-        let took = u32::from(start.elapsed() >= Duration::from_millis(150));
+    /// The probe's `a_waited`: `took=1` when the call waited its whole
+    /// timeout (of at least 240 ms) or waited for a sender's delayed write
+    /// (`ms > 1000`), not when a ready routine let it go under host load
+    /// (#2107).
+    fn waited(&mut self, kind: &str, w: u32, ms: u32, start: Instant) {
+        let timed_out = (kind == "sleepex" && w == 0) || w == 0x102;
+        if timed_out {
+            assert!(start.elapsed() >= Duration::from_millis(u64::from(ms) * 4 / 5), "{kind}({ms}) timed out early");
+        }
+        let took = if timed_out { u32::from(ms >= 240) } else { u32::from(ms > 1000 && start.elapsed() >= Duration::from_millis(240)) };
         self.line += &format!(" {kind}={w} took={took}");
         self.calls();
     }
@@ -279,7 +286,7 @@ impl Probe {
         self.settle();
         let start = Instant::now();
         let w = self.k32("SleepEx", &[ms, 1]);
-        self.waited("sleepex", w, start);
+        self.waited("sleepex", w, ms, start);
     }
 
     /// The probe's `a_plain`: a wait that is not alertable calls nothing.
@@ -348,8 +355,8 @@ fn done_and_pending(x64: bool) {
     p.a_line("recv-ready", Some(0));
     p.plain();
     let start = Instant::now();
-    let w = p.k32("WaitForSingleObjectEx", &[ev, 100, 0]);
-    p.waited("wfso-plain", w, start);
+    let w = p.k32("WaitForSingleObjectEx", &[ev, 15, 0]);
+    p.waited("wfso-plain", w, 15, start);
     p.sleepex(500);
     p.sleepex(0);
     p.check("recv-ready");
@@ -408,7 +415,7 @@ fn done_and_pending(x64: bool) {
     let w = p.k32("SleepEx", &[3000, 1]);
     sender.join().unwrap();
     assert!(start.elapsed() < Duration::from_millis(2500), "the wait ended for the routine");
-    p.waited("sleepex", w, start);
+    p.waited("sleepex", w, 3000, start);
     p.check("recv-pending-wait");
 }
 
@@ -425,16 +432,17 @@ fn waits(x64: bool) {
         ("wait-msgwait", "USER32.dll", "MsgWaitForMultipleObjectsEx", vec![1, HANDLES, 1000, 0x4FF, 2]),
         ("wait-wsawait", "ws2_32.dll", "WSAWaitForMultipleEvents", vec![1, HANDLES, 0, 1000, 1]),
         ("wait-signal-and-wait", "KERNEL32.dll", "SignalObjectAndWait", vec![ev2, ev, 1000, 1]),
-        ("wait-msgwait-plain", "USER32.dll", "MsgWaitForMultipleObjectsEx", vec![1, HANDLES, 100, 0x4FF, 0]),
+        ("wait-msgwait-plain", "USER32.dll", "MsgWaitForMultipleObjectsEx", vec![1, HANDLES, 15, 0x4FF, 0]),
     ];
     for (i, (label, dll, name, args)) in waits.into_iter().enumerate() {
         let ov = p.ov(0, 0);
         p.send(a, &format!("w{}", i + 1), ov);
         p.a_line(label, Some(0));
         p.settle();
+        let ms = if label == "wait-msgwait-plain" { 15 } else { 1000 };
         let start = Instant::now();
         let w = p.call(dll, name, &args);
-        p.waited("wait", w, start);
+        p.waited("wait", w, ms, start);
         if label == "wait-signal-and-wait" {
             let signalled = p.k32("WaitForSingleObject", &[ev2, 0]);
             p.line += &format!(" signalled={signalled}");
@@ -453,7 +461,7 @@ fn waits(x64: bool) {
     p.settle();
     let start = Instant::now();
     let w = p.k32("WaitForSingleObjectEx", &[ev, 0, 1]);
-    p.waited("wait", w, start);
+    p.waited("wait", w, 0, start);
     p.sleepex(0);
     p.check("wait-signalled");
 }
@@ -522,12 +530,12 @@ fn order_and_ends(x64: bool) {
     let ov = p.ov(0, 0);
     p.recv(a, BUF, 64, ov, ROUTINE);
     p.a_line("reset-again", Some(0));
-    p.sleepex(100);
+    p.sleepex(15);
     p.check("reset-again");
     let ov = p.ov(0, 0);
     p.send(a, "x", ov);
     p.a_line("reset-send", Some(0));
-    p.sleepex(100);
+    p.sleepex(15);
     p.check("reset-send");
     p.ws2("closesocket", &[a]);
 
@@ -551,7 +559,7 @@ fn ports_and_plain_sockets(x64: bool) {
     p.recv(a, BUF, 64, ov, ROUTINE);
     p.a_line("port-ready", Some(0));
     p.pkt();
-    p.sleepex(100);
+    p.sleepex(15);
     p.check("port-ready");
     let ov = p.ov(0, 0);
     p.recv(a, BUF, 64, ov, ROUTINE);
@@ -565,7 +573,7 @@ fn ports_and_plain_sockets(x64: bool) {
     peer_send(&p, a, &mut c, "abc");
     p.recv(a, BUF, 64, 0, ROUTINE);
     p.a_line("no-overlapped", None);
-    p.sleepex(100);
+    p.sleepex(15);
     p.check("no-overlapped");
 
     let (s, mut c) = p.pair_with(0, 0);
@@ -573,7 +581,7 @@ fn ports_and_plain_sockets(x64: bool) {
     let ov = p.ov(0, 0);
     p.recv(s, BUF, 64, ov, ROUTINE);
     p.a_line("sync-socket", Some(0));
-    p.sleepex(100);
+    p.sleepex(15);
     // (A 32-bit process's routine got 0 bytes and another OVERLAPPED on
     // Windows: WOW64's; OTW's gets what a 64-bit one's does.)
     if x64 {
@@ -599,7 +607,7 @@ fn thread_ends(x64: bool) {
     peer_send(&p, a, &mut c, "abc");
     p.settle();
     p.state(0);
-    p.sleepex(100);
+    p.sleepex(15);
     // Its data is left for the next read.
     assert_eq!(p.ws2("ioctlsocket", &[a, 0x4004_667F, OUT]), 0); // FIONREAD
     let unread = p.m.read_u32(OUT).unwrap();
@@ -613,7 +621,7 @@ fn thread_ends(x64: bool) {
     crate::win32::sync::thread_exited(&p.ctx, third, 0);
     p.m.thread = main;
     p.a_line("thread-done", Some(0));
-    p.sleepex(100);
+    p.sleepex(15);
     p.check("thread-done");
 }
 
@@ -668,7 +676,7 @@ fn file_calls(x64: bool) {
     let ov = p.ov(0, 0);
     p.file_ex("ReadFileEx", a, BUF, 64, ov);
     p.a_line("rfex-reset-again", Some(0));
-    p.sleepex(100);
+    p.sleepex(15);
     p.check("rfex-reset-again");
 }
 

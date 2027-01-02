@@ -1555,12 +1555,11 @@ fn method_call(ctx: &ApiContext, memory: &mut dyn GuestMemory, this: u64, here: 
             S_OK
         }
         (Object::Stream { data, .. }, "Stat") => {
-            // STATSTG: pwcsName, type, cbSize at 8 (x86) or 16 (x64).
-            let size = if memory.ptr_size() == 8 { 80 } else { 72 };
-            let _ = memory.write_bytes_at(arg(1), &vec![0; size]);
-            let at = if memory.ptr_size() == 8 { 16 } else { 8 };
-            put32(memory, arg(1) + at - 4, 2); // STGTY_STREAM
-            let _ = memory.write_bytes_at(arg(1) + at, &(data.len() as u64).to_le_bytes());
+            // STATSTG: pwcsName, type at 4 (x86) or 8 (x64), cbSize at 8 or 16.
+            let (kind_at, size_at, len) = if memory.ptr_size() == 8 { (8, 16, 80) } else { (4, 8, 72) };
+            let _ = memory.write_bytes_at(arg(1), &vec![0; len]);
+            put32(memory, arg(1) + kind_at, 2); // STGTY_STREAM
+            let _ = memory.write_bytes_at(arg(1) + size_at, &(data.len() as u64).to_le_bytes());
             S_OK
         }
         (Object::Stream { .. }, "Commit" | "Revert") => S_OK,
