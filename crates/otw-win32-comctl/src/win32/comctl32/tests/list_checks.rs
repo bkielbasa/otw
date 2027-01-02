@@ -27,14 +27,18 @@ type Told = (i32, i32, u32, u32);
 
 /// Where on item 0's bounds LVM_HITTEST finds `flags` (a state image 8,
 /// an image 2, a label 4): the middle of the widest run of it on a row,
-/// as lv1066.c's `part_of1237` clicks.
+/// as lv1066.c's `part_of1237` clicks. Each part is a rectangle, so its
+/// middle row (icon, label or bounds) finds the run at once instead of
+/// scanning every row of the bounds on every click.
 fn part_of(ctx: &ApiContext, program: &mut Program, lv: u32, flags: u32) -> Option<(i32, i32)> {
     let b = lv_rect(ctx, program, lv, 0, 0);
-    let mut best = (0, None);
-    for y in b.1..b.3 {
+    let icon = lv_rect(ctx, program, lv, 0, 1);
+    let label = lv_rect(ctx, program, lv, 0, 2);
+    let row_run = |program: &mut Program, y: i32| {
+        let mut best = (0, None);
         let mut from = None;
-        for x in b.0 - 20..=b.2 + 5 {
-            let on = x >= 0 && hit_at(ctx, program, lv, x, y) == (0, flags);
+        for x in (b.0 - 20).max(0)..=b.2 + 5 {
+            let on = hit_at(ctx, program, lv, x, y) == (0, flags);
             match (on, from) {
                 (true, None) => from = Some(x),
                 (false, Some(start)) => {
@@ -45,6 +49,26 @@ fn part_of(ctx: &ApiContext, program: &mut Program, lv: u32, flags: u32) -> Opti
                 }
                 _ => {}
             }
+        }
+        best
+    };
+    let sample_rows: &[i32] = match flags {
+        4 => &[(label.1 + label.3) / 2, label.1 + 2],
+        2 => &[(icon.1 + icon.3) / 2, b.1 + 2],
+        _ => &[(icon.1 + icon.3) / 2, (b.1 + b.3) / 2, (label.1 - 1).max(b.1), b.1 + 4],
+    };
+    for &y in sample_rows {
+        if (b.1..b.3).contains(&y) {
+            if let (_, Some(at)) = row_run(program, y) {
+                return Some(at);
+            }
+        }
+    }
+    let mut best = (0, None);
+    for y in b.1..b.3 {
+        let got = row_run(program, y);
+        if got.0 > best.0 {
+            best = got;
         }
     }
     best.1
