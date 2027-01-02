@@ -1185,9 +1185,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             // SHGetStockIconInfo(siid, flags, SHSTOCKICONINFO*): Qt's message
             // boxes ask for their icon this way. The four message-box icons
             // are the system's (LoadIcon's IDI_*); the rest are not here.
+            const SHGSI_SMALLICON: u32 = 0x1;
             const SHGSI_ICON: u32 = 0x100;
             let idi = match args[0] {
+                2 => 32512,  // SIID_APPLICATION: IDI_APPLICATION
                 23 => 32514, // SIID_HELP: IDI_QUESTION
+                77 => 32518, // SIID_SHIELD: IDI_SHIELD
                 78 => 32515, // SIID_WARNING: IDI_WARNING
                 79 => 32516, // SIID_INFO: IDI_INFORMATION
                 80 => 32513, // SIID_ERROR: IDI_ERROR
@@ -1198,7 +1201,13 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
             if info == 0 || memory.read_u32_at(info).unwrap_or(0) == 0 {
                 return ok(0x8007_0057);
             }
-            let icon = if args[1] & SHGSI_ICON != 0 { call(ctx, memory, "USER32.dll", "LoadIconW", &[0, idi]) } else { 0 };
+            let icon = if args[1] & SHGSI_ICON != 0 {
+                let (lg, sm) = crate::win32::user::system_icon_metrics(ctx, memory);
+                let side = if args[1] & SHGSI_SMALLICON != 0 { sm } else { lg };
+                crate::win32::user::system_icon_planes::handle(ctx, idi, (side, side), sm, false, false).unwrap_or(0)
+            } else {
+                0
+            };
             // hIcon is pointer-sized: the fields after it move.
             let wide_pointer = memory.ptr_size() == 8;
             let (icon_at, rest) = if wide_pointer { (8, 16) } else { (4, 8) };
@@ -1285,10 +1294,12 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 }
             }
             if stock {
-                for out in [large, small] {
+                let (def_lg, def_sm) = crate::win32::user::system_icon_metrics(ctx, memory);
+                for (out, asked, def) in [(large, args[5] & 0xFFFF, def_lg), (small, args[5] >> 16, def_sm)] {
                     if out != 0 {
-                        let icon = call(ctx, memory, "USER32.dll", "LoadIconW", &[0, -index as u32]);
-                        let _ = memory.write_ptr_at(out, icon as u64);
+                        let side = if asked == 0 { def } else { asked as i32 };
+                        let icon = crate::win32::user::system_icon_planes::handle(ctx, (-index) as u32, (side, side), def_sm, false, false).unwrap_or(0);
+                        let _ = memory.write_ptr_at(out, u64::from(icon));
                     }
                 }
                 return ok(0);

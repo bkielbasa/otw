@@ -2005,12 +2005,23 @@ pub(super) fn dispatch_call(
                 return ok(super::load_bitmap::load_image_bitmap(ctx, memory, instance, arg(1), (a(3), a(4)), args[5]));
             }
             if args[2] == 1 {
-                // IMAGE_ICON: from an .ico file, or the resource's image
-                // nearest cx (none: the system's size), planes and all
-                // (#2106).
+                // IMAGE_ICON: from an .ico file, a standard system icon at
+                // the asked or metric size (#2934), or the resource's image
+                // nearest cx (none: the system's size), planes and all (#2106).
                 let size = a(3);
                 if args[5] & 0x10 != 0 {
                     return ok(load_icon_file(ctx, memory, arg(1), if size > 0 { size } else { 32 }));
+                }
+                if instance == 0 {
+                    if let ResName::Id(id) = res_name_at(memory, arg(1)) {
+                        if super::system_icon_planes::is_system_id(id) {
+                            let (def_lg, def_sm) = system_icon_metrics(ctx, memory);
+                            let w = if a(3) > 0 { a(3) } else { def_lg };
+                            let h = if a(4) > 0 { a(4) } else { def_lg };
+                            let shared = args[5] & 0x8000 != 0;
+                            return ok(super::system_icon_planes::handle(ctx, id, (w, h), def_sm, shared, true).unwrap_or(0));
+                        }
+                    }
                 }
                 if size > 0 {
                     return ok(load_icon_sized_at(ctx, memory, instance, arg(1), size));
@@ -2047,8 +2058,13 @@ pub(super) fn dispatch_call(
             ok(load_bitmap_at(ctx, memory, instance, arg(1)))
         }
         "DestroyCursor" | "DestroyIcon" => {
-            ctx.shared.borrow_mut().ext.get_mut::<CursorImages>().0.remove(&args[0]);
-            super::icon_planes::forget_icon_planes(ctx, args[0]);
+            if !super::system_icon_planes::is_shared(ctx, args[0]) {
+                let mut shared = ctx.shared.borrow_mut();
+                shared.ext.get_mut::<CursorImages>().0.remove(&args[0]);
+                shared.gui.icons.remove(&args[0]);
+                drop(shared);
+                super::icon_planes::forget_icon_planes(ctx, args[0]);
+            }
             ok(1)
         }
         "LoadCursorFromFileA" => ok(load_cursor_file(ctx, memory, arg(0), (0, 0))),

@@ -1253,7 +1253,27 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         "LoadIconMetric" | "LoadIconWithScaleDown" => {
             // LoadIconMetric(module, name, LIM_SMALL/LIM_LARGE, &icon),
             // LoadIconWithScaleDown(module, name, cx, cy, &icon).
-            let size = if name == "LoadIconMetric" { if args[2] == 0 { 16 } else { 32 } } else { args[2] as i32 };
+            let out = if name == "LoadIconMetric" { whole(3) } else { whole(4) };
+            let (def_lg, def_sm) = crate::win32::user::system_icon_metrics(ctx, memory);
+            if args[0] == 0 {
+                let parsed = crate::win32::user::res_name_wide_at(memory, whole(1));
+                let icon = match parsed {
+                    crate::win32::user::ResName::Id(id) if crate::win32::user::system_icon_planes::is_system_id(id) => {
+                        let dims = if name == "LoadIconMetric" {
+                            let side = if args[2] == 0 { def_sm } else { def_lg };
+                            (side, side)
+                        } else {
+                            let (cx, cy) = (args[2] as i32, args[3] as i32);
+                            (if cx > 0 { cx } else { 256 }, if cy > 0 { cy } else { 256 })
+                        };
+                        crate::win32::user::system_icon_planes::handle(ctx, id, dims, def_sm, false, false).unwrap_or(0)
+                    }
+                    _ => 0,
+                };
+                let _ = memory.write_ptr_at(out, u64::from(icon));
+                return ok(if icon != 0 { S_OK } else { 0x8007_0715 });
+            }
+            let size = if name == "LoadIconMetric" { if args[2] == 0 { def_sm } else { def_lg } } else { args[2] as i32 };
             // (A resource number is the whole value under 0x10000; a name
             // and the out whole.)
             let icon = if whole(1) < 0x10000 {
@@ -1262,7 +1282,6 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
                 // A name (UTF-16): as LoadIconW has it.
                 crate::win32::x64::as_call(ctx, &[u64::from(args[0]), whole(1)], || call(ctx, memory, "USER32.dll", "LoadIconW", &[args[0], args[1]]))
             };
-            let out = if name == "LoadIconMetric" { whole(3) } else { whole(4) };
             let _ = memory.write_ptr_at(out, u64::from(icon));
             ok(if icon != 0 { S_OK } else { E_FAIL })
         }
