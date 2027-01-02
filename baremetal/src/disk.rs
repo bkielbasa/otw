@@ -222,12 +222,15 @@ fn start_writer() {
         let due: Vec<Arc<dyn Disk>> = WRITTEN.lock().iter().filter(|(_, f)| f.due(now) && f.take()).map(|(d, _)| d.clone()).collect();
         for disk in due {
             let started = crate::apic::now_us();
-            if let Err(error) = disk.flush() {
-                // (Nobody waits: the next who flushes a volume is told.)
-                errors_of(&disk).flush_failed();
-                crate::log!("OTW kernel: disk {} cannot be flushed: {error}", disk.name());
-            }
+            let flushed = disk.flush();
             crate::disk_stats::FLUSHES.add(0, crate::apic::now_us() - started);
+            if flushed.is_err() {
+                // (Nobody waits: the next who flushes a volume is told,
+                // and any NTFS volume changed on it is marked dirty.)
+                let errors = errors_of(&disk);
+                let drives = ntfs_on(&disk);
+                crate::write_errors::after_lazy_flush(&disk.name(), &errors, &drives, flushed, || disk.flush(), |line| crate::log!("{line}"));
+            }
         }
     });
 }
@@ -271,10 +274,9 @@ pub fn flush_all() {
     }
     let disks: Vec<Arc<dyn Disk>> = DISKS.lock().clone();
     for disk in disks.iter().filter(|d| d.writable()) {
-        match disk.flush() {
-            Ok(()) => crate::log!("OTW kernel: disk {} flushed", disk.name()),
-            Err(error) => crate::log!("OTW kernel: disk {} cannot be flushed: {error}", disk.name()),
-        }
+        let errors = errors_of(disk);
+        let drives = ntfs_on(disk);
+        crate::write_errors::put_disk_away(&disk.name(), &errors, &drives, || disk.flush(), |line| crate::log!("{line}"));
     }
 }
 
@@ -290,7 +292,7 @@ pub fn find_ntfs(disk: &Arc<dyn Disk>) {
                 // order found (`system::Kernel::new`).
                 let mut drives = DRIVES.lock();
                 if let Some(letter) = (b'D'..=b'Z').nth(drives.len()) {
-                    drives.push(Drive { disk: disk.clone(), letter, gate });
+                    drives.push(Drive { disk: disk.clone(), letter, gate, fs: fs.clone() });
                 }
                 drop(drives);
                 crate::log!(
@@ -307,15 +309,25 @@ pub fn find_ntfs(disk: &Arc<dyn Disk>) {
     }
 }
 
-/// A volume served as a drive after C:: its disk, its letter, and the
-/// gate that ends every read and write of it.
+/// A volume served as a drive after C:: its disk, its letter, the gate
+/// that ends every read and write of it, and its file system.
 struct Drive {
     disk: Arc<dyn Disk>,
     letter: u8,
     gate: Arc<Gate>,
+    fs: otw_vm::ntfs::NtfsFileSystem,
 }
 
 static DRIVES: SpinLock<Vec<Drive>> = SpinLock::new(Vec::new());
+
+fn ntfs_on(disk: &Arc<dyn Disk>) -> Vec<(u8, otw_vm::ntfs::NtfsFileSystem)> {
+    DRIVES
+        .lock()
+        .iter()
+        .filter(|drive| Arc::ptr_eq(&drive.disk, disk) && !drive.gate.is_shut())
+        .map(|drive| (drive.letter, drive.fs.clone()))
+        .collect()
+}
 
 /// The letters of the drives on `disk` that are still open.
 pub fn drives_on(disk: &Arc<dyn Disk>) -> Vec<u8> {

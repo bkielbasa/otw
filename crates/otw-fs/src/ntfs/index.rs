@@ -37,7 +37,7 @@ impl UpCase {
     }
 
     /// The table as bytes (for a new volume).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn bytes(&self) -> Vec<u8> {
         self.0.iter().flat_map(|u| u.to_le_bytes()).collect()
     }

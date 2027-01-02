@@ -142,3 +142,59 @@ fn an_ntfs_volume_that_lost_a_write_is_left_dirty_and_written_no_more() {
     disk.lost.store(false, Ordering::SeqCst);
     assert!(fs.write_file("/b.txt", b"b").is_err(), "written after it");
 }
+
+#[test]
+fn an_ntfs_volume_with_no_later_change_is_marked_dirty_after_a_lost_flush() {
+    let disk = disk(crate::ntfs::testing::empty_image());
+    let volume = CachedVolume::new(Gated::new(Open(disk.clone()), Gate::new()), 512, |_| 1 << 20);
+    let fs = NtfsFileSystem::from_volume(Arc::new(volume)).unwrap();
+    fs.write_file("/a.txt", b"a").unwrap();
+    let on_disk_clean = |disk: &Disk| {
+        let reopened = NtfsFileSystem::from_volume(Arc::new(MemoryVolume::new(disk.image.image()))).unwrap();
+        assert_eq!(reopened.writable(), reopened.volume_flags() & crate::ntfs::VOLUME_DIRTY == 0);
+        reopened.writable()
+    };
+    assert!(on_disk_clean(&disk), "change cleared the dirty mark before the lazy flush");
+    assert_eq!(fs.mark_dirty_after_loss(), None, "nothing lost yet");
+
+    // Lazy flush failed after the change, with no next change.
+    disk.lost.store(true, Ordering::SeqCst);
+    assert_eq!(fs.mark_dirty_after_loss(), Some(Ok(())));
+    assert!(!on_disk_clean(&disk), "left marked clean after a failed flush");
+    assert_eq!(fs.mark_dirty_after_loss(), None, "already marked");
+    disk.lost.store(false, Ordering::SeqCst);
+    assert!(fs.write_file("/b.txt", b"b").is_err(), "written after it");
+}
+
+#[test]
+fn an_untouched_or_read_only_ntfs_volume_is_not_written_after_a_loss() {
+    let untouched = disk(crate::ntfs::testing::empty_image());
+    let fs = NtfsFileSystem::from_volume(Arc::new(Open(untouched.clone()))).unwrap();
+    untouched.lost.store(true, Ordering::SeqCst);
+    assert_eq!(fs.mark_dirty_after_loss(), None);
+    assert_eq!(untouched.unsynced.load(Ordering::SeqCst), 0, "untouched volume written to");
+
+    let dirty = disk(crate::ntfs::testing::dirty_image());
+    let ro = NtfsFileSystem::from_volume(Arc::new(Open(dirty.clone()))).unwrap();
+    assert!(!ro.writable());
+    dirty.lost.store(true, Ordering::SeqCst);
+    assert_eq!(ro.mark_dirty_after_loss(), None);
+    assert_eq!(dirty.unsynced.load(Ordering::SeqCst), 0, "read-only volume written to");
+}
+
+#[test]
+fn an_ntfs_volume_whose_dirty_mark_cannot_be_written_reports_once_and_stops() {
+    let disk = disk(crate::ntfs::testing::empty_image());
+    let fs = NtfsFileSystem::from_volume(Arc::new(Open(disk.clone()))).unwrap();
+    fs.write_file("/a.txt", b"a").unwrap();
+    disk.lost.store(true, Ordering::SeqCst);
+    disk.fail_writes.store(true, Ordering::SeqCst);
+    assert!(matches!(fs.mark_dirty_after_loss(), Some(Err(_))));
+    assert_eq!(fs.mark_dirty_after_loss(), None, "reported twice while still failing");
+    // Even if the disk takes writes again, no new file change is allowed,
+    // and shutdown can still finish writing the dirty mark.
+    disk.fail_writes.store(false, Ordering::SeqCst);
+    assert!(fs.write_file("/b.txt", b"b").is_err(), "written after loss");
+    assert_eq!(fs.mark_dirty_after_loss(), Some(Ok(())));
+    assert!(!NtfsFileSystem::from_volume(Arc::new(MemoryVolume::new(disk.image.image()))).unwrap().writable());
+}
