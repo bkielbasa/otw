@@ -96,6 +96,34 @@ pub(super) fn recommit(ctx: &ApiContext, memory: &mut dyn GuestMemory, base: u64
     Ok(())
 }
 
+/// Validate and decommit pages of a high reservation (`size == 0`: only
+/// at `AllocationBase`, else `ERROR_INVALID_ADDRESS` 487; `size != 0`
+/// past the reservation's end: `ERROR_INVALID_PARAMETER` 87; #2935).
+/// Returns `[start, end)` on page boundaries.
+pub fn checked_decommit_high(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64, size: u64) -> Result<(u64, u64), u32> {
+    let page = PAGE as u64;
+    let (start, end) = {
+        let shared = ctx.shared.borrow();
+        let base = find_high(&shared.vmem, address).ok_or(487u32)?;
+        let region = &shared.vmem.high[&base];
+        if size == 0 {
+            if address != base {
+                return Err(487);
+            }
+            (base, base + region.size)
+        } else {
+            let end = address.checked_add(size).ok_or(87u32)?.next_multiple_of(page);
+            if end > base + region.size {
+                return Err(87);
+            }
+            (address & !(page - 1), end)
+        }
+    };
+    decommit_high(ctx, memory, address, size);
+    super::guard::forget(ctx, memory, start, end);
+    Ok((start, end))
+}
+
 /// Decommit pages of a high reservation (`size` 0: to its end): they stay
 /// mapped, but what was written there is gone, and they are committed no
 /// longer. Only the committed stretches are touched.

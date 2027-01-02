@@ -60,6 +60,10 @@ pub struct State {
     /// memory given to VirtualProtect, views of reserved sections):
     /// start to (end, protection), not overlapping.
     ranges: BTreeMap<u32, (u32, u32)>,
+    /// Pages of thread stacks whose commitment or protection the program
+    /// changed (`0` = `MEM_RESERVE`, otherwise the committed protection;
+    /// #2935, `stack`).
+    stack_ranges: BTreeMap<u32, (u32, u32)>,
     /// A heap was made with HEAP_CREATE_ENABLE_EXECUTE: code may run in
     /// heap memory (OTW's heaps share their pages).
     pub executable_heap: bool,
@@ -79,6 +83,8 @@ pub mod views;
 
 pub mod guard;
 
+pub mod stack;
+
 pub mod images;
 
 pub mod mapped_name;
@@ -88,7 +94,7 @@ pub mod spans;
 pub mod high_views;
 
 mod high_pieces;
-pub use high_pieces::decommit_high;
+pub use high_pieces::{checked_decommit_high, decommit_high};
 
 #[cfg(test)]
 #[path = "vmem/decommit_tests.rs"]
@@ -105,6 +111,10 @@ mod charge_tests;
 #[cfg(test)]
 #[path = "vmem/slot_tests.rs"]
 mod slot_tests;
+
+#[cfg(test)]
+#[path = "vmem/stack_tests.rs"]
+mod stack_tests;
 
 /// PAGE_EXECUTE, _READ, _READWRITE, _WRITECOPY.
 pub fn runs(protect: u32) -> bool {
@@ -218,6 +228,9 @@ pub fn executable(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u64) 
         if let Some(&protect) = shared.vmem.image_pages.get(&page) {
             return Some(runs(protect));
         }
+        if let Some(protect) = range_at(&shared.vmem.stack_ranges, page) {
+            return Some(runs(protect));
+        }
         if let Some(protect) = range_at(&shared.vmem.ranges, page) {
             return Some(runs(protect));
         }
@@ -304,19 +317,6 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
         set_range(&mut ctx.shared.borrow_mut().vmem.ranges, address & !(PAGE - 1), (address + size + PAGE - 1) & !(PAGE - 1), Some(protect));
         return Ok(address & !(PAGE - 1));
     }
-    // Committing pages of a thread's stack: OTW maps a stack whole, so
-    // they are there. The .NET Framework's runtime, started by a native
-    // host, commits the reserved part of the thread's stack before it
-    // runs managed code on it (#444); refused, ICLRRuntimeHost::Start
-    // failed with E_FAIL (a 64-bit host: a fail-fast, stack overflow).
-    if address != 0 && kind & MEM_COMMIT != 0 && kind & MEM_RESERVE == 0 {
-        if let Some((_, base)) = thread_stack(ctx, memory, address) {
-            if address as u64 + size as u64 <= base.next_multiple_of(PAGE) as u64 {
-                guard::mark(ctx, memory, u64::from(address), u64::from(address) + u64::from(size), protect);
-                return Ok(address & !(PAGE - 1));
-            }
-        }
-    }
     let mut shared = ctx.shared.borrow_mut();
     // Committing inside a reservation.
     if address != 0 {
@@ -350,10 +350,17 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
             return Ok(start);
         }
     }
+    drop(shared);
+    // Committing pages of a thread's stack: OTW maps a stack whole, so
+    // they are there (#444: clr.dll; #2935: HotSpot JVM's guard pages).
+    if address != 0 {
+        if let Some(result) = stack::commit(ctx, memory, address, size, kind, protect) {
+            return result;
+        }
+    }
     if kind & (MEM_RESERVE | MEM_COMMIT) == 0 {
         return Err(87);
     }
-    drop(shared);
     let length = size.checked_add(PAGE - 1).ok_or(8u32)? & !(PAGE - 1);
     let (base, length) = if address != 0 {
         let base = address & !(GRANULARITY - 1);
@@ -364,7 +371,11 @@ pub fn alloc(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size:
     };
     let committed = if kind & MEM_COMMIT != 0 { protect.max(1) } else { 0 };
     let region = Region { size: length, protect, pages: vec![committed; (length / PAGE) as usize] };
-    ctx.shared.borrow_mut().vmem.regions.insert(base, region);
+    {
+        let mut shared = ctx.shared.borrow_mut();
+        set_range(&mut shared.vmem.stack_ranges, base, base.saturating_add(length), None);
+        shared.vmem.regions.insert(base, region);
+    }
     if committed != 0 {
         let _ = memory.commit_at(u64::from(base), u64::from(length));
     }
@@ -471,7 +482,13 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
     if let Some(done) = placeholders::free(ctx, memory, u64::from(address), u64::from(size), kind) {
         return done;
     }
-    if kind & MEM_DECOMMIT != 0 && crate::win32::ipc::in_reserved_view(ctx, address) {
+    if kind != MEM_DECOMMIT && kind != MEM_RELEASE {
+        return Err(87);
+    }
+    if address == 0 {
+        return Err(487);
+    }
+    if kind == MEM_DECOMMIT && crate::win32::ipc::in_reserved_view(ctx, address) {
         // Decommitted pages of a reserved section's view read as zeros
         // when committed again.
         let start = address & !(PAGE - 1);
@@ -482,13 +499,19 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         let _ = memory.zero_pages_at(u64::from(start), (end - start as u64) as usize);
         return Ok(());
     }
+    if find(&ctx.shared.borrow().vmem, address).is_none() {
+        return stack::free(ctx, memory, address, size, kind).unwrap_or(Err(487));
+    }
     let mut shared = ctx.shared.borrow_mut();
     let Some((base, region)) = find(&shared.vmem, address) else {
         return Err(487);
     };
-    if kind & MEM_RELEASE != 0 {
-        if base != address || size != 0 {
+    if kind == MEM_RELEASE {
+        if size != 0 {
             return Err(87);
+        }
+        if base != address {
+            return Err(487);
         }
         let length = region.size;
         shared.vmem.regions.remove(&base);
@@ -499,8 +522,19 @@ pub fn free(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32, size: 
         memory.unmap(base, length);
         return Ok(());
     }
-    if kind & MEM_DECOMMIT != 0 {
-        let end = if size == 0 { base + region.size } else { (address as u64 + size as u64 + PAGE as u64 - 1) as u32 & !(PAGE - 1) };
+    if kind == MEM_DECOMMIT {
+        let end = if size == 0 {
+            if base != address {
+                return Err(487);
+            }
+            base + region.size
+        } else {
+            let end64 = (u64::from(address) + u64::from(size)).next_multiple_of(u64::from(PAGE));
+            if end64 > u64::from(base) + u64::from(region.size) {
+                return Err(87);
+            }
+            end64 as u32
+        };
         let start = address & !(PAGE - 1);
         let first = ((start - base) / PAGE) as usize;
         let last = (((end.min(base + region.size)) - base) / PAGE) as usize;
@@ -548,7 +582,11 @@ pub fn virtual_protect(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: 
             memory.protection_changed(first as u64, (end - first) as u64);
             old
         }
-        None => protect(ctx, memory, address, size, new).unwrap_or(0x40),
+        None => match stack::protect(ctx, memory, address, size, new) {
+            Some(Ok(old)) => old,
+            Some(Err(refusal)) => return Err(refusal),
+            None => protect(ctx, memory, address, size, new).unwrap_or(0x40),
+        },
     };
     // (Offered pages are the program's again, #2384.)
     crate::win32::discard::protected(ctx, memory, u64::from(address), u64::from(address) + u64::from(size.max(1)), new);
@@ -713,8 +751,8 @@ pub fn query(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> [u
         }
     }
     // A thread's stack, as Windows lays it out (the .NET runtime looks for
-    // its guard page).
-    if let Some(values) = stack_query(ctx, memory, page) {
+    // its guard page; HotSpot commits, guards and decommits at its bottom).
+    if let Some(values) = stack::query(ctx, memory, page) {
         return values;
     }
     // Other mappings (images, stacks, the heap) are committed; the rest
@@ -777,51 +815,22 @@ fn mapped_query(ctx: &ApiContext, page: u32, begin: u64, last: u64) -> [u32; 7] 
 const STACK_RESERVED: u32 = 0x1_0000;
 const PAGE_GUARD: u32 = 0x100;
 
-/// MEMORY_BASIC_INFORMATION values for a page of a thread's stack
-/// (bounds from its TEB): reserved at the bottom, a guard page, committed
-/// above it, as on Windows, where the stack grows into the guard page.
-/// OTW maps a stack whole; this is how it is described.
-fn stack_query(ctx: &ApiContext, memory: &mut dyn GuestMemory, page: u32) -> Option<[u32; 7]> {
-    let (limit, base) = thread_stack(ctx, memory, page)?;
-    Some(stack_region(limit, base, page))
-}
-
-/// The stack [StackLimit, StackBase) of a thread of the process (bounds
-/// from its TEB) that `address` is in.
-fn thread_stack(ctx: &ApiContext, memory: &mut dyn GuestMemory, address: u32) -> Option<(u32, u32)> {
-    // NT_TIB's StackBase and StackLimit: pointer-sized, after ExceptionList.
-    let width = memory.ptr_size();
-    let mut tebs: Vec<u32> = ctx.shared.borrow().sync.tebs.values().copied().collect();
-    tebs.push(memory.current_tib());
-    tebs.into_iter().filter(|&teb| teb != 0).find_map(|teb| {
-        let base = memory.read_u32(teb + width)?;
-        let limit = memory.read_u32(teb + 2 * width)?;
-        (limit < base && address >= limit && address < base).then_some((limit, base))
-    })
-}
-
-/// The region of a stack [limit, base) that `page` is in (see
-/// `stack_query`).
+/// The region of an untouched stack `[limit, base)` that `page` is in.
+#[cfg(test)]
 fn stack_region(limit: u32, base: u32, page: u32) -> [u32; 7] {
-    // A region ends on a page boundary. A 64-bit process's first thread
-    // has its first RSP, not page-aligned, as StackBase (0x1fff00): the
-    // region of its top page ended there, and the next query, at that
-    // end, was in the same page and got the same answer. Firefox, walking
-    // regions from base + size to find room near a module, went round
-    // that page for good, before its first output (#231).
     let base = base.checked_next_multiple_of(PAGE).unwrap_or(base & !(PAGE - 1));
+    let prot = stack::region_default(limit, limit, base, page);
     let guard = limit + STACK_RESERVED;
-    if guard + 2 * PAGE > base {
-        // Too small to have the parts: committed whole.
-        return [page, limit, 0x04, base - page, MEM_COMMIT, 0x04, MEM_PRIVATE];
-    }
-    if page < guard {
-        [page, limit, 0x04, guard - page, MEM_RESERVE, 0, MEM_PRIVATE]
+    let len = if guard + 2 * PAGE > base {
+        base - page
+    } else if page < guard {
+        guard - page
     } else if page == guard {
-        [page, limit, 0x04, PAGE, MEM_COMMIT, 0x04 | PAGE_GUARD, MEM_PRIVATE]
+        PAGE
     } else {
-        [page, limit, 0x04, base - page, MEM_COMMIT, 0x04, MEM_PRIVATE]
-    }
+        base - page
+    };
+    [page, limit, 0x04, len, if prot == 0 { MEM_RESERVE } else { MEM_COMMIT }, prot, MEM_PRIVATE]
 }
 
 /// Whether an address is inside one of these reservations.

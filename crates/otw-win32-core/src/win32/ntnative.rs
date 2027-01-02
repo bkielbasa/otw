@@ -379,8 +379,13 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             if at == 0 {
                 return done(0xC000_0017); // STATUS_NO_MEMORY
             }
+            let rounded = if base == 0 {
+                (size + 0xFFF) & !0xFFF
+            } else {
+                ((base.saturating_add(size) + 0xFFF) & !0xFFF).saturating_sub(at)
+            };
             let _ = memory.write_ptr_at(arg(1), at);
-            let _ = memory.write_ptr_at(arg(3), (size + 0xFFF) & !0xFFF);
+            let _ = memory.write_ptr_at(arg(3), rounded);
             done(STATUS_SUCCESS)
         }
         // (process, &base, &size, type).
@@ -391,6 +396,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             let base = memory.read_ptr_at(arg(1)).unwrap_or(0);
             let size = memory.read_ptr_at(arg(2)).unwrap_or(0);
             let freed = virtual_call(ctx, memory, "VirtualFree", &[base, size, arg(3)]) != 0;
+            if freed && p(3) == 0x4000 && size != 0 {
+                let aligned = base & !0xFFF;
+                let end = (base.saturating_add(size) + 0xFFF) & !0xFFF;
+                let _ = memory.write_ptr_at(arg(1), aligned);
+                let _ = memory.write_ptr_at(arg(2), end.saturating_sub(aligned));
+            }
             done(if freed { STATUS_SUCCESS } else { STATUS_INVALID_PARAMETER })
         }
         // (process, &base, &size, protection, &old).
@@ -407,6 +418,12 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
                 }
             }
             let changed = virtual_call(ctx, memory, "VirtualProtect", &[base, size, arg(3), arg(4)]) != 0;
+            if changed {
+                let aligned = base & !0xFFF;
+                let end = (base.saturating_add(size.max(1)) + 0xFFF) & !0xFFF;
+                let _ = memory.write_ptr_at(arg(1), aligned);
+                let _ = memory.write_ptr_at(arg(2), end.saturating_sub(aligned));
+            }
             done(if changed { STATUS_SUCCESS } else { STATUS_INVALID_PARAMETER })
         }
         // (handle, alertable, &timeout): the one wait, alertable (#1412:

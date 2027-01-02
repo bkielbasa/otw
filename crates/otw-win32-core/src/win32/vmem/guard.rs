@@ -152,11 +152,13 @@ pub fn fault(ctx: &ApiContext, memory: &mut dyn GuestMemory, va: u64) -> Option<
     }
     match outcome {
         Taken::Grown { limit, guard: (from, to) } => {
+            super::stack::preserve_layout(ctx, memory, page);
             set_guard(ctx, memory, from, to);
             set_limit(memory, limit);
             Some(0)
         }
         Taken::Overflow { limit, unguard: (from, to) } => {
+            super::stack::preserve_layout(ctx, memory, page);
             unguard(ctx, memory, from, to);
             set_limit(memory, limit);
             Some(STATUS_STACK_OVERFLOW)
@@ -172,12 +174,17 @@ fn set_guard(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u64, to: u64)
         return;
     }
     if let Ok(low) = u32::try_from(from) {
-        let mut shared = ctx.shared.borrow_mut();
-        for page in (u64::from(low)..to.min(1 << 32)).step_by(PAGE as usize) {
-            let page = page as u32;
-            if let Some((base, _)) = find(&shared.vmem, page) {
-                let region = shared.vmem.regions.get_mut(&base).expect("found region");
-                region.pages[((page - base) / PAGE) as usize] = 0x04 | PAGE_GUARD;
+        let end_low = to.min(1 << 32) as u32;
+        if super::stack::bounds(ctx, memory, low).is_some() {
+            set_range(&mut ctx.shared.borrow_mut().vmem.stack_ranges, low, end_low, Some(0x04 | PAGE_GUARD));
+        } else {
+            let mut shared = ctx.shared.borrow_mut();
+            for page in (u64::from(low)..to.min(1 << 32)).step_by(PAGE as usize) {
+                let page = page as u32;
+                if let Some((base, _)) = find(&shared.vmem, page) {
+                    let region = shared.vmem.regions.get_mut(&base).expect("found region");
+                    region.pages[((page - base) / PAGE) as usize] = 0x04 | PAGE_GUARD;
+                }
             }
         }
     } else if super::owns_high(ctx, from) {
@@ -196,6 +203,8 @@ fn unguard(ctx: &ApiContext, memory: &mut dyn GuestMemory, from: u64, to: u64) {
                 let region = shared.vmem.regions.get_mut(&base).expect("found region");
                 let slot = &mut region.pages[((low - base) / PAGE) as usize];
                 *slot &= !PAGE_GUARD;
+            } else if let Some(protect) = range_at(&shared.vmem.stack_ranges, low).filter(|p| p & PAGE_GUARD != 0) {
+                set_range(&mut shared.vmem.stack_ranges, low, low + PAGE, Some(protect & !PAGE_GUARD));
             } else if let Some(protect) = range_at(&shared.vmem.ranges, low).filter(|p| p & PAGE_GUARD != 0) {
                 set_range(&mut shared.vmem.ranges, low, low + PAGE, Some(protect & !PAGE_GUARD));
             }

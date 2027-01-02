@@ -1,0 +1,37 @@
+name: stack2935
+on:
+  push:
+    branches: [ci-2935]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x86, x64]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Stack guard page commit, protect and decommit (#2935)
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          cl /nologo /W3 /GS- /MT stack2935.c
+          if ($LASTEXITCODE) { exit 1 }
+          .\stack2935.exe | Out-File -Encoding ascii out\stack2935.txt
+          if ($LASTEXITCODE) { exit 1 }
+          if ("${{ matrix.arch }}" -eq "x64") {
+            .\stack2935.exe high | Out-File -Encoding ascii out\stack2935-high.txt
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stack2935-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
