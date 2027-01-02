@@ -76,3 +76,113 @@ fn ole_and_com_objects_reach_it_through_the_dll_registry() {
     assert_eq!(registry::activation_factory(&ctx, &mut memory, "Windows.Nothing", 0x200, 0x300), None);
     assert_ne!(m.read_u64(0x300), Some(0));
 }
+
+#[test]
+fn ro_get_activation_factory_needs_an_apartment_or_the_implicit_mta() {
+    // #2721 (roinit2721.cpp scenarios 45, 49-56, run 53296173010):
+    // RoGetActivationFactory of a registered class answers CO_E_NOTINITIALIZED
+    // and writes NULL when no apartment or implicit MTA exists, and S_OK
+    // in STA, MTA or the implicit MTA until the last RoUninitialize or
+    // CoUninitialize.
+    use crate::kernel::syscall::{Args, SystemCalls};
+    use crate::win32::{ApiContext, GuestMemoryAt};
+
+    struct Threaded {
+        m: crate::win32::nt6::testing::Sparse,
+        thread: u32,
+    }
+    impl GuestMemory for Threaded {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.m.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.m.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.m.write_u32(va, value)
+        }
+        fn ptr_size(&self) -> u32 {
+            self.m.ptr_size()
+        }
+        fn current_thread(&self) -> u32 {
+            self.thread
+        }
+    }
+
+    for ptr_size in [8, 4] {
+        let wide = ptr_size == 8;
+        let mut ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = wide;
+        ctx.shared.borrow_mut().needs_nt = true;
+        ctx.shared.borrow_mut().main_thread = 1;
+        let procs: std::collections::HashMap<String, u32> = crate::win32::winrt::entry_names()
+            .into_iter()
+            .chain(crate::win32::toast::entry_names())
+            .enumerate()
+            .map(|(i, name)| (name, 0x7100_0000 + 4 * i as u32))
+            .collect();
+        ctx.builtin = std::rc::Rc::new(procs);
+        let mut m = Threaded { m: crate::win32::nt6::testing::Sparse::new(ptr_size), thread: 1 };
+
+        let call = |m: &mut Threaded, dll: &str, name: &str, args: &[u64]| -> u64 {
+            let outcome = SystemCalls::call(&ctx, m, dll, &ImportName::ByName(name.into()), &Args::from_wide(args, wide), 0)
+                .unwrap_or_else(|| panic!("{dll}!{name}"));
+            if wide { outcome.wide.unwrap_or(u64::from(outcome.value)) } else { u64::from(outcome.value) }
+        };
+
+        let iid_at = 0x4000u64;
+        let out_at = 0x4100u64;
+        m.write_bytes(iid_at as u32, &crate::win32::shell::parse_guid("00000035-0000-0000-C000-000000000046").unwrap()).unwrap();
+
+        for class in [
+            "Windows.UI.ViewManagement.UISettings",
+            "Windows.Storage.ApplicationData",
+            "Windows.Data.Xml.Dom.XmlDocument",
+        ] {
+            let units: Vec<u8> = class.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            m.write_bytes(0x2000, &units).unwrap();
+            m.write_ptr_at(0x3000, 0).unwrap();
+            assert_eq!(call(&mut m, "combase.dll", "WindowsCreateString", &[0x2000, class.len() as u64, 0x3000]), 0);
+            let hs = m.read_ptr_at(0x3000).unwrap();
+
+            // Uninitialized: CO_E_NOTINITIALIZED, out written NULL.
+            m.write_ptr_at(out_at, 0x77).unwrap();
+            assert_eq!(call(&mut m, "combase.dll", "RoGetActivationFactory", &[hs, iid_at, out_at]), 0x8004_01F0, "{class} ({ptr_size})");
+            assert_eq!(m.read_ptr_at(out_at), Some(0));
+
+            // Another thread in STA alone does not put thread 1 into an apartment.
+            m.thread = 2;
+            assert_eq!(call(&mut m, "api-ms-win-core-winrt-l1-1-0.dll", "RoInitialize", &[0]), 0);
+            assert_eq!(call(&mut m, "combase.dll", "RoGetActivationFactory", &[hs, iid_at, out_at]), 0);
+            assert_ne!(m.read_ptr_at(out_at), Some(0));
+            m.thread = 1;
+            m.write_ptr_at(out_at, 0x77).unwrap();
+            assert_eq!(call(&mut m, "combase.dll", "RoGetActivationFactory", &[hs, iid_at, out_at]), 0x8004_01F0);
+            assert_eq!(m.read_ptr_at(out_at), Some(0));
+            m.thread = 2;
+            call(&mut m, "api-ms-win-core-winrt-l1-1-0.dll", "RoUninitialize", &[]);
+
+            // Another thread in MTA puts thread 1 into the implicit MTA until RoUninitialize.
+            assert_eq!(call(&mut m, "combase.dll", "RoInitialize", &[1]), 0);
+            m.thread = 1;
+            m.write_ptr_at(out_at, 0).unwrap();
+            assert_eq!(call(&mut m, "combase.dll", "RoGetActivationFactory", &[hs, iid_at, out_at]), 0, "implicit MTA {class} ({ptr_size})");
+            assert_ne!(m.read_ptr_at(out_at), Some(0));
+            m.thread = 2;
+            call(&mut m, "combase.dll", "RoUninitialize", &[]);
+            m.thread = 1;
+            m.write_ptr_at(out_at, 0x77).unwrap();
+            assert_eq!(call(&mut m, "combase.dll", "RoGetActivationFactory", &[hs, iid_at, out_at]), 0x8004_01F0);
+            assert_eq!(m.read_ptr_at(out_at), Some(0));
+
+            // Thread 1's own RoInitialize(0) and RoUninitialize.
+            assert_eq!(call(&mut m, "combase.dll", "RoInitialize", &[0]), 0);
+            assert_eq!(call(&mut m, "combase.dll", "RoInitialize", &[0]), 1);
+            assert_eq!(call(&mut m, "combase.dll", "RoGetActivationFactory", &[hs, iid_at, out_at]), 0);
+            call(&mut m, "combase.dll", "RoUninitialize", &[]);
+            assert_eq!(call(&mut m, "combase.dll", "RoGetActivationFactory", &[hs, iid_at, out_at]), 0);
+            call(&mut m, "combase.dll", "RoUninitialize", &[]);
+            assert_eq!(call(&mut m, "combase.dll", "RoGetActivationFactory", &[hs, iid_at, out_at]), 0x8004_01F0);
+        }
+    }
+}

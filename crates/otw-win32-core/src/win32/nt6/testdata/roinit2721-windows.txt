@@ -1,0 +1,379 @@
+# 0
+apt = 800401f0/-1/0
+ctxtoken = 800401f0 unwritten
+roinit 0 = 00000000
+apt = 00000000/3/0
+ctxtoken = 00000000 some
+roinit 0 = 00000001
+apt = 00000000/3/0
+roinit 1 = 80010106
+apt = 00000000/3/0
+rouninit = done
+apt = 00000000/3/0
+rouninit = done
+apt = 800401f0/-1/0
+ctxtoken = 800401f0 unwritten
+# 2
+roinit 0 = 00000000
+apt = 00000000/3/0
+other roinit 0 = 00000000
+other apt = 00000000/0/0
+other rouninit = done
+other apt = 800401f0/-1/0
+rouninit = done
+apt = 800401f0/-1/0
+# 4
+apt = 800401f0/-1/0
+ctxtoken = 800401f0 unwritten
+roinit 1 = 00000000
+apt = 00000000/1/0
+ctxtoken = 00000000 some
+roinit 1 = 00000001
+apt = 00000000/1/0
+roinit 0 = 80010106
+apt = 00000000/1/0
+rouninit = done
+apt = 00000000/1/0
+rouninit = done
+apt = 800401f0/-1/0
+ctxtoken = 800401f0 unwritten
+# 5
+other roinit 1 = 00000000
+other apt = 00000000/1/0
+apt = 00000000/1/1
+third apt = 00000000/1/1
+ctxtoken = 00000000 some
+other rouninit = done
+other apt = 800401f0/-1/0
+apt = 800401f0/-1/0
+ctxtoken = 800401f0 unwritten
+# 6
+other roinit 1 = 00000000
+apt = 00000000/1/1
+roinit 0 = 00000000
+apt = 00000000/3/0
+rouninit = done
+apt = 00000000/1/1
+roinit 1 = 00000000
+apt = 00000000/1/0
+rouninit = done
+apt = 00000000/1/1
+other rouninit = done
+apt = 800401f0/-1/0
+# 7
+roinit 2 = 80070057
+apt = 800401f0/-1/0
+roinit 3 = 80070057
+apt = 800401f0/-1/0
+roinit 4 = 80070057
+apt = 800401f0/-1/0
+roinit 8 = 80070057
+apt = 800401f0/-1/0
+roinit 10 = 80070057
+apt = 800401f0/-1/0
+roinit 80000000 = 80070057
+apt = 800401f0/-1/0
+roinit ffffffff = 80070057
+apt = 800401f0/-1/0
+# 8
+roinit 0 = 00000000
+roinit 2 = 80070057
+roinit ffffffff = 80070057
+apt = 00000000/3/0
+rouninit = done
+apt = 800401f0/-1/0
+# 9
+roinit 1 = 00000000
+roinit 2 = 80070057
+roinit ffffffff = 80070057
+apt = 00000000/1/0
+rouninit = done
+apt = 800401f0/-1/0
+# 10
+rouninit = done
+apt = 800401f0/-1/0
+# 11
+roinit 0 = 00000000
+rouninit = done
+apt = 800401f0/-1/0
+rouninit = done
+apt = 800401f0/-1/0
+# 12
+roinit 1 = 00000000
+rouninit = done
+apt = 800401f0/-1/0
+rouninit = done
+apt = 800401f0/-1/0
+# 13
+originate 80004005 my-err = 1
+rouninit = done
+restricted = 00000000 80004005 my-err left 0
+# 14
+putinfo own = 00000000
+own = 2
+rouninit = done
+own = 2
+errorinfo = 00000000 some
+own = 1
+# 15
+originate 80004005 my-err = 1
+couninit = done
+restricted = 00000000 80004005 my-err left 0
+# 16
+putinfo own = 00000000
+own = 2
+couninit = done
+own = 2
+errorinfo = 00000000 some
+own = 1
+# 17
+coinit 2 = 00000000
+apt = 00000000/3/0
+roinit 0 = 00000001
+apt = 00000000/3/0
+roinit 1 = 80010106
+apt = 00000000/3/0
+rouninit = done
+apt = 00000000/3/0
+couninit = done
+apt = 800401f0/-1/0
+# 18
+coinit 2 = 00000000
+roinit 0 = 00000001
+apt = 00000000/3/0
+couninit = done
+apt = 00000000/3/0
+rouninit = done
+apt = 800401f0/-1/0
+# 19
+coinit 2 = 00000000
+roinit 0 = 00000001
+couninit = done
+apt = 00000000/3/0
+couninit = done
+apt = 800401f0/-1/0
+# 20
+coinit 2 = 00000000
+roinit 0 = 00000001
+couninit = done
+couninit = done
+rouninit = done
+apt = 800401f0/-1/0
+# 21
+coinit 2 = 00000000
+roinit 0 = 00000001
+rouninit = done
+apt = 00000000/3/0
+rouninit = done
+apt = 800401f0/-1/0
+# 22
+coinit 2 = 00000000
+roinit 0 = 00000001
+rouninit = done
+rouninit = done
+couninit = done
+apt = 800401f0/-1/0
+# 23
+roinit 0 = 00000000
+apt = 00000000/3/0
+coinit 2 = 00000001
+apt = 00000000/3/0
+coinit 0 = 80010106
+apt = 00000000/3/0
+oleinit = 00000000
+apt = 00000000/3/0
+oleuninit = done
+apt = 00000000/3/0
+couninit = done
+apt = 00000000/3/0
+rouninit = done
+apt = 800401f0/-1/0
+# 24
+coinit 0 = 00000000
+apt = 00000000/1/0
+roinit 1 = 00000001
+apt = 00000000/1/0
+roinit 0 = 80010106
+apt = 00000000/1/0
+rouninit = done
+apt = 00000000/1/0
+couninit = done
+apt = 800401f0/-1/0
+# 25
+coinit 0 = 00000000
+roinit 1 = 00000001
+apt = 00000000/1/0
+couninit = done
+apt = 00000000/1/0
+rouninit = done
+apt = 800401f0/-1/0
+# 26
+coinit 0 = 00000000
+roinit 1 = 00000001
+couninit = done
+apt = 00000000/1/0
+couninit = done
+apt = 800401f0/-1/0
+# 27
+coinit 0 = 00000000
+roinit 1 = 00000001
+rouninit = done
+apt = 00000000/1/0
+rouninit = done
+apt = 800401f0/-1/0
+# 28
+roinit 1 = 00000000
+apt = 00000000/1/0
+coinit 0 = 00000001
+apt = 00000000/1/0
+coinit 2 = 80010106
+apt = 00000000/1/0
+oleinit = 80010106
+apt = 00000000/1/0
+oleuninit = done
+apt = 00000000/1/0
+couninit = done
+apt = 00000000/1/0
+rouninit = done
+apt = 800401f0/-1/0
+# 29
+roinit 0 = 00000000
+couninit = done
+apt = 800401f0/-1/0
+# 30
+roinit 0 = 00000000
+couninit = done
+rouninit = done
+apt = 800401f0/-1/0
+# 31
+coinit 2 = 00000000
+rouninit = done
+apt = 800401f0/-1/0
+couninit = done
+apt = 800401f0/-1/0
+# 32
+roinit 1 = 00000000
+couninit = done
+apt = 800401f0/-1/0
+# 33
+roinit 1 = 00000000
+couninit = done
+rouninit = done
+apt = 800401f0/-1/0
+# 34
+coinit 0 = 00000000
+rouninit = done
+apt = 800401f0/-1/0
+couninit = done
+apt = 800401f0/-1/0
+# 35
+coinit 0 = 00000000
+coinit 0 = 00000001
+originate 80004005 my-err = 1
+couninit = done
+restricted = 00000000 80004005 my-err left 0
+originate 80004005 my-err = 1
+couninit = done
+restricted = 00000001 null
+# 36
+coinit 2 = 00000000
+putinfo own = 00000000
+own = 2
+couninit = done
+own = 1
+errorinfo = 00000001 null
+# 37
+roinit 0 = 00000000
+roinit 0 = 00000001
+originate 80004005 my-err = 1
+rouninit = done
+restricted = 00000000 80004005 my-err left 0
+originate 80004005 my-err = 1
+rouninit = done
+restricted = 00000001 null
+# 38
+roinit 0 = 00000000
+roinit 0 = 00000001
+putinfo own = 00000000
+own = 2
+rouninit = done
+own = 2
+rouninit = done
+own = 1
+errorinfo = 00000001 null
+# 39
+coinit 0 = 00000000
+roinit 1 = 00000001
+originate 80004005 my-err = 1
+rouninit = done
+restricted = 00000000 80004005 my-err left 0
+originate 80004005 my-err = 1
+couninit = done
+restricted = 00000001 null
+# 40
+coinit 0 = 00000000
+roinit 1 = 00000001
+originate 80004005 my-err = 1
+couninit = done
+restricted = 00000000 80004005 my-err left 0
+originate 80004005 my-err = 1
+rouninit = done
+restricted = 00000001 null
+# 41
+coinit 0 = 00000000
+roinit 1 = 00000001
+putinfo own = 00000000
+own = 2
+rouninit = done
+own = 2
+couninit = done
+own = 1
+# 42
+coinit 0 = 00000000
+roinit 1 = 00000001
+putinfo own = 00000000
+own = 2
+couninit = done
+own = 2
+rouninit = done
+own = 1
+# 43
+coinit 2 = 00000000
+originate 80004005 my-err = 1
+roinit 1 = 80010106
+restricted = 00000000 80004005 my-err left 0
+couninit = done
+# 44
+originate 80004005 my-err = 1
+roinit 2 = 80070057
+restricted = 00000000 80004005 my-err left 0
+# 45
+apt = 800401f0/-1/0
+factory My.Class2721 = 800401f0 null
+factory Windows.Data.Xml.Dom.XmlDocument = 800401f0 null
+factory Windows.UI.ViewManagement.UISettings = 800401f0 null
+factory Windows.Storage.ApplicationData = 800401f0 null
+wrongiid Windows.Data.Xml.Dom.XmlDocument = 800401f0 null
+activate My.Class2721 = 800401f0 null
+activate Windows.Data.Xml.Dom.XmlDocument = 800401f0 null
+activate Windows.UI.ViewManagement.UISettings = 800401f0 null
+activate Windows.Storage.ApplicationData = 800401f0 null
+restricted = 00000001 null
+errorinfo = 00000001 null
+# 46
+originate 80004005 my-err = 1
+factory Windows.Data.Xml.Dom.XmlDocument = 800401f0 null
+restricted = 00000000 80004005 my-err left 0
+originate 80004005 my-err = 1
+activate Windows.Data.Xml.Dom.XmlDocument = 800401f0 null
+restricted = 00000000 80004005 my-err left 0
+# 58
+roinit 0 = 00000000
+other roinit 1 = 00000000
+other marshal = 00000000 some
+unmarshal = 00000000 proxy
+other rouninit = done
+callproxy = 80010108 null
+releaseproxy = 0
+rouninit = done
+own = 1

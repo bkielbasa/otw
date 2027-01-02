@@ -96,8 +96,8 @@ pub struct Channel {
     /// last one given.
     numbers: BTreeMap<u32, u32>,
     last_number: u32,
-    /// CoInitialize(Ex) and OleInitialize calls each thread has not undone
-    /// with CoUninitialize yet.
+    /// CoInitialize(Ex), OleInitialize and RoInitialize calls each thread
+    /// has not undone with CoUninitialize or RoUninitialize yet.
     inits: BTreeMap<u32, u32>,
     /// OleInitialize calls each thread has not undone with
     /// OleUninitialize yet (#1738).
@@ -325,11 +325,26 @@ pub fn mta_usage_released(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     }
 }
 
-/// CoUninitialize (OleUninitialize's too) on the calling thread (#1674,
-/// the `cbk` and `dead` lines): the last one for its CoInitialize(Ex)
-/// calls takes it out of its apartment (it is in the implicit MTA after,
-/// while there is one). A single-threaded apartment ends then, the
-/// multithreaded one when its last thread of the program leaves it: the
+/// RoInitialize(initType) on `thread`, as measured on Windows
+/// (roinit2721.cpp, #2721): RO_INIT_SINGLETHREADED (0) joins an STA as
+/// CoInitializeEx(COINIT_APARTMENTTHREADED) does, RO_INIT_MULTITHREADED
+/// (1) the MTA, sharing the thread's apartment and initialization count
+/// with CoInitializeEx and CoUninitialize; any other value answers
+/// E_INVALIDARG.
+pub fn ro_initialize(ctx: &ApiContext, thread: u32, init_type: u32) -> u64 {
+    match init_type {
+        0 => co_initialize(ctx, thread, 0, COINIT_APARTMENTTHREADED),
+        1 => co_initialize(ctx, thread, 0, 0),
+        _ => E_INVALIDARG,
+    }
+}
+
+/// CoUninitialize and RoUninitialize (OleUninitialize's too) on the
+/// calling thread (#1674, #2721,
+/// the `cbk` and `dead` lines): the last one for its CoInitialize(Ex) or
+/// RoInitialize calls takes it out of its apartment (it is in the implicit
+/// MTA after, while there is one). A single-threaded apartment ends then,
+/// the multithreaded one when its last thread of the program leaves it: the
 /// calls waiting for it fail with RPC_E_DISCONNECTED (a callback of its
 /// context's too), the references its marshalled data, the proxies of its
 /// objects and the global interface table hold are let go (its data still
@@ -733,3 +748,7 @@ mod end_tests;
 #[cfg(test)]
 #[path = "apartment_init_tests.rs"]
 mod init_tests;
+
+#[cfg(test)]
+#[path = "roinit_tests.rs"]
+mod roinit_tests;

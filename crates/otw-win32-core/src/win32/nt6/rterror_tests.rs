@@ -10,7 +10,6 @@ use crate::platform::prelude::*;
 
 use super::*;
 use crate::kernel::pe::ImportName;
-use crate::win32::nt6::apartment;
 use crate::win32::nt6::apartment_world::{ole, World, OUT, PERSIST};
 
 const WINDOWS: &str = include_str!("testdata/rterr2683-windows.txt");
@@ -177,7 +176,6 @@ impl Process {
     /// One step's outcome, in the probe's words.
     fn step(&mut self, words: &[&str]) -> String {
         let number = |i: usize| u64::from_str_radix(words[i], 16).unwrap();
-        let ctx = self.w.ctx.clone();
         if ["release", "details", "exception", "headof", "previousof", "push"].contains(&words[0]) && self.slot(words[1]) == 0 {
             return "nothing".into();
         }
@@ -188,10 +186,9 @@ impl Process {
                 let rest: String = b[10..].iter().map(|b| format!("{b:02X}")).collect();
                 format!("{{{first:08X}-{second:04X}-{third:04X}-{:02X}{:02X}-{rest}}}", b[8], b[9])
             }
-            // (The apartment: RoInitialize itself makes none in OTW.)
-            "init" => format!("{:08x}", apartment::co_initialize(&ctx, self.w.thread, 0, 0)),
+            "init" => format!("{:08x}", self.runtime("RoInitialize", &[number(1)])),
             "uninit" => {
-                apartment::uninitialize(&ctx, &mut self.w);
+                self.w.api("RoUninitialize", &[]);
                 "done".into()
             }
             "originate" => {

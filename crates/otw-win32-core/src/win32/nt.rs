@@ -968,7 +968,8 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(1)
         }
         "DeleteProcThreadAttributeList" => ok(0),
-        "WerRegisterRuntimeExceptionModule" | "WerUnregisterRuntimeExceptionModule" | "RoInitialize" => ok(0),
+        "WerRegisterRuntimeExceptionModule" | "WerUnregisterRuntimeExceptionModule" => ok(0),
+        "RoInitialize" => ok(crate::win32::nt6::apartment::ro_initialize(ctx, memory.current_thread(), p(0))),
         // ── Memory of a process (only this one) ──
         // (As this process's VirtualAlloc, with the address and the size
         // whole: one above 4 GiB was the low half's, #2028.)
@@ -2572,8 +2573,19 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         "LCIDToLocaleName" => ok(crate::win32::nt6::locales::lcid_to_locale_name(ctx, memory, p(0), arg(1), p(2), p(3))),
         "LocaleNameToLCID" => ok(crate::win32::nt6::locales::locale_name_to_lcid(ctx, memory, arg(0), p(1))),
         "RoActivateInstance" => {
+            // (class, &instance): out pointer whole, then apartment, then
+            // class name (roinit2721.cpp, #2721).
+            if arg(1) == 0 {
+                return ok(0x8000_4003); // E_POINTER
+            }
             let _ = memory.write_ptr_at(arg(1), 0);
-            ok(0x8004_0154)
+            if crate::win32::nt6::apartment::apartment_type(ctx, memory.current_thread()).is_none() {
+                return ok(0x8004_01F0); // CO_E_NOTINITIALIZED
+            }
+            if hstring_text(memory, arg(0)).is_empty() {
+                return ok(0x8007_0057); // E_INVALIDARG
+            }
+            ok(0x8004_0154) // REGDB_E_CLASSNOTREG
         }
         // WINMM's timer: milliseconds since start.
         "timeGetTime" => ok(ctx.shared.borrow().ticks() & 0xFFFF_FFFF),
@@ -2726,21 +2738,26 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             ok(memory.read_ptr_at(arg(0) + u64::from(HSTRING_TEXT)).unwrap_or(0))
         }
         "WindowsDeleteString" => ok(0),
-        // (class, iid, &factory): the classes OTW has (winrt).
+        // (class, iid, &factory): the classes OTW has (winrt), once the
+        // thread is in an apartment or the implicit MTA (#2721).
         "RoGetActivationFactory" => {
-            let class = hstring_text(memory, arg(0));
-            if std::env::var_os("OTW_TRACE_COM").is_some() {
-                eprintln!("[winrt] RoGetActivationFactory {class}");
+            if arg(2) == 0 {
+                return ok(0x8000_4003); // E_POINTER
             }
             // (The IID and out pointer whole: a 64-bit program's may be
             // above 4 GiB, #1653.)
-            ok(crate::win32::dlls::registry::activation_factory(ctx, memory, &class, arg(1), arg(2)).unwrap_or_else(|| {
-                // Not a class OTW has.
-                if arg(2) != 0 {
-                    crate::win32::nt6::typeinfo::write_ptr(memory, arg(2), 0);
-                }
-                0x8004_0154 // REGDB_E_CLASSNOTREG
-            }))
+            crate::win32::nt6::typeinfo::write_ptr(memory, arg(2), 0);
+            if crate::win32::nt6::apartment::apartment_type(ctx, memory.current_thread()).is_none() {
+                return ok(0x8004_01F0); // CO_E_NOTINITIALIZED
+            }
+            let class = hstring_text(memory, arg(0));
+            if class.is_empty() {
+                return ok(0x8007_0057); // E_INVALIDARG
+            }
+            if std::env::var_os("OTW_TRACE_COM").is_some() {
+                eprintln!("[winrt] RoGetActivationFactory {class}");
+            }
+            ok(crate::win32::dlls::registry::activation_factory(ctx, memory, &class, arg(1), arg(2)).unwrap_or(0x8004_0154))
         }
         _ => None,
     }
