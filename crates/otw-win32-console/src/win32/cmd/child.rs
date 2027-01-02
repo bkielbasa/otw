@@ -40,7 +40,7 @@ use crate::platform::prelude::*;
 
 use super::exec::{builtin_split, is_batch, split_command, Outcome};
 use super::host::Error;
-use super::parse::{is_delimiter, For, ForKind, If, Node, Op, Redirect, Simple, Target, Test};
+use super::parse::{is_delimiter, For, ForKind, If, Node, Op, Redirect, Target, Test};
 use super::path::{self, drive_of};
 use super::{Cmd, Io};
 
@@ -69,10 +69,13 @@ impl Cmd<'_> {
 
     /// Whether a side is a program run as it is (not a built-in, one of
     /// OTW's stand-in tools, a batch file or anything but one command).
-    fn runs_directly(&mut self, node: &Node) -> bool {
+    fn runs_directly(&mut self, mut node: &Node) -> bool {
+        while let Node::Quiet(inner) = node {
+            node = inner;
+        }
         let Node::Simple(simple) = node else { return false };
         let text = self.late(&simple.text);
-        let text = text.trim_start_matches(|c: char| is_delimiter(c) || c == '@');
+        let text = text.trim_start_matches(is_delimiter);
         let (word, rest) = split_command(text);
         if word.is_empty() || (word.len() == 2 && drive_of(word).is_some() && rest.trim().is_empty()) {
             return false;
@@ -100,14 +103,15 @@ impl Cmd<'_> {
             self.locals = locals;
             return outcome;
         };
-        let text = match node {
+        let mut inner = node;
+        while let Node::Quiet(next) = inner {
+            inner = next;
+        }
+        let text = match inner {
             // A side's own `@` is not written out (cmdline-for), one in
             // a block or a body is (`( @ echo x )`).
-            Node::Simple(simple) => {
-                let plain = Node::Simple(Simple { quiet: false, ..simple.clone() });
-                unparse(&plain, &mut |text| self.late(text))
-            }
-            _ => unparse(node, &mut |text| self.expand_for_vars(text)),
+            Node::Simple(_) => unparse(inner, &mut |text| self.late(text)),
+            _ => unparse(inner, &mut |text| self.expand_for_vars(text)),
         };
         let line = format!("{}  /S /D /c\" {text}\"", program_word(&comspec));
         self.start_program(&comspec, &line, io, wait)
@@ -177,9 +181,9 @@ fn program_word(program: &str) -> String {
 pub(super) fn unparse(node: &Node, fix: &mut dyn FnMut(&str) -> String) -> String {
     match node {
         Node::Nothing => String::new(),
+        Node::Quiet(inner) => format!("@ {}", unparse(inner, fix)),
         Node::Simple(simple) => {
-            let mut text = String::from(if simple.quiet { "@ " } else { "" });
-            text.push_str(&fix(&simple.text));
+            let mut text = fix(&simple.text);
             // With redirections: the command with its blanks (those
             // before the first redirection and after the last), then the
             // redirections a blank apart (` ver  1>nul`, `echo x 2>nul`
