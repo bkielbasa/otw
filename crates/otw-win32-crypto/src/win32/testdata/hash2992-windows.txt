@@ -1,0 +1,204 @@
+bhd plain valid_abc: st=00000000 err=4660 fin=b0096cd0130025150e773c7874c6f5b30bc2a44d8d6539fd57a45fa3a4597f35
+bhd plain valid_zero: st=00000000 err=4660 fin=unchanged
+bhd plain null_zero: st=00000000 err=4660 fin=unchanged
+bhd plain null_len3: raised c0000005 op=0 at=0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd plain nowhere_zero: st=00000000 err=4660 fin=unchanged
+bhd plain nowhere_len3: raised c0000005 op=0 at=0x77 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd plain res_zero: st=00000000 err=4660 fin=unchanged
+bhd plain res_len3: raised c0000005 op=0 at=unmapped_res+0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd plain na_zero: st=00000000 err=4660 fin=unchanged
+bhd plain na_len3: raised c0000005 op=0 at=unmapped_na+0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd plain cross_res_short: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=ca73febdbe4328bf776b8629f3fdde6af91505827c76f4c943ab84a5e43076ff
+bhd plain cross_na_short: raised c0000005 op=0 at=pair_na+4096 err=4660 fin=ca73febdbe4328bf776b8629f3fdde6af91505827c76f4c943ab84a5e43076ff
+bhd plain cross_res_block: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=16cf87c65089c599df5c0062c3a910cfd0c88b44ecb359352ac90c3f74e032a9
+bhd plain bad_flags_valid: st=c000000d err=4660 fin=unchanged
+bhd plain bad_flags_null3: st=c000000d err=4660 fin=unchanged
+bhd plain bad_flags_res3: st=c000000d err=4660 fin=unchanged
+bhd pseudo valid_abc: st=00000000 err=4660 fin=b0096cd0130025150e773c7874c6f5b30bc2a44d8d6539fd57a45fa3a4597f35
+bhd pseudo valid_zero: st=00000000 err=4660 fin=unchanged
+bhd pseudo null_zero: st=00000000 err=4660 fin=unchanged
+bhd pseudo null_len3: raised c0000005 op=0 at=0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd pseudo nowhere_zero: st=00000000 err=4660 fin=unchanged
+bhd pseudo nowhere_len3: raised c0000005 op=0 at=0x77 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd pseudo res_zero: st=00000000 err=4660 fin=unchanged
+bhd pseudo res_len3: raised c0000005 op=0 at=unmapped_res+0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd pseudo na_zero: st=00000000 err=4660 fin=unchanged
+bhd pseudo na_len3: raised c0000005 op=0 at=unmapped_na+0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd pseudo cross_res_short: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=ca73febdbe4328bf776b8629f3fdde6af91505827c76f4c943ab84a5e43076ff
+bhd pseudo cross_na_short: raised c0000005 op=0 at=pair_na+4096 err=4660 fin=ca73febdbe4328bf776b8629f3fdde6af91505827c76f4c943ab84a5e43076ff
+bhd pseudo cross_res_block: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=16cf87c65089c599df5c0062c3a910cfd0c88b44ecb359352ac90c3f74e032a9
+bhd pseudo bad_flags_valid: st=c000000d err=4660 fin=unchanged
+bhd pseudo bad_flags_null3: st=c000000d err=4660 fin=unchanged
+bhd pseudo bad_flags_res3: st=c000000d err=4660 fin=unchanged
+bhd reusable valid_abc: st=00000000 err=4660 fin=b0096cd0130025150e773c7874c6f5b30bc2a44d8d6539fd57a45fa3a4597f35
+bhd reusable valid_zero: st=00000000 err=4660 fin=unchanged
+bhd reusable null_zero: st=00000000 err=4660 fin=unchanged
+bhd reusable null_len3: raised c0000005 op=0 at=0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd reusable nowhere_zero: st=00000000 err=4660 fin=unchanged
+bhd reusable nowhere_len3: raised c0000005 op=0 at=0x77 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd reusable res_zero: st=00000000 err=4660 fin=unchanged
+bhd reusable res_len3: raised c0000005 op=0 at=unmapped_res+0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd reusable na_zero: st=00000000 err=4660 fin=unchanged
+bhd reusable na_len3: raised c0000005 op=0 at=unmapped_na+0 err=4660 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+bhd reusable cross_res_short: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=ca73febdbe4328bf776b8629f3fdde6af91505827c76f4c943ab84a5e43076ff
+bhd reusable cross_na_short: raised c0000005 op=0 at=pair_na+4096 err=4660 fin=ca73febdbe4328bf776b8629f3fdde6af91505827c76f4c943ab84a5e43076ff
+bhd reusable cross_res_block: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=16cf87c65089c599df5c0062c3a910cfd0c88b44ecb359352ac90c3f74e032a9
+bhd reusable bad_flags_valid: st=c000000d err=4660 fin=unchanged
+bhd reusable bad_flags_null3: st=c000000d err=4660 fin=unchanged
+bhd reusable bad_flags_res3: st=c000000d err=4660 fin=unchanged
+bhd hmac valid_abc: st=00000000 err=4660 fin=4b8cdae82e9448cf3f571da5981c8ebeeaed944b419f927d9e91abdb4b8f6c04
+bhd hmac valid_zero: st=00000000 err=4660 fin=unchanged
+bhd hmac null_zero: st=00000000 err=4660 fin=unchanged
+bhd hmac null_len3: raised c0000005 op=0 at=0 err=4660 fin=53f72a1792853f080ba748451a47ca600b7cf679027f36317a51c5225c92b34f
+bhd hmac nowhere_zero: st=00000000 err=4660 fin=unchanged
+bhd hmac nowhere_len3: raised c0000005 op=0 at=0x77 err=4660 fin=53f72a1792853f080ba748451a47ca600b7cf679027f36317a51c5225c92b34f
+bhd hmac res_zero: st=00000000 err=4660 fin=unchanged
+bhd hmac res_len3: raised c0000005 op=0 at=unmapped_res+0 err=4660 fin=53f72a1792853f080ba748451a47ca600b7cf679027f36317a51c5225c92b34f
+bhd hmac na_zero: st=00000000 err=4660 fin=unchanged
+bhd hmac na_len3: raised c0000005 op=0 at=unmapped_na+0 err=4660 fin=53f72a1792853f080ba748451a47ca600b7cf679027f36317a51c5225c92b34f
+bhd hmac cross_res_short: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=4ac19fb4e4ca21c7f121bcb7cf7af9f6d613c5992f83e97d8565dc25958f7648
+bhd hmac cross_na_short: raised c0000005 op=0 at=pair_na+4096 err=4660 fin=4ac19fb4e4ca21c7f121bcb7cf7af9f6d613c5992f83e97d8565dc25958f7648
+bhd hmac cross_res_block: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=cf5c293e3ba70a1b6ea37df1793ed68c703b12a7f648b4974f6dde19e701101d
+bhd hmac bad_flags_valid: st=c000000d err=4660 fin=unchanged
+bhd hmac bad_flags_null3: st=c000000d err=4660 fin=unchanged
+bhd hmac bad_flags_res3: st=c000000d err=4660 fin=unchanged
+bhd cmac valid_abc: st=00000000 err=4660 fin=2c82ee00c4c24122ea3714eae791ecc5
+bhd cmac valid_zero: st=00000000 err=4660 fin=unchanged
+bhd cmac null_zero: st=00000000 err=4660 fin=unchanged
+bhd cmac null_len3: raised c0000005 op=0 at=0 err=4660 fin=unchanged
+bhd cmac nowhere_zero: st=00000000 err=4660 fin=unchanged
+bhd cmac nowhere_len3: raised c0000005 op=0 at=0x77 err=4660 fin=unchanged
+bhd cmac res_zero: st=00000000 err=4660 fin=unchanged
+bhd cmac res_len3: raised c0000005 op=0 at=unmapped_res+0 err=4660 fin=unchanged
+bhd cmac na_zero: st=00000000 err=4660 fin=unchanged
+bhd cmac na_len3: raised c0000005 op=0 at=unmapped_na+0 err=4660 fin=unchanged
+bhd cmac cross_res_short: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=unchanged
+bhd cmac cross_na_short: raised c0000005 op=0 at=pair_na+4096 err=4660 fin=unchanged
+bhd cmac cross_res_block: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=d82459c6a5fa827928802acf4c546f3a
+bhd cmac bad_flags_valid: st=c000000d err=4660 fin=unchanged
+bhd cmac bad_flags_null3: st=c000000d err=4660 fin=unchanged
+bhd cmac bad_flags_res3: st=c000000d err=4660 fin=unchanged
+bhd gmac_iv valid_abc: st=00000000 err=4660 fin=620c7496b7ce02e62bed322e467cd0f2
+bhd gmac_iv valid_zero: st=00000000 err=4660 fin=unchanged
+bhd gmac_iv null_zero: st=00000000 err=4660 fin=unchanged
+bhd gmac_iv null_len3: raised c0000005 op=0 at=0 err=4660 fin=unchanged
+bhd gmac_iv nowhere_zero: st=00000000 err=4660 fin=unchanged
+bhd gmac_iv nowhere_len3: raised c0000005 op=0 at=0x77 err=4660 fin=unchanged
+bhd gmac_iv res_zero: st=00000000 err=4660 fin=unchanged
+bhd gmac_iv res_len3: raised c0000005 op=0 at=unmapped_res+0 err=4660 fin=unchanged
+bhd gmac_iv na_zero: st=00000000 err=4660 fin=unchanged
+bhd gmac_iv na_len3: raised c0000005 op=0 at=unmapped_na+0 err=4660 fin=unchanged
+bhd gmac_iv cross_res_short: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=unchanged
+bhd gmac_iv cross_na_short: raised c0000005 op=0 at=pair_na+4096 err=4660 fin=unchanged
+bhd gmac_iv cross_res_block: raised c0000005 op=0 at=pair_res+4096 err=4660 fin=d2fee6d290c3046aaf89a139bc30f7ce
+bhd gmac_iv bad_flags_valid: st=c000000d err=4660 fin=unchanged
+bhd gmac_iv bad_flags_null3: st=c000000d err=4660 fin=unchanged
+bhd gmac_iv bad_flags_res3: st=c000000d err=4660 fin=unchanged
+bhd gmac_noiv valid_abc: st=c000042a err=4660 fin=st:c000042a
+bhd gmac_noiv valid_zero: st=00000000 err=4660 fin=st:c000042a
+bhd gmac_noiv null_zero: st=00000000 err=4660 fin=st:c000042a
+bhd gmac_noiv null_len3: st=c000042a err=4660 fin=st:c000042a
+bhd gmac_noiv nowhere_zero: st=00000000 err=4660 fin=st:c000042a
+bhd gmac_noiv nowhere_len3: st=c000042a err=4660 fin=st:c000042a
+bhd gmac_noiv res_zero: st=00000000 err=4660 fin=st:c000042a
+bhd gmac_noiv res_len3: st=c000042a err=4660 fin=st:c000042a
+bhd gmac_noiv na_zero: st=00000000 err=4660 fin=st:c000042a
+bhd gmac_noiv na_len3: st=c000042a err=4660 fin=st:c000042a
+bhd gmac_noiv cross_res_short: st=c000042a err=4660 fin=st:c000042a
+bhd gmac_noiv cross_na_short: st=c000042a err=4660 fin=st:c000042a
+bhd gmac_noiv cross_res_block: st=c000042a err=4660 fin=st:c000042a
+bhd gmac_noiv bad_flags_valid: st=c000000d err=4660 fin=st:c000042a
+bhd gmac_noiv bad_flags_null3: st=c000000d err=4660 fin=st:c000042a
+bhd gmac_noiv bad_flags_res3: st=c000000d err=4660 fin=st:c000042a
+bhd_prec nullh_valid: st=c0000008 err=4660
+bhd_prec nullh_null0: st=c0000008 err=4660
+bhd_prec nullh_null3: st=c0000008 err=4660
+bhd_prec nullh_res0: st=c0000008 err=4660
+bhd_prec nullh_res3: st=c0000008 err=4660
+bhd_prec nullh_flags: st=c0000008 err=4660
+bhd_prec bogush_valid: st=c0000008 err=4660
+bhd_prec bogush_null3: st=c0000008 err=4660
+bhd_prec bogush_res3: st=c0000008 err=4660
+bhd_prec finished_valid3: st=c0000008 err=4660
+bhd_prec finished_valid0: st=c0000008 err=4660
+bhd_prec finished_null0: st=c0000008 err=4660
+bhd_prec finished_null3: st=c0000008 err=4660
+bhd_prec finished_res0: st=c0000008 err=4660
+bhd_prec finished_res3: st=c0000008 err=4660
+bhd_prec finished_flags: st=c000000d err=4660
+bhash plain_valid: st=00000000 err=4660 out=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+bhash plain_valid0: st=00000000 err=4660 out=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+bhash plain_null0: st=00000000 err=4660 out=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+bhash plain_null3: raised c0000005 op=0 at=0 err=4660 out=unwritten
+bhash plain_nowhere0: st=00000000 err=4660 out=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+bhash plain_nowhere3: raised c0000005 op=0 at=0x77 err=4660 out=unwritten
+bhash plain_res0: st=00000000 err=4660 out=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+bhash plain_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660 out=unwritten
+bhash plain_na0: st=00000000 err=4660 out=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+bhash plain_na3: raised c0000005 op=0 at=unmapped_na+0 err=4660 out=unwritten
+bhash plain_cross: raised c0000005 op=0 at=pair_res+4096 err=4660 out=unwritten
+bhash plain_badlen_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660 out=unwritten
+bhash plain_nullout_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660
+bhash plain_nullout_valid: st=c000000d err=4660
+bhash plain_sec_res3: st=c000000d err=4660 out=unwritten
+bhash plain_nullalg_res3: st=c0000008 err=4660 out=unwritten
+bhash plain_bogusalg_res3: st=c0000008 err=4660 out=unwritten
+bhash hmac_valid: st=00000000 err=4660 out=9c196e32dc0175f86f4b1cb89289d6619de6bee699e4c378e68309ed97a1a6ab
+bhash hmac_in_null0: st=00000000 err=4660 out=5d5d139563c95b5967b9bd9a8c9b233a9dedb45072794cd232dc1b74832607d0
+bhash hmac_in_null3: raised c0000005 op=0 at=0 err=4660 out=unwritten
+bhash hmac_in_res0: st=00000000 err=4660 out=5d5d139563c95b5967b9bd9a8c9b233a9dedb45072794cd232dc1b74832607d0
+bhash hmac_in_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660 out=unwritten
+bhash hmac_in_cross: raised c0000005 op=0 at=pair_res+4096 err=4660 out=unwritten
+bhash hmac_sec_null0: st=00000000 err=4660 out=fd7adb152c05ef80dccf50a1fa4c05d5a3ec6da95575fc312ae7c5d091836351
+bhash hmac_sec_null3: raised c0000005 op=0 at=0 err=4660 out=unwritten
+bhash hmac_sec_res0: st=00000000 err=4660 out=fd7adb152c05ef80dccf50a1fa4c05d5a3ec6da95575fc312ae7c5d091836351
+bhash hmac_sec_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660 out=unwritten
+bhash hmac_sec_cross: raised c0000005 op=0 at=pair_res+4096 err=4660 out=unwritten
+bhash hmac_badlen_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660 out=unwritten
+bhash hmac_nullout_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660
+bhash cmac_valid: st=00000000 err=4660 out=be6860f88601597b647dc5b2a07fc0ad
+bhash cmac_in_null0: st=00000000 err=4660 out=bb1d6929e95937287fa37d129b756746
+bhash cmac_in_null3: raised c0000005 op=0 at=0 err=4660 out=unwritten
+bhash cmac_in_res0: st=00000000 err=4660 out=bb1d6929e95937287fa37d129b756746
+bhash cmac_in_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660 out=unwritten
+bhash cmac_in_cross: raised c0000005 op=0 at=pair_res+4096 err=4660 out=unwritten
+bhash cmac_sec_null0: st=c000000d err=4660 out=unwritten
+bhash cmac_sec_null16: raised c0000005 op=0 at=0 err=4660 out=unwritten
+bhash cmac_sec_res16: raised c0000005 op=0 at=unmapped_res+0 err=4660 out=unwritten
+bhash cmac_sec_cross: raised c0000005 op=0 at=pair_res+4096 err=4660 out=unwritten
+bhash cmac_badlen_res3: raised c0000005 op=0 at=unmapped_res+0 err=4660 out=unwritten
+bhash gmac_in_null3: st=c000042a err=4660 out=unwritten
+bhash gmac_in_res3: st=c000042a err=4660 out=unwritten
+chd valid_abc: ok=1 err=00001234 fin=b0096cd0130025150e773c7874c6f5b30bc2a44d8d6539fd57a45fa3a4597f35
+chd valid_zero: ok=1 err=00001234 fin=unchanged
+chd null_zero: ok=1 err=00001234 fin=unchanged
+chd null_len3: ok=0 err=80090005 fin=unchanged
+chd nowhere_zero: ok=1 err=00001234 fin=unchanged
+chd nowhere_len3: ok=0 err=00000057 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+chd res_zero: ok=1 err=00001234 fin=unchanged
+chd res_len3: ok=0 err=00000057 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+chd na_zero: ok=1 err=00001234 fin=unchanged
+chd na_len3: ok=0 err=00000057 fin=f9b6006c5ed06573241cc68f1a7ac11ea42cf7fe8f60e9eec60b658008574ff3
+chd cross_res_short: ok=0 err=00000057 fin=ca73febdbe4328bf776b8629f3fdde6af91505827c76f4c943ab84a5e43076ff
+chd cross_na_short: ok=0 err=00000057 fin=ca73febdbe4328bf776b8629f3fdde6af91505827c76f4c943ab84a5e43076ff
+chd cross_res_block: ok=0 err=00000057 fin=16cf87c65089c599df5c0062c3a910cfd0c88b44ecb359352ac90c3f74e032a9
+chd userdata_flag: ok=1 err=00001234 fin=b0096cd0130025150e773c7874c6f5b30bc2a44d8d6539fd57a45fa3a4597f35
+chd bad_flags_valid: ok=0 err=80090009 fin=unchanged
+chd bad_flags_null3: ok=0 err=80090009 fin=unchanged
+chd bad_flags_res3: ok=0 err=80090009 fin=unchanged
+chd_prec nullh_valid: ok=0 err=00000057
+chd_prec nullh_null0: ok=0 err=00000057
+chd_prec nullh_null3: ok=0 err=00000057
+chd_prec nullh_res0: ok=0 err=00000057
+chd_prec nullh_res3: ok=0 err=00000057
+chd_prec bogush_valid: ok=0 err=00000057
+chd_prec bogush_null3: ok=0 err=00000057
+chd_prec bogush_res3: ok=0 err=00000057
+chd_prec finished_valid3: ok=0 err=8009000c
+chd_prec finished_valid0: ok=1 err=00001234
+chd_prec finished_null0: ok=1 err=00001234
+chd_prec finished_null3: ok=0 err=80090005
+chd_prec finished_res0: ok=1 err=00001234
+chd_prec finished_res3: ok=0 err=8009000c
+chd_prec finished_flags: ok=0 err=80090009
+done
