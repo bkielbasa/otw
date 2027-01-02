@@ -239,7 +239,7 @@ fn keep(shared: &mut SharedState, placing: &Placing, earlier: &Region) -> Option
 /// WS_CLIPCHILDREN: not measured, erased as its children.)
 pub(super) fn erase_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
     let (erase, clip_children) = match ctx.shared.borrow().gui.window(hwnd) {
-        Some(window) => (window.erase, window.style & WS_CLIPCHILDREN != 0),
+        Some(window) => (window.erase && !window.update.is_empty(), window.style & WS_CLIPCHILDREN != 0),
         None => return,
     };
     if erase {
@@ -264,7 +264,7 @@ pub(super) fn erase_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u3
     let children = children(&ctx.shared.borrow().gui, hwnd);
     for child in children {
         let (visible, erase, nc_dirty) = match ctx.shared.borrow().gui.window(child) {
-            Some(window) => (window.visible, window.erase, window.nc_dirty),
+            Some(window) => (window.visible, window.erase && !window.update.is_empty(), window.nc_dirty),
             None => continue,
         };
         if !visible {

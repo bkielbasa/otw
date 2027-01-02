@@ -118,6 +118,22 @@ pub(super) fn hide_child_with_redraw_off(ctx: &ApiContext, hwnd: u32) {
     shared.gui.mark_dirty();
 }
 
+/// Erase `parent` at once after a shown child inside it was hidden or
+/// destroyed, before the child's WM_WINDOWPOSCHANGED (#3042;
+/// `eraseflag3004.c`, run 52706773852, cases D01 and DVI): Windows sends
+/// WM_ERASEBKGND inside DestroyWindow and ShowWindow(SW_HIDE) while the
+/// parent's redraw is on, so turning redraw off and on right after with no
+/// WM_PAINT still leaves the parent's background in the child's place.
+pub(super) fn erase_parent_now(ctx: &ApiContext, memory: &mut dyn GuestMemory, parent: u32) {
+    let shown = {
+        let shared = ctx.shared.borrow();
+        parent != 0 && is_visible_chain(&shared.gui, parent) && !redraw_is_off(&shared.gui, parent)
+    };
+    if shown {
+        super::keptbits::erase_now(ctx, memory, parent);
+    }
+}
+
 /// DefWindowProc's WM_SETREDRAW: `on` gives the window WS_VISIBLE, else
 /// it is taken. Answers 0.
 pub(super) fn set_redraw(ctx: &ApiContext, hwnd: u32, on: bool) -> u32 {

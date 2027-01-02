@@ -681,9 +681,7 @@ fn erase_parents(ctx: &ApiContext, memory: &mut dyn GuestMemory, placements: &[P
         }
     }
     for parent in parents {
-        if is_visible_chain(&ctx.shared.borrow().gui, parent) {
-            super::keptbits::erase_now(ctx, memory, parent);
-        }
+        super::redraw::erase_parent_now(ctx, memory, parent);
     }
 }
 
@@ -716,6 +714,7 @@ fn finish_placing(ctx: &ApiContext, memory: &mut dyn GuestMemory, p: &mut Placem
         flags &= !SWP_HIDEWINDOW;
     } else if flags & SWP_HIDEWINDOW != 0 && visible {
         show_window_quietly(ctx, memory, hwnd, 0);
+        p.erase_parent |= p.style & WS_CHILD != 0 && flags & (SWP_NOREDRAW | SWP_DEFERERASE) == 0;
         shown = true;
         flags &= !SWP_SHOWWINDOW;
     }

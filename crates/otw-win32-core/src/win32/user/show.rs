@@ -281,6 +281,9 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             }
             shared.gui.mark_dirty();
         }
+        if !show && child && tell {
+            redraw::erase_parent_now(ctx, memory, parent);
+        }
         if tell {
             // A top-level window is activated before its
             // WM_WINDOWPOSCHANGED: the window that was active is told,
