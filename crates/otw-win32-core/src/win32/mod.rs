@@ -376,8 +376,9 @@ pub const BUILTIN_PROCS: &[&str] = &[
     "OTW_UpDownBuddyProc",
     // The trackbar (#916).
     "OTW_TrackbarProc",
-    // The SysLink control (#960).
+    // The SysLink control (#960) and SysPager (#2569).
     "OTW_SysLinkProc",
+    "OTW_PagerProc",
     // A tooltip's subclass of its tools' windows (TTF_SUBCLASS, #729).
     "OTW_TooltipSubclassProc",
     // OLE's clipboard window (#669).
