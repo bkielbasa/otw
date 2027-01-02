@@ -52,6 +52,75 @@ pub(super) fn run_others_or_script(ctx: &ApiContext, memory: &mut dyn GuestMemor
     turns != Turns::Nobody
 }
 
+/// Which thread among those pumping messages (`GuiState::script_pumps`)
+/// feeds the headless script (#2998): the active or focused window's
+/// thread when that thread pumps messages, else the first thread if it
+/// pumps messages, else the first worker that does. With
+/// `OTW_PARALLEL_THREADS=1` a dialog on a worker thread then feeds the
+/// script when the first thread waits on something else (or sits idle
+/// behind the dialog), without a background worker running ahead when the
+/// first thread feeds it.
+fn script_feeder(gui: &GuiState) -> Option<u32> {
+    let focus = if gui.focus_hwnd != 0 { gui.focus_hwnd } else { gui.active_hwnd };
+    let owner = gui.window(focus).map(|w| w.thread).filter(|&t| t != 0);
+    if let Some(owner) = owner.filter(|owner| gui.script_pumps.iter().any(|&(t, _)| t == *owner)) {
+        return Some(owner);
+    }
+    gui.script_pumps
+        .iter()
+        .find(|&&(_, worker)| !worker)
+        .or_else(|| gui.script_pumps.first())
+        .map(|&(t, _)| t)
+}
+
+/// Note that `memory`'s thread waits for messages, and return whether it is
+/// the one thread of the process that feeds the headless script (#2998).
+pub fn may_feed_script(ctx: &ApiContext, memory: &dyn GuestMemory) -> bool {
+    if memory.has_host() {
+        return false;
+    }
+    let (thread, worker) = (memory.current_thread(), memory.is_worker());
+    let mut shared = ctx.shared.borrow_mut();
+    let gui = &mut shared.gui;
+    if !gui.script_pumps.iter().any(|&(t, _)| t == thread) {
+        gui.script_pumps.push((thread, worker));
+    }
+    script_feeder(gui) == Some(thread)
+}
+
+/// `thread` is blocking on something other than messages (or ended):
+/// another message-pumping thread may take over feeding the script (#2998).
+pub fn leaves_script_pump(ctx: &ApiContext, thread: u32) {
+    ctx.shared.borrow_mut().gui.script_pumps.retain(|&(t, _)| t != thread);
+}
+
+/// What one idle look of `fetch_message` did with the headless script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ScriptLook {
+    /// Display attached, another thread feeds it, or nothing left to feed.
+    None,
+    /// A timed step (`t`, `f`, `c`, `p`) is still counting down.
+    Waiting,
+    /// One step was fed.
+    Fed,
+}
+
+/// Take at most one due step of the headless script for `fetch_message`.
+pub(super) fn step_script_in_fetch(ctx: &ApiContext, memory: &dyn GuestMemory) -> ScriptLook {
+    if !may_feed_script(ctx, memory) {
+        return ScriptLook::None;
+    }
+    let due = ctx.shared.borrow().gui.script_until.is_none_or(|until| std::time::Instant::now() >= until);
+    if !due {
+        return ScriptLook::Waiting;
+    }
+    if feed_script(ctx) {
+        ScriptLook::Fed
+    } else {
+        ScriptLook::None
+    }
+}
+
 /// Whether a script (`OTW_INPUT`) begins with a timed wait (`t n`).
 pub(crate) fn starts_with_timed_wait(script: &str) -> bool {
     let first = script.split(';').map(str::trim).find(|c| !c.is_empty()).unwrap_or("");

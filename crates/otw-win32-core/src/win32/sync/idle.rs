@@ -431,6 +431,7 @@ pub(super) fn limit(ctx: &ApiContext, memory: &dyn GuestMemory, now: u64, ms: u6
 /// threads that could go on (`run_ready_threads`) and found none.
 pub fn wait_in_place(ctx: &ApiContext, memory: &mut dyn GuestMemory, keys: &[u64], changes: Option<u64>, sockets: Option<u64>, limit_ms: Option<u64>) {
     let (pid, thread) = (ctx.shared.borrow().pid, memory.current_thread());
+    crate::win32::user::leaves_script_pump(ctx, thread);
     let _waiting = waiting(ctx, &*memory);
     let extra = extra(ctx, memory);
     let mut list = [0u64; 12];
