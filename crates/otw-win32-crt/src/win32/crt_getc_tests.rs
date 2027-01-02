@@ -180,19 +180,23 @@ fn a_binary_byte_is_itself() {
 
 #[test]
 fn ungetc_comes_first_and_the_buffer_after_it() {
-    same("getc-unget", b"abcdef", 3, |p, _| {
+    same("getc-unget", b"abcdef", 5, |p, _| {
         let file = p.open("rb");
+        // Before a fill, a byte given back goes the usual way; the next
+        // read fills the buffer.
+        assert_eq!(p.int("ungetc", &[u64::from(b'W'), file]), i32::from(b'W'));
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'W'));
         assert_eq!(p.int("fgetc", &[file]), i32::from(b'a')); // The fill.
         assert_eq!(p.int("fgetc", &[file]), i32::from(b'b')); // Taken: 1.
         assert_eq!(p.int("ungetc", &[u64::from(b'X'), file]), i32::from(b'X'));
         assert_eq!(p.int("ftell", &[file]), 1);
-        assert_eq!(p.int("fgetc", &[file]), i32::from(b'X'));
-        assert_eq!(p.int("fgetc", &[file]), i32::from(b'c')); // 2.
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'X')); // 2.
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'c')); // 3.
         assert_eq!(p.int("ungetc", &[u64::from(b'Y'), file]), i32::from(b'Y'));
-        // fseek forgets the character given back.
+        // fseek within the binary fill moves past it.
         assert_eq!(p.int("fseek", &[file, 4, 0]), 0);
-        assert_eq!(p.int("fgetc", &[file]), i32::from(b'e'));
-        assert_eq!(p.int("fgetc", &[file]), i32::from(b'f')); // 3.
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'e')); // 4.
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'f')); // 5.
         assert_eq!(p.int("fgetc", &[file]), EOF);
         // After the end one can be given back, and is read.
         assert_eq!(p.int("ungetc", &[u64::from(b'Z'), file]), i32::from(b'Z'));

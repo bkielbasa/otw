@@ -1686,9 +1686,13 @@ fn answered(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
             put_c(memory, arg(0), &line);
             ok(arg(0))
         }
-        "ungetc" | "ungetwc" => {
+        "ungetc" => match stream_ungetc(ctx, arg(1), p(0)) {
+            Some(byte) => ok(u64::from(byte)),
+            None => signed(-1),
+        },
+        "ungetwc" => {
             let c = p(0);
-            if c == u32::MAX || (name == "ungetwc" && c == 0xFFFF) {
+            if c == u32::MAX || c == 0xFFFF {
                 return ok(c as u64);
             }
             update_stream(ctx, arg(1), |s| {

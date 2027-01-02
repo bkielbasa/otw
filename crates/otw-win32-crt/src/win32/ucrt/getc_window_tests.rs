@@ -87,6 +87,7 @@ impl Memory for Running {
 struct Program {
     ctx: ApiContext,
     memory: Running,
+    dll: &'static str,
     /// The system calls made.
     calls: u32,
     /// The characters the program's own code answered.
@@ -95,8 +96,16 @@ struct Program {
 
 impl Program {
     fn new(ptr_size: u32) -> Self {
+        Self::with_dll(UCRT, ptr_size, false)
+    }
+
+    fn with_dll(dll: &'static str, ptr_size: u32, arm64: bool) -> Self {
         let ctx = ApiContext::default();
-        ctx.shared.borrow_mut().x64 = ptr_size == 8;
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.x64 = ptr_size == 8;
+            shared.arm64 = arm64;
+        }
         let mut code = vec![0xF4; (RETURN - FGETC) as usize + 1];
         for (at, native) in [(FGETC, &FGETC_X64[..]), (UNGETC, &UNGETC_X64[..])] {
             let native: &'static [u8] = native;
@@ -107,7 +116,7 @@ impl Program {
         for thread in 1..=3u32 {
             memory.write_u32(TEB as u32 + thread * 0x100 + 0x48, thread).unwrap();
         }
-        Self { ctx, memory, calls: 0, served: 0 }
+        Self { ctx, memory, dll, calls: 0, served: 0 }
     }
 
     /// The running thread's call as the kernel makes it; None when it
@@ -119,7 +128,7 @@ impl Program {
         let x64 = self.memory.ptr_size() == 8;
         let slots = args.iter().copied().chain([0; 24]).take(args.len().max(24)).collect();
         let args = if x64 { Args::new(args.to_vec(), true) } else { Args::new(slots, false) };
-        let outcome = SystemCalls::call(&self.ctx, &mut self.memory, UCRT, &ImportName::ByName(name.into()), &args, 0);
+        let outcome = SystemCalls::call(&self.ctx, &mut self.memory, self.dll, &ImportName::ByName(name.into()), &args, 0);
         let outcome = outcome.unwrap_or_else(|| panic!("{name} not handled"));
         (!self.memory.off).then(|| outcome.wide.unwrap_or(u64::from(outcome.value)))
     }
@@ -349,21 +358,28 @@ fn the_calls_find_the_stream_where_the_programs_code_left_it() {
     }
 }
 
-/// What a line of the kept output's calls answer here.
-fn replayed(p: &mut Program, mode: &str, scenario: &str, calls: &str) -> String {
+/// What a line of the kept output's calls answer here (`machine`: the
+/// 64-bit UCRT import's own code first; else every call a system call).
+fn replayed(p: &mut Program, machine: bool, mode: &str, scenario: &str, calls: &str) -> String {
+    let next = |p: &mut Program, file: u64| if machine { p.fgetc(file) } else { p.int("fgetc", &[file]) };
     let file = p.open(if mode == "text" { "r" } else { "rb" });
     let mut out = format!("{mode} {scenario}:");
     for call in calls.split_whitespace() {
         let name = call.split('=').next().unwrap();
         let answer = match name {
-            "fgetc" => p.fgetc(file),
+            "fgetc" => next(p, file),
             "ftell" => p.int("ftell", &[file]),
             "feof" => i32::from(p.int("feof", &[file]) != 0),
             "fseek" => p.int("fseek", &[file, 0, u64::from(scenario == "seek-cur")]),
-            "read" => (0..12).take_while(|_| p.fgetc(file) != EOF).count() as i32,
+            "read" => (0..12).take_while(|_| next(p, file) != EOF).count() as i32,
             _ => {
                 let character = name.strip_prefix("ungetc(").and_then(|rest| rest.strip_suffix(')')).expect(call);
-                p.ungetc(character.parse().unwrap(), file)
+                let character: i32 = character.parse().unwrap();
+                if machine {
+                    p.ungetc(character, file)
+                } else {
+                    p.int("ungetc", &[u64::from(character as u32), file])
+                }
             }
         };
         out += &format!(" {name}={answer}");
@@ -382,19 +398,67 @@ fn after_ungetc_the_stream_is_where_windows_has_it() {
         let (head, calls) = line.split_once(':').unwrap();
         let (mode, scenario) = head.split_once(' ').unwrap();
         let mut p = Program::new(8);
-        if replayed(&mut p, mode, scenario, calls) != line {
-            differs.push(head);
+        let got = replayed(&mut p, true, mode, scenario, calls);
+        if got != line {
+            differs.push(format!("x64 window: {got}"));
         }
         served += p.served;
+        // And when the system call serves every fgetc and ungetc (#3085):
+        // 64-bit UCRT with no window, 32-bit, ARM64, and MSVCRT.
+        for (dll, ptr_size, arm64) in [(UCRT, 8, false), (UCRT, 4, false), (UCRT, 8, true), ("MSVCRT.dll", 8, false), ("MSVCRT.dll", 4, false)] {
+            getc_window::OFF.with(|o| o.set(true));
+            let mut p = Program::with_dll(dll, ptr_size, arm64);
+            let got = replayed(&mut p, false, mode, scenario, calls);
+            getc_window::OFF.with(|o| o.set(false));
+            if got != line {
+                differs.push(format!("{dll} {ptr_size} arm64={arm64}: {got}"));
+            }
+        }
     }
-    // What the usual way (the calls, not the program's code) answers
-    // otherwise, as it did before: `ungetc` of a value above 255 answers
-    // the value (Windows: its low byte); in binary mode `ungetc` right
-    // after `fseek` succeeds (Windows: EOF), and a character given back
-    // in place of another is gone after `fseek(0, SEEK_CUR)` (Windows
-    // reads it).
-    assert_eq!(differs, ["text wide-value", "binary after-fseek", "binary wide-value", "binary seek-cur"]);
+    assert!(differs.is_empty(), "{}", differs.join("\n"));
     assert!(served > 40, "{served}");
+}
+
+#[test]
+fn ungetc_distinguishes_eof_from_0xff_refuses_before_start_and_serves_nolock() {
+    let drive = TestDir::drive("getc3085-edges");
+    ::std::fs::write(drive.join("IN.TXT"), b"ab\r\ncd\r\nef").unwrap();
+    for ptr_size in [8, 4] {
+        let mut p = Program::with_dll(UCRT, ptr_size, false);
+        let file = p.open("rb");
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'a'));
+        // EOF (-1) changes nothing; 0x1FF != EOF, so its low byte 0xFF goes back.
+        assert_eq!(p.int("ungetc", &[u64::from((-1i32) as u32), file]), EOF);
+        assert_eq!(p.int("ftell", &[file]), 1);
+        assert_eq!(p.int("ungetc", &[0x1FF, file]), 0xFF);
+        assert_eq!(p.int("ftell", &[file]), 0);
+        // Already at the fill's start: a second ungetc fails with EOF.
+        assert_eq!(p.int("ungetc", &[u64::from(b'z'), file]), EOF);
+        assert_eq!(p.int("fgetc", &[file]), 0xFF);
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'b'));
+        // _ungetc_nolock answers the low byte, keeps the byte over binary
+        // SEEK_CUR, and refuses at the fill's start after SEEK_SET.
+        assert_eq!(p.int("_ungetc_nolock", &[0x162, file]), 0x62);
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'b'));
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'\r'));
+        assert_eq!(p.int("_ungetc_nolock", &[u64::from(b'\n'), file]), i32::from(b'\n'));
+        assert_eq!(p.int("fseek", &[file, 0, 1]), 0);
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'\n'));
+        assert_eq!(p.int("fclose", &[file]), 0);
+
+        let file = p.open("rb");
+        assert_eq!((p.int("fgetc", &[file]), p.int("fgetc", &[file])), (i32::from(b'a'), i32::from(b'b')));
+        assert_eq!(p.int("fseek", &[file, 0, 0]), 0);
+        assert_eq!(p.int("_ungetc_nolock", &[u64::from(b'q'), file]), EOF);
+        assert_eq!(p.int("fgetc", &[file]), i32::from(b'a'));
+        assert_eq!(p.int("fclose", &[file]), 0);
+
+        let file = p.open("r");
+        assert_eq!((p.int("fgetc", &[file]), p.int("fgetc", &[file]), p.int("fgetc", &[file])), (97, 98, 10));
+        assert_eq!(p.int("_ungetc_nolock", &[10, file]), 10);
+        assert_eq!(p.int("ftell", &[file]), 2);
+        assert_eq!(p.int("fclose", &[file]), 0);
+    }
 }
 
 #[test]
@@ -500,11 +564,16 @@ fn streams_that_are_not_a_disk_files_buffered_bytes_stay_calls() {
     let file = p.open("rb");
     assert_eq!(p.int("setvbuf", &[file, 0, 4, 0]), 0);
     assert_eq!((p.fgetc(file), p.fgetc(file), p.shown(file), p.served), (i32::from(b'a'), i32::from(b'b'), false, 0));
-    // A character given back the usual way waits in front of the fill;
-    // once read, the fill is shown.
+    // Before any fill, a character given back waits in front of it;
+    // once a fill is read, another character given back replaces the
+    // byte in the fill and the window shows the updated fill.
     let file = p.open("rb");
-    assert_eq!((p.fgetc(file), p.ungetc(i32::from(b'#'), file), p.shown(file)), (i32::from(b'a'), i32::from(b'#'), false));
-    assert_eq!((p.fgetc(file), p.shown(file), p.fgetc(file)), (i32::from(b'#'), true, i32::from(b'b')));
+    assert_eq!((p.ungetc(i32::from(b'@'), file), p.shown(file)), (i32::from(b'@'), false));
+    assert_eq!((p.fgetc(file), p.shown(file)), (i32::from(b'@'), false));
+    assert_eq!((p.fgetc(file), p.shown(file)), (i32::from(b'a'), true));
+    assert_eq!((p.ungetc(i32::from(b'#'), file), p.shown(file)), (i32::from(b'#'), true));
+    let served_before = p.served;
+    assert_eq!((p.fgetc(file), p.fgetc(file), p.served), (i32::from(b'#'), i32::from(b'b'), served_before + 2));
     // The file's end noted: nothing shown until it is taken back.
     let file = p.open("rb");
     assert_eq!(p.ifstream(file), b"abcdefgh");
