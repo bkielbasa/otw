@@ -77,6 +77,10 @@ fn ended(pid: u32) {
 /// #932: the unit tests of one process shared the table, and a shell
 /// test's launcher listed the window another test had put there for its
 /// Task Manager. A test's table is its thread's.
+pub(super) fn process_for_modules(x64: bool, path: &str) -> (ApiContext, Sparse) {
+    process(x64, path, "")
+}
+
 #[test]
 fn a_unit_tests_processes_are_its_own() {
     let mine = other("MINE.EXE", Token::legacy(), 0);

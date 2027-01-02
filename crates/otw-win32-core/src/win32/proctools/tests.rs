@@ -342,3 +342,48 @@ fn options_are_read_and_wrong_ones_are_refused() {
     assert!(tasklist::parse(&words("tasklist.exe /fi \"BOGUS eq x\"")).is_err());
     assert!(tasklist::parse(&words("tasklist.exe /?")).unwrap().help);
 }
+
+#[test]
+fn tasklist_m_lists_another_processs_system_dlls_and_finds_kernel32() {
+    use crate::kernel::image::Image;
+    use crate::kernel::pe::{testing::pe, PeImage};
+    use crate::win32::{entry_points, SharedState, SystemCalls as _, Win32Imports};
+    use std::{cell::RefCell, rc::Rc};
+
+    let pid = kobj::with(|k| k.new_pid(0, false));
+    let shared = Rc::new(RefCell::new(SharedState::default()));
+    shared.borrow_mut().pid = pid;
+    let imports: &[(&str, &[&str])] = &[("KERNEL32.dll", &["Sleep"]), ("USER32.dll", &["GetDesktopWindow"])];
+    let inputs = vec![
+        ("prusa-slicer.exe".into(), PeImage::parse(pe(true, false, imports, &[])).unwrap()),
+        ("MSVCP140.dll".into(), PeImage::parse(pe(true, true, &[], &["f"])).unwrap()),
+    ];
+    let image = Image::load(inputs, "C:\\PrusaSlicer\\prusa-slicer.exe", &Win32Imports, &entry_points()).unwrap();
+    let target = ApiContext::for_image(&image, shared);
+    target.shared.borrow_mut().program_path = b"C:\\PrusaSlicer\\prusa-slicer.exe".to_vec();
+    for m in target.modules.borrow_mut().iter_mut().filter(|m| m.name == "MSVCP140.dll") {
+        m.path = b"C:\\WINDOWS\\SYSTEM\\MSVCP140.dll".to_vec();
+    }
+    let mut mem = Sparse::new(8);
+    assert_eq!(target.starting(&mut mem), None);
+
+    let mut p = program("tasklist /fi \"IMAGENAME eq prusa-slicer.exe\" /m", 8192);
+    p.ctx.shared.borrow_mut().token = target.shared.borrow().token.clone();
+    assert_eq!(api::dispatch(&p.ctx, &mut p.memory, api::TASKLIST, &[]).unwrap().exit_code, Some(0));
+    let all_mods = unread(p.out);
+    for wanted in ["prusa-slicer.exe", "ntdll.dll", "KERNEL32.dll", "KERNELBASE.dll", "USER32.dll", "MSVCP140.dll"] {
+        assert!(all_mods.contains(wanted), "missing {wanted} in:\n{all_mods}");
+    }
+
+    for query in ["tasklist /m kernel32.dll", "tasklist /m KERNEL32.DLL"] {
+        let mut p = program(query, 8192);
+        p.ctx.shared.borrow_mut().token = target.shared.borrow().token.clone();
+        assert_eq!(api::dispatch(&p.ctx, &mut p.memory, api::TASKLIST, &[]).unwrap().exit_code, Some(0));
+        let by_k32 = unread(p.out);
+        assert!(by_k32.contains("prusa-slicer.exe") && by_k32.contains("KERNEL32.dll"), "{query}:\n{by_k32}");
+        assert!(!by_k32.contains(tasklist::NONE_MATCH));
+    }
+
+    kobj::with(|k| k.end(pid, 0));
+    procs::forget(pid);
+}
