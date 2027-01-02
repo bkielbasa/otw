@@ -422,3 +422,113 @@ fn a_multiline_push_button_handles_pressed_mnemonic_disabled_and_split() {
     assert_eq!(split_ink.len(), 2);
     assert!(split_ink.iter().all(|r| r[3] <= 128 && r[2] > 60), "right-aligned inside split content: {split_ink:?}");
 }
+
+/// #2849: WinDirStat 2.9.3's radio button `"All Local Drives (\u{200E}C:\u{200E})"`
+/// (and push buttons, right/center/multiline alignments, mnemonics,
+/// `SetWindowTextW` and `BCM_GETIDEALSIZE`, in comctl32 5 and 6, TrueType
+/// and bitmap faces) draws its closing bracket and lays out identically
+/// to `"All Local Drives (C:)"`, matching `btn2849.c` on Windows Server
+/// 2025 (run 53271822195).
+#[test]
+fn a_button_label_with_bidi_marks_draws_and_measures_as_without_them() {
+    let pairs = [
+        ("All Local Drives (C:)", "All Local Drives (\u{200E}C:\u{200E})", "All Local Drives (C:"),
+        ("&All Local Drives (C:)", "&All Local Drives (\u{200E}C:\u{200E})", "&All Local Drives (C:"),
+        ("All Local Drives (C:&)", "All Local Drives (\u{200E}C:\u{200E}&)", "All Local Drives (C:"),
+    ];
+    let styles = [
+        ("radio", 9u32),
+        ("radio_right", 9 | BS_RIGHT),
+        ("radio_center", 9 | BS_CENTER),
+        ("radio_multi", 9 | BS_MULTILINE),
+        ("push", 0),
+    ];
+    for themed in [false, true] {
+        for face in [-16, 0] {
+            for &(plain, marked, truncated) in &pairs {
+                for &(name, style) in &styles {
+                    let render = |label: &str| {
+                        let (ctx, mut memory, hdc) = button(style, label, (260, 40), face, themed)?;
+                        let unfocused = painted(&ctx, &mut memory, hdc);
+                        ctx.shared.borrow_mut().gui.focus_hwnd = BUTTON;
+                        let focused = painted(&ctx, &mut memory, hdc);
+                        let ideal = button_ideal_size(&ctx, BUTTON);
+                        Some((unfocused, focused, ideal))
+                    };
+                    let (Some((pa, fa, ia)), Some((pb, fb, ib)), Some((pt, _, _))) =
+                        (render(plain), render(marked), render(truncated))
+                    else {
+                        return;
+                    };
+                    assert!(
+                        pb == pa,
+                        "themed={themed} face={face} {name} {marked:?}: pixels differ from {plain:?}"
+                    );
+                    assert!(
+                        pb != pt,
+                        "themed={themed} face={face} {name} {marked:?}: closing ')' missing"
+                    );
+                    let from_x = if style == 0 { 0 } else { 13 };
+                    assert_eq!(
+                        focus_seen(&pa, &fa, from_x),
+                        focus_seen(&pb, &fb, from_x),
+                        "themed={themed} face={face} {name} {marked:?}: focus rect"
+                    );
+                    assert_eq!(ib, ia, "themed={themed} face={face} {name} {marked:?}: ideal size");
+                }
+            }
+        }
+    }
+    // Setting the label via SetWindowTextW (WM_SETTEXT) on an existing radio button
+    // preserves U+200E and still draws the closing bracket identically.
+    let paint_settext = |label: &str| -> Option<Vec<Vec<gfx::Rgb>>> {
+        let ctx = unicode_ctx();
+        let (font, _) = dejavu(&ctx)?;
+        let mut memory = Sparse::default();
+        let hwnd = made(&ctx, &mut memory, true, "Button", "", 9);
+        ctx.shared.borrow_mut().uxtheme.themed = true;
+        ctx.shared.borrow_mut().gui.window_mut(hwnd).unwrap().font = font;
+        set_text_w(&ctx, &mut memory, hwnd, label);
+        assert_eq!(get_text_w(&ctx, &mut memory, hwnd), label);
+        let hdc = crate::win32::user::dispatch(&ctx, &mut memory, &crate::kernel::pe::ImportName::ByName("GetDC".into()), &[hwnd], 0).unwrap().value;
+        select_font(&ctx, hwnd, hdc);
+        paint_button(&ctx, &mut memory, hwnd, hdc);
+        let shared = ctx.shared.borrow();
+        let (cw, ch) = client_size(shared.gui.window(hwnd).unwrap());
+        let surface = &shared.gdi.surfaces[&0x20];
+        Some((0..ch).map(|y| (0..cw).map(|x| surface.get(10 + x, 10 + y).unwrap() & 0xFF_FFFF).collect()).collect())
+    };
+    let (Some(via_settext), Some(via_plain)) = (paint_settext("All Local Drives (\u{200E}C:\u{200E})"), paint_settext("All Local Drives (C:)")) else { return };
+    assert!(via_settext == via_plain, "SetWindowTextW radio button pixels");
+
+    // Replay Windows' DejaVu Sans -16 ink and focus rectangles from btn2849v5/v6-windows.txt.
+    for (themed, data) in [(false, include_str!("../testdata/btn2849v5-windows.txt")), (true, include_str!("../testdata/btn2849v6-windows.txt"))] {
+        let mut replayed = 0;
+        for line in data.lines() {
+            let Some(rest) = line.strip_prefix("btn dejavu16 drives ") else { continue };
+            let (kind, rest) = rest.split_once(": same=1 ink=").unwrap();
+            let (inks, rest) = rest.split_once(" focus=").unwrap();
+            let (focs, _) = rest.split_once(" ideal=").unwrap();
+            let want_ink = numbers(inks.split_once('/').unwrap().1);
+            let want_foc = numbers(focs.split_once('/').unwrap().1);
+            let style = styles.iter().find(|&&(n, _)| n == kind).unwrap().1;
+            let Some((ctx, mut memory, hdc)) = button(style, "All Local Drives (\u{200E}C:\u{200E})", (260, 40), -16, themed) else { return };
+            let before = painted(&ctx, &mut memory, hdc);
+            let got_ink = if style == 0 {
+                let runs = push_seen(&before);
+                [runs[0][2], runs[0][0], runs[0][3], runs.last().unwrap()[1]]
+            } else {
+                let (_, runs) = seen(&before);
+                [runs[0][2], runs[0][0], runs[0][3], runs.last().unwrap()[1]]
+            };
+            assert_eq!(got_ink, want_ink, "themed={themed} {line}");
+            if style != 0 {
+                ctx.shared.borrow_mut().gui.focus_hwnd = BUTTON;
+                let after = painted(&ctx, &mut memory, hdc);
+                assert_eq!(focus_seen(&before, &after, 13), want_foc, "themed={themed} focus {line}");
+            }
+            replayed += 1;
+        }
+        assert_eq!(replayed, 5);
+    }
+}
