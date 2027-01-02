@@ -1,7 +1,8 @@
 # scripts/windows-oracle/monitordc2697.c, run 52501370929 (Windows Server
-# 2025 x64; x86 and Server 2022 answer the same). CreateDCA, CreateICA and
-# CreateICW answer as CreateDCW here; a DC given has the screen DC's
-# GetDeviceCaps and clip box. error=3735928559: the last error left alone.
+# 2025 x64; x86 and Server 2022 answer the same). CreateDCA answers as
+# CreateDCW here, and CreateICA and CreateICW the same with monitors=0 on
+# every DC given; a DC given has the screen DC's GetDeviceCaps and clip box.
+# error=3735928559: the last error left alone.
 ime NULL before any window -> 0 error=3735928559
 ime hidden window -> 1 error=3735928559 window=1 class=IME title=Default IME style=0x8c000000 ex=0x0 parent=desktop owner=the-window visible=0 rect=0,0,0,0 samethread=1 unicode=1 same_as_window=0
 ime window with the focus -> 1 error=3735928559 window=1 class=IME title=Default IME style=0x8c000000 ex=0x0 parent=desktop owner=the-window visible=0 rect=0,0,0,0 samethread=1 unicode=1 same_as_window=0
@@ -22,32 +23,33 @@ ime another thread's window -> 1 error=3735928559 window=1 class=IME title=Defau
 the other thread has its own=1 same answer from here=1
 kept after the windows=0
 ime a destroyed window -> 0 error=1400
+GetDC(NULL) monitor{dc=1 rect=0,0,1024,768} monitors=1
 CreateDCW driver=NULL device=NULL -> 0 error=3735928559
 CreateDCW driver="" device=NULL -> 0 error=3735928559
 CreateDCW driver=NULL device="" -> 0 error=1801
 CreateDCW driver="" device="" -> 0 error=1801
-CreateDCW driver=DISPLAY device="" -> 1 error=3735928559
+CreateDCW driver=DISPLAY device="" -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
 CreateDCW driver="" device=DISPLAY -> 0 error=1801
-CreateDCW driver=DISPLAY device=NULL -> 1 error=3735928559
+CreateDCW driver=DISPLAY device=NULL -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
 CreateDCW driver=NULL device=DISPLAY -> 0 error=1801
-CreateDCW driver=DISPLAY device=DISPLAY -> 1 error=3735928559
-CreateDCW driver=DISPLAY device=DISPLAY -> 1 error=3735928559
-CreateDCW driver=DISPLAY device=DISPLAY -> 1 error=3735928559
-CreateDCW driver=display device=NULL -> 1 error=3735928559
+CreateDCW driver=DISPLAY device=DISPLAY -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
+CreateDCW driver=DISPLAY device=DISPLAY -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
+CreateDCW driver=DISPLAY device=DISPLAY -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
+CreateDCW driver=display device=NULL -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
 CreateDCW driver=NULL device=display -> 0 error=1801
-CreateDCW driver=display device=display -> 1 error=3735928559
-CreateDCW driver=DISPLAY device=display -> 1 error=3735928559
-CreateDCW driver=display device=DISPLAY -> 1 error=3735928559
-CreateDCW driver=\\.\DISPLAY1 device=NULL -> 1 error=3735928559
-CreateDCW driver=NULL device=\\.\DISPLAY1 -> 1 error=3735928559
-CreateDCW driver=\\.\DISPLAY1 device=\\.\DISPLAY1 -> 1 error=3735928559
-CreateDCW driver=DISPLAY device=\\.\DISPLAY1 -> 1 error=3735928559
-CreateDCW driver=\\.\DISPLAY1 device=DISPLAY -> 1 error=3735928559
-CreateDCW driver=\\.\display1 device=NULL -> 1 error=3735928559
-CreateDCW driver=NULL device=\\.\display1 -> 1 error=3735928559
-CreateDCW driver=\\.\display1 device=\\.\display1 -> 1 error=3735928559
-CreateDCW driver=DISPLAY device=\\.\display1 -> 1 error=3735928559
-CreateDCW driver=\\.\display1 device=DISPLAY -> 1 error=3735928559
+CreateDCW driver=display device=display -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
+CreateDCW driver=DISPLAY device=display -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
+CreateDCW driver=display device=DISPLAY -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
+CreateDCW driver=\\.\DISPLAY1 device=NULL -> 1 error=3735928559 monitors=0
+CreateDCW driver=NULL device=\\.\DISPLAY1 -> 1 error=3735928559 monitors=0
+CreateDCW driver=\\.\DISPLAY1 device=\\.\DISPLAY1 -> 1 error=3735928559 monitors=0
+CreateDCW driver=DISPLAY device=\\.\DISPLAY1 -> 1 error=3735928559 monitors=0
+CreateDCW driver=\\.\DISPLAY1 device=DISPLAY -> 1 error=3735928559 monitors=0
+CreateDCW driver=\\.\display1 device=NULL -> 1 error=3735928559 monitors=0
+CreateDCW driver=NULL device=\\.\display1 -> 1 error=3735928559 monitors=0
+CreateDCW driver=\\.\display1 device=\\.\display1 -> 1 error=3735928559 monitors=0
+CreateDCW driver=DISPLAY device=\\.\display1 -> 1 error=3735928559 monitors=0
+CreateDCW driver=\\.\display1 device=DISPLAY -> 1 error=3735928559 monitors=0
 CreateDCW driver=\\.\DISPLAY1\Monitor0 device=NULL -> 0 error=3735928559
 CreateDCW driver=NULL device=\\.\DISPLAY1\Monitor0 -> 0 error=3735928559
 CreateDCW driver=\\.\DISPLAY1\Monitor0 device=\\.\DISPLAY1\Monitor0 -> 0 error=3735928559
@@ -71,7 +73,7 @@ CreateDCW driver=\\.\DISPLAY device=DISPLAY -> 0 error=3735928559
 CreateDCW driver=DISPLAY1 device=NULL -> 0 error=3735928559
 CreateDCW driver=NULL device=DISPLAY1 -> 0 error=1801
 CreateDCW driver=DISPLAY1 device=DISPLAY1 -> 0 error=1801
-CreateDCW driver=DISPLAY device=DISPLAY1 -> 1 error=3735928559
+CreateDCW driver=DISPLAY device=DISPLAY1 -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
 CreateDCW driver=DISPLAY1 device=DISPLAY -> 0 error=1801
 CreateDCW driver=\\.\DISPLAY1\ device=NULL -> 0 error=3735928559
 CreateDCW driver=NULL device=\\.\DISPLAY1\ -> 0 error=3735928559
@@ -81,12 +83,12 @@ CreateDCW driver=\\.\DISPLAY1\ device=DISPLAY -> 0 error=3735928559
 CreateDCW driver=nothing device=NULL -> 0 error=3735928559
 CreateDCW driver=NULL device=nothing -> 0 error=1801
 CreateDCW driver=nothing device=nothing -> 0 error=1801
-CreateDCW driver=DISPLAY device=nothing -> 1 error=3735928559
+CreateDCW driver=DISPLAY device=nothing -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1
 CreateDCW driver=nothing device=DISPLAY -> 0 error=1801
-CreateDCW driver=\\.\DISPLAY1 device=nothing -> 1 error=3735928559
-CreateDCW driver=nothing device=\\.\DISPLAY1 -> 1 error=3735928559
-CreateDCW driver=WINSPOOL device=\\.\DISPLAY1 -> 1 error=3735928559
+CreateDCW driver=\\.\DISPLAY1 device=nothing -> 1 error=3735928559 monitors=0
+CreateDCW driver=nothing device=\\.\DISPLAY1 -> 1 error=3735928559 monitors=0
+CreateDCW driver=WINSPOOL device=\\.\DISPLAY1 -> 1 error=3735928559 monitors=0
 CreateDCW driver=\\.\DISPLAY1 device=\\.\DISPLAY9 -> 0 error=3735928559
-CreateDCW driver=\\.\DISPLAY9 device=\\.\DISPLAY1 -> 1 error=3735928559
-CreateDCW driver=\\.\DISPLAY1 device=NULL port=nothing -> 1 error=3735928559
-CreateDCW driver=DISPLAY device=NULL port=nothing -> 1 error=3735928559
+CreateDCW driver=\\.\DISPLAY9 device=\\.\DISPLAY1 -> 1 error=3735928559 monitors=0
+CreateDCW driver=\\.\DISPLAY1 device=NULL port=nothing -> 1 error=3735928559 monitors=0
+CreateDCW driver=DISPLAY device=NULL port=nothing -> 1 error=3735928559 monitor{dc=1 rect=0,0,1024,768} monitors=1

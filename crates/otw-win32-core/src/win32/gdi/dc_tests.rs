@@ -141,19 +141,52 @@ fn the_display_is_32_bits_a_pixel_and_its_compatible_bitmaps_keep_alpha() {
 
 const MONITORDC: &str = include_str!("../testdata/monitordc2697-windows.txt");
 
-/// #2697: CreateDC and CreateIC of a monitor's device name, "DISPLAY" and
-/// other names in either place, replayed in both widths against what
-/// Windows answered (monitordc2697.c), the last error too.
+/// #2697, #2815: CreateDC and CreateIC of a monitor's device name, "DISPLAY"
+/// and other names in either place, replayed in both widths against what
+/// Windows answered (monitordc2697.c, enummon2815.c), the last error and
+/// EnumDisplayMonitors too.
 #[test]
 fn create_dc_answers_for_device_names_as_windows_does() {
+    use std::fmt::Write;
     use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
-    use crate::win32::{nt6::testing::High, GuestMemoryAt};
+    use crate::win32::nt6::testing::High;
     // (Above 0xFFFF: an atom's numbers are left as they are by the W
     // wrappers.)
     const AT: [u64; 3] = [0x2_0000, 0x2_1000, 0x2_2000];
+    const CALLBACK: u64 = 0x40_5000;
+    const DATA: u64 = 0x5_6789;
+    let call = |ctx: &ApiContext, m: &mut High, dll: &str, name: &str, args: &[u64], x64: bool| {
+        SystemCalls::call(ctx, m, dll, &ImportName::ByName(name.into()), &Args::new(args.to_vec(), x64), 0).unwrap().value
+    };
+    let describe_enum = |ctx: &ApiContext, m: &mut High, dc: u32, x64: bool| -> (u32, u32, String) {
+        m.low.result = 1;
+        m.peeks.clear();
+        m.seen.clear();
+        m.peeks.push((CALLBACK, 2, None, 16));
+        call(ctx, m, "KERNEL32.dll", "SetLastError", &[0xDEAD_BEEF], x64);
+        let ret = call(ctx, m, "USER32.dll", "EnumDisplayMonitors", &[u64::from(dc), 0, CALLBACK, DATA], x64);
+        let err = call(ctx, m, "KERNEL32.dll", "GetLastError", &[], x64);
+        let mut text = String::new();
+        for (_, cb_args, bytes) in &m.seen {
+            assert_eq!((cb_args[0], cb_args[3]), (0x0001_0001, DATA));
+            let v = |i: usize| i32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+            write!(text, "monitor{{dc={} rect={},{},{},{}}} ", u32::from(cb_args[1] != 0), v(0), v(1), v(2), v(3)).unwrap();
+        }
+        write!(text, "monitors={}", m.seen.len()).unwrap();
+        (ret, err, text)
+    };
     for x64 in [false, true] {
         let ctx = ApiContext::default();
         ctx.shared.borrow_mut().x64 = x64;
+        ctx.shared.borrow_mut().gui.screen = (1024, 768);
+        {
+            let mut m = High::new();
+            let get_dc_line = MONITORDC.lines().find_map(|l| l.strip_prefix("GetDC(NULL) ")).unwrap();
+            let screen = call(&ctx, &mut m, "USER32.dll", "GetDC", &[0], x64);
+            let (ret, err, text) = describe_enum(&ctx, &mut m, screen, x64);
+            assert_eq!((ret, err, text.as_str()), (1, 0xDEAD_BEEF, get_dc_line), "GetDC(NULL), x64 {x64}");
+            call(&ctx, &mut m, "USER32.dll", "ReleaseDC", &[0, u64::from(screen)], x64);
+        }
         let mut seen = 0;
         for line in MONITORDC.lines().filter_map(|l| l.strip_prefix("CreateDCW driver=")) {
             let (asked, answer) = line.split_once(" -> ").unwrap();
@@ -176,17 +209,125 @@ fn create_dc_answers_for_device_names_as_windows_does() {
                     memory.write_bytes_at(AT[i], &bytes).unwrap();
                     args[i] = AT[i];
                 }
-                ctx.shared.borrow_mut().last_error = 0;
-                let dc = SystemCalls::call(&ctx, &mut memory, "GDI32.dll", &ImportName::ByName(name.into()), &Args::new(args, x64), 0).unwrap().value;
-                // (The probe's 0xDEADBEEF: left alone.)
-                let error = match ctx.shared.borrow().last_error {
-                    0 => 0xDEAD_BEEF,
-                    set => set,
-                };
-                assert_eq!(format!("{} error={error}", u32::from(dc != 0)), answer, "{name} {asked}, x64 {x64}");
+                call(&ctx, &mut memory, "KERNEL32.dll", "SetLastError", &[0xDEAD_BEEF], x64);
+                let dc = call(&ctx, &mut memory, "GDI32.dll", name, &args, x64);
+                let error = call(&ctx, &mut memory, "KERNEL32.dll", "GetLastError", &[], x64);
+                if dc == 0 {
+                    assert_eq!(format!("0 error={error}"), answer, "{name} {asked}, x64 {x64}");
+                } else {
+                    let expected = if name.starts_with("CreateIC") {
+                        format!("1 error={error} monitors=0")
+                    } else {
+                        answer.to_string()
+                    };
+                    let (enum_ret, enum_err, mon_text) = describe_enum(&ctx, &mut memory, dc, x64);
+                    let expected_ret = u32::from(expected.ends_with("monitors=1"));
+                    assert_eq!(format!("1 error={error} {mon_text}"), expected, "{name} {asked}, x64 {x64}");
+                    assert_eq!((enum_ret, enum_err), (expected_ret, 0xDEAD_BEEF), "{name} {asked} EnumDisplayMonitors ret/error, x64 {x64}");
+                    call(&ctx, &mut memory, "GDI32.dll", "DeleteDC", &[u64::from(dc)], x64);
+                }
             }
             seen += 1;
         }
         assert!(seen > 60, "{seen} lines");
+    }
+}
+
+/// #2815: EnumDisplayMonitors across NULL, window, memory, printer, metafile
+/// and invalid/released/deleted DCs, held against enummon2815.c (run
+/// 53295935706, Windows Server 2022 and 2025, x86 and x64).
+#[test]
+fn enum_display_monitors_lists_monitors_only_for_screen_and_window_dcs() {
+    use crate::kernel::{pe::ImportName, syscall::{Args, SystemCalls}};
+    use crate::win32::{nt6::testing::High, GuestWindow};
+    const CALLBACK: u64 = 0x40_6000;
+    const DATA: u64 = 0x1234_5678;
+    const TOP: u32 = 0x1_0010;
+    const PAINT: u64 = 0x3_0000;
+    let call = |ctx: &ApiContext, m: &mut High, dll: &str, name: &str, args: &[u64], x64: bool| {
+        SystemCalls::call(ctx, m, dll, &ImportName::ByName(name.into()), &Args::new(args.to_vec(), x64), 0).unwrap().value
+    };
+    let check = |ctx: &ApiContext, m: &mut High, x64: bool, label: &str, hdc: u64, cb_res: u64| -> (u32, Vec<u64>) {
+        m.low.result = cb_res;
+        m.low.calls.clear();
+        call(ctx, m, "KERNEL32.dll", "SetLastError", &[0xDEAD_BEEF], x64);
+        let ret = call(ctx, m, "USER32.dll", "EnumDisplayMonitors", &[hdc, 0, CALLBACK, DATA], x64);
+        let err = call(ctx, m, "KERNEL32.dll", "GetLastError", &[], x64);
+        assert_eq!(err, 0xDEAD_BEEF, "{label} GetLastError, x64 {x64}");
+        let dcs: Vec<u64> = m.low.calls.iter().map(|(_, a)| a[1]).collect();
+        (ret, dcs)
+    };
+    for x64 in [false, true] {
+        let ctx = ApiContext::default();
+        {
+            let mut shared = ctx.shared.borrow_mut();
+            shared.x64 = x64;
+            shared.gui.screen = (1024, 768);
+            shared.gui.windows.push(GuestWindow {
+                hwnd: TOP,
+                title: "w".into(),
+                x: 10,
+                y: 20,
+                width: 200,
+                height: 150,
+                style: 0x9000_0000,
+                visible: true,
+                ..Default::default()
+            });
+        }
+        let mut m = High::new();
+        m.write_bytes_at(0x2_0000, b"DISPLAY\0").unwrap();
+        m.write_bytes_at(0x2_0100, b"WINSPOOL\0").unwrap();
+        m.write_bytes_at(0x2_0200, b"OTW PDF\0").unwrap();
+
+        // NULL: lists the monitor with hdcMonitor == NULL; stops and returns 0 when callback returns 0.
+        assert_eq!(check(&ctx, &mut m, x64, "NULL", 0, 1), (1, vec![0]));
+        assert_eq!(check(&ctx, &mut m, x64, "NULL cb=0", 0, 0), (0, vec![0]));
+
+        // GetDC(0) and GetWindowDC(0): list with non-null hdcMonitor; 0 after ReleaseDC.
+        for getter in ["GetDC", "GetWindowDC"] {
+            let dc = call(&ctx, &mut m, "USER32.dll", getter, &[0], x64);
+            let (ret, dcs) = check(&ctx, &mut m, x64, getter, u64::from(dc), 1);
+            assert_eq!((ret, dcs.len(), dcs[0] != 0), (1, 1, true), "{getter}(0), x64 {x64}");
+            call(&ctx, &mut m, "USER32.dll", "ReleaseDC", &[0, u64::from(dc)], x64);
+            assert_eq!(check(&ctx, &mut m, x64, "released screen DC", u64::from(dc), 1), (0, vec![]));
+        }
+
+        // Window DCs (GetDC, GetWindowDC, BeginPaint): list while live; 0 after ReleaseDC / EndPaint.
+        for getter in ["GetDC", "GetWindowDC"] {
+            let dc = call(&ctx, &mut m, "USER32.dll", getter, &[u64::from(TOP)], x64);
+            let (ret, dcs) = check(&ctx, &mut m, x64, getter, u64::from(dc), 1);
+            assert_eq!((ret, dcs.len(), dcs[0] != 0), (1, 1, true), "{getter}(TOP), x64 {x64}");
+            call(&ctx, &mut m, "USER32.dll", "ReleaseDC", &[u64::from(TOP), u64::from(dc)], x64);
+            assert_eq!(check(&ctx, &mut m, x64, "released window DC", u64::from(dc), 1), (0, vec![]));
+        }
+        call(&ctx, &mut m, "USER32.dll", "InvalidateRect", &[u64::from(TOP), 0, 1], x64);
+        let paint_dc = call(&ctx, &mut m, "USER32.dll", "BeginPaint", &[u64::from(TOP), PAINT], x64);
+        let (ret, dcs) = check(&ctx, &mut m, x64, "BeginPaint", u64::from(paint_dc), 1);
+        assert_eq!((ret, dcs.len(), dcs[0] != 0), (1, 1, true));
+        call(&ctx, &mut m, "USER32.dll", "EndPaint", &[u64::from(TOP), PAINT], x64);
+        assert_eq!(check(&ctx, &mut m, x64, "after EndPaint", u64::from(paint_dc), 1), (0, vec![]));
+
+        // Memory DCs, printer DC/IC, metafile DCs, deleted DC, invalid HDCs: all return 0 and list none.
+        let disp = call(&ctx, &mut m, "GDI32.dll", "CreateDCA", &[0x2_0000, 0, 0, 0], x64);
+        if x64 {
+            assert_eq!(check(&ctx, &mut m, x64, "dirty high bits on valid HDC", (1u64 << 35) | u64::from(disp), 1), (0, vec![]));
+        }
+        let mem0 = call(&ctx, &mut m, "GDI32.dll", "CreateCompatibleDC", &[0], x64);
+        let mems = call(&ctx, &mut m, "GDI32.dll", "CreateCompatibleDC", &[u64::from(disp)], x64);
+        let pdc = call(&ctx, &mut m, "GDI32.dll", "CreateDCA", &[0x2_0100, 0x2_0200, 0, 0], x64);
+        let pic = call(&ctx, &mut m, "GDI32.dll", "CreateICA", &[0, 0x2_0200, 0, 0], x64);
+        let emf = call(&ctx, &mut m, "GDI32.dll", "CreateEnhMetaFileA", &[0, 0, 0, 0], x64);
+        let wmf = call(&ctx, &mut m, "GDI32.dll", "CreateMetaFileA", &[0], x64);
+        for (label, bad) in [("mem(0)", mem0), ("mem(disp)", mems), ("printer DC", pdc), ("printer IC", pic), ("emf DC", emf), ("wmf DC", wmf), ("invalid", 0x1234_5678)] {
+            assert_eq!(check(&ctx, &mut m, x64, label, u64::from(bad), 1), (0, vec![]), "{label}, x64 {x64}");
+        }
+        call(&ctx, &mut m, "GDI32.dll", "DeleteDC", &[u64::from(disp)], x64);
+        assert_eq!(check(&ctx, &mut m, x64, "deleted DISPLAY DC", u64::from(disp), 1), (0, vec![]));
+
+        // Window DC after DestroyWindow: returns 0 and lists none.
+        let win_dc = call(&ctx, &mut m, "USER32.dll", "GetDC", &[u64::from(TOP)], x64);
+        call(&ctx, &mut m, "USER32.dll", "DestroyWindow", &[u64::from(TOP)], x64);
+        assert_eq!(check(&ctx, &mut m, x64, "after DestroyWindow", u64::from(win_dc), 1), (0, vec![]));
     }
 }
