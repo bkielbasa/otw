@@ -13,6 +13,7 @@ use crate::win32::GuestMemoryAt;
 pub(super) const LB_ITEM_HEIGHT: i32 = 14;
 pub(super) const LBS_OWNERDRAWFIXED: u32 = 0x10;
 pub(super) const LBS_OWNERDRAWVARIABLE: u32 = 0x20;
+const LBS_MULTICOLUMN: u32 = 0x0200;
 pub(super) const LBS_DISABLENOSCROLL: u32 = 0x1000;
 pub(super) const LBS_NODATA: u32 = 0x2000;
 /// What LB_SETCOUNT sets for a list that is not one without data (#1943).
@@ -217,46 +218,114 @@ fn list_measure_rows(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) 
     }
 }
 
-/// The horizontal bar of a list box made with WS_HSCROLL: 0..0 with a
-/// page of 1 and not shown (LBS_DISABLENOSCROLL: shown, unavailable), as
-/// Windows' is until LB_SETHORIZONTALEXTENT makes it wider than the list
-/// (`bars2012.c`, run 52549077183, #2012). OTW's list scrolls only up
-/// and down.
-fn no_horizontal_scroll(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    let kept = {
-        let mut shared = ctx.shared.borrow_mut();
-        let Some(w) = shared.gui.window_mut(hwnd).filter(|w| w.style & user::WS_HSCROLL != 0) else { return };
-        w.ensure_scroll_info();
-        w.scroll[0] = (0, 0, 0, 1);
-        w.style & LBS_DISABLENOSCROLL != 0
-    };
-    user::show_scroll_bar(ctx, memory, hwnd, 0, kept);
+/// A single-column list box's horizontal scroll offset in pixels (#2736).
+fn lb_scroll_offset_x(window: &crate::win32::GuestWindow) -> i32 {
+    if window.style & LBS_MULTICOLUMN != 0 {
+        0
+    } else {
+        window.control.scroll_x.max(0)
+    }
 }
 
-/// A list box made with WS_VSCROLL shows its scroll bar only while its
-/// items do not fit (LBS_DISABLENOSCROLL: always), as Windows does; the
-/// bar's range is the items, its page the rows that show.
-pub(super) fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
-    let (show, range) = {
-        let shared = ctx.shared.borrow();
-        let Some(w) = shared.gui.window(hwnd) else { return };
-        if !w.control.wants_vscroll {
-            return;
-        }
-        let (_, ch) = client_size(w);
-        let height = lb_item_height(w);
-        let count = w.control.items.len() as i32;
-        // (A combo's list of no row has no scroll bar, whatever it
-        // holds: #938, run 50496517569.)
-        let rowless = w.control.combo_of != 0 && ch < height;
-        let visible = lb_rows_shown(w);
-        (!rowless && (count > visible || w.style & LBS_DISABLENOSCROLL != 0), (0, (count - 1).max(0), w.control.top, visible as u32))
-    };
-    if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-        w.ensure_scroll_info();
-        w.scroll[1] = range;
+/// Record whether a list box was made with horizontal or vertical scroll
+/// bars (`LBS_MULTICOLUMN` clears `WS_VSCROLL` at `WM_NCCREATE` and never
+/// scrolls vertically: `lbhscroll2736.c`, run 53291358873, #2736).
+fn lb_init_scroll_styles(w: &mut crate::win32::GuestWindow) {
+    if w.control.scroll_init {
+        return;
     }
-    user::show_scroll_bar(ctx, memory, hwnd, 1, show);
+    let multicol = w.style & LBS_MULTICOLUMN != 0;
+    w.control.wants_hscroll = w.style & user::WS_HSCROLL != 0;
+    w.control.wants_vscroll = w.style & user::WS_VSCROLL != 0 && !multicol;
+    if multicol {
+        w.style &= !user::WS_VSCROLL;
+    }
+    w.control.scroll_init = true;
+}
+
+/// Sync a list box's vertical and horizontal scroll bars with its items,
+/// horizontal extent (or columns for `LBS_MULTICOLUMN`), and client size
+/// (`lbhscroll2736.c`, run 53291358873, #2736). Showing or hiding one bar
+/// changes the client size by `SM_CXVSCROLL`/`SM_CYHSCROLL` and may make
+/// the other bar needed or unneeded, so loop until the client size settles.
+fn lb_char_width(ctx: &ApiContext, hwnd: u32) -> i32 {
+    let shared = ctx.shared.borrow();
+    font_base_units(&shared, control_font(&shared, hwnd)).0.max(1)
+}
+
+pub(super) fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32) {
+    let col_default = lb_char_width(ctx, hwnd) * 15;
+    for _ in 0..3 {
+        let Some(before) = ctx.shared.borrow().gui.window(hwnd).map(client_size) else { return };
+        let show_v = {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(w) = shared.gui.window_mut(hwnd) else { return };
+            if w.control.wants_vscroll {
+                let last_top = lb_last_top(w);
+                if w.control.top > last_top {
+                    w.control.top = last_top;
+                }
+                let (_, ch) = client_size(w);
+                let height = lb_item_height(w);
+                let count = w.control.items.len() as i32;
+                // (A combo's list of no row has no scroll bar, whatever it
+                // holds: #938, run 50496517569.)
+                let rowless = w.control.combo_of != 0 && ch < height;
+                let visible = lb_rows_shown(w);
+                let page = visible.min(count.max(1)) as u32;
+                let needed = !rowless && count > visible;
+                let dis = w.style & LBS_DISABLENOSCROLL != 0;
+                w.ensure_scroll_info();
+                w.scroll[1] = (0, (count - 1).max(0), w.control.top, page);
+                w.scroll_disabled[1] = 0;
+                w.nc_dirty = true;
+                Some(!rowless && (needed || dis))
+            } else {
+                None
+            }
+        };
+        if let Some(show) = show_v {
+            user::show_scroll_bar(ctx, memory, hwnd, 1, show);
+        }
+
+        let show_h = {
+            let mut shared = ctx.shared.borrow_mut();
+            let Some(w) = shared.gui.window_mut(hwnd) else { return };
+            if w.control.wants_hscroll {
+                let (cw, ch) = client_size(w);
+                let dis = w.style & LBS_DISABLENOSCROLL != 0;
+                let (needed, range) = if w.style & LBS_MULTICOLUMN != 0 {
+                    let rows = (ch / lb_item_height(w).max(1)).max(1);
+                    let count = w.control.items.len() as i32;
+                    let cols = if count == 0 { 0 } else { (count + rows - 1) / rows };
+                    let col_w = if w.control.column_width > 0 { w.control.column_width } else { col_default };
+                    let shown = (cw / col_w.max(1)).max(1);
+                    w.control.scroll_x = w.control.scroll_x.clamp(0, (cols - shown).max(0));
+                    let page = shown.min(cols.max(1)) as u32;
+                    (cols > shown, (0, (cols - 1).max(0), w.control.scroll_x, page))
+                } else {
+                    let ext = w.control.horizontal_extent;
+                    w.control.scroll_x = w.control.scroll_x.clamp(0, (ext - cw).max(0));
+                    let page = if ext <= 1 { 1 } else { cw.max(0).min(ext) as u32 };
+                    (ext > cw, (0, (ext - 1).max(0), w.control.scroll_x, page))
+                };
+                w.ensure_scroll_info();
+                w.scroll[0] = range;
+                w.scroll_disabled[0] = 0;
+                w.nc_dirty = true;
+                Some(needed || dis)
+            } else {
+                None
+            }
+        };
+        if let Some(show) = show_h {
+            user::show_scroll_bar(ctx, memory, hwnd, 0, show);
+        }
+
+        if ctx.shared.borrow().gui.window(hwnd).map(client_size) == Some(before) {
+            break;
+        }
+    }
 }
 
 /// Owner-drawn list boxes (LBS_OWNERDRAWFIXED/VARIABLE): the parent draws
@@ -264,6 +333,7 @@ pub(super) fn fit_list_scroll_bar(ctx: &ApiContext, memory: &mut dyn GuestMemory
 /// background. WinForms' `DrawMode.OwnerDrawFixed` list (#171).
 pub(super) fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: &crate::win32::GuestWindow, hdc: u32) {
     let (cw, ch) = client_size(window);
+    let ox = lb_scroll_offset_x(window);
     let focused = ctx.shared.borrow().gui.focus_hwnd == window.hwnd;
     // (A combo box's list: the combo's parent draws the combo's items,
     // ODT_COMBOBOX, #861.)
@@ -296,7 +366,7 @@ pub(super) fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn Guest
             memory,
             to,
             [kind, id, index as u32, ODA_DRAWENTIRE, state, item, hdc],
-            Rect::new(0, y, cw, y + height),
+            Rect::new(0, y, cw + ox, y + height),
             *data,
         );
     }
@@ -309,6 +379,7 @@ pub(super) fn listbox_paint_owner_drawn(ctx: &ApiContext, memory: &mut dyn Guest
 /// (`on`) or without, selected or not, when its row shows.
 fn focus_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: &crate::win32::GuestWindow, hdc: u32, index: i32, on: bool) {
     let (cw, ch) = client_size(window);
+    let ox = lb_scroll_offset_x(window);
     if index < window.control.top || index as usize >= window.control.items.len() || lb_row_top(window, index) >= ch {
         return;
     }
@@ -316,7 +387,7 @@ fn focus_item(ctx: &ApiContext, memory: &mut dyn GuestMemory, window: &crate::wi
     let selected = if window.control.marked.contains(&(index as usize)) { ODS_SELECTED } else { 0 };
     let data = window.control.items[index as usize].1;
     let state = selected | if on { ODS_FOCUS } else { 0 };
-    send_draw_item_at(ctx, memory, window.parent, [ODT_LISTBOX, window.id, index as u32, ODA_FOCUS, state, window.hwnd, hdc], Rect::new(0, y, cw, y + lb_row_height(window, index)), data);
+    send_draw_item_at(ctx, memory, window.parent, [ODT_LISTBOX, window.id, index as u32, ODA_FOCUS, state, window.hwnd, hdc], Rect::new(0, y, cw + ox, y + lb_row_height(window, index)), data);
 }
 
 pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, hdc: u32) {
@@ -324,8 +395,17 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
         return;
     };
     let (cw, ch) = client_size(&window);
+    let ox = lb_scroll_offset_x(&window);
     select_font(ctx, hwnd, hdc);
     let (_, _, fill) = control_colors(ctx, memory, hwnd, WM_CTLCOLORLISTBOX, hdc);
+    let old_worg = {
+        let mut shared = ctx.shared.borrow_mut();
+        shared.gdi.dcs.get_mut(&hdc).map(|dc| {
+            let old = dc.attrs.window_org;
+            dc.attrs.window_org = (old.0 + ox, old.1);
+            old
+        })
+    };
     let focused = ctx.shared.borrow().gui.focus_hwnd == hwnd;
     let face = control_face(ctx, hwnd);
     // (A ComboBoxEx32's list is one: the control draws its rows, #2423.)
@@ -337,7 +417,7 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
     // colour); UTF-16, a Unicode program's whole (#677).
     let mut labels: Vec<(i32, i32, Vec<u16>, gfx::Rgb)> = Vec::new();
     gdi::with_dc(ctx, memory, hdc, |target, dctx| {
-        let device = dctx.rect(0, 0, cw, ch);
+        let device = dctx.rect(ox, 0, ox + cw, ch);
         target.fill_rect(
             device,
             &fill,
@@ -360,7 +440,8 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
             if y > ch {
                 break;
             }
-            let (sx, sy) = dctx.pt(0, y);
+            let (sx, sy) = dctx.pt(ox, y);
+            let (tx, ty) = dctx.pt(2, y);
             let caret = index as i32 == window.control.selected;
             let selected = if multi { window.control.marked.contains(&index) } else { caret };
             if selected {
@@ -377,7 +458,7 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
             if truetype {
                 labels.push((left, y, item_units(item), color));
             } else {
-                gfx::draw_text(target, face, sx + left, sy, text, color, false);
+                gfx::draw_text(target, face, tx, ty, text, color, false);
             }
             if caret && (selected || multi) && focused {
                 let mut painter = Painter {
@@ -407,6 +488,11 @@ pub(super) fn listbox_paint(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd
     }
     if owner_drawn {
         listbox_paint_owner_drawn(ctx, memory, &window, hdc);
+    }
+    if let Some(old) = old_worg {
+        if let Some(dc) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&hdc) {
+            dc.attrs.window_org = old;
+        }
     }
 }
 
@@ -635,6 +721,7 @@ fn list_message_rest(
                 w.control.caret_item = 0;
                 w.control.marked.clear();
                 w.control.top = 0;
+                w.control.scroll_x = 0;
             }
             redraw(ctx, hwnd);
             0
@@ -892,6 +979,28 @@ fn list_message_rest(
             .gui
             .window(hwnd)
             .map(|w| w.control.top as u32)?,
+        // LB_GETHORIZONTALEXTENT, LB_SETHORIZONTALEXTENT and
+        // LB_SETCOLUMNWIDTH (#2736, lbhscroll2736.c, run 53291358873).
+        0x0193 => ctx
+            .shared
+            .borrow()
+            .gui
+            .window(hwnd)
+            .map(|w| w.control.horizontal_extent as u32)?,
+        0x0194 => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.horizontal_extent = wparam as i32;
+            }
+            redraw(ctx, hwnd);
+            0
+        }
+        0x0195 => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.column_width = (wparam as i32).max(1);
+            }
+            redraw(ctx, hwnd);
+            0
+        }
         0x0197 => {
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.top = wparam as i32;
@@ -940,7 +1049,8 @@ fn list_message_rest(
                     return Some(err);
                 }
                 let top = lb_row_top(w, wparam as i32);
-                Rect::new(0, top, client_size(w).0, top + lb_row_height(w, wparam as i32))
+                let ox = lb_scroll_offset_x(w);
+                Rect::new(0, top, client_size(w).0 + ox, top + lb_row_height(w, wparam as i32))
             };
             // (The RECT whole, #2076.)
             let _ = gdi::write_rect_at(memory, crate::win32::x64::message_lparam(ctx, lb_msg, wparam, lparam), rect);
@@ -1113,6 +1223,12 @@ fn draw_focus(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, items: 
     if dc == 0 {
         return;
     }
+    let ox = lb_scroll_offset_x(&window);
+    if ox != 0 {
+        if let Some(d) = ctx.shared.borrow_mut().gdi.dcs.get_mut(&dc) {
+            d.attrs.window_org.0 += ox;
+        }
+    }
     for &(item, on) in items {
         focus_item(ctx, memory, &window, dc, item, on);
     }
@@ -1177,24 +1293,81 @@ pub(super) fn listbox_proc(
     // list already so.)
     let has_strings = window_style(ctx, hwnd) & 0x30 == 0 || window_style(ctx, hwnd) & 0x40 != 0;
     if let Some(result) = list_message(ctx, memory, hwnd, msg, wparam, lparam, has_strings) {
-        // Items added, removed or made taller, or the list scrolled: the
-        // scroll bar shows while they do not fit.
-        if matches!(msg, 0x0180 | 0x0181 | 0x0182 | 0x0184 | 0x0186 | 0x018D | 0x0196 | 0x0197 | 0x01A0) {
+        // Items added, removed or made taller, the list scrolled, or its
+        // horizontal extent / column width changed: the bars show while
+        // the content does not fit.
+        if matches!(msg, 0x0180 | 0x0181 | 0x0182 | 0x0184 | 0x0186 | 0x018D | 0x0194 | 0x0195 | 0x0196 | 0x0197 | 0x01A0 | 0x01A7) {
             fit_list_scroll_bar(ctx, memory, hwnd);
         }
         return result;
     }
     match msg {
+        user::WM_NCCREATE => {
+            let result = def_window_proc(ctx, memory, hwnd, msg, wparam, lparam);
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                lb_init_scroll_styles(w);
+            }
+            result
+        }
         WM_CREATE => {
             // A new list has no selection (LB_GETCURSEL is LB_ERR), and
-            // its scroll bar shows once its items need it.
+            // its scroll bars show once its items or extent need them.
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 w.control.selected = -1;
-                w.control.wants_vscroll = w.style & user::WS_VSCROLL != 0;
+                lb_init_scroll_styles(w);
             }
             list_measure_rows(ctx, memory, hwnd);
-            no_horizontal_scroll(ctx, memory, hwnd);
             fit_list_scroll_bar(ctx, memory, hwnd);
+            0
+        }
+        user::WM_SIZE => {
+            if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+                w.control.top = w.control.top.clamp(0, lb_last_top(w));
+            }
+            fit_list_scroll_bar(ctx, memory, hwnd);
+            redraw(ctx, hwnd);
+            0
+        }
+        user::WM_HSCROLL => {
+            let char_w = lb_char_width(ctx, hwnd);
+            let changed = {
+                let mut shared = ctx.shared.borrow_mut();
+                let Some(w) = shared.gui.window_mut(hwnd).filter(|w| w.control.wants_hscroll) else {
+                    return 0;
+                };
+                let (cw, ch) = client_size(w);
+                let (max_pos, line_step, page_step) = if w.style & LBS_MULTICOLUMN != 0 {
+                    let rows = (ch / lb_item_height(w).max(1)).max(1);
+                    let count = w.control.items.len() as i32;
+                    let cols = if count == 0 { 0 } else { (count + rows - 1) / rows };
+                    let col_w = if w.control.column_width > 0 { w.control.column_width } else { char_w * 15 };
+                    let shown = (cw / col_w.max(1)).max(1);
+                    ((cols - shown).max(0), 1, (shown - 1).max(1))
+                } else {
+                    let ext = w.control.horizontal_extent;
+                    ((ext - cw).max(0), char_w, ((cw / 3) * 2).max(1))
+                };
+                let pos = w.control.scroll_x;
+                let track = w.scroll_track[0].unwrap_or((wparam >> 16) as u16 as i16 as i32);
+                let next = match wparam & 0xFFFF {
+                    0 => pos - line_step,
+                    1 => pos + line_step,
+                    2 => pos - page_step,
+                    3 => pos + page_step,
+                    4 | 5 => track,
+                    6 => 0,
+                    7 => max_pos,
+                    _ => pos,
+                }
+                .clamp(0, max_pos);
+                let changed = next != pos;
+                w.control.scroll_x = next;
+                changed
+            };
+            if changed {
+                fit_list_scroll_bar(ctx, memory, hwnd);
+                redraw(ctx, hwnd);
+            }
             0
         }
         // WM_PAINT with a DC (#1925): the list paints into that DC, and an
@@ -1369,3 +1542,7 @@ pub(super) fn listbox_proc(
         _ => def_window_proc(ctx, memory, hwnd, msg, wparam, lparam),
     }
 }
+
+#[cfg(test)]
+#[path = "list_box_hscroll_tests.rs"]
+mod hscroll_tests;

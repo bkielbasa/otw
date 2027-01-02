@@ -190,7 +190,9 @@ pub struct ControlState {
     pub anchor: usize,
     pub scroll_line: i32,
     /// EDIT: how far a single-line edit's text is scrolled sideways, in
-    /// pixels (`controls::edit_scroll_to_caret`, #965).
+    /// pixels (`controls::edit_scroll_to_caret`, #965); LISTBOX: its
+    /// horizontal scroll offset in pixels, or columns (`LBS_MULTICOLUMN`,
+    /// #2736).
     pub scroll_x: i32,
     /// EDIT: its left and right margins (EM_SETMARGINS, or a TrueType
     /// WM_SETFONT font's); None: none.
@@ -234,6 +236,12 @@ pub struct ControlState {
     /// items' order (0, or none: `item_height`), #997.
     pub row_heights: Vec<i32>,
     pub wants_vscroll: bool,
+    pub wants_hscroll: bool,
+    pub scroll_init: bool,
+    /// LISTBOX: LB_SETHORIZONTALEXTENT's width in pixels (#2736).
+    pub horizontal_extent: i32,
+    /// LISTBOX with LBS_MULTICOLUMN: LB_SETCOLUMNWIDTH's width (#2736).
+    pub column_width: i32,
     /// COMBOBOX: its field's height (CB_SETITEMHEIGHT -1; 0: its font's,
     /// #569).
     pub field_height: i32,

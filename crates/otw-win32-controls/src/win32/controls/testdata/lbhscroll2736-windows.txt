@@ -1,0 +1,279 @@
+# When a list box shows its horizontal scroll bar (#2736):
+# scripts/windows-oracle/lbhscroll2736.c, run 53291358873 (2027-01-02),
+# Windows Server 2025 and 2022, comctl32 6 and 5, x64 and x86 (all alike
+# outside the WM_NCCREATE/WM_CREATE trace lines omitted here, and outside
+# LBS_OWNERDRAWFIXED integral-height rounding in super_odfix/odfix_HV).
+=== PART 1: CREATION ===
+create plain_none
+  created: style=--(50000000) client=200x96 ext=0 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+create plain_H
+  created: style=--(50000000) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+create plain_V
+  created: style=--(50000000) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+create plain_HV
+  created: style=--(50000000) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+create plain_H_dis
+  created: style=H-(50101000) client=200x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+create plain_V_dis
+  created: style=-V(50201000) client=183x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..78 btn=17
+create plain_HV_dis
+  created: style=HV(50301000) client=183x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+create super_HV
+  created: style=--(50000000) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+create super_HV_dis
+  created: style=HV(50301000) client=183x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+create super_inno
+  created: style=--(50000161) client=196x92 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+create super_multicol_H
+  created: style=--(50000200) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+create super_multicol_HV
+  created: style=--(50000200) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+create super_multicol_H_dis
+  created: style=H-(50101200) client=200x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+=== PART 2: STRINGS AND MEASURE ===
+strings plain_HV
+  made: style=--(50000040) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_short: style=--(50000040) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_wide400: style=--(50000040) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+strings odvar_HV_str
+  made: style=--(50000060) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_short: style=--(50000060) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_wide400: style=--(50000060) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+strings odvar_HV_nostr
+  made: style=--(50000020) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_short: style=--(50000020) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_wide400: style=--(50000020) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+=== PART 3: EXTENT ===
+extent no_bars
+  init: style=--(50000100) client=200x96 ext=0 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(1)->0: style=--(50000100) client=200x96 ext=1 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(100)->0: style=--(50000100) client=200x96 ext=100 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(201)->0: style=--(50000100) client=200x96 ext=201 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(500)->0: style=--(50000100) client=200x96 ext=500 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(201)->0: style=--(50000100) client=200x96 ext=201 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(-5)->0: style=--(50000100) client=200x96 ext=-5 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+extent V_only
+  init: style=--(50000100) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(1)->0: style=--(50000100) client=200x96 ext=1 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(100)->0: style=--(50000100) client=200x96 ext=100 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=--(50000100) client=200x96 ext=201 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(500)->0: style=--(50000100) client=200x96 ext=500 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=--(50000100) client=200x96 ext=201 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(-5)->0: style=--(50000100) client=200x96 ext=-5 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+extent H
+  init: style=--(50000100) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(1)->0: style=--(50000100) client=200x96 ext=1 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(100)->0: style=--(50000100) client=200x96 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100100) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(500)->0: style=H-(50100100) client=200x79 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100100) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(-5)->0: style=--(50000100) client=200x96 ext=-5 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+extent HV_empty
+  init: style=--(50000100) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(1)->0: style=--(50000100) client=200x96 ext=1 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(100)->0: style=--(50000100) client=200x96 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100100) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(500)->0: style=H-(50100100) client=200x79 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100100) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  set(-5)->0: style=--(50000100) client=200x96 ext=-5 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+extent HV_2items
+  init: style=--(50000100) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(1)->0: style=--(50000100) client=200x96 ext=1 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(100)->0: style=--(50000100) client=200x96 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100100) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(500)->0: style=H-(50100100) client=200x79 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100100) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000100) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000100) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000100) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(-5)->0: style=--(50000100) client=200x96 ext=-5 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+extent H_dis
+  init: style=H-(50101100) client=200x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=H-(50101100) client=200x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(1)->0: style=H-(50101100) client=200x79 ext=1 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(100)->0: style=H-(50101100) client=200x79 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=H-(50101100) client=200x79 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=H-(50101100) client=200x79 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50101100) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(500)->0: style=H-(50101100) client=200x79 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50101100) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=H-(50101100) client=200x79 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=H-(50101100) client=200x79 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=H-(50101100) client=200x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(-5)->0: style=H-(50101100) client=200x79 ext=-5 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+extent HV_dis
+  init: style=HV(50301100) client=183x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(0)->0: style=HV(50301100) client=183x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(1)->0: style=HV(50301100) client=183x79 ext=1 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(100)->0: style=HV(50301100) client=183x79 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(182)->0: style=HV(50301100) client=183x79 ext=182 top=0 | H 0..181 p182 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(183)->0: style=HV(50301100) client=183x79 ext=183 top=0 | H 0..182 p183 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(184)->0: style=HV(50301100) client=183x79 ext=184 top=0 | H 0..183 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(500)->0: style=HV(50301100) client=183x79 ext=500 top=0 | H 0..499 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..72 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(184)->0: style=HV(50301100) client=183x79 ext=184 top=0 | H 0..183 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(183)->0: style=HV(50301100) client=183x79 ext=183 top=0 | H 0..182 p183 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(182)->0: style=HV(50301100) client=183x79 ext=182 top=0 | H 0..181 p182 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(0)->0: style=HV(50301100) client=183x79 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+  set(-5)->0: style=HV(50301100) client=183x79 ext=-5 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..165 btn=17 | V 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..61 btn=17
+extent HV_odfix
+  init: style=--(50000150) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000150) client=200x96 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(1)->0: style=--(50000150) client=200x96 ext=1 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(100)->0: style=--(50000150) client=200x96 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000150) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000150) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100150) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(500)->0: style=H-(50100150) client=200x79 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100150) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000150) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000150) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000150) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(-5)->0: style=--(50000150) client=200x96 ext=-5 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+extent HV_odvar
+  init: style=--(50000160) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000160) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(1)->0: style=--(50000160) client=200x96 ext=1 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(100)->0: style=--(50000160) client=200x96 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000160) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000160) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100160) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(500)->0: style=H-(50100160) client=200x79 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(201)->0: style=H-(50100160) client=200x79 ext=201 top=0 | H 0..200 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..182 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(200)->0: style=--(50000160) client=200x96 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(199)->0: style=--(50000160) client=200x96 ext=199 top=0 | H 0..198 p199 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000160) client=200x96 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(-5)->0: style=--(50000160) client=200x96 ext=-5 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+extent HV_inno_edge
+  init: style=--(50000161) client=196x92 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000161) client=196x92 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(1)->0: style=--(50000161) client=196x92 ext=1 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(100)->0: style=--(50000161) client=196x92 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(195)->0: style=--(50000161) client=196x92 ext=195 top=0 | H 0..194 p195 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(196)->0: style=--(50000161) client=196x92 ext=196 top=0 | H 0..195 p196 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(197)->0: style=H-(50100161) client=196x75 ext=197 top=0 | H 0..196 p196 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..178 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(500)->0: style=H-(50100161) client=196x75 ext=500 top=0 | H 0..499 p196 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..81 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(197)->0: style=H-(50100161) client=196x75 ext=197 top=0 | H 0..196 p196 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..178 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(196)->0: style=--(50000161) client=196x92 ext=196 top=0 | H 0..195 p196 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(195)->0: style=--(50000161) client=196x92 ext=195 top=0 | H 0..194 p195 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(0)->0: style=--(50000161) client=196x92 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  set(-5)->0: style=--(50000161) client=196x92 ext=-5 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+=== PART 4: CASCADE AND RESIZE ===
+cascade h_triggers_v
+  4_rows_fit: style=--(50000160) client=200x64 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..3 p4 pos=0 trk=0 st=8000,0,0,0,0,0
+  ext_200: style=--(50000160) client=200x64 ext=200 top=0 | H 0..199 p200 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..3 p4 pos=0 trk=0 st=8000,0,0,0,0,0
+  ext_201: style=HV(50300160) client=183x47 ext=201 top=0 | H 0..200 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..153 btn=17 | V 0..3 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  ext_200: style=HV(50300160) client=183x47 ext=200 top=0 | H 0..199 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..153 btn=17 | V 0..3 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  ext_190: style=HV(50300160) client=183x47 ext=190 top=0 | H 0..189 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..161 btn=17 | V 0..3 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  ext_184: style=HV(50300160) client=183x47 ext=184 top=0 | H 0..183 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..165 btn=17 | V 0..3 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  ext_183: style=--(50000160) client=200x64 ext=183 top=0 | H 0..182 p183 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..3 p4 pos=0 trk=0 st=8000,0,0,0,0,0
+  ext_201: style=HV(50300160) client=183x47 ext=201 top=0 | H 0..200 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..153 btn=17 | V 0..3 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  ext_183: style=--(50000160) client=200x64 ext=183 top=0 | H 0..182 p183 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..3 p4 pos=0 trk=0 st=8000,0,0,0,0,0
+cascade v_triggers_h
+  ext_190_empty: style=--(50000160) client=200x64 ext=190 top=0 | H 0..189 p190 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_1: style=--(50000160) client=200x64 ext=190 top=0 | H 0..189 p190 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_2: style=--(50000160) client=200x64 ext=190 top=0 | H 0..189 p190 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_3: style=--(50000160) client=200x64 ext=190 top=0 | H 0..189 p190 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..2 p3 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_4: style=--(50000160) client=200x64 ext=190 top=0 | H 0..189 p190 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..3 p4 pos=0 trk=0 st=8000,0,0,0,0,0
+  add_5: style=HV(50300160) client=183x47 ext=190 top=0 | H 0..189 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..161 btn=17 | V 0..4 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  add_6: style=HV(50300160) client=183x47 ext=190 top=0 | H 0..189 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..161 btn=17 | V 0..5 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  del_to_5: style=HV(50300160) client=183x47 ext=190 top=0 | H 0..189 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..161 btn=17 | V 0..4 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  del_to_4: style=HV(50300160) client=183x47 ext=190 top=0 | H 0..189 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..161 btn=17 | V 0..3 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+  del_to_3: style=HV(50300160) client=183x47 ext=190 top=0 | H 0..189 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..161 btn=17 | V 0..2 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..26 btn=17
+  del_to_2: style=--(50000160) client=200x64 ext=190 top=0 | H 0..189 p190 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  del_to_1: style=--(50000160) client=200x64 ext=190 top=0 | H 0..189 p190 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  del_to_0: style=--(50000160) client=200x64 ext=190 top=0 | H 0..189 p190 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  before_reset: style=HV(50300160) client=183x47 ext=300 top=2 | H 0..299 p183 pos=45 trk=45 st=0,0,0,0,0,0 th=39..130 btn=17 | V 0..5 p2 pos=2 trk=2 st=0,0,0,0,0,0 th=20..28 btn=17
+  after_reset: style=H-(50100160) client=200x47 ext=300 top=0 | H 0..299 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..128 btn=17 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+cascade resize
+  init_200x64: style=HV(50300160) client=183x47 ext=250 top=2 | H 0..249 p183 pos=60 trk=60 st=0,0,0,0,0,0 th=53..162 btn=17 | V 0..4 p2 pos=2 trk=2 st=0,0,0,0,0,0 th=20..28 btn=17
+  move_240x64: style=HV(50300160) client=223x47 ext=250 top=2 | H 0..249 p223 pos=27 trk=27 st=0,0,0,0,8000,0 th=37..206 btn=17 | V 0..4 p2 pos=2 trk=2 st=0,0,0,0,0,0 th=20..28 btn=17
+  move_266x64: style=HV(50300160) client=249x47 ext=250 top=2 | H 0..249 p249 pos=1 trk=1 st=0,0,0,0,8000,0 th=18..232 btn=17 | V 0..4 p2 pos=2 trk=2 st=0,0,0,0,0,0 th=20..28 btn=17
+  move_267x64: style=-V(50200160) client=250x64 ext=250 top=1 | H 0..249 p250 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..4 p4 pos=1 trk=1 st=0,0,0,0,8000,0 th=23..47 btn=17
+  move_300x64: style=-V(50200160) client=283x64 ext=250 top=1 | H 0..249 p250 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..4 p4 pos=1 trk=1 st=0,0,0,0,8000,0 th=23..47 btn=17
+  move_300x79: style=-V(50200160) client=283x79 ext=250 top=1 | H 0..249 p250 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..4 p4 pos=1 trk=1 st=0,0,0,0,8000,0 th=26..62 btn=17
+  move_300x80: style=--(50000160) client=300x80 ext=250 top=0 | H 0..249 p250 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..4 p5 pos=0 trk=0 st=8000,0,0,0,0,0
+  move_250x80: style=--(50000160) client=250x80 ext=250 top=0 | H 0..249 p250 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..4 p5 pos=0 trk=0 st=8000,0,0,0,0,0
+  move_249x80: style=HV(50300160) client=232x63 ext=250 top=0 | H 0..249 p232 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..201 btn=17 | V 0..4 p3 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..34 btn=17
+  move_200x64: style=HV(50300160) client=183x47 ext=250 top=0 | H 0..249 p183 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..126 btn=17 | V 0..4 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..25 btn=17
+=== PART 5: HSCROLL AND PAINT ===
+plain font tmHeight=16 tmAveCharWidth=7 tmMaxCharWidth=14
+  ext500: style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  LINERIGHT_1 itemrc=(0,0,208,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=8 trk=8 st=0,0,0,0,0,0 th=20..86 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  LINERIGHT_2 itemrc=(0,0,216,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=16 trk=16 st=0,0,0,0,0,0 th=22..88 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  LINELEFT_1 itemrc=(0,0,208,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=8 trk=8 st=0,0,0,0,0,0 th=20..86 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  PAGERIGHT_1 itemrc=(0,0,340,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=140 trk=140 st=0,0,0,0,0,0 th=64..130 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  PAGELEFT_1 itemrc=(0,0,208,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=8 trk=8 st=0,0,0,0,0,0 th=20..86 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  THUMBPOS_123 itemrc=(0,0,323,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=123 trk=123 st=0,0,0,0,0,0 th=58..124 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  THUMBTRACK_210 itemrc=(0,0,410,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=210 trk=210 st=0,0,0,0,0,0 th=87..153 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  ENDSCROLL itemrc=(0,0,410,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=210 trk=210 st=0,0,0,0,0,0 th=87..153 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  THUMBPOS_490 itemrc=(0,0,500,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=300 trk=300 st=0,0,0,0,8000,0 th=117..183 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  RIGHT itemrc=(0,0,500,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=300 trk=300 st=0,0,0,0,8000,0 th=117..183 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  LINERIGHT_AT_END itemrc=(0,0,500,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=300 trk=300 st=0,0,0,0,8000,0 th=117..183 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  LEFT itemrc=(0,0,200,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  LINELEFT_AT_START itemrc=(0,0,200,16): style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  plain_printclient pos=0 first_ink_x=3
+  plain_printclient pos=3 first_ink_x=0
+  plain_printclient pos=6 first_ink_x=0
+  at_250: style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=250 trk=250 st=0,0,0,0,0,0 th=100..166 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  shrink_ext_300: style=H-(50100100) client=200x63 ext=300 top=0 | H 0..299 p200 pos=100 trk=100 st=0,0,0,0,8000,0 th=72..183 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  shrink_ext_150_hides: style=--(50000100) client=200x80 ext=150 top=0 | H 0..149 p150 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+  grow_ext_500_again: style=H-(50100100) client=200x63 ext=500 top=0 | H 0..499 p200 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..1 p2 pos=0 trk=0 st=8000,0,0,0,0,0
+owner_draw_hscroll
+  paint at pos=0:
+    WM_DRAWITEM item=0 act=1 st=0 rc=(0,0,200,20) worg=(0,0) vorg=(0,0) clip=2(0,0,200,63)
+    WM_DRAWITEM item=1 act=1 st=0 rc=(0,20,200,40) worg=(0,0) vorg=(0,0) clip=2(0,0,200,63)
+  scroll to 35:
+    WM_DRAWITEM item=0 act=1 st=0 rc=(0,0,235,20) worg=(35,0) vorg=(0,0) clip=2(200,0,235,63)
+    WM_DRAWITEM item=1 act=1 st=0 rc=(0,20,235,40) worg=(35,0) vorg=(0,0) clip=2(200,0,235,63)
+  at pos=35 itemrc=(0,0,235,20)
+  full repaint at pos=35:
+    WM_DRAWITEM item=0 act=1 st=0 rc=(0,0,235,20) worg=(35,0) vorg=(0,0) clip=2(35,0,235,63)
+    WM_DRAWITEM item=1 act=1 st=0 rc=(0,20,235,40) worg=(35,0) vorg=(0,0) clip=2(35,0,235,63)
+=== PART 6: MULTICOLUMN ===
+multicol dis=0
+  empty: style=--(50000300) client=200x64 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  colw_80_empty: style=--(50000300) client=200x64 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  3_items_1col: style=--(50000300) client=200x64 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  9_items_3cols: style=H-(50100300) client=200x47 ext=0 top=0 | H 0..4 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  reset: style=--(50000300) client=200x64 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+multicol dis=1
+  empty: style=H-(50101300) client=200x47 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  colw_80_empty: style=H-(50101300) client=200x47 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  3_items_1col: style=H-(50101300) client=200x47 ext=0 top=0 | H 0..1 p2 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  9_items_3cols: style=H-(50101300) client=200x47 ext=0 top=0 | H 0..4 p2 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..83 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+  reset: style=H-(50101300) client=200x47 ext=0 top=0 | H 0..0 p1 pos=0 trk=0 st=1,1,1,0,1,1 th=16..182 btn=17 | V 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0
+=== PART 7: API INTERACTIONS ===
+  made_HV: style=--(50000100) client=200x80 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  after_ShowScrollBar_H_TRUE: style=H-(50100100) client=200x63 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=0,0,8000,0,0,0 th=17..34 btn=17 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  after_EnableScrollBar_DISABLE: style=H-(50100100) client=200x63 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=1,1,8001,0,1,1 th=17..34 btn=17 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  after_add_item: style=H-(50100100) client=200x63 ext=0 top=0 | H 0..100 p0 pos=0 trk=0 st=1,1,8001,0,1,1 th=17..34 btn=17 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  after_ext_100: style=--(50000100) client=200x80 ext=100 top=0 | H 0..99 p100 pos=0 trk=0 st=8000,0,0,0,0,0 | V 0..0 p1 pos=0 trk=0 st=8000,0,0,0,0,0
+  made_no_H: style=--(50000100) client=200x80 ext=0 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
+  ext_500_without_WS_HSCROLL: style=--(50000100) client=200x80 ext=500 top=0 | H none(1447) st=8000,0,0,0,0,0 | V none(1447) st=8000,0,0,0,0,0
