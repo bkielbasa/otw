@@ -587,3 +587,132 @@ fn any_order_of_reads_writes_and_views_reads_what_was_written_last() {
         same(&d.host(), &model, &format!("seed {seed}: the file"));
     }
 }
+
+#[test]
+fn a_read_only_view_made_first_shows_what_is_written_to_the_file_afterwards() {
+    let mut d = Disk::new("readonly-first", SIZE);
+    let h = d.open();
+    let reading = d.mapping(h, PAGE_READONLY);
+    let view = d.view(reading, FILE_MAP_READ, 0, 0);
+    assert!(!d.m.program_write((view + 0x3456) as u32, b"X"), "a read-only view's write faults");
+
+    // Another process writes with WriteFile and NtWriteFile afterwards.
+    let mut other = d.process();
+    let oh = other.open();
+    other.write_at(oh, 0x3456, b"A");
+    assert_eq!(d.peek(view + 0x3456, 1), b"A", "another process's WriteFile");
+    other.write_at(oh, 0xFFFE, b"bcde");
+    assert_eq!(d.peek(view + 0xFFFE, 4), b"bcde", "across two 64 KiB units");
+    other.nt_write(oh, 0x2_1000, b"nt");
+    assert_eq!(d.peek(view + 0x2_1000, 2), b"nt", "another process's NtWriteFile");
+
+    // Another thread of the same process writes with WriteFile and NtWriteFile.
+    let mut thread = d.thread();
+    thread.write_at(h, 0x400, b"same-write");
+    assert_eq!(d.peek(view + 0x400, 10), b"same-write", "the same process's WriteFile on another CPU");
+    thread.nt_write(h, 0x500, b"same-nt");
+    assert_eq!(d.peek(view + 0x500, 7), b"same-nt", "the same process's NtWriteFile on another CPU");
+
+    // A writable mapping and view made afterwards: stores into it are in the
+    // earlier read-only view at once, in the other process and in this one.
+    let om = other.mapping(oh, PAGE_READWRITE);
+    let ov = other.view(om, FILE_MAP_WRITE, 0, 0);
+    other.poke(ov + 0x1_2345, b"later-other");
+    assert_eq!(d.peek(view + 0x1_2345, 11), b"later-other", "a store into another process's later writable view");
+
+    let wm = d.mapping(h, PAGE_READWRITE);
+    let wv = d.view(wm, FILE_MAP_WRITE, 0, 0);
+    d.poke(wv + 0x2_37F0, b"later-own");
+    assert_eq!(d.peek(view + 0x2_37F0, 9), b"later-own", "a store into the same process's later writable view");
+    assert!(!d.m.program_write((view + 0x2_37F0) as u32, b"!"), "still read-only");
+    assert_eq!(d.peek(view + 0x2_37F0, 9), b"later-own");
+
+    close_all(&mut other, &[ov], &[om, oh]);
+    close_all(&mut d, &[wv, view], &[wm, reading, h]);
+    let host = d.host();
+    assert_eq!(host[0x3456], b'A');
+    assert_eq!(&host[0xFFFE..0x1_0002], b"bcde");
+    assert_eq!(&host[0x2_1000..0x2_1002], b"nt");
+    assert_eq!(&host[0x400..0x40A], b"same-write");
+    assert_eq!(&host[0x500..0x507], b"same-nt");
+    assert_eq!(&host[0x1_2345..0x1_2350], b"later-other");
+    assert_eq!(&host[0x2_37F0..0x2_37F9], b"later-own");
+}
+
+#[test]
+fn a_reader_process_with_read_only_views_sees_every_write_of_another_process_in_any_order() {
+    for seed in 1..=4u64 {
+        let mut writer = Disk::new("reader-writer", SIZE);
+        let mut reader = writer.process();
+        let mut model = vec![0u8; SIZE];
+        let mut state = seed.wrapping_mul(0xD1B5_4A32_D192_ED03) | 1;
+        let mut next = move |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % below as u64) as usize
+        };
+        let rh = reader.open();
+        let reading = reader.mapping(rh, PAGE_READONLY);
+        // Mapped read-only before any writable mapping of the file exists.
+        let mut read_views = vec![Shown { at: reader.view(reading, FILE_MAP_READ, 0, 0), offset: 0, length: SIZE, writes: false }];
+        let wh = writer.open();
+        let mut writing: Option<u64> = None;
+        let mut write_views: Vec<Shown> = Vec::new();
+        for step in 0..150 {
+            let at = next(SIZE);
+            let n = (1 + next(0x2800)).min(SIZE - at);
+            let bytes = pattern(step + 1, n);
+            let what = format!("seed {seed} step {step}");
+            match next(8) {
+                0..=2 => {
+                    writer.write_at(wh, at as u64, &bytes);
+                    model[at..at + n].copy_from_slice(&bytes);
+                }
+                3 => {
+                    writer.nt_write(wh, at as u64, &bytes);
+                    model[at..at + n].copy_from_slice(&bytes);
+                }
+                4 | 5 => {
+                    let wm = *writing.get_or_insert_with(|| writer.mapping(wh, PAGE_READWRITE));
+                    let view = match write_views.iter().find(|v| v.offset <= at && at < v.offset + v.length) {
+                        Some(view) => *view,
+                        None => {
+                            let offset = at & !0xFFFF;
+                            let view = Shown { at: writer.view(wm, FILE_MAP_WRITE, offset as u64, 0), offset, length: SIZE - offset, writes: true };
+                            write_views.push(view);
+                            view
+                        }
+                    };
+                    let n = n.min(view.offset + view.length - at);
+                    writer.poke(view.at + (at - view.offset) as u64, &bytes[..n]);
+                    model[at..at + n].copy_from_slice(&bytes[..n]);
+                }
+                6 if !write_views.is_empty() => {
+                    let view = write_views.remove(next(write_views.len()));
+                    writer.unmap(view.at);
+                }
+                _ => {
+                    let offset = next(3) * 0x1_0000;
+                    let length = if next(2) == 0 { SIZE - offset } else { 1 + next(SIZE - offset) };
+                    read_views.push(Shown { at: reader.view(reading, FILE_MAP_READ, offset as u64, length as u64), offset, length, writes: false });
+                    if read_views.len() > 4 {
+                        reader.unmap(read_views.remove(0).at);
+                    }
+                }
+            }
+            readers_agree(&mut reader, &model, &[rh], &read_views, at, n, &format!("{what} (reader)"));
+            readers_agree(&mut writer, &model, &[wh], &write_views, at, n, &format!("{what} (writer)"));
+        }
+        readers_agree(&mut reader, &model, &[rh], &read_views, 0, SIZE, &format!("seed {seed} end (reader)"));
+        let rv: Vec<u64> = read_views.iter().map(|v| v.at).collect();
+        let wv: Vec<u64> = write_views.iter().map(|v| v.at).collect();
+        close_all(&mut reader, &rv, &[reading, rh]);
+        let mut wh_all = vec![wh];
+        if let Some(wm) = writing {
+            wh_all.insert(0, wm);
+        }
+        close_all(&mut writer, &wv, &wh_all);
+        same(&writer.host(), &model, &format!("seed {seed}: the file"));
+    }
+}
