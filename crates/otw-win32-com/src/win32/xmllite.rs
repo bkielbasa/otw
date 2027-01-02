@@ -588,8 +588,10 @@ fn method(mem: &mut Mem, name: &str, a: &[u64]) -> u32 {
             }
         }
         "ReadValueChunk" => read_value_chunk(mem, this, arg(1), arg(2) as u32, arg(3)),
-        // (No attribute comes from a DTD's default here.)
-        "IsDefault" => 0,
+        "IsDefault" => reader(ctx, this, |r| {
+            u32::from(r.on.and_then(|i| r.node.as_ref()?.attributes.get(i)).is_some_and(|a| a.default))
+        })
+        .unwrap_or(0),
         "IsEmptyElement" => reader(ctx, this, |r| u32::from(r.on.is_none() && r.node.as_ref().is_some_and(|node| node.empty))).unwrap_or(0),
         "GetLineNumber" | "GetLinePosition" => {
             let (line, position, hr) = reader(ctx, this, |r| r.place()).unwrap_or((0, 0, E_FAIL));
