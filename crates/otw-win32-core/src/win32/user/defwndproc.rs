@@ -308,7 +308,7 @@ pub fn def_window_proc(
                     let shared = ctx.shared.borrow();
                     match shared.gui.window(hwnd) {
                         Some(w) => {
-                            let (cw, ch) = client_size(w);
+                            let (cw, ch) = client_extent(w);
                             let (l, t, _, _) = nc_insets(w);
                             // (A mirrored parent's child: in device
                             // units, and moved by a change of its width

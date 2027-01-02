@@ -346,7 +346,7 @@ pub(super) fn show_window_as(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwn
             let geometry = {
                 let shared = ctx.shared.borrow();
                 shared.gui.window(hwnd).map(|w| {
-                    let (cw, ch) = client_size(w);
+                    let (cw, ch) = client_extent(w);
                     let (l, t, _, _) = nc_insets(w);
                     (cw, ch, rtl::device_left(&shared.gui, w) + l, w.y + t, w.maximized)
                 })

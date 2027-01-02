@@ -284,13 +284,31 @@ pub fn nc_insets_for(style: u32, ex_style: u32, menu: bool) -> (i32, i32, i32, i
     FrameMetrics::default().nc_insets_for(style, ex_style, menu)
 }
 
-/// Client rectangle size of a window.
+/// Client rectangle size of a window, clamped at `0` for internal surfaces,
+/// hit-testing, clipping and scroll bars (for `GetClientRect` and `WM_SIZE`,
+/// see [`client_extent`]).
 pub fn client_size(window: &GuestWindow) -> (i32, i32) {
     let (l, t, r, b) = nc_insets(window);
     (
         (window.width - l - r).max(0),
         (window.height - t - b).max(0),
     )
+}
+
+/// Signed client rectangle extent (`GetClientRect`'s `right`, `bottom` and
+/// `WM_SIZE`'s `LOWORD`, `HIWORD`), as Windows keeps it (#2951;
+/// `scripts/windows-oracle/riched2951.c`, run 53254828633): `DefWindowProc`'s
+/// standard frame never goes below `0`, while a window's own `WM_NCCALCSIZE`
+/// (`nc_override`, `nc_inside`) may inset past `0` (`6 x -4` for wxMaxima's
+/// `10 x 0` `RICHEDIT50W` under wxWidgets's `InflateRect(rect, -2, -2)`).
+pub fn client_extent(window: &GuestWindow) -> (i32, i32) {
+    if let Some((l, t, r, b)) = window.nc_override {
+        return (window.width - l - r, window.height - t - b);
+    }
+    let (sl, st, sr, sb) = standard_insets(window);
+    let (sw, sh) = ((window.width - sl - sr).max(0), (window.height - st - sb).max(0));
+    let (ol, ot, or, ob) = window.nc_inside;
+    (sw - ol - or, sh - ot - ob)
 }
 
 /// Position of a window's top-left corner inside its top-level window, and

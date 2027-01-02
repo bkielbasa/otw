@@ -720,7 +720,7 @@ pub(super) fn dispatch_call(
             let size = if args[0] == DESKTOP_HWND || args[0] == 0 {
                 Some(ctx.shared.borrow().gui.screen)
             } else {
-                ctx.shared.borrow().gui.window(args[0]).map(client_size)
+                ctx.shared.borrow().gui.window(args[0]).map(client_extent)
             };
             let Some((w, h)) = size else {
                 return ok(0);

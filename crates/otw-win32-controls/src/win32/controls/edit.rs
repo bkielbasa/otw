@@ -1194,9 +1194,10 @@ fn edit_window_proc(
             0
         }
         // (A client area that has a width is the one an empty one's
-        // formatting rectangle keeps, #1000.)
+        // formatting rectangle keeps, #1000; signed LOWORD so a negative
+        // width from a subclassed WM_NCCALCSIZE is not taken as > 0, #2951.)
         user::WM_SIZE => {
-            let width = (lparam & 0xFFFF) as i32;
+            let width = lo(lparam);
             if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
                 if width > 0 {
                     w.control.format_width = Some(width);
