@@ -153,6 +153,38 @@ impl StreamBuffer {
         self.small = self.read_only && self.made && self.size.is_none() && !self.unbuffered;
     }
 
+    /// Put `byte` back before `taken` when a fill is there (#3085):
+    /// Some(true) when it went in, Some(false) at the fill's start, None
+    /// when there is no fill.
+    pub fn unget(&mut self, byte: u8) -> Option<bool> {
+        if self.unbuffered || !self.write.is_empty() || self.read.is_empty() {
+            return None;
+        }
+        if self.taken == 0 {
+            return Some(false);
+        }
+        self.taken -= 1;
+        if self.read[self.taken] != byte {
+            self.read[self.taken] = byte;
+            self.fills = self.fills.wrapping_add(1).max(1);
+        }
+        Some(true)
+    }
+
+    /// Move to `target` inside the fill when a read-only binary stream
+    /// holds it (`at`: the descriptor's position, #3085).
+    pub fn seek_within(&mut self, at: u64, target: u64) -> bool {
+        if !self.read_only || self.unbuffered || !self.write.is_empty() || self.read.is_empty() || at < self.read.len() as u64 {
+            return false;
+        }
+        let start = at - self.read.len() as u64;
+        if !(start..at).contains(&target) {
+            return false;
+        }
+        self.taken = (target - start) as usize;
+        true
+    }
+
     /// ftell of a stream in read mode, `at` being the descriptor's
     /// position and `end` its file's size, `text` whether reads translate.
     /// The run-time's rule, as Windows' answers show it: the position
@@ -266,5 +298,39 @@ mod tests {
         assert_eq!(out.iter().map(|o| match o { Out::Flush(b) | Out::Direct(b) => b.len() }).collect::<Vec<_>>(), [4096, 4096]);
         assert_eq!(buffer.write.len(), 809);
         assert_eq!(buffer.write_position(8192, false), 9001);
+    }
+
+    #[test]
+    fn unget_writes_before_taken_and_refuses_at_a_fills_start() {
+        let mut buffer = StreamBuffer { read_only: true, ..Default::default() };
+        assert_eq!(buffer.unget(b'q'), None);
+        buffer.filled(b"ab\ncd\nef".to_vec(), false, false, true);
+        assert_eq!(buffer.unget(b'q'), Some(false));
+        assert_eq!(buffer.take(3), b"ab\n");
+        let fills = buffer.fills;
+        assert_eq!(buffer.unget(b'\n'), Some(true));
+        assert_eq!((buffer.taken, buffer.fills, buffer.read_position(10, 10, true)), (2, fills, 2));
+        assert_eq!(buffer.take(1), b"\n");
+        assert_eq!(buffer.unget(b'x'), Some(true));
+        assert_eq!((buffer.taken, buffer.fills, buffer.read_position(10, 10, true)), (2, fills + 1, 3));
+        assert_eq!(buffer.take(2), b"xc");
+    }
+
+    #[test]
+    fn seek_within_moves_inside_a_read_only_binary_fill() {
+        let mut buffer = StreamBuffer { read_only: true, ..Default::default() };
+        buffer.filled(b"ab\r\ncd\r\nef".to_vec(), false, false, false);
+        assert_eq!(buffer.take(3), b"ab\r");
+        assert_eq!(buffer.unget(b'\n'), Some(true));
+        assert!(buffer.seek_within(10, 2));
+        assert_eq!(buffer.take(2), b"\n\n");
+        assert!(buffer.seek_within(10, 0));
+        assert_eq!(buffer.unget(b'q'), Some(false));
+        assert!(!buffer.seek_within(10, 10));
+        assert!(!buffer.seek_within(12, 1));
+
+        let mut update = StreamBuffer { read_only: false, ..Default::default() };
+        update.filled(b"abcd".to_vec(), false, false, false);
+        assert!(!update.seek_within(4, 0));
     }
 }

@@ -48,8 +48,10 @@ fn a_file_read_a_character_at_a_time_with_each_pushed_back_once_is_whole() {
             break;
         }
         assert_eq!(crt(&ctx, &mut m, "ungetc", &[c, file]) & 0xFFFF_FFFF, c);
-        // (The byte pushed back is at hand.)
-        at_hand += usize::from(stream(&ctx, file).is_some_and(|s| s.pushed == [c as u8]));
+        // (The byte given back sits in the buffer, at hand.)
+        let in_buffer = stream(&ctx, file).is_some_and(|s| s.pushed.is_empty())
+            && with_buffer(&ctx, file, |b| b.read.get(b.taken).copied()) == Some(c as u8);
+        at_hand += usize::from(in_buffer);
         assert_eq!(crt(&ctx, &mut m, "fgetc", &[file]) & 0xFFFF_FFFF, c);
         got.push(c as u8);
     }
@@ -67,7 +69,8 @@ fn a_file_read_a_character_at_a_time_with_each_pushed_back_once_is_whole() {
 fn the_bytes_at_hand_are_the_next_of_the_buffer_and_move_the_position() {
     let (ctx, mut m) = on_drive("ready3007");
     let root = crate::win32::crt::TEST_DRIVE.with(|d| d.borrow().clone()).unwrap();
-    std::fs::write(root.join("DICT.TXT"), dictionary()).unwrap();
+    let text = dictionary();
+    std::fs::write(root.join("DICT.TXT"), &text).unwrap();
     let file = open(&ctx, &mut m, b"rb\0");
     assert_eq!(crt(&ctx, &mut m, "fgetc", &[file]), u64::from(b'w'), "the first one fills the buffer");
     assert_eq!(ready_byte(&ctx, file), Some(b'o'));
@@ -76,10 +79,12 @@ fn the_bytes_at_hand_are_the_next_of_the_buffer_and_move_the_position() {
     // A read of any length goes on behind them.
     assert_eq!(crt(&ctx, &mut m, "fread", &[0x1000, 1, 4, file]), 4);
     assert_eq!(m.read_bytes(0x1000, 4).unwrap(), b"d0/A");
-    // After a seek the buffer is empty again.
+    // A binary seek inside the fill keeps it; one past the fill empties it.
     assert_eq!(crt(&ctx, &mut m, "fseek", &[file, 4, 0]), 0);
+    assert_eq!(ready_byte(&ctx, file), Some(b'0'));
+    assert_eq!(crt(&ctx, &mut m, "fseek", &[file, 5000, 0]), 0);
     assert_eq!(ready_byte(&ctx, file), None);
-    assert_eq!(crt(&ctx, &mut m, "fgetc", &[file]), u64::from(b'0'));
+    assert_eq!(crt(&ctx, &mut m, "fgetc", &[file]), u64::from(text[5000]));
     assert_eq!(crt(&ctx, &mut m, "fclose", &[file]), 0);
     // No stream: none. Standard input is never read here.
     assert_eq!(ready_byte(&ctx, file), None);

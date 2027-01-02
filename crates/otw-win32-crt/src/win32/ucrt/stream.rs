@@ -380,19 +380,60 @@ pub(super) fn is_pipe(ctx: &ApiContext, fd: i32) -> bool {
     }
 }
 
+/// `ungetc`: put the low byte of `c` back into stream `file`'s buffer
+/// before its place (or in front of the stream when it has no fill);
+/// None for EOF (`-1`) or at the start of a fill (#3085).
+pub(super) fn stream_ungetc(ctx: &ApiContext, file: u64, c: u32) -> Option<u8> {
+    if c == u32::MAX {
+        return None;
+    }
+    let byte = c as u8;
+    let stream = stream(ctx, file)?;
+    if buffered(ctx, file, &stream) && stream.pushed.is_empty() {
+        match with_buffer(ctx, file, |b| b.unget(byte)) {
+            Some(true) => {
+                update_stream(ctx, file, |s| s.eof = false);
+                return Some(byte);
+            }
+            Some(false) => return None,
+            None => with_buffer(ctx, file, |b| b.made |= !b.unbuffered),
+        }
+    }
+    update_stream(ctx, file, |s| {
+        s.pushed.push(byte);
+        s.eof = false;
+    });
+    Some(byte)
+}
+
 pub(super) fn stream_seek(ctx: &ApiContext, memory: &mut dyn GuestMemory, file: u64, offset: i64, whence: u32) -> Option<u64> {
     let stream = stream(ctx, file)?;
     let Fd::File(handle) = fd_of(ctx, stream.fd)? else { return None };
     // (What waits is written first; from where the program is, its
     // position as ftell works it out, #999.)
     flush_stream(ctx, memory, file);
+    let is_buffered = buffered(ctx, file, &stream);
     let (offset, whence) = if whence != 1 {
         (offset, whence)
-    } else if buffered(ctx, file, &stream) {
+    } else if is_buffered {
         (stream_tell(ctx, file)? as i64 + offset, 0)
     } else {
         (offset - stream.pushed.len() as i64, 1)
     };
+    if is_buffered && stream.pushed.is_empty() && fd_mode(ctx, stream.fd) == textmode::Mode::Binary && !crt::is_null_handle(ctx, handle) {
+        let target = match whence {
+            0 => u64::try_from(offset).ok(),
+            2 => crt::file_size(ctx, handle).and_then(|end| end.checked_add_signed(offset)),
+            _ => None,
+        };
+        if let (Some(at), Some(target)) = (crt::seek_file(ctx, handle, 0, 1), target) {
+            if with_buffer(ctx, file, |b| b.seek_within(at, target)) {
+                fd_positioned(ctx, stream.fd);
+                update_stream(ctx, file, |s| s.eof = false);
+                return Some(target);
+            }
+        }
+    }
     let position = crt::seek_file(ctx, handle, offset, whence)?;
     fd_positioned(ctx, stream.fd);
     with_buffer(ctx, file, |b| b.positioned());

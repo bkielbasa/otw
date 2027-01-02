@@ -205,33 +205,42 @@ fn a_stream_open_for_update_reads_and_writes_as_without_the_code() {
 
 #[test]
 fn the_file_shows_the_buffer_to_one_thread_of_a_stream() {
-    let mut p = Program::new("window-who", &text());
+    let data = text();
+    let mut p = Program::new("window-who", &data);
     let shown = |p: &mut Program, file: u32| (p.m.read_u32(file + 4).unwrap(), p.m.read_u32(file + window::OWNER).unwrap());
     let file = p.open(DATA, b"rb\0");
     assert_eq!(shown(&mut p, file), (0, 0), "nothing is read yet");
-    assert_eq!(p.fread(OUT, 1, 4, file), 4);
+    // Before any fill, a byte put back waits in front: nothing is shown.
+    p.call("ungetc", &[b'@'.into(), file]);
+    assert_eq!(shown(&mut p, file), (0, 0));
+    assert_eq!(p.fread(OUT, 1, 5, file), 5);
+    assert_eq!(p.m.read_bytes(OUT, 5).unwrap(), [&b"@"[..], &data[..4]].concat());
     assert_eq!(shown(&mut p, file), (4092, teb(1)));
     assert_eq!(p.fread(OUT, 1, 4, file), 4);
     assert_eq!((shown(&mut p, file).0, p.served), (4088, 1));
-    assert_eq!(p.m.read_bytes(OUT, 4).unwrap(), text()[4..8]);
-    // A byte put back comes first: nothing is shown until it is taken.
+    assert_eq!(p.m.read_bytes(OUT, 4).unwrap(), data[4..8]);
+    // A byte put back into a fill updates the shown buffer in place.
     p.call("ungetc", &[b'!'.into(), file]);
-    assert_eq!(shown(&mut p, file), (0, 0));
-    assert_eq!(p.fread(OUT, 1, 2, file), 2);
-    assert_eq!(p.m.read_bytes(OUT, 2).unwrap(), [b'!', text()[8]]);
-    // Positioned: the old fill is gone.
+    assert_eq!(shown(&mut p, file), (4089, teb(1)));
+    assert_eq!((p.fread(OUT, 1, 2, file), p.served), (2, 2));
+    assert_eq!(p.m.read_bytes(OUT, 2).unwrap(), [b'!', data[8]]);
+    // Positioned inside the binary fill: kept; past it: the old fill is gone.
     p.call("fseek", &[file, 100, 0]);
+    assert_eq!(shown(&mut p, file), (3996, teb(1)));
+    assert_eq!((p.fread(OUT, 1, 3, file), p.served), (3, 3));
+    assert_eq!(p.m.read_bytes(OUT, 3).unwrap(), data[100..103]);
+    p.call("fseek", &[file, 5000, 0]);
     assert_eq!(shown(&mut p, file), (0, 0));
     assert_eq!(p.fread(OUT, 1, 3, file), 3);
-    assert_eq!(p.m.read_bytes(OUT, 3).unwrap(), text()[100..103]);
+    assert_eq!(p.m.read_bytes(OUT, 3).unwrap(), data[5000..5003]);
     // Another thread's call: shown no more, to either.
     p.m.thread = 77;
     assert_eq!(p.fread(OUT, 1, 3, file), 3);
-    assert_eq!(p.m.read_bytes(OUT, 3).unwrap(), text()[103..106]);
+    assert_eq!(p.m.read_bytes(OUT, 3).unwrap(), data[5003..5006]);
     assert_eq!(shown(&mut p, file), (0, 0));
     p.m.thread = 1;
     assert_eq!(p.fread(OUT, 1, 3, file), 3);
-    assert_eq!(p.m.read_bytes(OUT, 3).unwrap(), text()[106..109]);
+    assert_eq!(p.m.read_bytes(OUT, 3).unwrap(), data[5006..5009]);
     assert_eq!(shown(&mut p, file), (0, 0));
     p.call("fclose", &[file]);
     // A stream open for update: shown after a read, not with bytes waiting.
