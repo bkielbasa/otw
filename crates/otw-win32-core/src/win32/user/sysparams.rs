@@ -59,28 +59,32 @@ const SPI_GETFONTSMOOTHINGCONTRAST: u32 = 0x200C;
 const SPI_GETFONTSMOOTHINGORIENTATION: u32 = 0x2012;
 const SPI_GETCARETTIMEOUT: u32 = 0x2022;
 const SPI_SETCARETTIMEOUT: u32 = 0x2023;
+const SPI_GETCURSORSIZE: u32 = 0x2028;
+const SPI_SETCURSORSIZE: u32 = 0x2029;
 /// How long a caret blinks after the last input before it stays on, as
 /// Windows Server 2025 and 2022 answer SPI_GETCARETTIMEOUT (and keep as
 /// `CaretTimeout` under HKCU\Control Panel\Desktop): 5000 ms.
 const CARET_TIMEOUT_MS: u32 = 5000;
+/// The pointer's base size as Windows Server 2025 and 2022 answer 0x2028
+/// (Firefox's `MOZ_SPI_CURSORSIZE`, kept as `CursorBaseSize` under
+/// HKCU\Control Panel\Cursors, #2965): 32.
+const CURSOR_SIZE: u32 = 32;
 
-/// SPI_GETCARETTIMEOUT and SPI_SETCARETTIMEOUT (#2027), as Windows Server
-/// 2025 and 2022 answer them (`scripts/windows-oracle/caret2027.c`, run
-/// 51714148003, 64-bit and 32-bit alike): the GET writes the timeout at
-/// pvParam (5000 ms, or what a SET kept) and says TRUE; with a uiParam
-/// other than 0 it says FALSE with ERROR_INVALID_PARAMETER, without
-/// pvParam FALSE with ERROR_NOACCESS, writing nothing. The SET takes the
-/// timeout in pvParam itself (0 included), uiParam 0; another uiParam is
-/// ERROR_INVALID_PARAMETER. Every other action OTW does not know says TRUE
-/// and writes nothing above 0x1000: Firefox's caret then blinked for good
-/// on what its variable held (the count of blinks is the timeout over two
-/// blink times; a timeout of 0 or less blinks without end), and woke its
-/// main thread every 530 ms while idle.
-fn caret_timeout(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
+/// SPI_GETCARETTIMEOUT / SPI_SETCARETTIMEOUT (#2027) and 0x2028 / 0x2029
+/// (cursor size, #2965), as Windows Server 2025 and 2022 answer them
+/// (`scripts/windows-oracle/caret2027.c`, run 51714148003, and
+/// `scripts/windows-oracle/spi1969.c` round `2965`, run 53276959460,
+/// 64-bit and 32-bit alike): the GET writes the DWORD at pvParam (5000 ms
+/// or 32, or what a SET kept) and says TRUE; with a uiParam other than 0
+/// it says FALSE with ERROR_INVALID_PARAMETER, without pvParam FALSE with
+/// ERROR_NOACCESS, writing nothing. The SET takes the value in pvParam
+/// itself (0 included), uiParam 0; another uiParam is
+/// ERROR_INVALID_PARAMETER.
+fn caret_or_cursor(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -> Option<u32> {
     use crate::win32::GuestMemoryAt;
-    // (pvParam whole: where the GET writes, #2375; the SET's timeout.)
+    // (pvParam whole: where the GET writes, #2375; the SET's value.)
     let (action, ui, data) = (args[0], args[1], crate::win32::x64::whole_arg(ctx, args, 2));
-    if action != SPI_GETCARETTIMEOUT && action != SPI_SETCARETTIMEOUT {
+    if !matches!(action, SPI_GETCARETTIMEOUT | SPI_SETCARETTIMEOUT | SPI_GETCURSORSIZE | SPI_SETCURSORSIZE) {
         return None;
     }
     let refuse = |error: u32| {
@@ -94,11 +98,23 @@ fn caret_timeout(ctx: &ApiContext, memory: &mut dyn GuestMemory, args: &[u32]) -
         keep(ctx, |kept| kept.caret_timeout = Some(data as u32));
         return Some(1);
     }
+    if action == SPI_SETCURSORSIZE {
+        keep(ctx, |kept| kept.cursor_size = Some(data as u32));
+        return Some(1);
+    }
     if data == 0 {
         return refuse(ERROR_NOACCESS);
     }
-    let timeout = ctx.shared.borrow().gui.ext.find::<KeptParameters>().and_then(|kept| kept.caret_timeout).unwrap_or(CARET_TIMEOUT_MS);
-    if memory.write_u32_at(data, timeout).is_none() {
+    let value = {
+        let shared = ctx.shared.borrow();
+        let kept = shared.gui.ext.find::<KeptParameters>();
+        if action == SPI_GETCARETTIMEOUT {
+            kept.and_then(|k| k.caret_timeout).unwrap_or(CARET_TIMEOUT_MS)
+        } else {
+            kept.and_then(|k| k.cursor_size).unwrap_or(CURSOR_SIZE)
+        }
+    };
+    if memory.write_u32_at(data, value).is_none() {
         return refuse(ERROR_NOACCESS);
     }
     Some(1)
@@ -125,9 +141,13 @@ mod smoothing_tests;
 #[cfg(test)]
 #[path = "spi1969_tests.rs"]
 mod spi1969_tests;
-/// ERROR_INVALID_PARAMETER, ERROR_NOACCESS.
+#[cfg(test)]
+#[path = "spi2965_tests.rs"]
+mod spi2965_tests;
+/// ERROR_INVALID_PARAMETER, ERROR_NOACCESS, ERROR_INVALID_SPI_VALUE.
 const ERROR_INVALID_PARAMETER: u32 = 87;
 const ERROR_NOACCESS: u32 = 998;
+const ERROR_INVALID_SPI_VALUE: u32 = 1439;
 
 /// What a program set with SPI_SETNONCLIENTMETRICS, SPI_SETWHEELSCROLLLINES
 /// and SPI_SETWORKAREA (#1523): the session's (#1583, `sessionparams`),
@@ -140,6 +160,8 @@ pub struct KeptParameters {
     pub wheel_lines: Option<u32>,
     /// What SPI_SETCARETTIMEOUT set (#2027).
     pub caret_timeout: Option<u32>,
+    /// What 0x2029 set for 0x2028 (#2965).
+    pub cursor_size: Option<u32>,
     pub work_area: Option<Rect>,
     /// The frame's sizes `nonclient` says (#1538, `frame_metrics`).
     pub frame: FrameMetrics,
@@ -261,28 +283,34 @@ pub fn tell_setting_change(ctx: &ApiContext, memory: &mut dyn GuestMemory, chang
 }
 
 /// The GET actions of 0x1000 and up that write one DWORD (a BOOL from
-/// 0x1000 to 0x103E, a number from 0x2000), with what Windows writes by
-/// default, as measured (scripts/windows-oracle/spi1969.c, #1969, run
-/// 51701628455: Server 2025 and 2022, 64-bit and 32-bit, W and A alike;
-/// kept as `testdata/spi1969-windows.txt`): SPI_GETCARETWIDTH (0x2006)
-/// is 1, SPI_GETCARETTIMEOUT (0x2022) 5000, SPI_GETFOCUSBORDERWIDTH and
-/// HEIGHT 1. SPI_GETFOREGROUNDLOCKTIMEOUT (0x2000) is Server 2025's
-/// 0x7FFFFFFF (Server 2022's was 200000). With no pvParam the call fails
-/// with ERROR_NOACCESS. (Before, nothing was written and a program read
-/// its own uninitialized DWORD: Qt 6 took that as its text cursor's
-/// width and drew a dark bar from KeePassXC's password text to the
-/// field's end, #1969.) The few answered before this table (font
-/// smoothing, the message duration) are answered as they were, and the
-/// effects a client has on where a Server does not are
-/// `CLIENT_EFFECTS`'.
-const DWORD_PARAMETERS: [(u32, u32); 52] = [
+/// 0x1000 to 0x1054, a number from 0x2000 to 0x2036), with what Windows
+/// writes by default, as measured (scripts/windows-oracle/spi1969.c,
+/// #1969, run 51701628455, and round `2965`, #2965, run 53276959460:
+/// Server 2025 and 2022, 64-bit and 32-bit, W and A alike; kept as
+/// `testdata/spi1969-windows.txt` and `testdata/spi1969-2965-windows.txt`):
+/// SPI_GETCARETWIDTH (0x2006) is 1, SPI_GETCARETTIMEOUT (0x2022) 5000,
+/// 0x2028 (MOZ_SPI_CURSORSIZE) 32, SPI_GETCLEARTYPE (0x1048) 1, 0x2030
+/// and 0x2032 1, SPI_GETFOCUSBORDERWIDTH and HEIGHT 1.
+/// SPI_GETFOREGROUNDLOCKTIMEOUT (0x2000) is Server 2025's 0x7FFFFFFF
+/// (Server 2022's was 200000). With a nonzero uiParam the call fails with
+/// ERROR_INVALID_PARAMETER, and with no pvParam with ERROR_NOACCESS.
+/// (Before, an action missing from this table said TRUE and wrote nothing,
+/// so Qt 6 read its own uninitialized DWORD for the caret width in #1969
+/// and Firefox 161 read its stack for tooltip offset in #2965.) The few
+/// answered before this table (font smoothing, the message duration,
+/// caret timeout, cursor size) are answered as they were, and the effects
+/// a client has on where a Server does not are `CLIENT_EFFECTS`'.
+const DWORD_PARAMETERS: [(u32, u32); 71] = [
     (0x1000, 0), (0x1002, 0), (0x1004, 0), (0x1006, 0), (0x1008, 1), (0x100A, 0), (0x100C, 0), (0x100E, 1),
     (0x1010, 0), (0x1012, 1), (0x1014, 0), (0x1016, 0), (0x1018, 1), (0x101A, 0), (0x101C, 0), (0x101E, 0),
     (0x1020, 1), (0x1022, 1), (0x1024, 0), (0x1026, 0), (0x1028, 0), (0x102A, 0), (0x102C, 0), (0x102E, 0),
     (0x1030, 0), (0x1032, 0), (0x1034, 0), (0x1036, 0), (0x1038, 0), (0x103A, 0), (0x103C, 0), (0x103E, 1),
+    (0x1040, 0), (0x1042, 0), (0x1044, 0), (0x1046, 0), (0x1048, 1), (0x104A, 0), (0x104C, 0), (0x104E, 0),
+    (0x1050, 0), (0x1052, 0), (0x1054, 0),
     (0x2000, 0x7FFF_FFFF), (0x2002, 0), (0x2004, 7), (0x2006, 1), (0x2008, 1200), (0x200A, 2), (0x200C, 1200), (0x200E, 1),
     (0x2010, 1), (0x2012, 1), (0x2014, 0), (0x2016, 5), (0x2018, 1), (0x201A, 31), (0x201C, 2), (0x201E, 35),
-    (0x2020, 3), (0x2022, 5000), (0x2024, 0), (0x2026, 0),
+    (0x2020, 3), (0x2022, 5000), (0x2024, 0), (0x2026, 0), (0x2028, 32), (0x202A, 0), (0x202C, 0), (0x202E, 0),
+    (0x2030, 1), (0x2032, 1), (0x2034, 0), (0x2036, 0),
 ];
 
 /// What Windows writes by default for a GET action of `DWORD_PARAMETERS`.
@@ -350,8 +378,8 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
     if let Some(answer) = icon_parameter(&mut ctx.shared.borrow_mut().gui, memory, args[0], args[1], data) {
         return answer;
     }
-    // How long a caret blinks (#2027).
-    if let Some(answer) = caret_timeout(ctx, memory, args) {
+    // How long a caret blinks (#2027) and the pointer's base size (#2965).
+    if let Some(answer) = caret_or_cursor(ctx, memory, args) {
         return answer;
     }
     match args[0] {
@@ -436,15 +464,33 @@ pub(super) fn system_parameters_info_a(ctx: &ApiContext, memory: &mut dyn GuestM
             return 1;
         }
         action if dword_parameter(action).is_some() => {
+            if args[1] != 0 {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return 0;
+            }
             if data == 0 || memory.write_u32_at(data, dword_parameter(action).unwrap_or(0)).is_none() {
                 ctx.shared.borrow_mut().last_error = ERROR_NOACCESS;
                 return 0;
             }
         }
-        _ => {
-            if data != 0 && args[0] & 0x1 == 0 && args[0] < 0x1000 {
+        0x1000..=0x1055 | 0x2000..=0x2037 => {
+            if args[1] != 0 {
+                ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+                return 0;
+            }
+        }
+        0x01..=0xFD => {
+            if data != 0 && args[0] & 0x1 == 0 {
                 let _ = memory.write_u32_at(data, 0);
             }
+        }
+        0 => {
+            ctx.shared.borrow_mut().last_error = ERROR_INVALID_SPI_VALUE;
+            return 0;
+        }
+        _ => {
+            ctx.shared.borrow_mut().last_error = ERROR_INVALID_PARAMETER;
+            return 0;
         }
     }
     1
