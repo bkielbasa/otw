@@ -121,8 +121,10 @@ fn job(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args: &[u64])
         return STATUS_SUCCESS;
     }
     match last_error(ctx) {
-        24 | 122 => STATUS_INFO_LENGTH_MISMATCH,
-        87 => STATUS_INVALID_INFO_CLASS,
+        24 => STATUS_INFO_LENGTH_MISMATCH,
+        122 => STATUS_BUFFER_TOO_SMALL,
+        234 => STATUS_BUFFER_OVERFLOW,
+        998 => STATUS_ACCESS_VIOLATION,
         1816 => 0xC000_0044, // STATUS_QUOTA_EXCEEDED
         error => status_of(error),
     }
@@ -358,6 +360,7 @@ pub fn call(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, a: &[u64
         // one there is none.)
         "NtSetInformationJobObject" if !(1..=MAX_JOB_CLASS).contains(&(arg(1) as u32)) => status(STATUS_INVALID_INFO_CLASS),
         "NtSetInformationJobObject" => status(job(ctx, memory, "SetInformationJobObject", a)),
+        "NtQueryInformationJobObject" if !crate::win32::sandbox::job::known_query_class(arg(1) as u32) => status(STATUS_INVALID_INFO_CLASS),
         "NtQueryInformationJobObject" => status(job(ctx, memory, "QueryInformationJobObject", a)),
         "NtAssignProcessToJobObject" => status(job(ctx, memory, "AssignProcessToJobObject", a)),
         "NtTerminateJobObject" => status(job(ctx, memory, "TerminateJobObject", a)),

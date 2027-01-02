@@ -1,0 +1,117 @@
+# ptr=4 sizeof_ga=12 off_grp=4 off_res=6 groups=1 active0=4 proc_mask=0xF sys_mask=0xF step_in_job=1
+bad_handle cls=11 buf=NULL len=0 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+bad_handle cls=11 buf=ptr len=8 retp=1 | k32=0 err=6 ret=unchanged untouched | nt=0xC0000008 ret=unchanged untouched
+bad_handle cls=14 buf=NULL len=0 retp=1 | k32=0 err=6 ret=unchanged untouched | nt=0xC0000008 ret=unchanged untouched
+bad_handle cls=14 buf=ptr len=32 retp=1 | k32=0 err=6 ret=unchanged untouched | nt=0xC0000008 ret=unchanged untouched
+bad_handle cls=0 buf=NULL len=0 retp=1 | k32=0 err=87 ret=unchanged untouched | nt=0xC0000003 ret=unchanged untouched
+bad_handle cls=999 buf=NULL len=0 retp=1 | k32=0 err=87 ret=unchanged untouched | nt=0xC0000003 ret=unchanged untouched
+state fresh | basic=1(flags=0x0,aff=ZERO) | grp11=1(ret=0,g0=999) | ga14=1(ret=12,mask=SYS,grp=0,res=0/0/0)
+explicit_ref cls=2 buf=NULL len=0 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=4294967280 untouched
+explicit_ref cls=2 buf=ptr len=4 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=4294967280 untouched
+explicit_ref cls=4 buf=NULL len=0 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+explicit_ref cls=4 buf=ptr len=2 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+explicit cls=11 buf=NULL len=0 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+explicit cls=11 buf=NULL len=0 retp=0 | k32=0 err=24 ret=- untouched | nt=0xC0000004 ret=- untouched
+explicit cls=11 buf=NULL len=2 retp=1 | k32=1 err=0 ret=0 untouched | nt=0x00000000 ret=0 untouched
+explicit cls=11 buf=NULL len=4 retp=1 | k32=1 err=0 ret=0 untouched | nt=0x00000000 ret=0 untouched
+explicit cls=11 buf=ptr len=0 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+explicit cls=11 buf=ptr len=0 retp=0 | k32=0 err=24 ret=- untouched | nt=0xC0000004 ret=- untouched
+explicit cls=11 buf=ptr len=1 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+explicit cls=11 buf=ptr len=1 retp=0 | k32=0 err=24 ret=- untouched | nt=0xC0000004 ret=- untouched
+explicit cls=11 buf=ptr len=2 retp=1 | k32=1 err=0 ret=0 untouched | nt=0x00000000 ret=0 untouched
+explicit cls=11 buf=ptr len=2 retp=0 | k32=0 err=87 ret=- untouched | nt=0xC000000D ret=- untouched
+explicit cls=11 buf=ptr len=3 retp=1 | k32=0 err=87 ret=3 untouched | nt=0xC000000D ret=3 untouched
+explicit cls=11 buf=ptr len=3 retp=0 | k32=0 err=87 ret=- untouched | nt=0xC000000D ret=- untouched
+explicit cls=11 buf=ptr len=4 retp=1 | k32=1 err=0 ret=0 untouched | nt=0x00000000 ret=0 untouched
+explicit cls=11 buf=ptr len=4 retp=0 | k32=0 err=87 ret=- untouched | nt=0xC000000D ret=- untouched
+explicit cls=11 buf=ptr len=8 retp=1 | k32=1 err=0 ret=0 untouched | nt=0x00000000 ret=0 untouched
+explicit cls=11 buf=ptr len=8 retp=0 | k32=0 err=87 ret=- untouched | nt=0xC000000D ret=- untouched
+explicit cls=14 buf=NULL len=0 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+explicit cls=14 buf=NULL len=0 retp=0 | k32=0 err=122 ret=- untouched | nt=0xC0000023 ret=- untouched
+explicit cls=14 buf=NULL len=12 retp=1 | k32=0 err=998 ret=unchanged untouched | nt=0xC0000005 ret=unchanged untouched
+explicit cls=14 buf=ptr len=0 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+explicit cls=14 buf=ptr len=0 retp=0 | k32=0 err=122 ret=- untouched | nt=0xC0000023 ret=- untouched
+explicit cls=14 buf=ptr len=1 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+explicit cls=14 buf=ptr len=1 retp=0 | k32=0 err=122 ret=- untouched | nt=0xC0000023 ret=- untouched
+explicit cls=14 buf=ptr len=2 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+explicit cls=14 buf=ptr len=2 retp=0 | k32=0 err=122 ret=- untouched | nt=0xC0000023 ret=- untouched
+explicit cls=14 buf=ptr len=4 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+explicit cls=14 buf=ptr len=4 retp=0 | k32=0 err=122 ret=- untouched | nt=0xC0000023 ret=- untouched
+explicit cls=14 buf=ptr len=8 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+explicit cls=14 buf=ptr len=8 retp=0 | k32=0 err=122 ret=- untouched | nt=0xC0000023 ret=- untouched
+explicit cls=14 buf=ptr len=11 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+explicit cls=14 buf=ptr len=11 retp=0 | k32=0 err=122 ret=- untouched | nt=0xC0000023 ret=- untouched
+explicit cls=14 buf=ptr len=12 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=12 retp=0 | k32=1 err=0 ret=- 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=- 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=15 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=15 retp=0 | k32=1 err=0 ret=- 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=- 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=16 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=16 retp=0 | k32=1 err=0 ret=- 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=- 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=17 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=17 retp=0 | k32=1 err=0 ret=- 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=- 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=24 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=24 retp=0 | k32=1 err=0 ret=- 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=- 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=32 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=32 retp=0 | k32=1 err=0 ret=- 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=- 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=48 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+explicit cls=14 buf=ptr len=48 retp=0 | k32=1 err=0 ret=- 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=- 1ga(mask=SYS,grp=0,res=0/0/0)
+set_basic_aff1 k32=1 err=0
+state after_basic_aff1 | basic=1(flags=0x10,aff=0x1) | grp11=1(ret=2,g0=0) | ga14=1(ret=12,mask=0x1,grp=0,res=0/0/0)
+set11 len=0 NULL | k32=0 err=24 | nt=0xC0000004
+set11 len=1 | k32=0 err=24 | nt=0xC0000004
+set11 len=3 | k32=0 err=24 | nt=0xC0000004
+set11 grp=99 | k32=0 err=87 | nt=0xC000000D
+set11 dup00 | k32=0 err=87 | nt=0xC000000D
+set11 grp=0 | k32=1 err=0
+state after_set11_grp0 | basic=1(flags=0x10,aff=SYS) | grp11=1(ret=2,g0=0) | ga14=1(ret=12,mask=SYS,grp=0,res=0/0/0)
+set14 len=0 NULL | k32=1 err=0 | nt=0x00000000
+set14 len=sz-1 | k32=1 err=0 | nt=0x00000000
+set14 len=sz+1 | k32=1 err=0 | nt=0x00000000
+set14 mask=0 | k32=1 err=0 | nt=0x00000000
+set14 grp=99 | k32=0 err=87 | nt=0xC000000D
+set14 res0=1 | k32=1 err=0 | nt=0x00000000
+set14 mask=ALL | k32=0 err=87 | nt=0xC000000D
+set14 dup00 | k32=0 err=87 | nt=0xC000000D
+set14 mask=1,grp=0 | k32=1 err=0
+state after_set14_mask1 | basic=1(flags=0x10,aff=0x1) | grp11=1(ret=2,g0=0) | ga14=1(ret=12,mask=0x1,grp=0,res=0/0/0)
+set_basic_noaff_after_set14 | k32=1 err=0
+state after_basic_noaff | basic=1(flags=0x8,aff=0x1) | grp11=1(ret=2,g0=0) | ga14=1(ret=12,mask=SYS,grp=0,res=0/0/0)
+# breakaway=err_5
+null_phase start ok=1 in_job=0 nt=0x00000123
+nojob_null cls=2 buf=NULL len=0 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=4294967280 untouched
+nojob_null cls=2 buf=ptr len=48 retp=1 | k32=0 err=5 ret=4294967280 untouched | nt=0xC0000022 ret=4294967280 untouched
+nojob_null cls=4 buf=ptr len=4 retp=1 | k32=0 err=5 ret=unchanged untouched | nt=0xC0000022 ret=unchanged untouched
+nojob_null cls=11 buf=NULL len=0 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+nojob_null cls=11 buf=NULL len=0 retp=0 | k32=0 err=24 ret=- untouched | nt=0xC0000004 ret=- untouched
+nojob_null cls=11 buf=ptr len=1 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+nojob_null cls=11 buf=ptr len=2 retp=1 | k32=0 err=5 ret=unchanged untouched | nt=0xC0000022 ret=unchanged untouched
+nojob_null cls=11 buf=ptr len=8 retp=1 | k32=0 err=5 ret=unchanged untouched | nt=0xC0000022 ret=unchanged untouched
+nojob_null cls=14 buf=NULL len=0 retp=1 | k32=0 err=5 ret=unchanged untouched | nt=0xC0000022 ret=unchanged untouched
+nojob_null cls=14 buf=NULL len=0 retp=0 | k32=0 err=5 ret=- untouched | nt=0xC0000022 ret=- untouched
+nojob_null cls=14 buf=ptr len=4 retp=1 | k32=0 err=5 ret=unchanged untouched | nt=0xC0000022 ret=unchanged untouched
+nojob_null cls=14 buf=ptr len=12 retp=1 | k32=0 err=5 ret=unchanged untouched | nt=0xC0000022 ret=unchanged untouched
+nojob_null cls=14 buf=ptr len=48 retp=1 | k32=0 err=5 ret=unchanged untouched | nt=0xC0000022 ret=unchanged untouched
+nojob_null cls=0 buf=NULL len=0 retp=1 | k32=0 err=87 ret=unchanged untouched | nt=0xC0000003 ret=unchanged untouched
+nojob_null cls=999 buf=NULL len=0 retp=1 | k32=0 err=87 ret=unchanged untouched | nt=0xC0000003 ret=unchanged untouched
+nojob_null cls=999 buf=ptr len=48 retp=1 | k32=0 err=87 ret=unchanged untouched | nt=0xC0000003 ret=unchanged untouched
+nojob_set_null14 | k32=0 err=6 | nt=0xC0000008
+injob1 assigned=1 in_job=1 nt=0x00000124
+injob_null cls=11 buf=NULL len=0 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+injob_null cls=11 buf=NULL len=0 retp=0 | k32=0 err=24 ret=- untouched | nt=0xC0000004 ret=- untouched
+injob_null cls=11 buf=ptr len=1 retp=1 | k32=0 err=24 ret=unchanged untouched | nt=0xC0000004 ret=unchanged untouched
+injob_null cls=11 buf=ptr len=2 retp=1 | k32=1 err=0 ret=0 untouched | nt=0x00000000 ret=0 untouched
+injob_null cls=11 buf=ptr len=8 retp=1 | k32=1 err=0 ret=0 untouched | nt=0x00000000 ret=0 untouched
+injob_null cls=14 buf=NULL len=0 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+injob_null cls=14 buf=NULL len=0 retp=0 | k32=0 err=122 ret=- untouched | nt=0xC0000023 ret=- untouched
+injob_null cls=14 buf=ptr len=4 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+injob_null cls=14 buf=ptr len=11 retp=1 | k32=0 err=122 ret=12 untouched | nt=0xC0000023 ret=12 untouched
+injob_null cls=14 buf=ptr len=12 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+injob_null cls=14 buf=ptr len=12 retp=0 | k32=1 err=0 ret=- 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=- 1ga(mask=SYS,grp=0,res=0/0/0)
+injob_null cls=14 buf=ptr len=48 retp=1 | k32=1 err=0 ret=12 1ga(mask=SYS,grp=0,res=0/0/0) | nt=0x00000000 ret=12 1ga(mask=SYS,grp=0,res=0/0/0)
+injob_null cls=0 buf=NULL len=0 retp=1 | k32=0 err=87 ret=unchanged untouched | nt=0xC0000003 ret=unchanged untouched
+injob_null cls=999 buf=NULL len=0 retp=1 | k32=0 err=87 ret=unchanged untouched | nt=0xC0000003 ret=unchanged untouched
+injob_set_null14 | k32=0 err=6 | nt=0xC0000008
+nested assigned=0 null_ui=0x10
+state nested_null | basic=1(flags=0x0,aff=ZERO) | grp11=1(ret=0,g0=999) | ga14=1(ret=12,mask=SYS,grp=0,res=0/0/0)
+state nested_outer | basic=1(flags=0x0,aff=ZERO) | grp11=1(ret=0,g0=999) | ga14=1(ret=12,mask=SYS,grp=0,res=0/0/0)
+state nested_inner | basic=1(flags=0x10,aff=0x1) | grp11=1(ret=2,g0=0) | ga14=1(ret=12,mask=0x1,grp=0,res=0/0/0)

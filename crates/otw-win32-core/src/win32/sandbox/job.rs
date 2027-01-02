@@ -39,13 +39,17 @@ use crate::platform as std;
 #[allow(unused_imports)]
 use crate::platform::prelude::*;
 
-use super::{pid, refuse, set_error, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_BAD_LENGTH, ERROR_FILE_NOT_FOUND, ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, ERROR_NOT_ENOUGH_QUOTA};
+use super::{
+    pid, refuse, set_error, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_BAD_LENGTH, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER,
+    ERROR_INVALID_HANDLE, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, ERROR_NOACCESS, ERROR_NOT_ENOUGH_QUOTA,
+};
 use crate::win32::{
     kobj::{self, Kernel, Object},
     ApiContext, ApiOutcome, GuestMemory, GuestMemoryAt,
 };
 
 pub const LIMIT_ACTIVE_PROCESS: u32 = 0x8;
+pub const LIMIT_AFFINITY: u32 = 0x10;
 pub const LIMIT_PROCESS_MEMORY: u32 = 0x100;
 pub const LIMIT_JOB_MEMORY: u32 = 0x200;
 pub const LIMIT_DIE_ON_UNHANDLED_EXCEPTION: u32 = 0x400;
@@ -77,6 +81,15 @@ pub const BASIC_UI_RESTRICTIONS: u32 = 4;
 pub const ASSOCIATE_COMPLETION_PORT: u32 = 7;
 pub const BASIC_AND_IO_ACCOUNTING: u32 = 8;
 pub const EXTENDED_LIMIT: u32 = 9;
+pub const GROUP: u32 = 11;
+pub const GROUP_EX: u32 = 14;
+
+pub fn known_query_class(class: u32) -> bool {
+    matches!(
+        class,
+        BASIC_ACCOUNTING | BASIC_LIMIT | BASIC_PROCESS_ID_LIST | BASIC_UI_RESTRICTIONS | BASIC_AND_IO_ACCOUNTING | EXTENDED_LIMIT | GROUP | GROUP_EX
+    )
+}
 
 /// A job's limits (JOBOBJECT_EXTENDED_LIMIT_INFORMATION) and UI
 /// restrictions, as set.
@@ -434,11 +447,76 @@ fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, 
                 if let Some(entry) = k.jobs.get_mut(&job) {
                     let old = entry.limits;
                     entry.limits = Limits { ui: old.ui, ..limits };
+                    if limits.flags & LIMIT_AFFINITY != 0 {
+                        entry.has_group = true;
+                    } else if limits.affinity == 0 {
+                        entry.limits.affinity = old.affinity;
+                    }
                     if !extended {
                         // The basic class leaves the extended limits.
                         entry.limits.flags |= old.flags & !BASIC_FLAGS;
                         entry.limits.process_memory = old.process_memory;
                         entry.limits.job_memory = old.job_memory;
+                    }
+                }
+            });
+            Ok(())
+        }
+        GROUP => {
+            if length == 0 || !length.is_multiple_of(2) {
+                return Err(ERROR_BAD_LENGTH);
+            }
+            if info == 0 {
+                return Err(ERROR_NOACCESS);
+            }
+            if length > 2 {
+                return Err(ERROR_INVALID_PARAMETER);
+            }
+            let group = memory.read_u16_at(info).ok_or(ERROR_NOACCESS)?;
+            if group != 0 {
+                return Err(ERROR_INVALID_PARAMETER);
+            }
+            let sys = crate::win32::processor_mask(crate::win32::processor_count(ctx, x64));
+            kobj::with(|k| {
+                if let Some(entry) = k.jobs.get_mut(&job) {
+                    entry.has_group = true;
+                    if entry.limits.flags & LIMIT_AFFINITY == 0 {
+                        entry.limits.flags |= LIMIT_AFFINITY;
+                        entry.limits.affinity = sys;
+                    }
+                }
+            });
+            Ok(())
+        }
+        GROUP_EX => {
+            let elem = if x64 { 16 } else { 12 };
+            if x64 && !length.is_multiple_of(elem) {
+                return Err(ERROR_BAD_LENGTH);
+            }
+            let count = length / elem;
+            if count == 0 {
+                return Ok(());
+            }
+            if info == 0 {
+                return Err(ERROR_NOACCESS);
+            }
+            if count > 1 {
+                return Err(ERROR_INVALID_PARAMETER);
+            }
+            let mask = memory.read_ptr_at(info).ok_or(ERROR_NOACCESS)?;
+            let group = memory.read_u16_at(info + u64::from(memory.ptr_size())).ok_or(ERROR_NOACCESS)?;
+            let sys = crate::win32::processor_mask(crate::win32::processor_count(ctx, x64));
+            if group != 0 || mask & !sys != 0 {
+                return Err(ERROR_INVALID_PARAMETER);
+            }
+            kobj::with(|k| {
+                if let Some(entry) = k.jobs.get_mut(&job) {
+                    if mask == 0 {
+                        entry.limits.flags &= !LIMIT_AFFINITY;
+                    } else {
+                        entry.has_group = true;
+                        entry.limits.flags |= LIMIT_AFFINITY;
+                        entry.limits.affinity = mask;
                     }
                 }
             });
@@ -485,14 +563,6 @@ fn set_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, 
 fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32, class: u32, info: u64, length: u32, returned: u64) -> Result<(), u32> {
     let me = pid(ctx);
     let x64 = memory.ptr_size() == 8;
-    let found = kobj::with(|k| {
-        let job = if handle == 0 { jobs_of(k, me).first().copied() } else { job_id(k, me, handle) }?;
-        let entry = k.jobs.get(&job)?;
-        let terminated = entry.members.iter().filter(|&&m| k.processes.get(&m).is_some_and(|p| p.terminated)).count() as u32;
-        let alive: Vec<u32> = entry.members.iter().copied().filter(|&m| k.running(m)).collect();
-        Some((entry.limits, entry.members.len() as u32, alive, terminated))
-    });
-    let (limits, total, alive, terminated) = found.ok_or(ERROR_INVALID_HANDLE)?;
     let size = match class {
         BASIC_ACCOUNTING => 48,
         BASIC_AND_IO_ACCOUNTING => 96,
@@ -500,10 +570,81 @@ fn query_information(ctx: &ApiContext, memory: &mut dyn GuestMemory, handle: u32
         EXTENDED_LIMIT => extended_layout(x64).1,
         BASIC_UI_RESTRICTIONS => 4,
         BASIC_PROCESS_ID_LIST => 8,
+        GROUP => 2,
+        GROUP_EX => 0,
         _ => return Err(ERROR_INVALID_PARAMETER),
     };
     if length < size {
         return Err(ERROR_BAD_LENGTH);
+    }
+    let (limits, has_group, total, alive, terminated) = kobj::with(|k| {
+        // NULL asks for the caller's job; outside any job Windows answers
+        // ERROR_ACCESS_DENIED (job2945, #2945).
+        let job = if handle == 0 {
+            jobs_of(k, me).first().copied().ok_or(ERROR_ACCESS_DENIED)?
+        } else {
+            job_id(k, me, handle).ok_or(ERROR_INVALID_HANDLE)?
+        };
+        let entry = k.jobs.get(&job).ok_or(ERROR_INVALID_HANDLE)?;
+        let terminated = entry.members.iter().filter(|&&m| k.processes.get(&m).is_some_and(|p| p.terminated)).count() as u32;
+        let alive: Vec<u32> = entry.members.iter().copied().filter(|&m| k.running(m)).collect();
+        Ok::<_, u32>((entry.limits, entry.has_group, entry.members.len() as u32, alive, terminated))
+    })?;
+    if class == GROUP {
+        if returned == 0 {
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        if !length.is_multiple_of(2) {
+            let _ = memory.write_u32_at(returned, length);
+            return Err(ERROR_INVALID_PARAMETER);
+        }
+        let written = if has_group { 2 } else { 0 };
+        if written != 0 && (info == 0 || memory.write_bytes_at(info, &0u16.to_le_bytes()).is_none()) {
+            return Err(ERROR_NOACCESS);
+        }
+        let _ = memory.write_u32_at(returned, written);
+        return Ok(());
+    }
+    if class == GROUP_EX {
+        // One GROUP_AFFINITY (KAFFINITY Mask; WORD Group, Reserved[3]):
+        // 16 bytes on x64, 12 on x86 (job2945, #2945).
+        let elem = if x64 { 16 } else { 12 };
+        let sys = crate::win32::processor_mask(crate::win32::processor_count(ctx, x64));
+        let mask = if limits.flags & LIMIT_AFFINITY != 0 && limits.affinity & sys != 0 {
+            limits.affinity & sys
+        } else {
+            sys
+        };
+        if x64 {
+            if returned == 0 {
+                return Err(ERROR_INVALID_PARAMETER);
+            }
+            if !length.is_multiple_of(elem) {
+                let _ = memory.write_u32_at(returned, length);
+                return Err(ERROR_INVALID_PARAMETER);
+            }
+            let _ = memory.write_u32_at(returned, elem);
+            if length < elem {
+                return Err(ERROR_INSUFFICIENT_BUFFER);
+            }
+            if info == 0 || memory.write_ptr_at(info, mask).is_none() || memory.write_bytes_at(info + 8, &[0; 8]).is_none() {
+                return Err(ERROR_NOACCESS);
+            }
+        } else {
+            if length < elem {
+                if returned != 0 {
+                    let _ = memory.write_u32_at(returned, elem);
+                }
+                return Err(ERROR_INSUFFICIENT_BUFFER);
+            }
+            if info == 0 || memory.write_ptr_at(info, mask).is_none() || memory.write_bytes_at(info + 4, &[0; 8]).is_none() {
+                return Err(ERROR_NOACCESS);
+            }
+            if returned != 0 {
+                let _ = memory.write_u32_at(returned, elem);
+            }
+        }
+        return Ok(());
     }
     let mut written = size;
     let mut result = Ok(());
