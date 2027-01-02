@@ -121,8 +121,8 @@ pub struct State {
     pub touch: HashMap<u32, u32>,
     /// Handles of power-setting and session notifications.
     pub notifications: HashSet<u32>,
-    /// IP Helper change notifications: handle to (callback, context).
-    pub ip_changes: HashMap<u32, (u64, u64)>,
+    /// IP Helper change notification handles (`nt6::net`).
+    pub ip_changes: HashSet<u32>,
     /// CoInitializeSecurity was called.
     pub com_security: bool,
     /// Each thread's COM error object (SetErrorInfo): the program's own

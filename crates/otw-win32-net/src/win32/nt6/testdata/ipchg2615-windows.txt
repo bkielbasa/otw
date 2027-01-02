@@ -1,0 +1,43 @@
+NotifyIpInterfaceChange AF_UNSPEC init=1: ret=0 calls_at_ret=2 calls_end=2 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyIpInterfaceChange AF_UNSPEC init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyIpInterfaceChange AF_INET init=1: ret=0 calls_at_ret=1 calls_end=1 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyIpInterfaceChange AF_INET init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyIpInterfaceChange AF_INET6 init=1: ret=0 calls_at_ret=1 calls_end=1 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyIpInterfaceChange AF_INET6 init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyIpInterfaceChange raw_init=0x100: ret=0 calls=0 in_call=-1 same_tid=-1 cancel=0
+NotifyIpInterfaceChange raw_init=0x2: ret=0 calls=0 in_call=-1 same_tid=-1 cancel=0
+NotifyIpInterfaceChange bad_fam=6: ret=87 exc=0x0 calls=0 h=null err=beef
+NotifyIpInterfaceChange null_cb init=1: ret=0 exc=0xc0000005 h=sentinel err=0
+NotifyIpInterfaceChange null_cb init=0: ret=0 exc=0x0 h=set err=0
+NotifyIpInterfaceChange null_handle init=1: ret=0 exc=0xc0000005 calls=2 err=0
+NotifyIpInterfaceChange null_handle init=0: ret=0 exc=0xc0000005 calls=0 err=0
+NotifyIpInterfaceChange bad_fam_and_null_handle: ret=0 exc=0xc0000005
+NotifyUnicastIpAddressChange AF_UNSPEC init=1: ret=0 calls_at_ret=2 calls_end=2 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyUnicastIpAddressChange AF_UNSPEC init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyUnicastIpAddressChange AF_INET init=1: ret=0 calls_at_ret=1 calls_end=1 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyUnicastIpAddressChange AF_INET init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyUnicastIpAddressChange AF_INET6 init=1: ret=0 calls_at_ret=1 calls_end=1 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyUnicastIpAddressChange AF_INET6 init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyUnicastIpAddressChange raw_init=0x100: ret=0 calls=0 in_call=-1 same_tid=-1 cancel=0
+NotifyUnicastIpAddressChange raw_init=0x2: ret=0 calls=0 in_call=-1 same_tid=-1 cancel=0
+NotifyUnicastIpAddressChange bad_fam=6: ret=87 exc=0x0 calls=0 h=null err=beef
+NotifyUnicastIpAddressChange null_cb init=1: ret=0 exc=0xc0000005 h=sentinel err=0
+NotifyUnicastIpAddressChange null_cb init=0: ret=0 exc=0x0 h=set err=0
+NotifyUnicastIpAddressChange null_handle init=1: ret=0 exc=0xc0000005 calls=2 err=0
+NotifyUnicastIpAddressChange null_handle init=0: ret=0 exc=0xc0000005 calls=0 err=0
+NotifyUnicastIpAddressChange bad_fam_and_null_handle: ret=0 exc=0xc0000005
+NotifyRouteChange2 AF_UNSPEC init=1: ret=0 calls_at_ret=2 calls_end=2 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyRouteChange2 AF_UNSPEC init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyRouteChange2 AF_INET init=1: ret=0 calls_at_ret=1 calls_end=1 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyRouteChange2 AF_INET init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyRouteChange2 AF_INET6 init=1: ret=0 calls_at_ret=1 calls_end=1 in_call=1 same_tid=1 ctx_ok=1 row_null=1 type=3 cb_h=sentinel cb_h_eq_final=0 final_h=set cb_err=0 after_err=0 cancel=0 cancel_err=cafe
+NotifyRouteChange2 AF_INET6 init=0: ret=0 calls=0 final_h=set after_err=0 cancel=0
+NotifyRouteChange2 raw_init=0x100: ret=0 calls=0 in_call=-1 same_tid=-1 cancel=0
+NotifyRouteChange2 raw_init=0x2: ret=0 calls=0 in_call=-1 same_tid=-1 cancel=0
+NotifyRouteChange2 bad_fam=6: ret=87 exc=0x0 calls=0 h=null err=beef
+NotifyRouteChange2 null_cb init=1: ret=0 exc=0xc0000005 h=sentinel err=0
+NotifyRouteChange2 null_cb init=0: ret=0 exc=0x0 h=set err=0
+NotifyRouteChange2 null_handle init=1: ret=0 exc=0xc0000005 calls=2 err=0
+NotifyRouteChange2 null_handle init=0: ret=0 exc=0xc0000005 calls=0 err=0
+NotifyRouteChange2 bad_fam_and_null_handle: ret=0 exc=0xc0000005
+CancelMibChangeNotify2(NULL): ret=6 exc=0x0 err=beef
