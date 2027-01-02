@@ -208,10 +208,12 @@ fn a_timer_not_due_waits_on_the_kept_thread_until_it_is() {
     assert_eq!(bench.kept(), 0, "the timer's, not kept");
     crate::win32::clock::pass(1000);
     assert_eq!(bench.runs(POOL_THREAD, 0), Went::Callback(0x0040_1000, 6));
-    // Under way, another one has a thread of its own.
+    // Under way, another one has a thread of its own; deleting with NULL
+    // while under way answers FALSE with ERROR_IO_PENDING (#3039).
     bench.timer(7, 0);
     assert_eq!(bench.memory.threads.len(), 2);
-    assert_eq!(bench.delete(timer, 0), 1);
+    assert_eq!(bench.delete(timer, 0), 0);
+    assert_eq!(bench.ctx.shared.borrow().last_error, timers::ERROR_IO_PENDING);
 }
 
 #[test]
@@ -309,7 +311,7 @@ fn a_timer_deleted_in_its_own_callback_leaves_its_thread_for_the_next() {
         let mut bench = Bench::new(true);
         let timer = bench.timer(5, 0);
         bench.runs(POOL_THREAD, timer);
-        assert_eq!(bench.call_on(POOL_THREAD, "DeleteTimerQueueTimer", &[0, timer.into(), with]), 1);
+        assert_eq!(bench.call_on(POOL_THREAD, "DeleteTimerQueueTimer", &[0, timer.into(), with]), u64::from(with == INVALID_HANDLE_VALUE));
         assert_eq!(bench.runs(POOL_THREAD, 0), Went::Waits);
         bench.timer(6, 0);
         assert_eq!(bench.runs(POOL_THREAD, 0), Went::Callback(0x0040_1000, 6));
@@ -366,7 +368,7 @@ fn only_a_few_threads_are_kept() {
     let mut bench = Bench::new(true);
     let timers: Vec<u32> = (0..6).map(|i| bench.timer(i, 0)).collect();
     for (i, &timer) in timers.iter().enumerate() {
-        assert_eq!(bench.runs(POOL_THREAD + i as u32, timer), Went::Callback(0x0040_1000, i as u64));
+        assert_eq!(bench.runs(POOL_THREAD + i as u32, timer), Went::Callback(0x0040_1000, 5 - i as u64));
     }
     let went: Vec<Went> = (0..6).map(|i| bench.runs(POOL_THREAD + i, 0)).collect();
     assert_eq!(went.iter().filter(|&&went| went == Went::Waits).count(), kept::MOST);
