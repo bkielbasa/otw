@@ -159,3 +159,276 @@ msvcrt.dll [.852] -1: tolower ff toupper ff
 msvcrt.dll [.866] -1: tolower ff toupper ff
 [.437] tolower changes from 80: 80>87 8e>84 8f>86 90>82 92>91 99>94 9a>81 a5>a4 e2>3f e4>e5 e8>ed e9>3f ea>3f
 [.437] toupper changes from 80: 81>9a 82>90 83>41 84>8e 85>41 86>8f 87>80 88>45 89>45 8a>45 8b>49 8c>49 8d>49 91>92 93>4f 94>99 95>4f 96>55 97>55 98>59 a0>41 a1>49 a2>4f a3>55 a4>a5 e5>e4 ed>e8
+msvcrt.dll [C] current time names: "Sun" "Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sunday" "Monday" "Tuesday" "Wednesday" "Thursday" "Friday" "Saturday" "Jan" "Feb" "Mar" "Apr" "May" "Jun" "Jul" "Aug" "Sep" "Oct" "Nov" "Dec" "January" "February" "March" "April" "May" "June" "July" "August" "September" "October" "November" "December" "AM" "PM" "MM/dd/yy" "dddd, MMMM dd, yyyy" "HH:mm:ss"
+msvcrt.dll [en-US] current time names: "Sun" "Mon" "Tue" "Wed" "Thu" "Fri" "Sat" "Sunday" "Monday" "Tuesday" "Wednesday" "Thursday" "Friday" "Saturday" "Jan" "Feb" "Mar" "Apr" "May" "Jun" "Jul" "Aug" "Sep" "Oct" "Nov" "Dec" "January" "February" "March" "April" "May" "June" "July" "August" "September" "October" "November" "December" "AM" "PM" "M/d/yyyy" "dddd, MMMM d, yyyy" "h:mm:ss tt"
+msvcrt.dll [pl-PL] name 0: "niedz." at 704
+msvcrt.dll [pl-PL] name 1: "pon." at 721
+msvcrt.dll [pl-PL] name 2: "wt." at 739
+msvcrt.dll [pl-PL] name 3: "<9c>r." at 750
+msvcrt.dll [pl-PL] name 4: "czw." at 760
+msvcrt.dll [pl-PL] name 5: "pt." at 774
+msvcrt.dll [pl-PL] name 6: "sob." at 785
+msvcrt.dll [pl-PL] name 7: "niedziela" at 711
+msvcrt.dll [pl-PL] name 8: "poniedzia<b3>ek" at 726
+msvcrt.dll [pl-PL] name 9: "wtorek" at 743
+msvcrt.dll [pl-PL] name 10: "<9c>roda" at 754
+msvcrt.dll [pl-PL] name 11: "czwartek" at 765
+msvcrt.dll [pl-PL] name 12: "pi<b9>tek" at 778
+msvcrt.dll [pl-PL] name 13: "sobota" at 790
+msvcrt.dll [pl-PL] name 14: "sty" at 797
+msvcrt.dll [pl-PL] name 15: "lut" at 809
+msvcrt.dll [pl-PL] name 16: "mar" at 818
+msvcrt.dll [pl-PL] name 17: "kwi" at 829
+msvcrt.dll [pl-PL] name 18: "maj" at 842
+msvcrt.dll [pl-PL] name 19: "cze" at 850
+msvcrt.dll [pl-PL] name 20: "lip" at 863
+msvcrt.dll [pl-PL] name 21: "sie" at 874
+msvcrt.dll [pl-PL] name 22: "wrz" at 887
+msvcrt.dll [pl-PL] name 23: "pa<9f>" at 900
+msvcrt.dll [pl-PL] name 24: "lis" at 916
+msvcrt.dll [pl-PL] name 25: "gru" at 929
+msvcrt.dll [pl-PL] name 26: "stycze<f1>" at 801
+msvcrt.dll [pl-PL] name 27: "luty" at 813
+msvcrt.dll [pl-PL] name 28: "marzec" at 822
+msvcrt.dll [pl-PL] name 29: "kwiecie<f1>" at 833
+msvcrt.dll [pl-PL] name 30: "maj" at 846
+msvcrt.dll [pl-PL] name 31: "czerwiec" at 854
+msvcrt.dll [pl-PL] name 32: "lipiec" at 867
+msvcrt.dll [pl-PL] name 33: "sierpie<f1>" at 878
+msvcrt.dll [pl-PL] name 34: "wrzesie<f1>" at 891
+msvcrt.dll [pl-PL] name 35: "pa<9f>dziernik" at 904
+msvcrt.dll [pl-PL] name 36: "listopad" at 920
+msvcrt.dll [pl-PL] name 37: "grudzie<f1>" at 933
+msvcrt.dll [pl-PL] name 38: "AM" at 942
+msvcrt.dll [pl-PL] name 39: "PM" at 945
+msvcrt.dll [pl-PL] name 40: "d.MM.yyyy" at 948
+msvcrt.dll [pl-PL] name 41: "dddd, d MMMM yyyy" at 958
+msvcrt.dll [pl-PL] name 42: "HH:mm:ss" at 976
+msvcrt.dll [pl-PL] wide 0: "niedz."
+msvcrt.dll [pl-PL] wide 1: "pon."
+msvcrt.dll [pl-PL] wide 2: "wt."
+msvcrt.dll [pl-PL] wide 3: "<15b>r."
+msvcrt.dll [pl-PL] wide 4: "czw."
+msvcrt.dll [pl-PL] wide 5: "pt."
+msvcrt.dll [pl-PL] wide 6: "sob."
+msvcrt.dll [pl-PL] wide 7: "niedziela"
+msvcrt.dll [pl-PL] wide 8: "poniedzia<142>ek"
+msvcrt.dll [pl-PL] wide 9: "wtorek"
+msvcrt.dll [pl-PL] wide 10: "<15b>roda"
+msvcrt.dll [pl-PL] wide 11: "czwartek"
+msvcrt.dll [pl-PL] wide 12: "pi<105>tek"
+msvcrt.dll [pl-PL] wide 13: "sobota"
+msvcrt.dll [pl-PL] wide 14: "sty"
+msvcrt.dll [pl-PL] wide 15: "lut"
+msvcrt.dll [pl-PL] wide 16: "mar"
+msvcrt.dll [pl-PL] wide 17: "kwi"
+msvcrt.dll [pl-PL] wide 18: "maj"
+msvcrt.dll [pl-PL] wide 19: "cze"
+msvcrt.dll [pl-PL] wide 20: "lip"
+msvcrt.dll [pl-PL] wide 21: "sie"
+msvcrt.dll [pl-PL] wide 22: "wrz"
+msvcrt.dll [pl-PL] wide 23: "pa<17a>"
+msvcrt.dll [pl-PL] wide 24: "lis"
+msvcrt.dll [pl-PL] wide 25: "gru"
+msvcrt.dll [pl-PL] wide 26: "stycze<144>"
+msvcrt.dll [pl-PL] wide 27: "luty"
+msvcrt.dll [pl-PL] wide 28: "marzec"
+msvcrt.dll [pl-PL] wide 29: "kwiecie<144>"
+msvcrt.dll [pl-PL] wide 30: "maj"
+msvcrt.dll [pl-PL] wide 31: "czerwiec"
+msvcrt.dll [pl-PL] wide 32: "lipiec"
+msvcrt.dll [pl-PL] wide 33: "sierpie<144>"
+msvcrt.dll [pl-PL] wide 34: "wrzesie<144>"
+msvcrt.dll [pl-PL] wide 35: "pa<17a>dziernik"
+msvcrt.dll [pl-PL] wide 36: "listopad"
+msvcrt.dll [pl-PL] wide 37: "grudzie<144>"
+msvcrt.dll [pl-PL] wide 38: "AM"
+msvcrt.dll [pl-PL] wide 39: "PM"
+msvcrt.dll [pl-PL] wide 40: "d.MM.yyyy"
+msvcrt.dll [pl-PL] wide 41: "dddd, d MMMM yyyy"
+msvcrt.dll [pl-PL] wide 42: "HH:mm:ss"
+msvcrt.dll [pl-PL] current time names: "niedz." "pon." "wt." "<9c>r." "czw." "pt." "sob." "niedziela" "poniedzia<b3>ek" "wtorek" "<9c>roda" "czwartek" "pi<b9>tek" "sobota" "sty" "lut" "mar" "kwi" "maj" "cze" "lip" "sie" "wrz" "pa<9f>" "lis" "gru" "stycze<f1>" "luty" "marzec" "kwiecie<f1>" "maj" "czerwiec" "lipiec" "sierpie<f1>" "wrzesie<f1>" "pa<9f>dziernik" "listopad" "grudzie<f1>" "AM" "PM" "d.MM.yyyy" "dddd, d MMMM yyyy" "HH:mm:ss"
+msvcrt.dll [de-DE] name 0: "So" at 704
+msvcrt.dll [de-DE] name 1: "Mo" at 715
+msvcrt.dll [de-DE] name 2: "Di" at 725
+msvcrt.dll [de-DE] name 3: "Mi" at 737
+msvcrt.dll [de-DE] name 4: "Do" at 749
+msvcrt.dll [de-DE] name 5: "Fr" at 763
+msvcrt.dll [de-DE] name 6: "Sa" at 774
+msvcrt.dll [de-DE] name 7: "Sonntag" at 707
+msvcrt.dll [de-DE] name 8: "Montag" at 718
+msvcrt.dll [de-DE] name 9: "Dienstag" at 728
+msvcrt.dll [de-DE] name 10: "Mittwoch" at 740
+msvcrt.dll [de-DE] name 11: "Donnerstag" at 752
+msvcrt.dll [de-DE] name 12: "Freitag" at 766
+msvcrt.dll [de-DE] name 13: "Samstag" at 777
+msvcrt.dll [de-DE] name 14: "Jan" at 785
+msvcrt.dll [de-DE] name 15: "Feb" at 796
+msvcrt.dll [de-DE] name 16: "Mrz" at 808
+msvcrt.dll [de-DE] name 17: "Apr" at 817
+msvcrt.dll [de-DE] name 18: "Mai" at 827
+msvcrt.dll [de-DE] name 19: "Jun" at 835
+msvcrt.dll [de-DE] name 20: "Jul" at 844
+msvcrt.dll [de-DE] name 21: "Aug" at 853
+msvcrt.dll [de-DE] name 22: "Sep" at 864
+msvcrt.dll [de-DE] name 23: "Okt" at 878
+msvcrt.dll [de-DE] name 24: "Nov" at 890
+msvcrt.dll [de-DE] name 25: "Dez" at 903
+msvcrt.dll [de-DE] name 26: "Januar" at 789
+msvcrt.dll [de-DE] name 27: "Februar" at 800
+msvcrt.dll [de-DE] name 28: "M<e4>rz" at 812
+msvcrt.dll [de-DE] name 29: "April" at 821
+msvcrt.dll [de-DE] name 30: "Mai" at 831
+msvcrt.dll [de-DE] name 31: "Juni" at 839
+msvcrt.dll [de-DE] name 32: "Juli" at 848
+msvcrt.dll [de-DE] name 33: "August" at 857
+msvcrt.dll [de-DE] name 34: "September" at 868
+msvcrt.dll [de-DE] name 35: "Oktober" at 882
+msvcrt.dll [de-DE] name 36: "November" at 894
+msvcrt.dll [de-DE] name 37: "Dezember" at 907
+msvcrt.dll [de-DE] name 38: "" at 916
+msvcrt.dll [de-DE] name 39: "" at 917
+msvcrt.dll [de-DE] name 40: "dd.MM.yyyy" at 918
+msvcrt.dll [de-DE] name 41: "dddd, d. MMMM yyyy" at 929
+msvcrt.dll [de-DE] name 42: "HH:mm:ss" at 948
+msvcrt.dll [de-DE] numbers: 407 1 2
+msvcrt.dll [de-DE] wide 0: "So"
+msvcrt.dll [de-DE] wide 1: "Mo"
+msvcrt.dll [de-DE] wide 2: "Di"
+msvcrt.dll [de-DE] wide 3: "Mi"
+msvcrt.dll [de-DE] wide 4: "Do"
+msvcrt.dll [de-DE] wide 5: "Fr"
+msvcrt.dll [de-DE] wide 6: "Sa"
+msvcrt.dll [de-DE] wide 7: "Sonntag"
+msvcrt.dll [de-DE] wide 8: "Montag"
+msvcrt.dll [de-DE] wide 9: "Dienstag"
+msvcrt.dll [de-DE] wide 10: "Mittwoch"
+msvcrt.dll [de-DE] wide 11: "Donnerstag"
+msvcrt.dll [de-DE] wide 12: "Freitag"
+msvcrt.dll [de-DE] wide 13: "Samstag"
+msvcrt.dll [de-DE] wide 14: "Jan"
+msvcrt.dll [de-DE] wide 15: "Feb"
+msvcrt.dll [de-DE] wide 16: "Mrz"
+msvcrt.dll [de-DE] wide 17: "Apr"
+msvcrt.dll [de-DE] wide 18: "Mai"
+msvcrt.dll [de-DE] wide 19: "Jun"
+msvcrt.dll [de-DE] wide 20: "Jul"
+msvcrt.dll [de-DE] wide 21: "Aug"
+msvcrt.dll [de-DE] wide 22: "Sep"
+msvcrt.dll [de-DE] wide 23: "Okt"
+msvcrt.dll [de-DE] wide 24: "Nov"
+msvcrt.dll [de-DE] wide 25: "Dez"
+msvcrt.dll [de-DE] wide 26: "Januar"
+msvcrt.dll [de-DE] wide 27: "Februar"
+msvcrt.dll [de-DE] wide 28: "M<e4>rz"
+msvcrt.dll [de-DE] wide 29: "April"
+msvcrt.dll [de-DE] wide 30: "Mai"
+msvcrt.dll [de-DE] wide 31: "Juni"
+msvcrt.dll [de-DE] wide 32: "Juli"
+msvcrt.dll [de-DE] wide 33: "August"
+msvcrt.dll [de-DE] wide 34: "September"
+msvcrt.dll [de-DE] wide 35: "Oktober"
+msvcrt.dll [de-DE] wide 36: "November"
+msvcrt.dll [de-DE] wide 37: "Dezember"
+msvcrt.dll [de-DE] wide 38: ""
+msvcrt.dll [de-DE] wide 39: ""
+msvcrt.dll [de-DE] wide 40: "dd.MM.yyyy"
+msvcrt.dll [de-DE] wide 41: "dddd, d. MMMM yyyy"
+msvcrt.dll [de-DE] wide 42: "HH:mm:ss"
+msvcrt.dll [de-DE] current: refcount 3 codepage 1252 collate 1252 clike 1 mb_cur_max 1
+msvcrt.dll [de-DE] current category 5: handle 407 id 407 407 1252 name "German_Germany.1252" wide NULL refcount set
+msvcrt.dll [de-DE] current time names: "So" "Mo" "Di" "Mi" "Do" "Fr" "Sa" "Sonntag" "Montag" "Dienstag" "Mittwoch" "Donnerstag" "Freitag" "Samstag" "Jan" "Feb" "Mrz" "Apr" "Mai" "Jun" "Jul" "Aug" "Sep" "Okt" "Nov" "Dez" "Januar" "Februar" "M<e4>rz" "April" "Mai" "Juni" "Juli" "August" "September" "Oktober" "November" "Dezember" "" "" "dd.MM.yyyy" "dddd, d. MMMM yyyy" "HH:mm:ss"
+msvcrt.dll [de-DE] current again: the same locinfo, refcount 4
+msvcrt.dll [de-DE] after _free_locale: refcount 3
+msvcrt.dll [ja-JP] name 0: "<93><fa>" at 704
+msvcrt.dll [ja-JP] name 1: "<8c><8e>" at 714
+msvcrt.dll [ja-JP] name 2: "<89><ce>" at 724
+msvcrt.dll [ja-JP] name 3: "<90><85>" at 734
+msvcrt.dll [ja-JP] name 4: "<96><d8>" at 744
+msvcrt.dll [ja-JP] name 5: "<8b><e0>" at 754
+msvcrt.dll [ja-JP] name 6: "<93>y" at 764
+msvcrt.dll [ja-JP] name 7: "<93><fa><97>j<93><fa>" at 707
+msvcrt.dll [ja-JP] name 8: "<8c><8e><97>j<93><fa>" at 717
+msvcrt.dll [ja-JP] name 9: "<89><ce><97>j<93><fa>" at 727
+msvcrt.dll [ja-JP] name 10: "<90><85><97>j<93><fa>" at 737
+msvcrt.dll [ja-JP] name 11: "<96><d8><97>j<93><fa>" at 747
+msvcrt.dll [ja-JP] name 12: "<8b><e0><97>j<93><fa>" at 757
+msvcrt.dll [ja-JP] name 13: "<93>y<97>j<93><fa>" at 767
+msvcrt.dll [ja-JP] name 14: "1" at 774
+msvcrt.dll [ja-JP] name 15: "2" at 780
+msvcrt.dll [ja-JP] name 16: "3" at 786
+msvcrt.dll [ja-JP] name 17: "4" at 792
+msvcrt.dll [ja-JP] name 18: "5" at 798
+msvcrt.dll [ja-JP] name 19: "6" at 804
+msvcrt.dll [ja-JP] name 20: "7" at 810
+msvcrt.dll [ja-JP] name 21: "8" at 816
+msvcrt.dll [ja-JP] name 22: "9" at 822
+msvcrt.dll [ja-JP] name 23: "10" at 828
+msvcrt.dll [ja-JP] name 24: "11" at 836
+msvcrt.dll [ja-JP] name 25: "12" at 844
+msvcrt.dll [ja-JP] name 26: "1<8c><8e>" at 776
+msvcrt.dll [ja-JP] name 27: "2<8c><8e>" at 782
+msvcrt.dll [ja-JP] name 28: "3<8c><8e>" at 788
+msvcrt.dll [ja-JP] name 29: "4<8c><8e>" at 794
+msvcrt.dll [ja-JP] name 30: "5<8c><8e>" at 800
+msvcrt.dll [ja-JP] name 31: "6<8c><8e>" at 806
+msvcrt.dll [ja-JP] name 32: "7<8c><8e>" at 812
+msvcrt.dll [ja-JP] name 33: "8<8c><8e>" at 818
+msvcrt.dll [ja-JP] name 34: "9<8c><8e>" at 824
+msvcrt.dll [ja-JP] name 35: "10<8c><8e>" at 831
+msvcrt.dll [ja-JP] name 36: "11<8c><8e>" at 839
+msvcrt.dll [ja-JP] name 37: "12<8c><8e>" at 847
+msvcrt.dll [ja-JP] name 38: "<8c><df><91>O" at 852
+msvcrt.dll [ja-JP] name 39: "<8c><df><8c><e3>" at 857
+msvcrt.dll [ja-JP] name 40: "yyyy/MM/dd" at 862
+msvcrt.dll [ja-JP] name 41: "yyyy'<94>N'M'<8c><8e>'d'<93><fa>'" at 873
+msvcrt.dll [ja-JP] name 42: "H:mm:ss" at 892
+msvcrt.dll [ja-JP] numbers: 411 1 2
+msvcrt.dll [ja-JP] wide 0: "<65e5>"
+msvcrt.dll [ja-JP] wide 1: "<6708>"
+msvcrt.dll [ja-JP] wide 2: "<706b>"
+msvcrt.dll [ja-JP] wide 3: "<6c34>"
+msvcrt.dll [ja-JP] wide 4: "<6728>"
+msvcrt.dll [ja-JP] wide 5: "<91d1>"
+msvcrt.dll [ja-JP] wide 6: "<571f>"
+msvcrt.dll [ja-JP] wide 7: "<65e5><66dc><65e5>"
+msvcrt.dll [ja-JP] wide 8: "<6708><66dc><65e5>"
+msvcrt.dll [ja-JP] wide 9: "<706b><66dc><65e5>"
+msvcrt.dll [ja-JP] wide 10: "<6c34><66dc><65e5>"
+msvcrt.dll [ja-JP] wide 11: "<6728><66dc><65e5>"
+msvcrt.dll [ja-JP] wide 12: "<91d1><66dc><65e5>"
+msvcrt.dll [ja-JP] wide 13: "<571f><66dc><65e5>"
+msvcrt.dll [ja-JP] wide 14: "1"
+msvcrt.dll [ja-JP] wide 15: "2"
+msvcrt.dll [ja-JP] wide 16: "3"
+msvcrt.dll [ja-JP] wide 17: "4"
+msvcrt.dll [ja-JP] wide 18: "5"
+msvcrt.dll [ja-JP] wide 19: "6"
+msvcrt.dll [ja-JP] wide 20: "7"
+msvcrt.dll [ja-JP] wide 21: "8"
+msvcrt.dll [ja-JP] wide 22: "9"
+msvcrt.dll [ja-JP] wide 23: "10"
+msvcrt.dll [ja-JP] wide 24: "11"
+msvcrt.dll [ja-JP] wide 25: "12"
+msvcrt.dll [ja-JP] wide 26: "1<6708>"
+msvcrt.dll [ja-JP] wide 27: "2<6708>"
+msvcrt.dll [ja-JP] wide 28: "3<6708>"
+msvcrt.dll [ja-JP] wide 29: "4<6708>"
+msvcrt.dll [ja-JP] wide 30: "5<6708>"
+msvcrt.dll [ja-JP] wide 31: "6<6708>"
+msvcrt.dll [ja-JP] wide 32: "7<6708>"
+msvcrt.dll [ja-JP] wide 33: "8<6708>"
+msvcrt.dll [ja-JP] wide 34: "9<6708>"
+msvcrt.dll [ja-JP] wide 35: "10<6708>"
+msvcrt.dll [ja-JP] wide 36: "11<6708>"
+msvcrt.dll [ja-JP] wide 37: "12<6708>"
+msvcrt.dll [ja-JP] wide 38: "<5348><524d>"
+msvcrt.dll [ja-JP] wide 39: "<5348><5f8c>"
+msvcrt.dll [ja-JP] wide 40: "yyyy/MM/dd"
+msvcrt.dll [ja-JP] wide 41: "yyyy'<5e74>'M'<6708>'d'<65e5>'"
+msvcrt.dll [ja-JP] wide 42: "H:mm:ss"
+msvcrt.dll [ja-JP] current: refcount 3 codepage 932 collate 932 clike 1 mb_cur_max 2
+msvcrt.dll [ja-JP] current category 5: handle 411 id 411 411 932 name "Japanese_Japan.932" wide NULL refcount set
+msvcrt.dll [ja-JP] current time names: "<93><fa>" "<8c><8e>" "<89><ce>" "<90><85>" "<96><d8>" "<8b><e0>" "<93>y" "<93><fa><97>j<93><fa>" "<8c><8e><97>j<93><fa>" "<89><ce><97>j<93><fa>" "<90><85><97>j<93><fa>" "<96><d8><97>j<93><fa>" "<8b><e0><97>j<93><fa>" "<93>y<97>j<93><fa>" "1" "2" "3" "4" "5" "6" "7" "8" "9" "10" "11" "12" "1<8c><8e>" "2<8c><8e>" "3<8c><8e>" "4<8c><8e>" "5<8c><8e>" "6<8c><8e>" "7<8c><8e>" "8<8c><8e>" "9<8c><8e>" "10<8c><8e>" "11<8c><8e>" "12<8c><8e>" "<8c><df><91>O" "<8c><df><8c><e3>" "yyyy/MM/dd" "yyyy'<94>N'M'<8c><8e>'d'<93><fa>'" "H:mm:ss"
+msvcrt.dll [ja-JP] current again: the same locinfo, refcount 4
+msvcrt.dll [ja-JP] after _free_locale: refcount 3

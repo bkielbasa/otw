@@ -1406,11 +1406,10 @@ fn hls_to_rgb(h: u16, l: u16, s: u16) -> u32 {
 /// The user's locale, English (United States): the value of a LOCALE_*
 /// type as text.
 pub fn locale_value(lctype: u32) -> Option<String> {
-    const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-    const MONTHS: [&str; 12] = [
-        "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
-        "December",
-    ];
+    const MONDAY_DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    if let Some(text) = crate::win32::nt6::time_names::locale_value(0x0409, lctype) {
+        return Some(text.into());
+    }
     let text = match lctype {
         0x01 | 0x09 => "0409",
         0x02 => "English (United States)",
@@ -1432,15 +1431,7 @@ pub fn locale_value(lctype: u32) -> Option<String> {
         0x1B | 0x1C | 0x21 | 0x22 | 0x23 | 0x25 | 0x26 | 0x27 => "0",
         0x1D => "/",
         0x1E => ":",
-        0x1F => "M/d/yyyy",
-        0x20 => "dddd, MMMM d, yyyy",
-        0x28 => "AM",
-        0x29 => "PM",
-        0x2A..=0x30 => return Some(DAYS[(lctype - 0x2A) as usize].into()),
-        0x31..=0x37 => return Some(DAYS[(lctype - 0x31) as usize][..3].into()),
-        0x38..=0x43 => return Some(MONTHS[(lctype - 0x38) as usize].into()),
-        0x44..=0x4F => return Some(MONTHS[(lctype - 0x44) as usize][..3].into()),
-        0x60..=0x66 => return Some(DAYS[(lctype - 0x60) as usize][..2].into()),
+        0x60..=0x66 => return Some(MONDAY_DAYS[(lctype - 0x60) as usize][..2].into()),
         0x50 => "",
         0x51 => "-",
         0x52 => "3",
@@ -1463,7 +1454,6 @@ pub fn locale_value(lctype: u32) -> Option<String> {
         0x79 => "h:mm tt",
         0x7A => "ENG",
         0x1001 => "English",
-        0x1003 => "h:mm:ss tt",
         0x1004 => "1252",
         0x1006 => "MMMM yyyy",
         0x1007 | 0x1008 => "US Dollar",
@@ -1504,11 +1494,23 @@ fn named_locale_value(name: Option<&str>, lctype: u32) -> Option<Option<String>>
                 0x01 | 0x09 => Some(format!("{:04x}", locales::CUSTOM_UNSPECIFIED)),
                 0x71 => Some("0".into()),
                 0x7D => Some("1".into()),
-                _ => resolved.and_then(|row| locales::value(row, lctype).or_else(|| lcid_value("", row.lcid, lctype))),
+                _ => resolved.and_then(|row| {
+                    let lcid = if row.lcid == locales::CUSTOM_UNSPECIFIED {
+                        crate::win32::nt6::time_names::iso_langid(row.field(locales::Field::Iso639)).unwrap_or(row.lcid)
+                    } else {
+                        row.lcid
+                    };
+                    locales::value(row, lctype).or_else(|| lcid_value("", lcid, lctype))
+                }),
             });
         }
     };
-    Some(locales::value(row, lctype).or_else(|| lcid_value("", row.lcid, lctype)))
+    let fallback_lcid = if row.lcid == locales::CUSTOM_UNSPECIFIED {
+        crate::win32::nt6::time_names::iso_langid(row.field(locales::Field::Iso639)).unwrap_or(row.lcid)
+    } else {
+        row.lcid
+    };
+    Some(locales::value(row, lctype).or_else(|| lcid_value("", fallback_lcid, lctype)))
 }
 
 /// LOCALE_USER_DEFAULT: the user's locale (en-US).
@@ -1553,6 +1555,9 @@ pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
             return Some(text);
         }
     }
+    if let Some(text) = crate::win32::nt6::time_names::locale_value(language, lctype) {
+        return Some(text.into());
+    }
     locale_value(lctype)
 }
 
@@ -1564,16 +1569,17 @@ pub fn lcid_value(hkcu: &str, lcid: u32, lctype: u32) -> Option<String> {
 /// ERROR_INVALID_PARAMETER (#2298).
 /// (`buffer` whole: a 64-bit program's may be above 4 GiB, #2080.)
 pub fn get_locale_info(ctx: &ApiContext, memory: &mut dyn GuestMemory, lcid: u32, lctype: u32, buffer: u64, capacity: u32, wide: bool) -> u32 {
-    if crate::win32::nt6::locales::by_lcid(lcid, false).is_none() {
+    let Some(row) = crate::win32::nt6::locales::by_lcid(lcid, false) else {
         set_error(ctx, 87); // ERROR_INVALID_PARAMETER
         return 0;
-    }
+    };
     let hkcu = ctx.shared.borrow().token.hkcu().join("\\");
     let Some(text) = lcid_value(&hkcu, lcid, lctype & 0x0FFF_FFFF) else {
         set_error(ctx, 1004); // ERROR_INVALID_FLAGS
         return 0;
     };
     let code_page = match lctype & LOCALE_USE_CP_ACP {
+        0 if row.ansi != 0 => u32::from(row.ansi),
         0 => crate::win32::unicode::code_page_of_language(language_of(lcid)),
         _ => unicode::ACP,
     };
@@ -1609,7 +1615,7 @@ fn give_locale_text_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, text: Str
         return needed;
     }
     let units: Vec<u16> = text.encode_utf16().collect();
-    let bytes = unicode::wide_to_cp(code_page, &units);
+    let bytes = unicode::wide_to_multibyte(code_page, 0, &units, None).map_or_else(|_| unicode::wide_to_cp(code_page, &units), |(b, _)| b);
     let needed = if wide { units.len() } else { bytes.len() } as u32 + 1;
     if capacity == 0 {
         return needed;

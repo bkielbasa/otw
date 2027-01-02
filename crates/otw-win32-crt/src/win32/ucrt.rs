@@ -155,6 +155,8 @@ pub(crate) use threadlocale::{msvcrt_gave, msvcrt_takes};
 #[cfg(test)]
 mod loc2390_tests;
 #[cfg(test)]
+mod loc2604_tests;
+#[cfg(test)]
 mod locale2924_tests;
 #[cfg(test)]
 mod numtext2924_tests;
@@ -847,6 +849,12 @@ pub(crate) fn crt_ctype(ctx: &ApiContext, memory: &dyn GuestMemory) -> locale::C
 pub(crate) fn crt_numeric(ctx: &ApiContext, memory: &dyn GuestMemory) -> locale::Numeric {
     let thread = memory.current_thread();
     state(ctx, |s| s.locales.of(thread).numeric())
+}
+
+/// LC_TIME's locale name as setlocale chose it (#2604).
+pub(crate) fn crt_time(ctx: &ApiContext, memory: &dyn GuestMemory) -> String {
+    let thread = memory.current_thread();
+    state(ctx, |s| s.locales.of(thread).time().to_string())
 }
 
 pub(crate) use numtext::{point as decimal_point, read_as_c};

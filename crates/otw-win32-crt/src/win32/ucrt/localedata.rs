@@ -39,6 +39,7 @@ const MULTIBYTE: u32 = 544;
 pub(super) struct Made {
     ctype: locale::Ctype,
     numeric: locale::Numeric,
+    time: String,
     /// The blocks that go with it.
     own: Vec<u32>,
     /// MSVCRT's shared blocks that count it among their users (their
@@ -59,6 +60,12 @@ pub(super) fn numeric_at(ctx: &ApiContext, at: u64) -> Option<locale::Numeric> {
     state(ctx, |s| s.created.get(&block).map(|made| made.numeric))
 }
 
+/// LC_TIME's name in the locale at `at`, as `ctype_at`.
+pub(super) fn time_at(ctx: &ApiContext, at: u64) -> Option<String> {
+    let block = heap_block(at)?;
+    state(ctx, |s| s.created.get(&block).map(|made| made.time.clone()))
+}
+
 /// The three fields of a `locinfo`.
 fn data(ptr_size: u32, types: u64, ctype: locale::Ctype) -> Vec<u8> {
     let mut bytes = types.to_le_bytes()[..ptr_size as usize].to_vec();
@@ -69,9 +76,17 @@ fn data(ptr_size: u32, types: u64, ctype: locale::Ctype) -> Vec<u8> {
 }
 
 /// `_get_current_locale()` (`current`) and `_create_locale`: an object of
-/// a locale that converts as `ctype` and writes numbers as `numeric`; 0 when there is no memory for it.
+/// a locale that converts as `ctype`, writes numbers as `numeric` and
+/// formats times in `time`; 0 when there is no memory for it.
 /// (MSVCRT's points where `locinfo` makes it.)
-pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, ctype: locale::Ctype, numeric: locale::Numeric, current: bool) -> u32 {
+pub(super) fn make(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    ctype: locale::Ctype,
+    numeric: locale::Numeric,
+    time: String,
+    current: bool,
+) -> u32 {
     let object = alloc(ctx, 64);
     if object == 0 {
         return 0;
@@ -102,7 +117,7 @@ pub(super) fn make(ctx: &ApiContext, memory: &mut dyn GuestMemory, ctype: locale
         let _ = memory.write_ptr(object, u64::from(info));
         let _ = memory.write_ptr(object + size, u64::from(multibyte));
     }
-    state(ctx, |s| s.created.insert(object, Made { ctype, numeric, own, counted: Vec::new() }));
+    state(ctx, |s| s.created.insert(object, Made { ctype, numeric, time, own, counted: Vec::new() }));
     object
 }
 
