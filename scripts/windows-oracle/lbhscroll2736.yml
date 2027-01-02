@@ -1,0 +1,41 @@
+# When a list box with WS_HSCROLL shows its horizontal scroll bar (#2736):
+# lbhscroll2736.c with a comctl32 6 manifest and without (-DNOMANIFEST),
+# x64 and x86, Windows Server 2025 and 2022.
+name: lbhscroll2736
+on:
+  push:
+    branches: [ci-2736]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+        arch: [x64, x86]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: build and run
+        shell: cmd
+        working-directory: scripts/windows-oracle
+        run: |
+          mkdir bin
+          mkdir out
+          cl /nologo /W3 /MT lbhscroll2736.c user32.lib gdi32.lib comctl32.lib /Febin\v6.exe || exit /b 1
+          cl /nologo /W3 /MT /DNOMANIFEST lbhscroll2736.c user32.lib gdi32.lib comctl32.lib /Febin\v5.exe || exit /b 1
+          bin\v6.exe > out\lbhscroll2736-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\lbhscroll2736-${{ matrix.arch }}.txt
+          bin\v5.exe > out\lbhscroll2736v5-${{ matrix.arch }}.txt 2>&1
+          echo exit=%ERRORLEVEL%>> out\lbhscroll2736v5-${{ matrix.arch }}.txt
+          type out\lbhscroll2736-${{ matrix.arch }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lbhscroll2736-${{ matrix.os }}-${{ matrix.arch }}
+          path: scripts/windows-oracle/out
