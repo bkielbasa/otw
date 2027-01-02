@@ -393,10 +393,11 @@ fn a_64_bit_programs_outs_and_buffers_above_4_gib_are_used_whole() {
     let file = png();
     let _ = m.write_bytes_at(HEAP + 0x1000, &file);
     assert_eq!(wic(&mut m, "IWICStream_InitializeFromMemory_Proxy", &[stream, HEAP + 0x1000, file.len() as u64]), S_OK);
-    // The STATSTG's size (at 16 for x64) and a Seek's new position.
+    // The STATSTG's type (at 8 for x64) and size (at 16), and a Seek's new position.
     assert_eq!(wic(&mut m, "IWICStream_Stat_Proxy", &[stream, HEAP + 0x100, 1]), S_OK);
+    assert_eq!(dword(&mut m, HEAP + 0x108), 2, "STGTY_STREAM");
+    assert_eq!(dword(&mut m, HEAP + 0x10C), 0, "padding before cbSize");
     assert_eq!(m.read_bytes_at(HEAP + 0x110, 8).unwrap(), (file.len() as u64).to_le_bytes());
-    assert_eq!(dword(&mut m, HEAP + 0x10C), 2, "STGTY_STREAM");
     assert_eq!(wic(&mut m, "IWICStream_Seek_Proxy", &[stream, 4, 0, HEAP + 0x180]), S_OK);
     assert_eq!(m.read_bytes_at(HEAP + 0x180, 8).unwrap(), 4u64.to_le_bytes());
     assert_eq!(wic(&mut m, "IWICImagingFactory_CreateDecoderFromStream_Proxy", &[factory, stream, HEAP + 0x200, 0, HEAP + 0x10]), S_OK);
@@ -615,4 +616,31 @@ fn an_8bpp_alpha_bitmap_has_a_byte_a_pixel() {
     assert_eq!(wic(&ctx, &mut memory, "WIC_Bitmap_CopyPixels", &[bitmap, 0, 5, 15, PIXELS.into()]), S_OK);
     assert_eq!(memory.read_bytes(PIXELS, 16).unwrap(), [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 0, 0, 0, 0, 0, 0xEE]);
     assert_eq!(wic(&ctx, &mut memory, "WIC_Bitmap_CopyPixels", &[bitmap, 0, 5, 14, PIXELS.into()]), WINCODEC_ERR_INSUFFICIENTBUFFER);
+}
+
+#[test]
+fn stream_stat_lays_statstg_out_for_the_pointer_size() {
+    // #2898: STATSTG has pwcsName at 0, type right after it (4 in x86, 8 in
+    // x64), 4 bytes of padding in x64, and 8-aligned cbSize at 8 or 16.
+    for (ptr_size, kind_at, size_at, length) in [(4u32, 4usize, 8usize, 72usize), (8, 8, 16, 80)] {
+        let ctx = ApiContext::default();
+        ctx.shared.borrow_mut().x64 = ptr_size == 8;
+        let mut m = Sparse::new(ptr_size);
+        let f = factory(&ctx, &mut m);
+        assert_eq!(wic(&ctx, &mut m, "IWICImagingFactory_CreateStream_Proxy", &[f, OUT.into()]), S_OK);
+        let stream = ptr(&mut m, OUT);
+        m.write_bytes(DATA, &[0xAB; 0x123]).unwrap();
+        assert_eq!(wic(&ctx, &mut m, "IWICStream_InitializeFromMemory_Proxy", &[stream, DATA.into(), 0x123]), S_OK);
+
+        let stat = OUT + 0x200;
+        m.write_bytes(stat, &[0xEE; 96]).unwrap();
+        assert_eq!(wic(&ctx, &mut m, "WIC_Stream_Stat", &[stream, stat.into(), 1]), S_OK);
+        let b = m.read_bytes(stat, 96).unwrap();
+        assert!(b[..ptr_size as usize].iter().all(|&x| x == 0), "{ptr_size}: pwcsName");
+        assert_eq!(u32::from_le_bytes(b[kind_at..kind_at + 4].try_into().unwrap()), 2, "{ptr_size}: STGTY_STREAM");
+        assert!(b[kind_at + 4..size_at].iter().all(|&x| x == 0), "{ptr_size}: padding");
+        assert_eq!(u64::from_le_bytes(b[size_at..size_at + 8].try_into().unwrap()), 0x123, "{ptr_size}: cbSize");
+        assert!(b[size_at + 8..length].iter().all(|&x| x == 0), "{ptr_size}: tail");
+        assert_eq!(b[length], 0xEE, "{ptr_size}: STATSTG length");
+    }
 }
