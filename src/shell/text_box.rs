@@ -168,6 +168,9 @@ impl Shell {
             return Some((b, &panel.edit));
         }
         if let Some(dialog) = &self.dialog {
+            if !dialog.edit_focused {
+                return None;
+            }
             let edit = match &dialog.kind {
                 DialogKind::Run(run) => &run.edit,
                 DialogKind::Extract { edit, .. } | DialogKind::SaveAs { edit, .. } => edit,

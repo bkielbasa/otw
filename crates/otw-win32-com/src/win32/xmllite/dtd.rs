@@ -1,9 +1,9 @@
 //! A document type declaration, read when the program asked for
 //! `DtdProcessing_Parse` (as Dev-C++'s SVG icons do): its internal subset's
-//! general and parameter entities. Nothing outside the document is fetched,
-//! and element, attribute list and notation declarations are passed over, so
-//! an attribute gets no default value from one. An entity holding markup is
-//! refused.
+//! general and parameter entities (with text or markup) and attribute-list
+//! declarations (defaults and non-CDATA space normalization). Nothing outside
+//! the document is fetched, and element and notation declarations are passed
+//! over.
 //!
 //! Expansion is bounded whatever the program set: by the reader's
 //! MaxEntityExpansion, by `MOST_EXPANSIONS` and by `MOST_UNITS`.
@@ -18,85 +18,160 @@ const MOST_EXPANSIONS: u64 = 1_000_000;
 /// The most text entities may come to in one document, in UTF-16 units.
 const MOST_UNITS: usize = 1 << 22;
 /// The most entities inside one another.
-const MOST_NESTED: usize = 40;
+pub(super) const MOST_NESTED: usize = 40;
+
+/// An internal entity's replacement text, and where its units stand in the
+/// document.
+#[derive(Clone)]
+pub(super) struct Internal {
+    pub text: Vec<u16>,
+    pub offsets: Vec<usize>,
+    pub start: usize,
+    pub end: usize,
+}
 
 #[derive(Clone)]
-enum Entity {
-    /// Its replacement text, and where its literal stands.
-    Internal(Vec<u16>, usize),
+pub(super) enum Entity {
+    Internal(Internal),
     External,
     Unparsed,
 }
 
+/// One attribute declaration from `<!ATTLIST>`.
+#[derive(Clone)]
+pub(super) struct AttDef {
+    pub name: Vec<u16>,
+    pub name_at: usize,
+    pub cdata: bool,
+    pub default: Option<Vec<u16>>,
+}
+
 #[derive(Default)]
 pub(super) struct Entities {
-    general: BTreeMap<Vec<u16>, Entity>,
-    parameter: BTreeMap<Vec<u16>, Vec<u16>>,
+    pub(super) general: BTreeMap<Vec<u16>, Entity>,
+    parameter: BTreeMap<Vec<u16>, Internal>,
+    pub(super) attlists: BTreeMap<Vec<u16>, Vec<AttDef>>,
     /// Declarations may be elsewhere (an external subset): a name not known
     /// here is passed over, not an error.
-    elsewhere: bool,
+    pub(super) elsewhere: bool,
     expansions: u64,
     units: usize,
 }
 
-/// Why a reference was not expanded; `inside`: where in the declarations.
+/// Why a reference was not expanded; `inside`: where in the document.
 pub(super) struct Refused {
     pub code: u32,
     pub inside: Option<usize>,
 }
 
 impl Entities {
-    /// The text of the entity `name` added to `out`.
-    pub fn expand(&mut self, name: &[u16], out: &mut Vec<u16>, attribute: bool, limit: u64) -> Result<(), Refused> {
-        self.expand_in(name, out, attribute, limit, &mut Vec::new(), None)
+    /// Counts one entity expansion (`units` of replacement text, starting at
+    /// `start` in the document) against the reader's and hard limits.
+    pub(super) fn count_expansion(&mut self, start: usize, units: usize, limit: u64) -> Result<(), Refused> {
+        self.expansions += 1;
+        if self.expansions > MOST_EXPANSIONS || limit != 0 && self.expansions > limit {
+            return Err(Refused { code: parse::MAX_EXPANSION, inside: Some(start) });
+        }
+        self.units += units;
+        if self.units > MOST_UNITS {
+            return Err(Refused { code: parse::MAX_EXPANSION, inside: Some(start) });
+        }
+        Ok(())
     }
 
-    fn expand_in(&mut self, name: &[u16], out: &mut Vec<u16>, attribute: bool, limit: u64, open: &mut Vec<Vec<u16>>, inside: Option<usize>) -> Result<(), Refused> {
+    /// The text of the entity `name` added to `out` inside an attribute value.
+    pub fn expand(&mut self, name: &[u16], out: &mut Vec<u16>, limit: u64, active: &[Vec<u16>]) -> Result<(), Refused> {
+        let mut open = active.to_vec();
+        self.expand_in(name, out, limit, &mut open, None)
+    }
+
+    fn expand_in(&mut self, name: &[u16], out: &mut Vec<u16>, limit: u64, open: &mut Vec<Vec<u16>>, inside: Option<usize>) -> Result<(), Refused> {
         let refused = |code| Err(Refused { code, inside });
-        let (text, at) = match self.general.get(name) {
+        let ent = match self.general.get(name) {
             None if self.elsewhere => return Ok(()),
             None => return refused(parse::UNDECLARED_ENTITY),
             Some(Entity::Unparsed) => return refused(parse::UNPARSED_ENTITY),
-            Some(Entity::External) if attribute => return refused(parse::EXTERNAL_IN_ATTRIBUTE),
-            Some(Entity::External) => return Ok(()),
-            Some(Entity::Internal(text, at)) => (text.clone(), *at),
+            Some(Entity::External) => return refused(parse::EXTERNAL_IN_ATTRIBUTE),
+            Some(Entity::Internal(ent)) => ent.clone(),
         };
         if open.len() >= MOST_NESTED || open.iter().any(|known| known == name) {
             return refused(parse::RECURSION);
         }
         self.expansions += 1;
         if self.expansions > MOST_EXPANSIONS || limit != 0 && self.expansions > limit {
-            return refused(parse::MAX_EXPANSION);
+            return Err(Refused { code: parse::MAX_EXPANSION, inside: Some(ent.start) });
         }
         open.push(name.to_vec());
         let mut i = 0;
-        while i < text.len() {
-            let unit = text[i];
+        while i < ent.text.len() {
+            let unit = ent.text[i];
+            let unit_at = ent.offsets[i];
             i += 1;
             if unit == u16::from(b'<') {
-                let code = if attribute { parse::LESS_THAN } else { parse::SYNTAX };
-                return Err(Refused { code, inside: Some(at) });
+                return Err(Refused { code: parse::LESS_THAN, inside: Some(unit_at) });
             }
             if unit == u16::from(b'&') {
-                let end = text[i..].iter().position(|&u| u == u16::from(b';'));
-                let Some(end) = end else { return Err(Refused { code: parse::SEMICOLON, inside: Some(at) }) };
-                let (inner, named) = (&text[i..i + end], at + i);
+                let name_at = ent.offsets.get(i).copied().unwrap_or(ent.end);
+                if ent.text.get(i) == Some(&u16::from(b'#')) {
+                    let Some(end) = ent.text[i..].iter().position(|&u| u == u16::from(b';')) else {
+                        return Err(Refused { code: parse::SEMICOLON, inside: Some(ent.end) });
+                    };
+                    let digits_at = ent.offsets.get(i + 1 + usize::from(ent.text.get(i + 1) == Some(&u16::from(b'x')))).copied().unwrap_or(name_at);
+                    let digits = alloc::string::String::from_utf16(&ent.text[i + 1..i + end]).unwrap_or_default();
+                    let parsed = match digits.strip_prefix('x') {
+                        Some(hex) if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) => true,
+                        None if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) => true,
+                        _ => false,
+                    };
+                    let code = if parsed { parse::CHARACTER } else { parse::SEMICOLON };
+                    return Err(Refused { code, inside: Some(digits_at) });
+                }
+                if !ent.text.get(i).is_some_and(|&u| parse::is_name_start(u)) {
+                    return Err(Refused { code: parse::NAME_CHARACTER, inside: Some(name_at) });
+                }
+                let Some(end) = ent.text[i..].iter().position(|&u| u == u16::from(b';')) else {
+                    return Err(Refused { code: parse::SEMICOLON, inside: Some(ent.end) });
+                };
+                let inner = &ent.text[i..i + end];
+                if let Some(bad) = inner.iter().position(|&u| !parse::is_name(u)) {
+                    let bad_at = ent.offsets.get(i + bad).copied().unwrap_or(name_at);
+                    return Err(Refused { code: parse::SEMICOLON, inside: Some(bad_at) });
+                }
                 i += end + 1;
                 match parse::predefined(inner) {
                     Some(unit) => out.push(unit),
-                    None => self.expand_in(inner, out, attribute, limit, open, Some(named))?,
+                    None => self.expand_in(inner, out, limit, open, Some(name_at))?,
                 }
                 continue;
             }
-            out.push(if attribute && is_space(unit) { 0x20 } else { unit });
+            out.push(if is_space(unit) { 0x20 } else { unit });
             self.units += 1;
             if self.units > MOST_UNITS {
-                return refused(parse::MAX_EXPANSION);
+                return Err(Refused { code: parse::MAX_EXPANSION, inside: Some(ent.start) });
             }
         }
         open.pop();
         Ok(())
     }
+}
+
+/// Discards leading and trailing `#x20` spaces and collapses internal runs of
+/// `#x20` to a single `#x20` (XML 1.0 §3.3.3 for non-CDATA attributes).
+pub(super) fn trim_spaces(value: &mut Vec<u16>) {
+    let mut out = Vec::with_capacity(value.len());
+    for &unit in value.iter() {
+        if unit == 0x20 {
+            if !out.is_empty() && out.last() != Some(&0x20) {
+                out.push(0x20);
+            }
+        } else {
+            out.push(unit);
+        }
+    }
+    if out.last() == Some(&0x20) {
+        out.pop();
+    }
+    *value = out;
 }
 
 /// What a `<!DOCTYPE` says.
@@ -127,6 +202,27 @@ impl Parser {
         }
     }
 
+    /// A quoted entity literal, with character references resolved and document
+    /// offsets kept per unit.
+    fn entity_literal(&mut self) -> Step<Internal> {
+        let quote = match self.peek() {
+            Some(quote @ (0x22 | 0x27)) => quote,
+            None => return self.fail(parse::INPUT_END, self.at),
+            _ => return self.fail(parse::QUOTE, self.at),
+        };
+        let from = self.at + 1;
+        let Some(length) = self.text[from..].iter().position(|&unit| unit == quote) else {
+            return self.fail(parse::INPUT_END, self.text.len());
+        };
+        self.characters(from, from + length)?;
+        let start = self.doc_at(from);
+        let end = self.doc_at(from + length);
+        let offsets: Vec<usize> = (from..from + length).map(|i| self.doc_at(i)).collect();
+        let raw = &self.text[from..from + length];
+        let internal = character_references(raw, &offsets, start, end);
+        self.at = from + length + 1;
+        Ok(internal)
+    }
     /// A quoted literal.
     fn literal(&mut self) -> Step<Vec<u16>> {
         let quote = match self.peek() {
@@ -213,7 +309,9 @@ impl Parser {
                 self.parameter_entity(&name, start, nested)?;
             } else if self.eat("<!ENTITY") {
                 self.entity()?;
-            } else if self.eat("<!ELEMENT") || self.eat("<!ATTLIST") || self.eat("<!NOTATION") {
+            } else if self.eat("<!ATTLIST") {
+                self.attlist()?;
+            } else if self.eat("<!ELEMENT") || self.eat("<!NOTATION") {
                 self.pass_declaration()?;
             } else {
                 let at = if self.looking_at("<!") { start + 2 } else { start };
@@ -225,24 +323,25 @@ impl Parser {
     /// The declarations a parameter entity stands for.
     fn parameter_entity(&mut self, name: &[u16], at: usize, nested: usize) -> Step<()> {
         // One not declared here (an external one) ends what can be known.
-        let Some(text) = self.entities.parameter.get(name).cloned() else {
+        let Some(ent) = self.entities.parameter.get(name).cloned() else {
             self.entities.elsewhere = true;
             return Ok(());
         };
-        self.entities.expansions += 1;
-        self.entities.units += text.len();
+        let doc_at = self.doc_at(at);
         if nested >= MOST_NESTED {
-            return self.fail(parse::RECURSION, at);
+            return Err(self.error_doc(parse::RECURSION, doc_at));
         }
-        if self.entities.expansions > MOST_EXPANSIONS || self.entities.units > MOST_UNITS {
-            return self.fail(parse::MAX_EXPANSION, at);
-        }
+        self.entities
+            .count_expansion(ent.start, ent.text.len(), 0)
+            .map_err(|_| self.error_doc(parse::MAX_EXPANSION, doc_at))?;
         // Read in its place: an error inside is one of this reference.
-        let back = (self.at, core::mem::replace(&mut self.text, text));
-        self.at = 0;
+        let saved_text = core::mem::replace(&mut self.text, ent.text);
+        let saved_offsets = core::mem::replace(&mut self.offsets, Some(ent.offsets));
+        let saved_end = core::mem::replace(&mut self.entity_end, ent.end);
+        let saved_at = core::mem::replace(&mut self.at, 0);
         let read = self.declarations(nested + 1);
-        (self.at, self.text) = back;
-        read.map_err(|fail| self.error(fail.code, at))
+        (self.text, self.offsets, self.entity_end, self.at) = (saved_text, saved_offsets, saved_end, saved_at);
+        read.map_err(|fail| self.error_doc(fail.code, doc_at))
     }
 
     fn entity(&mut self) -> Step<()> {
@@ -254,9 +353,7 @@ impl Parser {
         let name = self.name()?;
         self.wanted_space()?;
         let entity = if matches!(self.peek(), Some(0x22 | 0x27)) {
-            let at = self.at + 1;
-            let literal = self.literal()?;
-            Entity::Internal(character_references(&literal), at)
+            Entity::Internal(self.entity_literal()?)
         } else {
             let (public, system) = self.external_id()?;
             if public.is_none() && system.is_none() {
@@ -274,8 +371,8 @@ impl Parser {
         self.close()?;
         // The first declaration of a name holds.
         match entity {
-            Entity::Internal(text, _) if parameter => {
-                self.entities.parameter.entry(name).or_insert(text);
+            Entity::Internal(ent) if parameter => {
+                self.entities.parameter.entry(name).or_insert(ent);
             }
             _ if parameter => {}
             entity => {
@@ -283,6 +380,109 @@ impl Parser {
             }
         }
         Ok(())
+    }
+
+    /// `<!ATTLIST element (name type default)* >`: first declaration per
+    /// `(element, attribute)` wins (XML 1.0 §3.3).
+    fn attlist(&mut self) -> Step<()> {
+        self.wanted_space()?;
+        let elem = self.qualified_name()?;
+        loop {
+            let spaced = self.space();
+            if self.eat(">") {
+                return Ok(());
+            }
+            if self.peek().is_none() {
+                return self.fail(parse::INPUT_END, self.at);
+            }
+            if !spaced {
+                return self.fail(parse::WHITESPACE_WANTED, self.at);
+            }
+            let name_at = self.doc_at(self.at);
+            let name = self.qualified_name()?;
+            self.wanted_space()?;
+            let cdata = self.att_type()?;
+            self.wanted_space()?;
+            let default = self.att_default(cdata)?;
+            let defs = self.entities.attlists.entry(elem.clone()).or_default();
+            if !defs.iter().any(|known| known.name == name) {
+                defs.push(AttDef { name, name_at, cdata, default });
+            }
+        }
+    }
+
+    /// Returns `true` for `CDATA`, `false` for tokenized or enumerated types.
+    fn att_type(&mut self) -> Step<bool> {
+        if self.eat("(") {
+            loop {
+                self.space();
+                let start = self.at;
+                while self.peek().is_some_and(parse::is_name) {
+                    self.at += 1;
+                }
+                if self.at == start {
+                    let code = if self.peek().is_none() { parse::INPUT_END } else { parse::NAME_CHARACTER };
+                    return self.fail(code, start);
+                }
+                self.space();
+                if self.eat("|") {
+                    continue;
+                }
+                return match self.eat(")") {
+                    true => Ok(false),
+                    false if self.peek().is_none() => self.fail(parse::INPUT_END, self.at),
+                    false => self.fail(parse::SYNTAX, self.at),
+                };
+            }
+        }
+        let from = self.at;
+        let kind = self.name()?;
+        if parse::is(&kind, "CDATA") {
+            return Ok(true);
+        }
+        if ["ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES", "NMTOKEN", "NMTOKENS"].iter().any(|k| parse::is(&kind, k)) {
+            return Ok(false);
+        }
+        if !parse::is(&kind, "NOTATION") {
+            return self.fail(parse::SYNTAX, from);
+        }
+        self.wanted_space()?;
+        if !self.eat("(") {
+            let code = if self.peek().is_none() { parse::INPUT_END } else { parse::SYNTAX };
+            return self.fail(code, self.at);
+        }
+        loop {
+            self.space();
+            self.name()?;
+            self.space();
+            if self.eat("|") {
+                continue;
+            }
+            return match self.eat(")") {
+                true => Ok(false),
+                false if self.peek().is_none() => self.fail(parse::INPUT_END, self.at),
+                false => self.fail(parse::SYNTAX, self.at),
+            };
+        }
+    }
+
+    fn att_default(&mut self, cdata: bool) -> Step<Option<Vec<u16>>> {
+        if self.eat("#") {
+            let from = self.at;
+            let mode = self.name()?;
+            if parse::is(&mode, "REQUIRED") || parse::is(&mode, "IMPLIED") {
+                return Ok(None);
+            }
+            if !parse::is(&mode, "FIXED") {
+                return self.fail(parse::SYNTAX, from);
+            }
+            self.wanted_space()?;
+        }
+        let mut value = self.value()?;
+        if !cdata {
+            trim_spaces(&mut value);
+        }
+        Ok(Some(value))
     }
 
     /// To the `>` of a declaration, past what is quoted.
@@ -303,32 +503,40 @@ impl Parser {
     }
 }
 
-/// An entity's literal with its character references made characters.
-fn character_references(literal: &[u16]) -> Vec<u16> {
-    let mut out = Vec::new();
-    let mut rest = literal;
-    while let Some((&unit, after)) = rest.split_first() {
-        let reference = (unit == u16::from(b'&') && after.first() == Some(&u16::from(b'#')))
-            .then(|| after.iter().position(|&u| u == u16::from(b';')))
+/// An entity's literal with its valid character references made characters,
+/// keeping the document offset of each UTF-16 unit.
+fn character_references(literal: &[u16], offsets: &[usize], start: usize, end: usize) -> Internal {
+    let mut text = Vec::new();
+    let mut out_offsets = Vec::new();
+    let mut i = 0;
+    while i < literal.len() {
+        let reference = (literal[i] == u16::from(b'&') && literal.get(i + 1) == Some(&u16::from(b'#')))
+            .then(|| literal[i + 1..].iter().position(|&u| u == u16::from(b';')))
             .flatten()
-            .and_then(|end| {
-                let digits = alloc::string::String::from_utf16(&after[1..end]).ok()?;
+            .and_then(|semi| {
+                let digits = alloc::string::String::from_utf16(&literal[i + 2..i + 1 + semi]).ok()?;
                 let value = match digits.strip_prefix('x') {
-                    Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                    None => digits.parse().ok()?,
+                    Some(hex) if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) => u32::from_str_radix(hex, 16).ok()?,
+                    None if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) => digits.parse().ok()?,
+                    _ => return None,
                 };
-                Some((char::from_u32(value)?, end))
+                let valid = matches!(value, 9 | 10 | 13 | 0x20..=0xD7FF | 0xE000..=0xFFFD | 0x1_0000..=0x10_FFFF);
+                Some((char::from_u32(value).filter(|_| valid)?, semi))
             });
         match reference {
-            Some((c, end)) => {
-                out.extend_from_slice(c.encode_utf16(&mut [0; 2]));
-                rest = &after[end + 1..];
+            Some((c, semi)) => {
+                let mut pair = [0; 2];
+                let encoded = c.encode_utf16(&mut pair);
+                text.extend_from_slice(encoded);
+                out_offsets.extend(core::iter::repeat_n(offsets[i], encoded.len()));
+                i += semi + 2;
             }
             None => {
-                out.push(unit);
-                rest = after;
+                text.push(literal[i]);
+                out_offsets.push(offsets[i]);
+                i += 1;
             }
         }
     }
-    out
+    Internal { text, offsets: out_offsets, start, end }
 }

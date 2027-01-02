@@ -56,6 +56,9 @@ TABLE = "tests/real-test-dlls.tsv"
 # Paths (prefixes, or exact files) that change no test: documentation.
 DOC_PREFIXES = ("blog/", "docs/")
 DOC_FILES = ("LICENSE", ".gitignore", ".gitattributes")
+# Paths of the App Center workspace and its catalogue (#1026, #1804).
+APP_CENTER_PREFIXES = ("apps/app-center/", "catalogue/")
+APP_CENTER_FILES = ("scripts/catalogue.py", "scripts/test-app-center.sh")
 # What every build or test depends on: a change runs everything.
 ALL_PREFIXES = (".cargo/", "vendor/", "baremetal/", ".github/", "tests/common/")
 ALL_FILES = ("Cargo.lock", "scripts/cargo.sh", "scripts/toolchain.sh")
@@ -340,6 +343,7 @@ class Selection:
     def __init__(self):
         self.everything = False
         self.all_real = False
+        self.app_center = False
         self.packages = set()
         self.changed = set()  # packages (or proposed crates) a file is in
         self.real = set()
@@ -348,6 +352,7 @@ class Selection:
     def run_everything(self, path, why):
         self.everything = True
         self.all_real = True
+        self.app_center = True
         self.why.append((path, "EVERYTHING: " + why))
 
 
@@ -378,6 +383,12 @@ def select(files, ws, table, real, users_of, graph=None):
         if path.endswith(".md") or path.startswith(DOC_PREFIXES) or path in DOC_FILES:
             s.why.append((path, "documentation: nothing"))
             continue
+        if path.startswith(APP_CENTER_PREFIXES):
+            s.app_center = True
+            s.why.append((path, "App Center or catalogue"))
+            continue
+        if path in APP_CENTER_FILES:
+            s.app_center = True
         if path in ALL_FILES or name in ALL_NAMES or path.startswith(ALL_PREFIXES):
             s.run_everything(path, "the build or every test depends on it")
             continue
@@ -414,6 +425,8 @@ def select(files, ws, table, real, users_of, graph=None):
         s.changed.add(pkg)
         rdeps = ws.reverse_deps({pkg})
         s.packages |= rdeps
+        if pkg == "installed-programs":
+            s.app_center = True
         if pkg == ws.top:
             proposed = graph.crate_of_path(path) if graph else None
             if proposed and proposed in table.leaves:
@@ -512,7 +525,7 @@ def main():
     ap.add_argument("range", nargs="?", default="origin/master..HEAD")
     ap.add_argument("--commit", help="the changes of one commit (SHA^..SHA)")
     ap.add_argument("--files", nargs="+", help="these paths instead of a git range")
-    ap.add_argument("--format", choices=("text", "json", "cargo", "real"), default="text")
+    ap.add_argument("--format", choices=("text", "json", "cargo", "real", "app-center"), default="text")
     ap.add_argument("--root", default=ROOT)
     ap.add_argument("--cargo", default=os.environ.get("CARGO", "cargo"))
     ap.add_argument("--metadata", help="cargo metadata's JSON from a file")
@@ -556,12 +569,15 @@ def main():
     s = select(files, ws, table, real, users_of, graph)
     if args.format == "cargo":
         print(cargo_args(s, ws))
+    elif args.format == "app-center":
+        print("true" if s.app_center else "false")
     elif args.format == "real":
         print("ALL" if s.all_real else "\n".join(sorted(s.real)))
     elif args.format == "json":
-        json.dump({"everything": s.everything, "changed": sorted(s.changed), "packages": sorted(s.packages),
-                   "cargo": cargo_args(s, ws), "all_real": s.all_real, "real": sorted(s.real),
-                   "real_tests": sum(real[t] for t in s.real), "real_total": sum(real.values()),
+        json.dump({"everything": s.everything, "app_center": s.app_center, "changed": sorted(s.changed),
+                   "packages": sorted(s.packages), "cargo": cargo_args(s, ws), "all_real": s.all_real,
+                   "real": sorted(s.real), "real_tests": sum(real[t] for t in s.real),
+                   "real_total": sum(real.values()),
                    "files": [{"path": p, "why": w} for p, w in s.why]}, sys.stdout, indent=1)
         print()
     else:
@@ -805,6 +821,21 @@ class SelfTest(unittest.TestCase):
         md = load_module_deps(ROOT)
         self.assertIs(sys.modules["module_deps"], md)
         self.assertEqual(md._on_processes(md.clean, ['"a" // b'] * 70), [md.clean('"a" // b')] * 70)
+
+    def test_app_center_selection(self):
+        for f in ("apps/app-center/src/lib.rs", "apps/app-center/Cargo.toml", "apps/app-center/Cargo.lock", "catalogue/programs/7zip.toml"):
+            s = self.sel([f])
+            self.assertTrue(s.app_center, f)
+            self.assertFalse(s.everything, f)
+            self.assertEqual(s.packages, set(), f)
+        for f in ("scripts/catalogue.py", "scripts/test-app-center.sh", ".github/workflows/ci.yml", "rust-toolchain.toml"):
+            self.assertTrue(self.sel([f]).app_center, f)
+        for f in ("crates/otw-win32-gdiplus/src/region.rs", "blog/2026-12-14-x.md", "src/vm/mod.rs"):
+            self.assertFalse(self.sel([f]).app_center, f)
+        ws = Workspace({"installed-programs": ("crates/installed-programs", []), "otw-vm": ("", ["installed-programs"])}, "otw-vm")
+        s = select(["crates/installed-programs/src/lib.rs"], ws, Table(FAKE_TABLE), FAKE_REAL, lambda p: set())
+        self.assertTrue(s.app_center)
+        self.assertEqual(s.packages, {"installed-programs", "otw-vm"})
 
 
 if __name__ == "__main__":

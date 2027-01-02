@@ -30,11 +30,33 @@ fn disconnect_ex(p: &mut P, s: u32, flags: u64, ov: u32) {
     p.x_bool(ret);
 }
 
+/// The host side of the connection the guest made, within `limit`.
+fn accepted_within(l: &TcpListener, limit: Duration) -> Option<TcpStream> {
+    let started = std::time::Instant::now();
+    l.set_nonblocking(true).unwrap();
+    let stream = loop {
+        match l.accept() {
+            Ok((c, _)) => break Some(c),
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if started.elapsed() >= limit {
+                    break None;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("accept: {error}"),
+        }
+    };
+    l.set_nonblocking(false).unwrap();
+    if let Some(c) = &stream {
+        c.set_nonblocking(false).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    }
+    stream
+}
+
 /// The host side of the connection the guest made.
 fn accepted(l: &TcpListener) -> TcpStream {
-    let c = l.accept().unwrap().0;
-    c.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
-    c
+    accepted_within(l, Duration::from_secs(5)).expect("timed out waiting for guest connection")
 }
 
 fn peer_read(c: &mut TcpStream) -> i32 {
@@ -227,22 +249,33 @@ fn a_reused_socket_sends_and_receives_though_it_was_shut_before() {
     for x64 in [false, true] {
         let mut p = P::new(x64);
         let (l, lsa) = host_listener();
+        let (l2, lsa2) = host_listener();
         let s = p.socket(1, 0x53);
         p.bind(s, ANY);
+        let own = p.name(s, false).unwrap().port();
         let ov = p.fresh(0);
         connect_ex(&mut p, s, lsa, b"", ov);
+        p.line.clear();
         p.pkt(ov, 1000, false);
-        // (The peer closes first, so that the port is free at once.)
+        assert!(p.line.starts_with("pkt ok=1 "), "{}", p.line);
         drop(accepted(&l));
         assert_eq!(p.ws2("recv", &[u64::from(s), u64::from(VALUE), 1, 0]), 0, "the peer's end");
         assert_eq!(p.ws2("shutdown", &[u64::from(s), 2]), 0);
         let ov = p.fresh(0);
         disconnect_ex(&mut p, s, 2, ov);
+        p.line.clear();
         p.pkt(ov, 3000, false);
+        assert!(p.line.starts_with("pkt ok=1 "), "{}", p.line);
+        // Connect the reused socket to a second listener so the new
+        // connection uses a fresh 4-tuple on macOS while keeping `own`.
         let ov = p.fresh(0);
-        connect_ex(&mut p, s, lsa, b"", ov);
+        connect_ex(&mut p, s, lsa2, b"", ov);
+        p.line.clear();
         p.pkt(ov, 3000, false);
-        let mut c = accepted(&l);
+        assert!(p.line.starts_with("pkt ok=1 "), "{}", p.line);
+        assert_eq!(p.name(s, false).unwrap().port(), own);
+        let mut c = accepted(&l2);
+        assert_eq!(c.peer_addr().unwrap().port(), own);
         p.m.write_bytes(VALUE, b"y").unwrap();
         assert_eq!(p.ws2("send", &[u64::from(s), u64::from(VALUE), 1, 0]), 1, "64-bit {x64}");
         let mut got = [0; 1];
@@ -333,4 +366,13 @@ fn connectex_and_disconnectex_end_as_on_windows_64() {
     if outbound_sockets_permitted() {
         connects(true);
     }
+}
+
+#[test]
+fn accepted_within_returns_none_instead_of_hanging_when_no_peer_connects() {
+    if !outbound_sockets_permitted() {
+        return;
+    }
+    let (l, _) = host_listener();
+    assert!(accepted_within(&l, Duration::ZERO).is_none());
 }

@@ -138,6 +138,12 @@ impl Shell {
     ) -> PointerOutcome {
         // Outside the Menu that is open over a dialog: the dialog's (#2297).
         self.menu_over_dialog_press(x, y);
+        if let Some(dialog) = &mut self.dialog {
+            if dialog.kind.has_edit() && dialog.on_screen(Self::dialog_edit_rect(dialog)).contains(x, y) {
+                dialog.edit_focused = true;
+                dialog.chosen = 0;
+            }
+        }
         // In a dialog's text box: the caret, a selection, its menu.
         if self.text_box_press(x, y, button, TextAt::Dialog) {
             return PointerOutcome::Handled;
