@@ -324,29 +324,75 @@ fn a_get_queued_completion_status_under_way_fails_with_abandoned_wait_when_its_p
     // waits when its port's handle is closed returns FALSE with
     // *lpOverlapped NULL and ERROR_ABANDONED_WAIT_0 (#1490). The port's
     // queue then goes with the wait, and its value comes back.
-    let ctx = ApiContext::default();
-    let mut memory = nested(vec![1]);
-    memory.stop_after += std::time::Duration::from_secs(10);
-    let port = crate::win32::nt::call(&ctx, &mut memory, "CreateIoCompletionPort", &[u64::from(u32::MAX), 0, 0, 0]).unwrap().value as u32;
-    assert!(ctx.shared.borrow().nt.ports.contains_key(&port));
-    let closer = ctx.clone();
-    let close_at = std::time::Instant::now() + std::time::Duration::from_millis(50);
-    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
-    let done = closed.clone();
-    memory.meanwhile = Some(Box::new(move || {
-        if std::time::Instant::now() >= close_at && !done.replace(true) {
-            assert!(close(&closer, port));
+    //
+    // Closed as the wait goes to sleep (`sync_memory`), on a thread whose
+    // sleeps take no slow look (#3035): only the close's wake ends it.
+    struct InSleep {
+        memory: Flat,
+        in_sleep: Option<Box<dyn FnOnce()>>,
+    }
+    impl GuestMemory for InSleep {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
         }
-    }));
-    memory.memory.write_u32(0x30, 0x7777).unwrap();
-    let start = std::time::Instant::now();
-    let got = crate::win32::nt::call(&ctx, &mut memory, "GetQueuedCompletionStatus", &[u64::from(port), 0x10, 0x20, 0x30, u64::from(INFINITE)]).unwrap();
-    assert!(closed.get());
-    assert!(start.elapsed() < std::time::Duration::from_secs(5), "it was not woken");
-    assert_eq!(got.value, 0);
-    assert_eq!(ctx.shared.borrow().last_error, crate::win32::nt::ERROR_ABANDONED_WAIT_0);
-    assert_eq!(memory.memory.read_u32(0x30), Some(0), "*lpOverlapped NULL");
-    memory.meanwhile = None;
-    assert!(!ctx.shared.borrow().nt.ports.contains_key(&port), "nothing holds it once the wait ended");
-    assert!(ctx.shared.borrow().kernel_handles.is_back(port));
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            self.memory.1
+        }
+        fn threads_beneath(&self) -> Vec<u32> {
+            vec![1]
+        }
+        fn suspend_thread(&mut self) -> bool {
+            false
+        }
+        fn callback_levels(&self) -> Vec<u64> {
+            vec![0x1003_ff54]
+        }
+        fn sync_memory(&mut self) {
+            if let Some(in_sleep) = self.in_sleep.take() {
+                in_sleep();
+            }
+        }
+    }
+
+    use ::std::sync::mpsc::{channel, RecvTimeoutError};
+    let (tx, rx) = channel();
+    let handle = ::std::thread::spawn(move || {
+        idle::no_slow_look_on_this_thread();
+        let ctx = ApiContext::default();
+        let thread = crate::win32::tid::new_thread(ctx.shared.borrow().pid);
+        let mut memory = InSleep { memory: Flat(vec![0; 0x100], thread, 0), in_sleep: None };
+        let port = crate::win32::nt::call(&ctx, &mut memory, "CreateIoCompletionPort", &[u64::from(u32::MAX), 0, 0, 0]).unwrap().value as u32;
+        assert!(ctx.shared.borrow().nt.ports.contains_key(&port));
+        let closer = ctx.clone();
+        let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let done = closed.clone();
+        memory.in_sleep = Some(Box::new(move || {
+            assert!(close(&closer, port));
+            assert!(closer.shared.borrow().nt.ports.contains_key(&port), "held while the wait is under way");
+            done.set(true);
+        }));
+        memory.memory.write_u32(0x30, 0x7777).unwrap();
+        let before = crate::win32::kobj::parks_of_this_thread();
+        let got = crate::win32::nt::call(&ctx, &mut memory, "GetQueuedCompletionStatus", &[u64::from(port), 0x10, 0x20, 0x30, u64::from(INFINITE)]).unwrap();
+        let after = crate::win32::kobj::parks_of_this_thread();
+        assert!(closed.get());
+        assert_eq!((after.0 - before.0, after.1 - before.1), (1, 0), "it was not woken");
+        assert_eq!(got.value, 0);
+        assert_eq!(ctx.shared.borrow().last_error, crate::win32::nt::ERROR_ABANDONED_WAIT_0);
+        assert_eq!(memory.memory.read_u32(0x30), Some(0), "*lpOverlapped NULL");
+        assert!(!ctx.shared.borrow().nt.ports.contains_key(&port), "nothing holds it once the wait ended");
+        assert!(ctx.shared.borrow().kernel_handles.is_back(port));
+        let _ = tx.send(());
+    });
+    match rx.recv_timeout(std::time::Duration::from_secs(10)) {
+        Ok(()) => handle.join().unwrap(),
+        Err(RecvTimeoutError::Disconnected) => ::std::panic::resume_unwind(handle.join().unwrap_err()),
+        Err(RecvTimeoutError::Timeout) => panic!("it was not woken"),
+    }
 }
