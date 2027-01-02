@@ -536,6 +536,7 @@ const LINE_STYLE: u32 = 0x8C;
 const PBS_MARQUEE: u32 = 8;
 const PBM_SETPOS: u32 = 0x402;
 const PBM_SETRANGE32: u32 = 0x406;
+const PBM_SETMARQUEE: u32 = 0x40A;
 
 const LINE_IDS: [u32; 3] = [0x101, 0x102, 0x103];
 const BAR_ID: u32 = 0x104;
@@ -571,6 +572,9 @@ fn open(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32) -> u32 {
     let marquee = if flags & PROGDLG_MARQUEEPROGRESS != 0 { PBS_MARQUEE } else { 0 };
     let made = child(memory, "msctls_progress32", "", marquee | if bar { WS_VISIBLE } else { 0 }, BAR, BAR_ID);
     user::send(ctx, memory, made, PBM_SETRANGE32, 0, 1000);
+    if marquee != 0 {
+        user::send(ctx, memory, made, PBM_SETMARQUEE, 1, 0);
+    }
     let shown = if flags & PROGDLG_NOCANCEL == 0 { WS_VISIBLE } else { 0 };
     // (BS_DEFPUSHBUTTON.)
     child(memory, "Button", "Cancel", WS_TABSTOP | 1 | shown, (CANCEL.0, CANCEL.1 - up, CANCEL.2, CANCEL.3), IDCANCEL);
@@ -632,6 +636,7 @@ fn update(ctx: &ApiContext, memory: &mut dyn GuestMemory, object: u32, now: u64,
             if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(bar) {
                 window.style |= PBS_MARQUEE;
             }
+            user::send(ctx, memory, bar, PBM_SETMARQUEE, 1, 0);
         }
         user::send(ctx, memory, bar, PBM_SETPOS, look.bar.unwrap_or(0), 0);
     }
