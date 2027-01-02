@@ -300,8 +300,8 @@ fn dispatch_call(
             }
         }
         // (Answered without the process's lock where the runner can:
-        // `lockless::pure`, #2860.)
-        "MulDiv" => ok(crate::win32::lockless::mul_div(args[0], args[1], args[2])),
+        // `lockless::pure`, #2860, #2889.)
+        "MulDiv" => ok(crate::win32::lockless::mul_div(args[0], args[1], args[2], ctx.shared.borrow().x64)),
         // (The pointers and the SIZE_T lengths whole.)
         "RtlMoveMemory" => {
             if let Some(bytes) = memory.read_bytes_at(whole(ctx, args, 1), whole(ctx, args, 2) as usize) {

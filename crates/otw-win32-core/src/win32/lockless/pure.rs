@@ -118,23 +118,36 @@ fn fd_is_set(socket: u32, set: u64, x64: bool, memory: &mut dyn Memory) -> Optio
     Some(u64::from(sockets.chunks_exact(size).any(|entry| entry[..4] == socket.to_le_bytes())))
 }
 
-/// `MulDiv(a, b, c)`: `a * b / c` as 32-bit signed numbers, the product
-/// kept whole (64 bits), rounded to the nearest with a half away from
-/// zero; -1 for a divisor of 0. KERNEL32's own call (`kernel32::dispatch`)
-/// is this function too.
-pub fn mul_div(a: u32, b: u32, c: u32) -> u32 {
-    let (a, b, c) = (a as i32 as i64, b as i32 as i64, c as i32 as i64);
+/// `MulDiv(a, b, c)`: `a * b / c` as 32-bit signed numbers, rounded to
+/// the nearest with halves away from zero (`muldiv2889.c`, #2889); `-1`
+/// for a divisor of `0` or a rounded magnitude past `0x7FFF_FFFF`
+/// (`[-0x7FFF_FFFF, +0x7FFF_FFFF]`). Negative arguments are negated in
+/// 32-bit signed two's complement: on x64 the product is signed 64-bit
+/// cast to `u64` with `(c as u32) >> 1`; on x86 the product is unsigned
+/// 32x32->64 with `(c >> 1) as u32`. KERNEL32's own call
+/// (`kernel32::dispatch`) is this function too.
+pub fn mul_div(a: u32, b: u32, c: u32, x64: bool) -> u32 {
     if c == 0 {
         return u32::MAX;
     }
-    let product = a * b;
-    let half = c.abs() / 2;
-    let result = if (product < 0) != (c < 0) {
-        (product - if product < 0 { half } else { -half }) / c
+    let mut sign = false;
+    let [mut a, mut b, mut c] = [a as i32, b as i32, c as i32];
+    for v in [&mut a, &mut b, &mut c] {
+        if *v < 0 {
+            *v = v.wrapping_neg();
+            sign = !sign;
+        }
+    }
+    let (product, half) = if x64 {
+        ((i64::from(a) * i64::from(b)) as u64, u64::from((c as u32) >> 1))
     } else {
-        (product + if product < 0 { -half } else { half }) / c
+        (u64::from(a as u32) * u64::from(b as u32), u64::from((c >> 1) as u32))
     };
-    result as i32 as u32
+    let q = (product + half) / u64::from(c as u32);
+    if q > i32::MAX as u64 {
+        return u32::MAX;
+    }
+    (if sign { -(q as i32) } else { q as i32 }) as u32
 }
 
 /// A 32-bit result in a 64-bit program's RAX, as the call with the lock
@@ -178,7 +191,7 @@ pub fn call(name: &str, x64: bool, args: &[u64], memory: &mut dyn Memory) -> Opt
         "__WSAFDIsSet" => fd_is_set(arg(0)? as u32, arg(1)?, x64, memory),
         "htonl" | "ntohl" => Some(result((arg(0)? as u32).swap_bytes(), x64)),
         "htons" | "ntohs" => Some(u64::from((arg(0)? as u16).swap_bytes())),
-        "MulDiv" => Some(result(mul_div(arg(0)? as u32, arg(1)? as u32, arg(2)? as u32), x64)),
+        "MulDiv" => Some(result(mul_div(arg(0)? as u32, arg(1)? as u32, arg(2)? as u32, x64), x64)),
         _ => None,
     }
 }
@@ -199,3 +212,6 @@ pub fn answer(name: &str, x64: bool, args: &[u64], memory: &mut dyn Memory) -> O
 #[cfg(test)]
 #[path = "pure_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "muldiv2889_tests.rs"]
+mod muldiv2889_tests;
