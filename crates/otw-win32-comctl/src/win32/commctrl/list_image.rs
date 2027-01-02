@@ -34,6 +34,9 @@ pub struct ListImage {
     pub image: IconImage,
     /// comctl32 6's 32-bit image with alpha.
     pub alpha: Option<AlphaImage>,
+    /// Palette indices (row by row) in an indexed (`<= 8`-bit) list:
+    /// hidden pixels keep 0 while `image.pixels` has `None`.
+    pub indices: Option<Vec<u8>>,
 }
 
 /// An image kept by its alpha.
@@ -54,7 +57,7 @@ impl core::ops::Deref for ListImage {
 
 impl From<IconImage> for ListImage {
     fn from(image: IconImage) -> Self {
-        ListImage { image, alpha: None }
+        ListImage { image, alpha: None, indices: None }
     }
 }
 
@@ -101,7 +104,7 @@ impl ListImage {
     /// where the list's mask is 1.
     pub fn with_alpha(width: i32, height: i32, pixels: Vec<u32>, mask: Vec<bool>) -> Self {
         let shown = pixels.iter().map(|&p| (p >> 24 >= 0x80).then(|| unpremultiplied(p) & 0xFF_FFFF)).collect();
-        ListImage { image: IconImage { width, height, pixels: shown }, alpha: Some(AlphaImage { pixels, mask }) }
+        ListImage { image: IconImage { width, height, pixels: shown }, alpha: Some(AlphaImage { pixels, mask }), indices: None }
     }
 
     /// Whether pixel `at` is see-through by the mask (an image kept by
@@ -122,6 +125,9 @@ impl ListImage {
         if let Some(alpha) = &mut image.alpha {
             turn(&mut alpha.pixels);
             alpha.mask.chunks_mut(width).for_each(<[bool]>::reverse);
+        }
+        if let Some(indices) = &mut image.indices {
+            indices.chunks_mut(width).for_each(<[u8]>::reverse);
         }
         image
     }
@@ -157,12 +163,15 @@ pub struct Look {
     pub deep: bool,
     /// comctl32 6 draws it.
     pub comctl6: bool,
+    /// What `ILD_IMAGE` draws where the mask is 1 (entry 0 of an indexed
+    /// list's colour table, 0 otherwise).
+    pub hidden_colour: Rgb,
 }
 
 impl Look {
     /// ILD_NORMAL of a list with a mask, nothing under it.
     pub fn normal(comctl6: bool) -> Look {
-        Look { style: 0, background: None, foreground: None, default_foreground: true, opacity: 255, masked: true, deep: true, comctl6 }
+        Look { style: 0, background: None, foreground: None, default_foreground: true, opacity: 255, masked: true, deep: true, comctl6, hidden_colour: 0 }
     }
 }
 
@@ -222,9 +231,9 @@ pub fn drawn(image: &ListImage, at: usize, (x, y): (i32, i32), under: u32, look:
         return Some((a + scaled(base >> 24, 255 - a)) << 24 | over(colour, a, base & 0xFF_FFFF));
     }
     let colour = image.image.pixels.get(at).copied().flatten();
-    // ILD_IMAGE: the image whatever the mask (black where it is 1).
+    // ILD_IMAGE: the image whatever the mask (entry 0 where it is 1).
     if style & ILD_IMAGE != 0 {
-        return Some(colour.unwrap_or(0) & 0xFF_FFFF);
+        return Some(colour.unwrap_or(look.hidden_colour) & 0xFF_FFFF);
     }
     let Some(mut colour) = colour.map(|c| c & 0xFF_FFFF) else { return background };
     if blend != 0 {

@@ -352,6 +352,61 @@ fn more(p: &mut Program) {
     let slot = add(p, l, "two");
     say!(p, "a W text in the A list: {slot}\n");
     p.call(152, &[l]);
+
+    // 390: does it change the images there, and those added after?
+    let gdi = |p: &mut Program, name: &str, args: &[u32]| {
+        let ctx = p.ctx.clone();
+        api(&ctx, p, "GDI32.dll", name, args)
+    };
+    let solid = |p: &mut Program, dc: u32, target: u32, colorref: u32| {
+        let bmp = gdi(p, "CreateBitmap", &[16, 16, 1, 32, 0]);
+        let brush = gdi(p, "CreateSolidBrush", &[colorref]);
+        let rect = low(p, "        ");
+        for (off, val) in [(0, 0u32), (4, 0), (8, 16), (12, 16)] {
+            p.memory.write_u32(rect + off, val).unwrap();
+        }
+        gdi(p, "SelectObject", &[dc, bmp]);
+        let ctx = p.ctx.clone();
+        api(&ctx, p, "USER32.dll", "FillRect", &[dc, rect, brush]);
+        gdi(p, "SelectObject", &[dc, target]);
+        gdi(p, "DeleteObject", &[brush]);
+        bmp
+    };
+    for depth in [8u64, 4] {
+        let l = p.named("ImageList_Create", &[16, 16, depth, 2, 1]);
+        let m = gdi(p, "CreateCompatibleDC", &[0]);
+        let b = gdi(p, "CreateBitmap", &[16, 16, 1, 32, 0]);
+        let old = gdi(p, "SelectObject", &[m, b]);
+        for i in 0..2u32 {
+            // RGB(200, 40 * i, 10)
+            let x = solid(p, m, b, 200 | ((40 * i) << 8) | (10 << 16));
+            p.named("ImageList_Add", &[l, u64::from(x), 0]);
+            gdi(p, "DeleteObject", &[x]);
+        }
+        for (step, when) in [(0, "before"), (1, "after"), (2, "one added")] {
+            p.named("ImageList_Draw", &[l, 0, u64::from(m), 0, 0, 0]);
+            let p0 = gdi(p, "GetPixel", &[m, 3, 3]);
+            p.named("ImageList_Draw", &[l, if step == 2 { 2 } else { 1 }, u64::from(m), 0, 0, 0]);
+            let p1 = gdi(p, "GetPixel", &[m, 3, 3]);
+            say!(p, "390 {depth} bits, {when}: {p0:06x} {p1:06x}\n");
+            if step == 0 {
+                let quads: Vec<u8> = (0..=255u8).flat_map(|k| [99, 255 - k, k, 0]).collect();
+                let q = p.put(&quads);
+                let r = p.int(390, &[l, 0, 256, q]);
+                say!(p, "390 of 256: {r}\n");
+            }
+            if step == 1 {
+                // RGB(100, 150, 99)
+                let x = solid(p, m, b, 100 | (150 << 8) | (99 << 16));
+                p.named("ImageList_Add", &[l, u64::from(x), 0]);
+                gdi(p, "DeleteObject", &[x]);
+            }
+        }
+        gdi(p, "SelectObject", &[m, old]);
+        gdi(p, "DeleteObject", &[b]);
+        gdi(p, "DeleteDC", &[m]);
+        p.named("ImageList_Destroy", &[l]);
+    }
 }
 
 #[test]

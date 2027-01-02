@@ -323,12 +323,31 @@ lazy binary of 3 bytes: slot 3
 then added: 1  key: a=type3: MRUList='bac'(8) b=type3:040506 c=type3:04
 A compare: 0 {two?one} 1 {one?one} 0
  {two?one} {two?two}a W text in the A list: 1
+390 8 bits, before: 0000cc 0033cc
+390 of 256: 256
+390 8 bits, after: 63df20 63da25
+390 8 bits, one added: 63df20 639867
+390 4 bits, before: 0000ff 0000ff
+390 of 256: 16
+390 4 bits, after: 63f609 63f609
+390 4 bits, one added: 63f609 63f00f
+== more 6 x64 x86
+390 8 bits, before: 0000cc 0033cc
+390 of 256: 256
+390 8 bits, after: 63df20 63da25
+390 8 bits, one added: 63df20 639867
+390 4 bits, before: 0000ff 0000ff
+390 of 256: 16
+390 4 bits, after: 63f609 63f609
+390 4 bits, one added: 63f609 63f00f
 == image 5 x64 x86
 ImageList_GetFlags created 0: 4
 ImageList_GetFlags created 1: 5
 ImageList_GetFlags created 4: 4
 ImageList_GetFlags created 5: 5
 ImageList_GetFlags created 8: 8
+ImageList_GetFlags created 9: 9
+ImageList_GetFlags created 10: 10
 ImageList_GetFlags created 18: 18
 ImageList_GetFlags created 19: 19
 ImageList_GetFlags created 20: 20
@@ -336,6 +355,10 @@ ImageList_GetFlags created 21: 21
 ImageList_GetFlags created fe: fe
 ImageList_GetFlags created ff: ff
 ImageList_GetFlags created 2001: 2005
+ImageList_GetFlags created 8021: no list
+ImageList_GetFlags created 10021: no list
+ImageList_GetFlags created 20021: no list
+ImageList_GetFlags created 40001: no list
 ImageList_GetFlags NULL: 0
 ImageList_GetFlags not a list: 0
 ImageList_GetDragImage before a drag: NULL at -77,-77 hot spot -77,-77
@@ -378,6 +401,10 @@ ImageList_GetDragImage in the next drag: a list images 1 of 32x24 at 60,70 hot s
 390 of a list of 32 bits: 0
 390 NULL: -1
 == image 6 x64 x86
+ImageList_GetFlags created 8021: 8021
+ImageList_GetFlags created 10021: 10021
+ImageList_GetFlags created 20021: 20021
+ImageList_GetFlags created 40001: 40005
 ImageList_BeginDrag: 1
 ImageList_BeginDrag again: 0
 ImageList_SetDragCursorImage 0,0: 1
