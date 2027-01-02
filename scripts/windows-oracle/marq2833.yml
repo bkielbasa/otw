@@ -1,0 +1,59 @@
+# Progress bar marquee (PBS_MARQUEE, PBM_SETMARQUEE) in common controls 5 and 6 (#2833).
+name: marq2833
+on:
+  push:
+    branches: [ci-2833]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: x86
+        shell: pwsh
+        timeout-minutes: 5
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT marq2833.c /Febin/marq2833-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DV6 marq2833.c /Febin/marq2833v6-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\marq2833-x86.exe > out\marq2833-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\marq2833-x86.txt
+          cmd /c "bin\marq2833v6-x86.exe > out\marq2833v6-x86.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\marq2833v6-x86.txt
+          exit 0
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: x64
+        if: always()
+        shell: pwsh
+        timeout-minutes: 5
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT marq2833.c /Febin/marq2833-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cl /nologo /W3 /MT /DV6 marq2833.c /Febin/marq2833v6-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "bin\marq2833-x64.exe > out\marq2833-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\marq2833-x64.txt
+          cmd /c "bin\marq2833v6-x64.exe > out\marq2833v6-x64.txt 2>&1"
+          "exit=$LASTEXITCODE" | Add-Content out\marq2833v6-x64.txt
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: marq2833-${{ matrix.os }}
+          path: scripts/windows-oracle/out

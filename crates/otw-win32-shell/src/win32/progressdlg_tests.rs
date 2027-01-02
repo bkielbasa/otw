@@ -488,3 +488,36 @@ fn a_path_too_long_for_its_line_loses_its_middle() {
     assert_eq!(short("C:\\folder\\a long name.txt", 8), "\\a lo...");
     assert_eq!(short("C:\\folder\\b.txt", 2), "");
 }
+
+#[test]
+fn marquee_flag_and_cancel_both_start_the_progress_bars_marquee_timer() {
+    for mut p in programs() {
+        let ctx = p.ctx.clone();
+        // PROGDLG_MARQUEEPROGRESS: marquee timer (id 1, 30 ms) runs from the start.
+        let (_, object) = p.make(IID_IPROGRESSDIALOG);
+        p.start(object, 0, PROGDLG_MARQUEEPROGRESS);
+        let window = p.window(object).1;
+        assert!(p.look(object, HIDDEN_MS));
+        let bar = controls::dialog_item_of(&ctx, window, BAR_ID);
+        let has_marquee_timer = |bar: u32| {
+            ctx.shared.borrow().gui.timers.iter().any(|t| t.hwnd == bar && t.id == 1 && t.interval == 30)
+        };
+        assert!(has_marquee_timer(bar), "PROGDLG_MARQUEEPROGRESS starts marquee timer");
+        p.dialog("StopProgressDialog", object, &[]);
+        assert!(!p.look(object, HIDDEN_MS + 10));
+
+        // PROGDLG_NORMAL: no marquee timer until Cancel turns the bar into a marquee (#2833).
+        let (_, object) = p.make(IID_IPROGRESSDIALOG);
+        p.start(object, 0, 0);
+        let window = p.window(object).1;
+        p.dialog("SetProgress", object, &[1, 4]);
+        assert!(p.look(object, HIDDEN_MS));
+        let bar = controls::dialog_item_of(&ctx, window, BAR_ID);
+        assert!(!has_marquee_timer(bar), "determinate bar has no marquee timer before Cancel");
+        user::send(&ctx, &mut p, window, user::WM_COMMAND, IDCANCEL, 0);
+        assert!(p.look(object, HIDDEN_MS + 20));
+        assert!(has_marquee_timer(bar), "Cancel turns the bar into a running marquee");
+        p.dialog("StopProgressDialog", object, &[]);
+        assert!(!p.look(object, HIDDEN_MS + 40));
+    }
+}
