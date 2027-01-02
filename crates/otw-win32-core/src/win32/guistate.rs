@@ -1087,6 +1087,9 @@ pub struct GuiState {
     /// (see `spawn`): meanwhile this one has no input and does not exit
     /// for being idle.
     pub script_lent: bool,
+    /// Threads that wait for messages and could feed the headless script
+    /// (`(thread, is_worker)`): one at a time feeds it (#2998).
+    pub script_pumps: Vec<(u32, bool)>,
     /// The brush DefWindowProc answers WM_CTLCOLORSCROLLBAR with, once
     /// made (`user::bar_colours`, #2245); 0: not yet.
     pub scroll_bar_brush: u32,
@@ -1232,6 +1235,7 @@ impl Default for GuiState {
             script_until: None,
             script_mark: None,
             script_lent: false,
+            script_pumps: Vec::new(),
             scroll_bar_brush: 0,
             alt_alone: false,
             alt_with_key: false,

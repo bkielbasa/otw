@@ -1830,4 +1830,44 @@ fn a_file_dialog_on_a_second_thread_is_closed_by_the_script() {
     assert!(run(&ctx, &mut memory, &request).is_none(), "cancelled");
     assert!(memory.turns < ENOUGH, "closed by Escape, not stopped");
     assert!(ctx.shared.borrow().gui.windows.is_empty(), "the dialog is gone");
+
+    // #2998: with `OTW_PARALLEL_THREADS=1` the second thread is a worker
+    // (`is_worker`, never parked on a host stack).
+    struct Worker {
+        memory: crate::win32::nt6::testing::Sparse,
+        pumps: u32,
+    }
+    impl GuestMemory for Worker {
+        fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+            self.memory.read_bytes(va, len)
+        }
+        fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+            self.memory.write_bytes(va, bytes)
+        }
+        fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+            self.memory.write_u32(va, value)
+        }
+        fn current_thread(&self) -> u32 {
+            2
+        }
+        fn is_worker(&self) -> bool {
+            true
+        }
+        fn others_running(&self) -> bool {
+            true
+        }
+        fn stopping(&self) -> bool {
+            self.pumps >= ENOUGH
+        }
+        fn pump(&mut self, block: bool) {
+            if block {
+                self.pumps += 1;
+            }
+        }
+    }
+    ctx.shared.borrow_mut().gui.script = Some(["w 2", "k 27", "w 1000"].iter().map(|s| s.to_string()).collect());
+    let mut worker = Worker { memory: crate::win32::nt6::testing::Sparse::new(4), pumps: 0 };
+    assert!(run(&ctx, &mut worker, &request).is_none(), "cancelled on a worker thread");
+    assert!(worker.pumps < ENOUGH, "closed by Escape on a worker, not stopped");
+    assert!(ctx.shared.borrow().gui.windows.is_empty(), "the dialog is gone");
 }

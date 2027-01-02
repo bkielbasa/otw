@@ -28,6 +28,7 @@ pub fn thread_ended(ctx: &ApiContext, thread: u32) {
         let mut shared = ctx.shared.borrow_mut();
         let main = shared.main_thread;
         let gui = &mut shared.gui;
+        gui.script_pumps.retain(|&(t, _)| t != thread);
         let of_thread = |w: &GuestWindow| w.thread == thread || (w.thread == 0 && thread == main);
         let own: Vec<u32> = gui.windows.iter().filter(|w| of_thread(w)).map(|w| w.hwnd).collect();
         let mut afar: Vec<u64> = Vec::new();

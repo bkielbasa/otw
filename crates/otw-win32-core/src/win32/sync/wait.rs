@@ -702,7 +702,7 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             idle::found_own(ctx, thread, &wait, harmless, "its address's value");
             return Outcome::Signaled(0);
         }
-        if wait.messages && !memory.has_host() && ctx.shared.borrow().x64 {
+        if wait.messages && ctx.shared.borrow().x64 && crate::win32::user::may_feed_script(ctx, memory) {
             // Headless, scripted input (OTW_INPUT) stands in for the
             // host's, also while other threads keep running. (Only for
             // 64-bit programs, which wait in MsgWaitForMultipleObjects
@@ -711,7 +711,8 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
             // CPU of its own feeds it too (OTW_PARALLEL_THREADS=1): VLC's
             // Qt interface waits for its messages on one while the first
             // thread waits for the interface without them, and the script
-            // never went on (#139).
+            // never went on (#139); `may_feed_script` keeps one thread
+            // feeding at a time (#2998).
             let due = ctx.shared.borrow().gui.script_until.is_none_or(|until| std::time::Instant::now() >= until);
             if due {
                 crate::win32::user::feed_script(ctx);
@@ -732,6 +733,9 @@ fn wait_holding(ctx: &ApiContext, memory: &mut dyn GuestMemory, mut wait: Wait, 
         }
         first_look = false;
         drop(doing);
+        if !wait.messages {
+            crate::win32::user::leaves_script_pump(ctx, thread);
+        }
         // (Its frames as Windows' while it is off the CPU, #1602.)
         super::asleep::frame(ctx, memory, thread, &wait);
         if memory.suspend_thread() {

@@ -305,6 +305,7 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
     let filter = MessageFilter { hwnd: if matches!(filter.hwnd, 1 | HWND_BROADCAST) { u32::MAX } else { filter.hwnd }, ..filter };
     let MessageFilter { hwnd, min, max } = filter;
     let mut idle_rounds = 0u32;
+    let mut fed = false;
     let thread = memory.current_thread();
     let answers = look_answers(filter, kinds);
     loop {
@@ -558,30 +559,38 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
         // host input or the next timer.
         if run_others_or_script(ctx, memory) {
             idle_rounds = 0;
+            fed = false;
             continue;
         }
-        if !memory.has_host() && !memory.is_worker() && feed_script(ctx) {
-            idle_rounds = 0;
-            continue;
-        }
-        if !memory.has_host() && !memory.is_worker() && !ctx.shared.borrow().helper && !ctx.shared.borrow().gui.script_lent {
-            let idle_limit = std::env::var("OTW_IDLE_EXIT")
-                .ok()
-                .and_then(|v| v.parse::<u32>().ok());
-            idle_rounds += 1;
-            if let Some(limit) = idle_limit {
-                if idle_rounds >= limit {
-                    let mut shared = ctx.shared.borrow_mut();
-                    shared.gui.idle_exits += 1;
-                    drop(shared);
-                    crate::win32::user::dump_screenshot(ctx);
-                    return Some(GuestMessage {
-                        hwnd: 0,
-                        message: WM_QUIT,
-                        wparam: 0,
-                        lparam: 0,
-                    });
+        if !fed {
+            match step_script_in_fetch(ctx, &*memory) {
+                ScriptLook::Fed => {
+                    idle_rounds = 0;
+                    fed = true;
+                    continue;
                 }
+                ScriptLook::Waiting => idle_rounds = 0,
+                ScriptLook::None if !memory.has_host() && !memory.is_worker() && !ctx.shared.borrow().helper && !ctx.shared.borrow().gui.script_lent && !interactive(ctx, &*memory) => {
+                    let idle_limit = std::env::var("OTW_IDLE_EXIT")
+                        .ok()
+                        .and_then(|v| v.parse::<u32>().ok());
+                    idle_rounds += 1;
+                    if let Some(limit) = idle_limit {
+                        if idle_rounds >= limit {
+                            let mut shared = ctx.shared.borrow_mut();
+                            shared.gui.idle_exits += 1;
+                            drop(shared);
+                            crate::win32::user::dump_screenshot(ctx);
+                            return Some(GuestMessage {
+                                hwnd: 0,
+                                message: WM_QUIT,
+                                wparam: 0,
+                                lparam: 0,
+                            });
+                        }
+                    }
+                }
+                ScriptLook::None => idle_rounds = 0,
             }
         }
         // Ended from outside (TerminateProcess, its user logged off): it
@@ -600,10 +609,12 @@ pub fn fetch_filtered(ctx: &ApiContext, memory: &mut dyn GuestMemory, filter: Me
             // Qt thread in GetMessageW held vlc.exe's lock 60-70% of the
             // time, and its decoder threads queued for it (#176).
             crate::win32::sync::park_for_messages(ctx, memory, thread, MessageFilter { hwnd, min, max });
+            fed = false;
             continue;
         }
         memory.sync_memory();
         memory.pump(true);
+        fed = false;
         // What another process asked of this one meanwhile (its memory,
         // a share: #1528, #1450): a thread that sits here for good
         // answers, as on Windows. Served, it looks for its messages again.
