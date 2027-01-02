@@ -1,0 +1,73 @@
+# JobObjectGroupInformation (11) and JobObjectGroupInformationEx (14) across
+# QueryInformationJobObject, NtQueryInformationJobObject, SetInformationJobObject
+# and NtSetInformationJobObject, with explicit handles and NULL (#2945).
+# Built x64 and x86, run on Server 2025 and 2022.
+name: job2945
+on:
+  push:
+    branches: [ci-2945]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+      - name: Build x86
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          New-Item -ItemType Directory -Force bin, out | Out-Null
+          cl /nologo /W3 /MT job2945.c /Febin/job2945-x86.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Build x64 and run both
+        shell: pwsh
+        working-directory: scripts/windows-oracle
+        run: |
+          cl /nologo /W3 /MT job2945.c /Febin/job2945-x64.exe
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($arch in 'x86', 'x64') {
+            $exe = "$PWD\bin\job2945-$arch.exe"
+            $mainOut = "$PWD\out\job2945-$arch.txt"
+            $nojobOut = "$PWD\out\nojob-$arch.txt"
+            if (Test-Path $nojobOut) { Remove-Item $nojobOut -Force }
+            cmd /c "`"$exe`" try_breakaway `"$nojobOut`" > `"$mainOut`" 2>&1"
+            $needWmi = -not (Test-Path $nojobOut)
+            if (-not $needWmi) {
+              $first = Get-Content $nojobOut -TotalCount 1
+              if ($first -notmatch 'in_job=0') { $needWmi = $true }
+            }
+            if ($needWmi) {
+              if (Test-Path $nojobOut) { Remove-Item $nojobOut -Force }
+              $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+                CommandLine = "`"$exe`" nojob `"$nojobOut`""
+              }
+              if ($r.ReturnValue -eq 0 -and $r.ProcessId) {
+                Wait-Process -Id $r.ProcessId -Timeout 20 -ErrorAction SilentlyContinue
+              }
+            }
+            if (Test-Path $nojobOut) {
+              Get-Content $nojobOut | Add-Content $mainOut
+              Remove-Item $nojobOut -Force
+            } else {
+              "nojob_missing=1" | Add-Content $mainOut
+            }
+            Get-Content $mainOut
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: job2945-${{ matrix.os }}
+          path: scripts/windows-oracle/out

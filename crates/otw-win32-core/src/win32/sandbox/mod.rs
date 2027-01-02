@@ -36,6 +36,8 @@ pub mod job;
 pub mod mitigation;
 pub mod shellwindow;
 #[cfg(test)]
+mod job_group_tests;
+#[cfg(test)]
 mod shellwindow_tests;
 #[cfg(test)]
 mod tests;
@@ -49,6 +51,7 @@ pub const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
 pub const ERROR_BUSY: u32 = 170;
 pub const ERROR_ALREADY_EXISTS: u32 = 183;
 pub const ERROR_MORE_DATA: u32 = 234;
+pub const ERROR_NOACCESS: u32 = 998;
 pub const ERROR_INVALID_WINDOW_HANDLE: u32 = 1400;
 pub const ERROR_DYNAMIC_CODE_BLOCKED: u32 = 1655;
 pub const ERROR_NOT_ENOUGH_QUOTA: u32 = 1816;

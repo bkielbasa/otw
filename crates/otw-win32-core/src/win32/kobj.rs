@@ -211,6 +211,8 @@ pub struct Job {
     pub members: Vec<u32>,
     /// Its limits and UI restrictions (`sandbox::job`).
     pub limits: crate::win32::sandbox::job::Limits,
+    /// Bound to processor group 0 (`JobObjectGroupInformation`, #2945).
+    pub has_group: bool,
 }
 
 /// A top-level window as other processes see it: `FindWindow` looks
