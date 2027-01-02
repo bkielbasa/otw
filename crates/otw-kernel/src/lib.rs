@@ -71,6 +71,7 @@ pub mod nesting;
 pub mod page_rights;
 pub mod pe;
 pub mod processor;
+pub mod shared_clock;
 pub mod x64_features;
 #[cfg(test)]
 mod x64_features_tests;

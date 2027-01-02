@@ -191,6 +191,7 @@ fn have_others_run(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunState<'_>>>) 
     state.borrow_mut().own_code = true;
     calls.slice_ended(&mut UnicornGuestMemory { uc, run: Some(state) });
     state.borrow_mut().own_code = false;
+    refresh_shared_clock(state);
 }
 
 /// Another process may end this one while its thread is held suspended
@@ -236,6 +237,7 @@ pub(super) fn serve_while_held(uc: &mut Unicorn<'_, ()>, state: &Rc<RefCell<RunS
     let _hold = super::lock::Hold::new(&lock);
     // (Dropped before `_hold` gives the lock up.)
     let Some(calls) = state.borrow().subsystem.clone() else { return };
+    refresh_shared_clock(state);
     let mut memory = UnicornGuestMemory { uc, run: Some(state) };
     calls.serve_requests(&mut memory);
 }
@@ -253,6 +255,7 @@ pub(super) fn emulate(
     let lock = state.borrow().process.lock.clone();
     let flags = state.borrow().flags.clone();
     sync_space(uc, state);
+    refresh_shared_clock(state);
     // (Execute breakpoints set meanwhile, #1106.)
     super::hwbreak::sync(uc, state);
     let run = |uc: &mut Unicorn<'_, ()>, from: u64| {

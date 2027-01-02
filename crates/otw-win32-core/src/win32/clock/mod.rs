@@ -280,6 +280,37 @@ impl SystemTime {
 /// (The kernel then calls `sntp::step` every second.)
 pub fn start() {
     zone::ensure_database();
+    let _ = zone::current_bias_at(now_secs());
+}
+
+/// The machine's last observed `TimeZoneBias` in 100 ns units (lock-free).
+pub fn cached_bias_100ns() -> i64 {
+    zone::cached_bias_100ns()
+}
+
+/// Whether a unit test is running or pinned this thread's clock so
+/// background wall-clock ticks leave `KUSER_SHARED_DATA` alone.
+pub fn is_pinned() -> bool {
+    #[cfg(all(feature = "std", any(test, feature = "testing")))]
+    if STOPPED_US.with(|s| s.get().is_some()) || HELD_US.with(|h| h.get().is_some()) {
+        return true;
+    }
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return true;
+    }
+    false
+}
+
+/// The clocks `KUSER_SHARED_DATA` publishes (#2922), matching
+/// `GetSystemTimeAsFileTime`, `QueryInterruptTime`, `GetTickCount64` and
+/// `FileTimeToLocalFileTime`.
+pub fn shared_clock() -> crate::kernel::shared_clock::SharedClockValues {
+    let up_us = uptime_us();
+    let unix_us = now_us();
+    let system_time = filetime_of_us(unix_us);
+    let bias_100ns = zone::current_bias_at(unix_us.div_euclid(1_000_000)) as i64 * 60 * 10_000_000;
+    crate::kernel::shared_clock::SharedClockValues::of(up_us, system_time, bias_100ns).with_pinned(is_pinned())
 }
 
 /// The local time now, in the machine's time zone.

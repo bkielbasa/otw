@@ -56,6 +56,8 @@ pub(crate) struct ProcessShared {
     /// The parts of the subsystem each import's calls need not ask
     /// (#2888).
     pub(super) routes: crate::routes::Routes,
+    /// Keeps KUSER_SHARED_DATA's clock fields current (#2922).
+    pub(super) shared_clock: Arc<crate::shared_clock::SharedClock>,
 }
 
 impl ProcessShared {
@@ -80,6 +82,7 @@ impl ProcessShared {
             lockless: super::lockless::Table::default(),
             arg_counts: crate::arg_counts::ArgCounts::new(),
             routes: crate::routes::Routes::new(),
+            shared_clock: crate::shared_clock::SharedClock::new(),
         })
     }
 
@@ -354,6 +357,14 @@ pub(super) fn unmap_in(uc: &mut Unicorn<'_, ()>, state: &RefCell<RunState<'_>>, 
         (state.process.space.clone(), cursor)
     };
     space.unmap(uc, &mut cursor, va, size)
+}
+
+/// Refresh KUSER_SHARED_DATA's clock fields from the subsystem; caller holds `process.lock`.
+pub(super) fn refresh_shared_clock(state: &RefCell<RunState<'_>>) {
+    let Ok(s) = state.try_borrow() else { return };
+    let (clock, Some(calls)) = (s.process.shared_clock.clone(), s.subsystem.clone()) else { return };
+    drop(s);
+    clock.update(calls.shared_clock());
 }
 
 /// Apply the address-space changes other CPUs made.

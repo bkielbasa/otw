@@ -63,6 +63,7 @@ impl ArchProcess for Arch {
     fn clear_thread_block() {
         let task = crate::sched::current();
         task.cr3 = 0;
+        task.shared_clock = 0;
         task.fs_base = 0;
         task.gs_base = 0;
         crate::paging::activate_root(crate::paging::page_table_root());

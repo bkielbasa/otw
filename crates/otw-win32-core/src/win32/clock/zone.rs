@@ -436,6 +436,9 @@ pub fn save(zone: &Zone) {
     registry::set(KEY, "DaylightName", REG_SZ, zone.daylight_name.as_bytes());
     registry::set(KEY, "TimeZoneKeyName", REG_SZ, zone.key.as_bytes());
     registry::flush();
+    if current_test_drive().is_none() {
+        LAST_BIAS_100NS.store(bias_at(zone, now) as i64 * 60 * 10_000_000, std::sync::atomic::Ordering::Relaxed);
+    }
     forget();
 }
 
@@ -474,9 +477,36 @@ pub fn ensure_database() {
 // The zone read from the registry is kept a moment: programs ask for the
 // local time often.
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// The machine's current `TimeZoneBias` in 100 ns units, kept lock-free
+/// for bare-metal timer ticks (`KUSER_SHARED_DATA.TimeZoneBias`, #2922).
+static LAST_BIAS_100NS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 
 thread_local! {
     static CACHE: std::cell::RefCell<Option<(u64, i64, std::path::PathBuf, Zone)>> = const { std::cell::RefCell::new(None) };
+    static BIAS_CACHE: std::cell::RefCell<Option<(u64, i64, Option<std::path::PathBuf>, Zone, i64, i32)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn current_test_drive() -> Option<std::path::PathBuf> {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return crate::win32::crt::TEST_DRIVE.with(|d| d.borrow().clone());
+    }
+    None
+}
+
+fn same_test_drive(cached: &Option<std::path::PathBuf>) -> bool {
+    #[cfg(any(test, feature = "testing"))]
+    if crate::unit_tests() {
+        return crate::win32::crt::TEST_DRIVE.with(|d| &*d.borrow() == cached);
+    }
+    cached.is_none()
+}
+
+/// The machine's last observed `TimeZoneBias` in 100 ns units (lock-free,
+/// allocation-free; for timer interrupt handlers).
+pub fn cached_bias_100ns() -> i64 {
+    LAST_BIAS_100NS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The zone changed: read it again.
@@ -496,8 +526,39 @@ pub fn current() -> Zone {
         return zone;
     }
     let zone = load();
+    if current_test_drive().is_none() {
+        LAST_BIAS_100NS.store(bias_at(&zone, now) as i64 * 60 * 10_000_000, std::sync::atomic::Ordering::Relaxed);
+    }
     CACHE.with(|c| *c.borrow_mut() = Some((generation, now, drive, zone.clone())));
     zone
+}
+
+/// Minutes to add to local time for UTC in the machine's zone at `utc_secs`,
+/// reading neither the environment nor the heap while cached (#2922).
+pub fn current_bias_at(utc_secs: i64) -> i32 {
+    let generation = GENERATION.load(std::sync::atomic::Ordering::SeqCst);
+    let hit = BIAS_CACHE.with(|c| {
+        let mut borrow = c.borrow_mut();
+        let entry = borrow
+            .as_mut()
+            .filter(|(g, loaded_at, test_drive, ..)| *g == generation && (utc_secs - *loaded_at).abs() < 2 && same_test_drive(test_drive))?;
+        if entry.4 != utc_secs {
+            entry.5 = bias_at(&entry.3, utc_secs);
+            entry.4 = utc_secs;
+        }
+        Some(entry.5)
+    });
+    if let Some(bias) = hit {
+        return bias;
+    }
+    let test_drive = current_test_drive();
+    let zone = load();
+    let bias = bias_at(&zone, utc_secs);
+    if test_drive.is_none() {
+        LAST_BIAS_100NS.store(bias as i64 * 60 * 10_000_000, std::sync::atomic::Ordering::Relaxed);
+    }
+    BIAS_CACHE.with(|c| *c.borrow_mut() = Some((generation, utc_secs, test_drive, zone, utc_secs, bias)));
+    bias
 }
 
 #[cfg(test)]

@@ -215,6 +215,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
         code: Cell::new((0, 0)),
         data: RefCell::new(Vec::new()),
         thread_ranges: RefCell::new(alloc::collections::BTreeMap::new()),
+        shared_clock: otw_vm::kernel::shared_clock::SharedClock::default(),
         vm,
     };
     let image = runner.vm.process_image();
@@ -295,7 +296,9 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
     // KUSER_SHARED_DATA, with the Windows version the program is told.
     {
         let version = otw_vm::win32::unicode::os_version(runner.vm.api_context());
-        runner.reserve(memory::SHARED_USER_DATA as u64, PAGE);
+        let Some(kuser) = memory::SharedMemory::new(PAGE as usize) else {
+            return (no_memory(path, "no page for shared user data"), runner.state.clone());
+        };
         let machine = if cfg!(target_arch = "aarch64") { otw_vm::kernel::pe::IMAGE_FILE_MACHINE_ARM64 } else { otw_vm::kernel::pe::IMAGE_FILE_MACHINE_AMD64 };
         let mut page = memory::shared_user_data_for(machine, version.major, version.minor, version.build);
         // The machine's processor features (#1345): its ARM64 processor's
@@ -304,7 +307,14 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             let features = memory::machine_features(Some(&arm.registers));
             otw_vm::kernel::processor::put_in_shared_user_data(&mut page, 12, features);
         }
-        runner.write(memory::SHARED_USER_DATA as u64, &page);
+        // SAFETY: `kuser` is `PAGE` bytes and `page` is at most `PAGE` bytes.
+        unsafe { core::ptr::copy_nonoverlapping(page.as_ptr(), kuser.pointer(0), page.len().min(PAGE as usize)) };
+        let physical = crate::paging::to_physical(kuser.pointer(0) as u64);
+        if !runner.space.map_frames(memory::SHARED_USER_DATA as u64, physical, PAGE) {
+            return (no_memory(path, "cannot map shared user data"), runner.state.clone());
+        }
+        runner.reserve(memory::SHARED_USER_DATA as u64, PAGE);
+        runner.shared_clock = otw_vm::kernel::shared_clock::SharedClock::of_page(kuser, 0, otw_vm::win32::clock::shared_clock());
     }
     // The first thread's information block and its TLS.
     let tib = TIB_BASE as u64;
@@ -377,6 +387,7 @@ pub(super) fn run_process(shared: Rc<RefCell<SharedState>>, path: &str, command_
             // Ended before it ran (its creator gave up on it).
             runner.end(Ended::Terminated(code));
         }
+        runner.shared_clock.update(runner.syscalls.shared_clock());
         runner.syscalls.thread_start(&mut memory)
     };
     // (Changed meanwhile by another process's SetThreadContext, #1108.)

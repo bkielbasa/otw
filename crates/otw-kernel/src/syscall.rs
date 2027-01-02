@@ -236,6 +236,11 @@ pub trait SystemCalls {
         (4, 0, 950)
     }
 
+    /// The clock values KUSER_SHARED_DATA shows now (#2922).
+    fn shared_clock(&self) -> crate::shared_clock::SharedClockValues {
+        crate::shared_clock::SharedClockValues::host_now()
+    }
+
     /// A CPU of the process was interrupted between instructions for an
     /// external event (such as Ctrl+C): service what waits, returning
     /// `Some(code)` if the process ends with `code`.

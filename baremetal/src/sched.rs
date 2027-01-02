@@ -48,6 +48,9 @@ pub struct Task {
     /// The program's address space and thread block while it runs program
     /// code (0: the kernel's).
     pub cr3: u64,
+    /// The process's `SharedClock` (`Runner::shared_clock`, 0: none),
+    /// kept current on user-mode entry and timer ticks (#2922).
+    pub shared_clock: usize,
     #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
     pub fs_base: u64,
     #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
@@ -143,6 +146,7 @@ fn new_task(stack: Option<Stack>) -> *mut Task {
         start: None,
         entry_rsp: 0,
         cr3: 0,
+        shared_clock: 0,
         fs_base: 0,
         gs_base: 0,
         teb: 0,
@@ -697,6 +701,39 @@ pub fn yield_now() {
         switch_to(IDLE[index].load(Ordering::SeqCst), State::Ready);
     } else {
         core::hint::spin_loop();
+    }
+}
+
+/// From a timer interrupt: advance the running process's `KUSER_SHARED_DATA`
+/// clock fields without blocking (#2922).
+pub fn tick_shared_clock() {
+    let index = cpu();
+    let task = CURRENT[index].load(Ordering::SeqCst);
+    if task.is_null() || task == IDLE[index].load(Ordering::SeqCst) {
+        return;
+    }
+    // SAFETY: the running task on this CPU; `shared_clock` points to its
+    // `Runner::shared_clock`, cleared before `Runner` is dropped.
+    let ptr = unsafe { (*task).shared_clock };
+    if ptr != 0 {
+        unsafe { &*(ptr as *const otw_vm::kernel::shared_clock::SharedClock) }
+            .try_update(crate::system::shared_clock_now());
+    }
+}
+
+/// Before entering a program's code: refresh its `KUSER_SHARED_DATA` clock
+/// fields (#2922).
+pub fn refresh_shared_clock() {
+    let task = CURRENT[cpu()].load(Ordering::Relaxed);
+    if task.is_null() {
+        return;
+    }
+    // SAFETY: the running task on this CPU; `shared_clock` points to its
+    // live `Runner::shared_clock`.
+    let ptr = unsafe { (*task).shared_clock };
+    if ptr != 0 {
+        unsafe { &*(ptr as *const otw_vm::kernel::shared_clock::SharedClock) }
+            .update(crate::system::shared_clock_now());
     }
 }
 

@@ -155,6 +155,7 @@ extern "C" {
 }
 
 pub fn run(regs: &mut UserRegs) {
+    crate::sched::refresh_shared_clock();
     let task = crate::sched::current();
     if task.cr3 != 0 {
         crate::paging::activate_root(task.cr3);

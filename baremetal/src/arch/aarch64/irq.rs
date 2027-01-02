@@ -360,6 +360,7 @@ pub fn send_sgi(index: usize, intid: u8) {
 fn dispatch_intid(intid: u32, from_el0: bool, pc: u64) {
     if intid == TIMER_GSIV.load(Ordering::Relaxed) {
         rearm_timer();
+        crate::sched::tick_shared_clock();
         let cpu = cpu_index();
         if cpu == 0 {
             crate::arch::TICKS.fetch_add(1, Ordering::Relaxed);

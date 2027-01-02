@@ -101,6 +101,7 @@ pub fn shared_user_data_for(machine: u16, major: u32, minor: u32, build: u32) ->
     for (i, unit) in "C:\\WINDOWS".encode_utf16().enumerate() {
         page[0x30 + 2 * i..0x32 + 2 * i].copy_from_slice(&unit.to_le_bytes());
     }
+    crate::shared_clock::write_to_slice(&mut page, crate::shared_clock::SharedClockValues::host_now());
     page
 }
 

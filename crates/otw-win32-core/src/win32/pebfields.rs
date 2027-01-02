@@ -56,6 +56,11 @@ pub fn install(ctx: &ApiContext, memory: &mut dyn GuestMemory) {
     let processors = crate::win32::processors::processor_count(ctx, x64);
     let _ = memory.write_u32(page + ACTIVE_PROCESSOR_COUNT, processors);
     let _ = memory.write_bytes(page + ACTIVE_GROUP_COUNT, &1u16.to_le_bytes());
+    let mut clock_page = [0u8; crate::kernel::shared_clock::TICK_COUNT_OFFSET + 12];
+    crate::kernel::shared_clock::write_to_slice(&mut clock_page, crate::win32::clock::shared_clock());
+    let _ = memory.write_bytes(page + 4, &clock_page[4..0x02C]);
+    let tick_at = crate::kernel::shared_clock::TICK_COUNT_OFFSET;
+    let _ = memory.write_bytes(page + tick_at as u32, &clock_page[tick_at..tick_at + 12]);
 }
 
 #[cfg(test)]
