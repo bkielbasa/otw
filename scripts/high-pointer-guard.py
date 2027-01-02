@@ -138,6 +138,7 @@ GUARDED = {
     "PathCchStripToRoot", "PathCchRemoveFileSpec",
     # ntdll / KERNEL32: unwinding, contexts and function tables (#1963).
     "RtlCaptureContext", "RtlLookupFunctionEntry", "RtlVirtualUnwind", "RtlRestoreContext",
+    "NtContinue", "ZwContinue",
     "RtlRaiseException", "InitializeContext", "CopyContext", "LocateXStateFeature",
     "RtlAddGrowableFunctionTable",
     # KERNEL32 / PSAPI / ntdll: the process, processor and clock queries (#1963).
