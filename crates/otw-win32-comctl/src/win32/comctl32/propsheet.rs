@@ -600,11 +600,13 @@ pub(super) fn property_sheet_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, 
     }
     place_sheet(ctx, memory, hwnd, parent);
     activate(ctx, memory, hwnd, start, true);
-    user::show_window(ctx, memory, hwnd, 5);
     if modeless {
+        user::show_window(ctx, memory, hwnd, 5);
         return hwnd;
     }
-    let result = controls::run_modal_for(ctx, memory, hwnd, parent);
+    let modal_owner = user::ModalOwner::disable(ctx, memory, parent);
+    user::show_window(ctx, memory, hwnd, 5);
+    let result = controls::run_modal_with(ctx, memory, hwnd, modal_owner);
     let sheet = ctx.shared.borrow_mut().gui.ext.get_mut::<Controls>().property_sheets.remove(&hwnd);
     if let Some(sheet) = sheet {
         // ImageList_Destroy of the pages' icons (Wine's PROPSHEET_CleanUp).

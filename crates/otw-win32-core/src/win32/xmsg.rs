@@ -67,6 +67,10 @@ pub enum Kind {
     /// window. `wparam` 1: it has the foreground now, its thread activates
     /// it; 0: the rules refused, its taskbar button flashes.
     Activate,
+    /// Another process's `EnableWindow` of the window (`wparam` 1:
+    /// enable, 0: disable): carried out on the window's own thread,
+    /// answered with whether it was disabled before (#3082).
+    Enable,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -286,7 +290,7 @@ pub fn take(ctx: &ApiContext) -> bool {
                             k.next_message
                         })
                     };
-                    shared.gui.remote.insert(key, Incoming { from: message.from, thread: message.thread, data: message.data.clone(), answers });
+                    shared.gui.remote.insert(key, Incoming { from: message.from, thread: message.thread, data: message.data.clone(), answers, fixed_reply: None });
                     shared.gui.next_sent += 1;
                     let id = shared.gui.next_sent;
                     shared.gui.sent.push(crate::win32::SentMessage {
@@ -307,8 +311,22 @@ pub fn take(ctx: &ApiContext) -> bool {
                         // (A marker: InSendMessageEx says ISMEX_CALLBACK.)
                         callback: (message.kind == Kind::Callback).then_some((0, 0)),
                         destroys: false,
+                        enables: None,
                     });
                 }
+            }
+            Kind::Enable => {
+                shared.gui.remote.insert(message.id, Incoming { from: message.from, thread: message.thread, data: None, answers: true, fixed_reply: None });
+                shared.gui.next_sent += 1;
+                let id = shared.gui.next_sent;
+                shared.gui.sent.push(crate::win32::SentMessage {
+                    id,
+                    hwnd: message.hwnd,
+                    since: now,
+                    remote: message.id,
+                    enables: Some(message.wparam != 0),
+                    ..Default::default()
+                });
             }
         }
     }
@@ -340,6 +358,9 @@ pub struct Incoming {
     pub data: Option<Vec<u8>>,
     /// The sender waits for the answer.
     pub answers: bool,
+    /// When set (`Kind::Enable`), `ReplyMessage` hands this back instead
+    /// of its own argument.
+    pub fixed_reply: Option<u64>,
 }
 
 /// The wake-up key of a thread waiting for an answer (`user`'s, for
@@ -483,15 +504,36 @@ pub fn reply_now(ctx: &ApiContext, id: u64, result: u64) -> bool {
         let mut shared = ctx.shared.borrow_mut();
         shared.gui.remote.get_mut(&id).filter(|i| i.answers).map(|incoming| {
             incoming.answers = false;
-            (incoming.from, incoming.thread)
+            (incoming.from, incoming.thread, incoming.fixed_reply)
         })
     };
-    let Some((from, thread)) = waiting else { return false };
+    let Some((from, thread, fixed)) = waiting else { return false };
     if sender_gave_up(id) {
         return false;
     }
+    let result = fixed.unwrap_or(result);
     answer(from, thread, id, Reply { result: result as u32, high: (result >> 32) as u32, ..Reply::default() });
     true
+}
+
+/// Record the answer `Kind::Enable` gives if `WM_ENABLE` calls `ReplyMessage`.
+pub fn set_fixed_reply(ctx: &ApiContext, id: u64, value: u64) {
+    if let Some(incoming) = ctx.shared.borrow_mut().gui.remote.get_mut(&id) {
+        incoming.fixed_reply = Some(value);
+    }
+}
+
+/// Hand another process's `EnableWindow` its answer (`None`: the window
+/// was gone or its thread ended).
+pub fn finish_enable(ctx: &ApiContext, id: u64, previous: Option<bool>) {
+    let incoming = ctx.shared.borrow_mut().gui.remote.remove(&id);
+    if let Some(incoming) = incoming.filter(|i| i.answers) {
+        let reply = match previous {
+            Some(prev) => Reply { result: u32::from(prev), ..Reply::default() },
+            None => Reply { gone: true, ..Reply::default() },
+        };
+        answer(incoming.from, incoming.thread, id, reply);
+    }
 }
 
 /// Whether the sender of message `id` gave up on it (SendMessageTimeout's
@@ -626,7 +668,7 @@ pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wi
     let thread = memory.current_thread();
     // The call made again after the thread came off the CPU finds its
     // message already sent.
-    let pending = ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.thread == thread && p.hwnd == hwnd && p.message == message).copied();
+    let pending = ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.enable.is_none() && p.thread == thread && p.hwnd == hwnd && p.message == message).copied();
     // (Not responding, and past its start: a process that is still
     // starting is not taken for hung by another process's send, #880.)
     let hung = || {
@@ -660,7 +702,7 @@ pub fn send_with(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, wi
                 eprintln!("[xmsg {me:#x}] thread {thread} sends {message:#x} to {hwnd:#x} of process {target:#x} (id {id})");
             }
             let since = ctx.shared.borrow().ticks();
-            let pending = Pending { target, thread, hwnd, message, id, since };
+            let pending = Pending { target, thread, hwnd, message, enable: None, id, since };
             ctx.shared.borrow_mut().gui.remote_sends.push(pending);
             pending
         }
@@ -774,7 +816,83 @@ pub fn broadcast_reach(me: u32) -> Vec<(u32, u32)> {
 /// The process `thread` waits for an answer from to `message` for
 /// `hwnd`, if it does.
 pub fn waited_for(ctx: &ApiContext, thread: u32, hwnd: u32, message: u32) -> Option<u32> {
-    ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.thread == thread && p.hwnd == hwnd && p.message == message).map(|p| p.target)
+    ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.enable.is_none() && p.thread == thread && p.hwnd == hwnd && p.message == message).map(|p| p.target)
+}
+
+/// The process `thread` waits for an answer from to `EnableWindow(hwnd, enable)`,
+/// if it came off the CPU waiting for one.
+pub fn waited_for_enable(ctx: &ApiContext, thread: u32, hwnd: u32, enable: bool) -> Option<u32> {
+    ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.enable == Some(enable) && p.thread == thread && p.hwnd == hwnd).map(|p| p.target)
+}
+
+/// `EnableWindow(hwnd, enable)` on a window of process `target` (#3082):
+/// carried out on `hwnd`'s own thread, returning `Some(was_disabled)` or
+/// `None` (the window/process is gone, or `allow_off_cpu` came off the CPU).
+pub fn enable_in(ctx: &ApiContext, memory: &mut dyn GuestMemory, target: u32, hwnd: u32, enable: bool, allow_off_cpu: bool) -> Option<bool> {
+    let me = ctx.shared.borrow().pid;
+    let thread = memory.current_thread();
+    let pending = ctx.shared.borrow().gui.remote_sends.iter().find(|p| p.enable == Some(enable) && p.thread == thread && p.hwnd == hwnd).copied();
+    let pending = match pending {
+        Some(pending) => pending,
+        None => {
+            if !kobj::with(|k| k.answers(target)) {
+                return None;
+            }
+            let id = deliver_to(target, Message { id: 0, high: (0, 0), from: me, thread, hwnd, message: 0, wparam: u32::from(enable), lparam: 0, wide: false, kind: Kind::Enable, data: None });
+            if allow_off_cpu {
+                let since = ctx.shared.borrow().ticks();
+                let pending = Pending { target, thread, hwnd, message: 0, enable: Some(enable), id, since };
+                ctx.shared.borrow_mut().gui.remote_sends.push(pending);
+                pending
+            } else {
+                Pending { target, thread, hwnd, message: 0, enable: Some(enable), id, since: 0 }
+            }
+        }
+    };
+    let finish = |ctx: &ApiContext| {
+        if allow_off_cpu {
+            ctx.shared.borrow_mut().gui.remote_sends.retain(|p| p.id != pending.id);
+        }
+    };
+    #[cfg(test)]
+    let mut pumps = 0usize;
+    loop {
+        let keys = [kobj::KEY_WAKE | u64::from(answer_key(thread)), kobj::KEY_MESSAGES, kobj::KEY_THREAD | u64::from(thread)];
+        let interest = (!allow_off_cpu && memory.parks_for_messages()).then(|| kobj::interest(me, &keys));
+        crate::win32::user::deliver_sent(ctx, memory);
+        if let Some(reply) = take_answer(pending.id) {
+            finish(ctx);
+            return (!reply.gone).then_some(reply.result != 0);
+        }
+        let gone = kobj::with(|k| !k.answers(target) || (k.window_process(hwnd) != Some(target) && k.inbox.get(&target).is_some_and(|inbox| inbox.iter().any(|m| m.id == pending.id))));
+        if gone || memory.stopping() || kobj::terminated(me) {
+            finish(ctx);
+            abandon(target, pending.id);
+            return None;
+        }
+        if !memory.parks_for_messages() {
+            if allow_off_cpu && memory.suspend_thread() {
+                return None;
+            }
+            #[cfg(test)]
+            {
+                pumps += 1;
+                assert!(pumps < 10_000, "process {target:#x} never took its EnableWindow request for {hwnd:#x}");
+            }
+            memory.pump(true);
+        } else if allow_off_cpu {
+            if crate::win32::sync::nap(ctx, memory, answer_key(thread), 20) == crate::win32::sync::Nap::OffCpu {
+                return None;
+            }
+        } else {
+            let _ = crate::kernel::lock::unlocked(|| {
+                memory.sync_memory();
+                kobj::park(std::time::Duration::from_millis(20))
+            });
+            memory.sync_memory();
+            drop(interest);
+        }
+    }
 }
 
 /// Whether process `pid` still runs (its windows can answer).
@@ -790,6 +908,8 @@ pub struct Pending {
     pub thread: u32,
     pub hwnd: u32,
     pub message: u32,
+    /// `Some(enable)` for another process's `EnableWindow`, `None` for a message.
+    pub enable: Option<bool>,
     pub id: u64,
     pub since: u64,
 }

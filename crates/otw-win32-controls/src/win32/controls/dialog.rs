@@ -266,7 +266,8 @@ pub fn first_tab_stop(ctx: &ApiContext, dialog: u32) -> Option<u32> {
 
 /// Run a dialog's modal loop until EndDialog; returns its result.
 pub fn run_modal_for(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner: u32) -> u32 {
-    run_modal(ctx, memory, dialog, owner)
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner);
+    run_modal_with(ctx, memory, dialog, modal_owner)
 }
 
 /// IsDialogMessage for the MSG at `message_va`, whole (a 64-bit program's
@@ -581,6 +582,22 @@ pub fn create_dialog_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance
     }
 }
 
+/// `DialogBoxParam` / `DialogBoxIndirectParam` (#3082): disable `owner`'s
+/// top-level window before creating and showing the dialog, and enable it
+/// again while the dialog is still visible before destroying it.
+pub fn dialog_box_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, instance: u32, template: u64, owner: u32, dlg_proc: u32, param: u64) -> u32 {
+    let Some(template) = parse_template_at(memory, template) else {
+        return u32::MAX;
+    };
+    let mut modal_owner = user::ModalOwner::disable(ctx, memory, owner);
+    let dialog = create_dialog_from_whole(ctx, memory, instance, &template, owner, dlg_proc, param);
+    if dialog == 0 {
+        modal_owner.restore(ctx, memory);
+        return u32::MAX;
+    }
+    run_modal_with(ctx, memory, dialog, modal_owner)
+}
+
 /// The window styles of a dialog made from a template with `style` and
 /// `ex_style`: DS_MODALFRAME adds a dialog frame; DS_CONTROL (a dialog
 /// inside another, like a wizard page) loses its caption and system menu
@@ -818,35 +835,14 @@ pub fn create_dialog_from_whole(
     hwnd
 }
 
-/// Run a modal loop until EndDialog is called for `dialog`.
-pub(super) fn run_modal(
+/// Run a modal loop until EndDialog is called for `dialog`, with
+/// `modal_owner` already disabled before the dialog was shown (#3082).
+pub fn run_modal_with(
     ctx: &ApiContext,
     memory: &mut dyn GuestMemory,
     dialog: u32,
-    owner: u32,
+    mut modal_owner: user::ModalOwner,
 ) -> u32 {
-    let owner_top = if owner != 0 {
-        ctx.shared
-            .borrow()
-            .gui
-            .top_level_for(owner)
-            .unwrap_or(owner)
-    } else {
-        0
-    };
-    let owner_was_enabled = owner_top != 0
-        && ctx
-            .shared
-            .borrow()
-            .gui
-            .window(owner_top)
-            .map(|w| !w.disabled)
-            .unwrap_or(false);
-    if owner_was_enabled {
-        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(owner_top) {
-            w.disabled = true;
-        }
-    }
     let visible = ctx
         .shared
         .borrow()
@@ -896,14 +892,12 @@ pub(super) fn run_modal(
         }
         dialog_loop_message(ctx, memory, dialog, message);
     }
-    if owner_was_enabled {
-        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(owner_top) {
-            w.disabled = false;
+    modal_owner.restore(ctx, memory);
+    if !memory.stopping() {
+        user::destroy_window(ctx, memory, dialog);
+        if modal_owner.hwnd != 0 && is_window(ctx, modal_owner.hwnd) {
+            user::activate(ctx, memory, modal_owner.hwnd, 1);
         }
-    }
-    user::destroy_window(ctx, memory, dialog);
-    if owner_top != 0 && is_window(ctx, owner_top) {
-        user::activate(ctx, memory, owner_top, 1);
     }
     result
 }
@@ -1267,19 +1261,19 @@ pub fn run_modal_keep(
     dialog: u32,
     owner_top: u32,
 ) -> u32 {
-    let enabled = owner_top != 0
-        && ctx
-            .shared
-            .borrow()
-            .gui
-            .window(owner_top)
-            .map(|w| !w.disabled)
-            .unwrap_or(false);
-    if enabled {
-        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(owner_top) {
-            w.disabled = true;
-        }
-    }
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner_top);
+    run_modal_keep_with(ctx, memory, dialog, modal_owner)
+}
+
+/// [`run_modal_keep`] with `modal_owner` already disabled before `dialog`
+/// was shown (#3082): enables `modal_owner` again while `dialog` is still
+/// visible.
+pub fn run_modal_keep_with(
+    ctx: &ApiContext,
+    memory: &mut dyn GuestMemory,
+    dialog: u32,
+    mut modal_owner: user::ModalOwner,
+) -> u32 {
     let mut result = 2;
     loop {
         if let Some(value) = ctx
@@ -1305,10 +1299,6 @@ pub fn run_modal_keep(
         }
         dialog_loop_message(ctx, memory, dialog, message);
     }
-    if enabled {
-        if let Some(w) = ctx.shared.borrow_mut().gui.window_mut(owner_top) {
-            w.disabled = false;
-        }
-    }
+    modal_owner.restore(ctx, memory);
     result
 }

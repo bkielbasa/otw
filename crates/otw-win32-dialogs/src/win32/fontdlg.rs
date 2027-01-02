@@ -323,7 +323,7 @@ pub fn choose_font_at(ctx: &ApiContext, memory: &mut dyn GuestMemory, cf: u64, w
 /// or None (cancelled, no one to ask, or it failed: CommDlgExtendedError
 /// says why).
 pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) -> Option<Choice> {
-    let owner_top = if request.owner != 0 { ctx.shared.borrow().gui.top_level_for(request.owner).unwrap_or(request.owner) } else { ctx.shared.borrow().gui.active_hwnd };
+    let owner_top = if request.owner != 0 { user::owner_top(ctx, request.owner) } else { ctx.shared.borrow().gui.active_hwnd };
     // (What is wrong with the request is said with no one to ask too.)
     let dialog = open(ctx, memory, request, owner_top)?;
     if !user::interactive(ctx, memory) {
@@ -331,6 +331,7 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) ->
         user::destroy_window(ctx, memory, dialog);
         return None;
     }
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner_top);
     user::show_window(ctx, memory, dialog, 5);
     // The faces have the focus, the face's name selected.
     let faces = item(ctx, dialog, CMB1);
@@ -339,11 +340,13 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, request: &Request) ->
     if edit != 0 {
         user::send(ctx, memory, edit, EM_SETSEL, 0, u32::MAX);
     }
-    let result = controls::run_modal_keep(ctx, memory, dialog, owner_top);
+    let result = controls::run_modal_keep_with(ctx, memory, dialog, modal_owner);
     let choice = finish(ctx, dialog);
-    user::destroy_window(ctx, memory, dialog);
-    if owner_top != 0 && user::is_window(ctx, owner_top) {
-        user::activate(ctx, memory, owner_top, 1);
+    if !memory.stopping() {
+        user::destroy_window(ctx, memory, dialog);
+        if owner_top != 0 && user::is_window(ctx, owner_top) {
+            user::activate(ctx, memory, owner_top, 1);
+        }
     }
     choice.filter(|_| result == 1)
 }

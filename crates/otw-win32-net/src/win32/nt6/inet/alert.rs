@@ -382,11 +382,12 @@ pub fn show(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, error: u
     if dialog == 0 {
         return ERROR_CANCELLED;
     }
-    let owner_top = ctx.shared.borrow().gui.top_level_for(owner).unwrap_or(owner);
+    let owner_top = user::owner_top(ctx, owner);
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner_top);
     user::show_window(ctx, memory, dialog, 5);
     let first = controls::dialog_item_of(ctx, dialog, spec.default);
     user::set_focus(ctx, memory, first);
-    let result = controls::run_modal_keep(ctx, memory, dialog, owner_top);
+    let result = controls::run_modal_keep_with(ctx, memory, dialog, modal_owner);
     ctx.shared.borrow_mut().ext.get_mut::<Open>().0 = 0;
     user::destroy_window(ctx, memory, dialog);
     result_of(&spec, result)

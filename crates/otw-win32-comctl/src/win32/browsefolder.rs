@@ -256,8 +256,9 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, state: State,
     if !user::interactive(ctx, memory) {
         return None;
     }
-    let owner_top = if owner != 0 { ctx.shared.borrow().gui.top_level_for(owner).unwrap_or(owner) } else { ctx.shared.borrow().gui.active_hwnd };
+    let owner_top = if owner != 0 { user::owner_top(ctx, owner) } else { ctx.shared.borrow().gui.active_hwnd };
     let dialog = open(ctx, memory, owner_top, state, root, title)?;
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner_top);
     if user::is_window(ctx, dialog) {
         user::show_window(ctx, memory, dialog, 5);
         // (The old style's edit comes before its tree.)
@@ -265,16 +266,18 @@ fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, state: State,
         let first = if edit { item(ctx, dialog, NAME) } else { tree_of(ctx, dialog) };
         user::set_focus(ctx, memory, first);
     }
-    let result = controls::run_modal_keep(ctx, memory, dialog, owner_top);
+    let result = controls::run_modal_keep_with(ctx, memory, dialog, modal_owner);
     close(ctx, memory, dialog, owner_top, result)
 }
 
 /// The dialog gone: what was chosen, when it ended with OK.
 fn close(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner_top: u32, result: u32) -> Option<(Place, String, u32)> {
     let state = ctx.shared.borrow_mut().gui.ext.get_mut::<Dialogs>().0.remove(&dialog);
-    user::destroy_window(ctx, memory, dialog);
-    if owner_top != 0 && user::is_window(ctx, owner_top) {
-        user::activate(ctx, memory, owner_top, 1);
+    if !memory.stopping() {
+        user::destroy_window(ctx, memory, dialog);
+        if owner_top != 0 && user::is_window(ctx, owner_top) {
+            user::activate(ctx, memory, owner_top, 1);
+        }
     }
     state.and_then(|state| state.chosen).filter(|_| result == IDOK)
 }

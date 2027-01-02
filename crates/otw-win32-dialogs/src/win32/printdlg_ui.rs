@@ -238,11 +238,10 @@ pub(super) fn tell_hook(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: 
 
 /// The window a dialog of `owner`'s is owned by.
 pub(super) fn owner_top(ctx: &ApiContext, owner: u32) -> u32 {
-    let shared = ctx.shared.borrow();
     if owner != 0 {
-        shared.gui.top_level_for(owner).unwrap_or(owner)
+        user::owner_top(ctx, owner)
     } else {
-        shared.gui.active_hwnd
+        ctx.shared.borrow().gui.active_hwnd
     }
 }
 
@@ -253,16 +252,19 @@ pub(super) fn wait(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, 
     if !user::interactive(ctx, memory) {
         return false;
     }
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner_top);
     user::show_window(ctx, memory, dialog, 5);
     user::set_focus(ctx, memory, item(ctx, dialog, focus));
-    controls::run_modal_keep(ctx, memory, dialog, owner_top) == 1
+    controls::run_modal_keep_with(ctx, memory, dialog, modal_owner) == 1
 }
 
 /// The dialog gone, its owner active again.
 pub(super) fn close(ctx: &ApiContext, memory: &mut dyn GuestMemory, dialog: u32, owner_top: u32) {
-    user::destroy_window(ctx, memory, dialog);
-    if owner_top != 0 && user::is_window(ctx, owner_top) {
-        user::activate(ctx, memory, owner_top, 1);
+    if !memory.stopping() {
+        user::destroy_window(ctx, memory, dialog);
+        if owner_top != 0 && user::is_window(ctx, owner_top) {
+            user::activate(ctx, memory, owner_top, 1);
+        }
     }
 }
 

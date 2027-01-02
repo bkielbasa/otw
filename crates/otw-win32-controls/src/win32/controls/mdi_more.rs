@@ -162,10 +162,11 @@ pub fn run(ctx: &ApiContext, memory: &mut dyn GuestMemory, frame: u32, client: u
     if dialog == 0 {
         return;
     }
+    let modal_owner = crate::win32::user::ModalOwner::disable(ctx, memory, frame);
     show_window(ctx, memory, dialog, 5);
     let first = crate::win32::controls::dialog_item_of(ctx, dialog, LIST);
     set_focus(ctx, memory, first);
-    let result = crate::win32::controls::run_modal_keep(ctx, memory, dialog, frame);
+    let result = crate::win32::controls::run_modal_keep_with(ctx, memory, dialog, modal_owner);
     destroy_window(ctx, memory, dialog);
     if is_window(ctx, frame) {
         activate(ctx, memory, frame, 1);

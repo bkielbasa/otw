@@ -240,12 +240,13 @@ pub fn form(ctx: &ApiContext, memory: &mut dyn GuestMemory, owner: u32, caption:
         child(ctx, memory, dialog, "Button", text, WS_TABSTOP | u32::from(index == 0), place.buttons[index], id);
     }
     controls::use_shell_font(ctx, dialog);
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner);
     user::show_window(ctx, memory, dialog, 5);
     if let Some(&first) = edits.first() {
         user::set_focus(ctx, memory, first);
         user::send(ctx, memory, first, 0x00B1, 0, u32::MAX);
     }
-    let result = controls::run_modal_keep(ctx, memory, dialog, owner);
+    let result = controls::run_modal_keep_with(ctx, memory, dialog, modal_owner);
     let texts = edits.iter().map(|&edit| String::from_utf16_lossy(&edit_text(ctx, edit))).collect();
     user::destroy_window(ctx, memory, dialog);
     if owner != 0 && user::is_window(ctx, owner) {

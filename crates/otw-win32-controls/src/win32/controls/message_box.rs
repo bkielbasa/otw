@@ -209,7 +209,12 @@ pub fn message_box_wide(
     if !user::interactive(ctx, memory) {
         return buttons[0].0;
     }
-    let (owner_top, centre_on) = message_box_owner(&ctx.shared.borrow().gui, owner);
+    let (owner_top, centre_on) = if owner != 0 {
+        let top = user::owner_top(ctx, owner);
+        (top, top)
+    } else {
+        message_box_owner(&ctx.shared.borrow().gui, 0)
+    };
     // MB_TASKMODAL with no owner: the thread's top-level windows take no
     // input while the box is up.
     let task_modal = if owner == 0 && kind & MB_TASKMODAL != 0 {
@@ -225,11 +230,12 @@ pub fn message_box_wide(
     };
     // (In the common dialogs' TrueType font: Unicode text whole, #714.)
     use_shell_font(ctx, dialog);
+    let modal_owner = user::ModalOwner::disable(ctx, memory, owner_top);
     show_window(ctx, memory, dialog, 5);
     if first != 0 {
         set_focus(ctx, memory, first);
     }
-    let result = run_modal(ctx, memory, dialog, owner_top);
+    let result = run_modal_with(ctx, memory, dialog, modal_owner);
     if !task_modal.is_empty() {
         set_windows_disabled(&mut ctx.shared.borrow_mut().gui, &task_modal, false);
         // The window that was active before the box is again.

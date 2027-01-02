@@ -34,12 +34,45 @@ pub fn key_flags(gui: &GuiState) -> u32 {
 
 /// The enabled top-level window that should receive input instead of a
 /// window disabled by a modal dialog.
-fn modal_popup_for(gui: &GuiState, top: u32) -> Option<u32> {
+pub fn modal_popup_for(gui: &GuiState, top: u32) -> Option<u32> {
     gui.windows
         .iter()
         .rev()
-        .find(|w| w.owner == top && w.visible && w.style & WS_CHILD == 0 && !w.disabled)
+        .find(|w| {
+            if !w.visible || w.style & WS_CHILD != 0 || w.disabled || w.owner == 0 {
+                return false;
+            }
+            let mut cur = w.owner;
+            for _ in 0..16 {
+                if cur == top {
+                    return true;
+                }
+                cur = match gui.window(cur) {
+                    Some(owner) if owner.owner != 0 => owner.owner,
+                    _ => break,
+                };
+            }
+            false
+        })
         .map(|w| w.hwnd)
+}
+
+/// Update the foreground when the user presses a mouse button on `hwnd` of
+/// `pid` (#3082; `frame883-windows.txt` line 653): an enabled window takes
+/// it; a disabled one hands it to its enabled modal popup (in `pid` or
+/// another process, asking that process to activate it), or leaves the
+/// foreground as it was when no popup owns it.
+pub fn click_foreground(pid: u32, hwnd: u32, disabled: bool, own_popup: Option<u32>) {
+    if !disabled {
+        crate::win32::foreground::set_by_user(pid, hwnd);
+    } else if let Some(popup) = own_popup {
+        crate::win32::foreground::set_by_user(pid, popup);
+    } else if let Some((popup_pid, popup)) = crate::win32::zorder::foreign_modal_popup(hwnd) {
+        crate::win32::foreground::set_by_user(popup_pid, popup);
+        if popup_pid != pid {
+            crate::win32::kobj::with(|k| crate::win32::xmsg::queue_activate(k, popup_pid, popup, 1));
+        }
+    }
 }
 
 /// GetKeyState's answer for a key whose state byte is `state`: the SHORT
@@ -128,9 +161,16 @@ pub fn route_input(ctx: &ApiContext, memory: &mut dyn GuestMemory, event: RawInp
                         // (as DefWindowProc gives for HTERROR).
                         ctx.shared.borrow_mut().gui.shown.set_cursor_handle(crate::win32::cursor::Shape::Arrow.handle());
                         if button.is_some() && down {
-                            let popup = modal_popup_for(&ctx.shared.borrow().gui, top);
-                            if let Some(popup) = popup {
+                            if let Some(popup) = modal_popup_for(&ctx.shared.borrow().gui, top) {
                                 activate(ctx, memory, popup, 2);
+                            } else if let Some((popup_pid, popup)) = crate::win32::zorder::foreign_modal_popup(top) {
+                                crate::win32::foreground::set_by_user(popup_pid, popup);
+                                let me = ctx.shared.borrow().pid;
+                                if popup_pid != me {
+                                    crate::win32::kobj::with(|k| crate::win32::xmsg::queue_activate(k, popup_pid, popup, 1));
+                                } else {
+                                    activate(ctx, memory, popup, 2);
+                                }
                             }
                         }
                         return false;

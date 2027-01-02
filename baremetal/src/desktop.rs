@@ -1749,10 +1749,23 @@ impl Desktop {
         if at.is_some() {
             self.pointer_now_over(list, Some(list[index].id));
         }
-        // A click makes the program the user chose the foreground one.
+        // A click makes the program the user chose the foreground one (or
+        // the modal dialog over a disabled window, #3082).
         if let (RawInput::Button { down: true, x, y, .. }, Some(r)) = (event, list.get(index)) {
-            let hwnd = look_state(r, Look::Input).and_then(|shared| top_level_at(&shared.gui, x, y)).unwrap_or(0);
-            otw_vm::win32::foreground::set_by_user(r.pid, hwnd);
+            let (hwnd, disabled, own_popup) = match look_state(r, Look::Input) {
+                Some(shared) => {
+                    let hwnd = top_level_at(&shared.gui, x, y).unwrap_or(0);
+                    let disabled = shared.gui.window(hwnd).is_some_and(|w| w.disabled);
+                    let popup = disabled.then(|| otw_vm::win32::user::modal_popup_for(&shared.gui, hwnd)).flatten();
+                    (hwnd, disabled, popup)
+                }
+                None => {
+                    let hwnd = kept.get(&r.id).and_then(|k| otw_vm::win32::published::window_at(core::slice::from_ref(&k.view), x, y).map(|(_, h)| h)).unwrap_or(0);
+                    let disabled = hwnd != 0 && otw_vm::win32::kobj::with(|k| k.embed.geometry(hwnd).is_some_and(|g| g.disabled));
+                    (hwnd, disabled, None)
+                }
+            };
+            otw_vm::win32::user::click_foreground(r.pid, hwnd, disabled, own_popup);
             self.press.begin(self.input.buttons, r.id, hwnd);
         }
         let id = list[index].id;

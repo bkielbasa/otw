@@ -39,6 +39,9 @@ pub struct Geometry {
     /// It and its ancestors are visible (IsWindowVisible: a minimized
     /// window is, #1855).
     pub visible: bool,
+    /// Disabled (`EnableWindow(FALSE)` / `WS_DISABLED`): another process's
+    /// `IsWindowEnabled` reads it (#3082).
+    pub disabled: bool,
     /// A child window (not top-level): it has no display affinity and no
     /// DWM frame bounds (#2042, #2074).
     pub child: bool,
@@ -227,6 +230,7 @@ pub fn geometry_list(gui: &crate::win32::GuiState, all: bool) -> Vec<(u32, Geome
                 client: client_size(w),
                 rect: (r.left, r.top, r.right, r.bottom),
                 visible: is_window_visible(gui, w.hwnd),
+                disabled: w.disabled,
                 child,
                 frame: (f.left, f.top, f.right, f.bottom),
                 affinity: w.display_affinity,

@@ -332,6 +332,7 @@ fn changes_geometry(name: &str) -> bool {
             | "SetWindowLongPtrA"
             | "SetWindowLongPtrW"
             | "SetParent"
+            | "EnableWindow"
     )
 }
 

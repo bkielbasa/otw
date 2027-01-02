@@ -735,7 +735,7 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
             let gui = &mut shared.gui;
             let Some(index) = (0..gui.sent.len()).find(|&i| {
                 let s = gui.sent[i];
-                !s.taken && gui.window(s.hwnd).is_none_or(|w| w.thread == me)
+                !s.taken && gui.window(s.hwnd).is_none_or(|w| w.thread == me || (s.remote != 0 && w.thread == 0))
             }) else {
                 return delivered;
             };
@@ -763,6 +763,18 @@ pub fn deliver_sent(ctx: &ApiContext, memory: &mut dyn GuestMemory) -> bool {
                 receiving.remove(index);
             }
         };
+        if let Some(enable) = entry.enables {
+            if crate::win32::xmsg::given_up(ctx, entry.remote) {
+                done(ctx);
+                continue;
+            }
+            let prev = enable_own_window_remote(ctx, memory, entry.hwnd, enable, entry.remote);
+            let prev = if crate::win32::sync::leaving(memory) { None } else { prev };
+            crate::win32::xmsg::finish_enable(ctx, entry.remote, prev);
+            done(ctx);
+            delivered = true;
+            continue;
+        }
         if entry.remote != 0 {
             // Its sender gave up on it before it was begun (#846).
             if crate::win32::xmsg::given_up(ctx, entry.remote) {
@@ -935,6 +947,7 @@ pub fn send_message_callback(ctx: &ApiContext, memory: &mut dyn GuestMemory, wid
                 remote: 0,
                 callback: Some((callback, data)),
                 destroys: false,
+                enables: None,
             });
             drop(shared);
             crate::win32::sync::wake_key(ctx, crate::win32::kobj::KEY_MESSAGES);
