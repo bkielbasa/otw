@@ -452,15 +452,41 @@ pub(super) fn sideways(tree: &TreeView, selected: u32, inward: bool) -> Sideways
     }
 }
 
-/// TVE_COLLAPSE 1, TVE_EXPAND 2, TVE_TOGGLE 3.
+const TVE_COLLAPSERESET: u32 = 0x8000;
+
+/// Whether `item` lies strictly under `ancestor`.
+fn is_descendant(tree: &TreeView, ancestor: u32, mut item: u32) -> bool {
+    while let Some(parent) = tree.items.get(&item).map(|i| i.parent).filter(|&p| p != 0) {
+        if parent == ancestor {
+            return true;
+        }
+        item = parent;
+    }
+    false
+}
+
+/// Move the selection onto `target` without `TVN_SELCHANGING` or
+/// `TVN_SELCHANGED` (version 6 still tells `TVN_ITEMCHANGINGW` and
+/// `TVN_ITEMCHANGEDW` for both items), as Windows does when collapsing
+/// an item whose descendant holds the selection (`tve2977.c`, "selection").
+fn move_selection_quiet(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, from: u32, target: u32) {
+    for (item, on) in [(from, false), (target, true)] {
+        if let Some(state) = with_tree(ctx, hwnd, |tree| tree.items.get(&item).map(|i| i.state)) {
+            change_state(ctx, memory, hwnd, item, if on { state | TVIS_SELECTED } else { state & !TVIS_SELECTED }, true);
+        }
+    }
+    with_tree(ctx, hwnd, |tree| tree.selected = target);
+}
+
+/// TVE_COLLAPSE 1, TVE_EXPAND 2, TVE_TOGGLE 3, TVE_COLLAPSERESET 0x8000.
 pub(super) fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, how: u32) -> u32 {
     expand_told(ctx, memory, hwnd, handle, how, false)
 }
 
 /// `expand`, by the mouse or a key, or by TVM_EXPAND (`by_message`),
 /// which tells the parent nothing of an item that was expanded before
-/// (TVIS_EXPANDEDONCE). What Windows does (#2235; tv2222, run
-/// 51849997690):
+/// (TVIS_EXPANDEDONCE) nor of any collapse. What Windows does (#2235,
+/// #2977; tv2222, run 51849997690; tve2977, run 53277528591):
 ///
 /// * the item has TVIS_EXPANDEDONCE only after TVN_ITEMEXPANDED the
 ///   first time ("TVN_ITEMEXPANDEDA action 2 ... new root mask 3e state
@@ -469,76 +495,179 @@ pub(super) fn expand(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, 
 ///   comes back is not expanded: nothing more is told and TVM_EXPAND
 ///   answers 0 ("TVN_ITEMEXPANDINGA action 2 ... new other mask 7e state
 ///   0", "tree TVM_EXPAND 2 ptr -> 0", "other 0/1"; a click on its button
-///   the same).
+///   the same);
+/// * collapsing an item without child items answers 0 and changes nothing;
+///   collapsing an expanded item whose descendant holds the selection moves
+///   the selection onto the item without TVN_SELCHANGING/TVN_SELCHANGED;
+/// * TVE_COLLAPSERESET (with TVE_COLLAPSE, or TVE_TOGGLE on an expanded
+///   item) deletes every descendant (TVN_DELETEITEM, children before their
+///   parent), clears TVIS_EXPANDED and TVIS_EXPANDEDONCE, leaves
+///   cChildren = 1, and answers 1 if the item was expanded before else 0.
 pub(super) fn expand_told(ctx: &ApiContext, memory: &mut dyn GuestMemory, hwnd: u32, handle: u32, how: u32, by_message: bool) -> u32 {
+    if by_message && handle == TVI_ROOT {
+        let want = match how & 3 {
+            1 | 3 => false,
+            2 => return 1,
+            _ => return 0,
+        };
+        if !want && how & TVE_COLLAPSERESET != 0 {
+            if with_tree(ctx, hwnd, |tree| tree.roots.is_empty()) {
+                return 0;
+            }
+            delete_all(ctx, memory, hwnd, false);
+            with_tree(ctx, hwnd, |tree| {
+                tree.rescan = true;
+                tree.items.clear();
+                tree.roots.clear();
+                tree.selected = 0;
+                tree.top = 0;
+                tree.insert_mark = 0;
+                tree.drop = 0;
+            });
+            sync_scroll(ctx, memory, hwnd);
+            invalidate(ctx, hwnd);
+            return 1;
+        }
+        return 0;
+    }
     let Some((expanded, once)) = with_tree(ctx, hwnd, |tree| tree.items.get(&handle).map(|i| (i.state & TVIS_EXPANDED != 0, i.state & TVIS_EXPANDEDONCE != 0))) else {
         return 0;
     };
-    let told = !(by_message && once);
     let want = match how & 3 {
         1 => false,
         2 => true,
         3 => !expanded,
         _ => return 0,
     };
-    if want == expanded {
+    let reset = !want && how & TVE_COLLAPSERESET != 0;
+    if want && expanded && (once || !by_message) {
         return 1;
     }
-    let action = if want { 2 } else { 1 };
     // An item whose cChildren is the parent's to say (I_CHILDRENCALLBACK)
-    // is asked first, and answered none it is not expanded and nothing
-    // is told, whatever is under it (#2305; tv2305, "display info": "a
-    // child under kids: TVN_GETDISPINFOA item kids mask 40, tree
-    // TVM_EXPAND 2 ptr -> 0"; answered one, "item kids mask 40" then
-    // TVN_ITEMEXPANDING).
-    if want && with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_some_and(|i| i.callback & TVIF_CHILDREN != 0)) {
+    // is asked first, and answered none it is neither expanded nor
+    // collapsed and nothing is told, whatever is under it (#2305, #2977).
+    if with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_some_and(|i| i.callback & TVIF_CHILDREN != 0)) {
         dispinfo(ctx, memory, hwnd, handle, TVIF_CHILDREN);
         if !with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_some_and(|i| i.has_children)) {
             return 0;
         }
     }
-    if told && notify(ctx, memory, hwnd, TVN_ITEMEXPANDINGA, action, 0, handle) != 0 {
-        return 0;
-    }
-    if want && with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_none_or(|i| i.has_children && i.children.is_empty())) {
-        return 0;
-    }
-    let style = style(ctx, hwnd);
-    with_tree(ctx, hwnd, |tree| {
-        if !want {
-            let going = rows_under(tree, handle, false);
-            rescan_if_widest(tree, style, &going);
+    if !want {
+        if with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_none_or(|i| i.children.is_empty())) {
+            return 0;
         }
+        if !expanded && !reset {
+            return 0;
+        }
+        if expanded {
+            if !by_message && notify(ctx, memory, hwnd, TVN_ITEMEXPANDINGA, 1, 0, handle) != 0 {
+                return 0;
+            }
+            let style = style(ctx, hwnd);
+            let moved_sel = with_tree(ctx, hwnd, |tree| {
+                let going = rows_under(tree, handle, false);
+                rescan_if_widest(tree, style, &going);
+                if let Some(item) = tree.items.get_mut(&handle) {
+                    item.state &= !TVIS_EXPANDED;
+                }
+                let sel = tree.selected;
+                (sel != 0 && sel != handle && is_descendant(tree, handle, sel)).then_some(sel)
+            });
+            if let Some(sel) = moved_sel {
+                move_selection_quiet(ctx, memory, hwnd, sel, handle);
+            }
+            if !by_message {
+                notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, 1, 0, handle);
+            }
+            with_tree(ctx, hwnd, |tree| {
+                if let Some(item) = tree.items.get_mut(&handle) {
+                    item.state |= TVIS_EXPANDEDONCE;
+                }
+            });
+        }
+        if reset {
+            if expanded && with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_some_and(|i| i.callback & TVIF_CHILDREN != 0)) {
+                dispinfo(ctx, memory, hwnd, handle, TVIF_CHILDREN);
+            }
+            let moved_sel = with_tree(ctx, hwnd, |tree| {
+                let sel = tree.selected;
+                (sel != 0 && sel != handle && is_descendant(tree, handle, sel)).then_some(sel)
+            });
+            if let Some(sel) = moved_sel {
+                move_selection_quiet(ctx, memory, hwnd, sel, handle);
+            }
+            let style = style(ctx, hwnd);
+            let (gone, going_rows) = with_tree(ctx, hwnd, |tree| {
+                let mut gone = Vec::new();
+                if let Some(item) = tree.items.get(&handle) {
+                    for &child in &item.children.clone() {
+                        going(tree, child, &mut gone);
+                    }
+                }
+                (gone, rows_under(tree, handle, false))
+            });
+            tell_deleted(ctx, memory, hwnd, &gone);
+            if ctx.shared.borrow().gui.window(hwnd).is_none() {
+                return 0;
+            }
+            for &(dead, _) in &gone {
+                if let Some(state) = with_tree(ctx, hwnd, |tree| tree.items.get(&dead).map(|i| i.state)).filter(|&s| s & TVIS_SELECTED != 0) {
+                    change_state(ctx, memory, hwnd, dead, state & !TVIS_SELECTED, true);
+                }
+            }
+            with_tree(ctx, hwnd, |tree| {
+                rescan_if_widest(tree, style, &going_rows);
+                let children = tree.items.get(&handle).map(|i| i.children.clone()).unwrap_or_default();
+                for child in children {
+                    delete(tree, child);
+                }
+                if let Some(item) = tree.items.get_mut(&handle) {
+                    item.state &= !(TVIS_EXPANDED | TVIS_EXPANDEDONCE);
+                    item.has_children = true;
+                    item.set_callback(TVIF_CHILDREN, false);
+                }
+            });
+        }
+        sync_scroll(ctx, memory, hwnd);
+        invalidate(ctx, hwnd);
+        return u32::from(expanded);
+    }
+    let told = !(by_message && once);
+    if told && notify(ctx, memory, hwnd, TVN_ITEMEXPANDINGA, 2, 0, handle) != 0 {
+        return 0;
+    }
+    if with_tree(ctx, hwnd, |tree| tree.items.get(&handle).is_none_or(|i| i.has_children && i.children.is_empty())) {
+        return 0;
+    }
+    with_tree(ctx, hwnd, |tree| {
         if let Some(item) = tree.items.get_mut(&handle) {
-            item.state ^= TVIS_EXPANDED;
+            item.state |= TVIS_EXPANDED;
         }
     });
     // The rows it brings: their callback texts asked for, between the
     // two notifications (tv2305: "TVN_ITEMEXPANDINGA ... new kids",
     // "TVN_GETDISPINFOA item under mask 1", "TVN_ITEMEXPANDEDA").
-    let brought = if want { with_tree(ctx, hwnd, |tree| rows_under(tree, handle, false)) } else { Vec::new() };
+    let brought = if !expanded { with_tree(ctx, hwnd, |tree| rows_under(tree, handle, false)) } else { Vec::new() };
     for &(row, _) in &brought {
         dispinfo(ctx, memory, hwnd, row, TVIF_TEXT);
     }
     if told {
-        notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, action, 0, handle);
+        notify(ctx, memory, hwnd, TVN_ITEMEXPANDEDA, 2, 0, handle);
     }
     // Expanded once, it keeps TVIS_EXPANDEDONCE (tree984: 1060,
     // collapsed 1040), from after TVN_ITEMEXPANDED on.
-    if want {
-        with_tree(ctx, hwnd, |tree| {
-            if let Some(item) = tree.items.get_mut(&handle) {
-                item.state |= TVIS_EXPANDEDONCE;
-            }
-        });
-    }
+    with_tree(ctx, hwnd, |tree| {
+        if let Some(item) = tree.items.get_mut(&handle) {
+            item.state |= TVIS_EXPANDEDONCE;
+        }
+    });
     sync_scroll(ctx, memory, hwnd);
     // The tree scrolls up to show what the item brought, as far as the
     // item stays on the first row; never down (#2305; tv2305, "expand",
     // ten rows fit: r8 on row 8 with three children "scroll 2 first
     // r2", r10 with twenty "scroll 10 first r10", r2 on the first row
     // "scroll 2", by TVM_EXPAND, a click on the button and Right alike).
-    if want {
+    if !expanded {
         let page = ctx.shared.borrow().gui.window(hwnd).map_or(1, |w| w.scroll[1].3 as usize).max(1);
         let moved = with_tree(ctx, hwnd, |tree| {
             let Some(at) = rows(tree).iter().position(|r| r.0 == handle) else { return false };

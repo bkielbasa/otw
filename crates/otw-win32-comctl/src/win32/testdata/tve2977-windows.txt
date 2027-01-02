@@ -1,0 +1,669 @@
+# scripts/windows-oracle/tve2977.c (with ctl2222.h and ctl2304.h) on Windows Server 2025 (x64), run 53277528591, comctl32 version 5 (Windows Server 2022 and x86 printed the body alike); Windows' output, kept for #2977
+tve2977 sizeof(void*)=8
+InitCommonControlsEx -> 1
+comctl32 asked for version 5, DllGetVersion -> 0 5.82, a report list's LVM_GETVIEW -> 0
+colours W ffffff T 000000 H d47800 F f0f0f0 S a0a0a0 D 696969 G 6d6d6d L e3e3e3 k cc6600
+states:
+  expanded 0x60 and refill:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    before: state 60 children 1 child kid1 count 4 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after reset: state 0 children 1 child 0 count 2 selection 0
+    root children: (none)
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    after second reset: state 0 children 1 child 0 count 2 selection 0
+    after refill: state 0 children 1 child kid3 count 4 selection 0
+    refilled children: kid3 kid4
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 7e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 7e state 20 lparam 100
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    after re-expand: state 60 children 1 child kid3 count 4 selection 0
+    notify tree TVN_DELETEITEMA old kid3 mask 14 lparam 104
+    notify tree TVN_DELETEITEMA old kid4 mask 14 lparam 105
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old other mask 14 lparam 103
+  inserted expanded 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 20 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after reset: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  collapsed after expand 0x40:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 40 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    after reset: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 7e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 7e state 20 lparam 100
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    after re-expand: state 60 children 1 child kid3 count 2 selection 0
+    notify tree TVN_DELETEITEMA old kid3 mask 14 lparam 103
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  collapsed never expanded 0x0 with children:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 0 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    after reset: state 0 children 1 child 0 count 1 selection 0
+    root children: (none)
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  collapsed 0x40 without children:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    before: state 40 children 0 child 0 count 1 selection 0
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    after reset: state 40 children 0 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  leaf cChildren 0 states 0, 0x20, 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    leaf0 before: state 0 children 0 child 0 count 3 selection 0
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    leaf0 after: state 0 children 0 child 0 count 3 selection 0
+    leaf20 before: state 20 children 0 child 0 count 3 selection 0
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    leaf20 after: state 20 children 0 child 0 count 3 selection 0
+    leaf60 before: state 60 children 0 child 0 count 3 selection 0
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    leaf60 after: state 60 children 0 child 0 count 3 selection 0
+    notify tree TVN_DELETEITEMA old leaf0 mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old leaf20 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old leaf60 mask 14 lparam 102
+  explicit cChildren 1 without children:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    c0 before: state 0 children 1 child 0 count 3 selection 0
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    c0 after: state 0 children 1 child 0 count 3 selection 0
+    c20 before: state 20 children 1 child 0 count 3 selection 0
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    c20 after: state 20 children 1 child 0 count 3 selection 0
+    c60 before: state 60 children 1 child 0 count 3 selection 0
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    c60 after: state 60 children 1 child 0 count 3 selection 0
+    notify tree TVN_DELETEITEMA old c0 mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old c20 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old c60 mask 14 lparam 102
+  explicit cChildren 1 with children:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 7e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 7e state 20 lparam 100
+    before reset: state 60 children 1 child kid1 count 2 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after reset: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old delkid mask 14 lparam 103
+    after TVM_DELETEITEM of last child: state 0 children 1 child 0 count 2 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old delroot mask 14 lparam 102
+  callback cChildren:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_GETDISPINFOA item cb0 mask 40 -> children 0
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    notify tree TVN_GETDISPINFOA item cb0 mask 40 -> children 0
+    cb0 after: state 0 children 0 child 0 count 1 selection 0
+    notify tree TVN_GETDISPINFOA item cb1_empty mask 40 -> children 1
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    notify tree TVN_GETDISPINFOA item cb1_empty mask 40 -> children 1
+    cb1_empty after: state 0 children 1 child 0 count 2 selection 0
+    notify tree TVN_GETDISPINFOA item cb1_full mask 40 -> children 1
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new cb1_full mask 7e state 0 lparam 102
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new cb1_full mask 7e state 20 lparam 102
+  tree TVM_EXPAND 2 ptr -> 1 le=0
+    notify tree TVN_GETDISPINFOA item cb1_full mask 40 -> children 1
+    notify tree TVN_GETDISPINFOA item cb1_full mask 40 -> children 1
+    notify tree TVN_DELETEITEMA old cbkid mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    cb1_full after: state 0 children 1 child 0 count 3 selection 0
+    notify tree TVN_GETDISPINFOA item cb0 mask 40
+    notify tree TVN_GETDISPINFOA item cb1_empty mask 40
+    notify tree TVN_DELETEITEMA old cb0 mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old cb1_empty mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old cb1_full mask 14 lparam 102
+  invalid handles:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+  tree TVM_EXPAND 32769 0 -> 0 le=0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+flags:
+  flag 0x8000 on collapsed 0:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 0 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32768 ptr -> 0 le=0
+    after: state 0 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8000 on expanded 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 60 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32768 ptr -> 0 le=0
+    after: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8000 on expanded 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 20 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32768 ptr -> 0 le=0
+    after: state 20 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8000 on collapsed 0x40:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 40 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32768 ptr -> 0 le=0
+    after: state 40 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8001 on collapsed 0:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 0 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8001 on expanded 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8001 on expanded 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 20 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8001 on collapsed 0x40:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 40 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8002 on collapsed 0:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 0 children 1 child kid1 count 3 selection 0
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+  tree TVM_EXPAND 32770 ptr -> 1 le=0
+    after: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8002 on expanded 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 60 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32770 ptr -> 1 le=0
+    after: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8002 on expanded 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 20 children 1 child kid1 count 3 selection 0
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+  tree TVM_EXPAND 32770 ptr -> 1 le=0
+    after: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8002 on collapsed 0x40:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 40 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32770 ptr -> 1 le=0
+    after: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8003 on collapsed 0:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 0 children 1 child kid1 count 3 selection 0
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+  tree TVM_EXPAND 32771 ptr -> 1 le=0
+    after: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8003 on expanded 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32771 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8003 on expanded 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 20 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32771 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8003 on collapsed 0x40:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 40 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32771 ptr -> 1 le=0
+    after: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8004 on collapsed 0:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 0 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32772 ptr -> 0 le=0
+    after: state 0 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8004 on expanded 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 60 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32772 ptr -> 0 le=0
+    after: state 60 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8004 on expanded 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    before: state 20 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32772 ptr -> 0 le=0
+    after: state 20 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  flag 0x8004 on collapsed 0x40:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before: state 40 children 1 child kid1 count 3 selection 0
+  tree TVM_EXPAND 32772 ptr -> 0 le=0
+    after: state 40 children 1 child kid1 count 3 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+nested:
+  nested all expanded:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new g1 mask 3e state 0 lparam 102
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new g1 mask 3e state 20 lparam 102
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid2 mask 3e state 0 lparam 105
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid2 mask 3e state 20 lparam 105
+    before: state 60 children 1 child kid1 count 8 selection 0
+    notify tree TVN_DELETEITEMA old gg1 mask 14 lparam 103
+    notify tree TVN_DELETEITEMA old g1 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old g2 mask 14 lparam 104
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old g3 mask 14 lparam 106
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 105
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 2 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old other mask 14 lparam 107
+  nested mixed collapsed:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid2 mask 3e state 0 lparam 105
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid2 mask 3e state 20 lparam 105
+    before: state 60 children 1 child kid1 count 5 selection 0
+    notify tree TVN_DELETEITEMA old g1 mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old g3 mask 14 lparam 106
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 105
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  refuse TVN_ITEMEXPANDINGA on expanded 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  refuse TVN_ITEMEXPANDINGA on expanded 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+  refuse TVN_ITEMEXPANDINGA on plain TVE_COLLAPSE 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+  tree TVM_EXPAND 1 ptr -> 1 le=0
+    after: state 40 children 1 child kid1 count 2 selection 0
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+selection:
+  sel none, how 0x8001, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    ready
+    before: state 60 children 1 child kid1 count 6 selection 0
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 3 selection 0
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel first, how 0x8001, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new first mask 1c state 0 lparam 200
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new first mask 1c state 2 lparam 200
+    ready
+    before: state 60 children 1 child kid1 count 6 selection first
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 3 selection first
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel last, how 0x8001, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new last mask 1c state 0 lparam 201
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new last mask 1c state 2 lparam 201
+    ready
+    before: state 60 children 1 child kid1 count 6 selection last
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 0 children 1 child 0 count 3 selection last
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel root, how 0x8001, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new root mask 1c state 60 lparam 100
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new root mask 1c state 62 lparam 100
+    ready
+    before: state 62 children 1 child kid1 count 6 selection root
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 2 children 1 child 0 count 3 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid1, how 0x8001, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid1 mask 1c state 60 lparam 101
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid1 mask 1c state 62 lparam 101
+    ready
+    before: state 60 children 1 child kid1 count 6 selection kid1
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 2 children 1 child 0 count 3 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid2, how 0x8001, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 103
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 103
+    ready
+    before: state 60 children 1 child kid1 count 6 selection kid2
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 2 children 1 child 0 count 3 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel leaf, how 0x8001, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new leaf mask 1c state 0 lparam 102
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new leaf mask 1c state 2 lparam 102
+    ready
+    before: state 60 children 1 child kid1 count 6 selection leaf
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 2 children 1 child 0 count 3 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid2, how 0x8001, kid1 shut, root 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 103
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 103
+    ready
+    before: state 20 children 1 child kid1 count 6 selection kid2
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 2 children 1 child 0 count 3 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid2, how 0x8001, kid1 open, root 0x60, refuse selchanging:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 103
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 103
+    ready
+    before: state 60 children 1 child kid1 count 6 selection kid2
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 2 children 1 child 0 count 3 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid2, how 0x1, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 103
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 103
+    ready
+    before: state 60 children 1 child kid1 count 6 selection kid2
+  tree TVM_EXPAND 1 ptr -> 1 le=0
+    after: state 42 children 1 child kid1 count 6 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel leaf, how 0x1, kid1 open, root 0x60:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new leaf mask 1c state 0 lparam 102
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new leaf mask 1c state 2 lparam 102
+    ready
+    before: state 60 children 1 child kid1 count 6 selection leaf
+  tree TVM_EXPAND 1 ptr -> 1 le=0
+    after: state 42 children 1 child kid1 count 6 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid2, how 0x1, kid1 shut, root 0x20:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 103
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 103
+    ready
+    before: state 20 children 1 child kid1 count 6 selection kid2
+  tree TVM_EXPAND 1 ptr -> 1 le=0
+    after: state 42 children 1 child kid1 count 6 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid2, how 0x1, kid1 shut, root 0x20, refuse selchanging:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 103
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 103
+    ready
+    before: state 20 children 1 child kid1 count 6 selection kid2
+  tree TVM_EXPAND 1 ptr -> 1 le=0
+    after: state 42 children 1 child kid1 count 6 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid2, how 0x8001, kid1 open, root 0x40:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 103
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 103
+    ready
+    before: state 42 children 1 child kid1 count 6 selection root
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    after: state 2 children 1 child 0 count 3 selection root
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel kid2_state, how 0x8001, kid1 open, root 0x40:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 0 lparam 101
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new kid1 mask 3e state 20 lparam 101
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 0 lparam 103
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new kid2 mask 1c state 2 lparam 103
+    notify tree TVN_SELCHANGINGA action 0 old root mask 1c state 40 new 0 mask 1c state 0 lparam 0
+    notify tree TVN_SELCHANGEDA action 0 old root mask 1c state 40 new 0 mask 1c state 0 lparam 0
+    ready
+    before: state 40 children 1 child kid1 count 6 selection 0
+    notify tree TVN_DELETEITEMA old leaf mask 14 lparam 102
+    notify tree TVN_DELETEITEMA old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMA old kid2 mask 14 lparam 103
+  tree TVM_EXPAND 32769 ptr -> 0 le=0
+    after: state 0 children 1 child 0 count 3 selection 0
+    notify tree TVN_DELETEITEMA old first mask 14 lparam 200
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  sel only child:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    notify tree TVN_SELCHANGINGA action 0 old 0 mask 1c state 0 new only mask 1c state 0 lparam 101
+    notify tree TVN_SELCHANGEDA action 0 old 0 mask 1c state 0 new only mask 1c state 2 lparam 101
+    ready
+    before: state 60 children 1 child only count 3 selection only
+    notify tree TVN_DELETEITEMA old only mask 14 lparam 101
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after: state 2 children 1 child 0 count 2 selection root
+    notify tree TVN_DELETEITEMA old root mask 14 lparam 100
+    notify tree TVN_DELETEITEMA old last mask 14 lparam 201
+  drop, insert mark, scroll and unicode:
+    WM_NOTIFYFORMAT from <SysTreeView32> NF_QUERY
+    notify tree TVN_ITEMEXPANDINGA action 2 old 0 mask 0 state 0 new root mask 3e state 0 lparam 100
+    notify tree TVN_ITEMEXPANDEDA action 2 old 0 mask 0 state 0 new root mask 3e state 20 lparam 100
+    before style scroll 100000
+    before: state 60 children 1 child kid1 count 3 selection 0 drop kid2
+    notify tree TVN_DELETEITEMW old kid1 mask 14 lparam 101
+    notify tree TVN_DELETEITEMW old kid2 mask 14 lparam 102
+  tree TVM_EXPAND 32769 ptr -> 1 le=0
+    after style scroll 0
+    after: state 0 children 1 child 0 count 1 selection 0
+    notify tree TVN_DELETEITEMW old root mask 14 lparam 100
+done
