@@ -149,15 +149,21 @@ impl<'a> Probe<'a> {
 
     /// The probe's name of a menu of A's.
     fn which(&mut self, menu: u32) -> &'static str {
+        if menu == 0 {
+            return "none";
+        }
         let ctx = self.ctx;
         let bar = ctx.shared.borrow().gui.window(A).unwrap().menu;
+        if menu == bar {
+            return "bar";
+        }
         let sys = api(ctx, self, "GetSystemMenu", &[A, 0]);
-        match menu {
-            0 => "none",
-            _ if menu == bar => "bar",
-            _ if menu == sys => "sys",
-            _ if sys != 0 && api(ctx, self, "GetSubMenu", &[menu, 0]) == sys => "sysplace",
-            _ => "other",
+        if sys != 0 && menu == sys {
+            "sys"
+        } else if sys != 0 && api(ctx, self, "GetSubMenu", &[menu, 0]) == sys {
+            "sysplace"
+        } else {
+            "other"
         }
     }
 
@@ -356,17 +362,16 @@ fn replay(title: &str, ptr_size: u32, keeps_cancel: bool) -> Vec<String> {
 }
 
 /// A line as compared: a button's without its point (the frame's sizes are
-/// the theme's), WM_INITMENU's menu of a window without a bar as the one
-/// that holds the window menu (Windows makes that one's submenu later).
-/// Restore, disabled in a window not maximized, is told as that (0x2083)
-/// by OTW and by Windows to a program that does not ask for its window menu
-/// meanwhile (ncmouse1600-r1664-windows.txt); this probe's own
-/// GetSystemMenu in WM_INITMENU got it a menu with Restore enabled.
+/// the theme's). Restore, disabled in a window not maximized, is told as
+/// that (0x2083) by OTW and by Windows to a program that does not ask for
+/// its window menu meanwhile (ncmouse1600-r1664-windows.txt); this probe's
+/// own GetSystemMenu in WM_INITMENU or WM_MENUSELECT got it a menu with
+/// Restore enabled.
 fn compared(line: &str) -> String {
     if line.starts_with("A: WM_LBUTTON") {
         return line.rsplit_once(' ').unwrap().0.to_string();
     }
-    line.replace("A: WM_INITMENU other", "A: WM_INITMENU sysplace").replace(" 2083f120 ", " 2080f120 ")
+    line.replace(" 2083f120 ", " 2080f120 ")
 }
 
 fn sections() -> Vec<(&'static str, Vec<&'static str>)> {
@@ -385,7 +390,7 @@ fn sections() -> Vec<(&'static str, Vec<&'static str>)> {
 #[test]
 fn the_menu_loop_of_a_window_runs_as_on_windows() {
     let sections = sections();
-    assert_eq!(sections.len(), 37);
+    assert_eq!(sections.len(), 46);
     let begins = |kind: &str| -> Vec<&str> {
         let title = format!("{kind} A E ffffffff");
         let (_, lines) = sections.iter().find(|s| s.0 == title).unwrap();
@@ -474,5 +479,40 @@ fn alt_let_go_when_it_is_up_already_has_no_previous_state_bit() {
         probe.key(0xA4 | UP);
         probe.run();
         assert_eq!(probe.lines, ["A: WM_SYSKEYUP 0012 80380001"], "{ptr_size}");
+    }
+}
+
+/// Esc in the open window menu (`Alt+Space`, or `Alt` then `Space`) tells
+/// `WM_MENUSELECT` with the item flags of the window's current `sysplace`:
+/// `20100000` (no `MF_HILITE`) in a window with a menu bar when
+/// `GetSystemMenu` was first asked in `WM_MENUSELECT` (after `MF_HILITE`
+/// went to the shared default wrapper), and `20900000` (with `MF_HILITE`)
+/// in windows without one (`over`, `popsys`), with an empty bar (`empty`),
+/// or when `GetSystemMenu` was asked before the loop (#2578).
+#[test]
+fn esc_from_the_window_menu_tells_sysplaces_hilite_state() {
+    for ptr_size in [4, 8] {
+        for title in ["bar S EE ffffffff", "bar A sE ffffffff"] {
+            let lines = replay(title, ptr_size, false);
+            assert!(lines.contains(&"A: WM_MENUSELECT 20900000 other".to_string()), "{title} ({ptr_size}): {lines:?}");
+            assert!(lines.contains(&"A: WM_MENUSELECT 20100000 sysplace".to_string()), "{title} ({ptr_size}): {lines:?}");
+            assert!(!lines.contains(&"A: WM_MENUSELECT 20900000 sysplace".to_string()), "{title} ({ptr_size}): {lines:?}");
+        }
+        for title in ["over S EE ffffffff", "over A sE ffffffff", "popsys S EE ffffffff", "popsys A sE ffffffff", "empty S EE ffffffff", "empty A sE ffffffff"] {
+            let lines = replay(title, ptr_size, false);
+            let esc = lines.iter().position(|l| l == "A: WM_UNINITMENUPOPUP sys 20000000").unwrap();
+            assert_eq!(lines[esc + 1], "A: WM_MENUSELECT 20900000 sysplace", "{title} ({ptr_size}): {lines:?}");
+        }
+        let _keyboard = Keyboard::new();
+        let ctx = windows("bar");
+        let mut probe = Probe::new(&ctx, ptr_size, "EE");
+        give_menu(&mut probe, "bar");
+        api(&ctx, &mut probe, "GetSystemMenu", &[A, 0]);
+        probe.key(0xA4);
+        probe.press(0x20);
+        probe.key(0xA4 | UP);
+        probe.run();
+        let esc = probe.lines.iter().position(|l| l == "A: WM_UNINITMENUPOPUP sys 20000000").unwrap();
+        assert_eq!(probe.lines[esc + 1], "A: WM_MENUSELECT 20900000 sysplace", "GetSystemMenu beforehand ({ptr_size}): {:?}", probe.lines);
     }
 }

@@ -32,7 +32,7 @@ pub fn track_system_menu(
 /// 50333635996), and the point on the screen under the caption's icon
 /// where it opens: its left there, a mirrored window's its right.
 pub(super) fn prepare_sys_menu(ctx: &ApiContext, hwnd: u32) -> Option<(u32, (i32, i32))> {
-    let menu = sys_menu(ctx, hwnd);
+    let menu = active_sys_menu(ctx, hwnd);
     let mut shared = ctx.shared.borrow_mut();
     let window = shared.gui.window(hwnd).cloned()?;
     let sizable = window.style & user::WS_THICKFRAME != 0;
@@ -93,55 +93,103 @@ pub fn ensure_sys_menu(ctx: &ApiContext, hwnd: u32) {
     }
 }
 
-/// Whether `menu` is `hwnd`'s window menu.
+/// Whether `menu` is `hwnd`'s window menu (its own or its default one).
 pub(super) fn is_sys_menu(ctx: &ApiContext, hwnd: u32, menu: u32) -> bool {
-    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.props.iter().any(|(k, v)| k == "otw_sysmenu" && *v == menu))
+    ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.props.iter().any(|(k, v)| (k == "otw_sysmenu" || k == "otw_def_sysmenu") && *v == menu))
 }
 
-/// The menu of `hwnd`'s own that stands for its system menu's place in
-/// its menu bar, made the first time: one item, a popup of `sys` (the
-/// window menu now), MF_HILITE while `hilite` (the place selected). It
-/// is WM_MENUSELECT's menu for the place (wParam 0, MF_SYSMENU |
-/// MF_POPUP | MF_HILITE) and WM_INITMENU's for a window without a bar;
-/// GetSystemMenu goes on naming `sys`. The same menu each time, one per
-/// window, as Windows Server 2025 and 2022 (#1640, ncmouse1600.c round
-/// r1639, run 51320944469: GetMenuItemCount 1, GetSubMenu(m, 0) the
-/// system menu, GetMenuItemID -1, GetMenuState 790).
-pub(super) fn sys_place(ctx: &ApiContext, hwnd: u32, sys: u32, hilite: bool) -> u32 {
-    let existing = ctx.shared.borrow().gui.window(hwnd).and_then(|w| w.props.iter().find(|(k, _)| k == "otw_sysplace").map(|(_, v)| *v));
-    let menu = match existing {
-        Some(menu) => menu,
-        None => {
-            let menu = new_menu(ctx, true);
-            if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
-                window.props.push(("otw_sysplace".into(), menu));
-            }
-            menu
-        }
-    };
-    let flags = MF_POPUP | if hilite { MF_HILITE } else { 0 };
-    if let Some(record) = ctx.shared.borrow_mut().gui.menus.get_mut(&menu) {
+/// The window menu `hwnd` uses now: its own once `GetSystemMenu` made it,
+/// else its default one (`altmenu2286.c`, #2578).
+pub(super) fn active_sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
+    active_sys_pair(ctx, hwnd).0
+}
+
+fn active_sys_pair(ctx: &ApiContext, hwnd: u32) -> (u32, u32) {
+    let custom = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.props.iter().any(|(k, _)| k == "otw_sysmenu"));
+    if custom {
+        ensure_sys_pair(ctx, hwnd, "otw_sysmenu", "otw_sysplace")
+    } else {
+        ensure_sys_pair(ctx, hwnd, "otw_def_sysmenu", "otw_def_sysplace")
+    }
+}
+
+/// The menu of `hwnd` that stands for its system menu's place in its menu
+/// bar: one item, a popup of the window menu `hwnd` uses now, `MF_HILITE`
+/// set or cleared when `hilite` is `Some` and left as it is when `None`
+/// (#1640, #2578, `ncmouse1600.c` round r1639 and `altmenu2286.c`).
+pub(super) fn sys_place(ctx: &ApiContext, hwnd: u32, hilite: Option<bool>) -> u32 {
+    let (sys, place) = active_sys_pair(ctx, hwnd);
+    let mut shared = ctx.shared.borrow_mut();
+    if let Some(record) = shared.gui.menus.get_mut(&place) {
+        let kept = record.items.first().map_or(MF_POPUP, |item| item.flags);
+        let flags = match hilite {
+            Some(true) => MF_POPUP | MF_HILITE,
+            Some(false) => MF_POPUP,
+            None => kept,
+        };
         record.items = vec![MenuItem { flags, id: 0, text: Vec::new(), submenu: sys, ..Default::default() }];
     }
-    menu
+    if hilite == Some(false) {
+        let def = shared.gui.window(hwnd).and_then(|w| w.props.iter().find(|(k, _)| k == "otw_def_sysplace").map(|(_, v)| *v));
+        if let Some(def) = def.filter(|&def| def != place) {
+            if let Some(record) = shared.gui.menus.get_mut(&def) {
+                if let Some(item) = record.items.first_mut() {
+                    item.flags &= !MF_HILITE;
+                }
+            }
+        }
+    }
+    place
 }
 
-/// The window menu of `hwnd`, made if it has none yet. An MDI child's
-/// closes with Ctrl+F4 and has Next (Ctrl+F6, SC_NEXTWINDOW) after a
-/// separator (#1556, mdi1057 round c).
+/// The item flags of `place`'s single item (`MF_POPUP`, with `MF_HILITE`
+/// while that `place` was the one highlighted).
+pub(super) fn sys_place_flags(ctx: &ApiContext, place: u32) -> u32 {
+    ctx.shared.borrow().gui.menus.get(&place).and_then(|m| m.items.first()).map_or(MF_POPUP, |item| item.flags & 0xFFFF)
+}
+
+/// The window menu of `hwnd`, made when `GetSystemMenu` first asks for it
+/// alongside `hwnd`'s own `sysplace` (whose item starts without
+/// `MF_HILITE`, #2578).
 pub fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
+    ensure_sys_pair(ctx, hwnd, "otw_sysmenu", "otw_sysplace").0
+}
+
+fn ensure_sys_pair(ctx: &ApiContext, hwnd: u32, menu_prop: &'static str, place_prop: &'static str) -> (u32, u32) {
     let existing = {
         let shared = ctx.shared.borrow();
-        shared.gui.window(hwnd).and_then(|w| {
-            w.props
-                .iter()
-                .find(|(k, _)| k == "otw_sysmenu")
-                .map(|(_, v)| *v)
+        shared.gui.window(hwnd).map(|w| {
+            let sys = w.props.iter().find(|(k, _)| k == menu_prop).map(|(_, v)| *v);
+            let place = w.props.iter().find(|(k, _)| k == place_prop).map(|(_, v)| *v);
+            (sys, place)
         })
     };
-    if let Some(menu) = existing {
-        return menu;
-    }
+    let Some((sys, place)) = existing else { return (0, 0) };
+    let sys = sys.unwrap_or_else(|| {
+        let menu = make_sys_menu(ctx, hwnd);
+        if let Some(window) = ctx.shared.borrow_mut().gui.window_mut(hwnd) {
+            window.props.push((menu_prop.into(), menu));
+        }
+        menu
+    });
+    let place = place.unwrap_or_else(|| {
+        let menu = new_menu(ctx, true);
+        let mut shared = ctx.shared.borrow_mut();
+        if let Some(record) = shared.gui.menus.get_mut(&menu) {
+            record.items = vec![MenuItem { flags: MF_POPUP, id: 0, text: Vec::new(), submenu: sys, ..Default::default() }];
+        }
+        if let Some(window) = shared.gui.window_mut(hwnd) {
+            window.props.push((place_prop.into(), menu));
+        }
+        menu
+    });
+    (sys, place)
+}
+
+/// A fresh window menu for `hwnd`. An MDI child's closes with Ctrl+F4 and
+/// has Next (Ctrl+F6, SC_NEXTWINDOW) after a separator (#1556, mdi1057
+/// round c).
+fn make_sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
     let menu = new_menu(ctx, true);
     let mdi_child = ctx.shared.borrow().gui.window(hwnd).is_some_and(|w| w.style & user::WS_CHILD != 0 && w.ex_style & user::mdi::WS_EX_MDICHILD != 0);
     let mut items: Vec<(&str, u32)> = vec![
@@ -168,9 +216,6 @@ pub fn sys_menu(ctx: &ApiContext, hwnd: u32) -> u32 {
                 submenu: 0,
                 ..Default::default()
             });
-        }
-        if let Some(window) = shared.gui.window_mut(hwnd) {
-            window.props.push(("otw_sysmenu".into(), menu));
         }
     }
     menu
