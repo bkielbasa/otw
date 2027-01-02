@@ -820,6 +820,10 @@ impl Host for Win32Host<'_> {
         // returns at once without giving its lock up (#472).
         crate::win32::console::take_events(self.ctx) || crate::win32::sync::ending(self.ctx, &*self.memory)
     }
+
+    fn stopping(&mut self) -> bool {
+        crate::win32::sync::ending(self.ctx, &*self.memory)
+    }
 }
 
 /// The command line after the program's own name.
@@ -1234,5 +1238,41 @@ mod tests {
         assert_eq!(std::fs::read_to_string(root.join("count.txt")).unwrap(), format!("\r\n---------- C:\\BIG.BIN: {lines}\r\n"));
         assert_eq!(std::fs::read(root.join("typed.bin")).unwrap(), big);
         assert_eq!(std::fs::read(root.join("copy.bin")).unwrap(), big);
+    }
+
+    #[test]
+    fn an_ending_process_stops_a_self_transferring_batch_without_asking() {
+        // #3073: a runaway `reg.bat` whose process ends stops without
+        // asking `Terminate batch job (Y/N)?`, even with `n` on stdin.
+        struct Countdown(crate::win32::nt6::testing::Sparse, std::cell::Cell<usize>);
+        impl GuestMemory for Countdown {
+            fn read_bytes(&mut self, va: u32, len: usize) -> Option<Vec<u8>> {
+                self.0.read_bytes(va, len)
+            }
+            fn write_bytes(&mut self, va: u32, bytes: &[u8]) -> Option<()> {
+                self.0.write_bytes(va, bytes)
+            }
+            fn write_u32(&mut self, va: u32, value: u32) -> Option<()> {
+                self.0.write_u32(va, value)
+            }
+            fn ptr_size(&self) -> u32 {
+                self.0.ptr_size()
+            }
+            fn stopping(&self) -> bool {
+                let left = self.1.get();
+                self.1.set(left.saturating_sub(1));
+                left == 0
+            }
+        }
+        let (ctx, _, console) = on_a_console();
+        let root = crate::win32::crt::TestDir::drive("cmdhost-stop-batch").kept();
+        std::fs::write(root.join("reg.bat"), b"@echo off\r\nreg foo\r\n").unwrap();
+        std::fs::write(root.join("no.txt"), b"n\r\nn\r\nn\r\nn\r\n").unwrap();
+        ctx.shared.borrow_mut().current_dir = b"C:\\".to_vec();
+        let mut memory = Countdown(crate::win32::nt6::testing::Sparse::new(4), std::cell::Cell::new(50));
+        let mut host = Win32Host::new(&ctx, &mut memory);
+        crate::win32::cmd::Cmd::new(&mut host).main("/c C:\\reg.bat < C:\\no.txt");
+        let screen = crate::win32::console::with(|s| s.consoles[&console].screen().line_text(0));
+        assert!(!screen.contains("Terminate batch job"), "{screen:?}");
     }
 }

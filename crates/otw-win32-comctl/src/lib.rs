@@ -41,6 +41,7 @@ pub mod win32 {
 
     pub mod browsefolder;
     pub mod comctl32;
+    pub mod forward_notify;
     pub mod listsort;
     pub mod listselect;
     pub mod commctrl;
@@ -49,6 +50,7 @@ pub mod win32 {
     pub mod imagelist_stream;
     pub mod treeview;
     pub mod rebar;
+    pub mod pager;
     pub mod tabs;
     pub mod header;
     pub mod datetime;

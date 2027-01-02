@@ -56,6 +56,7 @@ pub fn enable_group(cap: u32) -> u32 {
         // GL_LIGHTING, GL_COLOR_MATERIAL, the lights.
         0x0B50 | 0x0B57 | 0x4000..=0x4007 => GL_LIGHTING_BIT,
         0x0B60 => GL_FOG_BIT,
+        0x8458 => GL_LIGHTING_BIT | GL_FOG_BIT, // GL_COLOR_SUM
         0x0B71 => GL_DEPTH_BUFFER_BIT,
         0x0B90 => GL_STENCIL_BUFFER_BIT,
         // The clip planes, GL_NORMALIZE, GL_RESCALE_NORMAL.

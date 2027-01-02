@@ -123,17 +123,21 @@ pub fn of_import(ctx: &ApiContext, memory: &mut dyn GuestMemory, dll: &str, name
 /// (the first slot of each, and the built-in window procedures'), before
 /// any other is given out.
 pub fn note_thunks(ctx: &ApiContext) {
-    let mut shared = ctx.shared.borrow_mut();
-    let state = &mut shared.sysaddr;
-    for (name, &at) in ctx.builtin.iter().filter(|(name, &at)| name.starts_with("Def") && at != 0) {
-        state.thunks.entry("user32.dll".to_owned()).or_default().insert(name.clone(), at);
-    }
-    let State { imports, thunks, .. } = state;
-    for entry in imports.iter() {
-        let (mut dll, name) = canonical(&entry.dll, &text(&entry.name));
-        dll.make_ascii_lowercase();
-        thunks.entry(dll).or_default().entry(name).or_insert(entry.thunk_va);
-    }
+    let startup = {
+        let mut shared = ctx.shared.borrow_mut();
+        let state = &mut shared.sysaddr;
+        for (name, &at) in ctx.builtin.iter().filter(|(name, &at)| name.starts_with("Def") && at != 0) {
+            state.thunks.entry("user32.dll".to_owned()).or_default().insert(name.clone(), at);
+        }
+        let State { imports, thunks, .. } = state;
+        for entry in imports.iter() {
+            let (mut dll, name) = canonical(&entry.dll, &text(&entry.name));
+            dll.make_ascii_lowercase();
+            thunks.entry(dll).or_default().entry(name).or_insert(entry.thunk_va);
+        }
+        imports.clone()
+    };
+    crate::win32::modrefs::note_startup_imports(ctx, &startup);
 }
 
 /// Each import slot of the program gets its function's one address, as

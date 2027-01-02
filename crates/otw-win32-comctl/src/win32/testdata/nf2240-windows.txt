@@ -81,15 +81,20 @@ status, parent W answers 1:
   sends tipW -520 tipA -520
 tab, parent A answers 1:
   made QUERY<SysTabControl32>, format 0
+  the answer 2, format 0, sends tipW -520 tipA -520
   requery -> 2 QUERY<SysTabControl32>, format 1
+  sends tipW -530 tipA -520
   set 0 -> 1 -, format 0
   set 1 -> 0 -, format 1
 tab, parent A answers 2:
   made QUERY<SysTabControl32>, format 1
+  sends tipW -530 tipA -520
 tab, parent W answers -1:
   made QUERY<SysTabControl32>, format 1
+  sends tipW -530 tipA -520
 tab, parent W answers 1:
   made QUERY<SysTabControl32>, format 0
+  sends tipW -520 tipA -520
 rebar, parent A answers 1:
   made QUERY<ReBarWindow32>, format 0
   requery -> 2 QUERY<ReBarWindow32>, format 1
@@ -155,6 +160,17 @@ updown, parent W answers -1:
   made QUERY<msctls_updown32>, format 1
 updown, parent W answers 1:
   made QUERY<msctls_updown32>, format 0
+pager, parent A answers 1:
+  made QUERY<SysPager>, format 0
+  requery -> 2 QUERY<SysPager>, format 1
+  set 0 -> 1 -, format 0
+  set 1 -> 0 -, format 1
+pager, parent A answers 2:
+  made QUERY<SysPager>, format 1
+pager, parent W answers -1:
+  made QUERY<SysPager>, format 1
+pager, parent W answers 1:
+  made QUERY<SysPager>, format 0
 list in rebar, parent A answers -1:
   made -, format 1
   sends -150 edit -150 -100 -101 -105 width -300 -301 click -108 -302
@@ -167,6 +183,18 @@ list in rebar, parent A answers 2:
 list in rebar, parent W answers 1:
   made -, format 1
   sends -150 edit -150 -100 -101 -105 width -300 -301 click -108 -302
+tree in rebar, parent A answers -1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 edit -403 -410
+tree in rebar, parent W answers -1:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 edit -452 -459
+tree in rebar, parent A answers 2:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 edit -452 -459
+tree in rebar, parent W answers 1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 edit -403 -410
 header in rebar, parent A answers -1:
   made -, format 1
   sends -309 width -300 -309 -301 click -302 -16
@@ -191,3 +219,387 @@ toolbar in rebar, parent A answers 2:
 toolbar in rebar, parent W answers 1:
   made -, format 1
   sends -19 tipW -718 -520 tipA -520
+comboex in rebar, parent A answers -1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805
+comboex in rebar, parent W answers -1:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806
+comboex in rebar, parent A answers 2:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806
+comboex in rebar, parent W answers 1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805
+date in rebar, parent A answers -1:
+  made -, format 1
+  sends -755 draw -756
+date in rebar, parent W answers -1:
+  made -, format 1
+  sends -742 draw -743
+date in rebar, parent A answers 2:
+  made -, format 1
+  sends -742 draw -743
+date in rebar, parent W answers 1:
+  made -, format 1
+  sends -755 draw -756
+list in pager, parent A answers -1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 width -300 -150 -150 -150 -301 click -108 -302
+list in pager, parent W answers -1:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 width -320 -177 -177 -177 -321 click -108 -322
+list in pager, parent A answers 2:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 width -320 -177 -177 -177 -321 click -108 -322
+list in pager, parent W answers 1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 width -300 -150 -150 -150 -301 click -108 -302
+tree in pager, parent A answers -1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410
+tree in pager, parent W answers -1:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459
+tree in pager, parent A answers 2:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459
+tree in pager, parent W answers 1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410
+header in pager, parent A answers -1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+header in pager, parent W answers -1:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in pager, parent A answers 2:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in pager, parent W answers 1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+toolbar in pager, parent A answers -1:
+  made -, format 1
+  sends -19 tipW -718 -520 tipA -520
+toolbar in pager, parent W answers -1:
+  made -, format 1
+  sends -19 tipW -719 -530 tipA -520
+toolbar in pager, parent A answers 2:
+  made -, format 1
+  sends -19 tipW -719 -530 tipA -520
+toolbar in pager, parent W answers 1:
+  made -, format 1
+  sends -19 tipW -718 -520 tipA -520
+comboex in pager, parent A answers -1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805 -800 -804
+comboex in pager, parent W answers -1:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806 -807 -804
+comboex in pager, parent A answers 2:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806 -807 -804
+comboex in pager, parent W answers 1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805 -800 -804
+date in pager, parent A answers -1:
+  made -, format 1
+  sends -755 draw -756
+date in pager, parent W answers -1:
+  made -, format 1
+  sends -742 draw -743
+date in pager, parent A answers 2:
+  made -, format 1
+  sends -742 draw -743
+date in pager, parent W answers 1:
+  made -, format 1
+  sends -755 draw -756
+list in static, parent A answers -1:
+  made -, format 0
+  sends edit width click
+list in static, parent W answers -1:
+  made -, format 1
+  sends edit width click
+list in static, parent A answers 2:
+  made -, format 0
+  sends edit width click
+list in static, parent W answers 1:
+  made -, format 1
+  sends edit width click
+tree in static, parent A answers -1:
+  made -, format 0
+  sends select edit
+tree in static, parent W answers -1:
+  made -, format 1
+  sends select edit
+tree in static, parent A answers 2:
+  made -, format 0
+  sends select edit
+tree in static, parent W answers 1:
+  made -, format 1
+  sends select edit
+header in static, parent A answers -1:
+  made -, format 0
+  sends width click
+header in static, parent W answers -1:
+  made -, format 1
+  sends width click
+header in static, parent A answers 2:
+  made -, format 0
+  sends width click
+header in static, parent W answers 1:
+  made -, format 1
+  sends width click
+toolbar in static, parent A answers -1:
+  made -, format 0
+  sends tipW tipA
+toolbar in static, parent W answers -1:
+  made -, format 1
+  sends tipW tipA
+toolbar in static, parent A answers 2:
+  made -, format 0
+  sends tipW tipA
+toolbar in static, parent W answers 1:
+  made -, format 1
+  sends tipW tipA
+comboex in static, parent A answers -1:
+  made -, format 0
+  sends focus off
+comboex in static, parent W answers -1:
+  made -, format 1
+  sends focus off
+comboex in static, parent A answers 2:
+  made -, format 0
+  sends focus off
+comboex in static, parent W answers 1:
+  made -, format 1
+  sends focus off
+date in static, parent A answers -1:
+  made -, format 0
+  sends draw
+date in static, parent W answers -1:
+  made -, format 1
+  sends draw
+date in static, parent A answers 2:
+  made -, format 0
+  sends draw
+date in static, parent W answers 1:
+  made -, format 1
+  sends draw
+list in tab, parent A answers -1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 -150 -150 -8 width -300 -106 -150 -7 -150 -150 -301 click -108 -302
+list in tab, parent W answers -1:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 -177 -177 -8 width -320 -176 -177 -7 -177 -177 -321 click -108 -322
+list in tab, parent A answers 2:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 -177 -177 -8 width -320 -176 -177 -7 -177 -177 -321 click -108 -322
+list in tab, parent W answers 1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 -150 -150 -8 width -300 -106 -150 -7 -150 -150 -301 click -108 -302
+tree in tab, parent A answers -1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410 -403 -403 -403 -403 -8
+tree in tab, parent W answers -1:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459 -452 -452 -452 -452 -8
+tree in tab, parent A answers 2:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459 -452 -452 -452 -452 -8
+tree in tab, parent W answers 1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410 -403 -403 -403 -403 -8
+header in tab, parent A answers -1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+header in tab, parent W answers -1:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in tab, parent A answers 2:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in tab, parent W answers 1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+toolbar in tab, parent A answers -1:
+  made -, format 1
+  sends -19 tipW -718 -520 tipA -520
+toolbar in tab, parent W answers -1:
+  made -, format 1
+  sends -19 tipW -719 -530 tipA -520
+toolbar in tab, parent A answers 2:
+  made -, format 1
+  sends -19 tipW -719 -530 tipA -520
+toolbar in tab, parent W answers 1:
+  made -, format 1
+  sends -19 tipW -718 -520 tipA -520
+comboex in tab, parent A answers -1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805
+comboex in tab, parent W answers -1:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806
+comboex in tab, parent A answers 2:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806
+comboex in tab, parent W answers 1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805
+date in tab, parent A answers -1:
+  made -, format 1
+  sends -755 draw -756
+date in tab, parent W answers -1:
+  made -, format 1
+  sends -742 draw -743
+date in tab, parent A answers 2:
+  made -, format 1
+  sends -742 draw -743
+date in tab, parent W answers 1:
+  made -, format 1
+  sends -755 draw -756
+list in toolbar plain, parent A answers -1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 width -300 -150 -150 -150 -301 click -108 -302
+list in toolbar plain, parent W answers -1:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 width -320 -177 -177 -177 -321 click -108 -322
+list in toolbar plain, parent A answers 2:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 width -320 -177 -177 -177 -321 click -108 -322
+list in toolbar plain, parent W answers 1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 width -300 -150 -150 -150 -301 click -108 -302
+tree in toolbar plain, parent A answers -1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410
+tree in toolbar plain, parent W answers -1:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459
+tree in toolbar plain, parent A answers 2:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459
+tree in toolbar plain, parent W answers 1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410
+header in toolbar plain, parent A answers -1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+header in toolbar plain, parent W answers -1:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in toolbar plain, parent A answers 2:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in toolbar plain, parent W answers 1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+toolbar in toolbar plain, parent A answers -1:
+  made -, format 1
+  sends -19 tipW -718 tipA -520
+toolbar in toolbar plain, parent W answers -1:
+  made -, format 1
+  sends -19 tipW -719 tipA -520
+toolbar in toolbar plain, parent A answers 2:
+  made -, format 1
+  sends -19 tipW -719 tipA -520
+toolbar in toolbar plain, parent W answers 1:
+  made -, format 1
+  sends -19 tipW -718 tipA -520
+comboex in toolbar plain, parent A answers -1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805
+comboex in toolbar plain, parent W answers -1:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806
+comboex in toolbar plain, parent A answers 2:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806
+comboex in toolbar plain, parent W answers 1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805
+date in toolbar plain, parent A answers -1:
+  made -, format 1
+  sends -755 draw -756
+date in toolbar plain, parent W answers -1:
+  made -, format 1
+  sends -742 draw -743
+date in toolbar plain, parent A answers 2:
+  made -, format 1
+  sends -742 draw -743
+date in toolbar plain, parent W answers 1:
+  made -, format 1
+  sends -755 draw -756
+list in status, parent A answers -1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 -150 -150 -8 width -300 -106 -150 -7 -150 -150 -301 click -108 -302
+list in status, parent W answers -1:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 -177 -177 -8 width -320 -176 -177 -7 -177 -177 -321 click -108 -322
+list in status, parent A answers 2:
+  made -, format 1
+  sends -177 edit -177 -100 -101 -175 -177 -177 -8 width -320 -176 -177 -7 -177 -177 -321 click -108 -322
+list in status, parent W answers 1:
+  made -, format 1
+  sends -150 edit -150 -100 -101 -105 -150 -150 -8 width -300 -106 -150 -7 -150 -150 -301 click -108 -302
+tree in status, parent A answers -1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410 -403 -403 -403 -403 -8
+tree in status, parent W answers -1:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459 -452 -452 -452 -452 -8
+tree in status, parent A answers 2:
+  made -, format 1
+  sends -452 select -450 -451 -452 -452 -452 -452 edit -452 -459 -452 -452 -452 -452 -8
+tree in status, parent W answers 1:
+  made -, format 1
+  sends -403 select -401 -402 -403 -403 -403 -403 edit -403 -410 -403 -403 -403 -403 -8
+header in status, parent A answers -1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+header in status, parent W answers -1:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in status, parent A answers 2:
+  made -, format 1
+  sends -329 width -320 -329 -321 click -322 -16
+header in status, parent W answers 1:
+  made -, format 1
+  sends -309 width -300 -309 -301 click -302 -16
+toolbar in status, parent A answers -1:
+  made -, format 1
+  sends -19 tipW -718 tipA -520
+toolbar in status, parent W answers -1:
+  made -, format 1
+  sends -19 tipW -719 tipA -520
+toolbar in status, parent A answers 2:
+  made -, format 1
+  sends -19 tipW -719 tipA -520
+toolbar in status, parent W answers 1:
+  made -, format 1
+  sends -19 tipW -718 tipA -520
+comboex in status, parent A answers -1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805
+comboex in status, parent W answers -1:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806
+comboex in status, parent A answers 2:
+  made -, format 1
+  sends -807 focus -804 off -807 -806 -807 -807 -807 -807 -807 -806
+comboex in status, parent W answers 1:
+  made -, format 1
+  sends -800 focus -804 off -800 -805 -800 -800 -800 -800 -800 -805
+date in status, parent A answers -1:
+  made -, format 1
+  sends -755 draw -756
+date in status, parent W answers -1:
+  made -, format 1
+  sends -742 draw -743
+date in status, parent A answers 2:
+  made -, format 1
+  sends -742 draw -743
+date in status, parent W answers 1:
+  made -, format 1
+  sends -755 draw -756

@@ -393,7 +393,8 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         }
         // Clone(riid, &out): a new list of the same images.
         "OTW_IL_Clone" => {
-            let copy = ctx.shared.borrow().ext.get::<ImageLists>().get(&this).cloned().expect("a list");
+            let comctl6 = crate::win32::uxtheme::themed(ctx);
+            let copy = ctx.shared.borrow().ext.get::<ImageLists>().get(&this).map(|l| l.duplicated(comctl6)).expect("a list");
             let list = add_image_list(ctx, memory, copy);
             if list == 0 {
                 if w[2] != 0 {
@@ -451,9 +452,16 @@ pub fn dispatch(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str, args
         // IImageList2::Initialize(cx, cy, flags, initial, grow): the list
         // made anew (ImageList_CoCreateInstance's is 0 x 0 until then).
         "OTW_IL_Initialize" => {
-            let made = ImageList::new(a(1) as i32, a(2) as i32, a(3), a(4), a(5));
-            ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().insert(this, made);
-            S_OK
+            let (cx, cy, flags) = (a(1) as i32, a(2) as i32, a(3));
+            if cx <= 0 || cy <= 0 || (flags & !0xFE & !0x0007_A901) != 0 {
+                E_INVALIDARG
+            } else if !valid_depth(flags) {
+                0x8007_000E // E_OUTOFMEMORY
+            } else {
+                let made = ImageList::new(cx, cy, flags, a(4), a(5));
+                ctx.shared.borrow_mut().ext.get_mut::<ImageLists>().insert(this, made);
+                S_OK
+            }
         }
         // Merging, dragging and IImageList2's callbacks, original sizes
         // and statistics are not served.

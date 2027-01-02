@@ -10,7 +10,7 @@ use crate::platform as std;
 use crate::platform::prelude::*;
 
 use super::super::certstore::high_tests::{both, context_fields, hex, store_with, Twin, SERVER};
-use super::{layout, ACTIONS, BLOB_INFO, PROVIDER_CERT, WINTRUST_DATA, WTD_CHOICE_BLOB, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY};
+use super::{layout, ACTIONS, BLOB_INFO, FILE_INFO, PROVIDER_CERT, WINTRUST_DATA, WTD_CHOICE_BLOB, WTD_CHOICE_FILE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY};
 use crate::win32::crt::TestDir;
 use crate::win32::GuestMemoryAt;
 
@@ -184,4 +184,32 @@ fn catalog_admins_and_hashes_above_4_gib_are_whole() {
         t.call("KERNEL32.dll", "CloseHandle", &[file]);
         lines
     });
+}
+
+#[test]
+fn verifying_a_file_above_4_gib_checks_its_handle_or_its_path() {
+    let drive = TestDir::drive("wintrust-file-high3071");
+    std::fs::write(drive.join("signed64.exe"), SIGNED64).unwrap();
+    crate::win32::trust::trust_test_root();
+    let lines = both(|t| {
+        let mut lines = Vec::new();
+        let guid = t.put(&ACTIONS[0]);
+        let path = t.wide("C:\\signed64.exe");
+        let file = t.call("KERNEL32.dll", "CreateFileW", &[path, 0x8000_0000, 1, 0, 3, 0x80, 0]);
+        let f_size = layout(FILE_INFO, true).1 as u64;
+        let d_size = layout(WINTRUST_DATA, true).1 as u64;
+
+        let by_handle = t.structure(FILE_INFO, &[(0, f_size), (1, 0), (2, file)]);
+        let data_handle = t.structure(WINTRUST_DATA, &[(0, d_size), (3, 2), (5, u64::from(WTD_CHOICE_FILE)), (6, by_handle)]);
+        lines.push(format!("handle {:#x}", wintrust(t, "WinVerifyTrust", &[u64::MAX, guid, data_handle])));
+
+        let by_path = t.structure(FILE_INFO, &[(0, f_size), (1, path), (2, u64::MAX)]);
+        let data_path = t.structure(WINTRUST_DATA, &[(0, d_size), (3, 2), (5, u64::from(WTD_CHOICE_FILE)), (6, by_path)]);
+        lines.push(format!("path {:#x}", wintrust(t, "WinVerifyTrust", &[u64::MAX, guid, data_path])));
+
+        t.call("KERNEL32.dll", "CloseHandle", &[file]);
+        lines
+    });
+    crate::win32::trust::TEST_ROOTS.with(|r| r.borrow_mut().clear());
+    assert_eq!(lines, ["handle 0x0", "path 0x0"]);
 }

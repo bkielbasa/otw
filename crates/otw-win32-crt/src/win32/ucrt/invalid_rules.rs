@@ -514,8 +514,10 @@ pub(super) fn refusal(ctx: &ApiContext, memory: &mut dyn GuestMemory, name: &str
             (length as u64 >= arg(2)).then(|| with(quiet(ERANGE, 0), effects)).flatten()
         }
         // (No place for the value: 1 is the answer measured.)
-        "_atodbl" if null(0) => invalid(EINVAL, 1),
-        "_atodbl" if null(1) => with(invalid(EINVAL, 0), &[Fill(0, 8, 0)]),
+        "_atodbl" | "_atodbl_l" | "_atoflt" | "_atoflt_l" | "_atoldbl" | "_atoldbl_l" if null(0) => invalid(EINVAL, 1),
+        "_atodbl" | "_atodbl_l" if null(1) => with(invalid(EINVAL, 0), &[Fill(0, 8, 0)]),
+        "_atoflt" | "_atoflt_l" if null(1) => with(invalid(EINVAL, 0), &[Fill(0, 4, 0)]),
+        "_atoldbl" | "_atoldbl_l" if null(1) => with(invalid(EINVAL, 0), &[Fill(0, 10, 0)]),
         // (A time out of range: EINVAL with nothing called.)
         "_gmtime64" if !(GMTIME_MIN..=GMTIME_MAX).contains(&(memory.read_u64_at(arg(0)).unwrap_or(0) as i64)) => quiet(EINVAL, 0),
         "_localtime64" if !(0..=LOCALTIME_MAX).contains(&(memory.read_u64_at(arg(0)).unwrap_or(0) as i64)) => quiet(EINVAL, 0),

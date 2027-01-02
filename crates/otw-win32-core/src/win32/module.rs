@@ -151,6 +151,7 @@ pub fn load_library(ctx: &ApiContext, memory: &mut dyn GuestMemory, requested: &
     // (A data file's view counts no module.)
     if handle & 3 == 0 {
         crate::win32::modrefs::add(ctx, handle);
+        crate::win32::procs::refresh_modules(ctx, memory);
     }
     Ok(handle)
 }
@@ -426,6 +427,9 @@ fn place(
     let mut unbound = Vec::new();
     for dll in &image.imports {
         let target = if subsystem_only(&dll.dll) && !crate::win32::native_dlls::overridden(&dll.dll) {
+            if let Some(own) = kernel32::process_module_handle(ctx, &file_name(&dll.dll)) {
+                crate::win32::modrefs::needs_builtin_handle(ctx, base, own);
+            }
             None
         } else {
             match load(ctx, memory, &dll.dll, 0, session) {
@@ -433,8 +437,9 @@ fn place(
                     crate::win32::modrefs::needs(ctx, base, handle);
                     Some(handle)
                 }
-                Ok(_) => {
+                Ok(handle) => {
                     crate::win32::modrefs::needs_builtin(ctx, base, &file_name(&dll.dll));
+                    crate::win32::modrefs::needs_builtin_handle(ctx, base, handle);
                     None
                 }
                 // (One a search does not find is there for this import.)
@@ -443,6 +448,7 @@ fn place(
                     if let Some(own) = kernel32::process_module_handle(ctx, &file).filter(|_| crate::win32::modrefs::hidden(ctx, &file)) {
                         crate::win32::modrefs::builtin_given(ctx, &file, own);
                         crate::win32::modrefs::needs_builtin(ctx, base, &file);
+                        crate::win32::modrefs::needs_builtin_handle(ctx, base, own);
                     }
                     None
                 }
@@ -1148,6 +1154,9 @@ pub fn proc_address(
     };
     let (dll, symbol) = loader::forward_target(&forward)?;
     if subsystem_only(&dll) && !crate::win32::native_dlls::overridden(&dll) {
+        if let Some(own) = kernel32::process_module_handle(ctx, &file_name(&dll)) {
+            crate::win32::modrefs::needs_builtin_handle(ctx, handle, own);
+        }
         return crate::win32::sysaddr::of_import(ctx, memory, &dll, &symbol);
     }
     let target = load(ctx, memory, &dll, 0, &mut Load::default()).ok()?;
@@ -1157,6 +1166,7 @@ pub fn proc_address(
         proc_address(ctx, memory, target, &symbol, depth + 1)
     } else {
         crate::win32::modrefs::needs_builtin(ctx, handle, &file_name(&dll));
+        crate::win32::modrefs::needs_builtin_handle(ctx, handle, target);
         crate::win32::sysaddr::of_import(ctx, memory, &dll, &symbol)
     }
 }

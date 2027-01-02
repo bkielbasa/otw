@@ -117,6 +117,17 @@ impl Operation {
     }
 }
 
+/// What has the keyboard in the compare view (#3019).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompareFocus {
+    /// One of the two column headings (`true`: files coming, `false`: there).
+    Heading(bool),
+    /// File `row`'s box (`true`: the one coming, `false`: the one there).
+    Cell(usize, bool),
+    Continue,
+    Cancel,
+}
+
 /// The question while it is shown.
 #[derive(Clone, Debug)]
 pub struct Ask {
@@ -124,8 +135,10 @@ pub struct Ask {
     /// The compare view, once chosen: for each file in the way, whether
     /// to keep the one coming and the one there.
     pub compare: Option<Vec<(bool, bool)>>,
-    /// The command link with the keyboard.
+    /// The command link (0..3) or Cancel (3) with the keyboard.
     pub focus: usize,
+    /// What has the keyboard in the compare view.
+    pub compare_focus: CompareFocus,
     /// The compare view's first row shown.
     pub scroll: usize,
     /// Each file in the way described: (the one coming, the one there),
@@ -136,7 +149,7 @@ pub struct Ask {
 impl Ask {
     pub fn new(op: Operation, clock: &ClockFormat, zone: &dyn Fn(i64) -> i64) -> Self {
         let facts = op.conflicts().iter().filter_map(|&i| op.items[i].conflict).map(|(new, old)| (describe(new, clock, zone), describe(old, clock, zone))).collect();
-        Ask { op, compare: None, focus: 0, scroll: 0, facts }
+        Ask { op, compare: None, focus: 0, compare_focus: CompareFocus::Heading(true), scroll: 0, facts }
     }
 
     fn many(&self) -> bool {
@@ -253,6 +266,57 @@ impl Ask {
         self.scroll = (self.scroll as i32 - lines).clamp(0, max) as usize;
     }
 
+    /// The stops Tab and Shift+Tab go round in the compare view, in
+    /// reading order (disabled Continue skipped, as in a Windows dialog).
+    pub fn compare_stops(&self) -> Vec<CompareFocus> {
+        let count = self.compare.as_ref().map_or(0, Vec::len);
+        let mut stops = Vec::with_capacity(2 + count * 2 + 2);
+        stops.push(CompareFocus::Heading(true));
+        stops.push(CompareFocus::Heading(false));
+        for row in 0..count {
+            stops.push(CompareFocus::Cell(row, true));
+            stops.push(CompareFocus::Cell(row, false));
+        }
+        if self.can_continue() {
+            stops.push(CompareFocus::Continue);
+        }
+        stops.push(CompareFocus::Cancel);
+        stops
+    }
+
+    /// Move the compare view's focus to the next (`!back`) or previous
+    /// (`back`) stop, keeping a file's row in view.
+    pub fn tab_compare(&mut self, back: bool) {
+        let stops = self.compare_stops();
+        let at = stops.iter().position(|&s| s == self.compare_focus).unwrap_or(0);
+        let step = if back { stops.len() - 1 } else { 1 };
+        self.compare_focus = stops[(at + step) % stops.len()];
+        self.follow();
+    }
+
+    /// Keep the focused file's row scrolled into view.
+    pub fn follow(&mut self) {
+        if let CompareFocus::Cell(row, _) = self.compare_focus {
+            if row < self.scroll {
+                self.scroll = row;
+            } else if row >= self.scroll + VISIBLE {
+                self.scroll = row + 1 - VISIBLE;
+            }
+        }
+    }
+
+    /// Which of the bottom buttons (`[Cancel]` in the first view,
+    /// `[Continue, Cancel]` in the compare view) is drawn as chosen.
+    pub fn chosen_button(&self) -> Option<usize> {
+        if self.compare.is_none() {
+            return (self.focus == 3).then_some(0);
+        }
+        match self.compare_focus {
+            CompareFocus::Cancel => Some(1),
+            _ => self.can_continue().then_some(0),
+        }
+    }
+
     /// The compare view's choices, a resolution for each file in the way:
     /// the one coming alone replaces, the one there alone skips, both
     /// keep both.
@@ -275,6 +339,7 @@ impl Ask {
             1 => Some(Resolution::Skip),
             _ => {
                 self.compare = Some(vec![(false, false); self.facts.len()]);
+                self.compare_focus = CompareFocus::Heading(true);
                 self.scroll = 0;
                 None
             }
@@ -299,7 +364,10 @@ impl Ask {
                 let (all_new, all_old) = self.heading_rects(left, top, right);
                 let from = if self.op.from.is_empty() { "Files coming".to_string() } else { format!("Files from {}", self.op.from) };
                 let to = format!("Files already in {}", self.op.to);
-                for (rect, label, ticked) in [(all_new, from, rows.iter().all(|r| r.0)), (all_old, to, rows.iter().all(|r| r.1))] {
+                for (is_new, rect, label, ticked) in [(true, all_new, from, rows.iter().all(|r| r.0)), (false, all_old, to, rows.iter().all(|r| r.1))] {
+                    if self.compare_focus == CompareFocus::Heading(is_new) {
+                        theme::rounded_box(p, rect.inflate(3, 0), 4, theme::surface(), theme::accent());
+                    }
                     tick(p, rect.left, rect.top + (rect.height() - 14) / 2, ticked);
                     with_clip(p, rect, |p| {
                         p.utext(rect.left + 22, rect.top + (rect.height() - 13) / 2, &fit(&label, rect.width() - 24), theme::text(), true);
@@ -309,8 +377,9 @@ impl Ask {
                     let (keep_new, keep_old) = rows[index];
                     let name = names.get(index).map(String::as_str).unwrap_or("");
                     let (said_new, said_old) = self.facts.get(index).cloned().unwrap_or_default();
-                    for (rect, ticked, said) in [(new, keep_new, said_new), (old, keep_old, said_old)] {
-                        theme::rounded_box(p, rect, 4, if ticked { theme::selection() } else { theme::raised() }, theme::border());
+                    for (is_new, rect, ticked, said) in [(true, new, keep_new, said_new), (false, old, keep_old, said_old)] {
+                        let border = if self.compare_focus == CompareFocus::Cell(index, is_new) { theme::accent() } else { theme::border() };
+                        theme::rounded_box(p, rect, 4, if ticked { theme::selection() } else { theme::raised() }, border);
                         tick(p, rect.left + 6, rect.top + 6, ticked);
                         with_clip(p, rect.inflate(-2, 0), |p| {
                             p.utext(rect.left + 28, rect.top + 5, &fit(name, rect.width() - 34), theme::text(), true);
